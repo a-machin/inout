@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"sync"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -83,6 +82,7 @@ type message struct {
 }
 
 // NewPeer makes a peer. send is given one JSON object with its newline.
+// Close must be called when done: the worker goroutine only exits on Close.
 func NewPeer(send func(line []byte) error, h Handlers) *Peer {
 	p := &Peer{
 		send:    send,
@@ -150,7 +150,7 @@ func readLine(br *bufio.Reader) (line []byte, tooLong bool, err error) {
 }
 
 func (p *Peer) handleLine(line []byte) {
-	if line[0] == '[' {
+	if bytes.HasPrefix(bytes.TrimLeft(line, " \t"), []byte("[")) {
 		p.respond(nil, nil, &Error{CodeInvalidRequest, "batches are not supported"})
 		return
 	}
@@ -256,9 +256,6 @@ func (p *Peer) respond(id json.RawMessage, res any, err error) {
 		}
 		out["error"] = e
 	} else {
-		if res == nil {
-			res = struct{}{}
-		}
 		out["result"] = res
 	}
 	b, merr := json.Marshal(out)
@@ -385,7 +382,5 @@ func (p *Peer) Close(why error) {
 func (p *Peer) Pending() []int64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := append([]int64(nil), p.order...)
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
+	return append([]int64(nil), p.order...)
 }

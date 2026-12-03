@@ -102,6 +102,7 @@ func TestRequestsInOrder(t *testing.T) {
 	b := NewPeer(func(l []byte) error { answers <- string(l); return nil }, slow)
 	defer b.Close(nil)
 	pr, pw := io.Pipe()
+	defer pw.Close()
 	go b.Serve(pr)
 	for i := 0; i < 100; i++ {
 		fmt.Fprintf(pw, `{"jsonrpc":"2.0","id":%d,"method":"slow","params":%d}`+"\n", i+1, i)
@@ -177,13 +178,14 @@ func TestBadLines(t *testing.T) {
 	})
 	defer p.Close(nil)
 	pr, pw := io.Pipe()
+	defer pw.Close()
 	go p.Serve(pr)
 	go func() {
 		w := bufio.NewWriter(pw)
 		w.WriteString(strings.Repeat("x", 17<<20) + "\n")
 		w.WriteString("not json\n")
 		w.WriteString(`{"jsonrpc":"1.0"}` + "\n")
-		w.WriteString("[]\n")
+		w.WriteString("  []\n")
 		w.WriteString(`{"jsonrpc":"2.0","id":7,"method":"m"}` + "\n")
 		w.Flush()
 	}()
@@ -195,8 +197,16 @@ func TestBadLines(t *testing.T) {
 	if !strings.Contains(second, `"id":7`) || !strings.Contains(second, `"ok"`) {
 		t.Fatalf("request answer: %s", second)
 	}
-	if l.count() < 3 {
-		t.Fatalf("logged %d, want 3", l.count())
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	want := []string{"over", "not JSON", "not JSON-RPC 2.0"}
+	if len(l.l) != len(want) {
+		t.Fatalf("logged %q, want %d lines", l.l, len(want))
+	}
+	for i, w := range want {
+		if !strings.Contains(l.l[i], w) {
+			t.Fatalf("log %d = %q, want it to mention %q", i, l.l[i], w)
+		}
 	}
 	if protocol.MaxLine != 16<<20 {
 		t.Fatal("MaxLine changed")
@@ -273,5 +283,22 @@ func TestNotificationsInOrder(t *testing.T) {
 		if n != i {
 			t.Fatalf("order %v", seen)
 		}
+	}
+}
+
+func TestNilResultIsNull(t *testing.T) {
+	lines := make(chan string, 1)
+	p := NewPeer(func(l []byte) error { lines <- string(l); return nil },
+		Handlers{Request: func(string, json.RawMessage) (any, error) { return nil, nil }})
+	defer p.Close(nil)
+	go p.Serve(strings.NewReader(`{"jsonrpc":"2.0","id":3,"method":"m"}` + "\n"))
+	l := <-lines
+	if !strings.Contains(l, `"result":null`) {
+		t.Fatal(l)
+	}
+	a, _ := pair(t, Handlers{}, Handlers{Request: func(string, json.RawMessage) (any, error) { return nil, nil }})
+	res, err := a.Call(context.Background(), "x", nil)
+	if err != nil || string(res) != "null" {
+		t.Fatalf("%s %v", res, err)
 	}
 }
