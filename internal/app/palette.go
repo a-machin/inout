@@ -129,6 +129,7 @@ func (m *Model) paletteResults() []palItem {
 				right: m.keymap.KeyFor(a), score: s})
 		}
 	}
+	actions = append(actions, m.pluginPaletteItems(q)...)
 	sortByScore(tabs)
 	sortByScore(actions)
 	return append(tabs, actions...)

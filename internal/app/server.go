@@ -81,6 +81,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.screenChanged()
 		}
 	case protocol.TypePlugins:
+		m.pluginsInfo(msg.Plugins)
 		m.pluginsArrived(msg.Plugins)
 	case protocol.TypePanel:
 		m.panelFromServer(msg)

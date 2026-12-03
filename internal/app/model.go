@@ -82,9 +82,13 @@ type Model struct {
 
 	set    settings.Settings
 	keymap keys.Keymap
-	nav    *keys.Nav
-	theme  theme.Theme
-	home   string
+	// plugins is what the last plugins message said; pluginKeys its keys in
+	// install order, nil until the first message.
+	plugins    protocol.PluginsInfo
+	pluginKeys []keys.PluginKey
+	nav        *keys.Nav
+	theme      theme.Theme
+	home       string
 
 	w, h    int
 	tabs    []protocol.TabInfo // by order, floats left out
@@ -191,7 +195,7 @@ func New(srv Server, o Options) *Model {
 	}
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
-		set: o.Settings, keymap: keys.Resolve(o.Settings), nav: keys.NewNav(o.Settings.Vim),
+		set: o.Settings, keymap: keys.Resolve(o.Settings).WithPlugins(nil), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
