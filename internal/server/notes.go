@@ -1,0 +1,112 @@
+package server
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// noteChars are what a note id's last four characters are drawn from.
+const noteChars = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// noteSuffix is four random characters of noteChars. Swapped by tests.
+var noteSuffix = func() string {
+	b := make([]byte, 4)
+	rand.Read(b)
+	for i := range b {
+		b[i] = noteChars[int(b[i])%len(noteChars)]
+	}
+	return string(b)
+}
+
+// registerNotesCalls adds the op that finds a tab's notes.
+func (s *Server) registerNotesCalls() {
+	s.calls["notes-path"] = func(caller string, _ json.RawMessage) (any, error) {
+		if caller == "" {
+			return nil, errors.New("notes have to be asked for from an InOut tab")
+		}
+		return s.notesPath(caller)
+	}
+}
+
+// notesPath is the full path of tab id's notes file, the floatterm's:
+// <project>/.nvim/fterm/notes/<note id>.md, the project being the main
+// checkout for a worktree. A float's notes are its tab's. The tab is given
+// a note id if it has none, and the file is made, headed with the tab's
+// name, if it isn't there.
+func (s *Server) notesPath(id string) (string, error) {
+	if s.tabs.Get(id) == nil {
+		return "", errors.New("no such tab")
+	}
+	id = s.lookTab(id)
+	tab := s.tabs.Get(id)
+	if tab == nil {
+		return "", errors.New("no such tab")
+	}
+	dir := filepath.Join(s.tabs.projectOf(tab.Record), ".nvim", "fterm", "notes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	noteID := tab.Record.NoteID
+	if noteID == "" {
+		fresh := newNoteID(dir)
+		s.tabs.update(id, func(r *store.TabRecord) bool {
+			if r.NoteID != "" {
+				return false // another call gave it one meanwhile
+			}
+			r.NoteID = fresh
+			return true
+		})
+		if tab = s.tabs.Get(id); tab == nil {
+			return "", errors.New("no such tab")
+		}
+		noteID = tab.Record.NoteID
+	}
+	path := filepath.Join(dir, noteID+".md")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	switch {
+	case errors.Is(err, os.ErrExist):
+	case err != nil:
+		return "", err
+	default:
+		_, werr := f.WriteString("# " + tab.Record.Name + "\n")
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			return "", werr
+		}
+	}
+	return path, nil
+}
+
+// newNoteID is a note id, YYYYMMDD-xxxx, whose file isn't in dir yet.
+func newNoteID(dir string) string {
+	day := time.Now().Format("20060102")
+	for {
+		id := day + "-" + noteSuffix()
+		// Anything but a file that's there will do: one that can't be
+		// checked fails when it's made.
+		if _, err := os.Lstat(filepath.Join(dir, id+".md")); err != nil {
+			return id
+		}
+	}
+}
+
+// projectOf is rec's project: its git root (the main checkout for a
+// worktree), or its folder outside git. It asks git when the tab's project
+// isn't known yet (just after it started).
+func (ts *Tabs) projectOf(rec store.TabRecord) string {
+	if rec.Project != "" {
+		return rec.Project
+	}
+	if root, _ := ts.projectRoot(rec.Cwd); root != "" {
+		return root
+	}
+	return rec.Cwd
+}

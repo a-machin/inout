@@ -159,6 +159,17 @@ func (ts *Tabs) New(kind, cwd, name string, argv []string) (*Tab, error) {
 // NewAfter is New with the tab placed right after tab after (at the end
 // when after is "" or not listed).
 func (ts *Tabs) NewAfter(after, kind, cwd, name string, argv []string) (*Tab, error) {
+	rec, err := ts.newRecord(kind, cwd, name, "", argv)
+	if err != nil {
+		return nil, err
+	}
+	return ts.add(rec, after, false)
+}
+
+// newRecord is the record of a new tab of kind (see New). A Claude tab with
+// a prompt starts with it: after "--", so a prompt starting with a dash is
+// still a prompt.
+func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.TabRecord, error) {
 	rec := store.TabRecord{ID: newID(), Kind: kind, Cwd: usableDir(cwd), Name: name, Renamed: name != ""}
 	switch kind {
 	case "shell":
@@ -166,16 +177,66 @@ func (ts *Tabs) NewAfter(after, kind, cwd, name string, argv []string) (*Tab, er
 	case "claude":
 		rec.ClaudeSession = newUUID()
 		rec.Argv = []string{"claude", "--session-id", rec.ClaudeSession}
+		if prompt != "" {
+			rec.Argv = append(rec.Argv, "--", prompt)
+		}
 	case "command":
 		if len(argv) == 0 {
-			return nil, errors.New("a command tab needs a program to run")
+			return rec, errors.New("a command tab needs a program to run")
 		}
 		rec.Argv = slices.Clone(argv)
 		rec = asClaude(rec)
 	default:
-		return nil, fmt.Errorf("unknown kind of tab %q", kind)
+		return rec, fmt.Errorf("unknown kind of tab %q", kind)
 	}
-	return ts.add(rec, after)
+	return rec, nil
+}
+
+// Opening is a tab a program in another tab (the opener) asks for: inout
+// tab new, or Claude's MCP server.
+type Opening struct {
+	Kind, Cwd, Name string
+	Prompt          string   // a Claude tab's first prompt
+	Argv            []string // a command tab's program
+	Group           string
+	Under           bool // the new tab is the opener's child, rather than its sibling
+}
+
+// Open starts the tab o asks for from tab opener (a float stands for its
+// tab when placing). It goes right after the opener and the run of tabs
+// after it that are its children (and theirs): under the opener with Under,
+// otherwise beside it, as a child of the opener's own parent. OpenedBy is
+// the opener and its Claude session, which is left empty when it has none.
+// No window's focus moves.
+func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
+	from := ts.Get(opener)
+	if from == nil {
+		return nil, fmt.Errorf("no tab has the id %s", opener)
+	}
+	place := from
+	if owner := from.Record.FloatOf; owner != "" {
+		if place = ts.Get(owner); place == nil {
+			return nil, fmt.Errorf("no tab has the id %s", owner)
+		}
+	}
+	cwd := o.Cwd
+	if cwd == "" {
+		cwd = from.Record.Cwd
+	}
+	rec, err := ts.newRecord(o.Kind, cwd, o.Name, o.Prompt, o.Argv)
+	if err != nil {
+		return nil, err
+	}
+	rec.Group = o.Group
+	rec.Parent = place.Record.Parent
+	if o.Under {
+		rec.Parent = place.Record.ID
+	}
+	rec.OpenedBy = &store.Opener{Tab: opener}
+	if c := from.Record.Claude; c != nil {
+		rec.OpenedBy.Session = c.ID
+	}
+	return ts.add(rec, place.Record.ID, true)
 }
 
 // NewFloat returns owner's floating terminal, starting one (a shell in cwd)
@@ -210,7 +271,7 @@ func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
 		}
 	}
 	ts.mu.Unlock()
-	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(), FloatOf: owner}, "")
+	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(), FloatOf: owner}, "", false)
 	if err == nil && ts.Get(owner) == nil {
 		ts.Close(tab.Record.ID) // the owner closed while it started
 	}
@@ -249,8 +310,9 @@ func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 }
 
 // add starts rec's program and lists it, named after its program unless
-// renamed, right after tab after when that is listed (else at the end).
-func (ts *Tabs) add(rec store.TabRecord, after string) (*Tab, error) {
+// renamed, right after tab after when that is listed (else at the end), and
+// with family, after the run of tabs following it that descend from it.
+func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error) {
 	if !rec.Renamed {
 		rec.Name = filepath.Base(rec.Argv[0])
 	}
@@ -274,7 +336,11 @@ func (ts *Tabs) add(rec store.TabRecord, after string) (*Tab, error) {
 	e := ts.insertLocked(rec, tm, false)
 	if a := ts.tabs[after]; a != nil && a.tab.Record.FloatOf == "" && rec.FloatOf == "" {
 		order := ts.unfloatedLocked()
-		ts.moveLocked(rec.ID, slices.IndexFunc(order, func(e *entry) bool { return e == a })+1)
+		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
+		if family {
+			at = familyEnd(order, at-1, rec.ID)
+		}
+		ts.moveLocked(rec.ID, at)
 	}
 	tab := e.tab
 	ts.mu.Unlock()
@@ -284,6 +350,22 @@ func (ts *Tabs) add(rec store.TabRecord, after string) (*Tab, error) {
 }
 
 var errStopping = errors.New("the server is stopping")
+
+// familyEnd is the position in order just past the tab at i and the run of
+// tabs straight after it that descend from it, leaving out tab skip (the one
+// being placed, which is at the end).
+func familyEnd(order []*entry, i int, skip string) int {
+	family := map[string]bool{order[i].tab.Record.ID: true}
+	at := i + 1
+	for ; at < len(order); at++ {
+		r := order[at].tab.Record
+		if r.ID == skip || !family[r.Parent] {
+			break
+		}
+		family[r.ID] = true
+	}
+	return at
+}
 
 // nextOrderLocked is an Order after every tab's, including those Start
 // hasn't reached and those held aside. ts.mu must be held.

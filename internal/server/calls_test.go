@@ -1,0 +1,400 @@
+package server
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// opCall makes call op from tab caller with args, returning the answer
+// (decoded as a string) or the error text.
+func opCall(t *testing.T, srv *Server, op, caller string, args any) (string, string) {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, Args: raw})
+	if reply.Error != "" {
+		return "", reply.Error
+	}
+	var got string
+	if err := json.Unmarshal(reply.Data, &got); err != nil {
+		t.Fatalf("the answer to %s %s: %v", op, reply.Data, err)
+	}
+	return got, ""
+}
+
+// callServer is a server reading its events, with a tab running sleep for
+// each name given, by name.
+func callServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string) {
+	t.Helper()
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts)
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	ids := map[string]string{}
+	for _, name := range names {
+		tab, err := ts.New("command", dir, name, []string{"sleep", "60"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = tab.Record.ID
+	}
+	return srv, ts, ids, dir
+}
+
+// withSession gives tab id a Claude session with that id, as SessionStart would.
+func withSession(ts *Tabs, id, session string) {
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: session}
+		return true
+	})
+}
+
+// exactClaude puts a claude first on PATH that writes its arguments, each
+// ended by a NUL, to <dir>/args-<tab id>, then sleeps.
+func exactClaude(t *testing.T, dir string) {
+	t.Helper()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := dir + "/args-$INOUT_TAB_ID"
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > \"" + f + ".tmp\"\nmv \"" + f + ".tmp\" \"" + f + "\"\nexec sleep 60\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+// A Claude tab gets its prompt intact as its last argument, after --, with
+// quotes, newlines, emoji, a leading dash and 10 KB of it.
+func TestNewTabClaudePromptIntact(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	exactClaude(t, dir)
+	caller := ids["caller"]
+	prompts := []string{
+		`say "hi" and 'bye' $HOME \n`,
+		"line one\nline two\n\ttabbed",
+		"-v --help starts with a dash",
+		"emoji 🎉👨‍👩‍👧 and ❤️",
+		strings.Repeat("ten KB of prompt ", 600),
+	}
+	for _, prompt := range prompts {
+		id, fail := opCall(t, srv, "new-tab", caller, map[string]any{"kind": "claude", "prompt": prompt})
+		if fail != "" {
+			t.Fatalf("new-tab failed: %s", fail)
+		}
+		tab := ts.Get(id)
+		if tab == nil {
+			t.Fatalf("no tab %s", id)
+		}
+		rec := tab.Record
+		var got []string
+		eventually(t, 10*time.Second, "the fake claude's arguments", func() bool {
+			b, err := os.ReadFile(filepath.Join(dir, "args-"+id))
+			if err != nil {
+				return false
+			}
+			got = strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+			return true
+		})
+		want := []string{"--session-id", rec.ClaudeSession, "--", prompt}
+		if !slices.Equal(got, want) {
+			t.Fatalf("claude got %q, want %q", got, want)
+		}
+		if rec.Kind != "claude" || rec.ClaudeSession == "" || rec.Claude != nil {
+			t.Fatalf("record %+v: want a claude tab with a session id and no session yet", rec)
+		}
+	}
+}
+
+// A new tab never moves any window's focus, and says who opened it.
+func TestNewTabKeepsFocusAndSaysWhoOpenedIt(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "caller", "plain")
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(caller, 80, 24, caller)
+	c.next("the caller's screen", isType(protocol.TypeScreen))
+
+	id, fail := opCall(t, srv, "new-tab", caller, map[string]any{"kind": "shell", "name": "logs"})
+	if fail != "" {
+		t.Fatalf("new-tab failed: %s", fail)
+	}
+	rec := ts.Get(id).Record
+	if rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: caller, Session: "sess-1"}) {
+		t.Fatalf("opened by %+v", rec.OpenedBy)
+	}
+	if rec.Name != "logs" || rec.Kind != "shell" || rec.Cwd != ts.Get(caller).Record.Cwd {
+		t.Fatalf("record %+v: want a shell named logs in the caller's folder", rec)
+	}
+	c.next("the tabs with the new one", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.ID == id })
+	})
+	deadline := time.After(400 * time.Millisecond)
+	for wait := true; wait; {
+		select {
+		case m := <-c.msgs:
+			if m.Focused != "" {
+				t.Fatalf("the window's focus moved: %+v", m)
+			}
+		case <-deadline:
+			wait = false
+		}
+	}
+	if got := c.srvFocus(srv); got != caller {
+		t.Fatalf("the window is on %q, want %q", got, caller)
+	}
+
+	// A caller with no Claude session: the session is left empty.
+	id, fail = opCall(t, srv, "new-tab", ids["plain"], map[string]any{"kind": "shell"})
+	if fail != "" {
+		t.Fatalf("new-tab failed: %s", fail)
+	}
+	if rec := ts.Get(id).Record; rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: ids["plain"]}) {
+		t.Fatalf("opened by %+v", rec.OpenedBy)
+	}
+}
+
+// srvFocus is the server's idea of which tab the test client's window is on.
+func (c *testClient) srvFocus(srv *Server) string {
+	for _, w := range srv.clientsNow() {
+		return w.focusedNow()
+	}
+	return ""
+}
+
+// New tabs go after the caller and its children; --under makes them its
+// children, and without it they're the caller's siblings.
+func TestNewTabPlacing(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "a", "b", "c")
+	a, b, c := ids["a"], ids["b"], ids["c"]
+	open := func(caller string, args map[string]any) string {
+		t.Helper()
+		if args["kind"] == nil {
+			args["kind"] = "command"
+			args["argv"] = []string{"sleep", "60"}
+		}
+		id, fail := opCall(t, srv, "new-tab", caller, args)
+		if fail != "" {
+			t.Fatalf("new-tab failed: %s", fail)
+		}
+		return id
+	}
+	parent := func(id string) string { return ts.Get(id).Record.Parent }
+	x := open(a, map[string]any{"under": true})
+	y := open(a, map[string]any{"under": true, "group": "deploy"})
+	if got, want := orderOf(ts), []string{a, x, y, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if parent(x) != a || parent(y) != a || ts.Get(y).Record.Group != "deploy" {
+		t.Fatalf("x's parent %q, y's %q, y's group %q", parent(x), parent(y), ts.Get(y).Record.Group)
+	}
+	z := open(a, map[string]any{"group": "deploy"})
+	if got, want := orderOf(ts), []string{a, x, y, z, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if parent(z) != "" || ts.Get(z).Record.Group != "deploy" {
+		t.Fatalf("z's parent %q, group %q", parent(z), ts.Get(z).Record.Group)
+	}
+	// From a child, without --under: right after it, as its sibling.
+	w := open(x, map[string]any{})
+	if got, want := orderOf(ts), []string{a, x, w, y, z, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if parent(w) != a {
+		t.Fatalf("w's parent %q, want %q", parent(w), a)
+	}
+	// From a float: the float's tab is the caller for placing.
+	f, err := ts.NewFloat(b, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := open(f.Record.ID, map[string]any{"under": true})
+	if got, want := orderOf(ts), []string{a, x, w, y, z, b, v, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if parent(v) != b || ts.Get(v).Record.OpenedBy.Tab != f.Record.ID {
+		t.Fatalf("v's parent %q, opened by %+v", parent(v), ts.Get(v).Record.OpenedBy)
+	}
+}
+
+func TestNewTabRefuses(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a")
+	for _, tc := range []struct {
+		caller string
+		args   map[string]any
+		want   string
+	}{
+		{"", map[string]any{"kind": "shell"}, "a new tab has to come from an InOut tab"},
+		{"nope", map[string]any{"kind": "shell"}, "no tab has the id nope"},
+		{ids["a"], map[string]any{"kind": "boat"}, `unknown kind of tab "boat"`},
+		{ids["a"], map[string]any{"kind": "command"}, "a command tab needs a program to run"},
+	} {
+		if _, fail := opCall(t, srv, "new-tab", tc.caller, tc.args); fail != tc.want {
+			t.Errorf("new-tab %v from %q failed with %q, want %q", tc.args, tc.caller, fail, tc.want)
+		}
+	}
+}
+
+// goto moves the window that last sent input, and only that one.
+func TestGotoMovesOnlyTheLastUsedWindow(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a", "b", "c")
+	a, b, c := ids["a"], ids["b"], ids["c"]
+	one, two := pipeClient(t, srv), pipeClient(t, srv)
+	for _, w := range []*testClient{one, two} {
+		w.hello()
+		w.show(a, 80, 24, a)
+		w.next("a's screen", isType(protocol.TypeScreen))
+	}
+	// A key, then a history request: its answer comes once the key is handled.
+	key := func(w *testClient) {
+		t.Helper()
+		k := protocol.Key{Text: "x", Code: 'x'}
+		w.send(protocol.Message{Type: protocol.TypeKey, Tab: a, Key: &k})
+		w.send(protocol.Message{Type: protocol.TypeHistory, ID: "after-key", Tab: a, Count: 1})
+		w.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == "after-key" })
+	}
+	key(one)
+	key(two)
+	gotoAndCheck := func(target string, moved, stayed *testClient) {
+		t.Helper()
+		if got, fail := opCall(t, srv, "goto", a, map[string]string{"id": target}); got != "ok" {
+			t.Fatalf("goto answered %q, %q", got, fail)
+		}
+		moved.next("the window going to "+target, func(m protocol.Message) bool {
+			return m.Type == protocol.TypeScreen && m.Tab == target && m.Focused == target
+		})
+		deadline := time.After(400 * time.Millisecond)
+		for {
+			select {
+			case m := <-stayed.msgs:
+				if m.Focused != "" {
+					t.Fatalf("the other window moved: %+v", m)
+				}
+				continue
+			case <-deadline:
+			}
+			break
+		}
+	}
+	gotoAndCheck(b, two, one)
+	key(one)
+	gotoAndCheck(c, one, two)
+}
+
+func TestGotoRefuses(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a")
+	if _, fail := opCall(t, srv, "goto", ids["a"], map[string]string{"id": "nope"}); fail != "no tab has the id nope" {
+		t.Errorf("goto nope failed with %q", fail)
+	}
+	if _, fail := opCall(t, srv, "goto", ids["a"], map[string]string{"id": ids["a"]}); fail != "no InOut window is open" {
+		t.Errorf("goto with no window failed with %q", fail)
+	}
+}
+
+var noteName = regexp.MustCompile(`^[0-9]{8}-[a-z0-9]{4}\.md$`)
+
+// git runs git in dir.
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// notes-path makes the tab's notes file under the main checkout (for a tab
+// in a worktree) with its heading, once, and gives the same path after.
+func TestNotesPath(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts)
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	main, _ := filepath.EvalSymlinks(dir)
+	main = filepath.Join(main, "main")
+	worktree := filepath.Join(filepath.Dir(main), "wt")
+	if err := os.MkdirAll(main, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, main, "init", "-q")
+	git(t, main, "commit", "-q", "--allow-empty", "-m", "first")
+	git(t, main, "worktree", "add", "-q", worktree)
+	tab, err := ts.New("command", worktree, "Deploy notes", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+
+	path, fail := opCall(t, srv, "notes-path", id, nil)
+	if fail != "" {
+		t.Fatalf("notes-path failed: %s", fail)
+	}
+	if filepath.Dir(path) != filepath.Join(main, ".nvim", "fterm", "notes") || !noteName.MatchString(filepath.Base(path)) {
+		t.Fatalf("notes at %s, want <id>.md under %s/.nvim/fterm/notes", path, main)
+	}
+	if !strings.HasPrefix(filepath.Base(path), time.Now().Format("20060102")+"-") {
+		t.Fatalf("note id %s doesn't start with today", filepath.Base(path))
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "# Deploy notes\n" {
+		t.Fatalf("the file holds %q, %v", b, err)
+	}
+	if got := ts.Get(id).Record.NoteID + ".md"; got != filepath.Base(path) {
+		t.Fatalf("the tab's note id is %q, the file %s", got, filepath.Base(path))
+	}
+	if err := os.WriteFile(path, []byte("# Deploy notes\nmine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, fail := opCall(t, srv, "notes-path", id, nil)
+	if fail != "" || again != path {
+		t.Fatalf("the second time gave %q, %q, want %s", again, fail, path)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "# Deploy notes\nmine\n" {
+		t.Fatalf("the second call changed the file to %q", b)
+	}
+
+	// A float's notes are its tab's.
+	f, err := ts.NewFloat(id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, fail := opCall(t, srv, "notes-path", f.Record.ID, nil); got != path {
+		t.Fatalf("from the float: %q, %q, want %s", got, fail, path)
+	}
+
+	if _, fail := opCall(t, srv, "notes-path", "", nil); fail != "notes have to be asked for from an InOut tab" {
+		t.Errorf("notes-path from nowhere failed with %q", fail)
+	}
+}
+
+// A note id is never one whose file is already there.
+func TestNoteIDSkipsTaken(t *testing.T) {
+	dir := t.TempDir()
+	day := time.Now().Format("20060102")
+	if err := os.WriteFile(filepath.Join(dir, day+"-aaaa.md"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := noteSuffix
+	suffixes := []string{"aaaa", "bbbb"}
+	noteSuffix = func() string { s := suffixes[0]; suffixes = suffixes[1:]; return s }
+	t.Cleanup(func() { noteSuffix = old })
+	if got := newNoteID(dir); got != day+"-bbbb" {
+		t.Fatalf("got %s, want %s-bbbb", got, day)
+	}
+}

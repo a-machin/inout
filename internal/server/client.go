@@ -134,6 +134,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.mu.Lock()
 		c.greeted = true
 		c.mu.Unlock()
+		c.srv.used(c)
 		c.sendTabs(tabsMessage(c.srv.tabs.List()))
 	case protocol.TypeShow:
 		c.show(m.Shown, m.Focused)
@@ -271,6 +272,7 @@ func (c *client) input(m protocol.Message, what string, f func(*term.Term)) stri
 		return ""
 	}
 	c.srv.tabs.SetLastUser(id, c.name)
+	c.srv.used(c)
 	queued := c.srv.input(id, what, func(in *tabInput) {
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)

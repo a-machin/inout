@@ -164,6 +164,7 @@ type Server struct {
 	order   []string             // tab ids by order, including removed tabs whose event is still to come
 	floatOf map[string]string    // each float's owner, as the last event left them
 	inputs  map[string]*tabInput // each tab's input goroutine
+	byUse   []*client            // the windows, the one that last sent input (or said hello) last
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
@@ -203,7 +204,85 @@ func newServer(tabs *Tabs) *Server {
 		calls:    map[string]callHandler{},
 	}
 	s.registerClaudeCalls()
+	s.registerTabCalls()
+	s.registerNotesCalls()
 	return s
+}
+
+// newTabArgs is what inout tab new sends with the new-tab op.
+type newTabArgs struct {
+	Kind   string   `json:"kind"`
+	Cwd    string   `json:"cwd"`
+	Prompt string   `json:"prompt"`
+	Argv   []string `json:"argv"`
+	Name   string   `json:"name"`
+	Group  string   `json:"group"`
+	Under  bool     `json:"under"`
+}
+
+// registerTabCalls adds the ops that open tabs and move windows to them.
+func (s *Server) registerTabCalls() {
+	s.calls["new-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a newTabArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if caller == "" {
+			return nil, errors.New("a new tab has to come from an InOut tab")
+		}
+		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
+			Argv: a.Argv, Group: a.Group, Under: a.Under})
+		if err != nil {
+			return nil, err
+		}
+		return tab.Record.ID, nil
+	}
+	s.calls["goto"] = func(_ string, raw json.RawMessage) (any, error) {
+		var a struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if s.tabs.Get(a.ID) == nil {
+			return nil, fmt.Errorf("no tab has the id %s", a.ID)
+		}
+		w := s.lastUsed()
+		if w == nil {
+			return nil, errors.New("no InOut window is open")
+		}
+		// A window shows a float over its tab, so it goes to the tab.
+		id := s.lookTab(a.ID)
+		// The window learns of a tab opened a moment ago before it goes there.
+		w.sendTabs(tabsMessage(s.tabs.List()))
+		w.goTo(id)
+		return "ok", nil
+	}
+}
+
+// used marks window c as the one that last sent input.
+func (s *Server) used(c *client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
+}
+
+// lastUsed is the open window that last sent input (or, if none has, last
+// said hello), or nil when no window is open.
+func (s *Server) lastUsed() *client {
+	s.mu.Lock()
+	byUse := slices.Clone(s.byUse)
+	s.mu.Unlock()
+	for i := len(byUse) - 1; i >= 0; i-- {
+		c := byUse[i]
+		c.mu.Lock()
+		live := c.greeted && !c.closed
+		c.mu.Unlock()
+		if live {
+			return c
+		}
+	}
+	return nil
 }
 
 // call does what a call message asks and makes its reply.
@@ -284,6 +363,7 @@ func (s *Server) close() {
 func (s *Server) remove(c *client) {
 	s.mu.Lock()
 	delete(s.clients, c)
+	s.byUse = slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c })
 	s.mu.Unlock()
 }
 

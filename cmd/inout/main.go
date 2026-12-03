@@ -49,6 +49,12 @@ func main() {
 		os.Exit(cli.Look(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "offer":
 		os.Exit(cli.Offer(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "tab":
+		os.Exit(cli.Tab(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "goto":
+		os.Exit(cli.Goto(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "notes-path":
+		os.Exit(cli.NotesPath(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
