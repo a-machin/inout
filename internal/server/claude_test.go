@@ -721,7 +721,7 @@ func TestLookOnATabWhoseFloatShows(t *testing.T) {
 // Claude in a float is in its tab: its look lights the tab up, shows to a
 // window on the tab or the float, and is put out by going there.
 func TestLookFromAFloat(t *testing.T) {
-	srv, ts, id, other, c := lookServer(t)
+	srv, ts, id, _, c := lookServer(t)
 	f, err := ts.NewFloat(id, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -750,7 +750,6 @@ func TestLookFromAFloat(t *testing.T) {
 	if m.Tab != id || m.Text != "Again" {
 		t.Fatalf("note %+v", m)
 	}
-	_ = other
 }
 
 func TestLookRefuses(t *testing.T) {
@@ -987,6 +986,30 @@ func TestOfferEditCopyAndDontOpen(t *testing.T) {
 		if want := []string{ts.settings.Edit[0], real}; !slices.Equal(rec.Argv, want) {
 			t.Fatalf("the edit tab runs %q, want %q", rec.Argv, want)
 		}
+	}
+}
+
+// An offer from a Claude in a floating terminal is the float's tab's: it
+// joins the tab's Found and the window on the tab shows it.
+func TestOfferFromAFloat(t *testing.T) {
+	srv, ts, first, _, c, _, real := offerServer(t)
+	f, err := ts.NewFloat(first, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, fail := offerCall(t, srv, f.Record.ID, real, 3)
+	if fail != "" {
+		t.Fatalf("offer failed: %s", fail)
+	}
+	m := c.next("the offer", isType(protocol.TypeOffer))
+	if m.Tab != first || m.ID != id || m.Path != real || m.Line != 3 {
+		t.Fatalf("offer %+v, want tab %s id %s", m, first, id)
+	}
+	if found := ts.Get(first).Record.Found; len(found) != 1 || found[0].ID != id {
+		t.Fatalf("the tab's found %+v", found)
+	}
+	if found := ts.Get(f.Record.ID).Record.Found; len(found) != 0 {
+		t.Fatalf("the float kept the offer %+v", found)
 	}
 }
 

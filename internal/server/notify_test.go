@@ -273,3 +273,25 @@ func TestFlaggedTabWaitsFromWhenItWasFlagged(t *testing.T) {
 		t.Fatalf("waiting order %v, want the ask before the later flag %v", got, []string{second, first})
 	}
 }
+
+// A Claude dying in a float while a window is on the float's tab doesn't
+// notify: A can see it already.
+func TestNoNotifyWhenAFloatsClaudeDiesWhileAWindowIsOnItsTab(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("the screen", isType(protocol.TypeScreen))
+	f, err := ts.NewFloat(id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf := pidOf(ts, f.Record.ID)
+	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	syscall.Kill(pf, syscall.SIGKILL)
+	eventually(t, 10*time.Second, "the float to go", func() bool { return ts.Get(f.Record.ID) == nil })
+	time.Sleep(100 * time.Millisecond)
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("a float's Claude dying with a window on its tab notified %q", got)
+	}
+}

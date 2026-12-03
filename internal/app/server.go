@@ -71,10 +71,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		s.apply(msg)
 		if msg.Focused != "" && msg.Focused != m.focused && m.isTab(msg.Focused) {
-			// The server moved this window on from a tab that went. A float
-			// it names is ignored: the window says which float it shows.
-			m.focused = msg.Focused
-			m.leaveCopy()
+			// The server moved this window on (from a tab that went, a goto,
+			// View/Edit from an offer). A float it names is ignored: the
+			// window says which float it shows, and a float that shows comes
+			// along to the new tab, as when A changes tab.
+			m.setFocus(msg.Focused)
 		}
 		if msg.Tab == m.termID() {
 			m.screenChanged()

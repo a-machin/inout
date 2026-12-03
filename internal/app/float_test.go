@@ -420,3 +420,35 @@ func TestTabBarCloseWithTheFloatShowingClosesTheTab(t *testing.T) {
 		t.Fatalf("closed %q, want the tab", c.Tab)
 	}
 }
+
+// The server moving the window (a goto, View/Edit from an offer) while a
+// float shows takes the float along, as A changing tab does: keys reach the
+// new tab's float and the show says where the window is.
+func TestServerFocusMoveWhileFloatShows(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openFloat(t, h)
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b"})
+	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "b" || h.m.focused != "b" {
+		t.Fatalf("the move sent %+v, focused %q; want new with floatOf b", n, h.m.focused)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), floatOf("fb", "b", 4))})
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fb" || len(show.Shown) != 2 || show.Shown[0].Tab != "b" {
+		t.Fatalf("show %+v", show)
+	}
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fb" {
+		t.Fatalf("a key went to %q, want b's float", k.Tab)
+	}
+
+	// b's float is already made: the next move shows it straight away.
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Focused: "a"})
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa" || len(show.Shown) != 2 || show.Shown[0].Tab != "a" {
+		t.Fatalf("show %+v", show)
+	}
+	h.press("y")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fa" {
+		t.Fatalf("a key went to %q, want a's float", k.Tab)
+	}
+}

@@ -589,6 +589,11 @@ var picks = map[string]string{"view": "viewed", "edit": "edited", "copy": "copie
 // at line (0 for none): it joins the tab's Found, and every window on the
 // tab shows it. It returns the offer's id.
 func (s *Server) offer(id, path string, line int) (string, error) {
+	if s.tabs.Get(id) == nil {
+		return "", errors.New("no such tab")
+	}
+	// Claude in a float is in the float's tab: the offer is the tab's.
+	id = s.lookTab(id)
 	f := store.Found{ID: newID(), Path: path, Line: line, At: time.Now()}
 	added := false
 	s.tabs.update(id, func(r *store.TabRecord) bool {
