@@ -1,0 +1,199 @@
+// Package update is the updater's steps: deciding whether a build may update
+// itself, fetching tags into InOut's own clone, picking the newest release,
+// building and checking it, and installing it beside the old one. Swapping
+// the server for the new build is the caller's job.
+package update
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+// LinuxSafe turns updates on for Linux. It stays false until a new build
+// keeps every tab there: part 2 sets it once TestSwapRightAfterANewTabKeepsIt
+// passes on Linux.
+var LinuxSafe = false
+
+var releaseRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
+
+// Eligible says whether the running build may update itself, and if not, why
+// not in a sentence A can read. ver and source are the build's version.Version
+// and version.Source, stateDir is InOut's state folder, exe the running
+// binary and home the home folder.
+func Eligible(goos, ver, source, stateDir, exe, home string) (bool, string) {
+	if goos == "linux" && !LinuxSafe {
+		return false, "Updates on Linux are off until tabs survive a new build"
+	}
+	if !releaseRe.MatchString(ver) {
+		if source == "" {
+			return false, fmt.Sprintf("this is a build of %s, not a release", ver)
+		}
+		return false, fmt.Sprintf("this is a build of %s from %s, not a release", ver, source)
+	}
+	clone := filepath.Join(stateDir, "source")
+	if source == "" {
+		return false, fmt.Sprintf("this build doesn't say where it was built from, so it isn't one from InOut's own clone at %s", clone)
+	}
+	if source != clone {
+		return false, fmt.Sprintf("this build comes from %s, not InOut's own clone at %s", source, clone)
+	}
+	if _, err := os.Stat(filepath.Join(clone, ".git")); err != nil {
+		return false, fmt.Sprintf("%s isn't a git checkout", clone)
+	}
+	want := filepath.Join(home, ".local", "bin", "inout")
+	if !sameExe(exe, want) {
+		return false, fmt.Sprintf("it's running from %s, not %s", exe, want)
+	}
+	return true, ""
+}
+
+// sameExe says whether exe, followed through any links, is the file at want.
+// Only want's folder is resolved: if want is itself a link to a checkout,
+// that checkout's binary isn't the installed one.
+func sameExe(exe, want string) bool {
+	got, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		return false
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(want))
+	if err != nil {
+		return false
+	}
+	return got == filepath.Join(dir, filepath.Base(want))
+}
+
+func parse(v string) ([3]int, bool) {
+	m := releaseRe.FindStringSubmatch(v)
+	if m == nil {
+		return [3]int{}, false
+	}
+	var n [3]int
+	for i := range n {
+		x, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return [3]int{}, false
+		}
+		n[i] = x
+	}
+	return n, true
+}
+
+// Newer says whether a is a release newer than b. Any release is newer than
+// something that isn't one.
+func Newer(a, b string) bool {
+	na, ok := parse(a)
+	if !ok {
+		return false
+	}
+	nb, ok := parse(b)
+	if !ok {
+		return true
+	}
+	for i := range na {
+		if na[i] != nb[i] {
+			return na[i] > nb[i]
+		}
+	}
+	return false
+}
+
+// Newest is the newest release among tags, or "" when none is a release.
+func Newest(tags []string) string {
+	best := ""
+	for _, t := range tags {
+		if _, ok := parse(t); ok && (best == "" || Newer(t, best)) {
+			best = t
+		}
+	}
+	return best
+}
+
+// Result is what Run did.
+type Result struct {
+	From, To  string
+	Installed bool
+	Note      string
+}
+
+// Options are Run's inputs: the clone, where the binary is installed, the
+// running version, the state file, where build output goes, and whether to
+// try a release that failed before.
+type Options struct {
+	Dir, Dest, Version, StatePath string
+	Log                           io.Writer
+	Force                         bool
+}
+
+// Run fetches, and if there's a newer release builds it, checks it and
+// installs it, keeping the state file up to date. It doesn't check Eligible
+// (callers do) and doesn't swap the server.
+func Run(ctx context.Context, o Options) (Result, error) {
+	log := o.Log
+	if log == nil {
+		log = io.Discard
+	}
+	res := Result{From: o.Version}
+	st := LoadState(o.StatePath)
+	st.LastCheck = time.Now()
+	save := func(err error) (Result, error) {
+		if serr := st.Save(o.StatePath); serr != nil && err == nil {
+			err = serr
+		}
+		return res, err
+	}
+
+	if err := Fetch(ctx, o.Dir); err != nil {
+		return save(err)
+	}
+	tags, err := Tags(ctx, o.Dir)
+	if err != nil {
+		return save(err)
+	}
+	newest := Newest(tags)
+	if newest != "" {
+		st.Newest = newest
+	}
+	if !Newer(newest, o.Version) {
+		res.Note = "up to date"
+		return save(nil)
+	}
+	res.To = newest
+	if newest == st.Failed && !o.Force {
+		res.Note = fmt.Sprintf("%s didn't work last time, so it's skipped until there's a newer release or it's tried again by hand", newest)
+		return save(nil)
+	}
+
+	bin, err := Build(ctx, o.Dir, newest, log)
+	if err == nil {
+		err = Probe(ctx, bin, newest)
+	}
+	if err != nil {
+		// A clone with local changes isn't the release's fault, so that
+		// release is still tried next time.
+		var bad *badBuild
+		if errors.As(err, &bad) {
+			st.Failed, st.FailedErr = newest, err.Error()
+		}
+		return save(err)
+	}
+	if err := Install(bin, o.Dest); err != nil {
+		return save(err)
+	}
+	st.Failed, st.FailedErr = "", ""
+	res.Installed = true
+	return save(nil)
+}
+
+// badBuild is a release that didn't build or whose build failed its checks,
+// as opposed to something wrong on this machine.
+type badBuild struct{ err error }
+
+func (b *badBuild) Error() string { return b.err.Error() }
+func (b *badBuild) Unwrap() error { return b.err }

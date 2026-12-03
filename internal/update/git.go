@@ -1,0 +1,120 @@
+package update
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// FetchLimit is how long a fetch may take. A variable so tests can shorten it.
+var FetchLimit = 60 * time.Second
+
+// ProbeLimit is how long each of the new build's checks may take.
+var ProbeLimit = 5 * time.Second
+
+// command runs in its own process group, and a cancelled context kills the
+// whole group, so a stuck ssh under git goes too.
+func command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = nil // /dev/null
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
+func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %s in %s: %v %s", strings.Join(args, " "), dir, err, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
+}
+
+// Fetch gets origin's tags into the clone at dir. It never stops to ask for
+// a password: prompts are off and SSH runs in batch mode.
+func Fetch(ctx context.Context, dir string) error {
+	ctx, cancel := context.WithTimeout(ctx, FetchLimit)
+	defer cancel()
+	cmd := command(ctx, "git", "-C", dir, "fetch", "--tags", "--quiet", "origin")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("fetching into %s took longer than %v, so it was stopped", dir, FetchLimit)
+	}
+	if err != nil {
+		return fmt.Errorf("couldn't fetch into %s: %v %s", dir, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// Tags lists the clone's tags.
+func Tags(ctx context.Context, dir string) ([]string, error) {
+	out, err := gitOut(ctx, dir, "tag", "--list")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
+}
+
+// Build checks out tag in the clone at dir and runs its scripts/build, with
+// the build's output going to log. It returns the built binary.
+//
+// A clone whose tracked files have been changed is refused before anything
+// is checked out: git would carry the changes into the build, which would
+// then be a "-dirty" build rather than the release.
+func Build(ctx context.Context, dir, tag string, log io.Writer) (string, error) {
+	dirty := func() bool {
+		out, err := gitOut(ctx, dir, "status", "--porcelain", "--untracked-files=no")
+		return err == nil && strings.TrimSpace(out) != ""
+	}
+	localChanges := fmt.Errorf("the clone at %s has local changes, so %s wasn't checked out", dir, tag)
+	if dirty() {
+		return "", localChanges
+	}
+	if _, err := gitOut(ctx, dir, "checkout", "--quiet", "--detach", tag); err != nil {
+		if dirty() {
+			return "", localChanges
+		}
+		return "", err
+	}
+	cmd := command(ctx, filepath.Join(dir, "scripts", "build"))
+	cmd.Dir = dir
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if err := cmd.Run(); err != nil {
+		return "", &badBuild{fmt.Errorf("%s didn't build: %v", tag, err)}
+	}
+	return filepath.Join(dir, "bin", "inout"), nil
+}
+
+// Probe checks a new build before it's installed: `version` prints exactly
+// tag, and `hold --can-resume` succeeds, so it can take over running tabs.
+func Probe(ctx context.Context, bin, tag string) error {
+	run := func(args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(ctx, ProbeLimit)
+		defer cancel()
+		out, err := command(ctx, bin, args...).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	out, err := run("version")
+	if err != nil {
+		return &badBuild{fmt.Errorf("the new build of %s didn't say its version: %v %s", tag, err, out)}
+	}
+	if out != tag {
+		return &badBuild{fmt.Errorf("the new build says it's %q, not %s", out, tag)}
+	}
+	if out, err := run("hold", "--can-resume"); err != nil {
+		return &badBuild{fmt.Errorf("the new build of %s can't take over running tabs: %v %s", tag, err, out)}
+	}
+	return nil
+}

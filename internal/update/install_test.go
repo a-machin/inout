@@ -1,0 +1,137 @@
+package update
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeBin(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestInstall(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "inout")
+	newBin := filepath.Join(t.TempDir(), "inout")
+	writeBin(t, dest, "old")
+	writeBin(t, newBin, "new")
+	oldInfo, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Install(newBin, dest); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dest); got != "new" {
+		t.Fatalf("dest = %q", got)
+	}
+	if got := read(t, dest+".old"); got != "old" {
+		t.Fatalf("dest.old = %q", got)
+	}
+	// The old file was renamed over, never written: inout.old is the same
+	// file the old dest was.
+	oldNow, err := os.Stat(dest + ".old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(oldInfo, oldNow) {
+		t.Fatal("inout.old isn't the file that was installed before")
+	}
+	info, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode = %v", info.Mode())
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Fatalf("left behind in %s: %v", dir, entries)
+	}
+
+	// A second install replaces the previous .old.
+	writeBin(t, newBin, "newer")
+	if err := Install(newBin, dest); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, dest) != "newer" || read(t, dest+".old") != "new" {
+		t.Fatalf("dest = %q, dest.old = %q", read(t, dest), read(t, dest+".old"))
+	}
+}
+
+func TestInstallFresh(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "bin", "inout")
+	newBin := filepath.Join(t.TempDir(), "inout")
+	writeBin(t, newBin, "new")
+	if err := Install(newBin, dest); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, dest) != "new" {
+		t.Fatal("not installed")
+	}
+	if _, err := os.Stat(dest + ".old"); !os.IsNotExist(err) {
+		t.Fatal("there was nothing to keep as .old")
+	}
+}
+
+func TestInstallRefusesLink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "checkout-inout")
+	writeBin(t, target, "mine")
+	dest := filepath.Join(dir, "inout")
+	if err := os.Symlink(target, dest); err != nil {
+		t.Fatal(err)
+	}
+	newBin := filepath.Join(t.TempDir(), "inout")
+	writeBin(t, newBin, "new")
+
+	err := Install(newBin, dest)
+	if err == nil || !strings.Contains(err.Error(), target) {
+		t.Fatalf("Install error = %v, want one naming %s", err, target)
+	}
+	if got, _ := os.Readlink(dest); got != target {
+		t.Fatalf("link now points at %q", got)
+	}
+	if read(t, target) != "mine" {
+		t.Fatal("the link's target was changed")
+	}
+	if _, err := os.Lstat(dest + ".old"); !os.IsNotExist(err) {
+		t.Fatal("a .old was made for a refused install")
+	}
+}
+
+func TestUndo(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "inout")
+	newBin := filepath.Join(t.TempDir(), "inout")
+	writeBin(t, dest, "old")
+	writeBin(t, newBin, "new")
+	if err := Install(newBin, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := Undo(dest); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dest); got != "old" {
+		t.Fatalf("dest = %q after Undo", got)
+	}
+	err := Undo(dest)
+	if err == nil || err.Error() != "there's no previous build to go back to" {
+		t.Fatalf("second Undo = %v", err)
+	}
+}

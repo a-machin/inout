@@ -1,0 +1,94 @@
+package update
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// Install puts newBin at dest, keeping what was there as dest.old. dest is
+// never written in place: macOS kills a process whose signed binary is
+// overwritten, and Linux won't open a running binary for writing. So the new
+// binary is copied to a temp file in dest's folder and renamed over dest,
+// and the old file lives on as dest.old through a hard link.
+//
+// A dest that is a link (say to a checkout's bin/inout) is refused, since
+// replacing it would quietly stop using whatever it points at.
+func Install(newBin, dest string) error {
+	info, err := os.Lstat(dest)
+	switch {
+	case err == nil && info.Mode()&fs.ModeSymlink != 0:
+		target, _ := os.Readlink(dest)
+		return fmt.Errorf("%s is a link to %s, so it isn't replaced", dest, target)
+	case err == nil:
+		old := dest + ".old"
+		if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := os.Link(dest, old); err != nil {
+			return fmt.Errorf("couldn't keep the current build as %s: %w", old, err)
+		}
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+	default:
+		return err
+	}
+
+	tmp, err := copyBeside(newBin, dest)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// copyBeside copies src to a new executable temp file in dest's folder, so
+// a rename can put it in place.
+func copyBeside(src, dest string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(dest), "."+filepath.Base(dest)+".new-*")
+	if err != nil {
+		return "", err
+	}
+	tmp := out.Name()
+	fail := func(err error) (string, error) {
+		out.Close()
+		os.Remove(tmp)
+		return "", err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		return fail(err)
+	}
+	if err := out.Chmod(0o755); err != nil {
+		return fail(err)
+	}
+	if err := out.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return tmp, nil
+}
+
+// Undo puts dest.old back in dest's place.
+func Undo(dest string) error {
+	old := dest + ".old"
+	if _, err := os.Lstat(old); errors.Is(err, fs.ErrNotExist) {
+		return errors.New("there's no previous build to go back to")
+	}
+	return os.Rename(old, dest)
+}

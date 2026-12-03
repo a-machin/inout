@@ -1,0 +1,399 @@
+package update
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// gitEnv makes git ignore the machine's own config and gives it an author, so
+// the tests behave the same everywhere.
+func gitEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+	t.Setenv("HOME", t.TempDir())
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// fakeBuild is the remote's scripts/build. It writes bin/inout as a shell
+// script that prints the version git describes for `version` and exits with
+// resume for `hold --can-resume`.
+func fakeBuild(resume int) string {
+	return `#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+v=$(git describe --always --dirty)
+mkdir -p bin
+cat > bin/inout <<EOF
+#!/bin/sh
+case "\$1" in
+version) echo $v ;;
+hold) exit ` + string(rune('0'+resume)) + ` ;;
+*) exit 2 ;;
+esac
+EOF
+chmod +x bin/inout
+echo "built $v"
+`
+}
+
+// remote is a fake InOut repository standing in for origin.
+type remote struct {
+	t   *testing.T
+	dir string
+	n   int
+}
+
+func newRemote(t *testing.T) *remote {
+	t.Helper()
+	gitEnv(t)
+	r := &remote{t: t, dir: filepath.Join(t.TempDir(), "remote")}
+	if err := os.MkdirAll(r.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, r.dir, "init", "--quiet", "-b", "main")
+	return r
+}
+
+// release commits a change with the given build script and makes an annotated
+// tag for it, as make release does.
+func (r *remote) release(tag string, resume int) {
+	t := r.t
+	t.Helper()
+	r.n++
+	files := map[string]string{
+		"scripts/build": fakeBuild(resume),
+		".gitignore":    "bin/\n",
+		"README":        "release " + tag + "\n",
+	}
+	for name, body := range files {
+		p := filepath.Join(r.dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, r.dir, "add", "-A")
+	git(t, r.dir, "commit", "--quiet", "-m", "release "+tag)
+	git(t, r.dir, "tag", "-a", tag, "-m", tag)
+}
+
+// clone makes InOut's own clone of the remote in <stateDir>/source.
+func (r *remote) clone(stateDir string) string {
+	r.t.Helper()
+	src := filepath.Join(stateDir, "source")
+	out, err := exec.Command("git", "clone", "--quiet", r.dir, src).CombinedOutput()
+	if err != nil {
+		r.t.Fatalf("git clone: %v\n%s", err, out)
+	}
+	return src
+}
+
+func TestEligible(t *testing.T) {
+	gitEnv(t)
+	state := t.TempDir()
+	source := filepath.Join(state, "source")
+	if err := os.MkdirAll(filepath.Join(source, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	exe := filepath.Join(home, ".local", "bin", "inout")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(elsewhere, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func(v bool) { LinuxSafe = v }(LinuxSafe)
+	cases := []struct {
+		name      string
+		goos      string
+		linuxSafe bool
+		ver       string
+		source    string
+		exe       string
+		ok        bool
+		why       string
+	}{
+		{"release from the clone", "darwin", false, "v0.1.0", source, exe, true, ""},
+		{"not a release", "darwin", false, "v0.1.0-3-gabc123", source, exe, false, "not a release"},
+		{"built elsewhere", "darwin", false, "v0.1.0", "/Users/a/inout", exe, false, "/Users/a/inout"},
+		{"running elsewhere", "darwin", false, "v0.1.0", source, elsewhere, false, elsewhere},
+		{"linux off", "linux", false, "v0.1.0", source, exe, false, "Updates on Linux are off until tabs survive a new build"},
+		{"linux on", "linux", true, "v0.1.0", source, exe, true, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			LinuxSafe = c.linuxSafe
+			ok, why := Eligible(c.goos, c.ver, c.source, state, c.exe, home)
+			if ok != c.ok {
+				t.Fatalf("Eligible = %v (%q), want %v", ok, why, c.ok)
+			}
+			if !strings.Contains(why, c.why) {
+				t.Fatalf("why = %q, want it to mention %q", why, c.why)
+			}
+			if ok && why != "" {
+				t.Fatalf("why = %q for an eligible build, want empty", why)
+			}
+		})
+	}
+}
+
+func TestEligibleNoGitFolder(t *testing.T) {
+	state := t.TempDir()
+	source := filepath.Join(state, "source")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	exe := filepath.Join(home, ".local", "bin", "inout")
+	ok, why := Eligible("darwin", "v0.1.0", source, state, exe, home)
+	if ok || !strings.Contains(why, "isn't a git checkout") {
+		t.Fatalf("Eligible = %v, %q", ok, why)
+	}
+}
+
+func TestNewest(t *testing.T) {
+	if got := Newest([]string{"v0.9.0", "v0.10.0", "v1.0.0-rc1", "nightly"}); got != "v0.10.0" {
+		t.Errorf("Newest = %q, want v0.10.0", got)
+	}
+	if got := Newest(nil); got != "" {
+		t.Errorf("Newest(nil) = %q, want empty", got)
+	}
+	if !Newer("v0.10.0", "v0.9.0") {
+		t.Error("v0.10.0 should be newer than v0.9.0")
+	}
+	if Newer("v0.1.0", "v0.1.0") {
+		t.Error("v0.1.0 shouldn't be newer than itself")
+	}
+	if !Newer("v0.1.0", "e34c3b8") {
+		t.Error("a release should be newer than a non-release")
+	}
+	if Newer("e34c3b8", "v0.1.0") {
+		t.Error("a non-release shouldn't be newer than anything")
+	}
+}
+
+func TestFetchNeverPrompts(t *testing.T) {
+	r := newRemote(t)
+	r.release("v0.1.0", 0)
+	src := r.clone(t.TempDir())
+	git(t, src, "remote", "set-url", "origin", "ssh://git@127.0.0.1:1/x.git")
+
+	defer func(d time.Duration) { FetchLimit = d }(FetchLimit)
+	FetchLimit = 5 * time.Second
+	start := time.Now()
+	err := Fetch(context.Background(), src)
+	if err == nil {
+		t.Fatal("Fetch from an unreachable origin should fail")
+	}
+	if d := time.Since(start); d > 6*time.Second {
+		t.Fatalf("Fetch took %v", d)
+	}
+}
+
+// setup is a remote at v0.1.0, InOut's clone of it, and an installed v0.1.0
+// at <home>/.local/bin/inout.
+type setup struct {
+	r                    *remote
+	src, dest, statePath string
+	log                  *bytes.Buffer
+}
+
+func newSetup(t *testing.T) *setup {
+	t.Helper()
+	r := newRemote(t)
+	r.release("v0.1.0", 0)
+	state := t.TempDir()
+	s := &setup{r: r, src: r.clone(state), statePath: filepath.Join(state, "update.json"), log: &bytes.Buffer{}}
+	s.dest = filepath.Join(t.TempDir(), ".local", "bin", "inout")
+	if err := os.MkdirAll(filepath.Dir(s.dest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.dest, []byte("#!/bin/sh\necho v0.1.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (s *setup) run(force bool) (Result, error) {
+	return Run(context.Background(), Options{Dir: s.src, Dest: s.dest, Version: "v0.1.0", StatePath: s.statePath, Log: s.log, Force: force})
+}
+
+func output(t *testing.T, bin string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command(bin, args...).Output()
+	if err != nil {
+		t.Fatalf("%s %v: %v", bin, args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestRunInstallsNewerTag(t *testing.T) {
+	s := newSetup(t)
+	s.r.release("v0.2.0", 0)
+
+	res, err := s.run(false)
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, s.log)
+	}
+	if res.From != "v0.1.0" || res.To != "v0.2.0" || !res.Installed {
+		t.Fatalf("Result = %+v", res)
+	}
+	if got := output(t, s.dest, "version"); got != "v0.2.0" {
+		t.Fatalf("installed build says %q", got)
+	}
+	if got := output(t, s.dest+".old", "version"); got != "v0.1.0" {
+		t.Fatalf("inout.old says %q", got)
+	}
+	raw, err := os.ReadFile(s.statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, failed := fields["failed"]; fields["newest"] != "v0.2.0" || failed {
+		t.Fatalf("state file = %s", raw)
+	}
+	if st := LoadState(s.statePath); st.LastCheck.IsZero() {
+		t.Fatal("lastCheck wasn't recorded")
+	}
+}
+
+func TestRunUpToDate(t *testing.T) {
+	s := newSetup(t)
+	res, err := s.run(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Note != "up to date" || res.Installed {
+		t.Fatalf("Result = %+v", res)
+	}
+	if _, err := os.Stat(s.dest + ".old"); !os.IsNotExist(err) {
+		t.Fatal("nothing should have been installed")
+	}
+	if s.log.Len() != 0 {
+		t.Fatalf("nothing should have been built:\n%s", s.log)
+	}
+}
+
+func TestRunDirtyClone(t *testing.T) {
+	s := newSetup(t)
+	s.r.release("v0.2.0", 0)
+	before, _ := os.ReadFile(s.dest)
+	if err := os.WriteFile(filepath.Join(s.src, "README"), []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := s.run(false)
+	if err == nil || !strings.Contains(err.Error(), "local changes") {
+		t.Fatalf("Run error = %v, want one about local changes", err)
+	}
+	after, _ := os.ReadFile(s.dest)
+	if !bytes.Equal(before, after) {
+		t.Fatal("the installed build changed")
+	}
+	if st := LoadState(s.statePath); st.Failed != "" {
+		t.Fatalf("a dirty clone isn't the release's fault, but failed = %q", st.Failed)
+	}
+}
+
+func TestRunRemembersFailedTag(t *testing.T) {
+	s := newSetup(t)
+	s.r.release("v0.2.0", 1)
+
+	if _, err := s.run(false); err == nil {
+		t.Fatal("Run should fail when the new build can't resume a holder")
+	}
+	st := LoadState(s.statePath)
+	if st.Failed != "v0.2.0" || st.FailedErr == "" {
+		t.Fatalf("state = %+v", st)
+	}
+	if got := output(t, s.dest, "version"); got != "v0.1.0" {
+		t.Fatalf("a failed build was installed: %q", got)
+	}
+
+	s.log.Reset()
+	res, err := s.run(false)
+	if err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if res.Installed || res.Note == "" {
+		t.Fatalf("Result = %+v", res)
+	}
+	if s.log.Len() != 0 {
+		t.Fatalf("the failed tag was built again:\n%s", s.log)
+	}
+
+	if _, err := s.run(true); err == nil {
+		t.Fatal("forced Run should fail again")
+	}
+	if s.log.Len() == 0 {
+		t.Fatal("Force should build the failed tag again")
+	}
+}
+
+func TestProbe(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "inout")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = version ] && echo v0.2.0\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Probe(context.Background(), bin, "v0.2.0"); err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if err := Probe(context.Background(), bin, "v0.3.0"); err == nil {
+		t.Fatal("Probe should fail when the version doesn't match")
+	}
+}
+
+func TestStateMissingOrBroken(t *testing.T) {
+	dir := t.TempDir()
+	if st := LoadState(filepath.Join(dir, "none.json")); st != (State{}) {
+		t.Fatalf("missing = %+v", st)
+	}
+	p := filepath.Join(dir, "broken.json")
+	if err := os.WriteFile(p, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := LoadState(p); st != (State{}) {
+		t.Fatalf("broken = %+v", st)
+	}
+	want := State{LastCheck: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), Newest: "v0.2.0", Failed: "v0.2.0", FailedErr: "boom"}
+	p = filepath.Join(dir, "sub", "update.json")
+	if err := want.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadState(p); !got.LastCheck.Equal(want.LastCheck) || got.Newest != want.Newest || got.Failed != want.Failed || got.FailedErr != want.FailedErr {
+		t.Fatalf("round trip = %+v", got)
+	}
+}
