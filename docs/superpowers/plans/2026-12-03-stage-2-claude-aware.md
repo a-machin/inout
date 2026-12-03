@@ -585,6 +585,35 @@ A asked (3 December) for mouse use: dragging tabs to order them now, to group th
 
 ---
 
+### Task 21c: Reload a tab
+
+A asked (3 December): "there should be a way to reload a tab - it should require confirmation". After `make install` the server restarts on the new build, but each tab's holder keeps running the build it started with, so holder fixes never reach open tabs. Reload swaps a holder for the current build without stopping the tab's program where it can (decided as Claude's call, d545).
+
+**Files:**
+- Modify: `internal/holder/holder.go`, `internal/holder/wire.go`, `internal/holder/dial.go` (`HelloInfo.Build`), `internal/server/tabs.go`, `internal/protocol/protocol.go` (`TabInfo.Stale`), `internal/keys/keys.go`, `internal/app/palette.go`, `internal/app/tabbar.go`, `internal/app/rail.go`
+- Create: `internal/holder/reexec.go`, `internal/server/reload.go`
+- Test: `internal/holder/reexec_test.go`, `internal/server/reload_test.go`, `internal/app/reload_test.go`
+
+**Interfaces:**
+- Produces:
+  - `HelloInfo.Build string`: the holder's `version.Version`. A holder that sends none is from before this task.
+  - `TabInfo.Stale bool`: true when the tab's holder build differs from the server's. The bar draws a muted `↻` before the tab's number (rail: in place of the number when there's no room); nothing when not stale.
+  - Holder wire message `reexec`: the holder clears close-on-exec on its pty master and its listening socket, writes what it needs to carry on (pty fd, socket fd, child pid, tab id, start time, the output buffer) to a temp file whose path goes in an env var, and `syscall.Exec`s its own binary path (`os.Executable()` resolved at the time of the reload) with the holder arguments. The new image reads that file, deletes it, and serves the same socket. The child is never signalled, so the program keeps running. If exec fails, the old holder carries on and answers with the error.
+  - Server op `reload-tab {id}` and `reload-all`: tabs whose holder knows `reexec` swap in place; the server reconnects to the same socket afterwards (as a reconnect: `Gen++`, prompt lines forgotten). A holder from before this task can't swap, so its tab is restarted instead: the program is ended and started again in the same folder (a Claude tab with `claude --resume <session id>` when its session id is known, otherwise as the tab was first opened).
+  - Action `reload-tab`, label "Reload tab", prefix `L` in the key popup's "Tabs" group after `r` (`R` is the rail), and palette entries "Reload tab" and "Reload all tabs". Both always ask first with the y/n confirmation in the strip: `Reload tab 3 (it keeps running)? y/n`, or for an old holder `Restart tab 3's program? It's from an older InOut and can't reload in place. y/n`; for all tabs, `Reload 5 tabs (2 will restart their program)? y/n`. A tab that isn't stale still reloads when asked.
+- Not in scope: making the reloaded holder reach macOS services (it inherits the server's environment, same as today).
+
+- [ ] **Step 1: Write the failing tests**
+  - holder: a holder running `cat` gets `reexec`; afterwards the same pid is alive, the same socket answers `hello` with the new build, and text sent in comes back out (the pty survived); a failing exec leaves the old holder serving and returns the error.
+  - server: `reload-tab` on a holder reporting the current build still swaps; on a holder with no `Build` restarts the program (fake `claude` records `--resume <id>`); `TabInfo.Stale` follows the builds; `reload-all` reports the split.
+  - app: prefix `L` shows the confirmation and sends nothing until `y`; `n` and Esc send nothing; the palette entries do the same; the bar shows `↻` on a stale tab and not on a fresh one.
+- [ ] **Step 2: Run to fail** - `go test ./internal/holder/ ./internal/server/ ./internal/app/ -run 'Reexec|Reload|Stale'`
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run to pass** - `go test -race ./internal/holder/ ./internal/server/ ./internal/app/`
+- [ ] **Step 5: Commit** - `git commit -m "Reload a tab onto the current build, asking first"`
+
+---
+
 ### Task 22: The floatterm hands over inside InOut tabs (in `~/.config/nvim`)
 
 A separate repo (AaronMachin/nvim-config), committed and pushed there on its own. Read `~/.config/nvim/CLAUDE.md` first and follow it; tests run with `make test` and must not touch live state.
