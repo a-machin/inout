@@ -39,18 +39,7 @@ func invisible(r rune) bool {
 // OneLineLength characters (as the terminal counts them), the last "…" when
 // it was cut (a space the cut lands after goes, so it is one fewer then).
 func OneLine(text string) string {
-	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
-	text = newlineRun.ReplaceAllString(lineBreaks.Replace(text), " ")
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t' || r == '\r':
-			return ' '
-		case r < 0x20 || (r >= 0x7f && r < 0xa0) || invisible(r):
-			return -1
-		}
-		return r
-	}, text)
-	text = strings.TrimSpace(text)
+	text = OneLineWhole(text)
 	rest, n := text, 0
 	for rest != "" {
 		c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
@@ -63,4 +52,21 @@ func OneLine(text string) string {
 		n++
 	}
 	return text
+}
+
+// OneLineWhole is OneLine without the cut: the whole text made safe to
+// show, for a box that wraps it across as many rows as it needs.
+func OneLineWhole(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+	text = newlineRun.ReplaceAllString(lineBreaks.Replace(text), " ")
+	text = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\r':
+			return ' '
+		case r < 0x20 || (r >= 0x7f && r < 0xa0) || invisible(r):
+			return -1
+		}
+		return r
+	}, text)
+	return strings.TrimSpace(text)
 }

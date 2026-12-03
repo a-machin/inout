@@ -58,6 +58,11 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(box()).X(m.w-pw).Z(1))
 	}
+	if box, x, y := m.tabPopup(); box != "" {
+		// Beside the highlighted tab in tab bar mode; nothing is dimmed, and
+		// the bar's keys work as ever.
+		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+	}
 	if t := m.shownToast(); t != nil {
 		// Over the tab; nothing is dimmed, and keys still go to the tab.
 		if box, x, y := m.toastBox(t); box != "" {
