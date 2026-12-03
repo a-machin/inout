@@ -23,25 +23,30 @@ func Install(newBin, dest string) error {
 	case err == nil && info.Mode()&fs.ModeSymlink != 0:
 		target, _ := os.Readlink(dest)
 		return fmt.Errorf("%s is a link to %s, so it isn't replaced", dest, target)
-	case err == nil:
-		old := dest + ".old"
-		if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if err := os.Link(dest, old); err != nil {
-			return fmt.Errorf("couldn't keep the current build as %s: %w", old, err)
-		}
 	case errors.Is(err, fs.ErrNotExist):
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
-	default:
+	case err != nil:
 		return err
 	}
 
+	// The copy comes first, so a copy that fails leaves the previous
+	// dest.old where it was and Undo still has something to go back to.
 	tmp, err := copyBeside(newBin, dest)
 	if err != nil {
 		return err
+	}
+	if info != nil {
+		old := dest + ".old"
+		if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			os.Remove(tmp)
+			return err
+		}
+		if err := os.Link(dest, old); err != nil {
+			os.Remove(tmp)
+			return fmt.Errorf("couldn't keep the current build as %s: %w", old, err)
+		}
 	}
 	if err := os.Rename(tmp, dest); err != nil {
 		os.Remove(tmp)
@@ -85,10 +90,25 @@ func copyBeside(src, dest string) (string, error) {
 }
 
 // Undo puts dest.old back in dest's place.
+//
+// A dest.old that is the same file as dest (an Install that failed after
+// the hard link was made) isn't a previous build: renaming it over dest
+// would do nothing, so it's removed instead.
 func Undo(dest string) error {
+	none := errors.New("there's no previous build to go back to")
 	old := dest + ".old"
-	if _, err := os.Lstat(old); errors.Is(err, fs.ErrNotExist) {
-		return errors.New("there's no previous build to go back to")
+	oldInfo, err := os.Lstat(old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return none
+	}
+	if err != nil {
+		return err
+	}
+	if destInfo, err := os.Lstat(dest); err == nil && os.SameFile(oldInfo, destInfo) {
+		if err := os.Remove(old); err != nil {
+			return err
+		}
+		return none
 	}
 	return os.Rename(old, dest)
 }

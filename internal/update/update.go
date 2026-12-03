@@ -175,10 +175,11 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		err = Probe(ctx, bin, newest)
 	}
 	if err != nil {
-		// A clone with local changes isn't the release's fault, so that
+		// A clone with local changes, or an update cancelled part-way (say
+		// the server shutting down), isn't the release's fault, so that
 		// release is still tried next time.
 		var bad *badBuild
-		if errors.As(err, &bad) {
+		if errors.As(err, &bad) && ctx.Err() == nil {
 			st.Failed, st.FailedErr = newest, err.Error()
 		}
 		return save(err)

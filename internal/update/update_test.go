@@ -78,11 +78,17 @@ func newRemote(t *testing.T) *remote {
 // release commits a change with the given build script and makes an annotated
 // tag for it, as make release does.
 func (r *remote) release(tag string, resume int) {
+	r.t.Helper()
+	r.releaseWith(tag, fakeBuild(resume))
+}
+
+// releaseWith is release with a scripts/build of the test's own.
+func (r *remote) releaseWith(tag, build string) {
 	t := r.t
 	t.Helper()
 	r.n++
 	files := map[string]string{
-		"scripts/build": fakeBuild(resume),
+		"scripts/build": build,
 		".gitignore":    "bin/\n",
 		"README":        "release " + tag + "\n",
 	}
@@ -395,5 +401,59 @@ func TestStateMissingOrBroken(t *testing.T) {
 	}
 	if got := LoadState(p); !got.LastCheck.Equal(want.LastCheck) || got.Newest != want.Newest || got.Failed != want.Failed || got.FailedErr != want.FailedErr {
 		t.Fatalf("round trip = %+v", got)
+	}
+}
+
+func TestFetchTurnsOffPasswordHelpers(t *testing.T) {
+	t.Setenv("GIT_ASKPASS", "/somewhere/askpass")
+	t.Setenv("SSH_ASKPASS", "/somewhere/ssh-askpass")
+	want := map[string]string{
+		"GIT_TERMINAL_PROMPT": "0",
+		"GIT_SSH_COMMAND":     "ssh -o BatchMode=yes",
+		"GIT_ASKPASS":         "",
+		"SSH_ASKPASS":         "",
+	}
+	got := map[string]string{}
+	// The last of each name wins, as it does for exec.
+	for _, kv := range fetchEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		got[k] = v
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Errorf("%s = %q (set %v), want %q", k, g, ok, v)
+		}
+	}
+}
+
+// cancelOnWrite cancels the update as soon as the build prints anything,
+// as if the server were shutting down mid-build.
+type cancelOnWrite struct {
+	cancel context.CancelFunc
+	buf    bytes.Buffer
+}
+
+func (c *cancelOnWrite) Write(p []byte) (int, error) {
+	c.cancel()
+	return c.buf.Write(p)
+}
+
+func TestRunCancelledDoesNotRememberFailure(t *testing.T) {
+	s := newSetup(t)
+	s.r.releaseWith("v0.2.0", "#!/bin/sh\necho building\nsleep 30\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &cancelOnWrite{cancel: cancel}
+
+	start := time.Now()
+	_, err := Run(ctx, Options{Dir: s.src, Dest: s.dest, Version: "v0.1.0", StatePath: s.statePath, Log: w})
+	if err == nil {
+		t.Fatal("a cancelled Run should return an error")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("Run took %v after being cancelled", d)
+	}
+	if st := LoadState(s.statePath); st.Failed != "" || st.FailedErr != "" {
+		t.Fatalf("a cancelled update isn't the release's fault, but state = %+v", st)
 	}
 }

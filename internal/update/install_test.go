@@ -135,3 +135,42 @@ func TestUndo(t *testing.T) {
 		t.Fatalf("second Undo = %v", err)
 	}
 }
+
+func TestInstallFailedCopyKeepsOld(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "inout")
+	writeBin(t, dest, "current")
+	writeBin(t, dest+".old", "previous")
+
+	if err := Install(filepath.Join(t.TempDir(), "missing"), dest); err == nil {
+		t.Fatal("Install of a missing file should fail")
+	}
+	if read(t, dest) != "current" || read(t, dest+".old") != "previous" {
+		t.Fatalf("dest = %q, dest.old = %q", read(t, dest), read(t, dest+".old"))
+	}
+	if err := Undo(dest); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, dest) != "previous" {
+		t.Fatal("Undo didn't go back to the previous build")
+	}
+}
+
+func TestUndoWhenOldIsTheSameFile(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "inout")
+	writeBin(t, dest, "current")
+	if err := os.Link(dest, dest+".old"); err != nil {
+		t.Fatal(err)
+	}
+	err := Undo(dest)
+	if err == nil || err.Error() != "there's no previous build to go back to" {
+		t.Fatalf("Undo = %v", err)
+	}
+	if _, err := os.Lstat(dest + ".old"); !os.IsNotExist(err) {
+		t.Fatal("the .old that is the current build should be removed")
+	}
+	if read(t, dest) != "current" {
+		t.Fatal("dest changed")
+	}
+}
