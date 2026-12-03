@@ -1,0 +1,415 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// hostRig is a host over a registry of fake plugins in a temp state folder,
+// recording what it says and logs.
+type hostRig struct {
+	t    *testing.T
+	host *Host
+	reg  Registry
+	msgs map[string]string // plugin id -> the file its fake logs messages to
+
+	mu      sync.Mutex
+	said    []string
+	logged  []string
+	changed int
+}
+
+func newHostRig(t *testing.T, methods map[string]Method) *hostRig {
+	t.Helper()
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
+	setVar(t, &Backoff, []time.Duration{20 * time.Millisecond, 40 * time.Millisecond})
+	setVar(t, &ShutdownWait, 200*time.Millisecond)
+	r := &hostRig{t: t, msgs: map[string]string{}}
+	st, err := settings.Load(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Plugins["fake"] = json.RawMessage(`{"colour":"blue"}`)
+	r.host = NewHost(Options{
+		Version:  "0.6.0-test",
+		Settings: st,
+		Reserved: ReservedFor(st),
+		Methods:  methods,
+		Theme:    map[string]string{"accent": "#a98bff"},
+		Logf: func(format string, args ...any) {
+			r.mu.Lock()
+			r.logged = append(r.logged, fmt.Sprintf(format, args...))
+			r.mu.Unlock()
+		},
+		Changed: func() {
+			r.mu.Lock()
+			r.changed++
+			r.mu.Unlock()
+		},
+		Say: func(text string) {
+			r.mu.Lock()
+			r.said = append(r.said, text)
+			r.mu.Unlock()
+		},
+	})
+	t.Cleanup(r.host.Stop)
+	return r
+}
+
+// install writes a fake plugin's manifest into its folder and records it in
+// the registry, granted what it declares.
+func (r *hostRig) install(id string, perms, activation []string, script map[string]any, version string) {
+	r.t.Helper()
+	dir := paths.PluginDir(id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	body, err := json.Marshal(script)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	msgs := filepath.Join(filepath.Dir(dir), id+"-messages.log")
+	r.msgs[id] = msgs
+	quote := func(list []string) string {
+		var q []string
+		for _, s := range list {
+			q = append(q, fmt.Sprintf("%q", s))
+		}
+		return "[" + strings.Join(q, ", ") + "]"
+	}
+	manifest := fmt.Sprintf(`schema = 1
+id = %q
+name = %q
+version = %q
+api = 1
+activation = %s
+permissions = %s
+
+[run]
+command = [%q]
+
+[run.env]
+FAKEPLUGIN = '%s'
+FAKEPLUGIN_LOG = %q
+`, id, strings.ToUpper(id[:1])+id[1:], version, quote(activation), quote(perms), fakeBin, body, msgs)
+	if err := os.WriteFile(filepath.Join(dir, ManifestFile), []byte(manifest), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	r.reg.Put(id, Installed{Source: dir, Granted: slices.Clone(perms), Enabled: true})
+}
+
+// messages is what plugin id's fake has received so far.
+func (r *hostRig) messages(id string) []map[string]any {
+	data, err := os.ReadFile(r.msgs[id])
+	if err != nil {
+		return nil
+	}
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (r *hostRig) methods(id string) []string {
+	var out []string
+	for _, m := range r.messages(id) {
+		if s, ok := m["method"].(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (r *hostRig) pluginLog(id string) string {
+	data, _ := os.ReadFile(paths.PluginLog(id))
+	return string(data)
+}
+
+func (r *hostRig) saidLines() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.said)
+}
+
+func (r *hostRig) loggedLines() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.Join(r.logged, "\n")
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (r *hostRig) waitState(id, want string) {
+	r.t.Helper()
+	waitFor(r.t, id+" "+want, func() bool {
+		st, _ := r.host.State(id)
+		return st == want
+	})
+}
+
+func TestStartupActivation(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.install("lazy", nil, nil, map[string]any{}, "0.1.0")
+	r.host.Load(r.reg)
+
+	r.waitState("fake", "running")
+	if st, _ := r.host.State("lazy"); st != "idle" {
+		t.Errorf("lazy is %s, want idle", st)
+	}
+	if got := r.methods("lazy"); len(got) != 0 {
+		t.Errorf("lazy was started: %v", got)
+	}
+
+	init := r.messages("fake")[0]
+	want := map[string]any{
+		"api": 1.0, "apiCompatible": 1.0, "inout": "0.6.0-test", "plugin": "fake",
+		"granted": []any{"tabs.read"}, "pluginDir": paths.PluginDir("fake"),
+		"dataDir": paths.PluginData("fake"), "settings": map[string]any{"colour": "blue"},
+		"theme": map[string]any{"accent": "#a98bff"},
+	}
+	if !reflect.DeepEqual(init["params"], want) {
+		t.Errorf("initialize params\n got %v\nwant %v", init["params"], want)
+	}
+	if !strings.Contains(r.pluginLog("fake"), "inout: started") {
+		t.Errorf("plugin log has no started line:\n%s", r.pluginLog("fake"))
+	}
+	if r.host.Catalogue().Find("lazy") == nil {
+		t.Error("lazy isn't in the catalogue")
+	}
+}
+
+func TestEventActivation(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("stopper", []string{"claude.events"}, []string{"event:claude/stop"},
+		map[string]any{"subscribe": []string{"claude/stop"}}, "0.1.0")
+	r.install("deaf", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"claude/stop", "tab/closed", "popup/answered"}}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("deaf", "running")
+	if st, _ := r.host.State("stopper"); st != "idle" {
+		t.Fatalf("stopper is %s before its event, want idle", st)
+	}
+
+	r.host.Event("claude/stop", map[string]any{"tab": "t1"})
+	r.host.Event("tab/closed", map[string]any{"id": "t2"})
+
+	waitFor(t, "stopper to get claude/stop", func() bool {
+		return slices.Equal(r.methods("stopper"), []string{"initialize", "claude/stop"})
+	})
+	if p := r.messages("stopper")[1]["params"]; !reflect.DeepEqual(p, map[string]any{"tab": "t1"}) {
+		t.Errorf("claude/stop params %v", p)
+	}
+	waitFor(t, "deaf to get tab/closed", func() bool {
+		return slices.Contains(r.methods("deaf"), "tab/closed")
+	})
+	if got := r.methods("deaf"); !slices.Equal(got, []string{"initialize", "tab/closed"}) {
+		t.Errorf("deaf received %v", got)
+	}
+	log := r.pluginLog("deaf")
+	for _, want := range []string{"left out claude/stop: needs claude.events", "left out popup/answered: no such event"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("deaf's log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+func TestQueuedWhileStarting(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, nil, map[string]any{"initDelayMs": 200}, "0.1.0")
+	r.host.Load(r.reg)
+	for n := 1; n <= 3; n++ {
+		if err := r.host.Send("fake", "command/run", map[string]any{"command": "fake.go", "n": n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, _ := r.host.State("fake"); st != "starting" {
+		t.Errorf("state %s while initialize waits, want starting", st)
+	}
+	waitFor(t, "three command/run", func() bool { return len(r.messages("fake")) == 4 })
+	got := r.messages("fake")
+	if got[0]["method"] != "initialize" {
+		t.Fatalf("first message %v", got[0])
+	}
+	for i, m := range got[1:] {
+		p, _ := m["params"].(map[string]any)
+		if m["method"] != "command/run" || p["n"] != float64(i+1) {
+			t.Errorf("message %d: %v", i+1, m)
+		}
+	}
+}
+
+func TestPermissionRefused(t *testing.T) {
+	var mu sync.Mutex
+	var callers []Caller
+	methods := map[string]Method{
+		"tabs/list": func(c Caller, params json.RawMessage) (any, error) {
+			mu.Lock()
+			callers = append(callers, c)
+			mu.Unlock()
+			return []string{"t1"}, nil
+		},
+		"panel/show": func(c Caller, params json.RawMessage) (any, error) { return nil, nil },
+	}
+	r := newHostRig(t, methods)
+	r.install("fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{
+		"afterInit": []map[string]any{
+			{"method": "tab/read", "params": map[string]any{"tab": "t1"}},
+			{"method": "tab/explode", "params": map[string]any{}},
+			{"method": "tabs/list"},
+			{"method": "panel/show", "params": map[string]any{"panel": "other.pane"}},
+			{"method": "log", "params": map[string]any{"level": "warn", "text": "hello\nthere"}},
+		},
+	}, "0.1.0")
+	r.host.Load(r.reg)
+
+	answers := map[float64]map[string]any{}
+	waitFor(t, "five answers", func() bool {
+		for _, m := range r.messages("fake") {
+			if id, ok := m["id"].(float64); ok && m["method"] == nil {
+				answers[id] = m
+			}
+		}
+		return len(answers) == 5
+	})
+	code := func(id float64) (float64, string) {
+		e, _ := answers[id]["error"].(map[string]any)
+		c, _ := e["code"].(float64)
+		msg, _ := e["message"].(string)
+		return c, msg
+	}
+	if c, msg := code(1); c != CodeNotPermitted || msg != "tab/read needs the tabs.read-screen permission" {
+		t.Errorf("tab/read answered %v %q", c, msg)
+	}
+	if c, _ := code(2); c != CodeNoMethod {
+		t.Errorf("unknown method answered %v", c)
+	}
+	if res := answers[3]["result"]; !reflect.DeepEqual(res, []any{"t1"}) {
+		t.Errorf("tabs/list answered %v", answers[3])
+	}
+	if c, msg := code(4); c != CodeNoSuchThing || !strings.Contains(msg, "other.pane") {
+		t.Errorf("someone else's panel answered %v %q", c, msg)
+	}
+	if _, ok := answers[5]["result"]; !ok {
+		t.Errorf("log answered %v", answers[5])
+	}
+	if log := r.pluginLog("fake"); !strings.Contains(log, "warn: hello there") {
+		t.Errorf("plugin log lacks its log line:\n%s", log)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []Caller{{Plugin: "fake", Granted: []string{"tabs.read"}}}; !reflect.DeepEqual(callers, want) {
+		t.Errorf("callers %+v, want %+v", callers, want)
+	}
+}
+
+func TestCrashRestartsThenStops(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("fake", "stopped")
+
+	if n := strings.Count(strings.Join(r.methods("fake"), " "), "initialize"); n != 3 {
+		t.Errorf("started %d times, want 3", n)
+	}
+	line := "Fake stopped after 3 crashes: inout plugin doctor fake"
+	time.Sleep(50 * time.Millisecond)
+	if said := r.saidLines(); !slices.Equal(said, []string{line}) {
+		t.Errorf("said %q, want once %q", said, line)
+	}
+	if err := r.host.Send("fake", "command/run", map[string]any{}); err == nil || err.Error() != line {
+		t.Errorf("Send to a stopped plugin: %v", err)
+	}
+	if _, err := r.host.Request(context.Background(), "fake", "mcp/call", nil); err == nil || err.Error() != line {
+		t.Errorf("Request to a stopped plugin: %v", err)
+	}
+	_, why := r.host.State("fake")
+	if !strings.Contains(why, "status 3") {
+		t.Errorf("why %q", why)
+	}
+	if logged := r.loggedLines(); !strings.Contains(logged, "status 3") {
+		t.Errorf("server log lacks the reason:\n%s", logged)
+	}
+	if log := r.pluginLog("fake"); !strings.Contains(log, "inout: stopped after 3 crashes") {
+		t.Errorf("plugin log lacks the stop:\n%s", log)
+	}
+}
+
+func TestReloadRestartsChanged(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("same", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.install("changes", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("same", "running")
+	r.waitState("changes", "running")
+
+	r.install("changes", nil, []string{"startup"}, map[string]any{}, "0.2.0")
+	r.host.Reload(r.reg)
+	waitFor(t, "changes to start again", func() bool {
+		return slices.Equal(r.methods("changes"), []string{"initialize", "shutdown", "initialize"})
+	})
+	r.waitState("changes", "running")
+	if got := r.methods("same"); !slices.Equal(got, []string{"initialize"}) {
+		t.Errorf("same received %v", got)
+	}
+	if v := r.host.Catalogue().Find("changes").Manifest.Version; v != "0.2.0" {
+		t.Errorf("catalogue has version %s", v)
+	}
+
+	r.reg.Remove("same")
+	r.host.Reload(r.reg)
+	waitFor(t, "same to be stopped", func() bool {
+		return slices.Contains(r.methods("same"), "shutdown")
+	})
+	if st, _ := r.host.State("same"); st != "" {
+		t.Errorf("removed plugin's state %q", st)
+	}
+}
+
+func TestRequestStartsAndTimesOut(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, nil, map[string]any{"answerDelayMs": 300}, "0.1.0")
+	r.host.Load(r.reg)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	res, err := r.host.Request(ctx, "fake", "mcp/call", map[string]any{"tool": "fake_x"})
+	if err != nil || !strings.Contains(string(res), `"ok"`) {
+		t.Fatalf("Request: %s %v", res, err)
+	}
+
+	ctx, cancel = context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err = r.host.Request(ctx, "fake", "mcp/call", nil)
+	var e *Error
+	if !errors.As(err, &e) || e.Code != CodeTimedOut || e.Message != "Fake didn't answer in time" {
+		t.Errorf("slow answer: %v", err)
+	}
+}
