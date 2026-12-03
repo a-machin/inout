@@ -151,7 +151,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound {
+	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup {
 		return nil
 	}
 	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
@@ -185,6 +185,11 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		bx, by := m.centred(box)
 		if j := y - by - 1; j >= 0 && j < len(m.found.items) && x > bx && x < bx+lipgloss.Width(box)-1 {
 			m.askOffer(m.found.tab, m.found.items[j])
+		}
+		return nil, true
+	case modePluginPopup:
+		if j := m.popupChoiceAt(x, y); j >= 0 {
+			return m.pluginPopupKey(m.pluginPop.choices[j].Key), true
 		}
 		return nil, true
 	case modeHelp:

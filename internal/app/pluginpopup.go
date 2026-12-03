@@ -1,0 +1,185 @@
+package app
+
+// This file is a plugin's popup: a centred box over the dimmed screen, with a
+// title, a body and a row per choice, shown while the window is on the popup's
+// tab. The box itself (choiceBox) takes any title, body and choices, so
+// InOut's own y/n questions can use it too.
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// popupBodyWidth is the widest a popup's body is wrapped to.
+const popupBodyWidth = 56
+
+// pluginPopup is a plugin's popup as it shows.
+type pluginPopup struct {
+	tab, id, title, body string
+	choices              []protocol.Choice
+	sel                  int       // the highlighted row
+	shown                time.Time // when it showed, for the dead time on its keys
+}
+
+// popupArrived takes a plugin's popup message: open adds it to those waiting
+// (the same id once only) and closed takes it away, whether showing or waiting.
+func (m *Model) popupArrived(msg protocol.Message) {
+	if !msg.Open {
+		m.dropPopup(msg.ID)
+		if m.pluginPop != nil && m.pluginPop.id == msg.ID {
+			m.closePluginPopup()
+		}
+		return
+	}
+	if m.pluginPop != nil && m.pluginPop.id == msg.ID {
+		return
+	}
+	for _, p := range m.pluginPops {
+		if p.ID == msg.ID {
+			return
+		}
+	}
+	m.pluginPops = append(m.pluginPops, msg)
+}
+
+// dropPopup takes popup id out of those waiting.
+func (m *Model) dropPopup(id string) {
+	m.pluginPops = slices.DeleteFunc(m.pluginPops, func(p protocol.Message) bool { return p.ID == id })
+}
+
+// syncPluginPopup shows the next popup for the focused tab when nothing else
+// is up, after every update. A popup showing goes back to waiting when the
+// window is moved off its tab, and shows again when it comes back.
+func (m *Model) syncPluginPopup() {
+	if m.mode == modePluginPopup && m.pluginPop.tab != m.focused {
+		p := m.pluginPop
+		m.pluginPops = append([]protocol.Message{{Type: protocol.TypePopup, Tab: p.tab, ID: p.id,
+			Name: p.title, Text: p.body, Choices: p.choices, Open: true}}, m.pluginPops...)
+		m.closePluginPopup()
+	}
+	if m.mode != modeTab || m.link != linkUp {
+		return
+	}
+	i := slices.IndexFunc(m.pluginPops, func(p protocol.Message) bool { return p.Tab == m.focused })
+	if i < 0 {
+		return
+	}
+	p := m.pluginPops[i]
+	m.pluginPops = slices.Delete(m.pluginPops, i, i+1)
+	m.mode = modePluginPopup
+	m.pluginPop = &pluginPopup{tab: p.Tab, id: p.ID, title: cleanLine(p.Name), body: cleanBody(p.Text),
+		choices: p.Choices, shown: m.now()}
+	m.startEaseIn()
+}
+
+// closePluginPopup takes the popup down.
+func (m *Model) closePluginPopup() {
+	m.pluginPop = nil
+	m.mode = modeTab
+}
+
+// cleanBody is a popup's body with no escape codes or control characters,
+// its line breaks kept.
+func cleanBody(s string) string {
+	lines := strings.Split(strings.ReplaceAll(ansi.Strip(s), "\r\n", "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = cleanLine(l)
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// pluginPopupKey is a key while a plugin's popup shows: dead for offerArm,
+// then a choice's key or Enter on the highlighted row answers, and Esc
+// answers "".
+func (m *Model) pluginPopupKey(k string) tea.Cmd {
+	p := m.pluginPop
+	if m.now().Sub(p.shown) < offerArm {
+		return nil
+	}
+	switch k {
+	case "esc":
+		m.answerPopup("")
+	case "enter":
+		if p.sel < len(p.choices) {
+			m.answerPopup(p.choices[p.sel].Key)
+		}
+	case "up", "k":
+		p.sel = max(p.sel-1, 0)
+	case "down", "j":
+		p.sel = min(p.sel+1, max(len(p.choices)-1, 0))
+	default:
+		if i := slices.IndexFunc(p.choices, func(c protocol.Choice) bool { return c.Key == k }); i >= 0 {
+			m.answerPopup(p.choices[i].Key)
+		}
+	}
+	return nil
+}
+
+// answerPopup sends the answer and takes the popup down.
+func (m *Model) answerPopup(choice string) {
+	p := m.pluginPop
+	m.send(protocol.Message{Type: protocol.TypePopupAnswer, Tab: p.tab, ID: p.id, Choice: choice})
+	m.closePluginPopup()
+}
+
+// pluginPopupBox draws the showing popup.
+func (m *Model) pluginPopupBox() string {
+	p := m.pluginPop
+	return m.choiceBox(p.title, p.body, p.choices, p.sel)
+}
+
+// choiceBox is a box with title on its top edge, body wrapped below it and
+// a row per choice (`y  Yes`), the one at sel highlighted, no wider than the
+// tab area. It knows nothing of plugins.
+func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int) string {
+	t := m.theme
+	base := lipgloss.NewStyle().Background(t.Raised)
+	text, keyStyle := base.Foreground(t.Text), base.Foreground(t.Accent).Bold(true)
+	tabW, _ := m.tabArea()
+	limit := max(tabW-4, 1)
+	wrap := min(popupBodyWidth, limit)
+	var rows []string
+	if body != "" {
+		for _, l := range strings.Split(ansi.Wrap(body, wrap, ""), "\n") {
+			rows = append(rows, text.Render(l))
+		}
+		rows = append(rows, "")
+	}
+	first := len(rows)
+	for _, c := range choices {
+		rows = append(rows, keyStyle.Render(cleanLine(c.Key))+base.Render("  ")+text.Render(cleanLine(c.Label)))
+	}
+	inner := ansi.StringWidth(" " + title + " ")
+	for _, r := range rows {
+		inner = max(inner, ansi.StringWidth(r))
+	}
+	inner = min(inner, limit)
+	hi := lipgloss.NewStyle().Background(t.Selected)
+	for i, c := range choices {
+		if i != sel {
+			continue
+		}
+		row := hi.Foreground(t.Accent).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(cleanLine(c.Label))
+		rows[first+i] = fitStyled(row, inner, hi)
+	}
+	return m.raisedBox(" "+title+" ", "", rows)
+}
+
+// popupChoiceAt is the choice a click on row y of the window picks, or -1.
+func (m *Model) popupChoiceAt(x, y int) int {
+	p := m.pluginPop
+	box := m.pluginPopupBox()
+	bx, by := m.centred(box)
+	first := by + 1 + (strings.Count(box, "\n") - 1 - len(p.choices))
+	if j := y - first; j >= 0 && j < len(p.choices) && x > bx && x < bx+lipgloss.Width(box)-1 {
+		return j
+	}
+	return -1
+}

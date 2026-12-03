@@ -113,7 +113,7 @@ func (m *Model) cursor() *tea.Cursor {
 		}
 		return nil
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup {
 		return nil
 	}
 	if m.panelKeys() {
@@ -163,6 +163,11 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeFound:
 		box := m.foundBox()
+		x, y := m.centred(box)
+		box, x, y = m.easeIn(box, x, y, easeCentre)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
+	case modePluginPopup:
+		box := m.pluginPopupBox()
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true

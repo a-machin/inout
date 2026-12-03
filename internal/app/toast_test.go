@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -51,54 +52,38 @@ func change(h *harness, tabs []protocol.TabInfo, id string, f func(*protocol.Tab
 	return tabs
 }
 
-// toastShows reports whether a toast is drawn: "go there" above the strip.
+// toastShows reports whether a toast is drawn: its title is in the view,
+// in the first rows of the tab area.
 func toastShows(h *harness) bool {
-	lines := strings.Split(h.plain(), "\n")
-	return strings.Contains(strings.Join(lines[:len(lines)-1], "\n"), "go there")
+	t := h.m.shownToast()
+	if t == nil {
+		return false
+	}
+	box, x, y := h.m.toastBox(t)
+	if box == "" {
+		return false
+	}
+	first := ansi.Strip(strings.Split(box, "\n")[0])
+	row := strings.Split(h.plain(), "\n")[y]
+	return strings.Contains(ansi.Cut(row, x, x+ansi.StringWidth(first)), strings.TrimSpace(first))
 }
 
 // cellAt is the text in column x of a plain row.
 func cellAt(row string, x int) string { return ansi.Cut(row, x, x+1) }
 
-// toastRows are the toast's rows, cut to its box, and where its top left is.
+// toastRows are the toast's rows as drawn, trailing space cut, and where its
+// top left is.
 func toastRows(t *testing.T, h *harness) (x, y int, rows []string) {
 	t.Helper()
-	lines := strings.Split(h.plain(), "\n")
-	for gy, l := range lines {
-		i := strings.Index(l, "go there")
-		if i < 0 || gy+1 >= len(lines) {
-			continue
-		}
-		gx := ansi.StringWidth(l[:i])
-		bottom := lines[gy+1]
-		x = -1
-		for c := gx; c >= 0; c-- {
-			if cellAt(bottom, c) == "╰" {
-				x = c
-				break
-			}
-		}
-		if x < 0 {
-			continue // the strip
-		}
-		right := -1
-		for c := gx; c < h.m.w; c++ {
-			if cellAt(bottom, c) == "╯" {
-				right = c
-				break
-			}
-		}
-		top := gy
-		for top > 0 && cellAt(lines[top], x) != "╭" {
-			top--
-		}
-		for _, r := range lines[top : gy+2] {
-			rows = append(rows, ansi.Cut(r, x, right+1))
-		}
-		return x, top, rows
+	if !toastShows(h) {
+		t.Fatalf("no toast in\n%s", h.plain())
 	}
-	t.Fatalf("no toast in\n%s", h.plain())
-	return 0, 0, nil
+	box, x, y := h.m.toastBox(h.m.shownToast())
+	lines := strings.Split(h.plain(), "\n")
+	for i := range strings.Split(box, "\n") {
+		rows = append(rows, strings.TrimRight(ansi.Cut(lines[y+i], x, x+lipgloss.Width(box)), " "))
+	}
+	return x, y, rows
 }
 
 func TestFirstConnectionOpensOnWhatNeedsYou(t *testing.T) {
@@ -157,35 +142,34 @@ func TestDoneOnAnotherTabShowsAToastForFourSeconds(t *testing.T) {
 	h, now := toastHarness(t)
 	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
 	x, y, rows := toastRows(t, h)
-	if len(rows) != 5 {
+	if len(rows) != 2 {
 		t.Fatalf("toast rows %q", rows)
 	}
-	text := func(r string) string { return strings.TrimSpace(strings.Trim(r, "│")) }
-	if got := text(rows[1]); got != "✓ 🦊 ring buffer" {
-		t.Errorf("first row %q", got)
+	if want := edgeGlyph + "🦊 ring buffer  done"; rows[0] != want {
+		t.Errorf("first row %q, want %q", rows[0], want)
 	}
-	if got := text(rows[2]); got != "finished" {
-		t.Errorf("second row %q", got)
+	if want := edgeGlyph + "Claude has finished"; rows[1] != want {
+		t.Errorf("second row %q, want %q", rows[1], want)
 	}
-	if got := text(rows[3]); got != "ctrl+shift+g go there" {
-		t.Errorf("third row %q", got)
+	if strings.Contains(strings.Join(rows, ""), "go there") {
+		t.Errorf("the toast still has a key hint: %q", rows)
 	}
 	ox, oy := h.m.tabOrigin()
 	tabW, _ := h.m.tabArea()
-	width := ansi.StringWidth(rows[0])
-	if y != oy+1 || x+width != ox+tabW-1 {
-		t.Errorf("toast at %d,%d, %d wide: want its top right one cell in from the tab area's (%d,%d)", x, y, width, ox+tabW, oy)
+	box, _, _ := h.m.toastBox(h.m.shownToast())
+	width := lipgloss.Width(box)
+	if y != oy || x != ox+(tabW-width)/2 {
+		t.Errorf("toast at %d,%d, %d wide: want the top centre of the tab area (%d,%d wide %d)", x, y, width, ox, oy, tabW)
 	}
-	if width > 36 {
-		t.Errorf("toast %d wide, more than 36", width)
+	if width > toastWidth || width > tabW-toastMargin {
+		t.Errorf("toast %d wide", width)
 	}
 	th := theme.Default()
 	buf := screenOfView(h)
-	wantCell(t, buf, "the toast's border", x, y, th.Done, nil)
-	sx, sy := at(t, h, "✓ 🦊")
-	wantCell(t, buf, "the toast's symbol", sx, sy, th.Done, nil)
-	kx, ky := at(t, h, "ctrl+shift+g go")
-	wantCell(t, buf, "the toast's key", kx, ky, th.Accent, nil)
+	wantCell(t, buf, "the toast's edge", x, y, th.Accent, th.Raised)
+	wantCell(t, buf, "the toast's edge, second row", x, y+1, th.Accent, th.Raised)
+	wantCell(t, buf, "the toast's title", x+1, y, th.Accent, th.Raised)
+	wantCell(t, buf, "the toast's message", x+1, y+1, th.Text, th.Raised)
 
 	// Keys still go to the tab.
 	h.srv.take()
@@ -210,17 +194,18 @@ func TestToastSaysWhatHappened(t *testing.T) {
 	h, _ := toastHarness(t)
 	tabs := change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State, tab.NeedsYou = "needs_you", "which region?" })
 	_, _, rows := toastRows(t, h)
-	if !strings.Contains(rows[1], "● 🦊 ring buffer") || !strings.Contains(rows[2], "needs you") {
+	if rows[0] != edgeGlyph+"🦊 ring buffer  needs you" || rows[1] != edgeGlyph+"which region?" {
 		t.Fatalf("needs you toast %q", rows)
 	}
+	// A flagged tab's toast is titled with the tab's name, not "Claude found".
 	change(h, tabs, "b", func(tab *protocol.TabInfo) { tab.Look = "check\nthe diff" })
 	_, _, rows = toastRows(t, h)
-	if !strings.Contains(rows[1], "✦ 🦊 ring buffer") || !strings.Contains(rows[2], "check the diff") {
+	if rows[0] != edgeGlyph+"🦊 ring buffer  needs you" || rows[1] != edgeGlyph+"check the diff" {
 		t.Fatalf("flagged toast %q", rows)
 	}
-	buf := screenOfView(h)
-	x, y := at(t, h, "✦ 🦊")
-	wantCell(t, buf, "the flagged symbol", x, y, theme.Default().Look, nil)
+	if strings.Contains(h.plain(), "Claude found") {
+		t.Fatal("the old title is still there")
+	}
 }
 
 func TestGoToNeedsYouGoesToTheToastsTab(t *testing.T) {
@@ -248,39 +233,6 @@ func TestNoToastForTheTabYoureOn(t *testing.T) {
 	}
 	if h.m.toast != nil {
 		t.Fatal("a toast was kept for the tab the window is on")
-	}
-}
-
-func TestToastUsesTheUsersKey(t *testing.T) {
-	s := testSettings(t)
-	s.Keys = map[string]string{"go-to-needs-you": "ctrl+g"}
-	h := start(t, s, 120, 30, waitTabs())
-	h.m.now = func() time.Time { return claudeNow }
-	h.press("ctrl+b", "4")
-	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
-	_, _, rows := toastRows(t, h)
-	if !strings.Contains(rows[3], "ctrl+g go there") {
-		t.Fatalf("toast %q", rows)
-	}
-}
-
-// With the note up as well, the toast sits right under it.
-func TestToastSitsUnderTheNote(t *testing.T) {
-	h, _ := toastHarness(t)
-	h.m.now = func() time.Time { return claudeNow }
-	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "d", Text: "Which region?"})
-	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
-	nx, ny, nrows := noteRows(t, h)
-	x, y, trows := toastRows(t, h)
-	if y != ny+len(nrows) {
-		t.Fatalf("toast at row %d, note rows %d-%d", y, ny, ny+len(nrows)-1)
-	}
-	noteRight := nx + ansi.StringWidth(nrows[0][:strings.Index(nrows[0], "╮")])
-	if right := x + ansi.StringWidth(trows[0]) - 1; right != noteRight {
-		t.Fatalf("the toast's right edge is column %d, the note's %d", right, noteRight)
-	}
-	if !strings.Contains(h.plain(), "Which region?") {
-		t.Fatal("the note was covered")
 	}
 }
 
@@ -320,7 +272,7 @@ func TestFlaggedTabWaitsFromTheFlag(t *testing.T) {
 func TestGoToSkipsAToastThatDoesntShow(t *testing.T) {
 	h, _ := toastHarness(t)
 	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
-	h.update(tea.WindowSizeMsg{Width: 120, Height: 6})
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 2})
 	if toastShows(h) {
 		t.Fatal("the toast shows in a window too short for it")
 	}

@@ -50,6 +50,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.offerKey(k)
 	case modeFound:
 		return m.foundKey(k)
+	case modePluginPopup:
+		return m.pluginPopupKey(k)
 	case modeConfirm:
 		switch k {
 		case "y":

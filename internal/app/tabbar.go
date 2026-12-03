@@ -120,6 +120,15 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		lead = pad + " " + tab.Emoji + " "
 	}
 	top = muted.Render(lead) + name.Render(label)
+	// Plugins' badges take the right end of the row; the name is cut to
+	// make room, and they're left out when that would leave it under 3
+	// cells.
+	badgeText, badgeW := m.badgeRow(tab, bg)
+	if textW-badgeW-ansi.StringWidth(lead) < 3 {
+		badgeText, badgeW = "", 0
+	}
+	fullW := textW
+	textW -= badgeW
 	group, float := "", ""
 	if tab.Group != "" {
 		group = muted.Render(" " + tab.Group + " ")
@@ -146,9 +155,68 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	if mark != "" {
 		gap = 1
 	}
-	top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark
+	top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark + badgeText
 	edge := edgeBg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
-	return edge + top, edge + fitStyled(m.tabDetail(tab, numW+3, textW, bg), textW, bg)
+	return edge + top, edge + fitStyled(m.tabDetail(tab, numW+3, fullW, bg), fullW, bg)
+}
+
+// badgeWidth is the most columns one plugin's badge takes, and stripTextWidth
+// the most one plugin's strip text takes.
+const (
+	badgeWidth     = 6
+	stripTextWidth = 40
+)
+
+// cleanLine is a plugin's text as one line with no escape codes or control
+// characters, whatever the server let through.
+func cleanLine(s string) string { return claude.OneLine(ansi.Strip(s)) }
+
+// decorationColour is the theme colour a decoration's style names; muted
+// for any other.
+func (m *Model) decorationColour(style string) color.Color {
+	t := m.theme
+	switch style {
+	case "accent":
+		return t.Accent
+	case "needs-you":
+		return t.NeedsYou
+	case "working":
+		return t.Working
+	case "done":
+		return t.Done
+	case "running":
+		return t.Running
+	}
+	return t.Muted
+}
+
+// badges are tab's plugin badges in install order, each cut to badgeWidth
+// columns, with the colour of its style. A badge with nothing in it is left out.
+func (m *Model) badges(tab protocol.TabInfo) (texts []string, colours []color.Color) {
+	for _, d := range tab.Decorations {
+		if d.Slot != "tab.badge" {
+			continue
+		}
+		text := ansi.Truncate(cleanLine(d.Text), badgeWidth, "")
+		if text == "" {
+			continue
+		}
+		texts = append(texts, text)
+		colours = append(colours, m.decorationColour(d.Style))
+	}
+	return texts, colours
+}
+
+// badgeRow is tab's badges drawn for the end of its first row, a space
+// before each, and their width.
+func (m *Model) badgeRow(tab protocol.TabInfo, bg lipgloss.Style) (string, int) {
+	texts, colours := m.badges(tab)
+	out, w := "", 0
+	for i, text := range texts {
+		out += bg.Render(" ") + bg.Foreground(colours[i]).Render(text)
+		w += 1 + ansi.StringWidth(text)
+	}
+	return out, w
 }
 
 // tabDetail is a tab's second row in the bar, indented to line up with its

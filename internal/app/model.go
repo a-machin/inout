@@ -52,16 +52,17 @@ const reconnectFor = 10 * time.Second
 type mode int
 
 const (
-	modeTab     mode = iota // keys go to the focused tab
-	modePrefix              // the prefix was pressed
-	modeTabBar              // moving through the tab bar
-	modeConfirm             // a y/n question
-	modeRename              // typing a tab's new name
-	modeCopy                // copy mode: moving through the frozen view, selecting
-	modePalette             // the command palette is open
-	modeHelp                // keys go to help: the pop-up, or the docked panel
-	modeOffer               // an offer's pop-up shows
-	modeFound               // the list of a tab's found files shows
+	modeTab         mode = iota // keys go to the focused tab
+	modePrefix                  // the prefix was pressed
+	modeTabBar                  // moving through the tab bar
+	modeConfirm                 // a y/n question
+	modeRename                  // typing a tab's new name
+	modeCopy                    // copy mode: moving through the frozen view, selecting
+	modePalette                 // the command palette is open
+	modeHelp                    // keys go to help: the pop-up, or the docked panel
+	modeOffer                   // an offer's pop-up shows
+	modeFound                   // the list of a tab's found files shows
+	modePluginPopup             // a plugin's popup shows
 )
 
 type linkState int
@@ -154,6 +155,9 @@ type Model struct {
 	offerDone map[string]bool    // offers picked here or in another window
 	found     *foundList         // the found list, while it shows
 
+	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
+	pluginPop  *pluginPopup       // a plugin's popup, while it shows
+
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
 	toastNew bool   // a toast came with the last message, and needs its timer
@@ -220,6 +224,7 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.syncOffer()
+	m.syncPluginPopup()
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
@@ -253,7 +258,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BlurMsg:
 		m.drag = nil // the release may never come
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modeFound || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -292,7 +297,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeOffer || m.mode == modeFound:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -332,6 +337,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.leaveCopy()
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
+		m.pluginPops = nil
 		m.screens = map[string]*screen{}
 		m.redock = m.dockedPanel() != ""
 		m.sendShow()
