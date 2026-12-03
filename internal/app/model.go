@@ -459,7 +459,7 @@ func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
 	}
-	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote {
+	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
 		m.toast = nil // it was about here
 	}
 	m.focused = id
