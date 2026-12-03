@@ -121,8 +121,9 @@ type Model struct {
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 
-	note *note            // the line Claude flagged a tab with, shown for a moment
-	now  func() time.Time // the clock, swapped by tests
+	note    *note            // the line Claude flagged a tab with, shown for a moment
+	now     func() time.Time // the clock, swapped by tests
+	ticking bool             // the working tick is running
 
 	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
 	offer     *offerPopup        // the offer pop-up, while it shows
@@ -234,6 +235,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.msg.Type == protocol.TypeNote {
 			return tea.Batch(m.listen(), m.noteArrived(msg.msg))
 		}
+		if tick := m.startTick(); tick != nil {
+			return tea.Batch(m.listen(), tick)
+		}
 		return m.listen()
 	case serverGoneMsg:
 		if msg.gen != m.gen {
@@ -258,6 +262,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.link = linkUnreachable
 	case noteGoneMsg:
 		m.noteGone()
+	case workingTickMsg:
+		m.ticking = false
+		return m.startTick()
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true

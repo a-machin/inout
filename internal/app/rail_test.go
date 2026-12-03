@@ -226,9 +226,14 @@ func TestRailScrollsToTheSelection(t *testing.T) {
 }
 
 func TestRailSymbolsAreOneCellWide(t *testing.T) {
-	for _, kind := range []string{"shell", "claude", "command"} {
-		if w := ansi.StringWidth(railSymbol(kind)); w != 1 {
-			t.Errorf("%s symbol is %d cells wide", kind, w)
+	m := New(newFake(), Options{})
+	for _, tab := range []protocol.TabInfo{
+		{Kind: "shell"}, {Kind: "claude"}, {Kind: "command"},
+		{Kind: "claude", State: "needs_you"}, {Kind: "claude", State: "working"},
+		{Kind: "claude", State: "done"}, {Kind: "claude", Look: "stuck"},
+	} {
+		if sym, _ := m.railSymbol(tab); ansi.StringWidth(sym) != 1 {
+			t.Errorf("%s %s%s symbol %q is %d cells wide", tab.Kind, tab.State, tab.Look, sym, ansi.StringWidth(sym))
 		}
 	}
 	h := start(t, testSettings(t), 120, 30, threeTabs)

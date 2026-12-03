@@ -5,10 +5,13 @@ import (
 	"image/color"
 	"strconv"
 	"strings"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -21,15 +24,18 @@ const edgeGlyph = "▎"
 const floatMark = " ⌗ "
 
 // offeringMark goes before the name of a tab offering a file (inout offer),
-// and foundMark ends the first row of a tab with found files A hasn't acted
-// on (nothing picked, or "not opened"); f in the bar brings them back.
+// and foundMark before the name of a tab with found files A hasn't acted on
+// (nothing picked, or "not opened") once none of its offers is waiting; f in
+// the bar brings them back. A tab with an offer waiting shows 📄 alone.
 const (
 	offeringMark = "📄 "
-	foundMark    = " ↗ "
+	foundMark    = "↗ "
 )
 
 // tabBar draws the tab bar, barW columns by bodyH rows, border included: the
-// full bar, or a rail when barW is that narrow. Each tab takes two rows: its number and name, then its state and folder.
+// full bar, or a rail when barW is that narrow. Each tab takes two rows: its
+// number, emoji and name, then its live row (a Claude's state) or its state
+// and folder.
 func (m *Model) tabBar(barW, bodyH int) string {
 	if m.railShown() {
 		return m.rail(bodyH)
@@ -47,6 +53,10 @@ func (m *Model) tabBar(barW, bodyH int) string {
 		if i == sel {
 			bg = base.Background(t.Selected)
 		}
+		if tab.Look != "" {
+			// Claude lit the tab up: it's stuck on A.
+			bg = base.Background(t.LookBackground)
+		}
 		name, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
 		if tab.ID == m.focused {
 			name = name.Bold(true)
@@ -55,18 +65,28 @@ func (m *Model) tabBar(barW, bodyH int) string {
 		numW := len(strconv.Itoa(len(m.tabs)))
 		num := fmt.Sprintf("%*d", numW, i+1)
 		label := tab.Name
-		if tab.Offering {
+		switch {
+		case tab.Offering:
 			label = offeringMark + label
+		case tab.Found > 0:
+			label = foundMark + label
 		}
-		top := muted.Render(" "+num+"  ") + name.Render(label)
+		lead := " " + num + "  "
+		if tab.Emoji != "" && m.set.TabIcons != "off" {
+			lead = " " + num + " " + tab.Emoji + " "
+		}
+		top := muted.Render(lead) + name.Render(label)
 		mark := ""
-		if tab.Found > 0 && textW > ansi.StringWidth(foundMark)+numW+3 {
-			// Claude found files here A hasn't acted on.
-			mark = bg.Foreground(m.theme.Accent).Render(foundMark)
+		if tab.Group != "" {
+			mark = muted.Render(" " + tab.Group + " ")
 		}
-		if m.floatFor(tab.ID) != "" && textW > ansi.StringWidth(mark+floatMark)+numW+3 {
+		if m.floatFor(tab.ID) != "" {
 			// The tab has a floating terminal.
 			mark += muted.Render(floatMark)
+		}
+		// The marks at the right end give way to the name in a narrow bar.
+		if ansi.StringWidth(mark)+ansi.StringWidth(lead)+3 > textW {
+			mark = ""
 		}
 		top = fitStyled(top, textW-ansi.StringWidth(mark), bg) + mark
 		edge := bg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
@@ -79,12 +99,22 @@ func (m *Model) tabBar(barW, bodyH int) string {
 }
 
 // tabDetail is a tab's second row in the bar, indented to line up with its
-// name: "running · <folder>" or "idle · <folder>" for a shell, the folder
-// for anything else.
+// name: the look line of a tab Claude flagged; the live row of a tab with a
+// Claude in it; "running · <folder>" or "idle · <folder>" for a shell; the
+// folder for anything else.
 func (m *Model) tabDetail(tab protocol.TabInfo, indent, width int, bg lipgloss.Style) string {
 	muted := bg.Foreground(m.theme.Muted)
 	s := muted.Render(strings.Repeat(" ", indent))
 	room := width - indent - 1
+	if tab.Look != "" {
+		return s + bg.Foreground(m.theme.LookText).Render(claude.OneLine(tab.Look))
+	}
+	if live := m.liveRow(tab, bg); live != "" {
+		if pct, style, ok := m.contextUsed(tab, bg); ok && room-len(pct) >= minLiveRoom {
+			return fitStyled(s+live, width-len(pct)-2, bg) + bg.Render(" ") + style.Render(pct) + bg.Render(" ")
+		}
+		return s + live
+	}
 	if tab.Kind == "shell" {
 		status, style := "idle", muted
 		if tab.Running {
@@ -98,6 +128,88 @@ func (m *Model) tabDetail(tab protocol.TabInfo, indent, width int, bg lipgloss.S
 		s += muted.Render(" · ")
 	}
 	return s + muted.Render(folder(tab.Cwd, m.home, max(room, 1)))
+}
+
+// minLiveRoom is the least room the live row keeps for itself before the
+// context figure is left out.
+const minLiveRoom = 8
+
+// liveRow is what a tab's Claude is doing, or "" when it has no state:
+// "● needs you", "◌ <time working> · <last action>" or "✓ done".
+func (m *Model) liveRow(tab protocol.TabInfo, bg lipgloss.Style) string {
+	t := m.theme
+	switch tab.State {
+	case "needs_you":
+		return bg.Foreground(t.NeedsYou).Render("● needs you")
+	case "working":
+		s := "◌ working"
+		if tab.Since != 0 {
+			s = "◌ " + workingFor(m.now().Sub(time.Unix(tab.Since, 0)))
+		}
+		out := bg.Foreground(t.Working).Render(s)
+		if action := claude.OneLine(tab.LastAction); action != "" {
+			out += bg.Foreground(t.Muted).Render(" · " + action)
+		}
+		return out
+	case "done":
+		return bg.Foreground(t.Done).Render("✓ done")
+	}
+	return ""
+}
+
+// contextUsed is how full a tab's Claude's context is, as "38%", in the
+// running colour at 80% and over; ok is false while it isn't known.
+func (m *Model) contextUsed(tab protocol.TabInfo, bg lipgloss.Style) (pct string, style lipgloss.Style, ok bool) {
+	if tab.ContextWindow <= 0 || tab.ContextUsed <= 0 {
+		return "", bg, false
+	}
+	n := tab.ContextUsed * 100 / tab.ContextWindow
+	style = bg.Foreground(m.theme.Muted)
+	if n >= 80 {
+		style = bg.Foreground(m.theme.Running)
+	}
+	return strconv.Itoa(n) + "%", style, true
+}
+
+// workingFor is how long a Claude has been working, as the bar shows it:
+// "45s", "4m", "1h 5m".
+func workingFor(d time.Duration) string {
+	d = max(d, 0)
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d/time.Second)) + "s"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + "m"
+	}
+	h, mins := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	if mins == 0 {
+		return strconv.Itoa(h) + "h"
+	}
+	return strconv.Itoa(h) + "h " + strconv.Itoa(mins) + "m"
+}
+
+// workingTickMsg comes each second while some tab's Claude is working, so
+// the time it has been at it goes up.
+type workingTickMsg struct{}
+
+// anyWorking reports whether some tab's Claude is working.
+func (m *Model) anyWorking() bool {
+	for _, tab := range m.tabs {
+		if tab.State == "working" {
+			return true
+		}
+	}
+	return false
+}
+
+// startTick starts the working tick when some tab is working and it isn't
+// already running.
+func (m *Model) startTick() tea.Cmd {
+	if m.ticking || !m.anyWorking() {
+		return nil
+	}
+	m.ticking = true
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return workingTickMsg{} })
 }
 
 // fitStyled pads or cuts a styled row to exactly width cells, padding with bg.

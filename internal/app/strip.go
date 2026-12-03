@@ -103,7 +103,22 @@ func (m *Model) strip() string {
 	if m.notice != "" {
 		s = text.Render(m.notice) + "  " + s
 	}
+	if n := m.waiting(); n > 0 {
+		s = lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● "+strconv.Itoa(n)+" waiting") + "  " + s
+	}
 	return s
+}
+
+// waiting is how many tabs are waiting on A: their Claude needs them, or
+// lit the tab up.
+func (m *Model) waiting() int {
+	n := 0
+	for _, tab := range m.tabs {
+		if tab.State == "needs_you" || tab.Look != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // renamePrefixWidth is where the rename text starts in the strip, for the cursor.

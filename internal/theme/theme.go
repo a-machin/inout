@@ -20,8 +20,11 @@ type Theme struct {
 	Selected   color.Color // the background of the selected tab
 	Highlight  color.Color // the background of the palette's chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
-	Running    color.Color // a shell tab with a program running
-	Look       color.Color // the border and title of the note with Claude's look line
+	Running    color.Color // a shell tab with a program running, and a Claude's context at 80% or more
+	NeedsYou   color.Color // a Claude waiting on you: its live row, its rail symbol, the strip's count
+	Working    color.Color // a Claude working
+	Done       color.Color // a Claude finished its turn
+	Look       color.Color // the border and title of the note with Claude's look line, and a flagged tab's rail symbol
 	// LookBackground and LookText are a tab Claude lit up because it's
 	// stuck on you: its row in the tab bar, and the note's body.
 	LookBackground color.Color
@@ -44,6 +47,9 @@ func Default() Theme {
 		Highlight:      lipgloss.Color("#2c2250"),
 		CopyBadge:      lipgloss.Color("#e0af68"),
 		Running:        lipgloss.Color("#e0af68"),
+		NeedsYou:       lipgloss.Color("#ff9e64"),
+		Working:        lipgloss.Color("#7aa2f7"),
+		Done:           lipgloss.Color("#9ece6a"),
 		Look:           lipgloss.Color("#a98bff"),
 		LookBackground: lipgloss.Color("#2c2250"),
 		LookText:       lipgloss.Color("#d6c8ff"),

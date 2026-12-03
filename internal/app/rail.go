@@ -1,22 +1,36 @@
 package app
 
 import (
+	"image/color"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // railInner is the rail's width inside its border: a space and a symbol.
 const railInner = 2
 
-// railSymbol is the one symbol a tab gets in the rail. Its kind decides it;
-// the tab info doesn't say what program has the pty, so an editor in a shell
-// tab shows as a shell until it does.
-func railSymbol(kind string) string {
-	if kind == "claude" {
-		return "✳"
+// railSymbol is the one symbol a tab gets in the rail, and its colour (nil
+// for the rail's usual one): ✦ for a tab Claude flagged, then its Claude's
+// state (●, ◌, ✓), otherwise its kind. The tab info doesn't say what program
+// has the pty, so an editor in a shell tab shows as a shell until it does.
+func (m *Model) railSymbol(tab protocol.TabInfo) (string, color.Color) {
+	t := m.theme
+	switch {
+	case tab.Look != "":
+		return "✦", t.Look
+	case tab.State == "needs_you":
+		return "●", t.NeedsYou
+	case tab.State == "working":
+		return "◌", t.Working
+	case tab.State == "done":
+		return "✓", t.Done
+	case tab.Kind == "claude":
+		return "✳", nil
 	}
-	return "›"
+	return "›", nil
 }
 
 // newProject reports whether the tab at i starts a different project from the one before.
@@ -57,11 +71,16 @@ func (m *Model) rail(bodyH int) string {
 			bg = base.Background(t.Selected)
 			mark = bg.Foreground(m.projectColour(tab)).Render("▎")
 		}
+		sym, colour := m.railSymbol(tab)
 		style := bg.Foreground(t.Text)
 		if tab.ID == m.focused {
 			style = style.Foreground(t.Accent).Bold(true)
 		}
-		out = append(out, mark+style.Render(fit(railSymbol(tab.Kind), railInner-1)))
+		if colour != nil {
+			// A Claude's state keeps its colour when focused, which is bold.
+			style = style.Foreground(colour)
+		}
+		out = append(out, mark+style.Render(fit(sym, railInner-1)))
 	}
 	for len(out) < rows {
 		out = append(out, base.Render(strings.Repeat(" ", railInner)))

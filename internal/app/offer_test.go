@@ -160,7 +160,8 @@ func TestOfferDimsTheScreenBehind(t *testing.T) {
 }
 
 // The tab bar marks a tab offering a file with 📄, and one with found files
-// A hasn't acted on with ↗.
+// A hasn't acted on with ↗, but only once none of its offers is waiting: a
+// tab with an offer waiting shows 📄 alone.
 func TestFoundMarksInTheTabBar(t *testing.T) {
 	tabs := slices.Clone(lookTabs)
 	tabs[0].Offering, tabs[0].Found = true, 1
@@ -171,8 +172,11 @@ func TestFoundMarksInTheTabBar(t *testing.T) {
 		t.Fatalf("no 📄 before the offering tab's name:\n%s", p)
 	}
 	rows := strings.Split(p, "\n")
-	if !strings.Contains(rows[1], "↗") || !strings.Contains(rows[5], "↗") || strings.Contains(rows[3], "↗") || strings.Contains(rows[7], "↗") {
-		t.Fatalf("↗ isn't on just the tabs with found files:\n%s", p)
+	if !strings.Contains(rows[5], "↗ 日本語") || strings.Contains(rows[3], "↗") || strings.Contains(rows[7], "↗") {
+		t.Fatalf("↗ isn't before the name of just the tab with found files:\n%s", p)
+	}
+	if strings.Contains(rows[1], "↗") {
+		t.Fatalf("↗ shows beside 📄 while the offer waits:\n%s", p)
 	}
 }
 
