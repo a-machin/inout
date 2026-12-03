@@ -61,9 +61,9 @@ A decided on 4 December that this comes straight after plugins and before stage 
 - *(new)* InOut runs on Linux: the macOS-only parts (notifications, clipboard, how the server is started, paths) get a Linux version, and the tests run on both.
 - On Linux, the floatterm's fixes for fonts that draw emoji badly come back: "symbols" tab icons and something like `fix-emoji-font`.
 
-## Projects and the harness (A, 4 December; needs its own design, where it goes is in the decisions pane)
+## Projects and the harness (after setup, updates and Linux; before stage 3)
 
-From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU4DX5LgEWbqnP). This is a direction, not a design yet. It changes stage 3's groups and parent and child tabs, and brings the home screen and message board forward.
+From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU4DX5LgEWbqnP). This is a direction, not a design yet. It changes stage 3's groups and parent and child tabs, and brings the home screen and message board forward. A decided on 4 December that a first version comes straight after setup, updates and Linux, so stage 3's own work can run through it; it gets its own design first.
 
 - *(new)* Projects (workstreams) are something you launch, and everything in InOut is scoped to the one you're in.
 - *(new)* The harness: one Claude you can talk to about any project. It knows what's going on everywhere and takes you to the right place. It has its own MCP tools to start sessions and read their state.
@@ -71,7 +71,9 @@ From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU
 - *(new)* Agents talk to each other, like the message board below, because workstreams need it to work. This brings the message board forward from after switching over.
 - *(new)* A home page showing every project and session as a tree, a big overview of everything happening. Click or move with the keyboard into any of them. This brings the home screen forward from after switching over.
 - *(new)* The tab bar is scoped to where you are: it shows the tabs of the project (or branch of the tree) you're in, not every tab.
-- Also from the demo: decisions from every session in one place, like notifications; improving a prompt while you write it; "catch me up" on a session from its summary. Open questions on these are in the decisions pane.
+- *(new)* Decisions from every session in one place, like notifications: a new decision anywhere gets a row in the notification list. The decisions pane opens on the tab you're in, with every session's decisions one key away (A, 4 December).
+- *(new)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
+- *(new)* "Catch me up" on a session from its summary: what it's for, what's done, what it's waiting on and what changed since you last looked.
 
 ## Stage 3: Finding your way around
 
