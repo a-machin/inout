@@ -1,0 +1,732 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// RequestWait is the limit on a request to a plugin when the caller's
+// context has none.
+var RequestWait = 2 * time.Second
+
+// A plugin's state, as State gives it.
+const (
+	StateIdle     = "idle"
+	StateStarting = "starting"
+	StateRunning  = "running"
+	StateStopped  = "stopped"
+	StateRefused  = "refused"
+)
+
+// Caller is the plugin calling a Method.
+type Caller struct {
+	Plugin  string
+	Granted []string
+}
+
+// Method serves one method a plugin calls. Returning an *Error chooses the
+// code of the answer. It runs on the plugin's own worker, so it may take its
+// time without holding up anything but that plugin.
+type Method func(c Caller, params json.RawMessage) (any, error)
+
+// Options is what a Host needs from the server.
+type Options struct {
+	Version  string
+	Settings settings.Settings
+	Reserved Reserved
+	// Methods serves what plugins call, by method name. The host checks
+	// permissions first and serves log itself.
+	Methods map[string]Method
+	Theme   map[string]string
+	// Env is the environment plugins start from (nil: the server's own).
+	Env []string
+	// Logf writes to server.log.
+	Logf func(string, ...any)
+	// Changed is called, never under the host's lock, when the catalogue
+	// or a plugin's state changes.
+	Changed func()
+	// Say puts one line in every window's strip.
+	Say func(text string)
+}
+
+// Host runs the plugins: it starts each when something needs it, checks
+// every call and event against its grant, and restarts it after a crash.
+// Nothing it does for the server waits on a plugin: messages go into the
+// plugin's queue, or its pending list while it starts.
+type Host struct {
+	o Options
+
+	mu      sync.Mutex
+	cat     Catalogue
+	plugins map[string]*hosted
+	said    map[string]bool // ByInOut drops already put in the strip
+	closed  bool
+	wg      sync.WaitGroup // starts, stops and exit watchers
+
+	logMu sync.Mutex // one host line at a time in a plugin's log
+}
+
+// hosted is one accepted plugin and its process.
+type hosted struct {
+	p       Plugin
+	state   string
+	why     string // the last crash's reason, or why it stopped
+	stopped string // the stopped line, once it has stopped
+	gen     int    // counts starts and stops: anything holding an older gen is stale
+	proc    *Process
+	subs    map[string]bool
+	pending []outgoing
+	dropped int // pending messages dropped since it began starting
+	crashes crashes
+	timer   *time.Timer
+	prev    <-chan struct{} // the process this one replaces, still stopping
+}
+
+// outgoing is a message waiting for a plugin to finish starting.
+type outgoing struct {
+	method string
+	params any
+	event  bool // send only if it subscribed
+
+	// For a request: reply gets the started call; done is closed when its
+	// caller has given up.
+	reply  chan begun
+	done   <-chan struct{}
+	onSent func(id int64)
+}
+
+type begun struct {
+	wait func(context.Context) (json.RawMessage, error)
+	err  error
+}
+
+// NewHost makes a host. Load starts it.
+func NewHost(o Options) *Host {
+	if o.Logf == nil {
+		o.Logf = func(string, ...any) {}
+	}
+	if o.Changed == nil {
+		o.Changed = func() {}
+	}
+	if o.Say == nil {
+		o.Say = func(string) {}
+	}
+	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}}
+}
+
+func readInstalled(id string) (*Manifest, error) { return Read(paths.PluginDir(id)) }
+
+// Load builds the catalogue from reg and starts every plugin activated on
+// startup.
+func (h *Host) Load(reg Registry) { h.apply(reg) }
+
+// Reload rebuilds the catalogue from reg. A plugin that is gone, disabled or
+// refused is stopped; one whose manifest or grant changed is stopped and
+// goes back to idle, started again by its activation. The rest carry on.
+func (h *Host) Reload(reg Registry) { h.apply(reg) }
+
+func (h *Host) apply(reg Registry) {
+	cat := Build(reg, readInstalled, h.o.Reserved)
+	var logs, say []string
+	for _, r := range cat.Refused {
+		logs = append(logs, fmt.Sprintf("plugin %s refused: %s", r.ID, r.Detail))
+	}
+	for _, d := range cat.Dropped {
+		logs = append(logs, fmt.Sprintf("plugin %s: %s dropped: %s", d.Plugin, d.What, d.Reason))
+	}
+
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	for _, d := range cat.Dropped {
+		key := d.Plugin + "\x00" + d.What
+		if !d.ByInOut || h.said[key] {
+			continue
+		}
+		h.said[key] = true
+		name := d.Plugin
+		if p := cat.Find(d.Plugin); p != nil {
+			name = displayName(p.Manifest)
+		}
+		say = append(say, fmt.Sprintf("%s %s is InOut's own now, so it was dropped", possessive(name), d.What))
+	}
+	old := h.plugins
+	next := map[string]*hosted{}
+	var failed []outgoing
+	for _, p := range cat.Plugins {
+		id := p.Manifest.ID
+		if hs := old[id]; hs != nil {
+			if reflect.DeepEqual(*hs.p.Manifest, *p.Manifest) && slices.Equal(hs.p.Installed.Granted, p.Installed.Granted) {
+				hs.p = p
+				next[id] = hs
+				continue
+			}
+		}
+		hs := &hosted{p: p, state: StateIdle}
+		if prev := old[id]; prev != nil {
+			hs.prev, failed = h.retire(prev, "it was reloaded", failed)
+		}
+		next[id] = hs
+		if slices.Contains(p.Manifest.Activation, "startup") {
+			h.launch(hs)
+		}
+	}
+	for id, hs := range old {
+		if next[id] == nil {
+			_, failed = h.retire(hs, "it was removed or turned off", failed)
+		}
+	}
+	h.plugins = next
+	h.cat = cat
+	h.mu.Unlock()
+
+	failAll(failed, errors.New("the plugin was reloaded"))
+	for _, l := range logs {
+		h.o.Logf("%s", l)
+	}
+	for _, s := range say {
+		h.o.Say(s)
+	}
+	h.o.Changed()
+}
+
+// retire stops hs's process, if it has one, in the background, and makes
+// anything still running for hs stale. It returns a channel closed once
+// the process has gone (nil if there was none), and failed with hs's
+// pending requests added. Called with h.mu held.
+func (h *Host) retire(hs *hosted, why string, failed []outgoing) (<-chan struct{}, []outgoing) {
+	hs.gen++
+	if hs.timer != nil {
+		hs.timer.Stop()
+	}
+	failed = append(failed, hs.pending...)
+	hs.pending = nil
+	proc := hs.proc
+	hs.proc, hs.subs = nil, nil
+	hs.state = StateIdle
+	if proc == nil {
+		return nil, failed
+	}
+	id := hs.p.Manifest.ID
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		h.plog(id, "inout: stopping: %s", why)
+		proc.Stop()
+		h.plog(id, "inout: stopped")
+	}()
+	return proc.Exited(), failed
+}
+
+// launch starts hs's process in the background; it is starting until it
+// answers initialize. Called with h.mu held.
+func (h *Host) launch(hs *hosted) bool {
+	if h.closed {
+		return false
+	}
+	hs.state = StateStarting
+	hs.gen++
+	gen := hs.gen
+	prev := hs.prev
+	hs.prev = nil
+	m := hs.p.Manifest
+	id := m.ID
+	granted := slices.Clone(hs.p.Installed.Granted)
+	if granted == nil {
+		granted = []string{}
+	}
+	s := json.RawMessage("{}")
+	if raw, ok := h.o.Settings.Plugins[id]; ok && len(raw) > 0 {
+		s = raw
+	}
+	l := Launch{
+		Manifest: m,
+		DataDir:  paths.PluginData(id),
+		LogPath:  paths.PluginLog(id),
+		Env:      h.o.Env,
+		Init: InitParams{
+			API: APILevel, APICompatible: APICompatible, InOut: h.o.Version, Plugin: id,
+			Granted: granted, PluginDir: m.Dir, DataDir: paths.PluginData(id),
+			Settings: s, Theme: h.o.Theme,
+		},
+		Handlers: h.handlers(m, granted),
+	}
+	h.wg.Add(1)
+	go h.run(hs, gen, prev, l)
+	return true
+}
+
+// run starts the process and, once it has answered initialize, sends it
+// everything that waited.
+func (h *Host) run(hs *hosted, gen int, prev <-chan struct{}, l Launch) {
+	defer h.wg.Done()
+	id := l.Manifest.ID
+	if prev != nil {
+		<-prev
+	}
+	h.plog(id, "inout: starting")
+	proc, res, err := Start(l)
+
+	h.mu.Lock()
+	if h.closed || !h.current(hs, gen) {
+		h.mu.Unlock()
+		if proc != nil {
+			proc.Stop()
+		}
+		return
+	}
+	if err != nil {
+		h.mu.Unlock()
+		h.crashed(hs, gen, err.Error())
+		return
+	}
+	subs, notes := subscriptions(l.Init.Granted, res.Subscribe)
+	hs.proc, hs.subs, hs.state, hs.why = proc, subs, StateRunning, ""
+	dropped := hs.dropped
+	h.flush(hs)
+	h.wg.Add(1)
+	h.mu.Unlock()
+
+	go func() {
+		defer h.wg.Done()
+		<-proc.Exited()
+		h.crashed(hs, gen, proc.Reason())
+	}()
+	for _, n := range notes {
+		h.plog(id, "inout: %s", n)
+	}
+	if dropped > 0 {
+		h.plog(id, "inout: %d messages dropped while it started", dropped)
+	}
+	h.plog(id, "inout: started")
+	h.o.Changed()
+}
+
+// subscriptions is the events of names that the plugin may hear, and a
+// line for each it may not.
+func subscriptions(granted, names []string) (map[string]bool, []string) {
+	subs := map[string]bool{}
+	var notes []string
+	for _, n := range names {
+		perm, known := EventPermission[n]
+		switch {
+		case !known:
+			notes = append(notes, fmt.Sprintf("left out %s: no such event", n))
+		case !permitted(granted, perm):
+			notes = append(notes, fmt.Sprintf("left out %s: needs %s", n, perm))
+		default:
+			subs[n] = true
+		}
+	}
+	return subs, notes
+}
+
+// flush sends hs's pending messages, in order, to its now running process.
+// Called with h.mu held; nothing here waits on the plugin.
+func (h *Host) flush(hs *hosted) {
+	peer := hs.proc.Peer()
+	for _, o := range hs.pending {
+		switch {
+		case o.reply != nil:
+			select {
+			case <-o.done:
+				continue // its caller gave up
+			default:
+			}
+			wait, err := peer.Begin(o.method, o.params, o.onSent)
+			o.reply <- begun{wait, err}
+		case o.event && !hs.subs[o.method]:
+		default:
+			// A failure means it is going; its watcher reports that.
+			_ = peer.Notify(o.method, o.params)
+		}
+	}
+	hs.pending, hs.dropped = nil, 0
+}
+
+// queue adds o to hs's pending list, unless the list is full. Called with
+// h.mu held.
+func (h *Host) queue(hs *hosted, o outgoing) bool {
+	if len(hs.pending) >= QueueLimit {
+		hs.dropped++
+		return false
+	}
+	hs.pending = append(hs.pending, o)
+	return true
+}
+
+func (h *Host) current(hs *hosted, gen int) bool {
+	return h.plugins[hs.p.Manifest.ID] == hs && hs.gen == gen
+}
+
+// crashed handles an exit nobody asked for, or a failed start: it restarts
+// the plugin after its backoff, or stops it for good.
+func (h *Host) crashed(hs *hosted, gen int, why string) {
+	h.mu.Lock()
+	if h.closed || !h.current(hs, gen) {
+		h.mu.Unlock()
+		return
+	}
+	id := hs.p.Manifest.ID
+	hs.proc, hs.subs = nil, nil
+	hs.why = why
+	hs.gen++
+	wait, stop := hs.crashes.record(time.Now())
+	if stop {
+		n := len(hs.crashes.at)
+		line := fmt.Sprintf("%s stopped after %d crashes: inout plugin doctor %s", displayName(hs.p.Manifest), n, id)
+		hs.state, hs.stopped = StateStopped, line
+		failed := hs.pending
+		hs.pending = nil
+		h.mu.Unlock()
+
+		failAll(failed, errors.New(line))
+		h.o.Logf("plugin %s stopped after %d crashes: %s", id, n, why)
+		h.plog(id, "inout: crashed: %s", why)
+		h.plog(id, "inout: stopped after %d crashes", n)
+		h.o.Say(line)
+		h.o.Changed()
+		return
+	}
+	hs.state = StateStarting
+	g := hs.gen
+	hs.timer = time.AfterFunc(wait, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !h.closed && h.current(hs, g) {
+			h.launch(hs)
+		}
+	})
+	h.mu.Unlock()
+
+	h.o.Logf("plugin %s crashed, starting it again in %v: %s", id, wait, why)
+	h.plog(id, "inout: crashed, starting again in %v: %s", wait, why)
+	h.o.Changed()
+}
+
+// failAll answers every waiting request in pending with err.
+func failAll(pending []outgoing, err error) {
+	for _, o := range pending {
+		if o.reply != nil {
+			o.reply <- begun{err: err}
+		}
+	}
+}
+
+// Catalogue is what the accepted plugins add.
+func (h *Host) Catalogue() Catalogue {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cat
+}
+
+// State is plugin id's state (idle, starting, running, stopped or refused)
+// and why: the last crash's reason, or the refusal. An id the host doesn't
+// know gives "".
+func (h *Host) State(id string) (state, why string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if hs := h.plugins[id]; hs != nil {
+		return hs.state, hs.why
+	}
+	for _, r := range h.cat.Refused {
+		if r.ID == id {
+			return StateRefused, r.Reason
+		}
+	}
+	return "", ""
+}
+
+// Event sends event name to every running plugin that subscribed to it and
+// holds its permission, and starts each idle one activated by it. Never
+// blocks.
+func (h *Host) Event(name string, params any) {
+	perm, known := EventPermission[name]
+	if !known {
+		return
+	}
+	h.mu.Lock()
+	launched := false
+	for _, p := range h.cat.Plugins {
+		hs := h.plugins[p.Manifest.ID]
+		if hs == nil {
+			continue
+		}
+		allowed := permitted(hs.p.Installed.Granted, perm)
+		switch hs.state {
+		case StateRunning:
+			if allowed && hs.subs[name] {
+				_ = hs.proc.Peer().Notify(name, params)
+			}
+		case StateIdle:
+			if !slices.Contains(hs.p.Manifest.Activation, "event:"+name) || !h.launch(hs) {
+				continue
+			}
+			launched = true
+			fallthrough
+		case StateStarting:
+			if allowed {
+				h.queue(hs, outgoing{method: name, params: params, event: true})
+			}
+		}
+	}
+	h.mu.Unlock()
+	if launched {
+		h.o.Changed()
+	}
+}
+
+// Send sends plugin one of its own notifications (command/run,
+// panel/opened and the like), starting it first for command/run and
+// panel/opened. A stopped plugin gives its stopped line.
+func (h *Host) Send(plugin, method string, params any) error {
+	h.mu.Lock()
+	hs, err := h.find(plugin)
+	if err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	launched := false
+	switch hs.state {
+	case StateRunning:
+		err = hs.proc.Peer().Notify(method, params)
+		h.mu.Unlock()
+		return err
+	case StateIdle:
+		if method != "command/run" && method != "panel/opened" {
+			h.mu.Unlock()
+			return nil // nothing to tell a plugin that isn't running
+		}
+		launched = h.launch(hs)
+	}
+	if !h.queue(hs, outgoing{method: method, params: params}) {
+		err = fmt.Errorf("%s is starting and has too much waiting for it", displayName(hs.p.Manifest))
+	}
+	h.mu.Unlock()
+	if launched {
+		h.o.Changed()
+	}
+	return err
+}
+
+// find is plugin's hosted entry, or the error to give for it: its stopped
+// line, its refusal, or that there's no such plugin. Called with h.mu held.
+func (h *Host) find(plugin string) (*hosted, error) {
+	hs := h.plugins[plugin]
+	if hs == nil {
+		for _, r := range h.cat.Refused {
+			if r.ID == plugin {
+				return nil, fmt.Errorf("plugin %s was refused: %s", plugin, r.Reason)
+			}
+		}
+		if h.closed {
+			return nil, errors.New("InOut is stopping")
+		}
+		return nil, fmt.Errorf("no plugin %s", plugin)
+	}
+	if hs.state == StateStopped {
+		return nil, errors.New(hs.stopped)
+	}
+	return hs, nil
+}
+
+// Request sends plugin a request and waits for its answer, starting the
+// plugin first if need be. The limit is ctx's, or RequestWait when ctx has
+// none; past it the answer is "<Name> didn't answer in time".
+func (h *Host) Request(ctx context.Context, plugin, method string, params any) (json.RawMessage, error) {
+	return h.request(ctx, plugin, method, params, nil)
+}
+
+// request is Request that tells onSent the request's id before it is sent.
+// onSent may run with the host's lock held, so it must not call the host.
+func (h *Host) request(ctx context.Context, plugin, method string, params any, onSent func(id int64)) (json.RawMessage, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, RequestWait)
+		defer cancel()
+	}
+	h.mu.Lock()
+	hs, err := h.find(plugin)
+	if err != nil {
+		h.mu.Unlock()
+		return nil, err
+	}
+	name := displayName(hs.p.Manifest)
+	timedOut := func(err error) error {
+		var e *Error
+		if errors.As(err, &e) && e.Code == CodeTimedOut {
+			return &Error{CodeTimedOut, name + " didn't answer in time"}
+		}
+		return err
+	}
+	if hs.state == StateRunning {
+		wait, err := hs.proc.Peer().Begin(method, params, onSent)
+		h.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		res, err := wait(ctx)
+		return res, timedOut(err)
+	}
+	launched := false
+	if hs.state == StateIdle {
+		launched = h.launch(hs)
+	}
+	reply := make(chan begun, 1)
+	queued := h.queue(hs, outgoing{method: method, params: params, reply: reply, done: ctx.Done(), onSent: onSent})
+	h.mu.Unlock()
+	if launched {
+		h.o.Changed()
+	}
+	if !queued {
+		return nil, fmt.Errorf("%s is starting and has too much waiting for it", name)
+	}
+	select {
+	case b := <-reply:
+		if b.err != nil {
+			return nil, b.err
+		}
+		res, err := b.wait(ctx)
+		return res, timedOut(err)
+	case <-ctx.Done():
+		return nil, &Error{CodeTimedOut, name + " didn't answer in time"}
+	}
+}
+
+// Stop stops every plugin at once and returns when they have all gone.
+func (h *Host) Stop() {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		h.wg.Wait()
+		return
+	}
+	h.closed = true
+	var procs []*Process
+	var failed []outgoing
+	for _, hs := range h.plugins {
+		hs.gen++
+		if hs.timer != nil {
+			hs.timer.Stop()
+		}
+		failed = append(failed, hs.pending...)
+		hs.pending = nil
+		if hs.proc != nil {
+			procs = append(procs, hs.proc)
+		}
+	}
+	h.mu.Unlock()
+
+	failAll(failed, errors.New("InOut is stopping"))
+	var wg sync.WaitGroup
+	for _, p := range procs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.Stop()
+		}()
+	}
+	wg.Wait()
+	h.wg.Wait()
+}
+
+// handlers serve the calls of plugin m, granted granted.
+func (h *Host) handlers(m *Manifest, granted []string) Handlers {
+	id := m.ID
+	serve := func(method string, params json.RawMessage) (any, error) {
+		perm, known := MethodPermission[method]
+		if !known {
+			return nil, &Error{CodeNoMethod, "no such method: " + method}
+		}
+		if !permitted(granted, perm) {
+			return nil, &Error{CodeNotPermitted, fmt.Sprintf("%s needs the %s permission", method, perm)}
+		}
+		if method == "log" {
+			return h.serveLog(id, params)
+		}
+		if slices.Contains(panelMethods, method) {
+			var p struct {
+				Panel string `json:"panel"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, &Error{CodeBadParams, err.Error()}
+				}
+			}
+			if !m.hasPanel(p.Panel) {
+				return nil, &Error{CodeNoSuchThing, fmt.Sprintf("%s has no panel %q", displayName(m), p.Panel)}
+			}
+		}
+		fn := h.o.Methods[method]
+		if fn == nil {
+			return nil, &Error{CodeNoMethod, "no such method: " + method}
+		}
+		return fn(Caller{Plugin: id, Granted: slices.Clone(granted)}, params)
+	}
+	return Handlers{
+		Request: serve,
+		Notification: func(method string, params json.RawMessage) {
+			if _, err := serve(method, params); err != nil {
+				h.plog(id, "inout: notification %s: %v", method, err)
+			}
+		},
+		Logf: func(format string, args ...any) { h.plog(id, "inout: "+format, args...) },
+	}
+}
+
+var logLevels = []string{"info", "warn", "error"}
+
+// serveLog writes a plugin's log call into its log, as one line.
+func (h *Host) serveLog(id string, params json.RawMessage) (any, error) {
+	var p struct {
+		Level string `json:"level"`
+		Text  string `json:"text"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &Error{CodeBadParams, err.Error()}
+	}
+	if !slices.Contains(logLevels, p.Level) {
+		return nil, &Error{CodeBadParams, fmt.Sprintf("level %q: want info, warn or error", p.Level)}
+	}
+	h.plog(id, "%s: %s", p.Level, strings.Join(strings.Fields(p.Text), " "))
+	return nil, nil
+}
+
+// plog appends one line to plugin id's log.
+func (h *Host) plog(id, format string, args ...any) {
+	line := strings.ReplaceAll(fmt.Sprintf(format, args...), "\n", "\n  ")
+	h.logMu.Lock()
+	defer h.logMu.Unlock()
+	path := paths.PluginLog(id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), line)
+}
+
+// displayName is the plugin's name, as the strip says it.
+func displayName(m *Manifest) string {
+	if m.Name != "" {
+		return m.Name
+	}
+	return m.ID
+}

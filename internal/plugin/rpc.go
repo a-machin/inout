@@ -294,6 +294,18 @@ func (p *Peer) Call(ctx context.Context, method string, params any) (json.RawMes
 // sent, so the caller can record which call owns the id before any answer
 // can arrive. onSent runs on the calling goroutine and must not call the peer.
 func (p *Peer) CallID(ctx context.Context, method string, params any, onSent func(id int64)) (json.RawMessage, error) {
+	wait, err := p.Begin(method, params, onSent)
+	if err != nil {
+		return nil, err
+	}
+	return wait(ctx)
+}
+
+// Begin sends a request and returns at once with a wait that gives its
+// answer, so a caller can send it in order with other messages and wait
+// elsewhere. onSent is as for CallID. wait must be called once: it is what
+// forgets the request when ctx ends first.
+func (p *Peer) Begin(method string, params any, onSent func(id int64)) (wait func(ctx context.Context) (json.RawMessage, error), err error) {
 	body, err := json.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("encode params: %w", err)
@@ -325,18 +337,20 @@ func (p *Peer) CallID(ctx context.Context, method string, params any, onSent fun
 		p.forget(id)
 		return nil, err
 	}
-	select {
-	case r := <-ch:
-		return r.result, r.err
-	case <-ctx.Done():
-		p.forget(id)
-		select { // an answer that landed as we gave up still counts
+	return func(ctx context.Context) (json.RawMessage, error) {
+		select {
 		case r := <-ch:
 			return r.result, r.err
-		default:
+		case <-ctx.Done():
+			p.forget(id)
+			select { // an answer that landed as we gave up still counts
+			case r := <-ch:
+				return r.result, r.err
+			default:
+			}
+			return nil, &Error{CodeTimedOut, method + ": " + ctx.Err().Error()}
 		}
-		return nil, &Error{CodeTimedOut, method + ": " + ctx.Err().Error()}
-	}
+	}, nil
 }
 
 func (p *Peer) forget(id int64) {
