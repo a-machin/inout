@@ -166,7 +166,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeNew:
 		if m.FloatOf != "" {
-			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf)); err != nil {
+			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf), m.Another); err != nil {
 				c.fail(m.ID, err.Error())
 			}
 			return true

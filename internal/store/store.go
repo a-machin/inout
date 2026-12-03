@@ -23,7 +23,7 @@ type Modes struct {
 // TabRecord is one saved tab. Project is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
 // "claude" or "command". FloatOf is set on a floating terminal's record to
-// the id of the tab it belongs to; a tab has at most one. Claude is the tab's
+// the id of the tab it belongs to; a tab can have several. Claude is the tab's
 // Claude while one runs in it. Resume is set on a shell tab whose Claude
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude

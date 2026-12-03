@@ -221,7 +221,7 @@ func TestNewTabPlacing(t *testing.T) {
 		t.Fatalf("w's parent %q, want %q", parent(w), a)
 	}
 	// From a float: the float's tab is the caller for placing.
-	f, err := ts.NewFloat(b, os.TempDir())
+	f, err := ts.NewFloat(b, os.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +441,7 @@ func TestNotesPath(t *testing.T) {
 	}
 
 	// A float's notes are its tab's.
-	f, err := ts.NewFloat(id, os.TempDir())
+	f, err := ts.NewFloat(id, os.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,7 +617,7 @@ func TestListAndWhoami(t *testing.T) {
 		return true
 	})
 	id := openFrom(t, srv, caller, "sleep", "60")
-	if _, err := ts.NewFloat(caller, os.TempDir()); err != nil {
+	if _, err := ts.NewFloat(caller, os.TempDir(), false); err != nil {
 		t.Fatal(err)
 	}
 	var list []listedTab
@@ -702,7 +702,7 @@ func TestFloatClaudeIsItsOwnCaller(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "owner")
 	owner := ids["owner"]
 	withSession(ts, owner, "owner-session")
-	f, err := ts.NewFloat(owner, dir)
+	f, err := ts.NewFloat(owner, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}

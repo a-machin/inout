@@ -282,10 +282,12 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	return ts.add(rec, after, false)
 }
 
-// NewFloat returns owner's floating terminal, starting one (a shell in cwd)
-// when owner has none. Asks for one owner are taken one at a time, so two
-// make one float; asks for different owners don't wait for each other.
-func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
+// NewFloat returns owner's first floating terminal, starting one (a shell
+// in cwd) when owner has none. With another it always starts a new one, so
+// a tab's floating space can hold several. Asks for one owner are taken one
+// at a time, so two plain asks make one float; asks for different owners
+// don't wait for each other.
+func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	unlock := ts.lockFloat(owner)
 	defer unlock()
 	ts.mu.Lock()
@@ -294,23 +296,25 @@ func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
 		ts.mu.Unlock()
 		return nil, errors.New("no such tab for a floating terminal")
 	}
-	for _, e := range ts.tabs {
-		if e.tab.Record.FloatOf == owner {
-			tab := e.tab
-			ts.mu.Unlock()
-			return &tab, nil
+	if !another {
+		for _, e := range ts.tabs {
+			if e.tab.Record.FloatOf == owner {
+				tab := e.tab
+				ts.mu.Unlock()
+				return &tab, nil
+			}
 		}
-	}
-	for _, r := range ts.pending {
-		if r.FloatOf == owner {
-			ts.mu.Unlock()
-			return nil, errors.New("that tab's floating terminal is still being brought back")
+		for _, r := range ts.pending {
+			if r.FloatOf == owner {
+				ts.mu.Unlock()
+				return nil, errors.New("that tab's floating terminal is still being brought back")
+			}
 		}
-	}
-	for _, r := range ts.heldAside {
-		if r.FloatOf == owner {
-			ts.mu.Unlock()
-			return nil, errors.New("that tab's floating terminal is running but can't be reached")
+		for _, r := range ts.heldAside {
+			if r.FloatOf == owner {
+				ts.mu.Unlock()
+				return nil, errors.New("that tab's floating terminal is running but can't be reached")
+			}
 		}
 	}
 	ts.mu.Unlock()

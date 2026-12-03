@@ -167,8 +167,11 @@ type Message struct {
 	Cwd  string   `json:"cwd,omitempty"`
 	Name string   `json:"name,omitempty"`
 	// FloatOf, in new, asks for that tab's floating terminal: a shell in
-	// the tab's folder, made on first use. Asking again makes no second one.
+	// the tab's folder, made on first use. Asking again makes no second one,
+	// unless Another is set: then it always starts a new terminal in the
+	// tab's floating space.
 	FloatOf string `json:"floatOf,omitempty"`
+	Another bool   `json:"another,omitempty"`
 
 	// move: the new position.
 	To int `json:"to,omitempty"`

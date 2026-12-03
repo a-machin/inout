@@ -685,24 +685,24 @@ func TestNewFloatIsOnePerOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := ts.NewFloat(owner.Record.ID, dir)
+	f, err := ts.NewFloat(owner.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.Record.FloatOf != owner.Record.ID || f.Record.Kind != "shell" || f.Record.Cwd != dir {
 		t.Fatalf("float %+v", f.Record)
 	}
-	again, err := ts.NewFloat(owner.Record.ID, dir)
+	again, err := ts.NewFloat(owner.Record.ID, dir, false)
 	if err != nil || again.Record.ID != f.Record.ID {
 		t.Fatalf("second NewFloat gave %v, %v; want the same float", again, err)
 	}
 	if n := len(ts.List()); n != 2 {
 		t.Fatalf("%d tabs, want the owner and its float", n)
 	}
-	if _, err := ts.NewFloat(f.Record.ID, dir); err == nil {
+	if _, err := ts.NewFloat(f.Record.ID, dir, false); err == nil {
 		t.Fatal("a float of a float was made")
 	}
-	if _, err := ts.NewFloat("nosuchtab", dir); err == nil {
+	if _, err := ts.NewFloat("nosuchtab", dir, false); err == nil {
 		t.Fatal("a float of no tab was made")
 	}
 }
@@ -712,8 +712,8 @@ func TestClosingOwnerClosesItsFloat(t *testing.T) {
 	ts := newTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
 	other, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	ts.NewFloat(other.Record.ID, dir)
-	if _, err := ts.NewFloat(owner.Record.ID, dir); err != nil {
+	ts.NewFloat(other.Record.ID, dir, false)
+	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil {
 		t.Fatal(err)
 	}
 	ts.Close(owner.Record.ID)
@@ -727,7 +727,7 @@ func TestOwnerExitingClosesItsFloat(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "1"})
-	if _, err := ts.NewFloat(owner.Record.ID, dir); err != nil {
+	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "the owner and its float to go", func() bool { return len(ts.List()) == 0 })
@@ -737,7 +737,7 @@ func TestMoveCountsOwnersOnly(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	a, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	ts.NewFloat(a.Record.ID, dir)
+	ts.NewFloat(a.Record.ID, dir, false)
 	b, _ := ts.New("command", dir, "", []string{"sleep", "60"})
 	// a is 1st and b 2nd among owners; moving a to 2nd puts it after b.
 	ts.Move(a.Record.ID, 1)
@@ -756,7 +756,7 @@ func TestFloatsSurviveStart(t *testing.T) {
 	dir := setup(t)
 	first := newTabs(t)
 	owner, _ := first.New("command", dir, "", []string{"sleep", "60"})
-	f, err := first.NewFloat(owner.Record.ID, dir)
+	f, err := first.NewFloat(owner.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,7 +774,7 @@ func TestFloatWithoutItsOwnerIsClosedAtStart(t *testing.T) {
 	dir := setup(t)
 	first := newTabs(t)
 	owner, _ := first.New("command", dir, "", []string{"sleep", "60"})
-	f, err := first.NewFloat(owner.Record.ID, dir)
+	f, err := first.NewFloat(owner.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -846,7 +846,7 @@ func TestTwoNewFloatsAtOnceMakeOne(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if f, err := ts.NewFloat(owner.Record.ID, dir); err == nil {
+			if f, err := ts.NewFloat(owner.Record.ID, dir, false); err == nil {
 				got[i] = f.Record.ID
 			}
 		}()
@@ -863,7 +863,7 @@ func TestOwnerClosingWhileItsFloatStartsLeavesNoFloat(t *testing.T) {
 	for range 3 {
 		owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
 		done := make(chan struct{})
-		go func() { ts.NewFloat(owner.Record.ID, dir); close(done) }()
+		go func() { ts.NewFloat(owner.Record.ID, dir, false); close(done) }()
 		ts.Close(owner.Record.ID)
 		<-done
 		eventually(t, 5*time.Second, "the owner and any float to go", func() bool { return len(ts.List()) == 0 })
@@ -877,7 +877,7 @@ func TestNoSecondFloatWhileOneIsHeldAside(t *testing.T) {
 	ts.mu.Lock()
 	ts.heldAside["f1"] = store.TabRecord{ID: "f1", Kind: "shell", FloatOf: owner.Record.ID}
 	ts.mu.Unlock()
-	if _, err := ts.NewFloat(owner.Record.ID, dir); err == nil {
+	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err == nil {
 		t.Fatal("a second float was made")
 	}
 	if n := len(floatsOf(ts)); n != 0 {
@@ -962,7 +962,7 @@ func TestFloatLocksEmptyAfterUse(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 50 {
 		wg.Go(func() {
-			if _, err := ts.NewFloat(fmt.Sprintf("nosuchtab%d", i), dir); err == nil {
+			if _, err := ts.NewFloat(fmt.Sprintf("nosuchtab%d", i), dir, false); err == nil {
 				t.Errorf("a float of no tab %d was made", i)
 			}
 		})
@@ -971,7 +971,7 @@ func TestFloatLocksEmptyAfterUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ts.NewFloat(owner.Record.ID, dir); err != nil {
+	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil {
 		t.Fatal(err)
 	}
 	wg.Wait()
@@ -1028,7 +1028,7 @@ func TestEmojiFloatHasNone(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	f, err := ts.NewFloat(owner.Record.ID, dir)
+	f, err := ts.NewFloat(owner.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1072,7 +1072,7 @@ func TestEmojiSameSavedOnesComeBackDifferent(t *testing.T) {
 	first := newTabs(t)
 	a, _ := first.New("command", dir, "", []string{"sleep", "60"})
 	b, _ := first.New("command", dir, "", []string{"sleep", "60"})
-	f, _ := first.NewFloat(a.Record.ID, dir)
+	f, _ := first.NewFloat(a.Record.ID, dir, false)
 	first.DetachAll()
 
 	recs := saved(t)
@@ -1130,4 +1130,29 @@ func TestCommandOfBusyShell(t *testing.T) {
 	if got := msg.Tabs[0].Command; got != "sleep 30" {
 		t.Fatalf("TabInfo.Command = %q, want sleep 30", got)
 	}
+}
+
+func TestNewFloatAnother(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	first, err := ts.NewFloat(owner.Record.ID, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil || again.Record.ID != first.Record.ID {
+		t.Fatalf("plain NewFloat again gave %v, %v; want the first float", again, err)
+	}
+	second, err := ts.NewFloat(owner.Record.ID, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Record.ID == first.Record.ID || second.Record.FloatOf != owner.Record.ID {
+		t.Fatalf("another float %+v, want a new one of the owner", second.Record)
+	}
+	if n := len(floatsOf(ts)); n != 2 {
+		t.Fatalf("%d floats, want 2", n)
+	}
+	ts.Close(owner.Record.ID)
+	eventually(t, 5*time.Second, "the owner and both floats to go", func() bool { return len(ts.List()) == 0 })
 }

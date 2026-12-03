@@ -144,7 +144,7 @@ func TestNotifyNotWhileAWindowIsOnTheTab(t *testing.T) {
 		t.Fatalf("notified %q with a window on the tab", got)
 	}
 
-	f, err := ts.NewFloat(id, os.TempDir())
+	f, err := ts.NewFloat(id, os.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestNeedsYouInWelcome(t *testing.T) {
 
 	// A float's Claude stands for its tab.
 	ts.update(second, func(r *store.TabRecord) bool { r.Claude = nil; return true })
-	f, err := ts.NewFloat(second, os.TempDir())
+	f, err := ts.NewFloat(second, os.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestNotifyWhenAClaudeTabsProgramDies(t *testing.T) {
 // A Claude in a float is named by the float's tab.
 func TestNotifyNamesAFloatByItsTab(t *testing.T) {
 	_, ts, n, id, _ := notifyServer(t, true)
-	f, err := ts.NewFloat(id, os.TempDir())
+	f, err := ts.NewFloat(id, os.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestNoNotifyWhenAFloatsClaudeDiesWhileAWindowIsOnItsTab(t *testing.T) {
 	c.hello()
 	c.show(id, 80, 24, id)
 	c.next("the screen", isType(protocol.TypeScreen))
-	f, err := ts.NewFloat(id, os.TempDir())
+	f, err := ts.NewFloat(id, os.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
