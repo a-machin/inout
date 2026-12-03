@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/projects"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -67,6 +69,10 @@ type Tab struct {
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
+	// Command is the foreground process's whole command line, its
+	// arguments joined with spaces, or the tab's own program's when that
+	// can't be read. From the periodic info refresh; not saved.
+	Command string
 	// Colour is the project's colour, "#rrggbb", once the project is known.
 	Colour string
 	// Gen counts the times reconnect attached the tab to a new Term while
@@ -816,18 +822,27 @@ func (ts *Tabs) saveModes(id string, tm *term.Term) {
 }
 
 // refreshInfo picks up the program's name (unless the tab was renamed) and
-// folder, and whether something other than the tab's program has the pty.
+// folder, whether something other than the tab's program has the pty, and
+// the whole command line of whatever has it.
 func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	pid, name, cwd := tm.Info()
 	busy := pid != 0 && pid != tm.ProgramPID()
+	// A process that has gone since Info answered has no arguments to read,
+	// so the tab shows its own program rather than nothing.
+	args := proc.Args(pid)
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	busyChanged := e != nil && e.tab.Term == tm && e.tab.Busy != busy
-	if busyChanged {
-		e.tab.Busy = busy
+	changed := false
+	if e != nil && e.tab.Term == tm {
+		if args == nil {
+			args = e.tab.Record.Argv
+		}
+		command := strings.Join(args, " ")
+		changed = e.tab.Busy != busy || e.tab.Command != command
+		e.tab.Busy, e.tab.Command = busy, command
 	}
 	ts.mu.Unlock()
-	if busyChanged {
+	if changed {
 		ts.events.push(Event{EventChanged, id})
 	}
 	ts.update(id, func(r *store.TabRecord) bool {

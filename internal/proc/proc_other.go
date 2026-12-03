@@ -1,7 +1,7 @@
 //go:build !darwin
 
 // Package proc answers questions about other processes: their parent, the
-// name they were started as, and whether they still run.
+// name and command line they were started with, and whether they still run.
 package proc
 
 import (
@@ -54,4 +54,17 @@ func Name(pid int) string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// Args is pid's command line, argv[0] first, from /proc, or nil when it
+// can't be read.
+func Args(pid int) []string {
+	if pid <= 0 {
+		return nil
+	}
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
 }

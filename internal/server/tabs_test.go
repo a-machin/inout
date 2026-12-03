@@ -1108,3 +1108,26 @@ func TestEmojiPicksAreSeededInTests(t *testing.T) {
 		t.Fatalf("two Tabs picked from different sources: %d, %d", a, b)
 	}
 }
+
+func TestCommandOfBusyShell(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("shell", resolved(t), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	// An idle shell's command is the shell itself.
+	eventually(t, 5*time.Second, "the idle shell's command", func() bool {
+		return ts.Get(id).Command == "/bin/sh -l"
+	})
+	// The comment is the shell's, so sleep's own command line has none.
+	tab.Term.Paste("sleep 30 # marker\n")
+	eventually(t, 5*time.Second, "the running command", func() bool {
+		return ts.Get(id).Command == "sleep 30"
+	})
+	msg := listMessage(ts.List(), "")
+	if got := msg.Tabs[0].Command; got != "sleep 30" {
+		t.Fatalf("TabInfo.Command = %q, want sleep 30", got)
+	}
+}

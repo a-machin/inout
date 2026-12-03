@@ -292,6 +292,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
+	// Command is the whole command line of what has the tab's terminal, its
+	// arguments joined with spaces: the command a shell is running, or the
+	// tab's own program.
+	Command string `json:"command,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
