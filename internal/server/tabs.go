@@ -406,10 +406,13 @@ func (ts *Tabs) emojiUsedLocked() map[string]bool {
 	return used
 }
 
+// emojiSeed seeds the source for picking emoji. Tests fix it.
+var emojiSeed = func() int64 { return time.Now().UnixNano() }
+
 // rand is the source for picking emoji, made on first use. ts.mu must be held.
 func (ts *Tabs) rand() *mrand.Rand {
 	if ts.emojiRand == nil {
-		ts.emojiRand = mrand.New(mrand.NewSource(time.Now().UnixNano()))
+		ts.emojiRand = mrand.New(mrand.NewSource(emojiSeed()))
 	}
 	return ts.emojiRand
 }

@@ -316,3 +316,17 @@ func TestReduceMotionParsesDefaultsOutput(t *testing.T) {
 		}
 	}
 }
+
+// The sliding bar is drawn over the fill behind it by its depth, not by
+// the order the layers happen to be listed in.
+func TestMotionSlidingBarIsAboveItsFill(t *testing.T) {
+	h, _ := motionHarness(t, "on")
+	h.press("ctrl+b", "R")
+	layers := h.m.barLayers(h.m.barWidth())
+	if len(layers) != 2 {
+		t.Fatalf("%d layers while sliding, want the fill and the bar", len(layers))
+	}
+	if fill, bar := layers[0].GetZ(), layers[1].GetZ(); bar <= fill {
+		t.Fatalf("the sliding bar is at depth %d, the fill at %d", bar, fill)
+	}
+}

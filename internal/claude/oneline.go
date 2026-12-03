@@ -37,7 +37,7 @@ func invisible(r rune) bool {
 // control character and the invisible characters that move text about gone
 // (they would upset the columns around it), trimmed, and cut to
 // OneLineLength characters (as the terminal counts them), the last "…" when
-// it was cut.
+// it was cut (a space the cut lands after goes, so it is one fewer then).
 func OneLine(text string) string {
 	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
 	text = newlineRun.ReplaceAllString(lineBreaks.Replace(text), " ")
@@ -55,8 +55,9 @@ func OneLine(text string) string {
 	for rest != "" {
 		c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
 		if n == OneLineLength-1 && len(c) < len(rest) {
-			// More than one character left: this one becomes the "…".
-			return text[:len(text)-len(rest)] + "…"
+			// More than one character left: this one becomes the "…", with
+			// no space before it.
+			return strings.TrimRight(text[:len(text)-len(rest)], " ") + "…"
 		}
 		rest = rest[len(c):]
 		n++

@@ -40,6 +40,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("INOUT_BIN", bin)
+	emojiSeed = func() int64 { return 1 }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -1078,5 +1079,19 @@ func TestEmojiSameSavedOnesComeBackDifferent(t *testing.T) {
 	}
 	if gf := second.Get(f.Record.ID); gf == nil || gf.Record.Emoji != "" {
 		t.Fatalf("float after Start: %+v", gf)
+	}
+}
+
+// Tests pick emoji from a fixed seed, so a broken uniqueness check fails
+// every run, not only some.
+func TestEmojiPicksAreSeededInTests(t *testing.T) {
+	first := func() int64 {
+		ts := NewTabs(settings.Settings{Shell: "/bin/sh"})
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.rand().Int63()
+	}
+	if a, b := first(), first(); a != b {
+		t.Fatalf("two Tabs picked from different sources: %d, %d", a, b)
 	}
 }

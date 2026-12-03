@@ -21,17 +21,23 @@ func TestOneLineDropsWhatWouldUpsetTheRow(t *testing.T) {
 	}
 }
 
-// A cut always keeps OneLineLength characters, "…" last, even when it lands
-// after a space.
+// A cut keeps OneLineLength characters, "…" last; one that lands after a
+// space drops the space, so the line never ends " …".
 func TestOneLineCutsToTheLength(t *testing.T) {
-	in := strings.Repeat("x", OneLineLength-2) + " yz"
-	got := OneLine(in)
-	n := 0
-	for rest := got; rest != ""; n++ {
-		c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
-		rest = rest[len(c):]
+	count := func(s string) int {
+		n := 0
+		for rest := s; rest != ""; n++ {
+			c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
+			rest = rest[len(c):]
+		}
+		return n
 	}
-	if n != OneLineLength || !strings.HasSuffix(got, " …") {
+	got := OneLine(strings.Repeat("x", OneLineLength+5))
+	if n := count(got); n != OneLineLength || !strings.HasSuffix(got, "x…") {
 		t.Fatalf("cut to %d characters: %q", n, got)
+	}
+	got = OneLine(strings.Repeat("x", OneLineLength-2) + " yz")
+	if want := strings.Repeat("x", OneLineLength-2) + "…"; got != want {
+		t.Fatalf("a cut after a space gave %q, want %q", got, want)
 	}
 }

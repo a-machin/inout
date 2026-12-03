@@ -18,16 +18,10 @@ func (m *Model) View() tea.View {
 	barW := m.barWidth()
 	tabW, tabH := m.tabArea()
 	ox, oy := m.tabOrigin()
-	// Layers are drawn lowest Z first.
-	var layers []*lipgloss.Layer
-	if m.slide != nil {
-		// Sliding: drawn over the tab, which keeps its size until the end.
-		layers = append(layers,
-			lipgloss.NewLayer(m.slideGround(m.bodyRows())).Z(1),
-			lipgloss.NewLayer(m.slidingBar(m.drawnBarWidth(), m.bodyRows())).Z(1))
-	} else if barW > 0 {
-		layers = append(layers, lipgloss.NewLayer(m.tabBar(barW, m.bodyRows())))
-	}
+	// Layers are drawn lowest Z first: the tab, then what sits over it (a
+	// float, the docked help, the sliding rail's fill, the strip), the
+	// sliding rail, then notes, toasts and pop-ups.
+	layers := m.barLayers(barW)
 	if m.framed() {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(barW))
 	}
@@ -61,14 +55,14 @@ func (m *Model) View() tea.View {
 	if n := m.shownNote(); n != nil {
 		// Over the tab and its float; nothing under it is dimmed.
 		if box, x, y := m.noteBox(n); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 		}
 	}
 	if t := m.shownToast(); t != nil {
 		// Over the tab, under the note if it shows; nothing is dimmed, and
 		// keys still go to the tab.
 		if box, x, y := m.toastBox(t); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 		}
 	}
 	if over, dims := m.overDimmed(); dims {
@@ -78,14 +72,14 @@ func (m *Model) View() tea.View {
 		under.Compose(lipgloss.NewCompositor(layers...))
 		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
 		if over != nil {
-			layers = append(layers, over.Z(2))
+			layers = append(layers, over.Z(3))
 		}
 	}
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).Y(m.h-1).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
-		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
 	canvas := lipgloss.NewCanvas(m.w, m.h)
 	canvas.Compose(lipgloss.NewCompositor(layers...))
@@ -176,4 +170,20 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		return nil, true
 	}
 	return nil, false
+}
+
+// barLayers is the tab bar, barW wide, or while the rail slides the fill
+// behind it and the sliding bar over that, both drawn over the tab, which
+// keeps its size until the end.
+func (m *Model) barLayers(barW int) []*lipgloss.Layer {
+	if m.slide != nil {
+		return []*lipgloss.Layer{
+			lipgloss.NewLayer(m.slideGround(m.bodyRows())).Z(1),
+			lipgloss.NewLayer(m.slidingBar(m.drawnBarWidth(), m.bodyRows())).Z(2),
+		}
+	}
+	if barW > 0 {
+		return []*lipgloss.Layer{lipgloss.NewLayer(m.tabBar(barW, m.bodyRows()))}
+	}
+	return nil
 }
