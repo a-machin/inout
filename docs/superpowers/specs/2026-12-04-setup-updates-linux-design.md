@@ -42,7 +42,7 @@ A decided on 4 December 2026:
 | A release is when A says | `make release` tags `main` with the next version and pushes the tag. Machines update to tags, never to whatever is on `main` |
 | `make install` builds never update themselves | Only a build of a release tag, made from InOut's own clone (below), updates itself. A build from `~/inout` on the Mac stays exactly as A built it |
 
-Claude's calls, for A to confirm (each "Claude's call, A to confirm"; the first three are also in the decisions pane as d12 to d14):
+Claude's calls, for A to confirm (the first three A confirmed in the decisions pane as d12 to d14, and A approved the spec with the rest on 4 December):
 
 | What | Answer | Why |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Claude's calls, for A to confirm (each "Claude's call, A to confirm"; the first 
 | --- | --- | --- |
 | GitHub Releases built by GitHub Actions | A workflow builds on each tag, signs the checksums, uploads; InOut downloads and swaps the binary | A runs InOut as a CLI they build; a release pipeline, signing key and second remote is a lot of machinery for two machines |
 | Built on the Mac, uploaded by hand | `make release` cross-builds, signs and uploads with `gh` | Same machinery minus CI; A picked it in the pane, then preferred building from source |
-| **Each machine builds from its own clone (chosen)** | InOut fetches tags in its clone, checks out the newest, builds and installs | Needs Go, git and make on each machine. On Bazzite that's `brew install go` once (Bazzite ships Homebrew) |
+| **Each machine builds from its own clone (chosen)** | InOut fetches tags in its clone, checks out the newest, builds and installs | Needs Go and git on each machine. On Bazzite that's `brew install go` once (Bazzite ships Homebrew) |
 
 ## Setup
 
@@ -188,7 +188,6 @@ Two plans (Claude's call): one now, in full detail, for the "Now" column; a seco
 ## Open questions
 
 - How Warp is installed on the PC (layered rpm, AppImage or Flatpak) and whether shells start inside a distrobox. A doesn't know; the first time `inout setup` runs there will say. A Flatpak Warp or a distrobox shell would mean follow-up work.
-- A's calls d12 to d14 in the pane (updates installing unattended, the systemd scope, the setup command) are still for A to confirm. d14's text predates building from source; this document's "Setup" section replaces it.
 
 ## Left to the builder
 
