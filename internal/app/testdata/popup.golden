@@ -10,7 +10,6 @@
 │                          ││                                                                                          │
 │                          ││                                                                                          │
 │                          ││                                                                                          │
-│                          ││                                                                                          │
 ╭──────────────────────────────────────────────────────────────────────────────────╮                                   │
 │ ctrl+b                                                                esc closes │                                   │
 │                                                                                  │                                   │
@@ -24,6 +23,7 @@
 │ x    Close tab                                d           Detach                 │                                   │
 │ r    Rename tab                               Q           Quit InOut             │                                   │
 │ L    Reload tab                               ?           Help                   │                                   │
+│                                               tab         Focus the panel        │                                   │
 │                                               ctrl+b      Send ctrl+b to the tab │                                   │
 │                                               direct key  Send it to the tab     │                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────────╯

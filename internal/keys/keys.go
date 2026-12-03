@@ -4,6 +4,7 @@ package keys
 
 import (
 	"log"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -41,6 +42,8 @@ const (
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
+	// FocusPanel moves focus between a tab and the panel docked beside it.
+	FocusPanel Action = "focus-panel"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -85,6 +88,7 @@ var labels = map[Action]string{
 	Help:           "Help",
 	GoToNeedsYou:   "Go to what needs me",
 	SendToTab:      "Send the key to the tab",
+	FocusPanel:     "Focus the panel",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -104,7 +108,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, TabBar, Palette, Float, Rail, Zoom, Help, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -183,6 +187,7 @@ var afterPrefix = []struct {
 		{"d", []string{"d"}, Detach},
 		{"Q", []string{"Q"}, QuitAll},
 		{"?", []string{"?"}, Help},
+		{"tab", []string{"tab"}, FocusPanel},
 		{"", nil, SendToTab}, // the prefix key itself, and any direct key
 	}},
 }
@@ -289,6 +294,22 @@ func (km Keymap) AfterPrefix(k string) (Action, bool) {
 		return SendToTab, true
 	}
 	return "", false
+}
+
+// DirectKeys is every direct key in use, defaults and overrides, sorted.
+func (km Keymap) DirectKeys() []string { return sortedKeys(km.direct) }
+
+// PrefixKeys is every key after the prefix that does something, 1-9 and the
+// prefix itself included, sorted.
+func (km Keymap) PrefixKeys() []string { return sortedKeys(km.after) }
+
+func sortedKeys(m map[string]Action) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // KeyFor is how the palette shows a's key: its direct key if it has one

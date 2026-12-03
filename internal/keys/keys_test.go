@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/settings"
@@ -157,7 +158,7 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[1]), []string{"c", "g"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[2]), []string{"[", "b", ": /", `\`, "R", "z", "d", "Q", "?", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[2]), []string{"[", "b", ": /", `\`, "R", "z", "d", "Q", "?", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("View %v, want %v", got, want)
 	}
 	if groups[1].Items[0].Label != "New Claude tab" {
@@ -260,6 +261,46 @@ func TestValidName(t *testing.T) {
 	for _, k := range []string{"ctrl+", "ctrl+banana", "", "shift+shift", "ctrl+ctrl+a", "f21", "f0", "ab", "ctrl+ab"} {
 		if ValidName(k) {
 			t.Errorf("ValidName(%q) = true, want false", k)
+		}
+	}
+}
+
+func TestFocusPanelAfterPrefix(t *testing.T) {
+	km := Resolve(defaults(t))
+	if a, ok := km.AfterPrefix("tab"); !ok || a != FocusPanel {
+		t.Fatalf("AfterPrefix(tab) = %q, %v", a, ok)
+	}
+	if !slices.Contains(All(), FocusPanel) {
+		t.Error("All() leaves out focus-panel")
+	}
+	view := km.Popup()[2]
+	var got []string
+	for _, it := range view.Items {
+		got = append(got, it.Key)
+	}
+	i := slices.Index(got, "tab")
+	if i < 0 || got[i+1] != km.Prefix() {
+		t.Errorf("View group %v: tab should sit just before the send-to-tab rows", got)
+	}
+}
+
+func TestReservedKeys(t *testing.T) {
+	s := defaults(t)
+	s.Keys = map[string]string{"next-tab": "ctrl+shift+m"}
+	km := Resolve(s)
+	direct := km.DirectKeys()
+	for _, k := range []string{"ctrl+t", "ctrl+shift+m"} {
+		if !slices.Contains(direct, k) {
+			t.Errorf("DirectKeys %v lacks %s", direct, k)
+		}
+	}
+	if slices.Contains(direct, "ctrl+shift+n") {
+		t.Error("DirectKeys still holds the replaced ctrl+shift+n")
+	}
+	prefix := km.PrefixKeys()
+	for _, k := range []string{"t", "5", "tab", "ctrl+b"} {
+		if !slices.Contains(prefix, k) {
+			t.Errorf("PrefixKeys %v lacks %s", prefix, k)
 		}
 	}
 }
