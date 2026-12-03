@@ -148,14 +148,14 @@ func TestStaleFollowsTheBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := ts.List()
-	same := tabsMessage(list, "dev").Tabs
+	same := listMessage(list, "dev").Tabs
 	if same[0].Stale || same[0].OldHolder {
 		t.Fatalf("a holder of the server's build: %+v", same[0])
 	}
 	if !same[1].Stale || !same[1].OldHolder {
 		t.Fatalf("a holder with no build: %+v", same[1])
 	}
-	other := tabsMessage(list, "v2").Tabs
+	other := listMessage(list, "v2").Tabs
 	if !other[0].Stale || other[0].OldHolder {
 		t.Fatalf("a holder of another build: %+v", other[0])
 	}

@@ -45,6 +45,9 @@ type Handlers struct {
 	Notification func(method string, params json.RawMessage)
 	// Logf is told about lines and answers that were dropped.
 	Logf func(format string, args ...any)
+	// Answer, when set, sends the peer's answers to what it was asked,
+	// instead of send. It may wait for room: it runs on the worker.
+	Answer func(line []byte) error
 	// Refuse, when set, is asked about each request and notification as it
 	// is read, in line order with answers. A non-nil error refuses it: a
 	// request gets that error back, a notification is dropped.
@@ -64,10 +67,13 @@ type Peer struct {
 	done    chan struct{}
 
 	// Incoming requests and notifications wait here for the worker, so the
-	// reader never blocks on a handler.
+	// reader never blocks on a handler. At most qlimit wait: past that the
+	// reader waits for room, so a plugin that writes faster than its calls
+	// are served is slowed down rather than held in memory without end.
 	qmu    sync.Mutex
 	qcond  *sync.Cond
 	queue  []message
+	qlimit int
 	qclose bool
 }
 
@@ -95,6 +101,7 @@ func NewPeer(send func(line []byte) error, h Handlers) *Peer {
 		h:       h,
 		waiting: map[int64]chan reply{},
 		done:    make(chan struct{}),
+		qlimit:  max(QueueLimit, 1),
 	}
 	p.qcond = sync.NewCond(&p.qmu)
 	go p.work()
@@ -175,9 +182,14 @@ func (p *Peer) handleLine(line []byte) {
 			m.refused = p.h.Refuse(m.Method)
 		}
 		p.qmu.Lock()
-		p.queue = append(p.queue, m)
+		for len(p.queue) >= p.qlimit && !p.qclose {
+			p.qcond.Wait()
+		}
+		if !p.qclose {
+			p.queue = append(p.queue, m)
+		}
 		p.qmu.Unlock()
-		p.qcond.Signal()
+		p.qcond.Broadcast()
 	case len(m.ID) > 0 && (m.Result != nil || m.Error != nil):
 		p.answer(m)
 	default:
@@ -232,6 +244,7 @@ func (p *Peer) work() {
 		m := p.queue[0]
 		p.queue = p.queue[1:]
 		p.qmu.Unlock()
+		p.qcond.Broadcast() // the reader may be waiting for room
 		p.dispatch(m)
 	}
 }
@@ -280,7 +293,11 @@ func (p *Peer) respond(id json.RawMessage, res any, err error) {
 		b, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": out["id"],
 			"error": &Error{CodeInternal, "answer could not be encoded: " + merr.Error()}})
 	}
-	if serr := p.send(append(b, '\n')); serr != nil {
+	send := p.send
+	if p.h.Answer != nil {
+		send = p.h.Answer
+	}
+	if serr := send(append(b, '\n')); serr != nil {
 		p.logf("answer not sent: %v", serr)
 	}
 }

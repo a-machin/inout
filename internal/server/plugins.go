@@ -319,6 +319,7 @@ type tabParam struct {
 // registerPluginMethods adds the tab methods plugins call. The host checks
 // each caller's permission first, and serves log itself.
 func (s *Server) registerPluginMethods() {
+	s.registerDecorationMethods()
 	m := s.pluginMethods
 	m["tabs/list"] = func(plugin.Caller, json.RawMessage) (any, error) {
 		out := []pluginTab{}

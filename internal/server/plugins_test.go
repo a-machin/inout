@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -701,4 +702,550 @@ func TestTabSendInsideCall(t *testing.T) {
 		return slices.Contains(got, "-32003 tab 3 wasn't opened by this session") &&
 			slices.Contains(got, "-32003 there's no open mcp/call with that id")
 	})
+}
+
+// badgeSlot and stripSlot are manifest lines declaring each slot.
+const (
+	badgeSlot = "\n[[decorations]]\nslot = \"tab.badge\"\n"
+	stripSlot = "\n[[decorations]]\nslot = \"strip\"\n"
+)
+
+// callAs is callMethod from plugin id.
+func callAs(t *testing.T, srv *Server, id, method string, params any) (json.RawMessage, error) {
+	t.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := srv.pluginMethods[method]
+	if fn == nil {
+		t.Fatalf("no method %s", method)
+	}
+	out, err := fn(plugin.Caller{Plugin: id}, raw)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, nil
+}
+
+// decorationsOf is tab id's decorations in a tabs message, and whether the
+// message lists the tab.
+func decorationsOf(m protocol.Message, id string) ([]protocol.Decoration, bool) {
+	for _, tab := range m.Tabs {
+		if tab.ID == id {
+			return tab.Decorations, true
+		}
+	}
+	return nil, false
+}
+
+// tabsWith waits for a tabs message whose decorations on tab id are want.
+func (c *testClient) tabsWith(id string, want []protocol.Decoration) {
+	c.t.Helper()
+	c.next(fmt.Sprintf("tabs with %v on %s", want, id), func(m protocol.Message) bool {
+		got, ok := decorationsOf(m, id)
+		return m.Type == protocol.TypeTabs && ok && reflect.DeepEqual(got, want)
+	})
+}
+
+func TestDecorate(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.read", "tabs.decorate"}, []string{"startup"}, map[string]any{}, badgeSlot)
+	installFakeWith(t, "other", []string{"tabs.decorate"}, []string{"startup"}, map[string]any{}, stripSlot+badgeSlot)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "other", plugin.StateRunning)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	float, err := ts.NewFloat(id, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+
+	decorate := func(plugin, slot, text, style string) error {
+		t.Helper()
+		_, err := callAs(t, srv, plugin, "tab/decorate", map[string]any{"tab": id, "slot": slot, "text": text, "style": style})
+		return err
+	}
+	if err := decorate("fake", "tab.badge", "#4", "muted"); err != nil {
+		t.Fatal(err)
+	}
+	c.tabsWith(id, []protocol.Decoration{{Plugin: "fake", Slot: "tab.badge", Text: "#4", Style: "muted"}})
+
+	// One line, escape codes gone, cut to the slot's room on a character
+	// boundary: 6 columns for a badge, 40 for strip text.
+	cases := []struct{ slot, text, want string }{
+		{"tab.badge", "a\nb\x1b[31mc", "a bc"},
+		{"tab.badge", strings.Repeat("🎉", 5000), "🎉🎉🎉"},
+		{"tab.badge", "abc🎉🎉", "abc🎉"},
+		{"tab.badge", "\x1b]0;title\x07ok\r\n\t!", "ok !"},
+		{"strip", strings.Repeat("x", 10<<10), strings.Repeat("x", 40)},
+		{"strip", "é" + strings.Repeat("界", 30), "é" + strings.Repeat("界", 19)},
+	}
+	for _, tc := range cases {
+		who := "fake"
+		if tc.slot == "strip" {
+			who = "other"
+		}
+		if err := decorate(who, tc.slot, tc.text, "accent"); err != nil {
+			t.Fatalf("%q: %v", tc.text, err)
+		}
+		m := c.next("tabs with "+tc.want, func(m protocol.Message) bool {
+			got, _ := decorationsOf(m, id)
+			for _, d := range got {
+				if d.Plugin == who && d.Slot == tc.slot && d.Text == tc.want {
+					return true
+				}
+			}
+			return false
+		})
+		if got, _ := decorationsOf(m, id); len(got) == 0 {
+			t.Fatalf("%q: %v", tc.text, got)
+		}
+	}
+
+	// Install order, whatever order they were set in: fake's, then
+	// other's badge then strip text.
+	if err := decorate("other", "tab.badge", "B", "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := decorate("fake", "tab.badge", "A", "working"); err != nil {
+		t.Fatal(err)
+	}
+	c.tabsWith(id, []protocol.Decoration{
+		{Plugin: "fake", Slot: "tab.badge", Text: "A", Style: "working"},
+		{Plugin: "other", Slot: "tab.badge", Text: "B", Style: "done"},
+		{Plugin: "other", Slot: "strip", Text: "é" + strings.Repeat("界", 19), Style: "accent"},
+	})
+
+	wantCode(t, decorate("fake", "strip", "x", "muted"), plugin.CodeRefused, "")
+	wantCode(t, decorate("fake", "tab.badge", "x", "loud"), plugin.CodeBadParams, "")
+	_, err = callAs(t, srv, "fake", "tab/decorate", map[string]any{"tab": float.Record.ID, "slot": "tab.badge", "text": "x", "style": "muted"})
+	wantCode(t, err, plugin.CodeRefused, "")
+	_, err = callAs(t, srv, "fake", "tab/decorate", map[string]any{"tab": "nope", "slot": "tab.badge", "text": "x", "style": "muted"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+
+	// "" clears.
+	for _, d := range [][2]string{{"fake", "tab.badge"}, {"other", "tab.badge"}, {"other", "strip"}} {
+		if err := decorate(d[0], d[1], "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.tabsWith(id, nil)
+
+	// A tab that closes takes its decorations with it.
+	if err := decorate("fake", "tab.badge", "x", "muted"); err != nil {
+		t.Fatal(err)
+	}
+	ts.Close(id)
+	eventually(t, 5*time.Second, "the closed tab's decorations to go", func() bool {
+		srv.plugMu.Lock()
+		defer srv.plugMu.Unlock()
+		return len(srv.decorations) == 0
+	})
+}
+
+// Review Focus 1: a plugin floods the server with tab/decorate, and
+// decorates on every tab/changed besides. Windows keep taking keys, a
+// window that doesn't read never has more than one tabs message waiting,
+// and decorating never makes a tab/changed.
+func TestDecorateFlood(t *testing.T) {
+	dir := setup(t)
+	const flood = 5000
+	decorate := func(text string) map[string]any {
+		return map[string]any{"tab": "$params.tab", "slot": "tab.badge", "text": text, "style": "muted"}
+	}
+	msgs := installFakeWith(t, "fake", []string{"tabs.read", "tabs.decorate"}, []string{"startup"}, map[string]any{
+		"subscribe": []string{"tab/opened", "tab/changed", "window/focus"},
+		"on": []map[string]any{
+			{"event": "window/focus", "method": "tab/decorate", "params": decorate("x"), "count": flood, "noWait": true},
+			{"event": "window/focus", "method": "tab/decorate", "params": decorate("final")},
+			{"event": "tab/changed", "method": "tab/decorate", "params": map[string]any{
+				"tab": "$params.tab.id", "slot": "strip", "text": "seen", "style": "muted"}},
+		},
+	}, badgeSlot+stripSlot)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	// A window that says hello and then reads nothing more.
+	ours, theirs := net.Pipe()
+	t.Cleanup(func() { ours.Close() })
+	if !srv.addClient(theirs) {
+		t.Fatal("the server refused a client")
+	}
+	if err := protocol.NewEncoder(ours).Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version}); err != nil {
+		t.Fatal(err)
+	}
+	dec := protocol.NewDecoder(ours)
+	for _, want := range []string{protocol.TypeWelcome, protocol.TypeTabs} {
+		if m, err := dec.Next(); err != nil || m.Type != want {
+			t.Fatalf("got %+v %v, want %s", m, err, want)
+		}
+	}
+	var idle *client
+	for _, c := range srv.clientsNow() {
+		idle = c
+	}
+
+	tab, err := ts.New("command", dir, "", []string{"cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 5*time.Second, "tab/opened", func() bool { return len(heard(msgs, "tab/opened")) == 1 })
+	time.Sleep(500 * time.Millisecond) // the tab's own changes (its project, its colour) settle
+	changedBefore := len(heard(msgs, "tab/changed"))
+
+	// Watch the idle window's queue all through the flood.
+	stop := make(chan struct{})
+	most := make(chan int, 1)
+	go func() {
+		n := 0
+		for {
+			idle.mu.Lock()
+			waiting := 0
+			for _, m := range idle.queue {
+				if m.Type == protocol.TypeTabs {
+					waiting++
+				}
+			}
+			idle.mu.Unlock()
+			n = max(n, waiting)
+			select {
+			case <-stop:
+				most <- n
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+
+	w := pipeClient(t, srv)
+	w.hello()
+	w.show(id, 80, 24, id) // window/focus starts the flood
+	eventually(t, 5*time.Second, "the flood to start", func() bool {
+		srv.plugMu.Lock()
+		defer srv.plugMu.Unlock()
+		return len(srv.decorations[id]) > 0
+	})
+	w.typeText(id, "still-typing\r")
+	w.waitScreen(id, "keys typed during the flood", func(rows []string) bool { return hasRow(rows, "still-typing") })
+	eventually(t, 60*time.Second, "the last decoration", func() bool {
+		srv.plugMu.Lock()
+		defer srv.plugMu.Unlock()
+		return srv.decorations[id]["fake"]["tab.badge"].Text == "final"
+	})
+	close(stop)
+	n := <-most
+	t.Logf("at most %d tabs message waiting for the idle window; %d tab/changed before the flood", n, changedBefore)
+	if n > 1 {
+		t.Errorf("the idle window had %d tabs messages waiting at once", n)
+	}
+	if idle.closedNow() {
+		t.Fatal("the idle window was dropped")
+	}
+
+	// It reads again: the last tabs it gets carries the final text.
+	got := make(chan protocol.Message, 100)
+	go func() {
+		for {
+			m, err := dec.Next()
+			if err != nil {
+				close(got)
+				return
+			}
+			got <- m
+		}
+	}()
+	var last protocol.Message
+	for quiet := false; !quiet; {
+		select {
+		case m, ok := <-got:
+			if !ok {
+				t.Fatal("the idle window was closed")
+			}
+			if m.Type == protocol.TypeTabs {
+				last = m
+			}
+		case <-time.After(500 * time.Millisecond):
+			quiet = true
+		}
+	}
+	decos, _ := decorationsOf(last, id)
+	if len(decos) == 0 || decos[0].Text != "final" {
+		t.Fatalf("the last tabs message has %+v", decos)
+	}
+	if n := len(heard(msgs, "tab/changed")); n != changedBefore {
+		t.Fatalf("decorating made %d tab/changed", n-changedBefore)
+	}
+}
+
+// closedNow says whether the client has been dropped.
+func (c *client) closedNow() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+func TestDecorationsClearWhenPluginStops(t *testing.T) {
+	dir := setup(t)
+	oldBackoff := plugin.Backoff
+	plugin.Backoff = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond}
+	t.Cleanup(func() { plugin.Backoff = oldBackoff })
+	installFakeWith(t, "fake", []string{"tabs.read", "tabs.decorate"}, []string{"startup"}, map[string]any{
+		"subscribe": []string{"tab/opened"},
+		"on":        []map[string]any{{"event": "tab/opened", "method": "exit"}},
+		"exitCode":  4,
+	}, badgeSlot)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	a, err := ts.New("shell", dir, "", nil) // its tab/opened is the first crash
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	eventually(t, 10*time.Second, "the first restart", func() bool {
+		st, _ := srv.host.State("fake")
+		return st == plugin.StateRunning && crashes(t, "fake") == 1
+	})
+	if _, err := callAs(t, srv, "fake", "tab/decorate", map[string]any{"tab": a.Record.ID, "slot": "tab.badge", "text": "#1", "style": "muted"}); err != nil {
+		t.Fatal(err)
+	}
+	c.tabsWith(a.Record.ID, []protocol.Decoration{{Plugin: "fake", Slot: "tab.badge", Text: "#1", Style: "muted"}})
+	for crashes(t, "fake") < 3 {
+		if _, err := ts.New("shell", dir, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	waitPlugin(t, srv, "fake", plugin.StateStopped)
+	c.tabsWith(a.Record.ID, nil)
+}
+
+// crashes is how many times plugin id's log says it crashed.
+func crashes(t *testing.T, id string) int {
+	t.Helper()
+	data, _ := os.ReadFile(paths.PluginLog(id))
+	return strings.Count(string(data), "inout: crashed")
+}
+
+// threeTabs opens three shell tabs.
+func threeTabs(t *testing.T, ts *Tabs, dir string) (x, y, z string) {
+	t.Helper()
+	var ids []string
+	for range 3 {
+		tab, err := ts.New("shell", dir, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, tab.Record.ID)
+	}
+	return ids[0], ids[1], ids[2]
+}
+
+// windowOn is a window that has said hello and is on tab id.
+func windowOn(t *testing.T, srv *Server, id string) *testClient {
+	t.Helper()
+	before := len(srv.windowsOn(id))
+	w := pipeClient(t, srv)
+	w.hello()
+	w.show(id, 80, 24, id)
+	eventually(t, 5*time.Second, "the window to be on its tab", func() bool { return len(srv.windowsOn(id)) > before })
+	return w
+}
+
+func TestToastAndFlag(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"ui.notify"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, z := threeTabs(t, ts, dir)
+	onX := windowOn(t, srv, x)
+	onY := windowOn(t, srv, y)
+
+	if _, err := callAs(t, srv, "fake", "toast/show", map[string]any{"tab": x, "text": "about\nx\x1b[1m!"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callAs(t, srv, "fake", "toast/show", map[string]any{"text": "everyone"}); err != nil {
+		t.Fatal(err)
+	}
+	m := onY.next("the toast about x", isType(protocol.TypeToast))
+	if m.Tab != x || m.Name != "Fake" || m.Text != "about x!" {
+		t.Fatalf("toast %+v", m)
+	}
+	if m := onY.next("the toast for everyone", isType(protocol.TypeToast)); m.Tab != "" || m.Text != "everyone" {
+		t.Fatalf("toast %+v", m)
+	}
+	// The window on x gets only the one for everyone.
+	if m := onX.next("a toast", isType(protocol.TypeToast)); m.Text != "everyone" {
+		t.Fatalf("the window on x got %+v", m)
+	}
+	_, err := callAs(t, srv, "fake", "toast/show", map[string]any{"tab": "nope", "text": "x"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+
+	// tab/flag is inout look: shown to a window on the tab, kept on one
+	// nobody is on.
+	if _, err := callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": x, "text": "look\nhere"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := onX.next("the note", isType(protocol.TypeNote)); m.Tab != x || m.Text != "look here" {
+		t.Fatalf("note %+v", m)
+	}
+	if _, err := callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": z, "text": "over here"}); err != nil {
+		t.Fatal(err)
+	}
+	onY.next("z lit up", func(m protocol.Message) bool {
+		for _, tab := range m.Tabs {
+			if tab.ID == z && tab.Look == "over here" {
+				return true
+			}
+		}
+		return false
+	})
+	_, err = callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": z, "text": "\x1b[1m\n"})
+	wantCode(t, err, plugin.CodeBadParams, "")
+}
+
+// showPopup has plugin id show a popup on tab and returns its id.
+func showPopup(t *testing.T, srv *Server, id, tab string) string {
+	t.Helper()
+	out, err := callAs(t, srv, id, "popup/show", map[string]any{"tab": tab, "title": "Reset\x1b[1m?", "body": "Start\ncounting again",
+		"choices": []map[string]string{{"key": "y", "label": "Yes"}, {"key": "n", "label": "No\n!"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Popup string `json:"popup"`
+	}
+	if err := json.Unmarshal(out, &p); err != nil || p.Popup == "" {
+		t.Fatalf("popup/show answered %s %v", out, err)
+	}
+	return p.Popup
+}
+
+// isPopup matches a popup message for popup id, opening or closing.
+func isPopup(id string, open bool) func(protocol.Message) bool {
+	return func(m protocol.Message) bool { return m.Type == protocol.TypePopup && m.ID == id && m.Open == open }
+}
+
+func TestPopupFirstAnswerWins(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	one, two := windowOn(t, srv, x), windowOn(t, srv, x)
+	later := windowOn(t, srv, y)
+
+	id := showPopup(t, srv, "fake", x)
+	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start counting again", Open: true,
+		Choices: []protocol.Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No !"}}}
+	for _, w := range []*testClient{one, two} {
+		if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
+			t.Fatalf("got %+v, want %+v", m, want)
+		}
+	}
+	// A window that goes to x once it's showing gets it on arrival.
+	later.show(x, 80, 24, x)
+	if m := later.next("the popup on arrival", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
+		t.Fatalf("on arrival got %+v", m)
+	}
+
+	one.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: id, Choice: "y"})
+	two.next("the popup closed", isPopup(id, false))
+	later.next("the popup closed", isPopup(id, false))
+	two.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: id, Choice: "n"})
+	eventually(t, 5*time.Second, "popup/answered", func() bool { return len(heard(msgs, "popup/answered")) >= 1 })
+	time.Sleep(200 * time.Millisecond)
+	answered := heard(msgs, "popup/answered")
+	if len(answered) != 1 || answered[0]["popup"] != id || answered[0]["choice"] != "y" || answered[0]["tab"] != x {
+		t.Fatalf("popup/answered %v", answered)
+	}
+	// Going back to x shows nothing: it's answered.
+	later.show(y, 80, 24, y)
+	later.show(x, 80, 24, x)
+	if _, err := callAs(t, srv, "fake", "popup/show", map[string]any{"tab": y, "title": "t", "choices": []map[string]string{{"key": "", "label": "x"}}}); err == nil {
+		t.Fatal("a choice with no key was taken")
+	}
+	_, err := callAs(t, srv, "fake", "popup/show", map[string]any{"tab": "nope", "title": "t", "choices": []map[string]string{{"key": "y", "label": "x"}}})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	srv.plugMu.Lock()
+	left := len(srv.popups)
+	srv.plugMu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d popups kept after the answer", left)
+	}
+}
+
+func TestPopupClosedWhenPluginStops(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	w := windowOn(t, srv, x)
+	id := showPopup(t, srv, "fake", x)
+	w.next("the popup", isPopup(id, true))
+
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Remove("fake")
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	w.next("the popup closed", isPopup(id, false))
+	w.send(protocol.Message{Type: protocol.TypePopupAnswer, ID: id, Choice: "y"})
+	time.Sleep(200 * time.Millisecond)
+	if got := heard(msgs, "popup/answered"); len(got) != 0 {
+		t.Fatalf("a stopped plugin's popup was answered: %v", got)
+	}
+}
+
+func TestPopupReplaced(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	installFake(t, "other", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "other", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	w := windowOn(t, srv, x)
+	first := showPopup(t, srv, "fake", x)
+	w.next("the first popup", isPopup(first, true))
+	second := showPopup(t, srv, "other", x)
+	w.next("the first popup closed", isPopup(first, false))
+	w.next("the second popup", isPopup(second, true))
+	eventually(t, 5*time.Second, "the first answered", func() bool { return len(heard(msgs, "popup/answered")) == 1 })
+	if got := heard(msgs, "popup/answered")[0]; got["popup"] != first || got["choice"] != "" || got["tab"] != x {
+		t.Fatalf("popup/answered %v", got)
+	}
+
+	// A tab that closes takes its popup with it.
+	ts.Close(x)
+	eventually(t, 5*time.Second, "the closed tab's popup to go", func() bool {
+		srv.plugMu.Lock()
+		defer srv.plugMu.Unlock()
+		return len(srv.popups) == 0 && len(srv.popupOn) == 0
+	})
+}
+
+// listMessage is the tabs message a server of build would send for list.
+func listMessage(list []*Tab, build string) protocol.Message {
+	s := &Server{build: build, host: plugin.NewHost(plugin.Options{})}
+	return s.tabsMessage(list)
 }

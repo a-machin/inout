@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -300,5 +301,76 @@ func TestNilResultIsNull(t *testing.T) {
 	res, err := a.Call(context.Background(), "x", nil)
 	if err != nil || string(res) != "null" {
 		t.Fatalf("%s %v", res, err)
+	}
+}
+
+// A plugin that writes requests faster than they're handled is made to
+// wait: no more than QueueLimit of them are held, and none is lost.
+func TestIncomingQueueIsCapped(t *testing.T) {
+	setVar(t, &QueueLimit, 50)
+	release := make(chan struct{})
+	var handled atomic.Int64
+	p := NewPeer(func([]byte) error { return nil }, Handlers{Notification: func(string, json.RawMessage) {
+		<-release
+		handled.Add(1)
+	}})
+	defer p.Close(nil)
+	pr, pw := io.Pipe()
+	served := make(chan struct{})
+	go func() { p.Serve(pr); close(served) }()
+	const sent = 2000
+	go func() {
+		for i := 0; i < sent; i++ {
+			fmt.Fprintf(pw, `{"jsonrpc":"2.0","method":"flood","params":%d}`+"\n", i)
+		}
+		pw.Close()
+	}()
+	time.Sleep(300 * time.Millisecond)
+	p.qmu.Lock()
+	held := len(p.queue)
+	p.qmu.Unlock()
+	if held > 50 {
+		t.Fatalf("%d requests held while the worker was busy, want at most 50", held)
+	}
+	close(release)
+	select {
+	case <-served:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve never finished")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for handled.Load() != sent && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := handled.Load(); n != sent {
+		t.Fatalf("handled %d of %d", n, sent)
+	}
+}
+
+// Closing a peer whose reader waits for room in a full queue lets Serve
+// return.
+func TestCloseFreesAReaderWaitingForRoom(t *testing.T) {
+	setVar(t, &QueueLimit, 2)
+	block := make(chan struct{})
+	defer close(block)
+	p := NewPeer(func([]byte) error { return nil }, Handlers{Notification: func(string, json.RawMessage) { <-block }})
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	served := make(chan struct{})
+	go func() { p.Serve(pr); close(served) }()
+	go func() {
+		for i := 0; i < 10; i++ {
+			if _, err := fmt.Fprintf(pw, `{"jsonrpc":"2.0","method":"flood"}`+"\n"); err != nil {
+				return
+			}
+		}
+	}()
+	time.Sleep(100 * time.Millisecond)
+	p.Close(nil)
+	pr.Close()
+	select {
+	case <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve still waiting for room after Close")
 	}
 }

@@ -167,7 +167,9 @@ func Start(l Launch) (*Process, InitResult, error) {
 		logFrom:    from,
 	}
 	p.qcond = sync.NewCond(&p.qmu)
-	p.peer = NewPeer(p.enqueue, p.gate(l.Handlers))
+	h := p.gate(l.Handlers)
+	h.Answer = p.enqueueAnswer
+	p.peer = NewPeer(p.enqueue, h)
 	readDone := make(chan struct{})
 	go p.write()
 	go p.read(readDone)
@@ -386,12 +388,27 @@ func (p *Process) enqueue(line []byte) error {
 	p.queue = append(p.queue, line)
 	full := len(p.queue) >= p.limit
 	p.qmu.Unlock()
-	p.qcond.Signal()
+	p.qcond.Broadcast() // the writer and answers waiting for room share it
 	if full {
 		p.fail("its queue filled")
 		return errors.New("its queue filled")
 	}
 	return nil
+}
+
+// enqueueAnswer is the peer's send for its answers to the plugin's own
+// calls. While half the queue is taken it waits for room rather than
+// ending the process: a plugin that sends calls faster than it reads their
+// answers is slowed down (its calls wait behind this one), and the other
+// half is left for what the server sends it. One that stops reading for
+// good is still ended by that.
+func (p *Process) enqueueAnswer(line []byte) error {
+	p.qmu.Lock()
+	for len(p.queue) >= max(p.limit/2, 1) && !p.qclosed {
+		p.qcond.Wait()
+	}
+	p.qmu.Unlock()
+	return p.enqueue(line)
 }
 
 // write drains the queue into the process's stdin, one line at a time.
@@ -409,11 +426,13 @@ func (p *Process) write() {
 		p.queue[0] = nil
 		p.queue = p.queue[1:]
 		p.qmu.Unlock()
+		p.qcond.Broadcast() // an answer may be waiting for room
 		if _, err := p.stdin.Write(line); err != nil {
 			// It stopped reading for good; wait sees it go.
 			p.qmu.Lock()
 			p.queue = nil
 			p.qmu.Unlock()
+			p.qcond.Broadcast()
 			return
 		}
 	}

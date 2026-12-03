@@ -30,6 +30,7 @@ type hostRig struct {
 	said    []string
 	logged  []string
 	changed int
+	gone    []string
 }
 
 func newHostRig(t *testing.T, methods map[string]Method) *hostRig {
@@ -63,6 +64,11 @@ func newHostRig(t *testing.T, methods map[string]Method) *hostRig {
 		Say: func(text string) {
 			r.mu.Lock()
 			r.said = append(r.said, text)
+			r.mu.Unlock()
+		},
+		Gone: func(id string) {
+			r.mu.Lock()
+			r.gone = append(r.gone, id)
 			r.mu.Unlock()
 		},
 	})
@@ -669,5 +675,42 @@ func TestCallToolStopped(t *testing.T) {
 	_, err := r.host.CallTool(context.Background(), MCPCall{Tool: "fake_get"})
 	if err == nil || err.Error() != "Fake stopped after 3 crashes: inout plugin doctor fake" {
 		t.Errorf("stopped: %v", err)
+	}
+}
+
+func (r *hostRig) goneCount(id string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, g := range r.gone {
+		if g == id {
+			n++
+		}
+	}
+	return n
+}
+
+// Gone is told each time a plugin's process goes: a crash, a reload that
+// changed it, or its removal. A plugin left as it was isn't.
+func TestGoneTold(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("crashes", nil, []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3}, "0.1.0")
+	r.install("keeps", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.install("changes", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.install("goes", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("crashes", "stopped")
+	r.waitState("changes", "running")
+	r.waitState("goes", "running")
+	if n := r.goneCount("crashes"); n != 3 {
+		t.Errorf("gone told of crashes %d times, want 3", n)
+	}
+
+	r.install("changes", nil, []string{"startup"}, map[string]any{}, "0.2.0")
+	r.reg.Remove("goes")
+	r.host.Reload(r.reg)
+	waitFor(t, "gone for changes and goes", func() bool { return r.goneCount("changes") == 1 && r.goneCount("goes") == 1 })
+	if n := r.goneCount("keeps"); n != 0 {
+		t.Errorf("gone told of keeps %d times", n)
 	}
 }
