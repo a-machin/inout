@@ -211,7 +211,6 @@ func newServer(tabs *Tabs) *Server {
 	s.registerClaudeCalls()
 	s.registerTabCalls()
 	s.registerNotesCalls()
-	s.registerReloadCalls()
 	s.registerMCPCalls()
 	return s
 }

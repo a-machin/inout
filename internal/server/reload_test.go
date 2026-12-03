@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -168,23 +167,30 @@ func TestReloadAllReportsTheSplit(t *testing.T) {
 	if _, err := ts.New("command", t.TempDir(), "three", []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(struct{}{})
-	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "reload-all", Args: raw})
-	if reply.Error != "" {
-		t.Fatal(reply.Error)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.send(protocol.Message{Type: protocol.TypeReloadAll})
+	if m := c.next("how reload all went", isType(protocol.TypeInfo)); m.Text != "Reloaded 3 tabs (1 started their program again)" {
+		t.Fatalf("reload all said %q", m.Text)
 	}
-	var split ReloadSplit
-	if err := json.Unmarshal(reply.Data, &split); err != nil {
-		t.Fatal(err)
+	c.send(protocol.Message{Type: protocol.TypeReload, Tab: ids["one"]})
+	if m := c.next("how the reload went", isType(protocol.TypeInfo)); m.Text != "Reloaded one - it kept running" {
+		t.Fatalf("reload said %q", m.Text)
 	}
-	if split.Swapped != 2 || split.Restarted != 1 || len(split.Failed) != 0 {
-		t.Fatalf("split %+v", split)
-	}
-	if got, e := opCall(t, srv, "reload-tab", "", map[string]string{"id": ids["one"]}); e != "" || got != Swapped {
-		t.Fatalf("reload-tab = %q, %q", got, e)
-	}
-	if _, e := opCall(t, srv, "reload-tab", "", map[string]string{"id": "nope"}); e == "" {
-		t.Fatal("reload-tab of no tab worked")
+	c.send(protocol.Message{Type: protocol.TypeReload, Tab: "nope"})
+	c.next("reloading no tab fails", isType(protocol.TypeError))
+}
+
+// Reloading is only for a window, after A's y/n: nothing running in a tab
+// can reload tabs over the socket.
+func TestReloadIsNoCall(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one")
+	for _, op := range []string{"reload-tab", "reload-all"} {
+		for _, caller := range []string{"", ids["one"]} {
+			if _, e := opCall(t, srv, op, caller, map[string]string{"id": ids["one"]}); e == "" {
+				t.Errorf("%s from %q worked", op, caller)
+			}
+		}
 	}
 }
 

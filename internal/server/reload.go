@@ -7,7 +7,6 @@ package server
 // program is ended and started again.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -329,23 +328,6 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 		rec.Argv = []string{"claude", "--resume", session}
 	}
 	return rec
-}
-
-// registerReloadCalls adds reload-tab {id} (answering "swapped" or
-// "restarted") and reload-all (answering a ReloadSplit).
-func (s *Server) registerReloadCalls() {
-	s.calls["reload-tab"] = func(_ string, raw json.RawMessage) (any, error) {
-		var a struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(raw, &a); err != nil {
-			return nil, err
-		}
-		return s.tabs.Reload(a.ID)
-	}
-	s.calls["reload-all"] = func(string, json.RawMessage) (any, error) {
-		return s.tabs.ReloadAll(), nil
-	}
 }
 
 // reload reloads one tab for a window and tells it how that went.
