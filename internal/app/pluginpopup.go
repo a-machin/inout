@@ -103,6 +103,11 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 	if m.now().Sub(p.shown) < offerArm {
 		return nil
 	}
+	// A choice's own key comes first, so a choice keyed j or k answers.
+	if i := slices.IndexFunc(p.choices, func(c protocol.Choice) bool { return c.Key == k }); i >= 0 && k != "esc" && k != "enter" {
+		m.answerPopup(p.choices[i].Key)
+		return nil
+	}
 	switch k {
 	case "esc":
 		m.answerPopup("")
@@ -114,10 +119,6 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 		p.sel = max(p.sel-1, 0)
 	case "down", "j":
 		p.sel = min(p.sel+1, max(len(p.choices)-1, 0))
-	default:
-		if i := slices.IndexFunc(p.choices, func(c protocol.Choice) bool { return c.Key == k }); i >= 0 {
-			m.answerPopup(p.choices[i].Key)
-		}
 	}
 	return nil
 }
@@ -145,16 +146,27 @@ func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int
 	tabW, _ := m.tabArea()
 	limit := max(tabW-4, 1)
 	wrap := min(popupBodyWidth, limit)
+	_, tabH := m.tabArea()
 	var rows []string
-	if body != "" {
-		for _, l := range strings.Split(ansi.Wrap(body, wrap, ""), "\n") {
+	// The body gets what the borders, the blank row and the choices leave,
+	// so the title and choices always fit; its last row ends "…" when cut.
+	if room := tabH - 3 - len(choices); body != "" && room > 0 {
+		lines := strings.Split(ansi.Wrap(body, wrap, ""), "\n")
+		if len(lines) > room {
+			lines = lines[:room]
+			lines[room-1] = ansi.Truncate(lines[room-1], wrap-1, "") + "…"
+		}
+		for _, l := range lines {
 			rows = append(rows, text.Render(l))
 		}
 		rows = append(rows, "")
 	}
 	first := len(rows)
-	for _, c := range choices {
-		rows = append(rows, keyStyle.Render(cleanLine(c.Key))+base.Render("  ")+text.Render(cleanLine(c.Label)))
+	labels := make([]string, len(choices))
+	for i, c := range choices {
+		key := cleanLine(c.Key)
+		labels[i] = ansi.Truncate(cleanLine(c.Label), max(limit-ansi.StringWidth(key)-2, 1), "…")
+		rows = append(rows, keyStyle.Render(key)+base.Render("  ")+text.Render(labels[i]))
 	}
 	inner := ansi.StringWidth(" " + title + " ")
 	for _, r := range rows {
@@ -166,7 +178,7 @@ func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int
 		if i != sel {
 			continue
 		}
-		row := hi.Foreground(t.Accent).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(cleanLine(c.Label))
+		row := hi.Foreground(t.Accent).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(labels[i])
 		rows[first+i] = fitStyled(row, inner, hi)
 	}
 	return m.raisedBox(" "+title+" ", "", rows)

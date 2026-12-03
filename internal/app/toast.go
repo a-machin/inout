@@ -109,9 +109,6 @@ func (m *Model) pluginToast(msg protocol.Message) {
 	if text == "" {
 		return
 	}
-	if msg.Tab != "" && msg.Tab == m.focused {
-		return // about the tab the window is on
-	}
 	m.toast = &toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)}
 	m.toastNew = true
 }
@@ -130,12 +127,18 @@ func (m *Model) shownToast() *toast {
 	if t == nil || !m.now().Before(t.until) {
 		return nil
 	}
-	if t.kind == toastNote {
+	switch {
+	case t.kind == toastNote:
 		// A note is about its tab: it shows only while the window is on it.
 		if t.tab != m.focused || !m.isTab(t.tab) {
 			return nil
 		}
-	} else if t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)) {
+	case t.kind == toastPlugin:
+		// The plugin chose to tell A, whatever tab the window is on.
+		if t.tab != "" && !m.isTab(t.tab) {
+			return nil
+		}
+	case t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)):
 		return nil
 	}
 	if box, _, _ := m.toastBox(t); box == "" {
@@ -148,7 +151,7 @@ func (m *Model) shownToast() *toast {
 // waiting longest on A other than the one the window is on. With neither
 // it does nothing.
 func (m *Model) goToNeedsYou() {
-	if t := m.shownToast(); t != nil && t.tab != "" && t.kind != toastNote {
+	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != m.focused && t.kind != toastNote {
 		m.toast = nil
 		m.focusAsInput(t.tab)
 		return

@@ -434,8 +434,11 @@ func toastWith(h *harness, msg protocol.Message) {
 func TestPluginToast(t *testing.T) {
 	h, now := toastHarness(t) // on tab d, 120×30
 	cmd := h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeToast, Tab: "a", Name: "Tally", Text: "Test notification\nfrom the plugin build tab"}})
-	if cmd == nil || !h.m.toastNew && h.m.toast == nil {
+	if cmd == nil {
 		t.Fatal("no timer")
+	}
+	if h.m.toast == nil {
+		t.Fatal("no toast")
 	}
 	x, y, rows := toastRows(t, h)
 	if rows[0] != edgeGlyph+"🐳 access logs PR  Tally" || rows[1] != edgeGlyph+"Test notification from the plugin build tab" {
@@ -608,5 +611,103 @@ func TestPopupTextIsCleaned(t *testing.T) {
 	}
 	if strings.Contains(h.plain(), "[31m") {
 		t.Fatal("an escape code's text showed")
+	}
+}
+
+// A choice keyed j or k answers; the arrows move.
+func TestPopupChoiceKeysBeatNavigation(t *testing.T) {
+	h, now := popupHarness(t)
+	msg := popupMessage("d", "p1", true)
+	msg.Choices = []protocol.Choice{{Key: "y", Label: "Yes"}, {Key: "k", Label: "Keep"}, {Key: "j", Label: "Join"}}
+	h.server(msg)
+	*now = now.Add(time.Second)
+	h.press("k")
+	if got := answers(h); len(got) != 1 || got[0].Choice != "k" {
+		t.Fatalf("answers %+v", got)
+	}
+	h.server(msg)
+	msg.ID = "p2"
+	h.server(msg)
+	*now = now.Add(time.Second)
+	h.press("j")
+	if got := answers(h); len(got) != 1 || got[0].Choice != "j" {
+		t.Fatalf("answers %+v", got)
+	}
+}
+
+// With no choice on j or k, they move the highlight, and the arrows always do.
+func TestPopupNavigationKeys(t *testing.T) {
+	h, now := popupHarness(t)
+	h.server(popupMessage("d", "p1", true))
+	*now = now.Add(time.Second)
+	h.press("j")
+	if h.m.pluginPop.sel != 1 {
+		t.Fatalf("sel %d", h.m.pluginPop.sel)
+	}
+	h.press("up")
+	if h.m.pluginPop.sel != 0 {
+		t.Fatalf("sel %d", h.m.pluginPop.sel)
+	}
+}
+
+// A plugin's toast shows on the tab the window is on; Claude's own don't.
+func TestPluginToastOnYourOwnTab(t *testing.T) {
+	h, _ := toastHarness(t) // on d
+	toastWith(h, protocol.Message{Tab: "d", Name: "Tally", Text: "20 turns"})
+	if _, _, rows := toastRows(t, h); rows[1] != edgeGlyph+"20 turns" {
+		t.Fatalf("rows %q", rows)
+	}
+	// Going elsewhere and back does not clear it.
+	h.press("ctrl+b", "2")
+	h.press("ctrl+b", "4")
+	if !toastShows(h) {
+		t.Fatal("a plugin toast about the tab was cleared by moving")
+	}
+	// Claude's own toast for the tab you're on is still skipped.
+	h2, _ := toastHarness(t)
+	change(h2, waitTabs(), "d", func(tab *protocol.TabInfo) { tab.State = "done" })
+	if toastShows(h2) || h2.m.toast != nil {
+		t.Fatal("a Claude toast for the tab the window is on")
+	}
+}
+
+// Ctrl+Shift+g goes to a plugin toast's tab; a tabless one falls through to
+// the tab waiting longest.
+func TestGoToNeedsYouWithPluginToasts(t *testing.T) {
+	h, _ := toastHarness(t)
+	toastWith(h, protocol.Message{Tab: "b", Name: "Tally", Text: "hi"})
+	h.press("ctrl+shift+g")
+	if h.m.focused != "b" {
+		t.Fatalf("went to %q, want b", h.m.focused)
+	}
+	h2, _ := toastHarness(t)
+	toastWith(h2, protocol.Message{Name: "Tally", Text: "hi"})
+	h2.press("ctrl+shift+g")
+	if h2.m.focused != "c" {
+		t.Fatalf("a tabless toast: went to %q, want c", h2.m.focused)
+	}
+}
+
+func TestPopupLongBodyKeepsChoicesOnScreen(t *testing.T) {
+	h, _ := popupHarness(t)
+	msg := popupMessage("d", "p1", true)
+	msg.Text = strings.Repeat("a line of the body\n", 600) // about 10 KB
+	msg.Choices = []protocol.Choice{{Key: "y", Label: "Yes " + strings.Repeat("long ", 40)}, {Key: "n", Label: "No"}}
+	h.server(msg)
+	lines := strings.Split(h.plain(), "\n")
+	var yes, no = -1, -1
+	for i, l := range lines {
+		if strings.Contains(l, "y  Yes") {
+			yes = i
+		}
+		if strings.Contains(l, "n  No") {
+			no = i
+		}
+	}
+	if yes < 0 || no < 0 || no >= len(lines)-1 {
+		t.Fatalf("choices at %d, %d of %d rows:\n%s", yes, no, len(lines), h.plain())
+	}
+	if !strings.Contains(h.plain(), "…") {
+		t.Fatal("the cut body has no …")
 	}
 }
