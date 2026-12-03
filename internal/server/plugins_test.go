@@ -249,6 +249,26 @@ func TestPluginHearsClaude(t *testing.T) {
 	if n := len(heard(without, "claude/stop")) + len(heard(without, "claude/sessionStart")); n != 0 {
 		t.Fatalf("a plugin without claude.events heard %d hooks", n)
 	}
+
+	// A Claude in a float is its tab's, as plugins see only the bar.
+	float, err := ts.NewFloat(id, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fpid := float.Term.ProgramPID()
+	hookVia(t, srv, float.Record.ID, fpid, claude.Event{Name: "SessionStart", SessionID: "f1", Cwd: dir})
+	hookVia(t, srv, float.Record.ID, fpid, claude.Event{Name: "Stop", SessionID: "f1"})
+	eventually(t, 5*time.Second, "the float's claude/stop", func() bool { return len(heard(withEvents, "claude/stop")) == 2 })
+	if p := heard(withEvents, "claude/stop")[1]; p["tab"] != id || p["session"] != "f1" {
+		t.Fatalf("the float's claude/stop %v", p)
+	}
+	eventually(t, 5*time.Second, "the float's claude/state", func() bool {
+		states := heard(without, "claude/state")
+		return len(states) > 0 && states[len(states)-1]["session"] == "f1"
+	})
+	if p := heard(without, "claude/state"); p[len(p)-1]["tab"] != id {
+		t.Fatalf("the float's claude/state %v", p[len(p)-1])
+	}
 }
 
 // callMethod calls the server's method as plugin id would.
