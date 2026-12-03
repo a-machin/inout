@@ -103,7 +103,7 @@ From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU
 - The overview of every Claude tab, the settings page, and anything from the parity list still missing.
 - Settings the floatterm had that InOut doesn't yet: the tab bar's width and reopening tabs on start.
 - An InOut skill for Claude to replace the floatterm skill, covering notes and Asks once they exist.
-- A switches over at the end of this stage. The floatterm stays but gets no new features.
+- A planned to switch over at the end of this stage, but switched early, on 4 December, during the plugin build. The floatterm stays but gets no new features. Anything from the floatterm A misses day to day jumps the queue rather than waiting for this stage.
 
 ## After switching over
 
