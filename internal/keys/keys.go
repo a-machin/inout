@@ -303,9 +303,15 @@ func (km Keymap) IsPlugin(a Action) bool {
 // WithPlugins is a copy of km with the plugins' keys added, pk in install
 // order. A key InOut or an earlier plugin already has, or that after the
 // prefix would otherwise pass through to the tab, stays with its holder and
-// the later command goes without, logged once. A settings name that is a
-// plugin command's id gives it that direct key, or none when "". Names
-// that match nothing are logged.
+// the later command goes without, logged once. A plugin never takes a key
+// from an InOut action, even one the settings name: it is free only once the
+// settings move the action off it. A settings name that is a plugin
+// command's id gives it that direct key, or none when "". A command id
+// that repeats another is logged and skipped.
+//
+// Names that match nothing are logged. With pk nil (no plugins message yet)
+// only names that can't be command ids (no dot) are; a non-nil pk, even
+// empty, means the plugins are known, so every unknown name is.
 func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 	out := km
 	out.direct = maps.Clone(km.direct)
@@ -316,6 +322,8 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 	for _, p := range pk {
 		a := Action(p.Command)
 		if out.IsPlugin(a) || km.indexOf(a) >= 0 {
+			log.Printf("keys: plugin command %q has the same id as an action or an earlier command", p.Command)
+			used[p.Command] = true
 			continue
 		}
 		pc := pluginCommand{action: a, label: p.Label}
@@ -346,7 +354,7 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 			switch {
 			case direct == out.prefix:
 				log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
-			case held && (out.IsPlugin(holder) || !overridden || km.overridden[holder]):
+			case held:
 				log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
 			default:
 				out.direct[direct] = a
@@ -358,7 +366,7 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 	}
 	names := make([]string, 0, len(km.unknown))
 	for name := range km.unknown {
-		if !used[name] {
+		if !used[name] && (pk != nil || !strings.Contains(name, ".")) {
 			names = append(names, name)
 		}
 	}
@@ -443,15 +451,15 @@ func (km Keymap) KeyFor(a Action) string {
 type Hint struct{ Key, Label string }
 
 // HintGroup is one group of the strip's hints, such as Tabs. The last
-// group has no title.
+// group may have no title: the keys that belong to no other.
 type HintGroup struct {
 	Title string
 	Hints []Hint
 }
 
 // HintGroups is the direct keys as the strip groups them: Tabs, View, then
-// anything else, then the plugins' own group, with next/prev and move up/down each shown as one hint.
-// The prefix isn't in it.
+// anything else, with Plugins before the untitled group, with next/prev and move up/down each shown
+// as one hint. The prefix isn't in it.
 func (km Keymap) HintGroups() []HintGroup {
 	keyOf := map[Action]string{}
 	var acts []Action
@@ -498,7 +506,12 @@ func (km Keymap) HintGroups() []HintGroup {
 		}
 	}
 	if len(plugins.Hints) > 0 {
-		out = append(out, plugins)
+		// Before the untitled group, which the strip expects to come last.
+		at := len(out)
+		if at > 0 && out[at-1].Title == "" {
+			at--
+		}
+		out = slices.Insert(out, at, plugins)
 	}
 	return out
 }

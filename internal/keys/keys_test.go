@@ -341,6 +341,9 @@ func TestPluginKeys(t *testing.T) {
 	}
 	hg := km.HintGroups()
 	lg := hg[len(hg)-1]
+	if lg.Title == "" { // the untitled group stays last, for the strip
+		lg = hg[len(hg)-2]
+	}
 	if lg.Title != "Plugins" || len(lg.Hints) != 1 || lg.Hints[0] != (Hint{"ctrl+shift+y", "show panel"}) {
 		t.Errorf("strip's last group = %+v", lg)
 	}
@@ -449,5 +452,78 @@ func TestPluginKeyClashes(t *testing.T) {
 	}
 	if strings.Count(buf.String(), "\n") != 1 {
 		t.Errorf("want one log line: %q", buf.String())
+	}
+}
+
+func TestPluginSettingNeverDisplacesBuiltIn(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := defaults(t)
+	s.Keys = map[string]string{"tally.panel": "ctrl+t"} // new tab's default key
+	km := Resolve(s).WithPlugins(tallyKeys())
+	if a, _ := km.Direct("ctrl+t"); a != NewTab {
+		t.Errorf("ctrl+t = %q", a)
+	}
+	if km.DirectKey("tally.panel") != "" {
+		t.Errorf("plugin kept %q", km.DirectKey("tally.panel"))
+	}
+	if strings.Count(buf.String(), "\n") != 1 {
+		t.Errorf("want one log line: %q", buf.String())
+	}
+	// Free once A moves the built-in off it.
+	buf.Reset()
+	s.Keys = map[string]string{"tally.panel": "ctrl+t", "new-tab": "ctrl+n"}
+	km = Resolve(s).WithPlugins(tallyKeys())
+	if a, _ := km.Direct("ctrl+t"); a != "tally.panel" {
+		t.Errorf("ctrl+t = %q after the built-in moved", a)
+	}
+	if a, _ := km.Direct("ctrl+n"); a != NewTab || buf.Len() != 0 {
+		t.Errorf("new-tab = %q, log %q", a, buf.String())
+	}
+	// A key A gave a built-in is held too.
+	buf.Reset()
+	s.Keys = map[string]string{"tally.panel": "ctrl+w", "close-tab": "ctrl+w"}
+	km = Resolve(s).WithPlugins(tallyKeys())
+	if a, _ := km.Direct("ctrl+w"); a != CloseTab || km.DirectKey("tally.panel") != "" {
+		t.Errorf("ctrl+w = %q, plugin key %q", a, km.DirectKey("tally.panel"))
+	}
+}
+
+func TestUnknownNamesBeforeAndAfterPlugins(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := defaults(t)
+	s.Keys = map[string]string{"tally.panel": "ctrl+k", "nonsense": "ctrl+q"}
+	km := Resolve(s)
+	km.WithPlugins(nil)
+	if out := buf.String(); strings.Contains(out, "tally.panel") || strings.Count(out, "nonsense") != 1 {
+		t.Errorf("nil: %q", out)
+	}
+	buf.Reset()
+	km.WithPlugins([]PluginKey{})
+	if out := buf.String(); strings.Count(out, "tally.panel") != 1 || strings.Count(out, "nonsense") != 1 {
+		t.Errorf("empty: %q", out)
+	}
+}
+
+func TestDuplicatePluginIdsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := defaults(t)
+	s.Keys = map[string]string{"x.one": "ctrl+k"}
+	km := Resolve(s).WithPlugins([]PluginKey{
+		{Key: "ctrl+shift+y", Command: "x.one", Label: "one"},
+		{Key: "ctrl+shift+u", Command: "x.one", Label: "again"},
+		{Key: "ctrl+shift+i", Command: "new-tab", Label: "built-in name"},
+	})
+	out := buf.String()
+	if strings.Count(out, `"x.one"`) != 1 || strings.Count(out, `"new-tab"`) != 1 || strings.Contains(out, "doesn't exist") {
+		t.Errorf("log: %q", out)
+	}
+	if a, _ := km.Direct("ctrl+k"); a != "x.one" {
+		t.Errorf("first x.one lost its key: %q", a)
 	}
 }
