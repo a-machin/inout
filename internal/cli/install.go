@@ -50,10 +50,7 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		return 1
 	}
 	inout := inoutPath()
-	settings := env("CLAUDE_SETTINGS_FILE")
-	if settings == "" {
-		settings = filepath.Join(env("HOME"), ".claude", "settings.json")
-	}
+	settings := claudeSettingsPath(env, env("HOME"))
 
 	changed, err := updateClaudeSettings(settings, `"`+inout+`" hook`, uninstall)
 	if err != nil {
@@ -63,13 +60,44 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		fmt.Fprintln(stdout, line)
 	}
 
-	claude, err := lookPath("claude", env("PATH"))
+	claude, err := findClaudeBinary(env, env("HOME"))
 	if err != nil {
+		install := " Install it with: " + claudeInstallCommand
 		if uninstall {
-			return fail(errors.New("couldn't find claude on PATH, so the inout MCP server is still registered. Run: claude mcp remove --scope user inout"))
+			return fail(errors.New("couldn't find claude, so the inout MCP server is still registered." + install + ", then run: claude mcp remove --scope user inout"))
 		}
-		return fail(fmt.Errorf("couldn't find claude on PATH, so the inout MCP server isn't registered. Run: claude mcp add --scope user inout -- %s mcp", shellQuote(inout)))
+		return fail(fmt.Errorf("couldn't find claude, so the inout MCP server isn't registered.%s, then run: claude mcp add --scope user inout -- %s mcp", install, shellQuote(inout)))
 	}
+	mcpChanged, err := registerMCP(claude, inout, uninstall, stdout)
+	if err != nil {
+		return fail(err)
+	}
+	if len(changed) == 0 && !mcpChanged {
+		if uninstall {
+			fmt.Fprintln(stdout, "inout isn't set up in Claude Code, so nothing changed.")
+		} else {
+			fmt.Fprintln(stdout, "inout is already set up in Claude Code, so nothing changed.")
+		}
+	}
+	return 0
+}
+
+// claudeInstallCommand is how to install Claude Code.
+const claudeInstallCommand = "curl -fsSL https://claude.ai/install.sh | bash"
+
+// claudeSettingsPath is Claude Code's user settings file: CLAUDE_SETTINGS_FILE
+// when set, else ~/.claude/settings.json.
+func claudeSettingsPath(getenv func(string) string, home string) string {
+	if s := getenv("CLAUDE_SETTINGS_FILE"); s != "" {
+		return s
+	}
+	return filepath.Join(home, ".claude", "settings.json")
+}
+
+// registerMCP makes the claude at the given path register inout mcp as the
+// inout MCP server, pointing at inout (or with uninstall removes it). It
+// prints a line for what it did and says whether it changed anything.
+func registerMCP(claude, inout string, uninstall bool, stdout io.Writer) (bool, error) {
 	runClaude := func(args ...string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), claudeWait)
 		defer cancel()
@@ -95,19 +123,18 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 	}
 	got, getErr := runClaude("mcp", "get", "inout")
 	if errors.Is(getErr, errClaudeStuck) {
-		return fail(getErr)
+		return false, getErr
 	}
 	registered := getErr == nil
-	mcpChanged := true
 	switch {
 	case uninstall && registered:
 		if err := remove(); err != nil {
-			return fail(err)
+			return false, err
 		}
 		fmt.Fprintln(stdout, "Removed the inout MCP server.")
 	case !uninstall && !registered:
 		if err := add(); err != nil {
-			return fail(err)
+			return false, err
 		}
 		fmt.Fprintln(stdout, "Registered the inout MCP server.")
 	case !uninstall && !runsPath(got, inout):
@@ -115,31 +142,23 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		// claude mcp add refuses a name already there, so the old one goes
 		// first, and comes back if the new one can't be added.
 		if err := remove(); err != nil {
-			return fail(err)
+			return false, err
 		}
 		if err := add(); err != nil {
 			if argv := mcpArgv(got); len(argv) > 0 {
 				restore := append([]string{"mcp", "add", "--scope", "user", "inout", "--"}, argv...)
 				if out, rerr := runClaude(restore...); rerr != nil {
-					return fail(fmt.Errorf("%v\nand putting the old inout MCP server back failed too: %v\n%s", err, rerr, out))
+					return false, fmt.Errorf("%v\nand putting the old inout MCP server back failed too: %v\n%s", err, rerr, out)
 				}
-				return fail(fmt.Errorf("%v\nThe old inout MCP server (%s) is put back.", err, strings.Join(argv, " ")))
+				return false, fmt.Errorf("%v\nThe old inout MCP server (%s) is put back.", err, strings.Join(argv, " "))
 			}
-			return fail(err)
+			return false, err
 		}
 		fmt.Fprintln(stdout, "Updated the inout MCP server.")
 	default:
-		mcpChanged = false
+		return false, nil
 	}
-
-	if len(changed) == 0 && !mcpChanged {
-		if uninstall {
-			fmt.Fprintln(stdout, "inout isn't set up in Claude Code, so nothing changed.")
-		} else {
-			fmt.Fprintln(stdout, "inout is already set up in Claude Code, so nothing changed.")
-		}
-	}
-	return 0
+	return true, nil
 }
 
 // claudeWait is how long each claude mcp command gets: it can stop to ask
@@ -180,13 +199,26 @@ func mcpArgv(out []byte) []string {
 	return append([]string{command}, args...)
 }
 
-// lookPath finds name in the folders of path, as a shell would.
-func lookPath(name, path string) (string, error) {
-	for _, dir := range filepath.SplitList(path) {
+// systemClaudeDirs are the folders findClaudeBinary tries after PATH and the
+// home folder's own. A variable so tests can keep the machine's real claude
+// out of them.
+var systemClaudeDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"}
+
+// findClaudeBinary is the claude Claude Code installs as: on PATH, else where the
+// native installer, a local install, npm or Homebrew put it. Only
+// executable files count. Not found is exec.ErrNotFound.
+func findClaudeBinary(getenv func(string) string, home string) (string, error) {
+	dirs := filepath.SplitList(getenv("PATH"))
+	dirs = append(dirs,
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".claude", "local"),
+		filepath.Join(home, ".npm-global", "bin"))
+	dirs = append(dirs, systemClaudeDirs...)
+	for _, dir := range dirs {
 		if dir == "" {
 			dir = "."
 		}
-		p := filepath.Join(dir, name)
+		p := filepath.Join(dir, "claude")
 		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
 			return p, nil
 		}

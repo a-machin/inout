@@ -1,0 +1,254 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/AaronMachin/inout/internal/clipboard"
+	"github.com/AaronMachin/inout/internal/desktop"
+	"github.com/AaronMachin/inout/internal/update"
+	"github.com/AaronMachin/inout/internal/version"
+)
+
+// pathLine is what setup adds to a shell's rc file when ~/.local/bin isn't
+// on PATH.
+const pathLine = `export PATH="$HOME/.local/bin:$PATH"`
+
+// pathAdvice says whether ~/.local/bin (under home) is missing from path
+// and, if so, the rc file for shell and the line to add to it. A literal
+// $HOME or ~ in an entry counts as home, and trailing slashes don't matter.
+func pathAdvice(path, home, shell string) (needed bool, rcFile, line string) {
+	want := filepath.Join(home, ".local", "bin")
+	for _, dir := range filepath.SplitList(path) {
+		for _, prefix := range []string{"$HOME", "~"} {
+			if dir == prefix || strings.HasPrefix(dir, prefix+"/") {
+				dir = home + strings.TrimPrefix(dir, prefix)
+				break
+			}
+		}
+		if dir != "" && filepath.Clean(dir) == want {
+			return false, "", ""
+		}
+	}
+	rc := ".profile"
+	switch filepath.Base(shell) {
+	case "zsh":
+		rc = ".zshrc"
+	case "bash":
+		rc = ".bashrc"
+	}
+	return true, filepath.Join(home, rc), pathLine
+}
+
+// setupEnv is everything runSetup reads from the machine, so tests can
+// stand in for it.
+type setupEnv struct {
+	getenv   func(string) string
+	home     string
+	goos     string
+	exe      string // this binary, as Claude Code's settings should name it
+	stateDir string
+	// ask puts a yes or no question to A. Nil when there is no terminal to
+	// ask on: setup then only says what it would do.
+	ask func(string) bool
+	// fcList is `fc-list : family`'s output. Nil skips the emoji font checks.
+	fcList func() (string, error)
+	// fcCache rebuilds the font cache. Nil skips the rebuild.
+	fcCache   func() error
+	osRelease string // the text of /etc/os-release
+	exists    func(string) bool
+	lookPath  func(string) (string, error)
+}
+
+func (e setupEnv) has(path string) bool {
+	if e.exists != nil {
+		return e.exists(path)
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// runSetup is the steps of `inout setup`, in order. Each checks first and
+// changes only what's wrong, with a line for each change, then a summary.
+// It returns 1 when Claude Code can't be found.
+func runSetup(e setupEnv, stdout, stderr io.Writer) int {
+	say := func(format string, a ...any) { fmt.Fprintf(stdout, format+"\n", a...) }
+	changes := 0
+	exit := 0
+
+	if sb := desktop.Sandbox(e.getenv, e.has); sb != "" {
+		say("InOut is running inside %s: keeping tabs alive after the terminal closes and notifications may not work here.", sb)
+	}
+
+	// 1 and 2: Claude Code, its hooks and the MCP server.
+	inout := e.exe
+	if inout == "" {
+		inout = inoutPath()
+	}
+	hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false)
+	if err != nil {
+		fmt.Fprintln(stderr, "inout setup:", err)
+		exit = 1
+	}
+	for _, l := range hooks {
+		say("%s", l)
+		changes++
+	}
+	claude, err := findClaudeBinary(e.getenv, e.home)
+	if err != nil {
+		say("Couldn't find Claude Code, so the inout MCP server isn't registered. Install it with: %s", claudeInstallCommand)
+		say("Then run inout setup again.")
+		exit = 1
+	} else {
+		changed, err := registerMCP(claude, inout, false, stdout)
+		if err != nil {
+			fmt.Fprintln(stderr, "inout setup:", err)
+			exit = 1
+		}
+		if changed {
+			changes++
+		}
+	}
+
+	// 3: PATH.
+	if needed, rc, line := pathAdvice(e.getenv("PATH"), e.home, e.getenv("SHELL")); needed {
+		have, _ := os.ReadFile(rc)
+		switch {
+		case strings.Contains(string(have), line):
+			say("~/.local/bin is on its way: %s already has the PATH line. Open a new terminal to pick it up.", tilde(rc, e.home))
+		case e.ask == nil:
+			say("~/.local/bin isn't on PATH. Add this to %s: %s", tilde(rc, e.home), line)
+		case e.ask(fmt.Sprintf("~/.local/bin isn't on PATH. Add %s to %s?", line, tilde(rc, e.home))):
+			if err := appendLine(rc, line); err != nil {
+				fmt.Fprintln(stderr, "inout setup:", err)
+				exit = 1
+			} else {
+				say("Added the PATH line to %s. Open a new terminal to pick it up.", tilde(rc, e.home))
+				changes++
+			}
+		default:
+			say("Left ~/.local/bin off PATH. To add it, put this in %s: %s", tilde(rc, e.home), line)
+		}
+	}
+
+	// 4: updates.
+	if ok, why := update.Eligible(e.goos, version.Version, version.Source, e.stateDir, e.exe, e.home); ok {
+		say("Updates: on, from %s", tilde(filepath.Join(e.stateDir, "source"), e.home))
+		if e.lookPath != nil {
+			var missing []string
+			for _, tool := range []string{"go", "git", "make"} {
+				if _, err := e.lookPath(tool); err != nil {
+					missing = append(missing, tool)
+				}
+			}
+			if len(missing) > 0 {
+				say("The updater needs go, git and make, and can't find %s.", strings.Join(missing, ", "))
+			}
+		}
+	} else {
+		say("Updates: off, %s", why)
+	}
+
+	if e.goos == "linux" {
+		// 5: emoji. Only when tabIcons is "emoji"; reading that setting needs
+		// config loading internal/cli can't reach, so it's taken as "emoji",
+		// the default.
+		if e.fcList != nil {
+			changes += setupEmoji(e, say, stderr)
+		}
+		// 6: copying.
+		if way := clipboard.Way(e.goos, e.getenv, e.lookPath); len(way) > 0 {
+			say("Copying: through %s.", way[0])
+		} else {
+			say("Copying: through the terminal (OSC 52), which only works if the terminal allows it. rpm-ostree install wl-clipboard (then reboot) makes it reliable.")
+		}
+	}
+
+	if changes == 0 {
+		say("Everything was already set up.")
+	} else if changes == 1 {
+		say("Setup made 1 change.")
+	} else {
+		say("Setup made %d changes.", changes)
+	}
+	return exit
+}
+
+// setupEmoji is step 5. It returns how many changes it made.
+func setupEmoji(e setupEnv, say func(string, ...any), stderr io.Writer) int {
+	have, err := colourEmojiFont(e.fcList)
+	if err != nil {
+		say("Couldn't check for a colour emoji font (is fontconfig installed?): %v", err)
+		return 0
+	}
+	if !have {
+		say("No colour emoji font found, so emoji in the tab bar may not draw. Install one: %s.", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
+		return 0
+	}
+	configHome := e.getenv("XDG_CONFIG_HOME")
+	if configHome == "" {
+		configHome = filepath.Join(e.home, ".config")
+	}
+	dir := emojiConfDir(configHome)
+	if e.has(filepath.Join(dir, floattermConfName)) {
+		say("Emoji font: %v, so nothing was written.", errFloattermFontConf)
+		return 0
+	}
+	if e.has(filepath.Join(dir, emojiConfName)) {
+		return 0
+	}
+	conf := tilde(filepath.Join(dir, emojiConfName), e.home)
+	if e.ask == nil {
+		say("Emoji font: could write %s, so emoji come from Noto Color Emoji.", conf)
+		return 0
+	}
+	if !e.ask("Write " + conf + " so emoji come from Noto Color Emoji?") {
+		say("Left the emoji font settings alone.")
+		return 0
+	}
+	if _, err := writeEmojiFontConf(configHome); err != nil {
+		fmt.Fprintln(stderr, "inout setup:", err)
+		return 0
+	}
+	say("Wrote %s.", conf)
+	if e.fcCache != nil {
+		if err := e.fcCache(); err != nil {
+			say("Couldn't rebuild the font cache: %v. Run fc-cache -f yourself.", err)
+		}
+	}
+	say("Quit Warp completely (not just the window) and open it again to see the change.")
+	return 1
+}
+
+// appendLine adds line to the end of the file at path, on a line of its
+// own, creating the file if it isn't there.
+func appendLine(path, line string) error {
+	have, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	text := line + "\n"
+	if len(have) > 0 && !strings.HasSuffix(string(have), "\n") {
+		text = "\n" + text
+	}
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// tilde is path with home at its start written as ~.
+func tilde(path, home string) string {
+	if home != "" && (path == home || strings.HasPrefix(path, home+"/")) {
+		return "~" + strings.TrimPrefix(path, home)
+	}
+	return path
+}
