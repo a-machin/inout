@@ -7,12 +7,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testInout = "/opt/x/inout"
 
 // floattermHook is the floatterm's hook command, as install-claude-hooks.sh writes it.
 const floattermHook = `"/Users/a/.config/nvim/bin/floatterm-claude-hook"`
+
+// floattermHookJSON is floattermHook as it's written in the settings.
+const floattermHookJSON = `"\"/Users/a/.config/nvim/bin/floatterm-claude-hook\""`
 
 // settingsBefore and settingsAfter surround the hooks in the test settings.
 // They're deliberately not formatted the way InOut would write them, so
@@ -87,8 +91,8 @@ func newClaudeSetup(t *testing.T, content *string) *claudeSetup {
 printf '%s\n' "$*" >> '` + s.log + `'
 added='` + filepath.Join(dir, "mcp-added") + `'
 case "$1 $2" in
-  "mcp get") [ -f "$added" ] && exit 0; echo "No MCP server found with name: inout" >&2; exit 1 ;;
-  "mcp add") : > "$added" ;;
+  "mcp get") [ -f "$added" ] && { printf 'inout:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: mcp\n' "$(cat "$added")"; exit 0; }; echo "No MCP server found with name: inout" >&2; exit 1 ;;
+  "mcp add") printf '%s' "$7" > "$added" ;;
   "mcp remove") rm -f "$added" ;;
 esac
 exit 0
@@ -241,7 +245,6 @@ func TestInstallClaudeTwiceAddsNothing(t *testing.T) {
 }
 
 func TestInstallClaudeUninstallLeavesTheOriginal(t *testing.T) {
-	// An inout hook from somewhere else is removed too: the command ends in inout" hook.
 	original := settingsBefore + floattermHooks + settingsAfter
 	s := newClaudeSetup(t, &original)
 	s.run(t)
@@ -269,6 +272,7 @@ func TestInstallClaudeUninstallLeavesTheOriginal(t *testing.T) {
 	}
 }
 
+// An inout hook from somewhere else is removed too: the command ends in inout" hook.
 func TestInstallClaudeUninstallTakesAnyInoutHook(t *testing.T) {
 	other := strings.Replace(floattermHooks, `"Stop": [`, `"Stop": [
       {
@@ -293,9 +297,14 @@ func TestInstallClaudeUninstallTakesAnyInoutHook(t *testing.T) {
 func TestInstallClaudeSkipsMcpAddWhenItsThere(t *testing.T) {
 	original := settingsBefore + floattermHooks + settingsAfter
 	s := newClaudeSetup(t, &original)
-	os.WriteFile(filepath.Join(s.dir, "mcp-added"), nil, 0o600)
+	if err := os.WriteFile(filepath.Join(s.dir, "mcp-added"), []byte(testInout), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	out, _ := s.run(t)
+	out, code := s.run(t)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	if strings.Contains(out, "MCP") {
 		t.Errorf("printed %q", out)
 	}
@@ -344,9 +353,15 @@ func TestInstallClaudeWritesThroughALink(t *testing.T) {
 	original := settingsBefore + floattermHooks + settingsAfter
 	s := newClaudeSetup(t, &original)
 	real := filepath.Join(s.dir, "dotfiles.json")
-	os.Rename(s.settings, real)
-	os.Symlink(real, s.settings)
-	s.run(t)
+	if err := os.Rename(s.settings, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../dotfiles.json", s.settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := s.run(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	if info, err := os.Lstat(s.settings); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("the link was replaced")
 	}
@@ -386,5 +401,162 @@ func TestInstallClaudeUninstallDropsEmptyHooks(t *testing.T) {
 		if got := s.read(t); got != c.after {
 			t.Errorf("uninstall of\n%s\nleft\n%s\nwant\n%s", c.before, got, c.after)
 		}
+	}
+}
+
+// A link to settings that aren't there yet (a dotfiles repo with no
+// settings in it) is written through too, not replaced by a file.
+func TestInstallClaudeWritesThroughADanglingLink(t *testing.T) {
+	s := newClaudeSetup(t, nil)
+	real := filepath.Join(s.dir, "dotfiles", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(s.settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, s.settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := s.run(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if info, err := os.Lstat(s.settings); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the link was replaced")
+	}
+	if b, err := os.ReadFile(real); err != nil || len(hooksOf(t, string(b))) != 6 {
+		t.Fatalf("the linked file wasn't written: %v\n%s", err, b)
+	}
+}
+
+// An inout hook at another path (a build that has moved) is pointed at
+// this one in place, never left beside it.
+func TestInstallClaudeUpdatesAMovedInout(t *testing.T) {
+	old := strings.ReplaceAll(floattermHooks, floattermHookJSON, `"\"/old/place/inout\" hook"`)
+	original := settingsBefore + old + settingsAfter
+	s := newClaudeSetup(t, &original)
+	if err := os.WriteFile(filepath.Join(s.dir, "mcp-added"), []byte("/old/place/inout"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, code := s.run(t)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	want := strings.ReplaceAll(floattermHooks, floattermHookJSON, `"\"/opt/x/inout\" hook"`)
+	if got := s.read(t); got != settingsBefore+want+settingsAfter {
+		t.Fatalf("got\n%s\nwant\n%s", got, settingsBefore+want+settingsAfter)
+	}
+	wantOut := "Updated inout hook for SessionStart.\nUpdated inout hook for UserPromptSubmit.\nUpdated inout hook for Notification.\n" +
+		"Updated inout hook for PostToolUse.\nUpdated inout hook for Stop.\nUpdated inout hook for SessionEnd.\nUpdated the inout MCP server.\n"
+	if out != wantOut {
+		t.Errorf("printed\n%s\nwant\n%s", out, wantOut)
+	}
+	if got := strings.Join(s.calls(), "|"); got != "mcp get inout|mcp remove --scope user inout|mcp add --scope user inout -- "+testInout+" mcp" {
+		t.Errorf("claude ran with %q", got)
+	}
+}
+
+// Two inout hooks on one event become one, at this path.
+func TestInstallClaudeLeavesOneInoutHook(t *testing.T) {
+	both := strings.Replace(floattermHooks, `"Stop": [`, `"Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/old/place/inout\" hook",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/x/inout\" hook",
+            "timeout": 5
+          }
+        ]
+      },`, 1)
+	original := settingsBefore + both + settingsAfter
+	s := newClaudeSetup(t, &original)
+	out, code := s.run(t)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.HasPrefix(out, "Updated inout hook for Stop.\n") && !strings.Contains(out, "Updated inout hook for Stop.\n") {
+		t.Errorf("printed %q", out)
+	}
+	n := 0
+	for _, g := range hooksOf(t, s.read(t))["Stop"] {
+		for _, h := range g.Hooks {
+			if strings.HasSuffix(h.Command, `inout" hook`) {
+				n++
+				if h.Command != `"/opt/x/inout" hook` {
+					t.Errorf("Stop runs %q", h.Command)
+				}
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("Stop has %d inout hooks", n)
+	}
+}
+
+// null hooks, or a null event, read as none, as the floatterm's script has them.
+func TestInstallClaudeTakesNullAsEmpty(t *testing.T) {
+	for _, original := range []string{
+		"{\n  \"hooks\": null\n}\n",
+		"{\n  \"hooks\": {\n    \"Stop\": null\n  }\n}\n",
+	} {
+		s := newClaudeSetup(t, &original)
+		if _, code := s.run(t); code != 0 {
+			t.Fatalf("exit %d for\n%s", code, original)
+		}
+		if n := len(hooksOf(t, s.read(t))); n != 6 {
+			t.Errorf("%d events from\n%s", n, original)
+		}
+	}
+}
+
+func TestInstallClaudeRefusesBrokenJSON(t *testing.T) {
+	for _, original := range []string{"{\"model\": \"opus\"", "{} {}", "[1]"} {
+		s := newClaudeSetup(t, &original)
+		if _, code := s.run(t); code != 1 {
+			t.Errorf("exit %d for %q", code, original)
+		}
+		if got := s.read(t); got != original {
+			t.Errorf("%q became %q", original, got)
+		}
+	}
+}
+
+func TestInstallClaudeUninstallWithNoFile(t *testing.T) {
+	s := newClaudeSetup(t, nil)
+	out, code := s.run(t, "--uninstall")
+	if code != 0 || out != "inout isn't set up in Claude Code, so nothing changed.\n" {
+		t.Errorf("exit %d, printed %q", code, out)
+	}
+	if _, err := os.Stat(s.settings); err == nil {
+		t.Error("uninstall made a settings file")
+	}
+}
+
+// A claude that stops to ask something doesn't hold install-claude up.
+func TestInstallClaudeGivesUpOnAStuckClaude(t *testing.T) {
+	s := newClaudeSetup(t, nil)
+	stuck := "#!/bin/sh\nexec sleep 30\n"
+	if err := os.WriteFile(filepath.Join(s.dir, "bin", "claude"), []byte(stuck), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := claudeWait
+	claudeWait = 200 * time.Millisecond
+	t.Cleanup(func() { claudeWait = old })
+
+	start := time.Now()
+	var out, errOut bytes.Buffer
+	code := InstallClaude(nil, &out, &errOut, s.env)
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if code != 1 || !strings.Contains(errOut.String(), "inout install-claude: claude mcp get inout gave no answer in 200ms") {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
 }

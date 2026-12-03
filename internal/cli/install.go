@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // claudeHookEvents are the Claude Code events inout hook is installed for,
@@ -57,12 +59,8 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 	if err != nil {
 		return fail(err)
 	}
-	verb := "Added"
-	if uninstall {
-		verb = "Removed"
-	}
-	for _, e := range changed {
-		fmt.Fprintf(stdout, "%s inout hook for %s.\n", verb, e)
+	for _, line := range changed {
+		fmt.Fprintln(stdout, line)
 	}
 
 	claude, err := lookPath("claude", env("PATH"))
@@ -72,21 +70,57 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		}
 		return fail(fmt.Errorf("couldn't find claude on PATH, so the inout MCP server isn't registered. Run: claude mcp add --scope user inout -- %s mcp", shellQuote(inout)))
 	}
-	registered := exec.Command(claude, "mcp", "get", "inout").Run() == nil
-	mcpChanged := false
+	runClaude := func(args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), claudeWait)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, claude, args...)
+		cmd.WaitDelay = time.Second // a child still holding the output once claude is killed
+		out, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			err = fmt.Errorf("claude %s %w in %v", strings.Join(args, " "), errClaudeStuck, claudeWait)
+		}
+		return out, err
+	}
+	remove := func() error {
+		if out, err := runClaude("mcp", "remove", "--scope", "user", "inout"); err != nil {
+			return fmt.Errorf("claude mcp remove failed: %v\n%s", err, out)
+		}
+		return nil
+	}
+	add := func() error {
+		if out, err := runClaude("mcp", "add", "--scope", "user", "inout", "--", inout, "mcp"); err != nil {
+			return fmt.Errorf("claude mcp add failed: %v\n%s", err, out)
+		}
+		return nil
+	}
+	got, getErr := runClaude("mcp", "get", "inout")
+	if errors.Is(getErr, errClaudeStuck) {
+		return fail(getErr)
+	}
+	registered := getErr == nil
+	mcpChanged := true
 	switch {
 	case uninstall && registered:
-		if out, err := exec.Command(claude, "mcp", "remove", "--scope", "user", "inout").CombinedOutput(); err != nil {
-			return fail(fmt.Errorf("claude mcp remove failed: %v\n%s", err, out))
+		if err := remove(); err != nil {
+			return fail(err)
 		}
 		fmt.Fprintln(stdout, "Removed the inout MCP server.")
-		mcpChanged = true
 	case !uninstall && !registered:
-		if out, err := exec.Command(claude, "mcp", "add", "--scope", "user", "inout", "--", inout, "mcp").CombinedOutput(); err != nil {
-			return fail(fmt.Errorf("claude mcp add failed: %v\n%s", err, out))
+		if err := add(); err != nil {
+			return fail(err)
 		}
 		fmt.Fprintln(stdout, "Registered the inout MCP server.")
-		mcpChanged = true
+	case !uninstall && !runsPath(got, inout):
+		// Registered for an inout somewhere else: point it at this one.
+		if err := remove(); err != nil {
+			return fail(err)
+		}
+		if err := add(); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintln(stdout, "Updated the inout MCP server.")
+	default:
+		mcpChanged = false
 	}
 
 	if len(changed) == 0 && !mcpChanged {
@@ -97,6 +131,24 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		}
 	}
 	return 0
+}
+
+// claudeWait is how long each claude mcp command gets: it can stop to ask
+// something, and install-claude mustn't hang on it.
+var claudeWait = 10 * time.Second
+
+// errClaudeStuck is a claude command that ran out of claudeWait.
+var errClaudeStuck = errors.New("gave no answer")
+
+// runsPath says whether `claude mcp get` output shows the server run by
+// path: a word of it is the path itself.
+func runsPath(out []byte, path string) bool {
+	for _, field := range strings.Fields(string(out)) {
+		if field == path {
+			return true
+		}
+	}
+	return false
 }
 
 // lookPath finds name in the folders of path, as a shell would.
@@ -113,15 +165,15 @@ func lookPath(name, path string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// updateClaudeSettings adds command to the settings file for each of
-// claudeHookEvents it isn't already on, or with uninstall takes out every
-// hook whose command ends in inout" hook. It returns the events it changed,
+// updateClaudeSettings makes each of claudeHookEvents run command (see
+// addHook), or with uninstall takes out every hook whose command ends in
+// inout" hook. It returns a line for each event it changed,
 // and writes the file only when there are some. A link is written through
 // to the file it points at.
 func updateClaudeSettings(path, command string, uninstall bool) ([]string, error) {
-	target := path
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		target = resolved
+	target, err := followLinks(path)
+	if err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(target)
 	exists := err == nil
@@ -157,6 +209,23 @@ func updateClaudeSettings(path, command string, uninstall bool) ([]string, error
 	return changed, writeFileAtomically(target, updated, mode)
 }
 
+// followLinks is the file path's links lead to, whether or not it exists
+// yet, so a linked settings file (kept in a dotfiles repo, say) is written
+// through and the link stays.
+func followLinks(path string) (string, error) {
+	for range 40 {
+		link, err := os.Readlink(path)
+		if err != nil {
+			return path, nil // not a link, or not there
+		}
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(path), link)
+		}
+		path = link
+	}
+	return "", fmt.Errorf("%s: too many links", path)
+}
+
 // writeFileAtomically writes data beside path then moves it over path in
 // one step, so Claude never reads a half-written file.
 func writeFileAtomically(path string, data []byte, mode fs.FileMode) error {
@@ -179,8 +248,15 @@ func writeFileAtomically(path string, data []byte, mode fs.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// addHook adds a group running command to each event that doesn't
-// already run it.
+// isInoutHook says whether a hook command is inout's, wherever inout is.
+func isInoutHook(command string) bool {
+	return strings.HasSuffix(command, `inout" hook`)
+}
+
+// addHook makes each event run command once: it adds a group running it,
+// or points an inout hook at another path at this one in place and drops
+// any other inout hooks, so there is never a second. It returns a line for
+// each event it changed.
 func addHook(hooks *jsonObject, command string) ([]string, error) {
 	var changed []string
 	for _, e := range claudeHookEvents {
@@ -188,31 +264,73 @@ func addHook(hooks *jsonObject, command string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		found := false
+		var inout []any
 		for _, g := range groups {
 			for _, h := range groupHooks(g) {
-				if hookCommandOf(h) == command {
-					found = true
+				if isInoutHook(hookCommandOf(h)) {
+					inout = append(inout, h)
 				}
 			}
 		}
-		if found {
+		switch {
+		case len(inout) == 1 && hookCommandOf(inout[0]) == command:
+			continue
+		case len(inout) == 0:
+			entry := &jsonObject{}
+			entry.set("type", rawJSON("command"))
+			entry.set("command", rawJSON(command))
+			entry.set("timeout", json.RawMessage("5"))
+			group := &jsonObject{}
+			group.set("hooks", []any{entry})
+			hooks.set(e, append(groups, group))
+			changed = append(changed, "Added inout hook for "+e+".")
 			continue
 		}
-		entry := &jsonObject{}
-		entry.set("type", rawJSON("command"))
-		entry.set("command", rawJSON(command))
-		entry.set("timeout", json.RawMessage("5"))
-		group := &jsonObject{}
-		group.set("hooks", []any{entry})
-		hooks.set(e, append(groups, group))
-		changed = append(changed, e)
+		// Keep the one already at command if there is one, else the first.
+		keep := inout[0]
+		for _, h := range inout {
+			if hookCommandOf(h) == command {
+				keep = h
+				break
+			}
+		}
+		keep.(*jsonObject).set("command", rawJSON(command))
+		hooks.set(e, dropHooks(groups, func(h any) bool { return h != keep && isInoutHook(hookCommandOf(h)) }))
+		changed = append(changed, "Updated inout hook for "+e+".")
 	}
 	return changed, nil
 }
 
+// dropHooks is groups without the hooks drop picks, leaving out groups
+// that end up empty.
+func dropHooks(groups []any, drop func(any) bool) []any {
+	var kept []any
+	for _, g := range groups {
+		obj, ok := g.(*jsonObject)
+		if !ok {
+			kept = append(kept, g)
+			continue
+		}
+		list := groupHooks(g)
+		var left []any
+		for _, h := range list {
+			if !drop(h) {
+				left = append(left, h)
+			}
+		}
+		if len(left) == len(list) {
+			kept = append(kept, g)
+		} else if len(left) > 0 {
+			obj.set("hooks", left)
+			kept = append(kept, g)
+		}
+	}
+	return kept
+}
+
 // removeInoutHooks takes out every hook whose command ends in inout" hook,
-// dropping groups and events left empty.
+// dropping groups and events left empty. It returns a line for each event
+// it changed.
 func removeInoutHooks(hooks *jsonObject) ([]string, error) {
 	var changed []string
 	for _, e := range claudeHookEvents {
@@ -221,38 +339,22 @@ func removeInoutHooks(hooks *jsonObject) ([]string, error) {
 			return nil, err
 		}
 		removed := false
-		var kept []any
 		for _, g := range groups {
-			obj, ok := g.(*jsonObject)
-			if !ok {
-				kept = append(kept, g)
-				continue
-			}
-			list := groupHooks(g)
-			var left []any
-			for _, h := range list {
-				if strings.HasSuffix(hookCommandOf(h), `inout" hook`) {
+			for _, h := range groupHooks(g) {
+				if isInoutHook(hookCommandOf(h)) {
 					removed = true
-				} else {
-					left = append(left, h)
 				}
-			}
-			if len(left) == len(list) {
-				kept = append(kept, g)
-			} else if len(left) > 0 {
-				obj.set("hooks", left)
-				kept = append(kept, g)
 			}
 		}
 		if !removed {
 			continue
 		}
-		if len(kept) == 0 {
+		if kept := dropHooks(groups, func(h any) bool { return isInoutHook(hookCommandOf(h)) }); len(kept) == 0 {
 			hooks.remove(e)
 		} else {
 			hooks.set(e, kept)
 		}
-		changed = append(changed, e)
+		changed = append(changed, "Removed inout hook for "+e+".")
 	}
 	return changed, nil
 }
@@ -260,7 +362,7 @@ func removeInoutHooks(hooks *jsonObject) ([]string, error) {
 // hookGroups is event's list of hook groups.
 func hookGroups(hooks *jsonObject, event string) ([]any, error) {
 	v, ok := hooks.get(event)
-	if !ok {
+	if !ok || isNull(v) {
 		return nil, nil
 	}
 	groups, ok := v.([]any)
@@ -268,6 +370,12 @@ func hookGroups(hooks *jsonObject, event string) ([]any, error) {
 		return nil, fmt.Errorf("hooks.%s isn't a list", event)
 	}
 	return groups, nil
+}
+
+// isNull says whether v is JSON's null.
+func isNull(v any) bool {
+	raw, ok := v.(json.RawMessage)
+	return ok && string(raw) == "null"
 }
 
 // groupHooks is a hook group's hooks, or nil when it has none.
@@ -470,7 +578,7 @@ func editHooks(data []byte, edit func(*jsonObject) ([]string, error)) ([]byte, [
 	}
 
 	hooks := &jsonObject{}
-	if hooksRaw != nil {
+	if hooksRaw != nil && string(hooksRaw) != "null" {
 		v, err := parseJSON(hooksRaw)
 		if err != nil {
 			return nil, nil, err
