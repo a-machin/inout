@@ -237,7 +237,10 @@ func (h *holder) pump(done chan<- struct{}) {
 // Should select fail it returns at once, and the read that follows blocks
 // as it always did.
 func waitReadable(fd int) {
-	if fd < 0 || fd >= 1024 { // past what select's set holds
+	if fd < 0 || fd >= 1024 {
+		// Past what select's set holds. Not reachable in a holder, whose
+		// fds are single digits; if it were, the pump would hold readMu
+		// across a blocking read and a swap would wait for output.
 		return
 	}
 	var set unix.FdSet

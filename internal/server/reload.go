@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -29,9 +30,27 @@ const (
 )
 
 // reexecWait is how long a holder has to answer a swap request, and
-// reloadWait how long the tab then has to come back on its new holder or
-// program.
+// reloadWait how long the tab then has to come back on its new holder. A
+// restart has no such limit: see pendingRestart.
 var reexecWait, reloadWait = 15 * time.Second, 15 * time.Second
+
+// restartKillAfter is how long a program ended for a restart has to exit
+// after the hangup before the server kills it. Holders from before reloading
+// existed may have no SIGKILL of their own after a hangup, and a program
+// that ignores SIGHUP would otherwise never be restarted.
+var restartKillAfter = 5 * time.Second
+
+// pendingRestart is a restart a reload began: the program has been hung up,
+// and watch starts rec once it exits. It is never taken back once the
+// hangup is sent, however long the program takes to exit or its turn to
+// start (Claude tabs start claudeGap apart). exited is closed when the
+// program has exited; done gets how the restart went.
+type pendingRestart struct {
+	rec    store.TabRecord
+	exited chan struct{}
+	done   chan error
+	closed bool // A closed the tab meanwhile; under ts.mu
+}
 
 // ReloadSplit is how a reload of every tab went: how many swapped, how
 // many had their program started again, and why any couldn't be reloaded.
@@ -68,23 +87,13 @@ func (ts *Tabs) Reload(id string) (string, error) {
 		return "", errors.New("it has no holder")
 	}
 	program := tm.ProgramPID()
-	outcome := Swapped
 	if tm.Build() == "" {
-		// Too old to swap: end the program, and watch starts it again
-		// when it sees it exit (restartAfterExit).
-		// What to start is settled now: once the program is ending, its
-		// Claude's hooks and the Claude check change the record. hungUp
-		// keeps the end of its Claude from being news.
-		outcome = Restarted
-		ts.mu.Lock()
-		plan := restartRecord(cloneRecord(e.tab.Record))
-		e.restartAs, e.hungUp = &plan, true
-		ts.mu.Unlock()
-		tm.Close()
-	} else if err := tm.Reexec(reexecWait); err != nil {
+		return ts.restart(e, tm, program)
+	}
+	if err := tm.Reexec(reexecWait); err != nil {
 		return "", err
 	}
-	// watch reconnects (a swap) or starts the program again (a restart).
+	// watch reconnects to the swapped holder.
 	deadline := time.Now().Add(reloadWait)
 	for {
 		now := ts.Get(id)
@@ -92,21 +101,57 @@ func (ts *Tabs) Reload(id string) (string, error) {
 			return "", errors.New("the tab closed while it was being reloaded")
 		}
 		if now.Gen != gen {
-			if outcome == Swapped && now.Term.ProgramPID() != program {
+			if now.Term.ProgramPID() != program {
 				// The new holder never took over, so the tab was
 				// brought back as after a lost holder.
 				log.Printf("server: tab %s's holder didn't come back from its swap; its program was started again", id)
 				return Restarted, nil
 			}
-			return outcome, nil
+			return Swapped, nil
 		}
 		if time.Now().After(deadline) {
-			ts.mu.Lock()
-			e.restartAs = nil
-			ts.mu.Unlock()
 			return "", fmt.Errorf("it didn't come back within %v", reloadWait)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// restart ends the program of tab e, whose holder is too old to swap, and
+// waits for watch to start it again (restartAfterExit). What to start is
+// settled before the hangup: once the program is ending, its Claude's hooks
+// and the Claude check change the record. hungUp keeps the end of its
+// Claude from being news. A program still running restartKillAfter after
+// the hangup is killed, so the restart always happens.
+func (ts *Tabs) restart(e *entry, tm *term.Term, program int) (string, error) {
+	p := &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1)}
+	ts.mu.Lock()
+	p.rec = restartRecord(cloneRecord(e.tab.Record))
+	e.restart, e.hungUp = p, true
+	ts.mu.Unlock()
+	tm.Close()
+	killAfter := restartKillAfter
+	go func() {
+		select {
+		case <-p.exited:
+		case <-ts.finished:
+		case <-time.After(killAfter):
+			log.Printf("server: tab %s's program (pid %d) didn't exit after the hangup; killing it to restart it", e.tab.Record.ID, program)
+			// The program leads its own group (its holder started it in
+			// a new session), and it hasn't exited, so the pid is still its.
+			syscall.Kill(-program, syscall.SIGKILL)
+			syscall.Kill(program, syscall.SIGKILL)
+		}
+	}()
+	select {
+	case err := <-p.done:
+		if err != nil {
+			return "", err
+		}
+		return Restarted, nil
+	case <-ts.finished:
+		// The server is stopping: the restart, if the program has
+		// exited, is for the next server's restore to finish.
+		return "", errStopping
 	}
 }
 
@@ -147,13 +192,20 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	if e == nil || e.restartAs == nil {
+	if e == nil || e.restart == nil {
 		ts.mu.Unlock()
 		return nil, false
 	}
-	rec := *e.restartAs
-	e.restartAs = nil
+	p := e.restart
+	e.restart = nil
+	closed := p.closed
 	ts.mu.Unlock()
+	close(p.exited)
+	if closed {
+		p.done <- errors.New("the tab was closed while it was being restarted")
+		return nil, false
+	}
+	rec := p.rec
 	// The old holder has written its exit file and is closing its socket.
 	socket := paths.HolderSocket(id)
 	for deadline := time.Now().Add(3 * time.Second); answers(socket) && time.Now().Before(deadline); {
@@ -165,15 +217,18 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	tm, err := ts.launch(rec)
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)
+		p.done <- fmt.Errorf("its program ended but couldn't be started again: %w", err)
 		return nil, false
 	}
 	forgetPrompts(&rec)
 	if !ts.swapTerm(id, tm, rec, true) {
+		p.done <- errors.New("the tab closed while it was being restarted")
 		return nil, false
 	}
 	ts.mu.Lock()
 	e.hungUp = false // a program running again, whose exit is news as ever
 	ts.mu.Unlock()
+	p.done <- nil
 	return tm, true
 }
 
@@ -197,11 +252,7 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 		session = rec.Resume
 	}
 	rec.Resume = ""
-	if rec.Claude != nil {
-		c := *rec.Claude
-		c.PID, c.State, c.Since, c.Turn, c.NeedsYou = 0, "", time.Time{}, time.Time{}, ""
-		rec.Claude = &c
-	}
+	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session
 		rec.Argv = []string{"claude", "--resume", session}

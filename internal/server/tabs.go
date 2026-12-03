@@ -75,16 +75,16 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	resumedAt      time.Time        // when a restored Claude tab was started with --resume
-	hungUp         bool             // the server asked its program to stop
-	reloading      bool             // a reload of the tab is going
-	restartAs      *store.TabRecord // a reload ended the program: start this when it exits
-	contextAt      time.Time        // when the transcript was last read for the context figure
-	readingContext bool             // a read of it is going
-	projectCwd     string           // the folder Record.Project and the colour were worked out for
-	projectBusy    bool             // a project lookup for this tab is running
-	stop           chan struct{}    // closed to stop watch
-	done           chan struct{}    // closed when watch returns
+	resumedAt      time.Time       // when a restored Claude tab was started with --resume
+	hungUp         bool            // the server asked its program to stop
+	reloading      bool            // a reload of the tab is going
+	restart        *pendingRestart // a reload ended the program: start it again when it exits
+	contextAt      time.Time       // when the transcript was last read for the context figure
+	readingContext bool            // a read of it is going
+	projectCwd     string          // the folder Record.Project and the colour were worked out for
+	projectBusy    bool            // a project lookup for this tab is running
+	stop           chan struct{}   // closed to stop watch
+	done           chan struct{}   // closed when watch returns
 }
 
 // Tabs is every tab the server has.
@@ -442,6 +442,9 @@ func (ts *Tabs) Close(id string) {
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
+			if e.restart != nil {
+				e.restart.closed = true // A closed it: no restart when it exits
+			}
 			terms = append(terms, e.tab.Term)
 		}
 	}
@@ -853,6 +856,11 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	delete(ts.tabs, id)
+	if e != nil && e.restart != nil {
+		// A reload waits on this restart, which now won't happen.
+		e.restart.done <- errors.New("the tab went before its program could be started again")
+		e.restart = nil
+	}
 	ts.mu.Unlock()
 	go ts.Close(id) // its float, if it has one; Close writes to the holder, so never on watch
 	os.Remove(paths.HolderExit(id))
@@ -910,6 +918,9 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		ts.holdAside(id, err)
 		return nil, false
 	case err == errGone: // its program exited while the connection was down
+		if next, ok := ts.restartAfterExit(id); ok {
+			return next, true // a reload had ended it, to start it again
+		}
 		ts.exited(id)
 		return nil, false
 	case err != nil:

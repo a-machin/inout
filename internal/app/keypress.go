@@ -267,9 +267,10 @@ func (m *Model) reloadAll(back mode) {
 	if restarts > 0 {
 		what = strconv.Itoa(restarts) + " will restart their program"
 	}
-	count := "1 tab"
-	if len(all) != 1 {
-		count = strconv.Itoa(len(all)) + " tabs"
+	// Floats are counted apart: the bar doesn't show them.
+	count := plural(len(m.tabs), "tab")
+	if n := len(m.floats); n > 0 {
+		count += " and " + plural(n, "floating terminal")
 	}
 	m.ask("Reload "+count+" ("+what+")? y/n", back, func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
@@ -347,4 +348,12 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	}
 	m.barSel = max(min(m.barSel, last), 0)
 	return nil
+}
+
+// plural is n things: "1 tab", "3 tabs".
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
 }

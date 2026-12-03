@@ -197,11 +197,7 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 		rec.Kind, rec.ClaudeSession = "claude", rec.Resume
 	}
 	rec.Resume = ""
-	if rec.Claude != nil {
-		c := *rec.Claude
-		c.PID, c.State, c.Since, c.Turn, c.NeedsYou = 0, "", time.Time{}, time.Time{}, ""
-		rec.Claude = &c
-	}
+	forgetClaudeProcess(&rec)
 	switch {
 	case rec.Kind == "claude" && rec.ClaudeSession != "":
 		rec.Argv = []string{"claude", "--resume", rec.ClaudeSession}
@@ -213,6 +209,18 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 		rec.Argv = ts.shellArgv()
 	}
 	return rec
+}
+
+// forgetClaudeProcess drops what was known of the process of r's Claude
+// (its pid, what it was doing) for a program started again; what it was
+// about stays. The Session is copied, not changed in place.
+func forgetClaudeProcess(r *store.TabRecord) {
+	if r.Claude == nil {
+		return
+	}
+	c := *r.Claude
+	c.PID, c.State, c.Since, c.Turn, c.NeedsYou = 0, "", time.Time{}, time.Time{}, ""
+	r.Claude = &c
 }
 
 // asClaude is rec as a Claude tab when it's a command tab running
@@ -289,6 +297,14 @@ func pruneHolderFiles(keep map[string]bool) {
 	}
 	for _, f := range files {
 		name := f.Name()
+		// A state file a holder left for a build that died before taking
+		// it (a live swap reads its file within moments).
+		if strings.HasPrefix(name, "carried-") && strings.HasSuffix(name, ".json") {
+			if info, err := f.Info(); err == nil && time.Since(info.ModTime()) > time.Minute {
+				os.Remove(filepath.Join(dir, name))
+			}
+			continue
+		}
 		for _, ext := range []string{".log", ".exit"} {
 			if id, ok := strings.CutSuffix(name, ext); ok && !keep[id] {
 				os.Remove(filepath.Join(dir, name))

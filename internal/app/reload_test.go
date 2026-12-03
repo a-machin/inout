@@ -102,7 +102,7 @@ func TestReloadAllCountsFloats(t *testing.T) {
 	h.press("ctrl+alt+p")
 	typeText(h, "Reload all tabs")
 	h.press("enter")
-	if !strings.Contains(h.plain(), "Reload 3 tabs (1 will restart their program)? y/n") {
+	if !strings.Contains(h.plain(), "Reload 2 tabs and 1 floating terminal (1 will restart their program)? y/n") {
 		t.Fatalf("a float is reloaded too, so it's counted:\n%s", h.plain())
 	}
 }
@@ -135,8 +135,12 @@ func TestRailMarksStaleTabs(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, staleTabs)
 	h.press("ctrl+b", "R")
 	bar := strings.Join(barColumns(h, 4), "\n")
-	// Tab 1 is focused and selected, so its edge shows; the other two are stale.
 	if n := strings.Count(bar, "↻"); n != 2 {
 		t.Fatalf("%d marks, want 2:\n%s", n, bar)
+	}
+	// A selected stale tab keeps its mark.
+	h.press("ctrl+b", "2")
+	if n := strings.Count(strings.Join(barColumns(h, 4), "\n"), "↻"); n != 2 {
+		t.Fatalf("%d marks with a stale tab selected, want 2", n)
 	}
 }

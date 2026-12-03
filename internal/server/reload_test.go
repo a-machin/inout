@@ -6,12 +6,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -31,6 +33,9 @@ func oldHolderBin(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-ldflags", ld, "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
+	// Run it once: macOS checks a new binary on its first run, which can
+	// take longer than a holder has to make its socket.
+	exec.Command(bin, "version").Run()
 	t.Setenv("INOUT_BIN", bin)
 }
 
@@ -210,5 +215,143 @@ func TestRestartRecordResumesTheSessionItRunsNow(t *testing.T) {
 		if got.Claude != nil && got.Claude.PID != 0 {
 			t.Errorf("%s: the old Claude's pid stayed", c.name)
 		}
+	}
+}
+
+// waitScreen waits for the tab's screen to show text.
+func waitScreen(t *testing.T, tab *Tab, text string) {
+	t.Helper()
+	eventually(t, 5*time.Second, text, func() bool { return screenHas(tab, text) })
+}
+
+func TestReloadAllRestartsManyOldClaudeTabs(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	oldHolderBin(t)
+	ts := newTabs(t)
+	// More Claude tabs than fit in the old 15 s at claudeGap apart.
+	const n = 11
+	var tabIDs []string
+	for i := range n {
+		tab, err := ts.New("claude", dir, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := tab.Record.ID
+		claudeArgs(t, dir, id)
+		withSession(ts, id, "sess-"+strconv.Itoa(i))
+		os.Remove(filepath.Join(dir, "args", id))
+		tabIDs = append(tabIDs, id)
+	}
+	began := time.Now()
+	split := ts.ReloadAll()
+	if split.Restarted != n || split.Swapped != 0 || len(split.Failed) != 0 {
+		t.Fatalf("split %+v after %v", split, time.Since(began))
+	}
+	if took := time.Since(began); took < time.Duration(n-1)*claudeGap {
+		t.Fatalf("restarted in %v, want them claudeGap apart", took)
+	}
+	for i, id := range tabIDs {
+		if args := claudeArgs(t, dir, id); args[0] != "--resume sess-"+strconv.Itoa(i) {
+			t.Errorf("tab %d restarted as %q", i, args[0])
+		}
+		if ts.Get(id) == nil {
+			t.Errorf("tab %d went", i)
+		}
+	}
+}
+
+func TestRestartWaitsForAProgramSlowToExit(t *testing.T) {
+	dir := setup(t)
+	oldHolderBin(t)
+	t.Cleanup(func() { reloadWait, restartKillAfter = 15*time.Second, 5*time.Second })
+	reloadWait, restartKillAfter = 200*time.Millisecond, 20*time.Second // the swap's limit no longer applies
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "slow", []string{"sh", "-c", "trap 'sleep 1.5; exit 0' HUP; echo ready; while :; do sleep 0.1; done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, tab, "ready")
+	program := tab.Term.ProgramPID()
+	if got, err := ts.Reload(tab.Record.ID); err != nil || got != Restarted {
+		t.Fatalf("Reload = %q, %v", got, err)
+	}
+	now := ts.Get(tab.Record.ID)
+	if now == nil || now.Term.ProgramPID() == program || isRunning(program) {
+		t.Fatalf("after the restart %+v, old program running %v", now, isRunning(program))
+	}
+	waitScreen(t, now, "ready")
+}
+
+func TestRestartKillsAProgramThatIgnoresTheHangup(t *testing.T) {
+	dir := setup(t)
+	oldHolderBin(t)
+	t.Cleanup(func() { restartKillAfter = 5 * time.Second })
+	restartKillAfter = time.Second
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "stubborn", []string{"sh", "-c", "trap '' HUP; echo ready; while :; do sleep 0.1; done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, tab, "ready")
+	program := tab.Term.ProgramPID()
+	began := time.Now()
+	if got, err := ts.Reload(tab.Record.ID); err != nil || got != Restarted {
+		t.Fatalf("Reload = %q, %v", got, err)
+	}
+	if took := time.Since(began); took < time.Second {
+		t.Fatalf("restarted after %v, before the kill was due", took)
+	}
+	if isRunning(program) {
+		t.Fatal("the old program is still running")
+	}
+	now := ts.Get(tab.Record.ID)
+	if now == nil || now.Term.ProgramPID() == program {
+		t.Fatalf("after the restart %+v", now)
+	}
+	waitScreen(t, now, "ready")
+}
+
+func TestClosingATabMidRestartClosesIt(t *testing.T) {
+	dir := setup(t)
+	oldHolderBin(t)
+	t.Cleanup(func() { restartKillAfter = 5 * time.Second })
+	restartKillAfter = 2 * time.Second
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sh", "-c", "trap 'sleep 0.5; exit 0' HUP; echo ready; while :; do sleep 0.1; done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, tab, "ready")
+	done := make(chan error, 1)
+	go func() { _, err := ts.Reload(tab.Record.ID); done <- err }()
+	time.Sleep(100 * time.Millisecond)
+	ts.Close(tab.Record.ID)
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Reload says it restarted a tab A closed")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Reload never returned")
+	}
+	eventually(t, 5*time.Second, "the tab to go", func() bool { return ts.Get(tab.Record.ID) == nil })
+}
+
+func TestStartSweepsStateFilesNoBuildTookUp(t *testing.T) {
+	setup(t)
+	dir := filepath.Dir(paths.HolderLog("x"))
+	os.MkdirAll(dir, 0o700)
+	old, fresh := filepath.Join(dir, "carried-1.json"), filepath.Join(dir, "carried-2.json")
+	os.WriteFile(old, []byte("{}"), 0o600)
+	os.WriteFile(fresh, []byte("{}"), 0o600)
+	hourAgo := time.Now().Add(-time.Hour)
+	os.Chtimes(old, hourAgo, hourAgo)
+	pruneHolderFiles(map[string]bool{})
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("an hour-old state file is still there: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("a state file a swap may be about to read went: %v", err)
 	}
 }
