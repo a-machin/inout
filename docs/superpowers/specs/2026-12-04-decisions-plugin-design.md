@@ -113,6 +113,14 @@ A plugin adds a paragraph to `inout mcp`'s server instructions (a new `instructi
 
 Go tests for the host changes, run by `make test`. The plugin has its own tests: the store against copies of the mod's own JSON files, every tool, delivery, discussion replies with a fake `claude`, and the pane's screens through Bubble Tea's test helpers, with the mod's tests as the checklist of behaviour. An end-to-end test installs the plugin into a server with `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` set to temporary folders and drives a fake Claude tab. Nothing runs against A's live InOut.
 
+## Claude's calls from the builder check
+
+- **The plan covers phase 1.** Phase 2 gets its own plan once phase 1 is in use, since its Open Questions and the top bar (on `plugins-topbar`) aren't settled. Phase 1's records carry `stakes`, `project` and `decidedBy` so phase 2 needs no change to them.
+- **Open decisions marked Claude's call (d25 to d27, d34) are built to their recommendation** unless A overrules them. The look choices (d31 to d33) only touch the pane, which comes late in the plan.
+- **Subagents.** The mod refuses `decisions_add` from a subagent. Through `inout mcp`, a call only says which tab and session it came from, so the plugin can't tell. The tool description keeps "only the main session adds decisions" and nothing enforces it, until Claude Code is found to pass an agent marker to MCP servers.
+- **Queued answers survive a restart.** The server's queue is in memory, and both it and the plugin restart with every new build. So the plugin records on each decision that it's held for a tab (a new `heldFor` field, which d25 allows), and queues held answers again when it starts.
+- **Links for the Session page** (pull requests, pages) come from the transcript file, since `claude/postToolUse` only carries a short summary of the call.
+
 ## Left to the builder
 
 - The plugin's package layout.
