@@ -120,8 +120,12 @@ type claudeHookParams struct {
 
 // claudeEvents tells the plugins of a hook tab took (claude/stop and the
 // like, named after the hook), then of its Claude's new state when it
-// changed. A Claude that ended has no state to tell.
+// changed. A Claude that ended has no state to tell. A Claude in a float
+// is told as its tab's: plugins only see tabs in the bar.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, stateChanged bool) {
+	if rec.FloatOf != "" {
+		tab = rec.FloatOf
+	}
 	session := e.SessionID
 	if session == "" && rec.Claude != nil {
 		session = rec.Claude.ID
