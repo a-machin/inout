@@ -73,14 +73,14 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	return records
 }
 
-// dedupeEmoji gives the tabs in records (floats have none) an emoji each, in
-// Order: an empty one, one the set no longer has, or one a tab above holds
-// is replaced.
+// dedupeEmoji gives the tabs in records an emoji each (floats and panels
+// have none), in Order: an empty one, one the set no longer has, or one a
+// tab above holds is replaced.
 func dedupeEmoji(records []store.TabRecord, r *mrand.Rand) {
 	var listed []int
 	var have []string
 	for i, rec := range records {
-		if rec.FloatOf == "" {
+		if rec.InBar() {
 			listed = append(listed, i)
 			have = append(have, rec.Emoji)
 		}
@@ -159,6 +159,11 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {
 		os.Remove(exit)
+		return nil, rec, false, errGone
+	}
+	if rec.PanelOf != "" {
+		// A panel isn't brought back once its program has gone: it starts
+		// again the next time it is shown.
 		return nil, rec, false, errGone
 	}
 	rec = ts.restored(rec)
@@ -247,9 +252,10 @@ func (ts *Tabs) waitClaudeTurn() {
 	ts.lastClaude = time.Now()
 }
 
-// launch starts rec's program in a new holder and attaches to it.
+// launch starts rec's program in a new holder, with rec.Env added to its
+// environment, and attaches to it.
 func (ts *Tabs) launch(rec store.TabRecord) (*term.Term, error) {
-	pid, err := spawnHolder(rec.ID, rec.Argv, rec.Cwd, defaultCols, defaultRows)
+	pid, err := spawnHolder(rec.ID, rec.Argv, rec.Cwd, defaultCols, defaultRows, rec.Env)
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {

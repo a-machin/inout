@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -195,8 +196,23 @@ type Server struct {
 	popupOn     map[string]string
 
 	// tabsMu is held while a tabs message is made and queued, so a list
-	// made earlier never replaces a newer one still waiting.
-	tabsMu sync.Mutex
+	// made earlier never replaces a newer one still waiting; pluginsMu the
+	// same for a plugins message.
+	tabsMu    sync.Mutex
+	pluginsMu sync.Mutex
+
+	// docked is each window's plugin panels, as it last said (by panel id),
+	// and closingPanels the panel tabs the server is closing itself; both
+	// under mu. panelTabs is each panel tab's PanelOf as the last event
+	// left them, touched only by the event reader. panelMu is held while a
+	// panel's tab is found or started, so there is never a second.
+	docked        map[*client]map[string]panelState
+	closingPanels map[string]bool
+	panelTabs     map[string]string
+	panelMu       sync.Mutex
+	// pluginsLoaded is set once plugins.json has been read: before that
+	// the catalogue is empty, which says nothing about a panel's plugin.
+	pluginsLoaded atomic.Bool
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -240,6 +256,9 @@ func newServer(tabs *Tabs, build string) *Server {
 		decorations:   map[string]map[string]map[string]protocol.Decoration{},
 		popups:        map[string]*popup{},
 		popupOn:       map[string]string{},
+		docked:        map[*client]map[string]panelState{},
+		closingPanels: map[string]bool{},
+		panelTabs:     map[string]string{},
 	}
 	// The host is made first, so nothing a tab tells the server finds it nil.
 	s.host = plugin.NewHost(plugin.Options{
@@ -250,7 +269,7 @@ func newServer(tabs *Tabs, build string) *Server {
 		Theme:    theme.Names(theme.Default()),
 		Env:      os.Environ(),
 		Logf:     func(format string, args ...any) { log.Printf("server: "+format, args...) },
-		Changed:  func() {}, // windows aren't sent the plugins yet, so there is nothing to tell them
+		Changed:  s.pluginsChanged,
 		Say:      s.say,
 		Gone:     s.pluginGone,
 	})
@@ -423,7 +442,10 @@ func (s *Server) remove(c *client) {
 	delete(s.clients, c)
 	s.byUse = slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c })
 	delete(s.focusSent, c)
+	panels := s.docked[c]
+	delete(s.docked, c)
 	s.mu.Unlock()
+	s.windowGone(c, panels)
 }
 
 // clientList is the clients. s.mu must be held.
@@ -504,6 +526,7 @@ func (s *Server) handle(e Event) {
 	s.mu.Unlock()
 
 	s.tabEvent(e, list, slices.Contains(before, e.Tab), ownerChanged)
+	s.panelEvent(e, list)
 	if e.Kind == EventRemoved {
 		s.tabGone(e.Tab)
 	}

@@ -51,6 +51,16 @@ const (
 	// Choice (a choice's key, or "" for Esc). The first answer wins; the
 	// server closes the popup in every other window.
 	TypePopupAnswer = "popup-answer"
+	// TypeCommand runs a plugin's command: Name (the command's id) and Tab
+	// (the tab A was on). A command that shows a panel is never sent as
+	// one: the app sends a panel message for it.
+	TypeCommand = "command"
+	// TypePanel, app to server, is the window's state for one plugin panel
+	// each time it changes: Name (the panel's id), Open (docked here) and
+	// Focus (it has the keys). Server to app (so it is also a server
+	// message) it docks, undocks or focuses the panel as it says, with Tab
+	// the panel's tab once it has one.
+	TypePanel = "panel"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
 	// so on). A connection that opens with one gets exactly one reply and is
 	// closed: it is never a window.
@@ -83,6 +93,9 @@ const (
 	// it and false to close it (answered elsewhere, replaced, or its plugin
 	// stopped).
 	TypePopup = "popup"
+	// TypePlugins is what the plugins add (Plugins), sent after welcome and
+	// again whenever the plugins change.
+	TypePlugins = "plugins"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -152,6 +165,11 @@ type Message struct {
 	// popup: its choices; whether it opens or closes (also panel).
 	Choices []Choice `json:"choices,omitempty"`
 	Open    bool     `json:"open,omitempty"`
+	// panel: whether the panel has the keys.
+	Focus bool `json:"focus,omitempty"`
+
+	// plugins: what the plugins add.
+	Plugins *PluginsInfo `json:"plugins,omitempty"`
 
 	// tabs: the server's list of tabs.
 	Tabs []TabInfo `json:"tabs,omitempty"`
@@ -266,6 +284,47 @@ type Decoration struct {
 	Slot   string `json:"slot"`
 	Text   string `json:"text"`
 	Style  string `json:"style"`
+}
+
+// PluginsInfo is what the accepted plugins add, each list in the order the
+// plugins were installed.
+type PluginsInfo struct {
+	Commands []PluginCommand `json:"commands,omitempty"`
+	Keys     []PluginKey     `json:"keys,omitempty"`
+	Panels   []PluginPanel   `json:"panels,omitempty"`
+}
+
+// PluginCommand is one plugin command for the palette: When is the contexts
+// that must all hold for it to show, Panel the panel it shows or hides
+// ("" for one that runs in the plugin), and Stopped says its plugin has
+// stopped after crashing, so running it only says so.
+type PluginCommand struct {
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	When       []string `json:"when,omitempty"`
+	Panel      string   `json:"panel,omitempty"`
+	Plugin     string   `json:"plugin"`
+	PluginName string   `json:"pluginName"`
+	Stopped    bool     `json:"stopped,omitempty"`
+}
+
+// PluginKey is a key that runs a plugin command: a key name, or "prefix "
+// and one. When is the key's contexts joined with its command's.
+type PluginKey struct {
+	Key     string   `json:"key"`
+	Command string   `json:"command"`
+	When    []string `json:"when,omitempty"`
+}
+
+// PluginPanel is one plugin panel: Width is columns ("48") or a share of
+// the window ("40%"), and Tab its tab's id once it has one.
+type PluginPanel struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Width      string `json:"width"`
+	Plugin     string `json:"plugin"`
+	PluginName string `json:"pluginName"`
+	Tab        string `json:"tab,omitempty"`
 }
 
 // Choice is one answer a plugin's popup offers: the key that picks it and

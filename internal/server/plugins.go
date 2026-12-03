@@ -3,9 +3,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"slices"
+	"strconv"
+	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -14,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // pluginTab is a tab as plugins are told it: listedTab's fields with what a
@@ -88,6 +94,7 @@ type pluginState struct {
 // activated on startup. One that can't be read is logged and counts as
 // none installed.
 func (s *Server) loadPlugins() {
+	s.pluginsLoaded.Store(true)
 	reg, err := plugin.LoadRegistry(paths.PluginsFile())
 	if err != nil {
 		log.Printf("server: %s can't be read, so no plugins were loaded: %v", paths.PluginsFile(), err)
@@ -316,10 +323,11 @@ type tabParam struct {
 	Tab string `json:"tab"`
 }
 
-// registerPluginMethods adds the tab methods plugins call. The host checks
-// each caller's permission first, and serves log itself.
+// registerPluginMethods adds the tab and panel methods plugins call. The
+// host checks each caller's permission first, and serves log itself.
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
+	s.registerPanelMethods()
 	m := s.pluginMethods
 	m["tabs/list"] = func(plugin.Caller, json.RawMessage) (any, error) {
 		out := []pluginTab{}
@@ -462,5 +470,385 @@ func (s *Server) registerPluginMethods() {
 		}
 		s.tabs.Close(p.Tab)
 		return nil, nil
+	}
+}
+
+// panelState is one panel as one window last said it was: docked there,
+// and with the keys.
+type panelState struct {
+	open, focused bool
+}
+
+// possessive is "Fake's" and "Decisions'".
+func possessive(name string) string {
+	if strings.HasSuffix(name, "s") {
+		return name + "'"
+	}
+	return name + "'s"
+}
+
+// manifestName is m's name, as the strip says it.
+func manifestName(m *plugin.Manifest) string {
+	if m.Name != "" {
+		return m.Name
+	}
+	return m.ID
+}
+
+// pluginsMessage is what the plugins add, for a window: every accepted
+// plugin's commands (stopped when it has stopped), keys and panels, each
+// panel with its tab once it has one.
+func (s *Server) pluginsMessage() protocol.Message {
+	panelTab := map[string]string{}
+	for _, tab := range s.tabs.List() {
+		if of := tab.Record.PanelOf; of != "" {
+			panelTab[of] = tab.Record.ID
+		}
+	}
+	info := &protocol.PluginsInfo{}
+	for _, p := range s.host.Catalogue().Plugins {
+		id, name := p.Manifest.ID, manifestName(p.Manifest)
+		st, _ := s.host.State(id)
+		when := map[string][]string{}
+		for _, c := range p.Commands {
+			when[c.ID] = c.When
+			info.Commands = append(info.Commands, protocol.PluginCommand{ID: c.ID, Title: pluginText(c.Title),
+				When: slices.Clone([]string(c.When)), Panel: c.Panel, Plugin: id, PluginName: name, Stopped: st == plugin.StateStopped})
+		}
+		for _, k := range p.Keys {
+			w := slices.Clone([]string(k.When))
+			for _, c := range when[k.Command] {
+				if !slices.Contains(w, c) {
+					w = append(w, c)
+				}
+			}
+			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w})
+		}
+		for _, pn := range p.Panels {
+			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width,
+				Plugin: id, PluginName: name, Tab: panelTab[id+"/"+pn.ID]})
+		}
+	}
+	return protocol.Message{Type: protocol.TypePlugins, Plugins: info}
+}
+
+// sendPluginsTo sends each of clients what the plugins add as it is now.
+func (s *Server) sendPluginsTo(clients []*client) {
+	s.pluginsMu.Lock()
+	defer s.pluginsMu.Unlock()
+	msg := s.pluginsMessage()
+	for _, c := range clients {
+		c.sendReplacing(msg)
+	}
+}
+
+// pluginsChanged is the host's Changed: the catalogue or a plugin's state
+// changed. Panels whose plugin has gone are closed, and every window is
+// sent the plugins again.
+func (s *Server) pluginsChanged() {
+	s.closeStrayPanels()
+	s.sendPluginsTo(s.clientsNow())
+}
+
+// closeStrayPanels closes every panel tab whose plugin isn't in the
+// catalogue (removed, turned off or refused), once plugins have been
+// loaded.
+func (s *Server) closeStrayPanels() {
+	if !s.pluginsLoaded.Load() {
+		return
+	}
+	cat := s.host.Catalogue()
+	for _, tab := range s.tabs.List() {
+		of := tab.Record.PanelOf
+		if id, _, _ := strings.Cut(of, "/"); of == "" || cat.Find(id) != nil {
+			continue
+		}
+		s.closePanelTab(tab.Record.ID)
+	}
+}
+
+// closePanelTab closes a panel's tab on purpose, so no window is told its
+// program exited.
+func (s *Server) closePanelTab(id string) {
+	s.mu.Lock()
+	s.closingPanels[id] = true
+	s.mu.Unlock()
+	// Close writes to the holder, which a stuck program may not read.
+	go s.tabs.Close(id)
+}
+
+// tellPanel sends plugin id one of its panel notifications. One the plugin
+// can't take (it has stopped or gone) is logged and dropped.
+func (s *Server) tellPanel(id, method string, params map[string]any) {
+	if err := s.host.Send(id, method, params); err != nil {
+		log.Printf("server: plugin %s wasn't sent %s: %v", id, method, err)
+	}
+}
+
+// panelTabs notes the panel tabs in list (each tab's PanelOf), and deals
+// with what e did to one: a panel tab added (or removed) changes what the
+// plugins message says, a new one whose plugin has gone is closed, and one
+// that went undocks it in every window. s.panelTabs is only touched here,
+// on the event reader.
+func (s *Server) panelEvent(e Event, list []*Tab) {
+	before := s.panelTabs[e.Tab]
+	now := map[string]string{}
+	for _, tab := range list {
+		if of := tab.Record.PanelOf; of != "" {
+			now[tab.Record.ID] = of
+		}
+	}
+	s.panelTabs = now
+	switch {
+	case e.Kind == EventAdded && now[e.Tab] != "":
+		s.closeStrayPanels()
+		s.sendPluginsTo(s.clientsNow())
+	case e.Kind == EventRemoved && before != "":
+		s.panelGone(e.Tab, before)
+		s.sendPluginsTo(s.clientsNow())
+	}
+}
+
+// panelGone undocks panel of, whose tab id has gone, in every window that
+// docks it, and tells its plugin. Unless the server closed it, the windows
+// are told its program exited.
+func (s *Server) panelGone(id, of string) {
+	pluginID, panelID, _ := strings.Cut(of, "/")
+	s.mu.Lock()
+	onPurpose := s.closingPanels[id]
+	delete(s.closingPanels, id)
+	var windows []*client
+	for c, panels := range s.docked {
+		if panels[panelID].open {
+			delete(panels, panelID)
+			windows = append(windows, c)
+		}
+	}
+	s.mu.Unlock()
+	line := possessive(s.pluginName(pluginID)) + " panel exited"
+	for _, c := range windows {
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID})
+		if !onPurpose {
+			c.send(protocol.Message{Type: protocol.TypeInfo, Text: line})
+		}
+		s.tellPanel(pluginID, "panel/closed", map[string]any{"panel": panelID, "window": c.name})
+	}
+}
+
+// panel is window c's state for one panel (a panel message). The plugin
+// hears what changed: panel/opened, panel/closed or panel/focused. A panel
+// docked here starts its tab if it isn't running, and the window is sent
+// the tab once there is one.
+func (c *client) panel(m protocol.Message) {
+	s := c.srv
+	p, pn, ok := s.host.Catalogue().Panel(m.Name)
+	if !ok {
+		c.fail(m.ID, fmt.Sprintf("no plugin has the panel %q", m.Name))
+		return
+	}
+	s.used(c) // A docked, undocked or focused it here
+	now := panelState{open: m.Open, focused: m.Open && m.Focus}
+	s.mu.Lock()
+	if !s.clients[c] {
+		s.mu.Unlock()
+		return
+	}
+	was := s.docked[c][m.Name]
+	if now.open {
+		if s.docked[c] == nil {
+			s.docked[c] = map[string]panelState{}
+		}
+		s.docked[c][m.Name] = now
+	} else {
+		delete(s.docked[c], m.Name)
+	}
+	s.mu.Unlock()
+
+	id := p.Manifest.ID
+	switch {
+	case now.open && !was.open:
+		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.lookTab(c.focusedNow()), "window": c.name})
+	case !now.open && was.open:
+		s.tellPanel(id, "panel/closed", map[string]any{"panel": m.Name, "window": c.name})
+	}
+	if now.open && now.focused != was.focused {
+		s.tellPanel(id, "panel/focused", map[string]any{"panel": m.Name, "window": c.name, "focused": now.focused})
+	}
+	if now.open && !was.open {
+		// Starting a holder takes a moment: never on the reader.
+		go s.startPanel(c, p.Manifest, pn)
+	}
+}
+
+// panelWait is how often startPanel looks again for a panel whose record
+// Start hasn't reached yet.
+const panelWait = 50 * time.Millisecond
+
+// startPanel finds panel pn's tab, starting it when it isn't running, and
+// sends window c the panel with its tab while c still docks it. A panel
+// still being brought back by Start is waited for rather than started a
+// second time.
+func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
+	tab, err := s.panelTab(m, pn)
+	s.mu.Lock()
+	st, open := s.docked[c][pn.ID]
+	if err != nil && open {
+		delete(s.docked[c], pn.ID)
+	}
+	s.mu.Unlock()
+	switch {
+	case !open:
+	case err != nil:
+		log.Printf("server: panel %s/%s couldn't be started: %v", m.ID, pn.ID, err)
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID})
+		c.send(protocol.Message{Type: protocol.TypeError, Text: fmt.Sprintf("%s panel couldn't start: %v", possessive(manifestName(m)), err)})
+		s.tellPanel(m.ID, "panel/closed", map[string]any{"panel": pn.ID, "window": c.name})
+	default:
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID})
+	}
+}
+
+// panelTab is panel pn's tab, started if it isn't running. One panel tab
+// is started at a time, so two windows docking it at once share one.
+func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel) (*Tab, error) {
+	of := m.ID + "/" + pn.ID
+	for {
+		s.panelMu.Lock()
+		tab, where := s.tabs.findPanel(of)
+		switch where {
+		case panelListed:
+			s.panelMu.Unlock()
+			return tab, nil
+		case panelHeldAside:
+			s.panelMu.Unlock()
+			return nil, errors.New("it is running but can't be reached")
+		case panelPending:
+			s.panelMu.Unlock()
+			select {
+			case <-s.done:
+				return nil, errStopping
+			case <-time.After(panelWait):
+			}
+			continue
+		}
+		data := paths.PluginData(m.ID)
+		if err := os.MkdirAll(data, 0o755); err != nil {
+			s.panelMu.Unlock()
+			return nil, err
+		}
+		env := append([]string{
+			"INOUT_PLUGIN_ID=" + m.ID,
+			"INOUT_PLUGIN_DIR=" + m.Dir,
+			"INOUT_PLUGIN_DATA=" + data,
+			"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
+			"INOUT_PANEL_ID=" + pn.ID,
+		}, theme.Env(theme.Default())...)
+		tab, err := s.tabs.OpenPanel(of, m.Dir, m.Argv(pn.Command), env, pluginText(pn.Title))
+		s.panelMu.Unlock()
+		return tab, err
+	}
+}
+
+// windowGone tells the plugins of each panel window c docked that it
+// closed there, as the window has gone.
+func (s *Server) windowGone(c *client, panels map[string]panelState) {
+	cat := s.host.Catalogue()
+	for id, st := range panels {
+		if p, _, ok := cat.Panel(id); ok && st.open {
+			s.tellPanel(p.Manifest.ID, "panel/closed", map[string]any{"panel": id, "window": c.name})
+		}
+	}
+}
+
+// showPanel sends the window A last typed in (w, or the last used when nil)
+// panel id's new state, for a
+// plugin's panel/show, panel/hide or panel/focus. The window docks,
+// undocks or focuses it and says so with a panel message of its own, which
+// is when the plugin hears of it.
+func (s *Server) showPanel(w *client, id string, open, focus bool) error {
+	if w == nil {
+		w = s.lastUsed()
+	}
+	if w == nil {
+		return &plugin.Error{Code: plugin.CodeRefused, Message: "no InOut window is open"}
+	}
+	p, _, ok := s.host.Catalogue().Panel(id)
+	if !ok {
+		return &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no panel %q", id)}
+	}
+	msg := protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus}
+	if tab, where := s.tabs.findPanel(p.Manifest.ID + "/" + id); where == panelListed {
+		msg.Tab = tab.Record.ID
+	}
+	w.send(msg)
+	return nil
+}
+
+// registerPanelMethods adds panel/show, panel/hide and panel/focus. The
+// host has already checked the panel is the caller's own.
+func (s *Server) registerPanelMethods() {
+	m := s.pluginMethods
+	m["panel/show"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Panel string `json:"panel"`
+			Focus bool   `json:"focus"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.showPanel(nil, p.Panel, true, p.Focus)
+	}
+	m["panel/hide"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Panel string `json:"panel"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.showPanel(nil, p.Panel, false, false)
+	}
+	m["panel/focus"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Panel   string `json:"panel"`
+			Focused bool   `json:"focused"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		w := s.lastUsed()
+		docked := false
+		if w != nil {
+			s.mu.Lock()
+			docked = s.docked[w][p.Panel].open
+			s.mu.Unlock()
+		}
+		// Giving a panel the keys docks it; taking them from one that isn't
+		// docked leaves it as it is.
+		if !docked && !p.Focused {
+			return nil, nil
+		}
+		return nil, s.showPanel(w, p.Panel, true, p.Focused)
+	}
+}
+
+// command runs a plugin's command for window c (a command message): its
+// plugin is sent command/run, starting it if need be. A stopped plugin's
+// line goes to the window's strip instead.
+func (c *client) command(m protocol.Message) {
+	s := c.srv
+	p, cmd, ok := s.host.Catalogue().Command(m.Name)
+	switch {
+	case !ok:
+		c.fail(m.ID, fmt.Sprintf("no plugin has the command %q", m.Name))
+		return
+	case cmd.Panel != "":
+		c.fail(m.ID, fmt.Sprintf("%s shows a panel: send a panel message for %s", m.Name, cmd.Panel))
+		return
+	}
+	s.used(c) // A ran it here
+	// Plugins know a float as its tab.
+	params := map[string]any{"command": cmd.ID, "tab": s.lookTab(m.Tab), "window": c.name}
+	if err := s.host.Send(p.Manifest.ID, "command/run", params); err != nil {
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: m.Tab, Text: err.Error()})
 	}
 }

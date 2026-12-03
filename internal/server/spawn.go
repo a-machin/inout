@@ -23,13 +23,14 @@ const spawnWait = 10 * time.Second
 // log), and returns once its socket is there. The binary is INOUT_BIN when
 // set, otherwise this executable.
 func SpawnHolder(id string, argv []string, cwd string, cols, rows int) error {
-	_, err := spawnHolder(id, argv, cwd, cols, rows)
+	_, err := spawnHolder(id, argv, cwd, cols, rows, nil)
 	return err
 }
 
 // spawnHolder is SpawnHolder, also returning the holder's pid, which is
-// its process group too.
-func spawnHolder(id string, argv []string, cwd string, cols, rows int) (int, error) {
+// its process group too. env (KEY=value) is added to the holder's
+// environment, which its program inherits.
+func spawnHolder(id string, argv []string, cwd string, cols, rows int, env []string) (int, error) {
 	socket := paths.HolderSocket(id)
 	if answers(socket) {
 		return 0, fmt.Errorf("a holder for tab %s is already running", id)
@@ -66,6 +67,9 @@ func spawnHolder(id string, argv []string, cwd string, cols, rows int) (int, err
 	args := []string{"hold", "--id", id, "--cols", strconv.Itoa(cols), "--rows", strconv.Itoa(rows),
 		"--cwd", cwd, "--server-socket", paths.Socket(), "--"}
 	cmd := exec.Command(bin, append(args, argv...)...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, logFile, logFile
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

@@ -28,7 +28,9 @@ type Modes struct {
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude
 // session that opened this tab, if one did, or the plugin. PanelOf is set on
-// a plugin panel's record to "<plugin id>/<panel id>".
+// a plugin panel's record to "<plugin id>/<panel id>". Env is what the
+// tab's program gets beyond a tab's environment (a panel's plugin
+// variables and theme colours), as KEY=value.
 type TabRecord struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -50,6 +52,7 @@ type TabRecord struct {
 	OpenedBy      *Opener         `json:"openedBy,omitempty"`
 	Found         []Found         `json:"found,omitempty"`
 	NoteID        string          `json:"noteId,omitempty"`
+	Env           []string        `json:"env,omitempty"`
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating

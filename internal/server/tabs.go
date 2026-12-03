@@ -304,6 +304,50 @@ func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
 	return tab, err
 }
 
+// OpenPanel starts a plugin's panel: a tab of kind panel, out of the bar,
+// with PanelOf of ("<plugin id>/<panel id>"), running argv in dir with env
+// added to its environment, and named title. The caller makes sure there
+// isn't one already (findPanel).
+func (ts *Tabs) OpenPanel(of, dir string, argv, env []string, title string) (*Tab, error) {
+	if len(argv) == 0 {
+		return nil, errors.New("a panel needs a program to run")
+	}
+	return ts.add(store.TabRecord{ID: newID(), Kind: "panel", Cwd: usableDir(dir), Argv: slices.Clone(argv),
+		PanelOf: of, Env: slices.Clone(env), Name: title, Renamed: true}, "", false)
+}
+
+// Where findPanel found a panel's tab.
+const (
+	panelNone      = iota // nowhere: it isn't running
+	panelListed           // listed, and returned
+	panelPending          // Start hasn't reached its record yet
+	panelHeldAside        // running, but its holder can't be spoken to
+)
+
+// findPanel is the tab of panel of, and where it was found. One that has
+// been closed and is going doesn't count.
+func (ts *Tabs) findPanel(of string) (*Tab, int) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, e := range ts.tabs {
+		if e.tab.Record.PanelOf == of && !e.hungUp {
+			tab := e.tab
+			return &tab, panelListed
+		}
+	}
+	for _, r := range ts.pending {
+		if r.PanelOf == of {
+			return nil, panelPending
+		}
+	}
+	for _, r := range ts.heldAside {
+		if r.PanelOf == of {
+			return nil, panelHeldAside
+		}
+	}
+	return nil, panelNone
+}
+
 // floatLock is one owner's lock and how many NewFloat calls hold it or are
 // waiting for it. Both are kept under ts.mu.
 type floatLock struct {
