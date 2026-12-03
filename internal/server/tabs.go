@@ -298,7 +298,11 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 func (ts *Tabs) started(e *entry) {
 	go ts.watch(e)
 	ts.events.push(Event{EventAdded, e.tab.Record.ID})
-	if c := e.tab.Record.Claude; c != nil && c.PID != 0 {
+	ts.mu.Lock()
+	c := e.tab.Record.Claude // a hook may already be writing it
+	running := c != nil && c.PID != 0
+	ts.mu.Unlock()
+	if running {
 		ts.checkClaudes() // reattached after a restart with its Claude running
 	}
 }

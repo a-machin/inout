@@ -414,12 +414,17 @@ func TestCtrlZLeavesJobInInnerShellStopped(t *testing.T) {
 	scriptPID(t, dir, "outer")
 	typeInShell(t, ts, id, "sh "+job)
 	c.waitScreen(id, "the job ready", func(rows []string) bool { return hasRow(rows, "ready") })
+	// The tab's last word on its foreground group names the job, as it
+	// would for a while after any refresh.
+	eventually(t, 5*time.Second, "the job in the foreground", func() bool {
+		group, _, _ := ts.Get(id).Term.Info()
+		return group != 0 && group != ts.Get(id).Term.ProgramPID()
+	})
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
 	c.waitScreen(id, "the inner shell to stop the job", func(rows []string) bool {
 		return strings.Contains(strings.Join(rows, "\n"), "Stopped")
 	})
-	time.Sleep(time.Second)
-	t.Logf("screen %q", c.screenText(id))
+	time.Sleep(500 * time.Millisecond) // the SIGCONT goes 200 ms after the key
 	if rows := c.screenText(id); strings.Contains(strings.Join(rows, "\n"), "woke up") {
 		t.Fatalf("the job stopped in the inner shell was continued: %q", rows)
 	}

@@ -24,7 +24,7 @@ const claudeCheckEvery = 5 * time.Second
 const contextEvery = 5 * time.Second
 
 // carryOnAfter is how long after a Ctrl+Z in a tab with no shell the server
-// continues the tab's foreground programs.
+// continues the tab's program.
 const carryOnAfter = 200 * time.Millisecond
 
 // carriedOn is what the strip says when it has.
@@ -185,8 +185,12 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) bool 
 	before := cloneRecord(*r)
 	var s claude.Session
 	adopting := r.Claude == nil || r.Claude.PID != pid
-	if !adopting {
+	// PID 0 is a Claude brought back after its program was lost: the one now
+	// starting resumes it, so what it was about (its last prompt, look line)
+	// carries on. Any other new pid is a new Claude.
+	if r.Claude != nil && (!adopting || r.Claude.PID == 0) {
 		s = *r.Claude
+		s.Prompts = slices.Clone(s.Prompts)
 	}
 	s, effect := claude.Apply(s, e, now)
 	s.PID = pid
@@ -335,7 +339,9 @@ func hasShell(argv []string) bool {
 // program as the session leader, whose process group the kernel won't stop
 // (it is orphaned), but a program that stops itself on Ctrl+Z (Claude Code
 // does) then waits to be continued, so the tab looks frozen. A moment later
-// the tab's foreground group is sent SIGCONT, and tell says so.
+// the program's own group is sent SIGCONT, and tell says so. Only that group:
+// a job some inner shell stopped (poetry shell, nix-shell) is in its own
+// group and stays stopped. Continuing a program that is running does nothing.
 func (s *Server) carryOn(id string, tell func(string)) {
 	tab := s.tabs.Get(id)
 	if tab == nil || hasShell(tab.Record.Argv) {
@@ -346,14 +352,11 @@ func (s *Server) carryOn(id string, tell func(string)) {
 		if tab == nil {
 			return
 		}
-		group, _, _ := tab.Term.Info()
-		if group <= 0 {
-			group = tab.Term.ProgramPID()
-		}
-		if group <= 0 {
+		program := tab.Term.ProgramPID()
+		if program <= 0 {
 			return
 		}
-		syscall.Kill(-group, syscall.SIGCONT)
+		syscall.Kill(-program, syscall.SIGCONT)
 		tell(carriedOn)
 	})
 }
