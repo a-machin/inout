@@ -21,6 +21,10 @@ import (
 // context has none.
 var RequestWait = 2 * time.Second
 
+// MCPToolWait is the limit on a Claude tool call, counted from when CallTool
+// began, so starting the plugin is included.
+var MCPToolWait = 10 * time.Second
+
 // requestQueued, when set (by tests), is called by Request after it has put
 // a request in a starting plugin's queue and before it waits for it.
 var requestQueued func(ctx context.Context)
@@ -80,6 +84,26 @@ type Host struct {
 	wg      sync.WaitGroup // starts, stops and exit watchers
 
 	logMu sync.Mutex // one host line at a time in a plugin's log
+
+	// open is every mcp/call sent and not yet answered or failed, by plugin
+	// id and request id. It has its own lock as it is filled while the
+	// host's is held.
+	openMu sync.Mutex
+	open   map[string]map[int64]*MCPCall
+}
+
+// MCPCall is a Claude's call to a plugin's tool: mcp/call's params. Tab is
+// the tab as plugins know it (a float's is the tab it floats over); From is
+// the tab the call really came from, which typing into a tab is checked
+// against.
+type MCPCall struct {
+	Tool    string          `json:"tool"`
+	Args    json.RawMessage `json:"args"`
+	Tab     string          `json:"tab"`
+	Session string          `json:"session"`
+	Project string          `json:"project"`
+	Cwd     string          `json:"cwd"`
+	From    string          `json:"-"`
 }
 
 // hosted is one accepted plugin and its process.
@@ -133,7 +157,7 @@ func NewHost(o Options) *Host {
 	if o.Say == nil {
 		o.Say = func(string) {}
 	}
-	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}}
+	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}}
 }
 
 func readInstalled(id string) (*Manifest, error) { return Read(paths.PluginDir(id)) }
@@ -586,10 +610,16 @@ func (h *Host) request(ctx context.Context, plugin, method string, params any, o
 		return nil, err
 	}
 	name := displayName(hs.p.Manifest)
+	gaveUp := func() error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return &Error{CodeTimedOut, "the call was cancelled before " + name + " answered"}
+		}
+		return &Error{CodeTimedOut, name + " didn't answer in time"}
+	}
 	timedOut := func(err error) error {
 		var e *Error
 		if errors.As(err, &e) && e.Code == CodeTimedOut {
-			return &Error{CodeTimedOut, name + " didn't answer in time"}
+			return gaveUp()
 		}
 		return err
 	}
@@ -641,8 +671,64 @@ func (h *Host) request(ctx context.Context, plugin, method string, params any, o
 			res, err := b.wait(ctx)
 			return res, timedOut(err)
 		}
-		return nil, &Error{CodeTimedOut, name + " didn't answer in time"}
+		return nil, gaveUp()
 	}
+}
+
+// CallTool sends a Claude's tool call to the plugin whose tool it is,
+// starting the plugin if need be, and waits up to MCPToolWait from now for
+// its answer (MCP content and isError, as it sent them). A stopped plugin
+// gives its stopped line, and one that goes with the call open fails it at
+// once with its reason.
+func (h *Host) CallTool(ctx context.Context, call MCPCall) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, MCPToolWait)
+	defer cancel()
+	p, _, ok := h.Catalogue().Tool(call.Tool)
+	if !ok {
+		return nil, fmt.Errorf("no plugin has the tool %s", call.Tool)
+	}
+	id, name := p.Manifest.ID, displayName(p.Manifest)
+	if len(call.Args) == 0 {
+		call.Args = json.RawMessage("{}")
+	}
+	entry := &call
+	sent := false
+	res, err := h.request(ctx, id, "mcp/call", call, func(n int64) {
+		h.openMu.Lock()
+		defer h.openMu.Unlock()
+		if h.open[id] == nil {
+			h.open[id] = map[int64]*MCPCall{}
+		}
+		h.open[id][n] = entry
+		sent = true
+	})
+	h.openMu.Lock()
+	for n, c := range h.open[id] {
+		if c == entry {
+			delete(h.open[id], n)
+		}
+	}
+	wasSent := sent
+	h.openMu.Unlock()
+	var e *Error
+	if err != nil && wasSent && !errors.As(err, &e) {
+		// Not an answer and not a timeout: the plugin went with the call
+		// open. Its reason's first line; the rest is in its log.
+		why, _, _ := strings.Cut(err.Error(), "\n")
+		return nil, fmt.Errorf("%s stopped: %s", name, why)
+	}
+	return res, err
+}
+
+// OpenCall is the mcp/call with this id that the host sent plugin and
+// hasn't had answered.
+func (h *Host) OpenCall(plugin string, id int64) (MCPCall, bool) {
+	h.openMu.Lock()
+	defer h.openMu.Unlock()
+	if c := h.open[plugin][id]; c != nil {
+		return *c, true
+	}
+	return MCPCall{}, false
 }
 
 // Stop stops every plugin at once and returns when they have all gone.

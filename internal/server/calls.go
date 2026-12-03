@@ -145,22 +145,30 @@ func (s *Server) registerMCPCalls() {
 		if _, err := s.touch("send-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		// In the tab's input queue, so it lands in order with A's keys.
-		queued := s.input(a.ID, "text from Claude", func(in *tabInput) {
-			in.withTerm(s, func(tm *term.Term) {
-				if a.Text != "" {
-					tm.Paste(a.Text)
-				}
-				if a.Enter {
-					tm.SendKey(uv.Key{Code: uv.KeyEnter})
-				}
-			})
-		})
-		if !queued {
-			return nil, errors.New("the tab isn't taking input")
+		if !s.typeInto(a.ID, a.Text, a.Enter) {
+			return nil, errors.New(notTakingInput)
 		}
 		return "ok", nil
 	}
+}
+
+// notTakingInput is why text can't be typed into a tab.
+const notTakingInput = "the tab isn't taking input"
+
+// typeInto types text into tab id, pressing Enter after it if enter, through
+// the tab's input queue so it lands in order with A's keys. It reports
+// false when the tab isn't taking input.
+func (s *Server) typeInto(id, text string, enter bool) bool {
+	return s.input(id, "text from Claude", func(in *tabInput) {
+		in.withTerm(s, func(tm *term.Term) {
+			if text != "" {
+				tm.Paste(text)
+			}
+			if enter {
+				tm.SendKey(uv.Key{Code: uv.KeyEnter})
+			}
+		})
+	})
 }
 
 // callerRecord is the record of tab caller, which op has to come from.

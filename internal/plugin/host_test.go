@@ -521,3 +521,153 @@ func TestRestartQueuesOnlySubscribedEvents(t *testing.T) {
 		t.Fatalf("command/run refused while it restarts: %v", err)
 	}
 }
+
+// installTool installs a fake plugin with one Claude tool, fake_get.
+func (r *hostRig) installTool(id string, activation []string, script map[string]any) {
+	r.t.Helper()
+	dir := paths.PluginDir(id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "get.json"), []byte(`{"type":"object","properties":{}}`), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	r.installWith(id, []string{"claude.tools"}, activation, script, "0.1.0", fmt.Sprintf(`
+[[mcpTools]]
+name = "%s_get"
+description = "Gets it."
+inputSchema = "get.json"
+`, id))
+}
+
+// mcpCallID is the id of the last mcp/call plugin id's fake received, or 0.
+func (r *hostRig) mcpCallID(id string) int64 {
+	var n int64
+	for _, m := range r.messages(id) {
+		if m["method"] == "mcp/call" {
+			if f, ok := m["id"].(float64); ok {
+				n = int64(f)
+			}
+		}
+	}
+	return n
+}
+
+func TestCallTool(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.installTool("fake", nil, map[string]any{"answerDelayMs": 500,
+		"toolResult": map[string]any{"content": []any{map[string]any{"type": "text", "text": "4 turns"}}}})
+	r.host.Load(r.reg)
+
+	call := MCPCall{Tool: "fake_get", Args: json.RawMessage(`{"n":1}`), Tab: "t1", Session: "s1", Project: "/p", Cwd: "/p/sub"}
+	type result struct {
+		res json.RawMessage
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := r.host.CallTool(context.Background(), call)
+		done <- result{res, err}
+	}()
+	waitFor(t, "the mcp/call", func() bool { return r.mcpCallID("fake") != 0 })
+	id := r.mcpCallID("fake")
+	if got, ok := r.host.OpenCall("fake", id); !ok || got.Tab != "t1" || got.Session != "s1" {
+		t.Errorf("OpenCall while it waits: %+v %v", got, ok)
+	}
+	if _, ok := r.host.OpenCall("other", id); ok {
+		t.Error("another plugin sees the call as open")
+	}
+	got := <-done
+	if got.err != nil || !strings.Contains(string(got.res), "4 turns") {
+		t.Fatalf("CallTool: %s %v", got.res, got.err)
+	}
+	if _, ok := r.host.OpenCall("fake", id); ok {
+		t.Error("the call is still open once answered")
+	}
+	var sent map[string]any
+	for _, m := range r.messages("fake") {
+		if m["method"] == "mcp/call" {
+			sent, _ = m["params"].(map[string]any)
+		}
+	}
+	want := map[string]any{"tool": "fake_get", "args": map[string]any{"n": 1.0}, "tab": "t1", "session": "s1", "project": "/p", "cwd": "/p/sub"}
+	if !reflect.DeepEqual(sent, want) {
+		t.Errorf("mcp/call params %v, want %v", sent, want)
+	}
+
+	if _, err := r.host.CallTool(context.Background(), MCPCall{Tool: "fake_nope"}); err == nil || err.Error() != "no plugin has the tool fake_nope" {
+		t.Errorf("unknown tool: %v", err)
+	}
+}
+
+func TestCallToolTimesOutAndCancels(t *testing.T) {
+	setVar(t, &MCPToolWait, 200*time.Millisecond)
+	r := newHostRig(t, nil)
+	r.installTool("fake", []string{"startup"}, map[string]any{"answerDelayMs": 2000})
+	r.host.Load(r.reg)
+	r.waitState("fake", "running")
+
+	start := time.Now()
+	_, err := r.host.CallTool(context.Background(), MCPCall{Tool: "fake_get"})
+	if err == nil || err.Error() != "Fake didn't answer in time" || time.Since(start) > time.Second {
+		t.Errorf("slow tool: %v after %v", err, time.Since(start))
+	}
+	if id := r.mcpCallID("fake"); id == 0 {
+		t.Fatal("no mcp/call sent")
+	} else if _, ok := r.host.OpenCall("fake", id); ok {
+		t.Error("a timed-out call is still open")
+	}
+
+	// Claude giving up isn't the plugin being slow.
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	_, err = r.host.CallTool(ctx, MCPCall{Tool: "fake_get"})
+	if err == nil || err.Error() != "the call was cancelled before Fake answered" {
+		t.Errorf("cancelled: %v", err)
+	}
+}
+
+// Review Focus 2: a plugin that exits with a call open fails it at once,
+// and comes back on its backoff.
+func TestCallToolPluginDies(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.installTool("fake", []string{"startup"}, map[string]any{
+		"on": []any{map[string]any{"event": "mcp/call", "method": "exit"}}, "exitCode": 4})
+	r.host.Load(r.reg)
+	r.waitState("fake", "running")
+
+	start := time.Now()
+	_, err := r.host.CallTool(context.Background(), MCPCall{Tool: "fake_get"})
+	if err == nil || err.Error() != "Fake stopped: it exited with status 4" {
+		t.Errorf("died: %v", err)
+	}
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("the answer took %v", took)
+	}
+	if id := r.mcpCallID("fake"); id == 0 {
+		t.Fatal("no mcp/call sent")
+	} else if _, ok := r.host.OpenCall("fake", id); ok {
+		t.Error("the dead plugin's call is still open")
+	}
+	waitFor(t, "a second initialize", func() bool {
+		n := 0
+		for _, m := range r.methods("fake") {
+			if m == "initialize" {
+				n++
+			}
+		}
+		return n >= 2
+	})
+	r.waitState("fake", "running")
+}
+
+func TestCallToolStopped(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.installTool("fake", []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3})
+	r.host.Load(r.reg)
+	r.waitState("fake", "stopped")
+	_, err := r.host.CallTool(context.Background(), MCPCall{Tool: "fake_get"})
+	if err == nil || err.Error() != "Fake stopped after 3 crashes: inout plugin doctor fake" {
+		t.Errorf("stopped: %v", err)
+	}
+}
