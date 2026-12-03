@@ -409,3 +409,40 @@ func TestCallsStraightAfterAnsweringAreServed(t *testing.T) {
 		}
 	}
 }
+
+// A plugin that sends many requests without waiting, and reads the answers
+// slowly, is made to wait for them rather than stopped: answers wait for
+// room in its queue.
+func TestSlowReaderOfAnswersKeepsRunning(t *testing.T) {
+	setVar(t, &QueueLimit, 20)
+	const sent = 300
+	l, msgs := fakeLaunch(t, map[string]any{"readDelayMs": 2, "afterInit": []map[string]any{{"method": "flood", "count": sent}}})
+	big := strings.Repeat("x", 8<<10) // so a pipe holds only a few
+	l.Handlers.Request = func(string, json.RawMessage) (any, error) { return big, nil }
+	p, _, err := Start(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Kill)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		answers := 0
+		for _, m := range received(t, msgs) {
+			if m["result"] == big {
+				answers++
+			}
+		}
+		if answers == sent {
+			break
+		}
+		select {
+		case <-p.Exited():
+			t.Fatalf("stopped after %d answers: %s", answers, p.Reason())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d answers", answers)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

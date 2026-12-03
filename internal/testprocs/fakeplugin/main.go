@@ -13,6 +13,7 @@
 //	ignoreShutdown don't answer shutdown, and keep running
 //	ignoreTerm     ignore SIGTERM
 //	noRead         stop reading stdin once initialize has arrived
+//	readDelayMs    how long it waits after reading each line (a slow reader)
 //	garbage        write a line that isn't JSON first
 //	answerDelayMs  how long it waits before answering any other request
 //	toolResult     its answer to mcp/call
@@ -62,6 +63,7 @@ type script struct {
 	IgnoreShutdown bool            `json:"ignoreShutdown"`
 	IgnoreTerm     bool            `json:"ignoreTerm"`
 	NoRead         bool            `json:"noRead"`
+	ReadDelayMs    int             `json:"readDelayMs"`
 	Garbage        bool            `json:"garbage"`
 	AnswerDelayMs  int             `json:"answerDelayMs"`
 	ToolResult     json.RawMessage `json:"toolResult"`
@@ -143,6 +145,7 @@ func read(incoming chan<- message) {
 	br := bufio.NewReaderSize(os.Stdin, 1<<20)
 	for {
 		line, err := br.ReadBytes('\n')
+		time.Sleep(time.Duration(sc.ReadDelayMs) * time.Millisecond)
 		if len(strings.TrimSpace(string(line))) > 0 {
 			logLine(line)
 			var m message

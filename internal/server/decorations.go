@@ -1,0 +1,352 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"slices"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// slotRoom is the columns each plugin has in each slot.
+var slotRoom = map[string]int{"tab.badge": 6, "strip": 40}
+
+// decorationStyles are the theme colours a decoration may be drawn in.
+var decorationStyles = []string{"muted", "accent", "needs-you", "working", "done", "running"}
+
+// popup is a plugin's popup waiting for A's answer.
+type popup struct {
+	id, plugin, tab string
+	title, body     string
+	choices         []protocol.Choice
+}
+
+// message is the popup message that shows p (open) or closes it.
+func (p *popup) message(open bool) protocol.Message {
+	m := protocol.Message{Type: protocol.TypePopup, ID: p.id, Tab: p.tab}
+	if open {
+		m.Name, m.Text, m.Choices, m.Open = p.title, p.body, slices.Clone(p.choices), true
+	}
+	return m
+}
+
+// pluginText is text from a plugin made safe to show on one row: escape
+// sequences taken out, then as claude.OneLine leaves it.
+func pluginText(s string) string {
+	return claude.OneLine(ansi.Strip(s))
+}
+
+// pluginName is plugin id's name, as the strip says it.
+func (s *Server) pluginName(id string) string {
+	if p := s.host.Catalogue().Find(id); p != nil && p.Manifest.Name != "" {
+		return p.Manifest.Name
+	}
+	return id
+}
+
+// running says whether plugin id's process is the one running now. What a
+// process pushes is kept only while it runs: a call that arrives from one
+// that has just gone is refused, so nothing it left is kept after Gone.
+func (s *Server) running(id string) bool {
+	st, _ := s.host.State(id)
+	return st == plugin.StateRunning
+}
+
+func notRunning(id string) error {
+	return &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("plugin %s isn't running", id)}
+}
+
+// registerDecorationMethods adds tab/decorate, toast/show, tab/flag and
+// popup/show.
+func (s *Server) registerDecorationMethods() {
+	m := s.pluginMethods
+	m["tab/decorate"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab   string `json:"tab"`
+			Slot  string `json:"slot"`
+			Text  string `json:"text"`
+			Style string `json:"style"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		cp := s.host.Catalogue().Find(c.Plugin)
+		if cp == nil || !slices.ContainsFunc(cp.Manifest.Decorations, func(d plugin.Decoration) bool { return d.Slot == p.Slot }) {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("slot %q isn't in the plugin's manifest", p.Slot)}
+		}
+		text := ansi.Truncate(pluginText(p.Text), slotRoom[p.Slot], "")
+		if text != "" && !slices.Contains(decorationStyles, p.Style) {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("style %q: want muted, accent, needs-you, working, done or running", p.Style)}
+		}
+		tab := s.tabs.Get(p.Tab)
+		switch {
+		case tab == nil:
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no tab has the id %s", p.Tab)}
+		case !tab.Record.InBar():
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "only tabs in the bar take decorations"}
+		}
+		s.plugMu.Lock()
+		// Checked under plugMu, as a plugin going and a tab closing clear
+		// under it: nothing is set after either has been cleared.
+		switch {
+		case !s.running(c.Plugin):
+			s.plugMu.Unlock()
+			return nil, notRunning(c.Plugin)
+		case s.tabs.Get(p.Tab) == nil:
+			s.plugMu.Unlock()
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no tab has the id %s", p.Tab)}
+		}
+		changed := s.setDecoration(p.Tab, protocol.Decoration{Plugin: c.Plugin, Slot: p.Slot, Text: text, Style: p.Style})
+		s.plugMu.Unlock()
+		if changed {
+			s.resendTabs()
+		}
+		return nil, nil
+	}
+	m["toast/show"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab  string `json:"tab"`
+			Text string `json:"text"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		var on []*client
+		if p.Tab != "" {
+			if _, _, err := s.barTab(p.Tab); err != nil {
+				return nil, err
+			}
+			on = s.windowsOn(p.Tab)
+		}
+		msg := protocol.Message{Type: protocol.TypeToast, Tab: p.Tab, Name: s.pluginName(c.Plugin), Text: pluginText(p.Text)}
+		for _, w := range s.windows() {
+			if !slices.Contains(on, w) {
+				w.send(msg)
+			}
+		}
+		return nil, nil
+	}
+	m["tab/flag"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab  string `json:"tab"`
+			Text string `json:"text"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		line := pluginText(p.Text)
+		if line == "" {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
+		}
+		if _, _, err := s.barTab(p.Tab); err != nil {
+			return nil, err
+		}
+		if _, err := s.look(p.Tab, line); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: err.Error()}
+		}
+		return nil, nil
+	}
+	m["popup/show"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab     string            `json:"tab"`
+			Title   string            `json:"title"`
+			Body    string            `json:"body"`
+			Choices []protocol.Choice `json:"choices"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		pop := &popup{id: newID(), plugin: c.Plugin, tab: p.Tab, title: pluginText(p.Title), body: pluginText(p.Body)}
+		for _, ch := range p.Choices {
+			ch := protocol.Choice{Key: pluginText(ch.Key), Label: pluginText(ch.Label)}
+			if ch.Key == "" || slices.ContainsFunc(pop.choices, func(o protocol.Choice) bool { return o.Key == ch.Key }) {
+				return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("choice key %q: each choice needs a key of its own", ch.Key)}
+			}
+			pop.choices = append(pop.choices, ch)
+		}
+		if len(pop.choices) == 0 {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a popup needs at least one choice"}
+		}
+		if _, _, err := s.barTab(p.Tab); err != nil {
+			return nil, err
+		}
+		s.plugMu.Lock()
+		switch {
+		case !s.running(c.Plugin):
+			s.plugMu.Unlock()
+			return nil, notRunning(c.Plugin)
+		case s.tabs.Get(p.Tab) == nil:
+			s.plugMu.Unlock()
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no tab has the id %s", p.Tab)}
+		}
+		replaced := s.popups[s.popupOn[p.Tab]]
+		if replaced != nil {
+			delete(s.popups, replaced.id)
+		}
+		s.popups[pop.id] = pop
+		s.popupOn[p.Tab] = pop.id
+		if replaced != nil {
+			s.closePopup(replaced, nil)
+		}
+		for _, w := range s.windowsOn(p.Tab) {
+			w.send(pop.message(true))
+		}
+		s.plugMu.Unlock()
+		if replaced != nil {
+			s.popupAnswered(replaced, "")
+		}
+		return map[string]string{"popup": pop.id}, nil
+	}
+}
+
+// setDecoration sets (or, with no text, clears) one plugin's text in one
+// slot of tab, and says whether that changed anything. s.plugMu must be
+// held.
+func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
+	byPlugin := s.decorations[tab]
+	old, had := byPlugin[d.Plugin][d.Slot]
+	if d.Text == "" {
+		if !had {
+			return false
+		}
+		delete(byPlugin[d.Plugin], d.Slot)
+		if len(byPlugin[d.Plugin]) == 0 {
+			delete(byPlugin, d.Plugin)
+		}
+		if len(byPlugin) == 0 {
+			delete(s.decorations, tab)
+		}
+		return true
+	}
+	if had && old == d {
+		return false
+	}
+	if byPlugin == nil {
+		byPlugin = map[string]map[string]protocol.Decoration{}
+		s.decorations[tab] = byPlugin
+	}
+	if byPlugin[d.Plugin] == nil {
+		byPlugin[d.Plugin] = map[string]protocol.Decoration{}
+	}
+	byPlugin[d.Plugin][d.Slot] = d
+	return true
+}
+
+// tabDecorations is each tab's decorations, the plugins in install order
+// and each plugin's slots in the order plugin.Slots lists them.
+func (s *Server) tabDecorations() map[string][]protocol.Decoration {
+	var order []string
+	for _, p := range s.host.Catalogue().Plugins {
+		order = append(order, p.Manifest.ID)
+	}
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	out := map[string][]protocol.Decoration{}
+	for tab, byPlugin := range s.decorations {
+		for _, id := range order {
+			for _, slot := range plugin.Slots {
+				if d, ok := byPlugin[id][slot]; ok {
+					out[tab] = append(out[tab], d)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// pluginGone drops what plugin id pushed, as its process has gone: its
+// decorations, and its popups, closed with no answer.
+func (s *Server) pluginGone(id string) {
+	s.plugMu.Lock()
+	cleared := false
+	for tab, byPlugin := range s.decorations {
+		if _, ok := byPlugin[id]; ok {
+			delete(byPlugin, id)
+			cleared = true
+		}
+		if len(byPlugin) == 0 {
+			delete(s.decorations, tab)
+		}
+	}
+	for pid, pop := range s.popups {
+		if pop.plugin == id {
+			delete(s.popups, pid)
+			delete(s.popupOn, pop.tab)
+			s.closePopup(pop, nil)
+		}
+	}
+	s.plugMu.Unlock()
+	if cleared {
+		s.resendTabs()
+	}
+}
+
+// tabGone drops tab id's decorations and its popup, with no answer.
+func (s *Server) tabGone(id string) {
+	s.plugMu.Lock()
+	delete(s.decorations, id)
+	pop := s.popups[s.popupOn[id]]
+	if pop != nil {
+		delete(s.popups, pop.id)
+		s.closePopup(pop, nil)
+	}
+	delete(s.popupOn, id)
+	s.plugMu.Unlock()
+}
+
+// closePopup tells every window but except to close pop. s.plugMu must be
+// held, so no window is told to show pop after it is told to close it.
+func (s *Server) closePopup(pop *popup, except *client) {
+	msg := pop.message(false)
+	for _, w := range s.windows() {
+		if w != except {
+			w.send(msg)
+		}
+	}
+}
+
+// popupAnswered tells pop's plugin what A picked.
+func (s *Server) popupAnswered(pop *popup, choice string) {
+	if err := s.host.Send(pop.plugin, "popup/answered", map[string]string{"popup": pop.id, "choice": choice, "tab": pop.tab}); err != nil {
+		log.Printf("server: plugin %s wasn't told popup %s was answered: %v", pop.plugin, pop.id, err)
+	}
+}
+
+// popupAnswer is A's answer to a plugin's popup in window c. The first
+// answer wins: the popup closes in every other window and its plugin is
+// told. Any later answer, or one to a popup already gone, is ignored.
+func (c *client) popupAnswer(m protocol.Message) {
+	s := c.srv
+	s.plugMu.Lock()
+	pop := s.popups[m.ID]
+	if pop == nil {
+		s.plugMu.Unlock()
+		return
+	}
+	if m.Choice != "" && !slices.ContainsFunc(pop.choices, func(ch protocol.Choice) bool { return ch.Key == m.Choice }) {
+		s.plugMu.Unlock()
+		c.fail(m.ID, fmt.Sprintf("popup %s has no choice %q", m.ID, m.Choice))
+		return
+	}
+	delete(s.popups, pop.id)
+	if s.popupOn[pop.tab] == pop.id {
+		delete(s.popupOn, pop.tab)
+	}
+	s.closePopup(pop, c)
+	s.plugMu.Unlock()
+	s.popupAnswered(pop, m.Choice)
+}
+
+// popupFor sends window c the popup waiting on tab id, if there is one.
+func (c *client) popupFor(id string) {
+	s := c.srv
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	if pop := s.popups[s.popupOn[id]]; pop != nil {
+		c.send(pop.message(true))
+	}
+}

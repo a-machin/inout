@@ -132,3 +132,30 @@ func TestConcurrentSendKeepsLinesWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundTripPluginMessages(t *testing.T) {
+	msgs := []Message{
+		{Type: TypeTabs, Tabs: []TabInfo{{ID: "a", Name: "n", Kind: "claude", Decorations: []Decoration{
+			{Plugin: "tally", Slot: "tab.badge", Text: "#4", Style: "muted"},
+			{Plugin: "tally", Slot: "strip", Text: "4 turns", Style: "accent"},
+		}}}},
+		{Type: TypeToast, Tab: "a", Name: "Tally", Text: "20 turns"},
+		{Type: TypeToast, Name: "Tally", Text: "no tab"},
+		{Type: TypePopup, ID: "p1", Tab: "a", Name: "Reset?", Text: "Start counting again", Open: true,
+			Choices: []Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No"}}},
+		{Type: TypePopup, ID: "p1", Tab: "a"},
+		{Type: TypePopupAnswer, ID: "p1", Choice: "y"},
+	}
+	for _, m := range msgs {
+		if got := roundTrip(t, m); !reflect.DeepEqual(got, m) {
+			t.Errorf("%s: got %+v want %+v", m.Type, got, m)
+		}
+	}
+	var buf bytes.Buffer
+	if err := NewEncoder(&buf).Send(Message{Type: TypeTabs, Tabs: []TabInfo{{ID: "a"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "decorations") {
+		t.Errorf("a tab with no decorations sent them: %s", buf.String())
+	}
+}

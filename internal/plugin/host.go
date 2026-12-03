@@ -67,6 +67,11 @@ type Options struct {
 	Changed func()
 	// Say puts one line in every window's strip.
 	Say func(text string)
+	// Gone is called, never under the host's lock, each time a plugin's
+	// process goes or is dropped: it crashed (whether or not it starts
+	// again), or a reload changed or removed it. What the plugin pushed
+	// (decorations, popups) belongs to that process and goes with it.
+	Gone func(id string)
 }
 
 // Host runs the plugins: it starts each when something needs it, checks
@@ -157,6 +162,9 @@ func NewHost(o Options) *Host {
 	if o.Say == nil {
 		o.Say = func(string) {}
 	}
+	if o.Gone == nil {
+		o.Gone = func(string) {}
+	}
 	return &Host{o: o, plugins: map[string]*hosted{}, said: map[string]bool{}, open: map[string]map[int64]*MCPCall{}}
 }
 
@@ -201,6 +209,7 @@ func (h *Host) apply(reg Registry) {
 	old := h.plugins
 	next := map[string]*hosted{}
 	var failed []outgoing
+	var gone []string
 	for _, p := range cat.Plugins {
 		id := p.Manifest.ID
 		if hs := old[id]; hs != nil {
@@ -213,6 +222,7 @@ func (h *Host) apply(reg Registry) {
 		hs := &hosted{p: p, state: StateIdle}
 		if prev := old[id]; prev != nil {
 			hs.prev, failed = h.retire(prev, "it was reloaded", failed)
+			gone = append(gone, id)
 		}
 		next[id] = hs
 		if slices.Contains(p.Manifest.Activation, "startup") {
@@ -222,6 +232,7 @@ func (h *Host) apply(reg Registry) {
 	for id, hs := range old {
 		if next[id] == nil {
 			_, failed = h.retire(hs, "it was removed or turned off", failed)
+			gone = append(gone, id)
 		}
 	}
 	h.plugins = next
@@ -229,6 +240,9 @@ func (h *Host) apply(reg Registry) {
 	h.mu.Unlock()
 
 	failAll(failed, errors.New("the plugin was reloaded"))
+	for _, id := range gone {
+		h.o.Gone(id)
+	}
 	for _, l := range logs {
 		h.o.Logf("%s", l)
 	}
@@ -434,6 +448,7 @@ func (h *Host) crashed(hs *hosted, gen int, why string) {
 		h.mu.Unlock()
 
 		failAll(failed, errors.New(line))
+		h.o.Gone(id)
 		h.o.Logf("plugin %s stopped after %d crashes: %s", id, n, why)
 		h.plog(id, "inout: crashed: %s", why)
 		if dropped > 0 {
@@ -455,6 +470,7 @@ func (h *Host) crashed(hs *hosted, gen int, why string) {
 	})
 	h.mu.Unlock()
 
+	h.o.Gone(id)
 	h.o.Logf("plugin %s crashed, starting it again in %v: %s", id, wait, why)
 	h.plog(id, "inout: crashed, starting again in %v: %s", wait, why)
 	h.o.Changed()

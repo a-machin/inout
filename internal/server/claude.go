@@ -592,9 +592,9 @@ func (c *client) note(id, line string) {
 }
 
 // arrived is a window's focus going to focused (a tab, or a float): a tab
-// lit up is put out, and the window shown its line and offered every file
-// still waiting there (the window shows each offer once, however often it
-// is sent).
+// lit up is put out, and the window shown its line, offered every file
+// still waiting there and shown a plugin's popup waiting there (the window
+// shows each offer and popup once, however often it is sent).
 func (c *client) arrived(focused string) {
 	if focused == "" {
 		return
@@ -606,6 +606,7 @@ func (c *client) arrived(focused string) {
 	for _, f := range c.srv.tabs.offersWaiting(id) {
 		c.offer(id, f)
 	}
+	c.popupFor(id)
 }
 
 // offerArgs is what inout offer sends with the offer op.
@@ -726,7 +727,7 @@ func (c *client) pick(m protocol.Message) {
 		return
 	}
 	// The window learns of the tab before it is moved to it.
-	c.sendTabs(tabsMessage(c.srv.tabs.List(), c.srv.build))
+	c.srv.sendTabsTo([]*client{c})
 	c.goTo(tab.Record.ID)
 }
 

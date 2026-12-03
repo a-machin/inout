@@ -47,6 +47,10 @@ const (
 	// waiting). The first pick for an item wins. The server sends a pick on
 	// to every other window too, so a pop-up for it there closes.
 	TypePick = "pick"
+	// TypePopupAnswer is A's choice in a plugin's popup: ID (the popup) and
+	// Choice (a choice's key, or "" for Esc). The first answer wins; the
+	// server closes the popup in every other window.
+	TypePopupAnswer = "popup-answer"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
 	// so on). A connection that opens with one gets exactly one reply and is
 	// closed: it is never a window.
@@ -70,6 +74,15 @@ const (
 	// window on the tab to show in a pop-up: Tab, ID (the offer), Path and
 	// Line (0 for none).
 	TypeOffer = "offer"
+	// TypeToast is a plugin's toast: Tab (what it is about, or "" for
+	// none), Name (the plugin's name) and Text. A window on Tab is never
+	// sent it.
+	TypeToast = "toast"
+	// TypePopup is a plugin's popup for a window on Tab: ID (the popup),
+	// Name (its title), Text (its body) and Choices, with Open true to show
+	// it and false to close it (answered elsewhere, replaced, or its plugin
+	// stopped).
+	TypePopup = "popup"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -135,6 +148,10 @@ type Message struct {
 	Path   string `json:"path,omitempty"`
 	Line   int    `json:"line,omitempty"`
 	Choice string `json:"choice,omitempty"`
+
+	// popup: its choices; whether it opens or closes (also panel).
+	Choices []Choice `json:"choices,omitempty"`
+	Open    bool     `json:"open,omitempty"`
 
 	// tabs: the server's list of tabs.
 	Tabs []TabInfo `json:"tabs,omitempty"`
@@ -235,6 +252,27 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
+	// Decorations are the plugins' text on a tab in the bar, in the order
+	// the plugins were installed.
+	Decorations []Decoration `json:"decorations,omitempty"`
+}
+
+// Decoration is one plugin's text in one slot of a tab: Slot is "tab.badge"
+// or "strip", Text one line already cut to the slot's room, and Style the
+// theme colour it is drawn in (muted, accent, needs-you, working, done or
+// running).
+type Decoration struct {
+	Plugin string `json:"plugin"`
+	Slot   string `json:"slot"`
+	Text   string `json:"text"`
+	Style  string `json:"style"`
+}
+
+// Choice is one answer a plugin's popup offers: the key that picks it and
+// its label.
+type Choice struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
 }
 
 // FoundItem is a file Claude offered from a tab: its offer id, the path and

@@ -185,6 +185,18 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	focusSent     map[*client]string // the bar tab each window was last said to be on; under mu
 	floatClaudes  map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
+
+	// plugMu guards what plugins have pushed: decorations by tab, plugin
+	// and slot, and the popups waiting by id and by tab. Never held across
+	// a call to a plugin or a Term.
+	plugMu      sync.Mutex
+	decorations map[string]map[string]map[string]protocol.Decoration
+	popups      map[string]*popup
+	popupOn     map[string]string
+
+	// tabsMu is held while a tabs message is made and queued, so a list
+	// made earlier never replaces a newer one still waiting.
+	tabsMu sync.Mutex
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -225,6 +237,9 @@ func newServer(tabs *Tabs, build string) *Server {
 		pluginMethods: map[string]plugin.Method{},
 		focusSent:     map[*client]string{},
 		floatClaudes:  map[string]string{},
+		decorations:   map[string]map[string]map[string]protocol.Decoration{},
+		popups:        map[string]*popup{},
+		popupOn:       map[string]string{},
 	}
 	// The host is made first, so nothing a tab tells the server finds it nil.
 	s.host = plugin.NewHost(plugin.Options{
@@ -237,6 +252,7 @@ func newServer(tabs *Tabs, build string) *Server {
 		Logf:     func(format string, args ...any) { log.Printf("server: "+format, args...) },
 		Changed:  func() {}, // windows aren't sent the plugins yet, so there is nothing to tell them
 		Say:      s.say,
+		Gone:     s.pluginGone,
 	})
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
@@ -294,7 +310,7 @@ func (s *Server) registerTabCalls() {
 		// A window shows a float over its tab, so it goes to the tab.
 		id := s.lookTab(a.ID)
 		// The window learns of a tab opened a moment ago before it goes there.
-		w.sendTabs(tabsMessage(s.tabs.List(), s.build))
+		s.sendTabsTo([]*client{w})
 		w.goTo(id)
 		return "ok", nil
 	}
@@ -488,10 +504,10 @@ func (s *Server) handle(e Event) {
 	s.mu.Unlock()
 
 	s.tabEvent(e, list, slices.Contains(before, e.Tab), ownerChanged)
-	msg := tabsMessage(list, s.build)
-	for _, c := range clients {
-		c.sendTabs(msg)
+	if e.Kind == EventRemoved {
+		s.tabGone(e.Tab)
 	}
+	s.sendTabsTo(clients)
 	switch e.Kind {
 	case EventRemoved:
 		next := neighbour(before, ids, e.Tab)
@@ -558,9 +574,30 @@ func neighbour(before, now []string, gone string) string {
 	return ""
 }
 
-// tabsMessage is the tab list for a window. build is the server's build,
-// which each tab's holder's is compared with.
-func tabsMessage(list []*Tab, build string) protocol.Message {
+// sendTabsTo sends each of clients the tab list as it is now.
+func (s *Server) sendTabsTo(clients []*client) {
+	s.tabsMu.Lock()
+	defer s.tabsMu.Unlock()
+	msg := s.tabsMessage(s.tabs.List())
+	for _, c := range clients {
+		c.sendTabs(msg)
+	}
+}
+
+// resendTabs sends every window the tab list again, with no event behind
+// it: what plugins pushed changed, so plugins aren't told of it (decorating
+// never makes a tab/changed). A window that hasn't read the last list has
+// it replaced.
+func (s *Server) resendTabs() {
+	s.sendTabsTo(s.clientsNow())
+}
+
+// tabsMessage is the tab list for a window, each tab in the bar with the
+// plugins' decorations. Each tab's holder's build is compared with the
+// server's.
+func (s *Server) tabsMessage(list []*Tab) protocol.Message {
+	build := s.build
+	decorations := s.tabDecorations()
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -570,6 +607,9 @@ func tabsMessage(list []*Tab, build string) protocol.Message {
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent}
+		if r.InBar() {
+			info.Decorations = decorations[r.ID]
+		}
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""
