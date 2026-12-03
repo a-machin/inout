@@ -497,7 +497,7 @@ func (ts *Tabs) flagLook(id, line string) {
 		}
 		next.LookFlagged = true
 		if line != "" {
-			next.Look = line
+			next.Look, next.LookAt = line, time.Now()
 		}
 		r.Claude = &next
 		return true

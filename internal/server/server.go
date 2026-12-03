@@ -532,6 +532,9 @@ func tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.ContextUsed, info.ContextWindow = c.Context.Used, c.Context.Window
 			info.Look, info.Prompts = c.Look, slices.Clone(c.Prompts)
+			if c.Look != "" && !c.LookAt.IsZero() {
+				info.LookAt = c.LookAt.Unix()
+			}
 		}
 		infos[i] = info
 	}

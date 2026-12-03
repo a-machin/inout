@@ -108,7 +108,7 @@ func (m *Model) strip() string {
 	if n := m.waiting(); n > 0 {
 		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" {
-			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("go there")
+			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("next")
 		}
 		s = count + "  " + s
 	}

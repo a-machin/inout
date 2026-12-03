@@ -5,6 +5,7 @@ package server
 // and the order the tabs waiting on A come in.
 
 import (
+	"context"
 	"log"
 	"os/exec"
 	"slices"
@@ -32,12 +33,18 @@ const notifyTitle = "InOut"
 // logged; nothing waits on it.
 var macNotify = func(title, text string) {
 	go func() {
-		out, err := exec.Command("osascript", "-e", notifyScript(title, text)).CombinedOutput()
+		ctx, cancel := context.WithTimeout(context.Background(), notifyWait)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "osascript", "-e", notifyScript(title, text)).CombinedOutput()
 		if err != nil {
 			log.Printf("server: couldn't show a notification: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 	}()
 }
+
+// notifyWait is the longest osascript gets to show a notification (it can
+// hang on macOS's first-run permission prompt).
+const notifyWait = 10 * time.Second
 
 // notifyScript is the AppleScript that shows text with title.
 func notifyScript(title, text string) string {
@@ -80,6 +87,12 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	if !set.Notify || len(s.windowsOn(s.lookTab(id))) > 0 {
 		return
 	}
+	if rec.FloatOf != "" {
+		// A float's Claude is named by its tab, as the toast names it.
+		if owner := s.tabs.Get(rec.FloatOf); owner != nil {
+			rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
+		}
+	}
 	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
 }
 
@@ -93,6 +106,20 @@ func (ts *Tabs) tell(id string, news claudeNews, rec store.TabRecord) {
 	ts.mu.Unlock()
 	if !quiet {
 		listen(id, news, rec)
+	}
+}
+
+// dropped tells the listener that tab e's Claude stopped unexpectedly, when
+// the tab went because its program exited (not closed by A, not while every
+// tab is closing) with a Claude in it that A didn't end.
+func (ts *Tabs) dropped(e *entry) {
+	ts.mu.Lock()
+	rec := cloneRecord(e.tab.Record)
+	listen := ts.news
+	quiet := ts.closed || e.hungUp || rec.Claude == nil || listen == nil
+	ts.mu.Unlock()
+	if !quiet {
+		listen(rec.ID, newsStopped, rec)
 	}
 }
 
@@ -120,7 +147,7 @@ func (ts *Tabs) waitingOrder() []string {
 			if r.FloatOf != "" {
 				id = r.FloatOf
 			}
-			all = append(all, waiting{id, c.Since})
+			all = append(all, waiting{id, waitingSince(c)})
 		}
 	}
 	ts.mu.Unlock()
@@ -132,6 +159,18 @@ func (ts *Tabs) waitingOrder() []string {
 		}
 	}
 	return out
+}
+
+// waitingSince is when c started waiting on A: when it asked, or when it
+// lit the tab up, whichever came first.
+func waitingSince(c *claude.Session) time.Time {
+	switch {
+	case c.State != claude.NeedsYou:
+		return c.LookAt
+	case c.Look != "" && c.LookAt.Before(c.Since):
+		return c.LookAt
+	}
+	return c.Since
 }
 
 // needsYou is the tab waiting longest on A, or "".

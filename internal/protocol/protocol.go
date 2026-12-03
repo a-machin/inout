@@ -203,6 +203,8 @@ type TabInfo struct {
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	Look          string `json:"look,omitempty"`
+	// LookAt is when Claude lit the tab up with Look (unix seconds).
+	LookAt int64 `json:"lookAt,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
 	// Offering is set while the tab offers a file to open; Found is how
 	// many found files A hasn't acted on (none picked, or "not opened");

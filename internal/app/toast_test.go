@@ -21,7 +21,7 @@ func waitTabs() []protocol.TabInfo {
 			Since: claudeNow.Add(-2 * time.Minute).Unix(), NeedsYou: "push the fix?"},
 		{ID: "b", Name: "ring buffer", Kind: "claude", Order: 1, Emoji: "🦊", State: "working", Since: claudeNow.Unix()},
 		{ID: "c", Name: "README", Kind: "claude", Order: 2, Emoji: "🦉", State: "working",
-			Since: claudeNow.Add(-5 * time.Minute).Unix(), Look: "read the install steps"},
+			Since: claudeNow.Add(-30 * time.Second).Unix(), Look: "read the install steps", LookAt: claudeNow.Add(-5 * time.Minute).Unix()},
 		{ID: "d", Name: "zsh", Kind: "shell", Order: 3},
 	}
 }
@@ -270,10 +270,14 @@ func TestToastSitsUnderTheNote(t *testing.T) {
 	h.m.now = func() time.Time { return claudeNow }
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "d", Text: "Which region?"})
 	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
-	_, ny, nrows := noteRows(t, h)
-	_, y, _ := toastRows(t, h)
+	nx, ny, nrows := noteRows(t, h)
+	x, y, trows := toastRows(t, h)
 	if y != ny+len(nrows) {
 		t.Fatalf("toast at row %d, note rows %d-%d", y, ny, ny+len(nrows)-1)
+	}
+	noteRight := nx + ansi.StringWidth(nrows[0][:strings.Index(nrows[0], "╮")])
+	if right := x + ansi.StringWidth(trows[0]) - 1; right != noteRight {
+		t.Fatalf("the toast's right edge is column %d, the note's %d", right, noteRight)
 	}
 	if !strings.Contains(h.plain(), "Which region?") {
 		t.Fatal("the note was covered")
@@ -294,7 +298,34 @@ func TestInfoShowsInTheStrip(t *testing.T) {
 func TestStripShowsTheGoToKeyWithTheCount(t *testing.T) {
 	h, _ := toastHarness(t)
 	lines := strings.Split(h.plain(), "\n")
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "● 2 waiting ^⇧g go there") {
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "● 2 waiting ^⇧g next") {
 		t.Fatalf("strip %q", last)
+	}
+}
+
+// A tab Claude flagged waits from when it was flagged, not from its turn.
+func TestFlaggedTabWaitsFromTheFlag(t *testing.T) {
+	tabs := waitTabs()
+	tabs[2].LookAt = claudeNow.Add(-time.Minute).Unix() // flagged after a asked
+	tabs[2].Since = claudeNow.Add(-time.Hour).Unix()    // in a turn that started long before
+	h := start(t, testSettings(t), 120, 30, tabs)
+	h.press("ctrl+b", "4")
+	h.press("ctrl+shift+g")
+	if h.m.focused != "a" {
+		t.Fatalf("went to %q, want a, which asked before c was flagged", h.m.focused)
+	}
+}
+
+// A toast with no room to show isn't gone to.
+func TestGoToSkipsAToastThatDoesntShow(t *testing.T) {
+	h, _ := toastHarness(t)
+	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 6})
+	if toastShows(h) {
+		t.Fatal("the toast shows in a window too short for it")
+	}
+	h.press("ctrl+shift+g")
+	if h.m.focused != "c" {
+		t.Fatalf("went to %q, want c, waiting longest, not the hidden toast's tab", h.m.focused)
 	}
 }

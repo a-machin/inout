@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -222,5 +223,53 @@ func TestNeedsYouInWelcome(t *testing.T) {
 	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "Notification", SessionID: "s3", Message: "Which?"})
 	if got := ts.waitingOrder(); !slices.Equal(got, []string{first, second}) {
 		t.Fatalf("waiting order with a float asking %v, want %v", got, []string{first, second})
+	}
+}
+
+// A tab that goes because its Claude died says so; one A closed doesn't.
+func TestNotifyWhenAClaudeTabsProgramDies(t *testing.T) {
+	_, ts, n, id, other := notifyServer(t, true)
+	name := who(ts, id)
+	for _, tab := range []string{id, other} {
+		pid := pidOf(ts, tab)
+		mustTake(t, ts, tab, pid, claude.Event{Name: "SessionStart", SessionID: "s-" + tab, Cwd: os.TempDir()})
+	}
+	ts.Close(other)
+	eventually(t, 10*time.Second, "the closed tab to go", func() bool { return ts.Get(other) == nil })
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("closing a Claude tab notified %q", got)
+	}
+	syscall.Kill(pidOf(ts, id), syscall.SIGKILL)
+	eventually(t, 10*time.Second, "the tab to go", func() bool { return ts.Get(id) == nil })
+	if got, want := n.take(), []string{"InOut: " + name + ": Claude stopped unexpectedly"}; !slices.Equal(got, want) {
+		t.Fatalf("a Claude tab whose program died notified %q, want %q", got, want)
+	}
+}
+
+// A Claude in a float is named by the float's tab.
+func TestNotifyNamesAFloatByItsTab(t *testing.T) {
+	_, ts, n, id, _ := notifyServer(t, true)
+	f, err := ts.NewFloat(id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf := pidOf(ts, f.Record.ID)
+	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "Notification", SessionID: "s1", Message: "Which region?"})
+	if got, want := n.take(), []string{"InOut: " + who(ts, id) + " needs you: Which region?"}; !slices.Equal(got, want) {
+		t.Fatalf("a float's Claude notified %q, want %q", got, want)
+	}
+}
+
+// A tab flagged before any hook waits from when it was flagged.
+func TestFlaggedTabWaitsFromWhenItWasFlagged(t *testing.T) {
+	_, ts, _, first, second := notifyServer(t, true)
+	p2 := pidOf(ts, second)
+	mustTake(t, ts, second, p2, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: os.TempDir()})
+	mustTake(t, ts, second, p2, claude.Event{Name: "Notification", SessionID: "s2", Message: "Approve?"})
+	time.Sleep(10 * time.Millisecond)
+	ts.flagLook(first, "Look at this") // no Claude known in it yet
+	if got := ts.waitingOrder(); !slices.Equal(got, []string{second, first}) {
+		t.Fatalf("waiting order %v, want the ask before the later flag %v", got, []string{second, first})
 	}
 }

@@ -96,6 +96,9 @@ func (m *Model) shownToast() *toast {
 	if t == nil || t.tab == m.focused || !m.now().Before(t.until) || !m.isTab(t.tab) {
 		return nil
 	}
+	if box, _, _ := m.toastBox(t); box == "" {
+		return nil // no room for it, so ctrl+shift+g mustn't go there either
+	}
 	return t
 }
 
@@ -137,7 +140,7 @@ func (m *Model) waitingOrder() []string {
 		if at < 0 {
 			continue
 		}
-		all = append(all, waiting{id, t.Since, at})
+		all = append(all, waiting{id, waitingSince(t), at})
 	}
 	slices.SortStableFunc(all, func(a, b waiting) int {
 		if a.since != b.since {
@@ -152,6 +155,18 @@ func (m *Model) waitingOrder() []string {
 		}
 	}
 	return out
+}
+
+// waitingSince is when tab t started waiting on A: when its Claude asked,
+// or when it lit the tab up, whichever came first.
+func waitingSince(t protocol.TabInfo) int64 {
+	switch {
+	case t.State != "needs_you":
+		return t.LookAt
+	case t.Look != "" && t.LookAt < t.Since:
+		return t.LookAt
+	}
+	return t.Since
 }
 
 // toastLook is the symbol, colour and second row a toast of kind shows.
@@ -206,14 +221,16 @@ func (m *Model) toastBox(t *toast) (box string, x, y int) {
 		row(bg.Foreground(th.Accent).Render(key) + bg.Foreground(th.Muted).Render(" go there")),
 		edge.Render(th.Edge.BottomLeft + strings.Repeat(th.Edge.Bottom, w-2) + th.Edge.BottomRight),
 	}
-	y = oy + 1
+	// One cell in from the top right; right under the note, sharing its
+	// right edge, while that shows.
+	x, y = ox+tabW-1-w, oy+1
 	if n := m.shownNote(); n != nil {
 		if note, _, ny := m.noteBox(n); note != "" {
-			y = ny + strings.Count(note, "\n") + 1
+			x, y = ox+tabW-w, ny+strings.Count(note, "\n")+1
 		}
 	}
 	if y+len(rows) > oy+tabH {
 		return "", 0, 0
 	}
-	return strings.Join(rows, "\n"), ox + tabW - 1 - w, y
+	return strings.Join(rows, "\n"), x, y
 }

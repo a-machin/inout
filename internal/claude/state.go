@@ -36,7 +36,8 @@ type Context struct {
 // NeedsYou. LastAction is the last tool it used ("Edit state.go"). Since is
 // when it went into State, except that working counts from when the turn
 // started: Turn keeps that while it waits on A mid-turn, so the time working
-// carries on from there once A answers rather than starting again.
+// carries on from there once A answers rather than starting again. LookAt
+// is when Claude last lit the tab up with Look.
 type Session struct {
 	ID          string    `json:"id,omitempty"`
 	Transcript  string    `json:"transcript,omitempty"`
@@ -50,6 +51,7 @@ type Session struct {
 	LastAction  string    `json:"lastAction,omitempty"`
 	Context     Context   `json:"context,omitzero"`
 	Look        string    `json:"look,omitempty"`
+	LookAt      time.Time `json:"lookAt,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
 }
