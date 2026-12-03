@@ -11,7 +11,9 @@ import (
 	"context"
 	"image/color"
 	"math"
+	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -77,9 +80,13 @@ func (m *Model) readReduceMotion() tea.Cmd {
 	return func() tea.Msg { return reduceMotionMsg{on: read()} }
 }
 
-// systemReduceMotion is macOS Reduce motion. When defaults fails, is slow
-// or prints nothing, it counts as off.
+// systemReduceMotion is the system's Reduce motion: macOS's through
+// defaults, the Linux desktop's through desktop.ReduceMotion. When it can't
+// be read, is slow or prints nothing, it counts as off.
 func systemReduceMotion() bool {
+	if runtime.GOOS != "darwin" {
+		return linuxReduceMotion()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), reduceMotionWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "defaults", "read", "com.apple.universalaccess", "reduceMotion")
@@ -89,6 +96,25 @@ func systemReduceMotion() bool {
 		return false
 	}
 	return reduceMotionIn(string(out))
+}
+
+// linuxReduceMotion asks the desktop: the settings portal over the session
+// bus, then gsettings, then KDE's config.
+func linuxReduceMotion() bool {
+	bus, err := desktop.SessionBus()
+	if err != nil {
+		bus = nil
+	}
+	run := func(name string, args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), reduceMotionWait)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.WaitDelay = reduceMotionWait
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	home, _ := os.UserHomeDir()
+	return desktop.ReduceMotion(bus, run, home)
 }
 
 // reduceMotionIn reports whether defaults' output says Reduce motion is on.

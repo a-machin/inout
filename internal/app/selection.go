@@ -5,7 +5,6 @@ package app
 
 import (
 	"math"
-	"os/exec"
 	"strconv"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -280,9 +280,7 @@ func (m *Model) writeClipboard(text string) bool {
 	return true
 }
 
-// pbcopy writes text to the macOS clipboard.
-func pbcopy(text string) error {
-	cmd := exec.Command("pbcopy")
-	cmd.Stdin = strings.NewReader(text)
-	return cmd.Run()
-}
+// pbcopy writes text to the system clipboard: pbcopy on macOS, wl-copy,
+// xclip or xsel on Linux. The name is from when it was macOS only; part 2
+// renames it.
+func pbcopy(text string) error { return clipboard.Copy(text) }

@@ -1,6 +1,9 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -328,5 +331,26 @@ func TestMotionSlidingBarIsAboveItsFill(t *testing.T) {
 	}
 	if fill, bar := layers[0].GetZ(), layers[1].GetZ(); bar <= fill {
 		t.Fatalf("the sliding bar is at depth %d, the fill at %d", bar, fill)
+	}
+}
+
+// On Linux the setting comes from the desktop; with no session bus and no
+// gsettings, KDE's kdeglobals is what answers.
+func TestSystemReduceMotionLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config", "kdeglobals"), []byte("[KDE]\nAnimationDurationFactor=0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	if !systemReduceMotion() {
+		t.Error("Reduce motion should read as on from kdeglobals")
 	}
 }

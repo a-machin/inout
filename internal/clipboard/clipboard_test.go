@@ -1,0 +1,89 @@
+package clipboard
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func TestWay(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		m := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return func(k string) string { return m[k] }
+	}
+	found := func(names ...string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			for _, f := range names {
+				if f == n {
+					return "/usr/bin/" + n, nil
+				}
+			}
+			return "", errors.New("not found")
+		}
+	}
+	tests := []struct {
+		name   string
+		goos   string
+		getenv func(string) string
+		look   func(string) (string, error)
+		want   []string
+	}{
+		{"darwin", "darwin", env(), found(), []string{"pbcopy"}},
+		{"wayland", "linux", env("WAYLAND_DISPLAY", "wayland-0"), found("wl-copy"), []string{"wl-copy"}},
+		{"wayland without wl-copy falls to xclip", "linux", env("WAYLAND_DISPLAY", "wayland-0", "DISPLAY", ":0"), found("xclip"), []string{"xclip", "-selection", "clipboard"}},
+		{"only xsel", "linux", env("DISPLAY", ":0"), found("xsel"), []string{"xsel", "--clipboard", "--input"}},
+		{"no display", "linux", env(), found("wl-copy", "xclip", "xsel"), nil},
+		{"wayland with only xclip and no DISPLAY", "linux", env("WAYLAND_DISPLAY", "wayland-0"), found("xclip"), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Way(tt.goos, tt.getenv, tt.look); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Way = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCopyDoesNotWaitForAForkedTool(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "got")
+	script := "#!/bin/sh\ncat > " + out + "\nsleep 30 &\n"
+	if err := os.WriteFile(filepath.Join(dir, "wl-copy"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
+	t.Setenv("DISPLAY", "")
+	start := time.Now()
+	if err := Copy("hello"); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("Copy took %v", time.Since(start))
+	}
+	if b, _ := os.ReadFile(out); string(b) != "hello" {
+		t.Errorf("tool got %q", b)
+	}
+}
+
+func TestCopyWithNoToolIsErrNoTool(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
+	t.Setenv("DISPLAY", ":0")
+	if err := Copy("x"); !errors.Is(err, ErrNoTool) {
+		t.Errorf("err = %v, want ErrNoTool", err)
+	}
+}
