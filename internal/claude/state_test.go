@@ -67,35 +67,35 @@ func TestApply(t *testing.T) {
 			name:   "permission prompt needs you",
 			in:     Session{State: Working, Since: then},
 			e:      Event{Name: "Notification", NotificationType: "permission_prompt", Message: "  Claude needs\nyour permission  "},
-			want:   Session{State: NeedsYou, Since: now, NeedsYou: "Claude needs your permission"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "Claude needs your permission", Turn: then},
 			effect: Effect{Became: NeedsYou},
 		},
 		{
 			name:   "notification with no type needs you",
 			in:     Session{State: Working, Since: then},
 			e:      Event{Name: "Notification", Message: "?"},
-			want:   Session{State: NeedsYou, Since: now, NeedsYou: "?"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "?", Turn: then},
 			effect: Effect{Became: NeedsYou},
 		},
 		{
 			name:   "elicitation dialog",
 			in:     Session{State: Working, Since: then},
 			e:      Event{Name: "Notification", NotificationType: "elicitation_dialog", Message: "m"},
-			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m", Turn: then},
 			effect: Effect{Became: NeedsYou},
 		},
 		{
 			name:   "elicitation url dialog",
 			in:     Session{State: Working, Since: then},
 			e:      Event{Name: "Notification", NotificationType: "elicitation_url_dialog", Message: "m"},
-			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m", Turn: then},
 			effect: Effect{Became: NeedsYou},
 		},
 		{
 			name:   "agent needs input",
 			in:     Session{State: Working, Since: then},
 			e:      Event{Name: "Notification", NotificationType: "agent_needs_input", Message: "m"},
-			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m", Turn: then},
 			effect: Effect{Became: NeedsYou},
 		},
 		{
@@ -161,6 +161,25 @@ func TestApply(t *testing.T) {
 			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?"},
 			e:    Event{Name: "Stop", Running: 2},
 			want: Session{State: Working, Since: now},
+		},
+		{
+			name: "a tool after a mid-turn ask counts working from the turn's start",
+			in:   Session{State: NeedsYou, Since: then, Turn: then.Add(-time.Hour), NeedsYou: "q?"},
+			e:    Event{Name: "PostToolUse", ToolName: "Bash"},
+			want: Session{State: Working, Since: then.Add(-time.Hour), LastAction: "Bash"},
+		},
+		{
+			name: "a prompt after a mid-turn ask starts a new turn",
+			in:   Session{State: NeedsYou, Since: then, Turn: then.Add(-time.Hour), NeedsYou: "q?", LastPrompt: "old"},
+			e:    Event{Name: "UserPromptSubmit", Prompt: "new"},
+			want: Session{State: Working, Since: now, LastPrompt: "new"},
+		},
+		{
+			name:   "done after a mid-turn ask forgets the turn",
+			in:     Session{State: NeedsYou, Since: then, Turn: then.Add(-time.Hour), NeedsYou: "q?"},
+			e:      Event{Name: "Stop"},
+			want:   Session{State: Done, Since: now},
+			effect: Effect{Became: Done},
 		},
 		{
 			name:   "session ended from the prompt",
@@ -313,6 +332,11 @@ func TestAnswered(t *testing.T) {
 	want := Session{State: Working, Since: now, LastPrompt: "p"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
+	}
+	// Working counts from the turn's start, not from the answer.
+	got = Answered(Session{State: NeedsYou, Since: now, Turn: then, NeedsYou: "q?"}, now.Add(time.Minute))
+	if want := (Session{State: Working, Since: then}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("answered mid-turn: got %+v, want %+v", got, want)
 	}
 	for _, s := range []State{"", Working, Done} {
 		in := Session{State: s, Since: then}

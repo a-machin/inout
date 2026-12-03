@@ -183,7 +183,7 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 	rec.Resume = ""
 	if rec.Claude != nil {
 		c := *rec.Claude
-		c.PID, c.State, c.Since, c.NeedsYou = 0, "", time.Time{}, ""
+		c.PID, c.State, c.Since, c.Turn, c.NeedsYou = 0, "", time.Time{}, time.Time{}, ""
 		rec.Claude = &c
 	}
 	switch {

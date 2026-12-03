@@ -33,7 +33,10 @@ type Context struct {
 
 // Session is a tab's Claude: its conversation, the process it runs as, and
 // what it is doing. NeedsYou is what it asked, on one line, while State is
-// NeedsYou. LastAction is the last tool it used ("Edit state.go").
+// NeedsYou. LastAction is the last tool it used ("Edit state.go"). Since is
+// when it went into State, except that working counts from when the turn
+// started: Turn keeps that while it waits on A mid-turn, so the time working
+// carries on from there once A answers rather than starting again.
 type Session struct {
 	ID          string    `json:"id,omitempty"`
 	Transcript  string    `json:"transcript,omitempty"`
@@ -41,6 +44,7 @@ type Session struct {
 	PID         int       `json:"pid,omitempty"`
 	State       State     `json:"state,omitempty"`
 	Since       time.Time `json:"since,omitzero"`
+	Turn        time.Time `json:"turn,omitzero"`
 	NeedsYou    string    `json:"needsYou,omitempty"`
 	LastPrompt  string    `json:"lastPrompt,omitempty"`
 	LastAction  string    `json:"lastAction,omitempty"`
@@ -100,6 +104,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 	case "UserPromptSubmit":
 		effect.FirstPrompt = s.LastPrompt == ""
+		s.Turn = time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
 		s.LookFlagged = false
 		// A turn Claude starts itself (a background agent reporting back) has
@@ -151,16 +156,27 @@ func Answered(s Session, now time.Time) Session {
 }
 
 // moveTo puts s in state, with Since = now when that is a change. Leaving
-// NeedsYou clears what was asked.
+// NeedsYou clears what was asked. Working that stops to wait on A keeps when
+// it started in Turn, and goes back to it once A has answered.
 func moveTo(s Session, state State, now time.Time) Session {
 	if s.State == state {
 		return s
 	}
-	if s.State == NeedsYou {
+	prev, started := s.State, s.Since
+	if prev == NeedsYou {
 		s.NeedsYou = ""
 	}
 	s.State = state
 	s.Since = now
+	switch {
+	case prev == Working && state == NeedsYou:
+		s.Turn = started
+	case prev == NeedsYou && state == Working && !s.Turn.IsZero():
+		s.Since = s.Turn
+	}
+	if state != NeedsYou {
+		s.Turn = time.Time{}
+	}
 	return s
 }
 

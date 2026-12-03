@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -27,7 +28,7 @@ func claudeTabs() []protocol.TabInfo {
 			Emoji: "🦊", State: "working", Since: claudeNow.Add(-45 * time.Second).Unix(), LastAction: "Edit internal/holder/ring.go",
 			ContextUsed: 76000, ContextWindow: 200000},
 		{ID: "c", Name: "cell health", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 2,
-			Emoji: "🐝", State: "done", Group: "review", ContextUsed: 170000, ContextWindow: 200000},
+			Emoji: "🐝", State: "done", Group: "review", Found: 1, ContextUsed: 170000, ContextWindow: 200000},
 		{ID: "d", Name: "README", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 3,
 			Emoji: "🦉", State: "working", Since: claudeNow.Unix(), Look: "wants you to read\nthe install steps"},
 	}
@@ -181,5 +182,54 @@ func TestShellTabKeepsItsFolderRow(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	if p := h.plain(); !strings.Contains(p, "idle · ~/inout") || !strings.Contains(p, "running · ~/notes") {
 		t.Errorf("a shell tab lost its row:\n%s", p)
+	}
+}
+
+// The group label always has a blank cell before it, so it never reads as
+// part of the name, and gives way before the name is cut under 8 cells.
+func TestGroupLabelStandsApartFromTheName(t *testing.T) {
+	h := claudeHarness(t, 120, 30)
+	_, y := at(t, h, "review")
+	row := strings.Split(h.plain(), "\n")[y]
+	if strings.Contains(row, "health review") || !strings.Contains(row, "  review") {
+		t.Errorf("the group runs into the name: %q", row)
+	}
+	tabs := claudeTabs()
+	tabs[2].Group = "stage 2 review"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	row = strings.Split(h.plain(), "\n")[5]
+	if strings.Contains(row, "stage 2") || !strings.Contains(row, "cell health") {
+		t.Errorf("a long group squeezed the name instead of giving way: %q", row)
+	}
+}
+
+// A flagged row keeps its purple when it's the selected row in the bar: its
+// edge takes the selection colour and its name goes bold, so the cursor is
+// still seen there.
+func TestSelectedFlaggedRowStillShowsTheCursor(t *testing.T) {
+	h := claudeHarness(t, 120, 30)
+	th := theme.Default()
+	h.press("ctrl+b", "b")
+	if h.m.mode != modeTabBar {
+		t.Fatalf("mode %v, want the tab bar", h.m.mode)
+	}
+	for h.m.barSel != 3 {
+		h.press("down")
+	}
+	buf := screenOfView(h)
+	x, y := at(t, h, "README")
+	wantCell(t, buf, "the selected flagged name", x, y, th.Text, th.LookBackground)
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold == 0 {
+		t.Errorf("the selected flagged tab's name isn't bold")
+	}
+	wantCell(t, buf, "the selected flagged edge", 1, y, lipgloss.Color("#ff7eb6"), th.Selected)
+	wantCell(t, buf, "the selected flagged edge, second row", 1, y+1, nil, th.Selected)
+	wantCell(t, buf, "the look line", x, y+1, nil, th.LookBackground)
+
+	h.press("up")
+	buf = screenOfView(h)
+	wantCell(t, buf, "the flagged edge once the cursor leaves", 1, y, nil, th.LookBackground)
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
+		t.Errorf("the unselected flagged tab's name is bold")
 	}
 }

@@ -53,12 +53,19 @@ func (m *Model) tabBar(barW, bodyH int) string {
 		if i == sel {
 			bg = base.Background(t.Selected)
 		}
+		edgeBg := bg
 		if tab.Look != "" {
-			// Claude lit the tab up: it's stuck on A.
+			// Claude lit the tab up: it's stuck on A. The purple stays when
+			// it's the selected row; the edge takes the selection colour
+			// and the name goes bold, so the cursor is still seen there.
 			bg = base.Background(t.LookBackground)
+			edgeBg = bg
+			if i == sel {
+				edgeBg = base.Background(t.Selected)
+			}
 		}
 		name, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
-		if tab.ID == m.focused {
+		if tab.ID == m.focused || (tab.Look != "" && i == sel) {
 			name = name.Bold(true)
 		}
 		// Numbers are right-aligned in the width of the highest, so names line up.
@@ -76,20 +83,34 @@ func (m *Model) tabBar(barW, bodyH int) string {
 			lead = " " + num + " " + tab.Emoji + " "
 		}
 		top := muted.Render(lead) + name.Render(label)
-		mark := ""
+		group, float := "", ""
 		if tab.Group != "" {
-			mark = muted.Render(" " + tab.Group + " ")
+			group = muted.Render(" " + tab.Group + " ")
 		}
 		if m.floatFor(tab.ID) != "" {
 			// The tab has a floating terminal.
-			mark += muted.Render(floatMark)
+			float = muted.Render(floatMark)
 		}
-		// The marks at the right end give way to the name in a narrow bar.
-		if ansi.StringWidth(mark)+ansi.StringWidth(lead)+3 > textW {
+		// The name keeps a blank cell before the marks at the right end, so
+		// the group never reads as part of it. The group gives way before
+		// the name is cut under minNameRoom cells, the float mark when the
+		// bar is narrower still.
+		nameRoom := func(mark string) int {
+			return textW - ansi.StringWidth(lead) - ansi.StringWidth(mark) - 1
+		}
+		mark := group + float
+		if group != "" && nameRoom(mark) < minNameRoom {
+			mark = float
+		}
+		if mark != "" && nameRoom(mark) < 3 {
 			mark = ""
 		}
-		top = fitStyled(top, textW-ansi.StringWidth(mark), bg) + mark
-		edge := bg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
+		gap := 0
+		if mark != "" {
+			gap = 1
+		}
+		top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark
+		edge := edgeBg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
 		out = append(out, edge+top, edge+fitStyled(m.tabDetail(tab, numW+3, textW, bg), textW, bg))
 	}
 	for len(out) < rows {
@@ -110,8 +131,8 @@ func (m *Model) tabDetail(tab protocol.TabInfo, indent, width int, bg lipgloss.S
 		return s + bg.Foreground(m.theme.LookText).Render(claude.OneLine(tab.Look))
 	}
 	if live := m.liveRow(tab, bg); live != "" {
-		if pct, style, ok := m.contextUsed(tab, bg); ok && room-len(pct) >= minLiveRoom {
-			return fitStyled(s+live, width-len(pct)-2, bg) + bg.Render(" ") + style.Render(pct) + bg.Render(" ")
+		if pct, style, ok := m.contextUsed(tab, bg); ok && room-ansi.StringWidth(pct) >= minLiveRoom {
+			return fitStyled(s+live, width-ansi.StringWidth(pct)-2, bg) + bg.Render(" ") + style.Render(pct) + bg.Render(" ")
 		}
 		return s + live
 	}
@@ -129,6 +150,10 @@ func (m *Model) tabDetail(tab protocol.TabInfo, indent, width int, bg lipgloss.S
 	}
 	return s + muted.Render(folder(tab.Cwd, m.home, max(room, 1)))
 }
+
+// minNameRoom is the least room a tab's name keeps before its group label
+// is left out.
+const minNameRoom = 8
 
 // minLiveRoom is the least room the live row keeps for itself before the
 // context figure is left out.
