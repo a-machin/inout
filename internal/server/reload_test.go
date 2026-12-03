@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -229,8 +230,8 @@ func TestReloadAllRestartsManyOldClaudeTabs(t *testing.T) {
 	fakeClaude(t, dir)
 	oldHolderBin(t)
 	ts := newTabs(t)
-	// More Claude tabs than fit in the old 15 s at claudeGap apart.
-	const n = 11
+	// More Claude tabs than fit in the old 15 s at claudeGap apart, with room.
+	const n = 13
 	var tabIDs []string
 	for i := range n {
 		tab, err := ts.New("claude", dir, "", nil)
@@ -299,8 +300,11 @@ func TestRestartKillsAProgramThatIgnoresTheHangup(t *testing.T) {
 	if got, err := ts.Reload(tab.Record.ID); err != nil || got != Restarted {
 		t.Fatalf("Reload = %q, %v", got, err)
 	}
-	if took := time.Since(began); took < time.Second {
-		t.Fatalf("restarted after %v, before the kill was due", took)
+	// The test's holders kill a program 3 s after a hangup themselves; A's
+	// oldest holders don't. Only the server's kill explains a restart
+	// well before 3 s.
+	if took := time.Since(began); took < time.Second || took > 2500*time.Millisecond {
+		t.Fatalf("restarted after %v, want between the server's kill (1 s) and the holder's own (3 s)", took)
 	}
 	if isRunning(program) {
 		t.Fatal("the old program is still running")
@@ -353,5 +357,108 @@ func TestStartSweepsStateFilesNoBuildTookUp(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("a state file a swap may be about to read went: %v", err)
+	}
+}
+
+// stubbornTab is an old-holder tab whose program ignores SIGHUP.
+func stubbornTab(t *testing.T, ts *Tabs, dir string) *Tab {
+	t.Helper()
+	tab, err := ts.New("command", dir, "stubborn", []string{"sh", "-c", "trap '' HUP; echo ready; while :; do sleep 0.1; done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, tab, "ready")
+	return tab
+}
+
+func TestHoldingATabAsideEndsItsRestart(t *testing.T) {
+	dir := setup(t)
+	oldHolderBin(t)
+	t.Cleanup(func() { restartKillAfter = 5 * time.Second })
+	restartKillAfter = time.Second
+	ts := newTabs(t)
+	tab := stubbornTab(t, ts, dir)
+	program := tab.Term.ProgramPID()
+	done := make(chan error, 1)
+	go func() { _, err := ts.Reload(tab.Record.ID); done <- err }()
+	eventually(t, 2*time.Second, "the restart to begin", func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		e := ts.tabs[tab.Record.ID]
+		return e != nil && e.restart != nil
+	})
+	ts.holdAside(tab.Record.ID, errors.New("a holder that stopped answering"))
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Reload says a held-aside tab restarted")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Reload still waits on a tab held aside")
+	}
+	time.Sleep(1500 * time.Millisecond) // past the server's kill, before the holder's own 3 s
+	if !isRunning(program) {
+		t.Fatal("the kill timer still fired for a restart that was given up")
+	}
+}
+
+func TestClosingATabWaitingForItsTurnKeepsItClosed(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	oldHolderBin(t)
+	ts := newTabs(t)
+	tab, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	claudeArgs(t, dir, id)
+	os.Remove(filepath.Join(dir, "args", id))
+	program := tab.Term.ProgramPID()
+	// Another Claude started a moment ago: this one waits claudeGap for its turn.
+	ts.claudeMu.Lock()
+	ts.lastClaude = time.Now().Add(time.Second)
+	ts.claudeMu.Unlock()
+	done := make(chan error, 1)
+	go func() { _, err := ts.Reload(id); done <- err }()
+	eventually(t, 3*time.Second, "the old program to end", func() bool { return !isRunning(program) })
+	time.Sleep(300 * time.Millisecond) // the server has seen the exit and is waiting its turn
+	ts.Close(id)
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Reload says it restarted a tab A closed")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Reload never returned")
+	}
+	eventually(t, 5*time.Second, "the tab to go", func() bool { return ts.Get(id) == nil })
+	time.Sleep(500 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(dir, "args", id)); err == nil {
+		t.Fatal("claude was started again for a tab A closed")
+	}
+}
+
+func TestKillOnlyTouchesTheTabsOwnProgram(t *testing.T) {
+	if killableProgram(0, os.Getpid()) || killableProgram(1, os.Getpid()) {
+		t.Fatal("pid 0 or 1 is never killed")
+	}
+	leader := exec.Command("sleep", "30")
+	leader.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	follower := exec.Command("sleep", "30") // in this test's group, not its own
+	for _, c := range []*exec.Cmd{leader, follower} {
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	}
+	if !killableProgram(leader.Process.Pid, os.Getpid()) {
+		t.Fatal("a group leader whose parent is its holder is the tab's program")
+	}
+	if killableProgram(leader.Process.Pid, os.Getpid()+100000) {
+		t.Fatal("a process whose parent isn't the holder was taken as the program")
+	}
+	if killableProgram(follower.Process.Pid, os.Getpid()) {
+		t.Fatal("a process that doesn't lead its group was taken as the program")
 	}
 }

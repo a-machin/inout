@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -41,15 +42,42 @@ var reexecWait, reloadWait = 15 * time.Second, 15 * time.Second
 var restartKillAfter = 5 * time.Second
 
 // pendingRestart is a restart a reload began: the program has been hung up,
-// and watch starts rec once it exits. It is never taken back once the
-// hangup is sent, however long the program takes to exit or its turn to
-// start (Claude tabs start claudeGap apart). exited is closed when the
-// program has exited; done gets how the restart went.
+// and watch starts rec once it exits. It stays on the tab's entry until it
+// ends, however long the program takes to exit or its turn to start (Claude
+// tabs start claudeGap apart), so Close can still reach it. The fields other
+// than rec are under ts.mu, and end ends it.
 type pendingRestart struct {
-	rec    store.TabRecord
-	exited chan struct{}
-	done   chan error
-	closed bool // A closed the tab meanwhile; under ts.mu
+	rec     store.TabRecord
+	exited  chan struct{} // closed once the program exited or the restart ended: the kill is off
+	done    chan error    // how the restart went, sent once
+	taken   bool          // the program exited and watch is starting it again
+	closed  bool          // A closed the tab meanwhile: it isn't started again
+	stopped bool          // exited is closed
+	ended   bool          // done has had its answer
+}
+
+// stopKill closes exited, once: the program has gone (or the restart was
+// given up), so the kill timer must never fire. ts.mu must be held.
+func (p *pendingRestart) stopKill() {
+	if !p.stopped {
+		p.stopped = true
+		close(p.exited)
+	}
+}
+
+// endRestartLocked ends e's restart, if it has one, with err (nil: the tab is back) and takes it
+// off e. ts.mu must be held.
+func (e *entry) endRestartLocked(err error) {
+	p := e.restart
+	if p == nil {
+		return
+	}
+	p.stopKill()
+	if !p.ended {
+		p.ended = true
+		p.done <- err
+	}
+	e.restart = nil
 }
 
 // ReloadSplit is how a reload of every tab went: how many swapped, how
@@ -123,8 +151,15 @@ func (ts *Tabs) Reload(id string) (string, error) {
 // Claude from being news. A program still running restartKillAfter after
 // the hangup is killed, so the restart always happens.
 func (ts *Tabs) restart(e *entry, tm *term.Term, program int) (string, error) {
+	// The holder is the program's parent; the kill checks it still is.
+	holder := proc.Parent(program)
 	p := &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1)}
 	ts.mu.Lock()
+	id := e.tab.Record.ID
+	if ts.tabs[id] != e || e.tab.Term != tm || e.restart != nil {
+		ts.mu.Unlock()
+		return "", errors.New("the tab changed while it was being reloaded")
+	}
 	p.rec = restartRecord(cloneRecord(e.tab.Record))
 	e.restart, e.hungUp = p, true
 	ts.mu.Unlock()
@@ -135,9 +170,13 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int) (string, error) {
 		case <-p.exited:
 		case <-ts.finished:
 		case <-time.After(killAfter):
-			log.Printf("server: tab %s's program (pid %d) didn't exit after the hangup; killing it to restart it", e.tab.Record.ID, program)
-			// The program leads its own group (its holder started it in
-			// a new session), and it hasn't exited, so the pid is still its.
+			ts.mu.Lock()
+			gone := p.stopped
+			ts.mu.Unlock()
+			if gone || !killableProgram(program, holder) {
+				return
+			}
+			log.Printf("server: tab %s's program (pid %d) didn't exit after the hangup; killing it to restart it", id, program)
 			syscall.Kill(-program, syscall.SIGKILL)
 			syscall.Kill(program, syscall.SIGKILL)
 		}
@@ -185,26 +224,40 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 	return split
 }
 
+// killableProgram reports whether pid program is still the tab's program,
+// to be killed: not 0 or 1 (kill would take those as this process's group
+// or launchd), its parent still the tab's holder (so it hasn't been reaped
+// and the pid handed on), and still leading its own group (the holder
+// starts it as a session leader), so -program is its group alone.
+func killableProgram(program, holder int) bool {
+	if program <= 1 || holder <= 1 || proc.Parent(program) != holder {
+		return false
+	}
+	pgid, err := syscall.Getpgid(program)
+	return err == nil && pgid == program
+}
+
 // restartAfterExit starts tab id's program again when a reload ended it,
 // in the same tab, and returns its new Term. It reports false when the
 // exit wasn't a reload's, or the program couldn't be started again (the
 // tab then goes, as a tab whose program exited does).
 func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
+	errClosed := errors.New("the tab was closed while it was being restarted")
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	if e == nil || e.restart == nil {
+	if e == nil || e.restart == nil || e.restart.taken {
 		ts.mu.Unlock()
 		return nil, false
 	}
 	p := e.restart
-	e.restart = nil
-	closed := p.closed
-	ts.mu.Unlock()
-	close(p.exited)
-	if closed {
-		p.done <- errors.New("the tab was closed while it was being restarted")
+	p.taken = true
+	p.stopKill()
+	if p.closed {
+		e.endRestartLocked(errClosed)
+		ts.mu.Unlock()
 		return nil, false
 	}
+	ts.mu.Unlock()
 	rec := p.rec
 	// The old holder has written its exit file and is closing its socket.
 	socket := paths.HolderSocket(id)
@@ -214,21 +267,39 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	if rec.Kind == "claude" {
 		ts.waitClaudeTurn()
 	}
+	// A may have closed the tab while it waited (its turn can be many
+	// seconds away): then nothing is started.
+	ts.mu.Lock()
+	if p.closed || ts.tabs[id] != e || e.restart != p {
+		e.endRestartLocked(errClosed)
+		ts.mu.Unlock()
+		return nil, false
+	}
+	ts.mu.Unlock()
 	tm, err := ts.launch(rec)
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)
-		p.done <- fmt.Errorf("its program ended but couldn't be started again: %w", err)
+		ts.mu.Lock()
+		e.endRestartLocked(fmt.Errorf("its program ended but couldn't be started again: %w", err))
+		ts.mu.Unlock()
 		return nil, false
 	}
 	forgetPrompts(&rec)
-	if !ts.swapTerm(id, tm, rec, true) {
-		p.done <- errors.New("the tab closed while it was being restarted")
+	ts.mu.Lock()
+	closed := p.closed || ts.tabs[id] != e
+	ts.mu.Unlock()
+	if closed || !ts.swapTerm(id, tm, rec, true) {
+		// Closed while it started: end the new program too.
+		tm.Close()
+		ts.mu.Lock()
+		e.endRestartLocked(errClosed)
+		ts.mu.Unlock()
 		return nil, false
 	}
 	ts.mu.Lock()
 	e.hungUp = false // a program running again, whose exit is news as ever
+	e.endRestartLocked(nil)
 	ts.mu.Unlock()
-	p.done <- nil
 	return tm, true
 }
 

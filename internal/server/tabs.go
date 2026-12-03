@@ -856,10 +856,9 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	delete(ts.tabs, id)
-	if e != nil && e.restart != nil {
-		// A reload waits on this restart, which now won't happen.
-		e.restart.done <- errors.New("the tab went before its program could be started again")
-		e.restart = nil
+	if e != nil {
+		// A reload waits on any restart, which now won't happen.
+		e.endRestartLocked(errors.New("the tab went before its program could be started again"))
 	}
 	ts.mu.Unlock()
 	go ts.Close(id) // its float, if it has one; Close writes to the holder, so never on watch
@@ -886,6 +885,8 @@ func (ts *Tabs) holdAside(id string, why error) {
 	if e != nil {
 		delete(ts.tabs, id)
 		ts.heldAside[id] = e.tab.Record
+		// Its program runs on, out of reach: no restart, and no kill.
+		e.endRestartLocked(errors.New("its holder stopped answering, so it was put aside for the next start"))
 	}
 	ts.mu.Unlock()
 	if e != nil {
