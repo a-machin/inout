@@ -146,7 +146,6 @@ type Model struct {
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 
-	note    *note            // the line Claude flagged a tab with, shown for a moment
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
 
@@ -345,8 +344,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
-	case noteGoneMsg:
-		m.noteGone()
 	case toastGoneMsg:
 		m.toastGone()
 	case motionTickMsg:
@@ -462,7 +459,7 @@ func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
 	}
-	if m.toast != nil && m.toast.tab == id {
+	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote {
 		m.toast = nil // it was about here
 	}
 	m.focused = id

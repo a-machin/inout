@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -37,6 +38,7 @@ const (
 	toastFlagged  = "flagged"
 	toastDone     = "done"
 	toastPlugin   = "plugin"
+	toastNote     = "note" // the line Claude flagged the tab the window is on with
 )
 
 // toast is what happened on tab (needs you, flagged with line, done, or a
@@ -45,6 +47,16 @@ const (
 type toast struct {
 	tab, kind, line, plugin string
 	until                   time.Time
+}
+
+// noteFor is how long a note (a toast for the tab the window is on) shows.
+const noteFor = 6 * time.Second
+
+// noteArrived shows the line Claude flagged the focused tab with (inout
+// look) as a toast, replacing any showing, and takes it down after noteFor.
+func (m *Model) noteArrived(msg protocol.Message) tea.Cmd {
+	m.toast = &toast{tab: msg.Tab, kind: toastNote, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)}
+	return tea.Tick(noteFor, func(time.Time) tea.Msg { return toastGoneMsg{} })
 }
 
 // toastGoneMsg comes toastFor after a toast arrived, to take it down.
@@ -118,7 +130,12 @@ func (m *Model) shownToast() *toast {
 	if t == nil || !m.now().Before(t.until) {
 		return nil
 	}
-	if t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)) {
+	if t.kind == toastNote {
+		// A note is about its tab: it shows only while the window is on it.
+		if t.tab != m.focused || !m.isTab(t.tab) {
+			return nil
+		}
+	} else if t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)) {
 		return nil
 	}
 	if box, _, _ := m.toastBox(t); box == "" {
@@ -131,7 +148,7 @@ func (m *Model) shownToast() *toast {
 // waiting longest on A other than the one the window is on. With neither
 // it does nothing.
 func (m *Model) goToNeedsYou() {
-	if t := m.shownToast(); t != nil && t.tab != "" {
+	if t := m.shownToast(); t != nil && t.tab != "" && t.kind != toastNote {
 		m.toast = nil
 		m.focusAsInput(t.tab)
 		return
@@ -198,7 +215,7 @@ func waitingSince(t protocol.TabInfo) int64 {
 // tab is, then what kind of toast) and its message.
 func (m *Model) toastLook(t *toast) (kind, message string) {
 	switch t.kind {
-	case toastFlagged, toastNeedsYou:
+	case toastFlagged, toastNeedsYou, toastNote:
 		message = t.line
 		if message == "" {
 			message = "Waiting on you"

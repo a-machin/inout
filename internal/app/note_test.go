@@ -22,66 +22,48 @@ func noteHarness(t *testing.T) (*harness, *time.Time) {
 
 const noteText = "The deploy needs your OK before it touches the staging database, and the migration it runs can't be undone without a restore"
 
-// noteRows are the rows of the view from the note's title down, cut to the box.
-func noteRows(t *testing.T, h *harness) (x, y int, rows []string) {
+// noteToast is the note's toast as drawn: its rows and where its top left is.
+func noteToast(t *testing.T, h *harness) (x, y int, rows []string) {
 	t.Helper()
-	x, y = at(t, h, " Claude found ")
-	x-- // the corner before the title
-	lines := strings.Split(h.plain(), "\n")
-	for _, l := range lines[y:] {
-		box := ansi.Cut(l, x, x+70)
-		rows = append(rows, box)
-		if strings.HasPrefix(box, "╰") {
-			break
-		}
-	}
-	return x, y, rows
+	return toastRows(t, h)
 }
 
-func TestNoteShowsAtTheTopRight(t *testing.T) {
+func TestNoteShowsAsATopCentreToast(t *testing.T) {
 	h, _ := noteHarness(t)
 	before := screenOfView(h)
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: noteText})
 
-	x, y, rows := noteRows(t, h)
+	x, y, rows := noteToast(t, h)
 	ox, oy := h.m.tabOrigin()
 	tabW, _ := h.m.tabArea()
-	// The box's top edge ends at its corner; the frame's border follows.
-	corner := strings.Index(rows[0], "╮")
-	if corner < 0 {
-		t.Fatalf("no top right corner in %q", rows[0])
+	box, _, _ := h.m.toastBox(h.m.toast)
+	width := ansi.StringWidth(strings.Split(box, "\n")[0])
+	if y != oy || x != ox+(tabW-width)/2 {
+		t.Fatalf("the note is at %d,%d, %d wide: want the top centre of the tab area (%d,%d wide %d)", x, y, width, ox, oy, tabW)
 	}
-	width := ansi.StringWidth(rows[0][:corner]) + 1
-	if y != oy || x+width != ox+tabW {
-		t.Fatalf("the note is at %d,%d, %d wide: want its top right at the tab area's (%d,%d)", x, y, width, ox+tabW, oy)
+	if width > toastWidth {
+		t.Fatalf("the note is %d wide", width)
 	}
-	if width > 70 {
-		t.Fatalf("the note is %d wide, more than 70", width)
+	if rows[0] != edgeGlyph+"stage 1 plan  needs you" {
+		t.Fatalf("first row %q", rows[0])
 	}
-	// Wrapped on words: every word of the line is there whole.
-	var text []string
-	for _, r := range rows[1 : len(rows)-1] {
-		r = ansi.Cut(r, 0, width)
-		text = append(text, strings.TrimSpace(strings.Trim(r, "│")))
+	// The look text is cut to fit, on one row.
+	if len(rows) != 2 || !strings.HasPrefix(rows[1], edgeGlyph+"The deploy needs your OK") || !strings.HasSuffix(rows[1], "…") {
+		t.Fatalf("rows %q", rows)
 	}
-	if got := strings.Join(text, " "); got != noteText || len(text) < 2 {
-		t.Fatalf("the note says %q over %d rows, want %q wrapped", got, len(text), noteText)
+	if strings.Contains(h.plain(), "Claude found") {
+		t.Fatal("the old title is still there")
 	}
-
 	th := theme.Default()
 	buf := screenOfView(h)
-	wantCell(t, buf, "the note's border", x, y, th.Look, nil)
-	tx, ty := at(t, h, "Claude found")
-	wantCell(t, buf, "the note's title", tx, ty, th.Look, nil)
-	bx, by := at(t, h, "The deploy")
-	wantCell(t, buf, "the note's text", bx, by, th.LookText, th.LookBackground)
-	wantCell(t, buf, "the space before it", bx-1, by, nil, th.LookBackground)
-
+	wantCell(t, buf, "the edge", x, y, th.Accent, th.Raised)
+	wantCell(t, buf, "the title", x+1, y, th.Accent, th.Raised)
+	wantCell(t, buf, "the text", x+1, y+1, th.Text, th.Raised)
 	// Nothing is dimmed: the bar and the tab keep their colours.
 	for _, c := range []struct {
 		what string
 		x, y int
-	}{{"the bar", 3, 1}, {"the tab's first row", ox, oy}, {"the green mark", ox, oy + 4}, {"the tab under the note's row", ox + 2, oy + len(rows) + 1}} {
+	}{{"the bar", 3, 1}, {"the tab's first row", ox, oy + 3}, {"the tab under the toast", ox + 2, oy + 4}} {
 		was := before.CellAt(c.x, c.y)
 		wantCell(t, buf, c.what, c.x, c.y, was.Style.Fg, was.Style.Bg)
 	}
@@ -95,8 +77,8 @@ func TestNoteGoesAfterSixSeconds(t *testing.T) {
 		t.Fatal("the note went before 6 s")
 	}
 	*now = now.Add(100 * time.Millisecond)
-	h.update(noteGoneMsg{})
-	if strings.Contains(h.plain(), "Claude found") || strings.Contains(h.plain(), "Which region?") {
+	h.update(toastGoneMsg{})
+	if strings.Contains(h.plain(), "Which region?") {
 		t.Fatalf("the note is still there after 6 s:\n%s", h.plain())
 	}
 }
@@ -114,15 +96,20 @@ func TestNoteOnlyOverItsTab(t *testing.T) {
 	}
 }
 
-// A newer note replaces the last, and has its own 6 s.
+// A newer note replaces the last, and has its own 6 s; a toast replaces a
+// note too.
 func TestNoteNewerReplaces(t *testing.T) {
 	h, now := noteHarness(t)
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: "First"})
 	*now = now.Add(4 * time.Second)
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: "Second"})
 	*now = now.Add(4 * time.Second)
-	h.update(noteGoneMsg{})
+	h.update(toastGoneMsg{})
 	if p := h.plain(); strings.Contains(p, "First") || !strings.Contains(p, "Second") {
 		t.Fatalf("after a second note:\n%s", p)
+	}
+	h.server(protocol.Message{Type: protocol.TypeToast, Name: "Tally", Text: "A toast"})
+	if p := h.plain(); strings.Contains(p, "Second") || !strings.Contains(p, "A toast") {
+		t.Fatalf("after a toast:\n%s", p)
 	}
 }
