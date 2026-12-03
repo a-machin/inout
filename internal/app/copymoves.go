@@ -129,20 +129,26 @@ func (m *Model) paragraphAround(row int) (top, bottom int) {
 	return top, bottom
 }
 
-// cells is a row's text one display column per entry: a wide character
-// takes its column and leaves "" in the next; a combining mark joins the
-// character before it.
+// cells is a row's text one display column per entry, split into grapheme
+// clusters the way the emulator splits them: a wide cluster (an emoji with
+// its joiners, selectors and skin tone, a flag, a CJK character) takes its
+// column and leaves "" in the next; a zero-width cluster joins the entry
+// before it.
 func cells(text string) []string {
 	var out []string
-	for _, r := range text {
-		s := string(r)
-		switch w := ansi.StringWidth(s); {
+	for rest := text; rest != ""; {
+		cluster, w := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
+		if cluster == "" {
+			break
+		}
+		rest = rest[len(cluster):]
+		switch {
 		case w == 0 && len(out) > 0:
-			out[len(out)-1] += s
+			out[len(out)-1] += cluster
 		case w == 2:
-			out = append(out, s, "")
+			out = append(out, cluster, "")
 		default:
-			out = append(out, s)
+			out = append(out, cluster)
 		}
 	}
 	return out

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/vt"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -395,6 +396,36 @@ func TestWideCharacterSelections(t *testing.T) {
 			t.Errorf("%q %v copied %q, want %q", c.row, c.keys, h.copied, c.want)
 		}
 	}
+}
+
+// TestCellsMatchEmulator checks cells puts each character in the column
+// the emulator gave it, so copy mode's cursor lines up with the screen.
+func TestCellsMatchEmulator(t *testing.T) {
+	for _, s := range []string{"👍🏽x", "❤️x", "👨‍👩‍👧x", "éx", "中x", "🇬🇧x"} {
+		e := vt.NewEmulator(20, 1)
+		if _, err := e.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+		want := -1
+		for x := range 20 {
+			if c := e.CellAt(x, 0); c != nil && c.Content == "x" {
+				want = x
+				break
+			}
+		}
+		if want < 0 {
+			t.Fatalf("%q: the emulator has no x", s)
+		}
+		if got := slices.Index(cells(s), "x"); got != want {
+			t.Errorf("%q: cells puts x in column %d, the emulator in %d", s, got, want)
+		}
+	}
+}
+
+func TestCopyWordAfterZWJEmoji(t *testing.T) {
+	h := copyHarness(t, testSettings(t), screenRows("👨‍👩‍👧 word"), protocol.Cursor{})
+	h.copyKeys("w", "y", "i", "w")
+	h.wantCopied("word")
 }
 
 func TestSearchFindsAMatchOnTheCursorsRow(t *testing.T) {
