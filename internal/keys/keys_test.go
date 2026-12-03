@@ -46,7 +46,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
 		}
 	}
-	for _, k := range []string{"g", "0", "q", "ctrl+j"} {
+	for _, k := range []string{"G", "0", "q", "ctrl+j"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
@@ -154,7 +154,7 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[0]), []string{"t", "n", "p", "1-9", "<", ">", "x", "r"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Tabs %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[1]), []string{"c"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[1]), []string{"c", "g"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
 	if got, want := keysOf(groups[2]), []string{"[", "b", ": /", `\`, "R", "z", "d", "Q", "?", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
@@ -208,5 +208,45 @@ func TestFloatKeys(t *testing.T) {
 	}
 	if Float.Label() != "Floating terminal" {
 		t.Fatalf("label %q", Float.Label())
+	}
+}
+
+func TestGoToNeedsYouKeys(t *testing.T) {
+	km := Resolve(defaults(t))
+	if a, ok := km.Direct("ctrl+shift+g"); !ok || a != GoToNeedsYou {
+		t.Fatalf("ctrl+shift+g does %q, %v", a, ok)
+	}
+	if a, ok := km.AfterPrefix("g"); !ok || a != GoToNeedsYou {
+		t.Fatalf("prefix g does %q, %v", a, ok)
+	}
+	if GoToNeedsYou.Label() != "Go to what needs me" {
+		t.Fatalf("label %q", GoToNeedsYou.Label())
+	}
+	if got := km.KeyFor(GoToNeedsYou); got != "ctrl+shift+g" {
+		t.Fatalf("KeyFor %q", got)
+	}
+	// The strip shows it beside the waiting count, not in its groups.
+	for _, g := range km.HintGroups() {
+		for _, h := range g.Hints {
+			if h.Key == "ctrl+shift+g" {
+				t.Fatalf("the strip's groups show it: %+v", g)
+			}
+		}
+	}
+
+	s := defaults(t)
+	s.Keys = map[string]string{"go-to-needs-you": "ctrl+g"}
+	km = Resolve(s)
+	if a, ok := km.Direct("ctrl+g"); !ok || a != GoToNeedsYou {
+		t.Fatalf("rebound: ctrl+g does %q, %v", a, ok)
+	}
+	if _, ok := km.Direct("ctrl+shift+g"); ok {
+		t.Fatal("the old key still acts after rebinding")
+	}
+	if got := km.KeyFor(GoToNeedsYou); got != "ctrl+g" {
+		t.Fatalf("KeyFor after rebinding %q", got)
+	}
+	if a, _ := km.AfterPrefix("g"); a != GoToNeedsYou {
+		t.Fatal("rebinding the direct key moved prefix g")
 	}
 }

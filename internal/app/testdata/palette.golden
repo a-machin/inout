@@ -13,13 +13,13 @@
 │                          │││ ACTIONS                                                                                ││
 │                          │││ New tab                                                                         ctrl+t ││
 │                          │││ New Claude tab                                                                ctrl+b c ││
+│                          │││ Go to what needs me                                                       ctrl+shift+g ││
 │                          │││ Next tab                                                                  ctrl+shift+n ││
 │                          │││ Previous tab                                                              ctrl+shift+p ││
 │                          │││ Move tab up                                                               ctrl+shift+k ││
 │                          │││ Move tab down                                                             ctrl+shift+j ││
 │                          │││ Close tab                                                                     ctrl+b x ││
 │                          │││ Rename tab                                                                    ctrl+b r ││
-│                          │││ Copy mode                                                                       ctrl+x ││
 │                          ││╰────────────────────────────────────────────────────────────────────────────────────────╯│
 │                          ││                                                                                          │
 │                          ││                                                                                          │

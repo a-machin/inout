@@ -97,7 +97,11 @@ func runApp() error {
 		return fmt.Errorf("couldn't reach the InOut server: %w", err)
 	}
 	home, _ := os.UserHomeDir()
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice})
+	needsYou := ""
+	if c, ok := conn.(*client.Conn); ok {
+		needsYou = c.NeedsYou()
+	}
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou})
 	_, err = tea.NewProgram(m).Run()
 	return err
 }

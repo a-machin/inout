@@ -11,20 +11,20 @@
 │                          ││                                                                                          │
 │                          ││                                                                                          │
 │                          ││                                                                                          │
-╭─────────────────────────────────────────────────────────────────────────────╮                                        │
-│ ctrl+b                                                           esc closes │                                        │
-│                                                                             │                                        │
-│ TABS                 CLAUDE              VIEW                               │                                        │
-│ t    New tab         c  New Claude tab   [           Copy mode              │                                        │
-│ n    Next tab                            b           Tab bar                │                                        │
-│ p    Previous tab                        : /         Command palette        │                                        │
-│ 1-9  Go to tab 1-9                       \           Floating terminal      │                                        │
-│ <    Move tab up                         R           Rail mode              │                                        │
-│ >    Move tab down                       z           Zoom                   │                                        │
-│ x    Close tab                           d           Detach                 │                                        │
-│ r    Rename tab                          Q           Quit InOut             │                                        │
-│                                          ?           Help                   │                                        │
-│                                          ctrl+b      Send ctrl+b to the tab │                                        │
-│                                          direct key  Send it to the tab     │                                        │
-╰─────────────────────────────────────────────────────────────────────────────╯────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────╮                                   │
+│ ctrl+b                                                                esc closes │                                   │
+│                                                                                  │                                   │
+│ TABS                 CLAUDE                   VIEW                               │                                   │
+│ t    New tab         c  New Claude tab        [           Copy mode              │                                   │
+│ n    Next tab        g  Go to what needs me   b           Tab bar                │                                   │
+│ p    Previous tab                             : /         Command palette        │                                   │
+│ 1-9  Go to tab 1-9                            \           Floating terminal      │                                   │
+│ <    Move tab up                              R           Rail mode              │                                   │
+│ >    Move tab down                            z           Zoom                   │                                   │
+│ x    Close tab                                d           Detach                 │                                   │
+│ r    Rename tab                               Q           Quit InOut             │                                   │
+│                                               ?           Help                   │                                   │
+│                                               ctrl+b      Send ctrl+b to the tab │                                   │
+│                                               direct key  Send it to the tab     │                                   │
+╰──────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────────╯
  ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab b…

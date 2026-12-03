@@ -167,7 +167,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			continue // the tab changed meanwhile: ask again
 		}
 		now := time.Now()
-		changed := applyHook(&en.tab.Record, pid, e, now)
+		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		after := cloneRecord(en.tab.Record)
 		watch := en.tab.Record.Claude != nil
 		read, reading := contextRead{}, false
 		if c := en.tab.Record.Claude; c != nil && c.Transcript != "" && !en.readingContext &&
@@ -182,6 +183,14 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		if changed {
 			ts.events.push(Event{EventChanged, tabID})
 			ts.markDirty()
+		}
+		switch {
+		case effect.Became == claude.NeedsYou:
+			ts.tell(tabID, newsNeedsYou, after)
+		case effect.Became == claude.Done:
+			ts.tell(tabID, newsDone, after)
+		case effect.Ended && !effect.EndedByUser:
+			ts.tell(tabID, newsStopped, after)
 		}
 		if watch {
 			ts.checkClaudes()
@@ -225,8 +234,8 @@ func (ts *Tabs) readContext(r contextRead, en *entry) {
 }
 
 // applyHook puts the event from the Claude with pid into r, reporting
-// whether r changed.
-func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) bool {
+// whether r changed and what the event did.
+func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool, claude.Effect) {
 	before := cloneRecord(*r)
 	var s claude.Session
 	adopting := r.Claude == nil || r.Claude.PID != pid
@@ -241,7 +250,7 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) bool 
 	s.PID = pid
 	if effect.Ended {
 		endClaude(r, s.ID, effect.EndedByUser)
-		return !reflect.DeepEqual(before, *r)
+		return !reflect.DeepEqual(before, *r), effect
 	}
 	r.Claude = &s
 	r.Kind = "claude"
@@ -256,7 +265,7 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) bool 
 			r.Cwd = cwd
 		}
 	}
-	return !reflect.DeepEqual(before, *r)
+	return !reflect.DeepEqual(before, *r), effect
 }
 
 // endClaude makes r a shell tab again after its Claude (session id) ended:
@@ -346,13 +355,19 @@ func (ts *Tabs) checkClaudesOnce() bool {
 		if c.o.startedIn(c.pid) {
 			continue
 		}
+		var after store.TabRecord
+		ended := false
 		ts.update(c.id, func(r *store.TabRecord) bool {
 			if r.Claude == nil || r.Claude.PID != c.pid {
 				return false // a hook moved it on meanwhile
 			}
 			endClaude(r, r.Claude.ID, false)
+			after, ended = cloneRecord(*r), true
 			return true
 		})
+		if ended {
+			ts.tell(c.id, newsStopped, after)
+		}
 	}
 	return true
 }

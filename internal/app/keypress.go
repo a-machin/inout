@@ -180,6 +180,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.toggleFloat()
 	case keys.Help:
 		m.openHelp()
+	case keys.GoToNeedsYou:
+		m.goToNeedsYou()
 	}
 	return nil
 }

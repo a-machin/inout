@@ -32,6 +32,9 @@ const (
 	Detach         Action = "detach"
 	QuitAll        Action = "quit-all"
 	Help           Action = "help"
+	// GoToNeedsYou goes to the tab a toast is about while one shows, else
+	// to the tab waiting longest on A.
+	GoToNeedsYou Action = "go-to-needs-you"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -72,6 +75,7 @@ var labels = map[Action]string{
 	Detach:         "Detach",
 	QuitAll:        "Quit InOut",
 	Help:           "Help",
+	GoToNeedsYou:   "Go to what needs me",
 	SendToTab:      "Send the key to the tab",
 }
 
@@ -88,7 +92,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, GoToNeedsYou, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -112,7 +116,12 @@ var defaultDirect = []struct {
 	{Palette, []string{"ctrl+alt+p"}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
+	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
 }
+
+// notInStrip are the actions whose direct key the strip's groups leave
+// out: go to what needs me shows beside the waiting count instead.
+var notInStrip = map[Action]bool{GoToNeedsYou: true}
 
 // groupOf is the strip group each action's direct key shows in. An action
 // that isn't here shows after the groups, with no title.
@@ -153,6 +162,7 @@ var afterPrefix = []struct {
 	}},
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},
+		{"g", []string{"g"}, GoToNeedsYou},
 	}},
 	{"View", []prefixItem{
 		{"[", []string{"["}, CopyMode},
@@ -312,7 +322,7 @@ func (km Keymap) HintGroups() []HintGroup {
 	keyOf := map[Action]string{}
 	var acts []Action
 	for _, d := range km.order {
-		if len(d.keys) > 0 && km.direct[d.keys[0]] == d.action {
+		if len(d.keys) > 0 && km.direct[d.keys[0]] == d.action && !notInStrip[d.action] {
 			keyOf[d.action] = d.keys[0]
 			acts = append(acts, d.action)
 		}

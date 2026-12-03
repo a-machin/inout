@@ -6,6 +6,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/keys"
 )
 
 // strip is the bottom row: what the app is waiting for, or the short hint
@@ -104,7 +106,11 @@ func (m *Model) strip() string {
 		s = text.Render(m.notice) + "  " + s
 	}
 	if n := m.waiting(); n > 0 {
-		s = lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● "+strconv.Itoa(n)+" waiting") + "  " + s
+		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
+		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" {
+			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("go there")
+		}
+		s = count + "  " + s
 	}
 	return s
 }

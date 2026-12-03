@@ -35,6 +35,9 @@ type Options struct {
 	Notice string
 	// Clipboard writes copied text to the clipboard; pbcopy when nil.
 	Clipboard func(string) error
+	// NeedsYou is the tab waiting longest on A when the window connected
+	// (from the server's welcome): the window opens on it.
+	NeedsYou string
 }
 
 // reconnectFor is how long the app keeps trying to reach a server that went away.
@@ -129,6 +132,10 @@ type Model struct {
 	offer     *offerPopup        // the offer pop-up, while it shows
 	offerDone map[string]bool    // offers picked here or in another window
 	found     *foundList         // the found list, while it shows
+
+	openOn   string // the tab to open on when the first tabs come, if it's there
+	toast    *toast // what happened on another tab, shown for a moment
+	toastNew bool   // a toast came with the last message, and needs its timer
 }
 
 type confirmation struct {
@@ -159,7 +166,7 @@ func New(srv Server, o Options) *Model {
 		set: o.Settings, keymap: keys.Resolve(o.Settings), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
-		now: time.Now, offerDone: map[string]bool{},
+		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 	}
 }
 
@@ -232,13 +239,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.fromServer(msg.msg)
+		cmds := []tea.Cmd{m.listen()}
 		if msg.msg.Type == protocol.TypeNote {
-			return tea.Batch(m.listen(), m.noteArrived(msg.msg))
+			cmds = append(cmds, m.noteArrived(msg.msg))
 		}
-		if tick := m.startTick(); tick != nil {
-			return tea.Batch(m.listen(), tick)
+		if m.toastNew {
+			m.toastNew = false
+			cmds = append(cmds, tea.Tick(toastFor, func(time.Time) tea.Msg { return toastGoneMsg{} }))
 		}
-		return m.listen()
+		cmds = append(cmds, m.startTick())
+		return tea.Batch(cmds...)
 	case serverGoneMsg:
 		if msg.gen != m.gen {
 			return nil
@@ -262,6 +272,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.link = linkUnreachable
 	case noteGoneMsg:
 		m.noteGone()
+	case toastGoneMsg:
+		m.toastGone()
 	case workingTickMsg:
 		m.ticking = false
 		return m.startTick()
@@ -354,6 +366,9 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
+	}
+	if m.toast != nil && m.toast.tab == id {
+		m.toast = nil // it was about here
 	}
 	m.focused = id
 	m.leaveCopy()

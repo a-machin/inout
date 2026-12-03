@@ -26,10 +26,17 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{},
+		ContextWindows: map[string]int{}, Notify: true,
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
+	}
+}
+
+func TestLoadNotifyOff(t *testing.T) {
+	s, err := Load(write(t, `{"notify": false}`))
+	if err != nil || s.Notify {
+		t.Fatalf("%+v %v", s, err)
 	}
 }
 

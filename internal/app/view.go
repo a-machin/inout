@@ -54,6 +54,13 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
 		}
 	}
+	if t := m.shownToast(); t != nil {
+		// Over the tab, under the note if it shows; nothing is dimmed, and
+		// keys still go to the tab.
+		if box, x, y := m.toastBox(t); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+		}
+	}
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
 		// updating underneath); the strip below stays as it is.

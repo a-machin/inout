@@ -31,6 +31,9 @@ type Settings struct {
 	// context figure of a live Claude row. A model not listed gets 200k, or 1M
 	// for a 1M-context model.
 	ContextWindows map[string]int `json:"contextWindows"`
+	// Notify is whether a Claude that needs A, finishes or stops on its own
+	// shows a macOS notification, when no window is on its tab.
+	Notify bool `json:"notify"`
 }
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
@@ -55,6 +58,7 @@ func defaults() Settings {
 		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
 		LineNumbers: "copy",
 		TabIcons:    "emoji",
+		Notify:      true,
 
 		ContextWindows: map[string]int{},
 	}

@@ -122,8 +122,10 @@ type Tabs struct {
 	claudeMu   sync.Mutex
 	lastClaude time.Time
 
-	checkingClaudes bool          // the check that each tab's Claude still runs is going; under mu
-	finished        chan struct{} // closed once DetachAll or CloseAll begins
+	checkingClaudes bool // the check that each tab's Claude still runs is going; under mu
+	// news is told what each tab's Claude did that A hears about; under mu.
+	news     func(id string, news claudeNews, rec store.TabRecord)
+	finished chan struct{} // closed once DetachAll or CloseAll begins
 }
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.

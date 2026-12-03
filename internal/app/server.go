@@ -85,6 +85,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeInfo:
+		m.notice = msg.Text
 	case protocol.TypeError:
 		log.Printf("app: the server says: %s", msg.Text)
 		m.historyFailed(msg.ID)
@@ -105,6 +107,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 func (m *Model) applyTabs(list []protocol.TabInfo) {
 	old, shownFloat := m.tabs, m.shownFloat()
 	oldGens := gens(m.tabs, m.floats)
+	oldAll := append(slices.Clone(m.tabs), m.floats...)
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(a, b protocol.TabInfo) int { return a.Order - b.Order })
 	m.tabs, m.floats = nil, nil
@@ -140,14 +143,19 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 	if m.mode == modeRename && !has(m.tabs, m.renaming) {
 		m.mode, m.input = m.back, nil
 	}
+	openOn := m.openOn
+	m.openOn = "" // only the first tabs after the window connected
 	switch {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
+	case openOn != "" && has(m.tabs, openOn):
+		m.setFocus(openOn)
 	case m.focused != "" && has(m.tabs, m.focused):
 	default:
 		m.setFocus(m.neighbour(old))
 	}
+	m.toastChanges(oldAll)
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()

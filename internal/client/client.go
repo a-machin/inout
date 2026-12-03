@@ -29,12 +29,17 @@ const (
 
 // Conn is a connection to the server after hello and welcome.
 type Conn struct {
-	nc    net.Conn
-	enc   *protocol.Encoder
-	dec   *protocol.Decoder
-	build string // the server's build, from welcome
-	msgs  chan protocol.Message
+	nc       net.Conn
+	enc      *protocol.Encoder
+	dec      *protocol.Decoder
+	build    string // the server's build, from welcome
+	needsYou string // the tab waiting longest on A, from welcome
+	msgs     chan protocol.Message
 }
+
+// NeedsYou is the tab that was waiting longest on A when the connection was
+// made, from the server's welcome, or "".
+func (c *Conn) NeedsYou() string { return c.needsYou }
 
 // Send sends a message to the server.
 func (c *Conn) Send(m protocol.Message) error { return c.enc.Send(m) }
@@ -195,7 +200,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 		}
 		switch m.Type {
 		case protocol.TypeWelcome:
-			c.build = m.Build
+			c.build, c.needsYou = m.Build, m.NeedsYou
 			return nil
 		case protocol.TypeError:
 			return fmt.Errorf("the server refused hello: %s", m.Text)

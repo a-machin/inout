@@ -53,7 +53,10 @@ const (
 	TypeTabs    = "tabs"
 	TypeScreen  = "screen"
 	TypeError   = "error"
-	TypeReply   = "reply" // the answer to a call
+	// TypeInfo is something the window should say in its strip that isn't
+	// an error: Tab and Text.
+	TypeInfo  = "info"
+	TypeReply = "reply" // the answer to a call
 	// TypeNote is a line Claude flagged its tab with (inout look), for a
 	// window on the tab to show for a moment: Tab and Text.
 	TypeNote = "note"
@@ -75,6 +78,9 @@ type Message struct {
 	// Build, in welcome, is the server's build (its version string), so an
 	// app can tell when it is talking to a server from an older build.
 	Build string `json:"build,omitempty"`
+	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
+	// needs A, or flagged it), for a window to open on; "" when none is.
+	NeedsYou string `json:"needsYou,omitempty"`
 
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`

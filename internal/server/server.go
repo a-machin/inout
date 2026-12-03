@@ -166,6 +166,9 @@ type Server struct {
 	inputs  map[string]*tabInput // each tab's input goroutine
 	byUse   []*client            // the windows, the one that last sent input (or said hello) last
 
+	// notify shows A a notification; macNotify unless a test says otherwise.
+	notify func(title, text string)
+
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
 	calls map[string]callHandler
@@ -202,7 +205,9 @@ func newServer(tabs *Tabs) *Server {
 		clients:  map[*client]bool{},
 		inputs:   map[string]*tabInput{},
 		calls:    map[string]callHandler{},
+		notify:   macNotify,
 	}
+	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	s.registerClaudeCalls()
 	s.registerTabCalls()
 	s.registerNotesCalls()

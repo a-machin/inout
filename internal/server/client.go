@@ -130,7 +130,8 @@ func (c *client) handle(m protocol.Message) bool {
 				Text: fmt.Sprintf("this server speaks protocol version %d, not %d", protocol.Version, m.Version)})
 			return false
 		}
-		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build})
+		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
+			NeedsYou: c.srv.tabs.needsYou()})
 		c.mu.Lock()
 		c.greeted = true
 		c.mu.Unlock()
@@ -148,7 +149,7 @@ func (c *client) handle(m protocol.Message) bool {
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
 			if isCtrlZ(k) {
-				c.srv.carryOn(id, func(text string) { c.send(protocol.Message{Type: protocol.TypeError, Tab: id, Text: text}) })
+				c.srv.carryOn(id, func(text string) { c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: text}) })
 			}
 		}
 	case protocol.TypePaste:

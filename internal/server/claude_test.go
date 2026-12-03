@@ -389,7 +389,7 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 	c.show(id, 80, 24, id)
 	c.waitScreen(id, "the program ready", func(rows []string) bool { return hasRow(rows, "ready") })
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
-	m := c.next("the notice", isType(protocol.TypeError))
+	m := c.next("the notice", isType(protocol.TypeInfo))
 	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
 		t.Fatalf("notice %q", m.Text)
 	}

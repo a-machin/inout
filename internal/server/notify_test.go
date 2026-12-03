@@ -1,0 +1,226 @@
+package server
+
+import (
+	"os"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+func init() {
+	// No test ever shows a real notification.
+	macNotify = func(title, text string) {}
+}
+
+// notified is a fake notify that keeps what it was asked to show.
+type notified struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func (n *notified) notify(title, text string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.got = append(n.got, title+": "+text)
+}
+
+func (n *notified) take() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := n.got
+	n.got = nil
+	return out
+}
+
+// notifyServer is a server with settings notify set as given, notify
+// faked, and two tabs running sleep: the first named "deploy".
+func notifyServer(t *testing.T, notify bool) (*Server, *Tabs, *notified, string, string) {
+	t.Helper()
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, Notify: notify})
+	t.Cleanup(ts.CloseAll)
+	srv := newServer(ts)
+	n := &notified{}
+	srv.notify = n.notify
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	var ids []string
+	for range 2 {
+		tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, tab.Record.ID)
+	}
+	ts.Rename(ids[0], "deploy")
+	return srv, ts, n, ids[0], ids[1]
+}
+
+// who is how a notification names tab id: its emoji, if it has one, and name.
+func who(ts *Tabs, id string) string {
+	r := ts.Get(id).Record
+	if r.Emoji != "" {
+		return r.Emoji + " " + r.Name
+	}
+	return r.Name
+}
+
+func pidOf(ts *Tabs, id string) int { return ts.Get(id).Term.ProgramPID() }
+
+// A Claude needing you, finishing or stopping on its own each notify once,
+// with no window open.
+func TestNotifyOnNeedsYouDoneAndStopped(t *testing.T) {
+	_, ts, n, id, _ := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	name := who(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "ship it"})
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("starting and working notified %q", got)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", NotificationType: "permission_prompt",
+		Message: "Claude needs your\npermission to use Bash"})
+	if got, want := n.take(), []string{"InOut: " + name + " needs you: Claude needs your permission to use Bash"}; !slices.Equal(got, want) {
+		t.Fatalf("needs you notified %q, want %q", got, want)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1"})
+	if got, want := n.take(), []string{"InOut: " + name + " needs you: Claude is waiting"}; !slices.Equal(got, want) {
+		t.Fatalf("an ask with no message notified %q, want %q", got, want)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got, want := n.take(), []string{"InOut: " + name + " has finished"}; !slices.Equal(got, want) {
+		t.Fatalf("done notified %q, want %q", got, want)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "other"})
+	if got, want := n.take(), []string{"InOut: " + name + ": Claude stopped unexpectedly"}; !slices.Equal(got, want) {
+		t.Fatalf("stopping notified %q, want %q", got, want)
+	}
+
+	// Ended by A: nothing.
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s2", Reason: "prompt_input_exit"})
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("ending Claude notified %q", got)
+	}
+}
+
+// A Claude whose process has gone without a SessionEnd stopped unexpectedly.
+func TestNotifyWhenClaudeIsFoundGone(t *testing.T) {
+	_, ts, n, id, _ := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	// As though the tab's program had become another one.
+	ts.update(id, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.PID = pid + 1_000_000
+		r.Claude = &c
+		return true
+	})
+	ts.checkClaudesOnce()
+	if got, want := n.take(), []string{"InOut: " + who(ts, id) + ": Claude stopped unexpectedly"}; !slices.Equal(got, want) {
+		t.Fatalf("notified %q, want %q", got, want)
+	}
+}
+
+// Nothing is sent while a window is on the tab, or on its float.
+func TestNotifyNotWhileAWindowIsOnTheTab(t *testing.T) {
+	srv, ts, n, id, other := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("the screen", isType(protocol.TypeScreen))
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("notified %q with a window on the tab", got)
+	}
+
+	f, err := ts.NewFloat(id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.show(f.Record.ID, 80, 24, id, f.Record.ID)
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("notified %q with a window on the tab's float", got)
+	}
+
+	// On another tab, it is sent.
+	c.show(other, 80, 24, other)
+	eventually(t, 5*time.Second, "the window to move", func() bool { return len(srv.windowsOn(id)) == 0 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("notified %q with the window on another tab, want one", got)
+	}
+}
+
+// With notify off, nothing is sent.
+func TestNotifyOff(t *testing.T) {
+	_, ts, n, id, _ := notifyServer(t, false)
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("notified %q with notify off", got)
+	}
+}
+
+// The notification goes to osascript as AppleScript strings.
+func TestNotifyScriptEscapes(t *testing.T) {
+	got := notifyScript("InOut", `🐳 "ship" \ it`)
+	want := `display notification "🐳 \"ship\" \\ it" with title "InOut"`
+	if got != want {
+		t.Fatalf("script %s\nwant   %s", got, want)
+	}
+}
+
+// welcome names the tab waiting longest on A: needing it or flagged.
+func TestNeedsYouInWelcome(t *testing.T) {
+	srv, ts, _, first, second := notifyServer(t, true)
+	c := pipeClient(t, srv)
+	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	if m := c.next("welcome", isType(protocol.TypeWelcome)); m.NeedsYou != "" {
+		t.Fatalf("welcome with nothing waiting names %q", m.NeedsYou)
+	}
+
+	// The second tab asks first; the first is flagged later.
+	p2 := pidOf(ts, second)
+	mustTake(t, ts, second, p2, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: os.TempDir()})
+	mustTake(t, ts, second, p2, claude.Event{Name: "Notification", SessionID: "s2", Message: "Approve?"})
+	time.Sleep(10 * time.Millisecond)
+	p1 := pidOf(ts, first)
+	mustTake(t, ts, first, p1, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, first, p1, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"})
+	ts.flagLook(first, "Read this")
+	if got := ts.waitingOrder(); !slices.Equal(got, []string{second, first}) {
+		t.Fatalf("waiting order %v, want %v", got, []string{second, first})
+	}
+	c2 := pipeClient(t, srv)
+	c2.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	if m := c2.next("welcome", isType(protocol.TypeWelcome)); m.NeedsYou != second {
+		t.Fatalf("welcome names %q, want the tab that asked first %q", m.NeedsYou, second)
+	}
+
+	// A float's Claude stands for its tab.
+	ts.update(second, func(r *store.TabRecord) bool { r.Claude = nil; return true })
+	f, err := ts.NewFloat(second, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf := pidOf(ts, f.Record.ID)
+	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "SessionStart", SessionID: "s3", Cwd: os.TempDir()})
+	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "Notification", SessionID: "s3", Message: "Which?"})
+	if got := ts.waitingOrder(); !slices.Equal(got, []string{first, second}) {
+		t.Fatalf("waiting order with a float asking %v, want %v", got, []string{first, second})
+	}
+}
