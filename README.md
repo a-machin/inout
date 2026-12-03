@@ -6,7 +6,7 @@ InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, 
 
 `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with a muted `↻` before their number. Run `inout` to open the window, and `inout install-claude` once so Claude Code tells InOut what it's doing (see Claude in a tab). `make build`, `make test` (`go test -race ./...`) and `make lint` (`go vet ./...`) do what they say.
 
-Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder (a Claude tab with `claude --resume`, so it carries on with the same conversation), and the question says so. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once.
+Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once.
 
 Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
 
@@ -23,7 +23,7 @@ Direct keys work on their own. Anything else you type goes to the tab's program,
 | `ctrl+shift+j` | Move tab down |
 | `ctrl+x` | Copy mode |
 | `ctrl+shift+b` | Tab bar |
-| `ctrl+shift+g` | Go to what needs you |
+| `ctrl+shift+g` | Go to what needs me |
 | `ctrl+alt+p` | Command palette |
 | `ctrl+shift+?` | Help: every key, then this README (`d` docks it down the right) |
 
@@ -33,7 +33,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | --- | --- |
 | `t` | New tab |
 | `c` | New Claude tab |
-| `g` | Go to what needs you |
+| `g` | Go to what needs me |
 | `n` / `p` | Next / previous tab |
 | `1`-`9` | Go to that tab |
 | `<` / `>` | Move tab up / down |
@@ -110,11 +110,11 @@ When Claude is actually stuck on you (a question it needs answered, something he
 
 When Claude wants to show you a file (a plan to approve, say) it runs `inout offer <file>` rather than opening it itself. On the tab you get a pop-up over the dimmed screen with `v` View, `e` Edit, `y` Copy full path and `n` Don't open (Esc is `n`). Keys do nothing for its first 0.4 s, so you can't pick something while still typing. View and Edit open the file in a new tab after this one, with the `view` and `edit` settings. In the bar, `📄` before a tab's name means an offer is waiting, and `↗` means a file it offered hasn't been opened. The tab keeps its last 10 offers as Found: `f` in the tab bar brings them back.
 
-When another tab needs you, lights up or finishes, a toast shows at the top right of the tab for 4 s with `ctrl+shift+g go there`. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's tab while one shows, otherwise to the tab that's been waiting longest. While any tab is waiting the strip starts with a count, `● 2 waiting ^⇧g next`. Opening InOut goes straight to the tab that's been waiting longest.
+When another tab needs you, lights up or finishes, a toast shows at the top right of the tab for 4 s with `ctrl+shift+g go there`. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's tab while one shows, otherwise to the tab that's been waiting longest, other than the one you're on. While any tab is waiting the strip starts with a count, `● 2 waiting ^⇧g next`. Opening InOut goes straight to the tab that's been waiting longest.
 
 When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. `"notify": false` turns these off.
 
-In Claude's prompt box, use Claude Code's own vim mode. InOut passes the keys straight through and draws no editor over it.
+In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
 
 InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
 

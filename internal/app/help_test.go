@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	inout "github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -173,10 +174,21 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	}
 	// Joined with spaces, as the README's paragraphs are wrapped to the width.
 	page := strings.Join(strings.Fields(strings.Join(h.m.helpLines().plain, " ")), " ")
-	for _, want := range []string{"Claude in a tab", "ctrl+shift+g", "Commands for Claude", "inout install-claude", "goes to the toast's tab"} {
+	for _, want := range []string{"Claude in a tab", "ctrl+shift+g", "Commands for Claude", "inout install-claude", "goes to the toast's tab",
+		"other than the one you're on", "editorMode"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
+	}
+	// The Install and Keys sections the page leaves out.
+	readme := strings.Join(strings.Fields(inout.Readme), " ")
+	for _, want := range []string{"only when its session id is known", "floating terminals included", "| `g` | Go to what needs me |"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("the README lacks %q", want)
+		}
+	}
+	if strings.Contains(readme, "Go to what needs you") {
+		t.Error(`the README calls the action "Go to what needs you", not its label "Go to what needs me"`)
 	}
 }
 
@@ -410,5 +422,37 @@ func TestMotionEasesHelpIn(t *testing.T) {
 	*now = motionNow.Add(400 * time.Millisecond)
 	if content(h) != docked {
 		t.Error("docking animates")
+	}
+}
+
+// In the focused docked panel every binding of the help action (its direct
+// key, ? and the prefix then ?) hands keys back to the tab and keeps the
+// panel; esc and q close it. In the pop-up they all close it.
+func TestHelpActionInTheDockedPanel(t *testing.T) {
+	for _, give := range [][]string{{"ctrl+shift+?"}, {"?"}, {"ctrl+b", "?"}} {
+		h := start(t, testSettings(t), 120, 30, threeTabs)
+		h.press("ctrl+shift+?", "d", "ctrl+shift+?")
+		if h.m.mode != modeHelp || !h.m.helpDocked {
+			t.Fatal("the docked panel isn't focused")
+		}
+		h.press(give...)
+		if h.m.mode != modeTab || h.m.help == nil || !h.m.helpDocked {
+			t.Fatalf("%v: mode %v, panel kept %v, docked %v; want keys back to the tab and the panel kept", give, h.m.mode, h.m.help != nil, h.m.helpDocked)
+		}
+		h.press("ctrl+shift+?", "d") // undock to the pop-up
+		if h.m.mode != modeHelp || h.m.helpDocked {
+			t.Fatal("didn't undock")
+		}
+		h.press(give...)
+		if h.m.help != nil || h.m.mode != modeTab {
+			t.Fatalf("%v didn't close the pop-up", give)
+		}
+	}
+	for _, close := range []string{"esc", "q"} {
+		h := start(t, testSettings(t), 120, 30, threeTabs)
+		h.press("ctrl+shift+?", "d", "ctrl+shift+?", close)
+		if h.m.help != nil || h.m.helpDocked || h.m.mode != modeTab {
+			t.Fatalf("%q didn't close the docked panel", close)
+		}
 	}
 }

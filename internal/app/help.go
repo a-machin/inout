@@ -33,6 +33,7 @@ type helpPage struct {
 	search *Input   // the search being typed
 	query  string   // the last search
 	nav    *keys.Nav
+	prefix bool // the prefix was pressed: the next key is after it
 }
 
 func newHelpPage(vim bool) *helpPage { return &helpPage{hit: -1, nav: keys.NewNav(vim)} }
@@ -48,6 +49,7 @@ func (m *Model) openHelp() {
 	}
 	m.mode = modeHelp
 	m.help.nav.Reset()
+	m.help.prefix = false
 	if !m.helpPanelShown() {
 		m.startEaseIn()
 	}
@@ -292,6 +294,17 @@ func (m *Model) helpLastTop() int {
 	return max(len(m.help.lines)-h, 0)
 }
 
+// helpAction is the help action (its direct key, ? or the prefix then ?)
+// on the help page: in the docked panel keys go back to the tab and the
+// panel stays; the pop-up closes.
+func (m *Model) helpAction() {
+	if m.helpPanelShown() {
+		m.mode = modeTab
+		return
+	}
+	m.closeHelp()
+}
+
 // helpKey handles a key on the help page.
 func (m *Model) helpKey(msg tea.KeyPressMsg) tea.Cmd {
 	p, k := m.helpLines(), msg.String()
@@ -308,19 +321,26 @@ func (m *Model) helpKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if a, ok := m.keymap.Direct(k); ok && a == keys.Help {
-		if m.helpPanelShown() {
-			m.mode = modeTab // the panel stays; keys go back to the tab
-		} else {
-			m.closeHelp()
+	if p.prefix {
+		p.prefix = false
+		if a, ok := m.keymap.AfterPrefix(k); ok && a == keys.Help {
+			m.helpAction()
 		}
+		return nil
+	}
+	if k == m.keymap.Prefix() {
+		p.prefix = true
+		return nil
+	}
+	if a, ok := m.keymap.Direct(k); ok && a == keys.Help || k == "?" {
+		m.helpAction()
 		return nil
 	}
 	switch k {
 	case "d":
 		m.dockHelp()
 		return nil
-	case "q", "?":
+	case "q", "esc":
 		m.closeHelp()
 		return nil
 	case "/":
