@@ -935,3 +935,12 @@ func TestScreensCarryTheirLineNumbers(t *testing.T) {
 		t.Fatalf("styled line %d = %q", above, got)
 	}
 }
+
+// A busy Mac (Spotlight, many shells starting at once during Reload all)
+// can take seconds to start a holder; a tab whose holder is slow mustn't be
+// lost for it.
+func TestHolderStartLimitIsTenSeconds(t *testing.T) {
+	if spawnWait != 10*time.Second {
+		t.Fatalf("a holder has %v to start, want 10s", spawnWait)
+	}
+}

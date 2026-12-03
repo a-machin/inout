@@ -380,3 +380,10 @@ func TestRestartWithAWindowThatReconnectsAtOnce(t *testing.T) {
 		})
 	}
 }
+
+// A busy Mac can take seconds to start the server; Connect waits for it.
+func TestServerStartLimitIsTenSeconds(t *testing.T) {
+	if startWait != 10*time.Second {
+		t.Fatalf("a started server has %v to answer, want 10s", startWait)
+	}
+}

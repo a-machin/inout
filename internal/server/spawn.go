@@ -13,8 +13,10 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 )
 
-// spawnWait is how long SpawnHolder waits for a new holder's socket.
-const spawnWait = 2 * time.Second
+// spawnWait is how long SpawnHolder waits for a new holder's socket. A busy
+// Mac starting many shells at once (Reload all) can take seconds, and a tab
+// whose holder misses it is lost.
+const spawnWait = 10 * time.Second
 
 // SpawnHolder starts a holder for tab id running argv in cwd, detached from
 // the server (its own session, stdin /dev/null, output to the tab's holder

@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	// startWait is how long Connect keeps trying a server it has just started.
-	startWait = 3 * time.Second
+	// startWait is how long Connect keeps trying a server it has just
+	// started; a busy Mac can take seconds.
+	startWait = 10 * time.Second
 	// goneWait is how long a restarting server has to remove its socket.
 	goneWait = 3 * time.Second
 	// helloWait is how long a server has to answer hello.
