@@ -130,7 +130,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		if n <= len(m.tabs) {
-			m.setFocus(m.tabs[n-1].ID)
+			m.focusAsInput(m.tabs[n-1].ID)
 		}
 		return nil
 	}
@@ -151,7 +151,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		if a == keys.PrevTab {
 			step = -1
 		}
-		m.setFocus(m.tabs[(max(at, 0)+step+len(m.tabs))%len(m.tabs)].ID)
+		m.focusAsInput(m.tabs[(max(at, 0)+step+len(m.tabs))%len(m.tabs)].ID)
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveTab(at, a == keys.MoveTabLater)
 	case keys.CloseTab:
@@ -290,7 +290,7 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	case keys.Accept:
 		m.mode = modeTab
 		if m.barSel <= last {
-			m.setFocus(m.tabs[m.barSel].ID)
+			m.focusAsInput(m.tabs[m.barSel].ID)
 		}
 	case keys.Cancel:
 		m.mode = modeTab

@@ -182,6 +182,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
 	case protocol.TypeMove:
+		c.srv.used(c) // A moved a tab here
 		c.srv.tabs.Move(m.Tab, m.To)
 	case protocol.TypePick:
 		c.pick(m)

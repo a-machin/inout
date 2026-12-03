@@ -318,6 +318,10 @@ func TestClickHelpRowDoesNothing(t *testing.T) {
 	if h.m.mode != modeHelp || h.m.help == nil {
 		t.Fatal("a click closed help")
 	}
+	if h.m.copy != nil {
+		t.Fatal("a click on the help pop-up started copy mode")
+	}
+	h.srv.none(t, protocol.TypeShow)
 	h.press("d")
 	if !h.m.helpPanelShown() {
 		t.Fatal("help didn't dock")
@@ -383,5 +387,70 @@ func TestDragTabReordersInTheRail(t *testing.T) {
 	h.update(release(1, 4))
 	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "a" || mv.To != 2 {
 		t.Fatalf("move %+v, want a to 2", mv)
+	}
+}
+
+// A drag whose release never came (the pointer let go over another app)
+// is dropped by the next press, which is a press of its own: it never
+// moves the old tab.
+func TestStaleDragEndsOnTheNextPress(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, fiveTabs)
+	h.srv.take()
+	h.update(click(8, barRowY(1)))
+	h.update(drag(8, barRowY(3)))
+	h.clicked(8, barRowY(4))
+	h.srv.none(t, protocol.TypeMove)
+	if h.m.focused != "e" || h.m.drag != nil {
+		t.Fatalf("focused %q, drag %+v: want tab 5 and no drag", h.m.focused, h.m.drag)
+	}
+
+	// Losing focus ends one too.
+	h.update(click(8, barRowY(1)))
+	h.update(drag(8, barRowY(3)))
+	h.update(tea.BlurMsg{})
+	if h.m.drag != nil || strings.Contains(h.plain(), "━━━━") {
+		t.Fatal("the drag outlived the window losing focus")
+	}
+	if !h.m.View().ReportFocus {
+		t.Fatal("the window doesn't ask for focus reports")
+	}
+}
+
+// An offer's pop-up opening mid-press ends the drag: letting go then
+// neither moves a tab nor closes the pop-up.
+func TestOfferMidPressEndsTheDrag(t *testing.T) {
+	h, now := noteHarness(t)
+	h.srv.take()
+	h.update(click(8, barRowY(0)))
+	h.update(drag(8, barRowY(2)))
+	h.server(offerMsg("o1"))
+	if h.m.mode != modeOffer || h.m.drag != nil {
+		t.Fatalf("mode %v, drag %+v: want the pop-up and no drag", h.m.mode, h.m.drag)
+	}
+	*now = now.Add(offerArm)
+	h.update(release(8, barRowY(2)))
+	h.srv.none(t, protocol.TypeMove)
+	if h.m.mode != modeOffer {
+		t.Fatalf("letting go closed the pop-up: mode %v", h.m.mode)
+	}
+}
+
+// Going to a tab by its number (the prefix and 2), next and previous, tab bar Enter and the
+// palette are A's input too, even onto the tab already shown.
+func TestKeyGoToSendsInput(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, lookTabs)
+	h.srv.take()
+	for _, tc := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"ctrl+b", "2"}, "b"},
+		{[]string{"ctrl+b", "2"}, "b"},
+		{[]string{"ctrl+shift+n"}, "c"},
+		{[]string{"ctrl+shift+p"}, "b"},
+		{[]string{"ctrl+b", "b", "j", "enter"}, "c"},
+	} {
+		h.press(tc.keys...)
+		wantFocusShow(t, h, tc.want)
 	}
 }

@@ -108,12 +108,12 @@ func (m *Model) shownToast() *toast {
 func (m *Model) goToNeedsYou() {
 	if t := m.shownToast(); t != nil {
 		m.toast = nil
-		m.setFocus(t.tab)
+		m.focusAsInput(t.tab)
 		return
 	}
 	for _, id := range m.waitingOrder() {
 		if id != m.focused {
-			m.setFocus(id)
+			m.focusAsInput(id)
 			return
 		}
 	}

@@ -299,7 +299,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	switch {
 	case it.tab >= 0:
 		if it.tab < len(m.tabs) {
-			m.setFocus(m.tabs[it.tab].ID)
+			m.focusAsInput(m.tabs[it.tab].ID)
 		}
 	case it.arg != "" && it.action == keys.RenameTab:
 		if m.focused != "" {

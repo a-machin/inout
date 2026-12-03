@@ -64,8 +64,11 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 		if rail && i > m.barTop && m.newProject(i) && !add(barLine{i, rowRule}) {
 			break
 		}
-		if dropping && i == over && over < from && !add(barLine{i, rowDrop}) {
-			break
+		if dropping && i == over && over < from {
+			if len(out)+1+per > rows {
+				break
+			}
+			out = append(out, barLine{i, rowDrop})
 		}
 		if len(out)+per > rows {
 			break
@@ -132,6 +135,9 @@ func (m *Model) inBar(x, y int) bool {
 // it picks a row, in the bar it goes to or drags a tab, and in the tab's
 // terminal it is copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	if _, press := msg.(tea.MouseClickMsg); press {
+		m.drag = nil // its release never came: this is a new press
+	}
 	if m.drag != nil {
 		m.dragMouse(msg)
 		return nil
@@ -235,6 +241,18 @@ func (m *Model) paletteWheel(up bool) {
 	}
 }
 
+// dragKept reports whether a drag can go on in the mode the window is in:
+// one the bar takes presses in, help only while docked.
+func (m *Model) dragKept() bool {
+	switch m.mode {
+	case modeTab, modeTabBar, modePrefix, modeCopy:
+		return true
+	case modeHelp:
+		return m.helpPanelShown()
+	}
+	return false
+}
+
 // barPress is a press at x, y: on a tab in the bar it starts what is a
 // click or a drag once it is let go. It reports whether the press was the
 // bar's (on the bar, or ignored while the bar slides).
@@ -267,7 +285,7 @@ func (m *Model) dragMouse(msg tea.MouseMsg) {
 	case tea.MouseMotionMsg:
 		m.dragOver(e.X, e.Y)
 	case tea.MouseReleaseMsg:
-		if !m.inBar(e.X, e.Y) || m.slide != nil {
+		if e.X < 0 || e.X >= m.barWidth() || m.slide != nil {
 			m.drag = nil
 			return
 		}
@@ -321,9 +339,5 @@ func (m *Model) barScrollsDown() bool {
 func (m *Model) clickTab(i int) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.inputShow = true
-	m.setFocus(m.tabs[i].ID)
-	if m.inputShow { // already there: say so all the same
-		m.sendShow()
-	}
+	m.focusAsInput(m.tabs[i].ID)
 }

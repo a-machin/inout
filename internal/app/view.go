@@ -11,6 +11,7 @@ func (m *Model) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
+	v.ReportFocus = true // so a drag whose release went to another app ends
 	if m.w <= 0 || m.h <= 0 {
 		return v
 	}

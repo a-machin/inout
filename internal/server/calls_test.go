@@ -332,6 +332,41 @@ func TestClickedShowMakesTheWindowLastUsed(t *testing.T) {
 	one.next("one going to a", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == a && m.Focused == a })
 }
 
+// Going to a tab with a key (Ctrl+2 sends a show marked as input) or
+// moving a tab makes the window the one goto moves.
+func TestKeyGoToAndMoveMakeTheWindowLastUsed(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a", "b", "c")
+	a, b := ids["a"], ids["b"]
+	one, two := pipeClient(t, srv), pipeClient(t, srv)
+	for _, w := range []*testClient{one, two} {
+		w.hello()
+		w.show(a, 80, 24, a)
+		w.next("a's screen", isType(protocol.TypeScreen))
+	}
+	settle := func(w *testClient, id string) {
+		t.Helper()
+		w.send(protocol.Message{Type: protocol.TypeHistory, ID: id, Tab: a, Count: 1})
+		w.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == id })
+	}
+	gotoMoves := func(target string, w *testClient) {
+		t.Helper()
+		if got, fail := opCall(t, srv, "goto", a, map[string]string{"id": target}); got != "ok" {
+			t.Fatalf("goto answered %q, %q", got, fail)
+		}
+		w.next("the window going to "+target, func(m protocol.Message) bool {
+			return m.Type == protocol.TypeScreen && m.Tab == target && m.Focused == target
+		})
+	}
+	// two hello'd last; one presses Ctrl+2.
+	one.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: b, Cols: 80, Rows: 24}}, Focused: b, Input: true})
+	settle(one, "after-ctrl-2")
+	gotoMoves(a, one)
+	// two moves a tab.
+	two.send(protocol.Message{Type: protocol.TypeMove, Tab: b, To: 2})
+	settle(two, "after-move")
+	gotoMoves(b, two)
+}
+
 func TestGotoRefuses(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "a")
 	if _, fail := opCall(t, srv, "goto", ids["a"], map[string]string{"id": "nope"}); fail != "no tab has the id nope" {

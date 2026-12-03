@@ -206,6 +206,9 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.syncOffer()
+	if m.drag != nil && !m.dragKept() {
+		m.drag = nil // a pop-up or question came up mid-press
+	}
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
@@ -230,6 +233,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sendShow()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case tea.BlurMsg:
+		m.drag = nil // the release may never come
 	case tea.MouseWheelMsg:
 		if m.mode == modeOffer || m.mode == modeFound || m.drag != nil {
 			return nil
@@ -446,6 +451,17 @@ func (m *Model) setFocus(id string) {
 	m.dropHeld() // typed for another tab's float
 	m.askFloat()
 	m.sendShow()
+}
+
+// focusAsInput goes to tab id because A asked for it here (a key, a click,
+// a palette pick): the show says so, even when the window was already on
+// the tab, so the server counts this window as the one last used.
+func (m *Model) focusAsInput(id string) {
+	m.inputShow = true
+	m.setFocus(id)
+	if m.inputShow {
+		m.sendShow()
+	}
 }
 
 func (m *Model) focusedIndex() int {
