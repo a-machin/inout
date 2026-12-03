@@ -47,6 +47,15 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 - *(new)* InOut Term is highly pluggable: plugins can add their own panes, tab-bar rows, palette entries, keys, popups and Claude tools (through `inout mcp`), and react to tab and Claude events, without changing InOut itself. Built-in features that could be plugins (Asks, notes, the message board) are written against the same plugin interface where it's ready. Each plugin is described by a manifest file (its name, version, the InOut versions it works with, what it adds and what it needs access to), and the plugin system follows common practice from editors and terminals that already do this well (VS Code, Zed, WezTerm, Neovim): plugins run in their own process, ask for what they need up front, and a broken plugin can't take InOut down.
 - *(new)* The decisions mod moves into InOut Term as its first plugin, and gets redesigned as part of the move. Until then the palette and tab counts in stage 3 read the mod's files as they are today.
 
+## Setup, updates and Linux (after plugins)
+
+A decided on 4 December that this comes straight after plugins and before stage 3, so InOut can go on their Linux home PC and every later stage reaches both machines.
+
+- *(new)* One command sets InOut up on a new machine. It finds Claude Code and adds the hooks and MCP server itself (what `inout install-claude` does by hand today), and fixes them if InOut has moved.
+- *(new)* Release builds for macOS and Linux, and InOut updating itself: it checks for a new release, installs it, and offers to reload tabs onto it.
+- *(new)* InOut runs on Linux: the macOS-only parts (notifications, clipboard, how the server is started, paths) get a Linux version, and the tests run on both.
+- On Linux, the floatterm's fixes for fonts that draw emoji badly come back: "symbols" tab icons and something like `fix-emoji-font`.
+
 ## Stage 3: Finding your way around
 
 - *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Anything the bar marks with a symbol is spelt out there too, for example ↻ before the number: "Running on an older InOut build. Prefix then L to reload it." It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
@@ -69,7 +78,7 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 ## Stage 5: Parity
 
 - The overview of every Claude tab, the settings page, and anything from the parity list still missing.
-- Settings the floatterm had that InOut doesn't yet: the tab bar's width, reopening tabs on start, and "symbols" tab icons for fonts that draw emoji badly.
+- Settings the floatterm had that InOut doesn't yet: the tab bar's width and reopening tabs on start.
 - An InOut skill for Claude to replace the floatterm skill, covering notes and Asks once they exist.
 - A switches over at the end of this stage. The floatterm stays but gets no new features.
 

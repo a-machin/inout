@@ -25,7 +25,7 @@ A looked at herdr (https://herdr.dev/tui/), a Rust terminal app for coding agent
 
 - Supporting coding agents other than Claude Code. herdr detects 22; A only runs Claude.
 - Splitting the screen into several terminals side by side before parity. The floatterm shows one terminal at a time; split panes (any two or more tabs tiled on screen, arranged by dragging tabs into place or with a key and a tab picker, like a tiling window manager) are on the roadmap for after A switches over. Stage 1 shouldn't rule them out: the app works out how big each tab is shown and tells the server, rather than the server assuming one full-size tab per window.
-- Windows or Linux in the first version. A is on macOS. Nothing should rule Linux out later.
+- Windows. (Linux was a non-goal until 4 December 2026, when A decided InOut should run on their Linux home PC too. It comes in the setup and updates stage, after plugins.)
 - Sharing it with other people. It's A's own tool.
 
 ## Anti-goals
@@ -202,7 +202,6 @@ These exist because the floatterm sits inside nvim, and A decided there's no fli
 - nvim keys that open things in floatterm tabs (lazygit on `<leader>gg`, test runs). In InOut, lazygit and tests just run in a tab.
 - The links between nvim and Claude in `lua/agent` (see Decided).
 - Saved tab sets per folder and the picker over them: there's one set of tabs.
-- `bin/fix-emoji-font`: it only matters on Linux, which InOut doesn't support.
 
 ## Left to the builder
 
