@@ -132,7 +132,54 @@ func (m *Model) keepsScroll(k string) bool {
 // sendKey sends a key to the focused terminal's program.
 func (m *Model) sendKey(msg tea.KeyPressMsg) {
 	pk := protocol.KeyFrom(uv.Key(msg))
+	if !m.panelKeys() {
+		pk = m.alongTheLine(msg.String(), pk)
+	}
 	m.toTerm(protocol.Message{Type: protocol.TypeKey, Key: &pk})
+}
+
+// alongTheLine turns the keys that move along a line into the Emacs keys both
+// zsh and Claude Code read, as the floating terminal did: Cmd+Left and
+// Cmd+Right are Ctrl+A and Ctrl+E, Option+Left and Option+Right are Esc b and
+// Esc f. Home and End are Ctrl+A and Ctrl+E at a shell prompt or in a Claude,
+// and go to a running program (less, vim) as they are. Any other key is
+// returned as it came.
+func (m *Model) alongTheLine(name string, pk protocol.Key) protocol.Key {
+	emacs := func(r rune, mod uv.KeyMod) protocol.Key {
+		return protocol.Key{Code: r, Mod: int(mod)}
+	}
+	switch name {
+	case "super+left":
+		return emacs('a', uv.ModCtrl)
+	case "super+right":
+		return emacs('e', uv.ModCtrl)
+	case "alt+left":
+		return emacs('b', uv.ModAlt)
+	case "alt+right":
+		return emacs('f', uv.ModAlt)
+	case "home", "end":
+		if !m.atPromptOrClaude(m.termID()) {
+			return pk
+		}
+		if name == "home" {
+			return emacs('a', uv.ModCtrl)
+		}
+		return emacs('e', uv.ModCtrl)
+	}
+	return pk
+}
+
+// atPromptOrClaude reports whether tab id is a shell with nothing running in
+// it, or has a Claude in it. A tab the window doesn't know is neither.
+func (m *Model) atPromptOrClaude(id string) bool {
+	for _, list := range [][]protocol.TabInfo{m.tabs, m.floats} {
+		for _, t := range list {
+			if t.ID == id {
+				return !t.Running || hasClaude(t)
+			}
+		}
+	}
+	return false
 }
 
 // do runs an action on the focused tab.

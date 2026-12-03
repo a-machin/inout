@@ -16,6 +16,8 @@ Two things to check by hand after installing, as Warp can't be tested from here:
 
 Direct keys work on their own. Anything else you type goes to the tab's program, so InOut never takes a key from Claude or nvim.
 
+Four keys are translated on their way to a tab, as the old floating terminal did. `cmd+left` and `cmd+right` go to the program as `ctrl+a` and `ctrl+e` (start and end of the line), and `option+left` and `option+right` as `esc b` and `esc f` (back and forward a word). `home` and `end` do the same as `ctrl+a` and `ctrl+e` at a shell prompt or in Claude, and reach a running program such as less or vim as they are. A direct key you've set in `keys` wins over all of this.
+
 | Key | Action |
 | --- | --- |
 | `ctrl+\` | Floating terminal |
