@@ -38,6 +38,8 @@ type Settings struct {
 	// in, a finished tab's row flashing): "auto" (on unless macOS Reduce
 	// motion is on), "on" or "off".
 	Motion string `json:"motion"`
+	// Plugins is each plugin's own settings, by plugin id, kept as written.
+	Plugins map[string]json.RawMessage `json:"plugins"`
 }
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
@@ -68,6 +70,7 @@ func defaults() Settings {
 		Motion:      "auto",
 
 		ContextWindows: map[string]int{},
+		Plugins:        map[string]json.RawMessage{},
 	}
 }
 
@@ -91,6 +94,9 @@ func Load(path string) (Settings, error) {
 	}
 	if s.ContextWindows == nil {
 		s.ContextWindows = map[string]int{}
+	}
+	if s.Plugins == nil {
+		s.Plugins = map[string]json.RawMessage{}
 	}
 	if !corners[s.KeyPopup.Corner] {
 		s.KeyPopup.Corner = def.KeyPopup.Corner

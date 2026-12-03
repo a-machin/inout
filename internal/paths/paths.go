@@ -46,6 +46,24 @@ func HolderSocket(id string) string { return filepath.Join(holders(), id+".sock"
 func HolderExit(id string) string   { return filepath.Join(holders(), id+".exit") }
 func HolderLog(id string) string    { return filepath.Join(holders(), id+".log") }
 
+// Plugins is the folder of installed plugins, one folder per id.
+func Plugins() string { return filepath.Join(StateDir(), "plugins") }
+
+// PluginDir is a plugin's folder: a link to a local folder, or a clone.
+func PluginDir(id string) string { return filepath.Join(Plugins(), id) }
+
+// PluginData is a plugin's own data folder, outside its code folder.
+func PluginData(id string) string { return filepath.Join(StateDir(), "plugin-data", id) }
+
+// PluginLog is a plugin's stderr plus the host's lines about it.
+func PluginLog(id string) string { return filepath.Join(StateDir(), "plugin-"+id+".log") }
+
+// PluginsFile is what is installed, with grants.
+func PluginsFile() string { return filepath.Join(ConfigDir(), "plugins.json") }
+
+// PluginsLock is the URL, tag and commit of each git install.
+func PluginsLock() string { return filepath.Join(ConfigDir(), "plugins.lock") }
+
 // RegularFile is file made absolute with symlinks resolved, when it is a
 // file (not a folder or a device) that can be read.
 func RegularFile(file string) (string, bool) {
