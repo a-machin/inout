@@ -275,7 +275,7 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Unlock()
-	tm, err := ts.launch(rec)
+	tm, err := ts.launch(rec, "reload")
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)
 		ts.mu.Lock()

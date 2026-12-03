@@ -171,7 +171,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 	if rec.Kind == "claude" {
 		ts.waitClaudeTurn()
 	}
-	tm, err = ts.launch(rec)
+	tm, err = ts.launch(rec, "reopen")
 	return tm, rec, err == nil, err
 }
 
@@ -253,9 +253,16 @@ func (ts *Tabs) waitClaudeTurn() {
 }
 
 // launch starts rec's program in a new holder, with rec.Env added to its
-// environment, and attaches to it.
-func (ts *Tabs) launch(rec store.TabRecord) (*term.Term, error) {
-	pid, err := spawnHolder(rec.ID, rec.Argv, rec.Cwd, defaultCols, defaultRows, rec.Env)
+// environment, and attaches to it. restarted is "reload" or "reopen" when
+// InOut is starting the program of a tab again; a Claude resumed that way
+// gets INOUT_RESTARTED set to it, for its SessionStart note. It goes to
+// this launch only, never into rec.Env, which is saved.
+func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error) {
+	env := rec.Env
+	if restarted != "" && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
+		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
+	}
+	pid, err := spawnHolder(rec.ID, rec.Argv, rec.Cwd, defaultCols, defaultRows, env)
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {

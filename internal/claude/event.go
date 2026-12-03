@@ -23,6 +23,8 @@ type Event struct {
 	ToolName         string
 	ToolSummary      string
 	Running          int
+	// Source is how a SessionStart began: startup, resume, clear or compact.
+	Source string
 }
 
 // SummaryLength is the most characters ToolSummary keeps, "…" included.
@@ -62,6 +64,7 @@ type payload struct {
 	ToolName         text            `json:"tool_name"`
 	ToolInput        json.RawMessage `json:"tool_input"`
 	BackgroundTasks  json.RawMessage `json:"background_tasks"`
+	Source           text            `json:"source"`
 }
 
 // toolInput is the part of a tool_input InOut reads.
@@ -88,6 +91,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 		Reason:           string(p.Reason),
 		Model:            string(p.Model),
 		ToolName:         string(p.ToolName),
+		Source:           string(p.Source),
 	}
 	// A tool_input that isn't an object gives no summary.
 	var input toolInput

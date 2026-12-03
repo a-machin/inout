@@ -28,7 +28,8 @@ func fakeClaude(t *testing.T, dir string) {
 			t.Fatal(err)
 		}
 	}
-	script := "#!/bin/sh\n{ echo \"$@\"; pwd -P; } > \"$CLAUDE_ARGS_DIR/$INOUT_TAB_ID.tmp\"\n" +
+	script := "#!/bin/sh\necho \"${INOUT_RESTARTED-unset}\" > \"$CLAUDE_ARGS_DIR/$INOUT_TAB_ID.restarted\"\n" +
+		"{ echo \"$@\"; pwd -P; } > \"$CLAUDE_ARGS_DIR/$INOUT_TAB_ID.tmp\"\n" +
 		"mv \"$CLAUDE_ARGS_DIR/$INOUT_TAB_ID.tmp\" \"$CLAUDE_ARGS_DIR/$INOUT_TAB_ID\"\nexec sleep 60\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -47,6 +48,17 @@ func claudeArgs(t *testing.T, dir, id string) []string {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+// claudeRestarted is what INOUT_RESTARTED held for the fake claude of tab id
+// ("unset" when it wasn't set). Read it after claudeArgs has returned.
+func claudeRestarted(t *testing.T, dir, id string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "args", id+".restarted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
 }
 
 func realPath(t *testing.T, p string) string {
@@ -388,4 +400,31 @@ func TestPanelSurvivesRestart(t *testing.T) {
 		t.Fatal("the panel whose holder had gone was started again")
 	}
 	savedSoon(t, "the gone panel dropped", func(r []store.TabRecord) bool { return len(r) == 1 && r[0].ID == live.Record.ID })
+}
+
+// A tab brought back when the server starts again is told so; a brand new
+// tab isn't, and neither stored record holds the variable.
+func TestReopenedClaudeIsToldItWasReopened(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	Start(ts, []store.TabRecord{{ID: "r1", Kind: "claude", ClaudeSession: "sess-r", Cwd: dir,
+		Argv: []string{"claude", "--session-id", "sess-r"}}})
+	claudeArgs(t, dir, "r1")
+	if got := claudeRestarted(t, dir, "r1"); got != "reopen" {
+		t.Fatalf("INOUT_RESTARTED = %q, want reopen", got)
+	}
+	fresh, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claudeArgs(t, dir, fresh.Record.ID)
+	if got := claudeRestarted(t, dir, fresh.Record.ID); got != "unset" {
+		t.Fatalf("a new tab had INOUT_RESTARTED = %q", got)
+	}
+	for _, id := range []string{"r1", fresh.Record.ID} {
+		if slices.ContainsFunc(ts.Get(id).Record.Env, func(kv string) bool { return strings.HasPrefix(kv, "INOUT_RESTARTED") }) {
+			t.Fatalf("tab %s's record holds INOUT_RESTARTED: %v", id, ts.Get(id).Record.Env)
+		}
+	}
 }

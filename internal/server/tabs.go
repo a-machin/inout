@@ -389,7 +389,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	if ts.isClosed() {
 		return nil, errStopping
 	}
-	tm, err := ts.launch(rec)
+	tm, err := ts.launch(rec, "")
 	if err != nil {
 		return nil, err
 	}

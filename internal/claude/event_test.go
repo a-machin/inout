@@ -30,7 +30,7 @@ func TestParseEvent(t *testing.T) {
 	}{
 		{"SessionStart", Event{Name: "SessionStart", SessionID: "abc123",
 			TranscriptPath: "/Users/x/.claude/projects/p/abc123.jsonl", Cwd: "/Users/x/proj",
-			Model: "claude-opus-5-5"}},
+			Model: "claude-opus-5-5", Source: "startup"}},
 		{"UserPromptSubmit", Event{Name: "UserPromptSubmit", SessionID: "abc123",
 			TranscriptPath: "/t.jsonl", Cwd: "/Users/x/proj", Prompt: "fix the bug\nin the parser"}},
 		{"Notification", Event{Name: "Notification", SessionID: "abc123", TranscriptPath: "/t.jsonl",

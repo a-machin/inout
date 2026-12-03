@@ -3,7 +3,7 @@ package mcp
 // Instructions is what `inout mcp` tells Claude about keeping its tabs tidy
 // and flagging, when it starts. The flagging wording matches the SessionStart
 // note's (see internal/cli/hook.go).
-const Instructions = `You're in a tab of InOut, the user's terminal app. Keep your tabs tidy:
+const Instructions = `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:
 - Run your own commands inside yourself, as you do now. Open a tab only for something that needs the user, such as a command waiting for a password or a login, and then offer them the tab ("I've opened tab 7 for the login, want to go there?") rather than switching to it.
 - Put related tabs in a group you name (new_tab with group, or update_tab to move one in later). Using an existing group's name joins it, so several sessions on the same piece of work end up together.
 - Name your tab from what you're working on in a few words (update_tab), and rename it only when the work changes, not every turn.
