@@ -240,8 +240,13 @@ func TestNotifyWhenAClaudeTabsProgramDies(t *testing.T) {
 		t.Fatalf("closing a Claude tab notified %q", got)
 	}
 	syscall.Kill(pidOf(ts, id), syscall.SIGKILL)
-	eventually(t, 10*time.Second, "the tab to go", func() bool { return ts.Get(id) == nil })
-	if got, want := n.take(), []string{"InOut: " + name + ": Claude stopped unexpectedly"}; !slices.Equal(got, want) {
+	// The tab is unlisted before its news is sent, so wait on the news.
+	var got []string
+	eventually(t, 10*time.Second, "the dead Claude's notification", func() bool {
+		got = append(got, n.take()...)
+		return len(got) > 0
+	})
+	if want := []string{"InOut: " + name + ": Claude stopped unexpectedly"}; !slices.Equal(got, want) {
 		t.Fatalf("a Claude tab whose program died notified %q, want %q", got, want)
 	}
 }
