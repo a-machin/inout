@@ -173,7 +173,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.focusedCwd() // New falls back to $HOME
 		}
-		if _, err := c.srv.tabs.New(m.Kind, cwd, m.Name, m.Argv); err != nil {
+		if _, err := c.srv.tabs.NewAfterFamily(c.focusedNow(), m.Kind, cwd, m.Name, m.Argv); err != nil {
 			c.fail(m.ID, err.Error())
 		}
 	case protocol.TypeClose:

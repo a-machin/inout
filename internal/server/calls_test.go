@@ -757,3 +757,54 @@ func TestTouchRefusesMissingTabs(t *testing.T) {
 		}
 	}
 }
+
+// A tab A opens goes right after the tab the window is on, past that tab's
+// children, and at the end when the window is on no tab in the bar.
+func TestNewTabFromAWindowGoesAfterTheFocusedTab(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "a", "b", "c")
+	a, b, c := ids["a"], ids["b"], ids["c"]
+	w := pipeClient(t, srv)
+	w.hello()
+	newTab := func() string {
+		t.Helper()
+		before := orderOf(ts)
+		w.send(protocol.Message{Type: protocol.TypeNew, Kind: "shell", Cwd: os.TempDir()})
+		var id string
+		eventually(t, 10*time.Second, "the new tab", func() bool {
+			for _, got := range orderOf(ts) {
+				if !slices.Contains(before, got) {
+					id = got
+				}
+			}
+			return id != ""
+		})
+		return id
+	}
+
+	w.show(a, 60, 15, a)
+	w.next("a screen", isType(protocol.TypeScreen))
+	one := newTab()
+	if got, want := orderOf(ts), []string{a, one, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+
+	// A child straight after a: the new tab goes after it.
+	child, fail := opCall(t, srv, "new-tab", a, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}, "under": true})
+	if fail != "" {
+		t.Fatalf("new-tab failed: %s", fail)
+	}
+	if got, want := orderOf(ts), []string{a, child, one, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	two := newTab()
+	if got, want := orderOf(ts), []string{a, child, two, one, b, c}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+
+	// No tab focused: the end.
+	w.show("", 60, 15)
+	three := newTab()
+	if got, want := orderOf(ts), []string{a, child, two, one, b, c, three}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+}
