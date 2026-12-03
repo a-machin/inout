@@ -84,7 +84,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if a == keys.Palette {
 			return m.openPalette(k == ":")
 		}
-		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(string(a)) {
+		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(string(a), k, true) {
 			return nil // keys after the prefix never reach the tab
 		}
 		return m.do(a)
@@ -106,7 +106,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if a, ok := m.keymap.Direct(k); ok {
-		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(string(a)) {
+		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(string(a), k, false) {
 			m.sendKey(msg) // not its place here: the tab gets it
 			return nil
 		}
