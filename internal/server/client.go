@@ -139,6 +139,9 @@ func (c *client) handle(m protocol.Message) bool {
 		c.sendTabs(tabsMessage(c.srv.tabs.List()))
 	case protocol.TypeShow:
 		c.show(m.Shown, m.Focused)
+		if m.Input {
+			c.srv.used(c) // A clicked a tab here
+		}
 	case protocol.TypeKey:
 		if m.Key == nil {
 			c.fail(m.ID, "a key message needs a key")

@@ -297,6 +297,41 @@ func TestGotoMovesOnlyTheLastUsedWindow(t *testing.T) {
 	gotoAndCheck(c, one, two)
 }
 
+// A show sent as input (a click that went to a tab) makes its window the
+// last used, as a key does; a plain show (a resize) doesn't.
+func TestClickedShowMakesTheWindowLastUsed(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a", "b", "c")
+	a, b, c := ids["a"], ids["b"], ids["c"]
+	one, two := pipeClient(t, srv), pipeClient(t, srv)
+	for _, w := range []*testClient{one, two} {
+		w.hello()
+		w.show(a, 80, 24, a)
+		w.next("a's screen", isType(protocol.TypeScreen))
+	}
+	k := protocol.Key{Text: "x", Code: 'x'}
+	two.send(protocol.Message{Type: protocol.TypeKey, Tab: a, Key: &k})
+	two.send(protocol.Message{Type: protocol.TypeHistory, ID: "after-key", Tab: a, Count: 1})
+	two.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == "after-key" })
+
+	// one resizes: still two's turn.
+	one.show(a, 100, 30, a)
+	one.send(protocol.Message{Type: protocol.TypeHistory, ID: "after-show", Tab: a, Count: 1})
+	one.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == "after-show" })
+	if got, fail := opCall(t, srv, "goto", a, map[string]string{"id": b}); got != "ok" {
+		t.Fatalf("goto answered %q, %q", got, fail)
+	}
+	two.next("two going to b", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == b && m.Focused == b })
+
+	// one clicks tab c: now one is the window goto moves.
+	one.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: c, Cols: 100, Rows: 30}}, Focused: c, Input: true})
+	one.send(protocol.Message{Type: protocol.TypeHistory, ID: "after-click", Tab: c, Count: 1})
+	one.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == "after-click" })
+	if got, fail := opCall(t, srv, "goto", a, map[string]string{"id": a}); got != "ok" {
+		t.Fatalf("goto answered %q, %q", got, fail)
+	}
+	one.next("one going to a", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == a && m.Focused == a })
+}
+
 func TestGotoRefuses(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "a")
 	if _, fail := opCall(t, srv, "goto", ids["a"], map[string]string{"id": "nope"}); fail != "no tab has the id nope" {

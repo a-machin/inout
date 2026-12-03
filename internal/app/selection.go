@@ -107,10 +107,10 @@ func (c *copyMode) highlight(row int, line string, t theme.Theme) string {
 	return ansi.Cut(line, 0, from) + "\x1b[m" + style.Render(mid) + ansi.TruncateLeft(line, to, "")
 }
 
-// mouse handles a press, drag and release of the left button: a drag in
-// the tab area selects, and letting go copies. A press starts copy mode;
-// a click that selects nothing ends it again.
-func (m *Model) mouse(msg tea.MouseMsg) {
+// termMouse handles a press, drag and release of the left button in the
+// tab's terminal: a drag in the tab area selects, and letting go copies. A
+// press starts copy mode; a click that selects nothing ends it again.
+func (m *Model) termMouse(msg tea.MouseMsg) {
 	e := msg.Mouse()
 	if e.Button != tea.MouseLeft && !(m.copy != nil && m.copy.dragging) {
 		return

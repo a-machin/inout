@@ -36,89 +36,108 @@ const (
 // tabBar draws the tab bar, barW columns by bodyH rows, border included: the
 // full bar, or a rail when barW is that narrow. Each tab takes two rows: its
 // number, emoji and name, then its live row (a Claude's state) or its state
-// and folder.
+// and folder. While a tab is dragged its rows are muted, and a line in the
+// accent colour shows where it will land.
 func (m *Model) tabBar(barW, bodyH int) string {
 	if barW == layout.RailCols {
 		return m.rail(bodyH)
 	}
 	inner := barW - 2
-	textW := inner - edgeCols
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Surface)
 	var out []string
-	rows := m.barRowsIn(bodyH)
-	sel := m.barSelection()
-	for i := m.barTop; i < len(m.tabs) && len(out)+2 <= rows; i++ {
-		tab := m.tabs[i]
-		usual := t.Surface
-		if i == sel {
-			usual = t.Selected
-		}
-		bg := base.Background(m.flashed(tab, usual))
-		edgeBg := bg
-		if tab.Look != "" {
-			// Claude lit the tab up: it's stuck on A. The purple stays when
-			// it's the selected row; the edge takes the selection colour
-			// and the name goes bold, so the cursor is still seen there.
-			bg = base.Background(t.LookBackground)
-			edgeBg = bg
-			if i == sel {
-				edgeBg = base.Background(t.Selected)
+	var top, detail string
+	for _, r := range m.barLayout(m.barRowsIn(bodyH), false) {
+		switch r.kind {
+		case rowName:
+			top, detail = m.barTabRows(r.tab, inner-edgeCols)
+			if m.dragging(r.tab) {
+				top, detail = draggedRow(top, base, t.Muted), draggedRow(detail, base, t.Muted)
 			}
+			out = append(out, top)
+		case rowDetail:
+			out = append(out, detail)
+		case rowDrop:
+			out = append(out, base.Foreground(t.Accent).Render(strings.Repeat(dropGlyph, max(inner, 0))))
 		}
-		name, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
-		if tab.ID == m.focused || (tab.Look != "" && i == sel) {
-			name = name.Bold(true)
-		}
-		// Numbers are right-aligned in the width of the highest, so names line up.
-		numW := len(strconv.Itoa(len(m.tabs)))
-		num := fmt.Sprintf("%*d", numW, i+1)
-		label := tab.Name
-		switch {
-		case tab.Offering:
-			label = offeringMark + label
-		case tab.Found > 0:
-			label = foundMark + label
-		}
-		lead := " " + num + "  "
-		if tab.Emoji != "" && m.set.TabIcons != "off" {
-			lead = " " + num + " " + tab.Emoji + " "
-		}
-		top := muted.Render(lead) + name.Render(label)
-		group, float := "", ""
-		if tab.Group != "" {
-			group = muted.Render(" " + tab.Group + " ")
-		}
-		if m.floatFor(tab.ID) != "" {
-			// The tab has a floating terminal.
-			float = muted.Render(floatMark)
-		}
-		// The name keeps a blank cell before the marks at the right end, so
-		// the group never reads as part of it. The group gives way before
-		// the name is cut under minNameRoom cells, the float mark when the
-		// bar is narrower still.
-		nameRoom := func(mark string) int {
-			return textW - ansi.StringWidth(lead) - ansi.StringWidth(mark) - 1
-		}
-		mark := group + float
-		if group != "" && nameRoom(mark) < minNameRoom {
-			mark = float
-		}
-		if mark != "" && nameRoom(mark) < 3 {
-			mark = ""
-		}
-		gap := 0
-		if mark != "" {
-			gap = 1
-		}
-		top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark
-		edge := edgeBg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
-		out = append(out, edge+top, edge+fitStyled(m.tabDetail(tab, numW+3, textW, bg), textW, bg))
 	}
-	for len(out) < rows {
+	for len(out) < m.barRowsIn(bodyH) {
 		out = append(out, base.Render(strings.Repeat(" ", max(inner, 0))))
 	}
 	return m.barFrame(out)
+}
+
+// barTabRows is tab i's two rows in the full bar, textW columns wide beside
+// its edge.
+func (m *Model) barTabRows(i, textW int) (top, detail string) {
+	t := m.theme
+	base := lipgloss.NewStyle().Background(t.Surface)
+	sel := m.barSelection()
+	tab := m.tabs[i]
+	usual := t.Surface
+	if i == sel {
+		usual = t.Selected
+	}
+	bg := base.Background(m.flashed(tab, usual))
+	edgeBg := bg
+	if tab.Look != "" {
+		// Claude lit the tab up: it's stuck on A. The purple stays when
+		// it's the selected row; the edge takes the selection colour
+		// and the name goes bold, so the cursor is still seen there.
+		bg = base.Background(t.LookBackground)
+		edgeBg = bg
+		if i == sel {
+			edgeBg = base.Background(t.Selected)
+		}
+	}
+	name, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
+	if tab.ID == m.focused || (tab.Look != "" && i == sel) {
+		name = name.Bold(true)
+	}
+	// Numbers are right-aligned in the width of the highest, so names line up.
+	numW := len(strconv.Itoa(len(m.tabs)))
+	num := fmt.Sprintf("%*d", numW, i+1)
+	label := tab.Name
+	switch {
+	case tab.Offering:
+		label = offeringMark + label
+	case tab.Found > 0:
+		label = foundMark + label
+	}
+	lead := " " + num + "  "
+	if tab.Emoji != "" && m.set.TabIcons != "off" {
+		lead = " " + num + " " + tab.Emoji + " "
+	}
+	top = muted.Render(lead) + name.Render(label)
+	group, float := "", ""
+	if tab.Group != "" {
+		group = muted.Render(" " + tab.Group + " ")
+	}
+	if m.floatFor(tab.ID) != "" {
+		// The tab has a floating terminal.
+		float = muted.Render(floatMark)
+	}
+	// The name keeps a blank cell before the marks at the right end, so
+	// the group never reads as part of it. The group gives way before
+	// the name is cut under minNameRoom cells, the float mark when the
+	// bar is narrower still.
+	nameRoom := func(mark string) int {
+		return textW - ansi.StringWidth(lead) - ansi.StringWidth(mark) - 1
+	}
+	mark := group + float
+	if group != "" && nameRoom(mark) < minNameRoom {
+		mark = float
+	}
+	if mark != "" && nameRoom(mark) < 3 {
+		mark = ""
+	}
+	gap := 0
+	if mark != "" {
+		gap = 1
+	}
+	top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark
+	edge := edgeBg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
+	return edge + top, edge + fitStyled(m.tabDetail(tab, numW+3, textW, bg), textW, bg)
 }
 
 // tabDetail is a tab's second row in the bar, indented to line up with its
@@ -280,6 +299,9 @@ func (m *Model) barSelection() int {
 
 // scrollBar moves the bar's first visible tab so the selection is in view.
 func (m *Model) scrollBar() {
+	if m.drag != nil {
+		return // the drag scrolls the bar itself, past its edges
+	}
 	if m.railShown() {
 		m.scrollRail(m.barRows())
 		return

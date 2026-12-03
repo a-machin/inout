@@ -57,14 +57,17 @@ func (m *Model) rail(bodyH int) string {
 	rows := m.barRowsIn(bodyH)
 	sel := m.barSelection()
 	var out []string
-	for i := m.barTop; i < len(m.tabs) && len(out) < rows; i++ {
-		tab := m.tabs[i]
-		if i > m.barTop && m.newProject(i) {
-			out = append(out, base.Foreground(m.projectColour(tab)).Render(strings.Repeat("─", railInner)))
-			if len(out) == rows {
-				break
-			}
+	for _, r := range m.barLayout(rows, true) {
+		switch r.kind {
+		case rowRule:
+			out = append(out, base.Foreground(m.projectColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))
+			continue
+		case rowDrop:
+			out = append(out, base.Foreground(t.Accent).Render(strings.Repeat(dropGlyph, railInner)))
+			continue
 		}
+		i := r.tab
+		tab := m.tabs[i]
 		usual := t.Surface
 		if i == sel {
 			usual = t.Selected
@@ -86,7 +89,11 @@ func (m *Model) rail(bodyH int) string {
 			// A Claude's state keeps its colour when focused, which is bold.
 			style = style.Foreground(colour)
 		}
-		out = append(out, mark+style.Render(fit(sym, railInner-1)))
+		row := mark + style.Render(fit(sym, railInner-1))
+		if m.dragging(i) {
+			row = draggedRow(row, base, t.Muted)
+		}
+		out = append(out, row)
 	}
 	for len(out) < rows {
 		out = append(out, base.Render(strings.Repeat(" ", railInner)))

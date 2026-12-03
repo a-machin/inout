@@ -85,6 +85,10 @@ type Message struct {
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
 	Focused string     `json:"focused,omitempty"`
+	// Input, in show, says the show follows A's own input in this window
+	// (a click that went to a tab), so the server counts the window as the
+	// one last used, as it does for a key.
+	Input bool `json:"input,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen).

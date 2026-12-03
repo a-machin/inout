@@ -1,0 +1,329 @@
+package app
+
+// This file is the mouse outside the tab's terminal: clicking a tab in the
+// bar goes to it, dragging one up or down the bar moves it, and clicking a
+// row in the palette, an offer's pop-up or the found list picks it as its
+// key would. The terminal's own clicks are copy mode's (selection.go).
+
+import (
+	"image/color"
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// dropGlyph draws the line that shows where a dragged tab will land.
+const dropGlyph = "━"
+
+// barDrag is a tab pressed in the bar, from the press until it is let go.
+// It is a click unless it is let go on another tab.
+type barDrag struct {
+	id   string // the pressed tab
+	over int    // the tab under the pointer: the dragged tab takes its place
+}
+
+type barLineKind int
+
+const (
+	rowName   barLineKind = iota // a tab's first row (its only row in the rail)
+	rowDetail                    // a tab's second row in the full bar
+	rowRule                      // the rail's rule before a new project's first tab
+	rowDrop                      // where the dragged tab will land
+)
+
+// barLine is one row inside the bar's border: what it shows, and for a
+// tab's rows and a rule, which tab.
+type barLine struct {
+	tab  int
+	kind barLineKind
+}
+
+// barLayout is the bar's rows, rows high, from its first visible tab: the
+// full bar's two rows a tab, or the rail's one with rules between projects,
+// and the drop line while a tab is dragged onto another. Drawing and the
+// mouse both go by it, so a click lands on the tab drawn there.
+func (m *Model) barLayout(rows int, rail bool) []barLine {
+	from, over, dropping := m.dropAt()
+	per := 2
+	if rail {
+		per = 1
+	}
+	var out []barLine
+	add := func(r barLine) bool {
+		if len(out) >= rows {
+			return false
+		}
+		out = append(out, r)
+		return true
+	}
+	for i := m.barTop; i < len(m.tabs); i++ {
+		if rail && i > m.barTop && m.newProject(i) && !add(barLine{i, rowRule}) {
+			break
+		}
+		if dropping && i == over && over < from && !add(barLine{i, rowDrop}) {
+			break
+		}
+		if len(out)+per > rows {
+			break
+		}
+		out = append(out, barLine{i, rowName})
+		if !rail {
+			out = append(out, barLine{i, rowDetail})
+		}
+		if dropping && i == over && over > from && !add(barLine{i, rowDrop}) {
+			break
+		}
+	}
+	return out
+}
+
+// dropAt is where a drag would move its tab: from its place to over's.
+// dropping is false with no drag, or while it is over its own tab.
+func (m *Model) dropAt() (from, over int, dropping bool) {
+	d := m.drag
+	if d == nil {
+		return 0, 0, false
+	}
+	from = m.tabIndex(d.id)
+	if from < 0 || d.over == from || d.over < 0 || d.over >= len(m.tabs) {
+		return from, d.over, false
+	}
+	return from, d.over, true
+}
+
+// dragging reports whether tab i is being dragged onto another tab, so its
+// rows are drawn muted.
+func (m *Model) dragging(i int) bool {
+	from, _, dropping := m.dropAt()
+	return dropping && i == from
+}
+
+// draggedRow is a row of the dragged tab: its text in colour, without its
+// own styling.
+func draggedRow(row string, base lipgloss.Style, colour color.Color) string {
+	return base.Foreground(colour).Render(ansi.Strip(row))
+}
+
+func (m *Model) tabIndex(id string) int {
+	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })
+}
+
+// barTabAt is the tab drawn on window row y of the bar, or -1 for a rule,
+// the drop line, the border or the room below the last tab.
+func (m *Model) barTabAt(y int) int {
+	rows := m.barLayout(m.barRows(), m.railShown())
+	r := y - 1 // the bar's top border
+	if r < 0 || r >= len(rows) || rows[r].kind == rowRule || rows[r].kind == rowDrop {
+		return -1
+	}
+	return rows[r].tab
+}
+
+// inBar reports whether window cell x, y is on the bar, border included.
+func (m *Model) inBar(x, y int) bool {
+	return x >= 0 && x < m.barWidth() && y >= 0 && y < m.bodyRows()
+}
+
+// mouse handles a press, drag and release of the left button: in a pop-up
+// it picks a row, in the bar it goes to or drags a tab, and in the tab's
+// terminal it is copy mode's drag-select.
+func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	if m.drag != nil {
+		m.dragMouse(msg)
+		return nil
+	}
+	e := msg.Mouse()
+	if c, ok := msg.(tea.MouseClickMsg); ok && e.Button == tea.MouseLeft {
+		if cmd, handled := m.popupClick(c.X, c.Y); handled {
+			return cmd
+		}
+		if m.barPress(c.X, c.Y) {
+			return nil
+		}
+	}
+	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound {
+		return nil
+	}
+	m.termMouse(msg)
+	return nil
+}
+
+// popupClick is a click while a pop-up or the docked help panel shows:
+// a row of the palette, an offer's pop-up or the found list picks it, as
+// Enter (or the row's key) would. Help has nothing to pick. handled is
+// false when the click is for the bar or the tab.
+func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
+	switch m.mode {
+	case modePalette:
+		return m.paletteClick(x, y), true
+	case modeOffer:
+		box := m.offerBox()
+		bx, by := m.centred(box)
+		first := by + 3 // the border, the path and the blank row
+		if m.offer.line > 0 {
+			first++ // the line number's row
+		}
+		if j := y - first; j >= 0 && j < len(offerChoices) && x > bx && x < bx+lipgloss.Width(box)-1 {
+			return m.offerKey(offerChoices[j].key), true
+		}
+		return nil, true
+	case modeFound:
+		box := m.foundBox()
+		bx, by := m.centred(box)
+		if j := y - by - 1; j >= 0 && j < len(m.found.items) && x > bx && x < bx+lipgloss.Width(box)-1 {
+			m.askOffer(m.found.tab, m.found.items[j])
+		}
+		return nil, true
+	case modeHelp:
+		if !m.helpPanelShown() {
+			return nil, true
+		}
+	}
+	if pw := m.panelWidth(); pw > 0 && x >= m.w-pw && y < m.bodyRows() {
+		return nil, true // the docked help panel: never the tab
+	}
+	return nil, false
+}
+
+// paletteClick picks the palette row at x, y; a section title, the query
+// and anywhere outside the box do nothing.
+func (m *Model) paletteClick(x, y int) tea.Cmd {
+	px, py, pw, ph := m.paletteRect()
+	if x <= px || x >= px+pw-1 || y < py+2 || y >= py+ph-1 {
+		return nil
+	}
+	res := m.paletteResults()
+	lines := paletteLines(res)
+	at := m.palette.top + y - (py + 2) // below the border and the query
+	if at >= len(lines) || lines[at].header != "" {
+		return nil
+	}
+	m.palette.sel = lines[at].item
+	return m.paletteAccept(res)
+}
+
+// paletteWheel scrolls the palette's list three rows a notch, keeping the
+// highlighted row in view.
+func (m *Model) paletteWheel(up bool) {
+	p := m.palette
+	lines := paletteLines(m.paletteResults())
+	rows := m.paletteRows()
+	step := wheelLines
+	if up {
+		step = -step
+	}
+	p.top = max(min(p.top+step, len(lines)-rows), 0)
+	// A row in view with its section title in view too, so the palette's
+	// own scrolling leaves the list where the wheel put it.
+	shown := func(i int) bool {
+		return i >= p.top && i < p.top+rows && lines[i].header == "" && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
+	}
+	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.header == "" && l.item == p.sel }); at >= 0 && shown(at) {
+		return
+	}
+	for i := range lines {
+		if shown(i) {
+			p.sel = lines[i].item
+			if !up {
+				return // the first row in view, scrolling down
+			}
+		}
+	}
+}
+
+// barPress is a press at x, y: on a tab in the bar it starts what is a
+// click or a drag once it is let go. It reports whether the press was the
+// bar's (on the bar, or ignored while the bar slides).
+func (m *Model) barPress(x, y int) bool {
+	if m.slide != nil {
+		return x < max(m.slide.from, m.slide.to) && y < m.bodyRows()
+	}
+	if !m.inBar(x, y) {
+		return false
+	}
+	switch m.mode {
+	case modeTab, modeTabBar, modePrefix, modeCopy, modeHelp:
+	default:
+		return true // a question or a rename in the strip waits for its keys
+	}
+	if i := m.barTabAt(y); i >= 0 {
+		m.drag = &barDrag{id: m.tabs[i].ID, over: i}
+	}
+	return true
+}
+
+// dragMouse is the pointer moving or let go while a tab is pressed: the
+// drop line follows it, the bar scrolls past its top and bottom edges, and
+// letting go moves the tab (or goes to it, let go on itself). Letting go
+// outside the bar cancels.
+func (m *Model) dragMouse(msg tea.MouseMsg) {
+	d := m.drag
+	e := msg.Mouse()
+	switch msg.(type) {
+	case tea.MouseMotionMsg:
+		m.dragOver(e.X, e.Y)
+	case tea.MouseReleaseMsg:
+		if !m.inBar(e.X, e.Y) || m.slide != nil {
+			m.drag = nil
+			return
+		}
+		m.dragOver(e.X, e.Y)
+		m.drag = nil
+		from := m.tabIndex(d.id)
+		switch {
+		case from < 0:
+		case d.over == from:
+			m.clickTab(from)
+		default:
+			m.send(protocol.Message{Type: protocol.TypeMove, Tab: d.id, To: d.over})
+		}
+	}
+}
+
+// dragOver follows the pointer at x, y: past the bar's top or bottom edge
+// the bar scrolls a tab, and the tab under it is where the drag lands.
+func (m *Model) dragOver(x, y int) {
+	if x < 0 || x >= m.barWidth() {
+		return // outside the bar: letting go here cancels
+	}
+	inner := m.barRows()
+	switch {
+	case y <= 0 && m.barTop > 0:
+		m.barTop--
+	case y >= inner+1 && m.barScrollsDown():
+		m.barTop++
+	}
+	y = max(min(y, inner), 1)
+	if i := m.barTabAt(y); i >= 0 {
+		m.drag.over = i
+	} else if rows := m.barLayout(inner, m.railShown()); y > len(rows) && len(rows) > 0 {
+		m.drag.over = rows[len(rows)-1].tab // below the last tab: to the end of those shown
+	}
+}
+
+// barScrollsDown reports whether tabs are hidden below the bar's last row.
+func (m *Model) barScrollsDown() bool {
+	last := -1
+	for _, r := range m.barLayout(m.barRows(), m.railShown()) {
+		if r.kind == rowName {
+			last = r.tab
+		}
+	}
+	return last < len(m.tabs)-1
+}
+
+// clickTab goes to tab i, as A's own input in this window: tab bar mode,
+// the prefix, copy mode and keys going to docked help all end.
+func (m *Model) clickTab(i int) {
+	m.leaveCopy()
+	m.mode, m.popupShown = modeTab, false
+	m.inputShow = true
+	m.setFocus(m.tabs[i].ID)
+	if m.inputShow { // already there: say so all the same
+		m.sendShow()
+	}
+}

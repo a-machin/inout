@@ -154,6 +154,9 @@ type Model struct {
 	slide         *barSlide            // the tab bar sliding, while it does
 	easeStart     time.Time            // when the pop-up that opened last started easing in
 	flashes       map[string]time.Time // when each flashing tab became done
+
+	drag      *barDrag // a tab being dragged in the bar, from its press until it is let go
+	inputShow bool     // the next show follows A's own input here (a click)
 }
 
 type confirmation struct {
@@ -228,7 +231,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modeFound {
+		if m.mode == modeOffer || m.mode == modeFound || m.drag != nil {
+			return nil
+		}
+		if m.mode == modePalette {
+			m.paletteWheel(msg.Button == tea.MouseWheelUp)
 			return nil
 		}
 		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
@@ -240,10 +247,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
-		if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound {
+		if m.link != linkUp {
 			return nil
 		}
-		m.mouse(msg.(tea.MouseMsg))
+		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
@@ -406,7 +413,8 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow})
+	m.inputShow = false
 }
 
 // shown is what the window shows and which has focus: the focused tab at
