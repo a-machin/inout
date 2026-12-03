@@ -92,9 +92,10 @@ func TestClaudeFrom(t *testing.T) {
 
 func TestHookSessionStartNote(t *testing.T) {
 	// The real client, with nothing on the socket.
-	oldFind, oldCall := findClaude, call
+	oldFind, oldCall, oldPath := findClaude, call, inoutPath
 	findClaude, call = func() int { return 4242 }, callServer
-	t.Cleanup(func() { findClaude, call = oldFind, oldCall })
+	inoutPath = func() string { return "/opt/x/inout" }
+	t.Cleanup(func() { findClaude, call, inoutPath = oldFind, oldCall, oldPath })
 	dir := t.TempDir()
 	t.Setenv("INOUT_STATE_DIR", dir)
 	t.Setenv("INOUT_CONFIG_DIR", dir)
@@ -109,7 +110,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+	note := `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -141,5 +142,20 @@ func TestHookSendsTheEvent(t *testing.T) {
 	}
 	if c.op != "hook" || c.caller != "3" || args.PID != 4242 || args.Event.Name != "Stop" || args.Event.SessionID != "abc" {
 		t.Fatalf("call %s %s %+v", c.op, c.caller, args)
+	}
+}
+
+// The note names inout by the path it would be run from, quoted for the
+// shell only when it has to be, so Claude can run it without ~/.local/bin
+// on its PATH.
+func TestHookNoteNamesInoutByPath(t *testing.T) {
+	for path, want := range map[string]string{
+		"/Users/a/.local/share/inout/inout": `run /Users/a/.local/share/inout/inout look "<one`,
+		"/Users/a/My Apps/inout":            `run '/Users/a/My Apps/inout' look "<one`,
+		"/Users/a/it's/inout":               `run '/Users/a/it'\''s/inout' look "<one`,
+	} {
+		if got := sessionStartNote(path); !strings.Contains(got, want) {
+			t.Errorf("note for %q:\n%s\nwant it to contain %s", path, got, want)
+		}
 	}
 }

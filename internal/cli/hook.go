@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,9 +21,28 @@ import (
 const hookWait = time.Second
 
 // sessionStartNote is what Claude is told at the start of every session in
-// an InOut tab. Every piece of text InOut gives Claude about flagging says
-// the same as this (and the MCP server's instructions).
-const sessionStartNote = `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+// an InOut tab, naming inout by its full path so Claude can run it without
+// ~/.local/bin on its PATH. Every piece of text InOut gives Claude about
+// flagging says the same as this (and the MCP server's instructions).
+func sessionStartNote(inout string) string {
+	return `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run ` + shellQuote(inout) + ` look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+}
+
+// shellQuote is path as a shell word: as it is when that's safe, otherwise
+// in single quotes.
+func shellQuote(path string) string {
+	safe := path != ""
+	for _, r := range path {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+@%:,", r)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
 
 // Swapped by the tests.
 var (
@@ -30,7 +50,23 @@ var (
 	// the hook wasn't run by Claude.
 	findClaude = func() int { return claudeFrom(os.Getppid(), proc.Parent, proc.Name) }
 	call       = callServer
+	// inoutPath is the running inout's full path with links resolved: what
+	// install-claude writes into Claude's settings and the note names.
+	inoutPath = executablePath
 )
+
+// executablePath is the running inout's path with links resolved, or
+// plain "inout" if it can't be found.
+func executablePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "inout"
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return exe
+}
 
 func callServer(ctx context.Context, op, caller string, args, out any) error {
 	return client.Call(ctx, op, caller, args, out)
@@ -96,7 +132,7 @@ func writeNote(w io.Writer) {
 	}
 	out := struct {
 		HookSpecificOutput specific `json:"hookSpecificOutput"`
-	}{specific{"SessionStart", sessionStartNote}}
+	}{specific{"SessionStart", sessionStartNote(inoutPath())}}
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.Encode(out)
