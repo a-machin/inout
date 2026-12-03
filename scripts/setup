@@ -1,0 +1,58 @@
+#!/bin/sh
+# Sets InOut up on a new machine from a git clone: builds it, installs it to
+# the bin folder, restarts any running server and sets up Claude.
+set -eu
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+state_dir=${INOUT_STATE_DIR:-$HOME/.local/share/inout}
+bin_dir=${INOUT_BIN_DIR:-$HOME/.local/bin}
+
+if ! command -v go >/dev/null 2>&1; then
+	for dir in /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin; do
+		if [ -x "$dir/go" ]; then
+			PATH="$dir:$PATH"
+			export PATH
+			break
+		fi
+	done
+fi
+if ! command -v go >/dev/null 2>&1; then
+	echo "Go isn't installed. Install it with: brew install go"
+	exit 1
+fi
+if ! command -v git >/dev/null 2>&1; then
+	echo "git isn't installed. Install it with: brew install git"
+	exit 1
+fi
+
+cd "$repo"
+
+if [ "$repo" = "$state_dir/source" ]; then
+	latest=
+	for tag in $(git tag --list 'v*' --sort=-v:refname); do
+		if printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+			latest=$tag
+			break
+		fi
+	done
+	if [ -n "$latest" ]; then
+		git checkout -q --detach "$latest"
+		echo "Checked out $latest"
+	fi
+fi
+
+"$repo/scripts/build"
+echo "Built $("$repo/bin/inout" version)"
+
+mkdir -p "$bin_dir"
+tmp=$(mktemp "$bin_dir/inout.new.XXXXXX")
+cp "$repo/bin/inout" "$tmp"
+chmod 755 "$tmp"
+mv -f "$tmp" "$bin_dir/inout"
+echo "Installed to $bin_dir/inout"
+
+"$bin_dir/inout" restart
+echo "Restarted any running server"
+
+"$bin_dir/inout" install-claude
+echo "Set up Claude"
