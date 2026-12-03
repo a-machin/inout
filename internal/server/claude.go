@@ -5,14 +5,18 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // claudeCheckEvery is how often the server checks that each tab's Claude
@@ -50,6 +54,20 @@ func (s *Server) registerClaudeCalls() {
 		return struct {
 			Taken bool `json:"taken"`
 		}{s.tabs.Hook(caller, a.PID, a.Event)}, nil
+	}
+	s.calls["look"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a lookArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		line := lookLine(a.Text)
+		switch {
+		case line == "":
+			return nil, errors.New("give a line")
+		case caller == "":
+			return nil, errors.New("a look has to come from an InOut tab")
+		}
+		return s.look(caller, line)
 	}
 }
 
@@ -359,4 +377,157 @@ func (s *Server) carryOn(id string, tell func(string)) {
 		syscall.Kill(-program, syscall.SIGCONT)
 		tell(carriedOn)
 	})
+}
+
+// lookArgs is what inout look sends with the look op.
+type lookArgs struct {
+	Text string `json:"text"`
+}
+
+// lookLength is the most characters a look line keeps: it is shown on one
+// row of the tab bar.
+const lookLength = 200
+
+// newlineRun is a run of whitespace with a newline in it.
+var newlineRun = regexp.MustCompile(`\s*\n\s*`)
+
+// lookLine is text as a look line: NUL bytes gone, each run of whitespace
+// with a newline in it one space, a tab or lone return a space, any other control
+// character gone (they would upset the tab bar's columns), trimmed, and cut to lookLength characters (as the terminal counts them),
+// the last "…" when it was cut.
+func lookLine(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+	text = newlineRun.ReplaceAllString(text, " ")
+	text = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\r':
+			return ' '
+		case r < 0x20 || (r >= 0x7f && r < 0xa0):
+			return -1
+		}
+		return r
+	}, text)
+	text = strings.TrimSpace(text)
+	rest, n := text, 0
+	for rest != "" {
+		c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
+		if n == lookLength-1 && len(c) < len(rest) {
+			// More than one character left: this one becomes the "…".
+			return strings.TrimRight(text[:len(text)-len(rest)], " ") + "…"
+		}
+		rest = rest[len(c):]
+		n++
+	}
+	return text
+}
+
+// look lights tab id up with line (inout look). A window on the tab only
+// shows the line (every window on it does), and the answer is "shown";
+// otherwise the tab keeps the line until a window goes to it, and the answer
+// is "flagged". Either way the tab is marked as flagged by Claude this turn.
+func (s *Server) look(id, line string) (string, error) {
+	if s.tabs.Get(id) == nil {
+		return "", errors.New("no such tab")
+	}
+	if on := s.windowsOn(id); len(on) > 0 {
+		s.tabs.flagLook(id, "")
+		for _, w := range on {
+			w.note(id, line)
+		}
+		return "shown", nil
+	}
+	s.tabs.flagLook(id, line)
+	// A window that went to the tab meanwhile may have missed the line.
+	if on := s.windowsOn(id); len(on) > 0 {
+		if line := s.tabs.takeLook(id); line != "" {
+			for _, w := range on {
+				w.note(id, line)
+			}
+		}
+		return "shown", nil
+	}
+	return "flagged", nil
+}
+
+// windowsOn is the windows whose focus is on tab id, or on its float.
+func (s *Server) windowsOn(id string) []*client {
+	var on []*client
+	for _, c := range s.clientsNow() {
+		c.mu.Lock()
+		focused := c.focused
+		live := c.greeted && !c.closed && focused != ""
+		c.mu.Unlock()
+		if live && s.lookTab(focused) == id {
+			on = append(on, c)
+		}
+	}
+	return on
+}
+
+// lookTab is the tab a window focused on id is on: id's owner when id is a
+// float.
+func (s *Server) lookTab(id string) string {
+	if tab := s.tabs.Get(id); tab != nil && tab.Record.FloatOf != "" {
+		return tab.Record.FloatOf
+	}
+	return id
+}
+
+// flagLook marks tab id's Claude as having flagged it this turn and, unless
+// line is "", gives the tab line to light up with. A tab with no Claude
+// known gets one with no process, which the next Claude to start in the tab
+// carries on.
+func (ts *Tabs) flagLook(id, line string) {
+	ts.update(id, func(r *store.TabRecord) bool {
+		var next claude.Session
+		if r.Claude != nil {
+			// Copied, not changed in place: Get hands out the pointer.
+			next = *r.Claude
+			next.Prompts = slices.Clone(next.Prompts)
+		}
+		if next.LookFlagged && (line == "" || next.Look == line) {
+			return false
+		}
+		next.LookFlagged = true
+		if line != "" {
+			next.Look = line
+		}
+		r.Claude = &next
+		return true
+	})
+}
+
+// takeLook puts tab id out, returning the line it was lit up with ("" when
+// it wasn't).
+func (ts *Tabs) takeLook(id string) string {
+	var line string
+	ts.update(id, func(r *store.TabRecord) bool {
+		if r.Claude == nil || r.Claude.Look == "" {
+			return false
+		}
+		line = r.Claude.Look
+		next := *r.Claude
+		next.Prompts = slices.Clone(next.Prompts)
+		next.Look = ""
+		r.Claude = &next
+		return true
+	})
+	return line
+}
+
+// note sends the window tab id's look line, to show for a moment.
+func (c *client) note(id, line string) {
+	c.send(protocol.Message{Type: protocol.TypeNote, Tab: id, Text: line})
+}
+
+// arrived is a window's focus going to focused (a tab, or a float): a tab
+// lit up is put out, and the window shown its line.
+func (c *client) arrived(focused string) {
+	if focused == "" {
+		return
+	}
+	id := c.srv.lookTab(focused)
+	if line := c.srv.tabs.takeLook(id); line != "" {
+		c.note(id, line)
+	}
 }

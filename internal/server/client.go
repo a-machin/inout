@@ -226,6 +226,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 	}
 	c.focused = focused
 	c.mu.Unlock()
+	c.arrived(focused)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
 			c.srv.tabs.SetLastUser(id, c.name)

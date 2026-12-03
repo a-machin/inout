@@ -48,6 +48,9 @@ const (
 	TypeScreen  = "screen"
 	TypeError   = "error"
 	TypeReply   = "reply" // the answer to a call
+	// TypeNote is a line Claude flagged its tab with (inout look), for a
+	// window on the tab to show for a moment: Tab and Text.
+	TypeNote = "note"
 )
 
 // Message is every message in both directions. Only the fields a type uses

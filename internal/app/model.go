@@ -118,6 +118,9 @@ type Model struct {
 	zoomed      bool                // only the tab and the strip show
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
+
+	note *note            // the line Claude flagged a tab with, shown for a moment
+	now  func() time.Time // the clock, swapped by tests
 }
 
 type confirmation struct {
@@ -148,6 +151,7 @@ func New(srv Server, o Options) *Model {
 		set: o.Settings, keymap: keys.Resolve(o.Settings), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
+		now: time.Now,
 	}
 }
 
@@ -214,6 +218,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.fromServer(msg.msg)
+		if msg.msg.Type == protocol.TypeNote {
+			return tea.Batch(m.listen(), m.noteArrived(msg.msg))
+		}
 		return m.listen()
 	case serverGoneMsg:
 		if msg.gen != m.gen {
@@ -235,6 +242,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
+	case noteGoneMsg:
+		m.noteGone()
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true

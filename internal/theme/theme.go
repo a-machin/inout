@@ -21,6 +21,7 @@ type Theme struct {
 	Highlight  color.Color // the background of the palette's chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
 	Running    color.Color // a shell tab with a program running
+	Look       color.Color // a tab Claude lit up because it's stuck on you, and the note with its line
 	Edge       lipgloss.Border
 }
 
@@ -39,6 +40,7 @@ func Default() Theme {
 		Highlight:  lipgloss.Color("#2c2250"),
 		CopyBadge:  lipgloss.Color("#e0af68"),
 		Running:    lipgloss.Color("#e0af68"),
+		Look:       lipgloss.Color("#c678dd"),
 		Edge:       lipgloss.RoundedBorder(),
 	}
 }

@@ -48,6 +48,12 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
 	}
+	if n := m.shownNote(); n != nil {
+		// Over the tab and its float; nothing under it is dimmed.
+		if box, x, y := m.noteBox(n); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+		}
+	}
 	if m.mode == modePalette {
 		// The tab keeps updating underneath, dimmed.
 		under := lipgloss.NewCanvas(m.w, m.h)

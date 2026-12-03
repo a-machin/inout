@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	inout "github.com/AaronMachin/inout/internal/client"
@@ -17,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // pidScript writes <dir>/<name>.sh, which writes its pid to <dir>/<name>.pid
@@ -575,5 +578,211 @@ func TestBlockedTranscriptNeverHoldsTheTabsLock(t *testing.T) {
 	}
 	if c := contextOf(ts, id); c != (claude.Context{}) {
 		t.Fatalf("got %+v from a pipe", c)
+	}
+}
+
+// lookCall makes the look call from tab caller with text, as inout look does.
+func lookCall(t *testing.T, srv *Server, caller, text string) (string, string) {
+	t.Helper()
+	args, err := json.Marshal(map[string]string{"text": text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "look", Caller: caller, Args: args})
+	if reply.Error != "" {
+		return "", reply.Error
+	}
+	var got string
+	if err := json.Unmarshal(reply.Data, &got); err != nil {
+		t.Fatalf("the answer %s: %v", reply.Data, err)
+	}
+	return got, ""
+}
+
+// look is the tab's look line and whether Claude flagged it this turn.
+func look(ts *Tabs, id string) (string, bool) {
+	tab := ts.Get(id)
+	if tab == nil || tab.Record.Claude == nil {
+		return "", false
+	}
+	return tab.Record.Claude.Look, tab.Record.Claude.LookFlagged
+}
+
+// lookServer is a server with one tab running sleep, and a window showing
+// another tab.
+func lookServer(t *testing.T) (*Server, *Tabs, string, string, *testClient) {
+	t.Helper()
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts)
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	flagged, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(other.Record.ID, 80, 24, other.Record.ID)
+	return srv, ts, flagged.Record.ID, other.Record.ID, c
+}
+
+// A look on a tab no window is on lights it up, and going to the tab shows
+// the line and puts the tab out.
+func TestLookFlagsATabNobodyIsOn(t *testing.T) {
+	srv, ts, id, _, c := lookServer(t)
+	got, fail := lookCall(t, srv, id, "Needs your OK to push")
+	if fail != "" || got != "flagged" {
+		t.Fatalf("look answered %q, %q", got, fail)
+	}
+	if line, flagged := look(ts, id); line != "Needs your OK to push" || !flagged {
+		t.Fatalf("look %q, flagged %v", line, flagged)
+	}
+	c.next("the tabs with the look line", func(m protocol.Message) bool {
+		if m.Type != protocol.TypeTabs {
+			return false
+		}
+		for _, tab := range m.Tabs {
+			if tab.ID == id && tab.Look == "Needs your OK to push" {
+				return true
+			}
+		}
+		return false
+	})
+
+	c.show(id, 80, 24, id)
+	m := c.next("the note", isType(protocol.TypeNote))
+	if m.Tab != id || m.Text != "Needs your OK to push" {
+		t.Fatalf("note %+v", m)
+	}
+	eventually(t, 5*time.Second, "the look to clear", func() bool { line, _ := look(ts, id); return line == "" })
+	if _, flagged := look(ts, id); !flagged {
+		t.Fatal("going to the tab forgot that Claude flagged it this turn")
+	}
+
+	// Going back to it shows nothing again.
+	c.show("", 80, 24)
+	c.show(id, 80, 24, id)
+	select {
+	case m := <-c.msgs:
+		if m.Type == protocol.TypeNote {
+			t.Fatalf("a second note %+v", m)
+		}
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// A look on the tab a window is on only shows the line there, in every
+// window on it.
+func TestLookOnTheTabYoureOnShowsTheNote(t *testing.T) {
+	srv, ts, _, id, c := lookServer(t)
+	c2 := pipeClient(t, srv)
+	c2.hello()
+	c2.show(id, 80, 24, id)
+	c2.next("the second window's screen", isType(protocol.TypeScreen))
+	got, fail := lookCall(t, srv, id, "Which region?")
+	if fail != "" || got != "shown" {
+		t.Fatalf("look answered %q, %q", got, fail)
+	}
+	for _, w := range []*testClient{c, c2} {
+		m := w.next("the note", isType(protocol.TypeNote))
+		if m.Tab != id || m.Text != "Which region?" {
+			t.Fatalf("note %+v", m)
+		}
+	}
+	if line, flagged := look(ts, id); line != "" || !flagged {
+		t.Fatalf("look %q, flagged %v: want no line, flagged", line, flagged)
+	}
+}
+
+// A window on a tab's float is on the tab.
+func TestLookOnATabWhoseFloatShows(t *testing.T) {
+	srv, ts, _, id, c := lookServer(t)
+	f, err := ts.NewFloat(id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.show(f.Record.ID, 80, 24, id, f.Record.ID)
+	if got, fail := lookCall(t, srv, id, "Over the float"); got != "shown" {
+		t.Fatalf("look answered %q, %q", got, fail)
+	}
+	c.next("the note", func(m protocol.Message) bool { return m.Type == protocol.TypeNote && m.Tab == id })
+}
+
+func TestLookRefuses(t *testing.T) {
+	srv, _, id, _, _ := lookServer(t)
+	for _, text := range []string{"", "  \n\t ", "\x00\x00"} {
+		if _, fail := lookCall(t, srv, id, text); fail != "give a line" {
+			t.Errorf("look %q failed with %q, want give a line", text, fail)
+		}
+	}
+	if _, fail := lookCall(t, srv, "", "hi"); fail == "" {
+		t.Error("a look from no tab was taken")
+	}
+	if _, fail := lookCall(t, srv, "nope", "hi"); fail == "" {
+		t.Error("a look from a tab that doesn't exist was taken")
+	}
+}
+
+// Review Focus 4: whatever Claude sends is kept as one line of at most 200
+// characters, the last "…" when it was cut.
+func TestLookTextIsOneShortLine(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	cases := map[string]string{
+		"  it said \"no\"\n\n   and 'stopped' 👨‍👩‍👧 \r\n ok \x00 ": "it said \"no\" and 'stopped' 👨‍👩‍👧 ok",
+		// Other control characters would upset the tab bar's columns.
+		"tabs\tand \x1b[31mcolour\x1b[m": "tabs and [31mcolour[m",
+	}
+	for in, want := range cases {
+		lookCall(t, srv, id, in)
+		if line, _ := look(ts, id); line != want {
+			t.Errorf("look %q kept as %q, want %q", in, line, want)
+		}
+	}
+
+	var b strings.Builder
+	for b.Len() < 10<<10 {
+		b.WriteString("Claude said \"stop\"\nthen ❤️ and 👨‍👩‍👧 again\x00 ")
+	}
+	lookCall(t, srv, id, b.String())
+	line, _ := look(ts, id)
+	if strings.ContainsAny(line, "\n\r\x00") || !strings.HasSuffix(line, "…") || !utf8.ValidString(line) {
+		t.Fatalf("10 KB kept as %q", line)
+	}
+	if n := graphemes(line); n != 200 {
+		t.Fatalf("10 KB kept as %d characters, want 200: %q", n, line)
+	}
+	if !strings.HasPrefix(line, "Claude said \"stop\" then ❤️ and 👨‍👩‍👧 again Claude said") {
+		t.Fatalf("10 KB kept as %q", line)
+	}
+}
+
+// graphemes counts the characters in s as the terminal shows them.
+func graphemes(s string) int {
+	n := 0
+	for s != "" {
+		c, _ := ansi.FirstGraphemeCluster(s, ansi.GraphemeWidth)
+		s = s[len(c):]
+		n++
+	}
+	return n
+}
+
+// A prompt from A starts a new turn: Claude hasn't flagged it yet, but the
+// line stays lit until A goes to the tab.
+func TestLookStaysThroughAPrompt(t *testing.T) {
+	srv, ts, id, _, _ := lookServer(t)
+	pid := ts.Get(id).Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+	if got, _ := lookCall(t, srv, id, "Pick one"); got != "flagged" {
+		t.Fatalf("look answered %q", got)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
+	if line, flagged := look(ts, id); line != "Pick one" || flagged {
+		t.Fatalf("after a prompt look %q, flagged %v", line, flagged)
 	}
 }
