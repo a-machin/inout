@@ -4,7 +4,9 @@ InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, 
 
 ## Install
 
-`make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with `↻` before their number. Reloading a tab (the prefix then `L`, or "Reload all tabs" in the palette) swaps its holder for the new build and the program keeps running. A tab whose holder is too old to swap has its program started again instead, in the same folder (a Claude tab resumes its session); the question before it says so. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...`) and `make lint` (`go vet ./...`) do what they say.
+`make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with a muted `↻` before their number. Run `inout` to open the window, and `inout install-claude` once so Claude Code tells InOut what it's doing (see Claude in a tab). `make build`, `make test` (`go test -race ./...`) and `make lint` (`go vet ./...`) do what they say.
+
+Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder (a Claude tab with `claude --resume`, so it carries on with the same conversation), and the question says so. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once.
 
 Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
 
@@ -21,8 +23,9 @@ Direct keys work on their own. Anything else you type goes to the tab's program,
 | `ctrl+shift+j` | Move tab down |
 | `ctrl+x` | Copy mode |
 | `ctrl+shift+b` | Tab bar |
+| `ctrl+shift+g` | Go to what needs you |
 | `ctrl+alt+p` | Command palette |
-| `ctrl+shift+?` | Help: every key, then this README |
+| `ctrl+shift+?` | Help: every key, then this README (`d` docks it down the right) |
 
 The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup shows them):
 
@@ -30,6 +33,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | --- | --- |
 | `t` | New tab |
 | `c` | New Claude tab |
+| `g` | Go to what needs you |
 | `n` / `p` | Next / previous tab |
 | `1`-`9` | Go to that tab |
 | `<` / `>` | Move tab up / down |
@@ -54,6 +58,10 @@ The popup waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup
 ## Moving around
 
 Every list and mode (tab bar, palette, copy mode, popups) takes arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up. Vim mode is on by default and adds `hjkl`, `gg` and `G`, `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j`, `/` with `n` and `N`, and `:` for the palette as a command line. Set `"vim": false` to turn it off and leave those letters for typing.
+
+The mouse works outside the terminal too: click a tab in the bar to go to it, drag a tab up or down the bar to move it, click a row in the palette or an offer's pop-up to pick it, and the wheel scrolls lists and help.
+
+Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
 
 The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
 
@@ -84,6 +92,49 @@ Relative line numbers show beside the terminal only (numbering the shell's lines
 
 InOut turns on mouse reporting, so to select text with Warp's own drag-select hold a modifier key. A plain drag inside InOut selects in copy mode instead.
 
+## Claude in a tab
+
+A Claude tab is one opened with the prefix then `c`, or a tab where you start `claude` from its shell. Claude Code's hooks tell InOut what Claude is doing (`inout install-claude` sets them up), and the tab's row in the bar gets a second line for it:
+
+| Second line | Means |
+| --- | --- |
+| `● needs you` | Claude is waiting on you: a permission prompt or a question. Typing in the tab sets it back to working |
+| `◌ 4m · Edit README.md` | Working, for how long, and the last thing it did |
+| `✓ done` | Finished its turn |
+
+The context Claude has used shows at the right of that line (`38%`), and stands out from 80%. The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The rail shows the same as `●`, `◌` and `✓`. Each tab also gets an emoji before its name, unless `tabIcons` is `"off"`.
+
+Only the Claude started in the tab changes its row. A `claude -p` or subagent that Claude runs is left out.
+
+When Claude is actually stuck on you (a question it needs answered, something held for your OK, something only you can do, a failure it can't fix) it runs `inout look "<what it is>"` and the tab lights up purple, with that line in place of its state and `✦` in the rail. Going to the tab clears it and shows the line in a "Claude found" box at the top right for 6 s. If you're already on the tab, you just get the box. Claude is told not to flag progress updates, status reports or work still running in the background.
+
+When Claude wants to show you a file (a plan to approve, say) it runs `inout offer <file>` rather than opening it itself. On the tab you get a pop-up over the dimmed screen with `v` View, `e` Edit, `y` Copy full path and `n` Don't open (Esc is `n`). Keys do nothing for its first 0.4 s, so you can't pick something while still typing. View and Edit open the file in a new tab after this one, with the `view` and `edit` settings. In the bar, `📄` before a tab's name means an offer is waiting, and `↗` means a file it offered hasn't been opened. The tab keeps its last 10 offers as Found: `f` in the tab bar brings them back.
+
+When another tab needs you, lights up or finishes, a toast shows at the top right of the tab for 4 s with `ctrl+shift+g go there`. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's tab while one shows, otherwise to the tab that's been waiting longest. While any tab is waiting the strip starts with a count, `● 2 waiting ^⇧g next`. Opening InOut goes straight to the tab that's been waiting longest.
+
+When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. `"notify": false` turns these off.
+
+In Claude's prompt box, use Claude Code's own vim mode. InOut passes the keys straight through and draws no editor over it.
+
+InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
+
+## Commands for Claude
+
+These are what Claude runs from inside a tab. None of them starts a server. Outside an InOut tab, or with nothing answering, the commands say so and exit 1, and the MCP tools say so in their answer.
+
+| Command | What it does |
+| --- | --- |
+| `inout look "<line>"` | Lights the tab up purple with that line |
+| `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
+| `inout tab new [--under] [--claude <prompt>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id |
+| `inout goto <id>` | Takes the window you last typed in to that tab |
+| `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
+| `inout mcp` | The same as an MCP server, for Claude Code |
+
+`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same git project, while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened (and `update_tab` its own).
+
+`inout install-claude` adds `inout hook` to Claude Code's user settings (`~/.claude/settings.json`) for the same events as the floatterm's hook, leaving that one where it is, and registers `inout mcp` as the `inout` MCP server. Run it again after moving `inout` and it replaces its own entries with the new path. `--uninstall` takes both out. It rewrites the settings file, so don't run it while Claude Code is changing its own settings.
+
 ## Settings and state
 
 Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults, and a broken one gives the defaults and a notice.
@@ -98,15 +149,21 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `vim` | `true` |
 | `keyPopup` | `{"corner": "bottom-left", "delayMs": 300}` |
 | `lineNumbers` | `"copy"` |
+| `tabIcons` | `"emoji"` |
+| `notify` | `true` |
+| `motion` | `"auto"` |
+| `contextWindows` | `{}` |
 | `keys` | `{}` |
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `detach` and `quit-all`.
+`tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `server.log`, `app.log` and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
+
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `app.json` (whether help is docked), `server.log`, `app.log` and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
 
 ## Commands
 
-`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, and `inout keys` shows what key names the terminal sends for each key you press (useful for settings).
+`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), and `inout install-claude` sets up Claude Code (see Commands for Claude).
 
 ## What's coming
 

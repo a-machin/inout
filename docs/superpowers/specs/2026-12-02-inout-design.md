@@ -132,7 +132,7 @@ My calls, so A's notes and habits keep working on day one:
 | `send_to_tab` | Types text into another tab (for example, runs the tests in a shell tab and reads the result back with `read_tab`) |
 | `notes_path` | Where this tab's notes file lives |
 
-The commands stay for the hooks and scripts. `read_tab` reads any tab in the same git project, and `send_to_tab` types only into tabs this session opened. Which Go MCP library to use is left to the builder.
+The commands stay for the hooks and scripts. `read_tab` reads any tab in the same git project, and `send_to_tab` types only into tabs this session opened. A `claude -p` or subagent started from a tab inherits that tab's `INOUT_TAB_ID`, and with it the parent session's rights over the tabs it opened. A Claude in a floating terminal acts as the float itself, so it can't rename or move the tab the float sits over. Which Go MCP library to use is left to the builder.
 - **Claude keeps its own tabs tidy.** A asked (3 December) that agents organise themselves in InOut, in a way that feels natural and isn't hectic. The MCP server's instructions tell Claude how, so every session behaves the same without A setting it up:
   - Claude runs its own commands inside itself, as it does today. It opens a tab only for something that needs A, such as a command waiting for a password or a login, and then offers A the tab ("I've opened tab 7 for the login, want to go there?") rather than switching to it.
   - It puts related tabs in a group it names (`new_tab` with `group`, or `update_tab` to move one in later). Using an existing group's name joins it, so several sessions on the same piece of work end up together.

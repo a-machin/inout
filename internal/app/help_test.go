@@ -163,6 +163,23 @@ func TestHelpListsKeysAsPopupGroups(t *testing.T) {
 	}
 }
 
+func TestHelpListsGoToNeedsYou(t *testing.T) {
+	s := testSettings(t)
+	s.Keys = map[string]string{"go-to-needs-you": "ctrl+shift+y"}
+	h := start(t, s, 120, 30, threeTabs)
+	h.press("ctrl+shift+?")
+	if l := helpLine(t, h, "Go to what needs me"); !strings.Contains(l, "ctrl+shift+y") || strings.Contains(l, "ctrl+shift+g") || !strings.Contains(l, "ctrl+b g") {
+		t.Errorf("go to what needs me doesn't show its new key and its prefix key: %q", l)
+	}
+	// Joined with spaces, as the README's paragraphs are wrapped to the width.
+	page := strings.Join(strings.Fields(strings.Join(h.m.helpLines().plain, " ")), " ")
+	for _, want := range []string{"Claude in a tab", "ctrl+shift+g", "Commands for Claude", "inout install-claude", "goes to the toast's tab"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+}
+
 func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 	for _, open := range [][]string{{"ctrl+b", "?"}, {"ctrl+alt+p", "h", "e", "l", "p", "enter"}} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
