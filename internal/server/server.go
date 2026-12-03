@@ -194,7 +194,7 @@ type tabInput struct {
 }
 
 func newServer(tabs *Tabs) *Server {
-	return &Server{
+	s := &Server{
 		tabs:     tabs,
 		stopping: make(chan int, 1),
 		done:     make(chan struct{}),
@@ -202,6 +202,8 @@ func newServer(tabs *Tabs) *Server {
 		inputs:   map[string]*tabInput{},
 		calls:    map[string]callHandler{},
 	}
+	s.registerClaudeCalls()
+	return s
 }
 
 // call does what a call message asks and makes its reply.
@@ -425,7 +427,23 @@ func tabsMessage(list []*Tab) protocol.Message {
 		// A shell is running when a command has the pty; any other kind's
 		// program is what runs, so the tab is running while it exists.
 		running := r.Kind != "shell" || tab.Busy
-		infos[i] = protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order, Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, Gen: tab.Gen}
+		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
+			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, Gen: tab.Gen,
+			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent}
+		for _, f := range r.Found {
+			if f.Picked == "" {
+				info.Found++
+			}
+		}
+		if c := r.Claude; c != nil {
+			info.State, info.NeedsYou, info.LastAction = string(c.State), c.NeedsYou, c.LastAction
+			if !c.Since.IsZero() {
+				info.Since = c.Since.Unix()
+			}
+			info.ContextUsed, info.ContextWindow = c.Context.Used, c.Context.Window
+			info.Look, info.Prompts = c.Look, slices.Clone(c.Prompts)
+		}
+		infos[i] = info
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos}
 }

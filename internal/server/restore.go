@@ -147,12 +147,23 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 }
 
 // restored is rec as it comes back after its program was lost: Claude tabs
-// resume their session, every other tab is a shell, and a folder that no
-// longer exists becomes $HOME.
+// resume their session, as do shell tabs whose Claude stopped without being
+// ended, every other tab is a shell, and a folder that no longer exists
+// becomes $HOME. What was known of the old program's Claude (its process,
+// what it was doing) goes; what it was about stays.
 func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
+	if rec.Kind == "shell" && rec.Resume != "" {
+		rec.Kind, rec.ClaudeSession = "claude", rec.Resume
+	}
+	rec.Resume = ""
+	if rec.Claude != nil {
+		c := *rec.Claude
+		c.PID, c.State, c.Since, c.NeedsYou = 0, "", time.Time{}, ""
+		rec.Claude = &c
+	}
 	switch {
 	case rec.Kind == "claude" && rec.ClaudeSession != "":
 		rec.Argv = []string{"claude", "--resume", rec.ClaudeSession}

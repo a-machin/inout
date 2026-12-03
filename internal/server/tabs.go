@@ -111,8 +111,14 @@ type Tabs struct {
 	// otherwise. It is only ever called with ts.mu released.
 	saveColours func() error
 
+	// reconnecting, when set (by tests, under mu), runs as reconnect begins.
+	reconnecting func(id string)
+
 	claudeMu   sync.Mutex
 	lastClaude time.Time
+
+	checkingClaudes bool          // the check that each tab's Claude still runs is going; under mu
+	finished        chan struct{} // closed once DetachAll or CloseAll begins
 }
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
@@ -126,6 +132,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		events:     newEventQueue(),
 		rootOf:     projects.Root,
 		roots:      map[string]string{},
+		finished:   make(chan struct{}),
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	return ts
@@ -289,6 +296,9 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 func (ts *Tabs) started(e *entry) {
 	go ts.watch(e)
 	ts.events.push(Event{EventAdded, e.tab.Record.ID})
+	if c := e.tab.Record.Claude; c != nil && c.PID != 0 {
+		ts.checkClaudes() // reattached after a restart with its Claude running
+	}
 }
 
 // Close hangs up the tab's program, and its float's. The tab goes once the
@@ -491,6 +501,7 @@ func (ts *Tabs) beginClosing() bool {
 		return false
 	}
 	ts.closed = true
+	close(ts.finished)
 	if ts.saveTimer != nil {
 		ts.saveTimer.Stop()
 		ts.saveTimer = nil
@@ -737,8 +748,12 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		ts.mu.Unlock()
 		return nil, false
 	}
-	rec := e.tab.Record
+	rec := cloneRecord(e.tab.Record)
+	reconnecting := ts.reconnecting
 	ts.mu.Unlock()
+	if reconnecting != nil {
+		reconnecting(id)
+	}
 	rec.Modes = old.Modes()
 	tm, rec, launched, err := ts.bringBack(rec)
 	switch {
@@ -755,9 +770,14 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	}
 	ts.mu.Lock()
 	if e = ts.tabs[id]; e != nil {
-		// Keep anything changed meanwhile (a rename, a move); take what now runs.
-		e.tab.Record.Kind, e.tab.Record.Argv, e.tab.Record.Cwd = rec.Kind, rec.Argv, rec.Cwd
-		e.tab.Record.ClaudeSession, e.tab.Record.Modes = rec.ClaudeSession, rec.Modes
+		// Keep anything changed meanwhile (a rename, a move, a hook from
+		// its Claude); take what now runs. A program started again is a new
+		// one, so what was known of the old one goes with it.
+		r := &e.tab.Record
+		r.Argv, r.Modes = rec.Argv, rec.Modes
+		if launched {
+			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
+		}
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {

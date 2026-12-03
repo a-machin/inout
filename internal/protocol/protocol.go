@@ -167,6 +167,28 @@ type TabInfo struct {
 	// terminal while it runs (its holder connection dropped and came back),
 	// so line numbers a window holds for the tab's history no longer match.
 	Gen int `json:"gen"`
+	// What the tab's Claude is doing, while one runs in it: State is
+	// "working", "needs_you" or "done", since Since (unix seconds);
+	// NeedsYou is what it asked, while it needs you; LastAction the last
+	// tool it used; ContextUsed and ContextWindow how full its context is,
+	// in tokens; Look the line it flagged the tab with.
+	State         string `json:"state,omitempty"`
+	Since         int64  `json:"since,omitempty"`
+	NeedsYou      string `json:"needsYou,omitempty"`
+	LastAction    string `json:"lastAction,omitempty"`
+	ContextUsed   int    `json:"contextUsed,omitempty"`
+	ContextWindow int    `json:"contextWindow,omitempty"`
+	Look          string `json:"look,omitempty"`
+	// Emoji, Group and Parent are how the tab is shown and grouped.
+	// Offering is set while the tab offers a file to open; Found is how
+	// many found files A hasn't acted on; Prompts are the lines of the
+	// history where A's prompts start.
+	Emoji    string `json:"emoji,omitempty"`
+	Group    string `json:"group,omitempty"`
+	Parent   string `json:"parent,omitempty"`
+	Offering bool   `json:"offering,omitempty"`
+	Found    int    `json:"found,omitempty"`
+	Prompts  []int  `json:"prompts,omitempty"`
 }
 
 // Cursor is the cursor position in a screen message.

@@ -295,3 +295,25 @@ func TestDetachAllDuringStartKeepsEveryRecord(t *testing.T) {
 		t.Fatalf("next server has %v", got)
 	}
 }
+
+// A shell tab whose Claude stopped without being ended comes back as that
+// Claude resumed, in its folder.
+func TestStartResumesStoppedClaude(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	work := filepath.Join(dir, "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recs := []store.TabRecord{{ID: "r1", Kind: "shell", Cwd: work, Argv: []string{"/bin/sh", "-l"}, Resume: "sess-r"}}
+	ts := newTabs(t)
+	Start(ts, recs)
+	got := claudeArgs(t, dir, "r1")
+	if got[0] != "--resume sess-r" || got[1] != realPath(t, work) {
+		t.Fatalf("ran %q in %q", got[0], got[1])
+	}
+	r := ts.Get("r1").Record
+	if r.Kind != "claude" || r.ClaudeSession != "sess-r" || r.Resume != "" {
+		t.Fatalf("record %+v", r)
+	}
+}

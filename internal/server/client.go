@@ -143,7 +143,13 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		k := m.Key.UV()
-		c.input(m, "a key", func(tm *term.Term) { tm.SendKey(k) })
+		if id := c.input(m, "a key", func(tm *term.Term) { tm.SendKey(k) }); id != "" {
+			// Answering an ask always takes a key; pastes and the wheel don't count.
+			c.srv.tabs.Answered(id)
+			if isCtrlZ(k) {
+				c.srv.carryOn(id, func(text string) { c.send(protocol.Message{Type: protocol.TypeError, Tab: id, Text: text}) })
+			}
+		}
 	case protocol.TypePaste:
 		c.input(m, "a paste", func(tm *term.Term) { tm.Paste(m.Text) })
 	case protocol.TypeWheel:
@@ -244,8 +250,9 @@ func (c *client) startView(id string) *view {
 
 // input makes the client the last user of the tab m names (the focused tab
 // when m names none) and has the tab's input goroutine size it as the client
-// shows it and then run f on its Term.
-func (c *client) input(m protocol.Message, what string, f func(*term.Term)) {
+// shows it and then run f on its Term. It returns the tab's id, or "" when
+// there is no such tab or the tab isn't taking input.
+func (c *client) input(m protocol.Message, what string, f func(*term.Term)) string {
 	c.mu.Lock()
 	id := m.Tab
 	if id == "" {
@@ -258,15 +265,19 @@ func (c *client) input(m protocol.Message, what string, f func(*term.Term)) {
 	c.mu.Unlock()
 	if c.srv.tabs.Get(id) == nil {
 		c.fail(m.ID, "no such tab")
-		return
+		return ""
 	}
 	c.srv.tabs.SetLastUser(id, c.name)
-	c.srv.input(id, what, func(in *tabInput) {
+	queued := c.srv.input(id, what, func(in *tabInput) {
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)
 		}
 		in.withTerm(c.srv, f)
 	})
+	if !queued {
+		return ""
+	}
+	return id
 }
 
 // shownSize is the size the client shows tab id at, if it shows it.
