@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestParentAndName(t *testing.T) {
@@ -78,4 +79,25 @@ func TestArgsOfThisProcess(t *testing.T) {
 	if got := Args(cmd.Process.Pid); !slices.Equal(got, []string{"/bin/sh", "-c", "sleep 5; :", "zero", "with space"}) {
 		t.Fatalf("Args(sh) = %q", got)
 	}
+}
+
+func TestNameIsArgvZeroNotComm(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash isn't on PATH")
+	}
+	// comm would be "sleep", and the kernel cuts it at 15 characters.
+	cmd := exec.Command(bash, "-c", "exec -a my-very-long-program-name sleep 5")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	want := "my-very-long-program-name"
+	for i := 0; i < 200; i++ {
+		if Name(cmd.Process.Pid) == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("Name = %q, want %q", Name(cmd.Process.Pid), want)
 }

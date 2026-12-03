@@ -6,6 +6,7 @@ package proc
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -44,12 +45,23 @@ func Alive(pid int) bool {
 	return len(f) > 0 && f[0] != "Z" && f[0] != "X"
 }
 
-// Name is the name of pid's command, from /proc where there is one.
+// Name is the name pid was started as (its argv[0], without the folder),
+// as on macOS: a shell started as sh is named sh, and a login shell's
+// "-zsh" is returned as it is. When the arguments are empty (kernel
+// threads, zombies) it is /proc's comm, which the kernel cuts at 15
+// characters. It is empty when pid isn't running.
 func Name(pid int) string {
 	if pid <= 0 {
 		return ""
 	}
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
+	dir := "/proc/" + strconv.Itoa(pid)
+	if b, err := os.ReadFile(dir + "/cmdline"); err == nil {
+		argv0, _, _ := strings.Cut(string(b), "\x00")
+		if argv0 != "" {
+			return filepath.Base(argv0)
+		}
+	}
+	b, err := os.ReadFile(dir + "/comm")
 	if err != nil {
 		return ""
 	}
