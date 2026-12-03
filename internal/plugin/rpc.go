@@ -45,6 +45,10 @@ type Handlers struct {
 	Notification func(method string, params json.RawMessage)
 	// Logf is told about lines and answers that were dropped.
 	Logf func(format string, args ...any)
+	// Refuse, when set, is asked about each request and notification as it
+	// is read, in line order with answers. A non-nil error refuses it: a
+	// request gets that error back, a notification is dropped.
+	Refuse func(method string) *Error
 }
 
 // Peer is one end of a JSON-RPC 2.0 conversation over lines.
@@ -79,6 +83,8 @@ type message struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
+
+	refused *Error // set by Handlers.Refuse when it was read
 }
 
 // NewPeer makes a peer. send is given one JSON object with its newline.
@@ -165,6 +171,9 @@ func (p *Peer) handleLine(line []byte) {
 	}
 	switch {
 	case m.Method != "":
+		if p.h.Refuse != nil {
+			m.refused = p.h.Refuse(m.Method)
+		}
 		p.qmu.Lock()
 		p.queue = append(p.queue, m)
 		p.qmu.Unlock()
@@ -228,6 +237,14 @@ func (p *Peer) work() {
 }
 
 func (p *Peer) dispatch(m message) {
+	if m.refused != nil {
+		if len(m.ID) == 0 {
+			p.logf("plugin notification %s dropped: %s", m.Method, m.refused.Message)
+			return
+		}
+		p.respond(m.ID, nil, m.refused)
+		return
+	}
 	if len(m.ID) == 0 {
 		if p.h.Notification != nil {
 			p.h.Notification(m.Method, m.Params)

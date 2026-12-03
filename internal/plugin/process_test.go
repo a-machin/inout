@@ -3,11 +3,14 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -127,15 +130,38 @@ func TestStartInitialises(t *testing.T) {
 	}
 }
 
+// fakeGone fails the test if the fake that l started is still running. The
+// fake writes its pid to stderr, which lands in l.LogPath.
+func fakeGone(t *testing.T, l Launch) {
+	t.Helper()
+	log, err := os.ReadFile(l.LogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := 0
+	for _, line := range strings.Split(string(log), "\n") {
+		if v, ok := strings.CutPrefix(line, "fakeplugin: pid "); ok {
+			pid, _ = strconv.Atoi(v)
+		}
+	}
+	if pid == 0 {
+		t.Fatal("the fake's pid isn't in its log")
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("fake %d still running after Start failed (kill 0: %v)", pid, err)
+	}
+}
+
 func TestStartFails(t *testing.T) {
 	t.Run("no answer in time", func(t *testing.T) {
 		setVar(t, &InitWait, 200*time.Millisecond)
 		l, _ := fakeLaunch(t, map[string]any{"initDelayMs": 6000})
 		began := time.Now()
 		_, _, err := Start(l)
-		if err == nil || !strings.Contains(err.Error(), "didn't answer initialize") {
+		if err == nil || !strings.Contains(err.Error(), "didn't answer initialize within 200ms") {
 			t.Fatalf("err %v", err)
 		}
+		fakeGone(t, l)
 		if took := time.Since(began); took > 2*time.Second {
 			t.Errorf("took %v", took)
 		}
@@ -146,6 +172,7 @@ func TestStartFails(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "speaks plugin API 2; this InOut speaks 1 to 1") {
 			t.Fatalf("err %v", err)
 		}
+		fakeGone(t, l)
 	})
 	t.Run("exits before answering", func(t *testing.T) {
 		l, _ := fakeLaunch(t, map[string]any{
@@ -157,6 +184,7 @@ func TestStartFails(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "exited with status 3") {
 			t.Fatalf("err %v", err)
 		}
+		fakeGone(t, l)
 		if !strings.Contains(err.Error(), "fakeplugin: cwd") {
 			t.Errorf("err %q doesn't carry its stderr", err)
 		}
@@ -335,4 +363,49 @@ func TestPluginCallsReachHandlersOnceInitialised(t *testing.T) {
 		}
 	}
 	t.Error("the fake's tab/list before initialize wasn't refused with CodeNotReady")
+}
+
+func TestCallsStraightAfterAnsweringAreServed(t *testing.T) {
+	l, msgs := fakeLaunch(t, map[string]any{"afterInit": []map[string]any{
+		{"method": "tab/list"},
+		{"method": "plugin/hello", "notify": true},
+	}})
+	var mu sync.Mutex
+	var got []string
+	l.Handlers.Request = func(method string, _ json.RawMessage) (any, error) {
+		mu.Lock()
+		got = append(got, method)
+		mu.Unlock()
+		return nil, nil
+	}
+	l.Handlers.Notification = func(method string, _ json.RawMessage) {
+		mu.Lock()
+		got = append(got, method)
+		mu.Unlock()
+	}
+	p, _, err := Start(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Kill)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(got, []string{"tab/list", "plugin/hello"}) {
+		t.Errorf("handlers got %q, want tab/list then plugin/hello", got)
+	}
+	for _, m := range received(t, msgs) {
+		if _, ok := m["error"]; ok {
+			t.Errorf("fake was refused: %v", m)
+		}
+	}
 }
