@@ -30,10 +30,14 @@ func StateDir() string {
 	return filepath.Join(home(), ".local", "share", "inout")
 }
 
-func Socket() string    { return filepath.Join(ConfigDir(), "inout.sock") }
-func Settings() string  { return filepath.Join(ConfigDir(), "settings.json") }
-func Projects() string  { return filepath.Join(StateDir(), "projects.json") }
-func Tabs() string      { return filepath.Join(StateDir(), "tabs.json") }
+func Socket() string   { return filepath.Join(ConfigDir(), "inout.sock") }
+func Settings() string { return filepath.Join(ConfigDir(), "settings.json") }
+func Projects() string { return filepath.Join(StateDir(), "projects.json") }
+func Tabs() string     { return filepath.Join(StateDir(), "tabs.json") }
+
+// Notifications is the history of toasts and notes from every tab.
+func Notifications() string { return filepath.Join(StateDir(), "notifications.json") }
+
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 

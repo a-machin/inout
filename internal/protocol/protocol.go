@@ -65,6 +65,9 @@ const (
 	// so on). A connection that opens with one gets exactly one reply and is
 	// closed: it is never a window.
 	TypeCall = "call"
+	// TypeNotifications asks for the notification history (ID pairs the
+	// reply). The reply has the same type, with Notifications newest first.
+	TypeNotifications = "notifications"
 )
 
 // Message types, server to client.
@@ -96,6 +99,18 @@ const (
 	// TypePlugins is what the plugins add (Plugins), sent after welcome and
 	// again whenever the plugins change.
 	TypePlugins = "plugins"
+	// TypeNotified is one new entry of the notification history, in
+	// Notifications, sent to every window as it is recorded.
+	TypeNotified = "notified"
+)
+
+// What a notification says happened.
+const (
+	NotifyNeedsYou = "needs_you"
+	NotifyDone     = "done"
+	NotifyLook     = "look"
+	NotifyOffer    = "offer"
+	NotifyPlugin   = "plugin"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -173,6 +188,9 @@ type Message struct {
 
 	// tabs: the server's list of tabs.
 	Tabs []TabInfo `json:"tabs,omitempty"`
+
+	// notifications, notified: history entries, newest first.
+	Notifications []Notification `json:"notifications,omitempty"`
 
 	// screen
 	Rows       int            `json:"rows,omitempty"`
@@ -284,6 +302,22 @@ type Decoration struct {
 	Slot   string `json:"slot"`
 	Text   string `json:"text"`
 	Style  string `json:"style"`
+}
+
+// Notification is one entry of the history of what would have shown as a
+// toast or note, from any tab. Name and Emoji are the tab's as they were
+// then, so the entry still reads right after the tab is renamed or closed;
+// Tab may be "" for a plugin's toast about nothing in particular. At is unix
+// milliseconds, Kind one of the Notify constants, and Plugin the plugin's
+// name for a plugin's toast.
+type Notification struct {
+	At     int64  `json:"at"`
+	Tab    string `json:"tab,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Emoji  string `json:"emoji,omitempty"`
+	Kind   string `json:"kind"`
+	Text   string `json:"text,omitempty"`
+	Plugin string `json:"plugin,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the

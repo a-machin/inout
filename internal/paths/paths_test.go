@@ -25,6 +25,7 @@ func TestPathsHonourEnv(t *testing.T) {
 		PluginLog("tally"):  "/tmp/s/plugin-tally.log",
 		PluginsFile():       "/tmp/c/plugins.json",
 		PluginsLock():       "/tmp/c/plugins.lock",
+		Notifications():     "/tmp/s/notifications.json",
 	}
 	for got, exp := range want {
 		if got != exp {

@@ -173,6 +173,10 @@ type Server struct {
 	inputs  map[string]*tabInput // each tab's input goroutine
 	byUse   []*client            // the windows, the one that last sent input (or said hello) last
 
+	// history is what would have shown as a toast or note, for the
+	// notification centre.
+	history *history
+
 	// notify shows A a notification; macNotify unless a test says otherwise.
 	notify func(title, text string)
 
@@ -250,6 +254,7 @@ func newServer(tabs *Tabs, build string) *Server {
 		inputs:        map[string]*tabInput{},
 		calls:         map[string]callHandler{},
 		notify:        macNotify,
+		history:       newHistory(paths.Notifications()),
 		pluginMethods: map[string]plugin.Method{},
 		focusSent:     map[*client]string{},
 		floatClaudes:  map[string]string{},
@@ -435,6 +440,7 @@ func (s *Server) close() {
 		c.drop()
 	}
 	s.wg.Wait()
+	s.history.close()
 }
 
 func (s *Server) remove(c *client) {
