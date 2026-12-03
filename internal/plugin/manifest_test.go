@@ -1,0 +1,406 @@
+package plugin
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// TestMain keeps every test off A's live InOut.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "inout-plugin-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("INOUT_CONFIG_DIR", filepath.Join(dir, "config"))
+	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
+	os.Setenv("INOUT_SOCKET", "")
+	os.Setenv("INOUT_TAB_ID", "")
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+const schemaObject = `{"type":"object"}`
+
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+const tallyManifest = `
+schema = 1
+id = "tally"
+name = "Tally"
+version = "0.1.0"
+description = "Counts Claude's turns on each tab"
+api = 1
+
+activation = ["event:claude/stop"]
+permissions = ["tabs.read", "tabs.decorate", "claude.events", "claude.tools", "ui.notify"]
+
+[run]
+command = ["bin/tally", "serve"]
+
+[build]
+command = ["go", "build", "-o", "bin/tally", "."]
+
+[[commands]]
+id = "tally.reset"
+title = "Tally: reset this tab"
+when = "tab.claude"
+
+[[keys]]
+key = "prefix T"
+command = "tally.reset"
+
+[[decorations]]
+slot = "tab.badge"
+
+[[mcpTools]]
+name = "tally_get"
+description = "Turns on a tab"
+inputSchema = "schemas/x.json"
+`
+
+func TestParseSpecExample(t *testing.T) {
+	dir := writeFiles(t, map[string]string{ManifestFile: tallyManifest, "schemas/x.json": schemaObject})
+	m, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "tally" || m.Name != "Tally" || m.Dir != dir {
+		t.Errorf("id/name/dir = %q %q %q", m.ID, m.Name, m.Dir)
+	}
+	if got := strings.Join(m.Activation, ","); got != "event:claude/stop" {
+		t.Errorf("activation = %q", got)
+	}
+	if len(m.Permissions) != 5 || m.Permissions[0] != "tabs.read" {
+		t.Errorf("permissions = %v", m.Permissions)
+	}
+	if got := strings.Join(m.Run.Command, " "); got != "bin/tally serve" {
+		t.Errorf("run = %q", got)
+	}
+	if len(m.Commands) != 1 || len(m.Commands[0].When) != 1 || m.Commands[0].When[0] != "tab.claude" {
+		t.Errorf("commands = %+v", m.Commands)
+	}
+	if len(m.Keys) != 1 || m.Keys[0].Key != "prefix T" || m.Keys[0].Command != "tally.reset" {
+		t.Errorf("keys = %+v", m.Keys)
+	}
+	if len(m.Decorations) != 1 || m.Decorations[0].Slot != "tab.badge" {
+		t.Errorf("decorations = %+v", m.Decorations)
+	}
+	if len(m.MCPTools) != 1 || string(m.MCPTools[0].Schema) != schemaObject {
+		t.Errorf("tools = %+v", m.MCPTools)
+	}
+}
+
+func TestWhenAcceptsListAndString(t *testing.T) {
+	body := tallyManifest + "\n[[commands]]\nid = \"tally.two\"\ntitle = \"Tally: two\"\nwhen = [\"tab.claude\", \"float\"]\n"
+	dir := writeFiles(t, map[string]string{ManifestFile: body, "schemas/x.json": schemaObject})
+	m, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(m.Commands[1].When, ","); got != "tab.claude,float" {
+		t.Errorf("when = %q", got)
+	}
+}
+
+const decisionsCorrected = `
+schema = 1
+id = "decisions"
+name = "Decisions"
+version = "0.1.0"
+description = "Claude's questions and decisions in a pane, answered by number"
+repository = "git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git"
+api = 1
+
+activation = ["startup"]
+
+permissions = [
+  "tabs.read",
+  "tabs.decorate",
+  "claude.events",
+  "claude.tools",
+  "ui.notify",
+]
+
+[run]
+command = ["bin/decisions-plugin", "serve"]
+
+[[commands]]
+id = "decisions.open"
+title = "Decisions: show or hide the pane"
+panel = "decisions"
+
+[[commands]]
+id = "decisions.send"
+title = "Decisions: send answers to Claude"
+when = "tab.claude"
+
+[[keys]]
+key = "prefix D"
+command = "decisions.open"
+
+[[keys]]
+key = "ctrl+shift+d"
+command = "decisions.open"
+
+[[panels]]
+id = "decisions"
+title = "Decisions"
+command = ["bin/decisions-plugin", "pane"]
+dock = "right"
+width = "40%"
+
+[[decorations]]
+slot = "tab.badge"
+
+[[decorations]]
+slot = "strip"
+
+[[mcpTools]]
+name = "decisions_add"
+description = "Adds one decision to the decisions pane"
+inputSchema = "schemas/decisions_add.json"
+
+[[mcpTools]]
+name = "decisions_list"
+description = "Lists open, answered and parked decisions"
+inputSchema = "schemas/decisions_list.json"
+
+[[mcpTools]]
+name = "decisions_answer"
+description = "Records an answer given in chat"
+inputSchema = "schemas/decisions_answer.json"
+
+[[mcpTools]]
+name = "decisions_update"
+description = "Revises a decision already in the pane"
+inputSchema = "schemas/decisions_update.json"
+
+[[mcpTools]]
+name = "decisions_session"
+description = "Keeps the session's title, summary, plan and links"
+inputSchema = "schemas/decisions_session.json"
+`
+
+func decisionsFiles(manifest string) map[string]string {
+	files := map[string]string{ManifestFile: manifest}
+	for _, n := range []string{"add", "list", "answer", "update", "session"} {
+		files["schemas/decisions_"+n+".json"] = schemaObject
+	}
+	return files
+}
+
+func TestParseDecisionsDraft(t *testing.T) {
+	m, err := Read(writeFiles(t, decisionsFiles(decisionsCorrected)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Panels) != 1 || m.Panels[0].Dock != "right" || m.Panels[0].Width != "40%" {
+		t.Errorf("panels = %+v", m.Panels)
+	}
+	if m.Commands[0].Panel != "decisions" {
+		t.Errorf("command panel = %q", m.Commands[0].Panel)
+	}
+
+	// The research's draft put [run] above activation and permissions, which
+	// TOML reads as keys of run.
+	bad := strings.Replace(decisionsCorrected, "activation = [\"startup\"]\n", "", 1)
+	bad = strings.Replace(bad, "[run]\n", "[run]\nactivation = [\"startup\"]\n", 1)
+	_, err = Read(writeFiles(t, decisionsFiles(bad)))
+	if err == nil || !strings.Contains(err.Error(), "run.activation") {
+		t.Errorf("uncorrected draft error = %v, want run.activation named", err)
+	}
+}
+
+func TestParseDefaults(t *testing.T) {
+	body := tallyManifest + "\n[[panels]]\nid = \"tally\"\ntitle = \"Tally\"\ncommand = [\"bin/tally\", \"pane\"]\n"
+	m, err := Read(writeFiles(t, map[string]string{ManifestFile: body, "schemas/x.json": schemaObject}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Panels[0].Dock != "right" || m.Panels[0].Width != "40%" {
+		t.Errorf("defaults = %q %q", m.Panels[0].Dock, m.Panels[0].Width)
+	}
+}
+
+func TestParseRefuses(t *testing.T) {
+	// Each case edits the tally manifest; the error must contain every word.
+	cases := []struct {
+		name  string
+		edit  func(string) string
+		words []string
+	}{
+		{"typo", func(s string) string { return s + "\npermisions = []\n" }, []string{"unknown field", "permisions"}},
+		{"unknown schema", func(s string) string { return strings.Replace(s, "schema = 1", "schema = 2", 1) }, []string{"schema 2", "knows 1"}},
+		{"upper id", func(s string) string { return strings.Replace(s, `id = "tally"`, `id = "Tally"`, 1) }, []string{"id", "Tally"}},
+		{"digit id", func(s string) string { return strings.Replace(s, `id = "tally"`, `id = "9x"`, 1) }, []string{"id", "9x"}},
+		{"long id", func(s string) string {
+			return strings.Replace(s, `id = "tally"`, `id = "`+strings.Repeat("a", 33)+`"`, 1)
+		}, []string{"id", strings.Repeat("a", 33)}},
+		{"other plugin's command", func(s string) string {
+			return strings.Replace(s, `command = "tally.reset"`, `command = "other.reset"`, 1)
+		}, []string{"other.reset", "isn't its own"}},
+		{"unknown panel", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `panel = "nope"`, 1)
+		}, []string{"panel nope"}},
+		{"duplicate command", func(s string) string {
+			return s + "\n[[commands]]\nid = \"tally.reset\"\ntitle = \"Tally: again\"\n"
+		}, []string{"tally.reset", "twice"}},
+		{"duplicate tool", func(s string) string {
+			return s + "\n[[mcpTools]]\nname = \"tally_get\"\ndescription = \"d\"\ninputSchema = \"schemas/x.json\"\n"
+		}, []string{"tally_get", "twice"}},
+		{"duplicate panel", func(s string) string {
+			p := "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n"
+			return s + p + p
+		}, []string{"tally", "twice"}},
+		{"tools without claude.tools", func(s string) string {
+			return strings.Replace(s, `"claude.tools", `, "", 1)
+		}, []string{"claude.tools"}},
+		{"decorations without tabs.decorate", func(s string) string {
+			return strings.Replace(s, `"tabs.decorate", `, "", 1)
+		}, []string{"tabs.decorate"}},
+		{"permission", func(s string) string {
+			return strings.Replace(s, `"ui.notify"`, `"tabs.everything"`, 1)
+		}, []string{"permission", "tabs.everything"}},
+		{"slot", func(s string) string { return strings.Replace(s, `"tab.badge"`, `"title"`, 1) }, []string{"slot", "title"}},
+		{"when expression", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `when = "tab.kind == 'claude'"`, 1)
+		}, []string{"tab.kind == 'claude'"}},
+		{"activation form", func(s string) string {
+			return strings.Replace(s, `"event:claude/stop"`, `"onIdle"`, 1)
+		}, []string{"activation", "onIdle"}},
+		{"activation event", func(s string) string {
+			return strings.Replace(s, `"event:claude/stop"`, `"event:tab/exploded"`, 1)
+		}, []string{"activation", "tab/exploded"}},
+		{"key name", func(s string) string {
+			return strings.Replace(s, `"prefix T"`, `"ctrl+banana"`, 1)
+		}, []string{"key", "ctrl+banana"}},
+		{"tool prefix", func(s string) string { return strings.Replace(s, `"tally_get"`, `"get"`, 1) }, []string{"get", "start with tally_"}},
+		{"command id prefix", func(s string) string {
+			s = strings.Replace(s, `id = "tally.reset"`, `id = "other.x"`, 1)
+			return strings.Replace(s, `command = "tally.reset"`, `command = "other.x"`, 1)
+		}, []string{"other.x", `must be "tally"`}},
+		{"panel id prefix", func(s string) string {
+			return s + "\n[[panels]]\nid = \"other.pane\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"other.pane", `must be "tally"`}},
+		{"dock", func(s string) string {
+			return s + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\ndock = \"left\"\n"
+		}, []string{"dock", "left"}},
+		{"width", func(s string) string {
+			return s + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\nwidth = \"wide\"\n"
+		}, []string{"width", "wide"}},
+		{"no run", func(s string) string {
+			return strings.Replace(s, `command = ["bin/tally", "serve"]`, "", 1)
+		}, []string{"run.command"}},
+		{"panel context for bad id", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `when = "panel.Bad.open"`, 1)
+		}, []string{"panel.Bad.open"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"schemas/x.json": schemaObject})
+			_, err := Parse([]byte(c.edit(tallyManifest)), dir)
+			if err == nil {
+				t.Fatal("manifest accepted")
+			}
+			for _, w := range c.words {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not contain %q", err, w)
+				}
+			}
+		})
+	}
+}
+
+func TestParseSchemaFiles(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"missing":  {},
+		"not json": {"schemas/x.json": "{nope"},
+		"array":    {"schemas/x.json": `{"type":"array"}`},
+		"no type":  {"schemas/x.json": `{}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(tallyManifest), writeFiles(t, files))
+			if err == nil || !strings.Contains(err.Error(), "schemas/x.json") {
+				t.Errorf("error = %v, want schemas/x.json named", err)
+			}
+		})
+	}
+}
+
+func TestParseReadsSchemasThroughFS(t *testing.T) {
+	files := fstest.MapFS{"schemas/x.json": {Data: []byte(schemaObject)}}
+	m, err := ParseFS([]byte(tallyManifest), "", files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(m.MCPTools[0].Schema) != schemaObject {
+		t.Errorf("schema = %s", m.MCPTools[0].Schema)
+	}
+}
+
+func TestToolNamedLikeABuiltInPasses(t *testing.T) {
+	body := strings.Replace(tallyManifest, `"tally_get"`, `"tally_whoami"`, 1)
+	if _, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject})); err != nil {
+		t.Errorf("tally_whoami refused: %v", err)
+	}
+}
+
+func TestEventsMatchEventPermission(t *testing.T) {
+	if len(Events) != 11 {
+		t.Fatalf("Events = %v", Events)
+	}
+	for _, e := range Events {
+		if EventPermission[e] == "" {
+			t.Errorf("%s has no permission", e)
+		}
+	}
+	if len(Permissions) != 9 || Permissions[0] != "tabs.read" || Permissions[8] != "ui.popup" {
+		t.Errorf("Permissions = %v", Permissions)
+	}
+}
+
+func TestValidContext(t *testing.T) {
+	for _, c := range []string{"tab.claude", "tab.shell", "tab.needs-you", "float", "panel.tally.open", "panel.tally.focused", "panel.decisions.open"} {
+		if !ValidContext(c) {
+			t.Errorf("ValidContext(%q) = false", c)
+		}
+	}
+	for _, c := range []string{"", "panel..open", "panel.Tally.open", "panel.tally.closed", "tab.kind == 'claude'", "tab"} {
+		if ValidContext(c) {
+			t.Errorf("ValidContext(%q) = true", c)
+		}
+	}
+}
+
+func TestArgv(t *testing.T) {
+	m := &Manifest{Dir: "/plugins/tally"}
+	for _, c := range []struct{ in, want []string }{
+		{[]string{"bin/tally", "serve"}, []string{"/plugins/tally/bin/tally", "serve"}},
+		{[]string{"go", "build"}, []string{"go", "build"}},
+		{[]string{"/usr/bin/env", "x"}, []string{"/usr/bin/env", "x"}},
+	} {
+		if got := strings.Join(m.Argv(c.in), " "); got != strings.Join(c.want, " ") {
+			t.Errorf("Argv(%v) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	if len(m.Argv(nil)) != 0 {
+		t.Errorf("Argv(nil) = %v", m.Argv(nil))
+	}
+}

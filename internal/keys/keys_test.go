@@ -250,3 +250,16 @@ func TestGoToNeedsYouKeys(t *testing.T) {
 		t.Fatal("rebinding the direct key moved prefix g")
 	}
 }
+
+func TestValidName(t *testing.T) {
+	for _, k := range []string{"ctrl+shift+y", "T", "tab", "alt+enter", "f12", "f1", "f20", "super+meta+hyper+x", "pgdown", "+", "ctrl++"} {
+		if !ValidName(k) {
+			t.Errorf("ValidName(%q) = false, want true", k)
+		}
+	}
+	for _, k := range []string{"ctrl+", "ctrl+banana", "", "shift+shift", "ctrl+ctrl+a", "f21", "f0", "ab", "ctrl+ab"} {
+		if ValidName(k) {
+			t.Errorf("ValidName(%q) = true, want false", k)
+		}
+	}
+}
