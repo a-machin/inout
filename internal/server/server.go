@@ -212,6 +212,7 @@ func newServer(tabs *Tabs) *Server {
 	s.registerTabCalls()
 	s.registerNotesCalls()
 	s.registerReloadCalls()
+	s.registerMCPCalls()
 	return s
 }
 

@@ -71,6 +71,9 @@ type Tab struct {
 	// Gen counts the times reconnect attached the tab to a new Term while
 	// the server runs: 0 at first. Not saved; a new server starts again at 0.
 	Gen int
+	// LastOutput is when its screen last changed, or when this server
+	// listed it if it hasn't since. Not saved.
+	LastOutput time.Time
 }
 
 type entry struct {
@@ -413,7 +416,7 @@ func (ts *Tabs) rand() *mrand.Rand {
 
 // insertLocked lists a tab. ts.mu must be held; call started after unlocking.
 func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) *entry {
-	e := &entry{tab: Tab{Record: rec, Term: tm}, stop: make(chan struct{}), done: make(chan struct{})}
+	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, stop: make(chan struct{}), done: make(chan struct{})}
 	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 		e.resumedAt = time.Now()
 	}
@@ -690,6 +693,7 @@ func (ts *Tabs) watch(e *entry) {
 		case <-e.stop:
 			return
 		case <-tm.Changed():
+			ts.outputAt(e, time.Now())
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
 		case <-tm.Exited():
@@ -709,6 +713,13 @@ func (ts *Tabs) watch(e *entry) {
 			ts.refreshInfo(id, tm)
 		}
 	}
+}
+
+// outputAt records that e's screen changed at t, for list's idle time.
+func (ts *Tabs) outputAt(e *entry, t time.Time) {
+	ts.mu.Lock()
+	e.tab.LastOutput = t
+	ts.mu.Unlock()
 }
 
 // saveModes saves the term's modes when they have changed; they only change

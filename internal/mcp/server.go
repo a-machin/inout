@@ -1,0 +1,179 @@
+// Package mcp is `inout mcp`: a stdio MCP server through which Claude, in an
+// InOut tab, sees and tidies its tabs. Each tool is one call to the server.
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/AaronMachin/inout/internal/cli"
+	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/version"
+)
+
+// What every tool says, as a normal result, when there's nothing it can do.
+const (
+	notInTab = "Not running in an InOut tab, so there's nothing to do here."
+	noServer = "InOut isn't running."
+)
+
+// callWait is all the time one call gives the server: starting a tab's
+// program can take a moment.
+const callWait = 10 * time.Second
+
+// Run serves MCP on stdin and stdout until the client goes or ctx ends,
+// either of which is a normal end. Its tab is INOUT_TAB_ID, read once; a
+// floatterm tab is not an InOut tab.
+func Run(ctx context.Context, env func(string) string) error {
+	tab := env("INOUT_TAB_ID")
+	if env("FLOATTERM_TAB_ID") != "" {
+		tab = ""
+	}
+	err := NewServer(tab).Run(ctx, &sdk.StdioTransport{})
+	if errors.Is(err, io.EOF) || ctx.Err() != nil {
+		return nil // Claude Code closed it, or it was told to stop
+	}
+	return err
+}
+
+// The tools' arguments. A field marked omitempty may be left out.
+type (
+	noArgs   struct{}
+	flagArgs struct {
+		Text string `json:"text" jsonschema:"one short line saying what you're stuck on"`
+	}
+	offerArgs struct {
+		Path string `json:"path" jsonschema:"the file to offer"`
+		Line int    `json:"line,omitempty" jsonschema:"the line to open it at"`
+	}
+	newTabArgs struct {
+		Kind   string   `json:"kind,omitempty" jsonschema:"claude, shell (the default) or command"`
+		Cwd    string   `json:"cwd,omitempty" jsonschema:"the folder to start in (this tab's by default)"`
+		Prompt string   `json:"prompt,omitempty" jsonschema:"a Claude tab's first prompt"`
+		Argv   []string `json:"argv,omitempty" jsonschema:"a command tab's program and its arguments"`
+		Name   string   `json:"name,omitempty" jsonschema:"the tab's name"`
+		Group  string   `json:"group,omitempty" jsonschema:"the group to put it in: made if there is none by that name, joined if there is"`
+	}
+	tabArgs struct {
+		ID string `json:"id" jsonschema:"the tab's id, from list_tabs"`
+	}
+	updateArgs struct {
+		ID       string  `json:"id,omitempty" jsonschema:"the tab's id, from list_tabs (this tab by default)"`
+		Name     *string `json:"name,omitempty" jsonschema:"its new name"`
+		Group    *string `json:"group,omitempty" jsonschema:"the group to move it into, or empty to take it out of its group"`
+		Position int     `json:"position,omitempty" jsonschema:"its new place in the bar, from 1 at the top"`
+	}
+	readArgs struct {
+		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
+		Lines int    `json:"lines,omitempty" jsonschema:"how many lines: 50 unless given, at most 500"`
+	}
+	sendArgs struct {
+		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
+		Text  string `json:"text" jsonschema:"the text to type"`
+		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it"`
+	}
+)
+
+// server is the tools for one tab: "" when not running in an InOut tab.
+type server struct{ tab string }
+
+// NewServer is the MCP server for tab ("" outside an InOut tab).
+func NewServer(tab string) *sdk.Server {
+	s := &server{tab: tab}
+	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
+		&sdk.ServerOptions{Instructions: Instructions})
+	add(m, s, "whoami", "This tab's id, number, name, project, parent tab, group and state.",
+		func(noArgs) (string, any) { return "whoami", nil })
+	add(m, s, "list_tabs", "Every tab in the bar with its number, project, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
+		func(noArgs) (string, any) { return "list", nil })
+	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
+		func(a flagArgs) (string, any) { return "look", a })
+	add(m, s, "new_tab", "Opens a Claude, shell or command tab in a folder (with a first prompt for Claude), optionally in a group you name, without moving the user's focus.",
+		func(a newTabArgs) (string, any) {
+			if a.Kind == "" {
+				a.Kind = "shell"
+			}
+			if a.Cwd != "" {
+				a.Cwd = absolute(a.Cwd)
+			}
+			return "new-tab", a
+		})
+	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
+		func(a tabArgs) (string, any) { return "goto", a })
+	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar (this tab, or one this session opened).",
+		func(a updateArgs) (string, any) { return "update-tab", a })
+	add(m, s, "close_tab", "Closes a tab this session opened (never one it didn't).",
+		func(a tabArgs) (string, any) { return "close-tab", a })
+	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project.",
+		func(a readArgs) (string, any) { return "read-tab", a })
+	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab).",
+		func(a sendArgs) (string, any) { return "send-tab", a })
+	add(m, s, "notes_path", "Where this tab's notes file lives.",
+		func(noArgs) (string, any) { return "notes-path", nil })
+	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, a offerArgs) (*sdk.CallToolResult, any, error) {
+			a.Path = absolute(a.Path)
+			var id string
+			if res, err := s.call(ctx, "offer", a, &id); res != nil || err != nil {
+				return res, nil, err
+			}
+			return text(cli.WaitForPick(client.Call, id, cli.OfferWait(os.Getenv))), nil, nil
+		})
+	return m
+}
+
+// add adds a tool that makes the call op gives for its arguments and
+// answers with what the server answered.
+func add[In any](m *sdk.Server, s *server, name, about string, op func(In) (string, any)) {
+	sdk.AddTool(m, &sdk.Tool{Name: name, Description: about},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
+			call, args := op(in)
+			var answer json.RawMessage
+			if res, err := s.call(ctx, call, args, &answer); res != nil || err != nil {
+				return res, nil, err
+			}
+			// A string answer ("flagged", a path) is given as it is; anything
+			// else (a tab, a list of tabs) as its JSON.
+			var plain string
+			if json.Unmarshal(answer, &plain) == nil {
+				return text(plain), nil, nil
+			}
+			return text(string(answer)), nil, nil
+		})
+}
+
+// call makes call op for this tab, decoding the answer into out. Outside an
+// InOut tab, or with no server, it gives the result that says so instead;
+// an op that fails gives its error, which the client sees as a tool error.
+func (s *server) call(ctx context.Context, op string, args, out any) (*sdk.CallToolResult, error) {
+	if s.tab == "" {
+		return text(notInTab), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, callWait)
+	defer cancel()
+	err := client.Call(ctx, op, s.tab, args, out)
+	if errors.Is(err, client.ErrNoServer) {
+		return text(noServer), nil
+	}
+	return nil, err
+}
+
+func text(s string) *sdk.CallToolResult {
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: s}}}
+}
+
+// absolute is path made absolute against this process's folder (Claude's),
+// since the server runs elsewhere.
+func absolute(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}

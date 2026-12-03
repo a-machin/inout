@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -466,5 +467,226 @@ func TestNoteIDSkipsTaken(t *testing.T) {
 	t.Cleanup(func() { noteSuffix = old })
 	if got := newNoteID(dir); got != day+"-bbbb" {
 		t.Fatalf("got %s, want %s-bbbb", got, day)
+	}
+}
+
+// opAnswer makes call op from tab caller with args and decodes its answer
+// into out, failing the test when the op fails.
+func opAnswer(t *testing.T, srv *Server, op, caller string, args, out any) {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, Args: raw})
+	if reply.Error != "" {
+		t.Fatalf("%s failed: %s", op, reply.Error)
+	}
+	if err := json.Unmarshal(reply.Data, out); err != nil {
+		t.Fatalf("the answer to %s %s: %v", op, reply.Data, err)
+	}
+}
+
+// projectKnown waits until the tabs' projects are worked out (outside git,
+// a tab's project is its folder).
+func projectKnown(t *testing.T, ts *Tabs, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		eventually(t, 10*time.Second, "tab "+id+"'s project", func() bool {
+			tab := ts.Get(id)
+			return tab != nil && tab.Record.Project != ""
+		})
+	}
+}
+
+// read-tab gives the last lines of a tab's scrollback and screen as plain
+// text: a wrapped line joined, blank lines at the end dropped, 50 unless
+// asked, never more than 500. Only tabs in the caller's project.
+func TestReadTab(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	caller := ids["caller"]
+	script := `i=1; while [ $i -le 600 ]; do echo "line $i"; i=$((i+1)); done; printf 'x%.0s' $(seq 1 200); echo; exec sleep 60`
+	printer, err := ts.New("command", dir, "printer", []string{"/bin/sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := printer.Record.ID
+	projectKnown(t, ts, caller, id)
+	long := strings.Repeat("x", 200)
+	var got string
+	eventually(t, 10*time.Second, "the printer's last line", func() bool {
+		var fail string
+		got, fail = opCall(t, srv, "read-tab", caller, map[string]any{"id": id, "lines": 1000})
+		return fail == "" && strings.HasSuffix(got, long)
+	})
+	lines := strings.Split(got, "\n")
+	if len(lines) != 500 || lines[0] != "line 102" || lines[498] != "line 600" || lines[499] != long {
+		t.Fatalf("got %d lines, from %q to %q", len(lines), lines[0], lines[len(lines)-1])
+	}
+	got, fail := opCall(t, srv, "read-tab", caller, map[string]any{"id": id})
+	if fail != "" {
+		t.Fatalf("read-tab failed: %s", fail)
+	}
+	if lines := strings.Split(got, "\n"); len(lines) != 50 || lines[0] != "line 552" || lines[49] != long {
+		t.Fatalf("by default got %d lines, from %q", len(lines), lines[0])
+	}
+
+	elsewhere, err := ts.New("command", t.TempDir(), "elsewhere", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectKnown(t, ts, elsewhere.Record.ID)
+	if _, fail := opCall(t, srv, "read-tab", caller, map[string]any{"id": elsewhere.Record.ID}); fail != "tab 3 is in another project" {
+		t.Fatalf("reading another project's tab failed with %q", fail)
+	}
+	if _, fail := opCall(t, srv, "read-tab", caller, map[string]any{"id": "nope"}); fail != "no tab has the id nope" {
+		t.Fatalf("reading no tab failed with %q", fail)
+	}
+}
+
+// openFrom opens a tab running argv from tab caller, as new-tab does.
+func openFrom(t *testing.T, srv *Server, caller string, argv ...string) string {
+	t.Helper()
+	id, fail := opCall(t, srv, "new-tab", caller, map[string]any{"kind": "command", "argv": argv})
+	if fail != "" {
+		t.Fatalf("new-tab failed: %s", fail)
+	}
+	return id
+}
+
+// send-tab types text into a tab this session opened: 10 KB of lines with
+// quotes reaches cat intact, enter included. Not into a tab another
+// session opened, nor one this tab's session opened before a /clear.
+func TestSendTab(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller", "plain")
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	out := filepath.Join(dir, "typed")
+	id := openFrom(t, srv, caller, "/bin/sh", "-c", "exec cat > "+out)
+	var b strings.Builder
+	for i := 0; b.Len() < 10*1024; i++ {
+		fmt.Fprintf(&b, "line %d says \"hello\" and 'bye', $HOME `ls` \\ back\tslash\n", i)
+	}
+	text := strings.TrimSuffix(b.String(), "\n")
+	if got, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": text, "enter": true}); fail != "" || got != "ok" {
+		t.Fatalf("send-tab answered %q, %q", got, fail)
+	}
+	eventually(t, 10*time.Second, "cat to write what was typed", func() bool {
+		got, _ := os.ReadFile(out)
+		return string(got) == text+"\n"
+	})
+
+	if _, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": ids["plain"], "text": "x"}); fail != "tab 3 wasn't opened by this session" {
+		t.Fatalf("sending to a tab not opened here failed with %q", fail)
+	}
+	withSession(ts, caller, "sess-2") // after a /clear
+	if _, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": "x"}); fail != "tab 2 wasn't opened by this session" {
+		t.Fatalf("sending after a /clear failed with %q", fail)
+	}
+}
+
+// close-tab closes a tab this session opened, and only such a tab.
+func TestCloseTab(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "caller", "plain")
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	id := openFrom(t, srv, caller, "sleep", "60")
+	if _, fail := opCall(t, srv, "close-tab", caller, map[string]any{"id": ids["plain"]}); fail != "tab 3 wasn't opened by this session" {
+		t.Fatalf("closing a tab not opened here failed with %q", fail)
+	}
+	if got, fail := opCall(t, srv, "close-tab", caller, map[string]any{"id": id}); fail != "" || got != "ok" {
+		t.Fatalf("close-tab answered %q, %q", got, fail)
+	}
+	eventually(t, 10*time.Second, "the tab to close", func() bool { return ts.Get(id) == nil })
+	if ts.Get(ids["plain"]) == nil {
+		t.Fatal("the other tab closed too")
+	}
+}
+
+// list gives every tab in the bar, numbered as the bar numbers them, with
+// whether this session opened it; whoami gives the caller's own.
+func TestListAndWhoami(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "caller", "plain")
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	ts.update(caller, func(r *store.TabRecord) bool {
+		r.Claude.State, r.Group = claude.Working, "deploy"
+		return true
+	})
+	id := openFrom(t, srv, caller, "sleep", "60")
+	if _, err := ts.NewFloat(caller, os.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	var list []listedTab
+	opAnswer(t, srv, "list", caller, nil, &list)
+	if len(list) != 3 {
+		t.Fatalf("listed %+v, want three tabs and no float", list)
+	}
+	for i, want := range []struct {
+		id       string
+		openedBy bool
+	}{{caller, false}, {id, true}, {ids["plain"], false}} {
+		got := list[i]
+		if got.ID != want.id || got.Number != i+1 || got.OpenedByMe != want.openedBy || got.IdleSeconds < 0 {
+			t.Errorf("tab %d is %+v, want %s with openedByMe %v", i+1, got, want.id, want.openedBy)
+		}
+	}
+	if list[0].State != "working" || list[0].Group != "deploy" || list[2].State != "" {
+		t.Errorf("states %q and %q, group %q", list[0].State, list[2].State, list[0].Group)
+	}
+
+	var me listedTab
+	opAnswer(t, srv, "whoami", caller, nil, &me)
+	if me.ID != caller || me.Number != 1 || me.Name != "caller" || me.State != "working" || me.Group != "deploy" {
+		t.Fatalf("whoami gave %+v", me)
+	}
+	if _, fail := opCall(t, srv, "whoami", "", nil); fail != "whoami has to come from an InOut tab" {
+		t.Fatalf("whoami from nowhere failed with %q", fail)
+	}
+}
+
+// idleSeconds counts from a tab's last output.
+func TestListIdleSeconds(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	ticker, err := ts.New("command", dir, "ticker", []string{"/bin/sh", "-c", "while :; do echo tick; sleep 0.2; done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	var list []listedTab
+	opAnswer(t, srv, "list", ids["caller"], nil, &list)
+	idle := map[string]int{}
+	for _, l := range list {
+		idle[l.ID] = l.IdleSeconds
+	}
+	if idle[ids["caller"]] < 2 || idle[ticker.Record.ID] > 1 {
+		t.Fatalf("idle seconds %v: want the quiet tab at 2 or more, the ticker at 1 or less", idle)
+	}
+}
+
+// update-tab renames, regroups and moves the caller or a tab its session
+// opened, and nothing else.
+func TestUpdateTab(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "caller", "plain")
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	id := openFrom(t, srv, caller, "sleep", "60")
+	if got, fail := opCall(t, srv, "update-tab", caller, map[string]any{"name": "Fixing the build", "group": "deploy"}); fail != "" || got != "ok" {
+		t.Fatalf("update-tab of itself answered %q, %q", got, fail)
+	}
+	if r := ts.Get(caller).Record; r.Name != "Fixing the build" || !r.Renamed || r.Group != "deploy" {
+		t.Fatalf("the caller's record %+v", r)
+	}
+	if _, fail := opCall(t, srv, "update-tab", caller, map[string]any{"id": id, "position": 1, "group": ""}); fail != "" {
+		t.Fatalf("update-tab of an opened tab failed: %s", fail)
+	}
+	if got, want := orderOf(ts), []string{id, caller, ids["plain"]}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if r := ts.Get(caller).Record; r.Name != "Fixing the build" || r.Group != "deploy" {
+		t.Fatalf("moving another tab changed the caller: %+v", r)
+	}
+	if _, fail := opCall(t, srv, "update-tab", caller, map[string]any{"id": ids["plain"], "name": "mine"}); fail != "tab 3 wasn't opened by this session" {
+		t.Fatalf("updating a tab not opened here failed with %q", fail)
 	}
 }

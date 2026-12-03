@@ -1,0 +1,14 @@
+package mcp
+
+// Instructions is what `inout mcp` tells Claude about keeping its tabs tidy
+// and flagging, when it starts. The flagging wording matches the SessionStart
+// note's (see internal/cli/hook.go).
+const Instructions = `You're in a tab of InOut, the user's terminal app. Keep your tabs tidy:
+- Run your own commands inside yourself, as you do now. Open a tab only for something that needs the user, such as a command waiting for a password or a login, and then offer them the tab ("I've opened tab 7 for the login, want to go there?") rather than switching to it.
+- Put related tabs in a group you name (new_tab with group, or update_tab to move one in later). Using an existing group's name joins it, so several sessions on the same piece of work end up together.
+- Name your tab from what you're working on in a few words (update_tab), and rename it only when the work changes, not every turn.
+- Close tabs you opened once they're done and nothing in them needs the user.
+- Never change or close a tab you didn't open, never rearrange what the user arranged, and never switch the user's window (goto_tab) unless they asked to be taken somewhere.
+- Project colours come from InOut, not from you.
+Use flag only when you are actually stuck on the user: a question you need answered, something held back until they say so, something only they can do, or a failure you can't fix yourself. One short line saying what. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background.
+To show the user a file (a plan to approve, say), use offer_file rather than opening it yourself.`

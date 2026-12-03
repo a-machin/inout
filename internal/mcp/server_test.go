@@ -1,0 +1,211 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// fakeServer answers calls on a socket that INOUT_SOCKET points at: each
+// op's answer from answers, or an error for one in fails. It records the
+// calls it gets.
+type fakeServer struct {
+	mu      sync.Mutex
+	calls   []protocol.Message
+	answers map[string]any
+	fails   map[string]string
+}
+
+func startFake(t *testing.T) *fakeServer {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "iomcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	t.Setenv("INOUT_SOCKET", socket)
+	f := &fakeServer{answers: map[string]any{}, fails: map[string]string{}}
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go f.serve(nc)
+		}
+	}()
+	return f
+}
+
+func (f *fakeServer) serve(nc net.Conn) {
+	defer nc.Close()
+	m, err := protocol.NewDecoder(nc).Next()
+	if err != nil {
+		return
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, m)
+	answer, fail := f.answers[m.Op], f.fails[m.Op]
+	f.mu.Unlock()
+	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID, Error: fail}
+	if fail == "" {
+		reply.Data, _ = json.Marshal(answer)
+	}
+	protocol.NewEncoder(nc).Send(reply)
+}
+
+func (f *fakeServer) got() []protocol.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+// connect runs an MCP server for tab and connects a client to it in memory.
+func connect(t *testing.T, tab string) *sdk.ClientSession {
+	t.Helper()
+	ctx := context.Background()
+	st, ct := sdk.NewInMemoryTransports()
+	ss, err := NewServer(tab).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ss.Close() })
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+// callTool calls tool with args, returning its text and whether it is an error.
+func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		t.Fatalf("calling %s: %v", tool, err)
+	}
+	var text []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*sdk.TextContent); ok {
+			text = append(text, tc.Text)
+		}
+	}
+	return strings.Join(text, "\n"), res.IsError
+}
+
+func TestToolsAndInstructions(t *testing.T) {
+	cs := connect(t, "tab1")
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+		if d := tool.Description; d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
+			t.Errorf("%s's description %q isn't one sentence", tool.Name, d)
+		}
+	}
+	slices.Sort(names)
+	want := []string{"close_tab", "flag", "goto_tab", "list_tabs", "new_tab", "notes_path", "offer_file", "read_tab", "send_to_tab", "update_tab", "whoami"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("tools %v, want %v", names, want)
+	}
+	if got := cs.InitializeResult().Instructions; got != Instructions {
+		t.Fatalf("instructions %q", got)
+	}
+	if !strings.HasPrefix(Instructions, "You're in a tab of InOut, the user's terminal app. Keep your tabs tidy:\n") ||
+		!strings.HasSuffix(Instructions, "use offer_file rather than opening it yourself.") {
+		t.Fatalf("instructions aren't the brief's: %q", Instructions)
+	}
+}
+
+func TestOutsideAnInOutTab(t *testing.T) {
+	startFake(t)
+	cs := connect(t, "")
+	for _, tool := range []string{"whoami", "list_tabs", "notes_path"} {
+		if got, isErr := callTool(t, cs, tool, nil); got != notInTab || isErr {
+			t.Fatalf("%s outside a tab gave %q (error %v)", tool, got, isErr)
+		}
+	}
+	if got, _ := callTool(t, cs, "flag", map[string]any{"text": "stuck"}); got != notInTab {
+		t.Fatalf("flag outside a tab gave %q", got)
+	}
+}
+
+func TestNoServer(t *testing.T) {
+	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
+	cs := connect(t, "tab1")
+	if got, isErr := callTool(t, cs, "whoami", nil); got != noServer || isErr {
+		t.Fatalf("whoami with no server gave %q (error %v)", got, isErr)
+	}
+}
+
+func TestFlagReachesLook(t *testing.T) {
+	f := startFake(t)
+	f.answers["look"] = "flagged"
+	cs := connect(t, "tab1")
+	if got, isErr := callTool(t, cs, "flag", map[string]any{"text": "Which region?"}); got != "flagged" || isErr {
+		t.Fatalf("flag gave %q (error %v)", got, isErr)
+	}
+	calls := f.got()
+	if len(calls) != 1 || calls[0].Op != "look" || calls[0].Caller != "tab1" || string(calls[0].Args) != `{"text":"Which region?"}` {
+		t.Fatalf("the server got %+v", calls)
+	}
+}
+
+func TestOpErrorsAreToolErrors(t *testing.T) {
+	f := startFake(t)
+	f.fails["send-tab"] = "tab 4 wasn't opened by this session"
+	cs := connect(t, "tab1")
+	got, isErr := callTool(t, cs, "send_to_tab", map[string]any{"id": "x", "text": "ls", "enter": true})
+	if !isErr || got != "tab 4 wasn't opened by this session" {
+		t.Fatalf("send_to_tab gave %q (error %v)", got, isErr)
+	}
+	if calls := f.got(); len(calls) != 1 || string(calls[0].Args) != `{"id":"x","text":"ls","enter":true}` {
+		t.Fatalf("the server got %+v", calls)
+	}
+}
+
+// offer_file waits for A's pick like inout offer, and gives a relative
+// path as a full one.
+func TestOfferFileWaits(t *testing.T) {
+	f := startFake(t)
+	f.answers["offer"] = "o1"
+	f.answers["offer-result"] = "viewed"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "plan.md"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	cs := connect(t, "tab1")
+	if got, isErr := callTool(t, cs, "offer_file", map[string]any{"path": "plan.md", "line": 3}); got != "viewed" || isErr {
+		t.Fatalf("offer_file gave %q (error %v)", got, isErr)
+	}
+	calls := f.got()
+	var args struct {
+		Path string `json:"path"`
+		Line int    `json:"line"`
+	}
+	json.Unmarshal(calls[0].Args, &args)
+	if calls[0].Op != "offer" || args.Path != filepath.Join(dir, "plan.md") || args.Line != 3 || calls[1].Op != "offer-result" {
+		t.Fatalf("the server got %+v", calls)
+	}
+}

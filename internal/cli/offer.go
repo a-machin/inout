@@ -58,10 +58,26 @@ func Offer(args []string, stdout, stderr io.Writer, env func(string) string) int
 		fmt.Fprintln(stdout, path)
 		return fail("InOut didn't take the offer: give the user the path above")
 	}
-	wait := offerWait
+	fmt.Fprintln(stdout, WaitForPick(call, id, OfferWait(env)))
+	return 0
+}
+
+// Caller makes a call to the server, as client.Call does.
+type Caller func(ctx context.Context, op, caller string, args, out any) error
+
+// OfferWait is how long to wait for A's pick: INOUT_OFFER_WAIT seconds when
+// set, otherwise offerWait.
+func OfferWait(env func(string) string) time.Duration {
 	if s, err := strconv.ParseFloat(env("INOUT_OFFER_WAIT"), 64); err == nil && s >= 0 {
-		wait = time.Duration(s * float64(time.Second))
+		return time.Duration(s * float64(time.Second))
 	}
+	return offerWait
+}
+
+// WaitForPick asks the server, through call, what A picked for offer id
+// until A has picked or wait is up: "viewed", "edited", "copied" or "not
+// opened", or "still waiting".
+func WaitForPick(call Caller, id string, wait time.Duration) string {
 	deadline := time.Now().Add(wait)
 	for {
 		var result string
@@ -71,17 +87,14 @@ func Offer(args []string, stdout, stderr io.Writer, env func(string) string) int
 		}{id}, &result)
 		cancel()
 		if err == nil && result != "" {
-			fmt.Fprintln(stdout, result)
-			return 0
+			return result
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			break
+			return "still waiting"
 		}
 		time.Sleep(min(offerEvery, left))
 	}
-	fmt.Fprintln(stdout, "still waiting")
-	return 0
 }
 
 // offerFlags reads one file and an optional --line N (or --line=N, with one

@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/holder"
+	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -55,6 +56,8 @@ func main() {
 		os.Exit(cli.Goto(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "notes-path":
 		os.Exit(cli.NotesPath(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "mcp":
+		err = serveMCP()
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -131,6 +134,14 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return server.Run(ctx, paths.Socket(), s, version.Version)
+}
+
+// serveMCP runs `inout mcp`, the MCP server Claude Code starts for a
+// session, on stdin and stdout until Claude Code closes it.
+func serveMCP() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return mcp.Run(ctx, os.Getenv)
 }
 
 // hold runs one tab's holder. It detaches from whatever started it so the tab
