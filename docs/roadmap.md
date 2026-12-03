@@ -30,11 +30,13 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 - `inout look`, `inout offer` (pop-up with view, edit, copy path, don't open) and Found. `inout tab new`, `inout goto`. Emoji per tab.
 - *(new)* `inout mcp`: an MCP server so Claude in a tab can see which tab it is, list tabs, flag itself, offer files, open and switch tabs, rename itself, read another tab's screen and type into it, and find its notes. Each tab's program already knows its tab from `INOUT_TAB_ID` from stage 1.
 - *(new)* Claude keeps its own tabs tidy, through what `inout mcp` tells it. It runs its own commands inside itself and opens a tab only for something that needs you (a login, a password prompt), offering you the tab rather than switching. `new_tab` takes a group name (made if new, joined if it exists) and `update_tab` changes a tab's name, group or position. It names its tab from its work and renames only when that changes, closes what it opened when done, and never touches tabs it didn't open.
-- *(new)* Live Claude rows in the tab bar: how long it's been working, the last thing it did, and how full its context window is. (Where the context figure comes from needs checking first.)
+- *(new)* Live Claude rows in the tab bar: how long it's been working, the last thing it did, and how full its context window is.
 - *(new)* "Go to what needs me" (`Ctrl+Shift+g`, or the prefix then `g`): jumps to the tab that's been waiting longest. The strip shows how many are waiting.
 - *(new)* Toasts: a tab you're not on that asks something or finishes shows a small card in the top right for a few seconds, with a key to go there. Nothing dims.
 - *(new)* Jump between your own messages in a Claude tab's scrollback (`[` and `]`), with a mark at each one. Positions are recorded when Claude's "you sent a prompt" hook fires.
 - *(new)* Motion, kept small: the tab bar slides into rail mode, popups ease in, a tab that just finished brightens once. Off when reduce motion is set.
+- *(new)* Help as a pop-up (`Ctrl+b` then `?`, or Help in the palette). `d` docks it down the right of the screen, and InOut remembers that across restarts.
+- *(new)* Mouse: click a tab to go to it, drag tabs to reorder them, click rows in popups. Dragging a tab onto a group heading comes in stage 3, and dragging onto the screen to split stays with split panes after the switch over.
 - Dimming behind popups that need an answer (the palette, offer, confirmations, later Asks). Never behind the key popup or toasts.
 
 ## Plugins (between stages 2 and 3)
@@ -66,9 +68,3 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 - *(new)* Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
 - *(new)* A home screen for a new window or after the last tab closes: recent sessions to resume, what's in Asks, open decisions per project, and the most used keys.
 - *(new)* A message board per project for Claude sessions, mainly for sessions talking to each other: one posts "changing UserResource's fields, hold off on its tests", and every other session in the project is told about it at its next turn without having to ask (through `inout hook`). A team of sessions working on one piece of work uses it as their channel. Sessions post, read and reply through `inout mcp`, and A can read it in InOut too.
-
-## Open Questions
-
-- Which tabs Claude may read and type into through `inout mcp`.
-
-- Where the context window figure for live Claude rows comes from. Claude Code's status line gets it; whether a hook or the transcript does too needs checking before stage 2 is planned.

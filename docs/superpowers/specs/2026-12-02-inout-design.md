@@ -51,9 +51,18 @@ These were decided by A on 2 December 2026.
 | Vim mode, built in | InOut has to be easy for vim and non-vim users alike. Every list and mode moves through one shared set of keys: arrows, Enter and Esc always work, and vim mode adds `hjkl`, `gg`/`G`, `Ctrl+u`/`Ctrl+d`, `/`, `n`/`N` and `:` for the palette as a command line. My calls: vim mode is a setting, on by default, and keys typed into a tab always go to its program, so vim mode never takes a key from Claude or nvim. |
 | A floating terminal per tab | A asked (3 December) for a key, `Ctrl+\`, that opens a floating terminal over the current tab for quick commands. Each tab has its own, started in that tab's folder the first time it's opened and kept until the tab closes. The floating terminal has its own row of tabs, one per tab that has one, so you can switch between them inside it, and when you change tab underneath, it switches to that tab's own. My calls: `Ctrl+\` again hides it (its shell keeps running); it covers about 80% of the tab area, centred, with nothing dimmed behind it because you often want to read the tab while typing; a program that needs a real `Ctrl+\` (nvim's terminal mode) gets it with the prefix then `Ctrl+\`. Each floating terminal is an ordinary holder-backed tab that the tab bar doesn't list, so it survives restarts like any other. |
 | Relative line numbers and vim selection | A asked (3 December) to keep the floatterm's relative line numbers and to select and copy with vim keys. In copy mode, and while scrolled back, a gutter of relative line numbers shows down the left of the terminal itself, numbering the shell's lines (the tab bar, the key strip and the rest of InOut's screen never get numbers), so `5k` or `12j` goes where you can see. A setting shows the gutter all the time. Copy mode takes the usual vim moves and selections with counts: `v`, `V`, `Ctrl+v` (a block), `o` to swap ends, `y`, `yy`, `y$`, `yiw`, `yip`, `w`/`b`/`e`, `f`/`t`, `{`/`}`, `H`/`M`/`L`. Without vim mode the same things work with Shift+arrows and the mouse. |
-| Vim editing in InOut's own inputs | Every text box InOut draws (the palette, renaming, later Asks and notes) can be edited with vim keys when vim mode is on: it opens in insert mode, `Esc` goes to normal mode, with the usual moves, `x`, `dw`, `ciw`, `u`, and so on. What happens in Claude's own prompt box is A's call (see Open Questions). |
+| Vim editing in InOut's own inputs | Every text box InOut draws (the palette, renaming, later Asks and notes) can be edited with vim keys when vim mode is on: it opens in insert mode, `Esc` goes to normal mode, with the usual moves, `x`, `dw`, `ciw`, `u`, and so on. Claude's own prompt box is covered by the next table. |
 | Command palette in stage 1 | A asked for a command palette. My call: stage 1 gets the palette over open tabs and every action (with each action's key beside it), so anything in the key popup can also be found by name. Closed sessions, transcript search and decisions join it in stage 3 as planned. |
 | nvim-to-Claude links dropped | Sending a selection, the quickfix list or a test run from nvim to Claude, Claude seeing nvim's open file, its edits opening as diffs in nvim, and `<leader>ar`. Can come back later if missed. |
+
+These were decided by A on 3 December 2026.
+
+| Decision | What |
+| --- | --- |
+| Vim in Claude's prompt box | Claude Code's own vim mode. InOut passes keys through and draws no editor over it. |
+| Context figure for live rows | Read from the session's transcript (`transcript_path`, which is in every hook payload). It's the last main-chain assistant message's `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`, against the model's window (200k, or 1M for 1M-context models). The window can be overridden in settings. |
+| Purple flag | Only when Claude is stuck on A: a question it needs answered, something held for A's OK, something only A can do, or a failure it can't fix. Never for a progress update, a status report, an answer to "is it done?", a finding Claude is already acting on, or work still running in the background. Stage 2 flags only through `inout look` and MCP `flag`; the safety net arrives with notes in stage 4. |
+| `read_tab` and `send_to_tab` scope | `read_tab` reads any tab in the same git project. `send_to_tab` types only into tabs this session opened. |
 
 ## Approaches considered
 
@@ -123,7 +132,7 @@ My calls, so A's notes and habits keep working on day one:
 | `send_to_tab` | Types text into another tab (for example, runs the tests in a shell tab and reads the result back with `read_tab`) |
 | `notes_path` | Where this tab's notes file lives |
 
-The commands stay for the hooks and scripts. Which tabs `read_tab` and `send_to_tab` may touch is A's call (see Open Questions). Which Go MCP library to use is left to the builder.
+The commands stay for the hooks and scripts. `read_tab` reads any tab in the same git project, and `send_to_tab` types only into tabs this session opened. Which Go MCP library to use is left to the builder.
 - **Claude keeps its own tabs tidy.** A asked (3 December) that agents organise themselves in InOut, in a way that feels natural and isn't hectic. The MCP server's instructions tell Claude how, so every session behaves the same without A setting it up:
   - Claude runs its own commands inside itself, as it does today. It opens a tab only for something that needs A, such as a command waiting for a password or a login, and then offers A the tab ("I've opened tab 7 for the login, want to go there?") rather than switching to it.
   - It puts related tabs in a group it names (`new_tab` with `group`, or `update_tab` to move one in later). Using an existing group's name joins it, so several sessions on the same piece of work end up together.
@@ -200,9 +209,3 @@ These exist because the floatterm sits inside nvim, and A decided there's no fli
 - Package layout inside the repo.
 - How copy mode selects (keyboard, mouse drag, or both), matching the floatterm's keys where they make sense.
 - Testing approach, as long as each stage's behaviour is tested.
-
-## Open Questions
-
-- The look, worked out with mockups at the start of stage 1.
-- Where the context window figure for live Claude rows comes from (stage 2).
-- Vim editing in Claude's prompt box: use Claude Code's own vim mode, or have InOut draw its own editor over it.
