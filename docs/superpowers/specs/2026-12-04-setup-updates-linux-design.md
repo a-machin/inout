@@ -36,7 +36,8 @@ A decided on 4 December 2026:
 
 | Decision | What |
 | --- | --- |
-| Home PC | Bazzite (Fedora Atomic: the system is read-only, apps come layered with `rpm-ostree`, as Flatpaks, or inside a distrobox), with Warp as the terminal. Desktop not stated; Bazzite's default is KDE Plasma |
+| Home PC | Bazzite's developer image (Bazzite DX: Fedora Atomic, so the system is read-only; it ships Homebrew, distrobox and Docker), with Warp as the terminal. How Warp is installed and the desktop aren't known; A said "let's just try it and go for it". So build for a normal shell on the host, and have `inout setup` say plainly when it finds itself in a Flatpak or container (`$container`, `/run/.containerenv`, `/.flatpak-info`) and what won't work there |
+| Where the PC pulls from | GitHub (`https://github.com/AaronMachin/inout`, public, so no key on the PC). flashcloud stays `origin` for `~/inout`. `make release` pushes `main` and the tag to both |
 | Updates come from git, built on each machine | No release binaries. A machine keeps a clone of the repo, and an update is a pull and a build. This replaces A's earlier pick in the pane of building on the Mac and uploading to GitHub, which also makes the question of paying Apple to sign builds no longer apply |
 | A release is when A says | `make release` tags `main` with the next version and pushes the tag. Machines update to tags, never to whatever is on `main` |
 | `make install` builds never update themselves | Only a build of a release tag, made from InOut's own clone (below), updates itself. A build from `~/inout` on the Mac stays exactly as A built it |
@@ -71,7 +72,7 @@ Claude's calls, for A to confirm (each "Claude's call, A to confirm"; the first 
 git clone <repo URL> ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
 ```
 
-`<repo URL>` depends on decision d16 (which git server the PC pulls from). Updates use the clone's `origin`.
+On the PC that's `https://github.com/AaronMachin/inout`. Updates use the clone's `origin`.
 
 `scripts/setup` is a plain `sh` script, not a make target, because Bazzite's read-only base may not have `make` (Claude's call, A to confirm). It needs only `git` and `go`. It first checks out the newest `vX.Y.Z` tag in the clone (detached), when there is one, so the build is a release build and updates itself from then on. Then it builds with `scripts/build` (below), installs to `~/.local/bin/inout` (as `make install` does, including `inout restart` if a server is running), then runs `inout setup`. If `go` isn't found, it stops before building and prints how to get it (`brew install go`; Bazzite ships Homebrew).
 
@@ -101,7 +102,7 @@ On the Mac, in `~/inout`, run by A (it pushes, and Claude sessions don't push; a
 1. Refuses unless on `main` with a clean tree and `main` matching `origin/main`.
 2. Runs `make test` and the Linux tests (`make test-linux`, below). Either failing stops it.
 3. Works out the next version from the newest `v*` tag (`v0.1.0` if none): patch by default, `BUMP=minor` or `BUMP=major`.
-4. Makes an annotated tag on `main` and pushes it (where to depends on decision d16).
+4. Makes an annotated tag on `main` and pushes `main` and the tag to `origin` (flashcloud) and to the remote named `github` (`git@github.com:AaronMachin/inout.git`). No `github` remote: it stops before tagging and prints the `git remote add` line. GitHub's `main` is an older commit of local `main` today, so the first push is an ordinary one, no force.
 
 `make release` calls `scripts/release`, so the script can be written before the plugin merge and the target added after.
 
@@ -186,9 +187,7 @@ Two plans (Claude's call): one now, in full detail, for the "Now" column; a seco
 
 ## Open questions
 
-- How Warp is installed on the PC (layered rpm, AppImage or Flatpak) and whether shells start inside a distrobox (decision d15). A Flatpak Warp or a distrobox shell would put InOut in a sandbox or container where it can't see host processes or reach the user's systemd properly. The design assumes a normal shell on the host; the answer may add work, and may change where `go` comes from.
-- KDE or GNOME. The design handles both, but the first hand checks are on whichever it is.
-- Which git server the PC pulls from (decision d16): flashcloud, which needs an SSH key on the PC that works without a prompt, or GitHub, which means `make release` pushes `main` and the tag there too. This decides what `make release` pushes.
+- How Warp is installed on the PC (layered rpm, AppImage or Flatpak) and whether shells start inside a distrobox. A doesn't know; the first time `inout setup` runs there will say. A Flatpak Warp or a distrobox shell would mean follow-up work.
 - A's calls d12 to d14 in the pane (updates installing unattended, the systemd scope, the setup command) are still for A to confirm. d14's text predates building from source; this document's "Setup" section replaces it.
 
 ## Left to the builder
