@@ -63,6 +63,7 @@ A decided on 4 December that this comes straight after plugins and before stage 
 
 ## Stage 3: Finding your way around
 
+- *(new, A asked 4 December)* A links plugin: prefix then `l` drops a list from the top centre, like the notification list, of every link that has appeared in the tab you're on (web links, pull requests, artifacts, file paths), newest first. Enter opens one. This replaces the links in Claude's session summary, which stops collecting them. Plugins don't get a tab's output as it happens, so it reads the tab's scrollback (and Claude's transcript in a Claude tab) when you open it.
 - *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Anything the bar marks with a symbol is spelt out there too, for example ↻ before the number: "Running on an older InOut build. Prefix then L to reload it." It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
 - `c` on a highlighted tab shows its whole running command when it's too long for the bar.
 - The palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
@@ -78,6 +79,7 @@ A decided on 4 December that this comes straight after plugins and before stage 
 - Built as plugins (A, 4 December): the notes pane and Claude's record of each session are plugins, not part of InOut itself.
 - The notes pane per tab, Claude's record of each session written by a small Claude after each turn, the Workstreams section, adding to notes from a selection, the notes picker.
 - Asks with their answer cards, follow-ups and closing after a set time.
+- The summary plugin doesn't collect links any more; the stage 3 links plugin does that.
 - The summary plugin also labels each tab after a turn (done, review, blocked, parked), and has a palette entry to refresh Claude's summary now.
 
 ## Stage 5: Parity
