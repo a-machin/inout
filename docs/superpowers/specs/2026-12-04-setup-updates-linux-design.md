@@ -198,7 +198,7 @@ Two plans (Claude's call): one now, in full detail, for the "Now" column; a seco
 
 ## Part 1 status
 
-Part 1 is built on the `linux` branch in `~/inout-linux` (from 527c387 to d79b13e plus this section) and isn't merged. Part 2 starts by rebasing it on `main` once the plugin system has merged. `go.mod` and `go.sum` will need a small merge for godbus.
+Part 1 is built on the `linux` branch in `~/inout-linux` (from 527c387, ending with the final review's fixes) and isn't merged. Part 2 starts by rebasing it on `main` once the plugin system has merged. `go.mod` and `go.sum` will need a small merge for godbus.
 
 What's on the branch:
 
@@ -225,4 +225,13 @@ What part 2 needs to know:
 - `findClaude` is called `findClaudeBinary`, because `hook.go` already has a `findClaude` (the one that finds Claude's process).
 - When the `inout setup` command is wired up, it must pass a real `lookPath` (step 6 calls `clipboard.Way` with it and would crash on nil), an `fcCache` that runs `fc-cache`, and the `tabIcons` setting (setup currently assumes emoji).
 - `Eligible` gives no sentence when updates are on, so setup prints "Updates: on, from <state dir>/source" without the git remote. The spec's example adds "(origin ...)".
-- Small issues the task reviews found and left for later are in the plan's ledger. The final review of the branch decides which of them get fixed.
+- `update.Undo` is now `Undo(dest, statePath, undone)`: it records the undone tag as failed, so the next check doesn't install it again. `inout update --undo` passes the state path and the tag.
+- `scripts/build` exits 127 when it can't find `go` or `git`, and the updater doesn't count that against the release. A machine with no `go` will fail every check, so the toast for that shouldn't show every minute.
+- No release can be made until part 2: `scripts/release` needs both test runs to pass, and the two Linux failures above (and the flaky `TestKeyAnswersNeedsYou`) are fixed in part 2. Fix those first.
+- Left for part 2 by the final review:
+  - Fetch sets `GIT_SSH_COMMAND`, which overrides a `core.sshCommand` in the clone. Check that the Mac's remote doesn't need a key set that way.
+  - Nothing stops `inout update` by hand and the server's timer running the updater at once. The spec says one at a time, so part 2 needs a lock.
+  - A release tag that's re-made stops every later fetch ("would clobber existing tag"). Never re-make a tag, or fetch with `--force`.
+  - Connecting to the session bus has no time limit, so a stuck bus leaves the Reduce motion read waiting.
+  - `scripts/setup` checks for `make`, which nothing uses any more.
+  - A test for the 60 s fetch limit with a server that never answers (checked by hand in the final review), the colour-font branches in the run-twice setup test, and lower-casing `Eligible`'s Linux sentence so setup doesn't print "Updates: off, Updates on Linux...".
