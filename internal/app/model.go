@@ -124,9 +124,17 @@ type Model struct {
 
 	palette *palette  // the command palette, while it's open
 	help    *helpPage // help, while it shows
-	// helpDocked is help docked down the right as a panel rather than a
-	// pop-up. Keys go to it only in modeHelp.
-	helpDocked   bool
+	// dock is what is docked down the right: "", "help" (as a panel rather
+	// than a pop-up, with keys going to it only in modeHelp) or the id of a
+	// plugin's panel. panelFocused is the keys going to that panel's tab.
+	dock         string
+	panelFocused bool
+	panels       []protocol.PluginPanel // the panels the plugins add
+	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
+	panelHint    string                 // the docked panel's tab, as the server last named it
+	panelSent    map[string]bool        // each panel's last state sent: docked here or not
+	wantPanel    string                 // the panel docked when the window last ran, to dock when named
+	redock       bool                   // after a reconnect: tell the server the panel is docked
 	appStatePath string
 
 	railChosen  bool                // the user chose the rail (for this window's life)
@@ -190,8 +198,11 @@ func New(srv Server, o Options) *Model {
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState,
 	}
-	if loadAppState(o.AppState).HelpDocked {
-		m.help, m.helpDocked = newHelpPage(m.set.Vim), true
+	saved := loadAppState(o.AppState)
+	if saved.HelpDocked {
+		m.help, m.dock = newHelpPage(m.set.Vim), dockHelp
+	} else {
+		m.wantPanel = saved.Panel
 	}
 	return m
 }
@@ -218,10 +229,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		panel := m.helpPanelShown()
+		panel, plugin := m.helpPanelShown(), m.pluginPanelShown()
 		m.w, m.h = msg.Width, msg.Height
 		if panel && !m.helpPanelShown() && m.mode == modeHelp {
 			m.mode = modeTab // the panel hid: too narrow for it
+		}
+		if plugin && !m.pluginPanelShown() {
+			m.setPanelFocus(false) // likewise: the keys go back to the tab
 		}
 		m.stopSlide() // the show below resizes the tab
 		if m.floatShown && !m.floatFits() {
@@ -246,6 +260,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
 			m.helpWheel(msg.Button == tea.MouseWheelUp)
 			return nil
+		}
+		if m.pluginPanelShown() && msg.X >= m.w-m.panelWidth() {
+			return nil // the panel's program takes no wheel here
 		}
 		if m.mode == modeHelp {
 			return nil
@@ -313,6 +330,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.screens = map[string]*screen{}
+		m.panelSent, m.redock = nil, m.dockedPanel() != ""
 		m.sendShow()
 		return m.listen()
 	case reconnectFailedMsg:
@@ -349,25 +367,13 @@ func (m *Model) send(msg protocol.Message) {
 }
 
 // tabArea is the focused tab's size in the window: beside the bar and the
-// docked help panel, inside the frame when it shows.
+// docked panel, inside the frame when it shows.
 func (m *Model) tabArea() (w, h int) {
 	return layout.TabAreaFor(m.w, m.h, m.barWidth(), m.panelWidth())
 }
 
 // framed reports whether the tab has its frame (not in a tiny window).
 func (m *Model) framed() bool { return layout.Framed(m.w-m.panelWidth(), m.h, m.barWidth()) }
-
-// panelWidth is the docked help panel's width: none when help isn't docked
-// or the window is too narrow for it.
-func (m *Model) panelWidth() int {
-	if m.help == nil || !m.helpDocked {
-		return 0
-	}
-	return layout.PanelCols(m.w)
-}
-
-// helpPanelShown reports whether help shows as a panel down the right.
-func (m *Model) helpPanelShown() bool { return m.panelWidth() > 0 }
 
 // tabOrigin is where the tab's top left cell is in the window: beside the
 // bar, and inside the frame when it shows.
@@ -431,6 +437,10 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	}
 	w, h := m.tabArea()
 	shown := []protocol.ShownTab{{Tab: m.focused, Cols: w - m.shrinkFor(w, h), Rows: h}}
+	if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
+		pw, ph := m.panelInner()
+		shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
+	}
 	f := m.shownFloat()
 	if f == "" {
 		return shown, m.focused

@@ -196,7 +196,7 @@ func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 	for _, open := range [][]string{{"ctrl+b", "?"}, {"ctrl+alt+p", "h", "e", "l", "p", "enter"}} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
 		h.press(open...)
-		if h.m.mode != modeHelp || h.m.helpDocked {
+		if h.m.mode != modeHelp || h.m.dock == "help" {
 			t.Fatalf("%v didn't open the help pop-up", open)
 		}
 		if _, dims := h.m.overDimmed(); !dims {
@@ -221,8 +221,8 @@ func TestHelpDock(t *testing.T) {
 	h.press("ctrl+shift+?")
 	h.srv.take()
 	h.press("d")
-	if !h.m.helpDocked || h.m.mode != modeTab {
-		t.Fatalf("d didn't dock: docked %v, mode %v", h.m.helpDocked, h.m.mode)
+	if h.m.dock != "help" || h.m.mode != modeTab {
+		t.Fatalf("d didn't dock: docked %v, mode %v", h.m.dock == "help", h.m.mode)
 	}
 	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 90-40 {
 		t.Fatalf("the tab isn't narrowed by the panel: %+v", show)
@@ -246,7 +246,7 @@ func TestHelpDock(t *testing.T) {
 		t.Fatal("switching tabs lost the panel")
 	}
 	h.press("ctrl+b", "?")
-	if h.m.mode != modeHelp || !h.m.helpDocked {
+	if h.m.mode != modeHelp || h.m.dock != "help" {
 		t.Fatal("the help action didn't focus the docked panel")
 	}
 	if bottom := h.plain(); !strings.Contains(bottom, "d undock · / search · esc close") {
@@ -259,7 +259,7 @@ func TestHelpDock(t *testing.T) {
 	}
 	h.srv.take()
 	h.press("d")
-	if h.m.helpDocked || h.m.mode != modeHelp {
+	if h.m.dock == "help" || h.m.mode != modeHelp {
 		t.Fatal("d in the panel didn't undock it back to the pop-up")
 	}
 	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 90 {
@@ -272,7 +272,7 @@ func TestHelpDock(t *testing.T) {
 	h.press("ctrl+shift+?", "d", "ctrl+shift+?")
 	h.srv.take()
 	h.press("esc")
-	if h.m.help != nil || h.m.helpDocked || h.m.mode != modeTab {
+	if h.m.help != nil || h.m.dock == "help" || h.m.mode != modeTab {
 		t.Fatal("esc didn't close the docked panel")
 	}
 	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 90 {
@@ -290,7 +290,7 @@ func TestHelpDockRemembered(t *testing.T) {
 		t.Fatalf("docking didn't write app.json: %q %v", data, err)
 	}
 	again := startWith(t, o, 120, 30, threeTabs)
-	if again.m.help == nil || !again.m.helpDocked || again.m.mode != modeTab {
+	if again.m.help == nil || again.m.dock != "help" || again.m.mode != modeTab {
 		t.Fatal("a new window doesn't start with the panel docked and unfocused")
 	}
 	if show := again.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 50 {
@@ -327,7 +327,7 @@ func TestHelpVimAndSearch(t *testing.T) {
 	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "next-tab") > 1 {
 		t.Fatal("n stayed put")
 	}
-	if !h.m.helpDocked || h.m.mode != modeHelp {
+	if h.m.dock != "help" || h.m.mode != modeHelp {
 		t.Fatal("searching left the panel")
 	}
 
@@ -432,15 +432,15 @@ func TestHelpActionInTheDockedPanel(t *testing.T) {
 	for _, give := range [][]string{{"ctrl+shift+?"}, {"?"}, {"ctrl+b", "?"}} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
 		h.press("ctrl+shift+?", "d", "ctrl+shift+?")
-		if h.m.mode != modeHelp || !h.m.helpDocked {
+		if h.m.mode != modeHelp || h.m.dock != "help" {
 			t.Fatal("the docked panel isn't focused")
 		}
 		h.press(give...)
-		if h.m.mode != modeTab || h.m.help == nil || !h.m.helpDocked {
-			t.Fatalf("%v: mode %v, panel kept %v, docked %v; want keys back to the tab and the panel kept", give, h.m.mode, h.m.help != nil, h.m.helpDocked)
+		if h.m.mode != modeTab || h.m.help == nil || h.m.dock != "help" {
+			t.Fatalf("%v: mode %v, panel kept %v, docked %v; want keys back to the tab and the panel kept", give, h.m.mode, h.m.help != nil, h.m.dock == "help")
 		}
 		h.press("ctrl+shift+?", "d") // undock to the pop-up
-		if h.m.mode != modeHelp || h.m.helpDocked {
+		if h.m.mode != modeHelp || h.m.dock == "help" {
 			t.Fatal("didn't undock")
 		}
 		h.press(give...)
@@ -451,7 +451,7 @@ func TestHelpActionInTheDockedPanel(t *testing.T) {
 	for _, close := range []string{"esc", "q"} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
 		h.press("ctrl+shift+?", "d", "ctrl+shift+?", close)
-		if h.m.help != nil || h.m.helpDocked || h.m.mode != modeTab {
+		if h.m.help != nil || h.m.dock == "help" || h.m.mode != modeTab {
 			t.Fatalf("%q didn't close the docked panel", close)
 		}
 	}

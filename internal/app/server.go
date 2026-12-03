@@ -80,6 +80,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if msg.Tab == m.termID() {
 			m.screenChanged()
 		}
+	case protocol.TypePlugins:
+		m.pluginsArrived(msg.Plugins)
+	case protocol.TypePanel:
+		m.panelFromServer(msg)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
 	case protocol.TypeOffer:
@@ -111,9 +115,11 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 	oldAll := append(slices.Clone(m.tabs), m.floats...)
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(a, b protocol.TabInfo) int { return a.Order - b.Order })
-	m.tabs, m.floats = nil, nil
+	m.tabs, m.floats, m.panelTabs = nil, nil, nil
 	for _, t := range list {
-		if t.FloatOf != "" {
+		if t.PanelOf != "" {
+			m.panelTabs = append(m.panelTabs, t) // never an ordinary tab
+		} else if t.FloatOf != "" {
 			m.floats = append(m.floats, t)
 		} else {
 			m.tabs = append(m.tabs, t)
@@ -124,7 +130,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 		return slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
 	}
 	for id := range m.screens {
-		if !has(m.tabs, id) && !has(m.floats, id) {
+		if !has(m.tabs, id) && !has(m.floats, id) && !has(m.panelTabs, id) {
 			delete(m.screens, id)
 		}
 	}
