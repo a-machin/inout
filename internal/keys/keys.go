@@ -4,6 +4,8 @@ package keys
 
 import (
 	"log"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -205,6 +207,21 @@ type Keymap struct {
 	// order is the actions with direct keys, each with its keys, in strip order.
 	order []directKeys
 	after map[string]Action
+	// unknown is the settings' key names that aren't InOut's actions, set
+	// aside for WithPlugins to match against plugin command ids.
+	unknown map[string]string
+	// overridden are InOut's own actions the settings gave a key.
+	overridden map[Action]bool
+	// plugins are the plugin commands in install order.
+	plugins []pluginCommand
+}
+
+// pluginCommand is a plugin command's place in the keymap. afterKey is its
+// key after the prefix, "" when it has none.
+type pluginCommand struct {
+	action   Action
+	label    string
+	afterKey string
 }
 
 type directKeys struct {
@@ -215,9 +232,10 @@ type directKeys struct {
 
 // Resolve builds the keymap from s. An entry in s.Keys replaces that
 // action's direct keys with the one given, or leaves it without one when
-// the key is "". Unknown action names are logged and ignored.
+// the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
-	km := Keymap{prefix: s.Prefix, direct: map[string]Action{}, after: map[string]Action{}}
+	km := Keymap{prefix: s.Prefix, direct: map[string]Action{}, after: map[string]Action{},
+		unknown: map[string]string{}, overridden: map[Action]bool{}}
 	known := map[Action]bool{}
 	for _, a := range All() {
 		known[a] = true
@@ -228,9 +246,10 @@ func Resolve(s settings.Settings) Keymap {
 	for name, key := range s.Keys {
 		a := Action(name)
 		if !known[a] {
-			log.Printf("keys: settings name an action %q that doesn't exist", name)
+			km.unknown[name] = key // a plugin's command, maybe; WithPlugins logs it if not
 			continue
 		}
+		km.overridden[a] = true
 		i := km.indexOf(a)
 		if i < 0 {
 			km.order = append(km.order, directKeys{action: a, short: strings.ToLower(a.Label())})
@@ -264,6 +283,90 @@ func Resolve(s settings.Settings) Keymap {
 	}
 	km.after[s.Prefix] = SendToTab
 	return km
+}
+
+// PluginKey is one key a plugin's manifest gives a command. Key is as in the
+// manifest ("prefix T" or "ctrl+shift+y"), Command the command's id
+// ("tally.reset") and Label its title less "<plugin name>: ".
+type PluginKey struct{ Key, Command, Label string }
+
+// IsPlugin reports whether a is a plugin's command.
+func (km Keymap) IsPlugin(a Action) bool {
+	for _, p := range km.plugins {
+		if p.action == a {
+			return true
+		}
+	}
+	return false
+}
+
+// WithPlugins is a copy of km with the plugins' keys added, pk in install
+// order. A key InOut or an earlier plugin already has, or that after the
+// prefix would otherwise pass through to the tab, stays with its holder and
+// the later command goes without, logged once. A settings name that is a
+// plugin command's id gives it that direct key, or none when "". Names
+// that match nothing are logged.
+func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
+	out := km
+	out.direct = maps.Clone(km.direct)
+	out.after = maps.Clone(km.after)
+	out.order = slices.Clone(km.order)
+	out.plugins = slices.Clone(km.plugins)
+	used := map[string]bool{}
+	for _, p := range pk {
+		a := Action(p.Command)
+		if out.IsPlugin(a) || km.indexOf(a) >= 0 {
+			continue
+		}
+		pc := pluginCommand{action: a, label: p.Label}
+		direct := ""
+		override, overridden := km.unknown[p.Command]
+		if overridden {
+			used[p.Command] = true
+		}
+		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
+			if _, taken := out.after[k]; taken {
+				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
+			} else if _, passes := out.direct[k]; passes {
+				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
+			} else {
+				out.after[k] = a
+				pc.afterKey = k
+			}
+			direct = override
+		} else {
+			direct = p.Key
+			if overridden {
+				direct = override
+			}
+		}
+		var keys []string
+		if direct != "" {
+			holder, held := out.direct[direct]
+			switch {
+			case direct == out.prefix:
+				log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
+			case held && (out.IsPlugin(holder) || !overridden || km.overridden[holder]):
+				log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
+			default:
+				out.direct[direct] = a
+				keys = []string{direct}
+			}
+		}
+		out.order = append(out.order, directKeys{action: a, keys: keys, short: p.Label})
+		out.plugins = append(out.plugins, pc)
+	}
+	names := make([]string, 0, len(km.unknown))
+	for name := range km.unknown {
+		if !used[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		log.Printf("keys: settings name an action %q that doesn't exist", name)
+	}
+	return out
 }
 
 func (km Keymap) indexOf(a Action) int {
@@ -328,6 +431,11 @@ func (km Keymap) KeyFor(a Action) string {
 			}
 		}
 	}
+	for _, p := range km.plugins {
+		if p.action == a && p.afterKey != "" {
+			return km.prefix + " " + p.afterKey
+		}
+	}
 	return ""
 }
 
@@ -342,13 +450,13 @@ type HintGroup struct {
 }
 
 // HintGroups is the direct keys as the strip groups them: Tabs, View, then
-// anything else, with next/prev and move up/down each shown as one hint.
+// anything else, then the plugins' own group, with next/prev and move up/down each shown as one hint.
 // The prefix isn't in it.
 func (km Keymap) HintGroups() []HintGroup {
 	keyOf := map[Action]string{}
 	var acts []Action
 	for _, d := range km.order {
-		if len(d.keys) > 0 && km.direct[d.keys[0]] == d.action && !notInStrip[d.action] {
+		if len(d.keys) > 0 && km.direct[d.keys[0]] == d.action && !notInStrip[d.action] && !km.IsPlugin(d.action) {
 			keyOf[d.action] = d.keys[0]
 			acts = append(acts, d.action)
 		}
@@ -382,6 +490,15 @@ func (km Keymap) HintGroups() []HintGroup {
 		if len(g.Hints) > 0 {
 			out = append(out, g)
 		}
+	}
+	plugins := HintGroup{Title: "Plugins"}
+	for _, p := range km.plugins {
+		if k := km.DirectKey(p.action); k != "" {
+			plugins.Hints = append(plugins.Hints, Hint{k, p.label})
+		}
+	}
+	if len(plugins.Hints) > 0 {
+		out = append(out, plugins)
 	}
 	return out
 }
@@ -421,7 +538,7 @@ type PopupItem struct {
 	Action     Action
 }
 
-// Popup is the keys after the prefix, grouped: Tabs, Claude, View.
+// Popup is the keys after the prefix, grouped: Tabs, Claude, View, then Plugins.
 func (km Keymap) Popup() []PopupGroup {
 	var out []PopupGroup
 	for _, g := range afterPrefix {
@@ -439,6 +556,15 @@ func (km Keymap) Popup() []PopupGroup {
 			}
 		}
 		out = append(out, pg)
+	}
+	plugins := PopupGroup{Title: "Plugins"}
+	for _, p := range km.plugins {
+		if p.afterKey != "" {
+			plugins.Items = append(plugins.Items, PopupItem{Key: p.afterKey, Label: p.label, Action: p.action})
+		}
+	}
+	if len(plugins.Items) > 0 {
+		out = append(out, plugins)
 	}
 	return out
 }

@@ -1,12 +1,14 @@
 package keys
 
 import (
+	"bytes"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/settings"
@@ -302,5 +304,150 @@ func TestReservedKeys(t *testing.T) {
 		if !slices.Contains(prefix, k) {
 			t.Errorf("PrefixKeys %v lacks %s", prefix, k)
 		}
+	}
+}
+
+func tallyKeys() []PluginKey {
+	return []PluginKey{
+		{Key: "prefix T", Command: "tally.reset", Label: "reset this tab"},
+		{Key: "ctrl+shift+y", Command: "tally.panel", Label: "show panel"},
+	}
+}
+
+func TestPluginKeys(t *testing.T) {
+	km := Resolve(defaults(t)).WithPlugins(tallyKeys())
+	if a, ok := km.AfterPrefix("T"); !ok || a != "tally.reset" {
+		t.Errorf("AfterPrefix(T) = %q, %v", a, ok)
+	}
+	if a, ok := km.Direct("ctrl+shift+y"); !ok || a != "tally.panel" {
+		t.Errorf("Direct(ctrl+shift+y) = %q, %v", a, ok)
+	}
+	if got := km.KeyFor("tally.reset"); got != "ctrl+b T" {
+		t.Errorf("KeyFor(tally.reset) = %q", got)
+	}
+	if got := km.DirectKey("tally.panel"); got != "ctrl+shift+y" {
+		t.Errorf("DirectKey(tally.panel) = %q", got)
+	}
+	if !km.IsPlugin("tally.reset") || km.IsPlugin(NewTab) || km.IsPlugin("nope.x") {
+		t.Error("IsPlugin is wrong")
+	}
+	pop := km.Popup()
+	last := pop[len(pop)-1]
+	if last.Title != "Plugins" || len(last.Items) != 1 || last.Items[0].Key != "T" || last.Items[0].Label != "reset this tab" || last.Items[0].Action != "tally.reset" {
+		t.Errorf("popup's last group = %+v", last)
+	}
+	if pop[len(pop)-2].Title != "View" {
+		t.Errorf("Plugins doesn't follow View: %+v", pop)
+	}
+	hg := km.HintGroups()
+	lg := hg[len(hg)-1]
+	if lg.Title != "Plugins" || len(lg.Hints) != 1 || lg.Hints[0] != (Hint{"ctrl+shift+y", "show panel"}) {
+		t.Errorf("strip's last group = %+v", lg)
+	}
+	// The keymap it came from is untouched.
+	base := Resolve(defaults(t))
+	if _, ok := base.AfterPrefix("T"); ok {
+		t.Error("WithPlugins changed the keymap it was called on")
+	}
+	if g := base.Popup(); g[len(g)-1].Title == "Plugins" {
+		t.Error("no plugins, but a Plugins group")
+	}
+}
+
+func TestRebindPluginKey(t *testing.T) {
+	quiet := func() {
+		log.SetOutput(io.Discard)
+		t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	}
+	quiet()
+	s := defaults(t)
+	s.Keys = map[string]string{"tally.panel": "ctrl+shift+u"}
+	km := Resolve(s).WithPlugins(tallyKeys())
+	if a, ok := km.Direct("ctrl+shift+u"); !ok || a != "tally.panel" {
+		t.Errorf("rebound key: %q, %v", a, ok)
+	}
+	if _, ok := km.Direct("ctrl+shift+y"); ok {
+		t.Error("the old key still acts")
+	}
+	s.Keys = map[string]string{"tally.panel": ""}
+	km = Resolve(s).WithPlugins(tallyKeys())
+	if _, ok := km.Direct("ctrl+shift+y"); ok || km.DirectKey("tally.panel") != "" {
+		t.Error("an empty setting should leave it with no key")
+	}
+	if a, _ := km.AfterPrefix("T"); a != "tally.reset" {
+		t.Error("unrelated plugin key changed")
+	}
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	s.Keys = map[string]string{"nope.x": "ctrl+k"}
+	km = Resolve(s).WithPlugins(tallyKeys())
+	if n := strings.Count(buf.String(), "nope.x"); n != 1 {
+		t.Errorf("unknown name logged %d times: %q", n, buf.String())
+	}
+	if _, ok := km.Direct("ctrl+k"); ok {
+		t.Error("an unknown name took a key")
+	}
+	if a, _ := km.Direct("ctrl+shift+y"); a != "tally.panel" {
+		t.Error("something else changed")
+	}
+	buf.Reset()
+	Resolve(s) // Resolve itself doesn't log it
+	if buf.Len() != 0 {
+		t.Errorf("Resolve logged: %q", buf.String())
+	}
+}
+
+func TestPluginKeyClashes(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
+		{Key: "prefix t", Command: "a.one", Label: "one"},          // InOut's new tab
+		{Key: "prefix ctrl+x", Command: "a.two", Label: "two"},     // passes through to the tab
+		{Key: "prefix ctrl+b", Command: "a.three", Label: "three"}, // the prefix again
+		{Key: "ctrl+t", Command: "a.four", Label: "four"},          // InOut's direct key
+		{Key: "prefix T", Command: "a.five", Label: "five"},
+		{Key: "prefix T", Command: "b.five", Label: "five too"}, // later plugin loses
+		{Key: "ctrl+shift+y", Command: "a.six", Label: "six"},
+	})
+	if a, _ := km.AfterPrefix("t"); a != NewTab {
+		t.Errorf("t = %q", a)
+	}
+	if a, _ := km.AfterPrefix("ctrl+x"); a != SendToTab {
+		t.Errorf("ctrl+x = %q", a)
+	}
+	if a, _ := km.AfterPrefix("ctrl+b"); a != SendToTab {
+		t.Errorf("ctrl+b = %q", a)
+	}
+	if a, _ := km.Direct("ctrl+t"); a != NewTab {
+		t.Errorf("ctrl+t = %q", a)
+	}
+	if a, _ := km.AfterPrefix("T"); a != "a.five" {
+		t.Errorf("T = %q", a)
+	}
+	if km.IsPlugin("b.five") && km.KeyFor("b.five") != "" {
+		t.Errorf("the later plugin kept T: %q", km.KeyFor("b.five"))
+	}
+	if n := strings.Count(buf.String(), "\n"); n != 5 {
+		t.Errorf("want 5 log lines, got %d:\n%s", n, buf.String())
+	}
+
+	// A setting that moves a later plugin's command onto an earlier plugin's key.
+	buf.Reset()
+	s := defaults(t)
+	s.Keys = map[string]string{"b.panel": "ctrl+shift+y"}
+	km = Resolve(s).WithPlugins([]PluginKey{
+		{Key: "ctrl+shift+y", Command: "a.six", Label: "six"},
+		{Key: "ctrl+shift+u", Command: "b.panel", Label: "panel"},
+	})
+	if a, _ := km.Direct("ctrl+shift+y"); a != "a.six" {
+		t.Errorf("earlier plugin lost its key: %q", a)
+	}
+	if km.DirectKey("b.panel") != "" {
+		t.Errorf("later plugin kept %q", km.DirectKey("b.panel"))
+	}
+	if strings.Count(buf.String(), "\n") != 1 {
+		t.Errorf("want one log line: %q", buf.String())
 	}
 }
