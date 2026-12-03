@@ -23,7 +23,7 @@ type confirmCase struct {
 }
 
 var confirmCases = []confirmCase{
-	{"close a Claude tab", staleTabs, []string{"ctrl+b", "2", "ctrl+b", "x"},
+	{"close a Claude tab", threeTabs, []string{"ctrl+b", "2", "ctrl+b", "x"},
 		"Close claude?", "Its program stops. The Claude session can be resumed later.", "y close   n / esc keep it", protocol.TypeClose},
 	{"close a shell tab", withRunning(), []string{"ctrl+b", "1", "ctrl+b", "x"},
 		"Close zsh?", "Its program stops. This can't be undone.", "y close   n / esc keep it", protocol.TypeClose},
@@ -37,6 +37,10 @@ var confirmCases = []confirmCase{
 		"Reload tab 3?", "Its program is from an older InOut and has to restart.", "y reload   n / esc keep it", protocol.TypeReload},
 	{"reload all", staleTabs, nil,
 		"Reload 3 tabs?", "1 will restart their program.", "y reload   n / esc cancel", protocol.TypeReloadAll},
+	{"close a shell tab with a Claude running", withClaudeInShell(), []string{"ctrl+b", "1", "ctrl+b", "x"},
+		"Close zsh?", "Its program stops. The Claude session can be resumed later.", "y close   n / esc keep it", protocol.TypeClose},
+	{"reload a shell tab with a Claude running", withClaudeInShell(), []string{"ctrl+b", "1", "ctrl+b", "L"},
+		"Reload tab 1?", "It moves onto the newer InOut build and keeps running. Claude resumes the same session.", "y reload   n / esc keep it", protocol.TypeReload},
 }
 
 // withRunning is the three tabs with the first running something.
@@ -59,13 +63,17 @@ func boxText(h *harness) string {
 	return strings.Join(out, " ")
 }
 
+// withClaudeInShell is the three tabs with a Claude running in the first,
+// a shell tab.
+func withClaudeInShell() []protocol.TabInfo {
+	tabs := withRunning()
+	tabs[0].State = "working"
+	return tabs
+}
+
 func askFor(t *testing.T, c confirmCase) *harness {
 	t.Helper()
-	tabs := c.tabs
-	if c.name == "close a Claude tab" {
-		tabs = threeTabs
-	}
-	h := start(t, testSettings(t), 120, 30, tabs)
+	h := start(t, testSettings(t), 120, 30, c.tabs)
 	h.srv.take()
 	if c.keys == nil {
 		h.m.reloadAll(modeTab) // no key of its own: the palette's "Reload all tabs"
