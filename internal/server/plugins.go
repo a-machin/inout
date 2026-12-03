@@ -474,9 +474,11 @@ func (s *Server) registerPluginMethods() {
 }
 
 // panelState is one panel as one window last said it was: docked there,
-// and with the keys.
+// and with the keys. tab is the panel tab the window was given for it, ""
+// until it has been.
 type panelState struct {
 	open, focused bool
+	tab           string
 }
 
 // possessive is "Fake's" and "Decisions'".
@@ -551,8 +553,8 @@ func (s *Server) pluginsChanged() {
 }
 
 // closeStrayPanels closes every panel tab whose plugin isn't in the
-// catalogue (removed, turned off or refused), once plugins have been
-// loaded.
+// catalogue (removed, turned off or refused), or no longer declares that
+// panel (an update dropped it), once plugins have been loaded.
 func (s *Server) closeStrayPanels() {
 	if !s.pluginsLoaded.Load() {
 		return
@@ -560,7 +562,11 @@ func (s *Server) closeStrayPanels() {
 	cat := s.host.Catalogue()
 	for _, tab := range s.tabs.List() {
 		of := tab.Record.PanelOf
-		if id, _, _ := strings.Cut(of, "/"); of == "" || cat.Find(id) != nil {
+		if of == "" {
+			continue
+		}
+		id, panel, _ := strings.Cut(of, "/")
+		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Panels, func(pn plugin.Panel) bool { return pn.ID == panel }) {
 			continue
 		}
 		s.closePanelTab(tab.Record.ID)
@@ -585,7 +591,7 @@ func (s *Server) tellPanel(id, method string, params map[string]any) {
 	}
 }
 
-// panelTabs notes the panel tabs in list (each tab's PanelOf), and deals
+// panelEvent notes the panel tabs in list (each tab's PanelOf), and deals
 // with what e did to one: a panel tab added (or removed) changes what the
 // plugins message says, a new one whose plugin has gone is closed, and one
 // that went undocks it in every window. s.panelTabs is only touched here,
@@ -610,7 +616,7 @@ func (s *Server) panelEvent(e Event, list []*Tab) {
 }
 
 // panelGone undocks panel of, whose tab id has gone, in every window that
-// docks it, and tells its plugin. Unless the server closed it, the windows
+// was given that tab for it, and tells its plugin. Unless the server closed it, the windows
 // are told its program exited.
 func (s *Server) panelGone(id, of string) {
 	pluginID, panelID, _ := strings.Cut(of, "/")
@@ -619,7 +625,7 @@ func (s *Server) panelGone(id, of string) {
 	delete(s.closingPanels, id)
 	var windows []*client
 	for c, panels := range s.docked {
-		if panels[panelID].open {
+		if st := panels[panelID]; st.open && st.tab == id {
 			delete(panels, panelID)
 			windows = append(windows, c)
 		}
@@ -646,7 +652,8 @@ func (c *client) panel(m protocol.Message) {
 		c.fail(m.ID, fmt.Sprintf("no plugin has the panel %q", m.Name))
 		return
 	}
-	s.used(c) // A docked, undocked or focused it here
+	// Not counted as A using the window: the app also reports changes the
+	// server or a plugin made, and keys and clicks already count.
 	now := panelState{open: m.Open, focused: m.Open && m.Focus}
 	s.mu.Lock()
 	if !s.clients[c] {
@@ -658,6 +665,7 @@ func (c *client) panel(m protocol.Message) {
 		if s.docked[c] == nil {
 			s.docked[c] = map[string]panelState{}
 		}
+		now.tab = was.tab
 		s.docked[c][m.Name] = now
 	} else {
 		delete(s.docked[c], m.Name)
@@ -692,8 +700,13 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 	tab, err := s.panelTab(m, pn)
 	s.mu.Lock()
 	st, open := s.docked[c][pn.ID]
-	if err != nil && open {
+	switch {
+	case !open:
+	case err != nil:
 		delete(s.docked[c], pn.ID)
+	default:
+		st.tab = tab.Record.ID
+		s.docked[c][pn.ID] = st
 	}
 	s.mu.Unlock()
 	switch {
@@ -703,6 +716,10 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID})
 		c.send(protocol.Message{Type: protocol.TypeError, Text: fmt.Sprintf("%s panel couldn't start: %v", possessive(manifestName(m)), err)})
 		s.tellPanel(m.ID, "panel/closed", map[string]any{"panel": pn.ID, "window": c.name})
+	case s.tabs.Get(tab.Record.ID) == nil:
+		// It went before the window was given it, so panelGone may not
+		// have seen the window: undock it here, unless that has.
+		s.panelGone(tab.Record.ID, m.ID+"/"+pn.ID)
 	default:
 		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID})
 	}
@@ -752,6 +769,9 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel) (*Tab, error) {
 // windowGone tells the plugins of each panel window c docked that it
 // closed there, as the window has gone.
 func (s *Server) windowGone(c *client, panels map[string]panelState) {
+	if len(panels) == 0 || s.host.Closed() {
+		return // a stopped host has nothing to tell
+	}
 	cat := s.host.Catalogue()
 	for id, st := range panels {
 		if p, _, ok := cat.Panel(id); ok && st.open {

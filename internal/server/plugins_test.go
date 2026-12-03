@@ -79,6 +79,14 @@ FAKEPLUGIN_LOG = %q
 	return msgs
 }
 
+// sidePanel is manifest text declaring the panel fake.side.
+const sidePanel = `
+[[panels]]
+id = "fake.side"
+title = "Side"
+command = ["sleep", "60"]
+`
+
 // fakeMessages is every message the fake has received so far.
 func fakeMessages(path string) []map[string]any {
 	data, err := os.ReadFile(path)
@@ -215,7 +223,7 @@ func hookVia(t *testing.T, srv *Server, tab string, pid int, e claude.Event) {
 func TestPluginHearsClaude(t *testing.T) {
 	dir := setup(t)
 	subscribe := map[string]any{"subscribe": []string{"claude/sessionStart", "claude/stop", "claude/state"}}
-	withEvents := installFake(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"}, subscribe)
+	withEvents := installFakeWith(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"}, subscribe, sidePanel)
 	without := installFake(t, "other", []string{"tabs.read"}, []string{"startup"}, subscribe)
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
@@ -260,7 +268,7 @@ func TestPluginHearsClaude(t *testing.T) {
 	}
 
 	// A Claude in a panel isn't told of at all.
-	panel, err := ts.add(store.TabRecord{ID: newID(), Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, PanelOf: "fake/side"}, "", false)
+	panel, err := ts.add(store.TabRecord{ID: newID(), Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, PanelOf: "fake/fake.side"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,8 +388,8 @@ func wantCode(t *testing.T, err error, code int, text string) {
 
 func TestPluginTabMethods(t *testing.T) {
 	dir := setup(t)
-	msgs := installFake(t, "fake", []string{"tabs.read", "tabs.read-screen", "tabs.write"}, []string{"startup"},
-		map[string]any{"afterInit": []map[string]any{{"method": "tabs/list"}}})
+	msgs := installFakeWith(t, "fake", []string{"tabs.read", "tabs.read-screen", "tabs.write"}, []string{"startup"},
+		map[string]any{"afterInit": []map[string]any{{"method": "tabs/list"}}}, sidePanel)
 	srv, ts := pluginServer(t)
 
 	a, err := ts.New("command", dir, "", []string{"sh", "-c", "echo first; echo hello-plugin; exec sleep 60"})
@@ -396,7 +404,7 @@ func TestPluginTabMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	panel, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: dir, Argv: ts.shellArgv(), PanelOf: "fake/side"}, "", false)
+	panel, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: dir, Argv: ts.shellArgv(), PanelOf: "fake/fake.side"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1520,6 +1528,9 @@ func TestPanelShowFromPlugin(t *testing.T) {
 	w2 := windowOn(t, srv, tab.Record.ID)
 	w1.typeText(tab.Record.ID, "x") // w1 is the window A last typed in
 	eventually(t, 5*time.Second, "w1 to be the last used", func() bool { return srv.lastUsed() != nil && srv.lastUsed().name == "client-1" })
+	// w2 reporting a panel's state isn't A typing there.
+	w2.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	w2.panelMessage("fake", true)
 
 	if _, err := callAs(t, srv, "fake", "panel/show", map[string]any{"panel": "fake", "focus": true}); err != nil {
 		t.Fatal(err)
@@ -1527,7 +1538,7 @@ func TestPanelShowFromPlugin(t *testing.T) {
 	w1.next("panel/show", func(m protocol.Message) bool {
 		return m.Type == protocol.TypePanel && m.Name == "fake" && m.Open && m.Focus
 	})
-	w2.none("a panel message", 300*time.Millisecond, isType(protocol.TypePanel))
+	w2.none("panel/show", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && m.Focus })
 
 	// The window docks it and says so; then the plugin hides it.
 	w1.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Focus: true})
@@ -1668,4 +1679,70 @@ func TestPanelSurvivesServerRestart(t *testing.T) {
 	if n := len(panelTabs(second, "fake/fake")); n != 1 {
 		t.Fatalf("%d panel tabs", n)
 	}
+}
+
+func TestPanelGoneUndocksOnlyItsTab(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+
+	// An older tab of the same panel going leaves the window docked.
+	srv.panelGone("oldpanel", "fake/fake")
+	c.none("the panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
+	w := srv.lastUsed()
+	srv.mu.Lock()
+	st := srv.docked[w]["fake"]
+	srv.mu.Unlock()
+	if !st.open || st.tab != panel {
+		t.Fatalf("the window's panel %+v, want docked on %s", st, panel)
+	}
+}
+
+func TestPanelDroppedByUpdateCloses(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+
+	// An update whose manifest has no panel any more.
+	installFake(t, "fake", nil, nil, map[string]any{})
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	eventually(t, 5*time.Second, "the dropped panel's tab to close", func() bool { return ts.Get(panel) == nil })
+	c.panelMessage("fake", false)
+}
+
+// TestStrayPanelClosedAtStart: a panel brought back with its holder still
+// running, whose plugin was removed while no server ran, is closed.
+func TestStrayPanelClosedAtStart(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	panel, err := first.OpenPanel("gone/gone", dir, []string{"sleep", "60"}, nil, "Gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.DetachAll()
+
+	second := newTabs(t)
+	srv := newServer(second, "test")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	srv.loadPlugins()
+	Start(second, saved(t))
+	eventually(t, 5*time.Second, "the stray panel to close", func() bool { return second.Get(panel.Record.ID) == nil })
+	eventually(t, 5*time.Second, "its program to stop", func() bool { return !holderRunning(panel.Record.ID) })
 }

@@ -747,6 +747,13 @@ func (h *Host) OpenCall(plugin string, id int64) (MCPCall, bool) {
 	return MCPCall{}, false
 }
 
+// Closed says Stop has been called: nothing more is sent to any plugin.
+func (h *Host) Closed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed
+}
+
 // Stop stops every plugin at once and returns when they have all gone.
 func (h *Host) Stop() {
 	h.mu.Lock()
