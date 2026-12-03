@@ -172,11 +172,22 @@ func (ts *Tabs) New(kind, cwd, name string, argv []string) (*Tab, error) {
 // NewAfter is New with the tab placed right after tab after (at the end
 // when after is "" or not listed).
 func (ts *Tabs) NewAfter(after, kind, cwd, name string, argv []string) (*Tab, error) {
+	return ts.newAfter(after, false, kind, cwd, name, argv)
+}
+
+// NewAfterFamily is NewAfter with the tab placed past the run of tabs
+// straight after tab after that descend from it, so it never lands between
+// a tab and its children.
+func (ts *Tabs) NewAfterFamily(after, kind, cwd, name string, argv []string) (*Tab, error) {
+	return ts.newAfter(after, true, kind, cwd, name, argv)
+}
+
+func (ts *Tabs) newAfter(after string, family bool, kind, cwd, name string, argv []string) (*Tab, error) {
 	rec, err := ts.newRecord(kind, cwd, name, "", argv)
 	if err != nil {
 		return nil, err
 	}
-	return ts.add(rec, after, false)
+	return ts.add(rec, after, family)
 }
 
 // newRecord is the record of a new tab of kind (see New). A Claude tab with

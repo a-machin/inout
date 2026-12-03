@@ -17,7 +17,7 @@ Direct keys work on their own. Anything else you type goes to the tab's program,
 | Key | Action |
 | --- | --- |
 | `ctrl+\` | Floating terminal |
-| `ctrl+t` | New tab |
+| `ctrl+t` | New tab (after this one) |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab |
 | `ctrl+shift+k` | Move tab up |
 | `ctrl+shift+j` | Move tab down |
@@ -31,7 +31,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 
 | Key | Action |
 | --- | --- |
-| `t` | New tab |
+| `t` | New tab (after this one) |
 | `c` | New Claude tab |
 | `g` | Go to what needs me |
 | `n` / `p` | Next / previous tab |
