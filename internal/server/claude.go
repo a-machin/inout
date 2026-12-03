@@ -500,6 +500,7 @@ func (s *Server) look(id, line string) (string, error) {
 	}
 	// Claude in a float is in the float's tab: the line is the tab's.
 	id = s.lookTab(id)
+	s.record(protocol.NotifyLook, id, line, "")
 	if on := s.windowsOn(id); len(on) > 0 {
 		s.tabs.flagLook(id, "")
 		for _, w := range on {
@@ -641,6 +642,9 @@ func (s *Server) offer(id, path string, line int) (string, error) {
 	})
 	if !added {
 		return "", errors.New("no such tab")
+	}
+	if tab := s.tabs.Get(id); tab != nil {
+		s.record(protocol.NotifyOffer, id, offeredPath(tab.Record.Cwd, path), "")
 	}
 	for _, w := range s.windowsOn(id) {
 		w.offer(id, f)

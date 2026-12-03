@@ -1,0 +1,170 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// kinds is the kind of each entry, newest first.
+func kinds(list []protocol.Notification) []string {
+	var out []string
+	for _, n := range list {
+		out = append(out, n.Kind)
+	}
+	return out
+}
+
+// Every sort of toast or note is recorded, newest first, with the tab's name
+// and emoji as they were then.
+func TestHistoryRecordsEachKindNewestFirst(t *testing.T) {
+	srv, ts, _, id, _ := notifyServer(t, false) // notify off: still recorded
+	ts.update(id, func(r *store.TabRecord) bool { r.Emoji = "🚀"; return true })
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "ship it"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", NotificationType: "permission_prompt",
+		Message: "which distro\nis home?"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if _, err := srv.look(id, "check the README"); err != nil {
+		t.Fatal(err)
+	}
+	cwd := ts.Get(id).Record.Cwd
+	if _, err := srv.offer(id, filepath.Join(cwd, "docs", "roadmap.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	srv.history.add(protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: "built"})
+
+	got := srv.history.list()
+	want := []string{"plugin", "offer", "look", "done", "needs_you"}
+	if k := kinds(got); fmt.Sprint(k) != fmt.Sprint(want) {
+		t.Fatalf("kinds %v, want %v", k, want)
+	}
+	for _, n := range got[1:] {
+		if n.Tab != id || n.Name != "deploy" || n.Emoji != "🚀" {
+			t.Errorf("entry %+v isn't about the tab as it was", n)
+		}
+		if n.At == 0 {
+			t.Errorf("entry %+v has no time", n)
+		}
+	}
+	if got[4].Text != "which distro is home?" || got[2].Text != "check the README" || got[1].Text != "docs/roadmap.md" {
+		t.Errorf("texts %q, %q, %q", got[4].Text, got[2].Text, got[1].Text)
+	}
+	if got[0].Plugin != "Tally" {
+		t.Errorf("plugin %+v", got[0])
+	}
+
+	// Renamed or closed, the entries still say what the tab was.
+	ts.Rename(id, "other")
+	for _, n := range srv.history.list()[1:] {
+		if n.Name != "deploy" {
+			t.Errorf("after a rename: %+v", n)
+		}
+	}
+}
+
+func TestHistoryRecordsPluginToast(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"ui.notify"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	if _, err := callAs(t, srv, "fake", "toast/show", map[string]any{"tab": x, "text": "about\nx"}); err != nil {
+		t.Fatal(err)
+	}
+	got := srv.history.list()
+	if len(got) != 1 || got[0].Kind != protocol.NotifyPlugin || got[0].Plugin != "Fake" || got[0].Tab != x || got[0].Text != "about x" {
+		t.Fatalf("history %+v", got)
+	}
+}
+
+func TestHistoryKeepsNewest500(t *testing.T) {
+	setup(t)
+	h := newHistory(paths.Notifications())
+	for i := range 520 {
+		h.add(protocol.Notification{Kind: protocol.NotifyLook, Text: fmt.Sprint(i)})
+	}
+	h.close()
+	got := h.list()
+	if len(got) != 500 || got[0].Text != "519" || got[499].Text != "20" {
+		t.Fatalf("%d entries, first %q last %q", len(got), got[0].Text, got[len(got)-1].Text)
+	}
+}
+
+func TestHistorySurvivesARestart(t *testing.T) {
+	setup(t)
+	h := newHistory(paths.Notifications())
+	h.add(protocol.Notification{Kind: protocol.NotifyDone, Tab: "a", Name: "zsh", Emoji: "🐙", Text: "one"})
+	h.add(protocol.Notification{Kind: protocol.NotifyLook, Text: "two"})
+	h.close()
+	again := newHistory(paths.Notifications())
+	got := again.list()
+	if len(got) != 2 || got[0].Text != "two" || got[1].Name != "zsh" || got[1].Emoji != "🐙" {
+		t.Fatalf("loaded %+v", got)
+	}
+	again.add(protocol.Notification{Kind: protocol.NotifyLook, Text: "three"})
+	again.close()
+	if got := newHistory(paths.Notifications()).list(); len(got) != 3 || got[0].Text != "three" {
+		t.Fatalf("after another entry %+v", got)
+	}
+}
+
+func TestHistoryIgnoresAFileThatIsntOne(t *testing.T) {
+	setup(t)
+	if err := os.WriteFile(paths.Notifications(), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHistory(paths.Notifications())
+	if len(h.list()) != 0 {
+		t.Fatal("entries from nowhere")
+	}
+	h.add(protocol.Notification{Kind: protocol.NotifyLook, Text: "x"})
+	h.close()
+	var saved []protocol.Notification
+	b, _ := os.ReadFile(paths.Notifications())
+	if err := json.Unmarshal(b, &saved); err != nil || len(saved) != 1 {
+		t.Fatalf("saved %q: %v", b, err)
+	}
+}
+
+// A window asks for the history and is sent each new entry as it comes.
+func TestHistoryAskedForAndPushed(t *testing.T) {
+	srv, _, _, id, _ := notifyServer(t, false)
+	srv.look(id, "first")
+	w := pipeClient(t, srv)
+	w.hello()
+	w.send(protocol.Message{Type: protocol.TypeNotifications, ID: "n1"})
+	m := w.next("the history", func(m protocol.Message) bool { return m.Type == protocol.TypeNotifications })
+	if m.ID != "n1" || len(m.Notifications) != 1 || m.Notifications[0].Text != "first" {
+		t.Fatalf("reply %+v", m)
+	}
+	srv.look(id, "second")
+	m = w.next("the new entry", func(m protocol.Message) bool { return m.Type == protocol.TypeNotified })
+	if len(m.Notifications) != 1 || m.Notifications[0].Text != "second" {
+		t.Fatalf("pushed %+v", m)
+	}
+}
+
+// Recording never waits on the disk.
+func TestHistoryWritesInTheBackground(t *testing.T) {
+	setup(t)
+	h := newHistory(filepath.Join(t.TempDir(), "no", "such", "dir", "n.json")) // can't be written
+	start := time.Now()
+	for range 1000 {
+		h.add(protocol.Notification{Kind: protocol.NotifyLook, Text: "x"})
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("1000 entries took %v", d)
+	}
+	h.close()
+}

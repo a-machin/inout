@@ -162,6 +162,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
 	case protocol.TypeHistory:
 		c.history(m)
+	case protocol.TypeNotifications:
+		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeNew:
 		if m.FloatOf != "" {
 			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf)); err != nil {

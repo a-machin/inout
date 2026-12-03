@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -90,14 +91,15 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	if rec.FloatOf != "" {
 		tab = rec.FloatOf
 	}
-	if !set.Notify || len(s.windowsOn(tab)) > 0 {
-		return
-	}
 	if rec.FloatOf != "" {
 		// A float's Claude is named by its tab, as the toast names it.
 		if owner := s.tabs.Get(rec.FloatOf); owner != nil {
 			rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
 		}
+	}
+	s.recordNews(tab, news, rec)
+	if !set.Notify || len(s.windowsOn(tab)) > 0 {
+		return
 	}
 	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
 }
@@ -188,4 +190,24 @@ func (ts *Tabs) needsYou() string {
 		return order[0]
 	}
 	return ""
+}
+
+// recordNews puts what tab id's Claude did in the notification history, as
+// a toast would say it; a Claude that stopped unexpectedly isn't one.
+func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
+	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji}
+	switch news {
+	case newsNeedsYou:
+		n.Kind, n.Text = protocol.NotifyNeedsYou, "Claude is waiting"
+		if rec.Claude != nil {
+			if ask := claude.OneLine(rec.Claude.NeedsYou); ask != "" {
+				n.Text = ask
+			}
+		}
+	case newsDone:
+		n.Kind, n.Text = protocol.NotifyDone, "Claude has finished"
+	default:
+		return
+	}
+	s.recordEntry(n)
 }

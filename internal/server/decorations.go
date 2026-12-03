@@ -126,7 +126,9 @@ func (s *Server) registerDecorationMethods() {
 			}
 			on = s.windowsOn(p.Tab)
 		}
-		msg := protocol.Message{Type: protocol.TypeToast, Tab: p.Tab, Name: s.pluginName(c.Plugin), Text: text}
+		name := s.pluginName(c.Plugin)
+		s.record(protocol.NotifyPlugin, p.Tab, text, name)
+		msg := protocol.Message{Type: protocol.TypeToast, Tab: p.Tab, Name: name, Text: text}
 		for _, w := range s.windows() {
 			if !slices.Contains(on, w) {
 				w.send(msg)
