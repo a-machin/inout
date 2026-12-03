@@ -341,16 +341,18 @@ func TestPluginShowsPanelAfterUndock(t *testing.T) {
 	}
 }
 
-func TestLateReplyAfterUndockStaysClosed(t *testing.T) {
+func TestPluginShowsPanelAfterUndockWithNoReply(t *testing.T) {
+	// Undocked before the server's reply, which never comes (the server
+	// sends nothing for a panel the window closed before its tab was ready).
 	h := startPlugins(t, Options{}, 120, 30)
 	h.m.togglePanel("tally")
-	h.m.togglePanel("tally") // closed before the server's reply came
+	h.m.togglePanel("tally")
 	h.srv.take()
-	h.serverDocks(true)
-	if h.m.dock != "" {
-		t.Fatalf("a late reply re-docked the panel: %q", h.m.dock)
+	h.serverDocks(true) // a plugin's panel/show
+	if h.m.dock != "tally" || !h.m.panelFocused {
+		t.Fatalf("dock %q focused %v: the plugin's request was refused", h.m.dock, h.m.panelFocused)
 	}
-	if p := h.srv.last(t, protocol.TypePanel); p.Open {
+	if p := h.srv.last(t, protocol.TypePanel); !p.Open || !p.Focus {
 		t.Fatalf("the window reported %+v", p)
 	}
 }

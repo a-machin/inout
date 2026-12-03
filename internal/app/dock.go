@@ -125,20 +125,8 @@ func (m *Model) togglePanel(id string) {
 	}
 	m.leaveDock()
 	m.dock, m.panelFocused, m.panelHint = id, true, p.Tab
-	m.waitForTab(id)
 	m.sendPanel(id, true, true)
 	m.dockChanged()
-}
-
-// waitForTab notes that this window asked the server to dock panel id, so
-// the server's reply (the panel with its tab) is on its way. The note is
-// cleared by the next panel message for it; a reply that comes after the
-// window has closed the panel is refused, nothing else is.
-func (m *Model) waitForTab(id string) {
-	if m.panelWaiting == nil {
-		m.panelWaiting = map[string]bool{}
-	}
-	m.panelWaiting[id] = true
 }
 
 // dockChanged follows a change of what is docked: it is remembered, and the
@@ -178,8 +166,6 @@ func (m *Model) focusPanel() {
 // panel message the window acts on is answered with the window's state.
 func (m *Model) panelFromServer(msg protocol.Message) {
 	id := msg.Name
-	waiting := m.panelWaiting[id]
-	delete(m.panelWaiting, id)
 	if !msg.Open {
 		if m.dock == id {
 			m.leaveDock() // tells the server it is closed here
@@ -188,11 +174,6 @@ func (m *Model) panelFromServer(msg protocol.Message) {
 			m.wantPanel = ""
 			m.rememberDock()
 		}
-		return
-	}
-	if waiting && m.dock != id {
-		// The reply to a dock this window has closed since: it stays closed.
-		m.sendPanel(id, false, false)
 		return
 	}
 	if msg.Tab != "" {
@@ -228,7 +209,6 @@ func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 			m.rememberDock()
 		case m.dock == "":
 			m.dock, m.panelHint = id, p.Tab
-			m.waitForTab(id)
 			m.sendPanel(id, true, false)
 			m.dockChanged()
 		}
