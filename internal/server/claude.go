@@ -19,6 +19,10 @@ import (
 // still runs, while any tab has one.
 const claudeCheckEvery = 5 * time.Second
 
+// contextEvery is the least time between two reads of one tab's transcript
+// for the context figure after PostToolUse events (a Stop always reads).
+const contextEvery = 5 * time.Second
+
 // carryOnAfter is how long after a Ctrl+Z in a tab with no shell the server
 // continues the tab's foreground programs.
 const carryOnAfter = 200 * time.Millisecond
@@ -117,9 +121,19 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.mu.Unlock()
 			continue // the tab changed meanwhile: ask again
 		}
-		changed := applyHook(&en.tab.Record, pid, e, time.Now())
+		now := time.Now()
+		changed := applyHook(&en.tab.Record, pid, e, now)
 		watch := en.tab.Record.Claude != nil
+		read, reading := contextRead{}, false
+		if c := en.tab.Record.Claude; c != nil && c.Transcript != "" && !en.readingContext &&
+			(e.Name == "Stop" || (e.Name == "PostToolUse" && now.Sub(en.contextAt) >= contextEvery)) {
+			read, reading = contextRead{tabID, pid, c.Transcript, c.Model}, true
+			en.readingContext, en.contextAt = true, now
+		}
 		ts.mu.Unlock()
+		if reading {
+			go ts.readContext(read, en)
+		}
 		if changed {
 			ts.events.push(Event{EventChanged, tabID})
 			ts.markDirty()
@@ -130,6 +144,39 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		return true
 	}
 	return false
+}
+
+// contextRead is one read of a tab's transcript: whose it is, and the
+// session's model.
+type contextRead struct {
+	tab        string
+	pid        int
+	transcript string
+	model      string
+}
+
+// readContext puts the context figure from r's transcript into the tab's
+// Claude. It reads with ts.mu released (the file can be big or slow), and
+// keeps the last figure when there is nothing usable to read.
+func (ts *Tabs) readContext(r contextRead, en *entry) {
+	c, ok := claude.ReadContext(r.transcript, r.model, ts.settings.ContextWindows)
+	ts.mu.Lock()
+	en.readingContext = false
+	ts.mu.Unlock()
+	if !ok {
+		return
+	}
+	ts.update(r.tab, func(rec *store.TabRecord) bool {
+		s := rec.Claude
+		if s == nil || s.PID != r.pid || s.Transcript != r.transcript || s.Context == c {
+			return false
+		}
+		// Copied, not changed in place: Get hands out the pointer.
+		next := *s
+		next.Context = c
+		rec.Claude = &next
+		return true
+	})
 }
 
 // applyHook puts the event from the Claude with pid into r, reporting

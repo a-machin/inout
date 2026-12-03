@@ -25,6 +25,10 @@ type Settings struct {
 	// LineNumbers is when the gutter of relative line numbers shows beside a
 	// tab's rows: "copy" (in copy mode and while scrolled back), "always" or "off".
 	LineNumbers string `json:"lineNumbers"`
+	// ContextWindows is each model id's context window in tokens, for the
+	// context figure of a live Claude row. A model not listed gets 200k, or 1M
+	// for a 1M-context model.
+	ContextWindows map[string]int `json:"contextWindows"`
 }
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
@@ -46,6 +50,8 @@ func defaults() Settings {
 		Vim:         true,
 		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
 		LineNumbers: "copy",
+
+		ContextWindows: map[string]int{},
 	}
 }
 
@@ -66,6 +72,9 @@ func Load(path string) (Settings, error) {
 	}
 	if s.Keys == nil {
 		s.Keys = map[string]string{}
+	}
+	if s.ContextWindows == nil {
+		s.ContextWindows = map[string]int{}
 	}
 	if !corners[s.KeyPopup.Corner] {
 		s.KeyPopup.Corner = def.KeyPopup.Corner

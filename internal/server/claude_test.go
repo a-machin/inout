@@ -390,6 +390,41 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 	c.waitScreen(id, "the program continued", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "woke up") })
 }
 
+// A command tab whose program starts an interactive shell underneath (poetry
+// shell, nix-shell): Ctrl+Z stops a job in that inner shell, and continuing
+// the program's own group leaves the job stopped.
+func TestCtrlZLeavesJobInInnerShellStopped(t *testing.T) {
+	dir := setup(t)
+	t.Setenv("HOME", dir)
+	t.Setenv("BASH_SILENCE_DEPRECATION_WARNING", "1")
+	ts := newTabs(t)
+	srv := newServer(ts)
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	job := pidScript(t, dir, "job", `trap 'echo woke up' CONT; echo ready; while :; do sleep 0.1; done`)
+	outer := pidScript(t, dir, "outer", "bash --norc --noprofile -i; :")
+	tab, err := ts.New("command", dir, "", []string{"sh", outer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	scriptPID(t, dir, "outer")
+	typeInShell(t, ts, id, "sh "+job)
+	c.waitScreen(id, "the job ready", func(rows []string) bool { return hasRow(rows, "ready") })
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
+	c.waitScreen(id, "the inner shell to stop the job", func(rows []string) bool {
+		return strings.Contains(strings.Join(rows, "\n"), "Stopped")
+	})
+	time.Sleep(time.Second)
+	t.Logf("screen %q", c.screenText(id))
+	if rows := c.screenText(id); strings.Contains(strings.Join(rows, "\n"), "woke up") {
+		t.Fatalf("the job stopped in the inner shell was continued: %q", rows)
+	}
+}
+
 // In a shell tab Ctrl+Z is the shell's: job control stops the job, and the
 // server sends nothing.
 func TestCtrlZInShellIsLeftAlone(t *testing.T) {
@@ -424,5 +459,116 @@ func TestCtrlZInShellIsLeftAlone(t *testing.T) {
 	}
 	if rows := c.screenText(id); strings.Contains(strings.Join(rows, "\n"), "woke up") {
 		t.Fatalf("the stopped job was continued: %q", rows)
+	}
+}
+
+// writeTranscript writes one main-chain assistant message that used used
+// tokens (all of them as input) to a new transcript in dir, and returns its path.
+func writeTranscript(t *testing.T, dir string, used int) string {
+	t.Helper()
+	path := filepath.Join(dir, "transcript.jsonl")
+	line := `{"type":"user","message":{"content":"hi"}}` + "\n" +
+		`{"type":"assistant","isSidechain":false,"message":{"model":"claude-test","usage":{"input_tokens":` +
+		strconv.Itoa(used) + `,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func contextOf(ts *Tabs, id string) claude.Context {
+	tab := ts.Get(id)
+	if tab == nil || tab.Record.Claude == nil {
+		return claude.Context{}
+	}
+	return tab.Record.Claude.Context
+}
+
+func TestStopReadsContextFromTranscript(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	path := writeTranscript(t, dir, 42000)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir, TranscriptPath: path})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1", TranscriptPath: path})
+	eventually(t, 5*time.Second, "the context figure", func() bool {
+		return contextOf(ts, id) == claude.Context{Used: 42000, Window: 200000}
+	})
+	// The tab shows it to the windows.
+	var got protocol.TabInfo
+	for _, i := range tabsMessage(ts.List()).Tabs {
+		if i.ID == id {
+			got = i
+		}
+	}
+	if got.ContextUsed != 42000 || got.ContextWindow != 200000 {
+		t.Fatalf("info has %d of %d", got.ContextUsed, got.ContextWindow)
+	}
+
+	// Review Focus 3: the transcript has gone, so the last figure stays.
+	os.Remove(path)
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1", TranscriptPath: path})
+	time.Sleep(300 * time.Millisecond)
+	if c := contextOf(ts, id); c.Used != 42000 || c.Window != 200000 {
+		t.Fatalf("figure lost: %+v", c)
+	}
+}
+
+func TestPostToolUseReadsContextOncePerFiveSeconds(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	path := writeTranscript(t, dir, 1000)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir, TranscriptPath: path})
+	mustTake(t, ts, id, pid, claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	eventually(t, 5*time.Second, "the first read", func() bool { return contextOf(ts, id).Used == 1000 })
+
+	writeTranscript(t, dir, 2000)
+	mustTake(t, ts, id, pid, claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	time.Sleep(300 * time.Millisecond)
+	if u := contextOf(ts, id).Used; u != 1000 {
+		t.Fatalf("read again within 5 s: %d", u)
+	}
+	// A Stop always reads.
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	eventually(t, 5*time.Second, "the read at Stop", func() bool { return contextOf(ts, id).Used == 2000 })
+}
+
+// Review Focus 3: a transcript that blocks when opened (a pipe here) never
+// holds the tabs lock, so the tab and the server stay usable.
+func TestBlockedTranscriptNeverHoldsTheTabsLock(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	fifo := filepath.Join(dir, "pipe.jsonl")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir, TranscriptPath: fifo})
+	done := make(chan struct{})
+	go func() {
+		mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1", TranscriptPath: fifo})
+		ts.List()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a Stop with an unreadable transcript held up the tabs")
+	}
+	if c := contextOf(ts, id); c != (claude.Context{}) {
+		t.Fatalf("got %+v from a pipe", c)
 	}
 }

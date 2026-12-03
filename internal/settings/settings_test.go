@@ -26,6 +26,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy",
+		ContextWindows: map[string]int{},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -96,5 +97,19 @@ func TestLineNumbersValidation(t *testing.T) {
 		if s.LineNumbers != want {
 			t.Errorf("%s: lineNumbers %q, want %q", body, s.LineNumbers, want)
 		}
+	}
+}
+
+func TestLoadContextWindows(t *testing.T) {
+	s, err := Load(write(t, `{"contextWindows": {"claude-x": 500000}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(s.ContextWindows, map[string]int{"claude-x": 500000}) {
+		t.Fatalf("got %v", s.ContextWindows)
+	}
+	s, err = Load(write(t, `{"contextWindows": null}`))
+	if err != nil || s.ContextWindows == nil {
+		t.Fatalf("null gave %v, %v", s.ContextWindows, err)
 	}
 }

@@ -1,0 +1,116 @@
+package claude
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"strings"
+)
+
+// tailBytes is the most of a transcript ReadContext reads, from its end.
+// Transcripts grow without limit; the newest assistant message is near the end.
+const tailBytes = 4 << 20
+
+// defaultWindow and largeWindow are the context windows of a model that
+// settings say nothing about: 200k, or 1M for a 1M-context model.
+const (
+	defaultWindow = 200_000
+	largeWindow   = 1_000_000
+)
+
+// transcriptLine is the part of a transcript line ReadContext looks at.
+type transcriptLine struct {
+	Type        string `json:"type"`
+	IsSidechain bool   `json:"isSidechain"`
+	Message     struct {
+		Model string `json:"model"`
+		Usage *struct {
+			Input         int `json:"input_tokens"`
+			CacheCreation int `json:"cache_creation_input_tokens"`
+			CacheRead     int `json:"cache_read_input_tokens"`
+		} `json:"usage"`
+	} `json:"message"`
+}
+
+// ReadContext works out how full the conversation's context window is from
+// the transcript at path: the tokens the last main-chain assistant message
+// was given. model is the session's model (from SessionStart); windows maps
+// model ids to window sizes in tokens and wins over the built-in guess. It
+// reads at most the last 4 MB. It reports false when the file can't be read
+// or has no usable message in that tail (a half-written last line is skipped).
+func ReadContext(path, model string, windows map[string]int) (Context, bool) {
+	tail, ok := readTail(path)
+	if !ok {
+		return Context{}, false
+	}
+	for len(tail) > 0 {
+		end := len(tail)
+		line := tail
+		if i := bytes.LastIndexByte(tail[:end], '\n'); i >= 0 {
+			line = tail[i+1:]
+			tail = tail[:i]
+		} else {
+			tail = nil
+		}
+		if !bytes.Contains(line, []byte(`"assistant"`)) {
+			continue
+		}
+		var l transcriptLine
+		if json.Unmarshal(line, &l) != nil || l.Type != "assistant" || l.IsSidechain || l.Message.Usage == nil {
+			continue
+		}
+		u := l.Message.Usage
+		used := u.Input + u.CacheCreation + u.CacheRead
+		return Context{Used: used, Window: windowFor(used, l.Message.Model, model, windows)}, true
+	}
+	return Context{}, false
+}
+
+// windowFor is the context window for a message of messageModel (in a
+// session of sessionModel) that used used tokens.
+func windowFor(used int, messageModel, sessionModel string, windows map[string]int) int {
+	for _, m := range []string{messageModel, sessionModel} {
+		if w := windows[m]; w > 0 && m != "" {
+			return w
+		}
+	}
+	if used > defaultWindow || strings.Contains(messageModel, "[1m]") || strings.Contains(sessionModel, "[1m]") {
+		return largeWindow
+	}
+	return defaultWindow
+}
+
+// readTail is the last tailBytes of the file, starting at a line start. When
+// the file is longer, the first (probably cut) line is dropped.
+func readTail(path string) ([]byte, bool) {
+	// Checked before opening: opening a pipe would wait for a writer.
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false
+	}
+	size := info.Size()
+	start := max(size-tailBytes, 0)
+	buf := make([]byte, size-start)
+	n, err := f.ReadAt(buf, start)
+	if err != nil && err != io.EOF {
+		return nil, false
+	}
+	buf = buf[:n]
+	if start > 0 {
+		i := bytes.IndexByte(buf, '\n')
+		if i < 0 {
+			return nil, false
+		}
+		buf = buf[i+1:]
+	}
+	return buf, true
+}

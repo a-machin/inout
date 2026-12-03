@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
@@ -315,5 +316,33 @@ func TestStartResumesStoppedClaude(t *testing.T) {
 	r := ts.Get("r1").Record
 	if r.Kind != "claude" || r.ClaudeSession != "sess-r" || r.Resume != "" {
 		t.Fatalf("record %+v", r)
+	}
+}
+
+// A Claude tab brought back after its program was lost keeps what its Claude
+// was about (its last prompt, its look line) once the resumed Claude's first
+// hook comes, but not what the old process was doing.
+func TestRelaunchedClaudeKeepsWhatItWasAbout(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	old := &claude.Session{ID: "sess-k", PID: 999999, State: claude.NeedsYou, NeedsYou: "Allow?",
+		LastPrompt: "fix the build", Look: "waiting on the deploy key", Prompts: []int{3, 40}}
+	recs := []store.TabRecord{{ID: "k1", Kind: "claude", ClaudeSession: "sess-k", Cwd: dir,
+		Argv: []string{"claude", "--session-id", "sess-k"}, Claude: old}}
+	ts := newTabs(t)
+	Start(ts, recs)
+	claudeArgs(t, dir, "k1")
+	tab := ts.Get("k1")
+	if c := tab.Record.Claude; c == nil || c.PID != 0 || c.State != "" || c.NeedsYou != "" || c.LastPrompt != "fix the build" {
+		t.Fatalf("restored claude %+v", c)
+	}
+	pid := tab.Term.ProgramPID()
+	if !ts.Hook("k1", pid, claude.Event{Name: "SessionStart", SessionID: "sess-k", Cwd: dir}) {
+		t.Fatal("the resumed Claude's SessionStart wasn't taken")
+	}
+	c := ts.Get("k1").Record.Claude
+	if c.PID != pid || c.LastPrompt != "fix the build" || c.Look != "waiting on the deploy key" ||
+		!reflect.DeepEqual(c.Prompts, []int{3, 40}) || c.State != "" {
+		t.Fatalf("after the first hook %+v", c)
 	}
 }

@@ -72,13 +72,15 @@ type Tab struct {
 }
 
 type entry struct {
-	tab         Tab
-	resumedAt   time.Time     // when a restored Claude tab was started with --resume
-	hungUp      bool          // the server asked its program to stop
-	projectCwd  string        // the folder Record.Project and the colour were worked out for
-	projectBusy bool          // a project lookup for this tab is running
-	stop        chan struct{} // closed to stop watch
-	done        chan struct{} // closed when watch returns
+	tab            Tab
+	resumedAt      time.Time     // when a restored Claude tab was started with --resume
+	hungUp         bool          // the server asked its program to stop
+	contextAt      time.Time     // when the transcript was last read for the context figure
+	readingContext bool          // a read of it is going
+	projectCwd     string        // the folder Record.Project and the colour were worked out for
+	projectBusy    bool          // a project lookup for this tab is running
+	stop           chan struct{} // closed to stop watch
+	done           chan struct{} // closed when watch returns
 }
 
 // Tabs is every tab the server has.
