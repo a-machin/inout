@@ -141,7 +141,7 @@ const behindDim = 0.3
 
 // overDimmed reports whether the screen is dimmed, as it is behind the
 // palette, the help pop-up, an offer's pop-up, the found list and a y/n
-// question (whose question is in the strip), and the box drawn over it.
+// question, and the box drawn over it.
 // The key popup, toasts, the float and docked help never dim it.
 func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
@@ -172,7 +172,10 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		box, x, y := m.easeIn(m.helpBox(), x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeConfirm:
-		return nil, true
+		box := m.confirmBox()
+		x, y := m.centred(box)
+		box, x, y = m.easeIn(box, x, y, easeCentre)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
 	}
 	return nil, false
 }

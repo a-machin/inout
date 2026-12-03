@@ -34,8 +34,6 @@ func (m *Model) strip() string {
 	switch m.mode {
 	case modeCopy:
 		return m.copyStrip(text, muted, hints)
-	case modeConfirm:
-		return text.Render(m.confirm.prompt)
 	case modeRename:
 		s := mode.Render("Rename") + " " + text.Render(m.input.Value())
 		if m.set.Vim && m.input.Normal() {

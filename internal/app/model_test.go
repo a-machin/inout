@@ -166,6 +166,15 @@ func (h *harness) view() []string {
 	return strings.Split(h.m.View().Content, "\n")
 }
 
+// arm lets the y/n question showing take keys, as if offerArm had passed.
+func (h *harness) arm() {
+	h.t.Helper()
+	if h.m.confirm == nil {
+		h.t.Fatal("no question showing")
+	}
+	h.m.confirm.shown = h.m.confirm.shown.Add(-offerArm)
+}
+
 func (h *harness) plain() string { return ansi.Strip(h.m.View().Content) }
 
 func quits(cmd tea.Cmd) bool {
@@ -299,16 +308,19 @@ func TestCloseAsksWhenRunning(t *testing.T) {
 	h.srv.take()
 
 	h.press("ctrl+b", "x")
-	if !strings.Contains(h.plain(), "Close claude? y/n") {
+	if p := h.plain(); !strings.Contains(p, "Close claude?") || !strings.Contains(boxText(h), "Its program stops. The Claude session can be resumed later.") {
 		t.Fatalf("no confirmation:\n%s", h.plain())
 	}
+	h.arm()
 	h.press("n")
 	h.srv.none(t, protocol.TypeClose)
 	if strings.Contains(h.plain(), "Close claude?") {
 		t.Fatal("n should cancel")
 	}
 
-	h.press("ctrl+b", "x", "y")
+	h.press("ctrl+b", "x")
+	h.arm()
+	h.press("y")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "b" {
 		t.Fatalf("y: %+v", c)
 	}
@@ -324,9 +336,10 @@ func TestQuitAllAsksThenShutsDown(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.srv.take()
 	h.press("ctrl+b", "Q")
-	if !strings.Contains(h.plain(), "Close every tab and stop InOut? y/n") {
+	if !strings.Contains(h.plain(), "Close every tab and stop InOut?") {
 		t.Fatalf("no confirmation:\n%s", h.plain())
 	}
+	h.arm()
 	if !quits(h.press("y")) {
 		t.Fatal("y should quit")
 	}

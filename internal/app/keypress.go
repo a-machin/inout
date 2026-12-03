@@ -53,15 +53,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePluginPopup:
 		return m.pluginPopupKey(k)
 	case modeConfirm:
-		switch k {
-		case "y":
-			c := m.confirm
-			m.mode, m.confirm = m.back, nil
-			return c.yes()
-		case "n", "esc":
-			m.mode, m.confirm = m.back, nil
-		}
-		return nil
+		return m.confirmKey(k)
 	case modeRename:
 		switch m.input.Feed(k, msg.Text) {
 		case Accepted:
@@ -198,10 +190,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Detach:
 		return tea.Quit
 	case keys.QuitAll:
-		m.ask("Close every tab and stop InOut? y/n", modeTab, func() tea.Cmd {
-			m.send(protocol.Message{Type: protocol.TypeShutdown})
-			return tea.Quit
-		})
+		m.ask("Close every tab and stop InOut?", "Every tab's program stops, and InOut's server with them.",
+			"stop everything", "cancel", modeTab, func() tea.Cmd {
+				m.send(protocol.Message{Type: protocol.TypeShutdown})
+				return tea.Quit
+			})
 	case keys.CopyMode:
 		m.startCopy()
 	case keys.Palette:
@@ -252,7 +245,11 @@ func (m *Model) closeTab(at int, back mode) {
 		close()
 		return
 	}
-	m.ask("Close "+tab.Name+"? y/n", back, close)
+	body := "Its program stops. This can't be undone."
+	if tab.Kind == "claude" {
+		body = "Its program stops. The Claude session can be resumed later."
+	}
+	m.ask("Close "+tab.Name+"?", body, "close", "keep it", back, close)
 }
 
 // reloadTab moves tab at onto the build now installed, asking first. A
@@ -263,11 +260,14 @@ func (m *Model) reloadTab(at int, back mode) {
 		return
 	}
 	tab, n := m.tabs[at], strconv.Itoa(at+1)
-	prompt := "Reload tab " + n + " (it keeps running)? y/n"
+	body := "It moves onto the newer InOut build and keeps running."
 	if tab.OldHolder {
-		prompt = "Restart tab " + n + "'s program? It's from an older InOut and can't reload in place. y/n"
+		body = "Its program is from an older InOut and has to restart."
 	}
-	m.ask(prompt, back, func() tea.Cmd {
+	if tab.Kind == "claude" {
+		body += " Claude resumes the same session."
+	}
+	m.ask("Reload tab "+n+"?", body, "reload", "keep it", back, func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -295,7 +295,7 @@ func (m *Model) reloadAll(back mode) {
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
-	m.ask("Reload "+count+" ("+what+")? y/n", back, func() tea.Cmd {
+	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "cancel", back, func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})
@@ -310,9 +310,38 @@ func (m *Model) renameTab(at int, back mode) {
 	m.input = NewInput(m.tabs[at].Name, m.set.Vim)
 }
 
-func (m *Model) ask(prompt string, back mode, yes func() tea.Cmd) {
+// ask puts a y/n question in a popup over the dimmed screen: title and body
+// say what will happen, yesLabel and noLabel what the keys do.
+func (m *Model) ask(title, body, yesLabel, noLabel string, back mode, yes func() tea.Cmd) {
 	m.mode, m.back = modeConfirm, back
-	m.confirm = &confirmation{prompt: prompt, yes: yes}
+	m.confirm = &confirmation{title: title, body: body, yesLabel: yesLabel, noLabel: noLabel, yes: yes, shown: m.now()}
+	m.startEaseIn()
+}
+
+// upperFirst is s with its first letter a capital.
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// confirmKey is a key while a y/n question shows: dead for offerArm so a key
+// already being typed can't answer it, then y says yes, n and Esc say no and
+// anything else does nothing.
+func (m *Model) confirmKey(k string) tea.Cmd {
+	if m.now().Sub(m.confirm.shown) < offerArm {
+		return nil
+	}
+	switch k {
+	case "y":
+		c := m.confirm
+		m.mode, m.confirm = m.back, nil
+		return c.yes()
+	case "n", "esc":
+		m.mode, m.confirm = m.back, nil
+	}
+	return nil
 }
 
 // tabBarKey handles a key in tab bar mode.

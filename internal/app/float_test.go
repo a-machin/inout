@@ -402,9 +402,10 @@ func TestCloseTabWithTheFloatShowingClosesTheFloat(t *testing.T) {
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	h.srv.none(t, protocol.TypeClose)
-	if !strings.Contains(h.plain(), "Close ⌗ 1 zsh? y/n") {
+	if !strings.Contains(h.plain(), "Close ⌗ 1 zsh?") {
 		t.Fatalf("no question:\n%s", h.plain())
 	}
+	h.arm()
 	h.press("y")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa" {
 		t.Fatalf("closed %q", c.Tab)
