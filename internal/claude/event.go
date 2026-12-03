@@ -47,44 +47,28 @@ func (t *text) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// task is one entry of a Stop's background_tasks. Status is kept raw to tell
-// a missing or null status (still running) from one that isn't text.
-type task struct {
-	Status json.RawMessage `json:"status"`
-}
-
-func (k *task) UnmarshalJSON(data []byte) error {
-	var v struct {
-		Status json.RawMessage `json:"status"`
-	}
-	if json.Unmarshal(data, &v) != nil {
-		// Not an object: not a task that is running.
-		k.Status = json.RawMessage(`false`)
-		return nil
-	}
-	k.Status = v.Status
-	return nil
-}
-
 // payload is the hook's JSON, decoding only the fields InOut reads; the rest
 // (a PostToolUse's tool_response can be megabytes) is skipped.
 type payload struct {
-	HookEventName    text `json:"hook_event_name"`
-	SessionID        text `json:"session_id"`
-	TranscriptPath   text `json:"transcript_path"`
-	Cwd              text `json:"cwd"`
-	Prompt           text `json:"prompt"`
-	NotificationType text `json:"notification_type"`
-	Message          text `json:"message"`
-	Reason           text `json:"reason"`
-	Model            text `json:"model"`
-	ToolName         text `json:"tool_name"`
-	ToolInput        struct {
-		Command     text `json:"command"`
-		Description text `json:"description"`
-		FilePath    text `json:"file_path"`
-	} `json:"tool_input"`
-	BackgroundTasks []task `json:"background_tasks"`
+	HookEventName    text            `json:"hook_event_name"`
+	SessionID        text            `json:"session_id"`
+	TranscriptPath   text            `json:"transcript_path"`
+	Cwd              text            `json:"cwd"`
+	Prompt           text            `json:"prompt"`
+	NotificationType json.RawMessage `json:"notification_type"`
+	Message          text            `json:"message"`
+	Reason           text            `json:"reason"`
+	Model            text            `json:"model"`
+	ToolName         text            `json:"tool_name"`
+	ToolInput        json.RawMessage `json:"tool_input"`
+	BackgroundTasks  json.RawMessage `json:"background_tasks"`
+}
+
+// toolInput is the part of a tool_input InOut reads.
+type toolInput struct {
+	Command     text `json:"command"`
+	Description text `json:"description"`
+	FilePath    text `json:"file_path"`
 }
 
 // ParseEvent reads one hook event's JSON from r.
@@ -99,30 +83,67 @@ func ParseEvent(r io.Reader) (Event, error) {
 		TranscriptPath:   string(p.TranscriptPath),
 		Cwd:              string(p.Cwd),
 		Prompt:           string(p.Prompt),
-		NotificationType: string(p.NotificationType),
+		NotificationType: notificationType(p.NotificationType),
 		Message:          string(p.Message),
 		Reason:           string(p.Reason),
 		Model:            string(p.Model),
 		ToolName:         string(p.ToolName),
 	}
+	// A tool_input that isn't an object gives no summary.
+	var input toolInput
+	if len(p.ToolInput) > 0 {
+		_ = json.Unmarshal(p.ToolInput, &input)
+	}
 	switch e.ToolName {
 	case "Bash":
-		summary := string(p.ToolInput.Description)
+		summary := string(input.Description)
 		if strings.TrimSpace(summary) == "" {
-			summary = string(p.ToolInput.Command)
+			summary = string(input.Command)
 		}
 		e.ToolSummary = cut(oneLine(summary), SummaryLength)
 	case "Edit", "Write", "Read", "NotebookEdit":
-		if file := string(p.ToolInput.FilePath); file != "" {
+		if file := string(input.FilePath); file != "" {
 			e.ToolSummary = cut(path.Base(file), SummaryLength)
 		}
 	}
-	for _, t := range p.BackgroundTasks {
-		if stillRunning(t.Status) {
-			e.Running++
+	e.Running = running(p.BackgroundTasks)
+	return e, nil
+}
+
+// notificationType is notification_type as text. Absent or null is empty (an
+// ask, as the floatterm takes it). A string is itself. Anything else, an empty
+// string included, is returned as the JSON written (`""`, `{}`), which is
+// never one of the ask types: the floatterm doesn't take those as asks either.
+func notificationType(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil && s != "" {
+		return s
+	}
+	return string(raw)
+}
+
+// running counts the background tasks still in flight. A background_tasks
+// that isn't a list counts none, and an entry that isn't an object isn't
+// running, so an oddly shaped list can't keep a tab working for ever.
+func running(raw json.RawMessage) int {
+	var tasks []json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &tasks) != nil {
+		return 0
+	}
+	n := 0
+	for _, t := range tasks {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(t, &fields) != nil || fields == nil {
+			continue
+		}
+		if stillRunning(fields["status"]) {
+			n++
 		}
 	}
-	return e, nil
+	return n
 }
 
 // runningWords are what a background task's status reads as while it is in

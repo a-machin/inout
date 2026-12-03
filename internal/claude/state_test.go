@@ -191,6 +191,32 @@ func TestApply(t *testing.T) {
 			effect: Effect{Ended: true},
 		},
 		{
+			name:   "stop with no SessionStart before it takes the session",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Stop", SessionID: "s2", TranscriptPath: "/s2.jsonl"},
+			want:   Session{ID: "s2", Transcript: "/s2.jsonl", State: Done, Since: now},
+			effect: Effect{Became: Done},
+		},
+		{
+			name:   "prompt with no SessionStart before it takes the session",
+			in:     Session{},
+			e:      Event{Name: "UserPromptSubmit", SessionID: "s2", TranscriptPath: "/s2.jsonl", Prompt: "go"},
+			want:   Session{ID: "s2", Transcript: "/s2.jsonl", State: Working, Since: now, LastPrompt: "go"},
+			effect: Effect{FirstPrompt: true},
+		},
+		{
+			name: "an event with no session id keeps the one known",
+			in:   Session{ID: "s1", Transcript: "/s1.jsonl", State: Working, Since: then},
+			e:    Event{Name: "Notification", NotificationType: "idle_prompt"},
+			want: Session{ID: "s1", Transcript: "/s1.jsonl", State: Working, Since: then},
+		},
+		{
+			name: "PostToolUse doesn't change the session",
+			in:   Session{ID: "s1", Transcript: "/s1.jsonl", State: Working, Since: then},
+			e:    Event{Name: "PostToolUse", SessionID: "other", TranscriptPath: "/other.jsonl", ToolName: "Grep"},
+			want: Session{ID: "s1", Transcript: "/s1.jsonl", State: Working, Since: then, LastAction: "Grep"},
+		},
+		{
 			name: "unknown event changes nothing",
 			in:   Session{State: Working, Since: then},
 			e:    Event{Name: "PreCompact"},
@@ -228,6 +254,9 @@ func TestStopRunningFromStatuses(t *testing.T) {
 		{"failed", `[{"status":"failed"}]`, Done},
 		{"none", `[]`, Done},
 		{"missing", ``, Done},
+		{"an object, not a list", `{"status":"running"}`, Done},
+		{"a string, not a list", `"running"`, Done},
+		{"entries that aren't objects", `["running", 3, null]`, Done},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -247,15 +276,47 @@ func TestStopRunningFromStatuses(t *testing.T) {
 	}
 }
 
+// The floatterm takes a missing or null notification_type as an ask, but not
+// an empty one or one that isn't text: those never turn a tab purple.
+func TestNotificationTypeShapes(t *testing.T) {
+	tests := []struct {
+		name, field string
+		want        State
+	}{
+		{"missing", ``, NeedsYou},
+		{"null", `,"notification_type":null`, NeedsYou},
+		{"permission prompt", `,"notification_type":"permission_prompt"`, NeedsYou},
+		{"empty string", `,"notification_type":""`, Working},
+		{"object", `,"notification_type":{}`, Working},
+		{"list", `,"notification_type":[]`, Working},
+		{"true", `,"notification_type":true`, Working},
+		{"number", `,"notification_type":3`, Working},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, err := ParseEvent(strings.NewReader(`{"hook_event_name":"Notification","message":"m"` + tt.field + `}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := Apply(Session{State: Working}, e, time.Now())
+			if got.State != tt.want {
+				t.Fatalf("got %q, want %q", got.State, tt.want)
+			}
+		})
+	}
+}
+
 func TestAnswered(t *testing.T) {
-	then := time.Now().Add(-time.Minute)
-	got := Answered(Session{State: NeedsYou, Since: then, NeedsYou: "q?", LastPrompt: "p"})
-	if got.State != Working || got.NeedsYou != "" || got.LastPrompt != "p" || !got.Since.After(then) {
+	then := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	now := then.Add(time.Minute)
+	got := Answered(Session{State: NeedsYou, Since: then, NeedsYou: "q?", LastPrompt: "p"}, now)
+	want := Session{State: Working, Since: now, LastPrompt: "p"}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}
 	for _, s := range []State{"", Working, Done} {
 		in := Session{State: s, Since: then}
-		if got := Answered(in); !reflect.DeepEqual(got, in) {
+		if got := Answered(in, now); !reflect.DeepEqual(got, in) {
 			t.Fatalf("%q: got %+v", s, got)
 		}
 	}

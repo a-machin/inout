@@ -96,6 +96,40 @@ func TestParseEventOddTypes(t *testing.T) {
 	}
 }
 
+// A field the wrong shape degrades on its own and never fails the event.
+func TestParseEventOddShapes(t *testing.T) {
+	tests := []struct {
+		name, payload string
+		want          Event
+	}{
+		{"background_tasks an object", `{"hook_event_name":"Stop","session_id":"s","background_tasks":{"a":{"status":"running"}}}`,
+			Event{Name: "Stop", SessionID: "s"}},
+		{"background_tasks a string", `{"hook_event_name":"Stop","session_id":"s","background_tasks":"running"}`,
+			Event{Name: "Stop", SessionID: "s"}},
+		{"background_tasks null", `{"hook_event_name":"Stop","session_id":"s","background_tasks":null}`,
+			Event{Name: "Stop", SessionID: "s"}},
+		{"tool_input a string", `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":"x"}`,
+			Event{Name: "PostToolUse", ToolName: "Bash"}},
+		{"tool_input a list", `{"hook_event_name":"PostToolUse","tool_name":"Read","tool_input":["/a/b.go"]}`,
+			Event{Name: "PostToolUse", ToolName: "Read"}},
+		{"tool_input fields odd", `{"hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":{"x":1}}}`,
+			Event{Name: "PostToolUse", ToolName: "Read"}},
+		{"notification_type an object", `{"hook_event_name":"Notification","notification_type":{},"message":"m"}`,
+			Event{Name: "Notification", NotificationType: "{}", Message: "m"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, err := ParseEvent(strings.NewReader(tt.payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e != tt.want {
+				t.Fatalf("got  %+v\nwant %+v", e, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseEventBadJSON(t *testing.T) {
 	if _, err := ParseEvent(strings.NewReader(`{"hook_event_name":`)); err == nil {
 		t.Fatal("no error")

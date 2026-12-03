@@ -82,10 +82,19 @@ var endedByUser = map[string]bool{
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	var effect Effect
+	// Every event but PostToolUse says which session it's from, as the
+	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
+	// was down) still learns its session and transcript from the next one.
+	if e.Name != "PostToolUse" {
+		if e.SessionID != "" {
+			s.ID = e.SessionID
+		}
+		if e.TranscriptPath != "" {
+			s.Transcript = e.TranscriptPath
+		}
+	}
 	switch e.Name {
 	case "SessionStart":
-		s.ID = e.SessionID
-		s.Transcript = e.TranscriptPath
 		if e.Model != "" {
 			s.Model = e.Model
 		}
@@ -132,12 +141,13 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 }
 
 // Answered is s after a key was typed in its tab: answering an ask (approving,
-// or Esc) always takes a key, so a Claude that needed A is working again.
-func Answered(s Session) Session {
+// or Esc) always takes a key, so a Claude that needed A is working again
+// from now.
+func Answered(s Session, now time.Time) Session {
 	if s.State != NeedsYou {
 		return s
 	}
-	return moveTo(s, Working, time.Now())
+	return moveTo(s, Working, now)
 }
 
 // moveTo puts s in state, with Since = now when that is a change. Leaving
