@@ -145,7 +145,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	if got := cs.InitializeResult().Instructions; got != Instructions {
 		t.Fatalf("instructions %q", got)
 	}
-	if !strings.HasPrefix(Instructions, "You're in a tab of InOut, the user's terminal app. Keep your tabs tidy:\n") ||
+	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
 		!strings.HasSuffix(Instructions, "use offer_file rather than opening it yourself.") {
 		t.Fatalf("instructions aren't the brief's: %q", Instructions)
 	}

@@ -13,6 +13,14 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 )
 
+// openingSentence is how the note (and the MCP instructions) begin.
+const openingSentence = `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself.`
+
+const (
+	reloadParagraph = "InOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
+	reopenParagraph = "InOut has just reopened this session because InOut itself started again (after a restart or a crash). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
+)
+
 const sessionStart = `{"hook_event_name":"SessionStart","session_id":"abc","cwd":"/tmp","source":"startup"}`
 
 // called records what Hook sends to the server, in place of client.Call.
@@ -110,7 +118,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -154,8 +162,55 @@ func TestHookNoteNamesInoutByPath(t *testing.T) {
 		"/Users/a/My Apps/inout":            `run '/Users/a/My Apps/inout' look "<one`,
 		"/Users/a/it's/inout":               `run '/Users/a/it'\''s/inout' look "<one`,
 	} {
-		if got := sessionStartNote(path); !strings.Contains(got, want) {
+		if got := sessionStartNote(path, ""); !strings.Contains(got, want) {
 			t.Errorf("note for %q:\n%s\nwant it to contain %s", path, got, want)
 		}
+	}
+}
+
+// The paragraph about a restart is added only for a session Claude resumed
+// in a program InOut started again; a /clear later in that same environment,
+// or any other start, gets the note alone.
+func TestHookNoteSaysWhenInOutRestartedTheSession(t *testing.T) {
+	cases := []struct {
+		name, source, restarted, paragraph string
+	}{
+		{"a reload", "resume", "reload", reloadParagraph},
+		{"a reopen", "resume", "reopen", reopenParagraph},
+		{"a /clear after a reload", "clear", "reload", ""},
+		{"a compaction after a reopen", "compact", "reopen", ""},
+		{"a new session", "startup", "", ""},
+		{"a resume InOut didn't start", "resume", "", ""},
+		{"an unknown value", "resume", "bogus", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake(t, 4242, nil)
+			oldPath := inoutPath
+			inoutPath = func() string { return "/opt/x/inout" }
+			t.Cleanup(func() { inoutPath = oldPath })
+			var out bytes.Buffer
+			in := `{"hook_event_name":"SessionStart","session_id":"abc","source":"` + c.source + `"}`
+			Hook(strings.NewReader(in), &out, envOf(map[string]string{"INOUT_TAB_ID": "3", "INOUT_RESTARTED": c.restarted}))
+			var got struct {
+				HookSpecificOutput struct {
+					AdditionalContext string `json:"additionalContext"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			note := got.HookSpecificOutput.AdditionalContext
+			if !strings.HasPrefix(note, openingSentence+" They have several tabs") {
+				t.Fatalf("note starts %q", note)
+			}
+			want := sessionStartNote("/opt/x/inout", "")
+			if c.paragraph != "" {
+				want += "\n\n" + c.paragraph
+			}
+			if note != want {
+				t.Fatalf("note\n%s\nwant\n%s", note, want)
+			}
+		})
 	}
 }

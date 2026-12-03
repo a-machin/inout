@@ -106,6 +106,12 @@ func TestReloadRestartsAnOldHoldersProgram(t *testing.T) {
 	if args[0] != "--resume sess-now" || args[1] != realPath(t, dir) {
 		t.Fatalf("restarted as %q in %q", args[0], args[1])
 	}
+	if got := claudeRestarted(t, dir, id); got != "reload" {
+		t.Fatalf("INOUT_RESTARTED = %q, want reload", got)
+	}
+	if slices.ContainsFunc(ts.Get(id).Record.Env, func(kv string) bool { return strings.HasPrefix(kv, "INOUT_RESTARTED") }) {
+		t.Fatalf("the stored record holds INOUT_RESTARTED: %v", ts.Get(id).Record.Env)
+	}
 	now := ts.Get(id)
 	if now == nil || now.Record.Kind != "claude" || now.Gen != tab.Gen+1 {
 		t.Fatalf("tab after the restart %+v", now)

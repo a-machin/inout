@@ -22,10 +22,19 @@ const hookWait = time.Second
 
 // sessionStartNote is what Claude is told at the start of every session in
 // an InOut tab, naming inout by its full path so Claude can run it without
-// ~/.local/bin on its PATH. Every piece of text InOut gives Claude about
+// ~/.local/bin on its PATH. restarted is "reload" or "reopen" when InOut has
+// just started this session's program again, and "" otherwise; the note then
+// says so. Every piece of text InOut gives Claude about
 // flagging says the same as this (and the MCP server's instructions).
-func sessionStartNote(inout string) string {
-	return `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run ` + shellQuote(inout) + ` look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+func sessionStartNote(inout, restarted string) string {
+	note := `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run ` + shellQuote(inout) + ` look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+	switch restarted {
+	case "reload":
+		note += "\n\nInOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
+	case "reopen":
+		note += "\n\nInOut has just reopened this session because InOut itself started again (after a restart or a crash). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
+	}
+	return note
 }
 
 // shellQuote is path as a shell word: as it is when that's safe, otherwise
@@ -99,7 +108,7 @@ type hookArgs struct {
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
 // event's JSON on stdin. In an InOut tab it hands the event and Claude's pid
 // to the server; on SessionStart it also prints the note telling Claude how
-// to flag the tab. It always returns 0, gives up on the server after a
+// to flag the tab, and, when InOut started its program again, that it did. It always returns 0, gives up on the server after a
 // second, never starts one, and prints nothing else: anything on stdout
 // changes what Claude does.
 func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
@@ -118,21 +127,27 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		return 0
 	}
 	if ev.Name == "SessionStart" {
-		writeNote(stdout)
+		// INOUT_RESTARTED lasts as long as Claude's environment does, so
+		// only a resume (not a /clear or compaction after it) is news.
+		restarted := ""
+		if ev.Source == "resume" {
+			restarted = env("INOUT_RESTARTED")
+		}
+		writeNote(stdout, restarted)
 	}
 	call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, nil)
 	return 0
 }
 
 // writeNote prints SessionStart's note as Claude Code's hook output.
-func writeNote(w io.Writer) {
+func writeNote(w io.Writer, restarted string) {
 	type specific struct {
 		HookEventName     string `json:"hookEventName"`
 		AdditionalContext string `json:"additionalContext"`
 	}
 	out := struct {
 		HookSpecificOutput specific `json:"hookSpecificOutput"`
-	}{specific{"SessionStart", sessionStartNote(inoutPath())}}
+	}{specific{"SessionStart", sessionStartNote(inoutPath(), restarted)}}
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.Encode(out)
