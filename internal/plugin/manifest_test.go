@@ -1,14 +1,17 @@
 package plugin
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
-// TestMain keeps every test off A's live InOut.
+// TestMain keeps every test off A's live InOut and builds the fake plugin.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "inout-plugin-test")
 	if err != nil {
@@ -18,6 +21,13 @@ func TestMain(m *testing.M) {
 	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
 	os.Setenv("INOUT_SOCKET", "")
 	os.Setenv("INOUT_TAB_ID", "")
+	bin, err := testprocs.BuildFakePlugin(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	fakeBin = bin
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
