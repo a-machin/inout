@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -66,6 +67,10 @@ func Tags(ctx context.Context, dir string) ([]string, error) {
 	return strings.Fields(out), nil
 }
 
+// buildToolsMissing is the exit status scripts/build uses when go or git
+// can't be found.
+const buildToolsMissing = 127
+
 // Build checks out tag in the clone at dir and runs its scripts/build, with
 // the build's output going to log. It returns the built binary.
 //
@@ -73,6 +78,9 @@ func Tags(ctx context.Context, dir string) ([]string, error) {
 // is checked out: git would carry the changes into the build, which would
 // then be a "-dirty" build rather than the release.
 func Build(ctx context.Context, dir, tag string, log io.Writer) (string, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", errors.New("git isn't installed, so the update can't be built")
+	}
 	dirty := func() bool {
 		out, err := gitOut(ctx, dir, "status", "--porcelain", "--untracked-files=no")
 		return err == nil && strings.TrimSpace(out) != ""
@@ -92,6 +100,12 @@ func Build(ctx context.Context, dir, tag string, log io.Writer) (string, error) 
 	cmd.Stdout = log
 	cmd.Stderr = log
 	if err := cmd.Run(); err != nil {
+		// scripts/build exits 127 when go or git can't be found: the machine
+		// can't build, which isn't the release's fault.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == buildToolsMissing {
+			return "", fmt.Errorf("%s wasn't built: go or git isn't installed here (see the build output)", tag)
+		}
 		return "", &badBuild{fmt.Errorf("%s didn't build: %v", tag, err)}
 	}
 	return filepath.Join(dir, "bin", "inout"), nil

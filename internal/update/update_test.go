@@ -402,6 +402,27 @@ func TestRunRemembersFailedTag(t *testing.T) {
 	}
 }
 
+func TestRunMissingToolsIsNotTheReleasesFault(t *testing.T) {
+	s := newSetup(t)
+	s.r.releaseWith("v0.2.0", "#!/bin/sh\necho 'no go here'\nexit 127\n")
+
+	_, err := s.run(false)
+	if err == nil || !strings.Contains(err.Error(), "go or git isn't installed") {
+		t.Fatalf("Run error = %v", err)
+	}
+	if st := LoadState(s.statePath); st.Failed != "" {
+		t.Fatalf("a machine without go isn't the release's fault, but failed = %q", st.Failed)
+	}
+	// An ordinary build failure still counts.
+	s.r.releaseWith("v0.3.0", "#!/bin/sh\nexit 1\n")
+	if _, err := s.run(false); err == nil {
+		t.Fatal("Run should fail")
+	}
+	if st := LoadState(s.statePath); st.Failed != "v0.3.0" {
+		t.Fatalf("failed = %q, want v0.3.0", st.Failed)
+	}
+}
+
 func TestProbe(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "inout")

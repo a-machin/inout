@@ -7,19 +7,6 @@ repo=$(cd "$(dirname "$0")/.." && pwd -P)
 state_dir=${INOUT_STATE_DIR:-$HOME/.local/share/inout}
 bin_dir=${INOUT_BIN_DIR:-$HOME/.local/bin}
 
-if ! command -v go >/dev/null 2>&1; then
-	for dir in /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin; do
-		if [ -x "$dir/go" ]; then
-			PATH="$dir:$PATH"
-			export PATH
-			break
-		fi
-	done
-fi
-if ! command -v go >/dev/null 2>&1; then
-	echo "Go isn't installed. Install it with: brew install go"
-	exit 1
-fi
 if ! command -v git >/dev/null 2>&1; then
 	echo "git isn't installed. Install it with: brew install git"
 	exit 1

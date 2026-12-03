@@ -1,7 +1,28 @@
 #!/bin/sh
 # Builds <repo>/bin/inout, recording the version and the checkout it was
-# built from. This is the one place the build command and its -ldflags live.
+# built from. This is the one place the build command and its -ldflags live,
+# and where go is found (setup, the updater and make build all come here).
+# Exits 127 when go or git can't be found, so the updater can tell a machine
+# that can't build from a release that doesn't.
 set -eu
+
+if ! command -v go >/dev/null 2>&1; then
+	for dir in /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin; do
+		if [ -x "$dir/go" ]; then
+			PATH="$dir:$PATH"
+			export PATH
+			break
+		fi
+	done
+fi
+if ! command -v go >/dev/null 2>&1; then
+	echo "Go isn't installed. Install it with: brew install go"
+	exit 127
+fi
+if ! command -v git >/dev/null 2>&1; then
+	echo "git isn't installed. Install it with: brew install git"
+	exit 127
+fi
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$repo"
