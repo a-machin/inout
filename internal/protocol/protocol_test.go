@@ -145,6 +145,15 @@ func TestRoundTripPluginMessages(t *testing.T) {
 			Choices: []Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No"}}},
 		{Type: TypePopup, ID: "p1", Tab: "a"},
 		{Type: TypePopupAnswer, ID: "p1", Choice: "y"},
+		{Type: TypePlugins, Plugins: &PluginsInfo{
+			Commands: []PluginCommand{{ID: "tally.reset", Title: "Tally: reset", When: []string{"tab.claude"}, Plugin: "tally", PluginName: "Tally", Stopped: true},
+				{ID: "tally.panel", Title: "Tally: panel", Panel: "tally", Plugin: "tally", PluginName: "Tally"}},
+			Keys:   []PluginKey{{Key: "prefix T", Command: "tally.reset", When: []string{"tab.claude"}}},
+			Panels: []PluginPanel{{ID: "tally", Title: "Tally", Width: "40%", Plugin: "tally", PluginName: "Tally", Tab: "p"}},
+		}},
+		{Type: TypeCommand, Name: "tally.reset", Tab: "a"},
+		{Type: TypePanel, Name: "tally", Open: true, Focus: true, Tab: "p"},
+		{Type: TypePanel, Name: "tally"},
 	}
 	for _, m := range msgs {
 		if got := roundTrip(t, m); !reflect.DeepEqual(got, m) {

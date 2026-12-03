@@ -1283,3 +1283,389 @@ func (c *testClient) none(what string, d time.Duration, match func(protocol.Mess
 		}
 	}
 }
+
+// fakeContributions is manifest text giving a fake plugin id a command run
+// in the plugin, one that shows its panel, a key and the panel, whose
+// program writes its environment to <data>/env and runs until <data>/stop
+// exists.
+func fakeContributions(id string) string {
+	return fmt.Sprintf(`
+[[commands]]
+id = "%[1]s.reset"
+title = "%[2]s: reset\x1b[31m\nnow"
+when = "tab.claude"
+
+[[commands]]
+id = "%[1]s.panel"
+title = "%[2]s: panel"
+panel = "%[1]s"
+
+[[keys]]
+key = "ctrl+shift+y"
+command = "%[1]s.reset"
+when = ["float", "tab.claude"]
+
+[[panels]]
+id = "%[1]s"
+title = "%[2]s"
+command = ["sh", "-c", "env > \"$INOUT_PLUGIN_DATA/env\"; while [ ! -e \"$INOUT_PLUGIN_DATA/stop\" ]; do sleep 0.05; done"]
+width = "48"
+`, id, strings.ToUpper(id[:1])+id[1:])
+}
+
+func isPlugins(m protocol.Message) bool { return m.Type == protocol.TypePlugins && m.Plugins != nil }
+
+func TestPluginsMessage(t *testing.T) {
+	setup(t)
+	oldBackoff := plugin.Backoff
+	plugin.Backoff = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond}
+	t.Cleanup(func() { plugin.Backoff = oldBackoff })
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, _ := pluginServer(t)
+
+	c := pipeClient(t, srv)
+	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	var first []protocol.Message
+	for range 3 {
+		first = append(first, c.next("a message", func(protocol.Message) bool { return true }))
+	}
+	if first[0].Type != protocol.TypeWelcome || first[1].Type != protocol.TypeTabs || !isPlugins(first[2]) {
+		t.Fatalf("first messages %+v", first)
+	}
+	want := &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{
+			{ID: "fake.reset", Title: "Fake: reset now", When: []string{"tab.claude"}, Plugin: "fake", PluginName: "Fake"},
+			{ID: "fake.panel", Title: "Fake: panel", Panel: "fake", Plugin: "fake", PluginName: "Fake"},
+		},
+		Keys:   []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
+		Panels: []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
+	}
+	if !reflect.DeepEqual(first[2].Plugins, want) {
+		t.Fatalf("plugins %+v\nwant %+v", first[2].Plugins, want)
+	}
+
+	// A plugin that crashes three times: its commands come again, stopped.
+	installFakeWith(t, "crashy", nil, []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3}, fakeContributions("crashy"))
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	waitPlugin(t, srv, "crashy", plugin.StateStopped)
+	c.next("crashy's commands, stopped", func(m protocol.Message) bool {
+		if !isPlugins(m) || len(m.Plugins.Commands) != 4 {
+			return false
+		}
+		for _, cmd := range m.Plugins.Commands {
+			if cmd.Stopped != (cmd.Plugin == "crashy") {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func TestCommandRuns(t *testing.T) {
+	dir := setup(t)
+	oldBackoff := plugin.Backoff
+	plugin.Backoff = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond}
+	t.Cleanup(func() { plugin.Backoff = oldBackoff })
+	msgs := installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	installFakeWith(t, "crashy", nil, []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3}, fakeContributions("crashy"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	c := windowOn(t, srv, id)
+	if st, _ := srv.host.State("fake"); st != plugin.StateIdle {
+		t.Fatalf("fake is %q before its command", st)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "fake.reset", Tab: id})
+	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 1 })
+	if got := heard(msgs, "command/run")[0]; got["command"] != "fake.reset" || got["tab"] != id || got["window"] != "client-1" {
+		t.Fatalf("command/run %v", got)
+	}
+
+	waitPlugin(t, srv, "crashy", plugin.StateStopped)
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "crashy.reset", Tab: id})
+	c.next("the stopped line", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && m.Text == "Crashy stopped after 3 crashes: inout plugin doctor crashy"
+	})
+}
+
+// panelMessage waits for a panel message for panel name that is open (or
+// not) and has a tab, and returns it.
+func (c *testClient) panelMessage(name string, open bool) protocol.Message {
+	c.t.Helper()
+	return c.next(fmt.Sprintf("panel %s open=%v", name, open), func(m protocol.Message) bool {
+		return m.Type == protocol.TypePanel && m.Name == name && m.Open == open && (!open || m.Tab != "")
+	})
+}
+
+// panelTabs is every tab with PanelOf of.
+func panelTabs(ts *Tabs, of string) []*Tab {
+	var out []*Tab
+	for _, tab := range ts.List() {
+		if tab.Record.PanelOf == of {
+			out = append(out, tab)
+		}
+	}
+	return out
+}
+
+func TestPanelOpens(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.read"}, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	c := windowOn(t, srv, id)
+
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	m := c.panelMessage("fake", true)
+	panel := ts.Get(m.Tab)
+	if panel == nil || panel.Record.PanelOf != "fake/fake" || panel.Record.Kind != "panel" || panel.Record.InBar() {
+		t.Fatalf("the panel's tab %+v", panel)
+	}
+	c.next("plugins naming the panel's tab", func(m protocol.Message) bool {
+		return isPlugins(m) && len(m.Plugins.Panels) == 1 && m.Plugins.Panels[0].Tab == panel.Record.ID
+	})
+	eventually(t, 10*time.Second, "panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 1 })
+	if got := heard(msgs, "panel/opened")[0]; got["panel"] != "fake" || got["tab"] != id || got["window"] != "client-1" {
+		t.Fatalf("panel/opened %v", got)
+	}
+	raw, err := callMethod(t, srv, "tabs/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), panel.Record.ID) {
+		t.Fatalf("tabs/list has the panel: %s", raw)
+	}
+
+	envFile := filepath.Join(paths.PluginData("fake"), "env")
+	eventually(t, 5*time.Second, "the panel's environment", func() bool { _, err := os.Stat(envFile); return err == nil })
+	eventually(t, 5*time.Second, "the panel's environment written", func() bool {
+		data, _ := os.ReadFile(envFile)
+		env := strings.Split(string(data), "\n")
+		return slices.Contains(env, "INOUT_TAB_ID="+panel.Record.ID) && slices.Contains(env, "INOUT_PANEL_ID=fake") &&
+			slices.Contains(env, "INOUT_PLUGIN_ID=fake") && slices.Contains(env, "INOUT_PLUGIN_API=1") &&
+			slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "INOUT_COLOUR_ACCENT=#") })
+	})
+
+	// Focus moves to it, then it closes.
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Focus: true})
+	eventually(t, 5*time.Second, "panel/focused", func() bool { return len(heard(msgs, "panel/focused")) == 1 })
+	if got := heard(msgs, "panel/focused")[0]; got["panel"] != "fake" || got["focused"] != true || got["window"] != "client-1" {
+		t.Fatalf("panel/focused %v", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake"})
+	eventually(t, 5*time.Second, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
+	if got := heard(msgs, "panel/closed")[0]; got["panel"] != "fake" || got["window"] != "client-1" {
+		t.Fatalf("panel/closed %v", got)
+	}
+	if ts.Get(panel.Record.ID) == nil {
+		t.Fatal("undocking the panel closed its tab")
+	}
+
+	// A second window shares the same tab.
+	w2 := windowOn(t, srv, id)
+	w2.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	if got := w2.panelMessage("fake", true); got.Tab != panel.Record.ID {
+		t.Fatalf("the second window got tab %s, want %s", got.Tab, panel.Record.ID)
+	}
+	if n := len(panelTabs(ts, "fake/fake")); n != 1 {
+		t.Fatalf("%d panel tabs", n)
+	}
+	if len(heard(msgs, "panel/opened")) != 1 {
+		eventually(t, 5*time.Second, "the second panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 2 })
+	}
+	if got := heard(msgs, "panel/opened")[1]; got["window"] != "client-2" {
+		t.Fatalf("the second panel/opened %v", got)
+	}
+}
+
+func TestPanelOpenedTwiceAtOnceMakesOneTab(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := windowOn(t, srv, tab.Record.ID)
+	b := windowOn(t, srv, tab.Record.ID)
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	b.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	if a.panelMessage("fake", true).Tab != b.panelMessage("fake", true).Tab {
+		t.Fatal("the windows were given different tabs")
+	}
+	if n := len(panelTabs(ts, "fake/fake")); n != 1 {
+		t.Fatalf("%d panel tabs", n)
+	}
+}
+
+func TestPanelShowFromPlugin(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w1 := windowOn(t, srv, tab.Record.ID)
+	w2 := windowOn(t, srv, tab.Record.ID)
+	w1.typeText(tab.Record.ID, "x") // w1 is the window A last typed in
+	eventually(t, 5*time.Second, "w1 to be the last used", func() bool { return srv.lastUsed() != nil && srv.lastUsed().name == "client-1" })
+
+	if _, err := callAs(t, srv, "fake", "panel/show", map[string]any{"panel": "fake", "focus": true}); err != nil {
+		t.Fatal(err)
+	}
+	w1.next("panel/show", func(m protocol.Message) bool {
+		return m.Type == protocol.TypePanel && m.Name == "fake" && m.Open && m.Focus
+	})
+	w2.none("a panel message", 300*time.Millisecond, isType(protocol.TypePanel))
+
+	// The window docks it and says so; then the plugin hides it.
+	w1.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Focus: true})
+	w1.panelMessage("fake", true)
+	if _, err := callAs(t, srv, "fake", "panel/focus", map[string]any{"panel": "fake", "focused": false}); err != nil {
+		t.Fatal(err)
+	}
+	w1.next("panel/focus", func(m protocol.Message) bool {
+		return m.Type == protocol.TypePanel && m.Name == "fake" && m.Open && !m.Focus
+	})
+	if _, err := callAs(t, srv, "fake", "panel/hide", map[string]any{"panel": "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	w1.next("panel/hide", func(m protocol.Message) bool {
+		return m.Type == protocol.TypePanel && m.Name == "fake" && !m.Open
+	})
+}
+
+func TestPanelExit(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	if err := os.WriteFile(filepath.Join(paths.PluginData("fake"), "stop"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.panelMessage("fake", false)
+	c.next("the exit line", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeInfo && m.Text == "Fake's panel exited"
+	})
+	if ts.Get(panel) != nil {
+		t.Fatal("the panel's tab is still there")
+	}
+	eventually(t, 5*time.Second, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
+	if st, _ := srv.host.State("fake"); st != plugin.StateRunning || crashes(t, "fake") != 0 {
+		t.Fatalf("the plugin is %q with %d crashes", st, crashes(t, "fake"))
+	}
+}
+
+func TestRemovingPluginClosesItsPanels(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Remove("fake")
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	eventually(t, 5*time.Second, "the panel's tab to close", func() bool { return ts.Get(panel) == nil })
+	c.panelMessage("fake", false)
+}
+
+// TestPanelSurvivesServerRestart is Review Focus 4 at the server: a panel
+// docked and a decoration shown, then the server restarts. The panel's
+// program keeps running and the new server lists it as the same panel; the
+// plugin starts afresh and its old decoration is gone.
+func TestPanelSurvivesServerRestart(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.decorate"}, []string{"startup"}, map[string]any{},
+		fakeContributions("fake")+badgeSlot)
+	first := NewTabs(testSettings)
+	srv := newServer(first, "test")
+	go srv.readEvents()
+	srv.loadPlugins()
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	tab, err := first.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	c := windowOn(t, srv, id)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+	pid, _, _ := first.Get(panel).Term.Info()
+	if _, err := callAs(t, srv, "fake", "tab/decorate", map[string]any{"tab": id, "slot": "tab.badge", "text": "#1", "style": "muted"}); err != nil {
+		t.Fatal(err)
+	}
+	c.tabsWith(id, []protocol.Decoration{{Plugin: "fake", Slot: "tab.badge", Text: "#1", Style: "muted"}})
+
+	// What Run does on a restart.
+	srv.host.Stop()
+	first.DetachAll()
+	srv.close()
+
+	second := newTabs(t)
+	srv2 := newServer(second, "test")
+	t.Cleanup(srv2.close)
+	go srv2.readEvents()
+	srv2.loadPlugins()
+	Start(second, saved(t))
+	back := second.Get(panel)
+	if back == nil || back.Record.PanelOf != "fake/fake" || back.Record.Kind != "panel" {
+		t.Fatalf("the panel after the restart: %+v", back)
+	}
+	if p, _, _ := back.Term.Info(); p != pid {
+		t.Fatalf("the panel's program is %d, was %d", p, pid)
+	}
+	eventually(t, 10*time.Second, "the plugin to start afresh", func() bool { return len(heard(msgs, "initialize")) == 2 })
+
+	w := pipeClient(t, srv2)
+	w.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	w.next("welcome", isType(protocol.TypeWelcome))
+	for _, info := range w.next("tabs", isType(protocol.TypeTabs)).Tabs {
+		if info.ID == id && len(info.Decorations) != 0 {
+			t.Fatalf("the old decoration came back: %+v", info.Decorations)
+		}
+	}
+	if m := w.next("plugins", isType(protocol.TypePlugins)); len(m.Plugins.Panels) != 1 || m.Plugins.Panels[0].Tab != panel {
+		t.Fatalf("plugins after the restart %+v, want the panel on tab %s", m.Plugins, panel)
+	}
+	w.show(id, 80, 24, id)
+	w.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	if got := w.panelMessage("fake", true).Tab; got != panel {
+		t.Fatalf("docked again on tab %s, want %s", got, panel)
+	}
+	if n := len(panelTabs(second, "fake/fake")); n != 1 {
+		t.Fatalf("%d panel tabs", n)
+	}
+}

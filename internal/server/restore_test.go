@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -352,4 +353,39 @@ func TestRelaunchedClaudeKeepsWhatItWasAbout(t *testing.T) {
 		c.Prompts != nil || c.State != "" {
 		t.Fatalf("after the first hook %+v", c)
 	}
+}
+
+// TestPanelSurvivesRestart is Review Focus 4 for the tabs: a panel whose
+// holder still runs comes back with its PanelOf and the same program; one
+// whose holder has gone is dropped and nothing is started for it.
+func TestPanelSurvivesRestart(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	live, err := first.OpenPanel("fake/live", dir, []string{"sleep", "60"}, []string{"INOUT_PANEL_ID=live"}, "Live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _, _ := live.Term.Info()
+	first.DetachAll()
+	recs := saved(t)
+	if len(recs) != 1 || recs[0].PanelOf != "fake/live" || !slices.Contains(recs[0].Env, "INOUT_PANEL_ID=live") {
+		t.Fatalf("saved %+v", recs)
+	}
+	// A second panel whose holder went with no exit file (the Mac restarted).
+	gone := store.TabRecord{ID: "gonepanel", Kind: "panel", Cwd: dir, Argv: []string{"sleep", "60"}, PanelOf: "fake/gone", Renamed: true, Name: "Gone"}
+	recs = append(recs, gone)
+
+	second := newTabs(t)
+	Start(second, recs)
+	back := second.Get(live.Record.ID)
+	if back == nil || back.Record.PanelOf != "fake/live" || back.Record.Emoji != "" {
+		t.Fatalf("after Start: %+v", back)
+	}
+	if p, _, _ := back.Term.Info(); p != pid {
+		t.Fatalf("pid %d, was %d: the panel was started again", p, pid)
+	}
+	if second.Get(gone.ID) != nil || holderRunning(gone.ID) {
+		t.Fatal("the panel whose holder had gone was started again")
+	}
+	savedSoon(t, "the gone panel dropped", func(r []store.TabRecord) bool { return len(r) == 1 && r[0].ID == live.Record.ID })
 }

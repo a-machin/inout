@@ -137,6 +137,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.mu.Unlock()
 		c.srv.used(c)
 		c.srv.sendTabsTo([]*client{c})
+		c.srv.sendPluginsTo([]*client{c})
 	case protocol.TypeShow:
 		c.show(m.Shown, m.Focused)
 		if m.Input {
@@ -188,6 +189,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.pick(m)
 	case protocol.TypePopupAnswer:
 		c.popupAnswer(m)
+	case protocol.TypeCommand:
+		c.command(m)
+	case protocol.TypePanel:
+		c.panel(m)
 	case protocol.TypeReload:
 		// A swap or restart takes a while: never on the reader.
 		go c.reload(m.Tab)
@@ -560,14 +565,19 @@ func (c *client) send(m protocol.Message) {
 
 // sendTabs queues a tabs message once the client has said hello, replacing
 // one still waiting: only the newest list matters.
-func (c *client) sendTabs(m protocol.Message) {
+func (c *client) sendTabs(m protocol.Message) { c.sendReplacing(m) }
+
+// sendReplacing queues m once the client has said hello, replacing a
+// message of its type still waiting (a tabs or plugins message, of which
+// only the newest matters).
+func (c *client) sendReplacing(m protocol.Message) {
 	c.mu.Lock()
 	if !c.greeted || c.closed {
 		c.mu.Unlock()
 		return
 	}
 	for i := range c.queue {
-		if c.queue[i].Type == protocol.TypeTabs {
+		if c.queue[i].Type == m.Type {
 			c.queue[i] = m
 			c.mu.Unlock()
 			return

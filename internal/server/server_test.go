@@ -184,7 +184,9 @@ func (c *testClient) hello() []protocol.TabInfo {
 	c.t.Helper()
 	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
 	c.next("welcome", func(m protocol.Message) bool { return m.Type == protocol.TypeWelcome && m.Version == protocol.Version })
-	return c.next("tabs", isType(protocol.TypeTabs)).Tabs
+	tabs := c.next("tabs", isType(protocol.TypeTabs)).Tabs
+	c.next("plugins", isType(protocol.TypePlugins))
+	return tabs
 }
 
 func isType(typ string) func(protocol.Message) bool {
