@@ -400,11 +400,24 @@ func (p *Process) enqueue(line []byte) error {
 // calls. While half the queue is taken it waits for room rather than
 // ending the process: a plugin that sends calls faster than it reads their
 // answers is slowed down (its calls wait behind this one), and the other
-// half is left for what the server sends it. One that stops reading for
-// good is still ended by that.
+// half is left for what the server sends it. An answer that waits
+// RequestWait with no room is a plugin that has stopped reading, which is
+// ended as "its queue filled".
 func (p *Process) enqueueAnswer(line []byte) error {
+	deadline := time.Now().Add(RequestWait)
+	wake := time.AfterFunc(RequestWait, func() {
+		p.qmu.Lock()
+		p.qmu.Unlock() // so the broadcast can't land between a check and Wait
+		p.qcond.Broadcast()
+	})
+	defer wake.Stop()
 	p.qmu.Lock()
 	for len(p.queue) >= max(p.limit/2, 1) && !p.qclosed {
+		if !time.Now().Before(deadline) {
+			p.qmu.Unlock()
+			p.fail("its queue filled")
+			return errors.New("its queue filled")
+		}
 		p.qcond.Wait()
 	}
 	p.qmu.Unlock()

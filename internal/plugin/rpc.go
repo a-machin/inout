@@ -164,7 +164,9 @@ func readLine(br *bufio.Reader) (line []byte, tooLong bool, err error) {
 
 func (p *Peer) handleLine(line []byte) {
 	if bytes.HasPrefix(bytes.TrimLeft(line, " \t"), []byte("[")) {
-		p.respond(nil, nil, &Error{CodeInvalidRequest, "batches are not supported"})
+		// Sent as any other line, never through Answer: the reader mustn't
+		// wait for room.
+		p.respondVia(p.send, nil, nil, &Error{CodeInvalidRequest, "batches are not supported"})
 		return
 	}
 	var m message
@@ -272,7 +274,16 @@ func (p *Peer) dispatch(m message) {
 	p.respond(m.ID, res, err)
 }
 
+// respond answers a request, through Handlers.Answer when it is set.
 func (p *Peer) respond(id json.RawMessage, res any, err error) {
+	send := p.send
+	if p.h.Answer != nil {
+		send = p.h.Answer
+	}
+	p.respondVia(send, id, res, err)
+}
+
+func (p *Peer) respondVia(send func([]byte) error, id json.RawMessage, res any, err error) {
 	out := map[string]any{"jsonrpc": "2.0"}
 	if len(id) == 0 {
 		out["id"] = nil
@@ -292,10 +303,6 @@ func (p *Peer) respond(id json.RawMessage, res any, err error) {
 	if merr != nil {
 		b, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": out["id"],
 			"error": &Error{CodeInternal, "answer could not be encoded: " + merr.Error()}})
-	}
-	send := p.send
-	if p.h.Answer != nil {
-		send = p.h.Answer
 	}
 	if serr := send(append(b, '\n')); serr != nil {
 		p.logf("answer not sent: %v", serr)
