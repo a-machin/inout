@@ -610,7 +610,10 @@ func TestListAndWhoami(t *testing.T) {
 	caller := ids["caller"]
 	withSession(ts, caller, "sess-1")
 	ts.update(caller, func(r *store.TabRecord) bool {
-		r.Claude.State, r.Group = claude.Working, "deploy"
+		// Copied, not changed in place: Get and List hand out the pointer.
+		c := *r.Claude
+		c.State = claude.Working
+		r.Claude, r.Group = &c, "deploy"
 		return true
 	})
 	id := openFrom(t, srv, caller, "sleep", "60")
