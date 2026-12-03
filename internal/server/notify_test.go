@@ -46,7 +46,7 @@ func notifyServer(t *testing.T, notify bool) (*Server, *Tabs, *notified, string,
 	dir := setup(t)
 	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, Notify: notify})
 	t.Cleanup(ts.CloseAll)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	n := &notified{}
 	srv.notify = n.notify
 	t.Cleanup(srv.close)

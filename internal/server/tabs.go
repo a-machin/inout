@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/projects"
@@ -129,7 +130,12 @@ type Tabs struct {
 
 	checkingClaudes bool // the check that each tab's Claude still runs is going; under mu
 	// news is told what each tab's Claude did that A hears about; under mu.
-	news     func(id string, news claudeNews, rec store.TabRecord)
+	news func(id string, news claudeNews, rec store.TabRecord)
+	// onHook is told of every hook a tab takes (e.Name empty: its Claude's
+	// state changed with no hook, as when A answers it), with the record
+	// after it and whether its Claude's state changed; under mu, and only
+	// ever called with mu released.
+	onHook   func(tab string, e claude.Event, rec store.TabRecord, stateChanged bool)
 	finished chan struct{} // closed once DetachAll or CloseAll begins
 }
 
@@ -246,6 +252,19 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	return ts.add(rec, place.Record.ID, true)
 }
 
+// OpenFor starts the tab o asks for from plugin (tab/open): right after tab
+// after when that is in the bar, else at the end. OpenedBy records the
+// plugin, so it may close the tab. No window's focus moves.
+func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
+	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, o.Prompt, o.Argv)
+	if err != nil {
+		return nil, err
+	}
+	rec.Group = o.Group
+	rec.OpenedBy = &store.Opener{Plugin: plugin}
+	return ts.add(rec, after, false)
+}
+
 // NewFloat returns owner's floating terminal, starting one (a shell in cwd)
 // when owner has none. Asks for one owner are taken one at a time, so two
 // make one float; asks for different owners don't wait for each other.
@@ -337,12 +356,12 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
-	if rec.FloatOf == "" && rec.Emoji == "" && ts.settings.TabIcons != "off" {
+	if rec.InBar() && rec.Emoji == "" && ts.settings.TabIcons != "off" {
 		rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
 	}
 	e := ts.insertLocked(rec, tm, false)
-	if a := ts.tabs[after]; a != nil && a.tab.Record.FloatOf == "" && rec.FloatOf == "" {
-		order := ts.unfloatedLocked()
+	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
+		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
 		if family {
 			at = familyEnd(order, at-1, rec.ID)
@@ -489,13 +508,13 @@ func (ts *Tabs) Rename(id, name string) {
 	})
 }
 
-// Move puts the tab at position to in List's order, counting tabs that are
-// not floats (floats are never shown in a row of tabs, so never moved). The
+// Move puts the tab at position to in List's order, counting tabs in the bar
+// (floats and panels are never shown in a row of tabs, so never moved). The
 // listed tabs swap Order values among themselves, so records Start hasn't
-// reached, those held aside and floats keep their places.
+// reached, those held aside, floats and panels keep their places.
 func (ts *Tabs) Move(id string, to int) {
 	ts.mu.Lock()
-	if e := ts.tabs[id]; e == nil || e.tab.Record.FloatOf != "" {
+	if e := ts.tabs[id]; e == nil || !e.tab.Record.InBar() {
 		ts.mu.Unlock()
 		return
 	}
@@ -505,15 +524,15 @@ func (ts *Tabs) Move(id string, to int) {
 	ts.markDirty()
 }
 
-// unfloatedLocked is the listed tabs that aren't floats, by Order. ts.mu
-// must be held.
-func (ts *Tabs) unfloatedLocked() []*entry {
-	return slices.DeleteFunc(ts.ordered(), func(e *entry) bool { return e.tab.Record.FloatOf != "" })
+// barLocked is the listed tabs in the bar (not floats or panels), by
+// Order. ts.mu must be held.
+func (ts *Tabs) barLocked() []*entry {
+	return slices.DeleteFunc(ts.ordered(), func(e *entry) bool { return !e.tab.Record.InBar() })
 }
 
-// moveLocked is Move for a listed tab that isn't a float. ts.mu must be held.
+// moveLocked is Move for a listed tab in the bar. ts.mu must be held.
 func (ts *Tabs) moveLocked(id string, to int) {
-	order := ts.unfloatedLocked()
+	order := ts.barLocked()
 	values := make([]int, len(order))
 	for i, e := range order {
 		values[i] = e.tab.Record.Order

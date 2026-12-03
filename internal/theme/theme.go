@@ -3,7 +3,9 @@
 package theme
 
 import (
+	"fmt"
 	"image/color"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -63,4 +65,48 @@ func Default() Theme {
 var ProjectColours = []string{
 	"#7dcfff", "#ff7eb6", "#d8c4a0", "#bb9af7",
 	"#73daca", "#f7768e", "#b4f9f8", "#c0caf5",
+}
+
+// named is the colours a plugin is told, by the names the plugin API uses,
+// in the order the spec lists them. CopyBadge, LookBackground and LookText
+// are InOut's own and left out.
+func named(t Theme) []struct {
+	name   string
+	colour color.Color
+} {
+	return []struct {
+		name   string
+		colour color.Color
+	}{
+		{"background", t.Background}, {"surface", t.Surface}, {"raised", t.Raised}, {"border", t.Border},
+		{"muted", t.Muted}, {"text", t.Text}, {"accent", t.Accent}, {"selected", t.Selected},
+		{"highlight", t.Highlight}, {"running", t.Running}, {"needs_you", t.NeedsYou}, {"working", t.Working},
+		{"done", t.Done}, {"look", t.Look},
+	}
+}
+
+// hex is c as #rrggbb.
+func hex(c color.Color) string {
+	r, g, b, _ := c.RGBA()
+	return fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)
+}
+
+// Names is the theme's colours as #rrggbb, keyed accent, needs_you and so
+// on: what initialize tells a plugin.
+func Names(t Theme) map[string]string {
+	out := map[string]string{}
+	for _, n := range named(t) {
+		out[n.name] = hex(n.colour)
+	}
+	return out
+}
+
+// Env is the same colours as INOUT_COLOUR_<NAME>=#rrggbb, for a panel's
+// program.
+func Env(t Theme) []string {
+	var out []string
+	for _, n := range named(t) {
+		out = append(out, "INOUT_COLOUR_"+strings.ToUpper(n.name)+"="+hex(n.colour))
+	}
+	return out
 }

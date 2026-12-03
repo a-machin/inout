@@ -206,9 +206,10 @@ func (s *Server) numberOf(id string) string {
 	return id
 }
 
-// barTabs is the tabs the bar shows, in its order: every listed tab but floats.
+// barTabs is the tabs the bar shows, in its order: every listed tab but
+// floats and panels.
 func barTabs(list []*Tab) []*Tab {
-	return slices.DeleteFunc(list, func(t *Tab) bool { return t.Record.FloatOf != "" })
+	return slices.DeleteFunc(list, func(t *Tab) bool { return !t.Record.InBar() })
 }
 
 // listed is every tab in the bar as caller sees it at now.

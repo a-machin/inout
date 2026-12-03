@@ -243,7 +243,7 @@ func TestClaudeTypedInShellAndKilled(t *testing.T) {
 func TestKeyAnswersNeedsYou(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
@@ -375,7 +375,7 @@ var ctrlZ = protocol.Key{Code: 'z', Mod: int(uv.ModCtrl)}
 func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	// Like Claude Code: on Ctrl+Z it says suspended, stops itself (which an
@@ -406,7 +406,7 @@ func TestCtrlZLeavesJobInInnerShellStopped(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("BASH_SILENCE_DEPRECATION_WARNING", "1")
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	job := pidScript(t, dir, "job", `trap 'echo woke up' CONT; echo ready; while :; do sleep 0.1; done`)
@@ -443,7 +443,7 @@ func TestCtrlZLeavesJobInInnerShellStopped(t *testing.T) {
 func TestCtrlZInShellIsLeftAlone(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	prog := pidScript(t, dir, "job", `trap 'echo woke up' CONT; echo ready; while :; do sleep 0.1; done`)
@@ -619,7 +619,7 @@ func lookServer(t *testing.T) (*Server, *Tabs, string, string, *testClient) {
 	t.Helper()
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	flagged, err := ts.New("command", dir, "", []string{"sleep", "60"})
@@ -873,7 +873,7 @@ func offerServer(t *testing.T) (srv *Server, ts *Tabs, first, second string, c *
 	}
 	ts = NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, View: []string{nvim, "-R"}, Edit: []string{nvim}})
 	t.Cleanup(ts.CloseAll)
-	srv = newServer(ts)
+	srv = newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	var ids []string

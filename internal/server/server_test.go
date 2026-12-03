@@ -704,7 +704,7 @@ func pipeClient(t *testing.T, srv *Server) *testClient {
 func TestTwoTabsGoingTogetherKeepFocus(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	waitForGo := []string{"sh", "-c", "while [ ! -e " + dir + "/go ]; do sleep 0.05; done"}
 	var made []string

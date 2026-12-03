@@ -18,7 +18,7 @@ import (
 func TestCallRoundTrip(t *testing.T) {
 	setup(t)
 	t.Setenv("INOUT_SOCKET", "")
-	srv := newServer(newTabs(t))
+	srv := newServer(newTabs(t), "")
 	type echoArgs struct {
 		Say string `json:"say"`
 	}

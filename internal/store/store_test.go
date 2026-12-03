@@ -27,7 +27,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		Found: []Found{{ID: "f1", Path: "/x/y/a.go", Line: 12, Picked: "edit",
 			At: time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC)}},
 		NoteID: "20261203-ab12",
-	}, {ID: "b", Kind: "shell", Order: 3, Resume: "s9"}}
+	}, {ID: "b", Kind: "shell", Order: 3, Resume: "s9"},
+		{ID: "c", Kind: "shell", Order: 4, PanelOf: "tally/side", OpenedBy: &Opener{Plugin: "tally"}}}
 	if err := Save(p, in); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +38,17 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(in, out) {
 		t.Fatalf("got %+v", out)
+	}
+}
+
+func TestInBar(t *testing.T) {
+	for _, c := range []struct {
+		r    TabRecord
+		want bool
+	}{{TabRecord{}, true}, {TabRecord{FloatOf: "a"}, false}, {TabRecord{PanelOf: "tally/side"}, false}} {
+		if got := c.r.InBar(); got != c.want {
+			t.Errorf("%+v: InBar %v", c.r, got)
+		}
 	}
 }
 

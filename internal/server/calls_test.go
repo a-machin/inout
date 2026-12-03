@@ -42,7 +42,7 @@ func callServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]strin
 	t.Helper()
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	ids := map[string]string{}
@@ -395,7 +395,7 @@ func git(t *testing.T, dir string, args ...string) {
 func TestNotesPath(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	srv := newServer(ts)
+	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	main, _ := filepath.EvalSymlinks(dir)

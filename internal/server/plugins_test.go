@@ -1,0 +1,435 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// fakePluginBin is the fake plugin, built by TestMain.
+var fakePluginBin string
+
+// installFake puts a fake plugin with this manifest in its folder and
+// records it in plugins.json, granted what it declares. It returns the file
+// the fake writes every message it receives to.
+func installFake(t *testing.T, id string, perms, activation []string, script map[string]any) string {
+	t.Helper()
+	dir := paths.PluginDir(id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := filepath.Join(paths.StateDir(), id+"-messages.log")
+	quote := func(list []string) string {
+		var q []string
+		for _, s := range list {
+			q = append(q, fmt.Sprintf("%q", s))
+		}
+		return "[" + strings.Join(q, ", ") + "]"
+	}
+	manifest := fmt.Sprintf(`schema = 1
+id = %q
+name = %q
+version = "0.1.0"
+api = 1
+activation = %s
+permissions = %s
+
+[run]
+command = [%q]
+
+[run.env]
+FAKEPLUGIN = '%s'
+FAKEPLUGIN_LOG = %q
+`, id, strings.ToUpper(id[:1])+id[1:], quote(activation), quote(perms), fakePluginBin, body, msgs)
+	if err := os.WriteFile(filepath.Join(dir, plugin.ManifestFile), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Put(id, plugin.Installed{Source: dir, Granted: slices.Clone(perms), Enabled: true})
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
+	return msgs
+}
+
+// fakeMessages is every message the fake has received so far.
+func fakeMessages(path string) []map[string]any {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// heard is the params of each message called method the fake received.
+func heard(path, method string) []map[string]any {
+	var out []map[string]any
+	for _, m := range fakeMessages(path) {
+		if m["method"] == method {
+			p, _ := m["params"].(map[string]any)
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// tabOf is the id in an event's tab record.
+func tabOf(p map[string]any) string {
+	if r, ok := p["tab"].(map[string]any); ok {
+		id, _ := r["id"].(string)
+		return id
+	}
+	return ""
+}
+
+// pluginServer is a server, not listening, over its own tabs, with the
+// plugins in plugins.json loaded.
+func pluginServer(t *testing.T) (*Server, *Tabs) {
+	t.Helper()
+	ts := newTabs(t)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	srv.loadPlugins()
+	return srv, ts
+}
+
+func waitPlugin(t *testing.T, srv *Server, id, want string) {
+	t.Helper()
+	eventually(t, 10*time.Second, id+" "+want, func() bool {
+		st, _ := srv.host.State(id)
+		return st == want
+	})
+}
+
+func TestPluginHearsTabEvents(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"tab/opened", "tab/closed", "window/focus"}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	float, err := ts.NewFloat(id, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "tab/opened for both tabs", func() bool { return len(heard(msgs, "tab/opened")) == 2 })
+
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, 5*time.Second, "window/focus", func() bool { return len(heard(msgs, "window/focus")) == 1 })
+	// The float counts as its tab, so going to it is no move.
+	c.show(float.Record.ID, 80, 24, float.Record.ID)
+	c.show(other.Record.ID, 80, 24, other.Record.ID)
+	eventually(t, 5*time.Second, "window/focus to the other tab", func() bool { return len(heard(msgs, "window/focus")) == 2 })
+	focus := heard(msgs, "window/focus")
+	if focus[0]["window"] != "client-1" || focus[0]["tab"] != id || focus[1]["tab"] != other.Record.ID {
+		t.Fatalf("window/focus %v", focus)
+	}
+
+	ts.Close(id)
+	eventually(t, 5*time.Second, "the tab and its float to go", func() bool {
+		return ts.Get(id) == nil && ts.Get(float.Record.ID) == nil
+	})
+	eventually(t, 5*time.Second, "tab/closed", func() bool { return len(heard(msgs, "tab/closed")) == 1 })
+	// One more tab, so everything before it has reached the plugin.
+	last, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "tab/opened for the last tab", func() bool { return len(heard(msgs, "tab/opened")) == 3 })
+
+	var opened []string
+	for _, p := range heard(msgs, "tab/opened") {
+		opened = append(opened, tabOf(p))
+	}
+	if want := []string{id, other.Record.ID, last.Record.ID}; !slices.Equal(opened, want) {
+		t.Fatalf("tab/opened for %v, want %v (the float %s left out)", opened, want, float.Record.ID)
+	}
+	first := heard(msgs, "tab/opened")[0]["tab"].(map[string]any)
+	if first["number"] != 1.0 || first["kind"] != "shell" || first["floatOf"] != "" || first["panelOf"] != "" {
+		t.Fatalf("the tab record %v", first)
+	}
+	if closed := heard(msgs, "tab/closed"); len(closed) != 1 || closed[0]["id"] != id {
+		t.Fatalf("tab/closed %v", closed)
+	}
+}
+
+// hookVia sends a hook as inout hook does, through the hook call.
+func hookVia(t *testing.T, srv *Server, tab string, pid int, e claude.Event) {
+	t.Helper()
+	args, err := json.Marshal(hookArgs{PID: pid, Event: e})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "hook", Caller: tab, Args: args})
+	if reply.Error != "" || !strings.Contains(string(reply.Data), `"taken":true`) {
+		t.Fatalf("%s: %s %s", e.Name, reply.Error, reply.Data)
+	}
+}
+
+func TestPluginHearsClaude(t *testing.T) {
+	dir := setup(t)
+	subscribe := map[string]any{"subscribe": []string{"claude/sessionStart", "claude/stop", "claude/state"}}
+	withEvents := installFake(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"}, subscribe)
+	without := installFake(t, "other", []string{"tabs.read"}, []string{"startup"}, subscribe)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "other", plugin.StateRunning)
+
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir})
+	hookVia(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"})
+	hookVia(t, srv, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+
+	eventually(t, 5*time.Second, "claude/stop", func() bool { return len(heard(withEvents, "claude/stop")) == 1 })
+	stop := heard(withEvents, "claude/stop")[0]
+	if stop["tab"] != id || stop["session"] != "s1" || stop["cwd"] != realPath(t, dir) {
+		t.Fatalf("claude/stop %v", stop)
+	}
+	if start := heard(withEvents, "claude/sessionStart"); len(start) != 1 || start[0]["session"] != "s1" {
+		t.Fatalf("claude/sessionStart %v", start)
+	}
+	for _, msgs := range []string{withEvents, without} {
+		eventually(t, 5*time.Second, "claude/state done", func() bool {
+			states := heard(msgs, "claude/state")
+			return len(states) > 0 && states[len(states)-1]["state"] == "done"
+		})
+		var got []any
+		for _, p := range heard(msgs, "claude/state") {
+			if p["tab"] != id || p["session"] != "s1" || p["since"] == 0.0 {
+				t.Fatalf("claude/state %v", p)
+			}
+			got = append(got, p["state"])
+		}
+		if want := []any{"working", "done"}; !slices.Equal(got, want) {
+			t.Fatalf("states %v, want %v", got, want)
+		}
+	}
+	if n := len(heard(without, "claude/stop")) + len(heard(without, "claude/sessionStart")); n != 0 {
+		t.Fatalf("a plugin without claude.events heard %d hooks", n)
+	}
+}
+
+// callMethod calls the server's method as plugin id would.
+func callMethod(t *testing.T, srv *Server, method string, params any) (json.RawMessage, error) {
+	t.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := srv.pluginMethods[method]
+	if fn == nil {
+		t.Fatalf("no method %s", method)
+	}
+	out, err := fn(plugin.Caller{Plugin: "fake", Granted: []string{"tabs.read", "tabs.write"}}, raw)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, nil
+}
+
+func wantCode(t *testing.T, err error, code int, text string) {
+	t.Helper()
+	var e *plugin.Error
+	if !errors.As(err, &e) || e.Code != code || (text != "" && e.Message != text) {
+		t.Fatalf("got %v, want %d %q", err, code, text)
+	}
+}
+
+func TestPluginTabMethods(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read", "tabs.read-screen", "tabs.write"}, []string{"startup"},
+		map[string]any{"afterInit": []map[string]any{{"method": "tabs/list"}}})
+	srv, ts := pluginServer(t)
+
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", "echo first; echo hello-plugin; exec sleep 60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	float, err := ts.NewFloat(a.Record.ID, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: dir, Argv: ts.shellArgv(), PanelOf: "fake/side"}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if panel.Record.Emoji != "" {
+		t.Errorf("a panel took the emoji %s", panel.Record.Emoji)
+	}
+
+	out, err := callMethod(t, srv, "tabs/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []pluginTab
+	if err := json.Unmarshal(out, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID != a.Record.ID || list[0].Number != 1 || list[1].ID != b.Record.ID || list[1].Number != 2 {
+		t.Fatalf("tabs/list %s", out)
+	}
+
+	_, err = callMethod(t, srv, "tab/get", map[string]any{"tab": float.Record.ID})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	_, err = callMethod(t, srv, "tab/get", map[string]any{"tab": panel.Record.ID})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	out, err = callMethod(t, srv, "tab/get", map[string]any{"tab": b.Record.ID})
+	if err != nil || !strings.Contains(string(out), `"number":2`) {
+		t.Fatalf("tab/get %s %v", out, err)
+	}
+
+	out, err = callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "cwd": dir, "name": "mine\nnow", "after": a.Record.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened struct {
+		Tab string `json:"tab"`
+	}
+	if err := json.Unmarshal(out, &opened); err != nil || opened.Tab == "" {
+		t.Fatalf("tab/open %s %v", out, err)
+	}
+	rec := ts.Get(opened.Tab).Record
+	if rec.OpenedBy == nil || rec.OpenedBy.Plugin != "fake" || rec.Name != "mine now" {
+		t.Fatalf("the opened tab %+v (opened by %+v)", rec, rec.OpenedBy)
+	}
+	if got := ids(barTabs(ts.List())); !slices.Equal(got, []string{a.Record.ID, opened.Tab, b.Record.ID}) {
+		t.Fatalf("bar %v", got)
+	}
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": opened.Tab, "position": 3, "group": "g"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(barTabs(ts.List())); !slices.Equal(got, []string{a.Record.ID, b.Record.ID, opened.Tab}) || ts.Get(opened.Tab).Record.Group != "g" {
+		t.Fatalf("after tab/update %v", got)
+	}
+	if _, err := callMethod(t, srv, "tab/close", map[string]any{"tab": opened.Tab}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the plugin's tab to close", func() bool { return ts.Get(opened.Tab) == nil })
+
+	_, err = callMethod(t, srv, "tab/close", map[string]any{"tab": a.Record.ID})
+	wantCode(t, err, plugin.CodeRefused, "tab 1 wasn't opened by this plugin")
+	_, err = callMethod(t, srv, "tab/open", map[string]any{"kind": "banana"})
+	wantCode(t, err, plugin.CodeBadParams, "")
+
+	eventually(t, 5*time.Second, "the shell's output", func() bool {
+		out, err := callMethod(t, srv, "tab/read", map[string]any{"tab": a.Record.ID, "lines": 1})
+		return err == nil && string(out) == `{"text":"hello-plugin"}`
+	})
+
+	// The fake's own tabs/list, through the host, answers too.
+	eventually(t, 10*time.Second, "the fake's tabs/list answered", func() bool {
+		for _, m := range fakeMessages(msgs) {
+			if m["method"] == nil && m["id"] == 1.0 && m["error"] == nil {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// pluginStatus is plugin-status's answer.
+func pluginStatus(t *testing.T, srv *Server) []pluginState {
+	t.Helper()
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugin-status"})
+	if reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	var out []pluginState
+	if err := json.Unmarshal(reply.Data, &out); err != nil {
+		t.Fatalf("%s: %v", reply.Data, err)
+	}
+	return out
+}
+
+func TestPluginsChangedCall(t *testing.T) {
+	setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{})
+	srv, _ := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	if got := pluginStatus(t, srv); len(got) != 1 || got[0].ID != "fake" || got[0].State != plugin.StateRunning {
+		t.Fatalf("plugin-status before %+v", got)
+	}
+
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Remove("fake")
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	eventually(t, 5*time.Second, "the plugin to be told to shut down", func() bool { return len(heard(msgs, "shutdown")) == 1 })
+	if st, _ := srv.host.State("fake"); st != "" {
+		t.Fatalf("the removed plugin is %q", st)
+	}
+	if got := pluginStatus(t, srv); len(got) != 0 {
+		t.Fatalf("plugin-status after %+v", got)
+	}
+}
+
+func TestPluginsStopWithServer(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{})
+	r := runServer(t, dir)
+	c := dial(t)
+	c.hello()
+	eventually(t, 10*time.Second, "the plugin to start", func() bool { return len(heard(msgs, "initialize")) == 1 })
+	c.send(protocol.Message{Type: protocol.TypeRestart})
+	waitRun(t, r)
+	if len(heard(msgs, "shutdown")) != 1 {
+		t.Fatalf("Run returned before the plugin was told to shut down: %v", fakeMessages(msgs))
+	}
+}

@@ -27,7 +27,8 @@ type Modes struct {
 // Claude while one runs in it. Resume is set on a shell tab whose Claude
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude
-// session that opened this tab, if one did.
+// session that opened this tab, if one did, or the plugin. PanelOf is set on
+// a plugin panel's record to "<plugin id>/<panel id>".
 type TabRecord struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -40,6 +41,7 @@ type TabRecord struct {
 	Order         int             `json:"order"`
 	Modes         Modes           `json:"modes"`
 	FloatOf       string          `json:"floatOf,omitempty"`
+	PanelOf       string          `json:"panelOf,omitempty"`
 	Claude        *claude.Session `json:"claude,omitempty"`
 	Resume        string          `json:"resume,omitempty"`
 	Emoji         string          `json:"emoji,omitempty"`
@@ -50,10 +52,16 @@ type TabRecord struct {
 	NoteID        string          `json:"noteId,omitempty"`
 }
 
-// Opener is the tab, and the Claude session in it, that opened another tab.
+// InBar reports whether the tab shows in the bar: it is neither a floating
+// terminal nor a plugin's panel.
+func (r TabRecord) InBar() bool { return r.FloatOf == "" && r.PanelOf == "" }
+
+// Opener is the tab, and the Claude session in it, that opened another tab,
+// or the plugin that did (tab/open), whose id is Plugin.
 type Opener struct {
 	Tab     string `json:"tab"`
 	Session string `json:"session"`
+	Plugin  string `json:"plugin,omitempty"`
 }
 
 // Found is a file Claude offered from a tab (`inout offer`), at a line when
