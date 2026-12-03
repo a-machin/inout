@@ -53,6 +53,10 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
 	}
+	if pw := m.panelWidth(); pw > 0 {
+		// Docked help, down the right beside the tab.
+		layers = append(layers, lipgloss.NewLayer(m.helpBox()).X(m.w-pw).Z(1))
+	}
 	if n := m.shownNote(); n != nil {
 		// Over the tab and its float; nothing under it is dimmed.
 		if box, x, y := m.noteBox(n); box != "" {
@@ -75,9 +79,6 @@ func (m *Model) View() tea.View {
 		if over != nil {
 			layers = append(layers, over.Z(2))
 		}
-	}
-	if m.mode == modeHelp {
-		layers = []*lipgloss.Layer{lipgloss.NewLayer(m.helpBox())}
 	}
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).Y(m.h-1).Z(1))
 	if m.mode == modePrefix && m.popupShown {
@@ -144,9 +145,9 @@ func (m *Model) cursor() *tea.Cursor {
 const behindDim = 0.3
 
 // overDimmed reports whether the screen is dimmed, as it is behind the
-// palette, an offer's pop-up, the found list and a y/n question (whose
-// question is in the strip), and the box drawn over it. The key popup, the
-// note and the float never dim it.
+// palette, the help pop-up, an offer's pop-up, the found list and a y/n
+// question (whose question is in the strip), and the box drawn over it.
+// The key popup, the note, the float and docked help never dim it.
 func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
 	case modePalette:
@@ -162,6 +163,13 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		box := m.foundBox()
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
+	case modeHelp:
+		if m.helpPanelShown() {
+			return nil, false
+		}
+		x, y, _, _ := m.helpRect()
+		box, x, y := m.easeIn(m.helpBox(), x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeConfirm:
 		return nil, true

@@ -41,6 +41,9 @@ type Options struct {
 	// ReduceMotion reads macOS Reduce motion, for motion "auto"; the
 	// defaults command when nil.
 	ReduceMotion func() bool
+	// AppState is the file the window remembers things in between runs
+	// (paths.AppState()); nothing is remembered when it is "".
+	AppState string
 }
 
 // reconnectFor is how long the app keeps trying to reach a server that went away.
@@ -56,7 +59,7 @@ const (
 	modeRename              // typing a tab's new name
 	modeCopy                // copy mode: moving through the frozen view, selecting
 	modePalette             // the command palette is open
-	modeHelp                // the help page shows
+	modeHelp                // keys go to help: the pop-up, or the docked panel
 	modeOffer               // an offer's pop-up shows
 	modeFound               // the list of a tab's found files shows
 )
@@ -120,7 +123,11 @@ type Model struct {
 	find        *findJob // a search waiting for history rows
 
 	palette *palette  // the command palette, while it's open
-	help    *helpPage // the help page, while it shows
+	help    *helpPage // help, while it shows
+	// helpDocked is help docked down the right as a panel rather than a
+	// pop-up. Keys go to it only in modeHelp.
+	helpDocked   bool
+	appStatePath string
 
 	railChosen  bool                // the user chose the rail (for this window's life)
 	zoomed      bool                // only the tab and the strip show
@@ -172,14 +179,18 @@ func New(srv Server, o Options) *Model {
 	if clipboard == nil {
 		clipboard = pbcopy
 	}
-	return &Model{
+	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		set: o.Settings, keymap: keys.Resolve(o.Settings), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
-		readReduce: o.ReduceMotion,
+		readReduce: o.ReduceMotion, appStatePath: o.AppState,
 	}
+	if loadAppState(o.AppState).HelpDocked {
+		m.help, m.helpDocked = newHelpPage(m.set.Vim), true
+	}
+	return m
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -201,7 +212,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		panel := m.helpPanelShown()
 		m.w, m.h = msg.Width, msg.Height
+		if panel && !m.helpPanelShown() && m.mode == modeHelp {
+			m.mode = modeTab // the panel hid: too narrow for it
+		}
 		m.stopSlide() // the show below resizes the tab
 		if m.floatShown && !m.floatFits() {
 			m.hideFloat()
@@ -216,8 +231,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeOffer || m.mode == modeFound {
 			return nil
 		}
-		if m.mode == modeHelp {
+		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
 			m.helpWheel(msg.Button == tea.MouseWheelUp)
+			return nil
+		}
+		if m.mode == modeHelp {
 			return nil
 		}
 		m.wheel(msg)
@@ -318,11 +336,26 @@ func (m *Model) send(msg protocol.Message) {
 	}
 }
 
-// tabArea is the focused tab's size in the window: inside the frame, when it shows.
-func (m *Model) tabArea() (w, h int) { return layout.TabAreaFor(m.w, m.h, m.barWidth()) }
+// tabArea is the focused tab's size in the window: beside the bar and the
+// docked help panel, inside the frame when it shows.
+func (m *Model) tabArea() (w, h int) {
+	return layout.TabAreaFor(m.w, m.h, m.barWidth(), m.panelWidth())
+}
 
 // framed reports whether the tab has its frame (not in a tiny window).
-func (m *Model) framed() bool { return layout.Framed(m.w, m.h, m.barWidth()) }
+func (m *Model) framed() bool { return layout.Framed(m.w-m.panelWidth(), m.h, m.barWidth()) }
+
+// panelWidth is the docked help panel's width: none when help isn't docked
+// or the window is too narrow for it.
+func (m *Model) panelWidth() int {
+	if m.help == nil || !m.helpDocked {
+		return 0
+	}
+	return layout.PanelCols(m.w)
+}
+
+// helpPanelShown reports whether help shows as a panel down the right.
+func (m *Model) helpPanelShown() bool { return m.panelWidth() > 0 }
 
 // tabOrigin is where the tab's top left cell is in the window: beside the
 // bar, and inside the frame when it shows.

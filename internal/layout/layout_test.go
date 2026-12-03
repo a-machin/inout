@@ -21,7 +21,7 @@ func TestTabArea(t *testing.T) {
 
 func TestFrameFollowsTheBar(t *testing.T) {
 	// Zoomed (no bar) the frame stays; the tab takes the window less the frame.
-	if w, h := TabAreaFor(120, 30, 0); w != 118 || h != 27 {
+	if w, h := TabAreaFor(120, 30, 0, 0); w != 118 || h != 27 {
 		t.Errorf("zoomed: %d×%d, want 118×27", w, h)
 	}
 	if !Framed(120, 30, 0) || Framed(20, 4, 0) {
@@ -29,5 +29,18 @@ func TestFrameFollowsTheBar(t *testing.T) {
 	}
 	if got := BodyRows(30); got != 29 {
 		t.Errorf("BodyRows(30) = %d, want 29: the window less the strip", got)
+	}
+}
+
+func TestTabAreaForPanel(t *testing.T) {
+	// 120 less the 28-column bar and the 40-column panel leaves 52 columns,
+	// and the frame takes 2 of those.
+	if w, h := TabAreaFor(120, 30, FullBarCols, 40); w != 50 || h != 27 {
+		t.Errorf("TabAreaFor(120, 30, 28, 40) = %d×%d, want 50×27", w, h)
+	}
+	for cols, want := range map[int]int{120: 40, 90: 30, 80: 26, 79: 0} {
+		if got := PanelCols(cols); got != want {
+			t.Errorf("PanelCols(%d) = %d, want %d", cols, got, want)
+		}
 	}
 }

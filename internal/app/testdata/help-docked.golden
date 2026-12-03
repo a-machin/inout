@@ -1,0 +1,30 @@
+╭──────────────────────────╮╭─ 2 · stage 1 plan · ~/inout ─────────────────────╮╭ Help ────────────────────────────────╮
+│▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures an││ Keys                                 │
+│▎    idle · ~/inout       ││                                                  ││                                      │
+│▎ 2  stage 1 plan         ││⏺ I'm using the writing-plans skill to create the ││ Each action's key on its own, then   │
+│▎    ~/inout              ││                                                  ││ after ctrl+b.                        │
+│▎ 3  日本語のメモ         ││⏺ Read(docs/specs/inout-design.md)                ││                                      │
+│▎    idle · ~/notes/日記  ││  ⎿ Read 171 lines                                ││ TABS                                 │
+│▎ 4  make test            ││                                                  ││ New tab             ctrl+t  ctrl+b t │
+│▎    running · ~/notes    ││                                                  ││ Next tab      ctrl+shift+n  ctrl+b n │
+│                          ││                                                  ││ Previous tab  ctrl+shift+p  ctrl+b p │
+│                          ││                                                  ││ Go to tab 1-9             ctrl+b 1-9 │
+│                          ││                                                  ││ Move tab up   ctrl+shift+k  ctrl+b < │
+│                          ││                                                  ││ Move tab down                        │
+│                          ││                                                  ││   ctrl+shift+j  ctrl+b >             │
+│                          ││                                                  ││ Close tab                   ctrl+b x │
+│                          ││                                                  ││ Rename tab                  ctrl+b r │
+│                          ││                                                  ││                                      │
+│                          ││                                                  ││ CLAUDE                               │
+│                          ││                                                  ││ New Claude tab              ctrl+b c │
+│                          ││                                                  ││ Go to what needs me                  │
+│                          ││                                                  ││   ctrl+shift+g  ctrl+b g             │
+│                          ││                                                  ││                                      │
+│                          ││                                                  ││ VIEW                                 │
+│                          ││                                                  ││ Copy mode           ctrl+x  ctrl+b [ │
+│                          ││                                                  ││ Tab bar       ctrl+shift+b  ctrl+b b │
+│                          ││                                                  ││ Command palette                      │
+│                          ││                                                  ││   ctrl+alt+p  ctrl+b : /             │
+│                          ││                                                  ││ Floating terminal   ctrl+\  ctrl+b \ │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
+ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…

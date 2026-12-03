@@ -124,11 +124,19 @@ type harness struct {
 
 func start(t *testing.T, s settings.Settings, w, h int, tabs []protocol.TabInfo) *harness {
 	t.Helper()
+	return startWith(t, Options{Settings: s}, w, h, tabs)
+}
+
+// startWith is start with more options than the settings.
+func startWith(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harness {
+	t.Helper()
 	h0 := &harness{t: t, srv: newFake()}
-	h0.m = New(h0.srv, Options{Settings: s, Home: "/home/me", Clipboard: func(text string) error {
+	o.Home = "/home/me"
+	o.Clipboard = func(text string) error {
 		h0.copied = append(h0.copied, text)
 		return nil
-	}})
+	}
+	h0.m = New(h0.srv, o)
 	h0.update(tea.WindowSizeMsg{Width: w, Height: h})
 	h0.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	return h0

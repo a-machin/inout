@@ -1,0 +1,30 @@
+╭──────────────────────────╮╭─ 2 · stage 1 plan · ~/inout ─────────────────────────────────────────────────────────────╮
+│▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures and tests                                 │
+│▎    idle · ~/inout       ││                                                                                          │
+│▎ 2  stage 1 plan         ││⏺ I'm using the writing-plans skill to create the implementation plan.                    │
+│▎    ~/inout              ││                                                                                          │
+│▎ 3  日本語のメモ         ││╭ Help ──────────────────────────────────────────────────────────────────────────────────╮│
+│▎    idle · ~/notes/日記  │││ Keys                                                                                   ││
+│▎ 4  make test            │││                                                                                        ││
+│▎    running · ~/notes    │││ Each action's key on its own, then after ctrl+b.                                       ││
+│                          │││                                                                                        ││
+│                          │││ TABS                                                                                   ││
+│                          │││ New tab                 ctrl+t        ctrl+b t                                         ││
+│                          │││ Next tab                ctrl+shift+n  ctrl+b n                                         ││
+│                          │││ Previous tab            ctrl+shift+p  ctrl+b p                                         ││
+│                          │││ Go to tab 1-9                         ctrl+b 1-9                                       ││
+│                          │││ Move tab up             ctrl+shift+k  ctrl+b <                                         ││
+│                          │││ Move tab down           ctrl+shift+j  ctrl+b >                                         ││
+│                          │││ Close tab                             ctrl+b x                                         ││
+│                          │││ Rename tab                            ctrl+b r                                         ││
+│                          │││                                                                                        ││
+│                          │││ CLAUDE                                                                                 ││
+│                          │││ New Claude tab                        ctrl+b c                                         ││
+│                          ││╰ d dock · / search · esc close ─────────────────────────────────────────────────────────╯│
+│                          ││                                                                                          │
+│                          ││                                                                                          │
+│                          ││                                                                                          │
+│                          ││                                                                                          │
+│                          ││                                                                                          │
+╰──────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────╯
+Help  j/k scroll  ctrl+d/u half page  / search  n/N next/previous  d dock  esc close  16/109                  InOut Term

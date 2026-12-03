@@ -235,3 +235,25 @@ func TestLookCopyMode(t *testing.T) {
 	x, y := at(t, h, "COPY")
 	wantCell(t, screenOfView(h), "the COPY badge", x, y, th.Background, th.CopyBadge)
 }
+
+func TestLookHelp(t *testing.T) {
+	h := lookHarness(t)
+	h.press("ctrl+shift+?")
+	golden(t, h, "help")
+	h.press("d")
+	// The program redraws at its new width.
+	cols, rows := h.m.tabArea()
+	lines := map[int]string{}
+	for i, l := range lookScreen {
+		lines[i] = ansi.Truncate(l, cols, "")
+	}
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Rows: rows, Full: true, Lines: lines,
+		Cursor: &protocol.Cursor{X: 2, Y: len(lookScreen)}})
+	golden(t, h, "help-docked")
+	th := theme.Default()
+	buf := screenOfView(h)
+	wantCell(t, buf, "the resting panel's border", 80, 0, th.Border, nil)
+	wantCell(t, buf, "the frame beside the panel", 79, 0, lipgloss.Color("#ff7eb6"), nil)
+	h.press("ctrl+shift+?")
+	wantCell(t, screenOfView(h), "the panel's border while keys go to it", 80, 0, th.Accent, nil)
+}

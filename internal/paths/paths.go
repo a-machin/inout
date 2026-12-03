@@ -37,6 +37,9 @@ func Tabs() string      { return filepath.Join(StateDir(), "tabs.json") }
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 
+// AppState is what the app window remembers between runs, such as help docked.
+func AppState() string { return filepath.Join(StateDir(), "app.json") }
+
 func holders() string { return filepath.Join(StateDir(), "holders") }
 
 func HolderSocket(id string) string { return filepath.Join(holders(), id+".sock") }

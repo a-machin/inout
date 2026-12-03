@@ -38,14 +38,35 @@ func Framed(cols, rows, barCols int) bool {
 	return cols-barCols >= minFrameCols && BodyRows(rows) >= minFrameRows
 }
 
-// TabArea is the size of the tab in a window of cols×rows with the bar the
-// window gets on its own, never below 1×1.
-func TabArea(cols, rows int) (w, h int) { return TabAreaFor(cols, rows, BarCols(cols, false, false)) }
+// PanelMaxCols is the widest a panel docked down the right of the window
+// gets (help), and minPanelWindow the narrowest window that has one.
+const (
+	PanelMaxCols   = 40
+	minPanelWindow = 80
+)
 
-// TabAreaFor is the size of the tab's terminal beside a bar barCols wide:
-// less the strip and, when it shows, the frame. It is the size the program
-// is given, so everything drawn in the tab works from it.
-func TabAreaFor(cols, rows, barCols int) (w, h int) {
+// PanelCols is the width of a panel docked down the right of a window cols
+// wide: 40, or a third of the window when that is less, and none below 80
+// columns.
+func PanelCols(cols int) int {
+	if cols < minPanelWindow {
+		return 0
+	}
+	return min(PanelMaxCols, cols/3)
+}
+
+// TabArea is the size of the tab in a window of cols×rows with the bar the
+// window gets on its own and no panel, never below 1×1.
+func TabArea(cols, rows int) (w, h int) {
+	return TabAreaFor(cols, rows, BarCols(cols, false, false), 0)
+}
+
+// TabAreaFor is the size of the tab's terminal beside a bar barCols wide
+// and a panel panelCols wide docked on the right: less the strip and, when
+// it shows, the frame. It is the size the program is given, so everything
+// drawn in the tab works from it.
+func TabAreaFor(cols, rows, barCols, panelCols int) (w, h int) {
+	cols -= panelCols
 	w, h = cols-barCols, BodyRows(rows)
 	if Framed(cols, rows, barCols) {
 		w, h = w-FrameCols, h-FrameRows

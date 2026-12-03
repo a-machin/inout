@@ -285,12 +285,8 @@ func (km Keymap) AfterPrefix(k string) (Action, bool) {
 // KeyFor is how the palette shows a's key: its direct key if it has one
 // (as overrides leave it), else the prefix and the key after it, else "".
 func (km Keymap) KeyFor(a Action) string {
-	if i := km.indexOf(a); i >= 0 {
-		for _, k := range km.order[i].keys {
-			if km.direct[k] == a {
-				return k
-			}
-		}
+	if k := km.DirectKey(a); k != "" {
+		return k
 	}
 	if n := a.TabNumber(); n > 0 {
 		return km.prefix + " " + strconv.Itoa(n)
@@ -370,19 +366,16 @@ func joinKeys(a, b string) string {
 	return a + "/" + b
 }
 
-// DirectKeys is every action with a direct key, in strip order, each with
-// its first key, for the help page.
-func (km Keymap) DirectKeys() []PopupItem {
-	var out []PopupItem
-	for _, d := range km.order {
-		for _, k := range d.keys {
-			if km.direct[k] == d.action {
-				out = append(out, PopupItem{k, d.action.Label()})
-				break
+// DirectKey is a's direct key as the settings leave it, or "" when it has none.
+func (km Keymap) DirectKey(a Action) string {
+	if i := km.indexOf(a); i >= 0 {
+		for _, k := range km.order[i].keys {
+			if km.direct[k] == a {
+				return k
 			}
 		}
 	}
-	return out
+	return ""
 }
 
 // PopupGroup is one titled group of keys in the key popup.
@@ -391,8 +384,12 @@ type PopupGroup struct {
 	Items []PopupItem
 }
 
-// PopupItem is one key in the key popup.
-type PopupItem struct{ Key, Label string }
+// PopupItem is one key in the key popup, and the action it does ("" for
+// the 1-9 row, which stands for nine).
+type PopupItem struct {
+	Key, Label string
+	Action     Action
+}
 
 // Popup is the keys after the prefix, grouped: Tabs, Claude, View.
 func (km Keymap) Popup() []PopupGroup {
@@ -402,13 +399,13 @@ func (km Keymap) Popup() []PopupGroup {
 		for _, it := range g.items {
 			switch {
 			case it.shown == "1-9":
-				pg.Items = append(pg.Items, PopupItem{"1-9", "Go to tab 1-9"})
+				pg.Items = append(pg.Items, PopupItem{Key: "1-9", Label: "Go to tab 1-9"})
 			case it.action == SendToTab:
 				pg.Items = append(pg.Items,
-					PopupItem{km.prefix, "Send " + km.prefix + " to the tab"},
-					PopupItem{"direct key", "Send it to the tab"})
+					PopupItem{Key: km.prefix, Label: "Send " + km.prefix + " to the tab", Action: SendToTab},
+					PopupItem{Key: "direct key", Label: "Send it to the tab", Action: SendToTab})
 			default:
-				pg.Items = append(pg.Items, PopupItem{it.shown, it.action.Label()})
+				pg.Items = append(pg.Items, PopupItem{Key: it.shown, Label: it.action.Label(), Action: it.action})
 			}
 		}
 		out = append(out, pg)

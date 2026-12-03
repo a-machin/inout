@@ -101,7 +101,7 @@ func runApp() error {
 	if c, ok := conn.(*client.Conn); ok {
 		needsYou = c.NeedsYou()
 	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou})
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState()})
 	_, err = tea.NewProgram(m).Run()
 	return err
 }

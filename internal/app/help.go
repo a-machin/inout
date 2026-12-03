@@ -1,8 +1,10 @@
 package app
 
-// This file is the help page: every key as the keymap has it (so rebinds
-// show), then the README's sections on using InOut. It covers the screen
-// above the strip, scrolls like a list and searches with /.
+// This file is help: every action grouped as the key popup groups them,
+// with its keys as the keymap has them (so rebinds show), then the README's
+// sections on using InOut. It opens as a pop-up the size of the palette,
+// and d docks it as a panel down the right of the window, where it stays as
+// you work. It scrolls like a list and searches with /.
 
 import (
 	"strconv"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
 )
 
 // helpSkips is the README sections the help page leaves out: building and
@@ -32,17 +35,72 @@ type helpPage struct {
 	nav    *keys.Nav
 }
 
+func newHelpPage(vim bool) *helpPage { return &helpPage{hit: -1, nav: keys.NewNav(vim)} }
+
+// helpTooNarrow is the strip's note when d can't dock help.
+const helpTooNarrow = "Too narrow to dock help"
+
+// openHelp is the help action: it opens the pop-up, or moves focus into
+// the docked panel.
 func (m *Model) openHelp() {
+	if m.help == nil {
+		m.help = newHelpPage(m.set.Vim)
+	}
 	m.mode = modeHelp
-	m.help = &helpPage{hit: -1, nav: keys.NewNav(m.set.Vim)}
+	m.help.nav.Reset()
+	if !m.helpPanelShown() {
+		m.startEaseIn()
+	}
 }
 
+// closeHelp closes the pop-up or the panel; a closed panel isn't docked
+// the next time help opens, or the next time the app starts.
 func (m *Model) closeHelp() {
-	m.mode, m.help = modeTab, nil
+	docked := m.helpDocked
+	m.help, m.helpDocked = nil, false
+	if m.mode == modeHelp {
+		m.mode = modeTab
+	}
+	if docked {
+		m.rememberHelpDock()
+		m.stopSlide()
+		m.syncShow()
+	}
 }
 
-// helpInner is the width and height inside the help page's border and padding.
-func (m *Model) helpInner() (w, h int) { return max(m.w-4, 1), max(m.h-3, 1) }
+// dockHelp docks the pop-up down the right, or undocks the panel back to
+// the pop-up. Either is a resize of the tab, sent at once: a rail slide
+// under way ends where it was going, so the tab is resized once.
+func (m *Model) dockHelp() {
+	if m.helpPanelShown() {
+		m.helpDocked = false
+	} else {
+		if layout.PanelCols(m.w) == 0 {
+			m.notice = helpTooNarrow
+			return
+		}
+		m.helpDocked, m.mode = true, modeTab
+	}
+	m.rememberHelpDock()
+	m.stopSlide()
+	m.syncShow()
+}
+
+// helpInner is the width and height inside help's border, its marker
+// column and its padding: the palette's box as a pop-up, the panel docked.
+func (m *Model) helpInner() (w, h int) {
+	_, _, bw, bh := m.helpRect()
+	return max(bw-4, 1), max(bh-2, 1)
+}
+
+// helpRect is where help's box goes: down the right above the strip when
+// docked, else where the palette goes.
+func (m *Model) helpRect() (x, y, w, h int) {
+	if pw := m.panelWidth(); pw > 0 {
+		return m.w - pw, 0, pw, m.bodyRows()
+	}
+	return m.paletteRect()
+}
 
 // helpLines builds the page's lines for the current width, once per width.
 func (m *Model) helpLines() *helpPage {
@@ -66,24 +124,54 @@ func (m *Model) helpLines() *helpPage {
 		}
 		out = append(out, strings.Split(lipgloss.NewStyle().Width(w).Render(s), "\n")...)
 	}
-	table := func(items []keys.PopupItem) {
-		kw := 0
-		for _, it := range items {
-			kw = max(kw, ansi.StringWidth(it.Key))
-		}
-		for _, it := range items {
-			add(keyStyle.Render(it.Key) + strings.Repeat(" ", kw-ansi.StringWidth(it.Key)+2) + text.Render(it.Label))
+	// Each action: its label, its key on its own, its key after the
+	// prefix, in columns when they fit the width; else the keys at the
+	// right of the label's line, or under it when they don't fit there.
+	groups := m.keymap.Popup()
+	type row struct{ label, direct, after string }
+	var lw, dw int
+	rows := make([][]row, len(groups))
+	for i, g := range groups {
+		for _, it := range g.Items {
+			r := row{label: it.Label, after: m.keymap.Prefix() + " " + it.Key}
+			if it.Action != "" && it.Action != keys.SendToTab {
+				r.direct = m.keymap.DirectKey(it.Action)
+			}
+			rows[i] = append(rows[i], r)
+			lw, dw = max(lw, ansi.StringWidth(r.label)), max(dw, ansi.StringWidth(r.direct))
 		}
 	}
+	aw := 0
+	for _, g := range rows {
+		for _, r := range g {
+			aw = max(aw, ansi.StringWidth(r.after))
+		}
+	}
+	columns := lw+2+dw+2+aw <= w
+	pad := func(s string, n int) string { return s + strings.Repeat(" ", max(n-ansi.StringWidth(s), 0)) }
 
 	add(heading.Render("Keys"))
 	add("")
-	add(title.Render("ON THEIR OWN"))
-	table(m.keymap.DirectKeys())
-	for _, g := range m.keymap.Popup() {
+	add(title.Render("Each action's key on its own, then after " + m.keymap.Prefix() + "."))
+	for i, g := range groups {
 		add("")
-		add(title.Render("AFTER " + strings.ToUpper(m.keymap.Prefix()) + " · " + strings.ToUpper(g.Title)))
-		table(g.Items)
+		add(title.Render(strings.ToUpper(g.Title)))
+		for _, r := range rows[i] {
+			if columns {
+				add(text.Render(pad(r.label, lw+2)) + keyStyle.Render(pad(r.direct, dw+2)) + keyStyle.Render(r.after))
+				continue
+			}
+			both := r.after
+			if r.direct != "" {
+				both = r.direct + "  " + r.after
+			}
+			if gap := w - ansi.StringWidth(r.label) - ansi.StringWidth(both); gap >= 2 {
+				add(text.Render(r.label) + strings.Repeat(" ", gap) + keyStyle.Render(both))
+				continue
+			}
+			add(text.Render(r.label))
+			add("  " + keyStyle.Render(both))
+		}
 	}
 	for _, l := range readmeLines(inout.Readme, heading, keyStyle, text) {
 		add(l)
@@ -221,10 +309,17 @@ func (m *Model) helpKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if a, ok := m.keymap.Direct(k); ok && a == keys.Help {
-		m.closeHelp()
+		if m.helpPanelShown() {
+			m.mode = modeTab // the panel stays; keys go back to the tab
+		} else {
+			m.closeHelp()
+		}
 		return nil
 	}
 	switch k {
+	case "d":
+		m.dockHelp()
+		return nil
 	case "q", "?":
 		m.closeHelp()
 		return nil
@@ -301,28 +396,54 @@ func (m *Model) helpFind(forward bool) {
 	m.notice = "Not found: " + p.query
 }
 
-// helpBox is the page with its border, the size of the screen above the strip.
+// helpBox is help in its border, titled " Help " with what its keys do on
+// the bottom edge: the pop-up, or the panel docked down the right, drawn
+// in the accent colour while keys go to it and the border colour while
+// they go to the tab.
 func (m *Model) helpBox() string {
 	p := m.helpLines()
 	w, h := m.helpInner()
-	marker := lipgloss.NewStyle().Foreground(m.theme.Accent).Render("›")
-	rows := make([]string, h)
-	for i := range rows {
+	t := m.theme
+	marker := lipgloss.NewStyle().Foreground(t.Accent).Render("›")
+	colour, footer := t.Accent, " d dock · / search · esc close "
+	switch {
+	case m.helpPanelShown() && m.mode == modeHelp:
+		footer = " d undock · / search · esc close "
+	case m.helpPanelShown():
+		colour, footer = t.Border, ""
+		if k := m.keymap.KeyFor(keys.Help); k != "" {
+			footer = " " + shortKey(k) + " to use "
+		}
+	}
+	edge := lipgloss.NewStyle().Foreground(colour)
+	e := t.Edge
+	line := func(left, label, right string) string {
+		label = ansi.Truncate(label, w+2, "")
+		fill := e.Top
+		if left == e.BottomLeft {
+			fill = e.Bottom
+		}
+		return edge.Render(left) + edge.Bold(true).Render(label) +
+			edge.Render(strings.Repeat(fill, w+2-ansi.StringWidth(label))+right)
+	}
+	rows := []string{line(e.TopLeft, " Help ", e.TopRight)}
+	for i := range h {
 		at := p.top + i
-		line, mark := "", " "
+		text, mark := "", " "
 		if at < len(p.lines) {
-			line = p.lines[at]
+			text = p.lines[at]
 			if at == p.hit {
 				mark = marker
 			}
 		}
-		rows[i] = mark + fit(line, w) + " "
+		rows = append(rows, edge.Render(e.Left)+mark+fit(text, w)+" "+edge.Render(e.Right))
 	}
-	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(m.theme.Accent).Render(strings.Join(rows, "\n"))
+	rows = append(rows, line(e.BottomLeft, footer, e.BottomRight))
+	return strings.Join(rows, "\n")
 }
 
 // helpStrip is the strip while the help page shows.
-func (m *Model) helpStrip(mode, muted lipgloss.Style, hints func([][2]string) string) string {
+func (m *Model) helpStrip(mode, muted, text lipgloss.Style, hints func([][2]string) string) string {
 	p := m.helpLines()
 	if p.search != nil {
 		return "/" + p.search.Value()
@@ -331,9 +452,17 @@ func (m *Model) helpStrip(mode, muted lipgloss.Style, hints func([][2]string) st
 	if m.set.Vim {
 		move = "j/k"
 	}
+	dock := "dock"
+	if m.helpPanelShown() {
+		dock = "undock"
+	}
 	_, h := m.helpInner()
 	where := muted.Render(strconv.Itoa(min(p.top+h, len(p.lines))) + "/" + strconv.Itoa(len(p.lines)))
-	return mode.Render("Help") + "  " + hints([][2]string{
-		{move, "scroll"}, {"ctrl+d/u", "half page"}, {"/", "search"}, {"n/N", "next/previous"}, {"esc", "close"},
+	s := mode.Render("Help") + "  " + hints([][2]string{
+		{move, "scroll"}, {"ctrl+d/u", "half page"}, {"/", "search"}, {"n/N", "next/previous"}, {"d", dock}, {"esc", "close"},
 	}) + "  " + where
+	if m.notice != "" {
+		s = text.Render(m.notice) + "  " + s
+	}
+	return s
 }

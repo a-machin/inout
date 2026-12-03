@@ -43,7 +43,7 @@ func (m *Model) strip() string {
 		}
 		return s
 	case modeHelp:
-		return m.helpStrip(mode, muted, hints)
+		return m.helpStrip(mode, muted, text, hints)
 	case modePalette:
 		move := "ctrl+j/k"
 		if m.set.Vim && m.palette.input.Normal() {
