@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true, Motion: "auto",
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", Plugins: map[string]json.RawMessage{},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -147,5 +148,26 @@ func TestMotionDefaultsToAutoAndRejectsUnknown(t *testing.T) {
 		if s, _ := Load(path); s.Motion != want {
 			t.Errorf("motion %q gives %q, want %q", in, s.Motion, want)
 		}
+	}
+}
+
+func TestSettingsPlugins(t *testing.T) {
+	s, err := Load(write(t, `{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Plugins == nil || len(s.Plugins) != 0 {
+		t.Errorf("no plugins key: %#v", s.Plugins)
+	}
+	s, err = Load(write(t, `{"plugins": {"tally": {"x": 1}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(s.Plugins["tally"]); got != `{"x": 1}` {
+		t.Errorf("kept %q", got)
+	}
+	s, err = Load(write(t, `{"plugins": null}`))
+	if err != nil || s.Plugins == nil {
+		t.Errorf("null plugins: %v %#v", err, s.Plugins)
 	}
 }
