@@ -48,7 +48,7 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 
 ## Stage 3: Finding your way around
 
-- *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
+- *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Anything the bar marks with a symbol is spelt out there too, for example ↻ before the number: "Running on an older InOut build. Prefix then L to reload it." It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
 - Parent and child tabs, group headings and folding, the suggested parent from a `.superpowers/` folder. Marks.
 - *(new)* Groups named by Claude (from `new_tab` and `update_tab`) show as headings in the tab bar and fold like any group. Until then a group shows as a label on its tabs.
 - The palette gains closed sessions (with search through transcripts) and decisions, plus decisions counts on tabs.
