@@ -48,6 +48,7 @@ func (m *Model) closeNotifications() {
 	m.notes = nil
 	m.mode = modeTab
 	m.notesSeen = m.now().UnixMilli()
+	m.rememberDock() // keeps the time for every window
 }
 
 // notesHistory takes the server's reply, the whole history newest first.
@@ -232,6 +233,8 @@ func notifyText(n protocol.Notification) string {
 		return "done: " + text
 	case protocol.NotifyOffer:
 		return "offered: " + text
+	case protocol.NotifyStopped:
+		return "stopped: " + text
 	}
 	return text
 }
@@ -291,7 +294,11 @@ func (m *Model) notesBox() (box string, x, y int) {
 		title += " · " + strconv.Itoa(n) + " new"
 	}
 	title += " "
-	footer := " enter go to tab   j/k move   esc close "
+	move := "↑/↓"
+	if m.set.Vim {
+		move = "j/k"
+	}
+	footer := " enter go to tab   " + move + " move   esc close "
 	if ansi.StringWidth(footer) > inner {
 		footer = " enter go   esc close "
 	}

@@ -57,6 +57,9 @@ func TestHistoryRecordsEachKindNewestFirst(t *testing.T) {
 			t.Errorf("entry %+v has no time", n)
 		}
 	}
+	if got[3].Text != "ship it" {
+		t.Errorf("done says %q, want the prompt that started the turn", got[3].Text)
+	}
 	if got[4].Text != "which distro is home?" || got[2].Text != "check the README" || got[1].Text != "docs/roadmap.md" {
 		t.Errorf("texts %q, %q, %q", got[4].Text, got[2].Text, got[1].Text)
 	}
@@ -167,4 +170,41 @@ func TestHistoryWritesInTheBackground(t *testing.T) {
 		t.Fatalf("1000 entries took %v", d)
 	}
 	h.close()
+}
+
+// With no prompt known a done row says Claude finished.
+func TestHistoryDoneWithoutAPrompt(t *testing.T) {
+	srv, ts, _, id, _ := notifyServer(t, false)
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got := srv.history.list(); len(got) == 0 || got[0].Kind != protocol.NotifyDone || got[0].Text != "Claude has finished" {
+		t.Fatalf("history %+v", got)
+	}
+}
+
+// A Claude whose program has gone is a "stopped" row; one A ended, or a tab
+// A closed, isn't.
+func TestHistoryRecordsAStoppedProgram(t *testing.T) {
+	srv, ts, _, id, other := notifyServer(t, false)
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	ts.update(id, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.PID = pid + 1_000_000
+		r.Claude = &c
+		return true
+	})
+	ts.checkClaudesOnce()
+	got := srv.history.list()
+	if len(got) != 1 || got[0].Kind != protocol.NotifyStopped || got[0].Text != "its program exited" || got[0].Tab != id {
+		t.Fatalf("history %+v", got)
+	}
+	// A session A ended isn't a stop.
+	opid := pidOf(ts, other)
+	mustTake(t, ts, other, opid, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: os.TempDir()})
+	mustTake(t, ts, other, opid, claude.Event{Name: "SessionEnd", SessionID: "s2", Reason: "prompt_input_exit"})
+	if n := len(srv.history.list()); n != 1 {
+		t.Fatalf("%d entries after A ended a session", n)
+	}
 }

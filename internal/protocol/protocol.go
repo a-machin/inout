@@ -111,6 +111,7 @@ const (
 	NotifyLook     = "look"
 	NotifyOffer    = "offer"
 	NotifyPlugin   = "plugin"
+	NotifyStopped  = "stopped"
 )
 
 // Message is every message in both directions. Only the fields a type uses

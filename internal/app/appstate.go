@@ -17,6 +17,9 @@ import (
 type appState struct {
 	HelpDocked bool   `json:"helpDocked"`
 	Panel      string `json:"panel,omitempty"`
+	// NotesSeen is when the notification list was last closed in any
+	// window (unix ms).
+	NotesSeen int64 `json:"notesSeen,omitempty"`
 }
 
 // loadAppState reads the state at path. A missing file is the defaults; a
@@ -67,7 +70,7 @@ func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel()}
+	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: m.notesSeen}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel
 	}
