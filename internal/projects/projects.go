@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -49,9 +50,10 @@ func Root(dir string) (root string, answered bool) {
 // Colours is each project's colour, saved at a path as {"<root>": "#7dcfff"}.
 // It is safe for concurrent use, but only one process should write the file.
 type Colours struct {
-	path string
-	mu   sync.Mutex
-	by   map[string]string
+	path   string
+	mu     sync.Mutex
+	by     map[string]string
+	saveMu sync.Mutex // one write of the file at a time
 }
 
 // Load reads the colours at path. A missing or unreadable file gives none.
@@ -73,12 +75,13 @@ func Load(path string) *Colours {
 
 // For is root's colour. A project without one takes the first of
 // theme.ProjectColours no project has, and keeps it; once all are used the
-// colours repeat in order.
-func (c *Colours) For(root string) string {
+// colours repeat in order. picked is true when root took its colour just
+// now: For never writes the file, so the caller saves with Save.
+func (c *Colours) For(root string) (colour string, picked bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if col, ok := c.by[root]; ok {
-		return col
+		return col, false
 	}
 	used := map[string]bool{}
 	for _, col := range c.by {
@@ -95,12 +98,18 @@ func (c *Colours) For(root string) string {
 		col = theme.ProjectColours[len(c.by)%len(theme.ProjectColours)]
 	}
 	c.by[root] = col
-	c.saveLocked()
-	return col
+	return col, true
 }
 
-func (c *Colours) saveLocked() {
+// Save writes the colours to the file as one step (see store.WriteFile).
+// Writes are taken one at a time, and each writes the colours as they are
+// when it starts, so the last to finish has every colour picked before it.
+func (c *Colours) Save() error {
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
+	c.mu.Lock()
 	data, err := json.MarshalIndent(c.by, "", "  ")
+	c.mu.Unlock()
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(c.path), 0o700)
 	}
@@ -108,6 +117,7 @@ func (c *Colours) saveLocked() {
 		err = store.WriteFile(c.path, data)
 	}
 	if err != nil {
-		log.Printf("projects: saving %s: %v", c.path, err)
+		return fmt.Errorf("saving %s: %w", c.path, err)
 	}
+	return nil
 }

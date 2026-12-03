@@ -476,7 +476,9 @@ func TestTabsGetProjectAndColour(t *testing.T) {
 		return got[a.Record.ID] == one && got[b.Record.ID] == two
 	})
 	cols := projects.Load(paths.Projects())
-	if cols.For(one) != ta.Colour || cols.For(two) != tb.Colour {
+	colOne, _ := cols.For(one)
+	colTwo, _ := cols.For(two)
+	if colOne != ta.Colour || colTwo != tb.Colour {
 		t.Errorf("projects.json doesn't hold the colours the tabs have")
 	}
 }
@@ -614,8 +616,10 @@ func TestLookupFinishingAfterDetachWritesNothing(t *testing.T) {
 	if _, err := os.Stat(paths.Projects()); !os.IsNotExist(err) {
 		t.Errorf("projects.json written after DetachAll (stat err %v)", err)
 	}
-	if ts.colours != nil && ts.colours.For("/probe") != theme.ProjectColours[0] {
-		t.Errorf("the late lookup used up a colour")
+	if ts.colours != nil {
+		if probe, _ := ts.colours.For("/probe"); probe != theme.ProjectColours[0] {
+			t.Errorf("the late lookup used up a colour")
+		}
 	}
 }
 
@@ -897,5 +901,63 @@ func TestReconnectBumpsGen(t *testing.T) {
 		case <-timeout:
 			t.Fatalf("no changed event with gen 1 within 5 s (gen %d)", ts.Get(id).Gen)
 		}
+	}
+}
+
+func TestColourSaveOutsideTabsLock(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	ts.rootOf = func(string) (string, bool) { return "/work/slow-disk", true }
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	ts.saveColours = func() error {
+		once.Do(func() { close(entered) })
+		<-release
+		return nil
+	}
+	defer close(release)
+	if _, err := ts.New("command", dir, "", []string{"sleep", "60"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new project's colour was never saved")
+	}
+	listed := make(chan struct{})
+	go func() { ts.List(); close(listed) }()
+	select {
+	case <-listed:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("List waited on projects.json being written")
+	}
+}
+
+func TestFloatLocksEmptyAfterUse(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Go(func() {
+			if _, err := ts.NewFloat(fmt.Sprintf("nosuchtab%d", i), dir); err == nil {
+				t.Errorf("a float of no tab %d was made", i)
+			}
+		})
+	}
+	owner, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.NewFloat(owner.Record.ID, dir); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	ts.Close(owner.Record.ID)
+	eventually(t, 5*time.Second, "the owner and its float to go", func() bool { return len(ts.List()) == 0 })
+	ts.mu.Lock()
+	n := len(ts.floatLocks)
+	ts.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d float locks left, want none", n)
 	}
 }

@@ -92,8 +92,8 @@ type Tabs struct {
 	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
 	saveTimer *time.Timer
 
-	startMu    sync.Mutex             // held while Start brings back one record
-	floatLocks map[string]*sync.Mutex // per owner, held while NewFloat finds or makes its float
+	startMu    sync.Mutex            // held while Start brings back one record
+	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -107,6 +107,9 @@ type Tabs struct {
 	roots       map[string]string
 	coloursOnce sync.Once
 	colours     *projects.Colours
+	// saveColours writes projects.json; colours.Save unless a test says
+	// otherwise. It is only ever called with ts.mu released.
+	saveColours func() error
 
 	claudeMu   sync.Mutex
 	lastClaude time.Time
@@ -114,16 +117,18 @@ type Tabs struct {
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
 func NewTabs(s settings.Settings) *Tabs {
-	return &Tabs{
+	ts := &Tabs{
 		settings:   s,
 		tabs:       map[string]*entry{},
 		pending:    map[string]store.TabRecord{},
 		heldAside:  map[string]store.TabRecord{},
-		floatLocks: map[string]*sync.Mutex{},
+		floatLocks: map[string]*floatLock{},
 		events:     newEventQueue(),
 		rootOf:     projects.Root,
 		roots:      map[string]string{},
 	}
+	ts.saveColours = func() error { return ts.colours.Save() }
+	return ts
 }
 
 // Events delivers what happens to the tabs. An output or changed event for
@@ -159,9 +164,8 @@ func (ts *Tabs) New(kind, cwd, name string, argv []string) (*Tab, error) {
 // when owner has none. Asks for one owner are taken one at a time, so two
 // make one float; asks for different owners don't wait for each other.
 func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
-	lock := ts.floatLock(owner)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock := ts.lockFloat(owner)
+	defer unlock()
 	ts.mu.Lock()
 	o := ts.tabs[owner]
 	if o == nil || o.tab.Record.FloatOf != "" {
@@ -195,16 +199,35 @@ func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
 	return tab, err
 }
 
-// floatLock is the lock NewFloat holds for owner.
-func (ts *Tabs) floatLock(owner string) *sync.Mutex {
+// floatLock is one owner's lock and how many NewFloat calls hold it or are
+// waiting for it. Both are kept under ts.mu.
+type floatLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+// lockFloat takes the lock NewFloat holds for owner, waiting for it if
+// another call has it. unlock lets it go; the last to let go removes it, so
+// asks for owners that never existed, or have gone, leave nothing behind.
+func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 	ts.mu.Lock()
-	defer ts.mu.Unlock()
 	l := ts.floatLocks[owner]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = &floatLock{}
 		ts.floatLocks[owner] = l
 	}
-	return l
+	l.users++
+	ts.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		ts.mu.Lock()
+		l.users--
+		if l.users == 0 {
+			delete(ts.floatLocks, owner)
+		}
+		ts.mu.Unlock()
+	}
 }
 
 // add starts rec's program and lists it, named after its program unless renamed.
@@ -606,10 +629,11 @@ func (ts *Tabs) resolveProject(id, cwd string) {
 		ts.mu.Unlock()
 		return
 	}
-	project, colour := cwd, ""
+	project, colour, picked := cwd, "", false
 	if root != "" {
 		ts.coloursOnce.Do(func() { ts.colours = projects.Load(paths.Projects()) })
-		project, colour = root, ts.colours.For(root)
+		project = root
+		colour, picked = ts.colours.For(root)
 	}
 	changed := e.tab.Record.Project != project || e.tab.Colour != colour
 	e.tab.Record.Project, e.tab.Colour = project, colour
@@ -617,9 +641,28 @@ func (ts *Tabs) resolveProject(id, cwd string) {
 		e.projectCwd = cwd // otherwise it is asked again at the next refresh
 	}
 	ts.mu.Unlock()
+	if picked {
+		ts.saveProjectColours()
+	}
 	if changed {
 		ts.events.push(Event{EventChanged, id})
 		ts.markDirty()
+	}
+}
+
+// saveProjectColours writes projects.json, never with ts.mu held: every tab
+// would wait on the disk. It takes saveMu and skips the write once the Tabs
+// is closed, so a write can't land after DetachAll or CloseAll has saved
+// for the last time (their save waits on saveMu): a new server may already
+// be the file's writer.
+func (ts *Tabs) saveProjectColours() {
+	ts.saveMu.Lock()
+	defer ts.saveMu.Unlock()
+	if ts.isClosed() {
+		return
+	}
+	if err := ts.saveColours(); err != nil {
+		log.Printf("server: %v", err)
 	}
 }
 
@@ -651,7 +694,6 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	delete(ts.tabs, id)
-	delete(ts.floatLocks, id) // a NewFloat still holding it finds the owner gone
 	ts.mu.Unlock()
 	go ts.Close(id) // its float, if it has one; Close writes to the holder, so never on watch
 	os.Remove(paths.HolderExit(id))

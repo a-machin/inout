@@ -68,23 +68,41 @@ func TestRootMissingDir(t *testing.T) {
 func TestColoursStableAndSaved(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "projects.json")
 	c := Load(path)
-	a := c.For("/work/a")
-	if a == "" {
-		t.Fatal("no colour")
+	a, picked := c.For("/work/a")
+	if a == "" || !picked {
+		t.Fatalf("For on a new project gave %q, picked %v", a, picked)
 	}
-	if again := c.For("/work/a"); again != a {
-		t.Errorf("colour changed: %q then %q", a, again)
+	if again, picked := c.For("/work/a"); again != a || picked {
+		t.Errorf("colour changed or picked again: %q then %q (picked %v)", a, again, picked)
 	}
-	b := c.For("/work/b")
+	b, _ := c.For("/work/b")
 	if b == a {
 		t.Errorf("two projects share %q while others are unused", a)
 	}
-	reloaded := Load(path)
-	if got := reloaded.For("/work/a"); got != a {
-		t.Errorf("after reload /work/a = %q, want %q", got, a)
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
 	}
-	if got := reloaded.For("/work/b"); got != b {
+	reloaded := Load(path)
+	if got, picked := reloaded.For("/work/a"); got != a || picked {
+		t.Errorf("after reload /work/a = %q (picked %v), want %q", got, picked, a)
+	}
+	if got, _ := reloaded.For("/work/b"); got != b {
 		t.Errorf("after reload /work/b = %q, want %q", got, b)
+	}
+}
+
+func TestForDoesNotSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "projects.json")
+	c := Load(path)
+	c.For("/work/a")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("projects.json written by For (stat err %v)", err)
+	}
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("projects.json not written by Save: %v", err)
 	}
 }
 
@@ -94,7 +112,7 @@ func TestColoursSkipUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Load(path)
-	if got := c.For("/new"); got != theme.ProjectColours[1] {
+	if got, _ := c.For("/new"); got != theme.ProjectColours[1] {
 		t.Errorf("got %q, want the first unused, %q", got, theme.ProjectColours[1])
 	}
 }
@@ -108,10 +126,10 @@ func TestColoursRepeatWhenAllUsed(t *testing.T) {
 	for i := range n {
 		c.For("/p" + string(rune('a'+i)))
 	}
-	if got := c.For("/ninth"); got != theme.ProjectColours[0] {
+	if got, _ := c.For("/ninth"); got != theme.ProjectColours[0] {
 		t.Errorf("ninth = %q, want the first again", got)
 	}
-	if got := c.For("/tenth"); got != theme.ProjectColours[1] {
+	if got, _ := c.For("/tenth"); got != theme.ProjectColours[1] {
 		t.Errorf("tenth = %q, want the second", got)
 	}
 }
@@ -119,7 +137,7 @@ func TestColoursRepeatWhenAllUsed(t *testing.T) {
 func TestColoursBrokenFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "projects.json")
 	os.WriteFile(path, []byte("not json"), 0o600)
-	if got := Load(path).For("/x"); got != theme.ProjectColours[0] {
+	if got, _ := Load(path).For("/x"); got != theme.ProjectColours[0] {
 		t.Errorf("got %q", got)
 	}
 }
