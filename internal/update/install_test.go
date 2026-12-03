@@ -124,13 +124,13 @@ func TestUndo(t *testing.T) {
 	if err := Install(newBin, dest); err != nil {
 		t.Fatal(err)
 	}
-	if err := Undo(dest); err != nil {
+	if err := Undo(dest, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, dest); got != "old" {
 		t.Fatalf("dest = %q after Undo", got)
 	}
-	err := Undo(dest)
+	err := Undo(dest, "", "")
 	if err == nil || err.Error() != "there's no previous build to go back to" {
 		t.Fatalf("second Undo = %v", err)
 	}
@@ -148,7 +148,7 @@ func TestInstallFailedCopyKeepsOld(t *testing.T) {
 	if read(t, dest) != "current" || read(t, dest+".old") != "previous" {
 		t.Fatalf("dest = %q, dest.old = %q", read(t, dest), read(t, dest+".old"))
 	}
-	if err := Undo(dest); err != nil {
+	if err := Undo(dest, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, dest) != "previous" {
@@ -163,7 +163,7 @@ func TestUndoWhenOldIsTheSameFile(t *testing.T) {
 	if err := os.Link(dest, dest+".old"); err != nil {
 		t.Fatal(err)
 	}
-	err := Undo(dest)
+	err := Undo(dest, "", "")
 	if err == nil || err.Error() != "there's no previous build to go back to" {
 		t.Fatalf("Undo = %v", err)
 	}
@@ -172,5 +172,36 @@ func TestUndoWhenOldIsTheSameFile(t *testing.T) {
 	}
 	if read(t, dest) != "current" {
 		t.Fatal("dest changed")
+	}
+}
+
+func TestRunSkipsUndoneTag(t *testing.T) {
+	s := newSetup(t)
+	s.r.release("v0.2.0", 0)
+	if res, err := s.run(false); err != nil || !res.Installed {
+		t.Fatalf("Run = %+v, %v", res, err)
+	}
+	if err := Undo(s.dest, s.statePath, "v0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := output(t, s.dest, "version"); got != "v0.1.0" {
+		t.Fatalf("installed build says %q after Undo", got)
+	}
+
+	s.log.Reset()
+	res, err := s.run(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Installed || res.Note == "" || s.log.Len() != 0 {
+		t.Fatalf("the undone tag was installed again: %+v\n%s", res, s.log)
+	}
+	if got := output(t, s.dest, "version"); got != "v0.1.0" {
+		t.Fatalf("installed build says %q", got)
+	}
+
+	s.r.release("v0.3.0", 0)
+	if res, err := s.run(false); err != nil || res.To != "v0.3.0" || !res.Installed {
+		t.Fatalf("a newer release should install: %+v, %v", res, err)
 	}
 }

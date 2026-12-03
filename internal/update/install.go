@@ -89,12 +89,17 @@ func copyBeside(src, dest string) (string, error) {
 	return tmp, nil
 }
 
-// Undo puts dest.old back in dest's place.
+// Undo puts dest.old back in dest's place, and records undone (the release
+// being taken off) as failed in the state file at statePath. Without that,
+// the next check would see the same newer release and install it again. Run
+// then skips it, as it does a release that didn't build, until there's a
+// newer one or the update is forced. An empty undone or statePath records
+// nothing.
 //
 // A dest.old that is the same file as dest (an Install that failed after
 // the hard link was made) isn't a previous build: renaming it over dest
 // would do nothing, so it's removed instead.
-func Undo(dest string) error {
+func Undo(dest, statePath, undone string) error {
 	none := errors.New("there's no previous build to go back to")
 	old := dest + ".old"
 	oldInfo, err := os.Lstat(old)
@@ -110,5 +115,13 @@ func Undo(dest string) error {
 		}
 		return none
 	}
-	return os.Rename(old, dest)
+	if err := os.Rename(old, dest); err != nil {
+		return err
+	}
+	if undone == "" || statePath == "" {
+		return nil
+	}
+	st := LoadState(statePath)
+	st.Failed, st.FailedErr = undone, "undone by hand"
+	return st.Save(statePath)
 }
