@@ -227,3 +227,77 @@ func TestKeymapRebuildKeepsPluginKeys(t *testing.T) {
 		t.Fatalf("rebuild lost the plugin key: %q %v", a, ok)
 	}
 }
+
+var directAndPrefix = &protocol.PluginsInfo{
+	Commands: []protocol.PluginCommand{
+		{ID: "tally.reset", Title: "Tally: reset this tab", Plugin: "tally", PluginName: "Tally"},
+	},
+	Keys: []protocol.PluginKey{
+		{Key: "ctrl+shift+y", Command: "tally.reset", When: []string{"float"}},
+		{Key: "prefix T", Command: "tally.reset", When: []string{"tab.claude"}},
+	},
+}
+
+func TestEveryKeyOfACommandIsBoundAndGatedByItsOwnWhen(t *testing.T) {
+	h := startTally(t, directAndPrefix)
+	h.focusTab("b") // Claude tab, no float
+	h.press("ctrl+b", "T")
+	if got := commands(h); len(got) != 1 {
+		t.Fatalf("prefix T sent %+v", got)
+	}
+	h.press("ctrl+shift+y") // its when (float) fails: the tab gets it
+	sent := h.srv.take()
+	if len(sent) != 1 || sent[0].Type != protocol.TypeKey {
+		t.Fatalf("direct key without a float sent %+v", sent)
+	}
+	h.focusTab("a") // shell tab: prefix T's when fails, nothing reaches the tab
+	h.press("ctrl+b", "T")
+	for _, m := range h.srv.take() {
+		t.Fatalf("prefix T on a shell tab sent %+v", m)
+	}
+}
+
+func TestSettingReplacesDirectKeyButPrefixKeyStays(t *testing.T) {
+	s := testSettings(t)
+	s.Keys = map[string]string{"tally.reset": "ctrl+alt+k"}
+	tabs := slices.Clone(threeTabs)
+	tabs[1].State = "working"
+	h := startWith(t, Options{Settings: s}, 120, 30, tabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: directAndPrefix})
+	h.srv.take()
+	h.focusTab("b")
+	h.press("ctrl+b", "T")
+	if got := commands(h); len(got) != 1 {
+		t.Fatalf("prefix T sent %+v", got)
+	}
+	if _, ok := h.m.keymap.Direct("ctrl+shift+y"); ok {
+		t.Fatal("the manifest's direct key still acts")
+	}
+	if a, ok := h.m.keymap.Direct("ctrl+alt+k"); !ok || a != "tally.reset" {
+		t.Fatalf("the setting's key = %q", a)
+	}
+	// The setting's key has no entry of its own, so the command's when alone gates it.
+	h.press("ctrl+alt+k")
+	if got := commands(h); len(got) != 1 {
+		t.Fatalf("the setting's key sent %+v", got)
+	}
+}
+
+func TestPaletteShowsTheSecondKeyWhenTheFirstsWhenFails(t *testing.T) {
+	h := startTally(t, directAndPrefix)
+	h.focusTab("b") // the first key (float) fails, the second (tab.claude) holds
+	items := h.m.pluginPaletteItems("")
+	if len(items) != 1 || items[0].right != "ctrl+b T" {
+		t.Fatalf("second key: %+v", items)
+	}
+	h.m.floatShown = true
+	items = h.m.pluginPaletteItems("")
+	if items[0].right != "ctrl+shift+y" {
+		t.Fatalf("first key: %+v", items)
+	}
+	h.m.floatShown = false
+	h.focusTab("a")
+	if items = h.m.pluginPaletteItems(""); items[0].right != "" {
+		t.Fatalf("no key holds: %+v", items)
+	}
+}

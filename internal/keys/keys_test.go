@@ -520,10 +520,69 @@ func TestDuplicatePluginIdsLogged(t *testing.T) {
 		{Key: "ctrl+shift+i", Command: "new-tab", Label: "built-in name"},
 	})
 	out := buf.String()
-	if strings.Count(out, `"x.one"`) != 1 || strings.Count(out, `"new-tab"`) != 1 || strings.Contains(out, "doesn't exist") {
+	if strings.Count(out, `"new-tab"`) != 1 || strings.Contains(out, `"x.one"`) || strings.Contains(out, "doesn't exist") {
 		t.Errorf("log: %q", out)
 	}
 	if a, _ := km.Direct("ctrl+k"); a != "x.one" {
-		t.Errorf("first x.one lost its key: %q", a)
+		t.Errorf("x.one lost its key: %q", a)
+	}
+	if _, ok := km.Direct("ctrl+shift+y"); ok {
+		t.Error("the setting should have replaced x.one's direct keys")
+	}
+}
+
+func TestPluginCommandWithSeveralKeys(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	two := []PluginKey{
+		{Key: "prefix T", Command: "tally.reset", Label: "reset"},
+		{Key: "ctrl+shift+y", Command: "tally.reset", Label: "reset"},
+		{Key: "ctrl+shift+u", Command: "tally.reset", Label: "reset"},
+	}
+	km := Resolve(defaults(t)).WithPlugins(two)
+	if a, _ := km.AfterPrefix("T"); a != "tally.reset" {
+		t.Errorf("prefix T = %q", a)
+	}
+	for _, k := range []string{"ctrl+shift+y", "ctrl+shift+u"} {
+		if a, _ := km.Direct(k); a != "tally.reset" {
+			t.Errorf("%s = %q", k, a)
+		}
+	}
+	if got := km.PluginKeys("tally.reset"); !slices.Equal(got, []string{"ctrl+b T", "ctrl+shift+y", "ctrl+shift+u"}) {
+		t.Errorf("PluginKeys = %v", got)
+	}
+	if got := km.KeyFor("tally.reset"); got != "ctrl+b T" {
+		t.Errorf("KeyFor = %q, want the first in manifest order", got)
+	}
+
+	// A setting replaces the direct keys and leaves the prefix key.
+	s := defaults(t)
+	s.Keys = map[string]string{"tally.reset": "ctrl+alt+k"}
+	km = Resolve(s).WithPlugins(two)
+	if a, _ := km.AfterPrefix("T"); a != "tally.reset" {
+		t.Errorf("prefix T lost: %q", a)
+	}
+	if a, _ := km.Direct("ctrl+alt+k"); a != "tally.reset" {
+		t.Errorf("setting's key = %q", a)
+	}
+	for _, k := range []string{"ctrl+shift+y", "ctrl+shift+u"} {
+		if _, ok := km.Direct(k); ok {
+			t.Errorf("%s still acts", k)
+		}
+	}
+	s.Keys = map[string]string{"tally.reset": ""}
+	km = Resolve(s).WithPlugins(two)
+	if a, _ := km.AfterPrefix("T"); a != "tally.reset" || km.DirectKey("tally.reset") != "" {
+		t.Error("empty setting should drop only the direct keys")
+	}
+
+	// Each entry meets the clash rules by itself.
+	two[1].Key = "ctrl+t" // InOut's
+	km = Resolve(defaults(t)).WithPlugins(two)
+	if a, _ := km.Direct("ctrl+t"); a != NewTab {
+		t.Errorf("ctrl+t = %q", a)
+	}
+	if a, _ := km.Direct("ctrl+shift+u"); a != "tally.reset" {
+		t.Errorf("the entry after a clash was lost: %q", a)
 	}
 }
