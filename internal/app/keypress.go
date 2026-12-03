@@ -231,6 +231,10 @@ func (m *Model) moveTab(at int, later bool) {
 	m.send(protocol.Message{Type: protocol.TypeMove, Tab: m.tabs[at].ID, To: to})
 }
 
+// hasClaude reports whether a Claude is in tab: a Claude tab, or a shell tab
+// one is running in (State is set while it runs and cleared when it ends).
+func hasClaude(tab protocol.TabInfo) bool { return tab.Kind == "claude" || tab.State != "" }
+
 // closeTab closes tab at, asking first when something runs in it.
 func (m *Model) closeTab(at int, back mode) {
 	if at < 0 || at >= len(m.tabs) {
@@ -246,7 +250,7 @@ func (m *Model) closeTab(at int, back mode) {
 		return
 	}
 	body := "Its program stops. This can't be undone."
-	if tab.Kind == "claude" {
+	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
 	}
 	m.ask("Close "+tab.Name+"?", body, "close", "keep it", back, close)
@@ -264,7 +268,7 @@ func (m *Model) reloadTab(at int, back mode) {
 	if tab.OldHolder {
 		body = "Its program is from an older InOut and has to restart."
 	}
-	if tab.Kind == "claude" {
+	if hasClaude(tab) {
 		body += " Claude resumes the same session."
 	}
 	m.ask("Reload tab "+n+"?", body, "reload", "keep it", back, func() tea.Cmd {
