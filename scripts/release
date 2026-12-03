@@ -26,6 +26,11 @@ git fetch --quiet --tags origin || die "Could not fetch origin."
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
 	die "main is not the same as origin/main - push or pull first."
 
+tagged=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1 || true)
+if [ -n "$tagged" ]; then
+	die "main is already tagged $tagged - finish it with: git push origin main $tagged && git push github main $tagged"
+fi
+
 if [ "${SKIP_TESTS:-}" != 1 ]; then
 	go test -race ./...
 	scripts/test-linux.sh
@@ -67,7 +72,14 @@ esac
 git tag -a "$tag" -m "InOut $tag"
 for remote in origin github; do
 	if ! git push "$remote" main "$tag"; then
-		echo "Push to $remote failed. The tag $tag is still made here. Retry with: git push $remote main $tag" >&2
+		echo "Push to $remote failed. The tag $tag is still made here." >&2
+		[ "$remote" = origin ] && echo "github wasn't pushed either." >&2
+		echo "Retry with:" >&2
+		retry=0
+		for r in origin github; do
+			[ "$r" = "$remote" ] && retry=1
+			[ "$retry" = 1 ] && echo "  git push $r main $tag" >&2
+		done
 		exit 1
 	fi
 done
