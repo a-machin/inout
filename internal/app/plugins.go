@@ -47,16 +47,29 @@ func (m *Model) pluginCommand(id string) (protocol.PluginCommand, bool) {
 	return m.plugins.Commands[i], true
 }
 
-// pluginKeyHolds reports whether command id may run from its key here: its
-// own contexts and its key's both hold.
-func (m *Model) pluginKeyHolds(id string) bool {
+// pluginKeyHolds reports whether command id may run from the key just
+// pressed: its own contexts and that key's entry's hold. pressed is the key
+// as typed, afterPrefix says it came after the prefix. Other keys of the
+// command don't count. A key the settings moved has no entry, so only the
+// command's contexts apply.
+func (m *Model) pluginKeyHolds(id, pressed string, afterPrefix bool) bool {
 	c, ok := m.pluginCommand(id)
 	if !ok || !m.holds(c.When) {
 		return false
 	}
+	entry := pressed
+	if afterPrefix {
+		entry = "prefix " + pressed
+	}
+	return m.keyEntryHolds(id, entry)
+}
+
+// keyEntryHolds reports whether the contexts of command id's key entry
+// named entry (as the manifest writes it) hold; true when there is none.
+func (m *Model) keyEntryHolds(id, entry string) bool {
 	for _, k := range m.plugins.Keys {
-		if k.Command == id && !m.holds(k.When) {
-			return false
+		if k.Command == id && k.Key == entry {
+			return m.holds(k.When)
 		}
 	}
 	return true
@@ -121,10 +134,22 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 			continue
 		}
 		right := m.keymap.KeyFor(keys.Action(c.ID))
+		if right != "" && !m.keyEntryHolds(c.ID, m.manifestKey(right)) {
+			right = "" // the key's own contexts don't hold here
+		}
 		if c.Stopped {
 			right = "stopped"
 		}
 		out = append(out, palItem{section: sectionActions, tab: -1, action: keys.Action(c.ID), label: c.Title, right: right, score: s})
 	}
 	return out
+}
+
+// manifestKey turns a key as the palette shows it ("ctrl+b T") back into the
+// manifest's form ("prefix T").
+func (m *Model) manifestKey(shown string) string {
+	if rest, ok := strings.CutPrefix(shown, m.keymap.Prefix()+" "); ok {
+		return "prefix " + rest
+	}
+	return shown
 }
