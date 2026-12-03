@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -333,5 +334,38 @@ func TestNotificationsIgnoreIconsWhenOff(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteList()})
 	if strings.Contains(h.plain(), "🔧") {
 		t.Fatal("an emoji shows with tab icons off")
+	}
+}
+
+func TestNotificationsFooterShowsTheKeysThatWork(t *testing.T) {
+	for vim, want := range map[bool]string{true: "j/k move", false: "↑/↓ move"} {
+		s := testSettings(t)
+		s.Vim = vim
+		h := start(t, s, 120, 30, waitTabs())
+		h.press("ctrl+b", "N")
+		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteList()})
+		_, _, rows := noteBox(t, h)
+		if !strings.Contains(rows[len(rows)-1], want) {
+			t.Errorf("vim %v: footer %q, want %q", vim, rows[len(rows)-1], want)
+		}
+	}
+}
+
+func TestNotificationsLastClosedIsSharedBetweenWindows(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
+	h := startWith(t, o, 120, 30, waitTabs())
+	now := noteAt(3, 12, 0)
+	h.m.now = func() time.Time { return time.UnixMilli(now).UTC() }
+	h.press("ctrl+b", "N")
+	h.press("esc")
+	// A second window starting later counts from that close.
+	h2 := startWith(t, o, 120, 30, waitTabs())
+	if h2.m.notesSeen != now {
+		t.Fatalf("a new window counts from %d, want %d", h2.m.notesSeen, now)
+	}
+	// Closing the list doesn't lose the dock.
+	if st := loadAppState(paths.AppState()); st.NotesSeen != now {
+		t.Fatalf("saved %+v", st)
 	}
 }

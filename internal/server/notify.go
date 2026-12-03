@@ -193,7 +193,7 @@ func (ts *Tabs) needsYou() string {
 }
 
 // recordNews puts what tab id's Claude did in the notification history, as
-// a toast would say it; a Claude that stopped unexpectedly isn't one.
+// a toast would say it, and a Claude that stopped unexpectedly.
 func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji}
 	switch news {
@@ -206,6 +206,13 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	case newsDone:
 		n.Kind, n.Text = protocol.NotifyDone, "Claude has finished"
+		if rec.Claude != nil {
+			if p := claude.OneLine(rec.Claude.LastPrompt); p != "" {
+				n.Text = p
+			}
+		}
+	case newsStopped:
+		n.Kind, n.Text = protocol.NotifyStopped, "its program exited"
 	default:
 		return
 	}

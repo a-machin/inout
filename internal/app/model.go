@@ -213,6 +213,9 @@ func New(srv Server, o Options) *Model {
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
 	}
 	saved := loadAppState(o.AppState)
+	if saved.NotesSeen > 0 {
+		m.notesSeen = saved.NotesSeen
+	}
 	if saved.HelpDocked {
 		m.help, m.dock = newHelpPage(m.set.Vim), dockHelp
 	} else {
