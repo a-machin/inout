@@ -45,6 +45,11 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 A decided on 3 December that the plugin system comes before stage 3, so decisions, notes and Asks are built as plugins once rather than moved out later. It starts with research into how VS Code, Zed, WezTerm and Neovim do plugins.
 
 - *(new)* InOut Term is highly pluggable: plugins can add their own panes, tab-bar rows, palette entries, keys, popups and Claude tools (through `inout mcp`), and react to tab and Claude events, without changing InOut itself. Built-in features that could be plugins (Asks, notes, the message board) are written against the same plugin interface where it's ready. Each plugin is described by a manifest file (its name, version, the InOut versions it works with, what it adds and what it needs access to), and the plugin system follows common practice from editors and terminals that already do this well (VS Code, Zed, WezTerm, Neovim): plugins run in their own process, ask for what they need up front, and a broken plugin can't take InOut down.
+- Added on 4 December, built with the plugin system's toasts and popups:
+  - Toasts sit at the top centre of the screen and don't interrupt: no key to press, they just go after a few seconds.
+  - A notification centre: prefix then `N` drops a list down from the top centre with every toast, flag and "needs you" from any tab, newest first. Scroll through it, press Enter to go to the tab one was about, and see older ones further down.
+  - Every y/n question (reload tab, reload all, quit all) is a popup in the middle of the screen with the screen dimmed behind it, not a line at the bottom.
+  - A Claude in a reloaded tab is told it was reloaded and to carry on, and what InOut is.
 - *(new)* The decisions mod moves into InOut Term as its first plugin, and gets redesigned as part of the move. Until then the palette and tab counts in stage 3 read the mod's files as they are today.
 
 ## Setup, updates and Linux (after plugins)
@@ -58,7 +63,6 @@ A decided on 4 December that this comes straight after plugins and before stage 
 
 ## Stage 3: Finding your way around
 
-- *(new, A asked 4 December)* A notification centre: every toast, flag and "needs you" from any tab kept in a list you can open from a key or the palette, newest first, each one taking you to the tab it was about. Built as a plugin if the plugin interface can carry it.
 - *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Anything the bar marks with a symbol is spelt out there too, for example ↻ before the number: "Running on an older InOut build. Prefix then L to reload it." It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
 - `c` on a highlighted tab shows its whole running command when it's too long for the bar.
 - The palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
