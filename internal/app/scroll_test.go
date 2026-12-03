@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,5 +382,46 @@ func TestGutterNeverBesideTheBarOrStrip(t *testing.T) {
 	}
 	if strip := ansi.Strip(rows[len(rows)-1]); strings.HasPrefix(strings.TrimSpace(strip), "1") {
 		t.Fatalf("a number in the strip: %q", strip)
+	}
+}
+
+// withGen is threeTabs with tab id at gen.
+func withGen(id string, gen int) []protocol.TabInfo {
+	tabs := slices.Clone(threeTabs)
+	for i := range tabs {
+		if tabs[i].ID == id {
+			tabs[i].Gen = gen
+		}
+	}
+	return tabs
+}
+
+func TestGenChangeLeavesCopyMode(t *testing.T) {
+	h := copyHarness(t, testSettings(t), numbered(50), protocol.Cursor{Y: 8})
+	h.copyKeys("k", "k", "k", "k", "k", "k", "k", "k", "k", "k")
+	h.pump()
+	if len(h.m.scroll.styled) == 0 {
+		t.Fatal("copy mode holds no history rows to start with")
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withGen("a", 1)})
+	if h.m.mode != modeTab || h.m.copy != nil {
+		t.Fatalf("mode %v after tab a reconnected", h.m.mode)
+	}
+	if h.m.offLive() {
+		t.Fatal("the view is still off the live screen")
+	}
+	if len(h.m.scroll.styled) != 0 || len(h.m.scroll.plain) != 0 {
+		t.Fatal("tab a's history rows are still held")
+	}
+}
+
+func TestGenChangeOtherTabKeepsScroll(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.fill(numbered(50), protocol.Cursor{Y: 8})
+	h.update(wheel(true, 40, 3))
+	h.pump()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withGen("b", 1)})
+	if !h.m.scrolledBack() || !strings.Contains(h.plain(), "↑ 3 lines back") {
+		t.Fatalf("tab b reconnecting moved tab a's view:\n%s", h.plain())
 	}
 }

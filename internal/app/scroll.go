@@ -8,6 +8,7 @@ package app
 // its number as more output comes, even once the history is full.
 
 import (
+	"slices"
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
@@ -56,6 +57,36 @@ func (m *Model) offLive() bool { return m.copy != nil || m.scroll.on }
 
 // toLive puts the view back on the live screen and lets go of the history rows.
 func (m *Model) toLive() { m.scroll = newScrollback("") }
+
+// gens is each tab's and float's Gen, by id.
+func gens(lists ...[]protocol.TabInfo) map[string]int {
+	out := map[string]int{}
+	for _, list := range lists {
+		for _, t := range list {
+			out[t.ID] = t.Gen
+		}
+	}
+	return out
+}
+
+// reattached lets go of what the window holds by line number for a tab the
+// server attached to a new terminal (its Gen moved on from old's): the
+// history was rebuilt, so the numbers no longer name the same lines. A view
+// of that tab off the live screen, scrolled back or in copy mode, returns
+// to live. Other tabs' views stay where they are.
+func (m *Model) reattached(old map[string]int) {
+	for _, t := range append(slices.Clone(m.tabs), m.floats...) {
+		if gen, ok := old[t.ID]; !ok || gen == t.Gen {
+			continue
+		}
+		if (m.scroll.on && m.scroll.tab == t.ID) || (m.copy != nil && m.termID() == t.ID) {
+			m.leaveCopy()
+		}
+		if m.pendingCopy != nil && m.pendingCopy.tab == t.ID {
+			m.pendingCopy = nil
+		}
+	}
+}
 
 // screenTop is the line number of the first screen row drawn: copy mode's
 // frozen screen, or the live one.

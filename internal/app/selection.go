@@ -161,6 +161,7 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 // copyJob is a copy waiting for history rows from the server.
 type copyJob struct {
 	id     string
+	tab    string
 	region region
 	screen []protocol.PlainLine // the region's rows on the frozen screen
 }
@@ -170,7 +171,7 @@ type copyJob struct {
 func (m *Model) copyRegion(r region) {
 	c := m.copy
 	tab, base := m.scroll.tab, c.base
-	job := &copyJob{region: r}
+	job := &copyJob{tab: tab, region: r}
 	for row := max(r.top, base); row <= r.bottom && row-base < len(c.snapText); row++ {
 		job.screen = append(job.screen, c.snapText[row-base])
 	}

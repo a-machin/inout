@@ -857,3 +857,45 @@ func TestNoSecondFloatWhileOneIsHeldAside(t *testing.T) {
 		t.Fatalf("%d floats listed", n)
 	}
 }
+
+func TestReconnectBumpsGen(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "30"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	if tab.Gen != 0 {
+		t.Fatalf("a new tab's gen is %d", tab.Gen)
+	}
+	pid, _, _ := tab.Term.Info()
+	// Taking the holder over drops the server's connection, so watch reconnects.
+	nc, err := net.Dial("unix", paths.HolderSocket(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case e := <-ts.Events():
+			if e.Kind != EventChanged || e.Tab != id {
+				continue
+			}
+			got := ts.Get(id)
+			if got == nil || got.Gen == 0 {
+				continue // a change from before the reconnect
+			}
+			if got.Gen != 1 {
+				t.Fatalf("gen %d after one reconnect", got.Gen)
+			}
+			if p, _, _ := got.Term.Info(); p != pid {
+				t.Fatalf("pid %d, was %d", p, pid)
+			}
+			return
+		case <-timeout:
+			t.Fatalf("no changed event with gen 1 within 5 s (gen %d)", ts.Get(id).Gen)
+		}
+	}
+}

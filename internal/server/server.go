@@ -390,7 +390,7 @@ func tabsMessage(list []*Tab) protocol.Message {
 		// A shell is running when a command has the pty; any other kind's
 		// program is what runs, so the tab is running while it exists.
 		running := r.Kind != "shell" || tab.Busy
-		infos[i] = protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order, Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf}
+		infos[i] = protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order, Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, Gen: tab.Gen}
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos}
 }

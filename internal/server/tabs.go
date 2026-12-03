@@ -66,6 +66,9 @@ type Tab struct {
 	Busy bool
 	// Colour is the project's colour, "#rrggbb", once the project is known.
 	Colour string
+	// Gen counts the times reconnect attached the tab to a new Term while
+	// the server runs: 0 at first. Not saved; a new server starts again at 0.
+	Gen int
 }
 
 type entry struct {
@@ -714,6 +717,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		e.tab.Record.Kind, e.tab.Record.Argv, e.tab.Record.Cwd = rec.Kind, rec.Argv, rec.Cwd
 		e.tab.Record.ClaudeSession, e.tab.Record.Modes = rec.ClaudeSession, rec.Modes
 		e.tab.Term = tm
+		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 			e.resumedAt = time.Now()
 		}

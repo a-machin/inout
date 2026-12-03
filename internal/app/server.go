@@ -100,6 +100,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 // float that shows has gone, the float hides.
 func (m *Model) applyTabs(list []protocol.TabInfo) {
 	old, shownFloat := m.tabs, m.shownFloat()
+	oldGens := gens(m.tabs, m.floats)
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(a, b protocol.TabInfo) int { return a.Order - b.Order })
 	m.tabs, m.floats = nil, nil
@@ -110,6 +111,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 			m.tabs = append(m.tabs, t)
 		}
 	}
+	m.reattached(oldGens)
 	has := func(tabs []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
 	}
