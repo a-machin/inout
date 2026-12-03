@@ -1092,6 +1092,8 @@ func TestToastAndFlag(t *testing.T) {
 	}
 	_, err := callAs(t, srv, "fake", "toast/show", map[string]any{"tab": "nope", "text": "x"})
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	_, err = callAs(t, srv, "fake", "toast/show", map[string]any{"text": "\x1b[1m\n"})
+	wantCode(t, err, plugin.CodeBadParams, "")
 
 	// tab/flag is inout look: shown to a window on the tab, kept on one
 	// nobody is on.
@@ -1114,6 +1116,17 @@ func TestToastAndFlag(t *testing.T) {
 	})
 	_, err = callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": z, "text": "\x1b[1m\n"})
 	wantCode(t, err, plugin.CodeBadParams, "")
+	// A float's id lights its tab, as inout look does.
+	float, err := ts.NewFloat(y, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": float.Record.ID, "text": "from the float"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := onY.next("the float's note", isType(protocol.TypeNote)); m.Tab != y || m.Text != "from the float" {
+		t.Fatalf("note %+v", m)
+	}
 }
 
 // showPopup has plugin id show a popup on tab and returns its id.
@@ -1174,6 +1187,7 @@ func TestPopupFirstAnswerWins(t *testing.T) {
 	// Going back to x shows nothing: it's answered.
 	later.show(y, 80, 24, y)
 	later.show(x, 80, 24, x)
+	later.none("the answered popup again", 300*time.Millisecond, isPopup(id, true))
 	if _, err := callAs(t, srv, "fake", "popup/show", map[string]any{"tab": y, "title": "t", "choices": []map[string]string{{"key": "", "label": "x"}}}); err == nil {
 		t.Fatal("a choice with no key was taken")
 	}
@@ -1219,7 +1233,7 @@ func TestPopupClosedWhenPluginStops(t *testing.T) {
 func TestPopupReplaced(t *testing.T) {
 	dir := setup(t)
 	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
-	installFake(t, "other", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	otherMsgs := installFake(t, "other", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	waitPlugin(t, srv, "other", plugin.StateRunning)
@@ -1235,17 +1249,37 @@ func TestPopupReplaced(t *testing.T) {
 		t.Fatalf("popup/answered %v", got)
 	}
 
-	// A tab that closes takes its popup with it.
+	// A tab that closes takes its popup with it, answered "".
 	ts.Close(x)
 	eventually(t, 5*time.Second, "the closed tab's popup to go", func() bool {
 		srv.plugMu.Lock()
 		defer srv.plugMu.Unlock()
 		return len(srv.popups) == 0 && len(srv.popupOn) == 0
 	})
+	eventually(t, 5*time.Second, "the second answered", func() bool { return len(heard(otherMsgs, "popup/answered")) == 1 })
+	if got := heard(otherMsgs, "popup/answered")[0]; got["popup"] != second || got["choice"] != "" || got["tab"] != x {
+		t.Fatalf("popup/answered %v", got)
+	}
 }
 
 // listMessage is the tabs message a server of build would send for list.
 func listMessage(list []*Tab, build string) protocol.Message {
 	s := &Server{build: build, host: plugin.NewHost(plugin.Options{})}
 	return s.tabsMessage(list)
+}
+
+// none fails if a message that matches arrives within d.
+func (c *testClient) none(what string, d time.Duration, match func(protocol.Message) bool) {
+	c.t.Helper()
+	timeout := time.After(d)
+	for {
+		select {
+		case m, ok := <-c.msgs:
+			if ok && match(m) {
+				c.t.Fatalf("got %s: %+v", what, m)
+			}
+		case <-timeout:
+			return
+		}
+	}
 }

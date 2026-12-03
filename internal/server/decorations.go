@@ -115,6 +115,10 @@ func (s *Server) registerDecorationMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		text := pluginText(p.Text)
+		if text == "" {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
+		}
 		var on []*client
 		if p.Tab != "" {
 			if _, _, err := s.barTab(p.Tab); err != nil {
@@ -122,7 +126,7 @@ func (s *Server) registerDecorationMethods() {
 			}
 			on = s.windowsOn(p.Tab)
 		}
-		msg := protocol.Message{Type: protocol.TypeToast, Tab: p.Tab, Name: s.pluginName(c.Plugin), Text: pluginText(p.Text)}
+		msg := protocol.Message{Type: protocol.TypeToast, Tab: p.Tab, Name: s.pluginName(c.Plugin), Text: text}
 		for _, w := range s.windows() {
 			if !slices.Contains(on, w) {
 				w.send(msg)
@@ -142,10 +146,12 @@ func (s *Server) registerDecorationMethods() {
 		if line == "" {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
 		}
-		if _, _, err := s.barTab(p.Tab); err != nil {
+		// A float's id is its tab's, as for inout look.
+		id := s.lookTab(p.Tab)
+		if _, _, err := s.barTab(id); err != nil {
 			return nil, err
 		}
-		if _, err := s.look(p.Tab, line); err != nil {
+		if _, err := s.look(id, line); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: err.Error()}
 		}
 		return nil, nil
@@ -285,7 +291,8 @@ func (s *Server) pluginGone(id string) {
 	}
 }
 
-// tabGone drops tab id's decorations and its popup, with no answer.
+// tabGone drops tab id's decorations and its popup, which is answered ""
+// as a replaced one is, so a plugin not told of tabs closing learns it went.
 func (s *Server) tabGone(id string) {
 	s.plugMu.Lock()
 	delete(s.decorations, id)
@@ -296,6 +303,9 @@ func (s *Server) tabGone(id string) {
 	}
 	delete(s.popupOn, id)
 	s.plugMu.Unlock()
+	if pop != nil {
+		s.popupAnswered(pop, "")
+	}
 }
 
 // closePopup tells every window but except to close pop. s.plugMu must be

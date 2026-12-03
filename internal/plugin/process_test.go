@@ -446,3 +446,26 @@ func TestSlowReaderOfAnswersKeepsRunning(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A plugin that floods calls and never reads their answers is stopped as
+// "its queue filled" once an answer has waited RequestWait for room, rather
+// than everything waiting on everything else for good.
+func TestFloodWithoutReadingIsStopped(t *testing.T) {
+	setVar(t, &RequestWait, 500*time.Millisecond)
+	l, _ := fakeLaunch(t, map[string]any{"noRead": true, "afterInit": []map[string]any{{"method": "flood", "count": 3000}}})
+	big := strings.Repeat("x", 1<<10)
+	l.Handlers.Request = func(string, json.RawMessage) (any, error) { return big, nil }
+	p, _, err := Start(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Kill)
+	select {
+	case <-p.Exited():
+	case <-time.After(10 * time.Second):
+		t.Fatal("still running")
+	}
+	if !strings.HasPrefix(p.Reason(), "its queue filled") {
+		t.Errorf("reason %q", p.Reason())
+	}
+}
