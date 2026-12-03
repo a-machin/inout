@@ -13,6 +13,8 @@ type Modes struct {
 	Kitty     []int `json:"kitty"`
 	AltScreen bool  `json:"altScreen"`
 	Mouse     []int `json:"mouse"`
+	// BracketedPaste is DECSET 2004, which Claude Code sets once at start.
+	BracketedPaste bool `json:"bracketedPaste,omitempty"`
 }
 
 // TabRecord is one saved tab. Project is the git root of Cwd (the main

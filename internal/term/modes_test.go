@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/store"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // recorder collects what a Term without a holder sends to its program.
@@ -122,4 +123,36 @@ func TestReplayStartingMidCharacter(t *testing.T) {
 			t.Fatalf("cut at byte %d: cell 4 = %+v, want c after the two-cell emoji", cut, c)
 		}
 	}
+}
+
+// Claude Code turns on bracketed paste once, at start. After a server restart
+// whose replay no longer holds that (the holder's ring has wrapped), the
+// saved mode has to bring it back, or a paste arrives unbracketed and an
+// empty paste (what Claude Code takes as "look on the clipboard for an
+// image") arrives as nothing at all.
+func TestBracketedPasteSurvivesRestart(t *testing.T) {
+	tm, _ := detached(t, 80, 24, store.Modes{})
+	tm.output([]byte("\x1b[?2004h"))
+	saved := tm.Modes()
+	if !saved.BracketedPaste {
+		t.Fatalf("Modes() = %+v, want bracketed paste on", saved)
+	}
+
+	tm2, r := detached(t, 80, 24, saved)
+	tm2.Paste("")
+	tm2.Paste("a\nb")
+	r.waitFor(t, "\x1b[200~\x1b[201~\x1b[200~a\nb\x1b[201~")
+
+	tm2.output([]byte("\x1b[?2004l"))
+	if tm2.Modes().BracketedPaste {
+		t.Fatal("bracketed paste still on after the program turned it off")
+	}
+}
+
+// Ctrl+V reaches a program that pushed no kitty flags (Claude Code pushes
+// none) as the 0x16 byte, which is what Claude Code reads an image on.
+func TestCtrlVIsTheControlByte(t *testing.T) {
+	tm, r := detached(t, 80, 24, store.Modes{})
+	tm.SendKey(uv.Key{Code: 'v', Mod: uv.ModCtrl})
+	r.waitFor(t, "\x16")
 }
