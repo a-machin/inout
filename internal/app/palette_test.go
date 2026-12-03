@@ -176,6 +176,7 @@ func TestPaletteActionDoesWhatItsKeyDoes(t *testing.T) {
 	if h.m.mode != modeConfirm {
 		t.Fatalf("mode %v", h.m.mode)
 	}
+	h.arm()
 	h.press("n")
 	if h.m.mode != modeTab {
 		t.Fatal("back to the tab")

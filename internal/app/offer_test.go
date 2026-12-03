@@ -238,13 +238,12 @@ func TestFoundEscAndOne(t *testing.T) {
 	}
 }
 
-// A close confirmation draws over a dimmed screen, its question in the
-// strip undimmed.
+// A close confirmation draws over a dimmed screen, its box undimmed.
 func TestConfirmDrawsOverADimmedScreen(t *testing.T) {
 	h, _ := noteHarness(t)
 	before := screenOfView(h)
 	h.press("ctrl+b", "x")
-	if !strings.Contains(h.plain(), "Close stage 1 plan? y/n") {
+	if !strings.Contains(h.plain(), "Close stage 1 plan?") {
 		t.Fatalf("no confirmation:\n%s", h.plain())
 	}
 	after := screenOfView(h)
@@ -258,7 +257,7 @@ func TestConfirmDrawsOverADimmedScreen(t *testing.T) {
 		}
 	}
 	x, y := at(t, h, "Close stage 1 plan?")
-	wantCell(t, after, "the question", x, y, theme.Default().Text, nil)
+	wantCell(t, after, "the title", x, y, theme.Default().Accent, nil)
 }
 
 // The key popup never dims what's under it.

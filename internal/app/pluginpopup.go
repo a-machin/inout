@@ -147,20 +147,7 @@ func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int
 	limit := max(tabW-4, 1)
 	wrap := min(popupBodyWidth, limit)
 	_, tabH := m.tabArea()
-	var rows []string
-	// The body gets what the borders, the blank row and the choices leave,
-	// so the title and choices always fit; its last row ends "…" when cut.
-	if room := tabH - 3 - len(choices); body != "" && room > 0 {
-		lines := strings.Split(ansi.Wrap(body, wrap, ""), "\n")
-		if len(lines) > room {
-			lines = lines[:room]
-			lines[room-1] = ansi.Truncate(lines[room-1], wrap-1, "") + "…"
-		}
-		for _, l := range lines {
-			rows = append(rows, text.Render(l))
-		}
-		rows = append(rows, "")
-	}
+	rows := bodyRows(body, text, wrap, tabH-3-len(choices))
 	first := len(rows)
 	labels := make([]string, len(choices))
 	for i, c := range choices {
@@ -182,6 +169,38 @@ func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int
 		rows[first+i] = fitStyled(row, inner, hi)
 	}
 	return m.raisedBox(" "+title+" ", "", rows)
+}
+
+// bodyRows is body wrapped to wrap columns in style text, then a blank row,
+// in no more than room rows; its last row ends "…" when cut. Nothing for an
+// empty body or no room.
+func bodyRows(body string, text lipgloss.Style, wrap, room int) []string {
+	if body == "" || room <= 0 {
+		return nil
+	}
+	lines := strings.Split(ansi.Wrap(body, wrap, ""), "\n")
+	if len(lines) > room {
+		lines = lines[:room]
+		lines[room-1] = ansi.Truncate(lines[room-1], wrap-1, "") + "…"
+	}
+	var rows []string
+	for _, l := range lines {
+		rows = append(rows, text.Render(l))
+	}
+	return append(rows, "")
+}
+
+// confirmBox draws the showing y/n question: the same box as a plugin's
+// popup, with one keys line (`y close   n / esc keep it`) under the body.
+func (m *Model) confirmBox() string {
+	c, t := m.confirm, m.theme
+	base := lipgloss.NewStyle().Background(t.Raised)
+	text, muted, keyStyle := base.Foreground(t.Text), base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true)
+	tabW, tabH := m.tabArea()
+	wrap := min(popupBodyWidth, max(tabW-4, 1))
+	rows := bodyRows(c.body, text, wrap, tabH-4)
+	rows = append(rows, keyStyle.Render("y")+muted.Render(" "+c.yesLabel+"   ")+keyStyle.Render("n / esc")+muted.Render(" "+c.noLabel))
+	return m.raisedBox(" "+c.title+" ", "", rows)
 }
 
 // popupChoiceAt is the choice a click on row y of the window picks, or -1.

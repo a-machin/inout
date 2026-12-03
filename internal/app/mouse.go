@@ -151,7 +151,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup {
+	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeConfirm {
 		return nil
 	}
 	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
@@ -190,6 +190,15 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	case modePluginPopup:
 		if j := m.popupChoiceAt(x, y); j >= 0 {
 			return m.pluginPopupKey(m.pluginPop.choices[j].Key), true
+		}
+		return nil, true
+	case modeConfirm:
+		// A click outside the box says no; one on it does nothing.
+		box := m.confirmBox()
+		bx, by := m.centred(box)
+		w, h := lipgloss.Width(box), lipgloss.Height(box)
+		if x < bx || x >= bx+w || y < by || y >= by+h {
+			return m.confirmKey("n"), true
 		}
 		return nil, true
 	case modeHelp:

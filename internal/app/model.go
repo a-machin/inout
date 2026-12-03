@@ -173,9 +173,12 @@ type Model struct {
 	inputShow bool     // the next show follows A's own input here (a click)
 }
 
+// confirmation is a y/n question as it shows.
 type confirmation struct {
-	prompt string
-	yes    func() tea.Cmd
+	title, body       string
+	yesLabel, noLabel string
+	yes               func() tea.Cmd
+	shown             time.Time // when it showed, for the dead time on its keys
 }
 
 // Messages the model sends itself.

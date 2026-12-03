@@ -152,7 +152,7 @@ func (m *Model) closeFloat() {
 	if at := m.focusedIndex(); at >= 0 {
 		label += " " + strconv.Itoa(at+1) + " " + m.tabs[at].Name
 	}
-	m.ask("Close "+label+"? y/n", modeTab, close)
+	m.ask("Close "+label+"?", "Its program stops.", "close", "keep it", modeTab, close)
 }
 
 // hideFloat hides the float and lets go of anything typed for it. Callers
