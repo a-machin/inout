@@ -23,6 +23,7 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 - *(new)* A floating terminal per tab on `Ctrl+\` for quick commands. It opens in the tab's folder, has its own row of tabs to switch between the other tabs' floating terminals, and follows you when you change tab.
 - *(new)* Rail mode (the tab bar shrinks to a column of state symbols) and zoom (only the terminal shows).
 - Settings file. The real look, from the canvas.
+- Option/Cmd+arrow and Home/End at a shell prompt move by word and to the start or end of the line, as they did in the floatterm. (Check first what Warp already sends zsh through InOut.)
 
 ## Stage 2: Claude-aware
 
@@ -49,6 +50,10 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 ## Stage 3: Finding your way around
 
 - *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Anything the bar marks with a symbol is spelt out there too, for example ↻ before the number: "Running on an older InOut build. Prefix then L to reload it." It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
+- `c` on a highlighted tab shows its whole running command when it's too long for the bar.
+- The palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
+- Palette filters: `Alt+t` for tabs, `Alt+s` for closed sessions, once closed sessions join it. These come from the plugins that add those rows.
+- Putting a tab under another needs a new key: the floatterm's `Ctrl+Shift+g` is "go to what needs me" in InOut.
 - Parent and child tabs, group headings and folding, the suggested parent from a `.superpowers/` folder. Marks.
 - *(new)* Groups named by Claude (from `new_tab` and `update_tab`) show as headings in the tab bar and fold like any group. Until then a group shows as a label on its tabs.
 - The palette gains closed sessions (with search through transcripts) and decisions, plus decisions counts on tabs.
@@ -59,10 +64,13 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 - Built as plugins (A, 4 December): the notes pane and Claude's record of each session are plugins, not part of InOut itself.
 - The notes pane per tab, Claude's record of each session written by a small Claude after each turn, the Workstreams section, adding to notes from a selection, the notes picker.
 - Asks with their answer cards, follow-ups and closing after a set time.
+- The summary plugin also labels each tab after a turn (done, review, blocked, parked), and has a palette entry to refresh Claude's summary now.
 
 ## Stage 5: Parity
 
 - The overview of every Claude tab, the settings page, and anything from the parity list still missing.
+- Settings the floatterm had that InOut doesn't yet: the tab bar's width, reopening tabs on start, and "symbols" tab icons for fonts that draw emoji badly.
+- An InOut skill for Claude to replace the floatterm skill, covering notes and Asks once they exist.
 - A switches over at the end of this stage. The floatterm stays but gets no new features.
 
 ## After switching over

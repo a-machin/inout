@@ -202,6 +202,7 @@ These exist because the floatterm sits inside nvim, and A decided there's no fli
 - nvim keys that open things in floatterm tabs (lazygit on `<leader>gg`, test runs). In InOut, lazygit and tests just run in a tab.
 - The links between nvim and Claude in `lua/agent` (see Decided).
 - Saved tab sets per folder and the picker over them: there's one set of tabs.
+- `bin/fix-emoji-font`: it only matters on Linux, which InOut doesn't support.
 
 ## Left to the builder
 
