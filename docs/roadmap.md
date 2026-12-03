@@ -61,6 +61,18 @@ A decided on 4 December that this comes straight after plugins and before stage 
 - *(new)* InOut runs on Linux: the macOS-only parts (notifications, clipboard, how the server is started, paths) get a Linux version, and the tests run on both.
 - On Linux, the floatterm's fixes for fonts that draw emoji badly come back: "symbols" tab icons and something like `fix-emoji-font`.
 
+## Projects and the harness (A, 4 December; needs its own design, where it goes is in the decisions pane)
+
+From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU4DX5LgEWbqnP). This is a direction, not a design yet. It changes stage 3's groups and parent and child tabs, and brings the home screen and message board forward.
+
+- *(new)* Projects (workstreams) are something you launch, and everything in InOut is scoped to the one you're in.
+- *(new)* The harness: one Claude you can talk to about any project. It knows what's going on everywhere and takes you to the right place. It has its own MCP tools to start sessions and read their state.
+- *(new)* Each project has a main agent, with the project's other sessions underneath it. Sessions can have sessions under them, as deep as needed. A session is started with a role: the tools, skills and personality for its job.
+- *(new)* Agents talk to each other, like the message board below, because workstreams need it to work. This brings the message board forward from after switching over.
+- *(new)* A home page showing every project and session as a tree, a big overview of everything happening. Click or move with the keyboard into any of them. This brings the home screen forward from after switching over.
+- *(new)* The tab bar is scoped to where you are: it shows the tabs of the project (or branch of the tree) you're in, not every tab.
+- Also from the demo: decisions from every session in one place, like notifications; improving a prompt while you write it; "catch me up" on a session from its summary. Open questions on these are in the decisions pane.
+
 ## Stage 3: Finding your way around
 
 - *(new, A asked 4 December)* A links plugin: prefix then `l` drops a list from the top centre, like the notification list, of every link that has appeared in the tab you're on (web links, pull requests, artifacts, file paths), newest first. Enter opens one. Pinning is quick: `p` on a highlighted link, or clicking the pin beside it, keeps it at the top of the list until you unpin it (A: "important"). This replaces the links in Claude's session summary, which stops collecting them. Plugins don't get a tab's output as it happens, so it reads the tab's scrollback (and Claude's transcript in a Claude tab) when you open it.
