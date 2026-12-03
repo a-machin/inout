@@ -74,6 +74,12 @@ func newHostRig(t *testing.T, methods map[string]Method) *hostRig {
 // the registry, granted what it declares.
 func (r *hostRig) install(id string, perms, activation []string, script map[string]any, version string) {
 	r.t.Helper()
+	r.installWith(id, perms, activation, script, version, "")
+}
+
+// installWith is install with extra TOML appended to the manifest.
+func (r *hostRig) installWith(id string, perms, activation []string, script map[string]any, version, extra string) {
+	r.t.Helper()
 	dir := paths.PluginDir(id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.t.Fatal(err)
@@ -105,7 +111,7 @@ command = [%q]
 [run.env]
 FAKEPLUGIN = '%s'
 FAKEPLUGIN_LOG = %q
-`, id, strings.ToUpper(id[:1])+id[1:], version, quote(activation), quote(perms), fakeBin, body, msgs)
+%s`, id, strings.ToUpper(id[:1])+id[1:], version, quote(activation), quote(perms), fakeBin, body, msgs, extra)
 	if err := os.WriteFile(filepath.Join(dir, ManifestFile), []byte(manifest), 0o644); err != nil {
 		r.t.Fatal(err)
 	}
@@ -286,18 +292,19 @@ func TestPermissionRefused(t *testing.T) {
 			{"method": "tabs/list"},
 			{"method": "panel/show", "params": map[string]any{"panel": "other.pane"}},
 			{"method": "log", "params": map[string]any{"level": "warn", "text": "hello\nthere"}},
+			{"method": "panel/show", "params": map[string]any{}},
 		},
 	}, "0.1.0")
 	r.host.Load(r.reg)
 
 	answers := map[float64]map[string]any{}
-	waitFor(t, "five answers", func() bool {
+	waitFor(t, "six answers", func() bool {
 		for _, m := range r.messages("fake") {
 			if id, ok := m["id"].(float64); ok && m["method"] == nil {
 				answers[id] = m
 			}
 		}
-		return len(answers) == 5
+		return len(answers) == 6
 	})
 	code := func(id float64) (float64, string) {
 		e, _ := answers[id]["error"].(map[string]any)
@@ -313,6 +320,9 @@ func TestPermissionRefused(t *testing.T) {
 	}
 	if res := answers[3]["result"]; !reflect.DeepEqual(res, []any{"t1"}) {
 		t.Errorf("tabs/list answered %v", answers[3])
+	}
+	if c, msg := code(6); c != CodeBadParams || !strings.Contains(msg, "panel") {
+		t.Errorf("panel/show with no panel answered %v %q", c, msg)
 	}
 	if c, msg := code(4); c != CodeNoSuchThing || !strings.Contains(msg, "other.pane") {
 		t.Errorf("someone else's panel answered %v %q", c, msg)
@@ -340,10 +350,6 @@ func TestCrashRestartsThenStops(t *testing.T) {
 		t.Errorf("started %d times, want 3", n)
 	}
 	line := "Fake stopped after 3 crashes: inout plugin doctor fake"
-	time.Sleep(50 * time.Millisecond)
-	if said := r.saidLines(); !slices.Equal(said, []string{line}) {
-		t.Errorf("said %q, want once %q", said, line)
-	}
 	if err := r.host.Send("fake", "command/run", map[string]any{}); err == nil || err.Error() != line {
 		t.Errorf("Send to a stopped plugin: %v", err)
 	}
@@ -359,6 +365,10 @@ func TestCrashRestartsThenStops(t *testing.T) {
 	}
 	if log := r.pluginLog("fake"); !strings.Contains(log, "inout: stopped after 3 crashes") {
 		t.Errorf("plugin log lacks the stop:\n%s", log)
+	}
+	r.host.Stop()
+	if said := r.saidLines(); !slices.Equal(said, []string{line}) {
+		t.Errorf("said %q, want once %q", said, line)
 	}
 }
 
@@ -411,5 +421,103 @@ func TestRequestStartsAndTimesOut(t *testing.T) {
 	var e *Error
 	if !errors.As(err, &e) || e.Code != CodeTimedOut || e.Message != "Fake didn't answer in time" {
 		t.Errorf("slow answer: %v", err)
+	}
+}
+
+func TestReloadWaitsForAStartInFlight(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, []string{"startup"}, map[string]any{"initDelayMs": 300}, "0.1.0")
+	r.host.Load(r.reg)
+	time.Sleep(50 * time.Millisecond) // its first initialize is waiting
+	if st, _ := r.host.State("fake"); st != "starting" {
+		t.Fatalf("state %s, want starting", st)
+	}
+	r.install("fake", nil, []string{"startup"}, map[string]any{"initDelayMs": 300}, "0.2.0")
+	r.host.Reload(r.reg)
+	r.waitState("fake", "running")
+	waitFor(t, "the second start", func() bool { return len(r.methods("fake")) >= 3 })
+	// The old copy answers, is stopped, and only then does the new one start.
+	if got := r.methods("fake"); !slices.Equal(got, []string{"initialize", "shutdown", "initialize"}) {
+		t.Errorf("messages %v, want the old copy gone before the new one starts", got)
+	}
+}
+
+// TestRequestGivingUpForgetsTheCall has the caller give up just as the
+// request is sent, from the start-up queue: whichever way it goes, the call
+// mustn't stay open in the peer.
+func TestRequestGivingUpForgetsTheCall(t *testing.T) {
+	r := newHostRig(t, nil)
+	const n = 8
+	for i := range n {
+		r.install(fmt.Sprintf("fake%d", i), nil, nil, map[string]any{"initDelayMs": 20, "answerDelayMs": 2000}, "0.1.0")
+	}
+	r.host.Load(r.reg)
+	for i := range n {
+		id := fmt.Sprintf("fake%d", i)
+		setVar(t, &requestQueued, func(ctx context.Context) {
+			r.waitState(id, "running")
+			<-ctx.Done()
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_, err := r.host.Request(ctx, id, "mcp/call", nil)
+		cancel()
+		var e *Error
+		if !errors.As(err, &e) || e.Code != CodeTimedOut {
+			t.Errorf("%s: %v", id, err)
+		}
+		r.host.mu.Lock()
+		open := r.host.plugins[id].proc.Peer().Pending()
+		r.host.mu.Unlock()
+		if len(open) != 0 {
+			t.Errorf("%s: calls still open %v", id, open)
+		}
+	}
+}
+
+func TestDropByInOutSaidOnce(t *testing.T) {
+	r := newHostRig(t, nil)
+	res := r.host.o.Reserved
+	var key string
+	for k := range res.AfterPrefix {
+		if key == "" || k < key {
+			key = k
+		}
+	}
+	r.installWith("clash", nil, nil, map[string]any{}, "0.1.0", fmt.Sprintf(`
+[[commands]]
+id = "clash.go"
+title = "Clash: go"
+
+[[keys]]
+key = "prefix %s"
+command = "clash.go"
+`, key))
+	r.host.Load(r.reg)
+	r.host.Reload(r.reg)
+	r.host.Reload(r.reg)
+	want := []string{fmt.Sprintf("Clash's key prefix %s is InOut's own now, so it was dropped", key)}
+	if said := r.saidLines(); !slices.Equal(said, want) {
+		t.Errorf("said %q, want %q", said, want)
+	}
+}
+
+func TestRestartQueuesOnlySubscribedEvents(t *testing.T) {
+	r := newHostRig(t, nil)
+	setVar(t, &Backoff, []time.Duration{300 * time.Millisecond, 300 * time.Millisecond})
+	setVar(t, &QueueLimit, 5)
+	// It crashes on its first claude/stop, then on restart runs normally.
+	r.install("fake", []string{"tabs.read", "claude.events"}, []string{"startup"}, map[string]any{
+		"subscribe": []string{"claude/stop"},
+		"on":        []map[string]any{{"event": "claude/stop", "method": "exit"}},
+	}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("fake", "running")
+	r.host.Event("claude/stop", map[string]any{})
+	waitFor(t, "the crash", func() bool { _, why := r.host.State("fake"); return why != "" })
+	for range 20 {
+		r.host.Event("tab/changed", map[string]any{})
+	}
+	if err := r.host.Send("fake", "command/run", map[string]any{"command": "fake.go"}); err != nil {
+		t.Fatalf("command/run refused while it restarts: %v", err)
 	}
 }

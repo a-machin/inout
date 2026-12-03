@@ -298,6 +298,9 @@ func TestParseRefuses(t *testing.T) {
 		{"activation event", func(s string) string {
 			return strings.Replace(s, `"event:claude/stop"`, `"event:tab/exploded"`, 1)
 		}, []string{"activation", "tab/exploded"}},
+		{"event activation without its permission", func(s string) string {
+			return strings.Replace(s, `"claude.events", `, "", 1)
+		}, []string{"event:claude/stop", "claude.events"}},
 		{"key name", func(s string) string {
 			return strings.Replace(s, `"prefix T"`, `"ctrl+banana"`, 1)
 		}, []string{"key", "ctrl+banana"}},
