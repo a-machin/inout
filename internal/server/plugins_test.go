@@ -218,13 +218,14 @@ func TestPluginHearsClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
-	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir})
+	transcript := filepath.Join(dir, "s1.jsonl")
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir, TranscriptPath: transcript})
 	hookVia(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"})
 	hookVia(t, srv, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
 
 	eventually(t, 5*time.Second, "claude/stop", func() bool { return len(heard(withEvents, "claude/stop")) == 1 })
 	stop := heard(withEvents, "claude/stop")[0]
-	if stop["tab"] != id || stop["session"] != "s1" || stop["cwd"] != realPath(t, dir) {
+	if stop["tab"] != id || stop["session"] != "s1" || stop["cwd"] != realPath(t, dir) || stop["transcriptPath"] != transcript {
 		t.Fatalf("claude/stop %v", stop)
 	}
 	if start := heard(withEvents, "claude/sessionStart"); len(start) != 1 || start[0]["session"] != "s1" {
@@ -250,6 +251,14 @@ func TestPluginHearsClaude(t *testing.T) {
 		t.Fatalf("a plugin without claude.events heard %d hooks", n)
 	}
 
+	// A Claude in a panel isn't told of at all.
+	panel, err := ts.add(store.TabRecord{ID: newID(), Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, PanelOf: "fake/side"}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hookVia(t, srv, panel.Record.ID, panel.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "p1", Cwd: dir})
+	hookVia(t, srv, panel.Record.ID, panel.Term.ProgramPID(), claude.Event{Name: "UserPromptSubmit", SessionID: "p1", Prompt: "go"})
+
 	// A Claude in a float is its tab's, as plugins see only the bar.
 	float, err := ts.NewFloat(id, dir)
 	if err != nil {
@@ -268,6 +277,66 @@ func TestPluginHearsClaude(t *testing.T) {
 	})
 	if p := heard(without, "claude/state"); p[len(p)-1]["tab"] != id {
 		t.Fatalf("the float's claude/state %v", p[len(p)-1])
+	}
+	// Everything the panel's hooks could have sent came before the float's.
+	for _, msgs := range []string{withEvents, without} {
+		for _, m := range fakeMessages(msgs) {
+			if p, _ := m["params"].(map[string]any); p != nil && (p["session"] == "p1" || p["tab"] == panel.Record.ID) {
+				t.Fatalf("a panel's Claude reached a plugin: %v", m)
+			}
+		}
+	}
+}
+
+// A tab with no Claude of its own shows its float's: on its record, and as
+// tab/changed when that Claude's state changes.
+func TestPluginSeesFloatsClaude(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"tab/changed"}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	float, err := ts.NewFloat(id, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fpid := float.Term.ProgramPID()
+	changedTo := func(state string) func() bool {
+		return func() bool {
+			for _, p := range heard(msgs, "tab/changed") {
+				if r, _ := p["tab"].(map[string]any); r["id"] == id && r["state"] == state && r["session"] == "f1" {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	hookVia(t, srv, float.Record.ID, fpid, claude.Event{Name: "SessionStart", SessionID: "f1", Cwd: dir})
+	hookVia(t, srv, float.Record.ID, fpid, claude.Event{Name: "UserPromptSubmit", SessionID: "f1", Prompt: "go"})
+	eventually(t, 5*time.Second, "tab/changed saying working", changedTo("working"))
+	out, err := callMethod(t, srv, "tabs/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []pluginTab
+	if err := json.Unmarshal(out, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != id || list[0].State != "working" || list[0].Session != "f1" || list[0].Since == 0 {
+		t.Fatalf("tabs/list %s", out)
+	}
+	hookVia(t, srv, float.Record.ID, fpid, claude.Event{Name: "Stop", SessionID: "f1"})
+	eventually(t, 5*time.Second, "tab/changed saying done", changedTo("done"))
+	for _, p := range heard(msgs, "tab/changed") {
+		if tabOf(p) == float.Record.ID {
+			t.Fatalf("a float was told of: %v", p)
+		}
 	}
 }
 
