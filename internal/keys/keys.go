@@ -6,6 +6,8 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -418,4 +420,40 @@ func (km Keymap) Popup() []PopupGroup {
 		out = append(out, pg)
 	}
 	return out
+}
+
+var modifiers = map[string]bool{"ctrl": true, "alt": true, "shift": true, "super": true, "meta": true, "hyper": true}
+
+var namedKeys = func() map[string]bool {
+	m := map[string]bool{}
+	for _, n := range []string{"tab", "enter", "esc", "space", "backspace", "delete", "insert", "up", "down", "left", "right", "home", "end", "pgup", "pgdown"} {
+		m[n] = true
+	}
+	for i := 1; i <= 20; i++ {
+		m["f"+strconv.Itoa(i)] = true
+	}
+	return m
+}()
+
+// ValidName reports whether k is a key name the keys setting accepts: any
+// modifiers (ctrl, alt, shift, super, meta, hyper, each once) joined with "+",
+// then one printable character or a named key such as "tab" or "f12".
+func ValidName(k string) bool {
+	seen := map[string]bool{}
+	for {
+		mod, rest, found := strings.Cut(k, "+")
+		if !found || !modifiers[mod] || rest == "" {
+			break
+		}
+		if seen[mod] {
+			return false
+		}
+		seen[mod] = true
+		k = rest
+	}
+	if namedKeys[k] {
+		return true
+	}
+	r, size := utf8.DecodeRuneInString(k)
+	return k != "" && size == len(k) && r != utf8.RuneError && unicode.IsPrint(r) && r != ' '
 }
