@@ -411,14 +411,16 @@ func (h *holder) hangup() {
 	})
 }
 
-// The pty is closed by Run once run has returned, and run marks the holder
-// exited (under h.mu) before it returns. So anything that may still be
-// handling a server's frame as the program exits (a Close, an InfoRequest,
-// a Resize) uses the pty only under h.mu and only while the holder hasn't
-// exited: otherwise it could ask a closed, or reused, file descriptor.
-
 // foreground is the pty's foreground process group, or 0 when there is none
 // or the holder has exited.
+//
+// Run closes the pty once run has returned, and run marks the holder exited
+// (under h.mu) before it returns. A Close, InfoRequest or Resize can still be
+// being handled as the program exits, so anything that takes the pty's Fd()
+// for an ioctl (here and in resize) does so only under h.mu and only while
+// the holder hasn't exited: otherwise it could ask a closed, or reused, file
+// descriptor. Read and Write on the pty need none of this: after a close
+// os.File returns ErrClosed.
 func (h *holder) foreground() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
