@@ -219,7 +219,9 @@ func TestModesNotDoubledWhenPushIsInWrappedReplay(t *testing.T) {
 }
 
 func TestHistoryFillsOnScroll(t *testing.T) {
-	sock := startHolder(t, 40, 10, "seq", "1", "200")
+	// The program stays running: a holder whose program has exited removes
+	// its socket, which a bare seq can do before the test dials it.
+	sock := startHolder(t, 40, 10, "sh", "-c", "seq 1 200; exec sleep 60")
 	tm, _ := attach(t, sock, 40, 10, store.Modes{})
 	waitFor(t, tm, 2*time.Second, "200 lines", screenHas(tm, "200"))
 	if n := tm.HistoryLen(); n < 180 {
@@ -302,8 +304,13 @@ func TestWheelMainScreenNotWanted(t *testing.T) {
 }
 
 func TestExitCode(t *testing.T) {
-	sock := startHolder(t, 80, 24, "sh", "-c", "sleep 0.2; exit 3")
+	// The program exits only once the test has attached: a holder whose
+	// program has exited removes its socket.
+	sock := startHolder(t, 80, 24, "sh", "-c", "while [ ! -e go ]; do sleep 0.02; done; exit 3")
 	tm, _ := attach(t, sock, 80, 24, store.Modes{})
+	if err := os.WriteFile(filepath.Join(filepath.Dir(sock), "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case code := <-tm.Exited():
 		if code != 3 {
@@ -439,7 +446,7 @@ func TestWideAndCombiningCharactersStayAligned(t *testing.T) {
 // Line numbers stay put once the history is full: 1500 lines through a
 // 1000-line history drop the oldest, and View and HistoryPage say so.
 func TestHistoryPageByLineNumber(t *testing.T) {
-	sock := startHolder(t, 40, 10, "seq", "1", "1500")
+	sock := startHolder(t, 40, 10, "sh", "-c", "seq 1 1500; exec sleep 60") // stays running, as above
 	tm, _ := attach(t, sock, 40, 10, store.Modes{})
 	waitFor(t, tm, 5*time.Second, "1500 lines", screenHas(tm, "1500"))
 	v := tm.View()

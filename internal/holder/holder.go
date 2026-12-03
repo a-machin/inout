@@ -51,6 +51,9 @@ type holder struct {
 	exited bool
 	newest uint64 // seq of the newest connection that has attached
 
+	done     chan struct{} // closed once the program has exited and been reaped
+	killOnce sync.Once     // one SIGKILL timer, however many Close frames arrive
+
 	cwds cwdCache
 }
 
@@ -119,7 +122,7 @@ func Run(o Options) error {
 		return err
 	}
 	defer ptmx.Close()
-	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize)}
+	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{})}
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second)}
 
 	drained := make(chan struct{})
@@ -127,6 +130,7 @@ func Run(o Options) error {
 	go h.accept(ln)
 
 	cmd.Wait()
+	close(h.done) // the program is reaped and its pid free for reuse: no SIGKILL from here
 	code := exitCode(cmd.ProcessState)
 	// Let the last output reach the ring, unless something else still holds the pty open.
 	select {
@@ -304,13 +308,33 @@ func (h *holder) serve(c *client) {
 	}
 }
 
-// hangup sends SIGHUP as a terminal hangup would: to the program's session
-// leader and the foreground process group.
+// killAfter is how long a program has to exit after a hangup before the
+// holder kills it.
+const killAfter = 3 * time.Second
+
+// hangup sends SIGHUP as a terminal hangup would: to the program's group, the
+// program itself and the foreground process group. A program still running
+// killAfter later gets SIGKILL, to its group and itself: it ignores SIGHUP,
+// or (as bash 3.2 does when the hangup lands while it is still starting up)
+// noted the signal and went back to waiting for input without acting on it.
+// Once the program has exited the pty has no foreground group and the kernel
+// says 0, which kill would take as the holder's own group: that is skipped.
 func (h *holder) hangup() {
 	syscall.Kill(-h.pid, syscall.SIGHUP)
-	if fg, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP); err == nil && fg != h.pid {
+	syscall.Kill(h.pid, syscall.SIGHUP)
+	if fg, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP); err == nil && fg > 0 && fg != h.pid {
 		syscall.Kill(-fg, syscall.SIGHUP)
 	}
+	h.killOnce.Do(func() {
+		go func() {
+			select {
+			case <-h.done:
+			case <-time.After(killAfter):
+				syscall.Kill(-h.pid, syscall.SIGKILL)
+				syscall.Kill(h.pid, syscall.SIGKILL)
+			}
+		}()
+	})
 }
 
 // info describes the pty's foreground process: its pid, command name and

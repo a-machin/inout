@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -63,7 +64,7 @@ func setup(t *testing.T) string {
 	t.Setenv("INOUT_CONFIG_DIR", dir)
 	t.Cleanup(func() {
 		shutdown()
-		exec.Command("pkill", "-KILL", "-f", dir+"/").Run()
+		testprocs.KillContaining(dir + "/")
 		os.RemoveAll(dir)
 	})
 	return dir
@@ -163,8 +164,8 @@ func TestTwoConnectsShareOneServer(t *testing.T) {
 		}
 		defer r.c.Close()
 	}
-	out, _ := exec.Command("pgrep", "-f", "^"+os.Getenv("INOUT_BIN")+" server$").Output()
-	if n := len(strings.Fields(string(out))); n != 1 {
+	server := os.Getenv("INOUT_BIN") + " server"
+	if n := len(testprocs.Matching(func(c string) bool { return c == server })); n != 1 {
 		t.Errorf("%d servers running, want 1", n)
 	}
 }
@@ -190,12 +191,15 @@ func TestMessagesCloseWhenTheServerGoes(t *testing.T) {
 	}
 }
 
-// sleepPid is the pid of the program running `sleep n`, or 0.
+// sleepPid is the pid of `sleep n` run by one of this test's holders (each
+// names the test's state folder on its command line), or 0.
 func sleepPid(n string) int {
-	out, _ := exec.Command("pgrep", "-f", "^sleep "+n+"$").Output()
-	var pid int
-	fmt.Sscan(string(out), &pid)
-	return pid
+	dir := paths.StateDir() + "/"
+	holders := testprocs.Matching(func(c string) bool { return strings.Contains(c, " hold ") && strings.Contains(c, dir) })
+	if p := testprocs.ChildOf(holders, "sleep "+n); p != nil {
+		return p.PID
+	}
+	return 0
 }
 
 // startServerBy starts `bin server` by hand, as a window of that build would,

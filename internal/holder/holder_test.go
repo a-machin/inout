@@ -6,12 +6,15 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 )
 
 // shortDir returns a temp dir short enough for a Unix socket path on macOS.
@@ -287,6 +290,66 @@ func TestCloseHangsUpProgram(t *testing.T) {
 	case <-r.finished:
 	case <-time.After(10 * time.Second):
 		t.Fatal("program was not hung up")
+	}
+}
+
+// A Close that arrives the moment the holder answers still stops the program.
+func TestCloseRightAfterStart(t *testing.T) {
+	for i := range 100 {
+		r := start(t, "", "sleep", "60")
+		c, err := Dial(r.opts.Socket)
+		if err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		if err := c.Send(Close, nil); err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		select {
+		case <-r.finished:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("run %d: program still running 5 s after Close", i)
+		}
+		c.Close()
+	}
+}
+
+// A program that ignores SIGHUP is killed once it has had its chance to exit.
+func TestCloseIgnoringHangup(t *testing.T) {
+	dir := shortDir(t)
+	r := start(t, dir, "sh", "-c", `trap "" HUP; touch ready; exec sleep 60`)
+	c := dial(t, r.opts.Socket)
+	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(dir, "ready")); return err == nil }, "the trap")
+	if err := c.Send(Close, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("program still running 5 s after Close")
+	}
+}
+
+// A Close that arrives after the program has exited signals nobody: the pty
+// then has no foreground group, which the kernel reports as 0, and a SIGHUP
+// to group 0 would go to the holder's own group.
+func TestHangupAfterExitSignalsNoOneElse(t *testing.T) {
+	hups := make(chan os.Signal, 1)
+	signal.Notify(hups, syscall.SIGHUP)
+	defer signal.Stop(hups)
+	cmd := exec.Command("true")
+	ptmx, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptmx.Close()
+	cmd.Wait()
+	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, done: make(chan struct{})}
+	close(h.done)
+	h.hangup()
+	select {
+	case <-hups:
+		t.Fatal("hangup sent SIGHUP to the holder's own process group")
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

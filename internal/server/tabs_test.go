@@ -55,7 +55,19 @@ func setup(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("INOUT_STATE_DIR", dir)
 	t.Setenv("INOUT_CONFIG_DIR", dir)
+	cleanupHolders(t)
 	return dir
+}
+
+// cleanupHolders makes sure that, when the test ends, no holder it started
+// is left running, nor any holder's program: each holder socket still in the
+// state folder is dialled and its program's group killed, then every process
+// whose command line names the state folder (the holders) is killed. Cleanups
+// run last first, so this runs before the folder is removed.
+func cleanupHolders(t *testing.T) {
+	t.Helper()
+	dir := paths.StateDir()
+	t.Cleanup(func() { killHolders(dir) })
 }
 
 // newTabs makes a Tabs whose programs are hung up when the test ends.
@@ -277,15 +289,11 @@ func TestModesSaved(t *testing.T) {
 // holderPID finds the holder process for tab id.
 func holderPID(t *testing.T, id string) int {
 	t.Helper()
-	out, err := exec.Command("pgrep", "-f", "hold --id "+id+" ").Output()
-	if err != nil {
-		t.Fatalf("pgrep: %v", err)
+	procs := holderProcs(id)
+	if len(procs) == 0 {
+		t.Fatalf("no holder running for tab %s", id)
 	}
-	pid, err := strconv.Atoi(strings.Fields(string(out))[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pid
+	return procs[0].PID
 }
 
 func TestKilledHolderIsRestored(t *testing.T) {

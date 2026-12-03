@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -16,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -52,9 +53,27 @@ func runServer(t *testing.T, dir string) *running {
 	return r
 }
 
-// killHolders kills every holder started with a socket in dir.
+// killHolders kills the program of every holder with a socket in dir, then
+// every holder started with a socket in dir.
 func killHolders(dir string) {
-	exec.Command("pkill", "-KILL", "-f", dir+"/").Run()
+	socks, _ := filepath.Glob(filepath.Join(dir, "holders", "*.sock"))
+	for _, sock := range socks {
+		if c, err := holder.Dial(sock); err == nil {
+			if pid := c.Hello().PID; pid > 0 {
+				syscall.Kill(-pid, syscall.SIGKILL)
+				syscall.Kill(pid, syscall.SIGKILL)
+			}
+			c.Close()
+		}
+	}
+	testprocs.KillContaining(dir + "/")
+}
+
+// holderProcs is the holder process for tab id, as a list that is empty when
+// none is running. Only holders of the build under test count.
+func holderProcs(id string) []testprocs.Proc {
+	prefix := os.Getenv("INOUT_BIN") + " hold --id " + id + " "
+	return testprocs.Matching(func(c string) bool { return strings.HasPrefix(c, prefix) })
 }
 
 // waitRun waits for Run to return.
@@ -508,7 +527,7 @@ func TestSizingFollowsLastUser(t *testing.T) {
 
 // holderRunning reports whether tab id's holder process is running.
 func holderRunning(id string) bool {
-	return exec.Command("pgrep", "-f", "hold --id "+id+" ").Run() == nil
+	return len(holderProcs(id)) > 0
 }
 
 func TestRestartLeavesHoldersShutdownStopsThem(t *testing.T) {

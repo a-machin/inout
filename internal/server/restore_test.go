@@ -161,7 +161,9 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "SD-616 · triage" {
 		t.Fatalf("c3 record %+v", r)
 	}
-	if got := ts.Get("c1").Record.Cwd; got != home {
+	// Once the program's folder is read back from the kernel the record holds
+	// it with symlinks resolved (/private/tmp for /tmp), so compare those.
+	if got := ts.Get("c1").Record.Cwd; realPath(t, got) != realPath(t, home) {
 		t.Fatalf("c1 cwd %q", got)
 	}
 
