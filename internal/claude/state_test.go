@@ -1,0 +1,262 @@
+package claude
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestApply(t *testing.T) {
+	then := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	now := then.Add(time.Minute)
+	long := strings.Repeat("a", 200)
+
+	tests := []struct {
+		name   string
+		in     Session
+		e      Event
+		want   Session
+		effect Effect
+	}{
+		{
+			name: "SessionStart takes the ids and leaves the state",
+			in:   Session{State: Done, Since: then, LastPrompt: "p"},
+			e:    Event{Name: "SessionStart", SessionID: "s1", TranscriptPath: "/t.jsonl", Model: "opus"},
+			want: Session{ID: "s1", Transcript: "/t.jsonl", Model: "opus", State: Done, Since: then, LastPrompt: "p"},
+		},
+		{
+			name: "SessionStart without a model keeps the one known",
+			in:   Session{ID: "s0", Model: "opus"},
+			e:    Event{Name: "SessionStart", SessionID: "s1", TranscriptPath: "/t.jsonl"},
+			want: Session{ID: "s1", Transcript: "/t.jsonl", Model: "opus"},
+		},
+		{
+			name:   "first prompt",
+			in:     Session{},
+			e:      Event{Name: "UserPromptSubmit", Prompt: "fix the bug"},
+			want:   Session{State: Working, Since: now, LastPrompt: "fix the bug"},
+			effect: Effect{FirstPrompt: true},
+		},
+		{
+			name: "prompt while working keeps Since",
+			in:   Session{State: Working, Since: then, LastPrompt: "old"},
+			e:    Event{Name: "UserPromptSubmit", Prompt: "\n\n   next one  \nmore"},
+			want: Session{State: Working, Since: then, LastPrompt: "next one"},
+		},
+		{
+			name: "prompt clears needs you and the look flag",
+			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?", LookFlagged: true, Look: "l", LastPrompt: "old"},
+			e:    Event{Name: "UserPromptSubmit", Prompt: "yes"},
+			want: Session{State: Working, Since: now, LastPrompt: "yes", Look: "l"},
+		},
+		{
+			name: "empty prompt keeps the last one",
+			in:   Session{State: Done, Since: then, LastPrompt: "old"},
+			e:    Event{Name: "UserPromptSubmit"},
+			want: Session{State: Working, Since: now, LastPrompt: "old"},
+		},
+		{
+			name:   "long multi-line prompt",
+			in:     Session{},
+			e:      Event{Name: "UserPromptSubmit", Prompt: long + "\nsecond line"},
+			want:   Session{State: Working, Since: now, LastPrompt: strings.Repeat("a", 79) + "…"},
+			effect: Effect{FirstPrompt: true},
+		},
+		{
+			name:   "permission prompt needs you",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Notification", NotificationType: "permission_prompt", Message: "  Claude needs\nyour permission  "},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "Claude needs your permission"},
+			effect: Effect{Became: NeedsYou},
+		},
+		{
+			name:   "notification with no type needs you",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Notification", Message: "?"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "?"},
+			effect: Effect{Became: NeedsYou},
+		},
+		{
+			name:   "elicitation dialog",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Notification", NotificationType: "elicitation_dialog", Message: "m"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m"},
+			effect: Effect{Became: NeedsYou},
+		},
+		{
+			name:   "elicitation url dialog",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Notification", NotificationType: "elicitation_url_dialog", Message: "m"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m"},
+			effect: Effect{Became: NeedsYou},
+		},
+		{
+			name:   "agent needs input",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Notification", NotificationType: "agent_needs_input", Message: "m"},
+			want:   Session{State: NeedsYou, Since: now, NeedsYou: "m"},
+			effect: Effect{Became: NeedsYou},
+		},
+		{
+			name:   "a second ask while needing you keeps Since and says so again",
+			in:     Session{State: NeedsYou, Since: then, NeedsYou: "first"},
+			e:      Event{Name: "Notification", NotificationType: "permission_prompt", Message: "second"},
+			want:   Session{State: NeedsYou, Since: then, NeedsYou: "second"},
+			effect: Effect{Became: NeedsYou},
+		},
+		{
+			name: "idle prompt changes nothing",
+			in:   Session{State: Done, Since: then},
+			e:    Event{Name: "Notification", NotificationType: "idle_prompt", Message: "waiting"},
+			want: Session{State: Done, Since: then},
+		},
+		{
+			name: "auth success changes nothing",
+			in:   Session{State: Working, Since: then},
+			e:    Event{Name: "Notification", NotificationType: "auth_success", Message: "ok"},
+			want: Session{State: Working, Since: then},
+		},
+		{
+			name: "tool used after an answer",
+			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?"},
+			e:    Event{Name: "PostToolUse", ToolName: "Bash", ToolSummary: "Run the tests"},
+			want: Session{State: Working, Since: now, LastAction: "Bash Run the tests"},
+		},
+		{
+			name: "tool used while working",
+			in:   Session{State: Working, Since: then, LastAction: "Read a.go"},
+			e:    Event{Name: "PostToolUse", ToolName: "Grep"},
+			want: Session{State: Working, Since: then, LastAction: "Grep"},
+		},
+		{
+			name: "tool used when done leaves the state",
+			in:   Session{State: Done, Since: then},
+			e:    Event{Name: "PostToolUse", ToolName: "Edit", ToolSummary: "state.go"},
+			want: Session{State: Done, Since: then, LastAction: "Edit state.go"},
+		},
+		{
+			name:   "stop",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "Stop"},
+			want:   Session{State: Done, Since: now},
+			effect: Effect{Became: Done},
+		},
+		{
+			name:   "stop from needs you clears the ask",
+			in:     Session{State: NeedsYou, Since: then, NeedsYou: "q?"},
+			e:      Event{Name: "Stop"},
+			want:   Session{State: Done, Since: now},
+			effect: Effect{Became: Done},
+		},
+		{
+			// One running and one completed background task: Running is 1.
+			name: "stop with background work still running",
+			in:   Session{State: Working, Since: then},
+			e:    Event{Name: "Stop", Running: 1},
+			want: Session{State: Working, Since: then},
+		},
+		{
+			name: "stop with background work from needs you",
+			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?"},
+			e:    Event{Name: "Stop", Running: 2},
+			want: Session{State: Working, Since: now},
+		},
+		{
+			name:   "session ended from the prompt",
+			in:     Session{State: Done, Since: then},
+			e:      Event{Name: "SessionEnd", Reason: "prompt_input_exit"},
+			want:   Session{State: Done, Since: then},
+			effect: Effect{Ended: true, EndedByUser: true},
+		},
+		{
+			name:   "session cleared",
+			in:     Session{State: Done, Since: then},
+			e:      Event{Name: "SessionEnd", Reason: "clear"},
+			want:   Session{State: Done, Since: then},
+			effect: Effect{Ended: true, EndedByUser: true},
+		},
+		{
+			name:   "logged out",
+			in:     Session{State: Done, Since: then},
+			e:      Event{Name: "SessionEnd", Reason: "logout"},
+			want:   Session{State: Done, Since: then},
+			effect: Effect{Ended: true, EndedByUser: true},
+		},
+		{
+			name:   "session ended from outside",
+			in:     Session{State: Working, Since: then},
+			e:      Event{Name: "SessionEnd", Reason: "other"},
+			want:   Session{State: Working, Since: then},
+			effect: Effect{Ended: true},
+		},
+		{
+			name: "unknown event changes nothing",
+			in:   Session{State: Working, Since: then},
+			e:    Event{Name: "PreCompact"},
+			want: Session{State: Working, Since: then},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, effect := Apply(tt.in, tt.e, now)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("session\ngot  %+v\nwant %+v", got, tt.want)
+			}
+			if effect != tt.effect {
+				t.Errorf("effect got %+v, want %+v", effect, tt.effect)
+			}
+		})
+	}
+}
+
+// The Stop fixture lists running, completed, no-status, Pending and failed tasks.
+func TestApplyStopFixture(t *testing.T) {
+	e := parseFixture(t, "Stop")
+	got, effect := Apply(Session{State: Working}, e, time.Now())
+	if got.State != Working || effect.Became != "" {
+		t.Fatalf("got %+v %+v", got, effect)
+	}
+}
+
+func TestStopRunningFromStatuses(t *testing.T) {
+	tests := []struct {
+		name, tasks string
+		want        State
+	}{
+		{"one running one completed", `[{"status":"running"},{"status":"completed"}]`, Working},
+		{"failed", `[{"status":"failed"}]`, Done},
+		{"none", `[]`, Done},
+		{"missing", ``, Done},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payload := `{"hook_event_name":"Stop"}`
+			if tt.tasks != "" {
+				payload = `{"hook_event_name":"Stop","background_tasks":` + tt.tasks + `}`
+			}
+			e, err := ParseEvent(strings.NewReader(payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := Apply(Session{State: Working}, e, time.Now())
+			if got.State != tt.want {
+				t.Fatalf("got %q, want %q", got.State, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnswered(t *testing.T) {
+	then := time.Now().Add(-time.Minute)
+	got := Answered(Session{State: NeedsYou, Since: then, NeedsYou: "q?", LastPrompt: "p"})
+	if got.State != Working || got.NeedsYou != "" || got.LastPrompt != "p" || !got.Since.After(then) {
+		t.Fatalf("got %+v", got)
+	}
+	for _, s := range []State{"", Working, Done} {
+		in := Session{State: s, Since: then}
+		if got := Answered(in); !reflect.DeepEqual(got, in) {
+			t.Fatalf("%q: got %+v", s, got)
+		}
+	}
+}

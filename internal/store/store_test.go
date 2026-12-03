@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 func TestSaveLoadRoundTrip(t *testing.T) {
@@ -13,7 +16,18 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		ID: "a", Name: "n", Renamed: true, Kind: "claude", Cwd: "/x/y", Project: "/x",
 		Argv: []string{"claude", "-c"}, ClaudeSession: "s1", Order: 2,
 		Modes: Modes{Kitty: []int{1, 5}, AltScreen: true, Mouse: []int{1002, 1006}},
-	}, {ID: "b", Kind: "shell", Order: 3}}
+		Claude: &claude.Session{
+			ID: "s1", Transcript: "/t.jsonl", Model: "opus", PID: 4242, State: claude.NeedsYou,
+			Since: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC), NeedsYou: "May I?",
+			LastPrompt: "fix it", LastAction: "Edit a.go", Context: claude.Context{Used: 38000, Window: 200000},
+			Look: "stuck on a login", LookFlagged: true, Prompts: []int{3, 9},
+		},
+		Emoji: "🐛", Group: "g1", Parent: "p1",
+		OpenedBy: &Opener{Tab: "t0", Session: "s0"},
+		Found: []Found{{ID: "f1", Path: "/x/y/a.go", Line: 12, Picked: "edit",
+			At: time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC)}},
+		NoteID: "20261203-ab12",
+	}, {ID: "b", Kind: "shell", Order: 3, Resume: "s9"}}
 	if err := Save(p, in); err != nil {
 		t.Fatal(err)
 	}

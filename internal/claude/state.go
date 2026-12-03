@@ -1,0 +1,165 @@
+// Package claude works out what the Claude in a tab is doing from Claude
+// Code's hook events. It holds no state of its own: the server keeps a
+// Session per tab and passes each event through Apply.
+//
+// The behaviour follows the floatterm's (lua/floatterm/claude.lua in the nvim
+// config): only real asks light a tab up, a tool running means the ask was
+// answered, and a Stop with background work still running stays working.
+package claude
+
+import (
+	"strings"
+	"time"
+)
+
+// State is what a tab's Claude is doing. Empty means nothing known yet.
+type State string
+
+const (
+	Working  State = "working"
+	NeedsYou State = "needs_you"
+	Done     State = "done"
+)
+
+// PromptLength is the most characters LastPrompt keeps, "…" included.
+const PromptLength = 80
+
+// Context is how much of the model's context window the conversation uses,
+// in tokens.
+type Context struct {
+	Used   int `json:"used,omitempty"`
+	Window int `json:"window,omitempty"`
+}
+
+// Session is a tab's Claude: its conversation, the process it runs as, and
+// what it is doing. NeedsYou is what it asked, on one line, while State is
+// NeedsYou. LastAction is the last tool it used ("Edit state.go").
+type Session struct {
+	ID          string    `json:"id,omitempty"`
+	Transcript  string    `json:"transcript,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	PID         int       `json:"pid,omitempty"`
+	State       State     `json:"state,omitempty"`
+	Since       time.Time `json:"since,omitzero"`
+	NeedsYou    string    `json:"needsYou,omitempty"`
+	LastPrompt  string    `json:"lastPrompt,omitempty"`
+	LastAction  string    `json:"lastAction,omitempty"`
+	Context     Context   `json:"context,omitzero"`
+	Look        string    `json:"look,omitempty"`
+	LookFlagged bool      `json:"lookFlagged,omitempty"`
+	Prompts     []int     `json:"prompts,omitempty"`
+}
+
+// Effect is what an event did that the caller may need to act on. Became is
+// set when the event says Claude needs you or is done, for the caller to
+// tell A. Ended is a SessionEnd; EndedByUser when A ended it (exit, /clear,
+// /logout) rather than it being stopped from outside. FirstPrompt is the
+// first prompt the session has seen.
+type Effect struct {
+	Became      State
+	Ended       bool
+	EndedByUser bool
+	FirstPrompt bool
+}
+
+// asks are the Notification types that mean Claude is waiting on an answer.
+// Others (idle_prompt once it has finished, auth_success) aren't asks.
+var asks = map[string]bool{
+	"permission_prompt":      true,
+	"elicitation_dialog":     true,
+	"elicitation_url_dialog": true,
+	"agent_needs_input":      true,
+}
+
+// endedByUser are the SessionEnd reasons that mean A ended Claude. Any other
+// (or none) means it was stopped from outside and can be resumed.
+var endedByUser = map[string]bool{
+	"prompt_input_exit": true,
+	"clear":             true,
+	"logout":            true,
+}
+
+// Apply works out s after the hook event e arrived at now.
+func Apply(s Session, e Event, now time.Time) (Session, Effect) {
+	var effect Effect
+	switch e.Name {
+	case "SessionStart":
+		s.ID = e.SessionID
+		s.Transcript = e.TranscriptPath
+		if e.Model != "" {
+			s.Model = e.Model
+		}
+	case "UserPromptSubmit":
+		effect.FirstPrompt = s.LastPrompt == ""
+		s = moveTo(s, Working, now)
+		s.LookFlagged = false
+		// A turn Claude starts itself (a background agent reporting back) has
+		// no prompt of A's: the last one stays.
+		if line := firstLine(e.Prompt); line != "" {
+			s.LastPrompt = line
+		}
+	case "Notification":
+		if e.NotificationType != "" && !asks[e.NotificationType] {
+			break
+		}
+		s = moveTo(s, NeedsYou, now)
+		s.NeedsYou = oneLine(e.Message)
+		effect.Became = NeedsYou
+	case "PostToolUse":
+		// A tool only runs once the question was answered.
+		if s.State == NeedsYou {
+			s = moveTo(s, Working, now)
+		}
+		s.LastAction = e.ToolName
+		if e.ToolSummary != "" {
+			s.LastAction += " " + e.ToolSummary
+		}
+	case "Stop":
+		// With background work still running, Claude starts another turn when
+		// it finishes, and the Stop after that one says done.
+		if e.Running > 0 {
+			s = moveTo(s, Working, now)
+		} else {
+			s = moveTo(s, Done, now)
+			effect.Became = Done
+		}
+		s.NeedsYou = ""
+	case "SessionEnd":
+		effect.Ended = true
+		effect.EndedByUser = endedByUser[e.Reason]
+	}
+	return s, effect
+}
+
+// Answered is s after a key was typed in its tab: answering an ask (approving,
+// or Esc) always takes a key, so a Claude that needed A is working again.
+func Answered(s Session) Session {
+	if s.State != NeedsYou {
+		return s
+	}
+	return moveTo(s, Working, time.Now())
+}
+
+// moveTo puts s in state, with Since = now when that is a change. Leaving
+// NeedsYou clears what was asked.
+func moveTo(s Session, state State, now time.Time) Session {
+	if s.State == state {
+		return s
+	}
+	if s.State == NeedsYou {
+		s.NeedsYou = ""
+	}
+	s.State = state
+	s.Since = now
+	return s
+}
+
+// firstLine is prompt's first non-blank line, trimmed and cut to PromptLength.
+func firstLine(prompt string) string {
+	for _, line := range strings.Split(prompt, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return cut(line, PromptLength)
+		}
+	}
+	return ""
+}

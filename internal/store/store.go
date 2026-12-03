@@ -6,6 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // Modes are the terminal modes the server restores before a replay.
@@ -20,19 +23,47 @@ type Modes struct {
 // TabRecord is one saved tab. Project is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
 // "claude" or "command". FloatOf is set on a floating terminal's record to
-// the id of the tab it belongs to; a tab has at most one.
+// the id of the tab it belongs to; a tab has at most one. Claude is the tab's
+// Claude while one runs in it. Resume is set on a shell tab whose Claude
+// stopped without being ended (killed, crashed, the Mac shut down): restore
+// brings it back as that session resumed. OpenedBy is the tab and Claude
+// session that opened this tab, if one did.
 type TabRecord struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Renamed       bool     `json:"renamed"`
-	Kind          string   `json:"kind"`
-	Cwd           string   `json:"cwd"`
-	Project       string   `json:"project"`
-	Argv          []string `json:"argv"`
-	ClaudeSession string   `json:"claudeSession"`
-	Order         int      `json:"order"`
-	Modes         Modes    `json:"modes"`
-	FloatOf       string   `json:"floatOf,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Renamed       bool            `json:"renamed"`
+	Kind          string          `json:"kind"`
+	Cwd           string          `json:"cwd"`
+	Project       string          `json:"project"`
+	Argv          []string        `json:"argv"`
+	ClaudeSession string          `json:"claudeSession"`
+	Order         int             `json:"order"`
+	Modes         Modes           `json:"modes"`
+	FloatOf       string          `json:"floatOf,omitempty"`
+	Claude        *claude.Session `json:"claude,omitempty"`
+	Resume        string          `json:"resume,omitempty"`
+	Emoji         string          `json:"emoji,omitempty"`
+	Group         string          `json:"group,omitempty"`
+	Parent        string          `json:"parent,omitempty"`
+	OpenedBy      *Opener         `json:"openedBy,omitempty"`
+	Found         []Found         `json:"found,omitempty"`
+	NoteID        string          `json:"noteId,omitempty"`
+}
+
+// Opener is the tab, and the Claude session in it, that opened another tab.
+type Opener struct {
+	Tab     string `json:"tab"`
+	Session string `json:"session"`
+}
+
+// Found is a file Claude offered from a tab (`inout offer`), at a line when
+// it gave one. Picked is what A chose for it, empty until they choose.
+type Found struct {
+	ID     string    `json:"id"`
+	Path   string    `json:"path"`
+	Line   int       `json:"line,omitempty"`
+	Picked string    `json:"picked,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // Save writes tabs to path.tmp, flushes it to disk, then renames it over path.
