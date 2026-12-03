@@ -112,10 +112,19 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		fmt.Fprintln(stdout, "Registered the inout MCP server.")
 	case !uninstall && !runsPath(got, inout):
 		// Registered for an inout somewhere else: point it at this one.
+		// claude mcp add refuses a name already there, so the old one goes
+		// first, and comes back if the new one can't be added.
 		if err := remove(); err != nil {
 			return fail(err)
 		}
 		if err := add(); err != nil {
+			if argv := mcpArgv(got); len(argv) > 0 {
+				restore := append([]string{"mcp", "add", "--scope", "user", "inout", "--"}, argv...)
+				if out, rerr := runClaude(restore...); rerr != nil {
+					return fail(fmt.Errorf("%v\nand putting the old inout MCP server back failed too: %v\n%s", err, rerr, out))
+				}
+				return fail(fmt.Errorf("%v\nThe old inout MCP server (%s) is put back.", err, strings.Join(argv, " ")))
+			}
 			return fail(err)
 		}
 		fmt.Fprintln(stdout, "Updated the inout MCP server.")
@@ -149,6 +158,26 @@ func runsPath(out []byte, path string) bool {
 		}
 	}
 	return false
+}
+
+// mcpArgv is the command and arguments `claude mcp get` output shows the
+// server run with, from its Command: and Args: lines, or nil when it shows
+// no command.
+func mcpArgv(out []byte) []string {
+	var command string
+	var args []string
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "Command:"); ok {
+			command = strings.TrimSpace(v)
+		} else if v, ok := strings.CutPrefix(line, "Args:"); ok {
+			args = strings.Fields(v)
+		}
+	}
+	if command == "" {
+		return nil
+	}
+	return append([]string{command}, args...)
 }
 
 // lookPath finds name in the folders of path, as a shell would.
@@ -248,9 +277,10 @@ func writeFileAtomically(path string, data []byte, mode fs.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// isInoutHook says whether a hook command is inout's, wherever inout is.
+// isInoutHook says whether a hook command is inout's, wherever inout is:
+// its program is called exactly inout, so "/opt/not-inout" isn't.
 func isInoutHook(command string) bool {
-	return strings.HasSuffix(command, `inout" hook`)
+	return strings.HasSuffix(command, `/inout" hook`) || command == `"inout" hook`
 }
 
 // addHook makes each event run command once: it adds a group running it,

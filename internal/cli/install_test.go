@@ -78,7 +78,8 @@ type claudeSetup struct {
 
 // newClaudeSetup writes content (none when nil) to a temp settings file
 // and puts a fake claude first, and alone, on PATH: it logs its argv,
-// `mcp add` remembers the server and `mcp get` succeeds once it has.
+// `mcp add` remembers the server and `mcp get` succeeds once it has. An
+// `mcp add` of the path in mcp-add-fails fails.
 func newClaudeSetup(t *testing.T, content *string) *claudeSetup {
 	t.Helper()
 	dir := t.TempDir()
@@ -90,9 +91,10 @@ func newClaudeSetup(t *testing.T, content *string) *claudeSetup {
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> '` + s.log + `'
 added='` + filepath.Join(dir, "mcp-added") + `'
+failadd='` + filepath.Join(dir, "mcp-add-fails") + `'
 case "$1 $2" in
   "mcp get") [ -f "$added" ] && { printf 'inout:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: mcp\n' "$(cat "$added")"; exit 0; }; echo "No MCP server found with name: inout" >&2; exit 1 ;;
-  "mcp add") printf '%s' "$7" > "$added" ;;
+  "mcp add") [ -f "$failadd" ] && [ "$7" = "$(cat "$failadd")" ] && { echo "add broke" >&2; exit 1; }; printf '%s' "$7" > "$added" ;;
   "mcp remove") rm -f "$added" ;;
 esac
 exit 0
@@ -558,5 +560,91 @@ func TestInstallClaudeGivesUpOnAStuckClaude(t *testing.T) {
 	}
 	if code != 1 || !strings.Contains(errOut.String(), "inout install-claude: claude mcp get inout gave no answer in 200ms") {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+}
+
+// Only a command whose program is called exactly inout is inout's hook.
+func TestIsInoutHook(t *testing.T) {
+	for command, want := range map[string]bool{
+		`"/opt/x/inout" hook`:           true,
+		`"inout" hook`:                  true,
+		`"/old place/inout" hook`:       true,
+		`"/opt/not-inout" hook`:         false,
+		`"/x/myinout" hook`:             false,
+		`"myinout" hook`:                false,
+		`"/x/inout-tool" hook`:          false,
+		floattermHook:                   false,
+		`"/opt/x/inout" hook --verbose`: false,
+	} {
+		if got := isInoutHook(command); got != want {
+			t.Errorf("isInoutHook(%q) = %v, want %v", command, got, want)
+		}
+	}
+}
+
+// A hook that only ends like inout's is left alone by install and uninstall.
+func TestInstallClaudeLeavesHooksThatOnlyEndLikeInouts(t *testing.T) {
+	others := strings.Replace(floattermHooks, `"Stop": [`, `"Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/not-inout\" hook",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "\"/x/myinout\" hook",
+            "timeout": 5
+          }
+        ]
+      },`, 1)
+	original := settingsBefore + others + settingsAfter
+	s := newClaudeSetup(t, &original)
+	if _, code := s.run(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var stop []string
+	for _, g := range hooksOf(t, s.read(t))["Stop"] {
+		for _, h := range g.Hooks {
+			stop = append(stop, h.Command)
+		}
+	}
+	want := []string{`"/opt/not-inout" hook`, `"/x/myinout" hook`, floattermHook, `"/opt/x/inout" hook`}
+	if strings.Join(stop, "|") != strings.Join(want, "|") {
+		t.Fatalf("Stop runs %q, want %q", stop, want)
+	}
+	if _, code := s.run(t, "--uninstall"); code != 0 {
+		t.Fatalf("uninstall exit %d", code)
+	}
+	if got := s.read(t); got != original {
+		t.Fatalf("uninstall left\n%s\nwant\n%s", got, original)
+	}
+}
+
+// Moving inout when claude won't add the new path puts the old
+// registration back, so Claude Code still has a working inout server.
+func TestInstallClaudePutsTheOldServerBackWhenAddFails(t *testing.T) {
+	original := settingsBefore + floattermHooks + settingsAfter
+	s := newClaudeSetup(t, &original)
+	if err := os.WriteFile(filepath.Join(s.dir, "mcp-added"), []byte("/old/place/inout"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "mcp-add-fails"), []byte(testInout), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := InstallClaude(nil, &out, &errOut, s.env); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.dir, "mcp-added")); string(b) != "/old/place/inout" {
+		t.Fatalf("the server registered is %q, want the old one back", b)
+	}
+	if e := errOut.String(); !strings.Contains(e, "claude mcp add failed") || !strings.Contains(e, "put back") {
+		t.Errorf("stderr %q", e)
+	}
+	calls := strings.Join(s.calls(), "|")
+	if !strings.HasSuffix(calls, "|mcp add --scope user inout -- /old/place/inout mcp") {
+		t.Errorf("claude ran with %q", calls)
 	}
 }
