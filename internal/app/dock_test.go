@@ -35,7 +35,9 @@ func (h *harness) serverDocks(focus bool) {
 }
 
 func TestDockPanel(t *testing.T) {
-	h := startPlugins(t, Options{}, 120, 30)
+	// The panel's tab doesn't exist until the server makes it for the dock.
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyInfo})
 	h.srv.take()
 	h.m.togglePanel("tally")
 	sent := h.srv.take()
@@ -51,13 +53,17 @@ func TestDockPanel(t *testing.T) {
 	if p.Name != "tally" || !p.Open || !p.Focus {
 		t.Fatalf("docking sent %+v", p)
 	}
+	h.srv.take()
 	h.serverDocks(true)
-	if again := h.srv.take(); len(again) > 1 {
-		for _, m := range again {
-			if m.Type == protocol.TypeShow {
-				show = m
-			}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(threeTabs[:3:3], tallyTab)})
+	show = protocol.Message{}
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeShow {
+			show = m
 		}
+	}
+	if len(show.Shown) != 2 {
+		t.Fatalf("the show after the server named the tab should hold the tab and the panel: %+v", show)
 	}
 	got := map[string]protocol.ShownTab{}
 	for _, st := range show.Shown {
@@ -255,6 +261,9 @@ func TestDockedPanelRemembered(t *testing.T) {
 	for _, m := range srv2.take() {
 		if m.Type == protocol.TypePanel && m.Name == "tally" && m.Open {
 			told = true
+			if m.Focus {
+				t.Fatalf("the panel was unfocused: %+v", m)
+			}
 		}
 	}
 	if !told {
@@ -314,4 +323,65 @@ func TestPanelTabsStayOutOfTheTabList(t *testing.T) {
 func (m *Model) tabAreaShownCols() int {
 	w, _ := m.tabArea()
 	return w
+}
+
+func TestPluginShowsPanelAfterUndock(t *testing.T) {
+	h := startPlugins(t, Options{}, 120, 30)
+	h.m.togglePanel("tally")
+	h.serverDocks(true)
+	h.m.togglePanel("tally")
+	h.srv.take()
+	// A plugin's panel/show: the server asks for it with the tab it already has.
+	h.serverDocks(true)
+	if h.m.dock != "tally" || !h.m.panelFocused {
+		t.Fatalf("dock %q focused %v: the plugin's request was refused", h.m.dock, h.m.panelFocused)
+	}
+	if p := h.srv.last(t, protocol.TypePanel); !p.Open || !p.Focus {
+		t.Fatalf("the window reported %+v", p)
+	}
+}
+
+func TestLateReplyAfterUndockStaysClosed(t *testing.T) {
+	h := startPlugins(t, Options{}, 120, 30)
+	h.m.togglePanel("tally")
+	h.m.togglePanel("tally") // closed before the server's reply came
+	h.srv.take()
+	h.serverDocks(true)
+	if h.m.dock != "" {
+		t.Fatalf("a late reply re-docked the panel: %q", h.m.dock)
+	}
+	if p := h.srv.last(t, protocol.TypePanel); p.Open {
+		t.Fatalf("the window reported %+v", p)
+	}
+}
+
+func TestServerDockInNarrowWindowIsUnfocused(t *testing.T) {
+	h := startPlugins(t, Options{}, 70, 30)
+	h.srv.take()
+	h.serverDocks(true)
+	if p := h.srv.last(t, protocol.TypePanel); !p.Open || p.Focus {
+		t.Fatalf("reported %+v: the keys stay with the tab", p)
+	}
+	h.press("j")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" {
+		t.Fatalf("j went to %q", k.Tab)
+	}
+}
+
+func TestSwitchingTabsHandsTheKeysBack(t *testing.T) {
+	h := startPlugins(t, Options{}, 120, 30)
+	h.m.togglePanel("tally")
+	h.serverDocks(true)
+	h.srv.take()
+	h.press("ctrl+b", "n")
+	if h.m.panelFocused {
+		t.Fatal("the keys stayed with the panel after switching tab")
+	}
+	if p := h.srv.last(t, protocol.TypePanel); !p.Open || p.Focus {
+		t.Fatalf("reported %+v", p)
+	}
+	h.press("j")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "b" {
+		t.Fatalf("j went to %q, want the new tab", k.Tab)
+	}
 }
