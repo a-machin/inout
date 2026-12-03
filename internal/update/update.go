@@ -41,7 +41,7 @@ func Eligible(goos, ver, source, stateDir, exe, home string) (bool, string) {
 	if source == "" {
 		return false, fmt.Sprintf("this build doesn't say where it was built from, so it isn't one from InOut's own clone at %s", clone)
 	}
-	if source != clone {
+	if resolve(source) != resolve(clone) {
 		return false, fmt.Sprintf("this build comes from %s, not InOut's own clone at %s", source, clone)
 	}
 	if _, err := os.Stat(filepath.Join(clone, ".git")); err != nil {
@@ -52,6 +52,16 @@ func Eligible(goos, ver, source, stateDir, exe, home string) (bool, string) {
 		return false, fmt.Sprintf("it's running from %s, not %s", exe, want)
 	}
 	return true, ""
+}
+
+// resolve follows links in p, so a build that recorded its clone's path with
+// a link in it (say /home pointing at /var/home) still matches. A path that
+// can't be resolved is compared as its cleaned self.
+func resolve(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }
 
 // sameExe says whether exe, followed through any links, is the file at want.

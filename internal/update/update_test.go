@@ -172,6 +172,40 @@ func TestEligible(t *testing.T) {
 	}
 }
 
+func TestEligibleStateDirThroughLink(t *testing.T) {
+	gitEnv(t)
+	real := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(real, "state", "source", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	exe := filepath.Join(home, ".local", "bin", "inout")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The build recorded the resolved path, the state folder is given through the link.
+	ok, why := Eligible("darwin", "v0.1.0", filepath.Join(resolved, "state", "source"), filepath.Join(link, "state"), exe, home)
+	if !ok {
+		t.Fatalf("Eligible = false, %q", why)
+	}
+	// And the other way round.
+	ok, why = Eligible("darwin", "v0.1.0", filepath.Join(link, "state", "source"), filepath.Join(resolved, "state"), exe, home)
+	if !ok {
+		t.Fatalf("Eligible = false, %q", why)
+	}
+}
+
 func TestEligibleNoGitFolder(t *testing.T) {
 	state := t.TempDir()
 	source := filepath.Join(state, "source")
