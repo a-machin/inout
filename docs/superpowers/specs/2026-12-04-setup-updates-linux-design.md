@@ -195,3 +195,34 @@ Two plans (Claude's call): one now, in full detail, for the "Now" column; a seco
 - How the server tells it's been idle a minute (it already sees every key and click).
 - The wording of setup's and update's lines, within the examples above.
 - Whether D-Bus calls use `godbus/dbus/v5` directly or a thin wrapper.
+
+## Part 1 status
+
+Part 1 is built on the `linux` branch in `~/inout-linux` (from 527c387 to d79b13e plus this section) and isn't merged. Part 2 starts by rebasing it on `main` once the plugin system has merged. `go.mod` and `go.sum` will need a small merge for godbus.
+
+What's on the branch:
+
+| Piece | Where | State |
+| --- | --- | --- |
+| Running the tests in a Linux container | `scripts/test-linux.sh` | Built. Uses the Mac's own arch by default, because emulated amd64 times out in 5 more tests |
+| Holder race (a tab's pty used after it was closed) | `internal/holder/holder.go` | Fixed, with a test |
+| Process name from argv[0] on Linux | `internal/proc/proc_other.go` | Built |
+| Notifications, Reduce motion, systemd scope and sandbox check | `internal/desktop` | Built as functions. Nothing calls notifications or the scope yet |
+| Clipboard on Linux (wl-copy, xclip, xsel) | `internal/clipboard`, `app/selection.go` | Built and used by copy mode |
+| Reduce motion on Linux | `app/motion.go` | Built and used |
+| Build, setup and release scripts | `scripts/build`, `scripts/setup`, `scripts/release` | Built. `release` has only been run against throwaway local remotes |
+| Updater steps (fetch, pick the newest tag, build, check, install, undo) | `internal/update` | Built as functions. Updates on Linux stay off (`LinuxSafe=false`) until the tab-loss fix below |
+| `inout setup`'s steps 1 to 6 | `internal/cli/setup.go`, `emojifont.go`, `install.go` | Built as functions. The command itself is part 2 |
+
+Tests on d79b13e: everything passes on the Mac. On Linux, two tests fail, both expected:
+- `TestSwapRightAfterANewTabKeepsIt`. This is the "a new build loses tabs on Linux" bug: a tab that is still starting when a restart arrives gets hung up. The fix is in `internal/server`, which the plugin build owns, so it's written up as steps in the research doc under "Fix (part 2)".
+- `TestCtrlZLeavesJobInInnerShellStopped`. Bash 5.2's bracketed paste stops the test's pasted command from running. Test fix in part 2.
+
+`TestKeyAnswersNeedsYou` sometimes fails on Linux too (git answers before the client says hello). That's a timing problem in the test, also written up for part 2.
+
+What part 2 needs to know:
+- Turn `update.LinuxSafe` on only after the tab-loss fix is in and `TestSwapRightAfterANewTabKeepsIt` passes with `-count=10`.
+- `findClaude` is called `findClaudeBinary`, because `hook.go` already has a `findClaude` (the one that finds Claude's process).
+- When the `inout setup` command is wired up, it must pass a real `lookPath` (step 6 calls `clipboard.Way` with it and would crash on nil), an `fcCache` that runs `fc-cache`, and the `tabIcons` setting (setup currently assumes emoji).
+- `Eligible` gives no sentence when updates are on, so setup prints "Updates: on, from <state dir>/source" without the git remote. The spec's example adds "(origin ...)".
+- Small issues the task reviews found and left for later are in the plan's ledger. The final review of the branch decides which of them get fixed.
