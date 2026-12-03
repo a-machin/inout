@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/version"
 )
 
 // ringSize is how much recent output a holder keeps for replay.
@@ -40,18 +41,29 @@ type Options struct {
 	Socket       string // where this holder listens
 	ServerSocket string // the server's socket, given to the program as INOUT_SOCKET
 	ExitFile     string
+	// Carried is the state file a holder that swapped itself for a newer
+	// build left (see reexec.go): when set, the holder carries on with
+	// that holder's program, pty and socket instead of starting anything.
+	Carried string
 }
 
 type holder struct {
 	ptmx  *os.File
 	pid   int
 	hello HelloInfo // sent on attach, with Wrapped filled in then
+	ln    *net.UnixListener
 
-	mu     sync.Mutex
-	ring   *Ring
-	client *client
-	exited bool
-	newest uint64 // seq of the newest connection that has attached
+	// readMu is held while the pump reads the pty and stores what it read,
+	// so a swap to a newer build (which holds it) never loses output read
+	// but not yet in the ring.
+	readMu sync.Mutex
+
+	mu      sync.Mutex
+	ring    *Ring
+	client  *client
+	exited  bool
+	closing bool   // a hangup was sent: the program is on its way out
+	newest  uint64 // seq of the newest connection that has attached
 
 	done     chan struct{} // closed once the program has exited and been reaped
 	killOnce sync.Once     // one SIGKILL timer, however many Close frames arrive
@@ -96,6 +108,9 @@ func programEnv(base []string, id, serverSocket string) []string {
 // Run starts the program in a pty, serves it on o.Socket and returns once the
 // program has exited and its exit code is in o.ExitFile.
 func Run(o Options) error {
+	if o.Carried != "" {
+		return resume(o)
+	}
 	if len(o.Argv) == 0 {
 		return errors.New("no program to run")
 	}
@@ -124,16 +139,25 @@ func Run(o Options) error {
 		return err
 	}
 	defer ptmx.Close()
-	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{})}
-	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second)}
+	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
+		ln: ln.(*net.UnixListener)}
+	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version}
+	return h.run(o, func() int {
+		cmd.Wait()
+		return exitCode(cmd.ProcessState)
+	})
+}
 
+// run serves the program until wait (which reaps it) returns, then writes
+// the exit file and tells the connected server. The caller closes the pty
+// and the listener and removes the socket once it returns.
+func (h *holder) run(o Options, wait func() int) error {
 	drained := make(chan struct{})
 	go h.pump(drained)
-	go h.accept(ln)
+	go h.accept(h.ln)
 
-	cmd.Wait()
+	code := wait()
 	close(h.done) // the program is reaped and its pid free for reuse: no SIGKILL from here
-	code := exitCode(cmd.ProcessState)
 	// Let the last output reach the ring, unless something else still holds the pty open.
 	select {
 	case <-drained:
@@ -181,22 +205,46 @@ func writeExitFile(path string, data []byte) error {
 
 // pump drains the pty whether or not a server is connected, so the program
 // never blocks on a full pty. A server that reads slowly slows the program,
-// and one that stops reading for sendTimeout is dropped.
+// and one that stops reading for sendTimeout is dropped. It waits for the
+// pty to have something before taking readMu, so a swap is never held up by
+// a quiet program, and what it reads is in the ring before readMu goes.
 func (h *holder) pump(done chan<- struct{}) {
 	defer close(done)
+	fd := int(h.ptmx.Fd())
 	buf := make([]byte, 32<<10)
 	for {
+		waitReadable(fd)
+		h.readMu.Lock()
 		n, err := h.ptmx.Read(buf)
+		var c *client
 		if n > 0 {
 			h.mu.Lock()
 			h.ring.Write(buf[:n])
-			c := h.client
+			c = h.client
 			h.mu.Unlock()
-			if c != nil && c.send(Output, buf[:n]) != nil {
-				h.drop(c)
-			}
+		}
+		h.readMu.Unlock()
+		if c != nil && c.send(Output, buf[:n]) != nil {
+			h.drop(c)
 		}
 		if err != nil {
+			return
+		}
+	}
+}
+
+// waitReadable blocks until fd has something to read (or has hung up).
+// Should select fail it returns at once, and the read that follows blocks
+// as it always did.
+func waitReadable(fd int) {
+	if fd < 0 || fd >= 1024 { // past what select's set holds
+		return
+	}
+	var set unix.FdSet
+	for {
+		set.Zero()
+		set.Set(fd)
+		if _, err := unix.Select(fd+1, &set, nil, nil, nil); err != unix.EINTR {
 			return
 		}
 	}
@@ -306,6 +354,17 @@ func (h *holder) serve(c *client) {
 			}()
 		case Close:
 			h.hangup()
+		case Reexec:
+			// Only returns if the swap didn't happen: then this holder
+			// carries on and says why.
+			err := h.reexec()
+			log.Printf("holder: not swapped for the installed build: %v", err)
+			b, _ := json.Marshal(struct {
+				Error string `json:"error"`
+			}{err.Error()})
+			if c.send(ReexecFailed, b) != nil {
+				return
+			}
 		}
 	}
 }
@@ -329,6 +388,9 @@ func (h *holder) hangup() {
 		return
 	default:
 	}
+	h.mu.Lock()
+	h.closing = true
+	h.mu.Unlock()
 	syscall.Kill(-h.pid, syscall.SIGHUP)
 	syscall.Kill(h.pid, syscall.SIGHUP)
 	if fg, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP); err == nil && fg > 0 && fg != h.pid {

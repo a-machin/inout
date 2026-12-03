@@ -4,7 +4,7 @@ InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, 
 
 ## Install
 
-`make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...`) and `make lint` (`go vet ./...`) do what they say.
+`make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with `↻` before their number. Reloading a tab (the prefix then `L`, or "Reload all tabs" in the palette) swaps its holder for the new build and the program keeps running. A tab whose holder is too old to swap has its program started again instead, in the same folder (a Claude tab resumes its session); the question before it says so. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...`) and `make lint` (`go vet ./...`) do what they say.
 
 Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
 
@@ -35,6 +35,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `<` / `>` | Move tab up / down |
 | `x` | Close tab |
 | `r` | Rename tab |
+| `L` | Reload tab (asks first) |
 | `[` | Copy mode |
 | `b` | Tab bar |
 | `:` or `/` | Command palette |

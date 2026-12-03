@@ -513,7 +513,7 @@ func TestStopReadsContextFromTranscript(t *testing.T) {
 	})
 	// The tab shows it to the windows.
 	var got protocol.TabInfo
-	for _, i := range tabsMessage(ts.List()).Tabs {
+	for _, i := range tabsMessage(ts.List(), "").Tabs {
 		if i.ID == id {
 			got = i
 		}
@@ -1200,7 +1200,7 @@ func TestPromptLinesAreRecorded(t *testing.T) {
 	if got := prompts(ts, id); len(got) != 2 {
 		t.Fatalf("after Stop %v", got)
 	}
-	for _, info := range tabsMessage(ts.List()).Tabs {
+	for _, info := range tabsMessage(ts.List(), "").Tabs {
 		if info.ID == id && !reflect.DeepEqual(info.Prompts, []int{100, 400}) {
 			t.Fatalf("sent as %v", info.Prompts)
 		}

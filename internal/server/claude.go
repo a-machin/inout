@@ -686,7 +686,7 @@ func (c *client) pick(m protocol.Message) {
 		return
 	}
 	// The window learns of the tab before it is moved to it.
-	c.sendTabs(tabsMessage(c.srv.tabs.List()))
+	c.sendTabs(tabsMessage(c.srv.tabs.List(), c.srv.build))
 	c.goTo(tab.Record.ID)
 }
 

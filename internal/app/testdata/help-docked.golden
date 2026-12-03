@@ -14,6 +14,7 @@
 │                          ││                                                  ││   ctrl+shift+j  ctrl+b >             │
 │                          ││                                                  ││ Close tab                   ctrl+b x │
 │                          ││                                                  ││ Rename tab                  ctrl+b r │
+│                          ││                                                  ││ Reload tab                  ctrl+b L │
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ CLAUDE                               │
 │                          ││                                                  ││ New Claude tab              ctrl+b c │
@@ -25,6 +26,5 @@
 │                          ││                                                  ││ Tab bar       ctrl+shift+b  ctrl+b b │
 │                          ││                                                  ││ Command palette                      │
 │                          ││                                                  ││   ctrl+alt+p  ctrl+b : /             │
-│                          ││                                                  ││ Floating terminal   ctrl+\  ctrl+b \ │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…

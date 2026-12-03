@@ -23,15 +23,19 @@ const (
 	MoveTabLater   Action = "move-tab-later"
 	CloseTab       Action = "close-tab"
 	RenameTab      Action = "rename-tab"
-	CopyMode       Action = "copy-mode"
-	TabBar         Action = "tab-bar"
-	Palette        Action = "palette"
-	Rail           Action = "rail"
-	Zoom           Action = "zoom"
-	Float          Action = "float"
-	Detach         Action = "detach"
-	QuitAll        Action = "quit-all"
-	Help           Action = "help"
+	// ReloadTab moves the tab onto the build now installed, and
+	// ReloadAllTabs every tab; both ask first.
+	ReloadTab     Action = "reload-tab"
+	ReloadAllTabs Action = "reload-all-tabs"
+	CopyMode      Action = "copy-mode"
+	TabBar        Action = "tab-bar"
+	Palette       Action = "palette"
+	Rail          Action = "rail"
+	Zoom          Action = "zoom"
+	Float         Action = "float"
+	Detach        Action = "detach"
+	QuitAll       Action = "quit-all"
+	Help          Action = "help"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -66,6 +70,8 @@ var labels = map[Action]string{
 	MoveTabLater:   "Move tab down",
 	CloseTab:       "Close tab",
 	RenameTab:      "Rename tab",
+	ReloadTab:      "Reload tab",
+	ReloadAllTabs:  "Reload all tabs",
 	CopyMode:       "Copy mode",
 	TabBar:         "Tab bar",
 	Palette:        "Command palette",
@@ -96,7 +102,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, CopyMode, TabBar, Palette, Float, Rail, Zoom, Help, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, TabBar, Palette, Float, Rail, Zoom, Help, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -159,6 +165,7 @@ var afterPrefix = []struct {
 		{">", []string{">"}, MoveTabLater},
 		{"x", []string{"x"}, CloseTab},
 		{"r", []string{"r"}, RenameTab},
+		{"L", []string{"L"}, ReloadTab},
 	}},
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},

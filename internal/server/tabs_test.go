@@ -470,7 +470,7 @@ func TestTabsGetProjectAndColour(t *testing.T) {
 	if ta.Colour == tb.Colour {
 		t.Errorf("both projects are %s", ta.Colour)
 	}
-	msg := tabsMessage(ts.List())
+	msg := tabsMessage(ts.List(), "")
 	for _, info := range msg.Tabs {
 		tab := ts.Get(info.ID)
 		if info.Project != tab.Record.Project || info.Colour != tab.Colour {

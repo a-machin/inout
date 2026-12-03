@@ -74,8 +74,12 @@ func (m *Model) rail(bodyH int) string {
 		}
 		bg := base.Background(m.flashed(tab, usual))
 		mark := bg.Render(" ")
-		if i == sel {
+		switch {
+		case i == sel:
 			mark = bg.Foreground(m.projectColour(tab)).Render("▎")
+		case tab.Stale:
+			// The rail has no number for ↻ to sit before: it takes the edge.
+			mark = bg.Foreground(t.Muted).Render(staleMark)
 		}
 		sym, colour := m.railSymbol(tab)
 		if tab.State == "done" && tab.Look == "" {

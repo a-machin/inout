@@ -23,7 +23,7 @@
 │ >    Move tab down                            z           Zoom                   │                                   │
 │ x    Close tab                                d           Detach                 │                                   │
 │ r    Rename tab                               Q           Quit InOut             │                                   │
-│                                               ?           Help                   │                                   │
+│ L    Reload tab                               ?           Help                   │                                   │
 │                                               ctrl+b      Send ctrl+b to the tab │                                   │
 │                                               direct key  Send it to the tab     │                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────────╯

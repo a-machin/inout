@@ -5,6 +5,8 @@ package term
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -58,6 +60,9 @@ type Term struct {
 	infoAsked time.Time     // when the last request went, zero before the first
 	infoAge   time.Time     // what the newest answer is aged from (see keepInfo)
 	infoNew   chan struct{} // closed, and replaced, when an answer comes
+
+	reexecMu     sync.Mutex
+	reexecAnswer chan error // where a ReexecFailed goes, while a Reexec waits
 }
 
 type holderInfo struct {
@@ -157,6 +162,20 @@ func (t *Term) readFrames(kittyAfterReplay []int) {
 			replayed = true
 		case holder.Info:
 			t.keepInfo(f.Payload)
+		case holder.ReexecFailed:
+			var e struct {
+				Error string `json:"error"`
+			}
+			json.Unmarshal(f.Payload, &e)
+			if e.Error == "" {
+				e.Error = "the holder couldn't swap itself"
+			}
+			t.reexecMu.Lock()
+			if t.reexecAnswer != nil {
+				t.reexecAnswer <- errors.New(e.Error)
+				t.reexecAnswer = nil
+			}
+			t.reexecMu.Unlock()
 		case holder.Exit:
 			var e struct {
 				Code int `json:"code"`
@@ -513,6 +532,60 @@ func (t *Term) ProgramPID() int {
 		return 0
 	}
 	return t.conn.Hello().PID
+}
+
+// Build is the holder's inout build, "" when the holder is from before
+// reloading (or the Term has no holder).
+func (t *Term) Build() string {
+	if t.conn == nil {
+		return ""
+	}
+	return t.conn.Hello().Build
+}
+
+// HasHolder reports whether the Term is attached to a holder.
+func (t *Term) HasHolder() bool { return t.conn != nil }
+
+// Reexec asks the holder to swap itself for the inout binary installed now,
+// keeping the program running, and waits up to within for the outcome. nil
+// means the holder took it: the connection has closed, Detached is closed,
+// and the holder is to be dialled again. An error means the holder carries
+// on as it was. A holder with no Build doesn't know the request and is never
+// sent it.
+func (t *Term) Reexec(within time.Duration) error {
+	if t.conn == nil {
+		return errors.New("the tab has no holder")
+	}
+	if t.Build() == "" {
+		return errors.New("the tab's holder is from before reloading, so it can't swap itself")
+	}
+	answer := make(chan error, 1)
+	t.reexecMu.Lock()
+	t.reexecAnswer = answer
+	t.reexecMu.Unlock()
+	defer func() {
+		t.reexecMu.Lock()
+		if t.reexecAnswer == answer {
+			t.reexecAnswer = nil
+		}
+		t.reexecMu.Unlock()
+	}()
+	if err := t.conn.Send(holder.Reexec, nil); err != nil {
+		return err
+	}
+	select {
+	case err := <-answer:
+		return err
+	case <-t.done:
+		select { // an answer read just before the connection closed
+		case err := <-answer:
+			return err
+		default:
+		}
+		return nil
+	case <-time.After(within):
+		return fmt.Errorf("the holder didn't answer within %v", within)
+	}
 }
 
 // Modes returns the modes to save with the tab's record.

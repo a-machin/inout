@@ -142,9 +142,16 @@ func hold(args []string) error {
 	rows := fs.Int("rows", 24, "rows")
 	cwd := fs.String("cwd", "", "working folder")
 	serverSocket := fs.String("server-socket", paths.Socket(), "server socket, given to the program as INOUT_SOCKET")
+	canResume := fs.Bool("can-resume", false, "say whether this build can take over a running holder, and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if *canResume {
+		return nil // it can: a build from before reloading doesn't know the flag
+	}
+	// Set when a holder swapped itself for this build: carry on its tab.
+	carried := os.Getenv(holder.CarryEnv)
+	os.Unsetenv(holder.CarryEnv)
 	if *id == "" || fs.NArg() == 0 {
 		return fmt.Errorf("hold needs --id and a program after --")
 	}
@@ -160,5 +167,6 @@ func hold(args []string) error {
 		ID: *id, Argv: fs.Args(), Cwd: *cwd, Env: os.Environ(),
 		Cols: *cols, Rows: *rows,
 		Socket: socket, ServerSocket: *serverSocket, ExitFile: paths.HolderExit(*id),
+		Carried: carried,
 	})
 }

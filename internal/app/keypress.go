@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -162,6 +163,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
 		m.renameTab(at, modeTab)
+	case keys.ReloadTab:
+		m.reloadTab(at, modeTab)
+	case keys.ReloadAllTabs:
+		m.reloadAll(modeTab)
 	case keys.TabBar:
 		if m.zoomed {
 			m.zoomed = false // there's no bar to move through while zoomed
@@ -225,6 +230,51 @@ func (m *Model) closeTab(at int, back mode) {
 		return
 	}
 	m.ask("Close "+tab.Name+"? y/n", back, close)
+}
+
+// reloadTab moves tab at onto the build now installed, asking first. A
+// holder too old to swap itself has its program started again, and the
+// question says so.
+func (m *Model) reloadTab(at int, back mode) {
+	if at < 0 || at >= len(m.tabs) {
+		return
+	}
+	tab, n := m.tabs[at], strconv.Itoa(at+1)
+	prompt := "Reload tab " + n + " (it keeps running)? y/n"
+	if tab.OldHolder {
+		prompt = "Restart tab " + n + "'s program? It's from an older InOut and can't reload in place. y/n"
+	}
+	m.ask(prompt, back, func() tea.Cmd {
+		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
+		return nil
+	})
+}
+
+// reloadAll moves every tab, floating terminals included, onto the build
+// now installed, asking first.
+func (m *Model) reloadAll(back mode) {
+	all := append(slices.Clone(m.tabs), m.floats...)
+	if len(all) == 0 {
+		return
+	}
+	restarts := 0
+	for _, t := range all {
+		if t.OldHolder {
+			restarts++
+		}
+	}
+	what := "they keep running"
+	if restarts > 0 {
+		what = strconv.Itoa(restarts) + " will restart their program"
+	}
+	count := "1 tab"
+	if len(all) != 1 {
+		count = strconv.Itoa(len(all)) + " tabs"
+	}
+	m.ask("Reload "+count+" ("+what+")? y/n", back, func() tea.Cmd {
+		m.send(protocol.Message{Type: protocol.TypeReloadAll})
+		return nil
+	})
 }
 
 func (m *Model) renameTab(at int, back mode) {

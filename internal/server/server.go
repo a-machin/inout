@@ -211,6 +211,7 @@ func newServer(tabs *Tabs) *Server {
 	s.registerClaudeCalls()
 	s.registerTabCalls()
 	s.registerNotesCalls()
+	s.registerReloadCalls()
 	return s
 }
 
@@ -259,7 +260,7 @@ func (s *Server) registerTabCalls() {
 		// A window shows a float over its tab, so it goes to the tab.
 		id := s.lookTab(a.ID)
 		// The window learns of a tab opened a moment ago before it goes there.
-		w.sendTabs(tabsMessage(s.tabs.List()))
+		w.sendTabs(tabsMessage(s.tabs.List(), s.build))
 		w.goTo(id)
 		return "ok", nil
 	}
@@ -435,7 +436,7 @@ func (s *Server) handle(e Event) {
 	clients := s.clientList()
 	s.mu.Unlock()
 
-	msg := tabsMessage(list)
+	msg := tabsMessage(list, s.build)
 	for _, c := range clients {
 		c.sendTabs(msg)
 	}
@@ -505,7 +506,9 @@ func neighbour(before, now []string, gone string) string {
 	return ""
 }
 
-func tabsMessage(list []*Tab) protocol.Message {
+// tabsMessage is the tab list for a window. build is the server's build,
+// which each tab's holder's is compared with.
+func tabsMessage(list []*Tab, build string) protocol.Message {
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -515,6 +518,10 @@ func tabsMessage(list []*Tab) protocol.Message {
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent}
+		if tm := tab.Term; tm != nil && tm.HasHolder() {
+			info.Stale = tm.Build() != build
+			info.OldHolder = tm.Build() == ""
+		}
 		for _, f := range r.Found {
 			switch f.Picked {
 			case "":

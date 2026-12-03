@@ -22,6 +22,10 @@ type HelloInfo struct {
 	// means the holder didn't say.
 	Cols int `json:"cols,omitempty"`
 	Rows int `json:"rows,omitempty"`
+	// Build is the holder's inout build (its version string). A holder
+	// from before reloading existed sends none, and can't swap itself for
+	// a newer build: Reexec means nothing to it.
+	Build string `json:"build,omitempty"`
 }
 
 // Frame is one message from the holder.

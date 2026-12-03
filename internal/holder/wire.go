@@ -13,10 +13,14 @@ const WireVersion = 1
 
 // Frame types, holder to server.
 const (
-	Hello  byte = 1 // JSON {"version","pid","started","wrapped","cols","rows"}
+	Hello  byte = 1 // JSON {"version","pid","started","wrapped","cols","rows","build"}
 	Output byte = 2 // raw bytes from the program
 	Info   byte = 3 // JSON {"pid","name","cwd"} of the foreground process
 	Exit   byte = 4 // JSON {"code"}
+	// ReexecFailed answers a Reexec the holder couldn't carry out: JSON
+	// {"error"}. The holder carries on as it was. A Reexec that works gets
+	// no answer: the connection closes as the new build takes over.
+	ReexecFailed byte = 5
 )
 
 // Frame types, server to holder.
@@ -25,6 +29,11 @@ const (
 	Resize      byte = 17 // JSON {"cols","rows"}
 	InfoRequest byte = 18 // empty
 	Close       byte = 19 // empty: hang up the program
+	// Reexec asks the holder to swap itself for the inout binary now
+	// installed, keeping the program, its pty and the socket. A holder from
+	// before this frame ignores it (unknown frames are ignored), so a server
+	// only sends it to a holder whose Hello names its Build.
+	Reexec byte = 20
 )
 
 // maxPayload is the largest payload ReadFrame accepts.

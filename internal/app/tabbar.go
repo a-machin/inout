@@ -33,6 +33,10 @@ const (
 	foundMark    = "↗ "
 )
 
+// staleMark marks a tab whose holder runs another build than the server,
+// which reloading the tab would move onto this one.
+const staleMark = "↻"
+
 // tabBar draws the tab bar, barW columns by bodyH rows, border included: the
 // full bar, or a rail when barW is that narrow. Each tab takes two rows: its
 // number, emoji and name, then its live row (a Claude's state) or its state
@@ -104,9 +108,16 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	case tab.Found > 0:
 		label = foundMark + label
 	}
-	lead := " " + num + "  "
+	// A tab whose holder runs another build has ↻ in the cell before its
+	// number, so the numbers stay right-aligned.
+	pad := " " + num
+	if tab.Stale {
+		digits := strings.TrimLeft(pad, " ")
+		pad = pad[:len(pad)-len(digits)-1] + staleMark + digits
+	}
+	lead := pad + "  "
 	if tab.Emoji != "" && m.set.TabIcons != "off" {
-		lead = " " + num + " " + tab.Emoji + " "
+		lead = pad + " " + tab.Emoji + " "
 	}
 	top = muted.Render(lead) + name.Render(label)
 	group, float := "", ""

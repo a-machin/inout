@@ -35,6 +35,12 @@ const (
 	TypeMove     = "move"
 	TypeRestart  = "restart"
 	TypeShutdown = "shutdown"
+	// TypeReload swaps the holder of tab Tab for the build now installed,
+	// keeping its program running; a holder too old to swap has its program
+	// started again. TypeReloadAll does every tab. The window hears how it
+	// went as an info or an error.
+	TypeReload    = "reload"
+	TypeReloadAll = "reload-all"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -221,6 +227,12 @@ type TabInfo struct {
 	Found      int         `json:"found,omitempty"`
 	FoundItems []FoundItem `json:"foundItems,omitempty"`
 	Prompts    []int       `json:"prompts,omitempty"`
+	// Stale is true when the tab's holder runs another build than the
+	// server's, so a reload would move it onto this one. OldHolder is true
+	// when the holder is from before reloading existed: it can't swap
+	// itself, so reloading the tab starts its program again.
+	Stale     bool `json:"stale,omitempty"`
+	OldHolder bool `json:"oldHolder,omitempty"`
 }
 
 // FoundItem is a file Claude offered from a tab: its offer id, the path and

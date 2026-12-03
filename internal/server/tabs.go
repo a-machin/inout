@@ -75,14 +75,16 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	resumedAt      time.Time     // when a restored Claude tab was started with --resume
-	hungUp         bool          // the server asked its program to stop
-	contextAt      time.Time     // when the transcript was last read for the context figure
-	readingContext bool          // a read of it is going
-	projectCwd     string        // the folder Record.Project and the colour were worked out for
-	projectBusy    bool          // a project lookup for this tab is running
-	stop           chan struct{} // closed to stop watch
-	done           chan struct{} // closed when watch returns
+	resumedAt      time.Time        // when a restored Claude tab was started with --resume
+	hungUp         bool             // the server asked its program to stop
+	reloading      bool             // a reload of the tab is going
+	restartAs      *store.TabRecord // a reload ended the program: start this when it exits
+	contextAt      time.Time        // when the transcript was last read for the context figure
+	readingContext bool             // a read of it is going
+	projectCwd     string           // the folder Record.Project and the colour were worked out for
+	projectBusy    bool             // a project lookup for this tab is running
+	stop           chan struct{}    // closed to stop watch
+	done           chan struct{}    // closed when watch returns
 }
 
 // Tabs is every tab the server has.
@@ -688,6 +690,10 @@ func (ts *Tabs) watch(e *entry) {
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
 		case <-tm.Exited():
+			if next, ok := ts.restartAfterExit(id); ok {
+				tm = next // a reload ended the program to start it again
+				continue
+			}
 			ts.exited(id)
 			return
 		case <-tm.Detached():
@@ -911,8 +917,19 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		ts.drop(id, true)
 		return nil, false
 	}
+	if !ts.swapTerm(id, tm, rec, launched) {
+		return nil, false
+	}
+	return tm, true
+}
+
+// swapTerm gives listed tab id the Term tm, now running rec (launched when
+// its program was just started), as reconnect and a reload's restart do. It
+// reports false, having closed tm, when the tab is no longer listed.
+func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched bool) bool {
 	ts.mu.Lock()
-	if e = ts.tabs[id]; e != nil {
+	e := ts.tabs[id]
+	if e != nil {
 		// Keep anything changed meanwhile (a rename, a move, a hook from
 		// its Claude); take what now runs. A program started again is a new
 		// one, so what was known of the old one goes with it.
@@ -931,11 +948,11 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	ts.mu.Unlock()
 	if e == nil {
 		tm.Close()
-		return nil, false
+		return false
 	}
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()
-	return tm, true
+	return true
 }
 
 // markDirty saves tabs.json saveDelay from now, folding in any other change

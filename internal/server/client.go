@@ -136,7 +136,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.greeted = true
 		c.mu.Unlock()
 		c.srv.used(c)
-		c.sendTabs(tabsMessage(c.srv.tabs.List()))
+		c.sendTabs(tabsMessage(c.srv.tabs.List(), c.srv.build))
 	case protocol.TypeShow:
 		c.show(m.Shown, m.Focused)
 		if m.Input {
@@ -186,6 +186,11 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.Move(m.Tab, m.To)
 	case protocol.TypePick:
 		c.pick(m)
+	case protocol.TypeReload:
+		// A swap or restart takes a while: never on the reader.
+		go c.reload(m.Tab)
+	case protocol.TypeReloadAll:
+		go c.reloadAll()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:
