@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -183,6 +184,7 @@ type Server struct {
 	host          *plugin.Host
 	pluginMethods map[string]plugin.Method
 	focusSent     map[*client]string // the bar tab each window was last said to be on; under mu
+	floatClaudes  map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -222,15 +224,9 @@ func newServer(tabs *Tabs, build string) *Server {
 		notify:        macNotify,
 		pluginMethods: map[string]plugin.Method{},
 		focusSent:     map[*client]string{},
+		floatClaudes:  map[string]string{},
 	}
-	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
-	tabs.hooked(s.claudeEvents)
-	s.registerClaudeCalls()
-	s.registerTabCalls()
-	s.registerNotesCalls()
-	s.registerMCPCalls()
-	s.registerPluginMethods()
-	s.registerPluginCalls()
+	// The host is made first, so nothing a tab tells the server finds it nil.
 	s.host = plugin.NewHost(plugin.Options{
 		Version:  build,
 		Settings: tabs.settings,
@@ -242,6 +238,14 @@ func newServer(tabs *Tabs, build string) *Server {
 		Changed:  func() {}, // windows aren't sent the plugins yet, so there is nothing to tell them
 		Say:      s.say,
 	})
+	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
+	tabs.hooked(s.claudeEvents)
+	s.registerClaudeCalls()
+	s.registerTabCalls()
+	s.registerNotesCalls()
+	s.registerMCPCalls()
+	s.registerPluginMethods()
+	s.registerPluginCalls()
 	return s
 }
 
@@ -446,9 +450,13 @@ func (s *Server) handle(e Event) {
 	// when another tab goes. A float that goes hands focus back to its owner.
 	var ids []string
 	floatOf := map[string]string{}
+	key := "" // e's tab's Claude, when it is a float
 	for _, tab := range list {
 		if owner := tab.Record.FloatOf; owner != "" {
 			floatOf[tab.Record.ID] = owner
+			if tab.Record.ID == e.Tab {
+				key = claudeKey(tab.Record.Claude)
+			}
 		} else if tab.Record.InBar() {
 			ids = append(ids, tab.Record.ID)
 		}
@@ -456,6 +464,16 @@ func (s *Server) handle(e Event) {
 	s.mu.Lock()
 	before := s.order
 	owner := s.floatOf[e.Tab]
+	// A float's Claude shows on its owner's record, so a change to it is
+	// a change to the owner.
+	ownerChanged := ""
+	if fo := cmp.Or(floatOf[e.Tab], owner); fo != "" && s.floatClaudes[e.Tab] != key {
+		ownerChanged = fo
+		s.floatClaudes[e.Tab] = key
+	}
+	if key == "" {
+		delete(s.floatClaudes, e.Tab)
+	}
 	s.floatOf = floatOf
 	gone := ""
 	if e.Kind == EventRemoved {
@@ -469,7 +487,7 @@ func (s *Server) handle(e Event) {
 	clients := s.clientList()
 	s.mu.Unlock()
 
-	s.tabEvent(e, list, slices.Contains(before, e.Tab))
+	s.tabEvent(e, list, slices.Contains(before, e.Tab), ownerChanged)
 	msg := tabsMessage(list, s.build)
 	for _, c := range clients {
 		c.sendTabs(msg)

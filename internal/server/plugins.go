@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -34,11 +35,17 @@ type pluginTab struct {
 	PanelOf string `json:"panelOf"`
 }
 
-// pluginRecord is r as a plugin is told it, at number in the bar.
-func pluginRecord(r store.TabRecord, number int) pluginTab {
+// pluginRecord is r as a plugin is told it, at number in the bar. A tab
+// with no Claude of its own takes its float's, if that has one (list is the
+// tabs, floats included), as plugins never see the float.
+func pluginRecord(r store.TabRecord, number int, list []*Tab) pluginTab {
 	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Project: r.Project,
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf}
-	if c := r.Claude; c != nil {
+	c := r.Claude
+	if c == nil {
+		c = floatClaude(list, r.ID)
+	}
+	if c != nil {
 		t.State = string(c.State)
 		if c.ID != "" {
 			t.Session = c.ID
@@ -48,6 +55,25 @@ func pluginRecord(r store.TabRecord, number int) pluginTab {
 		}
 	}
 	return t
+}
+
+// floatClaude is the Claude in owner's float, or nil.
+func floatClaude(list []*Tab, owner string) *claude.Session {
+	for _, tab := range list {
+		if tab.Record.FloatOf == owner {
+			return tab.Record.Claude
+		}
+	}
+	return nil
+}
+
+// claudeKey is what a plugin sees of c on its owner's record: its state and
+// session. "" for no Claude.
+func claudeKey(c *claude.Session) string {
+	if c == nil {
+		return ""
+	}
+	return string(c.State) + "\x00" + c.ID
 }
 
 // pluginState is one plugin in plugin-status's answer.
@@ -78,8 +104,12 @@ func (s *Server) say(text string) {
 // tabEvent tells the plugins what e did to a tab in the bar: opened,
 // changed or closed. list is the tabs after it; wasInBar says the tab was
 // in the bar before (the only way to know for one that has gone). Floats
-// and panels are never told of.
-func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool) {
+// and panels are never told of; ownerChanged, when not "", is a tab whose
+// record changed because its float's Claude did, which gets tab/changed.
+func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged string) {
+	if ownerChanged != "" {
+		s.tabEvent(Event{EventChanged, ownerChanged}, list, false, "")
+	}
 	if e.Kind == EventRemoved {
 		if wasInBar {
 			s.host.Event("tab/closed", map[string]any{"id": e.Tab})
@@ -99,7 +129,7 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool) {
 		if e.Kind == EventAdded {
 			name = "tab/opened"
 		}
-		s.host.Event(name, map[string]any{"tab": pluginRecord(tab.Record, n)})
+		s.host.Event(name, map[string]any{"tab": pluginRecord(tab.Record, n, list)})
 		return
 	}
 }
@@ -121,8 +151,12 @@ type claudeHookParams struct {
 // claudeEvents tells the plugins of a hook tab took (claude/stop and the
 // like, named after the hook), then of its Claude's new state when it
 // changed. A Claude that ended has no state to tell. A Claude in a float
-// is told as its tab's: plugins only see tabs in the bar.
+// is told as its tab's: plugins only see tabs in the bar. One in a panel
+// isn't told at all.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, stateChanged bool) {
+	if rec.PanelOf != "" {
+		return
+	}
 	if rec.FloatOf != "" {
 		tab = rec.FloatOf
 	}
@@ -138,8 +172,12 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, s
 		if cwd == "" {
 			cwd = rec.Cwd
 		}
+		transcript := e.TranscriptPath
+		if transcript == "" && rec.Claude != nil {
+			transcript = rec.Claude.Transcript
+		}
 		s.host.Event(hookEvent(e.Name), claudeHookParams{Tab: tab, Session: session, Cwd: cwd,
-			TranscriptPath: e.TranscriptPath, Prompt: e.Prompt, Message: e.Message, Reason: e.Reason,
+			TranscriptPath: transcript, Prompt: e.Prompt, Message: e.Message, Reason: e.Reason,
 			Model: e.Model, ToolName: e.ToolName, ToolSummary: e.ToolSummary})
 	}
 	c := rec.Claude
@@ -239,8 +277,9 @@ func (s *Server) registerPluginMethods() {
 	m := s.pluginMethods
 	m["tabs/list"] = func(plugin.Caller, json.RawMessage) (any, error) {
 		out := []pluginTab{}
-		for i, tab := range barTabs(s.tabs.List()) {
-			out = append(out, pluginRecord(tab.Record, i+1))
+		list := s.tabs.List()
+		for i, tab := range barTabs(slices.Clone(list)) {
+			out = append(out, pluginRecord(tab.Record, i+1, list))
 		}
 		return out, nil
 	}
@@ -253,7 +292,7 @@ func (s *Server) registerPluginMethods() {
 		if err != nil {
 			return nil, err
 		}
-		return pluginRecord(tab.Record, n), nil
+		return pluginRecord(tab.Record, n, s.tabs.List()), nil
 	}
 	m["tab/read"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
