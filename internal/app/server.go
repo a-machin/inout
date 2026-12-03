@@ -89,6 +89,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.historyReply(msg)
 	case protocol.TypeToast:
 		m.pluginToast(msg)
+	case protocol.TypeNotifications:
+		m.notesHistory(msg)
+	case protocol.TypeNotified:
+		m.notified(msg)
 	case protocol.TypePopup:
 		m.popupArrived(msg)
 	case protocol.TypeOffer:

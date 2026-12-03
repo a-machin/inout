@@ -44,6 +44,8 @@ const (
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
+	// Notifications opens the list of past toasts and notes from every tab.
+	Notifications Action = "notifications"
 	// FocusPanel moves focus between a tab and the panel docked beside it.
 	FocusPanel Action = "focus-panel"
 
@@ -89,6 +91,7 @@ var labels = map[Action]string{
 	QuitAll:        "Quit InOut",
 	Help:           "Help",
 	GoToNeedsYou:   "Go to what needs me",
+	Notifications:  "Notifications",
 	SendToTab:      "Send the key to the tab",
 	FocusPanel:     "Focus the panel",
 }
@@ -106,7 +109,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, GoToNeedsYou, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, GoToNeedsYou, Notifications, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -178,6 +181,7 @@ var afterPrefix = []struct {
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},
 		{"g", []string{"g"}, GoToNeedsYou},
+		{"N", []string{"N"}, Notifications},
 	}},
 	{"View", []prefixItem{
 		{"[", []string{"["}, CopyMode},
