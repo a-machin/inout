@@ -1,0 +1,81 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// ErrNoServer is what Call returns when nothing answers on the socket.
+var ErrNoServer = errors.New("no InOut server is running")
+
+// callDialWait is the longest Call spends connecting, whatever ctx allows.
+const callDialWait = time.Second
+
+// socket is the server's socket for a command: INOUT_SOCKET, which every
+// tab is given, so a command reaches the server that started its tab, or
+// else the usual one.
+func socket() string {
+	if s := os.Getenv("INOUT_SOCKET"); s != "" {
+		return s
+	}
+	return paths.Socket()
+}
+
+// Call asks the server to do op for the tab caller, with args (anything
+// that encodes as JSON, or nil), and decodes the answer into out (unless
+// out is nil). It never starts a server: with none answering it returns
+// ErrNoServer. An op that fails returns its error text as the error.
+func Call(ctx context.Context, op, caller string, args, out any) error {
+	m := protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller}
+	if args != nil {
+		b, err := json.Marshal(args)
+		if err != nil {
+			return err
+		}
+		m.Args = b
+	}
+	d := net.Dialer{Timeout: callDialWait}
+	nc, err := d.DialContext(ctx, "unix", socket())
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w (%v)", ErrNoServer, err)
+	}
+	defer nc.Close()
+	stop := context.AfterFunc(ctx, func() { nc.SetDeadline(time.Now()) })
+	defer stop()
+	if err := protocol.NewEncoder(nc).Send(m); err != nil {
+		return fmt.Errorf("sending %s to the server: %w", op, err)
+	}
+	reply, err := protocol.NewDecoder(nc).Next()
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("the server didn't answer %s in time", op)
+		}
+		return fmt.Errorf("the server didn't answer %s: %w", op, err)
+	}
+	switch {
+	case reply.Type == protocol.TypeError:
+		// A server from before calls existed.
+		return fmt.Errorf("the server refused %s: %s", op, reply.Text)
+	case reply.Type != protocol.TypeReply:
+		return fmt.Errorf("the server answered %s with %q, not a reply", op, reply.Type)
+	case reply.Error != "":
+		return errors.New(reply.Error)
+	}
+	if out != nil && len(reply.Data) > 0 {
+		if err := json.Unmarshal(reply.Data, out); err != nil {
+			return fmt.Errorf("reading the server's answer to %s: %w", op, err)
+		}
+	}
+	return nil
+}

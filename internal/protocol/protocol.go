@@ -35,6 +35,10 @@ const (
 	TypeMove     = "move"
 	TypeRestart  = "restart"
 	TypeShutdown = "shutdown"
+	// TypeCall is a one-shot request from a command (inout hook, look, and
+	// so on). A connection that opens with one gets exactly one reply and is
+	// closed: it is never a window.
+	TypeCall = "call"
 )
 
 // Message types, server to client.
@@ -43,6 +47,7 @@ const (
 	TypeTabs    = "tabs"
 	TypeScreen  = "screen"
 	TypeError   = "error"
+	TypeReply   = "reply" // the answer to a call
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -119,6 +124,15 @@ type Message struct {
 	// request when it was clamped; Lines are keyed by line number too.
 	Total      int         `json:"total,omitempty"`
 	PlainLines []PlainLine `json:"plainLines,omitempty"`
+
+	// call: what to do (Op), for which tab (Caller, the calling tab's
+	// INOUT_TAB_ID), with what (Args, as the op defines them).
+	Op     string          `json:"op,omitempty"`
+	Caller string          `json:"caller,omitempty"`
+	Args   json.RawMessage `json:"args,omitempty"`
+	// reply: the op's answer, or why there is none.
+	Data  json.RawMessage `json:"data,omitempty"`
+	Error string          `json:"error,omitempty"`
 }
 
 // PlainLine is one unstyled history row. Wrapped means the row continues on

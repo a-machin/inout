@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/app"
+	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -42,6 +43,8 @@ func main() {
 		err = serve()
 	case "hold":
 		err = hold(os.Args[2:])
+	case "hook":
+		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

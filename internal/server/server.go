@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -163,7 +164,16 @@ type Server struct {
 	order   []string             // tab ids by order, including removed tabs whose event is still to come
 	floatOf map[string]string    // each float's owner, as the last event left them
 	inputs  map[string]*tabInput // each tab's input goroutine
+
+	// calls are the ops a call may ask for, by name. Filled in by
+	// newServer and never changed after, so read without a lock.
+	calls map[string]callHandler
 }
+
+// callHandler does one op for the tab caller (the calling tab's
+// INOUT_TAB_ID, empty from outside a tab). What it returns is sent back
+// as JSON.
+type callHandler func(caller string, args json.RawMessage) (any, error)
 
 // inputQueue is how many things may wait for one tab's input goroutine.
 // More than that and the tab isn't taking them: the newest is dropped.
@@ -190,7 +200,32 @@ func newServer(tabs *Tabs) *Server {
 		done:     make(chan struct{}),
 		clients:  map[*client]bool{},
 		inputs:   map[string]*tabInput{},
+		calls:    map[string]callHandler{},
 	}
+}
+
+// call does what a call message asks and makes its reply.
+func (s *Server) call(m protocol.Message) protocol.Message {
+	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
+	h, ok := s.calls[m.Op]
+	if !ok {
+		reply.Error = fmt.Sprintf("the server doesn't know the call %q", m.Op)
+		return reply
+	}
+	out, err := h(m.Caller, m.Args)
+	if err != nil {
+		reply.Error = err.Error()
+		return reply
+	}
+	if out != nil {
+		b, err := json.Marshal(out)
+		if err != nil {
+			reply.Error = fmt.Sprintf("the answer to %s couldn't be sent: %v", m.Op, err)
+			return reply
+		}
+		reply.Data = b
+	}
+	return reply
 }
 
 func (s *Server) accept(ln net.Listener) {

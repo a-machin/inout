@@ -16,6 +16,8 @@ import (
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
+
+	"github.com/AaronMachin/inout/internal/proc"
 )
 
 // ringSize is how much recent output a holder keeps for replay.
@@ -358,7 +360,7 @@ func (h *holder) info() []byte {
 		Cwd  string `json:"cwd"`
 	}
 	info.PID = pid
-	info.Name = strings.TrimPrefix(processName(pid), "-")
+	info.Name = strings.TrimPrefix(proc.Name(pid), "-")
 	info.Cwd = h.cwds.of(pid)
 	b, _ := json.Marshal(info)
 	return b

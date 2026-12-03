@@ -152,6 +152,9 @@ type errNoServer struct{ err error }
 func (e errNoServer) Error() string { return e.err.Error() }
 func (e errNoServer) Unwrap() error { return e.err }
 
+// Is makes errors.Is(err, ErrNoServer) true for Connect and Restart too.
+func (e errNoServer) Is(target error) bool { return target == ErrNoServer }
+
 func isNoServer(err error) bool { return errors.As(err, new(errNoServer)) }
 
 // dialHello connects and says hello, returning once the server's welcome

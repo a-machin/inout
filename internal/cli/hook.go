@@ -1,0 +1,103 @@
+// Package cli is the commands Claude and other programs run inside an InOut
+// tab: one-shot calls to the server that never start one.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/proc"
+)
+
+// hookWait is all the time inout hook gives the server: it must never hold
+// Claude up.
+const hookWait = time.Second
+
+// sessionStartNote is what Claude is told at the start of every session in
+// an InOut tab. Every piece of text InOut gives Claude about flagging says
+// the same as this (and the MCP server's instructions).
+const sessionStartNote = `You're running in a tab of InOut, the user's terminal app. They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+
+// Swapped by the tests.
+var (
+	// findClaude is the pid of the Claude that ran this hook, or 0 when
+	// the hook wasn't run by Claude.
+	findClaude = func() int { return claudeFrom(os.Getppid(), proc.Parent, proc.Name) }
+	call       = callServer
+)
+
+func callServer(ctx context.Context, op, caller string, args, out any) error {
+	return client.Call(ctx, op, caller, args, out)
+}
+
+// claudeFrom is Claude's pid, starting from the hook's parent: up to two
+// shells in between are stepped over, and what is reached must be named
+// claude* or node. 0 when it isn't.
+func claudeFrom(pid int, parent func(int) int, name func(int) string) int {
+	for range 3 {
+		n := name(pid)
+		switch {
+		case strings.HasPrefix(n, "claude") || n == "node":
+			return pid
+		case n == "sh" || n == "bash" || n == "zsh" || n == "dash" || n == "fish":
+			pid = parent(pid)
+		default:
+			return 0
+		}
+	}
+	return 0
+}
+
+// hookArgs is what the hook op is sent.
+type hookArgs struct {
+	PID   int          `json:"pid"`
+	Event claude.Event `json:"event"`
+}
+
+// Hook is `inout hook`, which Claude Code runs for each hook event with the
+// event's JSON on stdin. In an InOut tab it hands the event and Claude's pid
+// to the server; on SessionStart it also prints the note telling Claude how
+// to flag the tab. It always returns 0, gives up on the server after a
+// second, never starts one, and prints nothing else: anything on stdout
+// changes what Claude does.
+func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), hookWait)
+	defer cancel()
+	tab := env("INOUT_TAB_ID")
+	if tab == "" || env("FLOATTERM_TAB_ID") != "" {
+		return 0
+	}
+	pid := findClaude()
+	if pid == 0 {
+		return 0
+	}
+	ev, err := claude.ParseEvent(stdin)
+	if err != nil {
+		return 0
+	}
+	if ev.Name == "SessionStart" {
+		writeNote(stdout)
+	}
+	call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, nil)
+	return 0
+}
+
+// writeNote prints SessionStart's note as Claude Code's hook output.
+func writeNote(w io.Writer) {
+	type specific struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	}
+	out := struct {
+		HookSpecificOutput specific `json:"hookSpecificOutput"`
+	}{specific{"SessionStart", sessionStartNote}}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.Encode(out)
+}

@@ -92,11 +92,30 @@ func (c *client) serve() {
 	}
 }
 
+// answer replies to a call. Written here rather than queued: the
+// connection is closed next, and a call is never a window, so nothing else
+// is ever sent on it.
+func (c *client) answer(m protocol.Message) {
+	reply := c.srv.call(m)
+	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
+	if err := c.enc.Send(reply); errors.Is(err, protocol.ErrTooLong) {
+		c.enc.Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Error: "the answer to " + m.Op + " was too long to send"})
+	}
+}
+
 // handle acts on one message. It reports false when the client should be dropped.
 func (c *client) handle(m protocol.Message) bool {
 	c.mu.Lock()
 	greeted := c.greeted
 	c.mu.Unlock()
+	if m.Type == protocol.TypeCall {
+		if greeted {
+			c.fail(m.ID, "a call has to be the first message on its own connection")
+			return true
+		}
+		c.answer(m)
+		return false
+	}
 	if !greeted && m.Type != protocol.TypeHello {
 		c.fail(m.ID, "say hello first")
 		return true
