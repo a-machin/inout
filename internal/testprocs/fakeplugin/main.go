@@ -25,6 +25,10 @@
 //	               the received request's id, and "$params.<dotted.path>"
 //	               the value at that path in the received params. The
 //	               method "exit" exits with exitCode instead.
+//	afterInit      a list like on (event unused, plus notify: send it as a
+//	               notification): sent straight after answering initialize,
+//	               before anything else is read. Requests here aren't
+//	               waited for.
 package main
 
 import (
@@ -46,6 +50,7 @@ type onEntry struct {
 	Params json.RawMessage `json:"params"`
 	Count  int             `json:"count"`
 	NoWait bool            `json:"noWait"`
+	Notify bool            `json:"notify"`
 }
 
 type script struct {
@@ -61,6 +66,7 @@ type script struct {
 	AnswerDelayMs  int             `json:"answerDelayMs"`
 	ToolResult     json.RawMessage `json:"toolResult"`
 	On             []onEntry       `json:"on"`
+	AfterInit      []onEntry       `json:"afterInit"`
 }
 
 type message struct {
@@ -117,6 +123,7 @@ func main() {
 // tellStart writes the folder and the variables a test checks to stderr.
 func tellStart() {
 	wd, _ := os.Getwd()
+	fmt.Fprintf(os.Stderr, "fakeplugin: pid %d\n", os.Getpid())
 	fmt.Fprintln(os.Stderr, "fakeplugin: cwd "+wd)
 	var vars []string
 	for _, kv := range os.Environ() {
@@ -218,6 +225,10 @@ func handle(m message) {
 			sub = []string{}
 		}
 		answer(m.ID, map[string]any{"api": api, "subscribe": sub})
+		for _, after := range sc.AfterInit {
+			after.NoWait = true
+			run(after, m)
+		}
 		if sc.ExitAfterInit {
 			os.Exit(sc.ExitCode)
 		}
@@ -263,6 +274,10 @@ func run(on onEntry, m message) {
 		count = 1
 	}
 	for range count {
+		if on.Notify {
+			send(map[string]any{"jsonrpc": "2.0", "method": on.Method, "params": params})
+			continue
+		}
 		waitMu.Lock()
 		nextID++
 		id := nextID

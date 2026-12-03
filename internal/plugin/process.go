@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -70,6 +71,8 @@ type Launch struct {
 	Manifest *Manifest
 	DataDir  string
 	LogPath  string // its stderr is appended here
+	// Env is the environment it starts from; INOUT_* variables are always
+	// taken out. nil means os.Environ().
 	Env      []string
 	Init     InitParams
 	Handlers Handlers
@@ -80,9 +83,15 @@ type Process struct {
 	cmd    *exec.Cmd
 	peer   *Peer
 	stdin  *os.File
+	stdout *os.File
 	limit  int
-	ready  chan struct{} // closed once initialize is answered
-	exited chan struct{}
+
+	initID     atomic.Int64  // the initialize call's id, once sent
+	ready      chan struct{} // closed once Start has accepted initialize's answer
+	initFailed chan struct{} // closed when Start gives up
+	stopping   atomic.Bool
+	reaped     chan struct{} // closed as soon as Wait returns
+	exited     chan struct{} // closed once it has gone and its peer is closed
 
 	logPath string
 	logFrom int64 // where this run's stderr starts in the log
@@ -146,23 +155,27 @@ func Start(l Launch) (*Process, InitResult, error) {
 	}
 
 	p := &Process{
-		cmd:     cmd,
-		stdin:   inW,
-		limit:   QueueLimit,
-		ready:   make(chan struct{}),
-		exited:  make(chan struct{}),
-		logPath: l.LogPath,
-		logFrom: from,
+		cmd:        cmd,
+		stdin:      inW,
+		stdout:     outR,
+		limit:      QueueLimit,
+		ready:      make(chan struct{}),
+		initFailed: make(chan struct{}),
+		reaped:     make(chan struct{}),
+		exited:     make(chan struct{}),
+		logPath:    l.LogPath,
+		logFrom:    from,
 	}
 	p.qcond = sync.NewCond(&p.qmu)
 	p.peer = NewPeer(p.enqueue, p.gate(l.Handlers))
 	readDone := make(chan struct{})
 	go p.write()
-	go p.read(outR, readDone)
+	go p.read(readDone)
 	go p.wait(readDone)
 
 	res, err := p.initialize(l)
 	if err != nil {
+		close(p.initFailed)
 		p.Kill()
 		return nil, InitResult{}, err
 	}
@@ -196,15 +209,33 @@ func pluginEnv(l Launch) []string {
 	return env
 }
 
-// gate refuses the plugin's requests, and drops its notifications, until it
-// has answered initialize.
+// gate refuses the plugin's requests, and drops its notifications, when
+// they were sent before it answered initialize. Whether they were is decided
+// as each is read (Handlers.Refuse), in order with the answer. One sent after
+// answering waits until Start has accepted the answer, then is served, or
+// refused if Start turned the plugin down.
 func (p *Process) gate(h Handlers) Handlers {
+	notReady := &Error{CodeNotReady, "initialize hasn't been answered yet"}
 	out := h
-	out.Request = func(method string, params json.RawMessage) (any, error) {
+	out.Refuse = func(method string) *Error {
+		id := p.initID.Load()
+		if id == 0 || slices.Contains(p.peer.Pending(), id) {
+			return notReady
+		}
+		return nil
+	}
+	accepted := func() bool {
 		select {
 		case <-p.ready:
-		default:
-			return nil, &Error{CodeNotReady, "initialize hasn't been answered yet"}
+			return true
+		case <-p.initFailed:
+		case <-p.exited:
+		}
+		return false
+	}
+	out.Request = func(method string, params json.RawMessage) (any, error) {
+		if !accepted() {
+			return nil, notReady
 		}
 		if h.Request == nil {
 			return nil, &Error{CodeNoMethod, "no such method: " + method}
@@ -212,11 +243,9 @@ func (p *Process) gate(h Handlers) Handlers {
 		return h.Request(method, params)
 	}
 	out.Notification = func(method string, params json.RawMessage) {
-		select {
-		case <-p.ready:
-		default:
+		if !accepted() {
 			if h.Logf != nil {
-				h.Logf("plugin notification %s before initialize was answered dropped", method)
+				h.Logf("plugin notification %s dropped: initialize wasn't accepted", method)
 			}
 			return
 		}
@@ -257,7 +286,7 @@ func (p *Process) initialize(l Launch) (InitResult, error) {
 	wait := InitWait
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	raw, err := p.peer.Call(ctx, "initialize", params)
+	raw, err := p.peer.CallID(ctx, "initialize", params, func(id int64) { p.initID.Store(id) })
 	if err != nil {
 		var e *Error
 		if errors.As(err, &e) && e.Code == CodeTimedOut {
@@ -294,6 +323,7 @@ func (p *Process) Reason() string {
 // and SIGKILL after another. It returns once the process has gone.
 func (p *Process) Stop() {
 	wait := ShutdownWait
+	p.stopping.Store(true)
 	p.setWhy("it was asked to stop")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
@@ -332,11 +362,11 @@ func (p *Process) setWhy(why string) {
 	p.mu.Unlock()
 }
 
-// signal sends sig to the process's group, unless it has already gone (its
-// pid may then belong to something else).
+// signal sends sig to the process's group, unless it has already been
+// reaped (its pid may then belong to something else).
 func (p *Process) signal(sig syscall.Signal) {
 	select {
-	case <-p.exited:
+	case <-p.reaped:
 		return
 	default:
 	}
@@ -389,29 +419,37 @@ func (p *Process) write() {
 	}
 }
 
-// read serves the process's stdout. Once it ends, the process has
-// outputGrace to exit before it's ended.
-func (p *Process) read(out *os.File, done chan<- struct{}) {
-	p.peer.Serve(out)
+// read serves the process's stdout. If it ends with the process still
+// running, the process has outputGrace to exit before it's ended, unless it
+// is being stopped, when Stop's own escalation decides.
+func (p *Process) read(done chan<- struct{}) {
+	p.peer.Serve(p.stdout)
 	close(done)
 	select {
 	case <-p.exited:
+		return
 	case <-time.After(outputGrace):
+	}
+	if !p.stopping.Load() {
 		p.fail("it closed its output")
 	}
-	out.Close()
 }
 
 // wait reaps the process, then closes its peer with the reason so waiting
 // calls fail at once.
 func (p *Process) wait(readDone <-chan struct{}) {
 	err := p.cmd.Wait()
+	close(p.reaped)
+	// Anything it started goes with it. While its group has members the
+	// group's id can't be reused, so this can't reach a stranger.
+	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	// Let the reader take what it wrote before going, so an answer it sent
-	// just before exiting still counts.
+	// just before exiting still counts; then stop reading regardless.
 	select {
 	case <-readDone:
 	case <-time.After(outputGrace):
 	}
+	p.stdout.Close()
 	p.mu.Lock()
 	why := p.why
 	p.mu.Unlock()
