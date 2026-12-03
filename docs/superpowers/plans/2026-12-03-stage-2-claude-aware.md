@@ -561,6 +561,30 @@ A asked (3 December) for help to be a pop-up that, once open, can be docked to t
 
 ---
 
+### Task 21b: The mouse in the tab bar and popups
+
+A asked (3 December) for mouse use: dragging tabs to order them now, to group them and to split the screen later (dragging onto a group heading comes with group headings in stage 3, dragging onto the screen to split comes with split panes after switching over).
+
+**Files:**
+- Modify: `internal/app/model.go` (`mouse`), `internal/app/tabbar.go`, `internal/app/palette.go`, the offer pop-up from Task 13, the help pop-up from Task 21 (if it has landed)
+- Test: `internal/app/mouse_test.go`
+
+**Interfaces:**
+- Consumes: stage 1's move-tab action (the same message the move keys send) and go-to-tab.
+- Produces:
+  - Clicking a tab in the bar (either of its two rows, or its symbol in rail mode) goes to it.
+  - Dragging a tab up or down the bar moves it: while dragging, a one-row line in the accent colour shows where it will land and the dragged tab's rows are drawn muted; releasing sends the moves; Esc or releasing outside the bar cancels. A press and release on the same tab with no motion is a click, not a drag. The bar scrolls when dragging past its top or bottom edge.
+  - Clicking a row in the palette, the offer pop-up or the help pop-up picks it, as Enter would; the wheel scrolls those lists.
+  - Clicks on the tab's terminal keep going to the program exactly as in stage 1 (mouse reporting and copy mode's drag-select are unchanged).
+
+- [ ] **Step 1: Write the failing tests** - `TestClickTabGoesToIt` (full bar and rail), `TestDragTabReorders` (drag tab 2 below tab 4 gives order 1,3,4,2 and a drop line on the row between 4 and 5 during the drag; golden of the mid-drag bar), `TestClickWithoutMotionIsNotADrag`, `TestDragCancelledByEsc`, `TestClickPaletteRowPicksIt`, `TestTerminalClicksStillReachTheProgram`.
+- [ ] **Step 2: Run to fail** - `go test ./internal/app/ -run 'Click|Drag'`
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run to pass** - `go test -race ./internal/app/...`
+- [ ] **Step 5: Commit** - `git commit -m "Click tabs to go to them, drag them to reorder, and click rows in popups"`
+
+---
+
 ### Task 22: The floatterm hands over inside InOut tabs (in `~/.config/nvim`)
 
 A separate repo (AaronMachin/nvim-config), committed and pushed there on its own. Read `~/.config/nvim/CLAUDE.md` first and follow it; tests run with `make test` and must not touch live state.
