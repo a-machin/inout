@@ -443,17 +443,28 @@ func (t *Term) Info() (pid int, name, cwd string) {
 		defer t.infoMu.Unlock()
 		return t.info.PID, t.info.Name, t.info.Cwd
 	}
-	waiting := t.infoAsked.After(t.infoTime) && time.Since(t.infoAsked) < infoGiveUp
+	prevAsked := t.infoAsked
+	waiting := prevAsked.After(t.infoTime) && time.Since(prevAsked) < infoGiveUp
+	asked := prevAsked
 	if !waiting {
-		t.infoAsked = time.Now()
+		asked = time.Now()
+		t.infoAsked = asked
 	}
 	answered := t.infoNew
 	t.infoMu.Unlock()
-	if waiting || t.conn.Send(holder.InfoRequest, nil) == nil {
-		select {
-		case <-answered:
-		case <-time.After(infoTimeout):
+	if !waiting && t.conn.Send(holder.InfoRequest, nil) != nil {
+		// Nothing went out, so nothing is owed an answer: put the mark back
+		// (unless another call has asked since) and return what is held.
+		t.infoMu.Lock()
+		defer t.infoMu.Unlock()
+		if t.infoAsked.Equal(asked) {
+			t.infoAsked = prevAsked
 		}
+		return t.info.PID, t.info.Name, t.info.Cwd
+	}
+	select {
+	case <-answered:
+	case <-time.After(infoTimeout):
 	}
 	t.infoMu.Lock()
 	defer t.infoMu.Unlock()

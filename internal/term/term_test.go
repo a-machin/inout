@@ -474,3 +474,20 @@ func TestHistoryPageByLineNumber(t *testing.T) {
 		t.Fatalf("screen row 0 %q is not line %d", first, v.Dropped+v.History)
 	}
 }
+
+// A request that could not be sent is not an unanswered one: the next Info
+// must not sit out the timeout waiting for it.
+func TestInfoAfterFailedSend(t *testing.T) {
+	sock := slowHolder(t, time.Second)
+	tm, c := attach(t, sock, 80, 24, store.Modes{})
+	c.Close()
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		if pid, _, _ := tm.Info(); pid != 0 {
+			t.Fatalf("Info() pid %d with no answer ever held, want 0", pid)
+		}
+	}
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Fatalf("five Info() calls on a closed connection took %v, want under 100ms", took)
+	}
+}
