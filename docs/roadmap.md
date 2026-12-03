@@ -52,6 +52,8 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
   - A Claude in a reloaded tab is told it was reloaded and to carry on, and what InOut is.
 - *(new)* The decisions mod moves into InOut Term as its first plugin, and gets redesigned as part of the move. Until then the palette and tab counts in stage 3 read the mod's files as they are today.
 
+- *(new, A asked 4 December)* A thin top bar, one row, for high-level counts as icons and numbers: unseen notifications, tabs that need you, and anything a plugin adds through a new `topbar` slot (the decisions plugin's open decisions, say). Clicking one, or its key, opens it (the notification list for notifications). Built in this plugin build.
+
 ## Setup, updates and Linux (after plugins)
 
 A decided on 4 December that this comes straight after plugins and before stage 3, so InOut can go on their Linux home PC and every later stage reaches both machines.
