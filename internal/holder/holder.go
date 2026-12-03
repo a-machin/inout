@@ -319,7 +319,14 @@ const killAfter = 3 * time.Second
 // noted the signal and went back to waiting for input without acting on it.
 // Once the program has exited the pty has no foreground group and the kernel
 // says 0, which kill would take as the holder's own group: that is skipped.
+// Once the program has been reaped (the holder is still draining its output)
+// nothing is sent: its pid and group may belong to another process by then.
 func (h *holder) hangup() {
+	select {
+	case <-h.done:
+		return
+	default:
+	}
 	syscall.Kill(-h.pid, syscall.SIGHUP)
 	syscall.Kill(h.pid, syscall.SIGHUP)
 	if fg, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP); err == nil && fg > 0 && fg != h.pid {

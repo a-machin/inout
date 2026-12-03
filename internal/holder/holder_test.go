@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -329,26 +328,64 @@ func TestCloseIgnoringHangup(t *testing.T) {
 	}
 }
 
-// A Close that arrives after the program has exited signals nobody: the pty
-// then has no foreground group, which the kernel reports as 0, and a SIGHUP
-// to group 0 would go to the holder's own group.
+// A hangup in the moment after the program has exited, before the holder
+// has reaped it, signals nobody: the pty then has no foreground group, which
+// the kernel reports as 0, and a SIGHUP to group 0 would go to the holder's
+// own group. The hangup runs in a child process in a group of its own, so a
+// regression fails this test rather than killing the test run.
 func TestHangupAfterExitSignalsNoOneElse(t *testing.T) {
-	hups := make(chan os.Signal, 1)
-	signal.Notify(hups, syscall.SIGHUP)
-	defer signal.Stop(hups)
+	if os.Getenv("INOUT_HANGUP_CHILD") == "1" {
+		hangupAfterExit()
+		return
+	}
+	child := exec.Command(os.Args[0], "-test.run=^TestHangupAfterExitSignalsNoOneElse$", "-test.count=1")
+	child.Env = append(os.Environ(), "INOUT_HANGUP_CHILD=1")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := child.CombinedOutput()
+	if ws, ok := child.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		t.Fatalf("hangup sent %v to the holder's own process group\n%s", ws.Signal(), out)
+	}
+	if err != nil {
+		t.Fatalf("child: %v\n%s", err, out)
+	}
+}
+
+// hangupAfterExit is the child's half of TestHangupAfterExitSignalsNoOneElse:
+// it calls hangup for a program that has exited while the holder still counts
+// it as running, then waits long enough for a stray SIGHUP to arrive.
+func hangupAfterExit() {
 	cmd := exec.Command("true")
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	defer ptmx.Close()
 	cmd.Wait()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, done: make(chan struct{})}
+	h.hangup()
+	time.Sleep(200 * time.Millisecond)
+}
+
+// A Close that arrives once the program has been reaped (the holder is still
+// draining its output) signals nothing: the pid and its group may belong to
+// another process by then. A live sleep stands in for that other process.
+func TestHangupAfterReapSignalsNothing(t *testing.T) {
+	other := exec.Command("sleep", "60")
+	ptmx, err := pty.Start(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptmx.Close()
+	exited := make(chan struct{})
+	go func() { other.Wait(); close(exited) }()
+	defer func() { syscall.Kill(-other.Process.Pid, syscall.SIGKILL); <-exited }()
+
+	h := &holder{ptmx: ptmx, pid: other.Process.Pid, done: make(chan struct{})}
 	close(h.done)
 	h.hangup()
 	select {
-	case <-hups:
-		t.Fatal("hangup sent SIGHUP to the holder's own process group")
+	case <-exited:
+		t.Fatal("hangup signalled a pid the holder had already reaped")
 	case <-time.After(200 * time.Millisecond):
 	}
 }
