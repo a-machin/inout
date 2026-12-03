@@ -425,3 +425,80 @@ func TestGenChangeOtherTabKeepsScroll(t *testing.T) {
 		t.Fatalf("tab b reconnecting moved tab a's view:\n%s", h.plain())
 	}
 }
+
+func TestPromptJumpsWhileScrolledBack(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.withPrompts(120, 340)
+	h.fill(numbered(409), protocol.Cursor{Y: 0})
+	h.update(wheel(true, 40, 3))
+	h.pump()
+	h.srv.take()
+	h.press("[")
+	h.pump()
+	if !h.m.scrolledBack() || h.m.scroll.top != 340 {
+		t.Fatalf("view top %d, scrolled back %v", h.m.scroll.top, h.m.scrolledBack())
+	}
+	if got := h.textAt(0); got != "line 341" {
+		t.Fatalf("top row %q, want the prompt's line 341", got)
+	}
+	h.press("[")
+	h.pump()
+	if h.m.scroll.top != 120 || h.textAt(0) != "line 121" {
+		t.Fatalf("view top %d, row 0 %q", h.m.scroll.top, h.textAt(0))
+	}
+	h.press("]")
+	h.pump()
+	if h.m.scroll.top != 340 {
+		t.Fatalf("] went to %d", h.m.scroll.top)
+	}
+	h.srv.none(t, protocol.TypeKey)
+	// No prompt after the view: back to the live screen, as any key would.
+	h.press("]")
+	if h.m.scrolledBack() {
+		t.Fatalf("still scrolled back at %d", h.m.scroll.top)
+	}
+	h.srv.none(t, protocol.TypeKey)
+}
+
+func TestPromptKeysGoToTheProgramOnTheLiveScreen(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.withPrompts(120, 340)
+	h.fill(numbered(409), protocol.Cursor{Y: 0})
+	h.srv.take()
+	h.press("[")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" || k.Key.Text != "[" {
+		t.Fatalf("key %+v", k)
+	}
+	if h.m.offLive() {
+		t.Fatal("[ left the live screen")
+	}
+}
+
+func TestGutterMarksPromptLines(t *testing.T) {
+	h := start(t, withLineNumbers(t, "copy"), 120, testWinH, threeTabs)
+	h.withPrompts(45, 48)
+	h.fill(numbered(50), protocol.Cursor{Y: 8})
+	h.press("ctrl+x")
+	h.pump()
+	// 41 history lines: row 4 is line 45, row 7 line 48, the cursor's row 8
+	// line 49, numbered 50 counting from 1.
+	for y, want := range map[int]string{4: "›4", 7: "›1", 8: "50", 5: "3"} {
+		if got := h.gutterAt(y); got != want {
+			t.Errorf("gutter row %d: %q, want %q", y, got, want)
+		}
+	}
+	h.press("[")
+	if got := h.gutterAt(7); got != "›49" {
+		t.Errorf("the cursor on a prompt line: %q, want ›49", got)
+	}
+}
+
+func TestGutterPromptMarkKeepsTheWidth(t *testing.T) {
+	h := start(t, withLineNumbers(t, "copy"), 120, testWinH, threeTabs)
+	// Width 4: three digits and a space. The cursor's line 998 numbers as
+	// 999, which fills the digits, so its › takes the space.
+	rows := strings.Split(ansi.Strip(h.m.gutterLines(998, 0, 997, 4, 3, []int{997, 998})), "\n")
+	if want := []string{" ›1 ", "›999", "  1 "}; !slices.Equal(rows, want) {
+		t.Fatalf("gutter %q, want %q", rows, want)
+	}
+}

@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1154,4 +1156,111 @@ func TestOffersSurviveRestart(t *testing.T) {
 		inout.Call(context.Background(), "offer-result", "", map[string]string{"id": offer}, &got)
 		return got == "not opened"
 	})
+}
+
+// promptTab is a tab running a script that prints first lines, waits for
+// <dir>/go, then prints then lines and sleeps. It returns the tab's id and
+// the script's pid (the tab's program).
+func promptTab(t *testing.T, ts *Tabs, dir string, first, then int) (string, int) {
+	t.Helper()
+	body := fmt.Sprintf("seq 1 %d; while [ ! -f %s ]; do sleep 0.05; done; seq 1 %d; exec sleep 60",
+		first, filepath.Join(dir, "go"), then)
+	tab, err := ts.New("command", dir, "", []string{"/bin/sh", pidScript(t, dir, "prompts", body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tab.Record.ID, scriptPID(t, dir, "prompts")
+}
+
+// prompts is tab id's Claude's prompt lines.
+func prompts(ts *Tabs, id string) []int {
+	if c := ts.Get(id).Record.Claude; c != nil {
+		return c.Prompts
+	}
+	return nil
+}
+
+func TestPromptLinesAreRecorded(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id, pid := promptTab(t, ts, dir, 100, 300)
+	term := ts.Get(id).Term
+	eventually(t, 10*time.Second, "100 lines printed", func() bool { return term.CursorLine() == 100 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "one"})
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "300 more lines printed", func() bool { return term.CursorLine() == 400 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "two"})
+	if got := prompts(ts, id); !reflect.DeepEqual(got, []int{100, 400}) {
+		t.Fatalf("prompt lines %v, want [100 400]", got)
+	}
+	// A tool or a Stop records no line.
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got := prompts(ts, id); len(got) != 2 {
+		t.Fatalf("after Stop %v", got)
+	}
+	for _, info := range tabsMessage(ts.List()).Tabs {
+		if info.ID == id && !reflect.DeepEqual(info.Prompts, []int{100, 400}) {
+			t.Fatalf("sent as %v", info.Prompts)
+		}
+	}
+}
+
+func TestPromptLineDroppedWithItsHistory(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 50})
+	t.Cleanup(ts.CloseAll)
+	id, pid := promptTab(t, ts, dir, 10, 200)
+	term := ts.Get(id).Term
+	eventually(t, 10*time.Second, "10 lines printed", func() bool { return term.CursorLine() == 10 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "one"})
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "200 more lines printed", func() bool { return term.CursorLine() == 210 })
+	if v := term.View(); v.Dropped <= 10 {
+		t.Fatalf("only %d lines dropped", v.Dropped)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "two"})
+	if got := prompts(ts, id); !reflect.DeepEqual(got, []int{210}) {
+		t.Fatalf("prompt lines %v, want [210]", got)
+	}
+}
+
+func TestPromptLinesKeepTheLast200(t *testing.T) {
+	r := store.TabRecord{}
+	var lines []int
+	for i := range 205 {
+		lines = append(lines, i)
+	}
+	r.Claude = &claude.Session{Prompts: lines}
+	got := keepPrompt(r.Claude.Prompts, 999, 0)
+	if len(got) != promptsKept || got[0] != 6 || got[len(got)-1] != 999 {
+		t.Fatalf("kept %d, first %d, last %d", len(got), got[0], got[len(got)-1])
+	}
+}
+
+// A Claude in a float prints into the float's terminal, so its prompt lines
+// are the float's, read from the float's terminal.
+func TestPromptLineFromAFloat(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id, _ := promptTab(t, ts, dir, 100, 0)
+	eventually(t, 10*time.Second, "100 lines printed", func() bool { return ts.Get(id).Term.CursorLine() == 100 })
+	f, err := ts.NewFloat(id, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fid := f.Record.ID
+	typeInShell(t, ts, fid, "seq 1 30")
+	eventually(t, 10*time.Second, "the float's output", func() bool { return ts.Get(fid).Term.CursorLine() >= 31 })
+	line := ts.Get(fid).Term.CursorLine()
+	mustTake(t, ts, fid, f.Term.ProgramPID(), claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "hi"})
+	if got := prompts(ts, fid); !reflect.DeepEqual(got, []int{line}) {
+		t.Fatalf("the float's prompt lines %v, want [%d]", got, line)
+	}
+	if got := prompts(ts, id); got != nil {
+		t.Fatalf("the tab under the float got %v", got)
+	}
 }

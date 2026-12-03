@@ -194,6 +194,9 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		c.search = NewInput("", m.set.Vim)
 		return nil
+	case "[", "]":
+		m.jumpPrompt(k == "[")
+		return nil
 	case "n", "N":
 		if c.query != "" {
 			m.search(c.query, k == "n")

@@ -473,6 +473,13 @@ func TestHistoryPageByLineNumber(t *testing.T) {
 	if first := strings.TrimSpace(ansi.Strip(v.Lines[0])); first != strconv.Itoa(v.Dropped+v.History+1) {
 		t.Fatalf("screen row 0 %q is not line %d", first, v.Dropped+v.History)
 	}
+	// The cursor is on the row after 1500, numbered as HistoryPage numbers it.
+	if got := tm.CursorLine(); got != 1500 {
+		t.Fatalf("cursor line %d, want 1500", got)
+	}
+	if p := tm.HistoryPage(1499, 1, true); p.Plain[0].Text != "1500" {
+		t.Fatalf("the line before the cursor: %+v", p)
+	}
 }
 
 // A request that could not be sent is not an unanswered one: the next Info

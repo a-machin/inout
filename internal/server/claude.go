@@ -153,9 +153,16 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			return false
 		}
 		o := ownerLocked(en)
+		tm := en.tab.Term
 		ts.mu.Unlock()
 		if !o.takes(pid) {
 			return false
+		}
+		// A prompt's line is read from the terminal the Claude prints into:
+		// this tab's, or the float's for a Claude in a float.
+		line, dropped := -1, 0
+		if e.Name == "UserPromptSubmit" && tm != nil {
+			line, dropped = tm.CursorLine(), tm.View().Dropped
 		}
 		ts.mu.Lock()
 		if en = ts.tabs[tabID]; en == nil {
@@ -168,6 +175,10 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		}
 		now := time.Now()
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		if c := en.tab.Record.Claude; c != nil && line >= 0 && !effect.Ended {
+			c.Prompts = keepPrompt(c.Prompts, line, dropped)
+			changed = true
+		}
 		after := cloneRecord(en.tab.Record)
 		watch := en.tab.Record.Claude != nil
 		read, reading := contextRead{}, false
@@ -198,6 +209,24 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		return true
 	}
 	return false
+}
+
+// promptsKept is how many prompt lines a tab's Claude keeps.
+const promptsKept = 200
+
+// keepPrompt is prompts with line added: lines that have dropped off the top
+// of the history (below dropped) go, so a jump never lands on a row that is
+// now some other line, and only the last promptsKept stay. It is a new
+// slice: Get hands out records that share the old one.
+func keepPrompt(prompts []int, line, dropped int) []int {
+	out := make([]int, 0, len(prompts)+1)
+	for _, p := range prompts {
+		if p >= dropped && p < line {
+			out = append(out, p)
+		}
+	}
+	out = append(out, line)
+	return out[max(len(out)-promptsKept, 0):]
 }
 
 // contextRead is one read of a tab's transcript: whose it is, and the

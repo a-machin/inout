@@ -356,3 +356,60 @@ func (m *Model) scrollHint() string {
 	}
 	return "↑ " + strconv.Itoa(back) + " " + unit + " back · any key returns"
 }
+
+// promptsOf is the lines where A's prompts start in tab or float id, as the
+// server last sent them.
+func (m *Model) promptsOf(id string) []int {
+	for _, list := range [][]protocol.TabInfo{m.tabs, m.floats} {
+		for _, t := range list {
+			if t.ID == id {
+				return t.Prompts
+			}
+		}
+	}
+	return nil
+}
+
+// promptFrom is the prompt line before from ([) or after it (]) that the
+// tab still holds and that isn't past last, and whether there is one.
+func (m *Model) promptFrom(from, last int, back bool) (int, bool) {
+	floor, found, best := m.floor(), false, 0
+	for _, p := range m.promptsOf(m.termID()) {
+		if p < floor || p > last {
+			continue // dropped off the history, or not there yet
+		}
+		if back && p < from && (!found || p > best) || !back && p > from && (!found || p < best) {
+			found, best = true, p
+		}
+	}
+	return best, found
+}
+
+// jumpPrompt goes to the previous ([, back) or next prompt line. Copy mode
+// moves its cursor there. Scrolled back, the view's top row goes there,
+// and a next prompt on the live screen, or none after the view, is the live
+// screen.
+func (m *Model) jumpPrompt(back bool) {
+	if c := m.copy; c != nil {
+		if line, ok := m.promptFrom(c.cur.row, m.lastRow(), back); ok {
+			c.cur = pos{line, 0}
+			m.showCursor()
+			m.fetch()
+		}
+		return
+	}
+	s := m.screens[m.termID()]
+	if s == nil || !m.scroll.on {
+		return
+	}
+	line, ok := m.promptFrom(m.scroll.top, s.top()+len(s.lines)-1, back)
+	switch {
+	case !ok && back:
+		return
+	case !ok || line >= s.top():
+		m.toLive()
+		return
+	}
+	m.scroll.top = line
+	m.fetch()
+}

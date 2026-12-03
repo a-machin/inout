@@ -305,6 +305,15 @@ func (t *Term) View() View {
 		WantsWheel: t.modes.tracksMouse() || t.modes.alt, History: sb.Len(), Dropped: sb.Dropped()}
 }
 
+// CursorLine is the cursor row's line number, numbered as HistoryPage names
+// lines: Dropped plus the history's length, then the screen's rows.
+func (t *Term) CursorLine() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	sb := t.emu.Scrollback()
+	return sb.Dropped() + sb.Len() + t.emu.CursorPosition().Y
+}
+
 // Screen returns one styled string per row, the cursor position and whether
 // the program has hidden the cursor.
 func (t *Term) Screen() (lines []string, cursor uv.Position, cursorHidden bool) {

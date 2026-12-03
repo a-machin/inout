@@ -26,6 +26,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// there, except copy mode's keys: copy mode starts where you are.
 		m.toLive()
 	}
+	if m.scrolledBack() && m.mode == modeTab && (k == "[" || k == "]") {
+		m.jumpPrompt(k == "[")
+		return nil
+	}
 	switch m.mode {
 	case modeHelp:
 		return m.helpKey(msg)
@@ -93,13 +97,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // keepsScroll reports whether k, pressed while scrolled back, leaves the
-// view where it is: the copy-mode key, the prefix, and the copy-mode key
-// after the prefix.
+// view where it is: [ and ] (they jump between prompts), the copy-mode
+// key, the prefix, and the copy-mode key after the prefix.
 func (m *Model) keepsScroll(k string) bool {
 	switch m.mode {
 	case modeTab:
+		// [ and ] jump between A's prompts (see jumpPrompt).
 		a, ok := m.keymap.Direct(k)
-		return k == m.keymap.Prefix() || ok && a == keys.CopyMode
+		return k == m.keymap.Prefix() || k == "[" || k == "]" || ok && a == keys.CopyMode
 	case modePalette:
 		return true // the palette's keys leave the tab under it where it is
 	case modePrefix:

@@ -8,8 +8,10 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 )
@@ -90,7 +92,7 @@ func (m *Model) gutterRows(tabH int) string {
 	if m.copy != nil {
 		cursor = m.copy.cur.row
 	}
-	return m.gutterLines(cursor, m.floor(), m.viewTop(), m.gutter, tabH)
+	return m.gutterLines(cursor, m.floor(), m.viewTop(), m.gutter, tabH, m.promptsOf(m.termID()))
 }
 
 // liveGutterRows draws a gutter width wide for a terminal not in copy mode
@@ -100,11 +102,12 @@ func (m *Model) liveGutterRows(id string, width, rows int) string {
 	if s == nil {
 		return ""
 	}
-	return m.gutterLines(s.top()+s.cursor.Y, s.dropped, s.top(), width, rows)
+	return m.gutterLines(s.top()+s.cursor.Y, s.dropped, s.top(), width, rows, m.promptsOf(id))
 }
 
-// gutterLines is rows gutter rows width wide, the first for line top.
-func (m *Model) gutterLines(cursor, oldest, top, width, n int) string {
+// gutterLines is rows gutter rows width wide, the first for line top. A
+// line where one of A's prompts starts has › before its number.
+func (m *Model) gutterLines(cursor, oldest, top, width, n int, prompts []int) string {
 	distance := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	current := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	rows := make([]string, n)
@@ -117,7 +120,15 @@ func (m *Model) gutterLines(cursor, oldest, top, width, n int) string {
 		if d == 0 {
 			d, style = line-oldest+1, current
 		}
-		rows[y] = style.Render(fmt.Sprintf("%*d ", width-1, d))
+		text := strconv.Itoa(d)
+		if slices.Contains(prompts, line) {
+			text = "›" + text
+		}
+		cell := fmt.Sprintf("%*s ", width-1, text)
+		if utf8.RuneCountInString(text) >= width {
+			cell = text // a number that already fills the gutter gives up its space for the ›
+		}
+		rows[y] = style.Render(cell)
 	}
 	return strings.Join(rows, "\n")
 }

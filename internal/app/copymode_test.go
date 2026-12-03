@@ -439,3 +439,51 @@ func TestSearchFindsAMatchOnTheCursorsRow(t *testing.T) {
 		t.Fatalf("N: %+v", c)
 	}
 }
+
+// withPrompts sends tab a again with A's prompts on lines.
+func (h *harness) withPrompts(lines ...int) {
+	h.t.Helper()
+	tabs := slices.Clone(threeTabs)
+	tabs[0].Prompts = lines
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+}
+
+func TestPromptJumpsInCopyMode(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.withPrompts(120, 340)
+	// 400 lines of history, so the cursor's screen row 0 is line 400.
+	h.fill(numbered(409), protocol.Cursor{Y: 0})
+	h.copyKeys("ctrl+x")
+	if h.m.copy == nil || h.m.copy.cur.row != 400 {
+		t.Fatalf("copy mode cursor %+v", h.m.copy)
+	}
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"[", 340}, {"[", 120}, {"[", 120}, {"]", 340}, {"]", 340}} {
+		h.copyKeys(step.key)
+		if c := h.m.copy; c == nil || c.cur.row != step.want || c.cur.col != 0 {
+			t.Fatalf("after %s the cursor is %+v, want line %d", step.key, h.m.copy, step.want)
+		}
+	}
+	// Line 340 is "line 341": the view shows it, beside the cursor.
+	if !strings.Contains(h.plain(), "line 341") {
+		t.Fatalf("the view doesn't show the prompt:\n%s", h.plain())
+	}
+	h.srv.none(t, protocol.TypeKey)
+}
+
+func TestPromptJumpSkipsDroppedLines(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.withPrompts(20, 120, 340)
+	h.dropped = 100 // line 20 has left the history
+	h.fill(numbered(309), protocol.Cursor{Y: 0})
+	h.copyKeys("ctrl+x", "[", "[")
+	if c := h.m.copy; c.cur.row != 120 {
+		t.Fatalf("cursor on %d, want 120", c.cur.row)
+	}
+	h.copyKeys("[")
+	if c := h.m.copy; c.cur.row != 120 {
+		t.Fatalf("went to a dropped line: %d", c.cur.row)
+	}
+}
