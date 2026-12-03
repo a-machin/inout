@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // lookWait is all the time inout look gives the server.
@@ -28,7 +30,7 @@ func Look(args []string, stdout, stderr io.Writer, env func(string) string) int 
 		return 1
 	}
 	text := strings.Join(args, " ")
-	if strings.TrimSpace(strings.ReplaceAll(text, "\x00", "")) == "" {
+	if claude.OneLine(text) == "" { // as the server cleans it
 		return fail(`give a line: inout look "<what it is>"`)
 	}
 	tab := env("INOUT_TAB_ID")

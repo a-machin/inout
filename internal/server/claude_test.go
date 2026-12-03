@@ -716,6 +716,41 @@ func TestLookOnATabWhoseFloatShows(t *testing.T) {
 	c.next("the note", func(m protocol.Message) bool { return m.Type == protocol.TypeNote && m.Tab == id })
 }
 
+// Claude in a float is in its tab: its look lights the tab up, shows to a
+// window on the tab or the float, and is put out by going there.
+func TestLookFromAFloat(t *testing.T) {
+	srv, ts, id, other, c := lookServer(t)
+	f, err := ts.NewFloat(id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, fail := lookCall(t, srv, f.Record.ID, "From the float"); fail != "" || got != "flagged" {
+		t.Fatalf("look answered %q, %q", got, fail)
+	}
+	if line, flagged := look(ts, id); line != "From the float" || !flagged {
+		t.Fatalf("the tab's look %q, flagged %v", line, flagged)
+	}
+	if line, _ := look(ts, f.Record.ID); line != "" {
+		t.Fatalf("the float kept the look %q", line)
+	}
+	c.show(f.Record.ID, 80, 24, id, f.Record.ID)
+	m := c.next("the note", isType(protocol.TypeNote))
+	if m.Tab != id || m.Text != "From the float" {
+		t.Fatalf("note %+v", m)
+	}
+	eventually(t, 5*time.Second, "the look to clear", func() bool { line, _ := look(ts, id); return line == "" })
+
+	// Already there: only the note, for the tab.
+	if got, _ := lookCall(t, srv, f.Record.ID, "Again"); got != "shown" {
+		t.Fatalf("a look from the float A is on answered %q", got)
+	}
+	m = c.next("the second note", isType(protocol.TypeNote))
+	if m.Tab != id || m.Text != "Again" {
+		t.Fatalf("note %+v", m)
+	}
+	_ = other
+}
+
 func TestLookRefuses(t *testing.T) {
 	srv, _, id, _, _ := lookServer(t)
 	for _, text := range []string{"", "  \n\t ", "\x00\x00"} {

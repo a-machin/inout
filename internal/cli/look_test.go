@@ -64,6 +64,7 @@ func TestLookFails(t *testing.T) {
 	}{
 		"no text":        {nil, map[string]string{"INOUT_TAB_ID": "3"}, nil, noLine},
 		"blank text":     {[]string{" ", "\n"}, map[string]string{"INOUT_TAB_ID": "3"}, nil, noLine},
+		"only controls":  {[]string{"\x1b", "\x00\u200b"}, map[string]string{"INOUT_TAB_ID": "3"}, nil, noLine},
 		"no tab":         {[]string{"hi"}, map[string]string{}, nil, notInTab},
 		"floatterm tab":  {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, notInTab},
 		"no server":      {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3"}, fmt.Errorf("%w (dial)", client.ErrNoServer), notTaken},

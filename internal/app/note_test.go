@@ -73,6 +73,9 @@ func TestNoteShowsAtTheTopRight(t *testing.T) {
 	wantCell(t, buf, "the note's border", x, y, th.Look, nil)
 	tx, ty := at(t, h, "Claude found")
 	wantCell(t, buf, "the note's title", tx, ty, th.Look, nil)
+	bx, by := at(t, h, "The deploy")
+	wantCell(t, buf, "the note's text", bx, by, th.LookText, th.LookBackground)
+	wantCell(t, buf, "the space before it", bx-1, by, nil, th.LookBackground)
 
 	// Nothing is dimmed: the bar and the tab keep their colours.
 	for _, c := range []struct {

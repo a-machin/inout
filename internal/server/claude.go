@@ -419,6 +419,8 @@ func (s *Server) look(id, line string) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
+	// Claude in a float is in the float's tab: the line is the tab's.
+	id = s.lookTab(id)
 	if on := s.windowsOn(id); len(on) > 0 {
 		s.tabs.flagLook(id, "")
 		for _, w := range on {

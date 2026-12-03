@@ -21,27 +21,33 @@ type Theme struct {
 	Highlight  color.Color // the background of the palette's chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
 	Running    color.Color // a shell tab with a program running
-	Look       color.Color // a tab Claude lit up because it's stuck on you, and the note with its line
-	Edge       lipgloss.Border
+	Look       color.Color // the border and title of the note with Claude's look line
+	// LookBackground and LookText are a tab Claude lit up because it's
+	// stuck on you: its row in the tab bar, and the note's body.
+	LookBackground color.Color
+	LookText       color.Color
+	Edge           lipgloss.Border
 }
 
 // Default is InOut's look, from the agreed mockup. Edge is rounded; a
 // square look would be lipgloss.NormalBorder().
 func Default() Theme {
 	return Theme{
-		Background: lipgloss.Color("#101118"),
-		Surface:    lipgloss.Color("#14151e"),
-		Raised:     lipgloss.Color("#171826"),
-		Border:     lipgloss.Color("#2a2d3c"),
-		Muted:      lipgloss.Color("#8b90a8"),
-		Text:       lipgloss.Color("#d7d9e6"),
-		Accent:     lipgloss.Color("#a98bff"),
-		Selected:   lipgloss.Color("#1f2030"),
-		Highlight:  lipgloss.Color("#2c2250"),
-		CopyBadge:  lipgloss.Color("#e0af68"),
-		Running:    lipgloss.Color("#e0af68"),
-		Look:       lipgloss.Color("#c678dd"),
-		Edge:       lipgloss.RoundedBorder(),
+		Background:     lipgloss.Color("#101118"),
+		Surface:        lipgloss.Color("#14151e"),
+		Raised:         lipgloss.Color("#171826"),
+		Border:         lipgloss.Color("#2a2d3c"),
+		Muted:          lipgloss.Color("#8b90a8"),
+		Text:           lipgloss.Color("#d7d9e6"),
+		Accent:         lipgloss.Color("#a98bff"),
+		Selected:       lipgloss.Color("#1f2030"),
+		Highlight:      lipgloss.Color("#2c2250"),
+		CopyBadge:      lipgloss.Color("#e0af68"),
+		Running:        lipgloss.Color("#e0af68"),
+		Look:           lipgloss.Color("#a98bff"),
+		LookBackground: lipgloss.Color("#2c2250"),
+		LookText:       lipgloss.Color("#d6c8ff"),
+		Edge:           lipgloss.RoundedBorder(),
 	}
 }
 

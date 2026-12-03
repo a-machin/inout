@@ -74,7 +74,7 @@ func (m *Model) noteBox(n *note) (box string, x, y int) {
 	}
 	edge := lipgloss.NewStyle().Foreground(t.Look)
 	title := edge.Bold(true)
-	body := lipgloss.NewStyle().Background(t.Look).Foreground(t.Background).Bold(true)
+	body := lipgloss.NewStyle().Background(t.LookBackground).Foreground(t.LookText).Bold(true)
 	e := t.Edge
 	rows := []string{edge.Render(e.TopLeft) + title.Render(noteTitle) +
 		edge.Render(strings.Repeat(e.Top, inner+2-titleW)+e.TopRight)}
