@@ -88,11 +88,14 @@ func key(name string) tea.KeyPressMsg {
 			k.Mod |= tea.ModAlt
 		case "shift":
 			k.Mod |= tea.ModShift
+		case "super":
+			k.Mod |= tea.ModSuper
 		}
 	}
 	named := map[string]rune{
 		"enter": tea.KeyEnter, "esc": tea.KeyEscape, "space": tea.KeySpace, "backspace": tea.KeyBackspace,
 		"tab": tea.KeyTab, "up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+		"home": tea.KeyHome, "end": tea.KeyEnd,
 	}
 	if r, ok := named[base]; ok {
 		k.Code = r
