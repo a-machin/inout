@@ -312,6 +312,43 @@ func TestCloseRightAfterStart(t *testing.T) {
 	}
 }
 
+// A Close, an InfoRequest or a Resize that is still being handled as the
+// program exits must not touch the pty once Run has closed it: run marks the
+// holder exited and Run then closes the pty, which here happens alongside.
+// Under -race this failed (holder.go's hangup read the pty's fd as Run's
+// deferred Close wrote it); the program had been hung up, exited and been
+// reaped between hangup's check of done and its ioctl.
+func TestPtyNotUsedAfterRunClosesIt(t *testing.T) {
+	for i := range 20 {
+		cmd := exec.Command("sleep", "60")
+		ptmx, err := pty.Start(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(1024), done: make(chan struct{})}
+		closed := make(chan struct{})
+		go func() {
+			h.mu.Lock()
+			h.exited = true
+			h.mu.Unlock()
+			ptmx.Close()
+			close(closed)
+		}()
+		switch i % 3 {
+		case 0:
+			h.hangup()
+		case 1:
+			h.info()
+		case 2:
+			h.resize(100, 30)
+		}
+		<-closed
+		cmd.Process.Kill()
+		cmd.Wait()
+		close(h.done)
+	}
+}
+
 // A program that ignores SIGHUP is killed once it has had its chance to exit.
 func TestCloseIgnoringHangup(t *testing.T) {
 	dir := shortDir(t)

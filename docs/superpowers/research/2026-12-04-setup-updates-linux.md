@@ -131,3 +131,50 @@ Shift+Enter and Ctrl+Shift combos reach InOut in Warp on the Mac because Warp sp
 ## Finding Claude Code
 
 `inout install-claude` looks for `claude` on `PATH` only. Claude Code's native installer puts it at `~/.local/bin/claude` (a link into `~/.local/share/claude/versions/`), and older npm installs put it in the npm global folder or `~/.claude/local/claude`. A setup command that "just works" on a fresh machine should look in those places too, since `~/.local/bin` isn't always on `PATH` in a non-login shell.
+
+## A new build loses tabs on Linux: the cause
+
+It isn't Linux, and it isn't every tab. A tab whose program has started but which the server hasn't listed yet is closed if a restart arrives in that moment. That happens on the Mac too. On Linux the test (`TestSwapRightAfterANewTabKeepsIt`) sees the program start soon enough to restart inside that moment every time; on the Mac it can't. Tabs that were already listed survive a new build on Linux (`TestConnectSwapsAnOldServerWithoutTouchingTabs` and `TestOlderAppUsesTheNewerServer` pass there).
+
+What happens, in order:
+
+1. A window asks for a new tab. `Tabs.add` (internal/server/tabs.go:329) calls `launch`, which starts a holder, waits for its socket file (polling every 20 ms, internal/server/spawn.go:81), connects to it and attaches. The holder starts the program as soon as it listens, so the program is running for a while before `launch` returns.
+2. A restart arrives in that time (here: the new build's `Connect` asking the old server to restart). `DetachAll` marks the tabs closed, lets go of every listed tab and saves `tabs.json`. The new tab isn't listed yet, so `tabs.json` is `[]`.
+3. `launch` returns. `add` sees the tabs are closed and calls `tm.Close()` (internal/server/tabs.go:334-337), which asks the holder to hang the program up. The program exits with 129 (SIGHUP), and the new server finds nothing to bring back and prunes the holder's files.
+
+Evidence: with the restart sent straight after the program appeared, the old server saved `[]` and the holder's exit file said `{"code":129}`, on Linux 2 of 2 and on the Mac 3 of 3 (there by waiting for the holder's socket file rather than for `ps` to show the program).
+
+Why the test only fails on Linux: it waits for the program by reading the process list with `ps` (internal/testprocs/testprocs.go). On the Mac `ps` takes long enough that the tab is already listed by the time it returns (the old server's tabs message listing it arrived 0.2 ms after the test saw the program). On Linux `ps` reads `/proc` quickly, the test sends the restart within about 5 ms, and that is inside the gap every time.
+
+How likely is it for real: a new build is only swapped in when a window of that build connects, so it needs a tab to be opened in the same few milliseconds, by another window or by a program in a tab. Rare, and the same on both systems.
+
+### Fix (part 2)
+
+The fix is in internal/server, which the plugin build is changing. `startOne` already does the right thing for a tab being restored when a restart comes (internal/server/restore.go:129-135): it saves the record and detaches. `add` should do the same, and `DetachAll` must wait for it:
+
+1. Give `Tabs` an `adding sync.WaitGroup` and a `detaching bool`.
+2. In `add`, replace the `isClosed()` check (tabs.go:326) with one under `ts.mu` that returns `errStopping` when closed and otherwise calls `ts.adding.Add(1)`; `defer ts.adding.Done()`.
+3. In `beginClosing` (tabs.go:650), after setting `closed` and releasing `ts.mu`, call `ts.adding.Wait()` next to the existing `startMu` wait. A `launch` normally takes milliseconds; the worst case is `spawnWait` (10 s), longer than the client's 3 s `goneWait`, so that's worth a look.
+4. `DetachAll` sets `ts.detaching = true` (under `ts.mu`) before `beginClosing`.
+5. In `add`'s closed branch (tabs.go:334-337): when `ts.detaching`, give the record its `Order` (`nextOrderLocked`) and emoji as the open path does, put it in `ts.pending`, unlock, `tm.Detach()` and return `errStopping`. `DetachAll`'s save runs after `beginClosing`, so the record is saved and the next server reattaches to the holder. When closing for good (`CloseAll`), keep `tm.Close()` as now.
+6. Add a test in internal/server that holds `add` between `launch` and its closed check (a test hook like holder's `beforeAttach`), calls `DetachAll`, and checks that `tabs.json` has the tab and its program still runs. That fails on the Mac too, unlike the client test.
+
+Then `TestSwapRightAfterANewTabKeepsIt` should pass on Linux; run it with `-count=10`.
+
+## Other Linux test failures
+
+### TestKeyAnswersNeedsYou (internal/server)
+
+It waits for a tabs message saying `needs_you` that comes after the client's hello (internal/server/claude_test.go:266). Nothing the test does after hello changes the tab, so that message only comes if the tab's project lookup (`git rev-parse`, started by `watch` at tabs.go:691 and finishing in `resolveProject`, tabs.go:797) answers after hello. On the Mac git always answers after hello. On Linux it does on the first run (git is cold) but not on later runs in the same `go test`, so the project is already in the hello's tabs message, no later one comes, and the test times out. That's why it passes alone with `-count=1` and fails with `-count=2` or in the full package. Seen directly: on Linux the hello's tab had `Project: ""` on run 1 and the folder on runs 2 and 3, with a later tabs message only on run 1; on the Mac `Project: ""` and a later message on all 3.
+
+Fix (part 2): the server's state is already checked at claude_test.go:263. Check `NeedsYou == "Approve?"`, `Since != 0` and `State == "needs_you"` on the tabs `c.hello()` returned (or the client's latest `c.tabs`), instead of waiting for another tabs message at lines 266-271.
+
+### TestCtrlZLeavesJobInInnerShellStopped (internal/server)
+
+Confirmed: bash 5.2 (in the container) turns bracketed paste on, so `typeInShell`'s `Paste(line + "\n")` (claude_test.go:199) puts the line on the prompt highlighted and doesn't run it; a pasted `"\r"` doesn't either. Fix (part 2): paste the line without the newline, then `SendKey(uv.Key{Code: uv.KeyEnter})`.
+
+### TestCloseRightAfterStart (internal/holder): fixed here
+
+A real data race, in the holder. When a Close frame arrives, `hangup` signals the program and then asks the pty for its foreground group (`h.ptmx.Fd()`, holder.go:399 before the fix). If the program dies and is reaped in between, `run` returns and `Run`'s deferred `ptmx.Close()` (holder.go:141) runs while `hangup` still reads the pty. The race detector caught it; without `-race` the read gets `-1`, the ioctl fails and nothing worse happens, but a closed descriptor's number can be reused. `info` (an InfoRequest) and Resize had the same gap. It shows on Linux because `sleep` dies and is reaped within microseconds of the SIGHUP there.
+
+Fixed in internal/holder/holder.go: `foreground` and `resize` use the pty only under `h.mu` and only while the holder hasn't exited. `run` sets `exited` under `h.mu` before returning, so the pty can't be closed while either is using it. `TestPtyNotUsedAfterRunClosesIt` closes the pty alongside a hangup, an info and a resize, and failed under `-race` on the Mac before the fix.

@@ -347,7 +347,7 @@ func (h *holder) serve(c *client) {
 				Rows int `json:"rows"`
 			}
 			if json.Unmarshal(p, &sz) == nil && sz.Cols > 0 && sz.Rows > 0 {
-				pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(sz.Cols), Rows: uint16(sz.Rows)})
+				h.resize(sz.Cols, sz.Rows)
 			}
 		case InfoRequest:
 			go func() {
@@ -396,7 +396,7 @@ func (h *holder) hangup() {
 	h.mu.Unlock()
 	syscall.Kill(-h.pid, syscall.SIGHUP)
 	syscall.Kill(h.pid, syscall.SIGHUP)
-	if fg, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP); err == nil && fg > 0 && fg != h.pid {
+	if fg := h.foreground(); fg > 0 && fg != h.pid {
 		syscall.Kill(-fg, syscall.SIGHUP)
 	}
 	h.killOnce.Do(func() {
@@ -411,12 +411,42 @@ func (h *holder) hangup() {
 	})
 }
 
+// The pty is closed by Run once run has returned, and run marks the holder
+// exited (under h.mu) before it returns. So anything that may still be
+// handling a server's frame as the program exits (a Close, an InfoRequest,
+// a Resize) uses the pty only under h.mu and only while the holder hasn't
+// exited: otherwise it could ask a closed, or reused, file descriptor.
+
+// foreground is the pty's foreground process group, or 0 when there is none
+// or the holder has exited.
+func (h *holder) foreground() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.exited {
+		return 0
+	}
+	fg, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP)
+	if err != nil {
+		return 0
+	}
+	return fg
+}
+
+// resize sets the pty's size, unless the holder has exited.
+func (h *holder) resize(cols, rows int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.exited {
+		pty.Setsize(h.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	}
+}
+
 // info describes the pty's foreground process: its pid, command name and
 // folder. The pid comes from the pty and the name and folder from the
 // kernel, so it answers at once; see procinfo_darwin.go.
 func (h *holder) info() []byte {
-	pid, err := unix.IoctlGetInt(int(h.ptmx.Fd()), unix.TIOCGPGRP)
-	if err != nil || pid <= 0 {
+	pid := h.foreground()
+	if pid <= 0 {
 		pid = h.pid
 	}
 	var info struct {
