@@ -19,7 +19,10 @@ func (m *Model) View() tea.View {
 	ox, oy := m.tabOrigin()
 	// Layers are drawn lowest Z first.
 	var layers []*lipgloss.Layer
-	if barW > 0 {
+	if m.slide != nil {
+		// Sliding: drawn over the tab, which keeps its size until the end.
+		layers = append(layers, lipgloss.NewLayer(m.slidingBar(m.drawnBarWidth(), m.bodyRows())).Z(1))
+	} else if barW > 0 {
 		layers = append(layers, lipgloss.NewLayer(m.tabBar(barW, m.bodyRows())))
 	}
 	if m.framed() {
@@ -77,7 +80,8 @@ func (m *Model) View() tea.View {
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).Y(m.h-1).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()
-		layers = append(layers, lipgloss.NewLayer(m.popup()).X(x).Y(y).Z(2))
+		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
+		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
 	}
 	canvas := lipgloss.NewCanvas(m.w, m.h)
 	canvas.Compose(lipgloss.NewCompositor(layers...))
@@ -96,6 +100,9 @@ func (m *Model) cursor() *tea.Cursor {
 		return tea.NewCursor(min(renamePrefixWidth+m.input.Cursor(), m.w-1), m.h-1)
 	}
 	if m.mode == modePalette {
+		if m.easing(m.now()) {
+			return nil // the box is still growing round it
+		}
 		return m.paletteCursor()
 	}
 	if m.mode == modeHelp {
@@ -142,14 +149,17 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
 	case modePalette:
 		x, y, _, _ := m.paletteRect()
-		return lipgloss.NewLayer(m.paletteBox()).X(x).Y(y), true
+		box, x, y := m.easeIn(m.paletteBox(), x, y, easeCentre)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeOffer:
 		box := m.offerBox()
 		x, y := m.centred(box)
+		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeFound:
 		box := m.foundBox()
 		x, y := m.centred(box)
+		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeConfirm:
 		return nil, true

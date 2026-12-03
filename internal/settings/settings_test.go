@@ -26,7 +26,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true,
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto",
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -132,6 +132,20 @@ func TestTabIconsDefaultsAndRejectsUnknown(t *testing.T) {
 		os.WriteFile(path, []byte(`{"tabIcons":"`+in+`"}`), 0o644)
 		if s, _ := Load(path); s.TabIcons != want {
 			t.Errorf("tabIcons %q gives %q, want %q", in, s.TabIcons, want)
+		}
+	}
+}
+
+func TestMotionDefaultsToAutoAndRejectsUnknown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := Load(path)
+	if err != nil || s.Motion != "auto" {
+		t.Fatalf("default = %q, %v", s.Motion, err)
+	}
+	for in, want := range map[string]string{"on": "on", "off": "off", "auto": "auto", "fast": "auto"} {
+		os.WriteFile(path, []byte(`{"motion":"`+in+`"}`), 0o644)
+		if s, _ := Load(path); s.Motion != want {
+			t.Errorf("motion %q gives %q, want %q", in, s.Motion, want)
 		}
 	}
 }

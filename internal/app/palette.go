@@ -69,6 +69,7 @@ func (m *Model) openPalette(viaColon bool) tea.Cmd {
 		insertNav: keys.NewNav(false), normalNav: keys.NewNav(true),
 	}
 	m.palette.sel = m.paletteBest(m.paletteResults())
+	m.startEaseIn()
 	return nil
 }
 

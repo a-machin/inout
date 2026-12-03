@@ -34,11 +34,17 @@ type Settings struct {
 	// Notify is whether a Claude that needs A, finishes or stops on its own
 	// shows a macOS notification, when no window is on its tab.
 	Notify bool `json:"notify"`
+	// Motion is whether the window moves (the rail sliding, pop-ups easing
+	// in, a finished tab's row flashing): "auto" (on unless macOS Reduce
+	// motion is on), "on" or "off".
+	Motion string `json:"motion"`
 }
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
 var tabIcons = map[string]bool{"emoji": true, "off": true}
+
+var motions = map[string]bool{"auto": true, "on": true, "off": true}
 
 var corners = map[string]bool{"bottom-right": true, "top-right": true, "bottom-left": true, "top-left": true}
 
@@ -59,6 +65,7 @@ func defaults() Settings {
 		LineNumbers: "copy",
 		TabIcons:    "emoji",
 		Notify:      true,
+		Motion:      "auto",
 
 		ContextWindows: map[string]int{},
 	}
@@ -96,6 +103,9 @@ func Load(path string) (Settings, error) {
 	}
 	if !tabIcons[s.TabIcons] {
 		s.TabIcons = def.TabIcons
+	}
+	if !motions[s.Motion] {
+		s.Motion = def.Motion
 	}
 	return s, nil
 }

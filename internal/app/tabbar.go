@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -37,7 +38,7 @@ const (
 // number, emoji and name, then its live row (a Claude's state) or its state
 // and folder.
 func (m *Model) tabBar(barW, bodyH int) string {
-	if m.railShown() {
+	if barW == layout.RailCols {
 		return m.rail(bodyH)
 	}
 	inner := barW - 2
@@ -49,10 +50,11 @@ func (m *Model) tabBar(barW, bodyH int) string {
 	sel := m.barSelection()
 	for i := m.barTop; i < len(m.tabs) && len(out)+2 <= rows; i++ {
 		tab := m.tabs[i]
-		bg := base
+		usual := t.Surface
 		if i == sel {
-			bg = base.Background(t.Selected)
+			usual = t.Selected
 		}
+		bg := base.Background(m.flashed(tab, usual))
 		edgeBg := bg
 		if tab.Look != "" {
 			// Claude lit the tab up: it's stuck on A. The purple stays when

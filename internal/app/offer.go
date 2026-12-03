@@ -106,6 +106,7 @@ func (m *Model) syncOffer() {
 	m.offers = m.offers[1:]
 	m.mode = modeOffer
 	m.offer = &offerPopup{tab: o.Tab, id: o.ID, path: o.Path, line: o.Line, shown: m.now()}
+	m.startEaseIn()
 }
 
 // closeOffer takes the pop-up down, back to the bar when it was asked for
@@ -170,6 +171,7 @@ func (m *Model) showFound(at int) {
 		}
 		m.found = &foundList{tab: tab.ID, items: items}
 		m.mode = modeFound
+		m.startEaseIn()
 	}
 }
 
@@ -178,6 +180,7 @@ func (m *Model) askOffer(tab string, f protocol.FoundItem) {
 	m.found = nil
 	m.mode = modeOffer
 	m.offer = &offerPopup{tab: tab, id: f.ID, path: f.Path, line: f.Line, was: f.Picked, shown: m.now(), asked: true}
+	m.startEaseIn()
 }
 
 // foundKey is a key while the found list shows: a number picks one (0 is

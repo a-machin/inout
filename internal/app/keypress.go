@@ -177,9 +177,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Rail:
+		from := m.barWidth()
+		m.stopSlide()
 		m.railChosen = !m.railChosen
-		m.syncShow()
+		m.slideBar(from)
 	case keys.Zoom:
+		m.stopSlide()
 		m.zoomed = !m.zoomed
 		m.syncShow()
 	case keys.Float:

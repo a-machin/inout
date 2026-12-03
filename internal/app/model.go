@@ -38,6 +38,9 @@ type Options struct {
 	// NeedsYou is the tab waiting longest on A when the window connected
 	// (from the server's welcome): the window opens on it.
 	NeedsYou string
+	// ReduceMotion reads macOS Reduce motion, for motion "auto"; the
+	// defaults command when nil.
+	ReduceMotion func() bool
 }
 
 // reconnectFor is how long the app keeps trying to reach a server that went away.
@@ -136,6 +139,14 @@ type Model struct {
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
 	toastNew bool   // a toast came with the last message, and needs its timer
+
+	readReduce    func() bool          // reads macOS Reduce motion
+	reduceRead    bool                 // Reduce motion has been read
+	reduceMotion  bool                 // and it is on
+	motionTicking bool                 // a motion frame is on its way
+	slide         *barSlide            // the tab bar sliding, while it does
+	easeStart     time.Time            // when the pop-up that opened last started easing in
+	flashes       map[string]time.Time // when each flashing tab became done
 }
 
 type confirmation struct {
@@ -167,10 +178,16 @@ func New(srv Server, o Options) *Model {
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
+		readReduce: o.ReduceMotion,
 	}
 }
 
-func (m *Model) Init() tea.Cmd { return m.listen() }
+func (m *Model) Init() tea.Cmd {
+	if m.set.Motion == "auto" || m.set.Motion == "" {
+		return tea.Batch(m.listen(), m.readReduceMotion())
+	}
+	return m.listen()
+}
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
@@ -178,13 +195,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, cmd
+	return m, tea.Batch(cmd, m.motionTick())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		m.stopSlide() // the show below resizes the tab
 		if m.floatShown && !m.floatFits() {
 			m.hideFloat()
 			m.notice = floatTooSmall
@@ -274,12 +292,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.noteGone()
 	case toastGoneMsg:
 		m.toastGone()
+	case motionTickMsg:
+		m.motionFrameCame()
+	case reduceMotionMsg:
+		m.reduceRead, m.reduceMotion = true, msg.on
 	case workingTickMsg:
 		m.ticking = false
 		return m.startTick()
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true
+			m.startEaseIn()
 		}
 	}
 	return nil
@@ -315,7 +338,14 @@ func (m *Model) bodyRows() int { return layout.BodyRows(m.h) }
 
 // barWidth is the tab bar's width with its border: a rail when the user chose
 // one or the window is narrow, nothing when zoomed or when there's no room.
-func (m *Model) barWidth() int { return layout.BarCols(m.w, m.railChosen, m.zoomed) }
+// While the bar slides it is the width it slides from, which the tab is
+// sized beside until the slide ends.
+func (m *Model) barWidth() int {
+	if m.slide != nil {
+		return m.slide.from
+	}
+	return layout.BarCols(m.w, m.railChosen, m.zoomed)
+}
 
 // railShown reports whether the bar is a rail.
 func (m *Model) railShown() bool { return m.barWidth() == layout.RailCols }

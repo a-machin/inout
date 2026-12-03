@@ -156,6 +156,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 		m.setFocus(m.neighbour(old))
 	}
 	m.toastChanges(oldAll)
+	m.flashDone(old)
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()

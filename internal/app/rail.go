@@ -65,10 +65,13 @@ func (m *Model) rail(bodyH int) string {
 				break
 			}
 		}
-		bg := base
+		usual := t.Surface
+		if i == sel {
+			usual = t.Selected
+		}
+		bg := base.Background(m.flashed(tab, usual))
 		mark := bg.Render(" ")
 		if i == sel {
-			bg = base.Background(t.Selected)
 			mark = bg.Foreground(m.projectColour(tab)).Render("▎")
 		}
 		sym, colour := m.railSymbol(tab)
