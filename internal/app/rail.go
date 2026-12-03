@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -27,6 +28,15 @@ func (m *Model) railSymbol(tab protocol.TabInfo) (string, color.Color) {
 		return "◌", t.Working
 	case tab.State == "done":
 		return "✓", t.Done
+	case tab.State == "":
+		// A plugin's badge stands in for the kind's symbol: its first character.
+		if texts, colours := m.badges(tab); len(texts) > 0 {
+			if first := ansi.Truncate(texts[0], 1, ""); first != "" {
+				return first, colours[0]
+			}
+		}
+	}
+	switch {
 	case tab.Kind == "claude":
 		return "✳", nil
 	}

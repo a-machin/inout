@@ -33,7 +33,7 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 - *(new)* Claude keeps its own tabs tidy, through what `inout mcp` tells it. It runs its own commands inside itself and opens a tab only for something that needs you (a login, a password prompt), offering you the tab rather than switching. `new_tab` takes a group name (made if new, joined if it exists) and `update_tab` changes a tab's name, group or position. It names its tab from its work and renames only when that changes, closes what it opened when done, and never touches tabs it didn't open.
 - *(new)* Live Claude rows in the tab bar: how long it's been working, the last thing it did, and how full its context window is.
 - *(new)* "Go to what needs me" (`Ctrl+Shift+g`, or the prefix then `g`): jumps to the tab that's been waiting longest. The strip shows how many are waiting.
-- *(new)* Toasts: a tab you're not on that asks something or finishes shows a small card in the top right for a few seconds, with a key to go there. Nothing dims.
+- *(new)* Toasts: a tab you're not on that asks something or finishes shows a small card at the top centre for a few seconds. Nothing dims and it has no key of its own.
 - *(new)* Jump between your own messages in a Claude tab's scrollback (`[` and `]`), with a mark at each one. Positions are recorded when Claude's "you sent a prompt" hook fires.
 - *(new)* Motion, kept small: the tab bar slides into rail mode, popups ease in, a tab that just finished brightens once. Off when reduce motion is set.
 - *(new)* Help as a pop-up (`Ctrl+b` then `?`, or Help in the palette). `d` docks it down the right of the screen, and InOut remembers that across restarts.

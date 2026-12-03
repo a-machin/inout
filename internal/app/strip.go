@@ -57,6 +57,8 @@ func (m *Model) strip() string {
 			return mode.Render("Found") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n", "don't open"}, {"esc", "back"}})
 		}
 		return mode.Render("Offer") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n/esc", "don't open"}})
+	case modePluginPopup:
+		return mode.Render("Popup") + "  " + hints([][2]string{{"enter", "pick"}, {"↑/↓", "move"}, {"esc", "close"}})
 	case modeFound:
 		numbers := "1-" + strconv.Itoa(min(len(m.found.items), 9))
 		if len(m.found.items) == 10 {
@@ -102,6 +104,9 @@ func (m *Model) strip() string {
 		}
 		s += hints(pairs)
 	}
+	if extra := m.stripText(); extra != "" {
+		s = extra + "  " + s
+	}
 	if m.notice != "" {
 		s = text.Render(m.notice) + "  " + s
 	}
@@ -113,6 +118,28 @@ func (m *Model) strip() string {
 		s = count + "  " + s
 	}
 	return s
+}
+
+// stripText is the focused tab's plugin strip text, each cut to
+// stripTextWidth columns with "…", joined with " · ".
+func (m *Model) stripText() string {
+	i := m.focusedIndex()
+	if i < 0 {
+		return ""
+	}
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	var parts []string
+	for _, d := range m.tabs[i].Decorations {
+		if d.Slot != "strip" {
+			continue
+		}
+		text := ansi.Truncate(cleanLine(d.Text), stripTextWidth, "…")
+		if text == "" {
+			continue
+		}
+		parts = append(parts, lipgloss.NewStyle().Foreground(m.decorationColour(d.Style)).Render(text))
+	}
+	return strings.Join(parts, muted.Render(" · "))
 }
 
 // waiting is how many tabs are waiting on A: their Claude needs them, or

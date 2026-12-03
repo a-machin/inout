@@ -4,8 +4,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 var tallyCommands = &protocol.PluginsInfo{
@@ -299,5 +305,308 @@ func TestPaletteShowsTheSecondKeyWhenTheFirstsWhenFails(t *testing.T) {
 	h.focusTab("a")
 	if items = h.m.pluginPaletteItems(""); items[0].right != "" {
 		t.Fatalf("no key holds: %+v", items)
+	}
+}
+
+// badgeHarness is the 120×30 mock-up of plugin badges and strip text: a
+// Claude tab with a long name and both plugins' badges (focused, with the
+// strip text), a Claude tab with the second plugin's, and a shell.
+func badgeHarness(t *testing.T) *harness {
+	t.Helper()
+	badge := func(plugin, text, style string) protocol.Decoration {
+		return protocol.Decoration{Plugin: plugin, Slot: "tab.badge", Text: text, Style: style}
+	}
+	tabs := []protocol.TabInfo{
+		{ID: "a", Name: "a very long tab name that goes on and on", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 0, Emoji: "🦊",
+			Decorations: []protocol.Decoration{
+				badge("tally", "#4", "muted"), badge("decisions", "◆ 2", "needs-you"),
+				{Plugin: "tally", Slot: "strip", Text: "4 turns · prefix T resets", Style: "muted"},
+				{Plugin: "decisions", Slot: "strip", Text: "2 decisions waiting · prefix D", Style: "needs-you"},
+			}},
+		{ID: "b", Name: "ring buffer", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1, Emoji: "🐝",
+			Decorations: []protocol.Decoration{badge("decisions", "◆ 2", "needs-you")}},
+		{ID: "c", Name: "zsh", Kind: "shell", Cwd: "/home/me/notes", Project: "/home/me/notes", Colour: "#7dcfff", Order: 2},
+	}
+	s := testSettings(t)
+	s.KeyPopup.DelayMs = 0
+	h := start(t, s, 120, 30, tabs)
+	h.m.now = func() time.Time { return claudeNow }
+	h.press("ctrl+b", "1")
+	return h
+}
+
+func TestBadgeGolden(t *testing.T) {
+	h := badgeHarness(t)
+	golden(t, h, "plugin-badges-120x30")
+	th := theme.Default()
+	buf := screenOfView(h)
+	x, y := at(t, h, "#4")
+	wantCell(t, buf, "the muted badge", x, y, th.Muted, nil)
+	x, y = at(t, h, "◆ 2")
+	wantCell(t, buf, "the needs-you badge", x, y, th.NeedsYou, nil)
+}
+
+func TestRailBadgeGolden(t *testing.T) {
+	h := badgeHarness(t)
+	h.press("ctrl+b", "R")
+	golden(t, h, "plugin-badges-rail")
+	// Tab a's rail symbol is its first badge's first character, in its colour.
+	x, y := at(t, h, "#")
+	wantCell(t, screenOfView(h), "the badge in the rail", x, y, theme.Default().Muted, nil)
+	// A tab with a Claude state keeps its own symbol.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: func() []protocol.TabInfo {
+		tabs := slices.Clone(h.m.tabs)
+		tabs[1].State = "working"
+		return tabs
+	}()})
+	if sym, _ := h.m.railSymbol(h.m.tabs[1]); sym != "◌" {
+		t.Fatalf("a working tab's rail symbol is %q", sym)
+	}
+}
+
+func TestStripTextGolden(t *testing.T) {
+	h := badgeHarness(t)
+	golden(t, h, "plugin-strip-120x30")
+	last := func() string { l := strings.Split(h.plain(), "\n"); return l[len(l)-1] }
+	if !strings.Contains(last(), "4 turns · prefix T resets · 2 decisions waiting · prefix D") {
+		t.Fatalf("strip %q", last())
+	}
+	// It is the focused tab's: tab c has none.
+	h.press("ctrl+b", "3")
+	if strings.Contains(last(), "decisions waiting") {
+		t.Fatalf("strip %q", last())
+	}
+}
+
+// Review Focus 5: nothing a plugin sends moves the bar's columns or the
+// strip's height.
+func TestBadgeCut(t *testing.T) {
+	cases := map[string]string{
+		"emoji":   "🎉🎉🎉🎉",
+		"10 KB":   strings.Repeat("x", 10*1024),
+		"newline": "ab\ncd",
+		"escape":  "\x1b[31mred\x1b[0m\x1b]0;title\x07",
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := badgeHarness(t)
+			tabs := slices.Clone(h.m.tabs)
+			tabs[0].Decorations = []protocol.Decoration{
+				{Plugin: "tally", Slot: "tab.badge", Text: text, Style: "accent"},
+				{Plugin: "tally", Slot: "strip", Text: text + text, Style: "accent"},
+			}
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+			if texts, _ := h.m.badges(h.m.tabs[0]); len(texts) != 1 || ansi.StringWidth(texts[0]) > 6 || strings.ContainsAny(texts[0], "\n\x1b") {
+				t.Fatalf("badge %q", texts)
+			}
+			lines := strings.Split(h.plain(), "\n")
+			if len(lines) != 30 {
+				t.Fatalf("%d rows", len(lines))
+			}
+			for i, l := range lines[:29] {
+				if w := ansi.StringWidth(l); w != 120 {
+					t.Fatalf("row %d is %d wide: %q", i, w, l)
+				}
+			}
+			if last := lines[29]; ansi.StringWidth(last) > 120 || strings.ContainsAny(last, "\x1b\x07") {
+				t.Fatalf("strip %q", last)
+			}
+			if st := h.m.stripText(); ansi.StringWidth(ansi.Strip(st)) > 40 {
+				t.Fatalf("strip text %q is %d wide", st, ansi.StringWidth(ansi.Strip(st)))
+			}
+		})
+	}
+	h := badgeHarness(t)
+	tabs := slices.Clone(h.m.tabs)
+	tabs[0].Decorations = []protocol.Decoration{{Slot: "tab.badge", Text: "🎉🎉🎉🎉", Style: "accent"}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	if texts, _ := h.m.badges(h.m.tabs[0]); texts[0] != "🎉🎉🎉" {
+		t.Fatalf("cut to %q", texts[0])
+	}
+}
+
+func toastWith(h *harness, msg protocol.Message) {
+	h.t.Helper()
+	msg.Type = protocol.TypeToast
+	h.server(msg)
+}
+
+func TestPluginToast(t *testing.T) {
+	h, now := toastHarness(t) // on tab d, 120×30
+	cmd := h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeToast, Tab: "a", Name: "Tally", Text: "Test notification\nfrom the plugin build tab"}})
+	if cmd == nil || !h.m.toastNew && h.m.toast == nil {
+		t.Fatal("no timer")
+	}
+	x, y, rows := toastRows(t, h)
+	if rows[0] != edgeGlyph+"🐳 access logs PR  Tally" || rows[1] != edgeGlyph+"Test notification from the plugin build tab" {
+		t.Fatalf("rows %q", rows)
+	}
+	ox, oy := h.m.tabOrigin()
+	tabW, _ := h.m.tabArea()
+	box, _, _ := h.m.toastBox(h.m.toast)
+	if y != oy || x != ox+(tabW-lipgloss.Width(box))/2 {
+		t.Fatalf("at %d,%d", x, y)
+	}
+	if strings.Contains(h.plain(), "go there") {
+		t.Fatal("a key hint")
+	}
+	if h.m.toast.tab != "a" || h.m.toast.kind != toastPlugin {
+		t.Fatalf("toast %+v", h.m.toast)
+	}
+	// Nothing took the keyboard: a key goes to the tab.
+	h.srv.take()
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "d" {
+		t.Fatalf("key went to %+v", k)
+	}
+	// A newer toast replaces it, one with no tab shows too.
+	toastWith(h, protocol.Message{Name: "Tally", Text: "second"})
+	if _, _, rows = toastRows(t, h); rows[0] != edgeGlyph+"Tally" || rows[1] != edgeGlyph+"second" {
+		t.Fatalf("rows %q", rows)
+	}
+	*now = now.Add(3900 * time.Millisecond)
+	h.update(toastGoneMsg{})
+	if !toastShows(h) {
+		t.Fatal("gone before 4 s")
+	}
+	*now = now.Add(100 * time.Millisecond)
+	h.update(toastGoneMsg{})
+	if toastShows(h) || h.m.toast != nil {
+		t.Fatalf("still there after 4 s:\n%s", h.plain())
+	}
+}
+
+func TestToastTopCentreGolden(t *testing.T) {
+	h, _ := toastHarness(t)
+	toastWith(h, protocol.Message{Tab: "a", Name: "Setup", Text: "Test notification from the plugin build tab"})
+	golden(t, h, "toast-top-centre-120x30")
+}
+
+func TestToastBesideDockedPanelStaysClear(t *testing.T) {
+	h := startPlugins(t, Options{}, 120, 30)
+	h.m.togglePanel("tally")
+	h.serverDocks(true)
+	toastWith(h, protocol.Message{Name: "Tally", Text: "hello"})
+	box, x, _ := h.m.toastBox(h.m.toast)
+	if box == "" || x+lipgloss.Width(box) > 120-h.m.panelWidth() {
+		t.Fatalf("toast at %d wide %d over the panel at %d", x, lipgloss.Width(box), 120-h.m.panelWidth())
+	}
+}
+
+func popupMessage(tab, id string, open bool) protocol.Message {
+	return protocol.Message{Type: protocol.TypePopup, Tab: tab, ID: id, Open: open, Name: "Push the fix?",
+		Text: "Claude wants to push\nthe branch.", Choices: []protocol.Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No"}}}
+}
+
+func answers(h *harness) []protocol.Message {
+	var out []protocol.Message
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypePopupAnswer {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func popupHarness(t *testing.T) (*harness, *time.Time) {
+	t.Helper()
+	h, now := toastHarness(t) // on tab d
+	h.srv.take()
+	return h, now
+}
+
+func TestPluginPopup(t *testing.T) {
+	h, now := popupHarness(t)
+	h.server(popupMessage("d", "p1", true))
+	if h.m.mode != modePluginPopup {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+	plain := h.plain()
+	for _, want := range []string{"Push the fix?", "Claude wants to push", "the branch.", "y  Yes", "n  No"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("no %q in\n%s", want, plain)
+		}
+	}
+	// The screen is dimmed behind it: the strip's key text is not, the bar's is.
+	if h.m.View().Content == "" {
+		t.Fatal("empty")
+	}
+	if _, dims := h.m.overDimmed(); !dims {
+		t.Fatal("not dimmed")
+	}
+
+	*now = now.Add(100 * time.Millisecond)
+	h.press("y")
+	if got := answers(h); len(got) != 0 {
+		t.Fatalf("a key at 100 ms answered %+v", got)
+	}
+	*now = now.Add(400 * time.Millisecond)
+	h.press("y")
+	got := answers(h)
+	if len(got) != 1 || got[0].ID != "p1" || got[0].Choice != "y" {
+		t.Fatalf("answers %+v", got)
+	}
+	if h.m.mode != modeTab {
+		t.Fatal("still open")
+	}
+
+	// Enter on the highlighted row, moved with down.
+	h.server(popupMessage("d", "p2", true))
+	*now = now.Add(time.Second)
+	h.press("down", "enter")
+	if got := answers(h); len(got) != 1 || got[0].ID != "p2" || got[0].Choice != "n" {
+		t.Fatalf("answers %+v", got)
+	}
+
+	// Esc answers "".
+	h.server(popupMessage("d", "p3", true))
+	*now = now.Add(time.Second)
+	h.press("esc")
+	if got := answers(h); len(got) != 1 || got[0].ID != "p3" || got[0].Choice != "" {
+		t.Fatalf("answers %+v", got)
+	}
+
+	// Open: false closes it without sending.
+	h.server(popupMessage("d", "p4", true))
+	h.server(popupMessage("d", "p4", false))
+	if h.m.mode != modeTab || len(answers(h)) != 0 {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+
+	// One for another tab waits until the window goes there.
+	h.server(popupMessage("b", "p5", true))
+	if h.m.mode != modeTab {
+		t.Fatal("shown for another tab")
+	}
+	h.press("ctrl+b", "2")
+	if h.m.mode != modePluginPopup || h.m.pluginPop.id != "p5" {
+		t.Fatalf("mode %v after going to the tab", h.m.mode)
+	}
+	// Leaving the tab puts it away; coming back brings it again.
+	h.m.setFocus("d")
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	if h.m.mode != modeTab {
+		t.Fatal("still showing on another tab")
+	}
+	h.m.setFocus("b")
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	if h.m.mode != modePluginPopup {
+		t.Fatal("did not come back")
+	}
+}
+
+func TestPopupTextIsCleaned(t *testing.T) {
+	h, _ := popupHarness(t)
+	msg := popupMessage("d", "p1", true)
+	msg.Name = "T\x1b[31mi\ntle"
+	msg.Text = "one\x1b[31m red\x1b[0m\n" + strings.Repeat("word ", 2000)
+	h.server(msg)
+	for i, l := range strings.Split(h.plain(), "\n") {
+		if ansi.StringWidth(l) > 120 || strings.Contains(l, "\x1b") {
+			t.Fatalf("row %d: %q", i, l)
+		}
+	}
+	if strings.Contains(h.plain(), "[31m") {
+		t.Fatal("an escape code's text showed")
 	}
 }

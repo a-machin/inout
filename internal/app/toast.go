@@ -1,11 +1,11 @@
 package app
 
-// This file gets A to the tabs that need them: the toast, a card at the top
-// right of the tab area saying what just happened on another tab, and the
-// action that goes to what needs A.
+// This file gets A to the tabs that need them: the toast, a two-line card at
+// the top centre of the tab area saying what just happened on another tab
+// (or what a plugin says), and the action that goes to what needs A. A toast
+// never takes keys or dims anything, and has no key of its own.
 
 import (
-	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -14,15 +14,18 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // toastFor is how long a toast shows.
 const toastFor = 4 * time.Second
 
-// toastWidth is the widest a toast gets, border included.
-const toastWidth = 36
+// toastWidth is the widest a toast gets, edge included, and toastMargin the
+// columns of the tab area it leaves free.
+const (
+	toastWidth  = 60
+	toastMargin = 4
+)
 
 // toastMinWidth is the narrowest a toast is drawn; in a narrower tab area
 // there is none.
@@ -33,13 +36,15 @@ const (
 	toastNeedsYou = "needs_you"
 	toastFlagged  = "flagged"
 	toastDone     = "done"
+	toastPlugin   = "plugin"
 )
 
-// toast is what happened on tab (needs you, flagged with line, or done),
-// shown until until.
+// toast is what happened on tab (needs you, flagged with line, done, or a
+// plugin's line from plugin), shown until until. A plugin's toast may have
+// no tab.
 type toast struct {
-	tab, kind, line string
-	until           time.Time
+	tab, kind, line, plugin string
+	until                   time.Time
 }
 
 // toastGoneMsg comes toastFor after a toast arrived, to take it down.
@@ -77,9 +82,26 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		if tab == m.focused {
 			continue
 		}
-		m.toast = &toast{tab: tab, kind: kind, line: claude.OneLine(t.Look), until: m.now().Add(toastFor)}
+		line := claude.OneLine(t.Look)
+		if kind == toastNeedsYou {
+			line = claude.OneLine(t.NeedsYou)
+		}
+		m.toast = &toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)}
 		m.toastNew = true
 	}
+}
+
+// pluginToast shows a plugin's toast (the toast message), replacing any showing.
+func (m *Model) pluginToast(msg protocol.Message) {
+	text := cleanLine(msg.Text)
+	if text == "" {
+		return
+	}
+	if msg.Tab != "" && msg.Tab == m.focused {
+		return // about the tab the window is on
+	}
+	m.toast = &toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)}
+	m.toastNew = true
 }
 
 // toastGone takes the toast down once its time is up.
@@ -93,11 +115,14 @@ func (m *Model) toastGone() {
 // that's still there and the window isn't on.
 func (m *Model) shownToast() *toast {
 	t := m.toast
-	if t == nil || t.tab == m.focused || !m.now().Before(t.until) || !m.isTab(t.tab) {
+	if t == nil || !m.now().Before(t.until) {
+		return nil
+	}
+	if t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)) {
 		return nil
 	}
 	if box, _, _ := m.toastBox(t); box == "" {
-		return nil // no room for it, so ctrl+shift+g mustn't go there either
+		return nil // no room for it
 	}
 	return t
 }
@@ -106,7 +131,7 @@ func (m *Model) shownToast() *toast {
 // waiting longest on A other than the one the window is on. With neither
 // it does nothing.
 func (m *Model) goToNeedsYou() {
-	if t := m.shownToast(); t != nil {
+	if t := m.shownToast(); t != nil && t.tab != "" {
 		m.toast = nil
 		m.focusAsInput(t.tab)
 		return
@@ -169,68 +194,67 @@ func waitingSince(t protocol.TabInfo) int64 {
 	return t.Since
 }
 
-// toastLook is the symbol, colour and second row a toast of kind shows.
-func (m *Model) toastLook(t *toast) (symbol string, colour color.Color, what string) {
-	th := m.theme
+// toastLook is the two lines a toast of kind t shows: its title (what the
+// tab is, then what kind of toast) and its message.
+func (m *Model) toastLook(t *toast) (kind, message string) {
 	switch t.kind {
-	case toastFlagged:
-		return "✦", th.Look, t.line
-	case toastNeedsYou:
-		return "●", th.NeedsYou, "needs you"
+	case toastFlagged, toastNeedsYou:
+		message = t.line
+		if message == "" {
+			message = "Waiting on you"
+		}
+		return "needs you", message
+	case toastPlugin:
+		return t.plugin, t.line
 	}
-	return "✓", th.Done, "finished"
+	return "done", "Claude has finished"
 }
 
-// toastBox draws t, at most toastWidth wide and one cell in from the tab
-// area's right edge, its border and symbol in the colour of what happened,
-// and where it goes: the top right of the tab area, one cell in, or right
-// under the note when that shows too. It is "" when there's no room.
+// toastBox draws t: a line in the accent colour down its left side on the
+// raised background, its title in bold accent (the tab's emoji and name, two
+// spaces, what kind), then its message in the text colour. Lines are cut to
+// fit, and it is never wider than toastWidth or the tab area less a margin.
+// It goes at the top centre of the tab area (not over a docked panel, which
+// the tab area leaves out), and is "" when there is no room.
 func (m *Model) toastBox(t *toast) (box string, x, y int) {
 	th := m.theme
 	tabW, tabH := m.tabArea()
 	ox, oy := m.tabOrigin()
-	w := min(toastWidth, tabW-2)
-	if w < toastMinWidth {
+	limit := min(toastWidth, tabW-toastMargin)
+	if limit < toastMinWidth || tabH < 2 {
 		return "", 0, 0
 	}
-	at := slices.IndexFunc(m.tabs, func(x protocol.TabInfo) bool { return x.ID == t.tab })
-	if at < 0 {
-		return "", 0, 0
+	var tab protocol.TabInfo
+	known := false
+	if t.tab != "" {
+		at := slices.IndexFunc(m.tabs, func(x protocol.TabInfo) bool { return x.ID == t.tab })
+		if at < 0 {
+			return "", 0, 0
+		}
+		tab, known = m.tabs[at], true
 	}
-	tab := m.tabs[at]
-	symbol, colour, what := m.toastLook(t)
-	inner := w - 4 // the border and a space each side
-	bg := lipgloss.NewStyle().Background(th.Raised)
-	edge := lipgloss.NewStyle().Foreground(colour)
-	text := bg.Foreground(th.Text)
-	who := claude.OneLine(tab.Name)
-	if tab.Emoji != "" && m.set.TabIcons != "off" {
-		who = tab.Emoji + " " + who
-	}
-	// The key as the settings file names it, so it can be found there.
-	key := m.keymap.KeyFor(keys.GoToNeedsYou)
-	row := func(s string) string {
-		s = ansi.Truncate(s, inner, "…")
-		pad := bg.Render(strings.Repeat(" ", inner-ansi.StringWidth(s)))
-		return edge.Render(th.Edge.Left) + bg.Render(" ") + s + pad + bg.Render(" ") + edge.Render(th.Edge.Right)
-	}
-	rows := []string{
-		edge.Render(th.Edge.TopLeft + strings.Repeat(th.Edge.Top, w-2) + th.Edge.TopRight),
-		row(bg.Foreground(colour).Render(symbol) + text.Render(" "+ansi.Truncate(who, inner-2, "…"))),
-		row(text.Render(ansi.Truncate(what, inner, "…"))),
-		row(bg.Foreground(th.Accent).Render(key) + bg.Foreground(th.Muted).Render(" go there")),
-		edge.Render(th.Edge.BottomLeft + strings.Repeat(th.Edge.Bottom, w-2) + th.Edge.BottomRight),
-	}
-	// One cell in from the top right; right under the note, sharing its
-	// right edge, while that shows.
-	x, y = ox+tabW-1-w, oy+1
-	if n := m.shownNote(); n != nil {
-		if note, _, ny := m.noteBox(n); note != "" {
-			x, y = ox+tabW-w, ny+strings.Count(note, "\n")+1
+	kind, message := m.toastLook(t)
+	who := ""
+	if known {
+		who = cleanLine(tab.Name)
+		if tab.Emoji != "" && m.set.TabIcons != "off" {
+			who = tab.Emoji + " " + who
 		}
 	}
-	if y+len(rows) > oy+tabH {
-		return "", 0, 0
+	title := strings.TrimSpace(who + "  " + cleanLine(kind))
+	message = cleanLine(message)
+	inner := limit - 1 - 1 // the edge, and a space at the right
+	inner = min(inner, max(ansi.StringWidth(title), ansi.StringWidth(message)))
+	bg := lipgloss.NewStyle().Background(th.Raised)
+	edge := bg.Foreground(th.Accent).Render(edgeGlyph)
+	row := func(s string) string {
+		s = ansi.Truncate(s, inner, "…")
+		return edge + s + bg.Render(strings.Repeat(" ", inner-ansi.StringWidth(s))+" ")
 	}
-	return strings.Join(rows, "\n"), x, y
+	rows := []string{
+		row(bg.Foreground(th.Accent).Bold(true).Render(ansi.Truncate(title, inner, "…"))),
+		row(bg.Foreground(th.Text).Render(ansi.Truncate(message, inner, "…"))),
+	}
+	w := inner + 2
+	return strings.Join(rows, "\n"), ox + (tabW-w)/2, oy
 }

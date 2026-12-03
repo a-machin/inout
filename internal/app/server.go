@@ -87,6 +87,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.panelFromServer(msg)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeToast:
+		m.pluginToast(msg)
+	case protocol.TypePopup:
+		m.popupArrived(msg)
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
