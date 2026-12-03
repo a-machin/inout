@@ -81,6 +81,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeOffer:
+		m.offerArrived(msg)
+	case protocol.TypePick:
+		m.offerPicked(msg)
 	case protocol.TypeError:
 		log.Printf("app: the server says: %s", msg.Text)
 		m.historyFailed(msg.ID)

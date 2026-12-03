@@ -153,6 +153,12 @@ func (ts *Tabs) Events() <-chan Event { return ts.events.out }
 // `claude --resume <session>` is saved as a Claude tab). An empty
 // name means the tab is named after its program; cwd falls back to $HOME.
 func (ts *Tabs) New(kind, cwd, name string, argv []string) (*Tab, error) {
+	return ts.NewAfter("", kind, cwd, name, argv)
+}
+
+// NewAfter is New with the tab placed right after tab after (at the end
+// when after is "" or not listed).
+func (ts *Tabs) NewAfter(after, kind, cwd, name string, argv []string) (*Tab, error) {
 	rec := store.TabRecord{ID: newID(), Kind: kind, Cwd: usableDir(cwd), Name: name, Renamed: name != ""}
 	switch kind {
 	case "shell":
@@ -169,7 +175,7 @@ func (ts *Tabs) New(kind, cwd, name string, argv []string) (*Tab, error) {
 	default:
 		return nil, fmt.Errorf("unknown kind of tab %q", kind)
 	}
-	return ts.add(rec)
+	return ts.add(rec, after)
 }
 
 // NewFloat returns owner's floating terminal, starting one (a shell in cwd)
@@ -204,7 +210,7 @@ func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
 		}
 	}
 	ts.mu.Unlock()
-	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(), FloatOf: owner})
+	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(), FloatOf: owner}, "")
 	if err == nil && ts.Get(owner) == nil {
 		ts.Close(tab.Record.ID) // the owner closed while it started
 	}
@@ -242,8 +248,9 @@ func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 	}
 }
 
-// add starts rec's program and lists it, named after its program unless renamed.
-func (ts *Tabs) add(rec store.TabRecord) (*Tab, error) {
+// add starts rec's program and lists it, named after its program unless
+// renamed, right after tab after when that is listed (else at the end).
+func (ts *Tabs) add(rec store.TabRecord, after string) (*Tab, error) {
 	if !rec.Renamed {
 		rec.Name = filepath.Base(rec.Argv[0])
 	}
@@ -265,6 +272,10 @@ func (ts *Tabs) add(rec store.TabRecord) (*Tab, error) {
 		rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
 	}
 	e := ts.insertLocked(rec, tm, false)
+	if a := ts.tabs[after]; a != nil && a.tab.Record.FloatOf == "" && rec.FloatOf == "" {
+		order := ts.unfloatedLocked()
+		ts.moveLocked(rec.ID, slices.IndexFunc(order, func(e *entry) bool { return e == a })+1)
+	}
 	tab := e.tab
 	ts.mu.Unlock()
 	ts.started(e)
@@ -393,7 +404,21 @@ func (ts *Tabs) Move(id string, to int) {
 		ts.mu.Unlock()
 		return
 	}
-	order := slices.DeleteFunc(ts.ordered(), func(e *entry) bool { return e.tab.Record.FloatOf != "" })
+	ts.moveLocked(id, to)
+	ts.mu.Unlock()
+	ts.events.push(Event{EventChanged, id})
+	ts.markDirty()
+}
+
+// unfloatedLocked is the listed tabs that aren't floats, by Order. ts.mu
+// must be held.
+func (ts *Tabs) unfloatedLocked() []*entry {
+	return slices.DeleteFunc(ts.ordered(), func(e *entry) bool { return e.tab.Record.FloatOf != "" })
+}
+
+// moveLocked is Move for a listed tab that isn't a float. ts.mu must be held.
+func (ts *Tabs) moveLocked(id string, to int) {
+	order := ts.unfloatedLocked()
 	values := make([]int, len(order))
 	for i, e := range order {
 		values[i] = e.tab.Record.Order
@@ -406,9 +431,6 @@ func (ts *Tabs) Move(id string, to int) {
 	for i, e := range order {
 		e.tab.Record.Order = values[i]
 	}
-	ts.mu.Unlock()
-	ts.events.push(Event{EventChanged, id})
-	ts.markDirty()
 }
 
 // SetLastUser records who last used the tab.

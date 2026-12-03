@@ -47,6 +47,8 @@ func main() {
 		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
 	case "look":
 		os.Exit(cli.Look(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "offer":
+		os.Exit(cli.Offer(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

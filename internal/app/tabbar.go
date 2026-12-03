@@ -20,6 +20,14 @@ const edgeGlyph = "▎"
 // floatMark ends the first row of a tab with a floating terminal in the full bar.
 const floatMark = " ⌗ "
 
+// offeringMark goes before the name of a tab offering a file (inout offer),
+// and foundMark ends the first row of a tab with found files A hasn't acted
+// on (nothing picked, or "not opened"); f in the bar brings them back.
+const (
+	offeringMark = "📄 "
+	foundMark    = " ↗ "
+)
+
 // tabBar draws the tab bar, barW columns by bodyH rows, border included: the
 // full bar, or a rail when barW is that narrow. Each tab takes two rows: its number and name, then its state and folder.
 func (m *Model) tabBar(barW, bodyH int) string {
@@ -46,11 +54,19 @@ func (m *Model) tabBar(barW, bodyH int) string {
 		// Numbers are right-aligned in the width of the highest, so names line up.
 		numW := len(strconv.Itoa(len(m.tabs)))
 		num := fmt.Sprintf("%*d", numW, i+1)
-		top := muted.Render(" "+num+"  ") + name.Render(tab.Name)
+		label := tab.Name
+		if tab.Offering {
+			label = offeringMark + label
+		}
+		top := muted.Render(" "+num+"  ") + name.Render(label)
 		mark := ""
-		if m.floatFor(tab.ID) != "" && textW > ansi.StringWidth(floatMark)+numW+3 {
+		if tab.Found > 0 && textW > ansi.StringWidth(foundMark)+numW+3 {
+			// Claude found files here A hasn't acted on.
+			mark = bg.Foreground(m.theme.Accent).Render(foundMark)
+		}
+		if m.floatFor(tab.ID) != "" && textW > ansi.StringWidth(mark+floatMark)+numW+3 {
 			// The tab has a floating terminal.
-			mark = muted.Render(floatMark)
+			mark += muted.Render(floatMark)
 		}
 		top = fitStyled(top, textW-ansi.StringWidth(mark), bg) + mark
 		edge := bg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))

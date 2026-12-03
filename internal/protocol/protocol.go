@@ -35,6 +35,12 @@ const (
 	TypeMove     = "move"
 	TypeRestart  = "restart"
 	TypeShutdown = "shutdown"
+	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
+	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
+	// had been picked as when the pop-up showed ("" for an offer still
+	// waiting). The first pick for an item wins. The server sends a pick on
+	// to every other window too, so a pop-up for it there closes.
+	TypePick = "pick"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
 	// so on). A connection that opens with one gets exactly one reply and is
 	// closed: it is never a window.
@@ -51,6 +57,10 @@ const (
 	// TypeNote is a line Claude flagged its tab with (inout look), for a
 	// window on the tab to show for a moment: Tab and Text.
 	TypeNote = "note"
+	// TypeOffer is a file Claude offers from a tab (inout offer), for a
+	// window on the tab to show in a pop-up: Tab, ID (the offer), Path and
+	// Line (0 for none).
+	TypeOffer = "offer"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -104,6 +114,11 @@ type Message struct {
 
 	// move: the new position.
 	To int `json:"to,omitempty"`
+
+	// offer, pick: the file offered and the line to open it at; what A picked.
+	Path   string `json:"path,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Choice string `json:"choice,omitempty"`
 
 	// tabs: the server's list of tabs.
 	Tabs []TabInfo `json:"tabs,omitempty"`
@@ -184,14 +199,26 @@ type TabInfo struct {
 	Look          string `json:"look,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
 	// Offering is set while the tab offers a file to open; Found is how
-	// many found files A hasn't acted on; Prompts are the lines of the
-	// history where A's prompts start.
-	Emoji    string `json:"emoji,omitempty"`
-	Group    string `json:"group,omitempty"`
-	Parent   string `json:"parent,omitempty"`
-	Offering bool   `json:"offering,omitempty"`
-	Found    int    `json:"found,omitempty"`
-	Prompts  []int  `json:"prompts,omitempty"`
+	// many found files A hasn't acted on (none picked, or "not opened");
+	// FoundItems are the files themselves, oldest first; Prompts are the
+	// lines of the history where A's prompts start.
+	Emoji      string      `json:"emoji,omitempty"`
+	Group      string      `json:"group,omitempty"`
+	Parent     string      `json:"parent,omitempty"`
+	Offering   bool        `json:"offering,omitempty"`
+	Found      int         `json:"found,omitempty"`
+	FoundItems []FoundItem `json:"foundItems,omitempty"`
+	Prompts    []int       `json:"prompts,omitempty"`
+}
+
+// FoundItem is a file Claude offered from a tab: its offer id, the path and
+// line, and what A picked for it ("viewed", "edited", "copied", "not opened",
+// or "" while it waits).
+type FoundItem struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Line   int    `json:"line,omitempty"`
+	Picked string `json:"picked,omitempty"`
 }
 
 // Cursor is the cursor position in a screen message.

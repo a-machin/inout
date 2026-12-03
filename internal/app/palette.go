@@ -25,9 +25,6 @@ const (
 	paletteHeightPct = 70
 )
 
-// paletteDim is how much the screen is dimmed behind the palette.
-const paletteDim = 0.3
-
 // tabNumberScore ranks a tab found by its number above any name match.
 const tabNumberScore = 100000
 

@@ -50,6 +50,17 @@ func (m *Model) strip() string {
 		return mode.Render("Palette") + "  " + hints([][2]string{
 			{move, "move"}, {"tab", "section"}, {"enter", "go"}, {"esc", "close"},
 		})
+	case modeOffer:
+		if m.offer.asked {
+			return mode.Render("Found") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n", "don't open"}, {"esc", "back"}})
+		}
+		return mode.Render("Offer") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n/esc", "don't open"}})
+	case modeFound:
+		numbers := "1-" + strconv.Itoa(min(len(m.found.items), 9))
+		if len(m.found.items) == 10 {
+			numbers += ", 0"
+		}
+		return mode.Render("Found") + "  " + hints([][2]string{{numbers, "pick"}, {"esc", "back"}})
 	case modeTabBar:
 		move := "↑/↓"
 		if m.set.Vim {
@@ -57,7 +68,7 @@ func (m *Model) strip() string {
 		}
 		return mode.Render("Tab bar") + "  " + hints([][2]string{
 			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
-			{"K/J", "move tab"}, {"1-9", "open"}, {"esc", "back"},
+			{"K/J", "move tab"}, {"f", "found"}, {"1-9", "open"}, {"esc", "back"},
 		})
 	}
 	if m.mode == modeTab && m.scrolledBack() {

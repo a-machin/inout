@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,9 +15,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/cli"
 	inout "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
@@ -785,4 +788,335 @@ func TestLookStaysThroughAPrompt(t *testing.T) {
 	if line, flagged := look(ts, id); line != "Pick one" || flagged {
 		t.Fatalf("after a prompt look %q, flagged %v", line, flagged)
 	}
+}
+
+// offerCall makes the offer call from tab caller, as inout offer does,
+// returning the offer's id or the error.
+func offerCall(t *testing.T, srv *Server, caller, path string, line int) (string, string) {
+	t.Helper()
+	args, err := json.Marshal(map[string]any{"path": path, "line": line})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "offer", Caller: caller, Args: args})
+	if reply.Error != "" {
+		return "", reply.Error
+	}
+	var id string
+	if err := json.Unmarshal(reply.Data, &id); err != nil || id == "" {
+		t.Fatalf("the answer %s: %v", reply.Data, err)
+	}
+	return id, ""
+}
+
+// offerResult is what offer-result answers for id.
+func offerResult(t *testing.T, srv *Server, id string) string {
+	t.Helper()
+	args, _ := json.Marshal(map[string]string{"id": id})
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "offer-result", Args: args})
+	if reply.Error != "" {
+		t.Fatalf("offer-result %s: %s", id, reply.Error)
+	}
+	var got string
+	if err := json.Unmarshal(reply.Data, &got); err != nil {
+		t.Fatalf("the answer %s: %v", reply.Data, err)
+	}
+	return got
+}
+
+// offerServer is a server whose view program is a stand-in nvim (it sleeps),
+// with two tabs and a window on the first. It returns the server, the tabs,
+// the two tab ids, the window, and a file to offer (by a path through a
+// symlink, and as it really is).
+func offerServer(t *testing.T) (srv *Server, ts *Tabs, first, second string, c *testClient, link, real string) {
+	t.Helper()
+	dir := setup(t)
+	nvim := filepath.Join(dir, "nvim")
+	if err := os.WriteFile(nvim, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ts = NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, View: []string{nvim, "-R"}, Edit: []string{nvim}})
+	t.Cleanup(ts.CloseAll)
+	srv = newServer(ts)
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	var ids []string
+	for range 2 {
+		tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, tab.Record.ID)
+	}
+	files := filepath.Join(dir, "files")
+	os.Mkdir(files, 0o700)
+	real = filepath.Join(files, "plan.md")
+	if err := os.WriteFile(real, []byte("# plan\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	real, _ = filepath.EvalSymlinks(real) // /tmp is /private/tmp
+	link = filepath.Join(dir, "plan-link.md")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	c = pipeClient(t, srv)
+	c.hello()
+	c.show(ids[0], 80, 24, ids[0])
+	c.next("the first tab's screen", isType(protocol.TypeScreen))
+	return srv, ts, ids[0], ids[1], c, link, real
+}
+
+// orderOf is the ids of the tabs that aren't floats, by order.
+func orderOf(ts *Tabs) []string {
+	var ids []string
+	for _, tab := range ts.List() {
+		if tab.Record.FloatOf == "" {
+			ids = append(ids, tab.Record.ID)
+		}
+	}
+	return ids
+}
+
+// An offer reaches the window on the tab; picking View opens the file in
+// the view program at the line, in a tab right after the offering one, which
+// the window that picked goes to.
+func TestOfferThenViewOpensATabAfterIt(t *testing.T) {
+	srv, ts, first, second, c, link, real := offerServer(t)
+	id, fail := offerCall(t, srv, first, link, 12)
+	if fail != "" {
+		t.Fatalf("offer failed: %s", fail)
+	}
+	m := c.next("the offer", isType(protocol.TypeOffer))
+	if m.Tab != first || m.ID != id || m.Path != real || m.Line != 12 {
+		t.Fatalf("offer %+v, want tab %s id %s path %s line 12", m, first, id, real)
+	}
+	if got := offerResult(t, srv, id); got != "" {
+		t.Fatalf("before a pick the result is %q", got)
+	}
+	tab := ts.Get(first)
+	if f := tab.Record.Found; len(f) != 1 || f[0].ID != id || f[0].Path != real || f[0].Line != 12 || f[0].Picked != "" {
+		t.Fatalf("found %+v", f)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypePick, Tab: first, ID: id, Choice: "view"})
+	eventually(t, 5*time.Second, "the result", func() bool { return offerResult(t, srv, id) == "viewed" })
+	var opened string
+	eventually(t, 5*time.Second, "the view tab", func() bool {
+		order := orderOf(ts)
+		if len(order) != 3 || order[0] != first || order[2] != second {
+			return false
+		}
+		opened = order[1]
+		return true
+	})
+	rec := ts.Get(opened).Record
+	nvim := ts.settings.View[0]
+	if want := []string{nvim, "-R", "+12", real}; !slices.Equal(rec.Argv, want) || rec.Kind != "command" {
+		t.Fatalf("the view tab runs %q (%s), want %q", rec.Argv, rec.Kind, want)
+	}
+	if rec.Cwd != filepath.Dir(real) {
+		t.Fatalf("the view tab is in %s, want %s", rec.Cwd, filepath.Dir(real))
+	}
+	c.next("the window going to the view tab", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Tab == opened && m.Focused == opened
+	})
+	if f := ts.Get(first).Record.Found; f[0].Picked != "viewed" {
+		t.Fatalf("found %+v", f)
+	}
+}
+
+// Copy and Don't open open nothing; Edit with no line runs the edit program
+// on the path alone (last: the window goes to that tab).
+func TestOfferEditCopyAndDontOpen(t *testing.T) {
+	srv, ts, first, _, c, _, real := offerServer(t)
+	for _, tc := range []struct{ choice, result string }{{"copy", "copied"}, {"no", "not opened"}, {"edit", "edited"}} {
+		id, fail := offerCall(t, srv, first, real, 0)
+		if fail != "" {
+			t.Fatal(fail)
+		}
+		c.next("the offer", func(m protocol.Message) bool { return m.Type == protocol.TypeOffer && m.ID == id })
+		before := len(orderOf(ts))
+		c.send(protocol.Message{Type: protocol.TypePick, Tab: first, ID: id, Choice: tc.choice})
+		eventually(t, 5*time.Second, tc.choice, func() bool { return offerResult(t, srv, id) == tc.result })
+		if tc.choice != "edit" {
+			time.Sleep(200 * time.Millisecond)
+			if len(orderOf(ts)) != before {
+				t.Fatalf("%s opened a tab", tc.choice)
+			}
+			continue
+		}
+		eventually(t, 5*time.Second, "the edit tab", func() bool { return len(orderOf(ts)) == before+1 })
+		rec := ts.Get(orderOf(ts)[1]).Record
+		if want := []string{ts.settings.Edit[0], real}; !slices.Equal(rec.Argv, want) {
+			t.Fatalf("the edit tab runs %q, want %q", rec.Argv, want)
+		}
+	}
+}
+
+func TestOfferRefuses(t *testing.T) {
+	srv, _, first, _, _, link, _ := offerServer(t)
+	missing := filepath.Join(filepath.Dir(link), "nope.md")
+	if _, fail := offerCall(t, srv, first, missing, 0); fail != "no file at "+missing {
+		t.Errorf("a missing file: %q", fail)
+	}
+	dir := filepath.Dir(link)
+	if _, fail := offerCall(t, srv, first, dir, 0); fail != "no file at "+dir {
+		t.Errorf("a folder: %q", fail)
+	}
+	if _, fail := offerCall(t, srv, "", link, 0); fail == "" {
+		t.Error("an offer from no tab was taken")
+	}
+	if _, fail := offerCall(t, srv, "nope", link, 0); fail == "" {
+		t.Error("an offer from a tab that doesn't exist was taken")
+	}
+	args, _ := json.Marshal(map[string]string{"id": "nope"})
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "offer-result", Args: args}); reply.Error == "" {
+		t.Error("offer-result of an offer that doesn't exist answered")
+	}
+}
+
+// A tab keeps its last 10 found files, newest last, and the tab list says
+// how many wait and which A hasn't acted on.
+func TestFoundKeepsTen(t *testing.T) {
+	srv, ts, first, _, c, _, real := offerServer(t)
+	var ids []string
+	for range 12 {
+		id, fail := offerCall(t, srv, first, real, len(ids)+1)
+		if fail != "" {
+			t.Fatal(fail)
+		}
+		ids = append(ids, id)
+	}
+	found := ts.Get(first).Record.Found
+	if len(found) != 10 || found[0].ID != ids[2] || found[9].ID != ids[11] {
+		t.Fatalf("found keeps %d, from %s to %s; want 10 from %s to %s", len(found), found[0].ID, found[len(found)-1].ID, ids[2], ids[11])
+	}
+	c.next("the tabs with ten found", func(m protocol.Message) bool {
+		for _, tab := range m.Tabs {
+			if tab.ID == first && tab.Offering && tab.Found == 10 && len(tab.FoundItems) == 10 && tab.FoundItems[9].ID == ids[11] {
+				return true
+			}
+		}
+		return false
+	})
+	// The oldest offer has gone, so it has no result to give.
+	args, _ := json.Marshal(map[string]string{"id": ids[0]})
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "offer-result", Args: args}); reply.Error == "" {
+		t.Error("an offer dropped from Found still answers")
+	}
+
+	// Picking every one: "not opened" still counts as not acted on.
+	for i, id := range ids[2:] {
+		choice := "copy"
+		if i < 3 {
+			choice = "no"
+		}
+		c.send(protocol.Message{Type: protocol.TypePick, Tab: first, ID: id, Choice: choice})
+	}
+	c.next("the tabs with three not opened", func(m protocol.Message) bool {
+		for _, tab := range m.Tabs {
+			if tab.ID == first && !tab.Offering && tab.Found == 3 {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// Review Focus 5: two windows on the tab both get the offer; the first pick
+// wins, the other window is told so its pop-up closes, a later pick there
+// changes nothing, and inout offer prints the first pick.
+func TestOfferTwoWindowsFirstPickWins(t *testing.T) {
+	dir := setup(t)
+	t.Setenv("INOUT_SOCKET", "")
+	runServer(t, dir)
+	c1 := dial(t)
+	c1.hello()
+	id := c1.newTab("command", "sleep", "60")
+	c2 := dial(t)
+	c2.hello()
+	c1.show(id, 80, 24, id)
+	c2.show(id, 80, 24, id)
+	c1.next("window 1's screen", isType(protocol.TypeScreen))
+	c2.next("window 2's screen", isType(protocol.TypeScreen))
+	file := filepath.Join(dir, "notes.md")
+	os.WriteFile(file, []byte("x"), 0o600)
+
+	t.Setenv("INOUT_OFFER_WAIT", "5")
+	var out, errOut strings.Builder
+	done := make(chan int)
+	go func() {
+		done <- cli.Offer([]string{file}, &out, &errOut, func(k string) string {
+			if k == "INOUT_TAB_ID" {
+				return id
+			}
+			return os.Getenv(k)
+		})
+	}()
+	o1 := c1.next("window 1's offer", isType(protocol.TypeOffer))
+	o2 := c2.next("window 2's offer", isType(protocol.TypeOffer))
+	if o1.ID == "" || o1.ID != o2.ID || o1.Tab != id || o2.Tab != id {
+		t.Fatalf("offers %+v and %+v", o1, o2)
+	}
+	c1.send(protocol.Message{Type: protocol.TypePick, Tab: id, ID: o1.ID, Choice: "copy"})
+	p := c2.next("the pick that closes window 2's pop-up", isType(protocol.TypePick))
+	if p.ID != o1.ID || p.Tab != id || p.Choice != "copy" {
+		t.Fatalf("pick %+v", p)
+	}
+	c2.send(protocol.Message{Type: protocol.TypePick, Tab: id, ID: o2.ID, Choice: "no"})
+	select {
+	case code := <-done:
+		if code != 0 || out.String() != "copied\n" {
+			t.Fatalf("inout offer exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("inout offer didn't finish")
+	}
+	time.Sleep(200 * time.Millisecond) // the late pick, had it counted
+	var got string
+	if err := inout.Call(context.Background(), "offer-result", "", map[string]string{"id": o1.ID}, &got); err != nil || got != "copied" {
+		t.Fatalf("after the late pick the result is %q, %v", got, err)
+	}
+}
+
+// An offer waiting when the server restarts is still waiting after it, and
+// a window going to the tab is offered it again.
+func TestOffersSurviveRestart(t *testing.T) {
+	dir := setup(t)
+	t.Setenv("INOUT_SOCKET", "")
+	r := runServer(t, dir)
+	c := dial(t)
+	c.hello()
+	id := c.newTab("command", "sleep", "60")
+	file := filepath.Join(dir, "notes.md")
+	os.WriteFile(file, []byte("x"), 0o600)
+	real, _ := filepath.EvalSymlinks(file)
+	var offer string
+	if err := inout.Call(context.Background(), "offer", id, map[string]any{"path": file, "line": 3}, &offer); err != nil {
+		t.Fatal(err)
+	}
+	c.next("the tabs with the offer", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && len(m.Tabs) == 1 && m.Tabs[0].Offering
+	})
+	time.Sleep(saveDelay + 200*time.Millisecond)
+	c.send(protocol.Message{Type: protocol.TypeRestart})
+	waitRun(t, r)
+
+	runServer(t, dir)
+	c = dial(t)
+	tabs := c.hello()
+	if len(tabs) != 1 || !tabs[0].Offering || tabs[0].Found != 1 || len(tabs[0].FoundItems) != 1 || tabs[0].FoundItems[0].Path != real {
+		t.Fatalf("after the restart %+v", tabs)
+	}
+	c.show(id, 80, 24, id)
+	m := c.next("the offer again", isType(protocol.TypeOffer))
+	if m.ID != offer || m.Path != real || m.Line != 3 {
+		t.Fatalf("offer %+v", m)
+	}
+	c.send(protocol.Message{Type: protocol.TypePick, Tab: id, ID: offer, Choice: "no"})
+	eventually(t, 5*time.Second, "not opened", func() bool {
+		var got string
+		inout.Call(context.Background(), "offer-result", "", map[string]string{"id": offer}, &got)
+		return got == "not opened"
+	})
 }

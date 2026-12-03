@@ -3,20 +3,20 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
-	"strings"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // claudeCheckEvery is how often the server checks that each tab's Claude
@@ -60,7 +60,7 @@ func (s *Server) registerClaudeCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		line := lookLine(a.Text)
+		line := claude.OneLine(a.Text)
 		switch {
 		case line == "":
 			return nil, errors.New("give a line")
@@ -68,6 +68,33 @@ func (s *Server) registerClaudeCalls() {
 			return nil, errors.New("a look has to come from an InOut tab")
 		}
 		return s.look(caller, line)
+	}
+	s.calls["offer"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a offerArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if caller == "" {
+			return nil, errors.New("an offer has to come from an InOut tab")
+		}
+		path, ok := paths.RegularFile(a.Path)
+		if !ok {
+			return nil, errors.New("no file at " + a.Path)
+		}
+		return s.offer(caller, path, max(a.Line, 0))
+	}
+	s.calls["offer-result"] = func(_ string, raw json.RawMessage) (any, error) {
+		var a struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		f, ok := s.tabs.found(a.ID)
+		if !ok {
+			return nil, errors.New("no such offer")
+		}
+		return f.Picked, nil
 	}
 }
 
@@ -384,43 +411,6 @@ type lookArgs struct {
 	Text string `json:"text"`
 }
 
-// lookLength is the most characters a look line keeps: it is shown on one
-// row of the tab bar.
-const lookLength = 200
-
-// newlineRun is a run of whitespace with a newline in it.
-var newlineRun = regexp.MustCompile(`\s*\n\s*`)
-
-// lookLine is text as a look line: NUL bytes gone, each run of whitespace
-// with a newline in it one space, a tab or lone return a space, any other control
-// character gone (they would upset the tab bar's columns), trimmed, and cut to lookLength characters (as the terminal counts them),
-// the last "…" when it was cut.
-func lookLine(text string) string {
-	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
-	text = newlineRun.ReplaceAllString(text, " ")
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t' || r == '\r':
-			return ' '
-		case r < 0x20 || (r >= 0x7f && r < 0xa0):
-			return -1
-		}
-		return r
-	}, text)
-	text = strings.TrimSpace(text)
-	rest, n := text, 0
-	for rest != "" {
-		c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
-		if n == lookLength-1 && len(c) < len(rest) {
-			// More than one character left: this one becomes the "…".
-			return strings.TrimRight(text[:len(text)-len(rest)], " ") + "…"
-		}
-		rest = rest[len(c):]
-		n++
-	}
-	return text
-}
-
 // look lights tab id up with line (inout look). A window on the tab only
 // shows the line (every window on it does), and the answer is "shown";
 // otherwise the tab keeps the line until a window goes to it, and the answer
@@ -521,7 +511,9 @@ func (c *client) note(id, line string) {
 }
 
 // arrived is a window's focus going to focused (a tab, or a float): a tab
-// lit up is put out, and the window shown its line.
+// lit up is put out, and the window shown its line and offered every file
+// still waiting there (the window shows each offer once, however often it
+// is sent).
 func (c *client) arrived(focused string) {
 	if focused == "" {
 		return
@@ -530,4 +522,156 @@ func (c *client) arrived(focused string) {
 	if line := c.srv.tabs.takeLook(id); line != "" {
 		c.note(id, line)
 	}
+	for _, f := range c.srv.tabs.offersWaiting(id) {
+		c.offer(id, f)
+	}
+}
+
+// offerArgs is what inout offer sends with the offer op.
+type offerArgs struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+}
+
+// foundKept is how many found files a tab keeps, the oldest going first.
+const foundKept = 10
+
+// picks is what each choice in an offer's pop-up records as its result.
+var picks = map[string]string{"view": "viewed", "edit": "edited", "copy": "copied", "no": "not opened"}
+
+// offer has tab id offer the file at path (absolute, symlinks resolved),
+// at line (0 for none): it joins the tab's Found, and every window on the
+// tab shows it. It returns the offer's id.
+func (s *Server) offer(id, path string, line int) (string, error) {
+	f := store.Found{ID: newID(), Path: path, Line: line, At: time.Now()}
+	added := false
+	s.tabs.update(id, func(r *store.TabRecord) bool {
+		// A new slice: Get hands out copies that share the old one.
+		found := append(slices.Clone(r.Found), f)
+		r.Found = found[max(len(found)-foundKept, 0):]
+		added = true
+		return true
+	})
+	if !added {
+		return "", errors.New("no such tab")
+	}
+	for _, w := range s.windowsOn(id) {
+		w.offer(id, f)
+	}
+	return f.ID, nil
+}
+
+// found is the found file with offer id, from whichever tab has it.
+func (ts *Tabs) found(id string) (store.Found, bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, e := range ts.tabs {
+		for _, f := range e.tab.Record.Found {
+			if f.ID == id {
+				return f, true
+			}
+		}
+	}
+	return store.Found{}, false
+}
+
+// setPicked records result as what was picked for tab id's found file
+// offer, unless it no longer shows was (another window's pick got there
+// first). It reports the found file and whether it was the one to set it.
+func (ts *Tabs) setPicked(id, offer, was, result string) (store.Found, bool) {
+	var f store.Found
+	set := false
+	ts.update(id, func(r *store.TabRecord) bool {
+		i := slices.IndexFunc(r.Found, func(f store.Found) bool { return f.ID == offer })
+		if i < 0 || r.Found[i].Picked != was {
+			return false
+		}
+		r.Found = slices.Clone(r.Found)
+		r.Found[i].Picked = result
+		f, set = r.Found[i], true
+		return true
+	})
+	return f, set
+}
+
+// offer sends the window tab id's found file f to show in a pop-up.
+func (c *client) offer(id string, f store.Found) {
+	c.send(protocol.Message{Type: protocol.TypeOffer, Tab: id, ID: f.ID, Path: f.Path, Line: f.Line})
+}
+
+// pick is A's choice in an offer's pop-up in this window (m.Text is what
+// the item had been picked as when it showed). The first pick for it wins;
+// every other window is sent the pick, so a pop-up for it there closes.
+// View and Edit open the file in a tab right after the offering one, and
+// this window goes to it. Copy is done by the window itself.
+func (c *client) pick(m protocol.Message) {
+	result, ok := picks[m.Choice]
+	if !ok {
+		c.fail(m.ID, fmt.Sprintf("unknown choice %q", m.Choice))
+		return
+	}
+	f, won := c.srv.tabs.setPicked(m.Tab, m.ID, m.Text, result)
+	if !won {
+		return
+	}
+	for _, w := range c.srv.windows() {
+		if w != c {
+			w.send(protocol.Message{Type: protocol.TypePick, Tab: m.Tab, ID: m.ID, Choice: m.Choice})
+		}
+	}
+	program := c.srv.tabs.settings.View
+	switch m.Choice {
+	case "view":
+	case "edit":
+		program = c.srv.tabs.settings.Edit
+	default:
+		return
+	}
+	argv := slices.Clone(program)
+	if f.Line > 0 {
+		argv = append(argv, "+"+strconv.Itoa(f.Line))
+	}
+	argv = append(argv, f.Path)
+	tab, err := c.srv.tabs.NewAfter(m.Tab, "command", filepath.Dir(f.Path), "", argv)
+	if err != nil {
+		// Nothing opened, so the offer waits again.
+		c.srv.tabs.setPicked(m.Tab, m.ID, result, m.Text)
+		c.fail(m.ID, "couldn't open "+f.Path+": "+err.Error())
+		return
+	}
+	// The window learns of the tab before it is moved to it.
+	c.sendTabs(tabsMessage(c.srv.tabs.List()))
+	c.goTo(tab.Record.ID)
+}
+
+// windows is the clients that are app windows (they said hello), not
+// one-shot calls.
+func (s *Server) windows() []*client {
+	var out []*client
+	for _, c := range s.clientsNow() {
+		c.mu.Lock()
+		live := c.greeted && !c.closed
+		c.mu.Unlock()
+		if live {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// offersWaiting is tab id's found files nothing has been picked for, oldest first.
+func (ts *Tabs) offersWaiting(id string) []store.Found {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	if e == nil {
+		return nil
+	}
+	var out []store.Found
+	for _, f := range e.tab.Record.Found {
+		if f.Picked == "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }

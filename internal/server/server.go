@@ -431,9 +431,14 @@ func tabsMessage(list []*Tab) protocol.Message {
 			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent}
 		for _, f := range r.Found {
-			if f.Picked == "" {
+			switch f.Picked {
+			case "":
+				info.Offering = true
+				info.Found++
+			case "not opened":
 				info.Found++
 			}
+			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
 		if c := r.Claude; c != nil {
 			info.State, info.NeedsYou, info.LastAction = string(c.State), c.NeedsYou, c.LastAction

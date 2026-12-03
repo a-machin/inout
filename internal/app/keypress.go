@@ -33,6 +33,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.paletteKey(msg)
 	case modeCopy:
 		return m.copyKey(msg)
+	case modeOffer:
+		return m.offerKey(k)
+	case modeFound:
+		return m.foundKey(k)
 	case modeConfirm:
 		switch k {
 		case "y":
@@ -238,6 +242,9 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		return nil
 	case "r":
 		m.renameTab(m.barSel, modeTabBar)
+		return nil
+	case "f":
+		m.showFound(m.barSel)
 		return nil
 	case "K":
 		m.moveTab(m.barSel, false)

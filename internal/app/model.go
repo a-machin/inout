@@ -51,6 +51,8 @@ const (
 	modeCopy                // copy mode: moving through the frozen view, selecting
 	modePalette             // the command palette is open
 	modeHelp                // the help page shows
+	modeOffer               // an offer's pop-up shows
+	modeFound               // the list of a tab's found files shows
 )
 
 type linkState int
@@ -121,6 +123,11 @@ type Model struct {
 
 	note *note            // the line Claude flagged a tab with, shown for a moment
 	now  func() time.Time // the clock, swapped by tests
+
+	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
+	offer     *offerPopup        // the offer pop-up, while it shows
+	offerDone map[string]bool    // offers picked here or in another window
+	found     *foundList         // the found list, while it shows
 }
 
 type confirmation struct {
@@ -151,7 +158,7 @@ func New(srv Server, o Options) *Model {
 		set: o.Settings, keymap: keys.Resolve(o.Settings), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
-		now: time.Now,
+		now: time.Now, offerDone: map[string]bool{},
 	}
 }
 
@@ -159,6 +166,7 @@ func (m *Model) Init() tea.Cmd { return m.listen() }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	m.syncOffer()
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
@@ -179,13 +187,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.MouseWheelMsg:
+		if m.mode == modeOffer || m.mode == modeFound {
+			return nil
+		}
 		if m.mode == modeHelp {
 			m.helpWheel(msg.Button == tea.MouseWheelUp)
 			return nil
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
-		if m.mode == modeHelp {
+		if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound {
 			return nil
 		}
 		m.mouse(msg.(tea.MouseMsg))
@@ -205,6 +216,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
+		case m.mode == modeOffer || m.mode == modeFound:
+			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -236,6 +249,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.dropHeld()
 		m.leaveCopy()
 		m.pendingCopy = nil
+		m.offers = nil // the server offers them again
 		m.screens = map[string]*screen{}
 		m.sendShow()
 		return m.listen()

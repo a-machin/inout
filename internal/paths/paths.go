@@ -42,3 +42,25 @@ func holders() string { return filepath.Join(StateDir(), "holders") }
 func HolderSocket(id string) string { return filepath.Join(holders(), id+".sock") }
 func HolderExit(id string) string   { return filepath.Join(holders(), id+".exit") }
 func HolderLog(id string) string    { return filepath.Join(holders(), id+".log") }
+
+// RegularFile is file made absolute with symlinks resolved, when it is a
+// file (not a folder or a device) that can be read.
+func RegularFile(file string) (string, bool) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", false
+	}
+	path, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return path, true
+}

@@ -178,6 +178,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.Rename(m.Tab, m.Name)
 	case protocol.TypeMove:
 		c.srv.tabs.Move(m.Tab, m.To)
+	case protocol.TypePick:
+		c.pick(m)
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:
@@ -293,10 +295,7 @@ func (c *client) shownSize(id string) (cols, rows int, ok bool) {
 
 // focusedCwd is the folder of the client's focused tab's program, or "".
 func (c *client) focusedCwd() string {
-	c.mu.Lock()
-	id := c.focused
-	c.mu.Unlock()
-	return c.tabCwd(id)
+	return c.tabCwd(c.focusedNow())
 }
 
 // tabCwd is the folder of tab id's program now, the folder last recorded for
@@ -353,14 +352,47 @@ func (c *client) vanished(gone, next string) {
 	if v != nil {
 		cols, rows = v.cols, v.rows
 	}
-	n := c.views[next]
-	if n == nil {
-		n = c.startView(next)
-	}
-	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
-	c.focused = next
+	n := c.focusLocked(next, cols, rows)
 	c.mu.Unlock()
 	n.redraw()
+}
+
+// focusLocked moves the client's focus to tab id at cols by rows, without
+// a show: the next screen of it is full and says the focus moved. c.mu must
+// be held; redraw the view it returns once it is released.
+func (c *client) focusLocked(id string, cols, rows int) *view {
+	n := c.views[id]
+	if n == nil {
+		n = c.startView(id)
+	}
+	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
+	c.focused = id
+	return n
+}
+
+// goTo moves the client's focus to tab id, at the size it shows the tab
+// it is on.
+func (c *client) goTo(id string) {
+	on := c.srv.lookTab(c.focusedNow())
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	cols, rows := defaultCols, defaultRows
+	if v := c.views[on]; v != nil {
+		cols, rows = v.cols, v.rows
+	}
+	n := c.focusLocked(id, cols, rows)
+	c.mu.Unlock()
+	n.redraw()
+}
+
+// focusedNow is the client's focused tab (or float).
+func (c *client) focusedNow() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.focused
 }
 
 // redraw tells the client's view of tab id, if any, that its screen may have changed.

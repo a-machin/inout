@@ -54,14 +54,14 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
 		}
 	}
-	if m.mode == modePalette {
-		// The tab keeps updating underneath, dimmed.
+	if over, dims := m.overDimmed(); dims {
+		// What needs an answer draws over the screen dimmed (the tab keeps
+		// updating underneath); the strip below stays as it is.
 		under := lipgloss.NewCanvas(m.w, m.h)
 		under.Compose(lipgloss.NewCompositor(layers...))
-		x, y, _, _ := m.paletteRect()
-		layers = []*lipgloss.Layer{
-			lipgloss.NewLayer(dimWith(under.Render(), paletteDim, m.theme.Muted)),
-			lipgloss.NewLayer(m.paletteBox()).X(x).Y(y).Z(2),
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
+		if over != nil {
+			layers = append(layers, over.Z(2))
 		}
 	}
 	if m.mode == modeHelp {
@@ -97,7 +97,7 @@ func (m *Model) cursor() *tea.Cursor {
 		}
 		return nil
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound {
 		return nil
 	}
 	ox, oy := m.termOrigin()
@@ -122,4 +122,30 @@ func (m *Model) cursor() *tea.Cursor {
 		return nil
 	}
 	return tea.NewCursor(x0+s.cursor.X, oy+y)
+}
+
+// behindDim is how much the screen is dimmed behind what needs an answer.
+const behindDim = 0.3
+
+// overDimmed reports whether the screen is dimmed, as it is behind the
+// palette, an offer's pop-up, the found list and a y/n question (whose
+// question is in the strip), and the box drawn over it. The key popup, the
+// note and the float never dim it.
+func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
+	switch m.mode {
+	case modePalette:
+		x, y, _, _ := m.paletteRect()
+		return lipgloss.NewLayer(m.paletteBox()).X(x).Y(y), true
+	case modeOffer:
+		box := m.offerBox()
+		x, y := m.centred(box)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
+	case modeFound:
+		box := m.foundBox()
+		x, y := m.centred(box)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
+	case modeConfirm:
+		return nil, true
+	}
+	return nil, false
 }
