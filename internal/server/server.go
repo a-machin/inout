@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // Ways the server stops.
@@ -56,8 +58,8 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 	restored := make(chan struct{})
 	go func() { tabs.restore(records); close(restored) }()
 
-	srv := newServer(tabs)
-	srv.build = version
+	srv := newServer(tabs, version)
+	srv.loadPlugins()
 	go srv.readEvents()
 	srv.wg.Add(1)
 	go srv.accept(ln)
@@ -68,6 +70,9 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 	case how = <-srv.stopping:
 	}
 	ln.Close()
+	// Every plugin is told to shut down, and has gone, before the tabs are
+	// let go of: a new server starts them afresh.
+	srv.host.Stop()
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
@@ -172,6 +177,12 @@ type Server struct {
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
 	calls map[string]callHandler
+
+	// host runs the plugins; pluginMethods are what they may call, filled
+	// in by newServer and never changed after.
+	host          *plugin.Host
+	pluginMethods map[string]plugin.Method
+	focusSent     map[*client]string // the bar tab each window was last said to be on; under mu
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -197,21 +208,40 @@ type tabInput struct {
 	cols, rows int        // 0×0 for a Term not yet sized: Attach sizes only the emulator, not the pty
 }
 
-func newServer(tabs *Tabs) *Server {
+// newServer makes the server for tabs. build is the server's build, told to
+// clients in welcome and to plugins in initialize.
+func newServer(tabs *Tabs, build string) *Server {
 	s := &Server{
-		tabs:     tabs,
-		stopping: make(chan int, 1),
-		done:     make(chan struct{}),
-		clients:  map[*client]bool{},
-		inputs:   map[string]*tabInput{},
-		calls:    map[string]callHandler{},
-		notify:   macNotify,
+		tabs:          tabs,
+		build:         build,
+		stopping:      make(chan int, 1),
+		done:          make(chan struct{}),
+		clients:       map[*client]bool{},
+		inputs:        map[string]*tabInput{},
+		calls:         map[string]callHandler{},
+		notify:        macNotify,
+		pluginMethods: map[string]plugin.Method{},
+		focusSent:     map[*client]string{},
 	}
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
+	tabs.hooked(s.claudeEvents)
 	s.registerClaudeCalls()
 	s.registerTabCalls()
 	s.registerNotesCalls()
 	s.registerMCPCalls()
+	s.registerPluginMethods()
+	s.registerPluginCalls()
+	s.host = plugin.NewHost(plugin.Options{
+		Version:  build,
+		Settings: tabs.settings,
+		Reserved: plugin.ReservedFor(tabs.settings),
+		Methods:  s.pluginMethods,
+		Theme:    theme.Names(theme.Default()),
+		Env:      os.Environ(),
+		Logf:     func(format string, args ...any) { log.Printf("server: "+format, args...) },
+		Changed:  func() {}, // windows aren't sent the plugins yet, so there is nothing to tell them
+		Say:      s.say,
+	})
 	return s
 }
 
@@ -354,8 +384,10 @@ func (s *Server) stop(how int) {
 	}
 }
 
-// close drops every client and waits for their goroutines.
+// close stops the plugins, drops every client and waits for their
+// goroutines.
 func (s *Server) close() {
+	s.host.Stop()
 	s.mu.Lock()
 	close(s.done)
 	clients := s.clientList()
@@ -370,6 +402,7 @@ func (s *Server) remove(c *client) {
 	s.mu.Lock()
 	delete(s.clients, c)
 	s.byUse = slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c })
+	delete(s.focusSent, c)
 	s.mu.Unlock()
 }
 
@@ -409,14 +442,14 @@ func (s *Server) handle(e Event) {
 		return
 	}
 	list := s.tabs.List()
-	// The order is of tabs that are not floats: a float is never moved to
-	// when another tab goes. One that goes hands focus back to its owner.
+	// The order is of tabs in the bar: a float or a panel is never moved to
+	// when another tab goes. A float that goes hands focus back to its owner.
 	var ids []string
 	floatOf := map[string]string{}
 	for _, tab := range list {
 		if owner := tab.Record.FloatOf; owner != "" {
 			floatOf[tab.Record.ID] = owner
-		} else {
+		} else if tab.Record.InBar() {
 			ids = append(ids, tab.Record.ID)
 		}
 	}
@@ -436,6 +469,7 @@ func (s *Server) handle(e Event) {
 	clients := s.clientList()
 	s.mu.Unlock()
 
+	s.tabEvent(e, list, slices.Contains(before, e.Tab))
 	msg := tabsMessage(list, s.build)
 	for _, c := range clients {
 		c.sendTabs(msg)
@@ -516,7 +550,7 @@ func tabsMessage(list []*Tab, build string) protocol.Message {
 		// program is what runs, so the tab is running while it exists.
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
-			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, Gen: tab.Gen,
+			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent}
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build

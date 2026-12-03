@@ -148,6 +148,9 @@ func (ts *Tabs) waitingOrder() []string {
 	var all []waiting
 	for _, e := range ts.ordered() {
 		r := e.tab.Record
+		if r.PanelOf != "" {
+			continue // a panel isn't in the bar to go to
+		}
 		if c := r.Claude; c != nil && (c.State == claude.NeedsYou || c.Look != "") {
 			id := r.ID
 			if r.FloatOf != "" {

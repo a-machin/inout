@@ -174,12 +174,14 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			continue // the tab changed meanwhile (or got a new terminal): ask again
 		}
 		now := time.Now()
+		was := claudeState(en.tab.Record)
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
 		if c := en.tab.Record.Claude; c != nil && line >= 0 && !effect.Ended {
 			c.Prompts = keepPrompt(c.Prompts, line, dropped)
 			changed = true
 		}
 		after := cloneRecord(en.tab.Record)
+		stateChanged := claudeState(after) != was
 		watch := en.tab.Record.Claude != nil
 		read, reading := contextRead{}, false
 		if c := en.tab.Record.Claude; c != nil && c.Transcript != "" && !en.readingContext &&
@@ -195,6 +197,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.events.push(Event{EventChanged, tabID})
 			ts.markDirty()
 		}
+		ts.tellHook(tabID, e, after, stateChanged)
 		switch {
 		case effect.Became == claude.NeedsYou:
 			ts.tell(tabID, newsNeedsYou, after)
@@ -321,14 +324,46 @@ func cloneRecord(r store.TabRecord) store.TabRecord {
 
 // Answered is a key typed in tab id: a Claude that needed A is working again.
 func (ts *Tabs) Answered(id string) {
+	var after store.TabRecord
+	answered := false
 	ts.update(id, func(r *store.TabRecord) bool {
 		if r.Claude == nil || r.Claude.State != claude.NeedsYou {
 			return false
 		}
 		s := claude.Answered(*r.Claude, time.Now())
 		r.Claude = &s
+		after, answered = cloneRecord(*r), true
 		return true
 	})
+	if answered {
+		ts.tellHook(id, claude.Event{}, after, true)
+	}
+}
+
+// claudeState is r's Claude's state, or "" with no Claude.
+func claudeState(r store.TabRecord) claude.State {
+	if r.Claude == nil {
+		return ""
+	}
+	return r.Claude.State
+}
+
+// hooked has f told of every hook a tab takes (see Tabs.onHook).
+func (ts *Tabs) hooked(f func(tab string, e claude.Event, rec store.TabRecord, stateChanged bool)) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.onHook = f
+}
+
+// tellHook passes a hook, or a change of state, to onHook. Called with
+// ts.mu released.
+func (ts *Tabs) tellHook(tab string, e claude.Event, rec store.TabRecord, stateChanged bool) {
+	ts.mu.Lock()
+	f := ts.onHook
+	ts.mu.Unlock()
+	if f != nil {
+		f(tab, e, rec, stateChanged)
+	}
 }
 
 // checkClaudes starts checking, every claudeCheckEvery, that each tab's

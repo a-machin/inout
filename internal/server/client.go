@@ -240,6 +240,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 	c.focused = focused
 	c.mu.Unlock()
 	c.arrived(focused)
+	c.srv.focusMoved(c, focused)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
 			c.srv.tabs.SetLastUser(id, c.name)
@@ -367,6 +368,7 @@ func (c *client) vanished(gone, next string) {
 	n := c.focusLocked(next, cols, rows)
 	c.mu.Unlock()
 	n.redraw()
+	c.srv.focusMoved(c, next)
 }
 
 // focusLocked moves the client's focus to tab id at cols by rows, without
@@ -398,6 +400,7 @@ func (c *client) goTo(id string) {
 	n := c.focusLocked(id, cols, rows)
 	c.mu.Unlock()
 	n.redraw()
+	c.srv.focusMoved(c, id)
 }
 
 // focusedNow is the client's focused tab (or float).

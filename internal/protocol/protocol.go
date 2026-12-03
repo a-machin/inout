@@ -197,6 +197,8 @@ type TabInfo struct {
 	Colour  string `json:"colour"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
+	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>".
+	PanelOf string `json:"panelOf,omitempty"`
 	// Gen goes up by one each time the server attaches the tab to a new
 	// terminal while it runs (its holder connection dropped and came back),
 	// so line numbers a window holds for the tab's history no longer match.

@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -40,6 +41,10 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("INOUT_BIN", bin)
+	if fakePluginBin, err = testprocs.BuildFakePlugin(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	emojiSeed = func() int64 { return 1 }
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -57,6 +62,9 @@ func setup(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("INOUT_STATE_DIR", dir)
 	t.Setenv("INOUT_CONFIG_DIR", dir)
+	// Never A's live server: a call goes to this test's socket.
+	t.Setenv("INOUT_SOCKET", "")
+	t.Setenv("INOUT_TAB_ID", "")
 	cleanupHolders(t)
 	return dir
 }
