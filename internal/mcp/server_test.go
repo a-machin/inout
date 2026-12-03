@@ -14,6 +14,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -71,7 +72,13 @@ func (f *fakeServer) serve(nc net.Conn) {
 	protocol.NewEncoder(nc).Send(reply)
 }
 
+// got is the calls made, leaving out the plugin-tools every server in a tab
+// makes as it starts.
 func (f *fakeServer) got() []protocol.Message {
+	return slices.DeleteFunc(f.all(), func(m protocol.Message) bool { return m.Op == "plugin-tools" })
+}
+
+func (f *fakeServer) all() []protocol.Message {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.calls)
@@ -246,5 +253,116 @@ func TestOfferFileWaitAndRefusal(t *testing.T) {
 	f.mu.Unlock()
 	if got, isErr := callTool(t, cs, "offer_file", map[string]any{"path": path}); got != "InOut didn't take the offer" || !isErr {
 		t.Fatalf("an offer not taken gave %q (error %v)", got, isErr)
+	}
+}
+
+// TestMain keeps every test off A's live InOut: no call reaches a server
+// the test didn't start.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "inout-mcp-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("INOUT_CONFIG_DIR", filepath.Join(dir, "config"))
+	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
+	os.Setenv("INOUT_SOCKET", "")
+	os.Setenv("INOUT_TAB_ID", "")
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// toolNames is the tools cs lists, sorted.
+func toolNames(t *testing.T, cs *sdk.ClientSession) []string {
+	t.Helper()
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func TestOwnToolsMatchBuiltinList(t *testing.T) {
+	f := startFake(t)
+	f.answers["plugin-tools"] = []any{}
+	want := slices.Clone(plugin.BuiltinTools)
+	slices.Sort(want)
+	if got := toolNames(t, connect(t, "tab1")); !slices.Equal(got, want) {
+		t.Fatalf("own tools %v, plugin.BuiltinTools %v", got, want)
+	}
+}
+
+func TestPluginToolsListed(t *testing.T) {
+	f := startFake(t)
+	f.answers["plugin-tools"] = []any{
+		map[string]any{"name": "tally_get", "description": "How many turns.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
+		// Never listed: not an object schema, and one of inout mcp's own.
+		map[string]any{"name": "tally_bad", "description": "Bad.", "inputSchema": map[string]any{"type": "array"}},
+		map[string]any{"name": "whoami", "description": "Mine.", "inputSchema": map[string]any{"type": "object"}},
+	}
+	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "4 turns"}}}
+	cs := connect(t, "tab1")
+	names := toolNames(t, cs)
+	if len(names) != 12 || !slices.Contains(names, "tally_get") {
+		t.Fatalf("tools %v", names)
+	}
+	res, _ := cs.ListTools(context.Background(), nil)
+	for _, tool := range res.Tools {
+		if tool.Name == "whoami" && tool.Description == "Mine." {
+			t.Error("a plugin's tool replaced whoami")
+		}
+	}
+
+	if got, isErr := callTool(t, cs, "tally_get", map[string]any{"tab": "t2"}); got != "4 turns" || isErr {
+		t.Fatalf("tally_get gave %q (error %v)", got, isErr)
+	}
+	var last protocol.Message
+	for _, c := range f.got() {
+		if c.Op == "plugin-tool" {
+			last = c
+		}
+	}
+	if last.Caller != "tab1" || string(last.Args) != `{"tool":"tally_get","args":{"tab":"t2"}}` {
+		t.Fatalf("the server got %+v", last)
+	}
+
+	f.mu.Lock()
+	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "no such tab"}}, "isError": true}
+	f.mu.Unlock()
+	if got, isErr := callTool(t, cs, "tally_get", nil); got != "no such tab" || !isErr {
+		t.Fatalf("an isError answer gave %q (error %v)", got, isErr)
+	}
+
+	f.mu.Lock()
+	f.fails["plugin-tool"] = "Tally didn't answer in time"
+	f.mu.Unlock()
+	if got, isErr := callTool(t, cs, "tally_get", nil); got != "Tally didn't answer in time" || !isErr {
+		t.Fatalf("a failed call gave %q (error %v)", got, isErr)
+	}
+
+	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
+	if got, isErr := callTool(t, cs, "tally_get", nil); got != noServer || isErr {
+		t.Fatalf("with no server gave %q (error %v)", got, isErr)
+	}
+}
+
+// Outside a tab, or with no server at start, only its own tools are listed.
+func TestPluginToolsNeedATabAndAServer(t *testing.T) {
+	f := startFake(t)
+	f.answers["plugin-tools"] = []any{map[string]any{"name": "tally_get", "description": "How many turns.", "inputSchema": map[string]any{"type": "object"}}}
+	if got := toolNames(t, connect(t, "")); len(got) != 11 {
+		t.Errorf("outside a tab: %v", got)
+	}
+	if calls := f.all(); len(calls) != 0 {
+		t.Errorf("outside a tab it called %+v", calls)
+	}
+	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
+	if got := toolNames(t, connect(t, "tab1")); len(got) != 11 {
+		t.Errorf("with no server: %v", got)
 	}
 }

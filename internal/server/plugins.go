@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -241,6 +242,50 @@ func (s *Server) registerPluginCalls() {
 		}
 		return out, nil
 	}
+	s.calls["plugin-tools"] = func(string, json.RawMessage) (any, error) {
+		out := []pluginTool{}
+		for _, p := range s.host.Catalogue().Plugins {
+			for _, t := range p.Tools {
+				out = append(out, pluginTool{Name: t.Name, Description: t.Description, InputSchema: t.Schema})
+			}
+		}
+		return out, nil
+	}
+	// plugin-tool blocks for up to plugin.MCPToolWait, on the call's own
+	// connection, which serves nothing else.
+	s.calls["plugin-tool"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			Tool string          `json:"tool"`
+			Args json.RawMessage `json:"args"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		rec, err := s.callerRecord("plugin-tool", caller)
+		if err != nil {
+			return nil, err
+		}
+		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
+			Project: rec.Project, Cwd: rec.Cwd, From: rec.ID}
+		if rec.FloatOf != "" {
+			call.Tab = rec.FloatOf // plugins know a float as its tab
+		}
+		if rec.Claude != nil && rec.Claude.ID != "" {
+			call.Session = rec.Claude.ID
+		}
+		res, err := s.host.CallTool(context.Background(), call)
+		if err != nil {
+			return nil, err
+		}
+		return res, nil
+	}
+}
+
+// pluginTool is one tool in plugin-tools' answer.
+type pluginTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
 // pluginParams reads a method's params into v.
@@ -372,6 +417,33 @@ func (s *Server) registerPluginMethods() {
 		}
 		if p.Position > 0 {
 			s.tabs.Move(p.Tab, p.Position-1)
+		}
+		return nil, nil
+	}
+	m["tab/send"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab   string `json:"tab"`
+			Text  string `json:"text"`
+			Enter bool   `json:"enter"`
+			Call  int64  `json:"call"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		call, ok := s.host.OpenCall(c.Plugin, p.Call)
+		if !ok {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "there's no open mcp/call with that id"}
+		}
+		if s.tabs.Get(p.Tab) == nil {
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no tab has the id %s", p.Tab)}
+		}
+		// The Claude whose call it is asks, under the rule its own
+		// send_to_tab follows.
+		if _, err := s.touch("send-tab", call.From, p.Tab); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
+		}
+		if !s.typeInto(p.Tab, p.Text, p.Enter) {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: notTakingInput}
 		}
 		return nil, nil
 	}

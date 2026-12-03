@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,12 @@ var fakePluginBin string
 // records it in plugins.json, granted what it declares. It returns the file
 // the fake writes every message it receives to.
 func installFake(t *testing.T, id string, perms, activation []string, script map[string]any) string {
+	t.Helper()
+	return installFakeWith(t, id, perms, activation, script, "")
+}
+
+// installFakeWith is installFake with extra TOML at the end of the manifest.
+func installFakeWith(t *testing.T, id string, perms, activation []string, script map[string]any, extra string) string {
 	t.Helper()
 	dir := paths.PluginDir(id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -56,7 +63,7 @@ command = [%q]
 [run.env]
 FAKEPLUGIN = '%s'
 FAKEPLUGIN_LOG = %q
-`, id, strings.ToUpper(id[:1])+id[1:], quote(activation), quote(perms), fakePluginBin, body, msgs)
+%s`, id, strings.ToUpper(id[:1])+id[1:], quote(activation), quote(perms), fakePluginBin, body, msgs, extra)
 	if err := os.WriteFile(filepath.Join(dir, plugin.ManifestFile), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -521,4 +528,177 @@ func TestPluginsStopWithServer(t *testing.T) {
 	if len(heard(msgs, "shutdown")) != 1 {
 		t.Fatalf("Run returned before the plugin was told to shut down: %v", fakeMessages(msgs))
 	}
+}
+
+// installToolFake installs a fake plugin with one Claude tool, fake_get,
+// granted claude.tools and perms.
+func installToolFake(t *testing.T, perms, activation []string, script map[string]any) string {
+	t.Helper()
+	dir := paths.PluginDir("fake")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "get.json"), []byte(`{"type":"object","properties":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return installFakeWith(t, "fake", append([]string{"claude.tools"}, perms...), activation, script, `
+[[mcpTools]]
+name = "fake_get"
+description = "Gets it."
+inputSchema = "get.json"
+`)
+}
+
+// setWait sets *v to d for the test.
+func setWait(t *testing.T, v *time.Duration, d time.Duration) {
+	t.Helper()
+	old := *v
+	*v = d
+	t.Cleanup(func() { *v = old })
+}
+
+// rawCall makes call op from tab caller with args, returning the raw answer
+// or the error text.
+func rawCall(t *testing.T, srv *Server, op, caller string, args any) (json.RawMessage, string) {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller, Args: raw})
+	return reply.Data, reply.Error
+}
+
+func TestPluginToolCall(t *testing.T) {
+	dir := setup(t)
+	result := `{"content":[{"type":"text","text":"4 turns"}]}`
+	msgs := installToolFake(t, nil, nil, map[string]any{"toolResult": json.RawMessage(result)})
+	srv, ts := pluginServer(t)
+	c, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withSession(ts, c.Record.ID, "sess-1")
+	projectKnown(t, ts, c.Record.ID)
+
+	data, fail := rawCall(t, srv, "plugin-tools", c.Record.ID, nil)
+	if fail != "" {
+		t.Fatalf("plugin-tools: %s", fail)
+	}
+	if want := `[{"name":"fake_get","description":"Gets it.","inputSchema":{"type":"object","properties":{}}}]`; string(data) != want {
+		t.Errorf("plugin-tools gave %s, want %s", data, want)
+	}
+
+	data, fail = rawCall(t, srv, "plugin-tool", c.Record.ID, map[string]any{"tool": "fake_get", "args": map[string]any{"n": 2}})
+	if fail != "" || string(data) != result {
+		t.Fatalf("plugin-tool gave %s, %q", data, fail)
+	}
+	calls := heard(msgs, "mcp/call")
+	rec := ts.Get(c.Record.ID).Record
+	want := map[string]any{"tool": "fake_get", "args": map[string]any{"n": 2.0}, "tab": c.Record.ID,
+		"session": "sess-1", "project": rec.Project, "cwd": rec.Cwd}
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("the fake heard %v, want %v", calls, want)
+	}
+
+	if _, fail := rawCall(t, srv, "plugin-tool", "", map[string]any{"tool": "fake_get"}); fail != "plugin-tool has to come from an InOut tab" {
+		t.Errorf("from no tab: %q", fail)
+	}
+}
+
+func TestPluginToolTimeout(t *testing.T) {
+	dir := setup(t)
+	setWait(t, &plugin.MCPToolWait, 200*time.Millisecond)
+	installToolFake(t, nil, []string{"startup"}, map[string]any{"answerDelayMs": 12000})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	c, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, fail := rawCall(t, srv, "plugin-tool", c.Record.ID, map[string]any{"tool": "fake_get"}); fail != "Fake didn't answer in time" {
+		t.Errorf("slow tool: %q", fail)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+// Review Focus 2: a plugin that dies with Claude's call open answers it at
+// once with why, and starts again on its backoff.
+func TestPluginDiesDuringToolCall(t *testing.T) {
+	dir := setup(t)
+	msgs := installToolFake(t, nil, []string{"startup"}, map[string]any{
+		"on": []any{map[string]any{"event": "mcp/call", "method": "exit"}}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	c, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, fail := rawCall(t, srv, "plugin-tool", c.Record.ID, map[string]any{"tool": "fake_get"})
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("the answer took %v", took)
+	}
+	if fail != "Fake stopped: it exited with status 0" {
+		t.Errorf("died: %q", fail)
+	}
+	eventually(t, 10*time.Second, "the fake to start again", func() bool {
+		return len(heard(msgs, "initialize")) == 2
+	})
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+}
+
+// tab/send types into a tab only inside a tool call, and only where
+// mayTouch lets the calling tab's Claude.
+func TestTabSendInsideCall(t *testing.T) {
+	dir := setup(t)
+	msgs := installToolFake(t, []string{"tabs.input", "tabs.read"}, []string{"startup"}, map[string]any{
+		"subscribe": []string{"tab/opened"},
+		"on": []any{
+			map[string]any{"event": "mcp/call", "method": "tab/send", "params": map[string]any{"tab": "$args.tab", "text": "hi", "call": "$call"}},
+			map[string]any{"event": "tab/opened", "method": "tab/send", "params": map[string]any{"tab": "$params.tab.id", "text": "nope"}},
+		}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	c, err := ts.New("command", dir, "c", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withSession(ts, c.Record.ID, "sess-1")
+	shell := openFrom(t, srv, c.Record.ID, "cat")
+	other, err := ts.New("command", dir, "other", []string{"cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, fail := rawCall(t, srv, "plugin-tool", c.Record.ID, map[string]any{"tool": "fake_get", "args": map[string]any{"tab": shell}}); fail != "" {
+		t.Fatalf("plugin-tool into its own tab: %q", fail)
+	}
+	eventually(t, 10*time.Second, "hi on the shell's screen", func() bool {
+		return strings.Contains(lastLines(ts.Get(shell).Term, 10), "hi")
+	})
+
+	if _, fail := rawCall(t, srv, "plugin-tool", c.Record.ID, map[string]any{"tool": "fake_get", "args": map[string]any{"tab": other.Record.ID}}); fail != "" {
+		t.Fatalf("plugin-tool into another tab: %q", fail)
+	}
+	if strings.Contains(lastLines(other.Term, 10), "hi") {
+		t.Error("the plugin typed into a tab this session didn't open")
+	}
+	errs := func() []string {
+		var out []string
+		for _, m := range fakeMessages(msgs) {
+			if e, ok := m["error"].(map[string]any); ok {
+				out = append(out, fmt.Sprintf("%v %v", e["code"], e["message"]))
+			}
+		}
+		return out
+	}
+	eventually(t, 10*time.Second, "the refusals", func() bool {
+		got := errs()
+		return slices.Contains(got, "-32003 tab 3 wasn't opened by this session") &&
+			slices.Contains(got, "-32003 there's no open mcp/call with that id")
+	})
 }

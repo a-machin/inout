@@ -8,12 +8,14 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/version"
 )
 
@@ -24,8 +26,15 @@ const (
 )
 
 // callWait is all the time one call gives the server: starting a tab's
-// program can take a moment.
-const callWait = 10 * time.Second
+// program can take a moment. pluginCallWait is a plugin tool's, longer than
+// the server's own limit on the plugin (plugin.MCPToolWait, 10 s), so the
+// plugin's lateness is what Claude hears about. toolsWait is the limit on
+// asking for the plugins' tools at start.
+const (
+	callWait       = 10 * time.Second
+	pluginCallWait = 15 * time.Second
+	toolsWait      = 2 * time.Second
+)
 
 // Run serves MCP on stdin and stdout until the client goes or ctx ends,
 // either of which is a normal end. Its tab is INOUT_TAB_ID, read once; a
@@ -132,7 +141,73 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
+	s.addPluginTools(m)
 	return m
+}
+
+// pluginTool is one tool in the server's plugin-tools answer.
+type pluginTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+// pluginToolArgs is a plugin-tool call's arguments.
+type pluginToolArgs struct {
+	Tool string          `json:"tool"`
+	Args json.RawMessage `json:"args"`
+}
+
+// addPluginTools asks the server for the plugins' tools and adds each beside
+// its own. Outside an InOut tab, or with no server, there are none. One whose
+// name is its own, or whose schema isn't an object, is left out (the server
+// checks both, so neither should arrive).
+func (s *server) addPluginTools(m *sdk.Server) {
+	if s.tab == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
+	defer cancel()
+	var tools []pluginTool
+	if err := client.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
+		return
+	}
+	for _, t := range tools {
+		var schema struct {
+			Type string `json:"type"`
+		}
+		if slices.Contains(plugin.BuiltinTools, t.Name) || json.Unmarshal(t.InputSchema, &schema) != nil || schema.Type != "object" {
+			continue
+		}
+		m.AddTool(&sdk.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, s.pluginToolHandler(t.Name))
+	}
+}
+
+// pluginToolHandler passes a call to plugin tool name on to the server and
+// gives Claude the plugin's answer as it sent it. A failure (the plugin
+// stopped, was slow or answered with an error) is a tool error with its text.
+func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
+	return func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		args := json.RawMessage("{}")
+		if req.Params != nil && len(req.Params.Arguments) > 0 && string(req.Params.Arguments) != "null" {
+			args = req.Params.Arguments
+		}
+		var answer json.RawMessage
+		if res, err := s.callWithin(ctx, pluginCallWait, "plugin-tool", pluginToolArgs{name, args}, &answer); res != nil || err != nil {
+			if err != nil {
+				res = text(err.Error())
+				res.IsError = true
+			}
+			return res, nil
+		}
+		var res sdk.CallToolResult
+		if err := json.Unmarshal(answer, &res); err != nil {
+			res := text("the plugin's answer isn't a tool result: " + err.Error())
+			res.IsError = true
+			return res, nil
+		}
+		return &res, nil
+	}
 }
 
 // add adds a tool that makes the call op gives for its arguments and
@@ -159,10 +234,15 @@ func add[In any](m *sdk.Server, s *server, name, about string, op func(In) (stri
 // InOut tab, or with no server, it gives the result that says so instead;
 // an op that fails gives its error, which the client sees as a tool error.
 func (s *server) call(ctx context.Context, op string, args, out any) (*sdk.CallToolResult, error) {
+	return s.callWithin(ctx, callWait, op, args, out)
+}
+
+// callWithin is call giving the server up to wait.
+func (s *server) callWithin(ctx context.Context, wait time.Duration, op string, args, out any) (*sdk.CallToolResult, error) {
 	if s.tab == "" {
 		return text(notInTab), nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, callWait)
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	err := client.Call(ctx, op, s.tab, args, out)
 	if errors.Is(err, client.ErrNoServer) {
