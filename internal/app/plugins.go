@@ -133,9 +133,12 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 		if s < 0 {
 			continue
 		}
-		right := m.keymap.KeyFor(keys.Action(c.ID))
-		if right != "" && !m.keyEntryHolds(c.ID, m.manifestKey(right)) {
-			right = "" // the key's own contexts don't hold here
+		right := ""
+		for _, shown := range m.keymap.PluginKeys(keys.Action(c.ID)) {
+			if m.keyEntryHolds(c.ID, m.manifestKey(shown)) {
+				right = shown // the first key whose own contexts hold here
+				break
+			}
 		}
 		if c.Stopped {
 			right = "stopped"

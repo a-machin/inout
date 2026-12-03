@@ -216,12 +216,14 @@ type Keymap struct {
 	plugins []pluginCommand
 }
 
-// pluginCommand is a plugin command's place in the keymap. afterKey is its
-// key after the prefix, "" when it has none.
+// pluginCommand is a plugin command's place in the keymap. afterKeys are its
+// keys after the prefix, and shown every key it holds as the palette writes
+// it, both in manifest order.
 type pluginCommand struct {
-	action   Action
-	label    string
-	afterKey string
+	action    Action
+	label     string
+	afterKeys []string
+	shown     []string
 }
 
 type directKeys struct {
@@ -301,13 +303,15 @@ func (km Keymap) IsPlugin(a Action) bool {
 }
 
 // WithPlugins is a copy of km with the plugins' keys added, pk in install
-// order. A key InOut or an earlier plugin already has, or that after the
-// prefix would otherwise pass through to the tab, stays with its holder and
-// the later command goes without, logged once. A plugin never takes a key
-// from an InOut action, even one the settings name: it is free only once the
-// settings move the action off it. A settings name that is a plugin
-// command's id gives it that direct key, or none when "". A command id
-// that repeats another is logged and skipped.
+// order. A command may have several entries in pk, and each is bound. A key
+// InOut or an earlier plugin already has, or that after the prefix would
+// otherwise pass through to the tab, stays with its holder and the later
+// entry goes without, logged once. A plugin never takes a key from an InOut
+// action, even one the settings name: it is free only once the settings move
+// the action off it. A settings name that is a plugin command's id replaces
+// that command's direct keys with the one given, or none when ""; its keys
+// after the prefix stay. A command id that is an InOut action's is logged
+// and skipped.
 //
 // Names that match nothing are logged. With pk nil (no plugins message yet)
 // only names that can't be command ids (no dot) are; a non-nil pk, even
@@ -319,18 +323,48 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
 	used := map[string]bool{}
+	skipped := map[string]bool{}
+	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string) {
+		a := Action(p.Command)
+		holder, held := out.direct[direct]
+		switch {
+		case direct == out.prefix:
+			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
+		case held:
+			log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
+		default:
+			out.direct[direct] = a
+			out.order[oi].keys = append(out.order[oi].keys, direct)
+			pc.shown = append(pc.shown, direct)
+		}
+	}
+	at := map[Action]int{} // a command's place in out.plugins
 	for _, p := range pk {
 		a := Action(p.Command)
-		if out.IsPlugin(a) || km.indexOf(a) >= 0 {
-			log.Printf("keys: plugin command %q has the same id as an action or an earlier command", p.Command)
-			used[p.Command] = true
+		if skipped[p.Command] {
 			continue
 		}
-		pc := pluginCommand{action: a, label: p.Label}
-		direct := ""
+		if km.indexOf(a) >= 0 {
+			log.Printf("keys: plugin command %q has the same id as an action", p.Command)
+			used[p.Command] = true
+			skipped[p.Command] = true
+			continue
+		}
 		override, overridden := km.unknown[p.Command]
+		pi, seen := at[a]
+		if !seen {
+			out.order = append(out.order, directKeys{action: a, short: p.Label})
+			out.plugins = append(out.plugins, pluginCommand{action: a, label: p.Label})
+			pi = len(out.plugins) - 1
+			at[a] = pi
+		}
+		pc := &out.plugins[pi]
+		oi := out.indexOf(a)
 		if overridden {
 			used[p.Command] = true
+			if !seen && override != "" {
+				bindDirect(p, pc, oi, override)
+			}
 		}
 		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
 			if _, taken := out.after[k]; taken {
@@ -339,30 +373,12 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
 			} else {
 				out.after[k] = a
-				pc.afterKey = k
+				pc.afterKeys = append(pc.afterKeys, k)
+				pc.shown = append(pc.shown, out.prefix+" "+k)
 			}
-			direct = override
-		} else {
-			direct = p.Key
-			if overridden {
-				direct = override
-			}
+		} else if !overridden {
+			bindDirect(p, pc, oi, p.Key)
 		}
-		var keys []string
-		if direct != "" {
-			holder, held := out.direct[direct]
-			switch {
-			case direct == out.prefix:
-				log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
-			case held:
-				log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
-			default:
-				out.direct[direct] = a
-				keys = []string{direct}
-			}
-		}
-		out.order = append(out.order, directKeys{action: a, keys: keys, short: p.Label})
-		out.plugins = append(out.plugins, pc)
 	}
 	names := make([]string, 0, len(km.unknown))
 	for name := range km.unknown {
@@ -375,6 +391,18 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 		log.Printf("keys: settings name an action %q that doesn't exist", name)
 	}
 	return out
+}
+
+// PluginKeys is every key plugin command a holds, as the palette writes it
+// ("ctrl+shift+y", "ctrl+b T"), in manifest order. A key the settings gave
+// the command comes first.
+func (km Keymap) PluginKeys(a Action) []string {
+	for _, p := range km.plugins {
+		if p.action == a {
+			return slices.Clone(p.shown)
+		}
+	}
+	return nil
 }
 
 func (km Keymap) indexOf(a Action) int {
@@ -424,8 +452,16 @@ func sortedKeys(m map[string]Action) []string {
 }
 
 // KeyFor is how the palette shows a's key: its direct key if it has one
-// (as overrides leave it), else the prefix and the key after it, else "".
+// (as overrides leave it), else the prefix and the key after it, else "". A
+// plugin command with several keys shows the first it holds, in manifest
+// order.
 func (km Keymap) KeyFor(a Action) string {
+	if km.IsPlugin(a) {
+		if k := km.PluginKeys(a); len(k) > 0 {
+			return k[0]
+		}
+		return ""
+	}
 	if k := km.DirectKey(a); k != "" {
 		return k
 	}
@@ -437,11 +473,6 @@ func (km Keymap) KeyFor(a Action) string {
 			if it.action == a && len(it.keys) > 0 {
 				return km.prefix + " " + it.keys[0]
 			}
-		}
-	}
-	for _, p := range km.plugins {
-		if p.action == a && p.afterKey != "" {
-			return km.prefix + " " + p.afterKey
 		}
 	}
 	return ""
@@ -501,7 +532,7 @@ func (km Keymap) HintGroups() []HintGroup {
 	}
 	plugins := HintGroup{Title: "Plugins"}
 	for _, p := range km.plugins {
-		if k := km.DirectKey(p.action); k != "" {
+		for _, k := range km.directKeysOf(p.action) {
 			plugins.Hints = append(plugins.Hints, Hint{k, p.label})
 		}
 	}
@@ -524,6 +555,19 @@ func joinKeys(a, b string) string {
 		return a + "/" + b[bi+1:]
 	}
 	return a + "/" + b
+}
+
+// directKeysOf is every direct key a holds, in order.
+func (km Keymap) directKeysOf(a Action) []string {
+	var out []string
+	if i := km.indexOf(a); i >= 0 {
+		for _, k := range km.order[i].keys {
+			if km.direct[k] == a {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
 }
 
 // DirectKey is a's direct key as the settings leave it, or "" when it has none.
@@ -572,8 +616,8 @@ func (km Keymap) Popup() []PopupGroup {
 	}
 	plugins := PopupGroup{Title: "Plugins"}
 	for _, p := range km.plugins {
-		if p.afterKey != "" {
-			plugins.Items = append(plugins.Items, PopupItem{Key: p.afterKey, Label: p.label, Action: p.action})
+		for _, k := range p.afterKeys {
+			plugins.Items = append(plugins.Items, PopupItem{Key: k, Label: p.label, Action: p.action})
 		}
 	}
 	if len(plugins.Items) > 0 {
