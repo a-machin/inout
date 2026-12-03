@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	mrand "math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/projects"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -93,6 +95,7 @@ type Tabs struct {
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
 	saveTimer *time.Timer
+	emojiRand *mrand.Rand // under mu
 
 	startMu    sync.Mutex            // held while Start brings back one record
 	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
@@ -258,6 +261,9 @@ func (ts *Tabs) add(rec store.TabRecord) (*Tab, error) {
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
+	if rec.FloatOf == "" && rec.Emoji == "" && ts.settings.TabIcons != "off" {
+		rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
+	}
 	e := ts.insertLocked(rec, tm, false)
 	tab := e.tab
 	ts.mu.Unlock()
@@ -282,6 +288,30 @@ func (ts *Tabs) nextOrderLocked() int {
 		next = max(next, r.Order+1)
 	}
 	return next
+}
+
+// emojiUsedLocked is the emoji every listed tab has, those Start hasn't
+// reached and those held aside included. ts.mu must be held.
+func (ts *Tabs) emojiUsedLocked() map[string]bool {
+	used := map[string]bool{}
+	for _, e := range ts.tabs {
+		used[e.tab.Record.Emoji] = true
+	}
+	for _, r := range ts.pending {
+		used[r.Emoji] = true
+	}
+	for _, r := range ts.heldAside {
+		used[r.Emoji] = true
+	}
+	return used
+}
+
+// rand is the source for picking emoji, made on first use. ts.mu must be held.
+func (ts *Tabs) rand() *mrand.Rand {
+	if ts.emojiRand == nil {
+		ts.emojiRand = mrand.New(mrand.NewSource(time.Now().UnixNano()))
+	}
+	return ts.emojiRand
 }
 
 // insertLocked lists a tab. ts.mu must be held; call started after unlocking.

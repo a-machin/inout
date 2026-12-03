@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	mrand "math/rand"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
@@ -52,6 +54,9 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 		t.mu.Unlock()
 		return nil
 	}
+	if t.settings.TabIcons != "off" {
+		dedupeEmoji(records, t.rand())
+	}
 	keep := map[string]bool{}
 	for _, rec := range records {
 		t.pending[rec.ID] = rec
@@ -66,6 +71,23 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	t.mu.Unlock()
 	pruneHolderFiles(keep)
 	return records
+}
+
+// dedupeEmoji gives the tabs in records (floats have none) an emoji each, in
+// Order: an empty one, one the set no longer has, or one a tab above holds
+// is replaced.
+func dedupeEmoji(records []store.TabRecord, r *mrand.Rand) {
+	var listed []int
+	var have []string
+	for i, rec := range records {
+		if rec.FloatOf == "" {
+			listed = append(listed, i)
+			have = append(have, rec.Emoji)
+		}
+	}
+	for n, e := range emoji.Dedupe(have, r) {
+		records[listed[n]].Emoji = e
+	}
 }
 
 // restore is the slow part of Start: it brings back the records

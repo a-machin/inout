@@ -969,3 +969,97 @@ func TestFloatLocksEmptyAfterUse(t *testing.T) {
 		t.Fatalf("%d float locks left, want none", n)
 	}
 }
+
+func TestEmojiNewTabsDiffer(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	seen := map[string]bool{}
+	var first string
+	for range 3 {
+		tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tab.Record.Emoji == "" || seen[tab.Record.Emoji] {
+			t.Fatalf("emoji %q is empty or repeated", tab.Record.Emoji)
+		}
+		if first == "" {
+			first = tab.Record.Emoji
+		}
+		seen[tab.Record.Emoji] = true
+	}
+	if got := ts.List()[0].Record.Emoji; got != first {
+		t.Fatalf("listed emoji %q, want %q", got, first)
+	}
+}
+
+func TestEmojiFloatHasNone(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	f, err := ts.NewFloat(owner.Record.ID, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Record.Emoji != "" {
+		t.Fatalf("float has emoji %q", f.Record.Emoji)
+	}
+}
+
+func TestEmojiOffGivesNone(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, TabIcons: "off"})
+	t.Cleanup(ts.CloseAll)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tab.Record.Emoji != "" {
+		t.Fatalf("emoji %q with tabIcons off", tab.Record.Emoji)
+	}
+}
+
+func TestEmojiSurviveStart(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	a, _ := first.New("command", dir, "", []string{"sleep", "60"})
+	b, _ := first.New("command", dir, "", []string{"sleep", "60"})
+	first.DetachAll()
+
+	second := newTabs(t)
+	Start(second, saved(t))
+	for _, want := range []*Tab{a, b} {
+		got := second.Get(want.Record.ID)
+		if got == nil || got.Record.Emoji != want.Record.Emoji {
+			t.Fatalf("tab %s has emoji %v after Start, want %q", want.Record.ID, got, want.Record.Emoji)
+		}
+	}
+}
+
+func TestEmojiSameSavedOnesComeBackDifferent(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	a, _ := first.New("command", dir, "", []string{"sleep", "60"})
+	b, _ := first.New("command", dir, "", []string{"sleep", "60"})
+	f, _ := first.NewFloat(a.Record.ID, dir)
+	first.DetachAll()
+
+	recs := saved(t)
+	for i := range recs {
+		if recs[i].FloatOf == "" {
+			recs[i].Emoji = "🦊"
+		}
+	}
+	second := newTabs(t)
+	Start(second, recs)
+	ga, gb := second.Get(a.Record.ID), second.Get(b.Record.ID)
+	if ga == nil || gb == nil {
+		t.Fatalf("after Start: %v", ids(second.List()))
+	}
+	if ga.Record.Emoji != "🦊" || gb.Record.Emoji == "🦊" || gb.Record.Emoji == "" {
+		t.Fatalf("emoji %q and %q, want the first unchanged and the second new", ga.Record.Emoji, gb.Record.Emoji)
+	}
+	if gf := second.Get(f.Record.ID); gf == nil || gf.Record.Emoji != "" {
+		t.Fatalf("float after Start: %+v", gf)
+	}
+}

@@ -25,7 +25,7 @@ func TestLoadDefaults(t *testing.T) {
 	want := Settings{
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
-		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy",
+		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{},
 	}
 	if !reflect.DeepEqual(s, want) {
@@ -111,5 +111,20 @@ func TestLoadContextWindows(t *testing.T) {
 	s, err = Load(write(t, `{"contextWindows": null}`))
 	if err != nil || s.ContextWindows == nil {
 		t.Fatalf("null gave %v, %v", s.ContextWindows, err)
+	}
+}
+
+func TestTabIconsDefaultsAndRejectsUnknown(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	s, err := Load(path)
+	if err != nil || s.TabIcons != "emoji" {
+		t.Fatalf("default = %q, %v", s.TabIcons, err)
+	}
+	for in, want := range map[string]string{"off": "off", "symbols": "emoji"} {
+		os.WriteFile(path, []byte(`{"tabIcons":"`+in+`"}`), 0o644)
+		if s, _ := Load(path); s.TabIcons != want {
+			t.Errorf("tabIcons %q gives %q, want %q", in, s.TabIcons, want)
+		}
 	}
 }

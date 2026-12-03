@@ -231,7 +231,13 @@ func TestUnreachableHolderIsHeldAside(t *testing.T) {
 		t.Fatalf("new tab's Order %d collides with the held-aside one's %d", tab.Record.Order, held.Order)
 	}
 	savedSoon(t, "the held-aside record kept as it was", func(r []store.TabRecord) bool {
-		return len(r) == 2 && reflect.DeepEqual(r[0], held)
+		// Start gave it an emoji, as it does any listed tab without one.
+		if len(r) != 2 || r[0].Emoji == "" {
+			return false
+		}
+		want := held
+		want.Emoji = r[0].Emoji
+		return reflect.DeepEqual(r[0], want)
 	})
 }
 
