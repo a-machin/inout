@@ -75,6 +75,9 @@ func (m *Model) rail(bodyH int) string {
 			mark = bg.Foreground(m.projectColour(tab)).Render("▎")
 		}
 		sym, colour := m.railSymbol(tab)
+		if tab.State == "done" && tab.Look == "" {
+			colour = m.flashedText(tab, colour)
+		}
 		style := bg.Foreground(t.Text)
 		if tab.ID == m.focused {
 			style = style.Foreground(t.Accent).Bold(true)

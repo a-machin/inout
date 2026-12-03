@@ -21,7 +21,9 @@ func (m *Model) View() tea.View {
 	var layers []*lipgloss.Layer
 	if m.slide != nil {
 		// Sliding: drawn over the tab, which keeps its size until the end.
-		layers = append(layers, lipgloss.NewLayer(m.slidingBar(m.drawnBarWidth(), m.bodyRows())).Z(1))
+		layers = append(layers,
+			lipgloss.NewLayer(m.slideGround(m.bodyRows())).Z(1),
+			lipgloss.NewLayer(m.slidingBar(m.drawnBarWidth(), m.bodyRows())).Z(1))
 	} else if barW > 0 {
 		layers = append(layers, lipgloss.NewLayer(m.tabBar(barW, m.bodyRows())))
 	}

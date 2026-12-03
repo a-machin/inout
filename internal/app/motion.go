@@ -177,6 +177,18 @@ func (m *Model) slidingBar(barW, bodyH int) string {
 	return shrinkBox(full, layout.FullBarCols, barW, lipgloss.Height(full))
 }
 
+// slideGround is the room the bar slides from, in the bar's background, so
+// a shrinking bar leaves the bar's colour behind it rather than a hole
+// until the tab moves over at the end.
+func (m *Model) slideGround(bodyH int) string {
+	w := 0
+	if m.slide != nil {
+		w = m.slide.from
+	}
+	row := lipgloss.NewStyle().Background(m.theme.Surface).Render(strings.Repeat(" ", w))
+	return strings.TrimSuffix(strings.Repeat(row+"\n", bodyH), "\n")
+}
+
 // easeOut is fast at first and slows to a stop: t from 0 to 1.
 func easeOut(t float64) float64 { return 1 - math.Pow(1-t, 3) }
 
@@ -289,6 +301,20 @@ func (m *Model) flashDone(old []protocol.TabInfo) {
 // the done colour at full strength just after it finished, fading back to
 // usual over the end of the flash. A tab Claude flagged keeps its own.
 func (m *Model) flashed(tab protocol.TabInfo, usual color.Color) color.Color {
+	return m.flashMix(tab, m.theme.Done, usual)
+}
+
+// flashedText is the colour for what a tab's bar row draws in the done
+// colour (its "✓ done", the rail's ✓), whose usual one is usual: the bar's
+// background while the row is the done colour at full strength, so it can
+// still be read, fading back to usual with the row.
+func (m *Model) flashedText(tab protocol.TabInfo, usual color.Color) color.Color {
+	return m.flashMix(tab, m.theme.Surface, usual)
+}
+
+// flashMix is during a tab's flash: at the flash's full strength, then
+// fading back to usual; usual when the tab isn't flashing.
+func (m *Model) flashMix(tab protocol.TabInfo, during, usual color.Color) color.Color {
 	at, ok := m.flashes[tab.ID]
 	if !ok || tab.Look != "" || !m.motionOn() {
 		return usual
@@ -298,9 +324,9 @@ func (m *Model) flashed(tab protocol.TabInfo, usual color.Color) color.Color {
 	case e < 0 || e >= flashFor:
 		return usual
 	case e < flashFor-flashFade:
-		return m.theme.Done
+		return during
 	}
-	return blend(m.theme.Done, usual, float64(e-(flashFor-flashFade))/float64(flashFade))
+	return blend(during, usual, float64(e-(flashFor-flashFade))/float64(flashFade))
 }
 
 // blend is a mixed with b: f of b, the rest a.

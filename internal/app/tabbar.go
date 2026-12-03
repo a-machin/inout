@@ -179,7 +179,7 @@ func (m *Model) liveRow(tab protocol.TabInfo, bg lipgloss.Style) string {
 		}
 		return out
 	case "done":
-		return bg.Foreground(t.Done).Render("✓ done")
+		return bg.Foreground(m.flashedText(tab, t.Done)).Render("✓ done")
 	}
 	return ""
 }

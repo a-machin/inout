@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -158,7 +159,62 @@ func barRow(h *harness, r int) string {
 	return h.view()[r]
 }
 
-const doneBg = "48;2;158;206;106"
+const (
+	doneBg = "48;2;158;206;106"
+	doneFg = "38;2;158;206;106"
+)
+
+func TestMotionFlashesARailRowThatJustFinished(t *testing.T) {
+	h, now := motionHarness(t, "on")
+	h.press("ctrl+b", "R")
+	*now = motionNow.Add(time.Second)
+	h.update(motionTickMsg{})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("working", "")})
+	start := *now
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("done", "")})
+	*now = start.Add(100 * time.Millisecond)
+	// Tab b's rail row is 3: the border, tab a, then the rule between projects.
+	row := ansi.Cut(barRow(h, 3), 0, 4)
+	if !strings.Contains(row, doneBg) || strings.Contains(fgBefore(row, "✓"), doneFg) {
+		t.Errorf("tab b's rail row isn't a readable ✓ on the done colour at 100 ms: %q", row)
+	}
+	*now = start.Add(700 * time.Millisecond)
+	h.update(motionTickMsg{})
+	row = ansi.Cut(barRow(h, 3), 0, 4)
+	if strings.Contains(row, doneBg) || !strings.Contains(fgBefore(row, "✓"), doneFg) {
+		t.Errorf("tab b's rail row isn't back to a done ✓ at 700 ms: %q", row)
+	}
+}
+
+// fgBefore is the last foreground colour set in row before mark.
+func fgBefore(row, mark string) string {
+	at := strings.Index(row, mark)
+	if at < 0 {
+		return ""
+	}
+	i := strings.LastIndex(row[:at], "38;2;")
+	if i < 0 {
+		return ""
+	}
+	end := i + 5
+	for parts := 0; end < len(row) && parts < 3; end++ {
+		if row[end] == ';' || row[end] == 'm' {
+			parts++
+		}
+	}
+	return row[i : end-1]
+}
+
+func TestMotionShrinkingBarLeavesNoHole(t *testing.T) {
+	h, now := motionHarness(t, "on")
+	h.press("ctrl+b", "R")
+	*now = motionNow.Add(60 * time.Millisecond)
+	// Between the shrinking bar and the tab's frame, which stays put until the end.
+	// The cells themselves, not only a colour code passing through.
+	if gap := ansi.Cut(barRow(h, 10), 20, 27); !strings.Contains(gap, "48;2;20;21;30m ") {
+		t.Errorf("the room the bar is leaving isn't the bar's background: %q", gap)
+	}
+}
 
 func TestMotionFlashesARowThatJustFinished(t *testing.T) {
 	h, now := motionHarness(t, "on")
@@ -168,6 +224,9 @@ func TestMotionFlashesARowThatJustFinished(t *testing.T) {
 	// Tab b's rows are 3 and 4: the border, then tab a's two rows.
 	if row := barRow(h, 3); !strings.Contains(row, doneBg) {
 		t.Errorf("tab b's row isn't in the done colour 100 ms after it finished: %q", row)
+	}
+	if row := barRow(h, 4); strings.Contains(fgBefore(row, "✓"), doneFg) {
+		t.Errorf("\"✓ done\" is drawn in the done colour on the done colour at 100 ms: %q", row)
 	}
 	if !h.m.moving() {
 		t.Error("nothing moves while the row flashes")
@@ -180,6 +239,9 @@ func TestMotionFlashesARowThatJustFinished(t *testing.T) {
 	h.update(motionTickMsg{})
 	if row := barRow(h, 3); strings.Contains(row, doneBg) || !strings.Contains(row, "48;2;20;21;30") {
 		t.Errorf("tab b's row isn't back to the bar's background at 700 ms: %q", row)
+	}
+	if row := barRow(h, 4); !strings.Contains(fgBefore(row, "✓"), doneFg) {
+		t.Errorf("\"✓ done\" isn't back in the done colour at 700 ms: %q", row)
 	}
 	if h.m.moving() {
 		t.Error("still moving after the flash")
