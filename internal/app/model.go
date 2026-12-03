@@ -132,7 +132,6 @@ type Model struct {
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	panelHint    string                 // the docked panel's tab, as the server last named it
-	panelWaiting map[string]bool        // panels this window asked to dock and whose tab hasn't come
 	wantPanel    string                 // the panel docked when the window last ran, to dock when named
 	redock       bool                   // after a reconnect: tell the server the panel is docked
 	appStatePath string
@@ -330,7 +329,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.screens = map[string]*screen{}
-		m.panelWaiting, m.redock = nil, m.dockedPanel() != ""
+		m.redock = m.dockedPanel() != ""
 		m.sendShow()
 		return m.listen()
 	case reconnectFailedMsg:
