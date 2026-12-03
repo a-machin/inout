@@ -16,7 +16,7 @@
 │ TABS                 CLAUDE                   VIEW                               │                                   │
 │ t    New tab         c  New Claude tab        [           Copy mode              │                                   │
 │ n    Next tab        g  Go to what needs me   b           Tab bar                │                                   │
-│ p    Previous tab                             : /         Command palette        │                                   │
+│ p    Previous tab    N  Notifications         : /         Command palette        │                                   │
 │ 1-9  Go to tab 1-9                            \           Floating terminal      │                                   │
 │ <    Move tab up                              R           Rail mode              │                                   │
 │ >    Move tab down                            z           Zoom                   │                                   │

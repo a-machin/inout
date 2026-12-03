@@ -157,7 +157,7 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[0]), []string{"t", "n", "p", "1-9", "<", ">", "x", "r", "L"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Tabs %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[1]), []string{"c", "g"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[1]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
 	if got, want := keysOf(groups[2]), []string{"[", "b", ": /", `\`, "R", "z", "d", "Q", "?", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {

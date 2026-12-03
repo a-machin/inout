@@ -38,6 +38,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `t` | New tab (after this one) |
 | `c` | New Claude tab |
 | `g` | Go to what needs me |
+| `N` | Notifications: the list of past toasts and notes |
 | `n` / `p` | Next / previous tab |
 | `1`-`9` | Go to that tab |
 | `<` / `>` | Move tab up / down |
@@ -116,6 +117,8 @@ When Claude wants to show you a file (a plan to approve, say) it runs `inout off
 
 When another tab needs you, lights up or finishes, a toast shows at the top centre of the tab for 4 s: a purple line down its left, the tab's emoji and name with what happened on the first row, and the message on the second. It doesn't dim anything or take keys, and has no key of its own. Plugins' toasts look the same, titled with the plugin's name. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's tab while one shows, otherwise to the tab that's been waiting longest, other than the one you're on. While any tab is waiting the strip starts with a count, `● 2 waiting ^⇧g next`. Opening InOut goes straight to the tab that's been waiting longest.
 
+To go back to one you missed, the prefix then `N` (or "Notifications" in the palette) drops a list from the top centre of the tab, over it and any toast, with every toast and note from every tab, newest first: needs you, done, Claude's look lines, files offered and plugins' toasts, 500 at most. A row has its time (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name as they were then, and what it said. The header counts the ones that arrived since this window last closed the list, and those rows are bright while the older ones are muted. `j`/`k` or the arrows move (`gg`, `G`, `ctrl+u` and `ctrl+d` too with vim keys), `enter` or a click goes to that row's tab and closes the list, and `esc`, the prefix then `N` again, or a click outside closes it. A tab that has closed says so in the strip and the list stays.
+
 When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. `"notify": false` turns these off.
 
 In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
@@ -161,9 +164,9 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 `tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `app.json` (whether help is docked), `server.log`, `app.log` and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help is docked), `server.log`, `app.log` and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
 
 ## Commands
 

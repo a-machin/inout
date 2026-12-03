@@ -52,17 +52,18 @@ const reconnectFor = 10 * time.Second
 type mode int
 
 const (
-	modeTab         mode = iota // keys go to the focused tab
-	modePrefix                  // the prefix was pressed
-	modeTabBar                  // moving through the tab bar
-	modeConfirm                 // a y/n question
-	modeRename                  // typing a tab's new name
-	modeCopy                    // copy mode: moving through the frozen view, selecting
-	modePalette                 // the command palette is open
-	modeHelp                    // keys go to help: the pop-up, or the docked panel
-	modeOffer                   // an offer's pop-up shows
-	modeFound                   // the list of a tab's found files shows
-	modePluginPopup             // a plugin's popup shows
+	modeTab           mode = iota // keys go to the focused tab
+	modePrefix                    // the prefix was pressed
+	modeTabBar                    // moving through the tab bar
+	modeConfirm                   // a y/n question
+	modeRename                    // typing a tab's new name
+	modeCopy                      // copy mode: moving through the frozen view, selecting
+	modePalette                   // the command palette is open
+	modeHelp                      // keys go to help: the pop-up, or the docked panel
+	modeOffer                     // an offer's pop-up shows
+	modeFound                     // the list of a tab's found files shows
+	modePluginPopup               // a plugin's popup shows
+	modeNotifications             // the notification list shows
 )
 
 type linkState int
@@ -154,6 +155,10 @@ type Model struct {
 	offerDone map[string]bool    // offers picked here or in another window
 	found     *foundList         // the found list, while it shows
 
+	notes     *notifyList             // the notification list, while it shows
+	notesAll  []protocol.Notification // every entry this window knows, newest first
+	notesSeen int64                   // when the list was last closed here (unix ms)
+
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
 
@@ -205,7 +210,7 @@ func New(srv Server, o Options) *Model {
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
-		readReduce: o.ReduceMotion, appStatePath: o.AppState,
+		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
 	}
 	saved := loadAppState(o.AppState)
 	if saved.HelpDocked {
@@ -260,7 +265,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BlurMsg:
 		m.drag = nil // the release may never come
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -299,7 +304,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.

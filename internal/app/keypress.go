@@ -50,6 +50,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.offerKey(k)
 	case modeFound:
 		return m.foundKey(k)
+	case modeNotifications:
+		return m.notifyKey(k)
 	case modePluginPopup:
 		return m.pluginPopupKey(k)
 	case modeConfirm:
@@ -263,6 +265,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.focusPanel()
 	case keys.GoToNeedsYou:
 		m.goToNeedsYou()
+	case keys.Notifications:
+		m.openNotifications()
 	}
 	return nil
 }

@@ -20,11 +20,11 @@
 │                          ││                                                  ││ New Claude tab              ctrl+b c │
 │                          ││                                                  ││ Go to what needs me                  │
 │                          ││                                                  ││   ctrl+shift+g  ctrl+b g             │
+│                          ││                                                  ││ Notifications               ctrl+b N │
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ VIEW                                 │
 │                          ││                                                  ││ Copy mode           ctrl+x  ctrl+b [ │
 │                          ││                                                  ││ Tab bar       ctrl+shift+b  ctrl+b b │
 │                          ││                                                  ││ Command palette                      │
-│                          ││                                                  ││   ctrl+alt+p  ctrl+b : /             │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…
