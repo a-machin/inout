@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/projects"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -973,23 +974,39 @@ func TestFloatLocksEmptyAfterUse(t *testing.T) {
 func TestEmojiNewTabsDiffer(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	seen := map[string]bool{}
-	var first string
-	for range 3 {
-		tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if tab.Record.Emoji == "" || seen[tab.Record.Emoji] {
-			t.Fatalf("emoji %q is empty or repeated", tab.Record.Emoji)
-		}
-		if first == "" {
-			first = tab.Record.Emoji
-		}
-		seen[tab.Record.Emoji] = true
+	live, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := ts.List()[0].Record.Emoji; got != first {
-		t.Fatalf("listed emoji %q, want %q", got, first)
+	// 81 of the 82 emoji are taken: one by the live tab, the rest split
+	// between records Start hasn't reached and records held aside. The new
+	// tab can only have the one left.
+	left := emoji.Set[0]
+	if live.Record.Emoji == left {
+		left = emoji.Set[1]
+	}
+	var others []string
+	for _, e := range emoji.Set {
+		if e != left && e != live.Record.Emoji {
+			others = append(others, e)
+		}
+	}
+	ts.mu.Lock()
+	for i, e := range others {
+		rec := store.TabRecord{ID: fmt.Sprintf("x%d", i), Emoji: e}
+		if i%2 == 0 {
+			ts.pending[rec.ID] = rec
+		} else {
+			ts.heldAside[rec.ID] = rec
+		}
+	}
+	ts.mu.Unlock()
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tab.Record.Emoji != left {
+		t.Fatalf("new tab has %q, want the only free one %q", tab.Record.Emoji, left)
 	}
 }
 
