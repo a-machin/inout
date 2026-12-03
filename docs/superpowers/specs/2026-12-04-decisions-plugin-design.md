@@ -47,7 +47,9 @@ The typing rule is the spec's proposal, widened for the global list: while handl
 
 The same route carries a question A asks in a decision's discussion (to the main session), and an overrule from the calls list. The message board in the roadmap needs it too ("every other session in the project is told about it at its next turn").
 
-Hook output has to be printed within `inout hook`'s one second, so the server answers the hook call with whatever is queued; it never waits on the plugin.
+Hook output has to be printed within `inout hook`'s one second, so the server answers the hook call with whatever is queued; it never waits on the plugin. The Stop hook only blocks when something is actually queued, so it can't loop (Claude Code also stops a run of blocks after eight in a row).
+
+Also considered: Claude Code's cross-session inbox (`CLAUDE_CODE_MESSAGING_SOCKET`), which reaches an idle Claude without typing. Messages there arrive labelled as coming from another session and can't approve anything, so a "yes" to a go-ahead wouldn't count as A's. Set aside for answers; it may suit the message board.
 
 ## Pieces
 
