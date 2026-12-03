@@ -314,6 +314,13 @@ func (t *Term) CursorLine() int {
 	return sb.Dropped() + sb.Len() + t.emu.CursorPosition().Y
 }
 
+// Dropped is how many lines have left the top of the history.
+func (t *Term) Dropped() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.emu.Scrollback().Dropped()
+}
+
 // Screen returns one styled string per row, the cursor position and whether
 // the program has hidden the cursor.
 func (t *Term) Screen() (lines []string, cursor uv.Position, cursorHidden bool) {

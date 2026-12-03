@@ -1264,3 +1264,30 @@ func TestPromptLineFromAFloat(t *testing.T) {
 		t.Fatalf("the tab under the float got %v", got)
 	}
 }
+
+// A reconnect gives the tab a new terminal, whose line numbers start again
+// from what the holder replays, so the prompt lines numbered against the old
+// one go rather than point at other lines.
+func TestReconnectForgetsPromptLines(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id, pid := promptTab(t, ts, dir, 100, 0)
+	eventually(t, 10*time.Second, "100 lines printed", func() bool { return ts.Get(id).Term.CursorLine() == 100 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "one"})
+	if got := prompts(ts, id); !reflect.DeepEqual(got, []int{100}) {
+		t.Fatalf("prompt lines %v", got)
+	}
+	nc, err := net.Dial("unix", paths.HolderSocket(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	eventually(t, 5*time.Second, "the reconnect to finish", func() bool { return ts.Get(id).Gen == 1 })
+	r := ts.Get(id).Record
+	if r.Claude == nil || r.Claude.PID != pid {
+		t.Fatalf("the reconnect lost the Claude: %+v", r.Claude)
+	}
+	if got := prompts(ts, id); got != nil {
+		t.Fatalf("prompt lines kept across a new terminal: %v", got)
+	}
+}

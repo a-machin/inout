@@ -923,6 +923,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		}
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
+		forgetPrompts(r)
 		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 			e.resumedAt = time.Now()
 		}

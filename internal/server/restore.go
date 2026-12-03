@@ -150,6 +150,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 	socket := paths.HolderSocket(rec.ID)
 	c, err := holder.Dial(socket)
 	if err == nil {
+		forgetPrompts(&rec)
 		return term.Attach(c, defaultCols, defaultRows, ts.settings.Scrollback, rec.Modes), rec, false, nil
 	}
 	if answers(socket) {
@@ -161,11 +162,26 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 		return nil, rec, false, errGone
 	}
 	rec = ts.restored(rec)
+	forgetPrompts(&rec)
 	if rec.Kind == "claude" {
 		ts.waitClaudeTurn()
 	}
 	tm, err = ts.launch(rec)
 	return tm, rec, err == nil, err
+}
+
+// forgetPrompts drops r's prompt lines, for a tab getting a new terminal:
+// they were numbered against the old one, and the new one numbers from what
+// the holder replays (or from nothing, for a program started again), so
+// they would name other lines. The Session is copied, not changed in place:
+// Get hands out the pointer.
+func forgetPrompts(r *store.TabRecord) {
+	if r.Claude == nil || r.Claude.Prompts == nil {
+		return
+	}
+	next := *r.Claude
+	next.Prompts = nil
+	r.Claude = &next
 }
 
 // restored is rec as it comes back after its program was lost: Claude tabs

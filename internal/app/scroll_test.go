@@ -502,3 +502,20 @@ func TestGutterPromptMarkKeepsTheWidth(t *testing.T) {
 		t.Fatalf("gutter %q, want %q", rows, want)
 	}
 }
+
+// In a tab with no prompts, [ and ] scrolled back are like any other key:
+// back to the live screen, and typed.
+func TestPromptKeysWithNoPromptsReturnToLive(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.fill(numbered(50), protocol.Cursor{Y: 8})
+	h.update(wheel(true, 40, 3))
+	h.pump()
+	h.srv.take()
+	h.press("]")
+	if h.m.offLive() {
+		t.Fatal("] kept the view scrolled back")
+	}
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" || k.Key.Text != "]" {
+		t.Fatalf("key %+v", k)
+	}
+}

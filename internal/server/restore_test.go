@@ -327,7 +327,8 @@ func TestStartResumesStoppedClaude(t *testing.T) {
 
 // A Claude tab brought back after its program was lost keeps what its Claude
 // was about (its last prompt, its look line) once the resumed Claude's first
-// hook comes, but not what the old process was doing.
+// hook comes, but not what the old process was doing, nor its prompt lines
+// (numbered against a terminal that has gone).
 func TestRelaunchedClaudeKeepsWhatItWasAbout(t *testing.T) {
 	dir := setup(t)
 	fakeClaude(t, dir)
@@ -348,7 +349,7 @@ func TestRelaunchedClaudeKeepsWhatItWasAbout(t *testing.T) {
 	}
 	c := ts.Get("k1").Record.Claude
 	if c.PID != pid || c.LastPrompt != "fix the build" || c.Look != "waiting on the deploy key" ||
-		!reflect.DeepEqual(c.Prompts, []int{3, 40}) || c.State != "" {
+		c.Prompts != nil || c.State != "" {
 		t.Fatalf("after the first hook %+v", c)
 	}
 }

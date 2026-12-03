@@ -162,16 +162,16 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		// this tab's, or the float's for a Claude in a float.
 		line, dropped := -1, 0
 		if e.Name == "UserPromptSubmit" && tm != nil {
-			line, dropped = tm.CursorLine(), tm.View().Dropped
+			line, dropped = tm.CursorLine(), tm.Dropped()
 		}
 		ts.mu.Lock()
 		if en = ts.tabs[tabID]; en == nil {
 			ts.mu.Unlock()
 			return false
 		}
-		if ownerLocked(en) != o {
+		if ownerLocked(en) != o || en.tab.Term != tm {
 			ts.mu.Unlock()
-			continue // the tab changed meanwhile: ask again
+			continue // the tab changed meanwhile (or got a new terminal): ask again
 		}
 		now := time.Now()
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)

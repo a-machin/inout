@@ -73,10 +73,11 @@ The wheel scrolls back through a tab's history. Copy mode freezes the view and m
 | `y` | Copy the selection (`yy` line, `y$` to line end, `yiw` word, `yip` paragraph) |
 | `o` | Swap the cursor to the other end of the selection |
 | `/`, `n`, `N` | Search |
-| `[`, `]` | In a Claude tab, the previous and next of your own messages (also while scrolled back) |
 | `q` | Leave |
 
 With vim off, arrows move, `shift+arrows` select, Enter copies, `/` searches and Esc leaves. Copying joins wrapped lines.
+
+In a Claude tab, `[` and `]` go to the previous and next of your own messages, in copy mode and while scrolled back, with vim on or off.
 
 Relative line numbers show beside the terminal only (numbering the shell's lines), in copy mode and when scrolled back, with `›` on the lines where your messages to Claude start. `"lineNumbers": "always"` shows them all the time, `"off"` never.
 
