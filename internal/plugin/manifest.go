@@ -254,6 +254,9 @@ func (m *Manifest) check() error {
 		if err := checkActivation(a); err != nil {
 			return err
 		}
+		if ev, ok := strings.CutPrefix(a, "event:"); ok && !slices.Contains(m.Permissions, EventPermission[ev]) {
+			return fmt.Errorf("activation %q: %s needs the %s permission, which it doesn't declare", a, ev, EventPermission[ev])
+		}
 	}
 	for _, p := range m.Permissions {
 		if !slices.Contains(Permissions, p) {

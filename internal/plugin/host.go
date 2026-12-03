@@ -21,6 +21,10 @@ import (
 // context has none.
 var RequestWait = 2 * time.Second
 
+// requestQueued, when set (by tests), is called by Request after it has put
+// a request in a starting plugin's queue and before it waits for it.
+var requestQueued func(ctx context.Context)
+
 // A plugin's state, as State gives it.
 const (
 	StateIdle     = "idle"
@@ -87,11 +91,17 @@ type hosted struct {
 	gen     int    // counts starts and stops: anything holding an older gen is stale
 	proc    *Process
 	subs    map[string]bool
-	pending []outgoing
-	dropped int // pending messages dropped since it began starting
-	crashes crashes
-	timer   *time.Timer
-	prev    <-chan struct{} // the process this one replaces, still stopping
+	// lastSubs is what its last start subscribed to, kept across a crash
+	// so a restart queues only events it will take.
+	lastSubs map[string]bool
+	pending  []outgoing
+	dropped  int // pending messages dropped since it began starting
+	crashes  crashes
+	timer    *time.Timer
+	prev     <-chan struct{} // the process this one replaces, still stopping
+	// started is closed once the latest start has finished and any
+	// process it made that isn't hs.proc has gone.
+	started <-chan struct{}
 }
 
 // outgoing is a message waiting for a plugin to finish starting.
@@ -219,7 +229,9 @@ func (h *Host) retire(hs *hosted, why string, failed []outgoing) (<-chan struct{
 	hs.proc, hs.subs = nil, nil
 	hs.state = StateIdle
 	if proc == nil {
-		return nil, failed
+		// A start may be in flight: it stops its own process, and the
+		// replacement waits for that.
+		return hs.started, failed
 	}
 	id := hs.p.Manifest.ID
 	h.wg.Add(1)
@@ -265,15 +277,18 @@ func (h *Host) launch(hs *hosted) bool {
 		},
 		Handlers: h.handlers(m, granted),
 	}
+	done := make(chan struct{})
+	hs.started = done
 	h.wg.Add(1)
-	go h.run(hs, gen, prev, l)
+	go h.run(hs, gen, prev, l, done)
 	return true
 }
 
 // run starts the process and, once it has answered initialize, sends it
 // everything that waited.
-func (h *Host) run(hs *hosted, gen int, prev <-chan struct{}, l Launch) {
+func (h *Host) run(hs *hosted, gen int, prev <-chan struct{}, l Launch, done chan<- struct{}) {
 	defer h.wg.Done()
+	defer close(done)
 	id := l.Manifest.ID
 	if prev != nil {
 		<-prev
@@ -295,7 +310,7 @@ func (h *Host) run(hs *hosted, gen int, prev <-chan struct{}, l Launch) {
 		return
 	}
 	subs, notes := subscriptions(l.Init.Granted, res.Subscribe)
-	hs.proc, hs.subs, hs.state, hs.why = proc, subs, StateRunning, ""
+	hs.proc, hs.subs, hs.lastSubs, hs.state, hs.why = proc, subs, subs, StateRunning, ""
 	dropped := hs.dropped
 	h.flush(hs)
 	h.wg.Add(1)
@@ -390,13 +405,16 @@ func (h *Host) crashed(hs *hosted, gen int, why string) {
 		n := len(hs.crashes.at)
 		line := fmt.Sprintf("%s stopped after %d crashes: inout plugin doctor %s", displayName(hs.p.Manifest), n, id)
 		hs.state, hs.stopped = StateStopped, line
-		failed := hs.pending
-		hs.pending = nil
+		failed, dropped := hs.pending, hs.dropped
+		hs.pending, hs.dropped = nil, 0
 		h.mu.Unlock()
 
 		failAll(failed, errors.New(line))
 		h.o.Logf("plugin %s stopped after %d crashes: %s", id, n, why)
 		h.plog(id, "inout: crashed: %s", why)
+		if dropped > 0 {
+			h.plog(id, "inout: %d messages dropped while it restarted", dropped)
+		}
 		h.plog(id, "inout: stopped after %d crashes", n)
 		h.o.Say(line)
 		h.o.Changed()
@@ -479,7 +497,9 @@ func (h *Host) Event(name string, params any) {
 			launched = true
 			fallthrough
 		case StateStarting:
-			if allowed {
+			// A restart takes only what its last start subscribed to; a
+			// first start's subscriptions aren't known yet.
+			if allowed && (hs.lastSubs == nil || hs.lastSubs[name]) {
 				h.queue(hs, outgoing{method: name, params: params, event: true})
 			}
 		}
@@ -595,6 +615,9 @@ func (h *Host) request(ctx context.Context, plugin, method string, params any, o
 	if !queued {
 		return nil, fmt.Errorf("%s is starting and has too much waiting for it", name)
 	}
+	if requestQueued != nil {
+		requestQueued(ctx)
+	}
 	select {
 	case b := <-reply:
 		if b.err != nil {
@@ -603,6 +626,21 @@ func (h *Host) request(ctx context.Context, plugin, method string, params any, o
 		res, err := b.wait(ctx)
 		return res, timedOut(err)
 	case <-ctx.Done():
+		// flush checks done and sends under the lock, so once we hold it
+		// the request has either been sent (and its reply is waiting) or
+		// never will be. One that was sent must be waited for, which
+		// forgets it in the peer.
+		h.mu.Lock()
+		var b begun
+		select {
+		case b = <-reply:
+		default:
+		}
+		h.mu.Unlock()
+		if b.wait != nil {
+			res, err := b.wait(ctx)
+			return res, timedOut(err)
+		}
 		return nil, &Error{CodeTimedOut, name + " didn't answer in time"}
 	}
 }
@@ -666,6 +704,9 @@ func (h *Host) handlers(m *Manifest, granted []string) Handlers {
 				if err := json.Unmarshal(params, &p); err != nil {
 					return nil, &Error{CodeBadParams, err.Error()}
 				}
+			}
+			if p.Panel == "" {
+				return nil, &Error{CodeBadParams, method + " needs a panel"}
 			}
 			if !m.hasPanel(p.Panel) {
 				return nil, &Error{CodeNoSuchThing, fmt.Sprintf("%s has no panel %q", displayName(m), p.Panel)}
