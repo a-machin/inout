@@ -23,8 +23,9 @@ var (
 //   - send-tab, close-tab: only a tab this session opened, which is the
 //     caller tab and its current Claude session both. A tab opened before
 //     a /clear was opened by another session.
-//   - update-tab: that, or the caller itself (from a float, the tab it
-//     floats over).
+//   - update-tab: that, or the caller itself. A float is its own caller:
+//     its Claude never changes the tab it floats over, whose own Claude
+//     names that tab.
 func mayTouch(op string, caller, target store.TabRecord) error {
 	switch op {
 	case "read-tab":
@@ -36,7 +37,7 @@ func mayTouch(op string, caller, target store.TabRecord) error {
 		}
 		return nil
 	case "update-tab":
-		if target.ID == caller.ID || (caller.FloatOf != "" && target.ID == caller.FloatOf) {
+		if target.ID == caller.ID {
 			return nil
 		}
 		fallthrough

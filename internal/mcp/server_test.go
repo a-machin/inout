@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -79,9 +80,15 @@ func (f *fakeServer) got() []protocol.Message {
 // connect runs an MCP server for tab and connects a client to it in memory.
 func connect(t *testing.T, tab string) *sdk.ClientSession {
 	t.Helper()
+	return connectWith(t, tab, os.Getenv)
+}
+
+// connectWith is connect with the server started with environment env.
+func connectWith(t *testing.T, tab string, env func(string) string) *sdk.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 	st, ct := sdk.NewInMemoryTransports()
-	ss, err := NewServer(tab).Connect(ctx, st, nil)
+	ss, err := NewServer(tab, env).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,5 +214,37 @@ func TestOfferFileWaits(t *testing.T) {
 	json.Unmarshal(calls[0].Args, &args)
 	if calls[0].Op != "offer" || args.Path != filepath.Join(dir, "plan.md") || args.Line != 3 || calls[1].Op != "offer-result" {
 		t.Fatalf("the server got %+v", calls)
+	}
+}
+
+// offer_file waits as long as INOUT_OFFER_WAIT in the environment it was
+// started with says, and an offer InOut didn't take is a tool error.
+func TestOfferFileWaitAndRefusal(t *testing.T) {
+	f := startFake(t)
+	f.answers["offer"] = "o1"
+	f.answers["offer-result"] = ""
+	path := filepath.Join(t.TempDir(), "plan.md")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string {
+		if k == "INOUT_OFFER_WAIT" {
+			return "0.3"
+		}
+		return ""
+	}
+	cs := connectWith(t, "tab1", env)
+	start := time.Now()
+	if got, isErr := callTool(t, cs, "offer_file", map[string]any{"path": path}); got != "still waiting" || isErr {
+		t.Fatalf("offer_file gave %q (error %v)", got, isErr)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("waited %v with INOUT_OFFER_WAIT=0.3", took)
+	}
+	f.mu.Lock()
+	f.answers["offer"] = ""
+	f.mu.Unlock()
+	if got, isErr := callTool(t, cs, "offer_file", map[string]any{"path": path}); got != "InOut didn't take the offer" || !isErr {
+		t.Fatalf("an offer not taken gave %q (error %v)", got, isErr)
 	}
 }

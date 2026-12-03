@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -36,7 +35,7 @@ func Run(ctx context.Context, env func(string) string) error {
 	if env("FLOATTERM_TAB_ID") != "" {
 		tab = ""
 	}
-	err := NewServer(tab).Run(ctx, &sdk.StdioTransport{})
+	err := NewServer(tab, env).Run(ctx, &sdk.StdioTransport{})
 	if errors.Is(err, io.EOF) || ctx.Err() != nil {
 		return nil // Claude Code closed it, or it was told to stop
 	}
@@ -82,11 +81,15 @@ type (
 )
 
 // server is the tools for one tab: "" when not running in an InOut tab.
-type server struct{ tab string }
+type server struct {
+	tab string
+	env func(string) string // the environment `inout mcp` was started with
+}
 
-// NewServer is the MCP server for tab ("" outside an InOut tab).
-func NewServer(tab string) *sdk.Server {
-	s := &server{tab: tab}
+// NewServer is the MCP server for tab ("" outside an InOut tab), started
+// with environment env.
+func NewServer(tab string, env func(string) string) *sdk.Server {
+	s := &server{tab: tab, env: env}
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
 		&sdk.ServerOptions{Instructions: Instructions})
 	add(m, s, "whoami", "This tab's id, number, name, project, parent tab, group and state.",
@@ -124,7 +127,10 @@ func NewServer(tab string) *sdk.Server {
 			if res, err := s.call(ctx, "offer", a, &id); res != nil || err != nil {
 				return res, nil, err
 			}
-			return text(cli.WaitForPick(client.Call, id, cli.OfferWait(os.Getenv))), nil, nil
+			if id == "" {
+				return nil, nil, errors.New("InOut didn't take the offer")
+			}
+			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
 	return m
 }

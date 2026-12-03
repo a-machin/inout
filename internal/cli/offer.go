@@ -58,7 +58,7 @@ func Offer(args []string, stdout, stderr io.Writer, env func(string) string) int
 		fmt.Fprintln(stdout, path)
 		return fail("InOut didn't take the offer: give the user the path above")
 	}
-	fmt.Fprintln(stdout, WaitForPick(call, id, OfferWait(env)))
+	fmt.Fprintln(stdout, WaitForPick(context.Background(), call, id, OfferWait(env)))
 	return 0
 }
 
@@ -76,13 +76,13 @@ func OfferWait(env func(string) string) time.Duration {
 
 // WaitForPick asks the server, through call, what A picked for offer id
 // until A has picked or wait is up: "viewed", "edited", "copied" or "not
-// opened", or "still waiting".
-func WaitForPick(call Caller, id string, wait time.Duration) string {
+// opened", or "still waiting" (also when ctx ends first).
+func WaitForPick(ctx context.Context, call Caller, id string, wait time.Duration) string {
 	deadline := time.Now().Add(wait)
 	for {
 		var result string
-		ctx, cancel := context.WithTimeout(context.Background(), lookWait)
-		err := call(ctx, "offer-result", "", struct {
+		ask, cancel := context.WithTimeout(ctx, lookWait)
+		err := call(ask, "offer-result", "", struct {
 			ID string `json:"id"`
 		}{id}, &result)
 		cancel()
@@ -93,7 +93,11 @@ func WaitForPick(call Caller, id string, wait time.Duration) string {
 		if left <= 0 {
 			return "still waiting"
 		}
-		time.Sleep(min(offerEvery, left))
+		select {
+		case <-ctx.Done():
+			return "still waiting"
+		case <-time.After(min(offerEvery, left)):
+		}
 	}
 }
 

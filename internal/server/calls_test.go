@@ -690,3 +690,70 @@ func TestUpdateTab(t *testing.T) {
 		t.Fatalf("updating a tab not opened here failed with %q", fail)
 	}
 }
+
+// A Claude in a float has its own Claude record on the float (the holder
+// gives the float's program the float's id), so it is its own caller: it
+// may update itself and tabs it opened, and never the tab it floats over,
+// whose own Claude names that tab.
+func TestFloatClaudeIsItsOwnCaller(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "owner")
+	owner := ids["owner"]
+	withSession(ts, owner, "owner-session")
+	f, err := ts.NewFloat(owner, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fid := f.Record.ID
+	out := filepath.Join(dir, "float-id")
+	typeInShell(t, ts, fid, "echo $INOUT_TAB_ID > "+out)
+	eventually(t, 10*time.Second, "the float's INOUT_TAB_ID", func() bool {
+		b, _ := os.ReadFile(out)
+		return strings.TrimSpace(string(b)) == fid
+	})
+	mustTake(t, ts, fid, f.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "float-session"})
+	if c := ts.Get(fid).Record.Claude; c == nil || c.ID != "float-session" {
+		t.Fatalf("the float's Claude is %+v", c)
+	}
+	if c := ts.Get(owner).Record.Claude; c == nil || c.ID != "owner-session" {
+		t.Fatalf("the owner's Claude became %+v", c)
+	}
+
+	if _, fail := opCall(t, srv, "update-tab", fid, map[string]any{"id": owner, "name": "taken over"}); fail != "tab 1 wasn't opened by this session" {
+		t.Fatalf("the float updating its owner failed with %q", fail)
+	}
+	if got, fail := opCall(t, srv, "update-tab", fid, map[string]any{"name": "float work"}); fail != "" || got != "ok" {
+		t.Fatalf("the float updating itself answered %q, %q", got, fail)
+	}
+	if r := ts.Get(owner).Record; r.Name != "owner" {
+		t.Fatalf("the owner was renamed to %q", r.Name)
+	}
+	if r := ts.Get(fid).Record; r.Name != "float work" {
+		t.Fatalf("the float is named %q", r.Name)
+	}
+	// What the float's Claude opens is its own; the owner's Claude can't touch it.
+	id := openFrom(t, srv, fid, "sleep", "60")
+	if _, fail := opCall(t, srv, "update-tab", fid, map[string]any{"id": id, "name": "mine"}); fail != "" {
+		t.Fatalf("the float updating a tab it opened failed: %s", fail)
+	}
+	if _, fail := opCall(t, srv, "close-tab", owner, map[string]any{"id": id}); fail != "tab 2 wasn't opened by this session" {
+		t.Fatalf("the owner closing the float's tab failed with %q", fail)
+	}
+}
+
+// Ops that touch another tab refuse an unknown caller, no caller and no target.
+func TestTouchRefusesMissingTabs(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a")
+	for _, op := range []string{"send-tab", "close-tab", "update-tab", "read-tab"} {
+		if _, fail := opCall(t, srv, op, "nope", map[string]any{"id": ids["a"]}); fail != "no tab has the id nope" {
+			t.Errorf("%s from an unknown tab failed with %q", op, fail)
+		}
+		if _, fail := opCall(t, srv, op, "", map[string]any{"id": ids["a"]}); fail != op+" has to come from an InOut tab" {
+			t.Errorf("%s from nowhere failed with %q", op, fail)
+		}
+	}
+	for _, op := range []string{"send-tab", "close-tab", "read-tab"} {
+		if _, fail := opCall(t, srv, op, ids["a"], map[string]any{}); fail != "no tab id given" {
+			t.Errorf("%s with no id failed with %q", op, fail)
+		}
+	}
+}

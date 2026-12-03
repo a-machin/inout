@@ -39,7 +39,8 @@ type listedTab struct {
 }
 
 // updateTabArgs is what update-tab is sent: a field left out isn't
-// changed. ID defaults to the caller's tab; Position is 1-based in the bar.
+// changed. ID defaults to the caller (a float itself); Position is 1-based
+// in the bar.
 type updateTabArgs struct {
 	ID       string  `json:"id"`
 	Name     *string `json:"name"`
@@ -80,7 +81,7 @@ func (s *Server) registerMCPCalls() {
 			return nil, err
 		}
 		if a.ID == "" {
-			a.ID = s.lookTab(caller)
+			a.ID = caller // a float is itself, not the tab it floats over
 		}
 		if _, err := s.touch("update-tab", caller, a.ID); err != nil {
 			return nil, err
@@ -179,6 +180,9 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 	from, err := s.callerRecord(op, caller)
 	if err != nil {
 		return nil, err
+	}
+	if id == "" {
+		return nil, errors.New("no tab id given")
 	}
 	tab := s.tabs.Get(id)
 	if tab == nil {
