@@ -6,6 +6,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -24,7 +25,9 @@ type sessionBus struct {
 }
 
 // SessionBus connects to the session bus, with a 2 s limit on each call. It
-// errors when there's no session bus (macOS, a container).
+// errors when there's no session bus (macOS, a container). Call it once and
+// reuse the Bus: the connection stays open for the life of the process, so no
+// Close is needed for that use.
 func SessionBus() (Bus, error) {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
@@ -59,3 +62,5 @@ func unwrap(vals []any) []any {
 	}
 	return out
 }
+
+var errNoBus = errors.New("no session bus")

@@ -8,8 +8,12 @@ import (
 
 // StartScope puts the process into its own transient systemd scope, so
 // stopping or restarting the terminal that launched it doesn't take it down.
-// It returns the unit name, inout-server-<pid>.scope.
+// It returns the unit name, inout-server-<pid>.scope, once systemd has
+// accepted the job, not once the scope exists.
 func StartScope(b Bus, pid int) (string, error) {
+	if b == nil {
+		return "", errNoBus
+	}
 	name := fmt.Sprintf("inout-server-%d.scope", pid)
 	props := []struct {
 		Name  string

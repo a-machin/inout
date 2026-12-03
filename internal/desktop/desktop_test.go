@@ -199,3 +199,12 @@ func TestUnwrapVariants(t *testing.T) {
 		t.Fatalf("got %#v", got)
 	}
 }
+
+func TestNilBusErrors(t *testing.T) {
+	if err := Notify(nil, "a", "b"); err == nil {
+		t.Fatal("Notify on a nil bus should error")
+	}
+	if _, err := StartScope(nil, 1); err == nil {
+		t.Fatal("StartScope on a nil bus should error")
+	}
+}
