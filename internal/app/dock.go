@@ -90,10 +90,6 @@ func (m *Model) panelInner() (w, h int) {
 
 // sendPanel tells the server this window's state for panel id.
 func (m *Model) sendPanel(id string, open, focus bool) {
-	if m.panelSent == nil {
-		m.panelSent = map[string]bool{}
-	}
-	m.panelSent[id] = open
 	m.send(protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus})
 }
 
@@ -129,8 +125,20 @@ func (m *Model) togglePanel(id string) {
 	}
 	m.leaveDock()
 	m.dock, m.panelFocused, m.panelHint = id, true, p.Tab
+	m.waitForTab(id)
 	m.sendPanel(id, true, true)
 	m.dockChanged()
+}
+
+// waitForTab notes that this window asked the server to dock panel id, so
+// the server's reply (the panel with its tab) is on its way. The note is
+// cleared by the next panel message for it; a reply that comes after the
+// window has closed the panel is refused, nothing else is.
+func (m *Model) waitForTab(id string) {
+	if m.panelWaiting == nil {
+		m.panelWaiting = map[string]bool{}
+	}
+	m.panelWaiting[id] = true
 }
 
 // dockChanged follows a change of what is docked: it is remembered, and the
@@ -170,10 +178,11 @@ func (m *Model) focusPanel() {
 // panel message the window acts on is answered with the window's state.
 func (m *Model) panelFromServer(msg protocol.Message) {
 	id := msg.Name
+	waiting := m.panelWaiting[id]
+	delete(m.panelWaiting, id)
 	if !msg.Open {
 		if m.dock == id {
-			m.leaveDock()
-			m.sendPanel(id, false, false)
+			m.leaveDock() // tells the server it is closed here
 			m.dockChanged()
 		} else if m.wantPanel == id {
 			m.wantPanel = ""
@@ -181,8 +190,8 @@ func (m *Model) panelFromServer(msg protocol.Message) {
 		}
 		return
 	}
-	if open, asked := m.panelSent[id]; asked && !open && msg.Tab != "" && m.dock != id {
-		// The tab for a dock this window has closed since: it stays closed.
+	if waiting && m.dock != id {
+		// The reply to a dock this window has closed since: it stays closed.
 		m.sendPanel(id, false, false)
 		return
 	}
@@ -195,8 +204,11 @@ func (m *Model) panelFromServer(msg protocol.Message) {
 		m.dock, m.panelHint = id, tab
 	}
 	m.panelFocused = msg.Focus
-	m.sendPanel(id, true, msg.Focus)
 	m.dockChanged()
+	if !m.pluginPanelShown() {
+		m.panelFocused = false // too narrow: the keys stay with the tab
+	}
+	m.sendPanel(id, true, m.panelFocused)
 }
 
 // pluginsArrived takes the panels the plugins add. A panel docked when the
@@ -216,6 +228,7 @@ func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 			m.rememberDock()
 		case m.dock == "":
 			m.dock, m.panelHint = id, p.Tab
+			m.waitForTab(id)
 			m.sendPanel(id, true, false)
 			m.dockChanged()
 		}

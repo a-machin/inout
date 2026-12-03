@@ -132,7 +132,7 @@ type Model struct {
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	panelHint    string                 // the docked panel's tab, as the server last named it
-	panelSent    map[string]bool        // each panel's last state sent: docked here or not
+	panelWaiting map[string]bool        // panels this window asked to dock and whose tab hasn't come
 	wantPanel    string                 // the panel docked when the window last ran, to dock when named
 	redock       bool                   // after a reconnect: tell the server the panel is docked
 	appStatePath string
@@ -330,7 +330,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.screens = map[string]*screen{}
-		m.panelSent, m.redock = nil, m.dockedPanel() != ""
+		m.panelWaiting, m.redock = nil, m.dockedPanel() != ""
 		m.sendShow()
 		return m.listen()
 	case reconnectFailedMsg:
@@ -457,6 +457,7 @@ func (m *Model) setFocus(id string) {
 		m.toast = nil // it was about here
 	}
 	m.focused = id
+	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()
 	m.dropHeld() // typed for another tab's float
 	m.askFloat()

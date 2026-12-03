@@ -121,7 +121,7 @@ func (m *Model) paletteResults() []palItem {
 		if a.TabNumber() > 0 {
 			continue // the tab section opens any tab
 		}
-		if a == keys.FocusPanel && m.dock == "" {
+		if a == keys.FocusPanel && m.panelWidth() == 0 {
 			continue // nothing docked to focus
 		}
 		if s := fuzzy(q, a.Label()); s >= 0 {

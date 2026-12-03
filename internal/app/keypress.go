@@ -26,6 +26,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.drag = nil // the dragged tab stays where it was
 		return nil
 	}
+	if m.panelKeys() && m.mode == modeTab && k != m.keymap.Prefix() {
+		m.sendKey(msg) // the panel's: the tab's scrollback is left alone
+		return nil
+	}
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are.
