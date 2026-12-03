@@ -94,6 +94,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		seq := m.prefixSeq
 		return tea.Tick(time.Duration(m.set.KeyPopup.DelayMs)*time.Millisecond, func(time.Time) tea.Msg { return popupMsg{seq} })
 	}
+	if m.panelKeys() {
+		m.sendKey(msg) // every other key, Esc too, is the panel's
+		return nil
+	}
 	if a, ok := m.keymap.Direct(k); ok {
 		return m.do(a)
 	}
@@ -198,6 +202,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.toggleFloat()
 	case keys.Help:
 		m.openHelp()
+	case keys.FocusPanel:
+		m.focusPanel()
 	case keys.GoToNeedsYou:
 		m.goToNeedsYou()
 	}

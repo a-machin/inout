@@ -44,3 +44,24 @@ func TestTabAreaForPanel(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginPanelCols(t *testing.T) {
+	for _, c := range []struct {
+		cols  int
+		width string
+		want  int
+	}{
+		{120, "40%", 48},
+		{120, "20%", 30}, // never under 30
+		{120, "48", 48},
+		{120, "90", 72}, // never over 60% of the window
+		{120, "", 48},   // no width: 40%
+		{120, "wide", 48},
+		{80, "40%", 32},
+		{70, "40%", 0}, // too narrow for a panel
+	} {
+		if got := PluginPanelCols(c.cols, c.width); got != c.want {
+			t.Errorf("PluginPanelCols(%d, %q) = %d, want %d", c.cols, c.width, got, c.want)
+		}
+	}
+}

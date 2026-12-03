@@ -58,15 +58,16 @@ func (m *Model) openHelp() {
 // closeHelp closes the pop-up or the panel; a closed panel isn't docked
 // the next time help opens, or the next time the app starts.
 func (m *Model) closeHelp() {
-	docked := m.helpDocked
-	m.help, m.helpDocked = nil, false
+	docked := m.dock == dockHelp
+	m.help = nil
+	if docked {
+		m.dock = ""
+	}
 	if m.mode == modeHelp {
 		m.mode = modeTab
 	}
 	if docked {
-		m.rememberHelpDock()
-		m.stopSlide()
-		m.syncShow()
+		m.dockChanged()
 	}
 }
 
@@ -75,17 +76,16 @@ func (m *Model) closeHelp() {
 // under way ends where it was going, so the tab is resized once.
 func (m *Model) dockHelp() {
 	if m.helpPanelShown() {
-		m.helpDocked = false
+		m.dock = ""
 	} else {
 		if layout.PanelCols(m.w) == 0 {
 			m.notice = helpTooNarrow
 			return
 		}
-		m.helpDocked, m.mode = true, modeTab
+		m.leaveDock() // a panel docked is closed: one thing is docked at a time
+		m.dock, m.mode = dockHelp, modeTab
 	}
-	m.rememberHelpDock()
-	m.stopSlide()
-	m.syncShow()
+	m.dockChanged()
 }
 
 // helpInner is the width and height inside help's border, its marker
@@ -98,7 +98,7 @@ func (m *Model) helpInner() (w, h int) {
 // helpRect is where help's box goes: down the right above the strip when
 // docked, else where the palette goes.
 func (m *Model) helpRect() (x, y, w, h int) {
-	if pw := m.panelWidth(); pw > 0 {
+	if pw := m.panelWidth(); pw > 0 && m.dock == dockHelp {
 		return m.w - pw, 0, pw, m.bodyRows()
 	}
 	return m.paletteRect()
@@ -325,6 +325,8 @@ func (m *Model) helpKey(msg tea.KeyPressMsg) tea.Cmd {
 		p.prefix = false
 		if a, ok := m.keymap.AfterPrefix(k); ok && a == keys.Help {
 			m.helpAction()
+		} else if ok && a == keys.FocusPanel && m.helpPanelShown() {
+			m.mode = modeTab
 		}
 		return nil
 	}

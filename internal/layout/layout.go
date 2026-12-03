@@ -1,6 +1,11 @@
 // Package layout works out where things go in an app window.
 package layout
 
+import (
+	"strconv"
+	"strings"
+)
+
 // FullBarCols and RailCols are the tab bar's widths with its border. The
 // full bar shows from fullBarWindow columns, a rail from minBarWindow, and
 // below that there is no bar.
@@ -53,6 +58,34 @@ func PanelCols(cols int) int {
 		return 0
 	}
 	return min(PanelMaxCols, cols/3)
+}
+
+// Plugin panels' width: never under minPluginPanelCols, never over
+// maxPluginPanelPct of the window, and 40% when the width is missing or
+// isn't one.
+const (
+	minPluginPanelCols = 30
+	maxPluginPanelPct  = 60
+	defaultPanelPct    = 40
+)
+
+// PluginPanelCols is the width of a plugin's panel docked down the right of
+// a window cols wide. width is columns ("48") or a share of the window
+// ("40%"); the result is never under 30 columns or over 60% of the window,
+// and none below 80 columns, as for PanelCols.
+func PluginPanelCols(cols int, width string) int {
+	if cols < minPanelWindow {
+		return 0
+	}
+	want := cols * defaultPanelPct / 100
+	if pct, ok := strings.CutSuffix(strings.TrimSpace(width), "%"); ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(pct)); err == nil && n > 0 {
+			want = cols * n / 100
+		}
+	} else if n, err := strconv.Atoi(strings.TrimSpace(width)); err == nil && n > 0 {
+		want = n
+	}
+	return max(min(want, cols*maxPluginPanelPct/100), minPluginPanelCols)
 }
 
 // TabArea is the size of the tab in a window of cols×rows with the bar the

@@ -1,7 +1,7 @@
 package app
 
 // This file is what the app window remembers between runs: for now, only
-// whether help is docked down the right.
+// what is docked down the right.
 
 import (
 	"encoding/json"
@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 )
 
-// appState is app.json in the state folder.
+// appState is app.json in the state folder: what was docked down the right,
+// help or a plugin's panel (by its id).
 type appState struct {
-	HelpDocked bool `json:"helpDocked"`
+	HelpDocked bool   `json:"helpDocked"`
+	Panel      string `json:"panel,omitempty"`
 }
 
 // loadAppState reads the state at path. A missing file is the defaults; a
@@ -59,13 +61,17 @@ func saveAppState(path string, s appState) error {
 	return nil
 }
 
-// rememberHelpDock writes whether help is docked, when the window has a
-// state file.
-func (m *Model) rememberHelpDock() {
+// rememberDock writes what is docked, when the window has a state file. A
+// panel remembered from last time and not yet named by the plugins stays.
+func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	if err := saveAppState(m.appStatePath, appState{HelpDocked: m.helpDocked}); err != nil {
+	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel()}
+	if st.Panel == "" && m.dock == "" {
+		st.Panel = m.wantPanel
+	}
+	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
 	}
 }

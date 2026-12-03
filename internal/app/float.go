@@ -166,6 +166,15 @@ func (m *Model) hideFloat() {
 // toTerm sends a key or paste to the focused terminal. While the float is
 // being made it is held, up to heldMax bytes, and sent once the float comes.
 func (m *Model) toTerm(msg protocol.Message) {
+	if m.panelKeys() {
+		// The docked panel has the keys: its tab, or nowhere while the
+		// server hasn't named it.
+		if id := m.panelTabID(); id != "" {
+			msg.Tab = id
+			m.send(msg)
+		}
+		return
+	}
 	if id := m.termID(); id != "" {
 		msg.Tab = id
 		m.send(msg)

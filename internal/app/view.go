@@ -49,8 +49,12 @@ func (m *Model) View() tea.View {
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
 	}
 	if pw := m.panelWidth(); pw > 0 {
-		// Docked help, down the right beside the tab.
-		layers = append(layers, lipgloss.NewLayer(m.helpBox()).X(m.w-pw).Z(1))
+		// Docked help or a panel, down the right beside the tab.
+		box := m.helpBox
+		if m.dock != dockHelp {
+			box = m.panelBox
+		}
+		layers = append(layers, lipgloss.NewLayer(box()).X(m.w-pw).Z(1))
 	}
 	if n := m.shownNote(); n != nil {
 		// Over the tab and its float; nothing under it is dimmed.
@@ -111,6 +115,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound {
 		return nil
+	}
+	if m.panelKeys() {
+		return m.panelCursor()
 	}
 	ox, oy := m.termOrigin()
 	termW, termH := m.termArea()

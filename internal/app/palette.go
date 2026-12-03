@@ -121,6 +121,9 @@ func (m *Model) paletteResults() []palItem {
 		if a.TabNumber() > 0 {
 			continue // the tab section opens any tab
 		}
+		if a == keys.FocusPanel && m.dock == "" {
+			continue // nothing docked to focus
+		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
 			actions = append(actions, palItem{section: sectionActions, tab: -1, action: a, label: a.Label(),
 				right: m.keymap.KeyFor(a), score: s})
