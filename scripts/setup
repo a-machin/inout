@@ -3,7 +3,7 @@
 # the bin folder, restarts any running server and sets up Claude.
 set -eu
 
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
 state_dir=${INOUT_STATE_DIR:-$HOME/.local/share/inout}
 bin_dir=${INOUT_BIN_DIR:-$HOME/.local/bin}
 
@@ -27,7 +27,8 @@ fi
 
 cd "$repo"
 
-if [ "$repo" = "$state_dir/source" ]; then
+source_dir=$(cd "$state_dir/source" 2>/dev/null && pwd -P) || source_dir=
+if [ "$repo" = "$source_dir" ]; then
 	latest=
 	for tag in $(git tag --list 'v*' --sort=-v:refname); do
 		if printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -46,9 +47,11 @@ echo "Built $("$repo/bin/inout" version)"
 
 mkdir -p "$bin_dir"
 tmp=$(mktemp "$bin_dir/inout.new.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
 cp "$repo/bin/inout" "$tmp"
 chmod 755 "$tmp"
 mv -f "$tmp" "$bin_dir/inout"
+trap - EXIT
 echo "Installed to $bin_dir/inout"
 
 "$bin_dir/inout" restart
