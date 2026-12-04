@@ -9,33 +9,30 @@ import (
 
 // Why mayTouch refuses. The op puts "tab <n> " in front.
 var (
-	errOtherRepo     = errors.New("is in another repo")
-	errRepoUnknown   = errors.New("isn't known to be in this repo yet")
-	errNotOpenedHere = errors.New("wasn't opened by this session")
+	errOtherRepo   = errors.New("is in another repo")
+	errRepoUnknown = errors.New("isn't known to be in this repo yet")
+	// errOtherProjectAndRepo is for a tab where either side is in a project:
+	// it shares neither the project nor the repo.
+	errOtherProjectAndRepo = errors.New("is in another project and repo")
+	errNotOpenedHere       = errors.New("wasn't opened by this session")
 )
 
 // mayTouch says whether the tab caller (the tab or float whose Claude is
 // asking) may do op to target, and why not when it may not. This is the
 // only place the rule lives (decided by A, 3 December, d536):
 //
-//   - read-tab: any tab in the caller's git repo. A repo not yet
-//     known (git hasn't answered, just after a restart) is no one's.
+//   - read-tab: see canRead. mainOf is the id of a project's main agent
+//     tab, "" when it has none; the other ops don't use it (nil is fine).
 //   - send-tab, close-tab: only a tab this session opened, which is the
 //     caller tab and its current Claude session both. A tab opened before
 //     a /clear was opened by another session.
 //   - update-tab: that, or the caller itself. A float is its own caller:
 //     its Claude never changes the tab it floats over, whose own Claude
 //     names that tab.
-func mayTouch(op string, caller, target store.TabRecord) error {
+func mayTouch(op string, caller, target store.TabRecord, mainOf func(project string) string) error {
 	switch op {
 	case "read-tab":
-		switch {
-		case caller.Repo == "" || target.Repo == "":
-			return errRepoUnknown
-		case caller.Repo != target.Repo:
-			return errOtherRepo
-		}
-		return nil
+		return canRead(caller, target, mainOf)
 	case "update-tab":
 		if target.ID == caller.ID {
 			return nil
@@ -58,4 +55,30 @@ func openedBy(caller, target store.TabRecord) bool {
 	}
 	o := target.OpenedBy
 	return o != nil && o.Session != "" && *o == store.Opener{Tab: caller.ID, Session: caller.Claude.ID}
+}
+
+// roleHarness is the Role of the harness tab.
+const roleHarness = "harness"
+
+// canRead says whether caller may read target. Any of these is enough:
+// the same git repo; the same project (an empty project is never the same
+// as another); caller is the harness, which reads anything; caller is the
+// main agent of its project, which reads anything in that project. A repo
+// not yet known (git hasn't answered, just after a restart) is no one's.
+func canRead(caller, target store.TabRecord, mainOf func(project string) string) error {
+	switch {
+	case caller.Role == roleHarness:
+		return nil
+	case caller.ProjectID != "" && caller.ProjectID == target.ProjectID:
+		return nil
+	case caller.ProjectID != "" && mainOf != nil && mainOf(caller.ProjectID) == caller.ID && target.ProjectID == caller.ProjectID:
+		return nil
+	case caller.Repo != "" && caller.Repo == target.Repo:
+		return nil
+	case caller.ProjectID != "" || target.ProjectID != "":
+		return errOtherProjectAndRepo
+	case caller.Repo == "" || target.Repo == "":
+		return errRepoUnknown
+	}
+	return errOtherRepo
 }

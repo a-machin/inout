@@ -196,10 +196,21 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 	if tab == nil {
 		return nil, fmt.Errorf("no tab has the id %s", id)
 	}
-	if err := mayTouch(op, from, tab.Record); err != nil {
+	if err := mayTouch(op, from, tab.Record, s.mainOf); err != nil {
 		return nil, fmt.Errorf("tab %s %w", s.numberOf(id), err)
 	}
 	return tab, nil
+}
+
+// mainOf is the id of project's main agent tab (Key main), "" when it has
+// none.
+func (s *Server) mainOf(project string) string {
+	for _, tab := range s.tabs.List() {
+		if r := tab.Record; r.ProjectID == project && r.Key == "main" {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // numberOf is tab id's number in the bar (a float's is its tab's), or its
@@ -226,7 +237,7 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	for i, tab := range barTabs(s.tabs.List()) {
 		r := tab.Record
 		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Repo: r.Repo,
-			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r) == nil,
+			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
 			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
 		if r.Claude != nil {
 			l.State = string(r.Claude.State)
