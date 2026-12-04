@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -241,6 +242,14 @@ func (s *Server) registerPluginCalls() {
 		reg, err := plugin.LoadRegistry(paths.PluginsFile())
 		if err != nil {
 			return nil, err
+		}
+		// Install may have saved a key to the settings, or A moved one of
+		// InOut's: what InOut holds is worked out again. A file that won't
+		// read leaves it as it was.
+		if set, err := settings.Load(paths.Settings()); err != nil {
+			log.Printf("server: reading the settings again: %v", err)
+		} else {
+			s.host.SetReserved(plugin.ReservedFor(set))
 		}
 		s.host.Reload(reg, a.Restart...)
 		return "ok", nil

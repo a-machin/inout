@@ -1553,4 +1553,31 @@ func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
 			t.Errorf("exit %d, stdout lacks %q:\n%s", code, want, out)
 		}
 	})
+	t.Run("the earlier plugin's key was moved in the settings", func(t *testing.T) {
+		pluginEnv(t)
+		first := fakeFiles(t, "aaa")
+		first.extra = fmt.Sprintf(keyPlugin, "aaa", "Aaa", "ctrl+shift+y")
+		installFake(t, first)
+		second := fakeFiles(t, "bbb")
+		second.extra = fmt.Sprintf(keyPlugin, "bbb", "Bbb", "ctrl+shift+y")
+		if code, out, errOut := runPlugin(t, "y\n\n", "install", second.folder(t)); code != 0 {
+			t.Fatalf("install: %s%s", out, errOut)
+		}
+		// A moves Aaa's command off ctrl+shift+y, so the keymap gives the
+		// key to Bbb, and doctor says nothing about it.
+		if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"aaa.show": "ctrl+shift+u"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := appKeymap(t).Direct("ctrl+shift+y"); a != "bbb.show" {
+			t.Fatalf("ctrl+shift+y is %q's, want bbb.show", a)
+		}
+		code, out, _ := runPlugin(t, "", "doctor", "bbb")
+		if code != 0 || strings.Contains(out, "ctrl+shift+y is") {
+			t.Errorf("exit %d, doctor says the key is lost:\n%s", code, out)
+		}
+		code, out, _ = runPlugin(t, "", "doctor", "aaa")
+		if code != 0 || strings.Contains(out, "ctrl+shift+y is") {
+			t.Errorf("exit %d, doctor says aaa lost a key it moved:\n%s", code, out)
+		}
+	})
 }
