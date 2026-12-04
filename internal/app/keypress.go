@@ -254,7 +254,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		}
 		m.newSeq++
 		m.pendingNew++
-		m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind})
+		msg := protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind}
+		if m.harnessUp {
+			// The server's focused tab is the harness: the new tab goes
+			// after the tab under it, in that tab's project.
+			msg.Tab = m.focused
+		}
+		m.send(msg)
 	case keys.NextTab:
 		m.send(protocol.Message{Type: protocol.TypeNext})
 		m.revealLanding = true

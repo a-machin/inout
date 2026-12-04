@@ -214,6 +214,23 @@ func (ts *Tabs) NewAfterFamily(after, kind, cwd, name string, argv []string) (*T
 	return ts.newAfter(after, true, kind, cwd, name, argv)
 }
 
+// NewFromWindow is a tab A opened from a window on tab on: after on and
+// the tabs under it, in on's project, and under on, unless on is a
+// project's main agent or the harness, when it sits at the root of the
+// project (or the top level).
+func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, error) {
+	rec, err := ts.newRecord(kind, cwd, name, "", argv)
+	if err != nil {
+		return nil, err
+	}
+	if t := ts.Get(on); t != nil {
+		if r := t.Record; r.InBar() && r.Key != "main" && r.Role != roles.Harness {
+			rec.Parent = r.ID
+		}
+	}
+	return ts.add(rec, on, true)
+}
+
 func (ts *Tabs) newAfter(after string, family bool, kind, cwd, name string, argv []string) (*Tab, error) {
 	rec, err := ts.newRecord(kind, cwd, name, "", argv)
 	if err != nil {

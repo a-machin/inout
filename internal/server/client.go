@@ -38,6 +38,9 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
+	// base is the tab the window shows full size, under any drop-down or
+	// float: the first its last show named, or the one it was moved to.
+	base    string
 	project string // the project the window is in ("" the top level)
 	// dropping is the harness the window was told it may drop down, which
 	// counts as shown (so nothing wakes into it) until the window's next
@@ -203,11 +206,19 @@ func (c *client) handle(m protocol.Message) bool {
 			}
 			return true
 		}
+		// From the tab the window named (the one under the harness's
+		// drop-down), else its focused tab (a float's tab, for a float),
+		// in the folder of that tab (or float).
+		from := c.focusedNow()
+		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
+			from = m.Tab
+		}
+		on := c.srv.lookTab(from)
 		cwd := m.Cwd
 		if cwd == "" {
-			cwd = c.focusedCwd() // New falls back to $HOME
+			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
-		if _, err := c.srv.tabs.NewAfterFamily(c.focusedNow(), m.Kind, cwd, m.Name, m.Argv); err != nil {
+		if _, err := c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv); err != nil {
 			c.fail(m.ID, err.Error())
 		}
 	case protocol.TypePin:
@@ -340,6 +351,10 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 		}
 	}
 	c.focused = focused
+	c.base = ""
+	if len(shown) > 0 {
+		c.base = shown[0].Tab
+	}
 	c.dropping = ""
 	c.covered = covered
 	c.mu.Unlock()
@@ -412,11 +427,6 @@ func (c *client) shownSize(id string) (cols, rows int, ok bool) {
 	return 0, 0, false
 }
 
-// focusedCwd is the folder of the client's focused tab's program, or "".
-func (c *client) focusedCwd() string {
-	return c.tabCwd(c.focusedNow())
-}
-
 // tabCwd is the folder of tab id's program now, the folder last recorded for
 // it when it doesn't answer, or "" for no such tab.
 func (c *client) tabCwd(id string) string {
@@ -487,7 +497,7 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 		n = c.startView(id)
 	}
 	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
-	c.focused = id
+	c.focused, c.base = id, id
 	return n
 }
 
@@ -526,12 +536,22 @@ func (c *client) projectNow() string {
 }
 
 // follow puts the window in the project of tab id, which its focus has
-// just moved to (a float's tab's, for a float). The harness, which drops
-// down over any project, and panels leave it where it is.
+// just moved to (a float's tab's, for a float). Panels leave it where it
+// is, and so does the harness dropped down over another tab, as it drops
+// down over any project. The harness gone to as a tab, the window's base,
+// puts the window at the top level, where the harness is.
 func (c *client) follow(id string) {
 	tab := c.srv.tabs.Get(c.srv.lookTab(id))
-	if tab == nil || !tab.Record.InBar() || tab.Record.Role == roles.Harness {
+	if tab == nil || !tab.Record.InBar() {
 		return
+	}
+	if tab.Record.Role == roles.Harness {
+		c.mu.Lock()
+		over := c.base != tab.Record.ID
+		c.mu.Unlock()
+		if over {
+			return
+		}
 	}
 	c.setProject(tab.Record.ProjectID)
 }

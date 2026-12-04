@@ -392,3 +392,22 @@ func TestEscEscOnADoneHarnessHidesWhateverTheSecondSees(t *testing.T) {
 		t.Fatalf("%d escs went to the harness, want only the first", escs)
 	}
 }
+
+// A new tab opened while the harness is dropped down names the tab under
+// it, so the server opens it there rather than after the harness; with
+// the harness away, the new tab names none.
+func TestNewTabUnderTheHarnessNamesTheTabUnderIt(t *testing.T) {
+	h, _ := harnessWindow(t)
+	dropHarness(t, h)
+	h.srv.take()
+	h.press("ctrl+b", "t")
+	if got := h.srv.last(t, protocol.TypeNew); got.Kind != "shell" || got.Tab != "1b1" {
+		t.Fatalf("new tab with the harness down sent %+v, want tab 1b1", got)
+	}
+	h.press("ctrl+b", "space")
+	h.srv.take()
+	h.press("ctrl+b", "t")
+	if got := h.srv.last(t, protocol.TypeNew); got.Tab != "" {
+		t.Fatalf("new tab with the harness away sent %+v", got)
+	}
+}

@@ -1217,6 +1217,79 @@ func TestHarnessWindowMessage(t *testing.T) {
 	c.focusedOn(ids["main"]) // the project's first: at the top level it would be top
 }
 
+// The harness gone to as a tab puts the window at the top level, whether
+// goto_tab took it there or the window showed it as its own tab; dropped
+// down over a tab it leaves the window in the project, and a new tab A
+// opens then goes after the tab under it, in its project and folder.
+func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	if got, fail := opCall(t, srv, "goto", ids["a2"], map[string]string{"id": ids["harness"]}); got != "ok" {
+		t.Fatalf("goto the harness: %q %s", got, fail)
+	}
+	c.inProjectNow("")
+
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.show(ids["harness"], 80, 24, ids["harness"])
+	c.inProjectNow("")
+
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.show(ids["harness"], 80, 24, ids["a2"], ids["harness"])
+	eventually(t, 10*time.Second, "the window to be on the harness", func() bool { return c.srvFocus(srv) == ids["harness"] })
+	if got := srv.clientsNow()[0].projectNow(); got != "sd-616" {
+		t.Fatalf("the dropped-down harness took the window to %q", got)
+	}
+	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}, Tab: ids["a2"]})
+	real := func(dir string) string { d, _ := filepath.EvalSymlinks(dir); return d }
+	if r := ts.Get(added).Record; r.ProjectID != "sd-616" || real(r.Cwd) != real(ts.Get(ids["a2"]).Record.Cwd) {
+		t.Fatalf("the new tab %+v, want it in sd-616 in a2's folder %s", r, ts.Get(ids["a2"]).Record.Cwd)
+	}
+	if got := srv.clientsNow()[0].projectNow(); got != "sd-616" {
+		t.Fatalf("the window is in %q after the new tab", got)
+	}
+}
+
+// A tab A opens sits under the tab A was on, in its project; from a
+// project's main agent it sits at the project's root.
+func TestATabAOpensSitsUnderTheirTab(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	open := func(on string) store.TabRecord {
+		t.Helper()
+		c.show(on, 80, 24, on)
+		c.inProjectNow("sd-616")
+		return ts.Get(windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}})).Record
+	}
+	if r := open(ids["a2"]); r.Parent != ids["a2"] || r.ProjectID != "sd-616" {
+		t.Fatalf("a tab opened on a2: parent %q, project %q", r.Parent, r.ProjectID)
+	}
+	if r := open(ids["main"]); r.Parent != "" || r.ProjectID != "sd-616" {
+		t.Fatalf("a tab opened on the main agent: parent %q, project %q", r.Parent, r.ProjectID)
+	}
+}
+
+// windowNewTab sends m, a new-tab message, and gives the tab it opened.
+func windowNewTab(t *testing.T, c *testClient, ts *Tabs, m protocol.Message) string {
+	t.Helper()
+	before := map[string]bool{}
+	for _, tab := range ts.List() {
+		before[tab.Record.ID] = true
+	}
+	c.send(m)
+	var added string
+	eventually(t, 10*time.Second, "the new tab", func() bool {
+		for _, tab := range ts.List() {
+			if !before[tab.Record.ID] {
+				added = tab.Record.ID
+			}
+		}
+		return added != ""
+	})
+	return added
+}
+
 // The window counts as showing the harness from the server's answer, before
 // its show comes, so nothing wakes into it in between; a show without it
 // stops that.

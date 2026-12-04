@@ -770,8 +770,8 @@ func TestTouchRefusesMissingTabs(t *testing.T) {
 	}
 }
 
-// A tab A opens goes right after the tab the window is on, past that tab's
-// children, and at the end when the window is on no tab in the bar.
+// A tab A opens goes under the tab the window is on, after that tab's
+// other children, and at the end when the window is on no tab in the bar.
 func TestNewTabFromAWindowGoesAfterTheFocusedTab(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "a", "b", "c")
 	a, b, c := ids["a"], ids["b"], ids["c"]
@@ -800,23 +800,28 @@ func TestNewTabFromAWindowGoesAfterTheFocusedTab(t *testing.T) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 
-	// A child straight after a: the new tab goes after it.
+	// Another child of a: the next new tab goes after both.
 	child, fail := opCall(t, srv, "new-tab", a, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}, "under": true})
 	if fail != "" {
 		t.Fatalf("new-tab failed: %s", fail)
 	}
-	if got, want := orderOf(ts), []string{a, child, one, b, c}; !slices.Equal(got, want) {
+	if got, want := orderOf(ts), []string{a, one, child, b, c}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	two := newTab()
-	if got, want := orderOf(ts), []string{a, child, two, one, b, c}; !slices.Equal(got, want) {
+	if got, want := orderOf(ts), []string{a, one, child, two, b, c}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
+	}
+	for _, id := range []string{one, two} {
+		if p := ts.Get(id).Record.Parent; p != a {
+			t.Fatalf("tab %s's parent is %q, want a", id, p)
+		}
 	}
 
 	// No tab focused: the end.
 	w.show("", 60, 15)
 	three := newTab()
-	if got, want := orderOf(ts), []string{a, child, two, one, b, c, three}; !slices.Equal(got, want) {
+	if got, want := orderOf(ts), []string{a, one, child, two, b, c, three}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }

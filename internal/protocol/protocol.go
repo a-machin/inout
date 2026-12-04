@@ -213,7 +213,9 @@ type Message struct {
 	Covered bool `json:"covered,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
-	// close, rename, move, screen).
+	// close, rename, move, screen). In new, it is the tab to open the new
+	// one after, when that isn't the window's focused tab (the tab under
+	// the harness's drop-down).
 	Tab string `json:"tab,omitempty"`
 
 	// key
