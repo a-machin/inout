@@ -221,13 +221,10 @@ Open points from part 2:
 - A build from `~/inout` that A says y to in `inout update` bypasses the "not eligible" reason.
 - `--undo` and install ignore `INOUT_BIN_DIR`.
 - A git `core.sshCommand` ending in `;`, `#` or `&` breaks the batch-mode option the updater appends.
-- The updater's lock fails with a raw error if the state folder doesn't exist.
 - A release tag that is re-made after a bad build stays skipped. Never re-make a tag.
-- The MCP check on server start has no "/" guard, so a bare `inout` registration is looked up relative to the folder the server runs in and re-registered, with a toast, at every start.
 - A server that fails to start its successor leaves no server until a window opens, and a key typed between the idle check and the swap can be lost.
 - Past 64 tabs symbols repeat, and `★ ♥ ♠ ♣` may draw as emoji in some terminals. Tabs from before symbols was turned on can change symbol when an earlier tab closes.
 - Two copies handled in one update cycle would overwrite the pending OSC 52 write.
 - `scripts/setup` runs the real `claude` binary. In manual checks, unset `CLAUDE_CONFIG_DIR` and `CLAUDE_SETTINGS_FILE` and set `HOME` to a temp folder.
-- `update.LinuxSafe` is always true now, so its branch in `Eligible` is dead code and can go.
 
 Checks by hand on the home PC are in the section above.
