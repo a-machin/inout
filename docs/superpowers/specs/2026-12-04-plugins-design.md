@@ -302,7 +302,7 @@ A `[[keys]]` entry is either a direct key or a key after the prefix:
 - **Direct keys** are added to the keymap beside InOut's. They're shown in the strip in a "Plugins" group after InOut's own.
 - **Keys after the prefix** show in the key popup in a "Plugins" group after InOut's groups, labelled with the command's title less the plugin's name.
 
-At install, a key that's already one of InOut's (direct or after the prefix, defaults and A's `keys` setting both) or another installed plugin's is refused, and the install stops, naming both. `inout keys` is the way to find a free one.
+At install, a key that's already one of InOut's (direct or after the prefix, defaults and A's `keys` setting both) or another installed plugin's doesn't stop the install. Install names who holds it and asks for another key, saved in A's `keys` setting under the command's id, or leaves the command with none; `--yes` leaves it with none. Only a command or tool name that clashes refuses the install. `inout keys` is the way to find a free one.
 
 `when` is one context, or a list that must all hold:
 
