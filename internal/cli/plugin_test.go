@@ -1181,7 +1181,7 @@ func TestBuiltinCommand(t *testing.T) {
 func TestInstallRefusesBuiltinIDs(t *testing.T) {
 	pluginEnv(t)
 	registerNotes(t)
-	for name, id := range map[string]string{"a registered built-in": "notes", "the builtin- prefix": "builtin-notes"} {
+	for name, id := range map[string]string{"a registered built-in": "notes", "the builtin- prefix": "builtin-other"} {
 		dir := pluginFiles{id: id}.folder(t)
 		code, _, errOut := runPlugin(t, "", "install", dir, "--yes")
 		if code != 1 {
