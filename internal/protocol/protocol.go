@@ -284,7 +284,8 @@ type TabInfo struct {
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.
 	Pins []PinInfo `json:"pins,omitempty"`
-	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>".
+	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
+	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
 	// Gen goes up by one each time the server attaches the tab to a new
 	// terminal while it runs (its holder connection dropped and came back),

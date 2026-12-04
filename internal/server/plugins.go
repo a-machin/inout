@@ -568,7 +568,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 		}
 		for _, pn := range p.Panels {
 			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width,
-				Plugin: id, PluginName: name, Tab: panelTab[id+"/"+pn.ID]})
+				Plugin: id, PluginName: name, Tab: panelTab[panelOf(id, pn.ID, "")]})
 		}
 	}
 	return protocol.Message{Type: protocol.TypePlugins, Plugins: info}
@@ -594,23 +594,48 @@ func (s *Server) pluginsChanged() {
 
 // closeStrayPanels closes every panel tab whose plugin isn't in the
 // catalogue (removed, turned off or refused), or no longer declares that
-// panel (an update dropped it), once plugins have been loaded.
+// panel (an update dropped it, or changed whether it runs per window), and
+// every per-window panel tab whose window isn't open, once plugins have
+// been loaded.
 func (s *Server) closeStrayPanels() {
 	if !s.pluginsLoaded.Load() {
 		return
 	}
 	cat := s.host.Catalogue()
+	windows := map[string]bool{}
+	for _, c := range s.clientsNow() {
+		windows[c.name] = true
+	}
 	for _, tab := range s.tabs.List() {
 		of := tab.Record.PanelOf
 		if of == "" {
 			continue
 		}
-		id, panel, _ := strings.Cut(of, "/")
-		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Panels, func(pn plugin.Panel) bool { return pn.ID == panel }) {
+		id, panel, window := splitPanelOf(of)
+		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Panels, func(pn plugin.Panel) bool {
+			return pn.ID == panel && pn.PerWindow == (window != "")
+		}) && (window == "" || windows[window]) {
 			continue
 		}
 		s.closePanelTab(tab.Record.ID)
 	}
+}
+
+// panelOf is a panel tab's PanelOf: "<plugin id>/<panel id>", with
+// "@<window name>" added for a panel run once per window.
+func panelOf(plugin, panel, window string) string {
+	of := plugin + "/" + panel
+	if window != "" {
+		of += "@" + window
+	}
+	return of
+}
+
+// splitPanelOf is the plugin, panel and window (or "") of a PanelOf.
+func splitPanelOf(of string) (plugin, panel, window string) {
+	plugin, rest, _ := strings.Cut(of, "/")
+	panel, window, _ = strings.Cut(rest, "@")
+	return plugin, panel, window
 }
 
 // closePanelTab closes a panel's tab on purpose, so no window is told its
@@ -659,7 +684,7 @@ func (s *Server) panelEvent(e Event, list []*Tab) {
 // was given that tab for it, and tells its plugin. Unless the server closed it, the windows
 // are told its program exited.
 func (s *Server) panelGone(id, of string) {
-	pluginID, panelID, _ := strings.Cut(of, "/")
+	pluginID, panelID, _ := splitPanelOf(of)
 	s.mu.Lock()
 	onPurpose := s.closingPanels[id]
 	delete(s.closingPanels, id)
@@ -684,7 +709,8 @@ func (s *Server) panelGone(id, of string) {
 // panel is window c's state for one panel (a panel message). The plugin
 // hears what changed: panel/opened, panel/closed or panel/focused. A panel
 // docked here starts its tab if it isn't running, and the window is sent
-// the tab once there is one.
+// the tab once there is one. A per-window panel undocked here has its tab
+// closed.
 func (c *client) panel(m protocol.Message) {
 	s := c.srv
 	p, pn, ok := s.host.Catalogue().Panel(m.Name)
@@ -710,7 +736,16 @@ func (c *client) panel(m protocol.Message) {
 	} else {
 		delete(s.docked[c], m.Name)
 	}
+	closing := ""
+	if pn.PerWindow && was.open && !now.open && was.tab != "" {
+		// Marked before the lock goes, so docking it again waits for a new one.
+		closing = was.tab
+		s.closingPanels[closing] = true
+	}
 	s.mu.Unlock()
+	if closing != "" {
+		s.closePanelTab(closing)
+	}
 
 	id := p.Manifest.ID
 	switch {
@@ -735,12 +770,20 @@ const panelWait = 50 * time.Millisecond
 // startPanel finds panel pn's tab, starting it when it isn't running, and
 // sends window c the panel with its tab while c still docks it. A panel
 // still being brought back by Start is waited for rather than started a
-// second time.
+// second time. A per-window panel's tab is c's own, so one c stopped
+// docking (or c closed) while it started is closed.
 func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
-	tab, err := s.panelTab(m, pn)
+	window := ""
+	if pn.PerWindow {
+		window = c.name
+	}
+	tab, err := s.panelTab(m, pn, window)
 	s.mu.Lock()
 	st, open := s.docked[c][pn.ID]
+	closing := !open && err == nil && window != ""
 	switch {
+	case closing:
+		s.closingPanels[tab.Record.ID] = true
 	case !open:
 	case err != nil:
 		delete(s.docked[c], pn.ID)
@@ -750,6 +793,8 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 	}
 	s.mu.Unlock()
 	switch {
+	case closing:
+		s.closePanelTab(tab.Record.ID)
 	case !open:
 	case err != nil:
 		log.Printf("server: panel %s/%s couldn't be started: %v", m.ID, pn.ID, err)
@@ -759,19 +804,28 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 	case s.tabs.Get(tab.Record.ID) == nil:
 		// It went before the window was given it, so panelGone may not
 		// have seen the window: undock it here, unless that has.
-		s.panelGone(tab.Record.ID, m.ID+"/"+pn.ID)
+		s.panelGone(tab.Record.ID, panelOf(m.ID, pn.ID, window))
 	default:
 		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID})
 	}
 }
 
-// panelTab is panel pn's tab, started if it isn't running. One panel tab
-// is started at a time, so two windows docking it at once share one.
-func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel) (*Tab, error) {
-	of := m.ID + "/" + pn.ID
+// panelTab is panel pn's tab for window (its name for a per-window panel,
+// "" for one shared by every window), started if it isn't running. One
+// panel tab is started at a time, so two windows docking a shared panel at
+// once share one. One the server is closing is waited for and replaced.
+func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window string) (*Tab, error) {
+	of := panelOf(m.ID, pn.ID, window)
 	for {
 		s.panelMu.Lock()
 		tab, where := s.tabs.findPanel(of)
+		if where == panelListed {
+			s.mu.Lock()
+			if s.closingPanels[tab.Record.ID] {
+				where = panelPending
+			}
+			s.mu.Unlock()
+		}
 		switch where {
 		case panelListed:
 			s.panelMu.Unlock()
@@ -800,6 +854,9 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel) (*Tab, error) {
 			"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
 			"INOUT_PANEL_ID=" + pn.ID,
 		}, theme.Env(theme.Default())...)
+		if window != "" {
+			env = append(env, "INOUT_PANEL_WINDOW="+window)
+		}
 		tab, err := s.tabs.OpenPanel(of, m.Dir, m.Argv(pn.Command), env, pluginText(pn.Title))
 		s.panelMu.Unlock()
 		return tab, err
@@ -807,8 +864,19 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel) (*Tab, error) {
 }
 
 // windowGone tells the plugins of each panel window c docked that it
-// closed there, as the window has gone.
+// closed there, as the window has gone, and closes c's per-window panel
+// tabs. Those are left alone while the server stops: the next one closes
+// any whose window doesn't come back.
 func (s *Server) windowGone(c *client, panels map[string]panelState) {
+	select {
+	case <-s.done:
+	default:
+		for _, tab := range s.tabs.List() {
+			if _, _, window := splitPanelOf(tab.Record.PanelOf); window == c.name {
+				s.closePanelTab(tab.Record.ID)
+			}
+		}
+	}
 	if len(panels) == 0 || s.host.Closed() {
 		return // a stopped host has nothing to tell
 	}
@@ -832,12 +900,16 @@ func (s *Server) showPanel(w *client, id string, open, focus bool) error {
 	if w == nil {
 		return &plugin.Error{Code: plugin.CodeRefused, Message: "no InOut window is open"}
 	}
-	p, _, ok := s.host.Catalogue().Panel(id)
+	p, pn, ok := s.host.Catalogue().Panel(id)
 	if !ok {
 		return &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no panel %q", id)}
 	}
+	window := ""
+	if pn.PerWindow {
+		window = w.name
+	}
 	msg := protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus}
-	if tab, where := s.tabs.findPanel(p.Manifest.ID + "/" + id); where == panelListed {
+	if tab, where := s.tabs.findPanel(panelOf(p.Manifest.ID, id, window)); where == panelListed {
 		msg.Tab = tab.Record.ID
 	}
 	w.send(msg)

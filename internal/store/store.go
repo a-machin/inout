@@ -28,7 +28,8 @@ type Modes struct {
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude
 // session that opened this tab, if one did, or the plugin. PanelOf is set on
-// a plugin panel's record to "<plugin id>/<panel id>". Env is what the
+// a plugin panel's record to "<plugin id>/<panel id>" (with "@<window>"
+// added for a panel run once per window). Env is what the
 // tab's program gets beyond a tab's environment (a panel's plugin
 // variables and theme colours), as KEY=value. Pins are the text A pinned
 // from the tab, oldest first; Pin is set on a floating terminal showing one

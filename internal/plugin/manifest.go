@@ -79,13 +79,15 @@ type Key struct {
 	When    When   `toml:"when"`
 }
 
-// Panel is a program docked beside a tab.
+// Panel is a program docked beside a tab. PerWindow runs it once for each
+// window that docks it, rather than once shared by every window.
 type Panel struct {
-	ID      string   `toml:"id"`
-	Title   string   `toml:"title"`
-	Command []string `toml:"command"`
-	Dock    string   `toml:"dock"`
-	Width   string   `toml:"width"`
+	ID        string   `toml:"id"`
+	Title     string   `toml:"title"`
+	Command   []string `toml:"command"`
+	Dock      string   `toml:"dock"`
+	Width     string   `toml:"width"`
+	PerWindow bool     `toml:"perWindow"`
 }
 
 // Decoration declares a slot the plugin writes.

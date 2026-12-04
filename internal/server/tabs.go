@@ -326,7 +326,8 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 }
 
 // OpenPanel starts a plugin's panel: a tab of kind panel, out of the bar,
-// with PanelOf of ("<plugin id>/<panel id>"), running argv in dir with env
+// with PanelOf of (panelOf: "<plugin id>/<panel id>", with "@<window>"
+// for a per-window panel), running argv in dir with env
 // added to its environment, and named title. The caller makes sure there
 // isn't one already (findPanel).
 func (ts *Tabs) OpenPanel(of, dir string, argv, env []string, title string) (*Tab, error) {
@@ -345,8 +346,9 @@ const (
 	panelHeldAside        // running, but its holder can't be spoken to
 )
 
-// findPanel is the tab of panel of, and where it was found. One that has
-// been closed and is going doesn't count.
+// findPanel is the tab of panel of (all of it, so a per-window panel's tab
+// is only that window's), and where it was found. One that has been closed
+// and is going doesn't count.
 func (ts *Tabs) findPanel(of string) (*Tab, int) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()

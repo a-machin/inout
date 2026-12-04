@@ -334,7 +334,7 @@ func TestHookSessionStartStartsWithInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
-	const rules = "\n\n## Fake\n\nAsk before you add."
+	const rules = "## Fake\n\nAsk before you add."
 
 	if a := hookReply(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"}); a.Context != rules {
 		t.Errorf("with nothing delivered, context %q", a.Context)

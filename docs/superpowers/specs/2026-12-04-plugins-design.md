@@ -136,6 +136,7 @@ slot = "tab.badge"
 | `panels.command` | list of strings | yes | The panel's program, looked up like `run.command` |
 | `panels.dock` | string | no | `right`, the only place for now. `right` when left out |
 | `panels.width` | string | no | Columns (`48`) or a share of the window (`40%`). `40%` when left out. Never narrower than 30 columns or wider than 60% |
+| `panels.perWindow` | bool | no | `true` runs the panel once for each window that docks it, so it can show what that window is on. `false` (one shared by every window) when left out |
 | `[[decorations]]` | array | no | The slots it writes (see Decorations). Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge` or `strip` |
 | `instructions` | string | no | Path to a text file (at most 8 KiB) inside the plugin's folder, read when the manifest loads. Its text reaches Claude under a heading with the plugin's name, in `inout mcp`'s server instructions (the new `plugin-instructions` call) and at the start of the SessionStart hook's context |
@@ -325,17 +326,19 @@ That's the whole list for API level 1. The app works each one out from what it a
 
 A panel is a hidden tab the server opens through a holder the first time it's shown, running the panel's command in the plugin's folder. Its tab record has kind `panel` and a new `PanelOf` field (`<plugin id>/<panel id>`), alongside `FloatOf`, so the tab bar, the rail, `list_tabs`, restore and plugins' `tabs/list` leave it out the same way they leave out floating terminals. A panel isn't brought back after the Mac restarts; it starts again the next time it's shown. There's one panel tab per panel, shared by every window, like a tab.
 
+A panel with `perWindow = true` gets a panel tab of its own in each window that docks it instead, with `@<window>` added to its `PanelOf` (`<plugin id>/<panel id>@client-2`). Undocking it in that window, or the window closing, closes that window's tab; docking it again starts a new one. Because window names are handed out afresh by each server, a per-window panel doesn't carry over a server restart: the new server closes any whose window isn't open once it has loaded the plugins, and docking it starts a new one.
+
 If the panel's program exits, its tab closes as any tab's does, the app undocks it and says so in the strip ("Tally's panel exited"), and showing it again starts it again. A panel's program exiting isn't a plugin crash.
 
 The app docks it down the right, where docked help goes today. One thing is docked at a time: showing a panel replaces docked help or another panel, and its frame title says which it is. Whether it's docked is remembered in `app.json`, like help.
 
 Keys go to the panel while it has focus, and everything goes to it then, Esc included, so the panel's program can use any key. Showing a panel from a command gives it focus. A new built-in action, `focus-panel` (prefix then `tab`), moves the keys between the tab and the docked panel; clicking either does too. The panel's program can also give focus back with `panel/focus` through its plugin.
 
-The panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the plugin's variables above, `INOUT_PANEL_ID`, and InOut's theme colours as `#rrggbb`, one variable per colour in `internal/theme`:
+The panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the plugin's variables above, `INOUT_PANEL_ID`, `INOUT_PANEL_WINDOW` (the window's name, for a per-window panel only), and InOut's theme colours as `#rrggbb`, one variable per colour in `internal/theme`:
 
 `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE`, `INOUT_COLOUR_LOOK`.
 
-The panel is sized to the window that last used it, like any tab shown in two windows.
+A shared panel is sized to the window that last used it, like any tab shown in two windows.
 
 Whether a panel is docked belongs to each window, like help. A command or key shows it in the window it came from. A plugin's `panel/show`, `panel/hide` and `panel/focus` act on the window A last typed in (the one `goto` uses today).
 

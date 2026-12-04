@@ -2053,3 +2053,131 @@ func TestPluginInstructions(t *testing.T) {
 		t.Errorf("plugin-instructions gave %s, want %s", data, want)
 	}
 }
+
+func perWindowContributions(id string) string {
+	return strings.Replace(fakeContributions(id), "width = \"48\"\n", "width = \"48\"\nperWindow = true\n", 1)
+}
+
+func TestSplitPanelOf(t *testing.T) {
+	for _, c := range []struct{ of, plugin, panel, window string }{
+		{"a/b", "a", "b", ""},
+		{"a/b@client-3", "a", "b", "client-3"},
+	} {
+		if p, pn, w := splitPanelOf(c.of); p != c.plugin || pn != c.panel || w != c.window {
+			t.Errorf("splitPanelOf(%q) = %q, %q, %q", c.of, p, pn, w)
+		}
+		if got := panelOf(c.plugin, c.panel, c.window); got != c.of {
+			t.Errorf("panelOf(%q, %q, %q) = %q", c.plugin, c.panel, c.window, got)
+		}
+	}
+}
+
+func TestPerWindowPanelTwoWindows(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := windowOn(t, srv, tab.Record.ID)
+	b := windowOn(t, srv, tab.Record.ID)
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	b.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	tabA, tabB := ts.Get(a.panelMessage("fake", true).Tab), ts.Get(b.panelMessage("fake", true).Tab)
+	if tabA == nil || tabB == nil || tabA.Record.ID == tabB.Record.ID {
+		t.Fatalf("the windows' panel tabs %+v and %+v", tabA, tabB)
+	}
+	for _, c := range []struct {
+		tab    *Tab
+		window string
+	}{{tabA, "client-1"}, {tabB, "client-2"}} {
+		if c.tab.Record.PanelOf != "fake/fake@"+c.window || c.tab.Record.Kind != "panel" {
+			t.Errorf("%s's panel tab %+v", c.window, c.tab.Record)
+		}
+		if !slices.Contains(c.tab.Record.Env, "INOUT_PANEL_WINDOW="+c.window) || !slices.Contains(c.tab.Record.Env, "INOUT_PANEL_ID=fake") {
+			t.Errorf("%s's panel env %v", c.window, c.tab.Record.Env)
+		}
+	}
+	if len(panelTabs(ts, "fake/fake")) != 0 {
+		t.Fatal("a shared tab was started too")
+	}
+
+	// Docking it again in the same window keeps its tab.
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Focus: true})
+	eventually(t, 5*time.Second, "panel/focused", func() bool { return len(heard(msgs, "panel/focused")) == 1 })
+	if n := len(panelTabs(ts, "fake/fake@client-1")); n != 1 {
+		t.Fatalf("%d panel tabs for client-1", n)
+	}
+
+	// Undocking it in one window closes that window's tab only.
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake"})
+	eventually(t, 5*time.Second, "client-1's panel tab to close", func() bool { return ts.Get(tabA.Record.ID) == nil })
+	a.none("the exit line", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypeInfo })
+	if ts.Get(tabB.Record.ID) == nil {
+		t.Fatal("client-2's panel tab closed too")
+	}
+	b.none("client-2's panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
+
+	// Docking it again starts a new one.
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	if again := a.panelMessage("fake", true).Tab; again == tabA.Record.ID || ts.Get(again) == nil {
+		t.Fatalf("docked again on %s", again)
+	}
+}
+
+func TestPerWindowPanelClosesWithWindow(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := windowOn(t, srv, tab.Record.ID)
+	b := windowOn(t, srv, tab.Record.ID)
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	b.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	tabA, tabB := a.panelMessage("fake", true).Tab, b.panelMessage("fake", true).Tab
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	a.conn.Close()
+	eventually(t, 5*time.Second, "client-1's panel tab to close", func() bool { return ts.Get(tabA) == nil })
+	eventually(t, 5*time.Second, "its program to stop", func() bool { return !holderRunning(tabA) })
+	eventually(t, 5*time.Second, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
+	if got := heard(msgs, "panel/closed")[0]; got["window"] != "client-1" {
+		t.Fatalf("panel/closed %v", got)
+	}
+	if ts.Get(tabB) == nil {
+		t.Fatal("client-2's panel tab closed too")
+	}
+	b.none("client-2's panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
+}
+
+func TestSharedPanelUnchanged(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := windowOn(t, srv, tab.Record.ID)
+	b := windowOn(t, srv, tab.Record.ID)
+	a.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	b.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := a.panelMessage("fake", true).Tab
+	if b.panelMessage("fake", true).Tab != panel {
+		t.Fatal("the windows were given different tabs")
+	}
+	if p := ts.Get(panel); p == nil || p.Record.PanelOf != "fake/fake" || slices.ContainsFunc(p.Record.Env, func(kv string) bool {
+		return strings.HasPrefix(kv, "INOUT_PANEL_WINDOW=")
+	}) {
+		t.Fatalf("the shared panel's tab %+v", p)
+	}
+	a.conn.Close()
+	b.none("the panel undocked", 500*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
+	if ts.Get(panel) == nil {
+		t.Fatal("a window closing closed the shared panel")
+	}
+}

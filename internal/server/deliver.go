@@ -180,14 +180,12 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	if e.Name == "Stop" {
 		ans.Block = strings.Join(texts, "\n\n")
 	} else {
-		ans.Context = strings.Join(texts, "\n\n")
-		if e.Name == "SessionStart" {
-			if rules := s.pluginInstructions(); rules != "" && ans.Context != "" {
-				ans.Context = rules + "\n\n" + ans.Context
-			} else if rules != "" {
-				ans.Context = rules
-			}
+		// A session starting is told the plugins' instructions first, less
+		// the blank lines above the first heading.
+		if rules := strings.TrimLeft(s.pluginInstructions(), "\n"); e.Name == "SessionStart" && rules != "" {
+			texts = append([]string{rules}, texts...)
 		}
+		ans.Context = strings.Join(texts, "\n\n")
 	}
 	var order []string
 	ids := map[string][]string{}
