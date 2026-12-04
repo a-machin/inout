@@ -10,6 +10,14 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 )
 
+var lookUsage = usage{
+	what:  "Lights this tab up purple in the user's tab bar with a line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. It never starts a server.",
+	forms: []string{`inout look "<one short line on what it is>"`},
+	examples: []string{
+		`inout look "Need your OK to delete the old migrations"`,
+	},
+}
+
 // lookWait is all the time inout look gives the server.
 var lookWait = 3 * time.Second
 
@@ -29,9 +37,12 @@ func Look(args []string, stdout, stderr io.Writer, env func(string) string) int 
 		fmt.Fprintln(stderr, "inout look: "+why)
 		return 1
 	}
+	if len(args) > 0 && isHelp(args[0]) {
+		return showHelp(stdout, lookUsage)
+	}
 	text := strings.Join(args, " ")
 	if claude.OneLine(text) == "" { // as the server cleans it
-		return fail(`give a line: inout look "<what it is>"`)
+		return refuse(stderr, "look", `give a line: inout look "<what it is>"`, lookUsage)
 	}
 	tab := env("INOUT_TAB_ID")
 	if tab == "" || env("FLOATTERM_TAB_ID") != "" {

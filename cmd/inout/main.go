@@ -34,11 +34,26 @@ func main() {
 	switch cmd {
 	case "":
 		err = runApp()
+	case "help", "--help", "-h":
+		rest := []string{}
+		if cmd == "help" {
+			rest = os.Args[2:]
+		}
+		os.Exit(cli.Help(rest, os.Stdout, os.Stderr))
 	case "keys":
+		if code, done := cli.NoArguments(cmd, os.Args[2:], os.Stdout, os.Stderr); done {
+			os.Exit(code)
+		}
 		_, err = tea.NewProgram(app.NewKeyEcho()).Run()
 	case "version":
+		if code, done := cli.NoArguments(cmd, os.Args[2:], os.Stdout, os.Stderr); done {
+			os.Exit(code)
+		}
 		fmt.Println(version.Version)
 	case "restart":
+		if code, done := cli.NoArguments(cmd, os.Args[2:], os.Stdout, os.Stderr); done {
+			os.Exit(code)
+		}
 		err = restart()
 	case "server":
 		err = serve()
@@ -65,7 +80,7 @@ func main() {
 	case "install-claude":
 		os.Exit(cli.InstallClaude(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:
-		err = fmt.Errorf("unknown command %q", os.Args[1])
+		os.Exit(cli.UnknownCommand(cmd, os.Stderr))
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "inout:", err)

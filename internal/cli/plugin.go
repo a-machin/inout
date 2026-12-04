@@ -24,10 +24,49 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
-const pluginUsage = `usage: inout plugin install [<folder> | <git url>@<tag>] [--yes]
-       inout plugin list
-       inout plugin remove <id> [--data] [--yes]
-       inout plugin doctor [<id>]`
+var (
+	pluginInstallFlags = []flagDoc{{"--yes", "", "Skip the Install it? question (the list of what it asks for is still printed)"}}
+	pluginRemoveFlags  = []flagDoc{
+		{"--data", "", "Also delete the plugin's data folder"},
+		{"--yes", "", "Skip the question"},
+	}
+
+	pluginInstallUsage = usage{
+		what:  "Links a plugin's folder into InOut and runs its build, or clones a git tag and builds it. It shows what the plugin asks to do and asks before installing. With no source it installs every plugin in plugins.lock that isn't installed yet.",
+		forms: []string{"inout plugin install [<folder> | <git url>@<tag>] " + synopsis(pluginInstallFlags)},
+		flags: pluginInstallFlags,
+		examples: []string{
+			"inout plugin install ~/code/tally",
+			"inout plugin install git@host:team/tally.git@v0.1.0 --yes",
+		},
+	}
+	pluginListUsage = usage{
+		what:     "Shows each plugin's id and version, where it came from, its permissions, and (with InOut running) its state.",
+		forms:    []string{"inout plugin list"},
+		examples: []string{"inout plugin list"},
+	}
+	pluginRemoveUsage = usage{
+		what:     "Asks, then deletes the plugin's folder or link and its entries in plugins.json and plugins.lock. Its data folder stays unless you give --data.",
+		forms:    []string{"inout plugin remove <id> " + synopsis(pluginRemoveFlags)},
+		flags:    pluginRemoveFlags,
+		examples: []string{"inout plugin remove tally", "inout plugin remove tally --data --yes"},
+	}
+	pluginDoctorUsage = usage{
+		what:     "Checks each installed plugin (or the one named): its manifest, permissions, clashes, input schemas and that it starts and answers. Prints a line per check and exits 1 if any fails.",
+		forms:    []string{"inout plugin doctor [<id>]"},
+		examples: []string{"inout plugin doctor", "inout plugin doctor tally"},
+	}
+	pluginUsage = usage{
+		what: "Installs, lists, removes and checks plugins. Run inout plugin <subcommand> --help for its flags.",
+		forms: []string{
+			"inout plugin install [<folder> | <git url>@<tag>] [--yes]",
+			"inout plugin list",
+			"inout plugin remove <id> [--data] [--yes]",
+			"inout plugin doctor [<id>]",
+		},
+		examples: []string{"inout plugin list"},
+	}
+)
 
 // permissionLines is what each permission lets a plugin do, as install
 // lists it.
@@ -61,10 +100,16 @@ type pluginCmd struct {
 // then tell a running server with plugins-changed (never starting one).
 func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(string) string) int {
 	c := &pluginCmd{in: bufio.NewReader(stdin), out: stdout, err: stderr, env: env}
-	usage := func() int {
-		fmt.Fprintln(stderr, pluginUsage)
-		return 2
+	which := pluginUsage
+	if len(args) > 0 {
+		if u, ok := usages["plugin "+args[0]]; ok {
+			which = u
+		}
 	}
+	if len(args) > 0 && hasHelp(args) {
+		return showHelp(stdout, which)
+	}
+	usage := func() int { return refuse(stderr, "plugin", "", which) }
 	if len(args) == 0 {
 		return usage()
 	}

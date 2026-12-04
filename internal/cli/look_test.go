@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,9 +51,18 @@ func TestLookPrintsTheAnswer(t *testing.T) {
 	}
 }
 
+func TestLookUsageErrors(t *testing.T) {
+	for name, args := range map[string][]string{"no text": nil, "blank": {" ", "\n"}, "controls": {"\x1b", "\x00\u200b"}} {
+		var out, errOut bytes.Buffer
+		if code := Look(args, &out, &errOut, inTab); code != 2 || out.Len() != 0 ||
+			!strings.HasPrefix(errOut.String(), "inout look: give a line: inout look \"<what it is>\"\nusage: inout look ") {
+			t.Errorf("%s: exit %d, stderr %q", name, code, errOut.String())
+		}
+	}
+}
+
 func TestLookFails(t *testing.T) {
 	const (
-		noLine   = "inout look: give a line: inout look \"<what it is>\"\n"
 		notInTab = "inout look: not running in an InOut tab, so there's no tab to light up: say it in your reply\n"
 		notTaken = "inout look: InOut didn't take it: say it in your reply\n"
 	)
@@ -62,9 +72,6 @@ func TestLookFails(t *testing.T) {
 		err  error
 		want string
 	}{
-		"no text":        {nil, map[string]string{"INOUT_TAB_ID": "3"}, nil, noLine},
-		"blank text":     {[]string{" ", "\n"}, map[string]string{"INOUT_TAB_ID": "3"}, nil, noLine},
-		"only controls":  {[]string{"\x1b", "\x00\u200b"}, map[string]string{"INOUT_TAB_ID": "3"}, nil, noLine},
 		"no tab":         {[]string{"hi"}, map[string]string{}, nil, notInTab},
 		"floatterm tab":  {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, notInTab},
 		"no server":      {[]string{"hi"}, map[string]string{"INOUT_TAB_ID": "3"}, fmt.Errorf("%w (dial)", client.ErrNoServer), notTaken},

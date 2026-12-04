@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/client"
@@ -54,7 +55,6 @@ func TestTabFails(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const usage = "inout tab: usage: inout tab new [--under] [--claude <prompt>] [--label <name>] [--cwd <dir>] [--group <name>]\n"
 	in := map[string]string{"INOUT_TAB_ID": "3"}
 	for name, tc := range map[string]struct {
 		args []string
@@ -62,10 +62,6 @@ func TestTabFails(t *testing.T) {
 		err  error
 		want string
 	}{
-		"no command":     {nil, in, nil, usage},
-		"other command":  {[]string{"close"}, in, nil, usage},
-		"unknown flag":   {[]string{"new", "--float"}, in, nil, "inout tab: don't know --float\n"},
-		"missing value":  {[]string{"new", "--label"}, in, nil, usage},
 		"cwd not there":  {[]string{"new", "--cwd", "/no/such/dir"}, in, nil, "inout tab: no folder at /no/such/dir\n"},
 		"cwd is a file":  {[]string{"new", "--cwd", file}, in, nil, "inout tab: no folder at " + file + "\n"},
 		"no tab":         {[]string{"new"}, map[string]string{}, nil, "inout tab: not running in an InOut tab, so there's no tab bar to open it in\n"},
@@ -90,6 +86,77 @@ func TestTabFails(t *testing.T) {
 	}
 }
 
+// A mistake in how tab is run prints the usage of tab (or tab new), points
+// at inout help and exits 2, without calling the server.
+func TestTabUsageErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		why  string
+		with string
+	}{
+		"no command":    {nil, "", "usage: inout tab new "},
+		"other command": {[]string{"close"}, "inout tab: don't know close\n", "usage: inout tab new "},
+		"unknown flag":  {[]string{"new", "--float"}, "inout tab new: don't know --float\n", "  --label <name>  "},
+		"missing value": {[]string{"new", "--label"}, "inout tab new: --label needs a value\n", "  --label <name>  "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := answering(t, "", nil)
+			var out, errOut bytes.Buffer
+			if code := Tab(tc.args, &out, &errOut, inTab); code != 2 {
+				t.Fatalf("exit %d", code)
+			}
+			got := errOut.String()
+			if out.Len() != 0 || !strings.HasPrefix(got, tc.why) || !strings.Contains(got, tc.with) ||
+				!strings.HasSuffix(got, "Run \"inout help\" to list every command.\n") || len(*calls) != 0 {
+				t.Fatalf("stdout %q, stderr %q, calls %v", out.String(), got, *calls)
+			}
+		})
+	}
+}
+
+// tab new --help (or -h) lists every flag the parser takes, with one
+// example, exits 0 and doesn't call the server, even outside an InOut tab.
+func TestTabNewHelp(t *testing.T) {
+	for _, args := range [][]string{{"new", "--help"}, {"new", "-h"}, {"new", "--label", "x", "--help"}} {
+		calls := answering(t, "", nil)
+		var out, errOut bytes.Buffer
+		if code := Tab(args, &out, &errOut, envOf(nil)); code != 0 || errOut.Len() != 0 || len(*calls) != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, errOut.String())
+		}
+		for _, f := range tabNewFlags {
+			if !strings.Contains(out.String(), f.label()) || !strings.Contains(out.String(), f.what) {
+				t.Errorf("%v: help has no %q:\n%s", args, f.label(), out.String())
+			}
+		}
+		if !strings.Contains(out.String(), `inout tab new --under --claude "Review the plan in docs/plan.md" --label "Plan review"`) ||
+			!strings.Contains(out.String(), `inout tab new --cwd ~/project --label "Logs"`) {
+			t.Errorf("%v: no examples:\n%s", args, out.String())
+		}
+	}
+	var out, errOut bytes.Buffer
+	if code := Tab([]string{"--help"}, &out, &errOut, envOf(nil)); code != 0 || !strings.Contains(out.String(), "--group") {
+		t.Fatalf("tab --help: exit %d, %q", code, out.String())
+	}
+}
+
+// Every flag in the table is one Tab parses, and it takes the value whole.
+func TestTabFlagsInTheTableAreParsed(t *testing.T) {
+	for _, f := range tabNewFlags {
+		calls := answering(t, "7", nil)
+		args := []string{"new", f.name}
+		if f.value != "" {
+			args = append(args, "--odd value")
+		}
+		if f.name == "--cwd" {
+			args[2] = t.TempDir()
+		}
+		var out, errOut bytes.Buffer
+		if code := Tab(args, &out, &errOut, inTab); code != 0 || len(*calls) != 1 {
+			t.Errorf("%s: exit %d, stderr %q", f.name, code, errOut.String())
+		}
+	}
+}
+
 func TestGoto(t *testing.T) {
 	calls := answering(t, "ok", nil)
 	var out, errOut bytes.Buffer
@@ -102,6 +169,16 @@ func TestGoto(t *testing.T) {
 	}
 }
 
+func TestGotoUsageErrors(t *testing.T) {
+	for name, args := range map[string][]string{"no id": nil, "two ids": {"a", "b"}} {
+		var out, errOut bytes.Buffer
+		if code := Goto(args, &out, &errOut, inTab); code != 2 || out.Len() != 0 ||
+			!strings.HasPrefix(errOut.String(), "inout goto: give a tab id: inout goto <id>\nusage: inout goto <id>\n") {
+			t.Errorf("%s: exit %d, stderr %q", name, code, errOut.String())
+		}
+	}
+}
+
 func TestGotoFails(t *testing.T) {
 	in := map[string]string{"INOUT_TAB_ID": "3"}
 	for name, tc := range map[string]struct {
@@ -110,8 +187,6 @@ func TestGotoFails(t *testing.T) {
 		err  error
 		want string
 	}{
-		"no id":          {nil, in, nil, "inout goto: give a tab id: inout goto <id>\n"},
-		"two ids":        {[]string{"a", "b"}, in, nil, "inout goto: give a tab id: inout goto <id>\n"},
 		"no tab":         {[]string{"a"}, map[string]string{}, nil, "inout goto: not running in an InOut tab, so there's no window to switch\n"},
 		"floatterm tab":  {[]string{"a"}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, "inout goto: not running in an InOut tab, so there's no window to switch\n"},
 		"no server":      {[]string{"a"}, in, fmt.Errorf("%w (dial)", client.ErrNoServer), "inout goto: InOut didn't answer\n"},

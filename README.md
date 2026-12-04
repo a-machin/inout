@@ -140,10 +140,11 @@ InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hoo
 
 ## Commands for Claude
 
-These are what Claude runs from inside a tab. None of them starts a server. Outside an InOut tab, or with nothing answering, the commands say so and exit 1, and the MCP tools say so in their answer.
+These are what Claude runs from inside a tab. None of them starts a server. Outside an InOut tab, or with nothing answering, the commands say so and exit 1, and the MCP tools say so in their answer. A mistake in how a command is run (an unknown flag, say) prints that command's usage and exits 2.
 
 | Command | What it does |
 | --- | --- |
+| `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id |

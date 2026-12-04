@@ -1,0 +1,254 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+// flagDoc is one flag of a command: its name with the dashes, the value it
+// takes ("" for none) and what it does. A command's parser reads its flags
+// from a table of these, and its usage is printed from the same table, so
+// the two can't drift.
+type flagDoc struct {
+	name, value, what string
+}
+
+// usage is one command's help: what it does, the forms it is run in, its
+// flags and examples.
+type usage struct {
+	what     string
+	forms    []string
+	flags    []flagDoc
+	examples []string
+}
+
+// String is the usage as printed by --help.
+func (u usage) String() string {
+	var b strings.Builder
+	for i, form := range u.forms {
+		if i == 0 {
+			b.WriteString("usage: ")
+		} else {
+			b.WriteString("       ")
+		}
+		b.WriteString(form + "\n")
+	}
+	b.WriteString("\n" + u.what + "\n")
+	if len(u.flags) > 0 {
+		b.WriteString("\nFlags:\n")
+		width := 0
+		for _, f := range u.flags {
+			width = max(width, len(f.label()))
+		}
+		for _, f := range u.flags {
+			fmt.Fprintf(&b, "  %-*s  %s\n", width, f.label(), f.what)
+		}
+	}
+	if len(u.examples) > 0 {
+		b.WriteString("\nExamples:\n")
+		for _, e := range u.examples {
+			b.WriteString("  " + e + "\n")
+		}
+	}
+	return b.String()
+}
+
+// label is the flag as it is written: --label <name>.
+func (f flagDoc) label() string {
+	if f.value == "" {
+		return f.name
+	}
+	return f.name + " " + f.value
+}
+
+// synopsis is a command's flags as one line of optional parts:
+// [--under] [--label <name>].
+func synopsis(flags []flagDoc) string {
+	var parts []string
+	for _, f := range flags {
+		parts = append(parts, "["+f.label()+"]")
+	}
+	return strings.Join(parts, " ")
+}
+
+// isHelp is whether arg asks for help.
+func isHelp(arg string) bool { return arg == "-h" || arg == "--help" }
+
+// hasHelp is whether any of args asks for help.
+func hasHelp(args []string) bool {
+	for _, a := range args {
+		if isHelp(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// hint closes every usage mistake.
+const hint = `Run "inout help" to list every command.`
+
+// refuse is what a usage mistake prints on stderr: why (when there is
+// something to say), the usage of the command it was for, and where to
+// find the rest. It returns 2.
+func refuse(stderr io.Writer, name, why string, u usage) int {
+	if why != "" {
+		fmt.Fprintln(stderr, "inout "+name+": "+why)
+	}
+	fmt.Fprint(stderr, u.String()+"\n"+hint+"\n")
+	return 2
+}
+
+// showHelp prints u on stdout and returns 0.
+func showHelp(stdout io.Writer, u usage) int {
+	fmt.Fprint(stdout, u.String())
+	return 0
+}
+
+// command is one line of inout help.
+type command struct {
+	name, what string
+}
+
+// commands are what inout help lists, in the order main's switch has them.
+var commands = []command{
+	{"inout", "Open the InOut window (the default with no command)"},
+	{"keys", "Show what InOut receives for each key you press, for checking a rebind"},
+	{"version", "Print this build's version"},
+	{"restart", "Swap a running server for the installed build; tabs carry on"},
+	{"look", `Flag this tab as needing the user, with one line saying why`},
+	{"offer", "Show the user a file in a pop-up and print what they picked"},
+	{"tab", "Open a tab: a shell, or a Claude session with a first prompt"},
+	{"goto", "Take the window the user last typed in to a tab"},
+	{"notes-path", "Print the full path of this tab's notes file"},
+	{"plugin", "Install, list, remove or check plugins"},
+	{"install-claude", "Add InOut's hook and MCP server to Claude Code's settings"},
+	{"help", "Show this list, or the usage of one command"},
+}
+
+// internalCommands are run by InOut or Claude Code rather than by hand.
+var internalCommands = []command{
+	{"server", "The InOut server"},
+	{"hold", "Holds one tab's program (the server starts it)"},
+	{"hook", "Claude Code's hook handler"},
+	{"mcp", "The MCP server Claude Code starts"},
+	{"builtin", "Runs a plugin built into InOut"},
+}
+
+// helpList is what inout help prints.
+func helpList() string {
+	var b strings.Builder
+	b.WriteString("InOut keeps your tabs (shells, Claude Code, nvim) running when its window closes.\n\n")
+	b.WriteString("usage: inout [<command>]\n\n")
+	b.WriteString("Commands:\n")
+	writeCommands(&b, commands)
+	b.WriteString("\nRun by InOut or Claude Code, not by hand:\n")
+	writeCommands(&b, internalCommands)
+	b.WriteString("\nRun \"inout <command> --help\" for a command's flags and an example.\n")
+	return b.String()
+}
+
+func writeCommands(b *strings.Builder, list []command) {
+	width := 0
+	for _, c := range list {
+		width = max(width, len(c.name))
+	}
+	for _, c := range list {
+		fmt.Fprintf(b, "  %-*s  %s\n", width, c.name, c.what)
+	}
+}
+
+// usages is the usage of each command that takes arguments, by the words
+// that name it. Each lives beside the code that parses its arguments.
+var usages = map[string]usage{
+	"tab":            tabUsage,
+	"tab new":        tabNewUsage,
+	"look":           lookUsage,
+	"offer":          offerUsage,
+	"goto":           gotoUsage,
+	"notes-path":     notesPathUsage,
+	"plugin":         pluginUsage,
+	"plugin install": pluginInstallUsage,
+	"plugin list":    pluginListUsage,
+	"plugin remove":  pluginRemoveUsage,
+	"plugin doctor":  pluginDoctorUsage,
+	"install-claude": installUsage,
+	"restart":        restartUsage,
+	"keys":           keysUsage,
+	"version":        versionUsage,
+	"help":           helpUsage,
+}
+
+var (
+	restartUsage = usage{
+		what:     "Asks a running server to restart, so it is replaced by the build now installed. Tabs carry on. With no server running there is nothing to do.",
+		forms:    []string{"inout restart"},
+		examples: []string{"inout restart"},
+	}
+	keysUsage = usage{
+		what:     "Shows each key you press as InOut receives it. Useful for finding the name to use in the keys setting.",
+		forms:    []string{"inout keys"},
+		examples: []string{"inout keys"},
+	}
+	versionUsage = usage{
+		what:     "Prints this build's version.",
+		forms:    []string{"inout version"},
+		examples: []string{"inout version"},
+	}
+	helpUsage = usage{
+		what:     "Lists every command, or shows the usage of one.",
+		forms:    []string{"inout help [<command> [<subcommand>]]"},
+		examples: []string{"inout help", "inout help tab new"},
+	}
+)
+
+// Help is `inout help [<command> [<subcommand>]]`, also `inout --help` and
+// `inout -h`: the list of every command, or the usage of the one named. It
+// returns 0; a command that doesn't exist gets the list on stderr and 2.
+func Help(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stdout, helpList())
+		return 0
+	}
+	if u, ok := lookupUsage(args); ok {
+		return showHelp(stdout, u)
+	}
+	for _, c := range append(append([]command{}, commands...), internalCommands...) {
+		if c.name == args[0] {
+			fmt.Fprintf(stdout, "inout %s: %s.\nIt takes no arguments, and is run by InOut or Claude Code rather than by hand.\n", c.name, strings.TrimSuffix(c.what, "."))
+			return 0
+		}
+	}
+	return UnknownCommand(args[0], stderr)
+}
+
+// lookupUsage finds the usage for the longest run of words in args that
+// has one: "tab new" before "tab".
+func lookupUsage(args []string) (usage, bool) {
+	for n := min(len(args), 2); n >= 1; n-- {
+		if u, ok := usages[strings.Join(args[:n], " ")]; ok {
+			return u, true
+		}
+	}
+	return usage{}, false
+}
+
+// UnknownCommand is what inout prints for a command it doesn't have: that,
+// then the list of commands, all on stderr. It returns 2.
+func UnknownCommand(name string, stderr io.Writer) int {
+	fmt.Fprintf(stderr, "inout: unknown command %q\n\n%s", name, helpList())
+	return 2
+}
+
+// NoArguments handles help and stray arguments for a command that takes
+// none (keys, version, restart). done is whether it has dealt with args:
+// code is then what to exit with.
+func NoArguments(name string, args []string, stdout, stderr io.Writer) (code int, done bool) {
+	switch {
+	case hasHelp(args):
+		return showHelp(stdout, usages[name]), true
+	case len(args) > 0:
+		return refuse(stderr, name, "takes no arguments, not "+args[0], usages[name]), true
+	}
+	return 0, false
+}

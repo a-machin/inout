@@ -118,7 +118,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on.`
+	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their tab bar with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. To open a tab, use the inout MCP server's new_tab tool if you have it, otherwise run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -150,6 +150,22 @@ func TestHookSendsTheEvent(t *testing.T) {
 	}
 	if c.op != "hook" || c.caller != "3" || args.PID != 4242 || args.Event.Name != "Stop" || args.Event.SessionID != "abc" {
 		t.Fatalf("call %s %s %+v", c.op, c.caller, args)
+	}
+}
+
+// The note tells Claude how to open a tab and where the other commands are
+// listed, naming inout by the same path.
+func TestHookNoteSaysHowToOpenATab(t *testing.T) {
+	got := sessionStartNote("/opt/x/inout", "")
+	for _, want := range []string{
+		"the inout MCP server's new_tab tool",
+		`/opt/x/inout tab new --under --claude "<prompt>" --label "<name>"`,
+		"leave out --claude for a shell",
+		"/opt/x/inout help lists the rest.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("note lacks %q:\n%s", want, got)
+		}
 	}
 }
 

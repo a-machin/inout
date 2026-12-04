@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,22 +120,32 @@ func TestOfferStillWaiting(t *testing.T) {
 	}
 }
 
+func TestOfferUsageErrors(t *testing.T) {
+	given, _ := offerFile(t)
+	for name, args := range map[string][]string{
+		"no file": nil, "two files": {given, given}, "bad line": {given, "--line", "x"},
+		"line no value": {given, "--line"}, "unknown flag": {given, "--float"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := Offer(args, &out, &errOut, inTab); code != 2 || out.Len() != 0 ||
+			!strings.HasPrefix(errOut.String(), "inout offer: give one file: inout offer <file> [--line N]\nusage: inout offer <file> [--line N]\n") ||
+			!strings.Contains(errOut.String(), "--line N") {
+			t.Errorf("%s: exit %d, stderr %q", name, code, errOut.String())
+		}
+	}
+}
+
 func TestOfferFails(t *testing.T) {
 	given, real := offerFile(t)
 	missing := filepath.Join(filepath.Dir(given), "nope.md")
-	const usage = "inout offer: give one file: inout offer <file> [--line N]\n"
 	for name, tc := range map[string]struct {
 		args             []string
 		env              map[string]string
 		err              error
 		wantOut, wantErr string
 	}{
-		"no file":       {nil, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", usage},
-		"two files":     {[]string{given, given}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", usage},
-		"bad line":      {[]string{given, "--line", "x"}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", usage},
-		"line no value": {[]string{given, "--line"}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", usage},
-		"missing":       {[]string{missing}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", "inout offer: no file at " + missing + "\n"},
-		"a folder":      {[]string{filepath.Dir(given)}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", "inout offer: no file at " + filepath.Dir(given) + "\n"},
+		"missing":  {[]string{missing}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", "inout offer: no file at " + missing + "\n"},
+		"a folder": {[]string{filepath.Dir(given)}, map[string]string{"INOUT_TAB_ID": "3"}, nil, "", "inout offer: no file at " + filepath.Dir(given) + "\n"},
 		"no tab": {[]string{given}, map[string]string{}, nil, real + "\n",
 			"inout offer: not running in an InOut tab, so it couldn't be offered: give the user the path above\n"},
 		"floatterm tab": {[]string{given}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, real + "\n",

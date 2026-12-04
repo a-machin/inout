@@ -16,8 +16,33 @@ import (
 // server: starting a tab's program can take a moment.
 var commandWait = 10 * time.Second
 
-// tabUsage is how inout tab is used.
-const tabUsage = "usage: inout tab new [--under] [--claude <prompt>] [--label <name>] [--cwd <dir>] [--group <name>]"
+// tabNewFlags are the flags of inout tab new. Tab reads them from here, and
+// tabNewUsage prints them, so what is parsed and what is documented are one
+// list.
+var tabNewFlags = []flagDoc{
+	{"--under", "", "Open the tab under this one instead of after it"},
+	{"--claude", "<prompt>", "Start Claude in the tab with this first prompt (a shell without it)"},
+	{"--label", "<name>", "Name the tab"},
+	{"--cwd", "<dir>", "Start in this folder (this tab's folder without it)"},
+	{"--group", "<name>", "Put the tab in the group with this name, making it if needed"},
+}
+
+var tabNewUsage = usage{
+	what:  "Opens a tab beside this one without moving the user's focus, and prints its new id. It needs an InOut tab to run in, and never starts a server.",
+	forms: []string{"inout tab new " + synopsis(tabNewFlags)},
+	flags: tabNewFlags,
+	examples: []string{
+		`inout tab new --under --claude "Review the plan in docs/plan.md" --label "Plan review"`,
+		`inout tab new --cwd ~/project --label "Logs"`,
+		`inout tab new --group deploy`,
+	},
+}
+
+var tabUsage = usage{
+	what:     "Opens a tab. new is the only subcommand; run inout tab new --help for its flags.",
+	forms:    []string{"inout tab new " + synopsis(tabNewFlags)},
+	examples: tabNewUsage.examples,
+}
 
 // newTabArgs is what the new-tab op is sent.
 type newTabArgs struct {
@@ -39,19 +64,26 @@ type newTabArgs struct {
 // tab, or with no server answering, it says so on stderr and returns 1.
 func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	fail := failer("tab", stderr)
-	if len(args) == 0 || args[0] != "new" {
-		return fail(tabUsage)
+	switch {
+	case len(args) == 0:
+		return refuse(stderr, "tab", "", tabUsage)
+	case isHelp(args[0]):
+		return showHelp(stdout, tabUsage)
+	case args[0] != "new":
+		return refuse(stderr, "tab", "don't know "+args[0], tabUsage)
 	}
 	a := newTabArgs{Kind: "shell"}
 	rest := args[1:]
 	for i := 0; i < len(rest); i++ {
 		flag := rest[i]
-		if flag == "--under" {
-			a.Under = true
-			continue
+		if isHelp(flag) {
+			return showHelp(stdout, tabNewUsage)
 		}
 		var into *string
 		switch flag {
+		case "--under":
+			a.Under = true
+			continue
 		case "--claude":
 			a.Kind, into = "claude", &a.Prompt
 		case "--label":
@@ -61,12 +93,12 @@ func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 		case "--group":
 			into = &a.Group
 		default:
-			return fail("don't know " + flag)
+			return refuse(stderr, "tab new", "don't know "+flag, tabNewUsage)
 		}
 		// The value is taken whole, whatever it starts with: a prompt may
 		// well start with a dash.
 		if i+1 >= len(rest) {
-			return fail(tabUsage)
+			return refuse(stderr, "tab new", flag+" needs a value", tabNewUsage)
 		}
 		i++
 		*into = rest[i]

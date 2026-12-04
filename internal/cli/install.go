@@ -19,13 +19,16 @@ import (
 // the same as the floatterm's.
 var claudeHookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PostToolUse", "Stop", "SessionEnd"}
 
-const installUsage = `usage: inout install-claude [--uninstall]
+var installFlags = []flagDoc{
+	{"--uninstall", "", "Take the hook and the MCP server out again"},
+}
 
-Adds inout hook to Claude Code's user settings for each event the
-floatterm's hook is on, and registers inout mcp as the inout MCP server.
---uninstall takes both out again. The settings file is
-~/.claude/settings.json unless CLAUDE_SETTINGS_FILE is set.
-`
+var installUsage = usage{
+	what:     "Adds inout hook to Claude Code's user settings for each event the floatterm's hook is on, and registers inout mcp as the inout MCP server. The settings file is ~/.claude/settings.json unless CLAUDE_SETTINGS_FILE is set. Run it again after moving inout.",
+	forms:    []string{"inout install-claude " + synopsis(installFlags)},
+	flags:    installFlags,
+	examples: []string{"inout install-claude", "inout install-claude --uninstall"},
+}
 
 // InstallClaude is `inout install-claude [--uninstall]`: it puts inout hook
 // into Claude Code's user settings beside the floatterm's hook, and
@@ -38,11 +41,9 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		case "--uninstall":
 			uninstall = true
 		case "-h", "--help":
-			fmt.Fprint(stdout, installUsage)
-			return 0
+			return showHelp(stdout, installUsage)
 		default:
-			fmt.Fprint(stderr, installUsage)
-			return 2
+			return refuse(stderr, "install-claude", "don't know "+a, installUsage)
 		}
 	}
 	fail := func(err error) int {

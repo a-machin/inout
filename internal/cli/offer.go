@@ -11,6 +11,20 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 )
 
+var offerFlagDocs = []flagDoc{
+	{"--line", "N", "Open the file at this line when the user picks View or Edit"},
+}
+
+var offerUsage = usage{
+	what:  "Shows the user a file in a pop-up over this tab (View, Edit, Copy full path, Don't open) rather than opening it behind their back, and prints what they picked: viewed, edited, copied, not opened, or still waiting after 10 s (INOUT_OFFER_WAIT sets the seconds). It never starts a server.",
+	forms: []string{"inout offer <file> " + synopsis(offerFlagDocs)},
+	flags: offerFlagDocs,
+	examples: []string{
+		"inout offer docs/plan.md",
+		"inout offer internal/cli/tab.go --line 40",
+	},
+}
+
 // offerWait is how long inout offer waits for A's pick unless
 // INOUT_OFFER_WAIT says otherwise (in seconds).
 const offerWait = 10 * time.Second
@@ -37,9 +51,12 @@ func Offer(args []string, stdout, stderr io.Writer, env func(string) string) int
 		fmt.Fprintln(stderr, "inout offer: "+why)
 		return 1
 	}
+	if hasHelp(args) {
+		return showHelp(stdout, offerUsage)
+	}
 	file, line, ok := offerFlags(args)
 	if !ok {
-		return fail("give one file: inout offer <file> [--line N]")
+		return refuse(stderr, "offer", "give one file: inout offer <file> [--line N]", offerUsage)
 	}
 	path, ok := paths.RegularFile(file)
 	if !ok {
