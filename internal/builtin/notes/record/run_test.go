@@ -1,0 +1,311 @@
+package record
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fake is a job whose claude is testdata/fakeclaude.sh, with its note in a temp
+// folder. reply is what the fake prints. The fake's records land in the returned
+// folder.
+func fake(t *testing.T, kind Kind, reply string) (Job, string) {
+	t.Helper()
+	script, err := filepath.Abs("testdata/fakeclaude.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript, err := filepath.Abs("testdata/latest.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := t.TempDir()
+	notes := t.TempDir()
+	t.Setenv("FAKE_DIR", logs)
+	t.Setenv("FAKE_REPLY", reply)
+	t.Setenv("FAKE_EXIT", "")
+	t.Setenv("FAKE_SLEEP", "")
+	t.Setenv("FAKE_STDERR", "")
+	return Job{
+		Kind:       kind,
+		Tab:        "7",
+		NotePath:   filepath.Join(notes, "20261205-abcd.md"),
+		Transcript: transcript,
+		Cwd:        notes,
+		Model:      "sonnet",
+		Claude:     script,
+	}, logs
+}
+
+func reply(t *testing.T, fields map[string]any) string {
+	t.Helper()
+	data, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func readLog(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestRunArgvAndStdin(t *testing.T) {
+	for _, kind := range []Kind{KindDossier, KindAsk} {
+		j, logs := fake(t, kind, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": "T"}}))
+		os.WriteFile(strings.TrimSuffix(j.NotePath, ".md")+".claude.md", []byte("Old title\npassword=hunter2\n\n"), 0o644)
+		t.Setenv("INOUT_TAB_ID", "3")
+		t.Setenv("INOUT_SOCKET", "/tmp/inout.sock")
+		t.Setenv("FLOATTERM_TAB_ID", "9")
+
+		if _, err := Run(context.Background(), j); err != nil {
+			t.Fatalf("kind %d: %v", kind, err)
+		}
+
+		prompt, instructions, schema, head := "Update the dossier from the turn below.", DossierInstructions, string(DossierSchema), "Current dossier:\n"
+		if kind == KindAsk {
+			prompt, instructions, schema, head = "Update the answer card from the turn below.", AskInstructions, string(AskSchema), "Current card:\n"
+		}
+		argv := strings.Split(strings.TrimSuffix(readLog(t, logs, "argv"), "\x00"), "\x00")
+		want := []string{"-p", prompt, "--model", "sonnet", "--system-prompt", instructions, "--tools", "", "--safe-mode", "--no-session-persistence", "--output-format", "json", "--json-schema", schema}
+		if !reflect.DeepEqual(argv, want) {
+			t.Errorf("kind %d argv:\n%q\nwant:\n%q", kind, argv, want)
+		}
+
+		stdin := readLog(t, logs, "stdin")
+		wantIn := head + "Old title\npassword=[redacted]\n\nLatest turn:\nUser: Second question\nClaude: Looking\nClaude: Second answer"
+		if stdin != wantIn {
+			t.Errorf("kind %d stdin:\n%s\nwant:\n%s", kind, stdin, wantIn)
+		}
+
+		cwd, _ := filepath.EvalSymlinks(j.Cwd)
+		wantEnv := "INOUT_TAB_ID=[]\nINOUT_SOCKET=[]\nFLOATTERM_TAB_ID=[]\nPWD=[" + cwd + "]\n"
+		if env := readLog(t, logs, "env"); env != wantEnv {
+			t.Errorf("kind %d env:\n%s\nwant:\n%s", kind, env, wantEnv)
+		}
+	}
+}
+
+func TestRunEmptyRecordAndModel(t *testing.T) {
+	j, logs := fake(t, KindDossier, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": "T"}}))
+	j.Model = "opus"
+	if _, err := Run(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if stdin := readLog(t, logs, "stdin"); !strings.HasPrefix(stdin, "Current dossier:\n(empty)\n\nLatest turn:\n") {
+		t.Errorf("stdin %q", stdin)
+	}
+	if argv := readLog(t, logs, "argv"); !strings.Contains(argv, "--model\x00haiku\x00") {
+		t.Errorf("an unknown model isn't haiku: %q", argv)
+	}
+}
+
+func TestRunNoTurn(t *testing.T) {
+	j, logs := fake(t, KindDossier, "{}")
+	j.Transcript, _ = filepath.Abs("testdata/noprompt.jsonl")
+	if _, err := Run(context.Background(), j); err != ErrNoTurn {
+		t.Errorf("err %v, want ErrNoTurn", err)
+	}
+	if _, err := os.Stat(filepath.Join(logs, "argv")); err == nil {
+		t.Error("claude ran with no turn")
+	}
+}
+
+func TestRunStructuredOutput(t *testing.T) {
+	j, _ := fake(t, KindDossier, reply(t, map[string]any{
+		"result":            "ignored",
+		"structured_output": map[string]any{"summary": "Sign-in.\nTests next.", "hashtags": []string{"auth"}, "tasks": []map[string]any{{"name": "Build", "state": "in_progress"}}, "mark": "review"},
+	}))
+	v, err := Run(context.Background(), j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, ok := v.(*Dossier)
+	if !ok {
+		t.Fatalf("got %T", v)
+	}
+	if d.Title != "Sign-in." || d.Now != "Build" || d.Hashtags[0] != "#auth" || d.Mark != "review" || d.Details == nil {
+		t.Errorf("not normalised: %#v", d)
+	}
+
+	j, _ = fake(t, KindAsk, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"question": "where\nis it?", "answer": "Here: docs", "follow_ups": []string{"a", "b", "c"}}}))
+	v, err = Run(context.Background(), j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := v.(*AskCard)
+	if !ok {
+		t.Fatalf("got %T", v)
+	}
+	if c.Question != "where is it?" || len(c.FollowUps) != 2 {
+		t.Errorf("not normalised: %#v", c)
+	}
+}
+
+func TestRunFallsBackToResult(t *testing.T) {
+	for _, result := range []string{
+		"```json\n{\"title\":\"From result\"}\n```",
+		"  {\"title\":\"From result\"}\n",
+	} {
+		j, _ := fake(t, KindDossier, reply(t, map[string]any{"result": result}))
+		v, err := Run(context.Background(), j)
+		if err != nil {
+			t.Fatalf("%q: %v", result, err)
+		}
+		if d := v.(*Dossier); d.Title != "From result" {
+			t.Errorf("%q: title %q", result, d.Title)
+		}
+	}
+}
+
+func TestRunErrors(t *testing.T) {
+	cases := []struct {
+		name, reply, exit, stderr string
+		want                      string
+	}{
+		{"exit 1", reply(t, map[string]any{"result": "{}"}), "1", "boom", "boom"},
+		{"is_error", reply(t, map[string]any{"is_error": true, "result": "Credit balance is too low"}), "", "", "Credit balance is too low"},
+		{"junk", "not json at all", "", "", "not json at all"},
+		{"result not a string", reply(t, map[string]any{"result": 7, "structured_output": map[string]any{"title": "T"}}), "", "", ""},
+		{"no record in result", reply(t, map[string]any{"result": "I updated it."}), "", "", ""},
+		{"wrong shape", reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": 7}}), "", "", ""},
+	}
+	for _, c := range cases {
+		j, _ := fake(t, KindDossier, c.reply)
+		t.Setenv("FAKE_EXIT", c.exit)
+		t.Setenv("FAKE_STDERR", c.stderr)
+		v, err := Run(context.Background(), j)
+		if err == nil {
+			t.Errorf("%s: no error, got %#v", c.name, v)
+			continue
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %q doesn't say %q", c.name, err, c.want)
+		}
+		if msg := strings.ToLower(err.Error()); strings.Contains(msg, "plugin") || strings.Contains(msg, "builtin") {
+			t.Errorf("%s: error %q names a plugin", c.name, err)
+		}
+	}
+}
+
+func TestRunMissingClaude(t *testing.T) {
+	j, _ := fake(t, KindDossier, "{}")
+	j.Claude = filepath.Join(t.TempDir(), "no-such-claude")
+	if _, err := Run(context.Background(), j); err == nil {
+		t.Error("no error for a missing claude")
+	}
+}
+
+// noFiles fails the test if anything but the files in keep is in dir.
+func noFiles(t *testing.T, dir string, keep ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !contains(keep, e.Name()) {
+			t.Errorf("%s was written", e.Name())
+		}
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRunTimeout(t *testing.T) {
+	j, _ := fake(t, KindDossier, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": "T"}}))
+	t.Setenv("FAKE_SLEEP", "10")
+	old := Timeout
+	Timeout = 200 * time.Millisecond
+	t.Cleanup(func() { Timeout = old })
+
+	start := time.Now()
+	_, err := Run(context.Background(), j)
+	if err == nil {
+		t.Fatal("no error for a run past the time limit")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("took %v to stop", took)
+	}
+	noFiles(t, filepath.Dir(j.NotePath))
+}
+
+func TestRunCancelled(t *testing.T) {
+	j, _ := fake(t, KindDossier, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": "T"}}))
+	t.Setenv("FAKE_SLEEP", "10")
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+
+	start := time.Now()
+	_, err := Run(ctx, j)
+	if err == nil {
+		t.Fatal("no error for a cancelled run")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("took %v to stop", took)
+	}
+	noFiles(t, filepath.Dir(j.NotePath))
+}
+
+func TestWriteAtomic(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "20261205-abcd.md")
+	os.WriteFile(note, []byte("# Mine\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "20261205-abcd.claude.json"), []byte(`{"title":"old"}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "20261205-abcd.claude.md"), []byte("old\n"), 0o644)
+
+	d := &Dossier{Title: "New", Summary: "S", Tasks: []Task{{Name: "Build", State: "done"}}}
+	d.Normalise()
+	if err := Write(note, d); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "20261205-abcd.claude.json"))
+	want, _ := json.Marshal(d)
+	if string(data) != string(want)+"\n" {
+		t.Errorf(".claude.json %q, want %q", data, string(want)+"\n")
+	}
+	text, _ := os.ReadFile(filepath.Join(dir, "20261205-abcd.claude.md"))
+	if string(text) != d.Text()+"\n" {
+		t.Errorf(".claude.md %q, want %q", text, d.Text()+"\n")
+	}
+	if mine, _ := os.ReadFile(note); string(mine) != "# Mine\n" {
+		t.Errorf("the note changed: %q", mine)
+	}
+	noFiles(t, dir, "20261205-abcd.md", "20261205-abcd.claude.json", "20261205-abcd.claude.md")
+
+	c := &AskCard{Title: "Spec", Answer: "Here: docs"}
+	if err := Write(note, c); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := os.ReadFile(filepath.Join(dir, "20261205-abcd.claude.md")); string(text) != c.Text()+"\n" {
+		t.Errorf("card .claude.md %q", text)
+	}
+}
+
+func TestWriteFailureLeavesNoTemp(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "20261205-abcd.md")
+	// A folder where the record goes: the rename fails.
+	os.MkdirAll(filepath.Join(dir, "20261205-abcd.claude.json", "inside"), 0o755)
+	if err := Write(note, &Dossier{Title: "New"}); err == nil {
+		t.Fatal("no error")
+	}
+	noFiles(t, dir, "20261205-abcd.claude.json")
+}

@@ -1,0 +1,115 @@
+package record
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// Scheduler runs record updates after Claude's turns, as the floatterm did: a
+// turn's update starts after settle (Stop can come before the last reply is in
+// the transcript), one per tab at a time, and turns that end during a run give
+// exactly one more run afterwards, on the latest of them.
+type Scheduler struct {
+	// MayWrite says whether a run may still write its record: its tab is still
+	// open and still has the job's note. Checked before a run starts and before
+	// Update writes. Nil means always.
+	MayWrite func(Job) bool
+
+	settle time.Duration
+	run    func(Job) error
+
+	mu   sync.Mutex
+	tabs map[string]*tabRuns
+}
+
+// tabRuns is where one tab's updates are: settling (timer), running, and
+// whether another turn ended meanwhile (again). job is the latest turn's.
+type tabRuns struct {
+	job     Job
+	timer   *time.Timer
+	running bool
+	again   bool
+}
+
+// NewScheduler is a Scheduler calling run for each update, usually through
+// Update. run's error is the caller's to log.
+func NewScheduler(settle time.Duration, run func(Job) error) *Scheduler {
+	return &Scheduler{settle: settle, run: run, tabs: map[string]*tabRuns{}}
+}
+
+// Stop is a turn of the job's tab ending. It never waits on a run.
+func (s *Scheduler) Stop(j Job) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tabs[j.Tab]
+	if t == nil {
+		t = &tabRuns{}
+		s.tabs[j.Tab] = t
+	}
+	t.job = j
+	switch {
+	case t.running:
+		t.again = true
+	case t.timer == nil:
+		t.timer = time.AfterFunc(s.settle, func() { s.runs(j.Tab, t) })
+	}
+	// Settling already: the run will take this job.
+}
+
+// Forget drops the tab's updates: one still settling never starts, and a run
+// going now isn't followed by another. For a tab that closed.
+func (s *Scheduler) Forget(tab string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t := s.tabs[tab]; t != nil {
+		if t.timer != nil {
+			t.timer.Stop()
+		}
+		delete(s.tabs, tab)
+	}
+}
+
+// runs is the tab's updates once it has settled: the latest job, then one more
+// while another turn ended during the last.
+func (s *Scheduler) runs(tab string, t *tabRuns) {
+	s.mu.Lock()
+	if s.tabs[tab] != t {
+		s.mu.Unlock()
+		return
+	}
+	t.timer, t.running = nil, true
+	for {
+		j := t.job
+		s.mu.Unlock()
+		if s.mayWrite(j) {
+			s.run(j)
+		}
+		s.mu.Lock()
+		if s.tabs[tab] != t || !t.again {
+			t.running = false
+			s.mu.Unlock()
+			return
+		}
+		t.again = false
+	}
+}
+
+func (s *Scheduler) mayWrite(j Job) bool { return s.MayWrite == nil || s.MayWrite(j) }
+
+// Update is one update of the job's record: Run, then Write if MayWrite still
+// allows it. wrote says whether the record was written; v is the record either
+// way when err is nil.
+func (s *Scheduler) Update(ctx context.Context, j Job) (v any, wrote bool, err error) {
+	v, err = Run(ctx, j)
+	if err != nil {
+		return nil, false, err
+	}
+	if !s.mayWrite(j) {
+		return v, false, nil
+	}
+	if err := Write(j.NotePath, v); err != nil {
+		return v, false, err
+	}
+	return v, true, nil
+}
