@@ -544,3 +544,37 @@ func TestReopenedSessionKeepsItsPosts(t *testing.T) {
 		t.Fatalf("the reopened session was given %+v, want only %s", posts, while.ID)
 	}
 }
+
+// A wake whose session started between the claim and the typing (a
+// send_to_tab from the main agent, say) types nothing: the claim is let
+// go and the post waits for the hook.
+func TestWakeTypesNothingIntoASessionThatStarted(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	gate := make(chan struct{})
+	if !srv.input(id, "a test's hold", func(*tabInput) { <-gate }) {
+		t.Fatal("the tab isn't taking input")
+	}
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "One thing", Affects: []string{"1B1"}})
+	if err != nil {
+		close(gate)
+		t.Fatal(err)
+	}
+	ts.update(id, func(r *store.TabRecord) bool {
+		s := *r.Claude
+		s.State = claude.Working
+		r.Claude = &s
+		return true
+	})
+	close(gate)
+	inputSettled(t, srv, id)
+	if got := typed(out); got != "" {
+		t.Fatalf("a session that had started was typed into: %q", got)
+	}
+	if got := notes(t); len(got) != 0 {
+		t.Fatalf("InOut's notes %q, want none", got)
+	}
+	if got := srv.unseenPosts(id); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("the post waiting for the hook: %+v, want %s", got, p.ID)
+	}
+}
