@@ -3,8 +3,10 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -156,5 +158,161 @@ func TestPalettePinsCopiedText(t *testing.T) {
 	h.wantPin("a", "bcdef\ngh")
 	if h.m.lastCopy != nil {
 		t.Fatal("the mouse copy can still be pinned after pinning it")
+	}
+}
+
+// pinTabs is threeTabs with pins on tab a, oldest first, as the server lists them.
+func pinTabs(pins ...protocol.PinInfo) []protocol.TabInfo {
+	tabs := threeTabs[:3:3]
+	tabs = append([]protocol.TabInfo(nil), tabs...)
+	tabs[0].Pins = pins
+	return tabs
+}
+
+// pinsHarness is a window on tab a, whose pins are p1 (one line, 9:00) and
+// p2 (three lines, 10:30), with the list dropped.
+func pinsHarness(t *testing.T) *harness {
+	t.Helper()
+	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h.m.now = func() time.Time { return time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local) }
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: pinTabs(
+		protocol.PinInfo{ID: "p1", First: "older pin", Lines: 1, At: time.Date(2026, 12, 4, 9, 0, 0, 0, time.Local).UnixMilli()},
+		protocol.PinInfo{ID: "p2", First: "newer pin", Lines: 3, At: time.Date(2026, 12, 4, 10, 30, 0, 0, time.Local).UnixMilli()},
+	)})
+	h.press("ctrl+b", "P")
+	if h.m.mode != modePins {
+		t.Fatalf("prefix P left the window in mode %v", h.m.mode)
+	}
+	return h
+}
+
+// pinRows is the pins box's rows as drawn, trailing space cut.
+func pinRows(t *testing.T, h *harness) []string {
+	t.Helper()
+	box, x, y := h.m.pinsBox()
+	if box == "" {
+		t.Fatalf("no pins list in\n%s", h.plain())
+	}
+	lines := strings.Split(h.plain(), "\n")
+	w := ansi.StringWidth(strings.Split(ansi.Strip(box), "\n")[0])
+	var rows []string
+	for i := range strings.Split(box, "\n") {
+		rows = append(rows, strings.TrimRight(ansi.Cut(lines[y+i], x, x+w), " "))
+	}
+	return rows
+}
+
+func TestPinsListDrops(t *testing.T) {
+	h := pinsHarness(t)
+	rows := pinRows(t, h)
+	if !strings.Contains(rows[0], " Pins") {
+		t.Fatalf("header %q", rows[0])
+	}
+	_, x, y := h.m.pinsBox()
+	tabW, _ := h.m.tabArea()
+	ox, oy := h.m.tabOrigin()
+	if y != oy || x < ox || x > ox+tabW/2 {
+		t.Fatalf("the list is at %d,%d; want the top centre of the tab area", x, y)
+	}
+	for i, want := range []string{"10:30  newer pin  +2 lines", "09:00  older pin"} {
+		if !strings.Contains(rows[1+i], want) {
+			t.Fatalf("row %d is %q, want %q in it", i, rows[1+i], want)
+		}
+	}
+	if strings.Contains(rows[2], "+") {
+		t.Fatalf("a one-line pin says it has more: %q", rows[2])
+	}
+	h.press("ctrl+b", "P")
+	if h.m.mode != modeTab {
+		t.Fatal("prefix P again didn't close the list")
+	}
+	h.press("ctrl+b", "P")
+	h.press("esc")
+	if h.m.mode != modeTab {
+		t.Fatal("esc didn't close the list")
+	}
+}
+
+func TestPinsListCopiedRow(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.fill(screenRows("abcdef", "ghijkl"), protocol.Cursor{})
+	h.mouseCopy()
+	h.srv.take()
+	h.press("ctrl+b", "P")
+	rows := pinRows(t, h)
+	if !strings.Contains(rows[1], "Pin what you just copied (2 lines)") {
+		t.Fatalf("first row %q", rows[1])
+	}
+	h.press("enter")
+	h.wantPin("a", "bcdef\nghi")
+}
+
+func TestPinsEnterOpens(t *testing.T) {
+	h := pinsHarness(t)
+	h.srv.take()
+	h.press("j", "enter")
+	n := h.srv.last(t, protocol.TypeNew)
+	if n.FloatOf != "a" || n.Pin != "p1" {
+		t.Fatalf("enter sent %+v, want new with floatOf a and pin p1", n)
+	}
+	if h.m.mode != modeTab || !h.m.floatShown {
+		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, h.m.floatShown)
+	}
+	float := floatOf("fa", "a", 3)
+	float.Pin, float.Kind, float.Name = "p1", "command", "📌 older pin"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(pinTabs(h.m.tabs[0].Pins...), float)})
+	if got := h.m.shownFloat(); got != "fa" {
+		t.Fatalf("the space shows %q, want the pin's float", got)
+	}
+	if !strings.Contains(h.plain(), "📌") {
+		t.Fatalf("the space row has no pin:\n%s", h.plain())
+	}
+	// Opening it again shows it, asking for nothing.
+	h.press(`ctrl+\`)
+	h.press("ctrl+b", "P", "j")
+	h.srv.take()
+	h.press("enter")
+	h.srv.none(t, protocol.TypeNew)
+	if got := h.m.shownFloat(); !h.m.floatShown || got != "fa" {
+		t.Fatalf("opening it again shows %q", got)
+	}
+}
+
+func TestPinsDelete(t *testing.T) {
+	h := pinsHarness(t)
+	h.srv.take()
+	h.press("d")
+	u := h.srv.last(t, protocol.TypeUnpin)
+	if u.Tab != "a" || u.Pin != "p2" {
+		t.Fatalf("d sent %+v, want unpin of p2 on a", u)
+	}
+	if rows := pinRows(t, h); strings.Contains(strings.Join(rows, "\n"), "newer pin") || !strings.Contains(rows[1], "older pin") {
+		t.Fatalf("after d:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestPinsEmpty(t *testing.T) {
+	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h.press("ctrl+b", "P")
+	rows := pinRows(t, h)
+	said := strings.Join(strings.Fields(strings.NewReplacer("│", "", "╭", "", "╰", "").Replace(strings.Join(rows[1:len(rows)-1], " "))), " ")
+	if said != "No pins yet. Select text in copy mode (ctrl+x) and press p." {
+		t.Fatalf("empty list:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestPinsClick(t *testing.T) {
+	h := pinsHarness(t)
+	_, x, y := h.m.pinsBox()
+	h.srv.take()
+	h.clicked(x+3, y+2) // the second row: p1
+	if n := h.srv.last(t, protocol.TypeNew); n.Pin != "p1" {
+		t.Fatalf("the click sent %+v", n)
+	}
+	h.press(`ctrl+\`)
+	h.press("ctrl+b", "P")
+	h.clicked(0, 0)
+	if h.m.mode != modeTab {
+		t.Fatal("a click outside didn't close the list")
 	}
 }

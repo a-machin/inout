@@ -75,6 +75,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modePins {
+		// As the notification list: over the tab and any toast.
+		if box, x, y := m.pinsBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
 		// updating underneath); the strip below stays as it is.
@@ -125,7 +131,7 @@ func (m *Model) cursor() *tea.Cursor {
 		}
 		return nil
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if m.panelKeys() {

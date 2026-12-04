@@ -46,6 +46,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `r` | Rename tab |
 | `L` | Reload tab (asks first) |
 | `[` | Copy mode |
+| `P` | Pins: the list of this tab's pinned text |
 | `b` | Tab bar |
 | `:` or `/` | Command palette |
 | `\` | Floating terminal |
@@ -75,6 +76,12 @@ The palette lists open tabs and every action with its key beside it. In the tab 
 Each tab has its own floating space, shown in a box over the tab with `ctrl+\`, and the tab under it keeps updating. A space has its own row of tabs along the top of the box (`⌗ 1 zsh`, `⌗ 2 go`), each a shell in the tab's folder. It opens on the one you last had showing, or starts a shell when the space is empty.
 
 While it shows, next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move between the space's own tabs and go round at the ends, new tab (`ctrl+t`) starts another shell in the space, and the prefix then `x` closes the one showing (asking first when something runs in it). Closing the last one hides the space. Clicking a tab in the space's row shows it. Changing the main tab any other way (a click in the bar, the palette, a toast) hides the space; to get to another tab's space, hide this one, change tab and open it there. Space tabs keep running when hidden, survive a restart and close with their tab. Which one showed last isn't kept across a restart.
+
+### Pins
+
+To keep some text from a tab where you can find it again, select it in copy mode and press `p` (or `pp` for the line, `piw` for a word, `pip` for a paragraph), the way `y` copies it. A mouse drag still copies, and the strip then says "Copied 3 lines · ^b P to pin": the pins list starts with a row to pin it, and the palette has "Pin copied text", until something else is copied. Pinning from a space tab pins to the tab the space belongs to. A pin is at most 1 MB.
+
+The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top centre, like the notification list: newest first, each with its time, its first line and how many more lines it has. `j`/`k` or the arrows move, `enter` or a click opens it, `d` deletes it (no question), and `esc` or the prefix then `P` again closes. A pin opens as a space tab named 📌 and its first words, running the `view` program on the pin's text, so you can read it whole and copy from it; opening it again goes to that space tab. Pins are kept with the tab across restarts and go when the tab closes.
 
 ## Copy mode and scrolling back
 
@@ -186,7 +193,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 `topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
 
 State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help is docked), `server.log`, `app.log` and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
 

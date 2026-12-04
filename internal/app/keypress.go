@@ -55,6 +55,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeCommand:
 		m.commandKey(k)
 		return nil
+	case modePins:
+		return m.pinsKey(k)
 	case modePluginPopup:
 		return m.pluginPopupKey(k)
 	case modeConfirm:
@@ -284,6 +286,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.goToNeedsYou()
 	case keys.Notifications:
 		m.openNotifications()
+	case keys.Pins:
+		m.openPins()
 	case keys.PinCopied:
 		m.pinCopied()
 	}
