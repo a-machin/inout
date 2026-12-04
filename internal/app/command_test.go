@@ -66,6 +66,20 @@ func TestCKeyWithNothingRunning(t *testing.T) {
 	}
 }
 
+// A tab running something whose command line can't be read says so,
+// rather than that nothing runs.
+func TestCKeyWithUnreadableCommand(t *testing.T) {
+	h := start(t, testSettings(t), 120, 32, commandTabs("", true))
+	h.press("ctrl+shift+b", "home", "c")
+	if p := h.plain(); !strings.Contains(p, "Running a command InOut can't read") || strings.Contains(p, "Nothing is running") {
+		t.Fatalf("the box doesn't say the command can't be read:\n%s", p)
+	}
+	h.press("y")
+	if len(h.copied) != 0 {
+		t.Fatalf("y copied %q; want nothing copied", h.copied)
+	}
+}
+
 func TestCommandBoxClickOutsideCloses(t *testing.T) {
 	h := start(t, testSettings(t), 120, 32, commandTabs("sleep 30", true))
 	h.press("ctrl+shift+b", "home", "c")

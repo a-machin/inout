@@ -13,6 +13,10 @@ import (
 // nothingRunning is what the command box says when nothing runs in the tab.
 const nothingRunning = "Nothing is running in this tab"
 
+// unreadableCommand is what the command box and tab popup say when the tab
+// runs something whose command line InOut couldn't read.
+const unreadableCommand = "Running a command InOut can't read"
+
 // showCommand opens the command box for tab at.
 func (m *Model) showCommand(at int) {
 	if at < 0 || at >= len(m.tabs) {
@@ -69,7 +73,11 @@ func (m *Model) commandBox() string {
 	command := m.shownCommand()
 	var rows []string
 	if command == "" {
-		rows = bodyRows(nothingRunning, muted, wrap, tabH-4)
+		say := nothingRunning
+		if i := m.tabIndex(m.commandTab); i >= 0 && m.tabs[i].Running {
+			say = unreadableCommand
+		}
+		rows = bodyRows(say, muted, wrap, tabH-4)
 		rows = append(rows, keyStyle.Render("esc")+muted.Render(" close"))
 	} else {
 		rows = bodyRows(command, text, wrap, tabH-4)

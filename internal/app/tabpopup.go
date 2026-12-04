@@ -113,7 +113,7 @@ func (m *Model) popupLines(tab protocol.TabInfo, i int) []popupLine {
 	case tab.Kind == "shell" && command != "":
 		say("Running: " + command)
 	case tab.Kind == "shell" && tab.Running:
-		say("Running a command")
+		say(unreadableCommand)
 	case tab.Kind == "shell":
 		say("Idle at a prompt")
 	case tab.Kind != "claude" && command != "":

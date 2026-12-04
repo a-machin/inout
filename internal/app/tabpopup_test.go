@@ -53,6 +53,7 @@ func TestTabPopupLines(t *testing.T) {
 		{"action", with(func(t *protocol.TabInfo) { t.State, t.LastAction = "working", "Bash go test ./..." }), "Last thing it did: Bash go test ./..."},
 		{"busy shell", protocol.TabInfo{ID: "a", Name: "go", Kind: "shell", Running: true, Command: "go test ./..."}, "Running: go test ./..."},
 		{"idle shell", protocol.TabInfo{ID: "a", Name: "zsh", Kind: "shell", Command: "/bin/zsh -l"}, "Idle at a prompt"},
+		{"unreadable command", protocol.TabInfo{ID: "a", Name: "zsh", Kind: "shell", Running: true}, "Running a command InOut can't read"},
 		{"offer", with(func(t *protocol.TabInfo) { t.Offering, t.Found = true, 1 }), "Offering a file to open"},
 		{"found", with(func(t *protocol.TabInfo) { t.Found = 3 }), "3 found files you haven't opened (f)"},
 		{"project", with(func(t *protocol.TabInfo) { t.Project, t.Colour = "/home/me/one", "#7dcfff" }), "Project ~/one, shown in this colour"},
