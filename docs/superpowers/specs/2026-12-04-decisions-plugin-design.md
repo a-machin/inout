@@ -1,145 +1,149 @@
 # Decisions plugin design
 
-This document outlines how the decisions mod (`~/claude-decisions`, a Claude Code mod) becomes InOut's first real plugin, and the host changes it needs. It's written for a builder to plan from. The plugin system it builds on is `docs/superpowers/specs/2026-12-04-plugins-design.md`.
+This document outlines InOut's decisions plugin: Claude's questions and choices from every session in one place in InOut, a threshold for how much each project's agents bring to A, and a list of the calls Claude made itself. It's written for a builder to plan from. The plugin system it builds on is `docs/plugins.md`.
 
-A answered the main choices on 4 December (d20 to d24 in the decisions pane). d25 to d27 are Claude's calls, for A to confirm. How it looks is in the mockups (see "How it looks").
+It starts from the decisions mod (`~/claude-decisions`, a Claude Code mod), which only sees its own session. A first chose to port the whole mod and then redesign (d24), then changed that on 4 December to build the InOut-wide version first (d560, "Vision first"), carrying only what that needs from the mod. How it looks is in the mockups (see "How it looks").
 
 ## Why
 
-A uses InOut every day and switched to it on 4 December. The decisions pane is what A misses most from Claude Code's own UI, and the roadmap ("Projects and the harness") wants decisions to become InOut-wide: every session's decisions in one place, a row in the notification list for each new one, a threshold for how much an agent brings to A, and a list of Claude's own calls A can agree with or overrule. None of that fits inside a Claude Code mod, which only sees its own session.
-
-## Two phases
-
-A chose to port everything the mod does first, then do the redesign (d24).
-
-**Phase 1, the mod in InOut.** Everything the mod's README describes, in an InOut panel: the list (without the mod's session card at the top, A doesn't want it), a decision with its discussion, the thread, the assumptions batch, the send screen, the Session page with pull request checks, conditions, parking, unsending, every kind, quick-model, fork and main-session replies, and every Claude tool. Same keys, so A's habits carry over. Badges on tabs and the strip line replace the mod's band and status line.
-
-**Phase 2, the redesign.** Every session's decisions one key away, a notification row and a toast for each new decision, the top bar count, the threshold per project, Claude's calls since A last looked (agree or overrule), and `decisions_calls` for the harness.
-
-Phase 1's store and tools carry the fields phase 2 needs (stakes, project, who decided) from the start, so phase 2 adds screens and rules rather than changing records.
+A uses InOut every day and switched to it on 4 December. The decisions pane is what A misses most from Claude Code's own UI. With several Claudes running at once, a pane per session isn't enough: A wants to see everything waiting across InOut, be told when something new arrives, let each project's agents take the calls that don't matter, and check those calls afterwards. None of that fits in a Claude Code mod.
 
 ## Goals
 
-- Claude's questions and decisions go into a pane docked in InOut, answered by number, and get back to the Claude that asked.
-- A's existing decisions come with it, and the mod outside InOut keeps working on the same store.
-- Phase 2: the pane opens on the tab A is on with every session's decisions one key away; a notification row for each new decision; a threshold per project; the calls list; a Claude tool the harness can read.
+- Every session's decisions in one place, one key away from the tab A is on.
+- A notification row (and toast) for each new decision that waits for A, and a count in the top bar.
+- A threshold per project, using A's four steps (d38). Under it Claude takes its own recommendation, and the choice is still recorded.
+- Claude's calls since A last looked, where A agrees or overrules; an overrule goes back to that session as A's answer.
+- `decisions_calls`, a Claude tool the harness reads to summarise the calls.
+- Answers reach Claude through `inout hook` only (d20).
+- A's existing decisions come with it, and the mod keeps working outside InOut on the same store.
 
 ## Non-goals
 
-- Workstreams, the harness and the home page. The plugin is shaped so they fit.
-- Redirecting Claude's AskUserQuestion tool into the pane (d27). The rules tell Claude not to use it.
-- Typing into a tab. Nothing in this plugin types into the prompt.
+- The harness, projects as the harness design has them, workstreams and the home page (`docs/superpowers/specs/2026-12-04-projects-and-harness-design.md`). The plugin is shaped so they fit, and what the harness asked for (`.superpowers/coordination/projects-harness-to-decisions-plugin.md`) is covered.
+- Typing into a tab.
+- The mod's other pieces, on the later list below.
 
-Anti-goals: anything that disturbs a draft A has half-written, and any choice Claude makes without leaving a record.
+Anti-goals: anything that disturbs a draft A has half-written, any choice Claude makes without leaving a record, and anything leaving the machine without A (d38).
+
+## From the mod
+
+Carried: the store and its file format, the tools `decisions_add`, `decisions_list`, `decisions_answer`, `decisions_update` and `decisions_get` (`decisions_get` is how Claude reads an answer, d54), the pane's list (without the session card, d31) and its decision screen, including asking about a decision with the reply from the main session.
+
+**The later list**, each built only if A misses it: the Session page and `decisions_session`, pull request checks, fork and quick-model replies (and auto triage), parking, unsending, the assumptions batch, the thread screen, `decisions_search` and `decisions_related`, the problem writer. The mod still does all of these outside InOut.
 
 ## How answers get back to Claude
 
-Through `inout hook` only (d20). The plugin never types into a tab.
+Through `inout hook` only (d20). The plugin never types into a tab. This part is built (host tasks 1 to 4).
 
-A new host method, `claude/deliver`, lets a plugin leave text for one tab's Claude. The server keeps it in a queue per tab. `inout hook`, which Claude Code already runs in every InOut tab, asks the server for anything queued and prints it as Claude Code hook output:
+A host method, `claude/deliver`, lets a plugin leave text for one tab's Claude. The server keeps it in a queue per tab, and `inout hook` hands it over as Claude Code hook output:
 
-| What Claude is doing | When the answers reach it |
+| What Claude is doing | When it reaches Claude |
 | --- | --- |
-| Working (between tool calls) | The next PostToolUse hook adds them as `additionalContext`, so Claude reads them mid-turn |
-| Ending its turn | The Stop hook answers `{"decision": "block", "reason": <the answers>}`, so Claude carries on with them instead of stopping. It only blocks when something is queued, so it can't loop |
-| Idle at the prompt | When A next sends a message: the UserPromptSubmit hook adds them as `additionalContext` beside it |
+| Working (between tool calls) | The next PostToolUse hook adds it as `additionalContext` |
+| Ending its turn | The Stop hook answers `{"decision": "block", "reason": ...}`, so Claude carries on. It only blocks when something is queued, so it can't loop |
+| Idle at the prompt | With A's next message there: the UserPromptSubmit hook adds it as `additionalContext` |
+| Starting (a resumed or reopened session) | The SessionStart hook adds it |
 
-So pressing `s` on an idle Claude sends nothing yet. The answers show as "going with your next message" in the pane, on the tab's badge and in the strip, until A sends something in that tab, then they're marked sent. This is the cost A accepted for never touching the prompt.
+What's handed over is a prompt to read the records, not the answers (d54): "The person answered d3 and d4 in the decisions pane. Read each with decisions_get and act on them; don't ask again." The decision file stays the only copy. When the server hands the text to a hook it tells the plugin (`claude/delivered`), which marks the answers told; an answer is sent once that session reads it with `decisions_get`. Text queued for a session that has since changed (`/clear`) or a tab that closed comes back (`claude/undelivered`) and the answers go back to ready. Answers held for an idle Claude survive a restart: the plugin records `heldFor` on each and queues them again when it starts.
 
-The same applies to everything else the mod used to submit as a prompt: a question asked in a discussion with replies set to main session, and `r` on the Session page. A question to the main session on an idle Claude waits for A's next message, and the thread says so; quick-model and fork replies don't need the main session, so they answer straight away. Phase 2's overrules go the same way.
+On an idle Claude, pressing send delivers nothing until A next types there (the cost A accepted with d20). The pane says so when sending, and the strip reminds A (d33). A question asked about a decision goes the same way and waits for the same thing.
 
-Hook output has to be printed within `inout hook`'s one second, so the server answers the hook call with whatever is queued; it never waits on the plugin. What's handed over is a prompt to read the records, not the answers (d54): "The person answered d3 and d4 in the decisions pane. Read each with decisions_get and act on them; don't ask again." The decision file stays the only copy of the answer, and a lost hook loses nothing. When the server has handed the text to a hook, it tells the plugin (`claude/delivered`), which marks the answers told; an answer is sent once that session reads it with `decisions_get`. What's queued and not yet picked up is handed back to the plugin when the tab's Claude session changes (`/clear`, a new session), and those answers go back to ready.
+## The threshold
 
-Also considered: typing into the tab (the plugins spec's proposal), a mix of hook and typing, and Claude Code's cross-session inbox (`CLAUDE_CODE_MESSAGING_SOCKET`). Typing can land on a half-typed draft. The inbox labels messages as from another session, and Claude Code says those can't approve anything, so a "yes" to a go-ahead wouldn't count as A's.
+Each project has a step (d38). The same four apply everywhere, and a new project starts on step 2:
 
-## Pieces
-
-- **The plugin** is a Go program (d21) in its own repository (`git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`), installed like tally with `inout plugin install`. One binary, two modes: `serve` (the plugin process: the store, Claude's tools, badges, delivery, discussion replies) and `pane` (the panel, a Bubble Tea program in InOut's colours from the environment). The pane talks to `serve` over a Unix socket in the plugin's data folder.
-- **The store** is the mod's: one JSON file per decision under `~/.claude/decisions/<repository>/`, plus `session-<id>.json` records, read and written in the same format, with new fields added and none changed (d25).
-- **Host changes** in InOut, on this branch: `claude/deliver`, `claude/delivered` and the hook side; plugin paragraphs in `inout mcp`'s instructions and the SessionStart note (d27); a panel per window (below). Plugin hooks (d49): a manifest can declare Claude Code hooks (`[[claudeHooks]]` with `event`, optional `matcher`, `command` and `timeout` in seconds, at most 30). `inout install-claude` adds `inout plugin-hook` to Claude's settings for PreToolUse, Stop and SessionStart. It runs each installed, turned-on plugin's command for that event (and tool, for a matcher) with the event's JSON on stdin, within the plugin's limit, and prints their output merged; with no plugin wanting the event it exits at once. It only acts in an InOut tab. `inout hook` is unchanged and still never waits on a plugin.
-- **The mod** stands down inside InOut tabs when the plugin is installed (d22): with `INOUT_TAB_ID` set and the plugin's folder present, it registers no tools, hooks or pane. Outside InOut it works as now. A change in `~/claude-decisions`.
-
-## The plugin's own hooks (d49)
-
-`decisions hook` reads the store itself, so it never waits on `serve`:
-
-| Event | What it does |
+| Step | Claude takes itself |
 | --- | --- |
-| PreToolUse on `AskUserQuestion` | Stores each question as a decision, as the mod does (`integrate.ts:144-178`), and turns the dialog down with `permissionDecision: "deny"` and the reason "Added to the decisions pane as d5-d6. The person will answer there and the answers arrive with a hook; carry on with other work." |
-| Stop | When `stop_hook_active` is false and the last message asks questions in chat (the mod's detector, `integrate.ts:52`), blocks with the mod's nudge, once per message |
-| SessionStart | Adds the mod's "Decisions pane, as at the start of this conversation" list as `additionalContext` |
+| 1 Ask me everything | nothing |
+| 2 Ask about what changes the outcome | choices that are easy to undo |
+| 3 Ask only about what's hard to undo | everything except what's hard to undo |
+| 4 Auto | everything except what leaves the machine |
 
-## Claude's tools
+To apply it, `decisions_add` takes `impact`, one of:
 
-Under the `inout` MCP server, so Claude sees `mcp__inout__decisions_add` and so on. The mod's eight (`decisions_add`, `_update`, `_list`, `_answer`, `_session`, `_search`, `_get`, `_related`) with the same arguments and answers, plus:
+| `impact` | Meaning | Example |
+| --- | --- | --- |
+| `easy-to-undo` | Can be changed later without anyone noticing | Which test library to use |
+| `changes-outcome` | Changes what gets built or how it behaves | Whether expired sign-ins redirect or show a message |
+| `hard-to-undo` | Deleting things, spending, a migration on real data | Dropping a column |
+| `leaves-machine` | A push, a PR, a deploy, a message to people, a ticket update | Posting a summary to a partner's Slack channel |
 
-- `decisions_add` takes `stakes`: `small` (easy to undo, affects nobody else), `medium`, or `big` (hard to undo, customer-facing, security, money). Optional in phase 1, required in phase 2 when the threshold uses it.
-- Phase 2: `decisions_calls` (read-only): every decision taken as Claude's call since a time, across every repository and session, newest first, with the option taken, the reason, the stakes, the tab and session it came from, and whether A has agreed or overruled it. For the harness to summarise.
+This replaces the small/medium/big `stakes` in the earlier design. `impact` is required. A decision under the project's step is stored answered with its recommended option, section `claudes-call` and `decidedBy: "claude"`, and Claude gets back "Taken as your call under step 2: option 1, <label>. Carry on; A can overrule it." A task or a question is never taken (only A can do or answer them), nor a decision with no recommendation. Every choice is recorded either way.
 
-Each call arrives with the tab, Claude session id, project and folder (`mcp/call`'s params), so the tools know whose decision it is without Claude saying. Resumes are followed from `claude/sessionStart` with `source: resume`, as the mod does.
+Where the step is kept: the plugin keeps it per InOut project in its data folder, set from the pane (`t` in every-session view cycles the highlighted project's step). My call: when the harness exists it sets the same value through a host method rather than the plugin owning the setting; `decisions_list` tells Claude its project's step so it can say so.
 
-## Discussion replies
+## Every session's decisions
 
-The mod's four settings carry over, set in `plugins.decisions` in `settings.json`:
+The pane opens on the decisions of the tab its window is on (d36: each window's pane follows that window's tab), as the mod's list. `tab` switches to every session: open decisions from every repository's store, grouped by InOut project, then by tab, with sessions that no longer have a tab under "closed" (mockup "Every session"). `enter` opens a decision, `g` goes to its tab. Answering a closed session's decision reopens it in a new tab with `claude --resume` (d34), and the answer reaches it at SessionStart.
 
-- **quick model**: `claude -p --model haiku` with the decision and its thread.
-- **fork**: `claude -p --resume <session> --fork-session` with the question, which has the whole conversation and, unlike the mod's fork, can read files.
-- **main session**: queued through `claude/deliver` as "On decision 3 · <title>: <question>", and the reply is caught from the next Stop event's transcript.
-- **auto** (default): the quick model first, handing to the main session when it can't answer.
+The project of a decision comes from the tab it was added in (`mcp/call`'s `project`), stored on the decision. Decisions from before the plugin have none and show under their repository's name.
 
-## The threshold (phase 2)
+## Claude's calls
 
-Four levels, set per project from the pane (d23):
-
-| Level | Claude takes itself |
-| --- | --- |
-| Ask about everything | nothing |
-| Take small calls (default) | `small` |
-| Take small and medium | `small`, `medium` |
-| Auto | everything |
-
-`decisions_add` checks the decision's stakes against its project's level. Under it, the decision is stored as answered with the recommended option, section `claudes-call`, `decidedBy: "claude"`, and Claude gets back "Taken as your call: option 2. Carry on; A can overrule it." A go-ahead, task or question is never taken this way: Claude can't approve its own action or answer for A. A decision with no recommendation can't be taken either.
-
-Before workstreams exist the level is kept per InOut project (d26). Each decision records its project, so the setting can move to workstreams later.
-
-## How it looks
-
-Mockups: https://claude.ai/artifact/PSNPFyWuuivZ1G749pyd5q (the window with the pane, three pane layouts, a decision open, badge and strip options, held answers, and phase 2's every-session list and calls list). A chose the mod's list without its session card (d31; the Session page stays behind a key, d44), `◆ 3` on the tab (d32), and being told about held answers when sending plus a reminder on the strip (d33).
-
-**Each window's pane follows that window's tab (d36).** With two windows open, each pane shows the decisions for the tab that window is on, and changes as A moves between tabs. Today a panel is one hidden tab shared by every window, so it can only show one thing. The host change: a manifest option `perWindow = true` on a panel gives each window its own panel tab, started with `INOUT_PANEL_WINDOW` set to that window's name; `panel/opened` and `window/focus` already carry the window and its tab, so `serve` tells each pane which tab to show. A panel without the option works as now. The choices were d31 to d33 in the pane, and d34 covers answering a closed session's decision: the plugin opens it with `claude --resume` in a new tab and the answers go in through the SessionStart hook.
+`C` in the pane opens Claude's calls since A last looked, newest first, across everything: the decision, the option taken, the reason, the step it was taken under, and its tab. For each one A presses `a` to agree or a number to overrule with another option (or `e` for something else, typed). An overrule is A's answer: the decision is stored answered by A (`overruled: true`, the call kept in its thread), and delivered to that session as "A overruled your call on d7. Read it with decisions_get and change course." Agreeing marks it `agreedAt`. Opening the list moves "last looked" (kept in the plugin's data folder); the top bar counts the calls since then.
 
 ## Around InOut
 
-| Where | Phase | What |
-| --- | --- | --- |
-| Tab badge | 1 | Count of decisions waiting on that tab's Claude; a mark when answers are going with the next message |
-| Strip | 1 | "2 decisions waiting · prefix D", or "2 answers go with your next message" |
-| Notification list and toast | 2 | A row for each new decision that waits for A, through `toast/show` (which already records into the list) |
-| Top bar | 2 | Open decisions across everything, and unseen calls, in the top bar's plugin slot (being built on `plugins-topbar`) |
+| Where | What |
+| --- | --- |
+| Tab badge | `◆ 3`: decisions waiting for A from that tab's Claude (d32); `↗` when only answers held for its next message remain |
+| Strip | "2 decisions waiting · prefix D", "2 answers go with your next message" (d33) |
+| Notification list and toast | A row for each new decision that waits for A, through `toast/show` with its tab ("Tab 3 asks: Which claim carries the partner id"). Several in one second become one row ("Tab 3 added 4 decisions"), which also keeps the plugin inside the 5 a second allowance |
+| Top bar | `◆7 ◇3`: decisions waiting across everything, then calls since A last looked (8 columns). Clicking it opens the pane on every session |
+
+Keys: `prefix D` shows the pane (my call; a direct key would need ctrl, alt or cmd, d561, and InOut's free ones are better left to A).
+
+## Claude's tools
+
+Under the `inout` MCP server, so Claude sees `mcp__inout__decisions_add` and so on: the mod's `decisions_add`, `decisions_update`, `decisions_list`, `decisions_answer` and `decisions_get`, with the mod's arguments and answers, plus:
+
+- `decisions_add` takes `impact` (above), required.
+- `decisions_calls` (read-only): decisions taken as Claude's call since a time (default the last 24 hours), optionally for one project, newest first, with the option taken, the reason, the impact, the step, the tab and session, and whether A has agreed or overruled. For the harness to summarise.
+
+Each call arrives with the tab, Claude session id, project and folder, so the tools know whose decision it is.
+
+## Pieces
+
+- **The plugin** is a Go program (d21) in its own repository (`git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`), installed with `inout plugin install`. One binary: `serve` (store, tools, threshold, delivery, badges, toasts, top bar), `pane` (the panel, Bubble Tea, a copy per window) and `hook` (its own Claude Code hooks).
+- **The store** is the mod's: one JSON file per decision under `~/.claude/decisions/<repository>/`, read and written in the same format, with fields added and none changed (d25). New fields: `impact`, `project`, `tab`, `decidedBy`, `step`, `overruled`, `agreedAt`, `heldFor`, `toldAt`.
+- **Host changes**, built on this branch: `claude/deliver` and the hook side, plugin instructions for Claude (d27), a panel per window. Still to build: plugin hooks (d49), below.
+- **The mod** stands down inside InOut tabs when the plugin is installed (d22). Outside InOut it works as now.
+
+## The plugin's own hooks (d49)
+
+A manifest can declare Claude Code hooks; `inout install-claude` adds `inout plugin-hook`, which runs each plugin's command for its events within the plugin's own time limit (`inout hook` still never waits on a plugin). `decisions hook` reads the store itself:
+
+| Event | What it does |
+| --- | --- |
+| PreToolUse on `AskUserQuestion` | Stores each question as a decision and turns the dialog down: "Added to the decisions pane as d5-d6. The person will answer there and the answers arrive with a hook; carry on with other work." |
+| Stop | When the last message asks questions in chat, sends Claude back with the mod's nudge to use the pane, once per message |
+| SessionStart | Adds the list of open decisions for that session |
+
+Built last, since the vision doesn't depend on it.
+
+## How it looks
+
+Mockups: https://claude.ai/artifact/PSNPFyWuuivZ1G749pyd5q. "Main" and "Pane option A" show the pane on one tab, "Everything" the every-session view, "Calls" Claude's calls, "Badges" the tab badge and strip. A chose the mod's list without its session card (d31), `◆ 3` (d32), and being told about held answers when sending with a strip reminder (d33).
 
 ## What Claude is told
 
-A plugin adds a paragraph to `inout mcp`'s server instructions (a new `instructions` file in the manifest) and to the note `inout hook` prints at SessionStart (d27). The decisions plugin's paragraph is the mod's rules section; phase 2 adds the threshold ("this project takes small calls itself: give stakes honestly").
+The plugin's `instructions.md` reaches Claude through `inout mcp` and at SessionStart (d27): the mod's rules for using the pane, less the parts about tools on the later list, plus the threshold: "Give every decision an honest impact. Under your project's step it's taken as your call and recorded; A can overrule it."
 
 ## Testing
 
-Go tests for the host changes, run by `make test`. The plugin has its own tests: the store against copies of the mod's own JSON files, every tool, delivery, discussion replies with a fake `claude`, and the pane's screens through Bubble Tea's test helpers, with the mod's tests as the checklist of behaviour. An end-to-end test installs the plugin into a server with `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` set to temporary folders and drives a fake Claude tab. Nothing runs against A's live InOut.
+Go tests for the host changes, run by `make test`. The plugin's own tests: the store against copies of the mod's JSON files, every tool and refusal (the mod's tests as the checklist for those carried), the threshold table, delivery, overrules, toasts and the top bar with a fake host, and the pane's screens through Bubble Tea's test helpers. An end-to-end test installs the plugin into a server with `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` set to temporary folders. Nothing runs against A's live InOut.
 
-## Claude's calls from the builder check
+## Claude's calls in this design
 
-- **The plan covers phase 1.** Phase 2 gets its own plan once phase 1 is in use, since its Open Questions and the top bar (on `plugins-topbar`) aren't settled. Phase 1's records carry `stakes`, `project` and `decidedBy` so phase 2 needs no change to them.
-- **Open decisions marked Claude's call (d25 to d27, d34) are built to their recommendation** unless A overrules them. The look choices (d31 to d33) only touch the pane, which comes late in the plan.
-- **Subagents.** The mod refuses `decisions_add` from a subagent. Through `inout mcp`, a call only says which tab and session it came from, so the plugin can't tell. The tool description keeps "only the main session adds decisions" and nothing enforces it, until Claude Code is found to pass an agent marker to MCP servers.
-- **Queued answers survive a restart.** The server's queue is in memory, and both it and the plugin restart with every new build. So the plugin records on each decision that it's held for a tab (a new `heldFor` field, which d25 allows), and queues held answers again when it starts.
-- **Links for the Session page** (pull requests, pages) come from the transcript file, since `claude/postToolUse` only carries a short summary of the call.
-
-## Left to the builder
-
-- The plugin's package layout.
-- How `serve` and `pane` talk over their socket.
-- The wording of notification rows and toasts.
+- `impact` with four values, mapped onto d38's steps, replaces `stakes`.
+- A go-ahead can be taken at Auto when its impact is below the line, as d38's Auto reads ("everything except what leaves the machine"); a task, a question or a decision with no recommendation never.
+- The step is kept per InOut project by the plugin until the harness takes it over.
+- `prefix D` for the pane, `tab` for every session, `C` for the calls.
+- Plugin hooks (d49) are kept, built last.
+- Subagents aren't stopped from adding decisions (the plugin can't tell them from the main session through `inout mcp`).
 
 ## Open Questions
 
-- Should `decisions_session` stay in this plugin? Stage 4's summary plugin keeps "Claude's record of each session", which overlaps with the Session page.
-- How the harness asks for "the calls that matter": is `stakes` enough, or does it want A's past overrules too?
+- When the harness's projects arrive, does the step move to them as is, or per workstream?
+- Does the harness want A's past overrules as well as the calls, to learn which kinds A overrules?
