@@ -14,8 +14,26 @@ import (
 	"time"
 )
 
-// From says who wrote a post. A's own posts have Key "A".
+// From says who wrote a post. A's own posts have Key "A" and no Tab.
 type From struct{ Tab, Key, Title string }
+
+// Name is who wrote a post as the forum, the hook and a wake prompt say
+// it: "A" only for A's own post (key A and no tab), otherwise the key and
+// title. A session whose key and title come out as A anyway is called
+// "session A", so it never reads as A; a post with neither is "someone".
+func (f From) Name() string {
+	if f.Key == "A" && f.Tab == "" {
+		return "A"
+	}
+	name := strings.TrimSpace(f.Key + " " + f.Title)
+	switch {
+	case name == "":
+		return "someone"
+	case strings.EqualFold(name, "A"):
+		return "session " + name
+	}
+	return name
+}
 
 // Post is one message in a project's forum.
 type Post struct {

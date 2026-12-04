@@ -92,12 +92,27 @@ func (s *Server) ensureForumTab(project string) (string, error) {
 }
 
 // openForumFor opens project's forum tab when it has none, for the server's
-// own reasons (a first post, a main agent starting): one that can't be
-// opened is logged, as nothing waits on it.
+// own reasons (a first post, a main agent starting). One that can't be
+// opened is logged and noted, so the project's next post tries again
+// (forumTabFailedFor).
 func (s *Server) openForumFor(project string) {
-	if _, err := s.ensureForumTab(project); err != nil {
-		log.Printf("server: can't open the forum tab of project %s: %v", project, err)
+	_, err := s.ensureForumTab(project)
+	s.forumTabMu.Lock()
+	defer s.forumTabMu.Unlock()
+	if err != nil {
+		log.Printf("server: can't open the forum tab of project %s, so its next post tries again: %v", project, err)
+		s.forumTabFailed[project] = true
+		return
 	}
+	delete(s.forumTabFailed, project)
+}
+
+// forumTabFailedFor is whether openForumFor couldn't open project's forum
+// tab when it last tried.
+func (s *Server) forumTabFailedFor(project string) bool {
+	s.forumTabMu.Lock()
+	defer s.forumTabMu.Unlock()
+	return s.forumTabFailed[project]
 }
 
 // goToForum moves window c to project's forum tab, opening it when it

@@ -317,8 +317,11 @@ type Server struct {
 	forumMu sync.Mutex
 	forums  map[string]*projectForum
 	// forumTabMu is held while a project's forum tab is found and opened,
-	// so there is never a second (see ensureForumTab).
-	forumTabMu sync.Mutex
+	// so there is never a second (see ensureForumTab). forumTabFailed is
+	// the projects whose forum tab the server couldn't open for its own
+	// reasons, to try again on their next post; under forumTabMu.
+	forumTabMu     sync.Mutex
+	forumTabFailed map[string]bool
 	// wakeState is what is known of each tab for waking it (see
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
@@ -326,7 +329,8 @@ type Server struct {
 	// mainMu is held by project-grow and move-tab from checking who is a
 	// project's main agent until they have changed it, so two calls at
 	// once can't both act on what the first changes. Never held with
-	// another server lock.
+	// another server lock, but for forumTabMu, which project-grow takes
+	// inside it to open the forum tab (never the other way round).
 	mainMu sync.Mutex
 	// harnessOpen is held while the harness tab is found and opened or
 	// started fresh, so there is never a second and never two fresh
@@ -375,32 +379,33 @@ type tabInput struct {
 // A withNotify option replaces macNotify.
 func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s := &Server{
-		tabs:          tabs,
-		build:         build,
-		stopping:      make(chan int, 1),
-		clock:         time.Now,
-		windowLeft:    make(chan struct{}, 1),
-		updaterDone:   make(chan struct{}),
-		done:          make(chan struct{}),
-		clients:       map[*client]bool{},
-		inputs:        map[string]*tabInput{},
-		calls:         map[string]callHandler{},
-		notify:        macNotify,
-		history:       newHistory(paths.Notifications()),
-		pluginMethods: map[string]plugin.Method{},
-		focusSent:     map[*client]string{},
-		floatClaudes:  map[string]string{},
-		decorations:   map[string]map[string]map[string]protocol.Decoration{},
-		popups:        map[string]*popup{},
-		popupOn:       map[string]string{},
-		notices:       map[string]*noticeBucket{},
-		docked:        map[*client]map[string]panelState{},
-		closingPanels: map[string]bool{},
-		panelTabs:     map[string]string{},
-		forums:        map[string]*projectForum{},
-		wakeState:     map[string]wakeFacts{},
-		trees:         map[string][]string{},
-		labels:        map[string]roleLabel{},
+		tabs:           tabs,
+		build:          build,
+		stopping:       make(chan int, 1),
+		clock:          time.Now,
+		windowLeft:     make(chan struct{}, 1),
+		updaterDone:    make(chan struct{}),
+		done:           make(chan struct{}),
+		clients:        map[*client]bool{},
+		inputs:         map[string]*tabInput{},
+		calls:          map[string]callHandler{},
+		notify:         macNotify,
+		history:        newHistory(paths.Notifications()),
+		pluginMethods:  map[string]plugin.Method{},
+		focusSent:      map[*client]string{},
+		floatClaudes:   map[string]string{},
+		decorations:    map[string]map[string]map[string]protocol.Decoration{},
+		popups:         map[string]*popup{},
+		popupOn:        map[string]string{},
+		notices:        map[string]*noticeBucket{},
+		docked:         map[*client]map[string]panelState{},
+		closingPanels:  map[string]bool{},
+		panelTabs:      map[string]string{},
+		forums:         map[string]*projectForum{},
+		forumTabFailed: map[string]bool{},
+		wakeState:      map[string]wakeFacts{},
+		trees:          map[string][]string{},
+		labels:         map[string]roleLabel{},
 	}
 	for _, opt := range opts {
 		opt(s)

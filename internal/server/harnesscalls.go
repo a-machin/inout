@@ -387,8 +387,12 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
 		return projectCreated{}, err
 	}
+	// A planned project's main agent has started, so its forum shows. A
+	// one-session project is just its session: it has no forum tab until
+	// something posts (the spec's "Main agents and workstreams", which is
+	// more specific than the session tree's "a post or a main agent").
 	if a.Shape == "planned" {
-		s.openForumFor(p.ID) // a planned project's main agent has started
+		s.openForumFor(p.ID)
 	}
 	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
 }

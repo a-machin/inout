@@ -78,8 +78,7 @@ func (s *Server) lastPosts(project string, keep func(work.Post) bool) []protocol
 
 // forumPostInfo is p as a window shows it.
 func forumPostInfo(p work.Post) protocol.ForumPost {
-	from := strings.TrimSpace(p.From.Key + " " + p.From.Title)
-	return protocol.ForumPost{ID: p.ID, At: p.At, From: from, Kind: p.Kind, Text: p.Text}
+	return protocol.ForumPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Text: p.Text}
 }
 
 // openPR answers an open-pr message: it finds tab m.Tab's pull request

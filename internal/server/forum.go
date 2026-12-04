@@ -87,8 +87,10 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	if err != nil {
 		return work.Post{}, err
 	}
-	if posted.ID == "p1" {
-		s.openForumFor(project) // the project's first post
+	if posted.ID == "p1" || s.forumTabFailedFor(project) {
+		// The project's first post, or a later one when the tab couldn't
+		// be opened for an earlier post.
+		s.openForumFor(project)
 	}
 	s.wake(project, posted)
 	return posted, nil
@@ -417,10 +419,7 @@ func (pf *projectForum) save() {
 // wakeText is the prompt typed into a session to wake it for p: who wrote
 // it, its kind and first line, and how to read the rest.
 func wakeText(p work.Post) string {
-	from := strings.TrimSpace(p.From.Key + " " + p.From.Title)
-	if from == "" {
-		from = "someone"
-	}
+	from := p.From.Name()
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 	first = strings.TrimRight(strings.TrimSpace(first), ".")
 	end := "."

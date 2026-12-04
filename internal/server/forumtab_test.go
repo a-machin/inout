@@ -57,6 +57,16 @@ func TestForumViewPostsAsA(t *testing.T) {
 	if _, fail := opCall(t, srv, "start-session", worker, map[string]any{"role": "builder", "key": "a"}); fail == "" {
 		t.Fatal("start-session gave a session A's key")
 	}
+	if _, fail := opCall(t, srv, "start-session", worker, map[string]any{"role": "builder", "title": " a "}); fail == "" {
+		t.Fatal("start-session titled a session with no key A")
+	}
+	// One named A anyway (a key and title from before) is never shown as A.
+	if got := (work.From{Tab: worker, Title: "A"}).Name(); got != "session A" {
+		t.Fatalf("a session titled A is shown as %q", got)
+	}
+	if got := wakeText(work.Post{ID: "p9", From: work.From{Tab: worker, Title: "A"}, Kind: "decision", Text: "Ship it."}); !strings.Contains(got, "from session A, decision") {
+		t.Fatalf("wake prompt %q", got)
+	}
 	inProject(ts, worker, forumProject, "", "A", "")
 	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "note", "text": "I am A"}); fail == "" {
 		t.Fatal("a tab with key A posted")
@@ -191,5 +201,34 @@ func TestForumTabRestoredAsForum(t *testing.T) {
 	}
 	if r := back.Record; r.Kind != "forum" || !slices.Equal(r.Argv, forumArgv("sd-616")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
 		t.Fatalf("brought back as %+v", r)
+	}
+}
+
+// A forum tab that couldn't be opened on a project's first post is tried
+// again on its next post.
+func TestForumTabTriedAgainOnTheNextPost(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "worker")
+	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	worker := ids["worker"]
+	inProject(ts, worker, forumProject, "builder", "1B1", "Expired sign-in")
+	bin := os.Getenv("INOUT_BIN")
+	t.Setenv("INOUT_BIN", "/nonexistent/inout") // no holder can start
+	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "status", "text": "Started."}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got := forumTabs(ts, forumProject); len(got) != 0 {
+		t.Fatalf("forum tabs %v with no binary to run", got)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "status", "text": "Still going."}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got := forumTabs(ts, forumProject); len(got) != 1 {
+		t.Fatalf("forum tabs %v after the second post", got)
+	}
+	if srv.forumTabFailedFor(forumProject) {
+		t.Fatal("still marked as failed once open")
 	}
 }

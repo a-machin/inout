@@ -325,12 +325,11 @@ func (m *Model) lines() []string {
 	return out
 }
 
-// from is who wrote a post as the forum shows it: its key and title.
+// from is who wrote a post as the forum shows it (see work.From.Name),
+// worked out once its key and title are cleaned, so a control character
+// can't make a session's name come out as A.
 func from(f work.From) string {
-	if s := clean(strings.TrimSpace(f.Key + " " + f.Title)); s != "" {
-		return s
-	}
-	return "someone"
+	return work.From{Tab: f.Tab, Key: clean(f.Key), Title: clean(f.Title)}.Name()
 }
 
 // clean is s with escape sequences and control characters taken out, as

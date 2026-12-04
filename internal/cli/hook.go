@@ -204,10 +204,7 @@ func forumText(tab string) (string, []string) {
 	b.WriteString("New in the " + f.Project + " forum:")
 	for _, p := range f.Posts {
 		ids = append(ids, p.ID)
-		from := strings.TrimSpace(p.From.Key + " " + p.From.Title)
-		if from == "" {
-			from = "someone"
-		}
+		from := p.From.Name()
 		lines := strings.Split(strings.TrimSpace(p.Text), "\n")
 		cut := len(lines) > postLines
 		if cut {

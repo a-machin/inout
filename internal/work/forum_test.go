@@ -183,3 +183,24 @@ func TestTornLastLineIsSkipped(t *testing.T) {
 		t.Fatalf("after = %+v, %v", posts, err)
 	}
 }
+
+// Only A's own post (key A, no tab) is named A; a session that comes out
+// as A is "session A", and a post with no name is "someone".
+func TestFromName(t *testing.T) {
+	for _, c := range []struct {
+		from From
+		want string
+	}{
+		{From{Key: "A"}, "A"},
+		{From{Tab: "t1", Key: "A"}, "session A"},
+		{From{Tab: "t1", Title: "a"}, "session a"},
+		{From{Tab: "t1", Title: " A "}, "session A"},
+		{From{Tab: "t1", Key: "1C1", Title: "Session policy"}, "1C1 Session policy"},
+		{From{Key: "InOut"}, "InOut"},
+		{From{}, "someone"},
+	} {
+		if got := c.from.Name(); got != c.want {
+			t.Errorf("%+v is named %q, want %q", c.from, got, c.want)
+		}
+	}
+}

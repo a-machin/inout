@@ -315,6 +315,9 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	case strings.EqualFold(claude.OneLine(a.Key), aKey):
 		// Key A is who A's forum posts come from.
 		return nil, errors.New("key A is A's own")
+	case claude.OneLine(a.Key) == "" && strings.EqualFold(strings.TrimSpace(claude.OneLine(a.Title)), aKey):
+		// With no key, the title is the session's name in the forum.
+		return nil, errors.New("a session with no key can't be titled A, A's own name")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
 	}
