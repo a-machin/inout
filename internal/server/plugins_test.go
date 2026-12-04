@@ -1859,3 +1859,19 @@ func TestDecorateTopbar(t *testing.T) {
 	srv.pluginGone("other")
 	c.topbarWith(nil)
 }
+
+// TestBuiltinRuns needs the test built-in echo, which is only compiled in
+// with -tags inouttest.
+func TestBuiltinRuns(t *testing.T) {
+	if !plugin.IsBuiltin("echo") {
+		t.Skip("run with -tags inouttest")
+	}
+	setup(t)
+	srv, _ := pluginServer(t)
+	// Running means it answered initialize, through inout builtin echo.
+	waitPlugin(t, srv, "echo", plugin.StateRunning)
+	p := srv.host.Catalogue().Find("echo")
+	if p == nil || !p.Builtin {
+		t.Fatalf("echo not in the catalogue as a built-in: %+v", p)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -957,17 +958,22 @@ func TestRemove(t *testing.T) {
 	})
 	t.Run("a built-in", func(t *testing.T) {
 		pluginEnv(t)
+		registerNotes(t)
 		var reg plugin.Registry
-		reg.Put("notes", plugin.Installed{Source: plugin.BuiltinSource, Enabled: true})
+		reg.Put("notes", plugin.Installed{Enabled: false})
 		if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
 			t.Fatal(err)
 		}
-		code, _, errOut := runPlugin(t, "y\n", "remove", "notes", "--yes")
-		if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off in plugins.json instead") {
-			t.Fatalf("exit %d, stderr %q", code, errOut)
-		}
-		if _, ok := installed(t).Plugins["notes"]; !ok {
-			t.Error("removed")
+		for _, name := range []string{"with an entry", "without one"} {
+			if name == "without one" {
+				if err := os.Remove(paths.PluginsFile()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, _, errOut := runPlugin(t, "y\n", "remove", "notes", "--yes")
+			if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off in plugins.json instead") {
+				t.Fatalf("%s: exit %d, stderr %q", name, code, errOut)
+			}
 		}
 	})
 }
@@ -1127,6 +1133,71 @@ func installFake(t *testing.T, p pluginFiles) string {
 	return dir
 }
 
+// notesManifest is the manifest of the built-in notes the tests register.
+const notesManifest = `schema = 1
+id = "notes"
+name = "Notes"
+version = "0.1.0"
+api = 1
+permissions = ["tabs.read"]
+
+[run]
+command = ["placeholder"]
+`
+
+// registerNotes registers a built-in "notes" for the test, with no entry in
+// plugins.json.
+func registerNotes(t *testing.T) {
+	t.Helper()
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "notes", Manifest: []byte(notesManifest), Main: func(_ io.Reader, out, _ io.Writer) int {
+		fmt.Fprintln(out, "notes ran")
+		return 3
+	}})
+	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
+}
+
+func TestBuiltinCommand(t *testing.T) {
+	pluginEnv(t)
+	t.Run("unknown", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		code := Builtin([]string{"nope"}, strings.NewReader(""), &out, &errOut)
+		if code != 1 || !strings.Contains(errOut.String(), "no built-in plugin called nope") {
+			t.Errorf("exit %d, stderr %q", code, errOut.String())
+		}
+	})
+	t.Run("no id", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		if code := Builtin(nil, strings.NewReader(""), &out, &errOut); code != 1 || errOut.Len() == 0 {
+			t.Errorf("exit %d, stderr %q", code, errOut.String())
+		}
+	})
+	t.Run("runs it", func(t *testing.T) {
+		registerNotes(t)
+		var out, errOut bytes.Buffer
+		code := Builtin([]string{"notes"}, strings.NewReader(""), &out, &errOut)
+		if code != 3 || out.String() != "notes ran\n" {
+			t.Errorf("exit %d, stdout %q", code, out.String())
+		}
+	})
+}
+
+func TestBuiltinListAndDoctor(t *testing.T) {
+	pluginEnv(t)
+	registerNotes(t)
+	code, out, _ := runPlugin(t, "", "list")
+	if code != 0 || !strings.Contains(out, "notes\n  built in\n  permissions: tabs.read\n") {
+		t.Errorf("list: exit %d, stdout %q", code, out)
+	}
+	code, out, _ = runPlugin(t, "", "doctor", "notes")
+	if code != 0 || !strings.Contains(out, "built in: InOut checks it itself") {
+		t.Errorf("doctor: exit %d, stdout %q", code, out)
+	}
+	code, out, _ = runPlugin(t, "", "doctor")
+	if code != 0 || !strings.Contains(out, "built in: InOut checks it itself") {
+		t.Errorf("doctor all: exit %d, stdout %q", code, out)
+	}
+}
+
 func TestListWithoutServer(t *testing.T) {
 	pluginEnv(t)
 	t.Run("nothing installed", func(t *testing.T) {
@@ -1143,11 +1214,7 @@ func TestListWithoutServer(t *testing.T) {
 	if code, _, errOut := runPlugin(t, "", "install", repo.url()+"@v0.1.0", "--yes"); code != 0 {
 		t.Fatal(errOut)
 	}
-	reg := installed(t)
-	reg.Put("notes", plugin.Installed{Source: plugin.BuiltinSource, Granted: []string{"tabs.read"}, Enabled: true})
-	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
-		t.Fatal(err)
-	}
+	registerNotes(t)
 
 	code, out, errOut := runPlugin(t, "", "list")
 	if code != 0 {

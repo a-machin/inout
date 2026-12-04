@@ -19,6 +19,7 @@ install: build
 
 test:
 	go test -race ./...
+	go test -race -tags inouttest ./internal/server/ -run BuiltinRuns
 	cd plugins/tally && go test -race ./...
 
 lint:

@@ -60,6 +60,8 @@ func main() {
 		err = serveMCP()
 	case "plugin":
 		os.Exit(cli.Plugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+	case "builtin":
+		os.Exit(cli.Builtin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "install-claude":
 		os.Exit(cli.InstallClaude(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:

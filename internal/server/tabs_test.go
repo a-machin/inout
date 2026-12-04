@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 	}
 	testBinDir = dir
 	bin := filepath.Join(dir, "inout")
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-tags", "inouttest", "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build: %v\n%s", err, out)
 		os.Exit(1)
 	}
