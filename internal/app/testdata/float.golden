@@ -2,7 +2,7 @@
 │▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures and tests                                 │
 │▎    idle · ~/inout       ││                                                                                          │
 │▎ 2  stage 1 plan       ⌗ ││⏺ I'm u╭──────────────────────────────────────────────────────────────────────────╮       │
-│▎    ~/inout              ││       │ ⌗ 2 stage 1 plan                                                 ~/inout │       │
+│▎    ~/inout              ││       │ ⌗ 1 sh                                                           ~/inout │       │
 │▎ 3  日本語のメモ         ││⏺ Read(│$ git status --short                                                      │       │
 │▎    idle · ~/notes/日記  ││  ⎿ Rea│ M internal/app/view.go                                                   │       │
 │▎ 4  make test            ││       │                                                                          │       │
@@ -22,7 +22,7 @@
 │                          ││       │                                                                          │       │
 │                          ││       │                                                                          │       │
 │                          ││       │                                                                          │       │
-│                          ││       │ ctrl+\ hide  ctrl+shift+n/p other tabs' floats                           │       │
+│                          ││       │ ctrl+\ hide  ctrl+shift+n/p switch  ^t new  ^b x close                   │       │
 │                          ││       ╰──────────────────────────────────────────────────────────────────────────╯       │
 │                          ││                                                                                          │
 │                          ││                                                                                          │

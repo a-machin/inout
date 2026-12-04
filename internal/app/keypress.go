@@ -200,6 +200,24 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.runPlugin(string(a))
 		return nil
 	}
+	if m.floatShown {
+		// The floating space shows (or its first terminal is being made):
+		// next, previous, new and close are its own.
+		switch a {
+		case keys.NextTab:
+			m.switchSpace(1)
+			return nil
+		case keys.PrevTab:
+			m.switchSpace(-1)
+			return nil
+		case keys.NewTab:
+			m.newSpaceTab("")
+			return nil
+		case keys.CloseTab:
+			m.closeFloat()
+			return nil
+		}
+	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
 		kind := "shell"
@@ -221,10 +239,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveTab(at, a == keys.MoveTabLater)
 	case keys.CloseTab:
-		if m.shownFloat() != "" {
-			m.closeFloat()
-			return nil
-		}
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
 		m.renameTab(at, modeTab)

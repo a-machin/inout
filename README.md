@@ -56,7 +56,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `?` | Help |
 | the prefix, or any direct key | Send that key to the tab |
 
-While the floating terminal is showing, the prefix then `x` closes the floating terminal, not the tab under it.
+While the floating space is showing, the prefix then `x` closes the space tab showing in it, not the tab under it.
 
 The popup waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the strip above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
 
@@ -70,9 +70,11 @@ Help opens as a pop-up over the tab. `d` docks it as a panel down the right, whe
 
 The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
 
-## Floating terminal
+## Floating space
 
-Each tab has its own floating shell, shown in a box over the tab with `ctrl+\`. It follows the tab you're on and the tab under it keeps updating. Next and previous tab move between tabs' floating terminals while it shows.
+Each tab has its own floating space, shown in a box over the tab with `ctrl+\`, and the tab under it keeps updating. A space has its own row of tabs along the top of the box (`⌗ 1 zsh`, `⌗ 2 go`), each a shell in the tab's folder. It opens on the one you last had showing, or starts a shell when the space is empty.
+
+While it shows, next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move between the space's own tabs and go round at the ends, new tab (`ctrl+t`) starts another shell in the space, and the prefix then `x` closes the one showing (asking first when something runs in it). Closing the last one hides the space. Clicking a tab in the space's row shows it. Changing the main tab any other way (a click in the bar, the palette, a toast) hides the space; to get to another tab's space, hide this one, change tab and open it there. Space tabs keep running when hidden, survive a restart and close with their tab. Which one showed last isn't kept across a restart.
 
 ## Copy mode and scrolling back
 

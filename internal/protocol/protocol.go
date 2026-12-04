@@ -172,6 +172,9 @@ type Message struct {
 	// tab's floating space.
 	FloatOf string `json:"floatOf,omitempty"`
 	Another bool   `json:"another,omitempty"`
+	// Pin, in new with FloatOf, asks for a space tab showing that pin of
+	// the tab. The server doesn't act on it yet.
+	Pin string `json:"pin,omitempty"`
 
 	// move: the new position.
 	To int `json:"to,omitempty"`
@@ -257,6 +260,9 @@ type TabInfo struct {
 	Colour  string `json:"colour"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
+	// Pin is set on a floating terminal that shows one of its tab's pins:
+	// the pin's id. The server doesn't set it yet.
+	Pin string `json:"pin,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>".
 	PanelOf string `json:"panelOf,omitempty"`
 	// Gen goes up by one each time the server attaches the tab to a new

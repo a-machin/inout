@@ -104,6 +104,8 @@ type Model struct {
 	floatAskID string             // the id of that new message
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
+	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
+	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
 	heldBytes  int
 
 	mode       mode
@@ -489,11 +491,12 @@ func (m *Model) setFocus(id string) {
 	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
 		m.toast = nil // it was about here
 	}
+	if m.floatShown {
+		m.hideFloat() // the space belongs to the tab it opened on
+	}
 	m.focused = id
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()
-	m.dropHeld() // typed for another tab's float
-	m.askFloat()
 	m.sendShow()
 }
 

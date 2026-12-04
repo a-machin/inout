@@ -155,6 +155,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
+		if id := m.spaceTabAt(c.X, c.Y); id != "" {
+			m.setPanelFocus(false)
+			m.pickSpaceTab(id)
+			return nil
+		}
 		m.setPanelFocus(false) // a click on the tab takes the keys back
 	}
 	m.termMouse(msg)
