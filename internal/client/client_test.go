@@ -19,15 +19,24 @@ import (
 )
 
 // build compiles inout with the given version into dir and returns its path.
+// Each version is built once per dir: linking it is slow under load, and
+// tests only run the binary.
 func build(dir, ver string) (string, error) {
 	bin := filepath.Join(dir, "inout-"+ver)
+	if built[bin] {
+		return bin, nil
+	}
 	ld := "-X github.com/AaronMachin/inout/internal/version.Version=" + ver
 	out, err := exec.Command("go", "build", "-ldflags", ld, "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("build: %v\n%s", err, out)
 	}
+	built[bin] = true
 	return bin, nil
 }
+
+// built is the binaries build has made. Tests here never run in parallel.
+var built = map[string]bool{}
 
 var binDir string
 
