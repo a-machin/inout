@@ -9,16 +9,16 @@ import (
 
 // Why mayTouch refuses. The op puts "tab <n> " in front.
 var (
-	errOtherProject   = errors.New("is in another project")
-	errProjectUnknown = errors.New("isn't known to be in this project yet")
-	errNotOpenedHere  = errors.New("wasn't opened by this session")
+	errOtherRepo     = errors.New("is in another repo")
+	errRepoUnknown   = errors.New("isn't known to be in this repo yet")
+	errNotOpenedHere = errors.New("wasn't opened by this session")
 )
 
 // mayTouch says whether the tab caller (the tab or float whose Claude is
 // asking) may do op to target, and why not when it may not. This is the
 // only place the rule lives (decided by A, 3 December, d536):
 //
-//   - read-tab: any tab in the caller's git project. A project not yet
+//   - read-tab: any tab in the caller's git repo. A repo not yet
 //     known (git hasn't answered, just after a restart) is no one's.
 //   - send-tab, close-tab: only a tab this session opened, which is the
 //     caller tab and its current Claude session both. A tab opened before
@@ -30,10 +30,10 @@ func mayTouch(op string, caller, target store.TabRecord) error {
 	switch op {
 	case "read-tab":
 		switch {
-		case caller.Project == "" || target.Project == "":
-			return errProjectUnknown
-		case caller.Project != target.Project:
-			return errOtherProject
+		case caller.Repo == "" || target.Repo == "":
+			return errRepoUnknown
+		case caller.Repo != target.Repo:
+			return errOtherRepo
 		}
 		return nil
 	case "update-tab":

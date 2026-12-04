@@ -20,7 +20,7 @@ type Modes struct {
 	BracketedPaste bool `json:"bracketedPaste,omitempty"`
 }
 
-// TabRecord is one saved tab. Project is the git root of Cwd (the main
+// TabRecord is one saved tab. Repo is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
 // "claude" or "command". FloatOf is set on a floating terminal's record to
 // the id of the tab it belongs to; a tab can have several. Claude is the tab's
@@ -40,7 +40,7 @@ type TabRecord struct {
 	Renamed       bool            `json:"renamed"`
 	Kind          string          `json:"kind"`
 	Cwd           string          `json:"cwd"`
-	Project       string          `json:"project"`
+	Repo          string          `json:"project"`
 	Argv          []string        `json:"argv"`
 	ClaudeSession string          `json:"claudeSession"`
 	Order         int             `json:"order"`

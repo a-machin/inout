@@ -10,7 +10,7 @@ import (
 )
 
 // frame draws the border round the tab's terminal, tabW+2 by tabH+2 cells,
-// in the focused tab's project colour, with "<number> · <name> · <folder>"
+// in the focused tab's repo colour, with "<number> · <name> · <folder>"
 // on its top edge. The terminal is drawn over its middle.
 func (m *Model) frame() string {
 	w, h := m.tabArea()
@@ -45,11 +45,11 @@ func (m *Model) frameTitle(width int) string {
 	return " " + ansi.Truncate(title, width-2, "…") + " "
 }
 
-// frameColour is the focused tab's project colour, muted before the server
+// frameColour is the focused tab's repo colour, muted before the server
 // has sent one, or the border colour with no tab.
 func (m *Model) frameColour() color.Color {
 	if i := m.focusedIndex(); i >= 0 {
-		return m.projectColour(m.tabs[i])
+		return m.repoColour(m.tabs[i])
 	}
 	return m.theme.Border
 }

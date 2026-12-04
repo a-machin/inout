@@ -20,8 +20,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
-	"github.com/AaronMachin/inout/internal/projects"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/testprocs"
@@ -463,7 +463,7 @@ func repoIn(t *testing.T, name string) string {
 	return repo
 }
 
-func TestTabsGetProjectAndColour(t *testing.T) {
+func TestTabsGetRepoAndColour(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
 	one, two := repoIn(t, "one"), repoIn(t, "two")
@@ -475,40 +475,40 @@ func TestTabsGetProjectAndColour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, 5*time.Second, "both tabs to get a project and a colour", func() bool {
+	eventually(t, 5*time.Second, "both tabs to get a repo and a colour", func() bool {
 		ta, tb := ts.Get(a.Record.ID), ts.Get(b.Record.ID)
 		return ta.Colour != "" && tb.Colour != ""
 	})
 	ta, tb := ts.Get(a.Record.ID), ts.Get(b.Record.ID)
-	if ta.Record.Project != one || tb.Record.Project != two {
-		t.Errorf("projects %q and %q, want %q and %q", ta.Record.Project, tb.Record.Project, one, two)
+	if ta.Record.Repo != one || tb.Record.Repo != two {
+		t.Errorf("repos %q and %q, want %q and %q", ta.Record.Repo, tb.Record.Repo, one, two)
 	}
 	if ta.Colour == tb.Colour {
-		t.Errorf("both projects are %s", ta.Colour)
+		t.Errorf("both repos are %s", ta.Colour)
 	}
 	msg := listMessage(ts.List(), "")
 	for _, info := range msg.Tabs {
 		tab := ts.Get(info.ID)
-		if info.Project != tab.Record.Project || info.Colour != tab.Colour {
-			t.Errorf("tabs message has %q %q for %s, want %q %q", info.Project, info.Colour, info.ID, tab.Record.Project, tab.Colour)
+		if info.Repo != tab.Record.Repo || info.Colour != tab.Colour {
+			t.Errorf("tabs message has %q %q for %s, want %q %q", info.Repo, info.Colour, info.ID, tab.Record.Repo, tab.Colour)
 		}
 	}
-	savedSoon(t, "the project in tabs.json", func(recs []store.TabRecord) bool {
+	savedSoon(t, "the repo in tabs.json", func(recs []store.TabRecord) bool {
 		got := map[string]string{}
 		for _, r := range recs {
-			got[r.ID] = r.Project
+			got[r.ID] = r.Repo
 		}
 		return got[a.Record.ID] == one && got[b.Record.ID] == two
 	})
-	cols := projects.Load(paths.Projects())
+	cols := repos.Load(paths.ReposFile())
 	colOne, _ := cols.For(one)
 	colTwo, _ := cols.For(two)
 	if colOne != ta.Colour || colTwo != tb.Colour {
-		t.Errorf("projects.json doesn't hold the colours the tabs have")
+		t.Errorf("repos.json doesn't hold the colours the tabs have")
 	}
 }
 
-func TestTabsProjectFollowsFolderAndColourStays(t *testing.T) {
+func TestTabsRepoFollowsFolderAndColourStays(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
 	one, two := repoIn(t, "one"), repoIn(t, "two")
@@ -520,14 +520,14 @@ func TestTabsProjectFollowsFolderAndColourStays(t *testing.T) {
 	eventually(t, 5*time.Second, "a colour", func() bool { return ts.Get(id).Colour != "" })
 	first := ts.Get(id).Colour
 	// Called straight in, so the info refresh putting the real folder back can't get in the way.
-	ts.resolveProject(id, two)
+	ts.resolveRepo(id, two)
 	got := ts.Get(id)
-	if got.Record.Project != two || got.Colour == first {
-		t.Errorf("after cd: project %q colour %q (was %q), want project %q and a new colour", got.Record.Project, got.Colour, first, two)
+	if got.Record.Repo != two || got.Colour == first {
+		t.Errorf("after cd: repo %q colour %q (was %q), want repo %q and a new colour", got.Record.Repo, got.Colour, first, two)
 	}
-	ts.resolveProject(id, one)
+	ts.resolveRepo(id, one)
 	if got := ts.Get(id); got.Colour != first {
-		t.Errorf("back in the first project its colour is %q, want %q again", got.Colour, first)
+		t.Errorf("back in the first repo its colour is %q, want %q again", got.Colour, first)
 	}
 }
 
@@ -540,7 +540,7 @@ func resolved(t *testing.T) string {
 	return dir
 }
 
-func TestTabsProjectLookupRunsOncePerFolder(t *testing.T) {
+func TestTabsRepoLookupRunsOncePerFolder(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
 	var runs atomic.Int64
@@ -551,16 +551,16 @@ func TestTabsProjectLookupRunsOncePerFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	eventually(t, 5*time.Second, "a project", func() bool { return ts.Get(id).Record.Project != "" })
+	eventually(t, 5*time.Second, "a repo", func() bool { return ts.Get(id).Record.Repo != "" })
 	for range 5 {
-		ts.refreshProject(id)
+		ts.refreshRepo(id)
 	}
 	if n := runs.Load(); n != 1 {
-		t.Errorf("looked up the project %d times for one folder, want 1", n)
+		t.Errorf("looked up the repo %d times for one folder, want 1", n)
 	}
 }
 
-func TestTabsOutsideGitIsNotAProject(t *testing.T) {
+func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
 	dir := resolved(t)
@@ -569,26 +569,26 @@ func TestTabsOutsideGitIsNotAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	eventually(t, 5*time.Second, "a project", func() bool { return ts.Get(id).Record.Project != "" })
+	eventually(t, 5*time.Second, "a repo", func() bool { return ts.Get(id).Record.Repo != "" })
 	for _, d := range []string{resolved(t), resolved(t), resolved(t)} {
-		ts.resolveProject(id, d)
+		ts.resolveRepo(id, d)
 		got := ts.Get(id)
-		if got.Colour != "" || got.Record.Project != d {
-			t.Errorf("in %s: project %q colour %q, want the folder itself and no colour", d, got.Record.Project, got.Colour)
+		if got.Colour != "" || got.Record.Repo != d {
+			t.Errorf("in %s: repo %q colour %q, want the folder itself and no colour", d, got.Record.Repo, got.Colour)
 		}
 	}
 	time.Sleep(2 * saveDelay)
-	if _, err := os.Stat(paths.Projects()); !os.IsNotExist(err) {
-		t.Errorf("projects.json written for folders outside git (stat err %v)", err)
+	if _, err := os.Stat(paths.ReposFile()); !os.IsNotExist(err) {
+		t.Errorf("repos.json written for folders outside git (stat err %v)", err)
 	}
 	repo := repoIn(t, "r")
-	ts.resolveProject(id, repo)
-	if got := ts.Get(id).Colour; got != theme.ProjectColours[0] {
+	ts.resolveRepo(id, repo)
+	if got := ts.Get(id).Colour; got != theme.RepoColours[0] {
 		t.Errorf("the first repository got %q, want the first colour, as no plain folder used one", got)
 	}
 }
 
-func TestSlowProjectLookupHoldsUpNeitherOutputNorDetach(t *testing.T) {
+func TestSlowRepoLookupHoldsUpNeitherOutputNorDetach(t *testing.T) {
 	dir := setup(t)
 	// DetachAll leaves the holder running, so CloseAll can't stop it.
 	t.Cleanup(func() { killHolders(dir) })
@@ -609,7 +609,7 @@ func TestSlowProjectLookupHoldsUpNeitherOutputNorDetach(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("DetachAll waited on a project lookup")
+		t.Fatal("DetachAll waited on a repo lookup")
 	}
 }
 
@@ -682,15 +682,15 @@ func TestLookupFinishingAfterDetachWritesNothing(t *testing.T) {
 	<-started
 	ts.DetachAll()
 	late := make(chan struct{})
-	go func() { ts.resolveProject(tab.Record.ID, tab.Record.Cwd); close(late) }()
+	go func() { ts.resolveRepo(tab.Record.ID, tab.Record.Cwd); close(late) }()
 	close(release)
 	<-late
 	time.Sleep(2 * saveDelay)
-	if _, err := os.Stat(paths.Projects()); !os.IsNotExist(err) {
-		t.Errorf("projects.json written after DetachAll (stat err %v)", err)
+	if _, err := os.Stat(paths.ReposFile()); !os.IsNotExist(err) {
+		t.Errorf("repos.json written after DetachAll (stat err %v)", err)
 	}
 	if ts.colours != nil {
-		if probe, _ := ts.colours.For("/probe"); probe != theme.ProjectColours[0] {
+		if probe, _ := ts.colours.For("/probe"); probe != theme.RepoColours[0] {
 			t.Errorf("the late lookup used up a colour")
 		}
 	}
@@ -712,8 +712,8 @@ func TestLookupGitCouldNotAnswerIsAskedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	eventually(t, 10*time.Second, "the tab to get the repo's project after the retry", func() bool {
-		return ts.Get(id).Record.Project == repo && ts.Get(id).Colour != ""
+	eventually(t, 10*time.Second, "the tab to get the repo's repo after the retry", func() bool {
+		return ts.Get(id).Record.Repo == repo && ts.Get(id).Colour != ""
 	})
 }
 
@@ -995,14 +995,14 @@ func TestColourSaveOutsideTabsLock(t *testing.T) {
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the new project's colour was never saved")
+		t.Fatal("the new repo's colour was never saved")
 	}
 	listed := make(chan struct{})
 	go func() { ts.List(); close(listed) }()
 	select {
 	case <-listed:
 	case <-time.After(100 * time.Millisecond):
-		t.Fatal("List waited on projects.json being written")
+		t.Fatal("List waited on repos.json being written")
 	}
 }
 

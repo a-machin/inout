@@ -30,7 +30,7 @@ type listedTab struct {
 	Number      int    `json:"number"`
 	Name        string `json:"name"`
 	Emoji       string `json:"emoji,omitempty"`
-	Project     string `json:"project,omitempty"`
+	Repo        string `json:"project,omitempty"`
 	Parent      string `json:"parent,omitempty"`
 	Group       string `json:"group,omitempty"`
 	State       string `json:"state"`
@@ -225,7 +225,7 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	var out []listedTab
 	for i, tab := range barTabs(s.tabs.List()) {
 		r := tab.Record
-		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Project: r.Project,
+		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Repo: r.Repo,
 			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r) == nil,
 			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
 		if r.Claude != nil {

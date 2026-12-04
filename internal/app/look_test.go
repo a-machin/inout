@@ -19,12 +19,12 @@ import (
 // update rewrites the golden views: go test ./internal/app -run TestLook -update
 var update = flag.Bool("update", false, "rewrite the golden views in testdata")
 
-// lookTabs are four tabs in two projects, one with a CJK name.
+// lookTabs are four tabs in two repos, one with a CJK name.
 var lookTabs = []protocol.TabInfo{
-	{ID: "a", Name: "zsh", Kind: "shell", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Order: 0},
-	{ID: "b", Name: "stage 1 plan", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1},
-	{ID: "c", Name: "日本語のメモ", Kind: "shell", Cwd: "/home/me/notes/日記", Project: "/home/me/notes", Colour: "#7dcfff", Order: 2},
-	{ID: "d", Name: "make test", Kind: "shell", Cwd: "/home/me/notes", Project: "/home/me/notes", Colour: "#7dcfff", Running: true, Order: 3},
+	{ID: "a", Name: "zsh", Kind: "shell", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Order: 0},
+	{ID: "b", Name: "stage 1 plan", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1},
+	{ID: "c", Name: "日本語のメモ", Kind: "shell", Cwd: "/home/me/notes/日記", Repo: "/home/me/notes", Colour: "#7dcfff", Order: 2},
+	{ID: "d", Name: "make test", Kind: "shell", Cwd: "/home/me/notes", Repo: "/home/me/notes", Colour: "#7dcfff", Running: true, Order: 3},
 }
 
 // lookScreen is what tab b's program shows.
@@ -142,13 +142,13 @@ func TestLookMain(t *testing.T) {
 	wantCell(t, buf, "the selected tab's name", x+3, y, th.Text, th.Selected)
 	wantCell(t, buf, "the selected tab's edge", 1, y, pink, th.Selected)
 	_, y = at(t, h, "日本語のメモ")
-	wantCell(t, buf, "the other project's edge", 1, y, blue, th.Surface)
+	wantCell(t, buf, "the other repo's edge", 1, y, blue, th.Surface)
 	x, y = at(t, h, "running")
 	wantCell(t, buf, "a running shell", x, y, th.Running, th.Surface)
 	x, y = at(t, h, "idle")
 	wantCell(t, buf, "an idle shell", x, y, th.Muted, th.Surface)
 
-	// The frame round the terminal, and its title, take the tab's project colour.
+	// The frame round the terminal, and its title, take the tab's repo colour.
 	wantCell(t, buf, "the frame's corner", 28, 0, pink, nil)
 	wantCell(t, buf, "the frame's side", 28, 5, pink, nil)
 	x, y = at(t, h, "2 · stage 1 plan · ~/inout")
@@ -172,7 +172,7 @@ func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append([]protocol.TabInfo{
 		{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9}}, lookTabs...)})
 	h.press("ctrl+b", "5")
-	wantCell(t, screenOfView(h), "a tab with no project yet", 28, 0, theme.Default().Muted, nil)
+	wantCell(t, screenOfView(h), "a tab with no repo yet", 28, 0, theme.Default().Muted, nil)
 }
 
 func TestLookKeyPopup(t *testing.T) {

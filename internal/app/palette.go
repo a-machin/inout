@@ -54,7 +54,7 @@ type palItem struct {
 	tab     int // the tab's place in the tab list, or -1 for an action
 	action  keys.Action
 	label   string
-	right   string // the project for a tab, the key for an action
+	right   string // the repo for a tab, the key for an action
 	arg     string // what was typed after the action's name
 	score   int
 }
@@ -114,7 +114,7 @@ func (m *Model) paletteResults() []palItem {
 		}
 		if s >= 0 {
 			tabs = append(tabs, palItem{section: sectionTabs, tab: i, label: strconv.Itoa(i+1) + "  " + t.Name,
-				right: projectName(t), score: s})
+				right: repoName(t), score: s})
 		}
 	}
 	for _, a := range keys.All() {
@@ -318,13 +318,13 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	return nil
 }
 
-// projectName is the project shown for a tab: the base name of the root the
+// repoName is the repo shown for a tab: the base name of the root the
 // server worked out, or nothing before it has.
-func projectName(t protocol.TabInfo) string {
-	if t.Project == "" {
+func repoName(t protocol.TabInfo) string {
+	if t.Repo == "" {
 		return ""
 	}
-	return filepath.Base(t.Project)
+	return filepath.Base(t.Repo)
 }
 
 // ---- drawing ----

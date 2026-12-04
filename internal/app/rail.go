@@ -43,16 +43,16 @@ func (m *Model) railSymbol(tab protocol.TabInfo) (string, color.Color) {
 	return "›", nil
 }
 
-// newProject reports whether the tab at i starts a different project from the one before.
-func (m *Model) newProject(i int) bool {
-	return i > 0 && m.tabs[i].Project != m.tabs[i-1].Project
+// newRepo reports whether the tab at i starts a different repo from the one before.
+func (m *Model) newRepo(i int) bool {
+	return i > 0 && m.tabs[i].Repo != m.tabs[i-1].Repo
 }
 
 // railSpan is the rows tabs from..to take in the rail, rules included.
 func (m *Model) railSpan(from, to int) int {
 	rows := to - from + 1
 	for i := from + 1; i <= to; i++ {
-		if m.newProject(i) {
+		if m.newRepo(i) {
 			rows++
 		}
 	}
@@ -60,7 +60,7 @@ func (m *Model) railSpan(from, to int) int {
 }
 
 // rail draws the tab bar as a rail, bodyH rows with its border: a symbol per tab, the selected one marked with its
-// project's colour, and a rule in the next project's colour between projects.
+// repo's colour, and a rule in the next repo's colour between repos.
 func (m *Model) rail(bodyH int) string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Surface)
@@ -70,7 +70,7 @@ func (m *Model) rail(bodyH int) string {
 	for _, r := range m.barLayout(rows, true) {
 		switch r.kind {
 		case rowRule:
-			out = append(out, base.Foreground(m.projectColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))
+			out = append(out, base.Foreground(m.repoColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))
 			continue
 		case rowDrop:
 			out = append(out, base.Foreground(t.Accent).Render(strings.Repeat(dropGlyph, railInner)))
@@ -88,9 +88,9 @@ func (m *Model) rail(bodyH int) string {
 		case i == sel && tab.Stale:
 			// The rail has no number for ↻ to sit before: it takes the
 			// edge, in the edge's colour when selected.
-			mark = bg.Foreground(m.projectColour(tab)).Render(staleMark)
+			mark = bg.Foreground(m.repoColour(tab)).Render(staleMark)
 		case i == sel:
-			mark = bg.Foreground(m.projectColour(tab)).Render("▎")
+			mark = bg.Foreground(m.repoColour(tab)).Render("▎")
 		case tab.Stale:
 			mark = bg.Foreground(t.Muted).Render(staleMark)
 		}

@@ -257,7 +257,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json`, `notifications.json` (the notification list's history), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder.
 
 ## Commands
 

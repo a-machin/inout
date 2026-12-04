@@ -35,7 +35,7 @@ func (s *Server) registerNotesCalls() {
 }
 
 // notesPath is the full path of tab id's notes file, the floatterm's:
-// <project>/.nvim/fterm/notes/<note id>.md, the project being the main
+// <repo>/.nvim/fterm/notes/<note id>.md, the repo being the main
 // checkout for a worktree. A float's notes are its tab's. The tab is given
 // a note id if it has none, and the file is made, headed with the tab's
 // name, if it isn't there.
@@ -48,7 +48,7 @@ func (s *Server) notesPath(id string) (string, error) {
 	if tab == nil {
 		return "", errors.New("no such tab")
 	}
-	dir := filepath.Join(s.tabs.projectOf(tab.Record), ".nvim", "fterm", "notes")
+	dir := filepath.Join(s.tabs.repoOf(tab.Record), ".nvim", "fterm", "notes")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -98,14 +98,14 @@ func newNoteID(dir string) string {
 	}
 }
 
-// projectOf is rec's project: its git root (the main checkout for a
-// worktree), or its folder outside git. It asks git when the tab's project
+// repoOf is rec's repo: its git root (the main checkout for a
+// worktree), or its folder outside git. It asks git when the tab's repo
 // isn't known yet (just after it started).
-func (ts *Tabs) projectOf(rec store.TabRecord) string {
-	if rec.Project != "" {
-		return rec.Project
+func (ts *Tabs) repoOf(rec store.TabRecord) string {
+	if rec.Repo != "" {
+		return rec.Repo
 	}
-	if root, _ := ts.projectRoot(rec.Cwd); root != "" {
+	if root, _ := ts.repoRoot(rec.Cwd); root != "" {
 		return root
 	}
 	return rec.Cwd

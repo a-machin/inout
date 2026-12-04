@@ -272,10 +272,10 @@ type TabInfo struct {
 	Cwd     string `json:"cwd"`
 	Running bool   `json:"running"`
 	Order   int    `json:"order"`
-	// Project is the git root of Cwd (or Cwd outside git) and Colour its
+	// Repo is the git root of Cwd (or Cwd outside git) and Colour its
 	// colour as "#rrggbb"; both are empty until the server has worked them out.
-	Project string `json:"project"`
-	Colour  string `json:"colour"`
+	Repo   string `json:"project"`
+	Colour string `json:"colour"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
 	// Pin is set on a floating terminal that shows one of its tab's pins:

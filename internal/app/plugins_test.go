@@ -319,15 +319,15 @@ func badgeHarness(t *testing.T) *harness {
 		return protocol.Decoration{Plugin: plugin, Slot: "tab.badge", Text: text, Style: style}
 	}
 	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "a very long tab name that goes on and on", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 0, Emoji: "🦊",
+		{ID: "a", Name: "a very long tab name that goes on and on", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 0, Emoji: "🦊",
 			Decorations: []protocol.Decoration{
 				badge("tally", "#4", "muted"), badge("decisions", "◆ 2", "needs-you"),
 				{Plugin: "tally", Slot: "strip", Text: "4 turns · prefix T resets", Style: "muted"},
 				{Plugin: "decisions", Slot: "strip", Text: "2 decisions waiting · prefix D", Style: "needs-you"},
 			}},
-		{ID: "b", Name: "ring buffer", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1, Emoji: "🐝",
+		{ID: "b", Name: "ring buffer", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1, Emoji: "🐝",
 			Decorations: []protocol.Decoration{badge("decisions", "◆ 2", "needs-you")}},
-		{ID: "c", Name: "zsh", Kind: "shell", Cwd: "/home/me/notes", Project: "/home/me/notes", Colour: "#7dcfff", Order: 2},
+		{ID: "c", Name: "zsh", Kind: "shell", Cwd: "/home/me/notes", Repo: "/home/me/notes", Colour: "#7dcfff", Order: 2},
 	}
 	s := testSettings(t)
 	s.KeyPopup.DelayMs = 0

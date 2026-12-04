@@ -10,9 +10,9 @@ import (
 // staleTabs are three tabs: a holder of this build, one of another build
 // that can swap, and one too old to swap.
 var staleTabs = []protocol.TabInfo{
-	{ID: "a", Name: "zsh", Kind: "shell", Cwd: "/home/me/one", Project: "/home/me/one", Order: 0},
-	{ID: "b", Name: "claude", Kind: "claude", Cwd: "/home/me/two", Project: "/home/me/two", Running: true, Order: 1, Stale: true},
-	{ID: "c", Name: "logs", Kind: "shell", Cwd: "/srv/three", Project: "/srv/three", Order: 2, Stale: true, OldHolder: true},
+	{ID: "a", Name: "zsh", Kind: "shell", Cwd: "/home/me/one", Repo: "/home/me/one", Order: 0},
+	{ID: "b", Name: "claude", Kind: "claude", Cwd: "/home/me/two", Repo: "/home/me/two", Running: true, Order: 1, Stale: true},
+	{ID: "c", Name: "logs", Kind: "shell", Cwd: "/srv/three", Repo: "/srv/three", Order: 2, Stale: true, OldHolder: true},
 }
 
 func TestReloadTabAsksFirst(t *testing.T) {

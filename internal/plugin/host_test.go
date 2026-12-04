@@ -629,7 +629,7 @@ func TestCallTool(t *testing.T) {
 		"toolResult": map[string]any{"content": []any{map[string]any{"type": "text", "text": "4 turns"}}}})
 	r.host.Load(r.reg)
 
-	call := MCPCall{Tool: "fake_get", Args: json.RawMessage(`{"n":1}`), Tab: "t1", Session: "s1", Project: "/p", Cwd: "/p/sub"}
+	call := MCPCall{Tool: "fake_get", Args: json.RawMessage(`{"n":1}`), Tab: "t1", Session: "s1", Repo: "/p", Cwd: "/p/sub"}
 	type result struct {
 		res json.RawMessage
 		err error

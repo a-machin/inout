@@ -13,7 +13,7 @@ import (
 
 // fiveTabs are lookTabs and one more, so a tab can be dragged below tab 4.
 var fiveTabs = append(append([]protocol.TabInfo(nil), lookTabs...),
-	protocol.TabInfo{ID: "e", Name: "htop", Kind: "shell", Cwd: "/home/me/notes", Project: "/home/me/notes", Colour: "#7dcfff", Order: 4})
+	protocol.TabInfo{ID: "e", Name: "htop", Kind: "shell", Cwd: "/home/me/notes", Repo: "/home/me/notes", Colour: "#7dcfff", Order: 4})
 
 // barRowY is the window row of tab i's first (top) row in the full bar,
 // with the bar scrolled to the top: below the bar's border, two rows a tab.
@@ -85,7 +85,7 @@ func TestClickTabGoesToItInTheRail(t *testing.T) {
 	if !h.m.railShown() {
 		t.Fatal("no rail")
 	}
-	// The rail: a (1), b (2), a rule between the projects (3), c (4), d (5).
+	// The rail: a (1), b (2), a rule between the repos (3), c (4), d (5).
 	h.clicked(1, 4)
 	wantFocusShow(t, h, "c")
 	h.clicked(2, 5)

@@ -65,10 +65,10 @@ func Default() Theme {
 	}
 }
 
-// ProjectColours are the colours a project can take, in the order they are
+// RepoColours are the colours a repo can take, in the order they are
 // handed out: the mockup's four first. None is close to a colour a tab's
 // state will use (orange, blue, green, pale purple).
-var ProjectColours = []string{
+var RepoColours = []string{
 	"#7dcfff", "#ff7eb6", "#d8c4a0", "#bb9af7",
 	"#73daca", "#f7768e", "#b4f9f8", "#c0caf5",
 }

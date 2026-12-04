@@ -176,7 +176,7 @@ func TestMotionFlashesARailRowThatJustFinished(t *testing.T) {
 	start := *now
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("done", "")})
 	*now = start.Add(100 * time.Millisecond)
-	// Tab b's rail row is 3: the border, tab a, then the rule between projects.
+	// Tab b's rail row is 3: the border, tab a, then the rule between repos.
 	row := ansi.Cut(barRow(h, 3), 0, 4)
 	if !strings.Contains(row, doneBg) || strings.Contains(fgBefore(row, "✓"), doneFg) {
 		t.Errorf("tab b's rail row isn't a readable ✓ on the done colour at 100 ms: %q", row)

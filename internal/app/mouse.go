@@ -31,7 +31,7 @@ type barLineKind int
 const (
 	rowName   barLineKind = iota // a tab's first row (its only row in the rail)
 	rowDetail                    // a tab's second row in the full bar
-	rowRule                      // the rail's rule before a new project's first tab
+	rowRule                      // the rail's rule before a new repo's first tab
 	rowDrop                      // where the dragged tab will land
 )
 
@@ -43,7 +43,7 @@ type barLine struct {
 }
 
 // barLayout is the bar's rows, rows high, from its first visible tab: the
-// full bar's two rows a tab, or the rail's one with rules between projects,
+// full bar's two rows a tab, or the rail's one with rules between repos,
 // and the drop line while a tab is dragged onto another. Drawing and the
 // mouse both go by it, so a click lands on the tab drawn there.
 func (m *Model) barLayout(rows int, rail bool) []barLine {
@@ -61,7 +61,7 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 		return true
 	}
 	for i := m.barTop; i < len(m.tabs); i++ {
-		if rail && i > m.barTop && m.newProject(i) && !add(barLine{i, rowRule}) {
+		if rail && i > m.barTop && m.newRepo(i) && !add(barLine{i, rowRule}) {
 			break
 		}
 		if dropping && i == over && over < from {

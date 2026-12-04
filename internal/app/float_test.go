@@ -139,7 +139,7 @@ func TestFloatViewDrawsBothTerminals(t *testing.T) {
 	if c := h.m.View().Cursor; c == nil || c.X != 29+7+1 || c.Y != 1+2+2 {
 		t.Fatalf("cursor %+v, want the float's top left", c)
 	}
-	// The border is a's project colour.
+	// The border is a's repo colour.
 	if !strings.Contains(h.view()[3], "38;2;125;207;255") {
 		t.Fatalf("border row %q", h.view()[3])
 	}

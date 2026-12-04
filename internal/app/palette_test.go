@@ -70,7 +70,7 @@ func TestPaletteListsTabsThenActions(t *testing.T) {
 		t.Fatalf("an action with no direct key shows the prefix form: %q", rows[indexOfRow(rows, "Close tab")])
 	}
 	if !strings.Contains(rows[zsh], "one") || !strings.Contains(rows[claude], "two") {
-		t.Fatalf("a tab shows its project on the right: %q %q", rows[zsh], rows[claude])
+		t.Fatalf("a tab shows its repo on the right: %q %q", rows[zsh], rows[claude])
 	}
 	if !strings.Contains(h.plain(), "❯") {
 		t.Fatal("the query starts with the ❯ prompt")
@@ -444,19 +444,19 @@ func TestPaletteKeysNeverReachTheTab(t *testing.T) {
 	}
 }
 
-func TestPaletteProjectComesFromTheServer(t *testing.T) {
+func TestPaletteRepoComesFromTheServer(t *testing.T) {
 	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "one", Kind: "shell", Cwd: "/work/my-repo/pkg/deep", Project: "/work/my-repo", Order: 0},
+		{ID: "a", Name: "one", Kind: "shell", Cwd: "/work/my-repo/pkg/deep", Repo: "/work/my-repo", Order: 0},
 		{ID: "b", Name: "two", Kind: "shell", Cwd: "/work/plain-dir", Order: 1},
 	}
 	h := start(t, testSettings(t), 120, 40, tabs)
 	h.press("ctrl+alt+p")
 	rows := rowsOf(h)
 	if one := rows[indexOfRow(rows, "one")]; !strings.Contains(one, "my-repo") || strings.Contains(one, "deep") {
-		t.Errorf("a tab shows the base name of its project's root: %q", one)
+		t.Errorf("a tab shows the base name of its repo's root: %q", one)
 	}
 	if two := rows[indexOfRow(rows, "two")]; strings.Contains(two, "plain-dir") {
-		t.Errorf("no project yet means nothing on the right, not a guess from the folder: %q", two)
+		t.Errorf("no repo yet means nothing on the right, not a guess from the folder: %q", two)
 	}
 }
 

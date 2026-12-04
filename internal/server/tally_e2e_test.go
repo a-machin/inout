@@ -106,7 +106,7 @@ func TestTallyEndToEnd(t *testing.T) {
 	w.next("tally's #1 badge", func(m protocol.Message) bool { return hasDecoration(m, id, badge) })
 
 	// tally_get answers for the tab that asks.
-	projectKnown(t, ts, id)
+	repoKnown(t, ts, id)
 	data, fail := rawCall(t, srv, "plugin-tool", id, map[string]any{"tool": "tally_get", "args": map[string]any{}})
 	if text, isErr := toolText(t, data); fail != "" || isErr || text != "1 turn" {
 		t.Fatalf("tally_get: %q %v %q", text, isErr, fail)

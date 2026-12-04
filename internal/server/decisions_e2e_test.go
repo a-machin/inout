@@ -221,14 +221,14 @@ func choice(title, impact string) map[string]any {
 		"title":    title,
 		"scenario": "The test asks it, so there is something to answer.",
 		"options": []map[string]any{
-			{"label": "Project root", "changes": "one file at the root", "pros": []string{"one place to look"}, "cons": []string{"long paths"}},
+			{"label": "Repo root", "changes": "one file at the root", "pros": []string{"one place to look"}, "cons": []string{"long paths"}},
 			{"label": "Per package", "changes": "a file in each package", "pros": []string{"close to the code"}, "cons": []string{"copies drift"}, "notChosen": "no package needs its own"},
 		},
 		"recommendation": map[string]any{"option": 1, "reason": "other tools read from the root"},
 	}
 }
 
-// claudeTab opens a tab with a Claude session in dir and waits for its project.
+// claudeTab opens a tab with a Claude session in dir and waits for its repo.
 func claudeTab(t *testing.T, srv *Server, ts *Tabs, dir, session string) (string, int) {
 	t.Helper()
 	tab, err := ts.New("command", dir, "claude", []string{"sleep", "120"})
@@ -237,7 +237,7 @@ func claudeTab(t *testing.T, srv *Server, ts *Tabs, dir, session string) (string
 	}
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
 	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: session, Cwd: dir, Source: "startup"})
-	projectKnown(t, ts, id)
+	repoKnown(t, ts, id)
 	eventually(t, 5*time.Second, "tab "+id+"'s session", func() bool {
 		tab := ts.Get(id)
 		return tab != nil && tab.Record.Claude != nil && tab.Record.Claude.ID == session
@@ -283,8 +283,8 @@ func TestDecisionsEndToEnd(t *testing.T) {
 	dir := setup(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	project := filepath.Join(dir, "work")
-	if err := os.MkdirAll(project, 0o755); err != nil {
+	repo := filepath.Join(dir, "work")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -301,7 +301,7 @@ func TestDecisionsEndToEnd(t *testing.T) {
 	waitPlugin(t, srv, "spy", plugin.StateRunning)
 
 	top := t
-	x, xpid := claudeTab(t, srv, ts, project, "s1")
+	x, xpid := claudeTab(t, srv, ts, repo, "s1")
 	w := windowOn(t, srv, x)
 
 	t.Run("add under step 2", func(t *testing.T) {
@@ -309,7 +309,7 @@ func TestDecisionsEndToEnd(t *testing.T) {
 			t.Fatalf("changes-outcome: %q", got)
 		}
 		got := tool(t, srv, x, "decisions_add", choice("Which test library to use", "easy-to-undo"))
-		if !strings.HasPrefix(got, "Taken as your call under step 2 (d2): option 1, Project root.") {
+		if !strings.HasPrefix(got, "Taken as your call under step 2 (d2): option 1, Repo root.") {
 			t.Fatalf("easy-to-undo: %q", got)
 		}
 	})
@@ -395,7 +395,7 @@ func TestDecisionsEndToEnd(t *testing.T) {
 
 	t.Run("decisions_calls lists Claude's call", func(t *testing.T) {
 		got := tool(t, srv, x, "decisions_calls", map[string]any{})
-		if !strings.HasPrefix(got, "d2 ") || !strings.Contains(got, "option 1, Project root") || !strings.Contains(got, "impact easy-to-undo") || strings.Contains(got, "d1") {
+		if !strings.HasPrefix(got, "d2 ") || !strings.Contains(got, "option 1, Repo root") || !strings.Contains(got, "impact easy-to-undo") || strings.Contains(got, "d1") {
 			t.Fatalf("decisions_calls: %q", got)
 		}
 	})
@@ -457,8 +457,8 @@ func TestDecisionsEndToEnd(t *testing.T) {
 	})
 
 	t.Run("focused tab closing moves the pane", func(t *testing.T) {
-		y, _ := claudeTab(t, srv, ts, project, "s3")
-		z, _ := claudeTab(t, srv, ts, project, "s4")
+		y, _ := claudeTab(t, srv, ts, repo, "s3")
+		z, _ := claudeTab(t, srv, ts, repo, "s4")
 		tool(t, srv, y, "decisions_add", choice("What y asks", "changes-outcome"))
 		tool(t, srv, z, "decisions_add", choice("What z asks", "changes-outcome"))
 		w.show(y, 80, 24, y)

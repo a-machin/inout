@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 func TestSaveLoadRoundTrip(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "tabs.json")
 	in := []TabRecord{{
-		ID: "a", Name: "n", Renamed: true, Kind: "claude", Cwd: "/x/y", Project: "/x",
+		ID: "a", Name: "n", Renamed: true, Kind: "claude", Cwd: "/x/y", Repo: "/x",
 		Argv: []string{"claude", "-c"}, ClaudeSession: "s1", Order: 2,
 		Modes: Modes{Kitty: []int{1, 5}, AltScreen: true, Mouse: []int{1002, 1006}},
 		Claude: &claude.Session{
@@ -94,5 +95,26 @@ func TestLoadTabsMissing(t *testing.T) {
 	out, err := LoadTabs(filepath.Join(t.TempDir(), "none.json"))
 	if err != nil || len(out) != 0 {
 		t.Fatalf("%v %v", out, err)
+	}
+}
+
+func TestLoadOldTabsKeepsRepo(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "tabs.json")
+	if err := os.WriteFile(p, []byte(`[{"id":"a","kind":"shell","project":"/x/repo"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := LoadTabs(p)
+	if err != nil || len(out) != 1 || out[0].Repo != "/x/repo" {
+		t.Fatalf("got %+v, %v", out, err)
+	}
+	if err := Save(p, out); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"project": "/x/repo"`) && !strings.Contains(string(data), `"project":"/x/repo"`) {
+		t.Fatalf("saved tabs lost the project key: %s", data)
 	}
 }

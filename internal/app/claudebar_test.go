@@ -22,14 +22,14 @@ var claudeNow = time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)
 // Claude flagged.
 func claudeTabs() []protocol.TabInfo {
 	return []protocol.TabInfo{
-		{ID: "a", Name: "access logs PR", Kind: "claude", Cwd: "/home/me/cp", Project: "/home/me/cp", Colour: "#7dcfff", Running: true, Order: 0,
+		{ID: "a", Name: "access logs PR", Kind: "claude", Cwd: "/home/me/cp", Repo: "/home/me/cp", Colour: "#7dcfff", Running: true, Order: 0,
 			Emoji: "🐳", State: "needs_you", Since: claudeNow.Add(-12 * time.Minute).Unix(), NeedsYou: "push the fix?"},
-		{ID: "b", Name: "ring buffer", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1,
+		{ID: "b", Name: "ring buffer", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 1,
 			Emoji: "🦊", State: "working", Since: claudeNow.Add(-45 * time.Second).Unix(), LastAction: "Edit internal/holder/ring.go",
 			ContextUsed: 76000, ContextWindow: 200000},
-		{ID: "c", Name: "cell health", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 2,
+		{ID: "c", Name: "cell health", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 2,
 			Emoji: "🐝", State: "done", Group: "review", Found: 1, ContextUsed: 170000, ContextWindow: 200000},
-		{ID: "d", Name: "README", Kind: "claude", Cwd: "/home/me/inout", Project: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 3,
+		{ID: "d", Name: "README", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6", Running: true, Order: 3,
 			Emoji: "🦉", State: "working", Since: claudeNow.Unix(), Look: "wants you to read\nthe install steps"},
 	}
 }
@@ -82,12 +82,12 @@ func TestLookClaudeRail(t *testing.T) {
 	}
 }
 
-func TestStateColoursAreNotProjectColours(t *testing.T) {
+func TestStateColoursAreNotRepoColours(t *testing.T) {
 	th := theme.Default()
-	for _, c := range theme.ProjectColours {
+	for _, c := range theme.RepoColours {
 		for name, s := range map[string]color.Color{"NeedsYou": th.NeedsYou, "Working": th.Working, "Done": th.Done, "Look": th.Look} {
 			if sameColour(s, lipgloss.Color(c)) {
-				t.Errorf("%s is the project colour %s", name, c)
+				t.Errorf("%s is the repo colour %s", name, c)
 			}
 		}
 	}

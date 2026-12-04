@@ -32,8 +32,18 @@ func StateDir() string {
 
 func Socket() string   { return filepath.Join(ConfigDir(), "inout.sock") }
 func Settings() string { return filepath.Join(ConfigDir(), "settings.json") }
-func Projects() string { return filepath.Join(StateDir(), "projects.json") }
-func Tabs() string     { return filepath.Join(StateDir(), "tabs.json") }
+
+// ReposFile is each git root's colour. It used to be projects.json: the
+// first call renames that file if repos.json is not there yet.
+func ReposFile() string {
+	repos := filepath.Join(StateDir(), "repos.json")
+	if _, err := os.Stat(repos); os.IsNotExist(err) {
+		_ = os.Rename(filepath.Join(StateDir(), "projects.json"), repos)
+	}
+	return repos
+}
+
+func Tabs() string { return filepath.Join(StateDir(), "tabs.json") }
 
 // Notifications is the history of toasts and notes from every tab.
 func Notifications() string { return filepath.Join(StateDir(), "notifications.json") }

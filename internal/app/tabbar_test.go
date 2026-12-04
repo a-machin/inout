@@ -45,7 +45,7 @@ func TestAppNameIsLeftOutWhenTheKeysFillTheStrip(t *testing.T) {
 func TestTabBarHasNoTitleRowAndTabNumbersAlign(t *testing.T) {
 	var tabs []protocol.TabInfo
 	for i := 0; i < 12; i++ {
-		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("t%d", i), Name: fmt.Sprintf("name%d", i+1), Kind: "shell", Project: "/p", Colour: "#ff7eb6", Order: i})
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("t%d", i), Name: fmt.Sprintf("name%d", i+1), Kind: "shell", Repo: "/p", Colour: "#ff7eb6", Order: i})
 	}
 	h := start(t, testSettings(t), 120, 40, tabs)
 	lines := strings.Split(h.plain(), "\n")

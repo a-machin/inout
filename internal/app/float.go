@@ -418,7 +418,7 @@ func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 	}
 }
 
-// floatBox draws the box: its border in the tab's project colour, a row
+// floatBox draws the box: its border in the tab's repo colour, a row
 // listing the space's own tabs with the one showing highlighted, the space
 // tab's terminal, and a row of keys.
 func (m *Model) floatBox() string {
@@ -427,7 +427,7 @@ func (m *Model) floatBox() string {
 	_, rows := m.floatInner()
 	border := m.theme.Muted
 	if i := m.focusedIndex(); i >= 0 {
-		border = m.projectColour(m.tabs[i])
+		border = m.repoColour(m.tabs[i])
 	}
 	var out []string
 	out = append(out, m.floatTabsRow(inner))
@@ -459,7 +459,7 @@ func (m *Model) floatTabsRow(width int) string {
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
 	colour := t.Muted
 	if at := m.focusedIndex(); at >= 0 {
-		colour = m.projectColour(m.tabs[at])
+		colour = m.repoColour(m.tabs[at])
 	}
 	var parts []string
 	shown := m.shownFloat()

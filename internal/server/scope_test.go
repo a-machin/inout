@@ -8,11 +8,11 @@ import (
 )
 
 func TestMayTouch(t *testing.T) {
-	caller := store.TabRecord{ID: "me", Project: "/work/app", Claude: &claude.Session{ID: "s2"}}
-	noSession := store.TabRecord{ID: "me", Project: "/work/app"}
-	float := store.TabRecord{ID: "fl", FloatOf: "me", Project: "/work/app", Claude: &claude.Session{ID: "s3"}}
+	caller := store.TabRecord{ID: "me", Repo: "/work/app", Claude: &claude.Session{ID: "s2"}}
+	noSession := store.TabRecord{ID: "me", Repo: "/work/app"}
+	float := store.TabRecord{ID: "fl", FloatOf: "me", Repo: "/work/app", Claude: &claude.Session{ID: "s3"}}
 	opened := func(tab, session string) store.TabRecord {
-		return store.TabRecord{ID: "t", Project: "/work/app", OpenedBy: &store.Opener{Tab: tab, Session: session}}
+		return store.TabRecord{ID: "t", Repo: "/work/app", OpenedBy: &store.Opener{Tab: tab, Session: session}}
 	}
 	for _, tc := range []struct {
 		name           string
@@ -20,14 +20,14 @@ func TestMayTouch(t *testing.T) {
 		caller, target store.TabRecord
 		want           error
 	}{
-		{"read in the same project", "read-tab", caller, store.TabRecord{ID: "t", Project: "/work/app"}, nil},
-		{"read in another project", "read-tab", caller, store.TabRecord{ID: "t", Project: "/work/other"}, errOtherProject},
-		{"read a tab whose project isn't known", "read-tab", caller, store.TabRecord{ID: "t"}, errProjectUnknown},
-		{"read from a tab whose project isn't known", "read-tab", store.TabRecord{ID: "me"}, store.TabRecord{ID: "t"}, errProjectUnknown},
+		{"read in the same repo", "read-tab", caller, store.TabRecord{ID: "t", Repo: "/work/app"}, nil},
+		{"read in another repo", "read-tab", caller, store.TabRecord{ID: "t", Repo: "/work/other"}, errOtherRepo},
+		{"read a tab whose repo isn't known", "read-tab", caller, store.TabRecord{ID: "t"}, errRepoUnknown},
+		{"read from a tab whose repo isn't known", "read-tab", store.TabRecord{ID: "me"}, store.TabRecord{ID: "t"}, errRepoUnknown},
 		{"send to a tab this session opened", "send-tab", caller, opened("me", "s2"), nil},
 		{"send to a tab another tab's session opened", "send-tab", caller, opened("other", "s9"), errNotOpenedHere},
 		{"send to a tab this tab's earlier session opened", "send-tab", caller, opened("me", "s1"), errNotOpenedHere},
-		{"send to a tab nobody opened", "send-tab", caller, store.TabRecord{ID: "t", Project: "/work/app"}, errNotOpenedHere},
+		{"send to a tab nobody opened", "send-tab", caller, store.TabRecord{ID: "t", Repo: "/work/app"}, errNotOpenedHere},
 		{"send with no Claude session", "send-tab", noSession, opened("me", ""), errNotOpenedHere},
 		{"close a tab this session opened", "close-tab", caller, opened("me", "s2"), nil},
 		{"close a tab another session opened", "close-tab", caller, opened("other", "s9"), errNotOpenedHere},

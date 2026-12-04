@@ -33,7 +33,7 @@ type pluginTab struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Cwd     string `json:"cwd"`
-	Project string `json:"project"`
+	Repo    string `json:"project"`
 	Group   string `json:"group"`
 	Parent  string `json:"parent"`
 	State   string `json:"state"`
@@ -47,7 +47,7 @@ type pluginTab struct {
 // with no Claude of its own takes its float's, if that has one (list is the
 // tabs, floats included), as plugins never see the float.
 func pluginRecord(r store.TabRecord, number int, list []*Tab) pluginTab {
-	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Project: r.Project,
+	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf}
 	c := r.Claude
 	if c == nil {
@@ -300,7 +300,7 @@ func (s *Server) registerPluginCalls() {
 			return nil, err
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
-			Project: rec.Project, Cwd: rec.Cwd, From: rec.ID}
+			Repo: rec.Repo, Cwd: rec.Cwd, From: rec.ID}
 		if rec.FloatOf != "" {
 			call.Tab = rec.FloatOf // plugins know a float as its tab
 		}

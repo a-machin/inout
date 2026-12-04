@@ -49,24 +49,24 @@ func TestRailIsFourColumnsWithOneSymbolPerTab(t *testing.T) {
 	}
 }
 
-func TestRailDrawsARuleOnlyBetweenProjects(t *testing.T) {
+func TestRailDrawsARuleOnlyBetweenRepos(t *testing.T) {
 	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "a", Kind: "shell", Project: "/p/one", Colour: "#7dcfff", Order: 0},
-		{ID: "b", Name: "b", Kind: "shell", Project: "/p/one", Colour: "#7dcfff", Order: 1},
-		{ID: "c", Name: "c", Kind: "claude", Project: "/p/two", Colour: "#e0af68", Order: 2},
+		{ID: "a", Name: "a", Kind: "shell", Repo: "/p/one", Colour: "#7dcfff", Order: 0},
+		{ID: "b", Name: "b", Kind: "shell", Repo: "/p/one", Colour: "#7dcfff", Order: 1},
+		{ID: "c", Name: "c", Kind: "claude", Repo: "/p/two", Colour: "#e0af68", Order: 2},
 	}
 	h := start(t, testSettings(t), 120, 30, tabs)
 	h.press("ctrl+b", "R")
 	rows := barColumns(h, 4)
 	// Row 0 is the border; then a, b, rule, c.
 	if !strings.Contains(rows[1], "›") || !strings.Contains(rows[2], "›") || strings.Contains(rows[2], "─") {
-		t.Errorf("no rule inside a project:\n%s", strings.Join(rows[:7], "\n"))
+		t.Errorf("no rule inside a repo:\n%s", strings.Join(rows[:7], "\n"))
 	}
 	if !strings.Contains(rows[3], "─") {
-		t.Errorf("a rule between the projects:\n%s", strings.Join(rows[:7], "\n"))
+		t.Errorf("a rule between the repos:\n%s", strings.Join(rows[:7], "\n"))
 	}
 	if !strings.Contains(rows[4], "✳") {
-		t.Errorf("the next project's tab follows the rule:\n%s", strings.Join(rows[:7], "\n"))
+		t.Errorf("the next repo's tab follows the rule:\n%s", strings.Join(rows[:7], "\n"))
 	}
 }
 
@@ -182,10 +182,10 @@ func colourSeq(hex string) string {
 	return fmt.Sprintf("48;2;%d;%d;%d", r, g, b)
 }
 
-func TestFullBarTabsHaveAProjectColouredEdge(t *testing.T) {
+func TestFullBarTabsHaveARepoColouredEdge(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	rows := h.view()
-	// Each tab is two rows below the border; its first column after the bar's border is the edge, a thin bar in the project colour.
+	// Each tab is two rows below the border; its first column after the bar's border is the edge, a thin bar in the repo colour.
 	for i, want := range []string{"#7dcfff", "#e0af68", "#9ece6a"} {
 		for _, row := range rows[1+2*i : 3+2*i] {
 			if !strings.Contains(row, strings.Replace(colourSeq(want), "48;", "38;", 1)) {
@@ -198,23 +198,23 @@ func TestFullBarTabsHaveAProjectColouredEdge(t *testing.T) {
 	}
 }
 
-func TestTabBorderTakesTheActiveProjectColour(t *testing.T) {
+func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	fg := strings.Replace(colourSeq("#7dcfff"), "48;", "38;", 1)
 	if !strings.Contains(h.view()[0], fg) {
-		t.Errorf("the frame beside the terminal isn't in the focused tab's project colour")
+		t.Errorf("the frame beside the terminal isn't in the focused tab's repo colour")
 	}
 	h.press("ctrl+b", "2")
 	fg = strings.Replace(colourSeq("#e0af68"), "48;", "38;", 1)
 	if !strings.Contains(h.view()[0], fg) {
-		t.Errorf("after moving to tab 2 the frame should take its project colour")
+		t.Errorf("after moving to tab 2 the frame should take its repo colour")
 	}
 }
 
 func TestRailScrollsToTheSelection(t *testing.T) {
 	var tabs []protocol.TabInfo
 	for i := range 20 {
-		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("t%d", i), Name: "x", Kind: "shell", Project: "/p", Colour: "#7dcfff", Order: i})
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("t%d", i), Name: "x", Kind: "shell", Repo: "/p", Colour: "#7dcfff", Order: i})
 	}
 	tabs[19].Kind = "claude"
 	h := start(t, testSettings(t), 120, testWinH, tabs)
@@ -247,7 +247,7 @@ func TestRailSymbolsAreOneCellWide(t *testing.T) {
 
 func TestFullBarRowsStayTheSameWidthWithWideNames(t *testing.T) {
 	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "日本語のとても長いタブの名前です", Kind: "shell", Cwd: "/home/me/日本語のフォルダ/さらに深い", Project: "/p", Colour: "#7dcfff", Running: true, Order: 0},
+		{ID: "a", Name: "日本語のとても長いタブの名前です", Kind: "shell", Cwd: "/home/me/日本語のフォルダ/さらに深い", Repo: "/p", Colour: "#7dcfff", Running: true, Order: 0},
 		{ID: "b", Name: "x", Kind: "claude", Order: 1},
 	}
 	h := start(t, testSettings(t), 120, 30, tabs)

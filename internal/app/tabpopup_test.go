@@ -56,7 +56,7 @@ func TestTabPopupLines(t *testing.T) {
 		{"unreadable command", protocol.TabInfo{ID: "a", Name: "zsh", Kind: "shell", Running: true}, "Running a command InOut can't read"},
 		{"offer", with(func(t *protocol.TabInfo) { t.Offering, t.Found = true, 1 }), "Offering a file to open"},
 		{"found", with(func(t *protocol.TabInfo) { t.Found = 3 }), "3 found files you haven't opened (f)"},
-		{"project", with(func(t *protocol.TabInfo) { t.Project, t.Colour = "/home/me/one", "#7dcfff" }), "Project ~/one, shown in this colour"},
+		{"repo", with(func(t *protocol.TabInfo) { t.Repo, t.Colour = "/home/me/one", "#7dcfff" }), "Repo ~/one, shown in this colour"},
 		{"badge", with(func(t *protocol.TabInfo) {
 			t.Decorations = []protocol.Decoration{{Plugin: "tally", Slot: "tab.badge", Text: "3 open"}}
 		}), "tally: 3 open"},
@@ -166,7 +166,7 @@ func TestTabPopupStaysOnScreen(t *testing.T) {
 	var tabs []protocol.TabInfo
 	for i := range 12 {
 		tabs = append(tabs, protocol.TabInfo{ID: strconv.Itoa(i), Name: "tab" + strconv.Itoa(i), Kind: "shell", Cwd: "/x", Order: i,
-			Group: "Group", Running: true, Command: "sleep 30", Project: "/x", Colour: "#7dcfff"})
+			Group: "Group", Running: true, Command: "sleep 30", Repo: "/x", Colour: "#7dcfff"})
 	}
 	h := start(t, testSettings(t), 120, 20, tabs)
 	h.press("ctrl+shift+b", "end")

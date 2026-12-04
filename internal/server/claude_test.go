@@ -267,7 +267,7 @@ func TestKeyAnswersNeedsYou(t *testing.T) {
 		t.Fatalf("after a wheel notch and a paste %q", got)
 	}
 	// The hello's tabs already say it. No later tabs message is guaranteed:
-	// one only comes if the project lookup finishes after hello.
+	// one only comes if the repo lookup finishes after hello.
 	if len(tabs) != 1 {
 		t.Fatalf("hello listed %+v, want one tab", tabs)
 	}

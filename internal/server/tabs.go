@@ -22,7 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
-	"github.com/AaronMachin/inout/internal/projects"
+	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -72,7 +72,7 @@ type Tab struct {
 	// arguments joined with spaces, or the tab's own program's when that
 	// can't be read. From the periodic info refresh; not saved.
 	Command string
-	// Colour is the project's colour, "#rrggbb", once the project is known.
+	// Colour is the repo's colour, "#rrggbb", once the repo is known.
 	Colour string
 	// Gen counts the times reconnect attached the tab to a new Term while
 	// the server runs: 0 at first. Not saved; a new server starts again at 0.
@@ -90,8 +90,8 @@ type entry struct {
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
 	readingContext bool            // a read of it is going
-	projectCwd     string          // the folder Record.Project and the colour were worked out for
-	projectBusy    bool            // a project lookup for this tab is running
+	repoCwd        string          // the folder Record.Repo and the colour were worked out for
+	repoBusy       bool            // a repo lookup for this tab is running
 	stop           chan struct{}   // closed to stop watch
 	done           chan struct{}   // closed when watch returns
 }
@@ -117,14 +117,14 @@ type Tabs struct {
 
 	events *eventQueue
 
-	// rootOf finds a folder's project root; projects.Root, which runs git,
+	// rootOf finds a folder's repo root; repos.Root, which runs git,
 	// unless a test says otherwise. Its answers are kept per folder.
 	rootOf      func(dir string) (root string, answered bool)
 	projMu      sync.Mutex
 	roots       map[string]string
 	coloursOnce sync.Once
-	colours     *projects.Colours
-	// saveColours writes projects.json; colours.Save unless a test says
+	colours     *repos.Colours
+	// saveColours writes repos.json; colours.Save unless a test says
 	// otherwise. It is only ever called with ts.mu released.
 	saveColours func() error
 
@@ -154,7 +154,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		heldAside:  map[string]store.TabRecord{},
 		floatLocks: map[string]*floatLock{},
 		events:     newEventQueue(),
-		rootOf:     projects.Root,
+		rootOf:     repos.Root,
 		roots:      map[string]string{},
 		finished:   make(chan struct{}),
 	}
@@ -819,7 +819,7 @@ func (ts *Tabs) update(id string, change func(*store.TabRecord) bool) {
 func (ts *Tabs) watch(e *entry) {
 	defer close(e.done)
 	id, tm := e.tab.Record.ID, e.tab.Term
-	go ts.refreshProject(id) // git can be slow; never on this goroutine
+	go ts.refreshRepo(id) // git can be slow; never on this goroutine
 	tick := time.NewTicker(infoEvery)
 	defer tick.Stop()
 	for {
@@ -906,59 +906,59 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		}
 		return changed
 	})
-	go ts.refreshProject(id)
+	go ts.refreshRepo(id)
 }
 
-// refreshProject works out the tab's project and its colour when the tab's
+// refreshRepo works out the tab's repo and its colour when the tab's
 // folder isn't the one they were last worked out for. Running git is slow, so
 // callers run this on its own goroutine, never the tab's watch; one lookup per
 // tab runs at a time, and the answer is kept per folder.
-func (ts *Tabs) refreshProject(id string) {
+func (ts *Tabs) refreshRepo(id string) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	if e == nil || e.projectBusy || e.tab.Record.Cwd == "" || e.projectCwd == e.tab.Record.Cwd {
+	if e == nil || e.repoBusy || e.tab.Record.Cwd == "" || e.repoCwd == e.tab.Record.Cwd {
 		ts.mu.Unlock()
 		return
 	}
-	e.projectBusy = true
+	e.repoBusy = true
 	cwd := e.tab.Record.Cwd
 	ts.mu.Unlock()
 	defer func() {
 		ts.mu.Lock()
-		e.projectBusy = false
+		e.repoBusy = false
 		ts.mu.Unlock()
 	}()
-	ts.resolveProject(id, cwd)
+	ts.resolveRepo(id, cwd)
 }
 
-// resolveProject sets the tab's project for cwd. Outside git a folder is not
-// a project: the tab is named for the folder, takes no colour (the app draws
-// it muted) and nothing is saved in projects.json.
-func (ts *Tabs) resolveProject(id, cwd string) {
-	root, answered := ts.projectRoot(cwd)
+// resolveRepo sets the tab's repo for cwd. Outside git a folder is not
+// a repo: the tab is named for the folder, takes no colour (the app draws
+// it muted) and nothing is saved in repos.json.
+func (ts *Tabs) resolveRepo(id, cwd string) {
+	root, answered := ts.repoRoot(cwd)
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	// A lookup that finishes after the tab went, or the server began
-	// stopping, takes no colour and writes nothing: projects.json has one
+	// stopping, takes no colour and writes nothing: repos.json has one
 	// writer, and a new server may already be running.
 	if e == nil || ts.closed {
 		ts.mu.Unlock()
 		return
 	}
-	project, colour, picked := cwd, "", false
+	repo, colour, picked := cwd, "", false
 	if root != "" {
-		ts.coloursOnce.Do(func() { ts.colours = projects.Load(paths.Projects()) })
-		project = root
+		ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
+		repo = root
 		colour, picked = ts.colours.For(root)
 	}
-	changed := e.tab.Record.Project != project || e.tab.Colour != colour
-	e.tab.Record.Project, e.tab.Colour = project, colour
+	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour
+	e.tab.Record.Repo, e.tab.Colour = repo, colour
 	if answered {
-		e.projectCwd = cwd // otherwise it is asked again at the next refresh
+		e.repoCwd = cwd // otherwise it is asked again at the next refresh
 	}
 	ts.mu.Unlock()
 	if picked {
-		ts.saveProjectColours()
+		ts.saveRepoColours()
 	}
 	if changed {
 		ts.events.push(Event{EventChanged, id})
@@ -966,12 +966,12 @@ func (ts *Tabs) resolveProject(id, cwd string) {
 	}
 }
 
-// saveProjectColours writes projects.json, never with ts.mu held: every tab
+// saveRepoColours writes repos.json, never with ts.mu held: every tab
 // would wait on the disk. It takes saveMu and skips the write once the Tabs
 // is closed, so a write can't land after DetachAll or CloseAll has saved
 // for the last time (their save waits on saveMu): a new server may already
 // be the file's writer.
-func (ts *Tabs) saveProjectColours() {
+func (ts *Tabs) saveRepoColours() {
 	ts.saveMu.Lock()
 	defer ts.saveMu.Unlock()
 	if ts.isClosed() {
@@ -982,9 +982,9 @@ func (ts *Tabs) saveProjectColours() {
 	}
 }
 
-// projectRoot is the project root of dir. Real answers are kept per folder,
+// repoRoot is the repo root of dir. Real answers are kept per folder,
 // so git runs once for each; a lookup git couldn't answer is not kept.
-func (ts *Tabs) projectRoot(dir string) (string, bool) {
+func (ts *Tabs) repoRoot(dir string) (string, bool) {
 	ts.projMu.Lock()
 	root, ok := ts.roots[dir]
 	ts.projMu.Unlock()

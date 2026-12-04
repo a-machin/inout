@@ -1,4 +1,4 @@
-package projects
+package repos
 
 import (
 	"os"
@@ -29,7 +29,7 @@ func real(t *testing.T, p string) string {
 func TestRootPlainDir(t *testing.T) {
 	dir := real(t, t.TempDir())
 	if got, answered := Root(dir); got != "" || !answered {
-		t.Errorf("Root(%q) = %q, want \"\": outside git is not a project", dir, got)
+		t.Errorf("Root(%q) = %q, want \"\": outside git is not a repo", dir, got)
 	}
 }
 
@@ -66,18 +66,18 @@ func TestRootMissingDir(t *testing.T) {
 }
 
 func TestColoursStableAndSaved(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
+	path := filepath.Join(t.TempDir(), "repos.json")
 	c := Load(path)
 	a, picked := c.For("/work/a")
 	if a == "" || !picked {
-		t.Fatalf("For on a new project gave %q, picked %v", a, picked)
+		t.Fatalf("For on a new repo gave %q, picked %v", a, picked)
 	}
 	if again, picked := c.For("/work/a"); again != a || picked {
 		t.Errorf("colour changed or picked again: %q then %q (picked %v)", a, again, picked)
 	}
 	b, _ := c.For("/work/b")
 	if b == a {
-		t.Errorf("two projects share %q while others are unused", a)
+		t.Errorf("two repos share %q while others are unused", a)
 	}
 	if err := c.Save(); err != nil {
 		t.Fatal(err)
@@ -92,52 +92,52 @@ func TestColoursStableAndSaved(t *testing.T) {
 }
 
 func TestForDoesNotSave(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
+	path := filepath.Join(t.TempDir(), "repos.json")
 	c := Load(path)
 	c.For("/work/a")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("projects.json written by For (stat err %v)", err)
+		t.Fatalf("repos.json written by For (stat err %v)", err)
 	}
 	if err := c.Save(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("projects.json not written by Save: %v", err)
+		t.Fatalf("repos.json not written by Save: %v", err)
 	}
 }
 
 func TestColoursSkipUsed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
-	if err := os.WriteFile(path, []byte(`{"/old": "`+theme.ProjectColours[0]+`"}`), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "repos.json")
+	if err := os.WriteFile(path, []byte(`{"/old": "`+theme.RepoColours[0]+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c := Load(path)
-	if got, _ := c.For("/new"); got != theme.ProjectColours[1] {
-		t.Errorf("got %q, want the first unused, %q", got, theme.ProjectColours[1])
+	if got, _ := c.For("/new"); got != theme.RepoColours[1] {
+		t.Errorf("got %q, want the first unused, %q", got, theme.RepoColours[1])
 	}
 }
 
 func TestColoursRepeatWhenAllUsed(t *testing.T) {
-	c := Load(filepath.Join(t.TempDir(), "projects.json"))
-	n := len(theme.ProjectColours)
+	c := Load(filepath.Join(t.TempDir(), "repos.json"))
+	n := len(theme.RepoColours)
 	if n != 8 {
-		t.Fatalf("%d project colours, want 8", n)
+		t.Fatalf("%d repo colours, want 8", n)
 	}
 	for i := range n {
 		c.For("/p" + string(rune('a'+i)))
 	}
-	if got, _ := c.For("/ninth"); got != theme.ProjectColours[0] {
+	if got, _ := c.For("/ninth"); got != theme.RepoColours[0] {
 		t.Errorf("ninth = %q, want the first again", got)
 	}
-	if got, _ := c.For("/tenth"); got != theme.ProjectColours[1] {
+	if got, _ := c.For("/tenth"); got != theme.RepoColours[1] {
 		t.Errorf("tenth = %q, want the second", got)
 	}
 }
 
 func TestColoursBrokenFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
+	path := filepath.Join(t.TempDir(), "repos.json")
 	os.WriteFile(path, []byte("not json"), 0o600)
-	if got, _ := Load(path).For("/x"); got != theme.ProjectColours[0] {
+	if got, _ := Load(path).For("/x"); got != theme.RepoColours[0] {
 		t.Errorf("got %q", got)
 	}
 }

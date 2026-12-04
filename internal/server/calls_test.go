@@ -487,21 +487,21 @@ func opAnswer(t *testing.T, srv *Server, op, caller string, args, out any) {
 	}
 }
 
-// projectKnown waits until the tabs' projects are worked out (outside git,
-// a tab's project is its folder).
-func projectKnown(t *testing.T, ts *Tabs, ids ...string) {
+// repoKnown waits until the tabs' repos are worked out (outside git,
+// a tab's repo is its folder).
+func repoKnown(t *testing.T, ts *Tabs, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
-		eventually(t, 10*time.Second, "tab "+id+"'s project", func() bool {
+		eventually(t, 10*time.Second, "tab "+id+"'s repo", func() bool {
 			tab := ts.Get(id)
-			return tab != nil && tab.Record.Project != ""
+			return tab != nil && tab.Record.Repo != ""
 		})
 	}
 }
 
 // read-tab gives the last lines of a tab's scrollback and screen as plain
 // text: a wrapped line joined, blank lines at the end dropped, 50 unless
-// asked, never more than 500. Only tabs in the caller's project.
+// asked, never more than 500. Only tabs in the caller's repo.
 func TestReadTab(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "caller")
 	caller := ids["caller"]
@@ -511,7 +511,7 @@ func TestReadTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := printer.Record.ID
-	projectKnown(t, ts, caller, id)
+	repoKnown(t, ts, caller, id)
 	long := strings.Repeat("x", 200)
 	var got string
 	eventually(t, 10*time.Second, "the printer's last line", func() bool {
@@ -535,9 +535,9 @@ func TestReadTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projectKnown(t, ts, elsewhere.Record.ID)
-	if _, fail := opCall(t, srv, "read-tab", caller, map[string]any{"id": elsewhere.Record.ID}); fail != "tab 3 is in another project" {
-		t.Fatalf("reading another project's tab failed with %q", fail)
+	repoKnown(t, ts, elsewhere.Record.ID)
+	if _, fail := opCall(t, srv, "read-tab", caller, map[string]any{"id": elsewhere.Record.ID}); fail != "tab 3 is in another repo" {
+		t.Fatalf("reading another repo's tab failed with %q", fail)
 	}
 	if _, fail := opCall(t, srv, "read-tab", caller, map[string]any{"id": "nope"}); fail != "no tab has the id nope" {
 		t.Fatalf("reading no tab failed with %q", fail)

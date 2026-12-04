@@ -609,7 +609,7 @@ func TestPluginToolCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	withSession(ts, c.Record.ID, "sess-1")
-	projectKnown(t, ts, c.Record.ID)
+	repoKnown(t, ts, c.Record.ID)
 
 	data, fail := rawCall(t, srv, "plugin-tools", c.Record.ID, nil)
 	if fail != "" {
@@ -626,7 +626,7 @@ func TestPluginToolCall(t *testing.T) {
 	calls := heard(msgs, "mcp/call")
 	rec := ts.Get(c.Record.ID).Record
 	want := map[string]any{"tool": "fake_get", "args": map[string]any{"n": 2.0}, "tab": c.Record.ID,
-		"session": "sess-1", "project": rec.Project, "cwd": rec.Cwd}
+		"session": "sess-1", "project": rec.Repo, "cwd": rec.Cwd}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
 		t.Errorf("the fake heard %v, want %v", calls, want)
 	}
@@ -931,7 +931,7 @@ func TestDecorateFlood(t *testing.T) {
 	}
 	id := tab.Record.ID
 	eventually(t, 5*time.Second, "tab/opened", func() bool { return len(heard(msgs, "tab/opened")) == 1 })
-	time.Sleep(500 * time.Millisecond) // the tab's own changes (its project, its colour) settle
+	time.Sleep(500 * time.Millisecond) // the tab's own changes (its repo, its colour) settle
 	changedBefore := len(heard(msgs, "tab/changed"))
 
 	// Watch the idle window's queue all through the flood.

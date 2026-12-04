@@ -28,10 +28,10 @@ const (
 type popupLineKind int
 
 const (
-	popupText    popupLineKind = iota // an ordinary sentence
-	popupTitle                        // the tab's number, emoji and name
-	popupProject                      // the project, with a swatch of its colour
-	popupKeys                         // the keys that apply
+	popupText  popupLineKind = iota // an ordinary sentence
+	popupTitle                      // the tab's number, emoji and name
+	popupRepo                       // the repo, with a swatch of its colour
+	popupKeys                       // the keys that apply
 )
 
 // popupLine is one sentence of the popup and how it is drawn.
@@ -123,8 +123,8 @@ func (m *Model) popupLines(tab protocol.TabInfo, i int) []popupLine {
 	if g := cleanWhole(tab.Group); g != "" {
 		say("In the group " + g)
 	}
-	if tab.Project != "" && tab.Colour != "" {
-		add(popupProject, "Project "+folder(tab.Project, m.home, 1<<16)+", shown in this colour")
+	if tab.Repo != "" && tab.Colour != "" {
+		add(popupRepo, "Repo "+folder(tab.Repo, m.home, 1<<16)+", shown in this colour")
 	}
 	for _, d := range tab.Decorations {
 		if text := cleanWhole(d.Text); d.Slot == "tab.badge" && text != "" {
@@ -229,9 +229,9 @@ func (m *Model) tabPopup() (box string, x, y int) {
 					}
 				}
 			}
-			if l.kind == popupProject && j == len(wrapped)-1 {
+			if l.kind == popupRepo && j == len(wrapped)-1 {
 				// The swatch goes on the line's last row, or its own when full.
-				swatch := base.Foreground(m.projectColour(tab)).Render("██")
+				swatch := base.Foreground(m.repoColour(tab)).Render("██")
 				if ansi.StringWidth(w)+3 <= inner {
 					row += base.Render(" ") + swatch
 				} else {

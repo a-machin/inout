@@ -106,7 +106,7 @@ type MCPCall struct {
 	Args    json.RawMessage `json:"args"`
 	Tab     string          `json:"tab"`
 	Session string          `json:"session"`
-	Project string          `json:"project"`
+	Repo    string          `json:"project"`
 	Cwd     string          `json:"cwd"`
 	From    string          `json:"-"`
 }

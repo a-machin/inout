@@ -12,7 +12,7 @@ var notesPathUsage = usage{
 }
 
 // NotesPath is `inout notes-path`: it prints the full path of this tab's
-// notes file (the floatterm's, <project>/.nvim/fterm/notes/<note id>.md),
+// notes file (the floatterm's, <repo>/.nvim/fterm/notes/<note id>.md),
 // which the server makes, headed with the tab's name, if it isn't there. It
 // never starts a server; outside an InOut tab, or with no server answering,
 // it says so on stderr and returns 1.

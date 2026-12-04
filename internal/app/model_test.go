@@ -110,9 +110,9 @@ func key(name string) tea.KeyPressMsg {
 }
 
 var threeTabs = []protocol.TabInfo{
-	{ID: "a", Name: "zsh", Kind: "shell", Cwd: "/home/me/one", Project: "/home/me/one", Colour: "#7dcfff", Order: 0},
-	{ID: "b", Name: "claude", Kind: "claude", Cwd: "/home/me/two", Project: "/home/me/two", Colour: "#e0af68", Running: true, Order: 1},
-	{ID: "c", Name: "logs", Kind: "shell", Cwd: "/srv/three", Project: "/srv/three", Colour: "#9ece6a", Order: 2},
+	{ID: "a", Name: "zsh", Kind: "shell", Cwd: "/home/me/one", Repo: "/home/me/one", Colour: "#7dcfff", Order: 0},
+	{ID: "b", Name: "claude", Kind: "claude", Cwd: "/home/me/two", Repo: "/home/me/two", Colour: "#e0af68", Running: true, Order: 1},
+	{ID: "c", Name: "logs", Kind: "shell", Cwd: "/srv/three", Repo: "/srv/three", Colour: "#9ece6a", Order: 2},
 }
 
 type harness struct {

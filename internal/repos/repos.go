@@ -1,6 +1,6 @@
-// Package projects works out which project a folder belongs to and gives
-// each project a colour that stays the same.
-package projects
+// Package repos works out which repo a folder belongs to and gives
+// each repo a colour that stays the same.
+package repos
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 const rootTimeout = 2 * time.Second
 
 // Root is the git root of dir, the main checkout's root for a worktree, or
-// "" when dir is not in a repository. A folder outside git is not a project.
+// "" when dir is not in a repository. A folder outside git is not a repo.
 // answered is false when git could not say (it timed out or is not
 // installed), so the "" is a guess that is worth asking again later.
 func Root(dir string) (root string, answered bool) {
@@ -47,7 +47,7 @@ func Root(dir string) (root string, answered bool) {
 	return filepath.Dir(common), true
 }
 
-// Colours is each project's colour, saved at a path as {"<root>": "#7dcfff"}.
+// Colours is each repo's colour, saved at a path as {"<root>": "#7dcfff"}.
 // It is safe for concurrent use, but only one process should write the file.
 type Colours struct {
 	path   string
@@ -62,19 +62,19 @@ func Load(path string) *Colours {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			log.Printf("projects: reading %s: %v", path, err)
+			log.Printf("repos: reading %s: %v", path, err)
 		}
 		return c
 	}
 	if err := json.Unmarshal(data, &c.by); err != nil || c.by == nil {
-		log.Printf("projects: %s is not usable (%v); starting again", path, err)
+		log.Printf("repos: %s is not usable (%v); starting again", path, err)
 		c.by = map[string]string{}
 	}
 	return c
 }
 
-// For is root's colour. A project without one takes the first of
-// theme.ProjectColours no project has, and keeps it; once all are used the
+// For is root's colour. A repo without one takes the first of
+// theme.RepoColours no repo has, and keeps it; once all are used the
 // colours repeat in order. picked is true when root took its colour just
 // now: For never writes the file, so the caller saves with Save.
 func (c *Colours) For(root string) (colour string, picked bool) {
@@ -88,14 +88,14 @@ func (c *Colours) For(root string) (colour string, picked bool) {
 		used[col] = true
 	}
 	col := ""
-	for _, p := range theme.ProjectColours {
+	for _, p := range theme.RepoColours {
 		if !used[p] {
 			col = p
 			break
 		}
 	}
 	if col == "" {
-		col = theme.ProjectColours[len(c.by)%len(theme.ProjectColours)]
+		col = theme.RepoColours[len(c.by)%len(theme.RepoColours)]
 	}
 	c.by[root] = col
 	return col, true

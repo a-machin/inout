@@ -158,7 +158,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		gap = 1
 	}
 	top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark + badgeText
-	edge := edgeBg.Foreground(m.projectColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
+	edge := edgeBg.Foreground(m.repoColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
 	return edge + top, edge + fitStyled(m.tabDetail(tab, numW+3, fullW, bg), fullW, bg)
 }
 
@@ -353,9 +353,9 @@ func (m *Model) barFrame(rows []string) string {
 	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(m.theme.Border).Render(strings.Join(rows, "\n"))
 }
 
-// projectColour is a tab's project colour, or the muted colour before the
+// repoColour is a tab's repo colour, or the muted colour before the
 // server has sent one.
-func (m *Model) projectColour(tab protocol.TabInfo) color.Color {
+func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
