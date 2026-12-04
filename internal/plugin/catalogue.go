@@ -38,6 +38,10 @@ func ReservedFor(s settings.Settings) Reserved {
 	return r
 }
 
+// BuiltinSource is the registry source of a plugin compiled into InOut (see
+// Plugin.Builtin).
+const BuiltinSource = "builtin"
+
 // Plugin is an accepted plugin with what survived the clash checks.
 type Plugin struct {
 	Manifest  *Manifest

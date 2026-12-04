@@ -148,9 +148,9 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 
 **Permissions are not a sandbox.** A plugin is an ordinary program running as you, so it can read your files, use the network and run anything, InOut's own commands included. The permissions only limit what it can do through InOut. Install a plugin the way you'd install any program: only if you trust its code.
 
-If a key the plugin wants is already taken, by InOut or by a plugin installed earlier, the install doesn't stop. It says what holds it (`Tally wants ctrl+shift+g for Show panel, which is Go to what needs me.`) and asks `Another key for it, or Enter for none: `. The answer goes into your `keys` setting under the command's id, so you can change it later like any other rebind. With `--yes` a taken key is left with none. A command or tool name that clashes, or a manifest that doesn't pass its checks, does stop the install.
+If a key the plugin wants is already taken, by InOut or by a plugin installed earlier, the install doesn't stop. It says what holds it (`Tally wants ctrl+shift+g for Show panel, which is Go to what needs me.`) and asks `Another key for it, or Enter for none: `. If the command has another key that is free, it keeps that and nothing is asked. The answer goes into your `keys` setting under the command's id, so you can change it later like any other rebind; Enter, or `--yes`, leaves it with no key and writes nothing. A command or tool name that clashes, or a manifest that doesn't pass its checks, does stop the install.
 
-`inout plugin install` with no argument installs every plugin in `plugins.lock` that isn't installed, at the commit recorded there (for a new Mac). `inout plugin remove <id>` asks, then deletes the plugin's folder or link, its entry in `plugins.json` and its lock entry. Its data folder stays unless you give `--data`. Both tell a running InOut to pick up the change, and never start one.
+`inout plugin install` with no argument installs every plugin in `plugins.lock` that isn't installed, at the commit recorded there (for a new Mac). `inout plugin remove <id>` asks, then deletes the plugin's folder or link, its entry in `plugins.json` and its lock entry. Its data folder stays unless you give `--data`, and so do any entries it has in your `keys` setting (remove says which). Both tell a running InOut to pick up the change, and never start one.
 
 What's installed is in `plugins.json` and `plugins.lock` beside `settings.json` (so a dotfiles repo can carry them). The plugin folders and data are under `~/.local/share/inout/` in `plugins/` and `plugin-data/`.
 
@@ -182,7 +182,7 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `proje
 
 ## Commands
 
-`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), and `inout install-claude` sets up Claude Code (see Commands for Claude), and `inout plugin install` and `inout plugin remove` manage plugins (see Plugins).
+`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout install-claude` sets up Claude Code (see Commands for Claude), and `inout plugin install` and `inout plugin remove` manage plugins (see Plugins).
 
 ## What's coming
 

@@ -586,3 +586,30 @@ func TestPluginCommandWithSeveralKeys(t *testing.T) {
 		t.Errorf("the entry after a clash was lost: %q", a)
 	}
 }
+
+// A settings key for a plugin command binds even when the command kept no
+// key of its own (its manifest key was taken, so the plugins message has no
+// entry for it), and isn't logged as an unknown name.
+func TestRebindCommandWithoutKeys(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := defaults(t)
+	s.Keys = map[string]string{"tally.show": "ctrl+shift+y", "tally.quiet": "", "nope.x": "ctrl+k"}
+	km := Resolve(s).WithPlugins([]PluginKey{}, PluginCommand{ID: "tally.show", Label: "Show panel"}, PluginCommand{ID: "tally.quiet", Label: "Quiet"})
+	if a, ok := km.Direct("ctrl+shift+y"); !ok || a != "tally.show" {
+		t.Errorf("the settings key: %q, %v", a, ok)
+	}
+	if !km.IsPlugin("tally.show") || len(km.PluginKeys("tally.show")) != 1 || km.PluginKeys("tally.show")[0] != "ctrl+shift+y" {
+		t.Errorf("plugin keys %v", km.PluginKeys("tally.show"))
+	}
+	if strings.Contains(buf.String(), "tally.show") || strings.Contains(buf.String(), "tally.quiet") {
+		t.Errorf("a command that exists was logged as unknown: %q", buf.String())
+	}
+	if !strings.Contains(buf.String(), "nope.x") {
+		t.Errorf("a name no command has wasn't logged: %q", buf.String())
+	}
+	if _, ok := km.Direct("ctrl+k"); ok {
+		t.Error("an unknown name took a key")
+	}
+}

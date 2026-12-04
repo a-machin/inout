@@ -306,6 +306,10 @@ func (km Keymap) IsPlugin(a Action) bool {
 	return false
 }
 
+// PluginCommand is a plugin command the keymap should know about even when
+// the manifest left it no key: Label is its title less "<plugin name>: ".
+type PluginCommand struct{ ID, Label string }
+
 // WithPlugins is a copy of km with the plugins' keys added, pk in install
 // order. A command may have several entries in pk, and each is bound. A key
 // InOut or an earlier plugin already has, or that after the prefix would
@@ -315,12 +319,14 @@ func (km Keymap) IsPlugin(a Action) bool {
 // the action off it. A settings name that is a plugin command's id replaces
 // that command's direct keys with the one given, or none when ""; its keys
 // after the prefix stay. A command id that is an InOut action's is logged
-// and skipped.
+// and skipped. commands are every plugin command there is: a settings name
+// that matches one binds its key even when the command has no entry in pk
+// (its manifest key was taken, and the settings gave it another).
 //
 // Names that match nothing are logged. With pk nil (no plugins message yet)
 // only names that can't be command ids (no dot) are; a non-nil pk, even
 // empty, means the plugins are known, so every unknown name is.
-func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
+func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out := km
 	out.direct = maps.Clone(km.direct)
 	out.after = maps.Clone(km.after)
@@ -383,6 +389,25 @@ func (km Keymap) WithPlugins(pk []PluginKey) Keymap {
 		} else if !overridden {
 			bindDirect(p, pc, oi, p.Key)
 		}
+	}
+	for _, c := range commands {
+		a := Action(c.ID)
+		override, overridden := km.unknown[c.ID]
+		if _, seen := at[a]; seen || !overridden || skipped[c.ID] {
+			continue
+		}
+		used[c.ID] = true
+		if km.indexOf(a) >= 0 {
+			log.Printf("keys: plugin command %q has the same id as an action", c.ID)
+			continue
+		}
+		if override == "" {
+			continue
+		}
+		out.order = append(out.order, directKeys{action: a, short: c.Label})
+		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
+		at[a] = len(out.plugins) - 1
+		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
 	}
 	names := make([]string, 0, len(km.unknown))
 	for name := range km.unknown {
