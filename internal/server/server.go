@@ -411,15 +411,6 @@ func (s *Server) used(c *client) {
 	s.lastInput = s.clock()
 }
 
-// active notes that A is using a window, for the updater, without changing
-// which window is the last used: history requests (scrolling back, copy
-// mode, search) and the window's own active messages.
-func (s *Server) active() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lastInput = s.clock()
-}
-
 // greeted puts window c, which has just said hello, last in the order of
 // use. Saying hello isn't input: a window reconnecting after a swap doesn't
 // hold up the next one.
