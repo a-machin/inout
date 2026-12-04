@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -719,7 +720,7 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 // everything else in it as it was. A settings file that is a link is written
 // through.
 func saveKeys(answers map[string]string) error {
-	target, err := followLinks(paths.Settings())
+	target, err := claudewire.FollowLinks(paths.Settings())
 	if err != nil {
 		return err
 	}
@@ -731,14 +732,14 @@ func saveKeys(answers map[string]string) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		data = []byte("{}")
 	}
-	top, err := parseJSON(data)
-	obj, ok := top.(*jsonObject)
+	top, err := claudewire.ParseJSON(data)
+	obj, ok := top.(*claudewire.JSONObject)
 	if err != nil || !ok {
 		return fmt.Errorf("%s isn't a JSON object", paths.Settings())
 	}
-	keysObj := &jsonObject{}
-	if v, ok := obj.get("keys"); ok {
-		if o, isObj := v.(*jsonObject); isObj {
+	keysObj := &claudewire.JSONObject{}
+	if v, ok := obj.Get("keys"); ok {
+		if o, isObj := v.(*claudewire.JSONObject); isObj {
 			keysObj = o
 		} else if raw, isRaw := v.(json.RawMessage); !isRaw || string(bytes.TrimSpace(raw)) != "null" {
 			return errors.New(`"keys" in the settings isn't an object`)
@@ -750,12 +751,12 @@ func saveKeys(answers map[string]string) error {
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		keysObj.set(id, rawJSON(answers[id]))
+		keysObj.Set(id, claudewire.RawJSON(answers[id]))
 	}
-	obj.set("keys", keysObj)
+	obj.Set("keys", keysObj)
 
 	var compact, out bytes.Buffer
-	writeCompact(&compact, obj)
+	claudewire.WriteCompact(&compact, obj)
 	if err := json.Indent(&out, compact.Bytes(), "", "  "); err != nil {
 		return err
 	}
@@ -768,7 +769,7 @@ func saveKeys(answers map[string]string) error {
 	} else if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
-	return writeFileAtomically(target, out.Bytes(), mode)
+	return claudewire.WriteFileAtomically(target, out.Bytes(), mode)
 }
 
 func (c *pluginCmd) remove(id string, data bool) int {

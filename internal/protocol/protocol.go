@@ -115,7 +115,10 @@ const (
 	NotifyLook     = "look"
 	NotifyOffer    = "offer"
 	NotifyPlugin   = "plugin"
-	NotifyStopped  = "stopped"
+	// NotifyInOut is InOut itself telling A something, as when it moves
+	// Claude Code's hooks to the inout that is running.
+	NotifyInOut   = "inout"
+	NotifyStopped = "stopped"
 )
 
 // Message is every message in both directions. Only the fields a type uses

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/claudewire"
 )
 
 // errFloattermFontConf is writeEmojiFontConf finding the floatterm's own
@@ -63,7 +65,7 @@ func writeEmojiFontConf(configHome string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, emojiConfName)
-	return path, writeFileAtomically(path, []byte(emojiFontConf), 0o644)
+	return path, claudewire.WriteFileAtomically(path, []byte(emojiFontConf), 0o644)
 }
 
 // removeEmojiFontConf deletes InOut's fontconfig file. It is fine when it

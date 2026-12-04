@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -66,6 +67,9 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 
 	srv := newServer(tabs, version, withNotify(notify))
 	srv.loadPlugins()
+	if exe := runningInout(); exe != "" {
+		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
+	}
 	go srv.readEvents()
 	srv.wg.Add(1)
 	go srv.accept(ln)
