@@ -14,6 +14,7 @@ func TestPathsHonourEnv(t *testing.T) {
 		StateDir():          "/tmp/s",
 		Socket():            "/tmp/c/inout.sock",
 		Settings():          "/tmp/c/settings.json",
+		Roles():             "/tmp/c/roles",
 		Tabs():              "/tmp/s/tabs.json",
 		ServerLog():         "/tmp/s/server.log",
 		AppLog():            "/tmp/s/app.log",

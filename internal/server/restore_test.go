@@ -14,7 +14,9 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
 // fakeClaude puts a claude on PATH that writes its arguments and folder to
@@ -512,5 +514,78 @@ func TestRestoredClaudeResumesWithItsCurrentName(t *testing.T) {
 	}
 	if r := ts.Get("n1").Record; r.Argv[1] != "--resume" || r.Argv[2] != "sess-n1" || len(r.Argv) != 3 {
 		t.Fatalf("saved Argv %q", r.Argv)
+	}
+}
+
+// builderRole saves a builder role in the roles folder, has InstalledPlugins
+// give a fixed list for the test, and puts the fake claude first on PATH,
+// writing its arguments to the file returned.
+func builderRole(t *testing.T, dir string) (roles.Role, string) {
+	t.Helper()
+	old := roles.InstalledPlugins
+	roles.InstalledPlugins = func() []string { return []string{"postman@claude-plugins-official", "decisions@claude-decisions"} }
+	t.Cleanup(func() { roles.InstalledPlugins = old })
+	r, err := roles.Write(paths.Roles(), "builder",
+		"---\nname: builder\ndescription: Builds.\ntools: Read, Edit, Bash\ninout:\n  mcp: [inout]\n  plugins: [decisions]\n---\nYou build.\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, err := testprocs.FakeClaude(filepath.Join(dir, "fakebin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	argvFile := filepath.Join(dir, "claude-argv")
+	t.Setenv(testprocs.FakeClaudeArgvEnv, argvFile)
+	return r, argvFile
+}
+
+// fakeClaudeArgv waits for the fake claude to write its arguments.
+func fakeClaudeArgv(t *testing.T, file string) []string {
+	t.Helper()
+	var got []string
+	eventually(t, 5*time.Second, "the fake claude's arguments", func() bool {
+		var ok bool
+		got, ok = testprocs.ReadFakeClaudeArgv(file)
+		return ok
+	})
+	return got
+}
+
+// A Claude tab started as a role is resumed as that role: Claude Code keeps
+// none of the role's flags across --resume.
+func TestRestoreRepassesRole(t *testing.T) {
+	dir := setup(t)
+	role, argvFile := builderRole(t, dir)
+	ts := newTabs(t)
+	Start(ts, []store.TabRecord{{ID: "b1", Kind: "claude", Role: "builder", ClaudeSession: "sess-b", Cwd: dir,
+		Argv: []string{"claude", "--session-id", "sess-b"}}})
+	got := fakeClaudeArgv(t, argvFile)
+	want := role.Argv("sess-b")[1:]
+	if !slices.Equal(got, want) {
+		t.Fatalf("claude got %q\nwant %q", got, want)
+	}
+	if r := ts.Get("b1").Record; r.Role != "builder" || !slices.Equal(r.Argv, role.Argv("sess-b")) {
+		t.Fatalf("record %+v", r)
+	}
+}
+
+// A role tab with no session yet starts a new one as the role.
+func TestRestoreStartsANewSessionAsTheRole(t *testing.T) {
+	dir := setup(t)
+	role, _ := builderRole(t, dir)
+	rec := newTabs(t).restored(store.TabRecord{ID: "b2", Kind: "claude", Role: "builder", Cwd: dir})
+	want := append(role.Argv(""), "--session-id", rec.ClaudeSession)
+	if rec.ClaudeSession == "" || !slices.Equal(rec.Argv, want) {
+		t.Fatalf("argv %q, want %q", rec.Argv, want)
+	}
+}
+
+// A role whose file has gone resumes as plain Claude rather than not at all.
+func TestRestoreWithoutTheRoleFileResumesPlainClaude(t *testing.T) {
+	dir := setup(t)
+	rec := newTabs(t).restored(store.TabRecord{ID: "b3", Kind: "claude", Role: "gone", ClaudeSession: "sess-g", Cwd: dir})
+	if !slices.Equal(rec.Argv, []string{"claude", "--resume", "sess-g"}) || rec.Role != "gone" {
+		t.Fatalf("record %+v", rec)
 	}
 }

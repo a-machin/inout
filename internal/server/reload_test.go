@@ -539,3 +539,14 @@ func TestKillOnlyTouchesTheTabsOwnProgram(t *testing.T) {
 		t.Fatal("a process that doesn't lead its group was taken as the program")
 	}
 }
+
+// A reload restarts a role's Claude with the role's flags again.
+func TestRestartRecordRepassesRole(t *testing.T) {
+	dir := setup(t)
+	role, _ := builderRole(t, dir)
+	got := restartRecord(store.TabRecord{Kind: "claude", Role: "builder", ClaudeSession: "first", Cwd: dir,
+		Argv: role.Argv(""), Claude: &claude.Session{ID: "now", PID: 42}})
+	if !slices.Equal(got.Argv, role.Argv("now")) {
+		t.Fatalf("argv %q, want %q", got.Argv, role.Argv("now"))
+	}
+}

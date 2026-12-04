@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -204,10 +205,11 @@ func forgetPrompts(r *store.TabRecord) {
 }
 
 // restored is rec as it comes back after its program was lost: Claude tabs
-// resume their session, as do shell tabs whose Claude stopped without being
-// ended, every other tab is a shell, and a folder that no longer exists
-// becomes $HOME. What was known of the old program's Claude (its process,
-// what it was doing) goes; what it was about stays.
+// resume their session (as their role again, for one started as a role),
+// as do shell tabs whose Claude stopped without being ended, every other
+// tab is a shell, and a folder that no longer exists becomes $HOME. What
+// was known of the old program's Claude (its process, what it was doing)
+// goes; what it was about stays.
 func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
@@ -219,15 +221,44 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 	forgetClaudeProcess(&rec)
 	switch {
 	case rec.Kind == "claude" && rec.ClaudeSession != "":
-		rec.Argv = []string{"claude", "--resume", rec.ClaudeSession}
+		rec.Argv = resumeArgv(rec.Role, rec.ClaudeSession)
 	case rec.Kind == "claude":
 		rec.ClaudeSession = newUUID()
 		rec.Argv = []string{"claude", "--session-id", rec.ClaudeSession}
+		if r, ok := loadRole(rec.Role); ok {
+			rec.Argv = append(r.Argv(""), "--session-id", rec.ClaudeSession)
+		}
 	default:
 		rec.Kind = "shell"
 		rec.Argv = ts.shellArgv()
 	}
 	return rec
+}
+
+// resumeArgv is the command that resumes Claude session in a tab started
+// as role ("" for none): `claude --resume <session>`, with the role's flags
+// passed again, as Claude Code keeps none of them across a resume.
+func resumeArgv(role, session string) []string {
+	if r, ok := loadRole(role); ok {
+		return r.Argv(session)
+	}
+	return []string{"claude", "--resume", session}
+}
+
+// loadRole reads role from the roles folder. A role that can't be read
+// (its file deleted, or edited into something that isn't a role) is
+// logged and reported false, so the tab comes back as plain Claude rather
+// than not at all.
+func loadRole(role string) (roles.Role, bool) {
+	if role == "" {
+		return roles.Role{}, false
+	}
+	r, err := roles.Load(paths.Roles(), role)
+	if err != nil {
+		log.Printf("server: role %s can't be read, so its tab starts as plain Claude: %v", role, err)
+		return roles.Role{}, false
+	}
+	return r, true
 }
 
 // launchArgv is the program rec runs when it is started: rec.Argv, and for a

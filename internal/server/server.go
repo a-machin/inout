@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -56,6 +57,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Before anything opens repos.json or projects.json.
 	if err := paths.MoveOldReposFile(); err != nil {
 		return err
+	}
+	// Before restore, which may start a tab as one of them.
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		log.Printf("server: couldn't copy InOut's roles into %s: %v", paths.Roles(), err)
 	}
 	ws, err := work.Open(paths.ProjectsFile())
 	if err != nil {

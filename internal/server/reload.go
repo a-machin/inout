@@ -314,9 +314,10 @@ var restartLaunched func(id string)
 // folder it was last in. A tab with a Claude session known (the one its
 // Claude runs now, after a /clear say, else the one a Claude tab started
 // with, else one a shell tab's Claude left to resume) resumes it with
-// `claude --resume`, and no prompt; any other tab runs what it was first
-// opened with. What was known of the old program's Claude (its process,
-// what it was doing) goes; what it was about stays.
+// `claude --resume` (as its role again, for a tab started as one), and no
+// prompt; any other tab runs what it was first opened with. What was known
+// of the old program's Claude (its process, what it was doing) goes; what it
+// was about stays.
 func restartRecord(rec store.TabRecord) store.TabRecord {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
@@ -333,7 +334,7 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session
-		rec.Argv = []string{"claude", "--resume", session}
+		rec.Argv = resumeArgv(rec.Role, session)
 	}
 	return rec
 }

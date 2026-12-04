@@ -34,6 +34,10 @@ func StateDir() string {
 func Socket() string   { return filepath.Join(ConfigDir(), "inout.sock") }
 func Settings() string { return filepath.Join(ConfigDir(), "settings.json") }
 
+// Roles is the folder of role files, one <name>.md each, beside
+// settings.json so a dotfiles repo can carry them.
+func Roles() string { return filepath.Join(ConfigDir(), "roles") }
+
 // ReposFile is each git root's colour. It used to be projects.json;
 // MoveOldReposFile renames that file at server start.
 func ReposFile() string { return filepath.Join(StateDir(), "repos.json") }
