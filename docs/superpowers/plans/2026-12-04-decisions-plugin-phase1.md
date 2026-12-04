@@ -245,21 +245,23 @@ The mod is the specification for behaviour and wording. Every string Claude or A
 ### Task 9: Delivering answers
 
 **Files:**
-- Create: `deliver/prompt.go` (`buildAnswerPrompt` from `hooks/send.ts`), `deliver/deliver.go`, `deliver/transcript.go`, tests beside each
+- Create: `deliver/prompt.go` (the pointer text below; the mod's `buildAnswerPrompt` from `hooks/send.ts` is kept only for the pane's preview of what Claude will read), `deliver/deliver.go`, `deliver/transcript.go`, tests beside each
 - Modify: `serve.go`
 
 **Interfaces:**
 - Consumes: `claude/deliver`, `claude/delivered`, `claude/undelivered` (host Tasks 1–2).
 - Produces:
-  - `func AnswerPrompt(ds []*store.Decision) string`: the mod's intro texts and block format, verbatim.
+  - `func Pointer(answered, asked []string) string` (d54): the hook hands Claude a line, not the answers. One answer: `The person answered d3 in the decisions pane. Read it with decisions_get and act on it; don't ask again. A condition is part of the answer. Do not write decision records or other files about the answers unless the person asks.` Several: `The person answered d3, d4 and d7 in the decisions pane. Read each with decisions_get and act on them; ...` (same tail). With questions: `... and asked about d5. Read it with decisions_get and reply to the question in chat.` Only questions: `The person asked about d5 in the decisions pane. Read it with decisions_get and reply to the question in chat.`
+  - `func AnswerPrompt(ds []*store.Decision) string`: the mod's block format, verbatim, used for the single-decision preview and for `decisions_get`'s answer section (Task 10), so Claude reads the same wording the mod sent.
   - `type Sender struct` with `Send(tab, session string, ds []*store.Decision) error`: writes each decision `heldFor = {tab, session, at}` (state stays `ready`), then calls `claude/deliver` with `id = "answers-<unix nanos>"`, and remembers which decision ids that delivery carries.
-  - On `claude/delivered`: each carried decision becomes `sent` with `sentAt`, `heldFor` cleared, and the delivery is remembered for its receipt.
+  - On `claude/delivered`: each carried decision gets `toldAt` (new field) and `heldFor` cleared; state stays `ready`. It becomes `sent` with `sentAt` when that tab's session reads it with `decisions_get` after `toldAt` (Task 10 calls `Sender.Read(id, session)`). The pane shows a told-but-unread answer as "Claude has been told, not read yet".
+  - `decisions_list` shows a ready decision as `d3 [G] answered, read it with decisions_get: Title.`, so only `decisions_get` counts as reading.
   - On `claude/undelivered`: `heldFor` cleared, state stays `ready`, notice `N not sent: <tab closed | the session changed>. They are back to ready.`
   - On start: every decision with `heldFor` whose tab still has that Claude session is queued again; any other is cleared back to ready.
-  - Receipt: at the next `claude/stop` for that tab, `LastAssistantText(transcriptPath)` (the last `"type":"assistant"` line's text content), first non-empty line cut to 200 characters, appended as `{who: "receipt", seenByMain: true}`.
+  - Receipt: at the next `claude/stop` for that tab after it becomes sent, `LastAssistantText(transcriptPath)` (the last `"type":"assistant"` line's text content), first non-empty line cut to 200 characters, appended as `{who: "receipt", seenByMain: true}`.
   - Held-answer display (d33): `Send` returns whether the tab's Claude is idle (`claude/state` last seen as anything but working); the pane says "Going with your next message in tab N" when it is.
-- [ ] **Step 1: Write the failing tests**, porting `hooks/send.test.ts` (14) with `$.prompt.submit` replaced by a fake host, plus: `TestDeliveredMarksSent`, `TestUndeliveredBackToReady`, `TestRestartRequeuesHeld` (a decision with `heldFor` and a fake host saying the tab's session matches gets `claude/deliver` on start), `TestRestartClearsStaleHeld`, `TestReceiptFromTranscript` (a testdata `.jsonl`).
-- [ ] **Step 2–4.** **Step 5:** commit `Sending: answers go through claude/deliver and are marked sent when Claude gets them`.
+- [ ] **Step 1: Write the failing tests**, porting `hooks/send.test.ts` (14) with `$.prompt.submit` replaced by a fake host, plus: `TestPointerText` (each wording above), `TestDeliveredMarksTold`, `TestGetAfterToldMarksSent`, `TestGetByOtherSessionDoesNotMarkSent`, `TestUndeliveredBackToReady`, `TestRestartRequeuesHeld` (a decision with `heldFor` and a fake host saying the tab's session matches gets `claude/deliver` on start), `TestRestartClearsStaleHeld`, `TestReceiptFromTranscript` (a testdata `.jsonl`).
+- [ ] **Step 2–4.** **Step 5:** commit `Sending: answers go through claude/deliver and are marked sent when Claude reads them`.
 
 ### Task 10: The reading tools and the session record
 
@@ -268,6 +270,7 @@ The mod is the specification for behaviour and wording. Every string Claude or A
 - Modify: `serve.go` (link capture on `claude/postToolUse`)
 
 **Interfaces:**
+- Consumes: `Sender.Read(id, session string)` (Task 9): `decisions_get` calls it for each decision it returns, so a told answer becomes sent when Claude reads it (d54). `decisions_get`'s answer section uses `AnswerPrompt`'s block wording.
 - Produces: `func CaptureLinks(st *store.Store, session, transcriptPath string) error`: on each `claude/postToolUse` whose `toolName` is `Bash` or names an artifact publish, read the transcript's newest tool use and result and apply the mod's rules (session.ts:282). Reads only the bytes added since the last read of that transcript (keep the offset per session).
 - Produces: `func CarryOver(st *store.Store, from, to string) error` (session.ts carryOver), called on `claude/sessionStart` with `source` `clear` or `resume` when the tab's previous session differs.
 - [ ] **Step 1:** port `hooks/search.test.ts` (6) and `hooks/session.test.ts` (12); add `TestCaptureLinksFromTranscript`.
@@ -283,7 +286,7 @@ The mod is the specification for behaviour and wording. Every string Claude or A
 - Produces: `type Runner interface { Quick(ctx context.Context, system, prompt string) (string, error); Fork(ctx context.Context, session, cwd, prompt string) (string, error) }`, the real one running `claude` and a fake for tests.
 - Produces: `func Ask(d *store.Decision, question string, mode Mode)` with `Mode` one of `auto`, `main`, `fork`, `quick`, read from `settings.discussionReplies` in the plugin's `initialize` params (InOut's `settings.json` under `plugins.decisions`), default `auto`.
 - Prompts, `TRIAGE_SYSTEM`, `PROBLEM_SYSTEM`, `contextFor`, `decisionText` and the reply placement rules: verbatim from `hooks/discuss.ts`, `hooks/triage.ts`, `hooks/problem.ts`. The fork prompt drops "You can't read project files in this reply, so if the question needs code, say so and stop.", since this fork can.
-- Main mode: `claude/deliver` with text `On decision <number> · <title>: <question>`; the reply is the last assistant text at the `claude/stop` after `claude/delivered` names that delivery. Pending status is `queued` until delivered, then `waiting`; when the tab's Claude is idle the thread says "Goes with your next message in this tab".
+- Main mode: `claude/deliver` with `Pointer` (Task 9) naming the decision as asked about; the reply is the last assistant text at the `claude/stop` after `claude/delivered` names that delivery. Pending status is `queued` until delivered, then `waiting`; when the tab's Claude is idle the thread says "Goes with your next message in this tab".
 - [ ] **Step 1:** port `hooks/discuss.test.ts` (32), `hooks/triage.test.ts` (13), `hooks/problem.test.ts` (13) against the fake `Runner` and a fake host.
 - [ ] **Step 2–4.** **Step 5:** commit `Discussion replies: quick model, fork, main session and auto`.
 
