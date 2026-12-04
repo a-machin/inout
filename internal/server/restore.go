@@ -227,7 +227,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	if ts.isClosed() {
 		return false
 	}
-	tm, rec, launched, fresh, err := ts.bringBack(saved, func() { ts.claudeStarting(run) })
+	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.cfg().ReopenTabs, func() { ts.claudeStarting(run) })
 	ts.mu.Lock()
 	switch {
 	case errors.Is(err, errUnreachable):
@@ -283,12 +283,13 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 // bringBack reconnects to rec's holder, or, when it has gone without an exit
 // file, restores the tab in a new one. It returns errGone when the program
 // exited (having deleted the exit file), errUnreachable when the holder
-// runs but can't be spoken to, and errLost instead of restoring when
-// reopenTabs is off. The record returned is what now runs, launched says
+// runs but can't be spoken to, and errLost instead of restoring when reopen
+// is false (Start passes reopenTabs; a tab whose holder went while the
+// server runs is always restored). The record returned is what now runs, launched says
 // whether its program was just started, and fresh whether that was a new
 // Claude because its conversation had gone. claudeStarting, when not nil,
 // is called just before a Claude is started again.
-func (ts *Tabs) bringBack(rec store.TabRecord, claudeStarting func()) (tm *term.Term, now store.TabRecord, launched, fresh bool, err error) {
+func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func()) (tm *term.Term, now store.TabRecord, launched, fresh bool, err error) {
 	socket := paths.HolderSocket(rec.ID)
 	c, err := holder.Dial(socket)
 	if err == nil {
@@ -308,7 +309,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, claudeStarting func()) (tm *term.
 		// again the next time it is shown.
 		return nil, rec, false, false, errGone
 	}
-	if !ts.cfg().ReopenTabs {
+	if !reopen {
 		return nil, rec, false, false, errLost
 	}
 	if rec.Pin != "" {

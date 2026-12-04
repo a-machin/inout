@@ -354,6 +354,37 @@ func TestKilledHolderIsRestored(t *testing.T) {
 	})
 }
 
+// reopenTabs off is about what Start does with tabs lost before it: a tab
+// whose holder is killed while the server runs still gets a new program
+// and stays in the bar, not in the tab history.
+func TestKilledHolderIsRestoredWithReopenTabsOff(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	oldTerm := tab.Term
+	oldPID, _, _ := oldTerm.Info()
+	if err := syscall.Kill(holderPID(t, id), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the tab to come back", func() bool {
+		got := ts.Get(id)
+		return got != nil && got.Term != oldTerm
+	})
+	got := ts.Get(id)
+	eventually(t, 5*time.Second, "a new program", func() bool {
+		pid, name, _ := got.Term.Info()
+		return pid != 0 && pid != oldPID && name == "sh"
+	})
+	if h := closedIDs(ts); len(h) != 0 {
+		t.Fatalf("tab history %v, want none", h)
+	}
+}
+
 func TestDetachedWhileHolderAnswersReattaches(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)

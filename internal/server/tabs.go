@@ -1094,7 +1094,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		reconnecting(id)
 	}
 	rec.Modes = old.Modes()
-	tm, rec, launched, _, err := ts.bringBack(rec, nil)
+	tm, rec, launched, _, err := ts.bringBack(rec, true, nil)
 	switch {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)
