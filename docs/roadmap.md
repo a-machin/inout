@@ -42,7 +42,7 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 
 ## Plugins (between stages 2 and 3)
 
-Plan: `docs/superpowers/plans/2026-12-04-plugins.md`.
+Done, on main on 4 December. Plan: `docs/superpowers/plans/2026-12-04-plugins.md`. Plugin authors read `docs/plugins.md`.
 
 A decided on 3 December that the plugin system comes before stage 3, so decisions, notes and Asks are built as plugins once rather than moved out later. It starts with research into how VS Code, Zed, WezTerm and Neovim do plugins.
 
@@ -52,11 +52,14 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
   - A notification centre: prefix then `N` drops a list down from the top centre with every toast, flag and "needs you" from any tab, newest first. Scroll through it, press Enter to go to the tab one was about, and see older ones further down.
   - Every y/n question (reload tab, reload all, quit all) is a popup in the middle of the screen with the screen dimmed behind it, not a line at the bottom.
   - A Claude in a reloaded tab is told it was reloaded and to carry on, and what InOut is.
-- *(new)* The decisions mod moves into InOut Term as its first plugin, and gets redesigned as part of the move. Until then the palette and tab counts in stage 3 read the mod's files as they are today.
+- *(new)* The decisions mod moves into InOut Term as its first plugin. Not built yet. A decided on 4 December to build the InOut-wide version first (the decisions parts of Projects and the harness below: every session's decisions in one place, notification rows, the threshold, Claude's calls since you last looked), carrying over only what that needs from the mod. The mod's other screens follow later, each only if A misses it. Until then the mod keeps working as it is.
+- Added on 4 December: `inout help` and `--help` on every command, and the note every Claude reads at start says how to open a tab, so other agents don't have to dig for `inout tab new`.
 
 - *(new, A asked 4 December)* A thin top bar, one row, for high-level counts as icons and numbers: unseen notifications, tabs that need you, and anything a plugin adds through a new `topbar` slot (the decisions plugin's open decisions, say). Clicking one, or its key, opens it (the notification list for notifications). Built in this plugin build.
 
 ## Setup, updates and Linux (after plugins)
+
+Part 1 is on main (4 December): `inout setup`, the updater and `scripts/release`, and the Linux versions of notifications, clipboard, Reduce motion and process names. Part 2 wires them into the server, app and commands: `docs/superpowers/plans/` has its plan.
 
 A decided on 4 December that this comes straight after plugins and before stage 3, so InOut can go on their Linux home PC and every later stage reaches both machines.
 
@@ -82,6 +85,8 @@ From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU
 - *(new)* "Catch me up" on a session from its summary: what it's for, what's done, what it's waiting on and what changed since you last looked.
 
 ## Stage 3: Finding your way around
+
+Started early, on main on 4 December: the tab popup that spells out the bar, `c` for a tab's whole command, the floating space per tab, and pins. The rest is still to come.
 
 - *(new, A asked 4 December)* A links plugin: prefix then `l` drops a list from the top centre, like the notification list, of every link that has appeared in the tab you're on (web links, pull requests, artifacts, file paths), newest first. Enter opens one. Pinning is quick: `p` on a highlighted link, or clicking the pin beside it, keeps it at the top of the list until you unpin it (A: "important"). This replaces the links in Claude's session summary, which stops collecting them. Plugins don't get a tab's output as it happens, so it reads the tab's scrollback (and Claude's transcript in a Claude tab) when you open it.
 - *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Everything the bar shows for that tab is spelt out there in full words, not only symbols (A, 4 December: "all information should be expanded upon in there so you can understand it"): ↻ before the number ("Running on an older InOut build. Prefix then L to reload it."), ◌ and the time ("Claude has been working on this turn for 1 hour 7 minutes"), the last action in full ("Running a shell command: go test ./..."), the percentage ("94% of Claude's context used; it will compact soon"), ✓ done ("Claude finished its turn and is waiting for you"), the group label ("In the group InOut, named by Claude"), the project colour, badges from plugins, and the folder. It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
