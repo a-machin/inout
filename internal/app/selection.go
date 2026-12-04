@@ -4,6 +4,7 @@ package app
 // of rows to the clipboard or pinning it.
 
 import (
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -267,7 +268,7 @@ func regionText(r region, rows []protocol.PlainLine) string {
 // forgotten.
 func (m *Model) writeClipboard(text string) bool {
 	m.lastCopy = nil
-	if err := m.clipboard(text); err != nil {
+	if err := m.copyText(text); err != nil {
 		m.notice = "Couldn't copy: " + err.Error()
 		return false
 	}
@@ -280,7 +281,17 @@ func (m *Model) writeClipboard(text string) bool {
 	return true
 }
 
-// pbcopy writes text to the system clipboard: pbcopy on macOS, wl-copy,
-// xclip or xsel on Linux. The name is from when it was macOS only; part 2
-// renames it.
-func pbcopy(text string) error { return clipboard.Copy(text) }
+// copyText sends text to the clipboard. With no clipboard tool installed it
+// goes through the terminal as OSC 52 instead, which the next Update returns.
+func (m *Model) copyText(text string) error {
+	err := m.clipboard(text)
+	if errors.Is(err, clipboard.ErrNoTool) {
+		m.osc52 = tea.SetClipboard(text)
+		return nil
+	}
+	return err
+}
+
+// systemCopy writes text to the system clipboard: pbcopy on macOS, wl-copy,
+// xclip or xsel on Linux.
+func systemCopy(text string) error { return clipboard.Copy(text) }

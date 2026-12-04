@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 
+	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -485,5 +487,45 @@ func TestPromptJumpSkipsDroppedLines(t *testing.T) {
 	h.copyKeys("[")
 	if c := h.m.copy; c.cur.row != 120 {
 		t.Fatalf("went to a dropped line: %d", c.cur.row)
+	}
+}
+
+// setClipboardSeen runs cmd (and the commands in a batch) and reports
+// whether one gave Bubble Tea's set-clipboard message.
+func setClipboardSeen(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	select {
+	case msg := <-done:
+		if b, ok := msg.(tea.BatchMsg); ok {
+			for _, c := range b {
+				if setClipboardSeen(c) {
+					return true
+				}
+			}
+			return false
+		}
+		return fmt.Sprintf("%T", msg) == "tea.setClipboardMsg"
+	case <-time.After(50 * time.Millisecond):
+		return false // a timer, not a copy
+	}
+}
+
+func TestCopyUsesTheTerminalWithNoClipboardTool(t *testing.T) {
+	h := copyHarness(t, testSettings(t), numbered(50), protocol.Cursor{Y: 8})
+	h.m.clipboard = func(string) error { return clipboard.ErrNoTool }
+	h.update(key("y"))
+	cmd := h.update(key("y"))
+	if !setClipboardSeen(cmd) {
+		t.Fatal("no set-clipboard command came back")
+	}
+	if p := h.plain(); !strings.Contains(p, "Copied 1 line") {
+		t.Fatalf("strip:\n%s", p)
+	}
+	if setClipboardSeen(h.update(key("x"))) {
+		t.Fatal("the copy was sent a second time")
 	}
 }

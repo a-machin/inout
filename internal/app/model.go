@@ -33,7 +33,7 @@ type Options struct {
 	Home string
 	// Notice is shown in the strip until the first key (a broken settings file).
 	Notice string
-	// Clipboard writes copied text to the clipboard; pbcopy when nil.
+	// Clipboard writes copied text to the clipboard; the system clipboard when nil.
 	Clipboard func(string) error
 	// NeedsYou is the tab waiting longest on A when the window connected
 	// (from the server's welcome): the window opens on it.
@@ -134,6 +134,7 @@ type Model struct {
 	gutter      int        // the line number gutter's width
 	sentShrink  int        // the columns the last show took off the tab for the gutter
 	clipboard   func(string) error
+	osc52       tea.Cmd  // a copy for the terminal to do, taken by the next Update
 	reqSeq      int      // numbers history requests
 	pendingCopy *copyJob // a copy waiting for history rows
 	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
@@ -219,7 +220,7 @@ type (
 func New(srv Server, o Options) *Model {
 	clipboard := o.Clipboard
 	if clipboard == nil {
-		clipboard = pbcopy
+		clipboard = systemCopy
 	}
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
@@ -251,6 +252,9 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	if m.osc52 != nil {
+		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
+	}
 	m.syncOffer()
 	m.syncPluginPopup()
 	if m.drag != nil && !m.dragKept() {

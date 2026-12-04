@@ -140,7 +140,7 @@ func (m *Model) offerKey(k string) tea.Cmd {
 		m.offerDone[o.id] = true
 		m.dropOffer(o.id)
 		if c.choice == "copy" {
-			if err := m.clipboard(o.path); err != nil {
+			if err := m.copyText(o.path); err != nil {
 				m.notice = "Couldn't copy the path: " + err.Error()
 			}
 		}
