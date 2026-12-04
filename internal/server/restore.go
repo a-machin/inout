@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -358,7 +359,11 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		return tm, rec, err == nil, false, err
 	}
 	if rec.Space != "" {
-		// A plugin's space tab runs its program again, never a shell.
+		// A plugin's space tab runs its program again, never a shell, while
+		// its plugin is turned on and still declares its space.
+		if !plugin.SpaceInstalled(rec.Space) {
+			return nil, rec, false, false, errGone
+		}
 		rec.Cwd, rec.Modes = usableDir(rec.Cwd), store.Modes{}
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err

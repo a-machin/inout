@@ -21,11 +21,11 @@ func spaceOf(pluginID, space string) string { return pluginID + "/" + space }
 
 // OpenSpace returns owner's space tab of plugin pluginID's space sp,
 // starting one when there is none: a float of owner, named sp.Title,
-// running sp.Command in the plugin's folder (env's INOUT_PLUGIN_DIR) with
-// env added to its environment, and INOUT_SPACE_OWNER and INOUT_SPACE_ID
-// after it. Asks for one owner are taken one at a time with NewFloat's and
-// OpenPin's, so two asks make one space tab.
-func (ts *Tabs) OpenSpace(owner, pluginID string, sp plugin.Space, env []string) (*Tab, error) {
+// running sp.Command in dir (the plugin's folder) with env added to its
+// environment, and INOUT_SPACE_OWNER and INOUT_SPACE_ID after it. Asks for
+// one owner are taken one at a time with NewFloat's and OpenPin's, so two
+// asks make one space tab.
+func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []string) (*Tab, error) {
 	if len(sp.Command) == 0 {
 		return nil, errors.New("a space tab needs a program to run")
 	}
@@ -58,12 +58,6 @@ func (ts *Tabs) OpenSpace(owner, pluginID string, sp plugin.Space, env []string)
 		}
 	}
 	ts.mu.Unlock()
-	dir := ""
-	for _, v := range env {
-		if d, ok := strings.CutPrefix(v, "INOUT_PLUGIN_DIR="); ok {
-			dir = d
-		}
-	}
 	env = append(slices.Clone(env), "INOUT_SPACE_OWNER="+owner, "INOUT_SPACE_ID="+sp.ID)
 	rec := store.TabRecord{ID: newID(), Kind: "command", Cwd: usableDir(dir), Name: sp.Title, Renamed: true,
 		Argv: slices.Clone(sp.Command), Env: env, FloatOf: owner, Space: space}
@@ -95,7 +89,28 @@ func (s *Server) openSpace(owner, id string) (*Tab, error) {
 		return nil, err
 	}
 	sp.Title, sp.Command = pluginText(sp.Title), p.Manifest.Argv(sp.Command)
-	return s.tabs.OpenSpace(owner, p.Manifest.ID, sp, env)
+	return s.tabs.OpenSpace(owner, p.Manifest.ID, p.Manifest.Dir, sp, env)
+}
+
+// closeStraySpaces closes every space tab whose plugin isn't in the
+// catalogue (removed, turned off or refused), or no longer declares that
+// space, once the host has built its catalogue.
+func (s *Server) closeStraySpaces() {
+	if !s.catalogueLoaded.Load() {
+		return
+	}
+	cat := s.host.Catalogue()
+	for _, tab := range s.tabs.List() {
+		space := tab.Record.Space
+		if space == "" {
+			continue
+		}
+		id, sp, _ := strings.Cut(space, "/")
+		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Spaces, func(x plugin.Space) bool { return x.ID == sp }) {
+			continue
+		}
+		go s.tabs.Close(tab.Record.ID) // Close writes to the holder, which a stuck program may not read
+	}
 }
 
 // spaceParams are space/open's and space/close's params.

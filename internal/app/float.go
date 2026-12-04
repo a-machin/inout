@@ -133,7 +133,11 @@ func (m *Model) newSpaceTab(pin, space string) {
 	m.floatSeq++
 	id := "float-" + strconv.Itoa(m.floatSeq)
 	m.spaceAsks = append(m.spaceAsks, spaceAsk{id, m.focused})
-	m.send(protocol.Message{Type: protocol.TypeNew, ID: id, Kind: "shell", FloatOf: m.focused, Another: true, Pin: pin, Space: space})
+	ask := protocol.Message{Type: protocol.TypeNew, ID: id, Kind: "shell", FloatOf: m.focused, Another: true, Pin: pin}
+	if space != "" {
+		ask = protocol.Message{Type: protocol.TypeNew, ID: id, FloatOf: m.focused, Space: space}
+	}
+	m.send(ask)
 	m.syncShow()
 }
 

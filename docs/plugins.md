@@ -268,7 +268,7 @@ A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four
 
 A space tab is a plugin's own tab in a tab's floating space, next to its terminals (`⌗`) and pins (`📌`). It is a float of that tab, kind `command`, running the space's command in the plugin's folder, drawn in the space's row as its icon, its number and its title (`✎ 2 Notes`). It's moved between and closed with the same keys as any other space tab, closes with its tab, and is left out of the tab bar, the rail, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
 
-It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float.
+It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float. When its plugin is removed or turned off, or no longer has that space, it closes, and isn't started again after a restart.
 
 Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id).
 

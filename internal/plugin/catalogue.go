@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -132,6 +133,35 @@ func (c Catalogue) Space(id string) (*Plugin, Space, bool) {
 		}
 	}
 	return nil, Space{}, false
+}
+
+// SpaceInstalled says whether space ("<plugin id>/<space id>") is declared
+// by a plugin plugins.json has turned on: a built-in not turned off, or an
+// installed plugin whose manifest reads. It is for before the host has
+// loaded, so it doesn't check what the catalogue would refuse.
+func SpaceInstalled(space string) bool {
+	id, sp, ok := strings.Cut(space, "/")
+	if !ok {
+		return false
+	}
+	reg, err := LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		return false
+	}
+	in, listed := reg.Plugins[id]
+	var m *Manifest
+	if b, builtin := FindBuiltin(id); builtin {
+		if listed && !in.Enabled {
+			return false
+		}
+		m, err = BuiltinManifest(b)
+	} else {
+		if !listed || !in.Enabled {
+			return false
+		}
+		m, err = readInstalled(id)
+	}
+	return err == nil && m.ID == id && m.hasSpace(sp)
 }
 
 // Problem is one thing Check found. A Problem that Refuses means the plugin

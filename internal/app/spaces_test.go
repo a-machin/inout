@@ -35,7 +35,7 @@ func TestSpaceCommandOpensAndHides(t *testing.T) {
 			asked = m
 		}
 	}
-	if asked.FloatOf != "a" || asked.Space != "x.notes" || !strings.HasPrefix(asked.ID, "float-") {
+	if asked.FloatOf != "a" || asked.Space != "x.notes" || !strings.HasPrefix(asked.ID, "float-") || asked.Kind != "" || asked.Another {
 		t.Fatalf("new %+v, want one for a's x.notes", asked)
 	}
 	if !h.m.floatShown {

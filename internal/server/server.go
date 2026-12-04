@@ -335,6 +335,10 @@ type Server struct {
 	// pluginsLoaded is set once plugins.json has been read: before that
 	// the catalogue is empty, which says nothing about a panel's plugin.
 	pluginsLoaded atomic.Bool
+	// catalogueLoaded is set once the host has built its first catalogue
+	// (its first Changed), so a space tab is only taken for stray against
+	// a catalogue that has been read.
+	catalogueLoaded atomic.Bool
 
 	// laterToast is closed once the last toast given to toastWhenSeen has
 	// gone (or nil when there was none), so the next waits for it; under
@@ -750,6 +754,9 @@ func (s *Server) handle(e Event) {
 
 	s.tabEvent(e, list, slices.Contains(before, e.Tab), ownerChanged)
 	s.panelEvent(e, list)
+	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" }) {
+		s.closeStraySpaces() // brought back after its plugin went
+	}
 	if e.Kind == EventRemoved {
 		s.tabGone(e.Tab)
 	}

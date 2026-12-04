@@ -642,10 +642,12 @@ func (s *Server) sendPluginsTo(clients []*client) {
 }
 
 // pluginsChanged is the host's Changed: the catalogue or a plugin's state
-// changed. Panels whose plugin has gone are closed, and every window is
-// sent the plugins again.
+// changed. Panels and space tabs whose plugin has gone are closed, and
+// every window is sent the plugins again.
 func (s *Server) pluginsChanged() {
+	s.catalogueLoaded.Store(true)
 	s.closeStrayPanels()
+	s.closeStraySpaces()
 	s.sendPluginsTo(s.clientsNow())
 }
 
