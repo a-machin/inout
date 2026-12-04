@@ -1064,3 +1064,31 @@ func TestRestoreCountsNoFloatsAmongClaudesToStart(t *testing.T) {
 		t.Fatalf("toasts %q, want %q", got, want)
 	}
 }
+
+// A tab whose role file doesn't read comes back as plain Claude, and A is
+// told which tab and role; one whose role reads says nothing.
+func TestRestoredRoleThatDoesNotReadTellsA(t *testing.T) {
+	setup(t)
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
+	ts := newTabs(t)
+	var mu sync.Mutex
+	var said []string
+	ts.onRestoreNews(func(text string) { mu.Lock(); said = append(said, text); mu.Unlock() })
+	if rec, _ := ts.restored(store.TabRecord{ID: "b", Kind: "claude", Role: "builder", Name: "1B1 Sign-in", ClaudeSession: "s-b"}); len(said) != 0 || rec.Role != "builder" {
+		t.Fatalf("a role that reads said %q", said)
+	}
+	if err := os.WriteFile(filepath.Join(paths.Roles(), "writer.md"), []byte("---\nname: [writer\n---\nYou write.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := ts.restored(store.TabRecord{ID: "w", Kind: "claude", Role: "writer", Name: "1D1 Docs", ClaudeSession: "s-w"})
+	if slices.Contains(rec.Argv, "--agent") || rec.Argv[0] != "claude" {
+		t.Fatalf("the tab came back as %q", rec.Argv)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"writer's role file doesn't read, so 1D1 Docs came back without it"}; !slices.Equal(said, want) {
+		t.Fatalf("said %q, want %q", said, want)
+	}
+}

@@ -401,6 +401,13 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	}
 	rec.Resume = ""
 	forgetClaudeProcess(&rec)
+	if rec.Kind == "claude" && rec.Role != "" {
+		if _, err := roles.Load(paths.Roles(), rec.Role); err != nil {
+			// The tab still says its role, so A is told it came back
+			// without it (loadRole below logs why).
+			ts.tellRestore(fmt.Sprintf("%s's role file doesn't read, so %s came back without it", rec.Role, claude.OneLine(rec.Name)))
+		}
+	}
 	switch {
 	case rec.Kind == "claude" && rec.ClaudeSession != "" && ts.hasConversation(rec):
 		rec.Argv = resumeArgv(rec.Role, rec.ClaudeSession)
