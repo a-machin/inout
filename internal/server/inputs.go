@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -17,7 +18,8 @@ import (
 // It shows in the window A last typed in when that window is on the tab,
 // else in a window as it goes there; the first answer from any window wins.
 
-// The limits on an input: its title, and the text it starts with.
+// The limits on an input: its title, cut to fit, and the text it starts
+// with, refused when longer.
 const (
 	inputTitleLength = 80
 	inputTextLength  = 2000
@@ -45,9 +47,12 @@ func (s *Server) registerInputMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		text := claude.OneLineWhole(ansi.Strip(p.Text))
+		if utf8.RuneCountInString(text) > inputTextLength {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("an input's text has at most %d characters", inputTextLength)}
+		}
 		in := &pluginInput{id: newID(), plugin: c.Plugin, tab: p.Tab,
-			title: claude.Shorten(pluginText(p.Title), inputTitleLength),
-			text:  claude.Shorten(claude.OneLineWhole(ansi.Strip(p.Text)), inputTextLength)}
+			title: claude.Shorten(pluginText(p.Title), inputTitleLength), text: text}
 		if _, _, err := s.barTab(p.Tab); err != nil {
 			return nil, err
 		}
@@ -70,6 +75,7 @@ func (s *Server) registerInputMethods() {
 				replaced = old
 				delete(s.plugInputs, old.id)
 				s.closeInput(old, nil)
+				break // a plugin has at most one input per tab
 			}
 		}
 		s.plugInputs[in.id] = in

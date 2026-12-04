@@ -95,15 +95,20 @@ func TestInputShowAnswered(t *testing.T) {
 	}
 
 	// The limits, the tab, and the permission.
-	long := showInput(t, srv, "fake", x, strings.Repeat("t", 100), strings.Repeat("x", 2500))
+	_, err := callAs(t, srv, "fake", "input/show", map[string]any{"tab": x, "title": "t", "text": strings.Repeat("x", 2001)})
+	wantCode(t, err, plugin.CodeBadParams, "")
+	_, err = callAs(t, srv, "fake", "input/show", map[string]any{"tab": x, "title": "t", "text": strings.Repeat("x", 2500)})
+	wantCode(t, err, plugin.CodeBadParams, "")
+	full := strings.Repeat("é", 2000)
+	long := showInput(t, srv, "fake", x, strings.Repeat("t", 100), full)
 	m := one.next("the long input", isInput(long))
 	if n := len([]rune(m.Title)); n > 80 {
 		t.Fatalf("title kept %d characters", n)
 	}
-	if n := len([]rune(m.Text)); n > 2000 {
-		t.Fatalf("text kept %d characters", n)
+	if m.Text != full {
+		t.Fatalf("2,000 characters of text changed to %d", len([]rune(m.Text)))
 	}
-	_, err := callAs(t, srv, "fake", "input/show", map[string]any{"tab": "nope", "title": "t"})
+	_, err = callAs(t, srv, "fake", "input/show", map[string]any{"tab": "nope", "title": "t"})
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
 	if perm := plugin.MethodPermission["input/show"]; perm != "ui.popup" {
 		t.Fatalf("input/show needs %q", perm)
