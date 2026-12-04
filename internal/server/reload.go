@@ -284,6 +284,9 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	forgetPrompts(&rec)
+	if restartLaunched != nil {
+		restartLaunched(id)
+	}
 	ts.mu.Lock()
 	closed := p.closed || ts.tabs[id] != e
 	ts.mu.Unlock()
@@ -301,6 +304,11 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	ts.mu.Unlock()
 	return tm, true
 }
+
+// restartLaunched lets tests hold restartAfterExit once the program has
+// started again and before it looks at whether the tab closed meanwhile.
+// Nil outside tests.
+var restartLaunched func(id string)
 
 // restartRecord is rec as its program starts again after a reload, in the
 // folder it was last in. A tab with a Claude session known (the one its

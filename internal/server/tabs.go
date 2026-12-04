@@ -102,9 +102,10 @@ type Tabs struct {
 
 	mu        sync.Mutex
 	tabs      map[string]*entry
-	pending   map[string]store.TabRecord // Start's records it hasn't reached yet
+	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
+	detaching bool                       // DetachAll began: a tab still starting is kept for the next server
 	saveTimer *time.Timer
 	emojiRand *mrand.Rand // under mu
 
@@ -402,27 +403,49 @@ func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 // add starts rec's program and lists it, named after its program unless
 // renamed, right after tab after when that is listed (else at the end), and
 // with family, after the run of tabs following it that descend from it.
+//
+// While its program starts, its record waits in pending, so a save (DetachAll's
+// included) has it. A restart in that time keeps the tab for the next server;
+// a CloseAll ends its program.
 func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error) {
 	if !rec.Renamed {
 		rec.Name = filepath.Base(rec.Argv[0])
 	}
-	if ts.isClosed() {
-		return nil, errStopping
-	}
-	tm, err := ts.launch(rec, "")
-	if err != nil {
-		return nil, err
-	}
 	ts.mu.Lock()
 	if ts.closed {
 		ts.mu.Unlock()
-		tm.Close() // nobody will save or show it
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
 	if rec.InBar() && rec.Emoji == "" && ts.settings.TabIcons != "off" {
 		rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
 	}
+	ts.pending[rec.ID] = rec
+	ts.mu.Unlock()
+	tm, err := ts.launch(rec, "")
+	if err == nil && addLaunched != nil {
+		addLaunched(rec.ID)
+	}
+	ts.mu.Lock()
+	switch {
+	case err != nil:
+		delete(ts.pending, rec.ID)
+		ts.mu.Unlock()
+		ts.markDirty() // a save while it started may have it
+		return nil, err
+	case ts.closed && ts.detaching:
+		// DetachAll came while it started: leave its program running and
+		// its record in pending, which DetachAll saves for the next server.
+		ts.mu.Unlock()
+		tm.Detach()
+		return nil, errStopping
+	case ts.closed:
+		delete(ts.pending, rec.ID)
+		ts.mu.Unlock()
+		tm.Close() // nobody will save or show it
+		return nil, errStopping
+	}
+	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, false)
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
@@ -440,6 +463,10 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 }
 
 var errStopping = errors.New("the server is stopping")
+
+// addLaunched lets tests hold add once its tab's program has started and
+// before it looks at whether the tabs closed meanwhile. Nil outside tests.
+var addLaunched func(id string)
 
 // familyEnd is the position in order just past the tab at i and the run of
 // tabs straight after it that descend from it, leaving out tab skip (the one
@@ -670,8 +697,14 @@ func byOrder(a, b store.TabRecord) int {
 // DetachAll lets go of every tab without stopping its program, for a server
 // restart: the next server reattaches to the holders. It waits for Start to
 // finish the record it is on, saves tabs.json (with any records Start
-// hadn't reached), and the Tabs is finished with afterwards.
+// hadn't reached, and any new tab whose program is still starting), and the
+// Tabs is finished with afterwards.
 func (ts *Tabs) DetachAll() {
+	ts.mu.Lock()
+	if !ts.closed {
+		ts.detaching = true
+	}
+	ts.mu.Unlock()
 	if !ts.beginClosing() {
 		return
 	}

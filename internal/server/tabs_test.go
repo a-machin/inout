@@ -613,6 +613,54 @@ func TestSlowProjectLookupHoldsUpNeitherOutputNorDetach(t *testing.T) {
 	}
 }
 
+// A restart that comes while a new tab's program is starting, before the
+// tab is listed, keeps the tab: it is saved, its program keeps running, and
+// the next server brings it back.
+func TestDetachWhileAddingKeepsTab(t *testing.T) {
+	dir := setup(t)
+	// DetachAll leaves the holder running, so CloseAll can't stop it.
+	t.Cleanup(func() { killHolders(dir) })
+	ts := newTabs(t)
+	launched, release := make(chan string, 1), make(chan struct{})
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	addLaunched = func(id string) { launched <- id; <-release }
+	t.Cleanup(func() { addLaunched = nil })
+	t.Cleanup(letGo) // runs first, so a held add can't hold the cleanups
+	added := make(chan error, 1)
+	go func() {
+		_, err := ts.New("command", dir, "", []string{"sleep", "60"})
+		added <- err
+	}()
+	var id string
+	select {
+	case id = <-launched:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the new tab's program didn't start")
+	}
+	ts.DetachAll()
+	letGo()
+	if err := <-added; err != errStopping {
+		t.Errorf("add returned %v, want errStopping", err)
+	}
+	recs := saved(t)
+	if got := savedIDs(recs); !reflect.DeepEqual(got, []string{id}) {
+		t.Fatalf("saved %v, want the tab that was starting (%s)", got, id)
+	}
+	if !holderRunning(id) {
+		t.Fatal("the starting tab's program was ended")
+	}
+	next := newTabs(t)
+	Start(next, recs)
+	back := next.Get(id)
+	if back == nil {
+		t.Fatalf("the next server didn't bring it back: %v", ids(next.List()))
+	}
+	if back.Record.Name != "sleep" {
+		t.Errorf("brought back as %q, want sleep", back.Record.Name)
+	}
+}
+
 func TestLookupFinishingAfterDetachWritesNothing(t *testing.T) {
 	dir := setup(t)
 	// DetachAll leaves the holder running, so CloseAll can't stop it.

@@ -366,6 +366,59 @@ func TestClosingATabMidRestartClosesIt(t *testing.T) {
 	eventually(t, 5*time.Second, "the tab to go", func() bool { return ts.Get(tab.Record.ID) == nil })
 }
 
+// A restart that comes while a reload is starting a tab's program again
+// keeps the tab, running the new program, for the next server.
+func TestDetachWhileReloadRestartsKeepsTab(t *testing.T) {
+	dir := setup(t)
+	// DetachAll leaves the holder running, so CloseAll can't stop it.
+	t.Cleanup(func() { killHolders(dir) })
+	oldHolderBin(t)
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	old := tab.Term.ProgramPID()
+	launched, release := make(chan struct{}, 1), make(chan struct{})
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	restartLaunched = func(string) { launched <- struct{}{}; <-release }
+	t.Cleanup(func() { restartLaunched = nil })
+	t.Cleanup(letGo) // runs first, so a held restart can't hold the cleanups
+	go ts.Reload(id)
+	select {
+	case <-launched:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reload didn't start the program again")
+	}
+	detached := make(chan struct{})
+	go func() { ts.DetachAll(); close(detached) }()
+	eventually(t, 5*time.Second, "DetachAll to begin", ts.isClosed)
+	letGo()
+	select {
+	case <-detached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("DetachAll never returned")
+	}
+	recs := saved(t)
+	if got := savedIDs(recs); !slices.Equal(got, []string{id}) {
+		t.Fatalf("saved %v, want the tab being restarted (%s)", got, id)
+	}
+	if !holderRunning(id) {
+		t.Fatal("the restarted program was ended")
+	}
+	next := newTabs(t)
+	Start(next, recs)
+	back := next.Get(id)
+	if back == nil {
+		t.Fatalf("the next server didn't bring it back: %v", ids(next.List()))
+	}
+	if pid := back.Term.ProgramPID(); pid == old || !isRunning(pid) {
+		t.Fatalf("brought back with program %d (old %d), running %v; want the new one", pid, old, isRunning(pid))
+	}
+}
+
 func TestStartSweepsStateFilesNoBuildTookUp(t *testing.T) {
 	setup(t)
 	dir := filepath.Dir(paths.HolderLog("x"))
