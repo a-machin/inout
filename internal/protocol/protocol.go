@@ -72,6 +72,12 @@ const (
 	// tab it belongs to). TypeUnpin removes pin Pin from tab Tab.
 	TypePin   = "pin"
 	TypeUnpin = "unpin"
+	// TypeActive says A is using the window: a key, click, wheel notch or
+	// paste the window handled itself (scrolling back, copy mode, a menu),
+	// which the server wouldn't otherwise see. Sent at most every few
+	// seconds, and only to a server whose welcome has TakesActive: an older
+	// server answers a type it doesn't know with an error the window shows.
+	TypeActive = "active"
 )
 
 // Message types, server to client.
@@ -135,6 +141,8 @@ type Message struct {
 	// hello it is the window's own build, so the server can tell A a window
 	// is older than it (an older window sends none).
 	Build string `json:"build,omitempty"`
+	// TakesActive, in welcome, says the server understands active messages.
+	TakesActive bool `json:"takesActive,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`

@@ -86,7 +86,10 @@ func binaryProtocol(bin string) (int, error) {
 
 // runUpdater checks for a release a while after the server starts and then
 // every so often, until the server stops or swaps itself for a new build.
+// updaterDone is closed when it returns, so Run can wait for an update
+// that was stopped part-way to have killed its build.
 func (s *Server) runUpdater() {
+	defer close(s.updaterDone)
 	if !s.sleep(s.upd.first) {
 		return
 	}
@@ -98,6 +101,19 @@ func (s *Server) runUpdater() {
 			return
 		}
 	}
+}
+
+// sleepOrWindowGone is sleep, cut short when a window goes.
+func (s *Server) sleepOrWindowGone(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-s.done:
+		return false
+	case <-t.C:
+	case <-s.windowLeft:
+	}
+	return true
 }
 
 // sleep waits d, reporting false if the server stopped first.
@@ -171,8 +187,10 @@ func (s *Server) checkForUpdate() bool {
 // has had no key, paste, wheel or click for the quiet time and no plugin
 // popup is waiting on an answer. A build that speaks another protocol
 // can't take over an open window, so then it waits until no window is
-// attached, telling A once. It reports true (the updater is done) unless
-// the server stopped some other way first, which it also reports as true.
+// attached, telling A once, and swaps the moment the last one goes, so
+// reopening InOut straight away finds the new build. It reports true: the
+// updater is done, whether by swapping or because the server stopped.
+// update.Run has already set the release as the one to announce.
 func (s *Server) swapWhenIdle(tag string) bool {
 	u := s.upd
 	p, err := u.protocolOf(u.dest)
@@ -186,7 +204,7 @@ func (s *Server) swapWhenIdle(tag string) bool {
 			break
 		}
 		if !same {
-			if len(s.windows()) == 0 && !s.popupOpen() {
+			if len(s.windows()) == 0 {
 				break
 			}
 			if !told && len(s.windows()) > 0 {
@@ -194,14 +212,9 @@ func (s *Server) swapWhenIdle(tag string) bool {
 				told = true
 			}
 		}
-		if !s.sleep(u.poll) {
+		if !s.sleepOrWindowGone(u.poll) {
 			return true
 		}
-	}
-	st := update.LoadState(u.statePath)
-	st.Announce = tag
-	if err := st.Save(u.statePath); err != nil {
-		log.Printf("server: update: %v", err)
 	}
 	log.Printf("server: swapping to %s", tag)
 	s.stop(stopUpdate)
@@ -209,7 +222,7 @@ func (s *Server) swapWhenIdle(tag string) bool {
 }
 
 // idle says whether no window has had input for the updater's quiet time
-// and no plugin popup is open.
+// and no plugin popup is open where A could answer it.
 func (s *Server) idle() bool {
 	s.mu.Lock()
 	last := s.lastInput
@@ -220,8 +233,12 @@ func (s *Server) idle() bool {
 	return !s.popupOpen()
 }
 
-// popupOpen says whether any plugin popup is waiting on an answer.
+// popupOpen says whether a plugin popup is waiting on an answer from A. With
+// no window attached nobody can answer it, so it doesn't count.
 func (s *Server) popupOpen() bool {
+	if len(s.windows()) == 0 {
+		return false
+	}
 	s.plugMu.Lock()
 	defer s.plugMu.Unlock()
 	return len(s.popups) > 0
@@ -242,16 +259,14 @@ func (s *Server) announceUpdate() {
 		return
 	}
 	go func() {
-		deadline := time.Now().Add(announceWait)
+		deadline := s.clock().Add(announceWait)
 		var w *client
 		for {
-			if w = s.lastUsed(); w != nil || time.Now().After(deadline) {
+			if w = s.lastUsed(); w != nil || !s.clock().Before(deadline) {
 				break
 			}
-			select {
-			case <-s.done:
+			if !s.sleep(100 * time.Millisecond) {
 				return
-			case <-time.After(100 * time.Millisecond):
 			}
 		}
 		text := "InOut updated to " + tag
@@ -264,12 +279,8 @@ func (s *Server) announceUpdate() {
 			}
 		}
 		// Cleared first, so it is never told twice.
-		st := update.LoadState(path)
-		if st.Announce == tag {
-			st.Announce = ""
-			if err := st.Save(path); err != nil {
-				log.Printf("server: clearing the update to announce: %v", err)
-			}
+		if err := update.ClearAnnounce(path, tag); err != nil {
+			log.Printf("server: clearing the update to announce: %v", err)
 		}
 		s.toast(text)
 	}()

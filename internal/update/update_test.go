@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -309,6 +312,9 @@ func TestRunInstallsNewerTag(t *testing.T) {
 	}
 	if res.From != "v0.1.0" || res.To != "v0.2.0" || !res.Installed {
 		t.Fatalf("Result = %+v", res)
+	}
+	if got := LoadState(s.statePath).Announce; got != "v0.2.0" {
+		t.Errorf("announce = %q, want the release just installed", got)
 	}
 	if got := output(t, s.dest, "version"); got != "v0.2.0" {
 		t.Fatalf("installed build says %q", got)
@@ -636,4 +642,96 @@ func TestLockMakesItsFolder(t *testing.T) {
 		t.Fatalf("lock: %v", err)
 	}
 	unlock()
+}
+
+// An Announce cleared while a run is busy stays cleared: the run writes
+// only what it learned, not the whole state it read at the start.
+func TestRunKeepsAnAnnounceClearedMeanwhile(t *testing.T) {
+	s := newSetup(t)
+	if err := (State{Announce: "v0.0.9"}).Save(s.statePath); err != nil {
+		t.Fatal(err)
+	}
+	started := filepath.Join(t.TempDir(), "started")
+	proceed := filepath.Join(t.TempDir(), "proceed")
+	s.r.releaseWith("v0.2.0", "#!/bin/sh\ntouch "+started+"\nwhile [ ! -e "+proceed+" ]; do sleep 0.05; done\nexit 1\n")
+	done := make(chan error, 1)
+	go func() { _, err := s.run(false); done <- err }()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the build never started")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := ClearAnnounce(s.statePath, "v0.0.9"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(proceed, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil {
+		t.Fatal("the build should have failed")
+	}
+	st := LoadState(s.statePath)
+	if st.Announce != "" || st.Failed != "v0.2.0" {
+		t.Errorf("state = %+v, want announce cleared and v0.2.0 failed", st)
+	}
+}
+
+// Cancelling a run part-way through a build kills the whole build, not just
+// scripts/build: nothing it started is left running.
+func TestRunCancelledKillsTheWholeBuild(t *testing.T) {
+	s := newSetup(t)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s.r.releaseWith("v0.2.0", "#!/bin/sh\nsleep 60 &\necho $! > "+pidFile+".tmp\nmv "+pidFile+".tmp "+pidFile+"\nwait\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Run(ctx, Options{Dir: s.src, Dest: s.dest, Version: "v0.1.0", StatePath: s.statePath, Log: s.log})
+		done <- err
+	}()
+	var pid int
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			if _, err := fmt.Sscan(string(b), &pid); err == nil {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the build never started its child")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	deadline = time.Now().Add(5 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatal("the build's child is still running")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Edit never loses a change when two writers go at once.
+func TestEditKeepsEveryChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "update.json")
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			Edit(path, func(s *State) { s.FailedErr += string(rune('a' + i)) })
+		}()
+	}
+	wg.Wait()
+	if n := len(LoadState(path).FailedErr); n != 20 {
+		t.Errorf("%d of 20 changes kept", n)
+	}
 }

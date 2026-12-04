@@ -162,6 +162,8 @@ type Model struct {
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
 
+	activeSent time.Time // when an active message was last sent
+
 	offers     []protocol.Message // offers for the focused tab waiting to show, oldest first
 	offer      *offerPopup        // the offer pop-up, while it shows
 	offerDone  map[string]bool    // offers picked here or in another window
@@ -251,6 +253,10 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
+		m.active()
+	}
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
@@ -373,6 +379,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.reconnect()
 	case reconnectedMsg:
 		m.srv, m.link = msg.srv, linkUp
+		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
 		m.dropHeld()
@@ -403,6 +410,26 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// activeEvery is the most often the window tells the server A is active.
+const activeEvery = 10 * time.Second
+
+// active tells the server A is using this window, at most every
+// activeEvery, so it never swaps itself while A is scrolling back or in
+// copy mode, which the window handles without the server. A server that
+// doesn't say it takes active messages (an older build) isn't sent them.
+func (m *Model) active() {
+	t, ok := m.srv.(interface{ TakesActive() bool })
+	if !ok || !t.TakesActive() || m.link != linkUp {
+		return
+	}
+	now := m.now()
+	if !m.activeSent.IsZero() && now.Sub(m.activeSent) < activeEvery {
+		return
+	}
+	m.activeSent = now
+	m.send(protocol.Message{Type: protocol.TypeActive})
 }
 
 func (m *Model) send(msg protocol.Message) {

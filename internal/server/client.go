@@ -132,7 +132,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			NeedsYou: c.srv.tabs.needsYou()})
+			TakesActive: true, NeedsYou: c.srv.tabs.needsYou()})
 		c.mu.Lock()
 		c.greeted = true
 		c.build = m.Build
@@ -163,7 +163,12 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeWheel:
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
 	case protocol.TypeHistory:
+		// Scrolling back, copy mode and search all read history: A is
+		// reading, so the server mustn't swap itself under them.
+		c.srv.active()
 		c.history(m)
+	case protocol.TypeActive:
+		c.srv.active()
 	case protocol.TypeNotifications:
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeNew:

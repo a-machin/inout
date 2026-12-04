@@ -102,6 +102,15 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	<-restored
 	srv.close()
+	if srv.upd != nil {
+		// An update stopped part-way kills its build (go and all) before
+		// this process goes, so nothing is left building in the clone.
+		select {
+		case <-srv.updaterDone:
+		case <-time.After(10 * time.Second):
+			log.Printf("server: the updater didn't stop within 10 s")
+		}
+	}
 	if how == stopUpdate {
 		// The lock goes first, so the successor needn't wait for it. A
 		// window that reconnected and started one already wins: this one
@@ -209,6 +218,10 @@ type Server struct {
 	// nil when this build doesn't update itself.
 	clock func() time.Time
 	upd   *updater
+	// updaterDone is closed when the updater goroutine returns; windowLeft is signalled when a window goes, so a swap
+	// waiting for no windows needn't wait for its next look.
+	updaterDone chan struct{}
+	windowLeft  chan struct{}
 
 	// history is what would have shown as a toast or note, for the
 	// notification centre.
@@ -292,6 +305,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		build:         build,
 		stopping:      make(chan int, 1),
 		clock:         time.Now,
+		windowLeft:    make(chan struct{}, 1),
+		updaterDone:   make(chan struct{}),
 		done:          make(chan struct{}),
 		clients:       map[*client]bool{},
 		inputs:        map[string]*tabInput{},
@@ -393,6 +408,15 @@ func (s *Server) used(c *client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
+	s.lastInput = s.clock()
+}
+
+// active notes that A is using a window, for the updater, without changing
+// which window is the last used: history requests (scrolling back, copy
+// mode, search) and the window's own active messages.
+func (s *Server) active() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.lastInput = s.clock()
 }
 
@@ -509,6 +533,10 @@ func (s *Server) remove(c *client) {
 	panels := s.docked[c]
 	delete(s.docked, c)
 	s.mu.Unlock()
+	select {
+	case s.windowLeft <- struct{}{}:
+	default:
+	}
 	s.windowGone(c, panels)
 }
 

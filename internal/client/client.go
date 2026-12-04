@@ -28,6 +28,13 @@ const (
 	helloWait = 5 * time.Second
 )
 
+// refusedWait is how long Connect keeps trying a server that refuses its
+// hello (it speaks another protocol). A server that has just installed an
+// update which speaks a new one swaps itself the moment its last window
+// goes, so reopening InOut straight after finds the old server stopping.
+// A variable so tests can shorten it.
+var refusedWait = 5 * time.Second
+
 // Conn is a connection to the server after hello and welcome.
 type Conn struct {
 	nc       net.Conn
@@ -35,12 +42,16 @@ type Conn struct {
 	dec      *protocol.Decoder
 	build    string // the server's build, from welcome
 	needsYou string // the tab waiting longest on A, from welcome
+	active   bool   // the server takes active messages, from welcome
 	msgs     chan protocol.Message
 }
 
 // NeedsYou is the tab that was waiting longest on A when the connection was
 // made, from the server's welcome, or "".
 func (c *Conn) NeedsYou() string { return c.needsYou }
+
+// TakesActive says the server understands active messages.
+func (c *Conn) TakesActive() bool { return c.active }
 
 // Send sends a message to the server.
 func (c *Conn) Send(m protocol.Message) error { return c.enc.Send(m) }
@@ -57,14 +68,18 @@ func (c *Conn) Close() error { return c.nc.Close() }
 // from another build than this one is asked to restart and replaced; its
 // tabs' programs keep running throughout.
 func Connect(ctx context.Context) (*Conn, error) {
-	c, err := dialHello(ctx)
+	c, err := startAndDial(ctx)
+	deadline := time.Now().Add(refusedWait)
+	for errors.As(err, new(errRefused)) && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		c, err = startAndDial(ctx)
+	}
 	if err != nil {
-		if !isNoServer(err) {
-			return nil, err
-		}
-		if c, err = startAndDial(ctx); err != nil {
-			return nil, err
-		}
+		return nil, err
 	}
 	if c.build == version.Version || !canReplace(ctx, c.build) {
 		go c.read()
@@ -151,6 +166,12 @@ func (c *Conn) restartAndWait() error {
 	}
 }
 
+// errRefused is a server answering hello with an error: it speaks another
+// protocol.
+type errRefused struct{ text string }
+
+func (e errRefused) Error() string { return "the server refused hello: " + e.text }
+
 // errNoServer wraps a failure to reach the socket, as opposed to a server
 // that answered badly.
 type errNoServer struct{ err error }
@@ -201,10 +222,10 @@ func (c *Conn) handshake(ctx context.Context) error {
 		}
 		switch m.Type {
 		case protocol.TypeWelcome:
-			c.build, c.needsYou = m.Build, m.NeedsYou
+			c.build, c.needsYou, c.active = m.Build, m.NeedsYou, m.TakesActive
 			return nil
 		case protocol.TypeError:
-			return fmt.Errorf("the server refused hello: %s", m.Text)
+			return errRefused{m.Text}
 		}
 	}
 }

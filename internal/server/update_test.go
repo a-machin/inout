@@ -111,12 +111,73 @@ func TestPasteCountsAsInputHelloDoesNot(t *testing.T) {
 	if !after.IsZero() {
 		t.Fatalf("hello set lastInput to %v", after)
 	}
-	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "x"})
-	eventually(t, 3*time.Second, "the paste to count as input", func() bool {
+	for _, m := range []protocol.Message{
+		{Type: protocol.TypePaste, Tab: id, Text: "x"},
+		{Type: protocol.TypeHistory, ID: "h1", Tab: id, From: 0, Count: 1, Plain: true},
+		{Type: protocol.TypeActive},
+	} {
 		srv.mu.Lock()
-		defer srv.mu.Unlock()
-		return !srv.lastInput.IsZero()
-	})
+		srv.lastInput = time.Time{}
+		srv.mu.Unlock()
+		c.send(m)
+		eventually(t, 3*time.Second, "a "+m.Type+" to count as input", func() bool {
+			srv.mu.Lock()
+			defer srv.mu.Unlock()
+			return !srv.lastInput.IsZero()
+		})
+	}
+}
+
+// The server's welcome says it takes active messages.
+func TestWelcomeSaysItTakesActive(t *testing.T) {
+	srv, _, _, _, _ := notifyServer(t, false)
+	c := pipeClient(t, srv)
+	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	if m := c.next("welcome", isType(protocol.TypeWelcome)); !m.TakesActive {
+		t.Error("welcome doesn't say it takes active messages")
+	}
+}
+
+// A server stopped while an update is running waits for the update to stop
+// (and so for its build to be killed) before Run returns.
+func TestStopWaitsForTheUpdateToStop(t *testing.T) {
+	dir := setup(t)
+	t.Cleanup(func() { killHolders(dir) })
+	started := make(chan struct{})
+	var finished atomic.Bool
+	fake := func(ctx context.Context, o update.Options) (update.Result, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(300 * time.Millisecond) // the build being killed
+		finished.Store(true)
+		return update.Result{From: o.Version}, ctx.Err()
+	}
+	u := &updater{
+		dir: filepath.Join(dir, "source"), dest: filepath.Join(dir, "inout"),
+		statePath: paths.UpdateState(), logPath: paths.UpdateLog(),
+		run: fake, protocolOf: func(string) (int, error) { return protocol.Version, nil },
+		first: time.Millisecond, every: time.Hour, poll: time.Millisecond, quiet: time.Minute,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, paths.Socket(), testSettings, "v0.1.0", withUpdater(u)) }()
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the update never started")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("run didn't return")
+	}
+	if !finished.Load() {
+		t.Error("run returned before the update had stopped")
+	}
 }
 
 // With input a moment ago, the server waits; a quiet minute later it swaps
@@ -135,9 +196,6 @@ func TestUpdateSwapsOnlyAfterAQuietMinute(t *testing.T) {
 
 	clk.advance(time.Second)
 	eventually(t, 3*time.Second, "the swap", func() bool { return stoppedHow(srv) == stopUpdate })
-	if got := update.LoadState(srv.upd.statePath).Announce; got != "v0.2.0" {
-		t.Errorf("announce = %q, want v0.2.0", got)
-	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("update ran %d times", n)
 	}
@@ -147,6 +205,7 @@ func TestUpdateSwapsOnlyAfterAQuietMinute(t *testing.T) {
 func TestUpdateWaitsForAnOpenPopup(t *testing.T) {
 	var calls atomic.Int32
 	srv, _ := updServer(t, installs("v0.2.0", &calls))
+	pipeClient(t, srv).hello()
 	srv.plugMu.Lock()
 	srv.popups["p1"] = &popup{id: "p1", plugin: "x", tab: "t1", title: "Ship it?"}
 	srv.popupOn["t1"] = "p1"
@@ -162,9 +221,23 @@ func TestUpdateWaitsForAnOpenPopup(t *testing.T) {
 	eventually(t, 3*time.Second, "the swap", func() bool { return stoppedHow(srv) == stopUpdate })
 }
 
+// With no window attached, nobody can answer a popup, so it doesn't hold
+// the swap.
+func TestUpdateIgnoresAPopupWithNoWindow(t *testing.T) {
+	var calls atomic.Int32
+	srv, _ := updServer(t, installs("v0.2.0", &calls))
+	srv.plugMu.Lock()
+	srv.popups["p1"] = &popup{id: "p1", plugin: "x", tab: "t1", title: "Ship it?"}
+	srv.popupOn["t1"] = "p1"
+	srv.plugMu.Unlock()
+	go srv.runUpdater()
+	eventually(t, 3*time.Second, "the swap", func() bool { return stoppedHow(srv) == stopUpdate })
+}
+
 // A build speaking another protocol waits for every window to close, idle
-// or not, and says so once. A build that can't say its protocol is treated
-// the same.
+// or not, and says so once. It swaps the moment the last window goes, not
+// at its next look. A build that can't say its protocol is treated the
+// same.
 func TestUpdateWithAnotherProtocolWaitsForNoWindows(t *testing.T) {
 	for name, protocolOf := range map[string]func(string) (int, error){
 		"different": func(string) (int, error) { return protocol.Version + 1, nil },
@@ -174,6 +247,7 @@ func TestUpdateWithAnotherProtocolWaitsForNoWindows(t *testing.T) {
 			var calls atomic.Int32
 			srv, _ := updServer(t, installs("v0.5.0", &calls))
 			srv.upd.protocolOf = protocolOf
+			srv.upd.poll = time.Hour // the swap can't be from a later look
 			c := pipeClient(t, srv)
 			c.hello()
 			go srv.runUpdater()
@@ -345,9 +419,6 @@ func TestSwapStartsTheSuccessor(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the server didn't swap itself")
-	}
-	if got := update.LoadState(paths.UpdateState()).Announce; got != "v9.9.9" {
-		t.Errorf("announce = %q", got)
 	}
 	// The successor is the test build, which says its build in welcome.
 	var nc net.Conn

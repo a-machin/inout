@@ -184,6 +184,9 @@ func TestRunSkipsUndoneTag(t *testing.T) {
 	if err := Undo(s.dest, s.statePath, "v0.2.0"); err != nil {
 		t.Fatal(err)
 	}
+	if got := LoadState(s.statePath).Announce; got != "" {
+		t.Errorf("the undone release is still to be announced: %q", got)
+	}
 	if got := output(t, s.dest, "version"); got != "v0.1.0" {
 		t.Fatalf("installed build says %q after Undo", got)
 	}

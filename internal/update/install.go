@@ -121,7 +121,10 @@ func Undo(dest, statePath, undone string) error {
 	if undone == "" || statePath == "" {
 		return nil
 	}
-	st := LoadState(statePath)
-	st.Failed, st.FailedErr = undone, "undone by hand"
-	return st.Save(statePath)
+	return Edit(statePath, func(st *State) {
+		st.Failed, st.FailedErr = undone, "undone by hand"
+		if st.Announce == undone {
+			st.Announce = ""
+		}
+	})
 }

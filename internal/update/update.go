@@ -145,7 +145,9 @@ type Options struct {
 }
 
 // Run fetches, and if there's a newer release builds it, checks it and
-// installs it, keeping the state file up to date. It doesn't check Eligible
+// installs it, keeping the state file up to date. A release installed is
+// also set as the state's Announce, for the server of that build to tell A
+// about once it runs. It doesn't check Eligible
 // (callers do) and doesn't swap the server.
 func Run(ctx context.Context, o Options) (Result, error) {
 	unlock, err := lock(filepath.Join(filepath.Dir(o.StatePath), "update.lock"))
@@ -160,8 +162,16 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	res := Result{From: o.Version}
 	st := LoadState(o.StatePath)
 	st.LastCheck = time.Now()
+	// What Run learns is written over what is on disk then, never over the
+	// whole file: an Announce cleared while Run was busy stays cleared.
 	save := func(err error) (Result, error) {
-		if serr := st.Save(o.StatePath); serr != nil && err == nil {
+		serr := Edit(o.StatePath, func(d *State) {
+			d.LastCheck, d.Newest, d.Failed, d.FailedErr = st.LastCheck, st.Newest, st.Failed, st.FailedErr
+			if res.Installed {
+				d.Announce = res.To
+			}
+		})
+		if serr != nil && err == nil {
 			err = serr
 		}
 		return res, err

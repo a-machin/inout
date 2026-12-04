@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -63,4 +64,36 @@ func (s State) Save(path string) error {
 		return err
 	}
 	return nil
+}
+
+// Edit changes the state file in place: it reads it, lets change alter it
+// and writes it back, holding a lock on a file beside it the whole time, so
+// two writers (the updater and a server clearing Announce, say) never write
+// over each other's change. The lock is only held for the read and write,
+// unlike update.lock, which is held for a whole update.
+func Edit(path string, change func(*State)) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	s := LoadState(path)
+	change(&s)
+	return s.Save(path)
+}
+
+// ClearAnnounce clears Announce if it is still tag, so a release is
+// announced once.
+func ClearAnnounce(path, tag string) error {
+	return Edit(path, func(s *State) {
+		if s.Announce == tag {
+			s.Announce = ""
+		}
+	})
 }
