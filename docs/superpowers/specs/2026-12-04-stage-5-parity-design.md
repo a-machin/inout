@@ -41,7 +41,7 @@ A page over `settings.json` inside InOut, so changing a setting doesn't mean fin
 ╰ h/l change   enter edit   e settings.json   j/k move   esc close ╯
 ```
 
-**Opening it.** The prefix then `,`, or "Settings" in the palette. The action is `settings` in `keys`, with no direct key by default (the floatterm's `ctrl+shift+,` isn't sent by every terminal). The prefix then `,` again, or Esc, closes it. A click outside closes it.
+**Opening it.** The prefix then `,`, or "Settings" in the palette. The action is `settings` in `keys`, with `ctrl+shift+,` (and `ctrl+<`) as its direct key, as in the floatterm. The prefix then `,` again, or Esc, closes it. A click outside closes it.
 
 **Rows**, in this order, one per setting:
 
@@ -80,7 +80,25 @@ A choice shows every value with the current one in `‹ ›` and the others mute
 
 ## Parity sweep
 
-Filled in from the sweep below: what InOut still lacks from the floatterm, the small ones built here and the rest put in the roadmap.
+A sweep through every floatterm file (keys in `init.lua` and `~/.config/nvim/lua/mappings.lua`, the tab bar's keys, every setting, both commands) against the README and roadmap. Most of it InOut already has or the roadmap already places in stage 3 or 4. The floatterm's own placement keys (moving and docking the float inside nvim, `:FloatTerm left|…`, `start_position`) and its saved sets per nvim folder don't apply, since InOut is the whole window and one server holds every tab.
+
+Built here, as they're small:
+
+- **Tab bar keys.** `q` leaves the bar as Esc does. `h`/`l` move the highlight up and down as `k`/`j` do (the floatterm's previous and next) and `H`/`L` move the tab as `K`/`J` do. With vim off they're ordinary letters the bar ignores, as now.
+- **Key aliases.** `ctrl+shift+\` is also next tab, and `ctrl+alt+up`/`ctrl+alt+left` and `ctrl+alt+down`/`ctrl+alt+right` also move the tab earlier and later. The floatterm's `alt+i` for the float is left out: it's ordinary typing in some programs, and InOut never takes those.
+- **The settings page's key.** `ctrl+shift+,` opens it as in the floatterm, plus `ctrl+<` for terminals that send that instead, as well as the prefix then `,`.
+- **Key hints.** A `keyHints` setting (default `true`, the floatterm's `hints`) hides the strip's key hints when false. Counts, notices and plugins' strip text still show.
+- **A Claude tab whose conversation has gone.** Restore and reopen check the transcript exists (`~/.claude/projects/*/<session>.jsonl`) before `claude --resume`; when it doesn't, the tab starts a fresh `claude` in its folder rather than a resume that exits at once.
+- **What a restore did.** When the server starts and starts programs again (not when it only reattaches), one toast once it finishes: "Reopened 7 tabs", with "· 2 started fresh, their conversation had gone" when that happened. With more than one Claude tab to start, a toast first: "Reopening 5 Claude tabs, one every 1.5 s".
+
+Put in the roadmap instead (bigger, or waiting on other stages):
+
+- A restored shell tab showing what last ran in it (the floatterm's `last_command`): needs the command recorded per tab and a place in the row.
+- A resume that exits straight away kept and tried once more at the next start before it's dropped.
+- The tab bar along the top (`tabbar = "top"` in the floatterm).
+- A size setting for the floating space (the floatterm's docked sizes).
+- From the notes plugin: `ctrl+enter` typing a note's line into the tab's prompt, unsent. Plugins can only type into a tab while answering a Claude tool call today, so it needs a new permission.
+- From Asks: an Ask offering a tab or closed session to go to (`floatterm-offer-tab`), and the summary run flagging a tab when Claude should have and didn't.
 
 ## Approaches considered
 
