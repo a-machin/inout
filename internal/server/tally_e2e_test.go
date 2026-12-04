@@ -143,16 +143,29 @@ func TestTallyEndToEnd(t *testing.T) {
 		return m.Type == protocol.TypeTabs && ok && len(got) == 0
 	})
 
+	// Another turn, so the panel has a count to show.
+	hookVia(t, srv, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	w.next("tally's #1 badge again", func(m protocol.Message) bool { return hasDecoration(m, id, badge) })
+
 	// The panel is a panel tab running tally pane, which reaches serve and
-	// lists the Claude tab (the "Tally" title is the window's frame).
+	// lists the Claude tab, tab number and name then its count (the "Tally"
+	// title is the window's frame, not the pane's).
 	w.send(protocol.Message{Type: protocol.TypePanel, Name: "tally", Open: true})
 	m := w.panelMessage("tally", true)
 	panel := ts.Get(m.Tab)
 	if panel == nil || panel.Record.Kind != "panel" || panel.Record.PanelOf != "tally/tally" {
 		t.Fatalf("the panel's tab %+v", panel)
 	}
-	row := "1 claude"
-	eventually(t, 5*time.Second, "the panel listing "+row, func() bool {
-		return strings.Contains(lastLines(panel.Term, 30), row)
+	eventually(t, 5*time.Second, "the panel listing 1 claude with a count of 1", func() bool {
+		screen := lastLines(panel.Term, 30)
+		if strings.Contains(screen, "Waiting for tally") {
+			return false
+		}
+		for _, line := range strings.Split(screen, "\n") {
+			if f := strings.Fields(line); len(f) >= 3 && f[len(f)-3] == "1" && f[len(f)-2] == "claude" && f[len(f)-1] == "1" {
+				return true
+			}
+		}
+		return false
 	})
 }

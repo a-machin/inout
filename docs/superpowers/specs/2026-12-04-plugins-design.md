@@ -38,7 +38,7 @@ The research left seven open questions. A was away, so these are Claude's calls,
 | 2. Do plugins outlive a server restart? | No. Plugins restart with the server, and anything a plugin needs to keep goes on disk in its data folder. Claude's call, A to confirm | Surviving would mean holder-style processes and reconnecting, which is a lot of work for plugins that keep their state in files anyway |
 | 3. Terminal panels or host-drawn ones? | Terminal panels first: a panel is a hidden holder-backed tab, like a floating terminal, and InOut passes its theme colours in the panel's environment. Claude's call, A to confirm | Far less to build, a Bubble Tea UI just works, and the colours in the environment let it match InOut's look |
 | 4. How far does `when` go? | A small fixed set of contexts, not an expression language. Claude's call, A to confirm | The decisions plugin needs two or three; VS Code's language is a lot to build and test |
-| 5. Can plugins add keys after the prefix? | Yes, shown in a "Plugins" group of the key popup. A key that clashes with a built-in one is refused at install. Claude's call, A to confirm | The prefix is where InOut's less common actions live, and a plugin's are the same kind of thing |
+| 5. Can plugins add keys after the prefix? | Yes, shown in a "Plugins" group of the key popup. A key that clashes with a built-in one is refused at install. Claude's call, A to confirm. (Superseded on 4 December: a key clash now asks for another key, `--yes` leaves none, and only a command or tool name clash refuses.) | The prefix is where InOut's less common actions live, and a plugin's are the same kind of thing |
 | 6. Answers back to Claude | Left to the decisions plugin's redesign. The host offers typing into a tab, under A's existing `mayTouch` rule, and nothing more yet. Claude's call, A to confirm | Anything more direct (through the hook, say) depends on what the redesign wants |
 | 7. Built-ins as plugins | Built-ins (Notes, Asks in later stages) run through the same plugin API from the same binary, like Zellij's built-ins. Claude's call, A to confirm | One API to keep honest, and the built-ins prove it works |
 
@@ -266,7 +266,7 @@ Declared in the manifest, listed at install and granted with a y/n, stored in `p
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule in "Typing into a tab" |
-| `tabs.decorate` | Write text on tab-bar rows and in the strip, in the slots its manifest declares |
+| `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `ui.notify` | Show toasts and flag tabs |

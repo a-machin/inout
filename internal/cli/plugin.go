@@ -36,7 +36,7 @@ var permissionLines = map[string]string{
 	"tabs.read-screen": "read a tab's screen and scrollback as text",
 	"tabs.write":       "open tabs, rename and move any tab, and close tabs it opened",
 	"tabs.input":       "type into a tab",
-	"tabs.decorate":    "write text on tab-bar rows and in the strip",
+	"tabs.decorate":    "write text on tab-bar rows, in the strip and in the top bar",
 	"claude.events":    "hear Claude Code's hook events, with their payloads (prompts included)",
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
 	"ui.notify":        "show toasts and flag tabs",
