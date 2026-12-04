@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,7 +46,7 @@ func parseObject(data []byte) ([]entry, error) {
 	if _, err := dec.Token(); err != nil {
 		return nil, err
 	}
-	if _, err := dec.Token(); err == nil {
+	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("text after the JSON object")
 	}
 	return out, nil
@@ -59,7 +60,7 @@ func encodeObject(entries []entry) ([]byte, error) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		k, err := json.Marshal(e.key)
+		k, err := marshal(e.key)
 		if err != nil {
 			return nil, err
 		}
@@ -82,15 +83,32 @@ func put(entries []entry, key string, value json.RawMessage) []entry {
 	return append(entries, entry{key, value})
 }
 
+// marshal encodes value as JSON without turning <, > and & into escapes, so a
+// string reads in the file as it was typed.
+func marshal(value any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
 // Set changes one setting in the file at path and leaves the rest as it was:
 // the other keys keep their order, and keys InOut doesn't know are kept. key
 // is a top-level name, or parent.child for one level down (keyPopup.corner).
 // A missing file is made. A file that doesn't parse gives an error wrapping
 // ErrUnreadable and isn't touched.
 func Set(path, key string, value any) error {
-	raw, err := json.Marshal(value)
+	raw, err := marshal(value)
 	if err != nil {
 		return err
+	}
+	// A settings file kept as a link (a dotfiles setup) stays a link: the
+	// change goes to the file it points at.
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
 	}
 	var entries []entry
 	mode := os.FileMode(0o644)

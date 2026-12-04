@@ -130,3 +130,52 @@ func TestSetKeepsFileMode(t *testing.T) {
 		t.Fatalf("mode %v", st.Mode())
 	}
 }
+
+func TestSetKeepsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "dotfiles", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(`{"vim":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(link, "vim", false); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Lstat(link)
+	if err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("link was replaced: %v %v", st, err)
+	}
+	data, _ := os.ReadFile(target)
+	if !strings.Contains(string(data), `"vim": false`) {
+		t.Fatalf("target not changed: %s", data)
+	}
+}
+
+func TestSetDoesNotEscapeHTML(t *testing.T) {
+	p := write(t, `{}`)
+	if err := Set(p, "shell", "<x>&y"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(p)
+	if !strings.Contains(string(data), `"<x>&y"`) {
+		t.Fatalf("escaped: %s", data)
+	}
+}
+
+func TestSetRefusesTextAfterObject(t *testing.T) {
+	body := `{"a":1} x`
+	p := write(t, body)
+	if err := Set(p, "a", 2); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("err %v", err)
+	}
+	data, _ := os.ReadFile(p)
+	if string(data) != body {
+		t.Fatalf("file changed: %s", data)
+	}
+}
