@@ -33,7 +33,10 @@ type Modes struct {
 // tab's program gets beyond a tab's environment (a panel's plugin
 // variables and theme colours), as KEY=value. Pins are the text A pinned
 // from the tab, oldest first; Pin is set on a floating terminal showing one
-// of its owner's pins, to that pin's id.
+// of its owner's pins, to that pin's id. ProjectID is the project the tab
+// belongs to ("" at the top level), Role the role it was started as, and
+// Key and Title (1B1, "Expired sign-in") name a workstream's session; Group
+// is a label inside a project.
 type TabRecord struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -51,6 +54,10 @@ type TabRecord struct {
 	Resume        string          `json:"resume,omitempty"`
 	Emoji         string          `json:"emoji,omitempty"`
 	Group         string          `json:"group,omitempty"`
+	ProjectID     string          `json:"projectId,omitempty"`
+	Role          string          `json:"role,omitempty"`
+	Key           string          `json:"key,omitempty"`
+	Title         string          `json:"title,omitempty"`
 	Parent        string          `json:"parent,omitempty"`
 	OpenedBy      *Opener         `json:"openedBy,omitempty"`
 	Found         []Found         `json:"found,omitempty"`

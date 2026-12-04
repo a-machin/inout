@@ -25,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // Ways the server stops.
@@ -56,6 +57,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if err := paths.MoveOldReposFile(); err != nil {
 		return err
 	}
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		return err
+	}
 	ln, err := listen(socket)
 	if err != nil {
 		return err
@@ -71,6 +76,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		ln.Close()
 		return err
 	}
+	if records, err = upgradeOnce(records, ws, time.Now()); err != nil {
+		ln.Close()
+		return err
+	}
 	// Every record is in pending before anything can restart or shut down
 	// the server, so a save made then keeps them all.
 	records = prepareStart(tabs, records)
@@ -78,6 +87,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go func() { tabs.restore(records); close(restored) }()
 
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify)}, opts...)...)
+	srv.work = ws
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -202,6 +212,7 @@ func loadRecords() ([]store.TabRecord, error) {
 // Server is what Run serves clients with.
 type Server struct {
 	tabs     *Tabs
+	work     *work.Store   // the projects
 	build    string        // the build, told to clients in welcome
 	stopping chan int      // a client asked to restart or shut down
 	done     chan struct{} // closed when the server stops serving

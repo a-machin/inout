@@ -1243,3 +1243,101 @@ func TestEmojiSymbolsGivesNewTabsDistinctSlots(t *testing.T) {
 		slots[s] = true
 	}
 }
+
+func TestNewTabJoinsOpenersProject(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	in, err := ts.New("shell", "", "in", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, err := ts.New("shell", "", "top", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(in.Record.ID, func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	a, err := ts.Open(in.Record.ID, Opening{Kind: "shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ts.Open(top.Record.ID, Opening{Kind: "shell", Under: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Record.ProjectID != "sd-616" || b.Record.ProjectID != "" {
+		t.Fatalf("projects = %q, %q", a.Record.ProjectID, b.Record.ProjectID)
+	}
+	c, err := ts.Open(in.Record.ID, Opening{Kind: "shell", Under: true})
+	if err != nil || c.Record.ProjectID != "sd-616" {
+		t.Fatalf("child project = %+v, %v", c, err)
+	}
+}
+
+// loaded puts records in ts as if they were running tabs, without programs.
+func loaded(ts *Tabs, recs ...store.TabRecord) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, r := range recs {
+		ts.tabs[r.ID] = &entry{tab: Tab{Record: r}}
+	}
+}
+
+func TestMoveToProjectTakesSubtree(t *testing.T) {
+	ts := NewTabs(settings.Settings{})
+	loaded(ts,
+		store.TabRecord{ID: "s", Order: 0},
+		store.TabRecord{ID: "c1", Parent: "s", Order: 1},
+		store.TabRecord{ID: "c2", Parent: "s", Order: 2},
+		store.TabRecord{ID: "g", Parent: "c1", Order: 3},
+		store.TabRecord{ID: "sib", Order: 4},
+	)
+	got := ts.MoveToProject("s", "sd-616")
+	slices.Sort(got)
+	if !reflect.DeepEqual(got, []string{"c1", "c2", "g", "s"}) {
+		t.Fatalf("moved %v", got)
+	}
+	for id, want := range map[string]string{"s": "sd-616", "c1": "sd-616", "c2": "sd-616", "g": "sd-616", "sib": ""} {
+		if p := ts.Get(id).Record.ProjectID; p != want {
+			t.Errorf("%s is in %q, want %q", id, p, want)
+		}
+	}
+	if got := ts.MoveToProject("nope", "x"); len(got) != 0 {
+		t.Fatalf("moved %v for an unknown tab", got)
+	}
+}
+
+func recordIDs(list []store.TabRecord) []string {
+	var out []string
+	for _, r := range list {
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+func TestTreeOrder(t *testing.T) {
+	list := []store.TabRecord{
+		{ID: "other", Order: 0},
+		{ID: "1C1", ProjectID: "p", Parent: "main", Order: 5},
+		{ID: "sh", ProjectID: "p", Parent: "1B1", Order: 9},
+		{ID: "1B1", ProjectID: "p", Parent: "main", Order: 3},
+		{ID: "main", ProjectID: "p", Order: 7},
+		{ID: "float", ProjectID: "p", FloatOf: "main", Order: 1},
+	}
+	if got := recordIDs(treeOrder(list, "p")); !reflect.DeepEqual(got, []string{"main", "1B1", "sh", "1C1"}) {
+		t.Fatalf("order = %v", got)
+	}
+}
+
+func TestTreeOrderOrphanAtRoot(t *testing.T) {
+	list := []store.TabRecord{
+		{ID: "gone-child", ProjectID: "p", Parent: "closed", Order: 1},
+		{ID: "main", ProjectID: "p", Order: 4},
+		{ID: "away-child", ProjectID: "p", Parent: "elsewhere", Order: 2},
+		{ID: "elsewhere", ProjectID: "q", Order: 0},
+		{ID: "kid", ProjectID: "p", Parent: "gone-child", Order: 3},
+	}
+	want := []string{"main", "gone-child", "kid", "away-child"}
+	if got := recordIDs(treeOrder(list, "p")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}

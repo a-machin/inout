@@ -259,6 +259,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 		return nil, err
 	}
 	rec.Group = o.Group
+	rec.ProjectID = place.Record.ProjectID
 	rec.Parent = place.Record.Parent
 	if o.Under {
 		rec.Parent = place.Record.ID
@@ -428,6 +429,9 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
+	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
+		rec.ProjectID = a.tab.Record.ProjectID
+	}
 	if rec.InBar() && rec.Emoji == "" && ts.settings.TabIcons != "off" {
 		if ts.settings.TabIcons == "symbols" {
 			rec.Emoji = emoji.PickForSymbol(ts.emojiUsedLocked(), ts.rand())
@@ -628,6 +632,94 @@ func (ts *Tabs) Move(id string, to int) {
 	ts.mu.Unlock()
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()
+}
+
+// MoveToProject puts tab id, and every tab under it, in project ("" is the
+// top level), and returns the ids moved (none if there is no such tab). The
+// tab keeps its parent, so one moved out of its parent's project sits at the
+// root of its new one (see treeOrder) and goes back under its parent if it
+// returns.
+func (ts *Tabs) MoveToProject(id, project string) []string {
+	ts.mu.Lock()
+	if ts.tabs[id] == nil {
+		ts.mu.Unlock()
+		return nil
+	}
+	moving := map[string]bool{id: true}
+	for grew := true; grew; {
+		grew = false
+		for _, e := range ts.tabs {
+			r := e.tab.Record
+			if !moving[r.ID] && moving[r.Parent] {
+				moving[r.ID] = true
+				grew = true
+			}
+		}
+	}
+	var moved []string
+	for _, e := range ts.ordered() {
+		if r := &e.tab.Record; moving[r.ID] && r.ProjectID != project {
+			r.ProjectID = project
+			moved = append(moved, r.ID)
+		}
+	}
+	ts.mu.Unlock()
+	for _, m := range moved {
+		ts.events.push(Event{EventChanged, m})
+	}
+	if len(moved) > 0 {
+		ts.markDirty()
+	}
+	return moved
+}
+
+// treeOrder is the bar tabs of project ("" for the top level) in tree
+// order: the roots in Order (tabs with no parent first, so a main agent
+// leads, then orphans whose parent is closed or in another project), each
+// followed by its children, depth first, in Order.
+func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
+	var in []store.TabRecord
+	have := map[string]bool{}
+	for _, r := range list {
+		if r.InBar() && r.ProjectID == project {
+			in = append(in, r)
+			have[r.ID] = true
+		}
+	}
+	slices.SortFunc(in, byOrder)
+	children := map[string][]store.TabRecord{}
+	var roots, orphans []store.TabRecord
+	for _, r := range in {
+		switch {
+		case r.Parent == "":
+			roots = append(roots, r)
+		case !have[r.Parent]:
+			orphans = append(orphans, r)
+		default:
+			children[r.Parent] = append(children[r.Parent], r)
+		}
+	}
+	out := make([]store.TabRecord, 0, len(in))
+	seen := map[string]bool{}
+	var walk func(r store.TabRecord)
+	walk = func(r store.TabRecord) {
+		if seen[r.ID] {
+			return
+		}
+		seen[r.ID] = true
+		out = append(out, r)
+		for _, c := range children[r.ID] {
+			walk(c)
+		}
+	}
+	for _, r := range append(roots, orphans...) {
+		walk(r)
+	}
+	// Tabs that are each other's parents are reached from no root.
+	for _, r := range in {
+		walk(r)
+	}
+	return out
 }
 
 // barLocked is the listed tabs in the bar (not floats or panels), by
