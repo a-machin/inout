@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -189,6 +190,22 @@ func (c *testClient) hello() []protocol.TabInfo {
 	return tabs
 }
 
+// helloRestored says hello to a server that has just started and returns
+// the first tabs message listing exactly want (in any order). A starting
+// server answers windows while it is still bringing its saved tabs back,
+// so the first tabs message can list only some of them.
+func (c *testClient) helloRestored(want ...string) []protocol.TabInfo {
+	c.t.Helper()
+	sorted := func(ids []string) []string { return slices.Sorted(slices.Values(ids)) }
+	want = sorted(want)
+	if tabs := c.hello(); slices.Equal(sorted(tabIDs(tabs)), want) {
+		return tabs
+	}
+	return c.next(fmt.Sprintf("tabs %v to come back", want), func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && slices.Equal(sorted(tabIDs(m.Tabs)), want)
+	}).Tabs
+}
+
 func isType(typ string) func(protocol.Message) bool {
 	return func(m protocol.Message) bool { return m.Type == typ }
 }
@@ -308,9 +325,7 @@ func TestRestartKeepsProgramAndHistory(t *testing.T) {
 
 	runServer(t, dir)
 	c = dial(t)
-	if got := tabIDs(c.hello()); !reflect.DeepEqual(got, []string{id}) {
-		t.Fatalf("tabs %v after restart, want [%s]", got, id)
-	}
+	c.helloRestored(id)
 	if h := holderPID(t, id); h != holder {
 		t.Fatalf("holder pid %d, was %d", h, holder)
 	}
@@ -549,9 +564,7 @@ func TestRestartLeavesHoldersShutdownStopsThem(t *testing.T) {
 
 	srv = runServer(t, dir)
 	c = dial(t)
-	if got := tabIDs(c.hello()); len(got) != 2 {
-		t.Fatalf("tabs %v after restart, want both", got)
-	}
+	c.helloRestored(ids...)
 	c.send(protocol.Message{Type: protocol.TypeShutdown})
 	waitRun(t, srv)
 	for _, id := range ids {

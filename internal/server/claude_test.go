@@ -319,7 +319,7 @@ func TestHookAcrossRestart(t *testing.T) {
 
 	runServer(t, dir)
 	c = dial(t)
-	tabs := c.hello()
+	tabs := c.helloRestored(id)
 	if len(tabs) != 1 || tabs[0].State != "needs_you" || tabs[0].NeedsYou != "Allow?" || tabs[0].Kind != "claude" {
 		t.Fatalf("after the restart %+v", tabs)
 	}
@@ -1164,7 +1164,7 @@ func TestOffersSurviveRestart(t *testing.T) {
 
 	runServer(t, dir)
 	c = dial(t)
-	tabs := c.hello()
+	tabs := c.helloRestored(id)
 	if len(tabs) != 1 || !tabs[0].Offering || tabs[0].Found != 1 || len(tabs[0].FoundItems) != 1 || tabs[0].FoundItems[0].Path != real {
 		t.Fatalf("after the restart %+v", tabs)
 	}
