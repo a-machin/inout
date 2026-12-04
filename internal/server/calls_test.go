@@ -811,3 +811,23 @@ func TestNewTabFromAWindowGoesAfterTheFocusedTab(t *testing.T) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }
+
+// A window's active message (A scrolling or searching in it) makes it the
+// window goto moves, as a key does.
+func TestActiveMakesTheWindowLastUsed(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "a", "b")
+	a, b := ids["a"], ids["b"]
+	one, two := pipeClient(t, srv), pipeClient(t, srv)
+	for _, w := range []*testClient{one, two} {
+		w.hello()
+		w.show(a, 80, 24, a)
+		w.next("a's screen", isType(protocol.TypeScreen))
+	}
+	one.send(protocol.Message{Type: protocol.TypeActive})
+	one.send(protocol.Message{Type: protocol.TypeHistory, ID: "after-active", Tab: a, Count: 1})
+	one.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == "after-active" })
+	if got, fail := opCall(t, srv, "goto", a, map[string]string{"id": b}); got != "ok" {
+		t.Fatalf("goto answered %q, %q", got, fail)
+	}
+	one.next("one going to b", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == b && m.Focused == b })
+}

@@ -163,12 +163,13 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeWheel:
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
 	case protocol.TypeHistory:
-		// Scrolling back, copy mode and search all read history: A is
-		// reading, so the server mustn't swap itself under them.
-		c.srv.active()
+		// A window left scrolled back on a busy tab asks for history on
+		// every screen, so asking isn't a sign A is there. What A does to
+		// scroll (a key, click or wheel notch) already counts.
 		c.history(m)
 	case protocol.TypeActive:
-		c.srv.active()
+		// The window A is scrolling or searching in is the one in use.
+		c.srv.used(c)
 	case protocol.TypeNotifications:
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeNew:

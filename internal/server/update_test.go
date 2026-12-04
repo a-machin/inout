@@ -100,7 +100,8 @@ func historyTexts(srv *Server) []string {
 	return out
 }
 
-// A key, paste or wheel notch counts as input; a window saying hello doesn't.
+// A paste or active message counts as input; a window saying hello or
+// asking for history doesn't.
 func TestPasteCountsAsInputHelloDoesNot(t *testing.T) {
 	srv, _, _, id, _ := notifyServer(t, false)
 	c := pipeClient(t, srv)
@@ -113,7 +114,6 @@ func TestPasteCountsAsInputHelloDoesNot(t *testing.T) {
 	}
 	for _, m := range []protocol.Message{
 		{Type: protocol.TypePaste, Tab: id, Text: "x"},
-		{Type: protocol.TypeHistory, ID: "h1", Tab: id, From: 0, Count: 1, Plain: true},
 		{Type: protocol.TypeActive},
 	} {
 		srv.mu.Lock()
@@ -125,6 +125,21 @@ func TestPasteCountsAsInputHelloDoesNot(t *testing.T) {
 			defer srv.mu.Unlock()
 			return !srv.lastInput.IsZero()
 		})
+	}
+}
+
+// A window left scrolled back asks for history on every screen, so a history
+// request isn't a sign A is there.
+func TestHistoryRequestIsNotInput(t *testing.T) {
+	srv, _, _, id, _ := notifyServer(t, false)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.send(protocol.Message{Type: protocol.TypeHistory, ID: "h1", Tab: id, From: 0, Count: 1, Plain: true})
+	c.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == "h1" })
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if !srv.lastInput.IsZero() {
+		t.Fatalf("a history request set lastInput to %v", srv.lastInput)
 	}
 }
 
