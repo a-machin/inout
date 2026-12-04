@@ -308,7 +308,10 @@ func (km Keymap) IsPlugin(a Action) bool {
 
 // PluginCommand is a plugin command the keymap should know about even when
 // the manifest left it no key: Label is its title less "<plugin name>: ".
-type PluginCommand struct{ ID, Label string }
+//
+// Plugin is the id of the plugin it belongs to, which sets its place in
+// install order: commands are given plugin by plugin in that order.
+type PluginCommand struct{ ID, Label, Plugin string }
 
 // WithPlugins is a copy of km with the plugins' keys added, pk in install
 // order. A command may have several entries in pk, and each is bound. A key
@@ -349,7 +352,51 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		}
 	}
 	at := map[Action]int{} // a command's place in out.plugins
+	bindKeyless := func(c PluginCommand) {
+		a := Action(c.ID)
+		override, overridden := km.unknown[c.ID]
+		if _, seen := at[a]; seen || !overridden || skipped[c.ID] {
+			return
+		}
+		used[c.ID] = true
+		if km.indexOf(a) >= 0 {
+			log.Printf("keys: plugin command %q has the same id as an action", c.ID)
+			return
+		}
+		if override == "" {
+			return
+		}
+		out.order = append(out.order, directKeys{action: a, short: c.Label})
+		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
+		at[a] = len(out.plugins) - 1
+		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
+
+	}
+	// A settings key for a command that has no entry in pk is bound in its
+	// plugin's turn, after that plugin's own keys, so install order decides
+	// who gets a key throughout.
+	var plugins []string
+	pluginOf := map[string]int{}
+	for _, c := range commands {
+		if _, ok := pluginOf[c.Plugin]; !ok {
+			pluginOf[c.Plugin] = len(plugins)
+			plugins = append(plugins, c.Plugin)
+		}
+	}
+	flushed := 0
+	flushUpTo := func(n int) {
+		for ; flushed < n; flushed++ {
+			for _, c := range commands {
+				if c.Plugin == plugins[flushed] {
+					bindKeyless(c)
+				}
+			}
+		}
+	}
 	for _, p := range pk {
+		if i, ok := pluginOf[pluginOfCommand(commands, p.Command)]; ok {
+			flushUpTo(i)
+		}
 		a := Action(p.Command)
 		if skipped[p.Command] {
 			continue
@@ -390,25 +437,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			bindDirect(p, pc, oi, p.Key)
 		}
 	}
-	for _, c := range commands {
-		a := Action(c.ID)
-		override, overridden := km.unknown[c.ID]
-		if _, seen := at[a]; seen || !overridden || skipped[c.ID] {
-			continue
-		}
-		used[c.ID] = true
-		if km.indexOf(a) >= 0 {
-			log.Printf("keys: plugin command %q has the same id as an action", c.ID)
-			continue
-		}
-		if override == "" {
-			continue
-		}
-		out.order = append(out.order, directKeys{action: a, short: c.Label})
-		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
-		at[a] = len(out.plugins) - 1
-		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
-	}
+	flushUpTo(len(plugins))
 	names := make([]string, 0, len(km.unknown))
 	for name := range km.unknown {
 		if !used[name] && (pk != nil || !strings.Contains(name, ".")) {
@@ -689,4 +718,15 @@ func ValidName(k string) bool {
 	}
 	r, size := utf8.DecodeRuneInString(k)
 	return k != "" && size == len(k) && r != utf8.RuneError && unicode.IsPrint(r) && r != ' '
+}
+
+// pluginOfCommand is the plugin of the command with id, or "" when it isn't
+// in commands.
+func pluginOfCommand(commands []PluginCommand, id string) string {
+	for _, c := range commands {
+		if c.ID == id {
+			return c.Plugin
+		}
+	}
+	return "\x00"
 }

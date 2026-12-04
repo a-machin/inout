@@ -613,3 +613,24 @@ func TestRebindCommandWithoutKeys(t *testing.T) {
 		t.Error("an unknown name took a key")
 	}
 }
+
+// Precedence for a key is install order: an earlier plugin's settings key
+// beats a later plugin's manifest key, and the other way round.
+func TestSettingsKeyFollowsInstallOrder(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := defaults(t)
+	s.Keys = map[string]string{"a.x": "ctrl+shift+y"}
+	a := PluginCommand{ID: "a.x", Label: "X", Plugin: "a"}
+	b := PluginCommand{ID: "b.y", Label: "Y", Plugin: "b"}
+	bKey := []PluginKey{{Key: "ctrl+shift+y", Command: "b.y", Label: "Y"}}
+
+	km := Resolve(s).WithPlugins(bKey, a, b) // a is earlier
+	if got, _ := km.Direct("ctrl+shift+y"); got != "a.x" {
+		t.Errorf("a's settings key lost to the later plugin: %q", got)
+	}
+	km = Resolve(s).WithPlugins(bKey, b, a) // b is earlier
+	if got, _ := km.Direct("ctrl+shift+y"); got != "b.y" {
+		t.Errorf("b's manifest key lost to the later plugin's settings key: %q", got)
+	}
+}

@@ -442,7 +442,7 @@ func appKeymap(t *testing.T) keys.Keymap {
 			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: label(k.Command)})
 		}
 		for _, c := range p.Commands {
-			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: label(c.ID)})
+			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: label(c.ID), Plugin: p.Manifest.ID})
 		}
 	}
 	return keys.Resolve(s).WithPlugins(pk, commands...)
@@ -475,6 +475,62 @@ command = "tally.show"
 	}
 	if a, _ := appKeymap(t).Direct("ctrl+shift+y"); a != "tally.show" {
 		t.Errorf("the free key is bound to %q", a)
+	}
+}
+
+// A settings key A gave an earlier plugin's keyless command is held at run
+// time, so install has to see it as taken.
+func TestKeyClashWithASettingsKeyOfAKeylessCommand(t *testing.T) {
+	pluginEnv(t)
+	if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"tally.show": "ctrl+shift+y"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Tally's own key is InOut's, so its command has none until the settings give it one.
+	if code, out, errOut := runPlugin(t, "", "install", keyFiles("tally", "Tally", "ctrl+shift+g").folder(t), "--yes"); code != 0 {
+		t.Fatalf("tally: %d %s %s", code, out, errOut)
+	}
+	code, out, _ := runPlugin(t, "y\nctrl+shift+u\n", "install", keyFiles("other", "Other", "ctrl+shift+y").folder(t))
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if want := "Other wants ctrl+shift+y for Show panel, which is Tally's Show panel."; !strings.Contains(out, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+	km := appKeymap(t)
+	if a, _ := km.Direct("ctrl+shift+y"); a != "tally.show" {
+		t.Errorf("ctrl+shift+y is %q", a)
+	}
+	if a, _ := km.Direct("ctrl+shift+u"); a != "other.show" {
+		t.Errorf("ctrl+shift+u is %q", a)
+	}
+}
+
+// With the settings giving a command no key, its manifest keys are never
+// bound, so install can't say it keeps one.
+func TestKeyClashDoesNotKeepAKeyTheSettingsRemoved(t *testing.T) {
+	pluginEnv(t)
+	if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"tally.show": ""}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	two := pluginFiles{id: "tally", perms: `["tabs.read"]`, extra: `
+[[commands]]
+id = "tally.show"
+title = "Tally: Show panel"
+
+[[keys]]
+key = "prefix t"
+command = "tally.show"
+
+[[keys]]
+key = "ctrl+shift+y"
+command = "tally.show"
+`}
+	code, out, _ := runPlugin(t, "y\n\n", "install", two.folder(t))
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if strings.Contains(out, "It keeps") || !strings.Contains(out, "Another key for it") {
+		t.Errorf("stdout:\n%s", out)
 	}
 }
 
