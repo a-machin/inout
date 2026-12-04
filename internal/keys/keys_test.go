@@ -656,3 +656,37 @@ func TestReopenAndTabHistoryKeys(t *testing.T) {
 		t.Errorf("All() %v", all)
 	}
 }
+
+func TestDefaultKeyAliases(t *testing.T) {
+	km := Resolve(defaults(t))
+	for k, want := range map[string]Action{
+		`ctrl+shift+\`: NextTab,
+		"ctrl+alt+up":  MoveTabEarlier, "ctrl+alt+left": MoveTabEarlier,
+		"ctrl+alt+down": MoveTabLater, "ctrl+alt+right": MoveTabLater,
+		"ctrl+shift+,": Settings, "ctrl+<": Settings,
+	} {
+		if !ValidName(k) {
+			t.Errorf("%q is not a valid key name", k)
+		}
+		if got, ok := km.Direct(k); !ok || got != want {
+			t.Errorf("Direct(%q) = %q, %v; want %q", k, got, ok, want)
+		}
+	}
+}
+
+func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
+	s := defaults(t)
+	s.Keys = map[string]string{"next-tab": "", "move-tab-later": "alt+j"}
+	km := Resolve(s)
+	for _, k := range []string{"ctrl+shift+n", `ctrl+shift+\`, "ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"} {
+		if a, ok := km.Direct(k); ok {
+			t.Errorf("%q still runs %q", k, a)
+		}
+	}
+	if a, ok := km.Direct("alt+j"); !ok || a != MoveTabLater {
+		t.Errorf("alt+j = %q, %v", a, ok)
+	}
+	if a, ok := km.Direct("ctrl+alt+up"); !ok || a != MoveTabEarlier {
+		t.Error("an unrelated action lost its alias")
+	}
+}

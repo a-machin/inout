@@ -145,22 +145,23 @@ var defaultDirect = []struct {
 	{Float, []string{`ctrl+\`}, "float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
-	{NextTab, []string{"ctrl+shift+n"}, "next"},
+	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
-	{MoveTabEarlier, []string{"ctrl+shift+k"}, "move tab up"},
-	{MoveTabLater, []string{"ctrl+shift+j"}, "move tab down"},
+	{MoveTabEarlier, []string{"ctrl+shift+k", "ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
+	{MoveTabLater, []string{"ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
 	{TabBar, []string{"ctrl+shift+b"}, "tab bar"},
 	{Palette, []string{"ctrl+alt+p"}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
+	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
 }
 
 // notInStrip are the actions whose direct key the strip's groups leave
 // out: go to what needs me shows beside the waiting count instead, and
-// reopen closed is left out so the strip keeps its room for the rest.
-var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true}
+// reopen closed and settings are left out so the strip keeps its room for the rest.
+var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true}
 
 // groupOf is the strip group each action's direct key shows in. An action
 // that isn't here shows after the groups, with no title.

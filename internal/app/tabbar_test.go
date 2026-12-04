@@ -69,3 +69,42 @@ func TestTabBarHasNoTitleRowAndTabNumbersAlign(t *testing.T) {
 		t.Errorf("a single digit isn't right-aligned in the number column: %q", lines[1])
 	}
 }
+
+func TestTabBarQLeavesAndHLMoveWithVim(t *testing.T) {
+	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h.press("ctrl+shift+b", "q")
+	if h.m.mode != modeTab {
+		t.Fatalf("q: mode %v, want the tab", h.m.mode)
+	}
+	h.press("ctrl+shift+b", "home", "l")
+	if h.m.barSel != 1 {
+		t.Fatalf("l: highlight %d, want 1", h.m.barSel)
+	}
+	h.press("h")
+	if h.m.barSel != 0 {
+		t.Fatalf("h: highlight %d, want 0", h.m.barSel)
+	}
+	h.press("l", "L")
+	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "b" || mv.To != 2 {
+		t.Fatalf("L moves the selected tab later: %+v", mv)
+	}
+	h.press("H")
+	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "b" || mv.To != 0 {
+		t.Fatalf("H moves the selected tab earlier: %+v", mv)
+	}
+}
+
+func TestTabBarHLIgnoredWithVimOffButQLeaves(t *testing.T) {
+	s := testSettings(t)
+	s.Vim = false
+	h := start(t, s, 120, 32, threeTabs)
+	h.press("ctrl+shift+b", "home", "l", "h", "L", "H")
+	if h.m.mode != modeTabBar || h.m.barSel != 0 {
+		t.Fatalf("mode %v, highlight %d; want the bar, 0", h.m.mode, h.m.barSel)
+	}
+	h.srv.none(t, protocol.TypeMove)
+	h.press("q")
+	if h.m.mode != modeTab {
+		t.Fatalf("q: mode %v, want the tab", h.m.mode)
+	}
+}

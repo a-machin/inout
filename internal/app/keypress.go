@@ -465,11 +465,24 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	case "c":
 		m.showCommand(m.barSel)
 		return nil
+	case "q":
+		m.mode = modeTab
+		return nil
 	case "K":
 		m.moveTab(m.barSel, false)
 		return nil
 	case "J":
 		m.moveTab(m.barSel, true)
+		return nil
+	case "H", "L":
+		if m.set.Vim {
+			m.moveTab(m.barSel, k == "L")
+		}
+		return nil
+	case "h", "l":
+		if m.set.Vim {
+			m.barSel = max(min(m.barSel+map[string]int{"h": -1, "l": 1}[k], len(m.tabs)-1), 0)
+		}
 		return nil
 	}
 	move, count, ok := m.nav.Feed(k)

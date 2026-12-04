@@ -56,13 +56,14 @@ Four keys are translated on their way to a tab, as the old floating terminal did
 | `ctrl+\` | Floating space |
 | `ctrl+t` | New tab (after this one) |
 | `ctrl+shift+t` | Reopen the tab that closed last |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab |
-| `ctrl+shift+k` | Move tab up |
-| `ctrl+shift+j` | Move tab down |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab (`ctrl+shift+\` also goes to the next) |
+| `ctrl+shift+k` / `ctrl+alt+↑` / `ctrl+alt+←` | Move tab up |
+| `ctrl+shift+j` / `ctrl+alt+↓` / `ctrl+alt+→` | Move tab down |
 | `ctrl+x` | Copy mode |
 | `ctrl+shift+b` | Tab bar |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+alt+p` | Command palette |
+| `ctrl+shift+,` / `ctrl+<` | Settings |
 | `ctrl+shift+?` | Help: every key, then this README (`d` docks it down the right) |
 
 The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup shows them):
@@ -108,7 +109,7 @@ The mouse works outside the terminal too: click a tab in the bar to go to it, dr
 
 Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
 
-The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
+The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, `K` and `J` move it up and down, and `q` leaves the bar as Esc does. With vim on, `h` and `l` move the highlight up and down, and `H` and `L` move the selected tab up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
 
 InOut keeps the last 50 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program exited while InOut's server wasn't running isn't in it either. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers and `inout tab reopen [n]` reopens one from a tab's shell.
 
