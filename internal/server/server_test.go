@@ -1127,9 +1127,9 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 		got = append(got, row{tab.ID, tab.ProjectID, tab.Role, tab.RoleLabel, tab.Key, tab.Title, tab.Depth})
 	}
 	want := []row{
-		{ids["harness"], "", "harness", "harness", "", "", 0},
+		{ids["harness"], "", "harness", "Harness", "", "", 0},
 		{ids["top"], "", "", "", "", "", 0},
-		{ids["main"], "sd-616", "planner", "planner", "main", "SD-616", 0},
+		{ids["main"], "sd-616", "planner", "Planner", "main", "SD-616", 0},
 		{ids["a2"], "sd-616", "scribe", "Scribe", "1A", "Sign-in", 1},
 		{a3.Record.ID, "sd-616", "", "", "", "", 2},
 		{ids["b1"], "sd-700", "", "", "", "", 0},
