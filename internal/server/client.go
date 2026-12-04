@@ -33,6 +33,7 @@ type client struct {
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
+	build   string // the window's own build, from its hello ("" from an older window)
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
@@ -134,8 +135,9 @@ func (c *client) handle(m protocol.Message) bool {
 			NeedsYou: c.srv.tabs.needsYou()})
 		c.mu.Lock()
 		c.greeted = true
+		c.build = m.Build
 		c.mu.Unlock()
-		c.srv.used(c)
+		c.srv.greeted(c)
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
 	case protocol.TypeShow:

@@ -52,16 +52,22 @@ func serverBinary() (string, error) {
 	return os.Executable()
 }
 
-// startServer runs `inout server` detached: its own session, stdin
-// /dev/null, output appended to the server log. A stale socket file is left
-// for the server, which removes it when nothing answers on it. If another app
-// starts a server at the same moment, whichever second one finds the
-// socket answering exits at once.
+// startServer starts a server from serverBinary.
 func startServer() error {
 	bin, err := serverBinary()
 	if err != nil {
 		return err
 	}
+	return StartServer(bin)
+}
+
+// StartServer runs `<bin> server` detached: its own session, stdin
+// /dev/null, output appended to the server log. A stale socket file is left
+// for the server, which removes it when nothing answers on it. If another app
+// starts a server at the same moment, whichever second one finds the
+// socket answering exits at once. A server swapping itself for a new build
+// uses it to start its successor.
+func StartServer(bin string) error {
 	if err := os.MkdirAll(filepath.Dir(paths.ServerLog()), 0o700); err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/version"
@@ -46,6 +47,12 @@ func main() {
 		}
 		_, err = tea.NewProgram(app.NewKeyEcho()).Run()
 	case "version":
+		// --protocol is the socket protocol this build speaks, which a
+		// server checks before swapping itself for a new build.
+		if len(os.Args) > 2 && os.Args[2] == "--protocol" {
+			fmt.Println(protocol.Version)
+			break
+		}
 		if code, done := cli.NoArguments(cmd, os.Args[2:], os.Stdout, os.Stderr); done {
 			os.Exit(code)
 		}

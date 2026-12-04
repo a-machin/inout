@@ -41,6 +41,11 @@ func Notifications() string { return filepath.Join(StateDir(), "notifications.js
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 
+// UpdateState is what the updater remembers between runs; UpdateLog is
+// where it writes what it did, build output included.
+func UpdateState() string { return filepath.Join(StateDir(), "update.json") }
+func UpdateLog() string   { return filepath.Join(StateDir(), "update.log") }
+
 // AppState is what the app window remembers between runs, such as help docked.
 func AppState() string { return filepath.Join(StateDir(), "app.json") }
 

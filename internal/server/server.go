@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claudewire"
+	inoutclient "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -30,6 +31,7 @@ import (
 const (
 	stopRestart  = iota // let go of every tab, leaving its program running
 	stopShutdown        // close every tab
+	stopUpdate          // as stopRestart, then start the newly installed build's server
 )
 
 // Run is the server: it listens on socket, brings back the saved tabs and
@@ -37,6 +39,12 @@ const (
 // ends (a restart). A restart leaves every holder running for the next
 // server; a shutdown closes every tab first.
 func Run(ctx context.Context, socket string, s settings.Settings, version string) error {
+	return run(ctx, socket, s, version, withUpdater(newUpdater(version)))
+}
+
+// run is Run with options for the server, so a test can stand in for the
+// updater.
+func run(ctx context.Context, socket string, s settings.Settings, version string, opts ...func(*Server)) error {
 	// Held until this server has let go of its tabs and saved them, so a
 	// successor started by a restart reads what this one saved.
 	unlock, err := lockServer(ctx, socket)
@@ -65,12 +73,16 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 	restored := make(chan struct{})
 	go func() { tabs.restore(records); close(restored) }()
 
-	srv := newServer(tabs, version, withNotify(notify))
+	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify)}, opts...)...)
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
 	}
+	srv.announceUpdate()
 	go srv.readEvents()
+	if srv.upd != nil {
+		go srv.runUpdater()
+	}
 	srv.wg.Add(1)
 	go srv.accept(ln)
 
@@ -90,6 +102,15 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	<-restored
 	srv.close()
+	if how == stopUpdate {
+		// The lock goes first, so the successor needn't wait for it. A
+		// window that reconnected and started one already wins: this one
+		// is then refused by the lock and exits.
+		unlock()
+		if err := inoutclient.StartServer(srv.upd.dest); err != nil {
+			log.Printf("server: starting the new build's server: %v", err)
+		}
+	}
 	return nil
 }
 
@@ -180,6 +201,14 @@ type Server struct {
 	floatOf map[string]string    // each float's owner, as the last event left them
 	inputs  map[string]*tabInput // each tab's input goroutine
 	byUse   []*client            // the windows, the one that last sent input (or said hello) last
+	// lastInput is when a window last had a key, paste, wheel notch or
+	// click; zero when none has since the server started.
+	lastInput time.Time
+
+	// clock is time.Now unless a test says otherwise; upd is the updater,
+	// nil when this build doesn't update itself.
+	clock func() time.Time
+	upd   *updater
 
 	// history is what would have shown as a toast or note, for the
 	// notification centre.
@@ -262,6 +291,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		tabs:          tabs,
 		build:         build,
 		stopping:      make(chan int, 1),
+		clock:         time.Now,
 		done:          make(chan struct{}),
 		clients:       map[*client]bool{},
 		inputs:        map[string]*tabInput{},
@@ -357,8 +387,19 @@ func (s *Server) registerTabCalls() {
 	}
 }
 
-// used marks window c as the one that last sent input.
+// used marks window c as the one that last sent input, and notes the time
+// for the updater, which swaps the server only once A has stopped typing.
 func (s *Server) used(c *client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)
+	s.lastInput = s.clock()
+}
+
+// greeted puts window c, which has just said hello, last in the order of
+// use. Saying hello isn't input: a window reconnecting after a swap doesn't
+// hold up the next one.
+func (s *Server) greeted(c *client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byUse = append(slices.DeleteFunc(s.byUse, func(w *client) bool { return w == c }), c)

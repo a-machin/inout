@@ -374,8 +374,12 @@ func TestRunRemembersFailedTag(t *testing.T) {
 	s := newSetup(t)
 	s.r.release("v0.2.0", 1)
 
-	if _, err := s.run(false); err == nil {
+	res, err := s.run(false)
+	if err == nil {
 		t.Fatal("Run should fail when the new build can't resume a holder")
+	}
+	if !res.Failed || res.To != "v0.2.0" {
+		t.Fatalf("Result = %+v, want v0.2.0 failed", res)
 	}
 	st := LoadState(s.statePath)
 	if st.Failed != "v0.2.0" || st.FailedErr == "" {
@@ -386,11 +390,11 @@ func TestRunRemembersFailedTag(t *testing.T) {
 	}
 
 	s.log.Reset()
-	res, err := s.run(false)
+	res, err = s.run(false)
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if res.Installed || res.Note == "" {
+	if res.Installed || res.Failed || res.Note == "" {
 		t.Fatalf("Result = %+v", res)
 	}
 	if s.log.Len() != 0 {
@@ -409,9 +413,12 @@ func TestRunMissingToolsIsNotTheReleasesFault(t *testing.T) {
 	s := newSetup(t)
 	s.r.releaseWith("v0.2.0", "#!/bin/sh\necho 'no go here'\nexit 127\n")
 
-	_, err := s.run(false)
+	res, err := s.run(false)
 	if err == nil || !strings.Contains(err.Error(), "go or git isn't installed") {
 		t.Fatalf("Run error = %v", err)
+	}
+	if res.Failed {
+		t.Fatal("a machine without go isn't the release's fault, but Result says it failed")
 	}
 	if st := LoadState(s.statePath); st.Failed != "" {
 		t.Fatalf("a machine without go isn't the release's fault, but failed = %q", st.Failed)
@@ -619,4 +626,14 @@ func TestRunOneAtATime(t *testing.T) {
 	if _, err := s.run(false); err != nil {
 		t.Errorf("Run after the first finished: %v", err)
 	}
+}
+
+// The lock file's folder is made if it isn't there yet.
+func TestLockMakesItsFolder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "update.lock")
+	unlock, err := lock(path)
+	if err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	unlock()
 }

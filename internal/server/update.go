@@ -1,0 +1,276 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/update"
+	"github.com/AaronMachin/inout/internal/version"
+)
+
+// updater is how a server that updates itself does it: where InOut's clone,
+// the installed binary and the updater's files are, the update itself and
+// how to ask a binary its protocol (both stood in for by tests), and how
+// long it waits for each thing.
+type updater struct {
+	dir, dest, statePath, logPath string
+
+	run        func(context.Context, update.Options) (update.Result, error)
+	protocolOf func(bin string) (int, error)
+
+	first time.Duration // from server start to the first check
+	every time.Duration // between checks
+	poll  time.Duration // between looks at whether A is idle
+	quiet time.Duration // how long with no input counts as idle
+}
+
+// newUpdater is the updater for a server of build ver, or nil when this
+// build doesn't update itself (the server log says why).
+func newUpdater(ver string) *updater {
+	exe := runningInout()
+	home, err := os.UserHomeDir()
+	if exe == "" || err != nil {
+		return nil
+	}
+	stateDir := paths.StateDir()
+	if ok, why := update.Eligible(runtime.GOOS, ver, version.Source, stateDir, exe, home); !ok {
+		log.Printf("server: this build doesn't update itself: %s", why)
+		return nil
+	}
+	return &updater{
+		dir:        filepath.Join(stateDir, "source"),
+		dest:       filepath.Join(home, ".local", "bin", "inout"),
+		statePath:  paths.UpdateState(),
+		logPath:    paths.UpdateLog(),
+		run:        update.Run,
+		protocolOf: binaryProtocol,
+		first:      time.Minute,
+		every:      6 * time.Hour,
+		poll:       10 * time.Second,
+		quiet:      time.Minute,
+	}
+}
+
+// withUpdater gives the server its updater; nil means it doesn't update.
+func withUpdater(u *updater) func(*Server) {
+	return func(s *Server) { s.upd = u }
+}
+
+// binaryProtocol is the socket protocol the binary at bin speaks, from its
+// `version --protocol`. A build from before that flag prints its version
+// instead, which is an error here: it can't be assumed to speak this one.
+func binaryProtocol(bin string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "version", "--protocol").Output()
+	if err != nil {
+		return 0, fmt.Errorf("asking %s its protocol: %w", bin, err)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("%s didn't say its protocol: %q", bin, strings.TrimSpace(string(out)))
+	}
+	return n, nil
+}
+
+// runUpdater checks for a release a while after the server starts and then
+// every so often, until the server stops or swaps itself for a new build.
+func (s *Server) runUpdater() {
+	if !s.sleep(s.upd.first) {
+		return
+	}
+	for {
+		if s.checkForUpdate() {
+			return
+		}
+		if !s.sleep(s.upd.every) {
+			return
+		}
+	}
+}
+
+// sleep waits d, reporting false if the server stopped first.
+func (s *Server) sleep(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-s.done:
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// checkForUpdate runs one update. A release that didn't build is toasted; a
+// failure to fetch (offline, say) is only logged. A release installed is
+// swapped to once A is idle. It reports true when the updater should stop:
+// the server is swapping itself, or has stopped.
+func (s *Server) checkForUpdate() bool {
+	u := s.upd
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if err := os.MkdirAll(filepath.Dir(u.logPath), 0o755); err != nil {
+		log.Printf("server: update: %v", err)
+		return false
+	}
+	logf, err := os.OpenFile(u.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		log.Printf("server: update: %v", err)
+		return false
+	}
+	fmt.Fprintf(logf, "%s: looking for a release newer than %s\n", time.Now().Format(time.RFC3339), s.build)
+	res, err := u.run(ctx, update.Options{Dir: u.dir, Dest: u.dest, Version: s.build, StatePath: u.statePath, Log: logf})
+	switch {
+	case err != nil:
+		fmt.Fprintf(logf, "%s: %v\n", time.Now().Format(time.RFC3339), err)
+	case res.Installed:
+		fmt.Fprintf(logf, "%s: installed %s\n", time.Now().Format(time.RFC3339), res.To)
+	case res.Note != "":
+		fmt.Fprintf(logf, "%s: %s\n", time.Now().Format(time.RFC3339), res.Note)
+	}
+	logf.Close()
+	switch {
+	case errors.Is(err, update.ErrBusy):
+		log.Printf("server: update: %v", err)
+	case res.Failed:
+		log.Printf("server: update: %v", err)
+		s.toast(fmt.Sprintf("InOut %s didn't build, see update.log", res.To))
+	case err != nil:
+		log.Printf("server: update: %v", err)
+	case res.Installed:
+		log.Printf("server: update: installed %s", res.To)
+		return s.swapWhenIdle(res.To)
+	}
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// swapWhenIdle swaps the server for the build of tag just installed, once A
+// has had no key, paste, wheel or click for the quiet time and no plugin
+// popup is waiting on an answer. A build that speaks another protocol
+// can't take over an open window, so then it waits until no window is
+// attached, telling A once. It reports true (the updater is done) unless
+// the server stopped some other way first, which it also reports as true.
+func (s *Server) swapWhenIdle(tag string) bool {
+	u := s.upd
+	p, err := u.protocolOf(u.dest)
+	if err != nil {
+		log.Printf("server: update: %v", err)
+	}
+	same := err == nil && p == protocol.Version
+	told := false
+	for {
+		if same && s.idle() {
+			break
+		}
+		if !same {
+			if len(s.windows()) == 0 && !s.popupOpen() {
+				break
+			}
+			if !told && len(s.windows()) > 0 {
+				s.toast(fmt.Sprintf("InOut %s installed - close and reopen InOut to finish", tag))
+				told = true
+			}
+		}
+		if !s.sleep(u.poll) {
+			return true
+		}
+	}
+	st := update.LoadState(u.statePath)
+	st.Announce = tag
+	if err := st.Save(u.statePath); err != nil {
+		log.Printf("server: update: %v", err)
+	}
+	log.Printf("server: swapping to %s", tag)
+	s.stop(stopUpdate)
+	return true
+}
+
+// idle says whether no window has had input for the updater's quiet time
+// and no plugin popup is open.
+func (s *Server) idle() bool {
+	s.mu.Lock()
+	last := s.lastInput
+	s.mu.Unlock()
+	if !last.IsZero() && s.clock().Sub(last) < s.upd.quiet {
+		return false
+	}
+	return !s.popupOpen()
+}
+
+// popupOpen says whether any plugin popup is waiting on an answer.
+func (s *Server) popupOpen() bool {
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	return len(s.popups) > 0
+}
+
+// announceWait is how long a server that has just been updated waits for a
+// window to tell; after that the toast is only in the notification history.
+var announceWait = 10 * time.Minute
+
+// announceUpdate toasts "InOut updated to <tag>" once, when this server is
+// the build the last one swapped itself for. The toast waits for the first
+// window to greet, and says to reopen InOut when that window is an older
+// build than the server. It returns at once.
+func (s *Server) announceUpdate() {
+	path := paths.UpdateState()
+	tag := update.LoadState(path).Announce
+	if tag == "" || tag != s.build {
+		return
+	}
+	go func() {
+		deadline := time.Now().Add(announceWait)
+		var w *client
+		for {
+			if w = s.lastUsed(); w != nil || time.Now().After(deadline) {
+				break
+			}
+			select {
+			case <-s.done:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		text := "InOut updated to " + tag
+		if w != nil {
+			w.mu.Lock()
+			b := w.build
+			w.mu.Unlock()
+			if b != s.build {
+				text += " - reopen InOut to see what's new"
+			}
+		}
+		// Cleared first, so it is never told twice.
+		st := update.LoadState(path)
+		if st.Announce == tag {
+			st.Announce = ""
+			if err := st.Save(path); err != nil {
+				log.Printf("server: clearing the update to announce: %v", err)
+			}
+		}
+		s.toast(text)
+	}()
+}

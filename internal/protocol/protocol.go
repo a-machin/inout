@@ -131,7 +131,9 @@ type Message struct {
 	// hello, welcome
 	Version int `json:"version,omitempty"`
 	// Build, in welcome, is the server's build (its version string), so an
-	// app can tell when it is talking to a server from an older build.
+	// app can tell when it is talking to a server from an older build. In
+	// hello it is the window's own build, so the server can tell A a window
+	// is older than it (an older window sends none).
 	Build string `json:"build,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.

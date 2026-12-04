@@ -125,10 +125,13 @@ func Newest(tags []string) string {
 	return best
 }
 
-// Result is what Run did.
+// Result is what Run did. Failed says the release in To didn't build or
+// failed its checks (and is recorded as failed in the state file), as
+// opposed to something wrong on this machine, like no network.
 type Result struct {
 	From, To  string
 	Installed bool
+	Failed    bool
 	Note      string
 }
 
@@ -196,6 +199,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		var bad *badBuild
 		if errors.As(err, &bad) && ctx.Err() == nil {
 			st.Failed, st.FailedErr = newest, err.Error()
+			res.Failed = true
 		}
 		return save(err)
 	}
@@ -213,6 +217,9 @@ var ErrBusy = errors.New("an update is already running")
 // lock takes an exclusive lock on the file at path without waiting. The
 // lock goes when the process does, so a crash can't leave it stuck.
 func lock(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err

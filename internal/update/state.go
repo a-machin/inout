@@ -9,12 +9,15 @@ import (
 
 // State is what the updater remembers between runs, kept in update.json in
 // the state folder: when it last checked, the newest release it saw, and the
-// last release that failed to build or pass its checks, with why.
+// last release that failed to build or pass its checks, with why. Announce
+// is a release the server swapped itself for, set just before the swap, for
+// the new server to toast once and clear.
 type State struct {
 	LastCheck time.Time `json:"lastCheck"`
 	Newest    string    `json:"newest,omitempty"`
 	Failed    string    `json:"failed,omitempty"`
 	FailedErr string    `json:"failedErr,omitempty"`
+	Announce  string    `json:"announce,omitempty"`
 }
 
 // LoadState reads the state file. A missing or broken one is a zero State.
