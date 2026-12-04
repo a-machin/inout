@@ -54,9 +54,12 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `d` | Detach (leave the window, tabs keep running) |
 | `Q` | Quit InOut (closes every tab, asks first) |
 | `?` | Help |
+| `tab` | Focus the panel: move the keys between the tab and the plugin panel docked beside it |
 | the prefix, or any direct key | Send that key to the tab |
 
 While the floating terminal is showing, the prefix then `x` closes the floating terminal, not the tab under it.
+
+Plugins' keys sit beside these: their direct keys in a "Plugins" group in the strip after InOut's own, and their keys after the prefix in a "Plugins" group in the key popup (see Plugins).
 
 The popup waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the strip above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
 
@@ -146,13 +149,33 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 
 `inout plugin install <folder>` links a plugin's folder into InOut and runs its build. `inout plugin install <git url>@<tag>` clones that tag instead (there is no "latest", so a tag is always needed; `git@host:repo.git@v0.1.0` works), builds it in a temporary folder and only then moves it into place. Either way it shows what the plugin asks to do and the build command it will run, then asks `Install it? [y/N]`. `--yes` skips the question and prints the same list. Installing a plugin that's already installed updates it: it asks only about permissions it wasn't granted before, and about a different source if the folder or URL has changed. A build that fails records nothing and prints the build's output.
 
-**Permissions are not a sandbox.** A plugin is an ordinary program running as you, so it can read your files, use the network and run anything, InOut's own commands included. The permissions only limit what it can do through InOut. Install a plugin the way you'd install any program: only if you trust its code.
+**Permissions are not a sandbox.** They limit what a plugin does through InOut, not what it can do on your Mac. A plugin is an ordinary program running as you, so it can read your files, use the network and run anything, InOut's own commands included. Installing one means trusting its code the way you would any program's.
+
+| Permission | Lets a plugin |
+| --- | --- |
+| `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes |
+| `tabs.read-screen` | Read a tab's screen and scrollback as text |
+| `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
+| `tabs.input` | Type into a tab, only while answering a Claude's tool call and only into a tab that Claude session opened |
+| `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar |
+| `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
+| `claude.tools` | Add tools to `inout mcp` and be called by Claude |
+| `ui.notify` | Show toasts and flag tabs |
+| `ui.popup` | Show a popup that takes an answer |
+
+Panels, commands and keys need no permission: a plugin always has its own.
 
 If a key the plugin wants is already taken, by InOut or by a plugin installed earlier, the install doesn't stop. It says what holds it (`Tally wants ctrl+shift+g for Show panel, which is Go to what needs me.`) and asks `Another key for it, or Enter for none: `. If the command has another key that is free, it keeps that and nothing is asked. The answer goes into your `keys` setting under the command's id, so you can change it later like any other rebind; Enter, or `--yes`, leaves it with no key and writes nothing. A command or tool name that clashes, or a manifest that doesn't pass its checks, does stop the install.
 
 `inout plugin install` with no argument installs every plugin in `plugins.lock` that isn't installed, at the commit recorded there (for a new Mac). `inout plugin remove <id>` asks, then deletes the plugin's folder or link, its entry in `plugins.json` and its lock entry. Its data folder stays unless you give `--data`, and so do any entries it has in your `keys` setting (remove says which). Both tell a running InOut to pick up the change, and never start one.
 
-What's installed is in `plugins.json` and `plugins.lock` beside `settings.json` (so a dotfiles repo can carry them). The plugin folders and data are under `~/.local/share/inout/` in `plugins/` and `plugin-data/`.
+`inout plugin list` shows each plugin's id and version, where it came from, the permissions it has, and, with InOut running, whether it's running, not started yet, stopped after crashes, or refused and why. `inout plugin doctor [<id>]` checks each plugin: its manifest, its API level, that its permissions are granted, clashes with InOut and other plugins (a key it lost is noted, not failed), its input schemas, that a git install is still at the commit in `plugins.lock`, and that it starts and answers within 5 s. It runs the plugin on its own with an empty temporary data folder, prints a line per check and exits 1 if any fails.
+
+A plugin's commands show in the palette under their titles ("Tally: reset this tab"). A command's id is also its name in the `keys` setting, so you can rebind a plugin's key like one of InOut's (`{"tally.reset": "ctrl+shift+r"}`), or set it to `""` for none. A plugin's panel docks down the right where docked help goes, one thing docked at a time, and takes every key while it has focus, Esc included. The prefix then `tab` moves the keys between the tab and the panel, and so does clicking either. A plugin's badges show at the right of its tabs' rows, its strip text before the key hints, and its top bar items in the top bar. When a plugin crashes three times in five minutes it's stopped until InOut next starts, and the strip says so once.
+
+InOut can also carry built-in plugins, compiled into `inout` and run as `inout builtin <id>`. They're granted their permissions without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`. None ships yet.
+
+What's installed is in `plugins.json` and `plugins.lock` beside `settings.json` (so a dotfiles repo can carry them). The plugin folders and data are under `~/.local/share/inout/` in `plugins/` and `plugin-data/`, and each plugin's log is `plugin-<id>.log` there. Writing a plugin is covered in `docs/plugins.md`, with `plugins/tally/` as the example.
 
 ## The top bar
 
@@ -180,16 +203,19 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `topBar` | `true` |
 | `contextWindows` | `{}` |
 | `keys` | `{}` |
+| `plugins` | `{}` |
 
 `topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help is docked), `server.log`, `app.log` and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
+`plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
+
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
 
 ## Commands
 
-`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout install-claude` sets up Claude Code (see Commands for Claude), and `inout plugin install` and `inout plugin remove` manage plugins (see Plugins).
+`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout install-claude` sets up Claude Code (see Commands for Claude), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
 
 ## What's coming
 
