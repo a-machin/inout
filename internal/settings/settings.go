@@ -64,6 +64,14 @@ const (
 	DefaultTabBarWidth = 28
 )
 
+// The fewest and most lines of scrollback, and the longest key popup delay
+// in milliseconds. A negative delay gets the default.
+const (
+	MinScrollback    = 1000
+	MaxScrollback    = 100000
+	MaxKeyPopupDelay = 2000
+)
+
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
 var tabIcons = map[string]bool{"emoji": true, "symbols": true, "off": true}
@@ -130,6 +138,9 @@ func Load(path string) (Settings, error) {
 	if s.KeyPopup.DelayMs < 0 {
 		s.KeyPopup.DelayMs = def.KeyPopup.DelayMs
 	}
+	// The settings page's bounds, so a step from there doesn't jump.
+	s.KeyPopup.DelayMs = min(s.KeyPopup.DelayMs, MaxKeyPopupDelay)
+	s.Scrollback = min(max(s.Scrollback, MinScrollback), MaxScrollback)
 	if !lineNumbers[s.LineNumbers] {
 		s.LineNumbers = def.LineNumbers
 	}

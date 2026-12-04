@@ -221,3 +221,23 @@ func TestKeyHintsDefaultsOnAndCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("keyHints false gave %v, %v", s.KeyHints, err)
 	}
 }
+
+// Scrollback and the key popup's delay are brought into the settings page's
+// bounds on load, so stepping one from the page starts where the file is.
+func TestScrollbackAndDelayClamp(t *testing.T) {
+	for body, want := range map[string][2]int{
+		`{"scrollback": 10, "keyPopup": {"delayMs": 9000}}`:       {1000, 2000},
+		`{"scrollback": 500000, "keyPopup": {"delayMs": 2000}}`:   {100000, 2000},
+		`{"scrollback": 20000, "keyPopup": {"delayMs": 0}}`:       {20000, 0},
+		`{"scrollback": 1000, "keyPopup": {"delayMs": 2001}}`:     {1000, 2000},
+		`{"scrollback": 100001, "keyPopup": {"delayMs": 150000}}`: {100000, 2000},
+	} {
+		s, err := Load(write(t, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]int{s.Scrollback, s.KeyPopup.DelayMs}; got != want {
+			t.Fatalf("%s gave %v, want %v", body, got, want)
+		}
+	}
+}
