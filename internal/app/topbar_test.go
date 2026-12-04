@@ -223,3 +223,37 @@ func TestTopBarMovesTheCursorDown(t *testing.T) {
 		t.Fatalf("cursor at %d,%d with the terminal at %d,%d", c.X, c.Y, ox, oy)
 	}
 }
+
+func TestTopBarCountsNotificationsFromBeforeTheWindowStarted(t *testing.T) {
+	s := testSettings(t)
+	s.TopBar = true
+	h := start(t, s, 120, 30, waitTabs())
+	ask := h.srv.last(t, protocol.TypeNotifications)
+	if ask.ID != notesAsk {
+		t.Fatalf("asked with id %q", ask.ID)
+	}
+	h.m.notesSeen = noteAt(2, 20, 0)
+	before := h.m.notesSeen
+	h.server(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk, Notifications: noteList()})
+	if h.m.mode != modeTab || h.m.notes != nil || h.m.notesSeen != before {
+		t.Fatalf("the reply opened the list or moved the last look: mode %v", h.m.mode)
+	}
+	if n := h.m.notesUnseenCount(); n != 3 {
+		t.Fatalf("unseen %d, want 3", n)
+	}
+	if row := strings.Split(h.plain(), "\n")[0]; !strings.Contains(row, "🔔 3") {
+		t.Fatalf("bar %q", row)
+	}
+}
+
+func TestTopBarPressEndsATabDrag(t *testing.T) {
+	h := topBarHarness(t, 120, 30)
+	h.update(click(5, barRowY(0)+1))
+	if h.m.drag == nil {
+		t.Fatal("no drag started")
+	}
+	h.update(click(2, 0))
+	if h.m.drag != nil {
+		t.Fatal("a press on the top bar left the drag going")
+	}
+}

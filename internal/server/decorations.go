@@ -89,7 +89,7 @@ func (s *Server) registerDecorationMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("style %q: want muted, accent, needs-you, working, done or running", p.Style)}
 		}
 		if p.Slot == windowSlot {
-			return s.decorateWindow(c, cp, p.Tab, protocol.Decoration{Plugin: c.Plugin, Slot: p.Slot, Text: text, Style: p.Style, Command: cleanCommand(p.Command)})
+			return s.decorateWindow(c, cp, p.Tab, protocol.Decoration{Plugin: c.Plugin, Slot: p.Slot, Text: text, Style: p.Style, Command: pluginText(p.Command)})
 		}
 		tab := s.tabs.Get(p.Tab)
 		switch {
@@ -219,9 +219,6 @@ func (s *Server) registerDecorationMethods() {
 		return map[string]string{"popup": pop.id}, nil
 	}
 }
-
-// cleanCommand is a command id as given, which a click names later.
-func cleanCommand(s string) string { return pluginText(s) }
 
 // decorateWindow sets (or clears) plugin c's item in the top bar. The slot
 // is the window's, so it takes no tab, and a command it names must be one

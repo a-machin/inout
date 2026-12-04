@@ -155,8 +155,9 @@ type Model struct {
 	offerDone map[string]bool    // offers picked here or in another window
 	found     *foundList         // the found list, while it shows
 
-	winH   int                   // the window's rows; h is what is left under the top bar
-	topbar []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
+	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
+	winH       int                   // the window's rows; h is what is left under the top bar
+	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
 	notes     *notifyList             // the notification list, while it shows
 	notesAll  []protocol.Notification // every entry this window knows, newest first
@@ -272,6 +273,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BlurMsg:
 		m.drag = nil // the release may never come
 	case tea.MouseWheelMsg:
+		// msg is this case's own copy, so shifting it here only changes what the code below sees.
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
@@ -299,6 +301,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		shifted, onBar := m.belowTopBar(msg)
 		if onBar {
+			m.drag = nil // a press here ends a tab drag, as any new press does
 			return m.topBarMouse(msg)
 		}
 		return m.mouse(shifted.(tea.MouseMsg))
@@ -353,7 +356,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		m.srv, m.link = msg.srv, linkUp
 		m.gen++
-		m.pendingNew, m.floatAsked = 0, ""
+		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
 		m.dropHeld()
 		m.leaveCopy()
 		m.pendingCopy = nil
