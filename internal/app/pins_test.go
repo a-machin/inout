@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +260,18 @@ func TestPinsListCopiedRow(t *testing.T) {
 	}
 	h.press("enter")
 	h.wantPin("a", "bcdef\nghi")
+}
+
+// A mouse copy the clipboard refused can't be pinned from the list.
+func TestPinsListNoCopiedRowWhenCopyFailed(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.m.clipboard = func(string) error { return errors.New("no pbcopy") }
+	h.fill(screenRows("abcdef", "ghijkl"), protocol.Cursor{})
+	h.mouseCopy()
+	h.press("ctrl+b", "P")
+	if p := h.plain(); strings.Contains(p, "Pin what you just copied") {
+		t.Fatalf("a failed copy is offered to pin:\n%s", p)
+	}
 }
 
 func TestPinsEnterOpens(t *testing.T) {

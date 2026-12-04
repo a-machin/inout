@@ -218,8 +218,7 @@ func (m *Model) finishTake(job *copyJob, text string) {
 		m.pinText(job.owner, text)
 		return
 	}
-	m.writeClipboard(text)
-	if job.use == takeDrag && m.notice != "" && !strings.HasPrefix(m.notice, "Couldn't") {
+	if m.writeClipboard(text) && job.use == takeDrag {
 		m.lastCopy = &copied{tab: job.owner, text: text}
 		if k := m.keymap.KeyFor(keys.Pins); k != "" {
 			m.notice += " · " + shortPrefixKey(k) + " to pin"
@@ -263,13 +262,14 @@ func regionText(r region, rows []protocol.PlainLine) string {
 	return strings.Join(lines, "\n")
 }
 
-// writeClipboard puts text on the clipboard and says so in the strip. A
-// mouse copy offered for pinning is forgotten.
-func (m *Model) writeClipboard(text string) {
+// writeClipboard puts text on the clipboard and says so in the strip,
+// reporting whether it worked. A mouse copy offered for pinning is
+// forgotten.
+func (m *Model) writeClipboard(text string) bool {
 	m.lastCopy = nil
 	if err := m.clipboard(text); err != nil {
 		m.notice = "Couldn't copy: " + err.Error()
-		return
+		return false
 	}
 	n := strings.Count(text, "\n") + 1
 	if n == 1 {
@@ -277,6 +277,7 @@ func (m *Model) writeClipboard(text string) {
 	} else {
 		m.notice = "Copied " + strconv.Itoa(n) + " lines"
 	}
+	return true
 }
 
 // pbcopy writes text to the macOS clipboard.
