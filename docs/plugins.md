@@ -100,6 +100,7 @@ inputSchema = "schemas/tally_send.json"
 | `run.command` | list of strings | yes | The program and its arguments. A relative first element is looked up in the plugin's folder, anything else on `PATH` |
 | `run.env` | table of strings | no | Extra environment for the process |
 | `build.command` | list of strings | no | Run in the plugin's folder at install and on update, after the person installing it agrees |
+| `instructions` | string | no | A text file in the plugin's folder (at most 8 KiB), read when the manifest loads. Its text reaches Claude under a heading with the plugin's name (see Instructions for Claude) |
 | `[[commands]]` | array | no | Commands it adds to the palette |
 | `commands.id` | string | yes | The plugin's `id`, or `<id>.<name>`. Also the command's name in the `keys` setting |
 | `commands.title` | string | yes | What the palette shows. Start it with the plugin's name ("Tally: reset this tab") |
@@ -115,6 +116,7 @@ inputSchema = "schemas/tally_send.json"
 | `panels.command` | list of strings | yes | The panel's program, looked up like `run.command` |
 | `panels.dock` | string | no | `right`, the only place for now |
 | `panels.width` | string | no | Columns (`48`) or a share of the window (`40%`, the default). Never narrower than 30 columns or wider than 60% |
+| `panels.perWindow` | bool | no | `true` runs the panel once for each window that docks it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge`, `strip` or `topbar` |
 | `[[mcpTools]]` | array | no | Tools it adds to `inout mcp` |
@@ -187,6 +189,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
+| `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook (see Delivering text to Claude) |
 | `ui.notify` | Show toasts and flag tabs |
 | `ui.popup` | Show a popup that takes an answer |
 
@@ -217,11 +220,13 @@ A direct key is added to InOut's keymap and shown in the strip in a "Plugins" gr
 
 ### Panels
 
-A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and shared by every window, like a tab. It's left out of the tab bar, the rail, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window undocks it and says so in the strip, and showing it again starts it again. That isn't a plugin crash.
+A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of the tab bar, the rail, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window undocks it and says so in the strip, and showing it again starts it again. That isn't a plugin crash.
 
 The window docks it down the right, where docked help goes. One thing is docked at a time, so showing a panel replaces docked help or another panel. While it has focus every key goes to it, Esc included. Showing it from a command gives it focus, and the person moves the keys between the tab and the panel with `focus-panel` (the prefix then `tab`) or a click. The plugin can do the same with `panel/focus`. Whether a panel is docked belongs to each window. A command or key shows it in the window it came from, and `panel/show`, `panel/hide` and `panel/focus` act on the window the person last typed in.
 
-A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four plugin variables above, `INOUT_PANEL_ID`, and InOut's theme colours as `#rrggbb` so it can match InOut's look: `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE` and `INOUT_COLOUR_LOOK`. Having `INOUT_SOCKET` means a panel can make the same calls any tab's program can, such as tally's `goto`.
+A panel with `perWindow = true` gets a panel tab of its own in each window that docks it, so it can show what that window is on. Undocking it in that window, or the window closing, closes that window's tab, and docking it again starts a new one. A per-window panel usually doesn't carry over a server restart: window names are handed out afresh by each server, so once the new server has loaded the plugins it closes any per-window panel whose window isn't open, and docking it starts a new one. A window that reconnects under the same name before then (not always the window that had it before) keeps its tab.
+
+A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four plugin variables above, `INOUT_PANEL_ID`, `INOUT_PANEL_WINDOW` (the window's name, set for a per-window panel only), and InOut's theme colours as `#rrggbb` so it can match InOut's look: `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE` and `INOUT_COLOUR_LOOK`. Having `INOUT_SOCKET` means a panel can make the same calls any tab's program can, such as tally's `goto`.
 
 ### Decorations
 
@@ -248,6 +253,16 @@ These three share one allowance per plugin: 10 at once, then 5 a second. A call 
 ### Claude tools
 
 When `inout mcp` starts it asks the server for the plugins' tools and lists them beside its own, so Claude sees tally's as `mcp__inout__tally_get`. A call goes to the plugin as `mcp/call` with the tab it came from, that tab's Claude session id, project and folder. The plugin's answer (MCP content, or a JSON-RPC error, or `isError: true`) reaches Claude as the tool's result. `inout mcp` reads the tool list when it starts, so a plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
+
+### Instructions for Claude
+
+A plugin's `instructions` file is read when its manifest loads, and its text is given to Claude under a heading with the plugin's name (`## Tally`), plugins in install order. It goes two ways: in the server instructions `inout mcp` sends when it starts (it asks the server through `plugin-instructions`), and at the start of the context `inout hook` adds on SessionStart, ahead of any delivered text. A manifest whose file is missing, outside the plugin's folder or over 8 KiB is refused.
+
+### Delivering text to Claude
+
+A plugin with `claude.deliver` calls `claude/deliver` to leave text for a tab's Claude. The server holds it in memory (a restart of InOut forgets it) until `inout hook` next runs in that tab, and `inout hook` hands it to Claude at the hook it is running for. PostToolUse, UserPromptSubmit and SessionStart add it to Claude's context (`additionalContext`), after the instructions on a SessionStart. Stop doesn't take context, so there it keeps Claude going instead: the text is the reason of a block. Any other hook takes nothing, and text stays queued until one of those four comes. Several entries go out together, oldest first, separated by a blank line.
+
+A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same `id` again from the same plugin replaces the first, so a plugin can keep one entry up to date. When a Claude session is given, only that session gets the text. Once it has been handed over the plugin is sent `claude/delivered`, and when it can't be, `claude/undelivered`. Both need no permission and go only to the plugin whose text it was.
 
 ## The API
 
@@ -279,7 +294,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first five are about the plugin's own commands, panels and popups. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first seven are about the plugin's own commands, panels, popups and delivered text. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -288,12 +303,14 @@ The first five are about the plugin's own commands, panels and popups. They need
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
+| `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
+| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: a hook from a different Claude session than the one they were for) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
 | `window/focus` | `window`, `tab` (the tab the window moved to) | `tabs.read` |
 | `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since` | `tabs.read` |
-| `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`) | `claude.events` |
+| `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
 Events come in the order they happen for each tab, with no promise of order between tabs. `tab/changed` can come often, so treat it as "look again", not something to count. Screen output is never an event: a plugin that wants a tab's text asks with `tab/read`. A Claude in a floating terminal is reported as its tab's, and a Claude in a panel isn't reported at all.
 
@@ -311,11 +328,14 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
+| `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it) | `{"queued": true}` | `claude.deliver` |
 | `popup/show` | `tab`, `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id) | `ui.popup` |
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
+
+`claude/deliver` takes a float's id to mean its tab. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
 A tab record, in the events and methods above, is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf` and `panelOf`.
 
@@ -347,6 +367,8 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/closed` | notification about its own | none |
 | `panel/focused` | notification about its own | none |
 | `popup/answered` | notification about its own | none |
+| `claude/delivered` | notification about its own | none |
+| `claude/undelivered` | notification about its own | none |
 | `tab/opened` | event | `tabs.read` |
 | `tab/changed` | event | `tabs.read` |
 | `tab/closed` | event | `tabs.read` |
@@ -368,6 +390,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/decorate` | method | `tabs.decorate` |
 | `toast/show` | method | `ui.notify` |
 | `tab/flag` | method | `ui.notify` |
+| `claude/deliver` | method | `claude.deliver` |
 | `popup/show` | method | `ui.popup` |
 | `panel/show` | method | none |
 | `panel/hide` | method | none |
