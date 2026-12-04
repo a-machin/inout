@@ -288,10 +288,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.setPanelFocus(false) // likewise: the keys go back to the tab
 		}
 		m.stopSlide() // the show below resizes the tab
-		if m.floatShown && !m.floatFits() {
-			m.hideFloat()
-			m.notice = floatTooSmall
-		}
+		m.hideFloatIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()

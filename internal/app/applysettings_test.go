@@ -154,3 +154,26 @@ func TestReloadSettingsFromThePalette(t *testing.T) {
 		t.Error("vim still on")
 	}
 }
+
+// TestTopBarOnHidesAFloatThatNoLongerFits: the top bar's row can leave a
+// small window too short for the floating space, which then hides with the
+// notice a resize would give.
+func TestTopBarOnHidesAFloatThatNoLongerFits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	writeSettings(t, path, `{"topBar": false}`)
+	h := startWith(t, Options{Settings: testSettings(t), SettingsFile: path}, 40, 8, slices.Clone(threeTabs))
+	openFloat(t, h)
+	if !h.m.floatShown {
+		t.Fatal("the float didn't open")
+	}
+	writeSettings(t, path, `{"topBar": true}`)
+	if err := h.m.reloadSettings(true); err != nil {
+		t.Fatal(err)
+	}
+	if h.m.floatShown {
+		t.Fatalf("still shown with %d rows under the top bar", h.m.h)
+	}
+	if h.m.notice != floatTooSmall || !strings.Contains(h.plain(), "too small") {
+		t.Errorf("no notice:\n%s", h.plain())
+	}
+}
