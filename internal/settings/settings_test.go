@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", Plugins: map[string]json.RawMessage{},
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, Plugins: map[string]json.RawMessage{},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -169,5 +169,17 @@ func TestSettingsPlugins(t *testing.T) {
 	s, err = Load(write(t, `{"plugins": null}`))
 	if err != nil || s.Plugins == nil {
 		t.Errorf("null plugins: %v %#v", err, s.Plugins)
+	}
+}
+
+func TestTopBarDefaultsOnAndCanBeTurnedOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := Load(path)
+	if err != nil || !s.TopBar {
+		t.Fatalf("default = %v, %v", s.TopBar, err)
+	}
+	os.WriteFile(path, []byte(`{"topBar":false}`), 0o644)
+	if s, err = Load(path); err != nil || s.TopBar {
+		t.Fatalf("topBar false gave %v, %v", s.TopBar, err)
 	}
 }

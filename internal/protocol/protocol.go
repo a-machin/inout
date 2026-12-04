@@ -189,6 +189,9 @@ type Message struct {
 
 	// tabs: the server's list of tabs.
 	Tabs []TabInfo `json:"tabs,omitempty"`
+	// Topbar is the plugins' items in the top bar, with a tabs message, in
+	// the order the plugins were installed.
+	Topbar []Decoration `json:"topbar,omitempty"`
 
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
@@ -294,8 +297,8 @@ type TabInfo struct {
 	Decorations []Decoration `json:"decorations,omitempty"`
 }
 
-// Decoration is one plugin's text in one slot of a tab: Slot is "tab.badge"
-// or "strip", Text one line already cut to the slot's room, and Style the
+// Decoration is one plugin's text in one slot of a tab, or for the whole
+// window in the "topbar" slot: Slot is "tab.badge", "strip" or "topbar", Text one line already cut to the slot's room, and Style the
 // theme colour it is drawn in (muted, accent, needs-you, working, done or
 // running).
 type Decoration struct {
@@ -303,6 +306,8 @@ type Decoration struct {
 	Slot   string `json:"slot"`
 	Text   string `json:"text"`
 	Style  string `json:"style"`
+	// Command is the plugin command a click on a "topbar" item runs, if any.
+	Command string `json:"command,omitempty"`
 }
 
 // Notification is one entry of the history of what would have shown as a

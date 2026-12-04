@@ -130,7 +130,7 @@ var Permissions = []string{
 }
 
 // Slots are the places a plugin can write text.
-var Slots = []string{"tab.badge", "strip"}
+var Slots = []string{"tab.badge", "strip", "topbar"}
 
 // EventPermission is every event a plugin can subscribe to, with the
 // permission that allows it.

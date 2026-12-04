@@ -15,6 +15,8 @@ func (m *Model) View() tea.View {
 	if m.w <= 0 || m.h <= 0 {
 		return v
 	}
+	// Everything below works in the rows under the top bar (m.h), which is
+	// put above the result at the end.
 	barW := m.barWidth()
 	tabW, tabH := m.tabArea()
 	ox, oy := m.tabOrigin()
@@ -88,6 +90,12 @@ func (m *Model) View() tea.View {
 	canvas.Compose(lipgloss.NewCompositor(layers...))
 	v.Content = canvas.Render()
 	v.Cursor = m.cursor()
+	if top := m.topRows(); top > 0 {
+		v.Content = m.topBarRow() + "\n" + v.Content
+		if v.Cursor != nil {
+			v.Cursor.Y += top
+		}
+	}
 	return v
 }
 

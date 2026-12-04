@@ -155,6 +155,9 @@ type Model struct {
 	offerDone map[string]bool    // offers picked here or in another window
 	found     *foundList         // the found list, while it shows
 
+	winH   int                   // the window's rows; h is what is left under the top bar
+	topbar []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
+
 	notes     *notifyList             // the notification list, while it shows
 	notesAll  []protocol.Notification // every entry this window knows, newest first
 	notesSeen int64                   // when the list was last closed here (unix ms)
@@ -248,7 +251,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		panel, plugin := m.helpPanelShown(), m.pluginPanelShown()
-		m.w, m.h = msg.Width, msg.Height
+		m.w, m.winH = msg.Width, msg.Height
+		m.h = m.winH - m.topRows()
 		if panel && !m.helpPanelShown() && m.mode == modeHelp {
 			m.mode = modeTab // the panel hid: too narrow for it
 		}
@@ -268,6 +272,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BlurMsg:
 		m.drag = nil // the release may never come
 	case tea.MouseWheelMsg:
+		if msg.Y -= m.topRows(); msg.Y < 0 {
+			return nil // on the top bar
+		}
 		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.drag != nil {
 			return nil
 		}
@@ -290,7 +297,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.link != linkUp {
 			return nil
 		}
-		return m.mouse(msg.(tea.MouseMsg))
+		shifted, onBar := m.belowTopBar(msg)
+		if onBar {
+			return m.topBarMouse(msg)
+		}
+		return m.mouse(shifted.(tea.MouseMsg))
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
