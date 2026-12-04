@@ -87,6 +87,24 @@ type (
 		Text  string `json:"text" jsonschema:"the text to type"`
 		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it"`
 	}
+	startArgs struct {
+		Role     string `json:"role" jsonschema:"the role to start it as, by name"`
+		Prompt   string `json:"prompt,omitempty" jsonschema:"its first prompt"`
+		Key      string `json:"key,omitempty" jsonschema:"its workstream key and session number, such as 1B1"`
+		Title    string `json:"title,omitempty" jsonschema:"a few words on what it's doing, such as Expired sign-in"`
+		Cwd      string `json:"cwd,omitempty" jsonschema:"the folder to start in (this tab's by default)"`
+		Worktree string `json:"worktree,omitempty" jsonschema:"a new branch to start on, in a git worktree made beside this repo (instead of cwd)"`
+	}
+	forumPostArgs struct {
+		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
+		Text    string   `json:"text" jsonschema:"the post"`
+		Affects []string `json:"affects,omitempty" jsonschema:"the workstream keys it affects (1B for a workstream, 1B1 for one session, main for the main agent, all for everyone)"`
+		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the id of the post it answers"`
+	}
+	forumReadArgs struct {
+		Since     string `json:"since,omitempty" jsonschema:"only posts after this post id"`
+		Affecting string `json:"affecting,omitempty" jsonschema:"only posts that affect this key"`
+	}
 )
 
 // server is the tools for one tab: "" when not running in an InOut tab.
@@ -105,9 +123,9 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	defer cancel()
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
-	add(m, s, "whoami", "This tab's id, number, name, project, parent tab, group and state.",
+	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state.",
 		func(noArgs) (string, any) { return "whoami", nil })
-	add(m, s, "list_tabs", "Every tab in the bar with its number, project, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
+	add(m, s, "list_tabs", "The tabs in this tab's InOut project (or at the top level, outside one) with each one's number, project, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
 		func(noArgs) (string, any) { return "list", nil })
 	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
 		func(a flagArgs) (string, any) { return "look", a })
@@ -133,6 +151,19 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
 		func(noArgs) (string, any) { return "notes-path", nil })
+	add(m, s, "start_session", "Starts a Claude session as a role in a tab under this one, in this project, and gives its tab id (send_to_tab and close_tab work on it).",
+		func(a startArgs) (string, any) {
+			if a.Cwd != "" {
+				a.Cwd = absolute(a.Cwd)
+			}
+			return "start-session", a
+		})
+	add(m, s, "forum_post", "Posts to this project's forum, for a decision, contract, status, question or challenge as it happens, and gives the post's id.",
+		func(a forumPostArgs) (string, any) { return "forum-post", a })
+	add(m, s, "forum_read", "This project's forum posts, oldest first: all of them, those after a post id, or those affecting a key.",
+		func(a forumReadArgs) (string, any) { return "forum-read", a })
+	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
+		func(noArgs) (string, any) { return "project-path", nil })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, a offerArgs) (*sdk.CallToolResult, any, error) {
 			a.Path = absolute(a.Path)

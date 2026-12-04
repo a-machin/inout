@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +13,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -25,13 +29,21 @@ const (
 
 // listedTab is one tab as whoami and list describe it. Number is its place
 // in the bar, from 1; State is its Claude's (needs_you, working, done), or
-// empty for a tab with no Claude.
+// empty for a tab with no Claude. Project is the InOut project's id ("" at
+// the top level), with its name and its main agent's tab id; Repo is the
+// tab's git root.
 type listedTab struct {
 	ID          string `json:"id"`
 	Number      int    `json:"number"`
 	Name        string `json:"name"`
 	Emoji       string `json:"emoji,omitempty"`
-	Repo        string `json:"project,omitempty"`
+	Project     string `json:"project,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
+	Main        string `json:"main,omitempty"`
+	Repo        string `json:"repo,omitempty"`
+	Role        string `json:"role,omitempty"`
+	Key         string `json:"key,omitempty"`
+	Title       string `json:"title,omitempty"`
 	Parent      string `json:"parent,omitempty"`
 	Group       string `json:"group,omitempty"`
 	State       string `json:"state"`
@@ -48,6 +60,29 @@ type updateTabArgs struct {
 	Group    *string `json:"group"`
 	Position int     `json:"position"`
 }
+
+// startSessionArgs is what start-session is sent: the role to start as
+// (never the harness), its first prompt, the key and title that name it,
+// and where it starts: cwd, or a new git worktree on branch worktree.
+type startSessionArgs struct {
+	Role     string `json:"role"`
+	Prompt   string `json:"prompt"`
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	Cwd      string `json:"cwd"`
+	Worktree string `json:"worktree"`
+}
+
+// forumPostArgs is what forum-post is sent.
+type forumPostArgs struct {
+	Kind    string   `json:"kind"`
+	Text    string   `json:"text"`
+	Affects []string `json:"affects"`
+	ReplyTo string   `json:"replyTo"`
+}
+
+// errNotInProject is why the forum ops refuse a tab at the top level.
+var errNotInProject = errors.New("this tab isn't in a project")
 
 // forumPending is what forum-pending answers: the posts waiting for the
 // calling tab (now marked as given to it) and the name of their project.
@@ -68,8 +103,12 @@ func (s *Server) registerMCPCalls() {
 		own := s.lookTab(caller)
 		for _, l := range s.listed(from, time.Now()) {
 			if l.ID == own {
-				if c := from.Claude; c != nil && from.FloatOf != "" {
-					l.State = string(c.State) // the Claude asking is the float's
+				if from.FloatOf != "" {
+					// The Claude asking is the float's, which has no role.
+					l.Role = from.Role
+					if c := from.Claude; c != nil {
+						l.State = string(c.State)
+					}
 				}
 				return l, nil
 			}
@@ -175,6 +214,60 @@ func (s *Server) registerMCPCalls() {
 		}
 		return lastLines(tab.Term, min(n, maxReadLines)), nil
 	}
+	s.calls["start-session"] = s.startSession
+	s.calls["forum-post"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a forumPostArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		r, err := s.projectCaller("forum-post", caller)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(a.Text) == "" {
+			return nil, errors.New("a post needs text")
+		}
+		posted, err := s.postToForum(r.ProjectID, work.Post{From: work.From{Tab: r.ID, Key: r.Key, Title: r.Title},
+			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo})
+		if err != nil {
+			return nil, err
+		}
+		return posted.ID, nil
+	}
+	s.calls["forum-read"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			Since     string `json:"since"`
+			Affecting string `json:"affecting"`
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
+		r, err := s.projectCaller("forum-read", caller)
+		if err != nil {
+			return nil, err
+		}
+		pf, err := s.forumFor(r.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		posts, err := pf.forum.Read(a.Since, a.Affecting)
+		if err != nil {
+			return nil, err
+		}
+		if posts == nil {
+			posts = []work.Post{}
+		}
+		return posts, nil
+	}
+	s.calls["project-path"] = func(caller string, _ json.RawMessage) (any, error) {
+		r, err := s.projectCaller("project-path", caller)
+		if err != nil {
+			return nil, err
+		}
+		return paths.ProjectDir(r.ProjectID), nil
+	}
 	s.calls["send-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID    string `json:"id"`
@@ -192,6 +285,99 @@ func (s *Server) registerMCPCalls() {
 		}
 		return "ok", nil
 	}
+}
+
+// startSession is start-session: a Claude tab started as a role under the
+// caller (a float's tab, for a float), in the caller's project, opened by
+// the caller's session so it may send to and close it. The tab is named
+// "<key> <title>", or after the role when there's no key. Nothing the
+// caller sends chooses the project, and the harness's role, which may read
+// every tab, is never started here.
+func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
+	var a startSessionArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	if _, err := s.callerRecord("start-session", caller); err != nil {
+		return nil, err
+	}
+	switch {
+	case a.Role == "":
+		return nil, errors.New("start-session needs a role")
+	case a.Role == roles.Harness:
+		return nil, errors.New("only InOut starts the harness")
+	case a.Cwd != "" && a.Worktree != "":
+		return nil, errors.New("give a cwd or a worktree, not both")
+	}
+	role, err := roles.Load(paths.Roles(), a.Role)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("no role %s", a.Role)
+	}
+	if err != nil {
+		return nil, err
+	}
+	key, title := claude.OneLine(a.Key), claude.OneLine(a.Title)
+	name := strings.TrimSpace(key + " " + title)
+	if key == "" {
+		name = role.Label
+		if name == "" {
+			name = role.Name
+		}
+	}
+	cwd := a.Cwd
+	if a.Worktree != "" {
+		repo := ""
+		if t := s.tabs.Get(s.lookTab(caller)); t != nil {
+			repo = t.Record.Repo
+		}
+		if cwd, err = addWorktree(repo, a.Worktree); err != nil {
+			return nil, err
+		}
+	}
+	tab, err := s.tabs.Open(caller, Opening{Kind: "claude", Cwd: cwd, Name: name, Prompt: a.Prompt,
+		Role: role, Key: key, Title: title, Under: true})
+	if err != nil {
+		return nil, err
+	}
+	return tab.Record.ID, nil
+}
+
+// addWorktree runs `git worktree add <repo>-<branch> -b <branch>` in repo
+// and gives the new folder. A name git wouldn't take as a branch is refused
+// before anything is made; git's own refusal is the error.
+func addWorktree(repo, branch string) (string, error) {
+	if repo == "" {
+		return "", errors.New("this tab's repo isn't known yet")
+	}
+	if strings.HasPrefix(branch, "-") || exec.Command("git", "check-ref-format", "--branch", branch).Run() != nil {
+		return "", fmt.Errorf("%q isn't a name git takes for a branch", branch)
+	}
+	dir := repo + "-" + branch
+	out, err := exec.Command("git", "-C", repo, "worktree", "add", dir, "-b", branch).CombinedOutput()
+	if err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+// projectCaller is the record of the tab caller speaks for in its project
+// (a float's tab, for a float), which op has to come from. A tab at the top
+// level is refused.
+func (s *Server) projectCaller(op, caller string) (store.TabRecord, error) {
+	if _, err := s.callerRecord(op, caller); err != nil {
+		return store.TabRecord{}, err
+	}
+	r, err := s.callerRecord(op, s.lookTab(caller))
+	if err != nil {
+		return store.TabRecord{}, err
+	}
+	if r.ProjectID == "" {
+		return store.TabRecord{}, errNotInProject
+	}
+	return r, nil
 }
 
 // notTakingInput is why text can't be typed into a tab.
@@ -273,14 +459,43 @@ func barTabs(list []*Tab) []*Tab {
 	return slices.DeleteFunc(list, func(t *Tab) bool { return !t.Record.InBar() })
 }
 
-// listed is every tab in the bar as caller sees it at now.
+// listed is the tabs in the bar that caller sees at now: those in its
+// project (a float's tab's), or at the top level for a tab there; the
+// harness sees every tab. Numbers are places in the whole bar.
 func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
-	var out []listedTab
-	for i, tab := range barTabs(s.tabs.List()) {
+	list := s.tabs.List()
+	project := caller.ProjectID
+	mains := map[string]string{} // project id to its main agent's tab
+	for _, tab := range list {
 		r := tab.Record
-		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Repo: r.Repo,
+		if caller.FloatOf != "" && r.ID == caller.FloatOf {
+			project = r.ProjectID
+		}
+		if r.ProjectID != "" && r.Key == "main" {
+			mains[r.ProjectID] = r.ID
+		}
+	}
+	var out []listedTab
+	for i, tab := range barTabs(list) {
+		r := tab.Record
+		if caller.Role != roleHarness && r.ProjectID != project {
+			continue
+		}
+		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
+			Role: r.Role, Key: r.Key, Title: r.Title,
 			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
 			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
+		if r.ProjectID != "" {
+			l.Main = mains[r.ProjectID]
+			if s.work != nil {
+				if p, ok := s.work.Get(r.ProjectID); ok {
+					l.ProjectName = p.Name
+					if l.Main == "" {
+						l.Main = p.Main
+					}
+				}
+			}
+		}
 		if r.Claude != nil {
 			l.State = string(r.Claude.State)
 		}

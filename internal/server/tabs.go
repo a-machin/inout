@@ -232,6 +232,10 @@ type Opening struct {
 	Argv            []string // a command tab's program
 	Group           string
 	Under           bool // the new tab is the opener's child, rather than its sibling
+	// Role, when it has a Name, starts a Claude tab as that role (Open only).
+	// Key and Title name a workstream's session (1B1, "Expired sign-in").
+	Role       roles.Role
+	Key, Title string
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -239,7 +243,8 @@ type Opening struct {
 // after it that are its children (and theirs): under the opener with Under,
 // otherwise beside it, as a child of the opener's own parent. OpenedBy is
 // the opener and its Claude session, which is left empty when it has none.
-// No window's focus moves.
+// The tab is in the opener's project (its float's tab's, for a float). A
+// Claude tab with o.Role starts as that role. No window's focus moves.
 func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	from := ts.Get(opener)
 	if from == nil {
@@ -259,6 +264,14 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.Role.Name != "" && rec.Kind == "claude" {
+		rec.Role = o.Role.Name
+		rec.Argv = append(o.Role.Argv(""), "--session-id", rec.ClaudeSession)
+		if o.Prompt != "" {
+			rec.Argv = append(rec.Argv, "--", o.Prompt)
+		}
+	}
+	rec.Key, rec.Title = o.Key, o.Title
 	rec.Group = o.Group
 	rec.ProjectID = place.Record.ProjectID
 	rec.Parent = place.Record.Parent

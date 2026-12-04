@@ -13,8 +13,11 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // opCall makes call op from tab caller with args, returning the answer
@@ -830,4 +833,247 @@ func TestActiveMakesTheWindowLastUsed(t *testing.T) {
 		t.Fatalf("goto answered %q, %q", got, fail)
 	}
 	one.next("one going to b", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == b && m.Focused == b })
+}
+
+// inProject puts tab id in project with role, key and title, as starting it
+// there would.
+func inProject(ts *Tabs, id, project, role, key, title string) {
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.ProjectID, r.Role, r.Key, r.Title = project, role, key, title
+		return true
+	})
+}
+
+// start-session opens a Claude as the role under the caller, in the
+// caller's project (never one the caller names), named from its key and
+// title, with the prompt as its first, and opened by the caller's session
+// so it may send to and close it.
+func TestStartSessionUnderCaller(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	role, argvFile := builderRole(t, dir)
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	inProject(ts, caller, "sd-616", "", "main", "SD-616")
+
+	id, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "prompt": "Build 1B.",
+		"key": "1B1", "title": "Expired sign-in", "projectId": "other", "parent": "x"})
+	if fail != "" {
+		t.Fatalf("start-session failed: %s", fail)
+	}
+	rec := ts.Get(id).Record
+	want := append(role.Argv("")[1:], "--session-id", rec.ClaudeSession, "--name=1B1 Expired sign-in", "--", "Build 1B.")
+	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
+		t.Fatalf("claude got %q\nwant %q", got, want)
+	}
+	if rec.Kind != "claude" || rec.ClaudeSession == "" || rec.Parent != caller || rec.ProjectID != "sd-616" ||
+		rec.Role != "builder" || rec.Key != "1B1" || rec.Title != "Expired sign-in" || rec.Name != "1B1 Expired sign-in" ||
+		rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: caller, Session: "sess-1"}) {
+		t.Fatalf("record %+v", rec)
+	}
+	if err := mayTouch("close-tab", ts.Get(caller).Record, rec, nil); err != nil {
+		t.Fatalf("the caller may not close the session it started: %v", err)
+	}
+
+	// No key: the tab is named after the role.
+	os.Remove(argvFile)
+	id, fail = opCall(t, srv, "start-session", caller, map[string]any{"role": "builder"})
+	if fail != "" {
+		t.Fatalf("start-session with no key failed: %s", fail)
+	}
+	if r := ts.Get(id).Record; r.Name != "builder" || r.Key != "" {
+		t.Fatalf("record %+v", r)
+	}
+}
+
+// start-session never starts the harness (it reads every tab), nor a role
+// that isn't there, nor no role; and a float over the harness isn't the
+// harness.
+func TestStartSessionRefuses(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	builderRole(t, dir)
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
+	caller := ids["caller"]
+	withSession(ts, caller, "sess-1")
+	inProject(ts, caller, "", roles.Harness, "", "")
+	for _, tc := range []struct {
+		args map[string]any
+		fail string
+	}{
+		{map[string]any{"role": "harness"}, "only InOut starts the harness"},
+		{map[string]any{}, "start-session needs a role"},
+		{map[string]any{"role": "nobody"}, "no role nobody"},
+		{map[string]any{"role": "builder", "cwd": dir, "worktree": "x"}, "give a cwd or a worktree, not both"},
+	} {
+		if _, fail := opCall(t, srv, "start-session", caller, tc.args); !strings.Contains(fail, tc.fail) {
+			t.Errorf("start-session %v failed with %q, want %q", tc.args, fail, tc.fail)
+		}
+	}
+	if _, fail := opCall(t, srv, "start-session", "", map[string]any{"role": "builder"}); fail != "start-session has to come from an InOut tab" {
+		t.Errorf("start-session from nowhere failed with %q", fail)
+	}
+	if got := len(ts.List()); got != 1 {
+		t.Fatalf("%d tabs after refusals, want 1", got)
+	}
+	f, err := ts.NewFloat(caller, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ts.Get(f.Record.ID).Record; r.Role != "" || r.ProjectID != "" {
+		t.Fatalf("a float over the harness has Role %q and project %q", r.Role, r.ProjectID)
+	}
+}
+
+// start-session with a worktree adds a git worktree on a new branch beside
+// the caller's repo and starts there; git's own refusal is the call's.
+func TestStartSessionWorktree(t *testing.T) {
+	srv, ts, _, dir := callServer(t)
+	builderRole(t, dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	repo := filepath.Join(dir, "repo")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "init", "-q")
+	git(t, repo, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first")
+	tab, err := ts.New("command", repo, "caller", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := tab.Record.ID
+	withSession(ts, caller, "sess-1")
+	repoKnown(t, ts, caller)
+	root := ts.Get(caller).Record.Repo
+
+	id, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "1b-expired"})
+	if fail != "" {
+		t.Fatalf("start-session failed: %s", fail)
+	}
+	want := root + "-1b-expired"
+	if got := ts.Get(id).Record.Cwd; got != want {
+		t.Fatalf("started in %q, want %q", got, want)
+	}
+	if out, err := exec.Command("git", "-C", want, "branch", "--show-current").Output(); err != nil || strings.TrimSpace(string(out)) != "1b-expired" {
+		t.Fatalf("the worktree is on %q (%v)", out, err)
+	}
+	if _, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "1b-expired"}); !strings.Contains(fail, "already exists") {
+		t.Fatalf("a second worktree on the branch failed with %q", fail)
+	}
+	if _, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "../out"}); fail == "" {
+		t.Fatal("a branch that leaves the folder was taken")
+	}
+}
+
+// forum-post, forum-read and project-path work only in a project: posts
+// come from the caller's tab, key and title, and a float posts as its tab.
+func TestForumToolsRefusedAtTopLevel(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "loose", "worker")
+	for _, op := range []string{"forum-post", "forum-read", "project-path"} {
+		if _, fail := opCall(t, srv, op, ids["loose"], map[string]any{"kind": "note", "text": "hi"}); fail != "this tab isn't in a project" {
+			t.Errorf("%s at the top level failed with %q", op, fail)
+		}
+	}
+
+	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	worker := ids["worker"]
+	inProject(ts, worker, forumProject, "builder", "1B1", "Expired sign-in")
+	got, fail := opCall(t, srv, "project-path", worker, nil)
+	if fail != "" || got != paths.ProjectDir(forumProject) {
+		t.Fatalf("project-path answered %q, %q", got, fail)
+	}
+	id, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "status", "text": "1B is done.", "affects": []string{"main"}})
+	if fail != "" || id != "p1" {
+		t.Fatalf("forum-post answered %q, %q", id, fail)
+	}
+	f, err := ts.NewFloat(worker, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := opCall(t, srv, "forum-post", f.Record.ID, map[string]any{"kind": "question", "text": "Which way?", "replyTo": "p1"}); fail != "" {
+		t.Fatalf("forum-post from a float failed: %s", fail)
+	}
+	if _, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "gossip", "text": "x"}); fail != `unknown post kind "gossip"` {
+		t.Fatalf("an unknown kind failed with %q", fail)
+	}
+	var posts []work.Post
+	opAnswer(t, srv, "forum-read", worker, nil, &posts)
+	from := work.From{Tab: worker, Key: "1B1", Title: "Expired sign-in"}
+	if len(posts) != 2 || posts[0].From != from || posts[1].From != from || posts[1].ReplyTo != "p1" ||
+		!slices.Equal(posts[0].Affects, []string{"main"}) {
+		t.Fatalf("posts %+v", posts)
+	}
+	opAnswer(t, srv, "forum-read", worker, map[string]any{"since": "p1"}, &posts)
+	if len(posts) != 1 || posts[0].ID != "p2" {
+		t.Fatalf("since p1: %+v", posts)
+	}
+	opAnswer(t, srv, "forum-read", worker, map[string]any{"affecting": "main"}, &posts)
+	if len(posts) != 1 || posts[0].ID != "p1" {
+		t.Fatalf("affecting main: %+v", posts)
+	}
+	opAnswer(t, srv, "forum-read", worker, map[string]any{"affecting": "1C"}, &posts)
+	if posts == nil || len(posts) != 0 {
+		t.Fatalf("affecting 1C: %+v, want an empty list", posts)
+	}
+}
+
+// whoami gives the caller's project (its id and name), its role, key and
+// title, the project's main agent and the caller's repo.
+func TestWhoamiHasProjectAndRole(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "main", "worker")
+	projects, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = projects
+	p, err := projects.Create("SD-616 Sign-in", "SD-616", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "", "main", "")
+	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Expired sign-in")
+	repoKnown(t, ts, ids["worker"])
+	var me listedTab
+	opAnswer(t, srv, "whoami", ids["worker"], nil, &me)
+	if me.Project != p.ID || me.ProjectName != "SD-616 Sign-in" || me.Role != "builder" || me.Key != "1B1" ||
+		me.Title != "Expired sign-in" || me.Main != ids["main"] || me.Repo != ts.Get(ids["worker"]).Record.Repo {
+		t.Fatalf("whoami gave %+v", me)
+	}
+	raw := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "whoami", Caller: ids["worker"]}).Data
+	var fields map[string]any
+	json.Unmarshal(raw, &fields)
+	if fields["project"] != p.ID || fields["repo"] != me.Repo {
+		t.Fatalf("whoami's JSON %s: project should be the project's id and repo the git root", raw)
+	}
+}
+
+// list gives the caller's project, or the top level; the harness gets
+// every tab. Numbers stay the bar's.
+func TestListTabsScopedToProject(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "a", "loose", "b", "harness")
+	inProject(ts, ids["a"], "p", "", "main", "")
+	inProject(ts, ids["b"], "p", "builder", "1A1", "")
+	inProject(ts, ids["harness"], "", roles.Harness, "", "")
+	listOf := func(caller string) []string {
+		t.Helper()
+		var list []listedTab
+		opAnswer(t, srv, "list", caller, nil, &list)
+		var got []string
+		for _, l := range list {
+			got = append(got, fmt.Sprintf("%d %s %s", l.Number, l.ID, l.Project))
+		}
+		return got
+	}
+	line := func(n int, name, project string) string { return fmt.Sprintf("%d %s %s", n, ids[name], project) }
+	if got, want := listOf(ids["b"]), []string{line(1, "a", "p"), line(3, "b", "p")}; !slices.Equal(got, want) {
+		t.Errorf("b lists %q, want %q", got, want)
+	}
+	if got, want := listOf(ids["loose"]), []string{line(2, "loose", ""), line(4, "harness", "")}; !slices.Equal(got, want) {
+		t.Errorf("loose lists %q, want %q", got, want)
+	}
+	if got := listOf(ids["harness"]); len(got) != 4 {
+		t.Errorf("the harness lists %q, want every tab", got)
+	}
 }

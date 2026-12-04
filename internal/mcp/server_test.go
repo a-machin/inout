@@ -138,7 +138,8 @@ func TestToolsAndInstructions(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"close_tab", "flag", "goto_tab", "list_tabs", "new_tab", "notes_path", "offer_file", "read_tab", "send_to_tab", "update_tab", "whoami"}
+	want := []string{"close_tab", "flag", "forum_post", "forum_read", "goto_tab", "list_tabs", "new_tab", "notes_path", "offer_file",
+		"project_path", "read_tab", "send_to_tab", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
@@ -147,7 +148,8 @@ func TestToolsAndInstructions(t *testing.T) {
 	}
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
 		!strings.HasSuffix(Instructions, `"inout help" lists the other commands.`) ||
-		!strings.Contains(Instructions, "use new_tab") || !strings.Contains(Instructions, "inout tab new --under --claude") {
+		!strings.Contains(Instructions, "use new_tab") || !strings.Contains(Instructions, "inout tab new --under --claude") ||
+		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, `post status with affects ["main"]`) {
 		t.Fatalf("instructions aren't the brief's: %q", Instructions)
 	}
 }
@@ -309,7 +311,7 @@ func TestPluginToolsListed(t *testing.T) {
 	f.answers["plugin-tool"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "4 turns"}}}
 	cs := connect(t, "tab1")
 	names := toolNames(t, cs)
-	if len(names) != 12 || !slices.Contains(names, "tally_get") {
+	if len(names) != len(plugin.BuiltinTools)+1 || !slices.Contains(names, "tally_get") {
 		t.Fatalf("tools %v", names)
 	}
 	res, _ := cs.ListTools(context.Background(), nil)
@@ -356,14 +358,14 @@ func TestPluginToolsListed(t *testing.T) {
 func TestPluginToolsNeedATabAndAServer(t *testing.T) {
 	f := startFake(t)
 	f.answers["plugin-tools"] = []any{map[string]any{"name": "tally_get", "description": "How many turns.", "inputSchema": map[string]any{"type": "object"}}}
-	if got := toolNames(t, connect(t, "")); len(got) != 11 {
+	if got := toolNames(t, connect(t, "")); len(got) != len(plugin.BuiltinTools) {
 		t.Errorf("outside a tab: %v", got)
 	}
 	if calls := f.all(); len(calls) != 0 {
 		t.Errorf("outside a tab it called %+v", calls)
 	}
 	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
-	if got := toolNames(t, connect(t, "tab1")); len(got) != 11 {
+	if got := toolNames(t, connect(t, "tab1")); len(got) != len(plugin.BuiltinTools) {
 		t.Errorf("with no server: %v", got)
 	}
 }
@@ -382,5 +384,44 @@ func TestPluginInstructionsAppended(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
 	if got := connect(t, "tab1").InitializeResult().Instructions; got != Instructions {
 		t.Errorf("with no server: %q", got)
+	}
+}
+
+// start_session, forum_post, forum_read and project_path each make their
+// call with what Claude gave, a relative cwd made full.
+func TestProjectToolsReachTheServer(t *testing.T) {
+	f := startFake(t)
+	f.answers["start-session"] = "t9"
+	f.answers["forum-post"] = "p3"
+	f.answers["forum-read"] = []map[string]any{{"id": "p1", "kind": "note", "text": "hi"}}
+	f.answers["project-path"] = "/state/projects/sd-616"
+	dir := t.TempDir()
+	t.Chdir(dir)
+	cs := connect(t, "tab1")
+	for _, tc := range []struct {
+		tool   string
+		args   map[string]any
+		answer string
+		op     string
+		sent   string
+	}{
+		{"start_session", map[string]any{"role": "builder", "prompt": "Build 1B.", "key": "1B1", "title": "Expired sign-in", "cwd": "sub"}, "t9",
+			"start-session", `{"role":"builder","prompt":"Build 1B.","key":"1B1","title":"Expired sign-in","cwd":"` + filepath.Join(dir, "sub") + `"}`},
+		{"start_session", map[string]any{"role": "reviewer", "worktree": "1b-review"}, "t9",
+			"start-session", `{"role":"reviewer","worktree":"1b-review"}`},
+		{"forum_post", map[string]any{"kind": "status", "text": "1B is done.", "affects": []string{"main"}, "replyTo": "p2"}, "p3",
+			"forum-post", `{"kind":"status","text":"1B is done.","affects":["main"],"replyTo":"p2"}`},
+		{"forum_read", map[string]any{"since": "p0"}, `[{"id":"p1","kind":"note","text":"hi"}]`,
+			"forum-read", `{"since":"p0"}`},
+		{"project_path", nil, "/state/projects/sd-616", "project-path", ``},
+	} {
+		before := len(f.got())
+		if got, isErr := callTool(t, cs, tc.tool, tc.args); got != tc.answer || isErr {
+			t.Errorf("%s gave %q (error %v)", tc.tool, got, isErr)
+		}
+		calls := f.got()
+		if len(calls) != before+1 || calls[before].Op != tc.op || string(calls[before].Args) != tc.sent {
+			t.Errorf("%s: the server got %+v, want %s %s", tc.tool, calls[before:], tc.op, tc.sent)
+		}
 	}
 }
