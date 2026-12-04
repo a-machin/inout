@@ -602,11 +602,14 @@ func (s *Server) closeStrayPanels() {
 		return
 	}
 	cat := s.host.Catalogue()
+	// Tabs before windows, so every tab listed belongs to a window that had
+	// already connected: one that connects now isn't taken for gone.
+	tabs := s.tabs.List()
 	windows := map[string]bool{}
 	for _, c := range s.clientsNow() {
 		windows[c.name] = true
 	}
-	for _, tab := range s.tabs.List() {
+	for _, tab := range tabs {
 		of := tab.Record.PanelOf
 		if of == "" {
 			continue
@@ -865,8 +868,8 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window string) (*
 
 // windowGone tells the plugins of each panel window c docked that it
 // closed there, as the window has gone, and closes c's per-window panel
-// tabs. Those are left alone while the server stops: the next one closes
-// any whose window doesn't come back.
+// tabs. Once the server is closing (it drops every window) they are left
+// alone, and the next server closes any whose window doesn't come back.
 func (s *Server) windowGone(c *client, panels map[string]panelState) {
 	select {
 	case <-s.done:

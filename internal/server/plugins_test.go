@@ -2154,6 +2154,40 @@ func TestPerWindowPanelClosesWithWindow(t *testing.T) {
 	b.none("client-2's panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
 }
 
+// TestStrayPerWindowPanelsClose: closeStrayPanels closes a per-window
+// panel tab whose window isn't open, and one whose perWindow no longer
+// matches the manifest, and leaves an open window's own tab running.
+func TestStrayPerWindowPanelsClose(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, perWindowContributions("fake"))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	own := c.panelMessage("fake", true).Tab
+
+	noWindow, err := ts.OpenPanel("fake/fake@client-9", dir, []string{"sleep", "60"}, nil, "Fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flipped, err := ts.OpenPanel("fake/fake", dir, []string{"sleep", "60"}, nil, "Fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.closeStrayPanels()
+	eventually(t, 5*time.Second, "the panel tab with no window to close", func() bool { return ts.Get(noWindow.Record.ID) == nil })
+	eventually(t, 5*time.Second, "the shared tab of a per-window panel to close", func() bool { return ts.Get(flipped.Record.ID) == nil })
+	if ts.Get(own) == nil {
+		t.Fatal("the open window's own panel tab closed")
+	}
+	c.none("the window's panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
+}
+
+// TestSharedPanelUnchanged: a panel without perWindow still runs once,
+// shared by every window, and stays when a window closes.
 func TestSharedPanelUnchanged(t *testing.T) {
 	dir := setup(t)
 	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
