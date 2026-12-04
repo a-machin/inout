@@ -56,8 +56,9 @@ func (d *deliveries) add(tab string, x delivery) error {
 	return nil
 }
 
-// take empties tab's queue. now is what is for session; back is what is
-// for another session, which stays queued for it.
+// take empties tab's queue. now is what is for session; back is what was
+// queued for a different session, which is handed back and dropped, so it
+// is not handed back again by the next hook.
 func (d *deliveries) take(tab, session string) (now, back []delivery) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -68,11 +69,7 @@ func (d *deliveries) take(tab, session string) (now, back []delivery) {
 			now = append(now, x)
 		}
 	}
-	if len(back) == 0 {
-		delete(d.byTab, tab)
-	} else {
-		d.byTab[tab] = slices.Clone(back)
-	}
+	delete(d.byTab, tab)
 	return now, back
 }
 

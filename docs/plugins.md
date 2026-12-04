@@ -304,7 +304,7 @@ The first seven are about the plugin's own commands, panels, popups and delivere
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
-| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: a hook from a different Claude session than the one they were for) | none |
+| `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |

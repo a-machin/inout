@@ -42,9 +42,11 @@ func TestDeliveriesOtherSessionComesBack(t *testing.T) {
 	if !slices.Equal(deliveryIDs(now), []string{"b"}) || !slices.Equal(deliveryIDs(back), []string{"a"}) {
 		t.Fatalf("now %v, back %v", deliveryIDs(now), deliveryIDs(back))
 	}
-	// What came back stays queued for its own session.
-	if now, _ := d.take("t1", "s1"); !slices.Equal(deliveryIDs(now), []string{"a"}) {
-		t.Fatalf("s1 then took %v", deliveryIDs(now))
+	// What came back has left the queue, for every session.
+	for _, s := range []string{"s1", "s2"} {
+		if now, back := d.take("t1", s); len(now) != 0 || len(back) != 0 {
+			t.Fatalf("%s then took %v and %v", s, deliveryIDs(now), deliveryIDs(back))
+		}
 	}
 }
 
@@ -301,6 +303,12 @@ func TestHookOtherSessionHandsBack(t *testing.T) {
 	}
 	if n := len(heard(msgs, "claude/delivered")); n != 0 {
 		t.Fatalf("claude/delivered sent %d times", n)
+	}
+	// A second hook from the same session has nothing left to hand back.
+	hookReply(t, srv, id, tab.Term.ProgramPID(), claude.Event{Name: "PostToolUse", SessionID: "s2"})
+	time.Sleep(300 * time.Millisecond)
+	if n := len(heard(msgs, "claude/undelivered")); n != 1 {
+		t.Fatalf("claude/undelivered sent %d times", n)
 	}
 }
 
