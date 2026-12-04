@@ -76,21 +76,39 @@ func (s *Server) registerMCPCalls() {
 		}
 		return nil, fmt.Errorf("no tab has the id %s", own)
 	}
+	// A Claude in a float is its owner tab's Claude, so both ops work on
+	// the owner (as queued text does).
 	s.calls["forum-pending"] = func(caller string, _ json.RawMessage) (any, error) {
-		rec, err := s.callerRecord("forum-pending", caller)
-		if err != nil {
+		if _, err := s.callerRecord("forum-pending", caller); err != nil {
 			return nil, err
 		}
-		a := forumPending{Posts: s.pendingPosts(caller)}
+		tab := s.lookTab(caller)
+		a := forumPending{Posts: s.unseenPosts(tab)}
 		if len(a.Posts) > 0 {
-			a.Project = rec.ProjectID
+			a.Project = s.tabs.Get(tab).Record.ProjectID
 			if s.work != nil {
-				if p, ok := s.work.Get(rec.ProjectID); ok && p.Name != "" {
+				if p, ok := s.work.Get(a.Project); ok && p.Name != "" {
 					a.Project = p.Name
 				}
 			}
 		}
 		return a, nil
+	}
+	// forum-delivered is sent once the hook has printed the posts: only then
+	// are they marked as given, so a fetch whose answer is lost is offered
+	// again.
+	s.calls["forum-delivered"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			IDs []string `json:"ids"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if _, err := s.callerRecord("forum-delivered", caller); err != nil {
+			return nil, err
+		}
+		s.markDelivered(s.lookTab(caller), a.IDs)
+		return "ok", nil
 	}
 	s.calls["list"] = func(caller string, _ json.RawMessage) (any, error) {
 		from, err := s.callerRecord("list", caller)

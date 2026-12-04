@@ -360,8 +360,9 @@ func TestShownCountsFloats(t *testing.T) {
 	}
 }
 
-// forum-pending gives a tab the posts waiting for it once, with the project
-// they are in, and nothing to a tab outside a project.
+// forum-pending offers a tab the posts waiting for it, with the project
+// they are in, and nothing to a tab outside a project; they stay on offer
+// until forum-delivered says they were given.
 func TestForumPendingCall(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	id, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
@@ -369,7 +370,8 @@ func TestForumPendingCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Heads up", Affects: []string{"all"}}); err != nil {
+	post, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Heads up", Affects: []string{"all"}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	pending := func(tab string) forumPending {
@@ -380,13 +382,48 @@ func TestForumPendingCall(t *testing.T) {
 		}
 		return got
 	}
+	ack := func(tab string, ids ...string) {
+		args, _ := json.Marshal(map[string]any{"ids": ids})
+		if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-delivered", Caller: tab, Args: args}); reply.Error != "" {
+			t.Fatalf("forum-delivered: %+v", reply)
+		}
+	}
 	if got := pending(id); len(got.Posts) != 1 || got.Project != forumProject {
 		t.Fatalf("forum-pending = %+v", got)
 	}
+	if got := pending(id); len(got.Posts) != 1 {
+		t.Fatalf("a fetch nobody acknowledged wasn't offered again: %+v", got)
+	}
+	ack(id, post.ID)
 	if got := pending(id); len(got.Posts) != 0 {
 		t.Fatalf("the post was given twice: %+v", got)
 	}
 	if got := pending(plain.Record.ID); len(got.Posts) != 0 {
 		t.Fatalf("a tab outside a project got %+v", got)
+	}
+}
+
+// A Claude in a float gets, and acknowledges, its owner tab's posts.
+func TestForumPendingForAFloat(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	owner, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	fl, err := ts.New("command", dir, "float", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(fl.Record.ID, func(r *store.TabRecord) bool { r.FloatOf = owner; return true })
+	post, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Heads up", Affects: []string{"all"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-pending", Caller: fl.Record.ID})
+	var got forumPending
+	if reply.Error != "" || json.Unmarshal(reply.Data, &got) != nil || len(got.Posts) != 1 {
+		t.Fatalf("a float's forum-pending: %+v", reply)
+	}
+	args, _ := json.Marshal(map[string]any{"ids": []string{post.ID}})
+	srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-delivered", Caller: fl.Record.ID, Args: args})
+	if again := srv.unseenPosts(owner); len(again) != 0 {
+		t.Fatalf("the owner is still offered %+v", again)
 	}
 }

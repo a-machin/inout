@@ -287,6 +287,18 @@ func (s *Server) stoppedShowing(ids []string) {
 // since the tab was, and not given to it yet, oldest first. They are
 // marked as given. Its own posts are never its to be given.
 func (s *Server) pendingPosts(tab string) []work.Post {
+	out := s.unseenPosts(tab)
+	var ids []string
+	for _, p := range out {
+		ids = append(ids, p.ID)
+	}
+	s.markDelivered(tab, ids)
+	return out
+}
+
+// unseenPosts is pendingPosts without marking: a post stays on offer until
+// markDelivered says the tab was given it.
+func (s *Server) unseenPosts(tab string) []work.Post {
 	t := s.tabs.Get(tab)
 	if t == nil || t.Record.ProjectID == "" {
 		return nil
@@ -314,14 +326,28 @@ func (s *Server) pendingPosts(tab string) []work.Post {
 			out = append(out, p)
 		}
 	}
-	if len(out) > 0 {
-		m := pf.marksOf(tab)
-		for _, p := range out {
-			m.Delivered = append(m.Delivered, p.ID)
-		}
-		pf.save()
-	}
 	return out
+}
+
+// markDelivered records that tab was given the posts with ids.
+func (s *Server) markDelivered(tab string, ids []string) {
+	t := s.tabs.Get(tab)
+	if t == nil || t.Record.ProjectID == "" || len(ids) == 0 {
+		return
+	}
+	pf, err := s.forumFor(t.Record.ProjectID)
+	if err != nil {
+		return
+	}
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	m := pf.marksOf(tab)
+	for _, id := range ids {
+		if !slices.Contains(m.Delivered, id) {
+			m.Delivered = append(m.Delivered, id)
+		}
+	}
+	pf.save()
 }
 
 // has is whether tab was woken for post (woken) or given it at all. pf.mu

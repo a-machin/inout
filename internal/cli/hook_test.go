@@ -252,9 +252,11 @@ func serverSays(t *testing.T, a hookAnswer, err error) {
 	t.Cleanup(func() { findClaude, call, inoutPath = oldFind, oldCall, oldPath })
 }
 
-func runHook(event string) string {
+func runHook(event string) string { return runHookWith(event, "") }
+
+func runHookWith(event, extra string) string {
 	var out bytes.Buffer
-	in := `{"hook_event_name":"` + event + `","session_id":"abc","source":"startup"}`
+	in := `{"hook_event_name":"` + event + `","session_id":"abc","source":"startup"` + extra + `}`
 	Hook(strings.NewReader(in), &out, envOf(map[string]string{"INOUT_TAB_ID": "3"}))
 	return out.String()
 }
@@ -325,6 +327,9 @@ func forumServerSays(t *testing.T, f string, wait time.Duration) *[]string {
 	call = func(ctx context.Context, op, caller string, args, out any) error {
 		ops = append(ops, op)
 		switch op {
+		case "forum-delivered":
+			b, _ := json.Marshal(args)
+			ops = append(ops, string(b))
 		case "hook":
 			*out.(*hookAnswer) = hookAnswer{Taken: true}
 		case "forum-pending":
@@ -409,5 +414,22 @@ func TestHookMergesForumWithQueuedText(t *testing.T) {
 	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"queued\n\nNew in the SD-616 forum:\n- A, note (p1): x"}}` + "\n"
 	if got := runHook("PostToolUse"); got != want {
 		t.Fatalf("output %q, want %q", got, want)
+	}
+}
+
+// A subagent's hook gets no posts and doesn't use them up; the main
+// Claude's hook acknowledges what it printed, after printing it.
+func TestHookSubagentSkipsForumAndAcknowledges(t *testing.T) {
+	ops := forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p1","from":{"Key":"A"},"kind":"note","text":"x"}]}`, 0)
+	if got := runHookWith("PostToolUse", `,"agent_id":"sub1"`); got != "" {
+		t.Fatalf("a subagent's hook printed %q", got)
+	}
+	if strings.Join(*ops, ",") != "hook" {
+		t.Fatalf("a subagent's hook called %v", *ops)
+	}
+	*ops = nil
+	runHook("PostToolUse")
+	if want := `hook,forum-pending,forum-delivered,{"ids":["p1"]}`; strings.Join(*ops, ",") != want {
+		t.Fatalf("calls %v, want %s", *ops, want)
 	}
 }

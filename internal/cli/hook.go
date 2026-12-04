@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // hookWait is all the time inout hook gives the server: it must never hold
@@ -157,8 +158,11 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	if err := call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, &answer); err != nil {
 		answer = hookAnswer{}
 	}
-	if answer.Taken && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") {
-		if text := forumText(tab); text != "" {
+	// Posts are for the main conversation's Claude, not a subagent's.
+	var given []string
+	if answer.Taken && ev.AgentID == "" && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") {
+		var text string
+		if text, given = forumText(tab); text != "" {
 			if answer.Context != "" {
 				answer.Context += "\n\n"
 			}
@@ -166,36 +170,40 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 		}
 	}
 	writeOutput(stdout, ev.Name, restarted, answer)
+	if len(given) > 0 {
+		// Only now are the posts the tab's: a failure here leaves them on
+		// offer for the next hook.
+		ackCtx, stop := context.WithTimeout(context.Background(), forumWait)
+		defer stop()
+		call(ackCtx, "forum-delivered", tab, struct {
+			IDs []string `json:"ids"`
+		}{given}, nil)
+	}
 	return 0
 }
 
 // forumPending mirrors what the server's forum-pending op answers: the
 // posts waiting for the tab and the name of their project.
 type forumPending struct {
-	Project string `json:"project"`
-	Posts   []struct {
-		ID   string `json:"id"`
-		From struct {
-			Key, Title string
-		} `json:"from"`
-		Kind string `json:"kind"`
-		Text string `json:"text"`
-	} `json:"posts"`
+	Project string      `json:"project"`
+	Posts   []work.Post `json:"posts"`
 }
 
 // forumText is the forum posts waiting for tab, worded for Claude, or ""
 // when there are none, the tab has no project, or the server doesn't answer
-// within forumWait.
-func forumText(tab string) string {
+// within forumWait, and the ids of the posts in it.
+func forumText(tab string) (string, []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), forumWait)
 	defer cancel()
 	var f forumPending
 	if err := call(ctx, "forum-pending", tab, nil, &f); err != nil || len(f.Posts) == 0 {
-		return ""
+		return "", nil
 	}
+	var ids []string
 	var b strings.Builder
 	b.WriteString("New in the " + f.Project + " forum:")
 	for _, p := range f.Posts {
+		ids = append(ids, p.ID)
 		from := strings.TrimSpace(p.From.Key + " " + p.From.Title)
 		if from == "" {
 			from = "someone"
@@ -210,7 +218,7 @@ func forumText(tab string) string {
 			b.WriteString("\n(cut: forum_read " + p.ID + " for the rest)")
 		}
 	}
-	return b.String()
+	return b.String(), ids
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note
