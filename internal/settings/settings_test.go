@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, Plugins: map[string]json.RawMessage{},
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, TabBarWidth: 28, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -181,5 +181,31 @@ func TestTopBarDefaultsOnAndCanBeTurnedOff(t *testing.T) {
 	os.WriteFile(path, []byte(`{"topBar":false}`), 0o644)
 	if s, err = Load(path); err != nil || s.TopBar {
 		t.Fatalf("topBar false gave %v, %v", s.TopBar, err)
+	}
+}
+
+func TestTabBarWidthDefaultAndClamp(t *testing.T) {
+	s, err := Load(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.TabBarWidth != 28 || !s.ReopenTabs {
+		t.Fatalf("defaults %d %v", s.TabBarWidth, s.ReopenTabs)
+	}
+	for body, want := range map[string]int{`{"tabBarWidth": 5}`: 16, `{"tabBarWidth": 99}`: 60, `{"tabBarWidth": 40}`: 40} {
+		s, err := Load(write(t, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.TabBarWidth != want {
+			t.Fatalf("%s gave %d, want %d", body, s.TabBarWidth, want)
+		}
+	}
+	s, err = Load(write(t, `{"reopenTabs": false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ReopenTabs {
+		t.Fatal("reopenTabs should be false")
 	}
 }

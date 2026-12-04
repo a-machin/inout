@@ -41,9 +41,22 @@ type Settings struct {
 	Motion string `json:"motion"`
 	// TopBar is whether the thin bar of counts shows across the top of the window.
 	TopBar bool `json:"topBar"`
+	// TabBarWidth is how many columns the full tab bar takes, from
+	// MinTabBarWidth to MaxTabBarWidth.
+	TabBarWidth int `json:"tabBarWidth"`
+	// ReopenTabs is whether a tab that was open when the server stopped comes
+	// back (its program restarted where it can be) when the server starts.
+	ReopenTabs bool `json:"reopenTabs"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`
 }
+
+// The narrowest, widest and usual width of the full tab bar, in columns.
+const (
+	MinTabBarWidth     = 16
+	MaxTabBarWidth     = 60
+	DefaultTabBarWidth = 28
+)
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
@@ -72,6 +85,8 @@ func defaults() Settings {
 		Notify:      true,
 		Motion:      "auto",
 		TopBar:      true,
+		TabBarWidth: DefaultTabBarWidth,
+		ReopenTabs:  true,
 
 		ContextWindows: map[string]int{},
 		Plugins:        map[string]json.RawMessage{},
@@ -117,5 +132,6 @@ func Load(path string) (Settings, error) {
 	if !motions[s.Motion] {
 		s.Motion = def.Motion
 	}
+	s.TabBarWidth = min(max(s.TabBarWidth, MinTabBarWidth), MaxTabBarWidth)
 	return s, nil
 }

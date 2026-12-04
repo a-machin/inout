@@ -253,11 +253,13 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `notify` | `true` |
 | `motion` | `"auto"` |
 | `topBar` | `true` |
+| `tabBarWidth` | 28 |
+| `reopenTabs` | `true` |
 | `contextWindows` | `{}` |
 | `keys` | `{}` |
 | `plugins` | `{}` |
 
-`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
+`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabBarWidth` is how many columns the full tab bar takes, from 16 to 60 (a value outside that is brought to the nearest end). `reopenTabs` is whether the tabs that were open come back when the server starts. `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
 `keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
