@@ -206,6 +206,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		// The server moves the window: it knows the project's tabs in
 		// tree order, as the bar numbers them.
 		m.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: n})
+		m.revealLanding = true
 		return nil
 	}
 	if _, ok := m.pluginCommand(string(a)); ok {
@@ -241,8 +242,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind})
 	case keys.NextTab:
 		m.send(protocol.Message{Type: protocol.TypeNext})
+		m.revealLanding = true
 	case keys.PrevTab:
 		m.send(protocol.Message{Type: protocol.TypePrevious})
+		m.revealLanding = true
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
 	case keys.CloseTab:

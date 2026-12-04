@@ -103,10 +103,7 @@ func (m *Model) dropAt() (from, over int, dropping bool) {
 		return 0, 0, false
 	}
 	from = m.tabIndex(d.id)
-	if from < 0 || d.over == from || d.over < 0 || d.over >= len(m.tabs) {
-		return from, d.over, false
-	}
-	return from, d.over, true
+	return from, d.over, m.dropsOnto(from, d.over)
 }
 
 // dragging reports whether tab i is being dragged onto another tab, so its
@@ -367,7 +364,7 @@ func (m *Model) dragMouse(msg tea.MouseMsg) {
 		case from < 0:
 		case d.over == from:
 			m.clickTab(from)
-		case d.over >= 0 && d.over < len(m.tabs):
+		case m.dropsOnto(from, d.over):
 			m.moveOnto(d.id, m.tabs[d.over].ID)
 		}
 	}
@@ -380,13 +377,15 @@ func (m *Model) dragOver(x, y int) {
 		return // outside the bar: letting go here cancels
 	}
 	inner := m.barRows()
+	list := m.shownList() // the bar scrolls by the tabs it draws
+	top := slices.IndexFunc(list, func(i int) bool { return i >= m.barTop })
 	switch {
-	case y <= 0 && m.barTop > 0:
-		m.barTop--
-	case y >= inner+1 && m.barScrollsDown():
-		m.barTop++
+	case y <= 0 && top > 0:
+		m.barTop = list[top-1]
+	case y >= inner+1 && m.barScrollsDown() && top >= 0 && top+1 < len(list):
+		m.barTop = list[top+1]
 	}
-	y = max(min(y, inner), 1)
+	y = max(min(y, inner), 1+m.headingRows())
 	if i := m.barTabAt(y); i >= 0 {
 		m.drag.over = i
 	} else if rows := m.barLayout(inner, m.railShown()); y > len(rows) && len(rows) > 0 {

@@ -121,7 +121,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	}
 	// The tree: two columns a level, then while any tab has one the fold
 	// arrow and a space, which stand in for the space before the name.
-	tree := strings.Repeat(" ", depthCols*tab.Depth)
+	tree := strings.Repeat(" ", depthCols*m.drawnDepth(i))
 	if room := m.foldRoom(); room > 0 {
 		tree += fit(m.foldArrow(i), room)
 	}
@@ -178,7 +178,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	}
 	top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark + badgeText
 	edge := edgeBg.Foreground(m.repoColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
-	indent := numW + 2 + depthCols*tab.Depth + max(m.foldRoom(), 1)
+	indent := numW + 2 + depthCols*m.drawnDepth(i) + max(m.foldRoom(), 1)
 	return edge + top, edge + fitStyled(m.tabDetail(tab, indent, fullW, bg), fullW, bg)
 }
 
@@ -186,7 +186,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 // border: past its edge, its number and a space, and its depth.
 func (m *Model) foldArrowCol(i int) int {
 	numW := len(strconv.Itoa(len(m.tabs)))
-	return edgeCols + 1 + numW + 1 + depthCols*m.tabs[i].Depth
+	return edgeCols + 1 + numW + 1 + depthCols*m.drawnDepth(i)
 }
 
 // roleLabel is the label of the role a tab's Claude started as, "" for a

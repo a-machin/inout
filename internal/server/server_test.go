@@ -1045,6 +1045,18 @@ func TestNextTabStaysInProject(t *testing.T) {
 	c.focusedOn(ids["harness"])
 }
 
+// Go-to-number 1 is the project's forum, as the bar numbers it.
+func TestGoToNumberOneIsTheForum(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Kind, r.Parent = "forum", ids["main"]; return true })
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 1})
+	c.focusedOn(ids["a2"])
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["main"])
+}
+
 // Going to a tab in another project, as goto does, puts the window in that
 // project, and next then stays there.
 func TestGotoOtherProjectSwitchesWindow(t *testing.T) {

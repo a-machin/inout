@@ -5,7 +5,9 @@ package app
 // under whoever started it, and the folds that hide the tabs under one.
 
 import (
+	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -27,23 +29,14 @@ const depthCols = 2
 const topLevelHeading = "Top level"
 
 // barTabs is the tabs of project ("" the top level) out of all, in the
-// order they came, with a forum tab pinned first at the root.
+// order they came: the server's tree order, with a project's forum pinned
+// first.
 func barTabs(all []protocol.TabInfo, project string) []protocol.TabInfo {
 	var out []protocol.TabInfo
-	forum := -1
 	for _, t := range all {
-		if t.ProjectID != project {
-			continue
+		if t.ProjectID == project {
+			out = append(out, t)
 		}
-		if t.Kind == "forum" && forum < 0 {
-			forum = len(out)
-			t.Depth = 0
-		}
-		out = append(out, t)
-	}
-	if forum > 0 {
-		f := out[forum]
-		out = slices.Insert(slices.Delete(out, forum, forum+1), 0, f)
 	}
 	return out
 }
@@ -171,8 +164,14 @@ func (m *Model) setFold(i int, fold bool) {
 }
 
 // foldedIDs is the folded tabs that are still there, by id in bar order,
-// for app.json.
+// for app.json. Until the server has listed some tabs it is every fold
+// the window has, so an early save keeps what was saved.
 func (m *Model) foldedIDs() []string {
+	if len(m.allTabs) == 0 {
+		out := slices.Collect(maps.Keys(m.folded))
+		slices.Sort(out)
+		return out
+	}
 	var out []string
 	for _, t := range m.allTabs {
 		if m.folded[t.ID] {
@@ -213,11 +212,73 @@ func (m *Model) moveAmongSiblings(at int, later bool) {
 		case d < depth:
 			return // past the parent: no sibling that way
 		case d == depth:
-			m.moveOnto(m.tabs[at].ID, m.tabs[j].ID)
+			if m.dropsOnto(at, j) {
+				m.moveOnto(m.tabs[at].ID, m.tabs[j].ID)
+			}
 			return
 		}
 	}
 }
+
+// pinned reports whether bar tab i keeps its place whatever its order: a
+// project's forum and main agent, and the harness at the top level.
+func (m *Model) pinned(i int) bool {
+	t := m.tabs[i]
+	return t.Kind == "forum" || t.Key == "main" || m.project == "" && t.Role == "harness"
+}
+
+// parentOf is the bar tab that bar tab i is under, -1 at the root.
+func (m *Model) parentOf(i int) int {
+	for j := i - 1; j >= 0; j-- {
+		if m.tabs[j].Depth < m.tabs[i].Depth {
+			return j
+		}
+	}
+	return -1
+}
+
+// dropsOnto reports whether bar tab from can take tab onto's place: they
+// are different tabs under the same parent, neither of them pinned. A move
+// only changes the order, so any other place would not be where it lands.
+func (m *Model) dropsOnto(from, onto int) bool {
+	if from < 0 || onto < 0 || from >= len(m.tabs) || onto >= len(m.tabs) || from == onto {
+		return false
+	}
+	return m.tabs[from].Depth == m.tabs[onto].Depth && m.parentOf(from) == m.parentOf(onto) &&
+		!m.pinned(from) && !m.pinned(onto)
+}
+
+// revealTab unfolds every tab bar tab with id is under, so the bar draws
+// it, and remembers the folds when that changed any.
+func (m *Model) revealTab(id string) {
+	i := m.tabIndex(id)
+	if i < 0 {
+		return
+	}
+	changed := false
+	for p := m.parentOf(i); p >= 0; p = m.parentOf(p) {
+		if m.folded[m.tabs[p].ID] {
+			delete(m.folded, m.tabs[p].ID)
+			changed = true
+		}
+	}
+	if changed {
+		m.rememberDock()
+	}
+}
+
+// drawnDepth is how far the full bar indents bar tab i: its depth, less
+// when the bar is too narrow for its name to keep minIndentNameRoom cells.
+func (m *Model) drawnDepth(i int) int {
+	textW := m.barWidth() - 2 - edgeCols
+	numW := len(strconv.Itoa(len(m.tabs)))
+	room := textW - (numW + 2) - max(m.foldRoom(), 1) - 3 - minIndentNameRoom // 3: an icon and its space
+	return max(min(m.tabs[i].Depth, room/depthCols), 0)
+}
+
+// minIndentNameRoom is the least room a name keeps before the bar indents
+// it less than its depth.
+const minIndentNameRoom = 8
 
 // moveOnto asks the server to move tab id to where tab onto is, as
 // dropping it there does.

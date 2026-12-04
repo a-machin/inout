@@ -1396,6 +1396,24 @@ func TestTreeOrderOrphanAtRoot(t *testing.T) {
 	}
 }
 
+// A project's forum comes first, before its main agent, at the root, so
+// the bar's numbers and go-to-number agree that it is 1.
+func TestTreeOrderPinsForumFirst(t *testing.T) {
+	list := []store.TabRecord{
+		{ID: "main", ProjectID: "p", Key: "main", Order: 0},
+		{ID: "a", ProjectID: "p", Parent: "main", Order: 1},
+		{ID: "forum", ProjectID: "p", Kind: "forum", Parent: "main", Order: 2},
+		{ID: "top-forum", Kind: "forum", Order: 3},
+	}
+	order := treeOrder(list, "p")
+	if got, want := recordIDs(order), []string{"forum", "main", "a"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if d := treeDepths(order); d["forum"] != 0 || d["a"] != 1 {
+		t.Fatalf("depths %v", d)
+	}
+}
+
 // A plugin resuming a session a role tab runs gets it as that role, but
 // never as the harness's role, which may read every tab.
 func TestOpenForResumesAsTheSessionsRole(t *testing.T) {

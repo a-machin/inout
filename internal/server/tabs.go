@@ -767,8 +767,9 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 }
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree
-// order: the roots (the main agent, whose Key is "main", or at the top
-// level the harness, first, then tabs with no parent in Order, then
+// order: a project's forum pinned first at the root, then the roots (the
+// main agent, whose Key is "main", or at the top level the harness, first,
+// then tabs with no parent in Order, then
 // orphans whose parent is closed or in another project), each followed by
 // its children, depth first, in Order.
 func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
@@ -782,9 +783,11 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	}
 	slices.SortFunc(in, byOrder)
 	children := map[string][]store.TabRecord{}
-	var roots, orphans []store.TabRecord
+	var roots, orphans, forum []store.TabRecord
 	for _, r := range in {
 		switch {
+		case project != "" && r.Kind == "forum" && len(forum) == 0:
+			forum = append(forum, r) // pinned first, before the main agent
 		case r.Key == "main", project == "" && r.Role == roles.Harness:
 			roots = append([]store.TabRecord{r}, roots...)
 		case r.Parent == "":
@@ -808,7 +811,7 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 			walk(c)
 		}
 	}
-	for _, r := range append(roots, orphans...) {
+	for _, r := range slices.Concat(forum, roots, orphans) {
 		walk(r)
 	}
 	// Tabs that are each other's parents are reached from no root.
@@ -825,7 +828,7 @@ func treeDepths(order []store.TabRecord) map[string]int {
 	depth := map[string]int{}
 	for _, r := range order {
 		d := 0
-		if pd, ok := depth[r.Parent]; ok && r.Key != "main" {
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" {
 			d = pd + 1
 		}
 		depth[r.ID] = d

@@ -213,7 +213,9 @@ func TestTabBarTopLevel(t *testing.T) {
 
 func TestTabBarFolded(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "app.json")
-	h := treeWindow(t, Options{AppState: state}, "sd-616", "1c1", treeTabs)
+	s := testSettings(t)
+	s.Vim = true // for za
+	h := treeWindow(t, Options{AppState: state, Settings: s}, "sd-616", "1c1", treeTabs)
 	h.press("ctrl+shift+b", "home", "j") // 1B1
 	h.press("-")
 	golden(t, h, "tree-folded")
@@ -300,32 +302,39 @@ func TestRailShowsTree(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
 	h.press("ctrl+b", "R")
 	golden(t, h, "tree-rail")
-	rows := barText(h)
-	if rows[0] != " ◆" || len(rows) < 5 || rows[4] != "" && !strings.HasPrefix(rows[4], " ") {
-		t.Fatalf("rail:\n%s", strings.Join(rows, "\n"))
+	want := []string{" ◆", " ✓", "▎◌", " ›", " ●", ""}
+	if rows := barText(h); !slices.Equal(rows[:6], want) {
+		t.Fatalf("rail rows %q, want %q", rows[:6], want)
 	}
+	// Folded and highlighted, 1B1 keeps the highlight's mark; the shell
+	// under it goes.
 	h.press("ctrl+shift+b", "home", "j", "-", "esc")
-	rows = barText(h)
-	if rows[2] != "▎◌" && rows[2] != "▸◌" {
-		t.Fatalf("folded 1B1 in the rail:\n%s", strings.Join(rows, "\n"))
+	if rows := barText(h); !slices.Equal(rows[:5], []string{" ◆", " ✓", "▎◌", " ●", ""}) {
+		t.Fatalf("rail rows %q with 1B1 folded", rows[:5])
 	}
-	if rows[4] != "" {
-		t.Fatalf("the shell under folded 1B1 still shows in the rail:\n%s", strings.Join(rows, "\n"))
+	// Folded and not highlighted, it has ▸.
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "main", Focused: "main"})
+	if rows := barText(h); !slices.Equal(rows[:4], []string{" ◆", "▎✓", "▸◌", " ●"}) {
+		t.Fatalf("rail rows %q on main with 1B1 folded", rows[:4])
 	}
 }
 
-// The forum, once a project has one, is pinned first under the heading.
+// The forum, once a project has one, comes first under the heading, as
+// the server's tree order puts it, and keeps its place.
 func TestTabBarForumPinnedFirst(t *testing.T) {
-	tabs := slices.Clone(treeTabs)
-	tabs = slices.Insert(tabs, 6, protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "sd-616", Parent: "main", Depth: 1, Order: 8})
+	forum := protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "sd-616", Parent: "main", Order: 8}
+	tabs := slices.Concat(treeTabs[:2], []protocol.TabInfo{forum}, treeTabs[2:])
 	h := treeWindow(t, Options{}, "sd-616", "main", tabs)
 	bar := barText(h)
-	if !strings.HasPrefix(bar[1], "▎ 1  ") || !strings.Contains(bar[1], "Forum") || strings.Contains(bar[1], "  ▾") {
+	if !strings.HasPrefix(bar[1], "▎ 1  ") || !strings.Contains(bar[1], "Forum") || strings.Contains(bar[1], "▾") {
 		t.Fatalf("the forum isn't first at the root:\n%s", strings.Join(bar, "\n"))
 	}
 	if !strings.Contains(bar[3], "main SD-616") {
 		t.Fatalf("main isn't after the forum:\n%s", strings.Join(bar, "\n"))
 	}
+	// Neither moves, nor takes another's place.
+	h.press("ctrl+shift+b", "home", "J", "j", "K", "J")
+	h.srv.none(t, protocol.TypeMove)
 }
 
 // K and J move a tab past its neighbour under the same parent, which the
@@ -373,5 +382,95 @@ func TestTabPopupDescribesTheRole(t *testing.T) {
 	}
 	if lines := h.m.tabPopupLines(h.m.tabs[3], 3); !slices.Contains(lines, "Started as Builder") {
 		t.Errorf("a role without its line: %q", lines)
+	}
+}
+
+// Dragging a tab onto one that isn't under the same parent, or onto a
+// pinned tab, shows no landing place and moves nothing: a move only
+// changes the order, so the tab wouldn't land there.
+func TestTabBarDropsOnlyAmongSiblings(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
+	for _, tc := range []struct {
+		onto int // the bar tab dropped on
+		want string
+	}{{2, ""}, {0, ""}, {1, "1b1"}} {
+		h.update(click(8, barRowY(3)+1)) // 1C1, under the heading
+		h.update(drag(8, barRowY(tc.onto)+1))
+		if _, _, dropping := h.m.dropAt(); dropping != (tc.want != "") {
+			t.Errorf("onto %d: drop line shown %v", tc.onto, dropping)
+		}
+		h.update(release(8, barRowY(tc.onto)+1))
+		if tc.want == "" {
+			h.srv.none(t, protocol.TypeMove)
+			continue
+		}
+		if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "1c1" || mv.To != 3 {
+			t.Errorf("onto %d sent %+v, want 1c1 to 3", tc.onto, mv)
+		}
+	}
+	// At the top level nothing takes the harness's place.
+	top := treeWindow(t, Options{}, "", "loose", treeTabs)
+	top.press("ctrl+shift+b", "K")
+	top.srv.none(t, protocol.TypeMove)
+}
+
+// Next, previous and go-to-number landing on a tab under a fold unfold
+// what it is under, so the bar highlights the tab itself.
+func TestTabBarMovingIntoAFoldUnfoldsIt(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+shift+b", "-", "esc")
+	if !h.m.folded["1b1"] {
+		t.Fatal("1B1 didn't fold")
+	}
+	h.press("ctrl+shift+n") // to the shell under 1B1
+	if h.m.focused != "sh" || h.m.folded["1b1"] || h.m.barSelection() != 2 {
+		t.Fatalf("on %q, folded %v, highlight %d; want sh, unfolded, 2", h.m.focused, h.m.folded, h.m.barSelection())
+	}
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "main", Focused: "main"})
+	h.press("ctrl+shift+b", "home", "j", "-", "esc", "ctrl+b", "3")
+	if h.m.focused != "sh" || h.m.folded["1b1"] {
+		t.Fatalf("go-to-number 3: on %q, folded %v", h.m.focused, h.m.folded)
+	}
+	// The server moving the window there for another reason leaves the fold.
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "main", Focused: "main"})
+	h.press("ctrl+shift+b", "home", "j", "-", "esc")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "sh", Focused: "sh"})
+	if !h.m.folded["1b1"] {
+		t.Fatal("a goto unfolded 1B1")
+	}
+}
+
+// A save before the server has listed any tab keeps the folds saved.
+func TestFoldsKeptBeforeTabsArrive(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "app.json")
+	if err := saveAppState(state, appState{Folded: []string{"1b1", "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := testSettings(t)
+	m := New(newFake(), Options{Settings: s, AppState: state})
+	m.rememberDock()
+	if got := loadAppState(state).Folded; !slices.Equal(got, []string{"1b1", "x"}) {
+		t.Fatalf("folds %v after an early save", got)
+	}
+}
+
+// However deep a tab is, a narrow bar keeps room for its name.
+func TestTabBarIndentLeavesRoomForTheName(t *testing.T) {
+	var tabs []protocol.TabInfo
+	for d := range 12 {
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("t%d", d), Name: fmt.Sprintf("name%d", d), Kind: "shell",
+			ProjectID: "sd-616", Depth: d, Order: d})
+	}
+	s := testSettings(t)
+	s.TabBarWidth = 28
+	h := treeWindow(t, Options{Settings: s}, "sd-616", "t0", tabs)
+	for d, row := range barText(h)[1:] {
+		if d%2 == 1 || d/2 >= 12 {
+			continue
+		}
+		name := fmt.Sprintf("name%d", d/2)
+		if !strings.Contains(row, name[:min(len(name), 6)]) {
+			t.Errorf("depth %d: %q has no room for its name", d/2, row)
+		}
 	}
 }

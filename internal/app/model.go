@@ -115,8 +115,11 @@ type Model struct {
 	// foldKey is a z waiting for the a of za (vim).
 	folded  map[string]bool
 	foldKey bool
-	focused string // the tab: the float, when it shows, sits over it
-	screens map[string]*screen
+	// revealLanding is a next, previous or go-to-number waiting for the
+	// server to move the window: the tab it lands on is unfolded into view.
+	revealLanding bool
+	focused       string // the tab: the float, when it shows, sits over it
+	screens       map[string]*screen
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatShown bool               // the focused tab's float shows over it

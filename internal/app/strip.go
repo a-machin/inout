@@ -80,7 +80,9 @@ func (m *Model) strip() string {
 			if m.set.Vim {
 				fold = "za -/+"
 			}
-			keys = slices.Insert(keys, 5, [2]string{fold, "fold"})
+			// In place of c, the whole command, which the popup's keys list
+			// on a tab running one, so q/esc still fits at 120 columns.
+			keys = slices.Insert(slices.Delete(keys, 6, 7), 5, [2]string{fold, "fold"})
 		}
 		return mode.Render("Tab bar") + "  " + hints(keys)
 	}

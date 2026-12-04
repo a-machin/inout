@@ -83,6 +83,12 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window says which float it shows, and a floating space that
 			// shows hides, as when A changes tab.
 			m.setFocus(msg.Focused)
+			if m.revealLanding {
+				m.revealTab(msg.Focused)
+			}
+		}
+		if msg.Focused != "" {
+			m.revealLanding = false
 		}
 		if msg.Tab == m.termID() {
 			m.screenChanged()
