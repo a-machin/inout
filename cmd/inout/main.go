@@ -58,6 +58,8 @@ func main() {
 		os.Exit(cli.NotesPath(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "mcp":
 		err = serveMCP()
+	case "plugin":
+		os.Exit(cli.Plugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	case "install-claude":
 		os.Exit(cli.InstallClaude(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:

@@ -525,6 +525,25 @@ func TestPluginsChangedCall(t *testing.T) {
 	}
 }
 
+func TestPluginsChangedRestartsNamed(t *testing.T) {
+	setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{})
+	srv, _ := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	if n := len(heard(msgs, "shutdown")); n != 0 {
+		t.Fatalf("an unchanged plugin was shut down %d times by a plain plugins-changed", n)
+	}
+	args, _ := json.Marshal(map[string]any{"restart": []string{"fake"}})
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed", Args: args}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	eventually(t, 5*time.Second, "the named plugin to be restarted", func() bool { return len(heard(msgs, "shutdown")) == 1 })
+}
+
 func TestPluginsStopWithServer(t *testing.T) {
 	dir := setup(t)
 	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{})
