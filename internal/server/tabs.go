@@ -99,7 +99,8 @@ type entry struct {
 
 // Tabs is every tab the server has.
 type Tabs struct {
-	settings settings.Settings
+	// set is the settings, swapped whole when A changes them; read with cfg.
+	set atomic.Pointer[settings.Settings]
 
 	mu        sync.Mutex
 	tabs      map[string]*entry
@@ -144,12 +145,31 @@ type Tabs struct {
 	// ever called with mu released.
 	onHook   func(tab string, e claude.Event, rec store.TabRecord, stateChanged bool)
 	finished chan struct{} // closed once DetachAll or CloseAll begins
+
+	// closedTabs are the tabs that closed recently, for reopening.
+	// closedChanged says they changed since onClosed was last told; both
+	// under mu.
+	closedTabs    *keptList[closedTab]
+	closedChanged bool
+	onClosed      func()
+	// lostKept is how many tabs Start has put in the tab history because
+	// their programs were lost and reopenTabs is off; under mu.
+	lostKept int
+
+	// claudeHome is the folder whose .claude/projects holds Claude Code's
+	// transcripts; "" means $HOME. Tests set it before Start.
+	claudeHome string
+
+	// restoreSay is told what a restore did, for a toast. What a restore
+	// says before it is set waits in unsaid, in order. Both under sayMu.
+	sayMu      sync.Mutex
+	restoreSay func(text string)
+	unsaid     []string
 }
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
 func NewTabs(s settings.Settings) *Tabs {
 	ts := &Tabs{
-		settings:   s,
 		tabs:       map[string]*entry{},
 		pending:    map[string]store.TabRecord{},
 		heldAside:  map[string]store.TabRecord{},
@@ -158,8 +178,10 @@ func NewTabs(s settings.Settings) *Tabs {
 		rootOf:     repos.Root,
 		roots:      map[string]string{},
 		finished:   make(chan struct{}),
+		closedTabs: loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
+	ts.setSettings(s)
 	return ts
 }
 
@@ -493,8 +515,8 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
 		rec.ProjectID = a.tab.Record.ProjectID
 	}
-	if rec.InBar() && rec.Emoji == "" && ts.settings.TabIcons != "off" {
-		if ts.settings.TabIcons == "symbols" {
+	if icons := ts.cfg().TabIcons; rec.InBar() && rec.Emoji == "" && icons != "off" {
+		if icons == "symbols" {
 			rec.Emoji = emoji.PickForSymbol(ts.emojiUsedLocked(), ts.rand())
 		} else {
 			rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
@@ -526,7 +548,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	delete(ts.pending, rec.ID)
-	e := ts.insertLocked(rec, tm, false)
+	e := ts.insertLocked(rec, tm, true) // its program was just started
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
@@ -1165,6 +1187,9 @@ func (ts *Tabs) exited(id string) { ts.drop(id, false) }
 func (ts *Tabs) drop(id string, keepLog bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	if e != nil {
+		ts.keepClosedLocked(e, ts.barLocked())
+	}
 	delete(ts.tabs, id)
 	if e != nil {
 		// A reload waits on any restart, which now won't happen.
@@ -1186,6 +1211,7 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	}
 	ts.events.push(Event{EventRemoved, id})
 	ts.markDirty()
+	ts.closedNews()
 }
 
 // holdAside unlists a tab whose holder runs but can't be spoken to. Its
@@ -1224,7 +1250,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		reconnecting(id)
 	}
 	rec.Modes = old.Modes()
-	tm, rec, launched, err := ts.bringBack(rec)
+	tm, rec, launched, _, err := ts.bringBack(rec, true, nil)
 	switch {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)
@@ -1321,7 +1347,7 @@ func (ts *Tabs) save() {
 	}
 }
 
-func (ts *Tabs) shellArgv() []string { return []string{ts.settings.Shell, "-l"} }
+func (ts *Tabs) shellArgv() []string { return []string{ts.cfg().Shell, "-l"} }
 
 // newID is a new tab id: short, so holder socket paths stay well under
 // macOS's 104-byte limit.
@@ -1441,3 +1467,12 @@ func (q *eventQueue) stop() {
 		close(q.done)
 	}
 }
+
+// cfg is the settings the tabs use now. Read it once into a variable where
+// one piece of work needs several fields, so they all come from the same
+// settings.
+func (ts *Tabs) cfg() settings.Settings { return *ts.set.Load() }
+
+// setSettings swaps the settings the tabs use. Tabs already open keep what
+// they started with.
+func (ts *Tabs) setSettings(s settings.Settings) { ts.set.Store(&s) }

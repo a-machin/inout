@@ -23,6 +23,9 @@ func (m *Model) popup() string {
 		}
 		lines := []string{title.Render(strings.ToUpper(g.Title))}
 		for _, it := range g.Items {
+			if it.Key == "" {
+				continue // a direct key only
+			}
 			pad := strings.Repeat(" ", keyW-lipgloss.Width(it.Key)+2)
 			lines = append(lines, keyStyle.Render(it.Key)+base.Render(pad)+label.Render(it.Label))
 		}

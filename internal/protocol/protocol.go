@@ -78,6 +78,18 @@ const (
 	// seconds, and only to a server whose welcome has TakesActive: an older
 	// server answers a type it doesn't know with an error the window shows.
 	TypeActive = "active"
+	// TypeReopen reopens a recently closed tab: the one whose old id is
+	// Tab, or with no Tab, the one at Index (0 the newest). The server
+	// moves the window to it, or says in a toast that there is none.
+	TypeReopen = "reopen"
+	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
+	// reply). The reply has the same type, with Closed newest first, and
+	// the server sends one with no ID to every window whenever they change.
+	TypeClosedTabs = "closed-tabs"
+	// TypeSettingsChanged says settings.json changed. From a window, the
+	// server reads it again; the server then sends it on to every other
+	// window, so each reads it again too.
+	TypeSettingsChanged = "settings-changed"
 )
 
 // Message types, server to client.
@@ -219,6 +231,11 @@ type Message struct {
 
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
+
+	// reopen: which closed tab, when Tab doesn't say. closed-tabs: the
+	// recently closed tabs, newest first.
+	Index  int         `json:"index,omitempty"`
+	Closed []ClosedTab `json:"closed,omitempty"`
 
 	// screen
 	Rows       int            `json:"rows,omitempty"`
@@ -370,6 +387,18 @@ type Notification struct {
 	Kind   string `json:"kind"`
 	Text   string `json:"text,omitempty"`
 	Plugin string `json:"plugin,omitempty"`
+}
+
+// ClosedTab is a tab that closed recently, as it was when it closed: ID is
+// the id it had (a reopen names it by this), and At when it closed, in
+// unix milliseconds.
+type ClosedTab struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Emoji string `json:"emoji,omitempty"`
+	Kind  string `json:"kind"`
+	Cwd   string `json:"cwd"`
+	At    int64  `json:"at"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the

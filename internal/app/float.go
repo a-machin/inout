@@ -187,6 +187,16 @@ func (m *Model) floatFits() bool {
 	return tabH >= floatMinRows
 }
 
+// hideFloatIfTooSmall hides the floating space, saying why in the strip,
+// when the tab area has shrunk below what the box needs: a smaller window,
+// or the top bar taking a row.
+func (m *Model) hideFloatIfTooSmall() {
+	if m.floatShown && !m.floatFits() {
+		m.hideFloat()
+		m.notice = floatTooSmall
+	}
+}
+
 // isTab reports whether id is a tab (not a float) the window knows.
 func (m *Model) isTab(id string) bool {
 	return slices.ContainsFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })

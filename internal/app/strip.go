@@ -66,43 +66,49 @@ func (m *Model) strip() string {
 	case modeCommand:
 		return mode.Render("Command") + "  " + hints([][2]string{{"y", "copy"}, {"c/esc", "close"}})
 	case modeTabBar:
-		move := "↑/↓"
+		move, moveTab := "↑/↓", "K/J"
 		if m.set.Vim {
-			move = "j/k"
+			move, moveTab = "j/k/h/l", "K/J/H/L"
 		}
 		return mode.Render("Tab bar") + "  " + hints([][2]string{
 			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
-			{"K/J", "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"esc", "back"},
+			{moveTab, "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"q/esc", "back"},
 		})
 	}
 	if m.mode == modeTab && m.scrolledBack() {
 		return text.Render(m.scrollHint())
 	}
-	prefix := keyStyle.Render(m.keymap.Prefix())
-	if m.mode == modePrefix {
-		// The prefix lit in the popup's border colour, so the popup above
-		// reads as coming from it.
-		prefix = lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" " + m.keymap.Prefix() + " ")
-	}
-	s := prefix + " " + muted.Render("commands")
-	chip := lipgloss.NewStyle().Background(t.Raised).Foreground(t.Accent).Bold(true)
-	sep := muted.Render(" │ ")
-	// The untitled group (help) goes first, next to the prefix, so a narrow
-	// window cuts off a group's last key rather than how to get help.
-	groups := m.keymap.HintGroups()
-	if n := len(groups); n > 0 && groups[n-1].Title == "" {
-		groups = append(groups[n-1:], groups[:n-1]...)
-	}
-	for _, g := range groups {
-		var pairs [][2]string
-		for _, h := range g.Hints {
-			pairs = append(pairs, [2]string{shortKey(h.Key), h.Label})
+	// With keyHints off the tab's own hints go; the prefix's line stays, as
+	// A has asked for it by pressing the prefix.
+	showHints := m.set.KeyHints || m.mode == modePrefix
+	s := ""
+	if showHints {
+		prefix := keyStyle.Render(m.keymap.Prefix())
+		if m.mode == modePrefix {
+			// The prefix lit in the popup's border colour, so the popup above
+			// reads as coming from it.
+			prefix = lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" " + m.keymap.Prefix() + " ")
 		}
-		s += sep
-		if g.Title != "" {
-			s += chip.Render(" "+g.Title+" ") + " "
+		s = prefix + " " + muted.Render("commands")
+		chip := lipgloss.NewStyle().Background(t.Raised).Foreground(t.Accent).Bold(true)
+		sep := muted.Render(" │ ")
+		// The untitled group (help) goes first, next to the prefix, so a narrow
+		// window cuts off a group's last key rather than how to get help.
+		groups := m.keymap.HintGroups()
+		if n := len(groups); n > 0 && groups[n-1].Title == "" {
+			groups = append(groups[n-1:], groups[:n-1]...)
 		}
-		s += hints(pairs)
+		for _, g := range groups {
+			var pairs [][2]string
+			for _, h := range g.Hints {
+				pairs = append(pairs, [2]string{shortKey(h.Key), h.Label})
+			}
+			s += sep
+			if g.Title != "" {
+				s += chip.Render(" "+g.Title+" ") + " "
+			}
+			s += hints(pairs)
+		}
 	}
 	if extra := m.stripText(); extra != "" {
 		s = extra + "  " + s
@@ -112,12 +118,12 @@ func (m *Model) strip() string {
 	}
 	if n := m.waiting(); n > 0 {
 		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
-		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" {
+		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && showHints {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("next")
 		}
 		s = count + "  " + s
 	}
-	return s
+	return strings.TrimRight(s, " ")
 }
 
 // stripText is the focused tab's plugin strip text, each cut to

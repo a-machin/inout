@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, Plugins: map[string]json.RawMessage{},
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, KeyHints: true, TabBarWidth: 28, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		Harness: Harness{FreshAfterMinutes: 30},
 	}
 	if !reflect.DeepEqual(s, want) {
@@ -194,8 +194,70 @@ func TestHarnessFreshAfterMinutes(t *testing.T) {
 	if err != nil || s.Harness.FreshAfterMinutes != 30 {
 		t.Fatalf("a negative value gave %d, %v; want the default 30", s.Harness.FreshAfterMinutes, err)
 	}
+	s, err = Load(write(t, `{"harness": {"freshAfterMinutes": 5000}}`))
+	if err != nil || s.Harness.FreshAfterMinutes != MaxHarnessFreshAfter {
+		t.Fatalf("past the most gave %d, %v; want %d", s.Harness.FreshAfterMinutes, err, MaxHarnessFreshAfter)
+	}
 	s, err = Load(write(t, `{"harness": {}}`))
 	if err != nil || s.Harness.FreshAfterMinutes != 30 {
 		t.Fatalf("left out gave %d, %v; want the default 30", s.Harness.FreshAfterMinutes, err)
+	}
+}
+
+func TestTabBarWidthDefaultAndClamp(t *testing.T) {
+	s, err := Load(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.TabBarWidth != 28 || !s.ReopenTabs {
+		t.Fatalf("defaults %d %v", s.TabBarWidth, s.ReopenTabs)
+	}
+	for body, want := range map[string]int{`{"tabBarWidth": 5}`: 16, `{"tabBarWidth": 99}`: 60, `{"tabBarWidth": 40}`: 40} {
+		s, err := Load(write(t, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.TabBarWidth != want {
+			t.Fatalf("%s gave %d, want %d", body, s.TabBarWidth, want)
+		}
+	}
+	s, err = Load(write(t, `{"reopenTabs": false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ReopenTabs {
+		t.Fatal("reopenTabs should be false")
+	}
+}
+
+func TestKeyHintsDefaultsOnAndCanBeTurnedOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := Load(path)
+	if err != nil || !s.KeyHints {
+		t.Fatalf("default = %v, %v", s.KeyHints, err)
+	}
+	os.WriteFile(path, []byte(`{"keyHints":false}`), 0o644)
+	if s, err = Load(path); err != nil || s.KeyHints {
+		t.Fatalf("keyHints false gave %v, %v", s.KeyHints, err)
+	}
+}
+
+// Scrollback and the key popup's delay are brought into the settings page's
+// bounds on load, so stepping one from the page starts where the file is.
+func TestScrollbackAndDelayClamp(t *testing.T) {
+	for body, want := range map[string][2]int{
+		`{"scrollback": 10, "keyPopup": {"delayMs": 9000}}`:       {1000, 2000},
+		`{"scrollback": 500000, "keyPopup": {"delayMs": 2000}}`:   {100000, 2000},
+		`{"scrollback": 20000, "keyPopup": {"delayMs": 0}}`:       {20000, 0},
+		`{"scrollback": 1000, "keyPopup": {"delayMs": 2001}}`:     {1000, 2000},
+		`{"scrollback": 100001, "keyPopup": {"delayMs": 150000}}`: {100000, 2000},
+	} {
+		s, err := Load(write(t, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]int{s.Scrollback, s.KeyPopup.DelayMs}; got != want {
+			t.Fatalf("%s gave %v, want %v", body, got, want)
+		}
 	}
 }

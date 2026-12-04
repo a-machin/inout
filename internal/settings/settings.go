@@ -50,9 +50,40 @@ type Settings struct {
 	TopBar bool `json:"topBar"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
+	// KeyHints is whether the strip along the bottom shows the keys you can
+	// press in the tab. Off, it keeps the waiting count, notices, plugins'
+	// text and the line of a mode you have entered.
+	KeyHints bool `json:"keyHints"`
+	// TabBarWidth is how many columns the full tab bar takes, from
+	// MinTabBarWidth to MaxTabBarWidth.
+	TabBarWidth int `json:"tabBarWidth"`
+	// ReopenTabs is whether a tab whose program was lost while no server ran
+	// (after a Mac restart, say) is started again when the server starts.
+	// Off, it waits in the tab history instead. A tab whose program still
+	// runs always comes back.
+	ReopenTabs bool `json:"reopenTabs"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`
 }
+
+// The narrowest, widest and usual width of the full tab bar, in columns.
+const (
+	MinTabBarWidth     = 16
+	MaxTabBarWidth     = 60
+	DefaultTabBarWidth = 28
+)
+
+// The fewest and most lines of scrollback, and the longest key popup delay
+// in milliseconds. A negative delay gets the default.
+const (
+	MinScrollback    = 1000
+	MaxScrollback    = 100000
+	MaxKeyPopupDelay = 2000
+)
+
+// The longest the harness can sit idle before it is started fresh, in
+// minutes (a day). 0 starts it fresh each time it is opened while idle.
+const MaxHarnessFreshAfter = 1440
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
@@ -82,6 +113,9 @@ func defaults() Settings {
 		Motion:      "auto",
 		TopBar:      true,
 		Harness:     Harness{FreshAfterMinutes: 30},
+		KeyHints:    true,
+		TabBarWidth: DefaultTabBarWidth,
+		ReopenTabs:  true,
 
 		ContextWindows: map[string]int{},
 		Plugins:        map[string]json.RawMessage{},
@@ -121,6 +155,10 @@ func Load(path string) (Settings, error) {
 	if s.Harness.FreshAfterMinutes < 0 {
 		s.Harness.FreshAfterMinutes = def.Harness.FreshAfterMinutes
 	}
+	// The settings page's bounds, so a step from there doesn't jump.
+	s.KeyPopup.DelayMs = min(s.KeyPopup.DelayMs, MaxKeyPopupDelay)
+	s.Scrollback = min(max(s.Scrollback, MinScrollback), MaxScrollback)
+	s.Harness.FreshAfterMinutes = min(s.Harness.FreshAfterMinutes, MaxHarnessFreshAfter)
 	if !lineNumbers[s.LineNumbers] {
 		s.LineNumbers = def.LineNumbers
 	}
@@ -130,5 +168,6 @@ func Load(path string) (Settings, error) {
 	if !motions[s.Motion] {
 		s.Motion = def.Motion
 	}
+	s.TabBarWidth = min(max(s.TabBarWidth, MinTabBarWidth), MaxTabBarWidth)
 	return s, nil
 }

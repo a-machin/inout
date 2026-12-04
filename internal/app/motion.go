@@ -172,7 +172,7 @@ func (m *Model) motionFrameCame() {
 // slideBar starts the bar sliding from the width it had, from, to the one
 // it has now. With motion off, or nothing to slide, the tab is resized at once.
 func (m *Model) slideBar(from int) {
-	to := layout.BarCols(m.w, m.railChosen, m.zoomed)
+	to := layout.BarCols(m.w, m.fullBarWidth(), m.railChosen, m.zoomed)
 	if m.motionOn() && from > 0 && to > 0 && from != to {
 		m.slide = &barSlide{from: from, to: to, start: m.now()}
 		return
@@ -200,8 +200,9 @@ func (m *Model) slidingBar(barW, bodyH int) string {
 	if barW <= layout.RailCols {
 		return m.tabBar(layout.RailCols, bodyH)
 	}
-	full := m.tabBar(layout.FullBarCols, bodyH)
-	return shrinkBox(full, layout.FullBarCols, barW, lipgloss.Height(full))
+	fullW := m.fullBarWidth()
+	full := m.tabBar(fullW, bodyH)
+	return shrinkBox(full, fullW, barW, lipgloss.Height(full))
 }
 
 // slideGround is the room the bar slides from, in the bar's background, so

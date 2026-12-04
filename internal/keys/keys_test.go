@@ -154,13 +154,13 @@ func TestPopupGroups(t *testing.T) {
 		}
 		return out
 	}
-	if got, want := keysOf(groups[0]), []string{"t", "n", "p", "1-9", "<", ">", "x", "r", "L"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[0]), []string{"t", "", "n", "p", "1-9", "<", ">", "x", "r", "L", "H"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Tabs %v, want %v", got, want)
 	}
 	if got, want := keysOf(groups[1]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[2]), []string{"[", "P", "b", ": /", `\`, "R", "z", "d", "Q", "?", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[2]), []string{"[", "P", "b", ": /", `\`, "R", "z", "d", "Q", "?", ",", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("View %v, want %v", got, want)
 	}
 	if groups[1].Items[0].Label != "New Claude tab" {
@@ -632,5 +632,61 @@ func TestSettingsKeyFollowsInstallOrder(t *testing.T) {
 	km = Resolve(s).WithPlugins(bKey, b, a) // b is earlier
 	if got, _ := km.Direct("ctrl+shift+y"); got != "b.y" {
 		t.Errorf("b's manifest key lost to the later plugin's settings key: %q", got)
+	}
+}
+
+// Ctrl+shift+t reopens the newest closed tab; the tab history has no direct
+// key, only the prefix then H, and both are in the palette's list.
+func TestReopenAndTabHistoryKeys(t *testing.T) {
+	km := Resolve(defaults(t))
+	if a, ok := km.Direct("ctrl+shift+t"); !ok || a != ReopenTab {
+		t.Errorf("ctrl+shift+t = %q", a)
+	}
+	if a, ok := km.AfterPrefix("H"); !ok || a != TabHistory {
+		t.Errorf("prefix H = %q", a)
+	}
+	if k := km.DirectKey(TabHistory); k != "" {
+		t.Errorf("tab history has the direct key %q", k)
+	}
+	if ReopenTab.Label() != "Reopen closed tab" || TabHistory.Label() != "Tab history" {
+		t.Errorf("labels %q, %q", ReopenTab.Label(), TabHistory.Label())
+	}
+	all := All()
+	if !slices.Contains(all, ReopenTab) || !slices.Contains(all, TabHistory) {
+		t.Errorf("All() %v", all)
+	}
+}
+
+func TestDefaultKeyAliases(t *testing.T) {
+	km := Resolve(defaults(t))
+	for k, want := range map[string]Action{
+		`ctrl+shift+\`: NextTab,
+		"ctrl+alt+up":  MoveTabEarlier, "ctrl+alt+left": MoveTabEarlier,
+		"ctrl+alt+down": MoveTabLater, "ctrl+alt+right": MoveTabLater,
+		"ctrl+shift+,": Settings, "ctrl+<": Settings,
+	} {
+		if !ValidName(k) {
+			t.Errorf("%q is not a valid key name", k)
+		}
+		if got, ok := km.Direct(k); !ok || got != want {
+			t.Errorf("Direct(%q) = %q, %v; want %q", k, got, ok, want)
+		}
+	}
+}
+
+func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
+	s := defaults(t)
+	s.Keys = map[string]string{"next-tab": "", "move-tab-later": "alt+j"}
+	km := Resolve(s)
+	for _, k := range []string{"ctrl+shift+n", `ctrl+shift+\`, "ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"} {
+		if a, ok := km.Direct(k); ok {
+			t.Errorf("%q still runs %q", k, a)
+		}
+	}
+	if a, ok := km.Direct("alt+j"); !ok || a != MoveTabLater {
+		t.Errorf("alt+j = %q, %v", a, ok)
+	}
+	if a, ok := km.Direct("ctrl+alt+up"); !ok || a != MoveTabEarlier {
+		t.Error("an unrelated action lost its alias")
 	}
 }

@@ -48,6 +48,14 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("INOUT_BIN", bin)
+	// A test that forgets setup still never reads or writes A's live state
+	// or config (tabs.json, closed.json, notifications.json, the socket):
+	// by default they are in this run's own folder.
+	for _, v := range []string{"INOUT_STATE_DIR", "INOUT_CONFIG_DIR"} {
+		os.Setenv(v, filepath.Join(dir, "default-"+strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(v, "INOUT_"), "_DIR"))))
+	}
+	os.Setenv("INOUT_SOCKET", "")
+	os.Setenv("INOUT_TAB_ID", "")
 	if fakePluginBin, err = testprocs.BuildFakePlugin(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.RemoveAll(dir)
@@ -97,10 +105,13 @@ func cleanupHolders(t *testing.T) {
 	t.Cleanup(func() { killHolders(dir) })
 }
 
-// newTabs makes a Tabs whose programs are hung up when the test ends.
+// newTabs makes a Tabs whose programs are hung up when the test ends. Its
+// Claude home is a folder of its own, with no transcripts until transcripts
+// puts some there.
 func newTabs(t *testing.T) *Tabs {
 	t.Helper()
-	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000})
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true})
+	ts.claudeHome = t.TempDir()
 	t.Cleanup(ts.CloseAll)
 	return ts
 }
@@ -353,6 +364,37 @@ func TestKilledHolderIsRestored(t *testing.T) {
 	})
 }
 
+// reopenTabs off is about what Start does with tabs lost before it: a tab
+// whose holder is killed while the server runs still gets a new program
+// and stays in the bar, not in the tab history.
+func TestKilledHolderIsRestoredWithReopenTabsOff(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	oldTerm := tab.Term
+	oldPID, _, _ := oldTerm.Info()
+	if err := syscall.Kill(holderPID(t, id), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the tab to come back", func() bool {
+		got := ts.Get(id)
+		return got != nil && got.Term != oldTerm
+	})
+	got := ts.Get(id)
+	eventually(t, 5*time.Second, "a new program", func() bool {
+		pid, name, _ := got.Term.Info()
+		return pid != 0 && pid != oldPID && name == "sh"
+	})
+	if h := closedIDs(ts); len(h) != 0 {
+		t.Fatalf("tab history %v, want none", h)
+	}
+}
+
 func TestDetachedWhileHolderAnswersReattaches(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
@@ -428,7 +470,7 @@ func TestFailedRestoreKeepsItsLog(t *testing.T) {
 	log.SetOutput(logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	// The tab comes back as a shell after its holder dies, and this shell can't be run.
-	ts := NewTabs(settings.Settings{Shell: filepath.Join(dir, "no-such-shell"), Scrollback: 1000})
+	ts := NewTabs(settings.Settings{Shell: filepath.Join(dir, "no-such-shell"), Scrollback: 1000, ReopenTabs: true})
 	t.Cleanup(ts.CloseAll)
 	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
 	if err != nil {
@@ -1158,6 +1200,7 @@ func TestEmojiSameSavedOnesComeBackDifferent(t *testing.T) {
 // Tests pick emoji from a fixed seed, so a broken uniqueness check fails
 // every run, not only some.
 func TestEmojiPicksAreSeededInTests(t *testing.T) {
+	setup(t)
 	first := func() int64 {
 		ts := NewTabs(settings.Settings{Shell: "/bin/sh"})
 		ts.mu.Lock()

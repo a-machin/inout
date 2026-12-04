@@ -175,6 +175,12 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 	case protocol.TypeNotifications:
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
+	case protocol.TypeClosedTabs:
+		c.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: m.ID, Closed: c.srv.tabs.closedInfo()})
+	case protocol.TypeReopen:
+		c.srv.used(c) // A asked here
+		// Starting the tab's program takes a moment: never on the reader.
+		go c.reopen(m)
 	case protocol.TypeNew:
 		if m.FloatOf != "" && m.Pin != "" {
 			if _, err := c.srv.tabs.OpenPin(m.FloatOf, m.Pin); err != nil {
@@ -218,6 +224,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.command(m)
 	case protocol.TypePanel:
 		c.panel(m)
+	case protocol.TypeSettingsChanged:
+		c.srv.settingsChanged(c)
 	case protocol.TypeReload:
 		// A swap or restart takes a while: never on the reader.
 		go c.reload(m.Tab)

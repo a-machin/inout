@@ -70,6 +70,8 @@ const (
 	modeNotifications             // the notification list shows
 	modeCommand                   // the box with a tab's whole command shows
 	modePins                      // the focused tab's pins list shows
+	modeTabHistory                // the list of recently closed tabs shows
+	modeSettings                  // the settings page shows
 )
 
 type linkState int
@@ -89,7 +91,7 @@ type Model struct {
 	link         linkState
 
 	set settings.Settings
-	// settingsFile is where the keys setting is read again from (Options.SettingsFile).
+	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
 	keymap       keys.Keymap
 	// plugins is what the last plugins message said; pluginKeys its keys in
@@ -174,10 +176,13 @@ type Model struct {
 	winH       int                   // the window's rows; h is what is left under the top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
-	notes     *notifyList             // the notification list, while it shows
-	pins      *pinList                // the pins list, while it shows
-	notesAll  []protocol.Notification // every entry this window knows, newest first
-	notesSeen int64                   // when the list was last closed here (unix ms)
+	notes        *notifyList             // the notification list, while it shows
+	pins         *pinList                // the pins list, while it shows
+	tabHist      *dropList               // the tab history, while it shows
+	settingsPage *settingsPage           // the settings page, while it shows
+	closed       []protocol.ClosedTab    // the recently closed tabs, newest first, as the server last said
+	notesAll     []protocol.Notification // every entry this window knows, newest first
+	notesSeen    int64                   // when the list was last closed here (unix ms)
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -226,13 +231,13 @@ func New(srv Server, o Options) *Model {
 	}
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
-		set: o.Settings, keymap: keys.Resolve(o.Settings).WithPlugins(nil), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
 		settingsFile: o.SettingsFile,
 	}
+	m.applySettings(o.Settings)
 	saved := loadAppState(o.AppState)
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
@@ -285,10 +290,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.setPanelFocus(false) // likewise: the keys go back to the tab
 		}
 		m.stopSlide() // the show below resizes the tab
-		if m.floatShown && !m.floatFits() {
-			m.hideFloat()
-			m.notice = floatTooSmall
-		}
+		m.hideFloatIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
@@ -301,7 +303,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -345,7 +347,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins:
+		case m.mode == modeSettings:
+			m.settingsPaste(msg.Content) // into the text box, if one is up
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -361,8 +365,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		cmds := []tea.Cmd{m.listen()}
-		if msg.msg.Type == protocol.TypeNote {
+		switch msg.msg.Type {
+		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
+		case protocol.TypeSettingsChanged:
+			cmds = append(cmds, m.motionRead())
 		}
 		if m.toastNew {
 			m.toastNew = false
@@ -471,7 +478,16 @@ func (m *Model) barWidth() int {
 	if m.slide != nil {
 		return m.slide.from
 	}
-	return layout.BarCols(m.w, m.railChosen, m.zoomed)
+	return layout.BarCols(m.w, m.fullBarWidth(), m.railChosen, m.zoomed)
+}
+
+// fullBarWidth is the full tab bar's width: the tabBarWidth setting, kept
+// between its least and most (so a model without it set gets the default).
+func (m *Model) fullBarWidth() int {
+	if m.set.TabBarWidth == 0 {
+		return settings.DefaultTabBarWidth
+	}
+	return min(max(m.set.TabBarWidth, settings.MinTabBarWidth), settings.MaxTabBarWidth)
 }
 
 // railShown reports whether the bar is a rail.

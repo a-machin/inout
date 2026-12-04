@@ -20,8 +20,12 @@ import (
 type Action string
 
 const (
-	NewTab         Action = "new-tab"
-	NewClaudeTab   Action = "new-claude-tab"
+	NewTab       Action = "new-tab"
+	NewClaudeTab Action = "new-claude-tab"
+	// ReopenTab reopens the tab that closed most recently.
+	ReopenTab Action = "reopen-tab"
+	// TabHistory drops the list of recently closed tabs, to reopen one.
+	TabHistory     Action = "tab-history"
 	NextTab        Action = "next-tab"
 	PrevTab        Action = "prev-tab"
 	MoveTabEarlier Action = "move-tab-earlier"
@@ -52,6 +56,12 @@ const (
 	PinCopied Action = "pin-copied"
 	// FocusPanel moves focus between a tab and the panel docked beside it.
 	FocusPanel Action = "focus-panel"
+	// ReloadSettings reads settings.json again and applies it, for a hand
+	// edit of the file. It has no key of its own: the palette runs it.
+	ReloadSettings Action = "reload-settings"
+	// Settings drops the settings page, to change settings.json from inside
+	// InOut.
+	Settings Action = "settings"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -77,6 +87,8 @@ func (a Action) TabNumber() int {
 var labels = map[Action]string{
 	NewTab:         "New tab",
 	NewClaudeTab:   "New Claude tab",
+	ReopenTab:      "Reopen closed tab",
+	TabHistory:     "Tab history",
 	NextTab:        "Next tab",
 	PrevTab:        "Previous tab",
 	MoveTabEarlier: "Move tab up",
@@ -100,6 +112,8 @@ var labels = map[Action]string{
 	PinCopied:      "Pin copied text",
 	SendToTab:      "Send the key to the tab",
 	FocusPanel:     "Focus the panel",
+	ReloadSettings: "Reload settings",
+	Settings:       "Settings",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -115,11 +129,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, GoToNeedsYou, Notifications, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -130,26 +144,29 @@ var defaultDirect = []struct {
 }{
 	{Float, []string{`ctrl+\`}, "float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
-	{NextTab, []string{"ctrl+shift+n"}, "next"},
+	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
+	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
-	{MoveTabEarlier, []string{"ctrl+shift+k"}, "move tab up"},
-	{MoveTabLater, []string{"ctrl+shift+j"}, "move tab down"},
+	{MoveTabEarlier, []string{"ctrl+shift+k", "ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
+	{MoveTabLater, []string{"ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
 	{TabBar, []string{"ctrl+shift+b"}, "tab bar"},
 	{Palette, []string{"ctrl+alt+p"}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
+	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
 }
 
 // notInStrip are the actions whose direct key the strip's groups leave
-// out: go to what needs me shows beside the waiting count instead.
-var notInStrip = map[Action]bool{GoToNeedsYou: true}
+// out: go to what needs me shows beside the waiting count instead, and
+// reopen closed and settings are left out so the strip keeps its room for the rest.
+var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true}
 
 // groupOf is the strip group each action's direct key shows in. An action
 // that isn't here shows after the groups, with no title.
 var groupOf = map[Action]string{
-	NewTab: "Tabs", NewClaudeTab: "Tabs", NextTab: "Tabs", PrevTab: "Tabs",
+	NewTab: "Tabs", NewClaudeTab: "Tabs", ReopenTab: "Tabs", NextTab: "Tabs", PrevTab: "Tabs",
 	MoveTabEarlier: "Tabs", MoveTabLater: "Tabs", CloseTab: "Tabs", RenameTab: "Tabs",
 	Float: "View", CopyMode: "View", TabBar: "View", Palette: "View", Rail: "View", Zoom: "View",
 }
@@ -175,6 +192,7 @@ var afterPrefix = []struct {
 }{
 	{"Tabs", []prefixItem{
 		{"t", []string{"t"}, NewTab},
+		{"", nil, ReopenTab}, // a direct key only: listed in help, not the popup
 		{"n", []string{"n"}, NextTab},
 		{"p", []string{"p"}, PrevTab},
 		{"1-9", nil, ""}, // go-to-tab-1 … 9
@@ -183,6 +201,7 @@ var afterPrefix = []struct {
 		{"x", []string{"x"}, CloseTab},
 		{"r", []string{"r"}, RenameTab},
 		{"L", []string{"L"}, ReloadTab},
+		{"H", []string{"H"}, TabHistory},
 	}},
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},
@@ -200,6 +219,7 @@ var afterPrefix = []struct {
 		{"d", []string{"d"}, Detach},
 		{"Q", []string{"Q"}, QuitAll},
 		{"?", []string{"?"}, Help},
+		{",", []string{","}, Settings},
 		{"tab", []string{"tab"}, FocusPanel},
 		{"", nil, SendToTab}, // the prefix key itself, and any direct key
 	}},
@@ -654,7 +674,8 @@ type PopupGroup struct {
 }
 
 // PopupItem is one key in the key popup, and the action it does ("" for
-// the 1-9 row, which stands for nine).
+// the 1-9 row, which stands for nine). An item with no Key has only a
+// direct key: help lists it, the key popup leaves it out.
 type PopupItem struct {
 	Key, Label string
 	Action     Action

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -79,6 +80,31 @@ func windowFor(used int, messageModel, sessionModel string, windows map[string]i
 		return largeWindow
 	}
 	return defaultWindow
+}
+
+// TranscriptExists reports whether Claude Code keeps a transcript of
+// conversation session under home: a file <home>/.claude/projects/*/<session>.jsonl.
+// A session that isn't a plain name (empty, or with a path separator or a
+// glob character in it) has none.
+func TranscriptExists(home, session string) bool {
+	if home == "" || session == "" || session == "." || session == ".." ||
+		strings.ContainsAny(session, `/\*?[`) {
+		return false
+	}
+	projects := filepath.Join(home, ".claude", "projects")
+	dirs, err := os.ReadDir(projects)
+	if err != nil {
+		return false
+	}
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(projects, d.Name(), session+".jsonl")); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // readTail is the last tailBytes of the file, starting at a line start. When

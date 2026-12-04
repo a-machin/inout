@@ -364,6 +364,24 @@ func TestRename(t *testing.T) {
 	}
 }
 
+// The tab bar's strip lists q beside esc, and with vim on h/l and H/L
+// beside j/k and K/J, which take the same moves.
+func TestTabBarStripListsItsKeys(t *testing.T) {
+	for _, vim := range []bool{true, false} {
+		set := testSettings(t)
+		set.Vim = vim
+		h := start(t, set, 180, 30, threeTabs)
+		h.press("ctrl+shift+b")
+		want := "Tab bar  j/k/h/l move  enter open  x close  r rename  K/J/H/L move tab  f found  c command  1-9 open  q/esc back"
+		if !vim {
+			want = "Tab bar  ↑/↓ move  enter open  x close  r rename  K/J move tab  f found  c command  1-9 open  q/esc back"
+		}
+		if !strings.Contains(h.plain(), want) {
+			t.Fatalf("vim %v: the strip doesn't read %q:\n%s", vim, want, h.plain())
+		}
+	}
+}
+
 func TestTabBarMode(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.srv.take()

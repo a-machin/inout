@@ -16,7 +16,7 @@ For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/i
 
 InOut's own yes/no questions (closing a tab or a floating terminal, quitting, reloading) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it, and a click outside the box says no.
 
-Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once.
+Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once. When the server starts and has to start tabs' programs again (after a Mac restart, say), Claude tabs start 1.5 s apart and a toast says how many tabs it reopened. A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once, and so does one reopened from the tab history.
 
 Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
 
@@ -55,13 +55,15 @@ Four keys are translated on their way to a tab, as the old floating terminal did
 | --- | --- |
 | `ctrl+\` | Floating space |
 | `ctrl+t` | New tab (after this one) |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab |
-| `ctrl+shift+k` | Move tab up |
-| `ctrl+shift+j` | Move tab down |
+| `ctrl+shift+t` | Reopen the tab that closed last |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab (`ctrl+shift+\` also goes to the next) |
+| `ctrl+shift+k` / `ctrl+alt+↑` / `ctrl+alt+←` | Move tab up |
+| `ctrl+shift+j` / `ctrl+alt+↓` / `ctrl+alt+→` | Move tab down |
 | `ctrl+x` | Copy mode |
 | `ctrl+shift+b` | Tab bar |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+alt+p` | Command palette |
+| `ctrl+shift+,` / `ctrl+<` | Settings |
 | `ctrl+shift+?` | Help: every key, then this README (`d` docks it down the right) |
 
 The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup shows them):
@@ -78,6 +80,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `x` | Close tab |
 | `r` | Rename tab |
 | `L` | Reload tab (asks first) |
+| `H` | Tab history: the tabs that closed recently, to reopen one |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
 | `b` | Tab bar |
@@ -88,6 +91,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `d` | Detach (leave the window, tabs keep running) |
 | `Q` | Quit InOut (closes every tab, asks first) |
 | `?` | Help |
+| `,` | Settings: change `settings.json` from inside InOut |
 | `tab` | Focus the panel: move the keys between the tab and the plugin panel docked beside it |
 | the prefix, or any direct key | Send that key to the tab |
 
@@ -105,7 +109,9 @@ The mouse works outside the terminal too: click a tab in the bar to go to it, dr
 
 Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
 
-The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
+The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, `K` and `J` move it up and down, and `q` leaves the bar as Esc does. With vim on, `h` and `l` move the highlight up and down, and `H` and `L` move the selected tab up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
+
+InOut keeps the last 50 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program exited while InOut's server wasn't running isn't in it either. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers and `inout tab reopen [n]` reopens one from a tab's shell.
 
 A Claude tab's name, once you or Claude have given it one, is passed to Claude as its session name (`--name`), so it shows under that name in other sessions' peer lists. Renaming a tab while Claude runs doesn't change the running session; the new name applies the next time that tab's Claude starts (a reload or a restore).
 
@@ -166,6 +172,8 @@ When Claude wants to show you a file (a plan to approve, say) it runs `inout off
 When another tab needs you, lights up or finishes, a toast shows at the top centre of the tab for 4 s: a purple line down its left, the tab's emoji and name with what happened on the first row, and the message on the second. It doesn't dim anything or take keys, and has no key of its own. Plugins' toasts look the same, titled with the plugin's name. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's tab while one shows, otherwise to the tab that's been waiting longest, other than the one you're on. While any tab is waiting the strip starts with a count, `● 2 waiting ^⇧g next`. Opening InOut goes straight to the tab that's been waiting longest.
 
 To go back to one you missed, the prefix then `N` (or "Notifications" in the palette) drops a list from the top centre of the tab, over it and any toast, with every toast and note from every tab, newest first: needs you, done (with the prompt that started the turn), stopped (a Claude's program exited without you ending it), Claude's look lines, files offered and plugins' toasts, 500 at most. A row has its time (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name as they were then, and what it said. The header counts the ones that arrived since the list was last closed in any window (kept in `app.json`), and those rows are bright while the older ones are muted. the arrows move (`j`/`k`, `gg`, `G`, `ctrl+u` and `ctrl+d` too with vim keys), `enter` or a click goes to that row's tab and closes the list, and `esc`, the prefix then `N` again, or a click outside closes it. A tab that has closed says so in the strip and the list stays.
+
+The prefix then `H` (or "Tab history" in the palette) drops the recently closed tabs from the top centre the same way, newest first: when it closed (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name, and its folder. The same keys move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs". It has no count in the top bar.
 
 When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. `"notify": false` turns these off.
 
@@ -247,17 +255,22 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `notify` | `true` |
 | `motion` | `"auto"` |
 | `topBar` | `true` |
+| `keyHints` | `true` |
+| `tabBarWidth` | 28 |
+| `reopenTabs` | `true` |
 | `contextWindows` | `{}` |
 | `keys` | `{}` |
 | `plugins` | `{}` |
 
-`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
+`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `keyHints` is whether the strip along the bottom lists the keys for the tab (the prefix and the groups of direct keys, and the key beside the waiting count); off, it keeps the waiting count, notices, plugins' strip text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys). `tabBarWidth` is how many columns the full tab bar takes, from 16 to 60 (a value outside that is brought to the nearest end). `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a floating-space tab whose program was lost isn't started again either. A tab whose floating-space tab still runs is started again anyway, so that program isn't stopped. `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `settings`, `reload-settings`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json`, `notifications.json` (the notification list's history), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder.
+The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows the defaults and says why. `keys`, `contextWindows` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them, and "Reload settings" in the palette applies a hand edit. `esc`, the prefix then `,` again, or a click outside closes the page.
+
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json`, `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder.
 
 ## Commands
 

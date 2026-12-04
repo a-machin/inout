@@ -91,7 +91,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 		s.tabs.SetLastUser(id, window)
 	}
 	idle := now.Sub(s.harnessIdleSince(tab.Record))
-	fresh := time.Duration(s.tabs.settings.Harness.FreshAfterMinutes) * time.Minute
+	fresh := time.Duration(s.tabs.cfg().Harness.FreshAfterMinutes) * time.Minute
 	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && idle >= fresh {
 		if err := s.freshHarness(id); err != nil {
 			log.Printf("server: couldn't start the harness fresh: %v", err)

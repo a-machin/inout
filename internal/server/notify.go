@@ -84,7 +84,7 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 // is the tab's record just after), unless notify is off or a window is on
 // the tab, where A can see it already.
 func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
-	set := s.tabs.settings
+	set := s.tabs.cfg()
 	// A float's tab is in rec: a float that died has already gone, so
 	// lookTab couldn't map it.
 	tab := s.lookTab(id)

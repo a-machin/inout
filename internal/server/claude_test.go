@@ -951,7 +951,7 @@ func TestOfferThenViewOpensATabAfterIt(t *testing.T) {
 		return true
 	})
 	rec := ts.Get(opened).Record
-	nvim := ts.settings.View[0]
+	nvim := ts.cfg().View[0]
 	if want := []string{nvim, "-R", "+12", real}; !slices.Equal(rec.Argv, want) || rec.Kind != "command" {
 		t.Fatalf("the view tab runs %q (%s), want %q", rec.Argv, rec.Kind, want)
 	}
@@ -988,7 +988,7 @@ func TestOfferEditCopyAndDontOpen(t *testing.T) {
 		}
 		eventually(t, 5*time.Second, "the edit tab", func() bool { return len(orderOf(ts)) == before+1 })
 		rec := ts.Get(orderOf(ts)[1]).Record
-		if want := []string{ts.settings.Edit[0], real}; !slices.Equal(rec.Argv, want) {
+		if want := []string{ts.cfg().Edit[0], real}; !slices.Equal(rec.Argv, want) {
 			t.Fatalf("the edit tab runs %q, want %q", rec.Argv, want)
 		}
 	}

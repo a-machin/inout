@@ -98,12 +98,13 @@ From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU
 
 ## Stage 3: Finding your way around
 
-Started early, on main on 4 December: the tab popup that spells out the bar, `c` for a tab's whole command, the floating space per tab, and pins. The rest is still to come.
+Started early, on main on 4 December: the tab popup that spells out the bar, `c` for a tab's whole command, the floating space per tab, and pins. Tab history followed the same day. The rest is still to come.
 
 - *(new, A asked 4 December)* A links plugin: prefix then `l` drops a list from the top centre, like the notification list, of every link that has appeared in the tab you're on (web links, pull requests, artifacts, file paths), newest first. Enter opens one. Pinning is quick: `p` on a highlighted link, or clicking the pin beside it, keeps it at the top of the list until you unpin it (A: "important"). This replaces the links in Claude's session summary, which stops collecting them. Plugins don't get a tab's output as it happens, so it reads the tab's scrollback (and Claude's transcript in a Claude tab) when you open it.
 - *(back from the floatterm, A asked 4 December)* While you move through the tab bar, a small popup beside the highlighted tab says what it is and what you can do to it: open it, rename, put it under another tab, put a label on it, see all of Claude's summary, what it found, ask a follow-up. Everything the bar shows for that tab is spelt out there in full words, not only symbols (A, 4 December: "all information should be expanded upon in there so you can understand it"): ↻ before the number ("Running on an older InOut build. Prefix then L to reload it."), ◌ and the time ("Claude has been working on this turn for 1 hour 7 minutes"), the last action in full ("Running a shell command: go test ./..."), the percentage ("94% of Claude's context used; it will compact soon"), ✓ done ("Claude finished its turn and is waiting for you"), the group label ("In the group InOut, named by Claude"), the project colour, badges from plugins, and the folder. It moves with the highlight and closes when you leave the bar. Earlier the strip of next keys was meant to replace it; A wants it back.
 - *(new, A asked 4 December)* The floating terminal becomes a floating space per tab. It has its own row of tabs, all belonging to the tab it was opened from: terminals, pins and the tab's notes (A, 4 December: notes live here, not in a pane down the side; docked panes are kept for things that cover every tab, like decisions). `Ctrl+\` still opens and closes it. While it's open, `Ctrl+Shift+p`/`n` move between the floating space's own tabs and leave the main tab alone. To get to another tab's floating space you close it, switch tab and open it again. This replaces stage 1's row of every tab's floating terminal, and the floating space no longer follows you when you change tab.
 - *(new, A asked 4 December)* Pinning text: select some text (copy mode or dragging with the mouse) and pin it. A pin belongs to the tab it came from. A key (the prefix then `P` is my suggestion) drops the tab's pins from the top centre, like the notification list, and Enter opens a pin as a tab in the floating space, where you can read it whole and copy from it. Also my suggestion: links pinned in the links plugin show in this list too, so there's one place for everything you've kept.
+- *(new, A asked 4 December)* Tab history, as a browser has: done on 4 December. The last 50 tabs that closed are kept (in `closed.json`). `Ctrl+Shift+t` reopens the newest, back where it was, a Claude tab resuming its conversation; the prefix then `H` (or "Tab history" in the palette) drops the list from the top centre, like the notification list, to reopen any of them. `inout tab closed` and `inout tab reopen [n]` do the same from a shell.
 - `c` on a highlighted tab shows its whole running command when it's too long for the bar.
 - The palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
 - Palette filters: `Alt+t` for tabs, `Alt+s` for closed sessions, once closed sessions join it. These come from the plugins that add those rows.
@@ -123,9 +124,28 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 
 ## Stage 5: Parity
 
-- The overview of every Claude tab, the settings page, and anything from the parity list still missing.
-- Settings the floatterm had that InOut doesn't yet: the tab bar's width and reopening tabs on start.
-- An InOut skill for Claude to replace the floatterm skill, covering notes and Asks once they exist.
+Spec: `docs/superpowers/specs/2026-12-04-stage-5-parity-design.md`. Plan: `docs/superpowers/plans/2026-12-04-stage-5-parity.md`.
+
+Done on 4 December:
+
+- The settings page: the prefix then `,`, `ctrl+shift+,` or "Settings" in the palette drops a list of every setting from the top centre, like the notification list. `h`/`l` (or the arrows) change a value, Enter cycles a choice or edits a number or text, `e` opens `settings.json` in a tab. Each change is saved to the file straight away, keeping its other keys and their order, and applies without a restart, in every open window. "Reload settings" in the palette picks up a hand edit.
+- Settings the floatterm had: `tabBarWidth` (16 to 60, 28 by default), `reopenTabs` (off: tabs whose program was lost, after a Mac restart say, wait in the tab history instead of starting again) and `keyHints` (the strip's key hints).
+- From a sweep of the floatterm's keys and features: `q`, `h`/`l` and `H`/`L` in the tab bar; `ctrl+shift+\` for next tab and `ctrl+alt+arrows` to move a tab; a Claude tab whose conversation has gone starts a fresh `claude` rather than a resume that fails; a restore says what it did in a toast ("Reopened 7 tabs").
+
+Not here:
+
+- The overview of every Claude tab is built as part of the Projects home page (agreed with that session on 4 December). It adds the PR key and the worktree folder per row from the floatterm's overview.
+- An InOut skill for Claude to replace the floatterm skill, covering notes and Asks. It waits for notes and Asks to be on main.
+
+Still missing from the floatterm, for later:
+
+- A restored shell tab showing what last ran in it (the floatterm's `last_command`).
+- A Claude resume that exits straight away kept and tried once more at the next start, before it's dropped.
+- The tab bar along the top of the window (the floatterm's `tabbar = "top"`).
+- A size setting for the floating space (the floatterm's docked sizes).
+- From notes: `ctrl+enter` typing a note's line into the tab's prompt without sending it. Plugins can only type into a tab while answering a Claude tool call today, so it needs a new permission.
+- From Asks: an Ask offering a tab or closed session to go to, and the summary run flagging a tab when Claude should have and didn't.
+- Turning tab icons back on doesn't give an emoji to tabs opened while they were off.
 - A planned to switch over at the end of this stage, but switched early, on 4 December, during the plugin build. The floatterm stays but gets no new features. Anything from the floatterm A misses day to day jumps the queue rather than waiting for this stage.
 
 ## After switching over

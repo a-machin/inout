@@ -52,6 +52,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.foundKey(k)
 	case modeNotifications:
 		return m.notifyKey(k)
+	case modeTabHistory:
+		m.tabHistoryKey(k)
+		return nil
+	case modeSettings:
+		return m.settingsKey(k, msg.Text)
 	case modeCommand:
 		m.commandKey(k)
 		return nil
@@ -291,10 +296,20 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.goToNeedsYou()
 	case keys.Notifications:
 		m.openNotifications()
+	case keys.TabHistory:
+		m.openTabHistory()
+	case keys.Settings:
+		m.openSettings()
+	case keys.ReopenTab:
+		m.send(protocol.Message{Type: protocol.TypeReopen})
 	case keys.Pins:
 		m.openPins()
 	case keys.PinCopied:
 		m.pinCopied()
+	case keys.ReloadSettings:
+		if m.reloadSettings(true) == nil {
+			return m.motionRead()
+		}
 	}
 	return nil
 }
@@ -450,12 +465,26 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	case "c":
 		m.showCommand(m.barSel)
 		return nil
+	case "q":
+		m.mode = modeTab
+		return nil
 	case "K":
 		m.moveTab(m.barSel, false)
 		return nil
 	case "J":
 		m.moveTab(m.barSel, true)
 		return nil
+	case "H", "L":
+		if m.set.Vim {
+			m.moveTab(m.barSel, k == "L")
+		}
+		return nil
+	case "h", "l":
+		if !m.set.Vim {
+			return nil
+		}
+		// The floatterm's previous and next: up and down, counts included.
+		k = map[string]string{"h": "k", "l": "j"}[k]
 	}
 	move, count, ok := m.nav.Feed(k)
 	if !ok {

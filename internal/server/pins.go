@@ -139,7 +139,8 @@ func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	}
 	pin, cwd := o.tab.Record.Pins[i], o.tab.Record.Cwd
 	ts.mu.Unlock()
-	if len(ts.settings.View) == 0 {
+	view := ts.cfg().View
+	if len(view) == 0 {
 		return nil, errors.New("no view program is set to show a pin")
 	}
 	if !validPinID(id) {
@@ -154,7 +155,7 @@ func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	}
 	name := strings.TrimSpace(truncateRunes(pinFirstLine(pin.Text), pinNameLen))
 	rec := store.TabRecord{ID: newID(), Kind: "command", Cwd: usableDir(cwd), Name: name, Renamed: true,
-		Argv: append(slices.Clone(ts.settings.View), file), FloatOf: owner, Pin: id}
+		Argv: append(slices.Clone(view), file), FloatOf: owner, Pin: id}
 	tab, err := ts.add(rec, "", false)
 	if err != nil {
 		os.Remove(file)

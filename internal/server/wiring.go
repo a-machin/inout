@@ -13,8 +13,9 @@ import (
 // repairFunc is claudewire.Repair, as a type so a test can stand in for it.
 type repairFunc func(exe string, getenv func(string) string, home string) (bool, error)
 
-// windowWait is how long a repair's toast waits for a window to connect
-// before it is sent anyway (the notification history keeps it either way).
+// windowWait is how long a toast from server start (a repair, what a
+// restore did) waits for a window to connect before it is sent anyway (the
+// notification history keeps it either way).
 var windowWait = time.Minute
 
 // toast records text in the notification history as from InOut itself, and
@@ -25,6 +26,37 @@ func (s *Server) toast(text string) {
 	for _, w := range s.windows() {
 		w.send(msg)
 	}
+}
+
+// toastWhenSeen is toast once a window is connected to see it, or once
+// windowWait has passed: at server start none is yet. It returns at once,
+// and toasts given to it go out in the order they were given. A server that
+// stops first sends nothing more.
+func (s *Server) toastWhenSeen(text string) {
+	done := make(chan struct{})
+	s.laterMu.Lock()
+	prev := s.laterToast
+	s.laterToast = done
+	s.laterMu.Unlock()
+	go func() {
+		defer close(done)
+		if prev != nil {
+			select {
+			case <-prev:
+			case <-s.done:
+				return
+			}
+		}
+		deadline := time.Now().Add(windowWait)
+		for len(s.windows()) == 0 && time.Now().Before(deadline) {
+			select {
+			case <-s.done:
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+		s.toast(text)
+	}()
 }
 
 // repairClaudeWiring points Claude Code's InOut hooks and MCP server at the
@@ -52,16 +84,7 @@ func (s *Server) repairClaudeWiring(repair repairFunc, exe string, getenv func(s
 		if rel, ok := strings.CutPrefix(exe, home+string(filepath.Separator)); ok {
 			shown = "~/" + rel
 		}
-		// At server start no window is connected yet: wait for the first.
-		deadline := time.Now().Add(windowWait)
-		for len(s.windows()) == 0 && time.Now().Before(deadline) {
-			select {
-			case <-s.done:
-				return
-			case <-time.After(250 * time.Millisecond):
-			}
-		}
-		s.toast("Moved Claude Code's InOut hooks to " + shown)
+		s.toastWhenSeen("Moved Claude Code's InOut hooks to " + shown)
 	}()
 }
 

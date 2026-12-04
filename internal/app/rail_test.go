@@ -260,3 +260,30 @@ func TestFullBarRowsStayTheSameWidthWithWideNames(t *testing.T) {
 		t.Errorf("edge %q", edge)
 	}
 }
+
+func TestTabBarWidthSetting(t *testing.T) {
+	s := testSettings(t)
+	s.TabBarWidth = 40
+	h := start(t, s, 140, 30, threeTabs)
+	if got := h.m.barWidth(); got != 40 {
+		t.Fatalf("the bar is %d columns wide, want 40", got)
+	}
+	if x, _ := h.m.tabOrigin(); x != 41 {
+		t.Errorf("the tab's origin is %d, want 41", x)
+	}
+	if got := cols(t, h); got != 98 {
+		t.Errorf("the tab is %d columns wide, want 98", got)
+	}
+	// A wide bar in a narrow window gives way to the rail.
+	s.TabBarWidth = 60
+	h = start(t, s, 110, 30, threeTabs)
+	if got := h.m.barWidth(); got != 4 {
+		t.Errorf("60 wide in 110 columns gave %d, want the 4-column rail", got)
+	}
+	// A model built without the setting gets the default.
+	s.TabBarWidth = 0
+	h = start(t, s, 140, 30, threeTabs)
+	if got := h.m.barWidth(); got != 28 {
+		t.Errorf("unset width gave %d, want 28", got)
+	}
+}
