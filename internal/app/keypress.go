@@ -52,6 +52,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.foundKey(k)
 	case modeNotifications:
 		return m.notifyKey(k)
+	case modeCommand:
+		m.commandKey(k)
+		return nil
 	case modePluginPopup:
 		return m.pluginPopupKey(k)
 	case modeConfirm:
@@ -418,6 +421,9 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		return nil
 	case "f":
 		m.showFound(m.barSel)
+		return nil
+	case "c":
+		m.showCommand(m.barSel)
 		return nil
 	case "K":
 		m.moveTab(m.barSel, false)

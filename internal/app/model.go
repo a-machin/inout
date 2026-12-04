@@ -64,6 +64,7 @@ const (
 	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
 	modeNotifications             // the notification list shows
+	modeCommand                   // the box with a tab's whole command shows
 )
 
 type linkState int
@@ -150,10 +151,11 @@ type Model struct {
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
 
-	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
-	offer     *offerPopup        // the offer pop-up, while it shows
-	offerDone map[string]bool    // offers picked here or in another window
-	found     *foundList         // the found list, while it shows
+	offers     []protocol.Message // offers for the focused tab waiting to show, oldest first
+	offer      *offerPopup        // the offer pop-up, while it shows
+	offerDone  map[string]bool    // offers picked here or in another window
+	found      *foundList         // the found list, while it shows
+	commandTab string             // the tab whose command the command box shows
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
 	winH       int                   // the window's rows; h is what is left under the top bar
@@ -277,7 +279,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -321,7 +323,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
