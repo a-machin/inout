@@ -55,7 +55,7 @@ func TestAddPinSavedOnOwner(t *testing.T) {
 	}
 	rec := savedRecord(t, owner.Record.ID, func(r store.TabRecord) bool { return len(r.Pins) == 1 })
 	p := rec.Pins[0]
-	if p.Text != text || p.ID == "" || p.At == 0 {
+	if p.Text != text || p.ID == "" || p.At == 0 || p.First != "first red line" || p.Lines != 3 {
 		t.Fatalf("saved pin %+v", p)
 	}
 	infos := newServer(ts, "").tabsMessage(ts.List()).Tabs
@@ -89,6 +89,38 @@ func TestPinRefusesBlankAndHuge(t *testing.T) {
 	}
 	if n := len(ts.Get(owner.Record.ID).Record.Pins); n != 1 {
 		t.Fatalf("%d pins, want 1", n)
+	}
+}
+
+// A tab holds at most 100 pins; the next is refused with how to make room.
+func TestPinCap(t *testing.T) {
+	dir := setup(t)
+	ts := pinTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	for i := range maxPins {
+		if err := ts.AddPin(owner.Record.ID, "pin"); err != nil {
+			t.Fatalf("pin %d: %v", i+1, err)
+		}
+	}
+	err := ts.AddPin(owner.Record.ID, "one too many")
+	if want := "this tab has 100 pins already; delete some with d in the pins list"; err == nil || err.Error() != want {
+		t.Fatalf("the 101st pin: %v, want %q", err, want)
+	}
+	if n := len(ts.Get(owner.Record.ID).Record.Pins); n != 100 {
+		t.Fatalf("%d pins, want 100", n)
+	}
+}
+
+// Tab info takes a pin's first line and line count from the pin as made,
+// and works them out for a pin saved before they were kept.
+func TestPinInfosUseStoredSummary(t *testing.T) {
+	got := pinInfos([]store.Pin{
+		{ID: "a", Text: "text\nas typed", At: 1, First: "kept first", Lines: 7},
+		{ID: "b", Text: "\n older\npin\n\n", At: 2},
+	})
+	want := []protocol.PinInfo{{ID: "a", First: "kept first", Lines: 7, At: 1}, {ID: "b", First: "older", Lines: 2, At: 2}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pinInfos = %+v, want %+v", got, want)
 	}
 }
 

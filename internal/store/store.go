@@ -60,11 +60,15 @@ type TabRecord struct {
 }
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and
-// when it was pinned (unix milliseconds).
+// when it was pinned (unix milliseconds). First (its first line, cleaned and
+// cut) and Lines (how many lines it has) are worked out once when it is
+// made; pins saved before they were kept have neither.
 type Pin struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
-	At   int64  `json:"at"`
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	At    int64  `json:"at"`
+	First string `json:"first,omitempty"`
+	Lines int    `json:"lines,omitempty"`
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating

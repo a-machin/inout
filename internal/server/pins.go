@@ -26,13 +26,17 @@ const pinNameLen = 30
 // maxPinFirst is how many characters of a pin's first line tab info carries.
 const maxPinFirst = 200
 
+// maxPins is the most pins one tab holds.
+const maxPins = 100
+
 // pinFile is where the text of pin id is written for its float to show.
 func pinFile(id string) string {
 	return filepath.Join(paths.StateDir(), "pins", id+".txt")
 }
 
 // AddPin pins text to tab: to the tab a floating terminal belongs to when tab
-// is one. Blank text and text over 1 MB are refused.
+// is one. Blank text, text over 1 MB and a pin past a tab's 100th are
+// refused.
 func (ts *Tabs) AddPin(tab, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("nothing to pin")
@@ -44,15 +48,23 @@ func (ts *Tabs) AddPin(tab, text string) error {
 	if owner == "" {
 		return errors.New("no such tab to pin to")
 	}
-	pin := store.Pin{ID: newID(), Text: text, At: time.Now().UnixMilli()}
-	found := false
+	first, lines := pinSummary(text)
+	pin := store.Pin{ID: newID(), Text: text, At: time.Now().UnixMilli(), First: first, Lines: lines}
+	found, full := false, false
 	ts.update(owner, func(r *store.TabRecord) bool {
-		r.Pins = append(slices.Clone(r.Pins), pin)
 		found = true
+		if len(r.Pins) >= maxPins {
+			full = true
+			return false
+		}
+		r.Pins = append(slices.Clone(r.Pins), pin)
 		return true
 	})
-	if !found {
+	switch {
+	case !found:
 		return errors.New("no such tab to pin to")
+	case full:
+		return fmt.Errorf("this tab has %d pins already; delete some with d in the pins list", maxPins)
 	}
 	return nil
 }
@@ -137,16 +149,25 @@ func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 }
 
 // pinInfos is what tab info says of pins: each one's first line and line
-// count, never the text.
+// count, never the text. A pin saved before those were kept has them worked
+// out from its text.
 func pinInfos(pins []store.Pin) []protocol.PinInfo {
 	var infos []protocol.PinInfo
 	for _, p := range pins {
-		// Blank lines before and after the text aren't counted.
-		lines := strings.Count(strings.TrimSpace(p.Text), "\n") + 1
-		infos = append(infos, protocol.PinInfo{ID: p.ID, First: truncateRunes(pinFirstLine(p.Text), maxPinFirst),
-			Lines: lines, At: p.At})
+		first, lines := p.First, p.Lines
+		if lines == 0 {
+			first, lines = pinSummary(p.Text)
+		}
+		infos = append(infos, protocol.PinInfo{ID: p.ID, First: first, Lines: lines, At: p.At})
 	}
 	return infos
+}
+
+// pinSummary is what tab info says of a pin's text: its first line that
+// isn't blank, cut to 200 characters, and how many lines it has, not
+// counting blank lines before and after.
+func pinSummary(text string) (first string, lines int) {
+	return truncateRunes(pinFirstLine(text), maxPinFirst), strings.Count(strings.TrimSpace(text), "\n") + 1
 }
 
 // pinFirstLine is the first line of text that isn't blank, with escape codes

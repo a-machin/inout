@@ -59,6 +59,20 @@ func TestPinMotion(t *testing.T) {
 	}
 }
 
+// The server refusing a pin (a tab full of them) says why in the strip, in
+// place of "Pinned".
+func TestPinRefusedByServerShows(t *testing.T) {
+	h := copyHarness(t, testSettings(t), screenRows("first", "second"), protocol.Cursor{})
+	h.srv.take()
+	h.copyKeys("p", "p")
+	h.wantPin("a", "first")
+	full := "this tab has 100 pins already; delete some with d in the pins list"
+	h.server(protocol.Message{Type: protocol.TypeError, Text: full})
+	if p := h.plain(); !strings.Contains(p, full) || strings.Contains(p, "Pinned") {
+		t.Fatalf("after the server refused the pin:\n%s", p)
+	}
+}
+
 func TestPinBlankIsRefused(t *testing.T) {
 	h := copyHarness(t, testSettings(t), screenRows("", "text"), protocol.Cursor{})
 	h.srv.take()
