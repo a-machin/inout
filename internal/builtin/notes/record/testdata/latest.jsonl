@@ -1,0 +1,13 @@
+{"type":"user","message":{"role":"user","content":"First question"},"uuid":"u1"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"First answer"}]}}
+{"type":"user","message":{"role":"user","content":"Second question"},"uuid":"u2"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/a"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"contents"}]}}
+{"type":"user","isMeta":true,"message":{"role":"user","content":"Base directory for this skill: /skills/x"}}
+{"type":"user","isSidechain":true,"message":{"role":"user","content":"A helper's prompt"}}
+{"type":"user","origin":{"kind":"peer"},"message":{"role":"user","content":"A message from another session"}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"A background task finished"}}
+{"type":"user","message":{"role":"user","content":"  <task-notification>shell 3 exited</task-notification>"}}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}
+{"type":"system","subtype":"turn_duration","message":{"content":"Second-hand"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Second answer"}]}}
