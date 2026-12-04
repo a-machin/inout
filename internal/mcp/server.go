@@ -187,7 +187,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "start-session", a
 		})
-	add(m, s, "forum_post", "Posts to this project's forum, for a decision, contract, status, question or challenge as it happens, and gives the post's id.",
+	add(m, s, "forum_post", "Posts to this project's forum, for a decision, contract, status, question or challenge as it happens, and gives the post's id, saying which names in affects no open session has.",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, oldest first: all of them, those after a post id, or those affecting a key.",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })

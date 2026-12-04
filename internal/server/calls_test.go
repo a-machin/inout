@@ -894,6 +894,15 @@ func TestStartSessionUnderCaller(t *testing.T) {
 	if r := ts.Get(id).Record; r.Name != "builder" || r.Key != "" {
 		t.Fatalf("record %+v", r)
 	}
+
+	// A key a tab in the project already has is refused, whatever its case.
+	tabs := len(ts.List())
+	if _, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "key": "1b1"}); !strings.Contains(fail, "is already 1B1 in this project") {
+		t.Fatalf("a second 1B1 failed with %q", fail)
+	}
+	if got := len(ts.List()); got != tabs {
+		t.Fatalf("%d tabs after the refusal, want %d", got, tabs)
+	}
 }
 
 // start-session never starts the harness (it reads every tab), nor a role
@@ -1063,6 +1072,26 @@ func TestStartSessionWorktree(t *testing.T) {
 	}
 }
 
+// forum-post answers with the post's id, and says which names in affects
+// no open session in the project has; "all", a key and a workstream with a
+// session open all name someone.
+func TestForumPostSaysWhoItNamedNobody(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "main", "worker")
+	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], forumProject, "planner", "main", "SD-616")
+	inProject(ts, ids["worker"], forumProject, "builder", "1B1", "Expired sign-in")
+	got, fail := opCall(t, srv, "forum-post", ids["worker"], map[string]any{"kind": "note", "text": "x", "affects": []string{"all", "main", "1B", "1B1"}})
+	if fail != "" || got != "p1" {
+		t.Fatalf("forum-post answered %q, %q", got, fail)
+	}
+	got, fail = opCall(t, srv, "forum-post", ids["worker"], map[string]any{"kind": "note", "text": "x", "affects": []string{"mian", "1b", "1B"}})
+	if want := "p2, but no open session in this project is named mian or 1b, so nobody was woken for it"; fail != "" || got != want {
+		t.Fatalf("forum-post answered %q, %q, want %q", got, fail, want)
+	}
+}
+
 // forum-post, forum-read and project-path work only in a project: posts
 // come from the caller's tab, key and title, and a float posts as its tab.
 func TestForumToolsRefusedAtTopLevel(t *testing.T) {
@@ -1082,8 +1111,9 @@ func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 	if fail != "" || got != paths.ProjectDir(forumProject) {
 		t.Fatalf("project-path answered %q, %q", got, fail)
 	}
+	// No main agent is open, so the poster is told nobody was woken.
 	id, fail := opCall(t, srv, "forum-post", worker, map[string]any{"kind": "status", "text": "1B is done.", "affects": []string{"main"}})
-	if fail != "" || id != "p1" {
+	if fail != "" || id != "p1, but no open session in this project is named main, so nobody was woken for it" {
 		t.Fatalf("forum-post answered %q, %q", id, fail)
 	}
 	f, err := ts.NewFloat(worker, dir, false)

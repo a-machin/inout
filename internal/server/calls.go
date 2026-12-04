@@ -244,6 +244,11 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
+		if none := namedNobody(projectRecords(s.tabs.List(), r.ProjectID), a.Affects); len(none) > 0 {
+			// Posted all the same: the poster is told, so a typo ("mian",
+			// "1b") isn't a post nobody is ever woken for.
+			return fmt.Sprintf("%s, but no open session in this project is named %s, so nobody was woken for it", posted.ID, strings.Join(none, " or ")), nil
+		}
 		return posted.ID, nil
 	}
 	s.calls["forum-read"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -299,6 +304,24 @@ func (s *Server) registerMCPCalls() {
 	}
 }
 
+// namedNobody is the names in affects that name no session among records,
+// as a key ("1B1", "main") or a workstream with a session open ("1B").
+// "all" names everyone.
+func namedNobody(records []store.TabRecord, affects []string) []string {
+	var out []string
+	for _, a := range affects {
+		if a == "" || a == "all" {
+			continue
+		}
+		if !slices.ContainsFunc(records, func(r store.TabRecord) bool {
+			return r.Key != "" && work.Names([]string{a}, r.Key, true)
+		}) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // startSession is start-session: a Claude tab started as a role under the
 // caller (a float's tab, for a float), in the caller's project, opened by
 // the caller's session so it may send to and close it. The tab is named
@@ -327,6 +350,16 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("a session with no key can't be titled A, A's own name")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
+	}
+	if key := claude.OneLine(a.Key); key != "" {
+		// Two sessions with one key would both be woken for its posts.
+		if t := s.tabs.Get(s.lookTab(caller)); t != nil && t.Record.ProjectID != "" {
+			for _, r := range projectRecords(s.tabs.List(), t.Record.ProjectID) {
+				if strings.EqualFold(r.Key, key) {
+					return nil, fmt.Errorf("tab %s is already %s in this project", r.ID, r.Key)
+				}
+			}
+		}
 	}
 	role, err := startableRole(a.Role)
 	if err != nil {
