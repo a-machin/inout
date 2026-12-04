@@ -177,9 +177,14 @@ func (h *Host) Load(reg Registry) { h.apply(reg) }
 // Reload rebuilds the catalogue from reg. A plugin that is gone, disabled or
 // refused is stopped; one whose manifest or grant changed is stopped and
 // goes back to idle, started again by its activation. The rest carry on.
-func (h *Host) Reload(reg Registry) { h.apply(reg) }
+//
+// An id in restart is stopped and started afresh even when nothing about it
+// changed, so a plugin reinstalled with the same manifest but a rebuilt
+// program runs the new build, and one that had stopped after crashing gets
+// its crash count back.
+func (h *Host) Reload(reg Registry, restart ...string) { h.apply(reg, restart...) }
 
-func (h *Host) apply(reg Registry) {
+func (h *Host) apply(reg Registry, restart ...string) {
 	cat := Build(reg, readInstalled, h.o.Reserved)
 	var logs, say []string
 	for _, r := range cat.Refused {
@@ -213,7 +218,7 @@ func (h *Host) apply(reg Registry) {
 	for _, p := range cat.Plugins {
 		id := p.Manifest.ID
 		if hs := old[id]; hs != nil {
-			if reflect.DeepEqual(*hs.p.Manifest, *p.Manifest) && slices.Equal(hs.p.Installed.Granted, p.Installed.Granted) {
+			if !slices.Contains(restart, id) && reflect.DeepEqual(*hs.p.Manifest, *p.Manifest) && slices.Equal(hs.p.Installed.Granted, p.Installed.Granted) {
 				hs.p = p
 				next[id] = hs
 				continue

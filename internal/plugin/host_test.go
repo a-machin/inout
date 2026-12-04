@@ -409,6 +409,39 @@ func TestReloadRestartsChanged(t *testing.T) {
 	}
 }
 
+func TestReloadRestartsNamedUnchanged(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.install("other", nil, []string{"startup"}, map[string]any{}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("fake", "running")
+	r.waitState("other", "running")
+
+	r.host.Reload(r.reg, "fake")
+	waitFor(t, "fake to start again", func() bool {
+		return slices.Equal(r.methods("fake"), []string{"initialize", "shutdown", "initialize"})
+	})
+	if got := r.methods("other"); !slices.Equal(got, []string{"initialize"}) {
+		t.Errorf("other received %v", got)
+	}
+}
+
+func TestReloadNamedClearsStopped(t *testing.T) {
+	r := newHostRig(t, nil)
+	r.install("fake", nil, []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3}, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("fake", "stopped")
+
+	r.host.Reload(r.reg)
+	if st, _ := r.host.State("fake"); st != "stopped" {
+		t.Fatalf("a reload that names nobody left it %q, want it still stopped", st)
+	}
+	r.host.Reload(r.reg, "fake")
+	if st, _ := r.host.State("fake"); st == "stopped" {
+		t.Fatal("a reload that names it left it stopped")
+	}
+}
+
 func TestRequestStartsAndTimesOut(t *testing.T) {
 	r := newHostRig(t, nil)
 	r.install("fake", nil, nil, map[string]any{"answerDelayMs": 300}, "0.1.0")

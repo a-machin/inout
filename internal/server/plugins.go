@@ -226,12 +226,23 @@ func (s *Server) focusMoved(c *client, focused string) {
 
 // registerPluginCalls adds the ops inout plugin uses.
 func (s *Server) registerPluginCalls() {
-	s.calls["plugins-changed"] = func(string, json.RawMessage) (any, error) {
+	s.calls["plugins-changed"] = func(_ string, raw json.RawMessage) (any, error) {
+		// restart names the plugins just installed or updated: they start
+		// afresh even if their manifest is the same, so a rebuilt program
+		// runs and one stopped after crashing gets another go.
+		var a struct {
+			Restart []string `json:"restart"`
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
 		reg, err := plugin.LoadRegistry(paths.PluginsFile())
 		if err != nil {
 			return nil, err
 		}
-		s.host.Reload(reg)
+		s.host.Reload(reg, a.Restart...)
 		return "ok", nil
 	}
 	s.calls["plugin-status"] = func(string, json.RawMessage) (any, error) {
