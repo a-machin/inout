@@ -48,6 +48,10 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 		return err
 	}
 	log.Printf("server: version %s listening on %s", version, socket)
+	// The systemd scope is made before any holder starts, so holders (which
+	// restore starts for saved tabs) are in it and outlive the terminal.
+	notify, closeBus := desktopNotify()
+	defer closeBus()
 	tabs := NewTabs(s)
 	records, err := loadRecords()
 	if err != nil {
@@ -60,8 +64,6 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 	restored := make(chan struct{})
 	go func() { tabs.restore(records); close(restored) }()
 
-	notify, closeBus := desktopNotify()
-	defer closeBus()
 	srv := newServer(tabs, version, withNotify(notify))
 	srv.loadPlugins()
 	go srv.readEvents()

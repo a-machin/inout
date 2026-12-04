@@ -48,7 +48,7 @@ const (
 
 func TestLinuxNotifyStartsScopeAndShowsNeedsYou(t *testing.T) {
 	bus := &fakeDesktopBus{}
-	notify := linuxNotify(bus, 4242)
+	notify, _ := linuxNotify(bus, 4242)
 	starts := bus.called(startUnitMethod)
 	if len(starts) != 1 || starts[0].args[0] != "inout-server-4242.scope" {
 		t.Fatalf("scope calls = %v", starts)
@@ -76,7 +76,7 @@ func TestLinuxNotifyStartsScopeAndShowsNeedsYou(t *testing.T) {
 
 func TestLinuxNotifyScopeErrorKeepsNotifying(t *testing.T) {
 	bus := &fakeDesktopBus{errs: map[string]error{startUnitMethod: errors.New("denied")}}
-	notify := linuxNotify(bus, 7)
+	notify, _ := linuxNotify(bus, 7)
 	notify("InOut", "hello")
 	deadline := time.Now().Add(5 * time.Second)
 	for len(bus.called(notifyMethod)) == 0 && time.Now().Before(deadline) {
@@ -89,6 +89,38 @@ func TestLinuxNotifyScopeErrorKeepsNotifying(t *testing.T) {
 
 func TestLinuxNotifyBusErrorOnNotifyDoesNotPanic(t *testing.T) {
 	bus := &fakeDesktopBus{errs: map[string]error{notifyMethod: errors.New("gone")}}
-	linuxNotify(bus, 7)("InOut", "hello")
+	notify, wait := linuxNotify(bus, 7)
+	notify("InOut", "hello")
+	wait(time.Second)
 	quietNotify("InOut", "hello")
+}
+
+// slowBus holds each call until release is closed.
+type slowBus struct {
+	fakeDesktopBus
+	release chan struct{}
+}
+
+func (s *slowBus) Call(dest, path, method string, args ...any) ([]any, error) {
+	if method == notifyMethod {
+		<-s.release
+	}
+	return s.fakeDesktopBus.Call(dest, path, method, args...)
+}
+
+func TestLinuxNotifyWaitsForSendsInFlight(t *testing.T) {
+	bus := &slowBus{release: make(chan struct{})}
+	notify, wait := linuxNotify(bus, 7)
+	notify("InOut", "hello")
+
+	start := time.Now()
+	wait(50 * time.Millisecond) // still in flight: gives up at the limit
+	if time.Since(start) < 40*time.Millisecond {
+		t.Fatal("wait returned while a notification was still sending")
+	}
+	go func() { time.Sleep(50 * time.Millisecond); close(bus.release) }()
+	wait(5 * time.Second)
+	if len(bus.called(notifyMethod)) != 1 {
+		t.Fatal("wait returned before the notification was sent")
+	}
 }

@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"sync"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/desktop"
 )
@@ -29,27 +31,45 @@ func desktopNotify() (notify func(title, text string), closeBus func()) {
 		log.Printf("server: no session bus, so no desktop notifications or systemd scope: %v", err)
 		return quietNotify, func() {}
 	}
-	return linuxNotify(conn, os.Getpid()), func() { conn.Close() }
+	notify, wait := linuxNotify(conn, os.Getpid())
+	return notify, func() { wait(notifyDrain); conn.Close() }
 }
+
+// notifyDrain is the longest the server waits, as it stops, for
+// notifications still being sent.
+const notifyDrain = 2 * time.Second
 
 // quietNotify is the notify of a server with nowhere to show one.
 func quietNotify(title, text string) {}
 
 // linuxNotify puts the server (pid) in its own systemd scope over b and
 // returns a notify that shows notifications through b, each in its own
-// goroutine. A scope that can't be started is logged and the server carries
+// goroutine, and a wait that returns once those have finished or after the
+// limit it's given. A scope that can't be started is logged and the server carries
 // on in the scope it has.
-func linuxNotify(b desktop.Bus, pid int) func(title, text string) {
+func linuxNotify(b desktop.Bus, pid int) (notify func(title, text string), wait func(limit time.Duration)) {
 	if unit, err := desktop.StartScope(b, pid); err != nil {
 		log.Printf("server: couldn't start its own systemd scope: %v", err)
 	} else {
 		log.Printf("server: started in systemd scope %s", unit)
 	}
-	return func(title, text string) {
+	var wg sync.WaitGroup
+	notify = func(title, text string) {
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			if err := desktop.Notify(b, title, text); err != nil {
 				log.Printf("server: couldn't show a notification: %v", err)
 			}
 		}()
 	}
+	wait = func(limit time.Duration) {
+		done := make(chan struct{})
+		go func() { wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(limit):
+		}
+	}
+	return notify, wait
 }
