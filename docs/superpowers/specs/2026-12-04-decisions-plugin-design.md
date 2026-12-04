@@ -56,8 +56,18 @@ Also considered: typing into the tab (the plugins spec's proposal), a mix of hoo
 
 - **The plugin** is a Go program (d21) in its own repository (`git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`), installed like tally with `inout plugin install`. One binary, two modes: `serve` (the plugin process: the store, Claude's tools, badges, delivery, discussion replies) and `pane` (the panel, a Bubble Tea program in InOut's colours from the environment). The pane talks to `serve` over a Unix socket in the plugin's data folder.
 - **The store** is the mod's: one JSON file per decision under `~/.claude/decisions/<repository>/`, plus `session-<id>.json` records, read and written in the same format, with new fields added and none changed (d25).
-- **Host changes** in InOut, on this branch: `claude/deliver`, `claude/delivered` and the hook side; plugin paragraphs in `inout mcp`'s instructions and the SessionStart note (d27); a panel per window (below).
+- **Host changes** in InOut, on this branch: `claude/deliver`, `claude/delivered` and the hook side; plugin paragraphs in `inout mcp`'s instructions and the SessionStart note (d27); a panel per window (below). Plugin hooks (d49): a manifest can declare Claude Code hooks (`[[claudeHooks]]` with `event`, optional `matcher`, `command` and `timeout` in seconds, at most 30). `inout install-claude` adds `inout plugin-hook` to Claude's settings for PreToolUse, Stop and SessionStart. It runs each installed, turned-on plugin's command for that event (and tool, for a matcher) with the event's JSON on stdin, within the plugin's limit, and prints their output merged; with no plugin wanting the event it exits at once. It only acts in an InOut tab. `inout hook` is unchanged and still never waits on a plugin.
 - **The mod** stands down inside InOut tabs when the plugin is installed (d22): with `INOUT_TAB_ID` set and the plugin's folder present, it registers no tools, hooks or pane. Outside InOut it works as now. A change in `~/claude-decisions`.
+
+## The plugin's own hooks (d49)
+
+`decisions hook` reads the store itself, so it never waits on `serve`:
+
+| Event | What it does |
+| --- | --- |
+| PreToolUse on `AskUserQuestion` | Stores each question as a decision, as the mod does (`integrate.ts:144-178`), and turns the dialog down with `permissionDecision: "deny"` and the reason "Added to the decisions pane as d5-d6. The person will answer there and the answers arrive with a hook; carry on with other work." |
+| Stop | When `stop_hook_active` is false and the last message asks questions in chat (the mod's detector, `integrate.ts:52`), blocks with the mod's nudge, once per message |
+| SessionStart | Adds the mod's "Decisions pane, as at the start of this conversation" list as `additionalContext` |
 
 ## Claude's tools
 

@@ -151,6 +151,20 @@
 - [ ] **Step 4: Run** `make test`.
 - [ ] **Step 5: Commit** `feat(plugins): panels that run once per window`.
 
+### Task 5b: Plugin hooks (`inout plugin-hook`)
+
+**Files:**
+- Create: `internal/cli/pluginhook.go`, `internal/cli/pluginhook_test.go`
+- Modify: `internal/plugin/manifest.go` (`ClaudeHooks []ClaudeHook \`toml:"claudeHooks"\``; `type ClaudeHook struct { Event, Matcher string; Command []string; Timeout int }`; event one of `PreToolUse`, `Stop`, `SessionStart`; timeout 1 to 30, default 10; command checked like `run.command`; needs permission `claude.hooks`, added to `Permissions`, `internal/cli/plugin.go`'s descriptions as "run its own Claude Code hooks, which can stop a tool or send Claude back to work"), `internal/cli/install.go` (`pluginHookEvents = []string{"PreToolUse", "Stop", "SessionStart"}`, each given `"<inout>" plugin-hook`, recognised and removed by `--uninstall` like `inout hook`), `cmd/inout/main.go` (`case "plugin-hook"`), `docs/superpowers/specs/2026-12-04-plugins-design.md`
+- Test: `internal/plugin/manifest_test.go`, `internal/cli/install_test.go`
+
+**Interfaces:**
+- Produces: `func PluginHook(stdin io.Reader, stdout io.Writer, env func(string) string) int`. Outside an InOut tab (`INOUT_TAB_ID` empty, or `FLOATTERM_TAB_ID` set), it exits 0 printing nothing. Otherwise it reads the installed plugins from `plugins.json` and their manifests (no server call), picks the turned-on ones with a hook for the event whose `matcher` is empty or equals `tool_name`, and runs each command in the plugin's folder with the event JSON on stdin and `INOUT_PLUGIN_ID`, `INOUT_PLUGIN_DIR`, `INOUT_PLUGIN_DATA`, `INOUT_TAB_ID` set, in parallel, each killed at its timeout. Output that isn't one JSON object is dropped.
+- Merging: `additionalContext` strings joined with `"\n\n"` in install order; the first `permissionDecision: "deny"` wins with its reason; the first `decision: "block"` wins with its reason. Always exits 0.
+- [ ] **Step 1: Write the failing tests**: no plugin wants the event (prints nothing, runs nothing); matcher `AskUserQuestion` runs for that tool and not for `Bash`; two plugins' contexts merged; a plugin over its timeout is killed and the other's output still printed; garbage output dropped; manifest rejects `timeout = 31` and `event = "Notification"`; `install-claude` adds and `--uninstall` removes `plugin-hook` entries without touching the floatterm's.
+- [ ] **Step 2–4:** fail, implement, pass (`make test`).
+- [ ] **Step 5:** commit `feat(plugins): plugins can run their own Claude Code hooks`.
+
 ## Part B: the plugin (`~/inout-term-plugin-agent-decisions`)
 
 The mod is the specification for behaviour and wording. Every string Claude or A sees is copied from the mod file named in the task, not rewritten. The mod's test files are the checklist: each task ports the cases of the test files it names, as Go table tests, adapted only where the mod's engine (`$.prompt.submit`, `$.model.*`, `$.state`, `$.ui.*`) has no stand-in. Where the mod's engine did something InOut has no equivalent for, this plan says what replaces it.
@@ -168,7 +182,7 @@ The mod is the specification for behaviour and wording. Every string Claude or A
 | `session.start` NOTE and `prompt.compose` rules | The manifest's `instructions.md` (host Task 4), which reaches Claude at every SessionStart, compaction included |
 | Current session id | `mcp/call`'s `session` for tools; for the pane, the Claude session of the tab its window is on (`tab/get`) |
 
-**Not carried over in phase 1** (none of them has a hook InOut can answer within its one second, since the answer would have to wait on the plugin): turning `AskUserQuestion` into decisions, the nudge after a turn that asks questions in chat, and the `prompt.context` list at the start of a conversation. Claude reads the list with `decisions_list`, as the instructions tell it to. Subagent refusal isn't enforced (design, "Claude's calls from the builder check").
+**The mod's engine hooks that answer Claude directly** (turning `AskUserQuestion` into decisions, the nudge after a turn that asks questions in chat, the list at the start of a conversation) come back through the plugin's own Claude Code hooks (d49, host Task 5b, plugin Task 17b). Subagent refusal isn't enforced (design, "Claude's calls from the builder check").
 
 ### Task 6: The repository, the RPC loop and the manifest
 
@@ -349,6 +363,20 @@ The mod is the specification for behaviour and wording. Every string Claude or A
 **Interfaces:**
 - Starts a server with `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` in `t.TempDir()`, blank `INOUT_SOCKET` and `INOUT_TAB_ID`, installs the plugin, opens a tab with a fake Claude (the existing test process in `internal/testprocs`), calls `decisions_add` through `plugin-tool`, answers through the pane's socket, sends, and checks a `PostToolUse` hook answer carries the answer prompt and the file ends `sent`.
 - [ ] **Step 1:** write it; **Step 2:** run `DECISIONS_PLUGIN_DIR=~/inout-term-plugin-agent-decisions go test -tags e2e ./internal/server -run Decisions`; expect pass. **Step 3:** commit `test: decisions plugin end to end`.
+
+### Task 17b: The plugin's own hooks
+
+**Files:**
+- Create: `hook.go` (`decisions hook`), `hook_test.go`; `main.go` gains the `hook` mode; the manifest gains `claude.hooks` and three `[[claudeHooks]]`: `PreToolUse` matcher `AskUserQuestion` timeout 5, `Stop` timeout 5, `SessionStart` timeout 5, each `command = ["bin/decisions", "hook"]`
+
+**Interfaces:**
+- Consumes: `store` (Task 7), `tools.List` text (Task 8). Reads the store directly; never contacts `serve`.
+- PreToolUse `AskUserQuestion`: the mod's conversion (`hooks/integrate.ts:144-178`), decisions stored with `tab` from `INOUT_TAB_ID`, then prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Added to the decisions pane as d5-d6. The person will answer there and the answers arrive with a hook; carry on with other work."}}`. If the store can't be written, prints nothing, so the dialog goes ahead.
+- Stop: unless `stop_hook_active` is true, reads the last assistant message from `transcript_path`; when the mod's question detector (`integrate.ts:52`) finds questions and the last user prompt didn't start `On decision N ·`, prints `{"decision":"block","reason":<NUDGE from integrate.ts:18>}`. Remembers the transcript offset it nudged at in `$INOUT_PLUGIN_DATA/nudged.json`, so one message is nudged once.
+- SessionStart: `additionalContext` = the mod's list block (`Decisions pane, as at the start of this conversation (call decisions_list for the current list):\n` + the list for that session).
+- `serve` notices decisions written by the hook through its store reads on the next `claude/postToolUse` or `claude/stop` for that tab, and redraws.
+- [ ] **Step 1:** port `hooks/integrate.test.ts` (19, less the cases about the engine's note and rules section) against stdin and stdout.
+- [ ] **Step 2–4.** **Step 5:** commit `Own hooks: AskUserQuestion into the pane, the nudge, and the list at the start`.
 
 ## Part C: the mod stands down
 
