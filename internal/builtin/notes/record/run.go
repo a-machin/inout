@@ -154,7 +154,10 @@ func parse(kind Kind, failed bool, stdout, stderr []byte) (any, error) {
 	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		data = []byte(withoutFence(result))
 	}
-	var v interface{ Normalise() }
+	var v interface {
+		Normalise()
+		Text() string
+	}
 	if kind == KindAsk {
 		v = &AskCard{}
 	} else {
@@ -164,6 +167,10 @@ func parse(kind Kind, failed bool, stdout, stderr []byte) (any, error) {
 		return nil, fmt.Errorf("claude's reply isn't a record: %w", err)
 	}
 	v.Normalise()
+	// Written, an empty reply would wipe the record: the floatterm skipped it too.
+	if v.Text() == "" {
+		return nil, errors.New("claude's reply is an empty record")
+	}
 	return v, nil
 }
 

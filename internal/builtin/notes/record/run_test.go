@@ -198,6 +198,22 @@ func TestRunErrors(t *testing.T) {
 	}
 }
 
+// An empty reply would wipe the record, so it's an error and nothing is
+// written, as the floatterm skipped an empty sheet.
+func TestRunEmptyReply(t *testing.T) {
+	for _, kind := range []Kind{KindDossier, KindAsk} {
+		for name, r := range map[string]map[string]any{
+			"structured_output {}": {"result": "", "structured_output": map[string]any{}},
+			"fenced {} in result":  {"result": "```json\n{}\n```"},
+		} {
+			j, _ := fake(t, kind, reply(t, r))
+			if v, err := Run(context.Background(), j); err == nil {
+				t.Errorf("kind %d, %s: no error, got %#v", kind, name, v)
+			}
+		}
+	}
+}
+
 func TestRunMissingClaude(t *testing.T) {
 	j, _ := fake(t, KindDossier, "{}")
 	j.Claude = filepath.Join(t.TempDir(), "no-such-claude")
