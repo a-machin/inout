@@ -44,8 +44,10 @@ type Settings struct {
 	// TabBarWidth is how many columns the full tab bar takes, from
 	// MinTabBarWidth to MaxTabBarWidth.
 	TabBarWidth int `json:"tabBarWidth"`
-	// ReopenTabs is whether a tab that was open when the server stopped comes
-	// back (its program restarted where it can be) when the server starts.
+	// ReopenTabs is whether a tab whose program was lost while no server ran
+	// (after a Mac restart, say) is started again when the server starts.
+	// Off, it waits in the tab history instead. A tab whose program still
+	// runs always comes back.
 	ReopenTabs bool `json:"reopenTabs"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`

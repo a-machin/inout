@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -609,5 +611,68 @@ func TestReopenTabsOnRestoresAsBefore(t *testing.T) {
 	}
 	if got := closedIDs(ts); len(got) != 0 {
 		t.Fatalf("tab history %v, want none", got)
+	}
+}
+
+// A lost tab kept in the tab history reopens as a closed one does, though
+// the tab it sat after has gone and it has no colour, and keeps its pins.
+func TestLostTabReopensFromTheHistory(t *testing.T) {
+	dir := setup(t)
+	exit := paths.HolderExit("gone1")
+	if err := os.MkdirAll(filepath.Dir(exit), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exit, []byte(`{"code":0}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pins := []store.Pin{{ID: "0123456789abcdef", Text: "kept text", At: 1}}
+	recs := []store.TabRecord{
+		{ID: "gone1", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh", "-l"}, Order: 0},
+		{ID: "lost1", Kind: "shell", Cwd: dir, Name: "notes", Renamed: true,
+			Argv: []string{"/bin/sh", "-l"}, Pins: pins, Order: 1},
+	}
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	Start(ts, recs)
+	closed := ts.ClosedTabs()
+	if len(closed) != 1 || closed[0].After != "gone1" || closed[0].Colour != "" {
+		t.Fatalf("tab history %+v", closed)
+	}
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bar := barIDs(ts); !reflect.DeepEqual(bar, []string{got.Tab.Record.ID}) {
+		t.Fatalf("bar %v, want the reopened tab", bar)
+	}
+	r := ts.Get(got.Tab.Record.ID).Record
+	if r.Name != "notes" || r.Kind != "shell" || len(r.Pins) != 1 || r.Pins[0].Text != "kept text" {
+		t.Fatalf("reopened %+v", r)
+	}
+	if len(ts.ClosedTabs()) != 0 {
+		t.Fatalf("still in the history: %v", closedIDs(ts))
+	}
+}
+
+// A lost tab past the tab history's 50 is left out with a line in the log,
+// not dropped without trace.
+func TestLostTabPastAFullHistoryIsLogged(t *testing.T) {
+	dir := setup(t)
+	logs := &logBuffer{}
+	log.SetOutput(logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var recs []store.TabRecord
+	for i := range closedKept + 1 {
+		recs = append(recs, store.TabRecord{ID: fmt.Sprintf("lost%02d", i), Kind: "shell", Cwd: dir,
+			Argv: []string{"/bin/sh", "-l"}, Order: i})
+	}
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	Start(ts, recs)
+	if got := closedIDs(ts); len(got) != closedKept || got[0] != "lost00" || got[closedKept-1] != "lost49" {
+		t.Fatalf("tab history %v", got)
+	}
+	if !strings.Contains(logs.String(), "tab lost50's program was lost and the tab history is full") {
+		t.Fatalf("log %q", logs.String())
 	}
 }

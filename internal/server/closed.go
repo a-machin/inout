@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -67,6 +68,10 @@ func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 // the top one newest, so reopening them one after another puts them back
 // in the order they had. ts.mu must be held.
 func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
+	if ts.lostKept >= closedKept {
+		log.Printf("server: tab %s's program was lost and the tab history is full, so it isn't kept", rec.ID)
+		return
+	}
 	c := closedTab{Record: closedRecord(rec), After: after, At: time.Now().UnixMilli()}
 	ts.closedTabs.insert(ts.lostKept, c)
 	ts.lostKept++
