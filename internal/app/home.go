@@ -83,8 +83,8 @@ type homePage struct {
 	search   *Input // the search being typed
 	before   string // the row highlighted before the search
 	naming   *Input // the new project's name being typed
-	// asked is the project whose details were asked for while it is
-	// highlighted; details is the answers, by project.
+	// asked is the project or session (detailsKey) whose details were
+	// asked for while it is highlighted; details is the answers.
 	asked   string
 	askSeq  int
 	details map[string]protocol.Message
@@ -104,7 +104,8 @@ func (m *Model) homeShown() bool {
 
 // openHome shows the home page with the row of the tab A is on
 // highlighted. The float and the harness go, as they do when A changes tab.
-func (m *Model) openHome() tea.Cmd {
+// The caller runs homeFolders for the rows' folders.
+func (m *Model) openHome() {
 	if m.homePage == nil {
 		m.homePage = &homePage{folded: map[string]bool{"archived": true}, details: map[string]protocol.Message{}, folders: map[string]string{}}
 	}
@@ -122,7 +123,6 @@ func (m *Model) openHome() tea.Cmd {
 		m.homeSelect(m.focused)
 	}
 	m.homeSync()
-	return m.homeFolders()
 }
 
 // closeHome takes the home page down, back to the tab under it.
@@ -281,21 +281,36 @@ func (m *Model) homeSync() {
 	_, rows := m.tabArea()
 	p.top = max(min(p.top, at), at-rows+1, 0)
 	r := p.rows[p.sel]
-	if r.kind != homeProjectRow {
+	ask := protocol.Message{Type: protocol.TypeProjectDetails, Project: r.project}
+	switch {
+	case r.kind == homeProjectRow:
+	case r.kind == homeTabRow && r.project != "":
+		ask.Tab = r.tab.ID // the session's own posts
+	default:
 		p.asked = ""
 		return
 	}
-	if p.asked != r.project {
-		p.asked = r.project
+	if key := detailsKey(ask); p.asked != key {
+		p.asked = key
 		p.askSeq++
-		m.send(protocol.Message{Type: protocol.TypeProjectDetails, ID: "home-" + strconv.Itoa(p.askSeq), Project: r.project})
+		ask.ID = "home-" + strconv.Itoa(p.askSeq)
+		m.send(ask)
 	}
+}
+
+// detailsKey is what a project-details ask or answer is kept by: the
+// project, or "tab:" and the tab for a session's posts.
+func detailsKey(msg protocol.Message) string {
+	if msg.Tab != "" {
+		return "tab:" + msg.Tab
+	}
+	return msg.Project
 }
 
 // homeDetailsCame keeps a project's details as the server sent them.
 func (m *Model) homeDetailsCame(msg protocol.Message) {
 	if m.homePage != nil {
-		m.homePage.details[msg.Project] = msg
+		m.homePage.details[detailsKey(msg)] = msg
 	}
 }
 
@@ -319,7 +334,7 @@ func (m *Model) homeFolders() tea.Cmd {
 	return func() tea.Msg {
 		out := map[string]string{}
 		for _, d := range dirs {
-			out[d] = worktreeFolder(d)
+			out[d] = worktreeOf(d)
 		}
 		return homeFoldersMsg{out}
 	}
@@ -333,6 +348,9 @@ func (m *Model) homeFoldersCame(msg homeFoldersMsg) {
 		}
 	}
 }
+
+// worktreeOf is worktreeFolder, swapped by tests whose folders aren't real.
+var worktreeOf = worktreeFolder
 
 // worktreeFolder is the name of the checkout dir is in, as the floatterm's
 // overview named it: the worktree's folder when it is in one, else the
@@ -665,6 +683,14 @@ func (m *Model) homeDetails(r homeRow, w int) []string {
 		m.homeProjectDetails(r, say, gap, text, muted)
 	case homeTabRow:
 		m.homeTabDetails(r.tab, say, text, muted)
+		if r.project != "" {
+			gap()
+			if d, ok := m.homePage.details["tab:"+r.tab.ID]; ok {
+				m.homePosts(d.Posts, "Its latest in the forum", "No forum posts from it yet", say, gap, text, muted)
+			} else {
+				say(muted, "Reading the forum…")
+			}
+		}
 	}
 	return out
 }
@@ -697,12 +723,18 @@ func (m *Model) homeProjectDetails(r homeRow, say func(lipgloss.Style, string), 
 		say(muted, "The main agent hasn't said what it's doing")
 	}
 	gap()
-	if len(d.Posts) == 0 {
-		say(muted, "No forum posts yet")
+	m.homePosts(d.Posts, "Latest in the forum", "No forum posts yet", say, gap, text, muted)
+}
+
+// homePosts says posts under heading, each with who wrote it, its kind and
+// how long ago, or none when there are none.
+func (m *Model) homePosts(posts []protocol.ForumPost, heading, none string, say func(lipgloss.Style, string), gap func(), text, muted lipgloss.Style) {
+	if len(posts) == 0 {
+		say(muted, none)
 		return
 	}
-	say(muted, "Latest in the forum")
-	for _, post := range d.Posts {
+	say(muted, heading)
+	for _, post := range posts {
 		gap()
 		head := cleanLine(post.From) + " · " + cleanLine(post.Kind)
 		if post.At > 0 {

@@ -45,6 +45,9 @@ type client struct {
 	dropping string
 	queue    []protocol.Message // waiting to be written, ahead of screens
 	screens  []*queuedScreen
+	// covered is the window's last show saying a page of its own covers
+	// what it shows: no tab counts as shown in it (see shownInWindow).
+	covered bool
 }
 
 // view is one tab a client shows. Its goroutine sends the client the tab's
@@ -147,7 +150,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
 	case protocol.TypeShow:
-		c.show(m.Shown, m.Focused)
+		c.show(m.Shown, m.Focused, m.Covered)
 		if m.Input {
 			c.srv.used(c) // A clicked a tab here
 		}
@@ -292,8 +295,9 @@ func (c *client) fail(id, text string) {
 
 // show sets what the client shows. A tab it starts showing, or shows at a
 // new size, gets a full screen. The client becomes the last user of every
-// tab it shows, each sized as it shows it.
-func (c *client) show(shown []protocol.ShownTab, focused string) {
+// tab it shows, each sized as it shows it. covered says a page of the
+// window's own is over them, so none counts as shown (see shownInWindow).
+func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 	want := map[string]protocol.ShownTab{}
 	for _, st := range shown {
 		if st.Cols >= 1 && st.Rows >= 1 {
@@ -324,8 +328,16 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 		v.cols, v.rows, v.full = st.Cols, st.Rows, true
 		changed[id] = v
 	}
+	if covered && !c.covered {
+		// A page came over the tabs it still shows: A has stopped looking
+		// at them, as if the window had left them.
+		for id := range c.views {
+			left = append(left, id)
+		}
+	}
 	c.focused = focused
 	c.dropping = ""
+	c.covered = covered
 	c.mu.Unlock()
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)

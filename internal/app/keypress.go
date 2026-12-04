@@ -301,7 +301,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Harness:
 		m.toggleHarness()
 	case keys.Home:
-		return m.openHome()
+		m.openHome()
+		return m.homeFolders()
 	case keys.Help:
 		m.openHelp()
 	case keys.FocusPanel:

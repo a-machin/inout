@@ -115,7 +115,8 @@ const (
 	// Project that the tabs message doesn't carry (ID pairs the reply). The
 	// reply has the same type and Project, with Text its main agent's now
 	// line ("" when it has none) and Posts the last three posts in its
-	// forum, newest last.
+	// forum, newest last. With Tab set it asks for that tab's own last
+	// three posts instead, and the reply has Tab and no Text.
 	TypeProjectDetails = "project-details"
 	// TypeOpenPR opens tab Tab's pull request in the browser: the first
 	// link in its Claude notes that looks like one, else their first link,
@@ -203,6 +204,10 @@ type Message struct {
 	// (a click that went to a tab), so the server counts the window as the
 	// one last used, as it does for a key.
 	Input bool `json:"input,omitempty"`
+	// Covered, in show, says a page of the window's own (the home page,
+	// the settings page) covers the focused tab: the server keeps it at
+	// its size and focus, but A isn't looking at it, so it can be woken.
+	Covered bool `json:"covered,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen).

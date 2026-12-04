@@ -27,13 +27,27 @@ import (
 const homePosts = 3
 
 // projectDetails answers a project-details message: the project's main
-// agent's now line and its last homePosts forum posts.
+// agent's now line and its last homePosts forum posts, or with m.Tab set,
+// that tab's own last homePosts posts.
 func (c *client) projectDetails(m protocol.Message) {
 	if _, err := c.srv.project(m.Project); err != nil {
 		c.fail(m.ID, err.Error())
 		return
 	}
-	reply := protocol.Message{Type: protocol.TypeProjectDetails, ID: m.ID, Project: m.Project}
+	reply := protocol.Message{Type: protocol.TypeProjectDetails, ID: m.ID, Project: m.Project, Tab: m.Tab}
+	if m.Tab != "" {
+		tab := c.srv.tabs.Get(m.Tab)
+		if tab == nil || tab.Record.ProjectID != m.Project {
+			c.fail(m.ID, "no such tab in "+m.Project)
+			return
+		}
+		key := tab.Record.Key
+		reply.Posts = c.srv.lastPosts(m.Project, func(p work.Post) bool {
+			return p.From.Tab == m.Tab || key != "" && p.From.Key == key
+		})
+		c.send(reply)
+		return
+	}
 	if tab := c.srv.tabs.Get(c.srv.mainOf(m.Project)); tab != nil {
 		session := tab.Record.ClaudeSession
 		if cl := tab.Record.Claude; cl != nil && cl.ID != "" {
@@ -41,13 +55,25 @@ func (c *client) projectDetails(m protocol.Message) {
 		}
 		reply.Text = sessionNow(session)
 	}
-	if pf, err := c.srv.forumFor(m.Project); err == nil {
-		posts, _ := pf.forum.Read("", "") // a forum that won't read shows no posts
-		for _, p := range posts[max(len(posts)-homePosts, 0):] {
-			reply.Posts = append(reply.Posts, forumPostInfo(p))
+	reply.Posts = c.srv.lastPosts(m.Project, func(work.Post) bool { return true })
+	c.send(reply)
+}
+
+// lastPosts is the last homePosts posts in project's forum that keep
+// says to, newest last. A forum that won't read has none.
+func (s *Server) lastPosts(project string, keep func(work.Post) bool) []protocol.ForumPost {
+	pf, err := s.forumFor(project)
+	if err != nil {
+		return nil
+	}
+	posts, _ := pf.forum.Read("", "")
+	var out []protocol.ForumPost
+	for i := len(posts) - 1; i >= 0 && len(out) < homePosts; i-- {
+		if keep(posts[i]) {
+			out = append([]protocol.ForumPost{forumPostInfo(posts[i])}, out...)
 		}
 	}
-	c.send(reply)
+	return out
 }
 
 // forumPostInfo is p as a window shows it.
@@ -154,6 +180,9 @@ var ghPR = func(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// openWait is how long openURL waits for the opener to hand the address on.
+const openWait = 10 * time.Second
+
 // openURL opens url in the browser. Swapped by tests.
 var openURL = func(url string) error {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
@@ -163,5 +192,13 @@ var openURL = func(url string) error {
 	if runtime.GOOS == "darwin" {
 		opener = "open"
 	}
-	return exec.Command(opener, url).Run()
+	// Some xdg-open setups wait for the browser to close: one still going
+	// after openWait has opened it, and is stopped so nothing waits on it.
+	ctx, cancel := context.WithTimeout(context.Background(), openWait)
+	defer cancel()
+	err := exec.CommandContext(ctx, opener, url).Run()
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }

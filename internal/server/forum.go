@@ -475,13 +475,16 @@ func splitSession(key string) (string, int, bool) {
 }
 
 // shownInWindow is whether any window shows tab id (a float included), or
-// a float over it. A harness a window was just told to drop down counts.
+// a float over it. A harness a window was just told to drop down counts;
+// a window whose own page covers its tabs (Covered) shows none of them.
 func (s *Server) shownInWindow(id string) bool {
 	for _, c := range s.windows() {
 		c.mu.Lock()
 		shown := make([]string, 0, len(c.views)+1)
 		for v := range c.views {
-			shown = append(shown, v)
+			if !c.covered {
+				shown = append(shown, v)
+			}
 		}
 		if c.dropping != "" {
 			shown = append(shown, c.dropping)

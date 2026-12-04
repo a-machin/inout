@@ -211,8 +211,9 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 		m.homeSync()
 	}
 	if first && m.mode == modeTab && !(openOn != "" && has(m.allTabs, openOn)) && m.treeShown() {
-		// A new window opens on home, unless on a tab that needs A. Its
-		// folders are worked out with the tabs message (see update).
+		// A new window opens on home, unless on a tab that needs A.
+		// update works out its folders, as for any tabs message while
+		// home shows.
 		m.openHome()
 	}
 	m.toastChanges(oldAll)

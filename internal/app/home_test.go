@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,16 @@ var homeTabs = func() []protocol.TabInfo {
 // homeProjects is treeProjects with an archived project after them.
 var homeProjects = append(slices.Clone(treeProjects), protocol.ProjectInfo{ID: "old", Name: "SD-500 Old work", Archived: true})
 
+// fakeWorktrees makes each tab folder's worktree its own name, without
+// looking on disk: the test tabs' folders don't exist, and looking for
+// .git under /home can be slow on macOS.
+func fakeWorktrees(t *testing.T) {
+	t.Helper()
+	old := worktreeOf
+	worktreeOf = filepath.Base
+	t.Cleanup(func() { worktreeOf = old })
+}
+
 // homeWindow is a 120×30 window on tab on with homeTabs and homeProjects,
 // with the home page open from prefix then h, and the folders of the
 // tabs worked out.
@@ -30,6 +42,7 @@ func homeWindow(t *testing.T, on string) *harness {
 	t.Helper()
 	s := testSettings(t)
 	s.KeyPopup.DelayMs = 0
+	fakeWorktrees(t)
 	h := startWith(t, Options{Settings: s}, 120, 30, nil)
 	h.m.openOn = on // as the window opening on a tab that needs A does
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: homeTabs, Projects: homeProjects, Project: projectOf(on)})
@@ -53,25 +66,44 @@ func projectOf(id string) string {
 }
 
 // runAll runs cmd and what it gives back, feeding the home page's own
-// messages to the window, as Bubble Tea would.
+// messages to the window, as Bubble Tea would. Commands run side by side,
+// and one still waiting after two seconds (listening to the server, a
+// timer) is left.
 func (h *harness) runAll(cmd tea.Cmd) {
 	h.t.Helper()
-	if cmd == nil {
-		return
-	}
-	switch msg := cmd().(type) {
-	case tea.BatchMsg:
-		for _, c := range msg {
-			h.runAll(c)
+	got := make(chan tea.Msg, 64)
+	running := 0
+	var start func(tea.Cmd)
+	start = func(c tea.Cmd) {
+		if c != nil {
+			running++
+			go func() { got <- c() }()
 		}
-	case homeFoldersMsg:
-		h.runAll(h.update(msg))
+	}
+	start(cmd)
+	deadline := time.After(2 * time.Second)
+	for running > 0 {
+		select {
+		case msg := <-got:
+			running--
+			switch msg := msg.(type) {
+			case tea.BatchMsg:
+				for _, c := range msg {
+					start(c)
+				}
+			case homeFoldersMsg:
+				start(h.update(msg))
+			}
+		case <-deadline:
+			return
+		}
 	}
 }
 
 // sizedWindow is a 120×30 window that has had no tabs message yet.
 func sizedWindow(t *testing.T, o Options) *harness {
 	t.Helper()
+	fakeWorktrees(t)
 	h := &harness{t: t, srv: newFake()}
 	o.Home = "/home/me"
 	h.m = New(h.srv, o)
@@ -114,12 +146,19 @@ func TestHomeTreeGolden(t *testing.T) {
 	if got := homeRowsText(h); !slices.Equal(got, want) {
 		t.Fatalf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	// The session's own posts are asked for, and show when they come.
+	ask := h.srv.last(t, protocol.TypeProjectDetails)
+	if ask.Project != "sd-616" || ask.Tab != "1b1" || ask.ID == "" {
+		t.Fatalf("session posts asked %+v", ask)
+	}
+	h.server(protocol.Message{Type: protocol.TypeProjectDetails, ID: ask.ID, Project: "sd-616", Tab: "1b1",
+		Posts: []protocol.ForumPost{{ID: "p3", At: 1_796_000_000, From: "1B1 Expired sign-in", Kind: "status", Text: "Sign-in tests pass"}}})
 	golden(t, h, "home-session")
 
 	// Up to SD-616's main agent, then to the project: its details are
 	// asked for, and show when they come.
 	h.press("k", "k")
-	ask := h.srv.last(t, protocol.TypeProjectDetails)
+	ask = h.srv.last(t, protocol.TypeProjectDetails)
 	if ask.Project != "sd-616" || ask.ID == "" {
 		t.Fatalf("details asked %+v", ask)
 	}
@@ -291,9 +330,15 @@ func TestHomeOpenPR(t *testing.T) {
 func TestNewWindowOpensHomeUnlessNeeded(t *testing.T) {
 	s := testSettings(t)
 	h := sizedWindow(t, Options{Settings: s})
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects})
+	h.runAll(h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects}}))
 	if h.m.mode != modeHome || h.m.focused == "" {
 		t.Fatalf("mode %v on %q, want home over a tab", h.m.mode, h.m.focused)
+	}
+	if !strings.Contains(h.plain(), "· zsh  inout-1b") {
+		t.Fatalf("the first screen has no worktree folders:\n%s", h.plain())
+	}
+	if s := h.srv.last(t, protocol.TypeShow); !s.Covered {
+		t.Fatalf("the show under home isn't covered: %+v", s)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects})
 	h.press("esc")
@@ -311,5 +356,50 @@ func TestNewWindowOpensHomeUnlessNeeded(t *testing.T) {
 	plain := start(t, s, 120, 30, threeTabs)
 	if plain.m.mode != modeTab {
 		t.Fatalf("no projects: mode %v", plain.m.mode)
+	}
+}
+
+// A tab's worktree folder is the folder of the nearest .git above it, a
+// folder (the repo) or a file (a worktree), else the tab's own folder.
+func TestWorktreeFolder(t *testing.T) {
+	root := t.TempDir()
+	repo, tree, loose := filepath.Join(root, "inout"), filepath.Join(root, "inout-1b"), filepath.Join(root, "notes")
+	for _, d := range []string{filepath.Join(repo, ".git"), filepath.Join(repo, "internal", "app"), filepath.Join(tree, "docs"), loose} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: "+repo+"/.git/worktrees/inout-1b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]string{
+		filepath.Join(repo, "internal", "app"): "inout",
+		filepath.Join(tree, "docs"):            "inout-1b",
+		loose:                                  "notes",
+	} {
+		if got := worktreeFolder(dir); got != want {
+			t.Errorf("worktreeFolder(%s) = %q, want %q", dir, got, want)
+		}
+	}
+}
+
+// The show says the tab is covered while the home page or the settings
+// page is over it, and not once they've gone, at the same size and focus.
+func TestShowSaysCovered(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	if s := h.srv.last(t, protocol.TypeShow); !s.Covered || s.Focused != "1b1" || s.Shown[0].Tab != "1b1" {
+		t.Fatalf("under home: %+v", s)
+	}
+	h.press("esc")
+	if s := h.srv.last(t, protocol.TypeShow); s.Covered || s.Focused != "1b1" {
+		t.Fatalf("back on the tab: %+v", s)
+	}
+	h.press("ctrl+b", ",")
+	if s := h.srv.last(t, protocol.TypeShow); !s.Covered {
+		t.Fatalf("under settings: %+v", s)
+	}
+	h.press("esc")
+	if s := h.srv.last(t, protocol.TypeShow); s.Covered {
+		t.Fatalf("settings closed: %+v", s)
 	}
 }

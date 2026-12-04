@@ -186,6 +186,7 @@ type Model struct {
 	zoomed      bool                // only the tab and the strip show
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
+	sentCovered bool // what the last show said of a page covering the tab
 
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
@@ -306,6 +307,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
+	m.syncCovered()
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
@@ -563,8 +565,22 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow})
+	m.sentCovered = m.covered()
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
 	m.inputShow = false
+}
+
+// covered reports whether a page of the window's own covers the tab: the
+// home page, or the settings page. The server then doesn't count the tab as
+// one A is looking at.
+func (m *Model) covered() bool { return m.homeShown() || m.mode == modeSettings }
+
+// syncCovered tells the server when a page has come over the tab or gone,
+// with the same show otherwise.
+func (m *Model) syncCovered() {
+	if m.w > 0 && m.h > 0 && m.focused != "" && m.covered() != m.sentCovered {
+		m.sendShow()
+	}
 }
 
 // shown is what the window shows and which has focus: the focused tab at

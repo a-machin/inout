@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -136,6 +138,61 @@ func TestOpenPRWindowMessage(t *testing.T) {
 	openErr = errors.New("no browser")
 	c.send(protocol.Message{Type: protocol.TypeOpenPR, ID: "o4", Tab: ids["a2"]})
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "o4" || e.Text != "Couldn't open https://github.com/o/r/pull/7: no browser" {
+		t.Fatalf("error %+v", e)
+	}
+}
+
+// A show saying a page of the window's own covers its tab (the home page)
+// stops the tab counting as shown, so a post that waited for it wakes it,
+// and the tab under the page keeps its view.
+func TestCoveredTabIsWoken(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "the window to show 1B1", func() bool { return srv.shownInWindow(id) })
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := typed(out); got != "" {
+		t.Fatalf("a shown tab was woken: %q", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: id, Cols: 80, Rows: 24}}, Focused: id, Covered: true})
+	eventually(t, 10*time.Second, "1B1 to be woken under the page", func() bool { return typed(out) == wakeText(p)+"\n" })
+	if srv.shownInWindow(id) {
+		t.Fatal("a covered tab still counts as shown")
+	}
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "1B1 to count as shown again", func() bool { return srv.shownInWindow(id) })
+}
+
+// project-details with a tab gives that session's own last three posts,
+// by its tab or its key, newest last; a tab outside the project is an
+// error.
+func TestSessionDetailsWindowMessage(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	inProject(ts, ids["a2"], "sd-616", "builder", "1B1", "Expired sign-in")
+	for i, from := range []work.From{
+		{Key: "1B1", Title: "Expired sign-in"}, {Key: "1C1"}, {Tab: ids["a2"], Key: "1B1"},
+		{Key: "1B1"}, {Key: "A"}, {Key: "1B1"},
+	} {
+		if _, err := srv.postToForum("sd-616", work.Post{From: from, Kind: "status", Text: strconv.Itoa(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.send(protocol.Message{Type: protocol.TypeProjectDetails, ID: "s1", Project: "sd-616", Tab: ids["a2"]})
+	m := c.next("the details", isType(protocol.TypeProjectDetails))
+	var got []string
+	for _, p := range m.Posts {
+		got = append(got, p.Text)
+	}
+	if m.ID != "s1" || m.Tab != ids["a2"] || m.Text != "" || !slices.Equal(got, []string{"3", "4", "6"}) {
+		t.Fatalf("details %+v, posts %q", m, got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeProjectDetails, ID: "s2", Project: "sd-616", Tab: ids["b1"]})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "s2" {
 		t.Fatalf("error %+v", e)
 	}
 }
