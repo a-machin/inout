@@ -14,7 +14,10 @@ import (
 )
 
 // slotRoom is the columns each plugin has in each slot.
-var slotRoom = map[string]int{"tab.badge": 6, "strip": 40, "topbar": 8}
+var slotRoom = map[string]int{"tab.badge": 6, "tab.label": 8, "strip": 40, "topbar": 8}
+
+// labelSlot is the slot a tab has one of, whichever plugin set it last.
+const labelSlot = "tab.label"
 
 // windowSlot is the slot that belongs to the window, not a tab; its items are
 // kept under the tab id "".
@@ -182,8 +185,17 @@ func (s *Server) registerDecorationMethods() {
 			}
 			on = s.windowsOn(p.Tab)
 		}
-		name := s.pluginName(c.Plugin)
-		s.record(protocol.NotifyPlugin, p.Tab, text, name)
+		// A plugin's toast is titled with its name; a built-in's is InOut's
+		// own, titled as InOut's are: about a tab, with the tab's emoji and
+		// name alone, and about no tab, "InOut".
+		name, kind := s.pluginName(c.Plugin), protocol.NotifyPlugin
+		if cp := s.host.Catalogue().Find(c.Plugin); cp != nil && cp.Builtin {
+			name = ""
+			if p.Tab == "" {
+				name, kind = "InOut", protocol.NotifyInOut
+			}
+		}
+		s.record(kind, p.Tab, text, name)
 		msg := protocol.Message{Type: protocol.TypeToast, Tab: p.Tab, Name: name, Text: text}
 		for _, w := range s.windows() {
 			if !slices.Contains(on, w) {
@@ -304,11 +316,24 @@ func (s *Server) decorateWindow(c plugin.Caller, cp *plugin.Plugin, tab string, 
 }
 
 // setDecoration sets (or, with no text, clears) one plugin's text in one
-// slot of tab, and says whether that changed anything. s.plugMu must be
-// held.
+// slot of tab, and says whether that changed anything. A tab has one label:
+// setting it takes any other plugin's off, so clearing clears only a label
+// the plugin still has. s.plugMu must be held.
 func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
 	byPlugin := s.decorations[tab]
 	old, had := byPlugin[d.Plugin][d.Slot]
+	took := false
+	if d.Slot == labelSlot && d.Text != "" {
+		for id, slots := range byPlugin {
+			if _, ok := slots[labelSlot]; ok && id != d.Plugin {
+				delete(slots, labelSlot)
+				if len(slots) == 0 {
+					delete(byPlugin, id)
+				}
+				took = true
+			}
+		}
+	}
 	if d.Text == "" {
 		if !had {
 			return false
@@ -323,7 +348,7 @@ func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
 		return true
 	}
 	if had && old == d {
-		return false
+		return took
 	}
 	if byPlugin == nil {
 		byPlugin = map[string]map[string]protocol.Decoration{}

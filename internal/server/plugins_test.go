@@ -2510,3 +2510,340 @@ func TestPluginToldSettingsChanged(t *testing.T) {
 		t.Errorf("late, not running then, was told %d times", n)
 	}
 }
+
+// callGranted is callMethod from plugin id holding granted.
+func callGranted(t *testing.T, srv *Server, id string, granted []string, method string, params any) (json.RawMessage, error) {
+	t.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := srv.pluginMethods[method]
+	if fn == nil {
+		t.Fatalf("no method %s", method)
+	}
+	out, err := fn(plugin.Caller{Plugin: id, Granted: granted}, raw)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, nil
+}
+
+// openedTab reads the tab id from tab/open's answer.
+func openedTab(t *testing.T) func(json.RawMessage, error) string {
+	return func(out json.RawMessage, err error) string {
+		t.Helper()
+		var opened struct {
+			Tab string `json:"tab"`
+		}
+		if err != nil || json.Unmarshal(out, &opened) != nil || opened.Tab == "" {
+			t.Fatalf("tab/open %s %v", out, err)
+		}
+		return opened.Tab
+	}
+}
+
+// pluginClaudeArgs waits for the fake claude in tab id to write its arguments.
+func pluginClaudeArgs(t *testing.T, dir, id string) []string {
+	t.Helper()
+	var got []string
+	eventually(t, 10*time.Second, "the fake claude's arguments", func() bool {
+		b, err := os.ReadFile(filepath.Join(dir, "args-"+id))
+		if err != nil {
+			return false
+		}
+		got = strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+		return true
+	})
+	return got
+}
+
+// tab/open's claude options go on the command line before the prompt, a
+// new session's and a resumed one's alike.
+func TestTabOpenClaudeArgs(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	exactClaude(t, dir)
+
+	opts := map[string]any{"appendSystemPrompt": "Answer briefly.\nNo tools.", "addDirs": []string{dir + "/notes", "/tmp"}, "model": "claude-sonnet-4.5"}
+	id := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "prompt": "what's left?", "claude": opts}))
+	session := ts.Get(id).Record.ClaudeSession
+	want := []string{"--session-id", session, "--append-system-prompt", "Answer briefly.\nNo tools.", "--add-dir", dir + "/notes", "--add-dir", "/tmp",
+		"--model", "claude-sonnet-4.5", "--", "what's left?"}
+	if got := pluginClaudeArgs(t, dir, id); !slices.Equal(got, want) {
+		t.Fatalf("claude got %q, want %q", got, want)
+	}
+
+	resume := "3f2a9c1e-7b4d-4e8a-9f00-1234abcd5678"
+	id = openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "resume": resume, "claude": map[string]any{"model": "opus"}}))
+	if got, want := pluginClaudeArgs(t, dir, id), []string{"--resume", resume, "--model", "opus"}; !slices.Equal(got, want) {
+		t.Fatalf("resumed claude got %q, want %q", got, want)
+	}
+
+	for _, bad := range []string{"-x", "a b", "x;y", "a/b", "opus\n", "--dangerously-skip-permissions"} {
+		_, err := callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "claude": map[string]any{"model": bad}})
+		wantCode(t, err, plugin.CodeBadParams, "")
+	}
+	_, err := callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "claude": map[string]any{"model": "opus"}})
+	wantCode(t, err, plugin.CodeBadParams, "")
+}
+
+func TestTabOpenClaudeRefusesRelativeDir(t *testing.T) {
+	setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	for _, dir := range []string{"notes", "./notes", "", "~/notes"} {
+		_, err := callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "claude": map[string]any{"addDirs": []string{"/tmp", dir}}})
+		wantCode(t, err, plugin.CodeBadParams, "")
+	}
+	if n := len(ts.List()); n != 0 {
+		t.Fatalf("%d tabs opened", n)
+	}
+}
+
+// tab/goto moves the window A last used, as inout goto does.
+func TestTabGoto(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	a, b, _ := threeTabs(t, ts, dir)
+
+	_, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": b})
+	wantCode(t, err, plugin.CodeRefused, "no InOut window is open")
+
+	w := windowOn(t, srv, a)
+	if _, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": b}); err != nil {
+		t.Fatal(err)
+	}
+	w.next("the window going to b", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Tab == b && m.Focused == b
+	})
+
+	float, err := ts.NewFloat(a, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = callMethod(t, srv, "tab/goto", map[string]any{"tab": float.Record.ID})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	_, err = callMethod(t, srv, "tab/goto", map[string]any{"tab": "nope"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}
+
+// tab/notes is notes_path's file, made and given a note id if need be.
+func TestTabNotesMakesFile(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.read"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "fixing the build", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	out, err := callMethod(t, srv, "tab/notes", map[string]any{"tab": id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	note := ts.Get(id).Record.NoteID
+	if want := filepath.Join(dir, ".nvim", "fterm", "notes", note+".md"); note == "" || got.Path != want {
+		t.Fatalf("path %q, want %q", got.Path, want)
+	}
+	if b, err := os.ReadFile(got.Path); err != nil || string(b) != "# fixing the build\n" {
+		t.Fatalf("the file %q %v", b, err)
+	}
+	// Asked again it's the same file, untouched.
+	if again, err := callMethod(t, srv, "tab/notes", map[string]any{"tab": id}); err != nil || string(again) != string(out) {
+		t.Fatalf("again %s %v", again, err)
+	}
+	_, err = callMethod(t, srv, "tab/notes", map[string]any{"tab": "nope"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}
+
+// tab/update's note attaches a note, taking it off any tab that had it.
+func TestTabUpdateNoteMovesIt(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	a, b, _ := threeTabs(t, ts, dir)
+	note := func(id string) string { return ts.Get(id).Record.NoteID }
+
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": a, "note": "20261205-ab12"}); err != nil {
+		t.Fatal(err)
+	}
+	if note(a) != "20261205-ab12" {
+		t.Fatalf("a's note %q", note(a))
+	}
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": b, "note": "20261205-ab12"}); err != nil {
+		t.Fatal(err)
+	}
+	if note(a) != "" || note(b) != "20261205-ab12" {
+		t.Fatalf("after moving: a %q, b %q", note(a), note(b))
+	}
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": b, "note": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if note(b) != "" {
+		t.Fatalf("b kept %q", note(b))
+	}
+	for _, bad := range []string{"x", "2026120-ab12", "20261205-AB12", "20261205-ab1", "../20261205-ab12", "20261205-ab12\n"} {
+		_, err := callMethod(t, srv, "tab/update", map[string]any{"tab": a, "note": bad})
+		wantCode(t, err, plugin.CodeBadParams, "")
+	}
+	if note(a) != "" {
+		t.Fatalf("a bad note was kept: %q", note(a))
+	}
+}
+
+// A plugin with tabs.type types into a tab it opened itself, with no tool
+// call: through the host, from the tab/opened event, whose record says the
+// tab is its own.
+func TestTabSendOwnTabWithTypePermission(t *testing.T) {
+	setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read", "tabs.write", "tabs.type"}, []string{"startup"}, map[string]any{
+		"subscribe": []string{"tab/opened"},
+		"on": []any{
+			map[string]any{"event": "tab/opened", "method": "tab/send", "params": map[string]any{"tab": "$params.tab.id", "text": "typed-by-plugin", "enter": true}},
+		},
+		"afterInit": []any{
+			map[string]any{"method": "tab/open", "params": map[string]any{"kind": "command", "argv": []string{"cat"}}},
+		}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	var id string
+	eventually(t, 10*time.Second, "the plugin's tab", func() bool {
+		for _, tab := range ts.List() {
+			if o := tab.Record.OpenedBy; o != nil && o.Plugin == "fake" {
+				id = tab.Record.ID
+				return true
+			}
+		}
+		return false
+	})
+	eventually(t, 10*time.Second, "the text on its screen", func() bool {
+		return strings.Contains(lastLines(ts.Get(id).Term, 10), "typed-by-plugin")
+	})
+	for _, p := range heard(msgs, "tab/opened") {
+		if r, _ := p["tab"].(map[string]any); r["id"] == id && r["mine"] != true {
+			t.Fatalf("its own tab's record doesn't say mine: %v", r)
+		}
+	}
+}
+
+func TestTabSendOtherTabRefused(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write", "tabs.type"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	typer := []string{"tabs.write", "tabs.type"}
+	mine := openedTab(t)(callGranted(t, srv, "fake", typer, "tab/open", map[string]any{"kind": "command", "argv": []string{"cat"}}))
+	theirs := openedTab(t)(callGranted(t, srv, "other", typer, "tab/open", map[string]any{"kind": "command", "argv": []string{"cat"}}))
+	a, err := ts.New("command", dir, "", []string{"cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{theirs, a.Record.ID} {
+		_, err := callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": id, "text": "nope"})
+		wantCode(t, err, plugin.CodeRefused, "")
+	}
+	// Without tabs.type it's the tool call rule, as before.
+	_, err = callGranted(t, srv, "fake", []string{"tabs.input"}, "tab/send", map[string]any{"tab": mine, "text": "nope"})
+	wantCode(t, err, plugin.CodeRefused, "there's no open mcp/call with that id")
+	// tabs.type alone doesn't answer a tool call.
+	_, err = callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": mine, "text": "nope", "call": 4})
+	wantCode(t, err, plugin.CodeRefused, "")
+	_, err = callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": "missing", "text": "nope"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	time.Sleep(200 * time.Millisecond)
+	for _, id := range []string{mine, theirs, a.Record.ID} {
+		if strings.Contains(lastLines(ts.Get(id).Term, 10), "nope") {
+			t.Fatalf("typed into %s", id)
+		}
+	}
+}
+
+// A tab record has its note, its flag's text and whether the asking plugin
+// opened it.
+func TestPluginRecordNoteLookMine(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.read", "tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	mine := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "cwd": dir}))
+	other, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": other.Record.ID, "note": "20261205-zz99"}); err != nil {
+		t.Fatal(err)
+	}
+	ts.flagLook(other.Record.ID, "look here")
+	list := func(id string) map[string]map[string]any {
+		out, err := callAs(t, srv, id, "tabs/list", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var recs []map[string]any
+		if err := json.Unmarshal(out, &recs); err != nil {
+			t.Fatal(err)
+		}
+		by := map[string]map[string]any{}
+		for _, r := range recs {
+			by[r["id"].(string)] = r
+		}
+		return by
+	}
+	fake := list("fake")
+	if r := fake[mine]; r["mine"] != true || r["note"] != "" || r["look"] != "" {
+		t.Fatalf("its own tab %v", r)
+	}
+	if r := fake[other.Record.ID]; r["mine"] != false || r["note"] != "20261205-zz99" || r["look"] != "look here" {
+		t.Fatalf("the other tab %v", r)
+	}
+	if r := list("someone")[mine]; r["mine"] != false {
+		t.Fatalf("another plugin's view of it %v", r)
+	}
+	out, err := callAs(t, srv, "fake", "tab/get", map[string]any{"tab": mine})
+	if err != nil || !strings.Contains(string(out), `"mine":true`) {
+		t.Fatalf("tab/get %s %v", out, err)
+	}
+}
+
+// A Claude in a tab's float is told as its tab's, with float its id.
+func TestClaudeEventFromFloatHasFloat(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"claude/sessionStart", "claude/stop", "claude/state"}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	float, err := ts.NewFloat(id, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hookVia(t, srv, float.Record.ID, float.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "f1", Cwd: dir})
+	hookVia(t, srv, float.Record.ID, float.Term.ProgramPID(), claude.Event{Name: "Stop", SessionID: "f1"})
+	hookVia(t, srv, id, tab.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "t1", Cwd: dir})
+	eventually(t, 5*time.Second, "the events", func() bool {
+		return len(heard(msgs, "claude/sessionStart")) == 2 && len(heard(msgs, "claude/stop")) == 1 && len(heard(msgs, "claude/state")) >= 1
+	})
+	for _, method := range []string{"claude/sessionStart", "claude/stop", "claude/state"} {
+		for _, p := range heard(msgs, method) {
+			want := map[string]any{"f1": float.Record.ID, "t1": nil}[p["session"].(string)]
+			if p["tab"] != id || p["float"] != want {
+				t.Fatalf("%s %v: want tab %s, float %v", method, p, id, want)
+			}
+		}
+	}
+}

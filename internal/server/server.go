@@ -519,17 +519,26 @@ func (s *Server) registerTabCalls() {
 		if s.tabs.Get(a.ID) == nil {
 			return nil, fmt.Errorf("no tab has the id %s", a.ID)
 		}
-		w := s.lastUsed()
-		if w == nil {
-			return nil, errors.New("no InOut window is open")
+		if err := s.goTo(a.ID); err != nil {
+			return nil, err
 		}
-		// A window shows a float over its tab, so it goes to the tab.
-		id := s.lookTab(a.ID)
-		// The window learns of a tab opened a moment ago before it goes there.
-		s.sendTabsTo([]*client{w})
-		w.goTo(id)
 		return "ok", nil
 	}
+}
+
+// goTo takes the window A last used to tab id (inout goto, a plugin's
+// tab/goto).
+func (s *Server) goTo(id string) error {
+	w := s.lastUsed()
+	if w == nil {
+		return errors.New("no InOut window is open")
+	}
+	// A window shows a float over its tab, so it goes to the tab.
+	id = s.lookTab(id)
+	// The window learns of a tab opened a moment ago before it goes there.
+	s.sendTabsTo([]*client{w})
+	w.goTo(id)
+	return nil
 }
 
 // used marks window c as the one that last sent input, and notes the time

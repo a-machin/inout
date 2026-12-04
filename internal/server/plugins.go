@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +29,8 @@ import (
 // plugin needs added. Number is its place in the bar from 1, or 0 when it
 // isn't in the bar; State is its Claude's (working, needs_you, done), or
 // empty; Since is when its Claude went into that state, in unix seconds.
+// Note is its note's id, Look the text its purple flag shows, and Mine says
+// the plugin told of it opened it.
 //
 // Repo (sent as "project", as it always was: plugins already read it) is the
 // tab's git root. ProjectID, ProjectName, GitRoot, Role and Key are the
@@ -46,6 +50,9 @@ type pluginTab struct {
 	Since   int64  `json:"since"`
 	FloatOf string `json:"floatOf"`
 	PanelOf string `json:"panelOf"`
+	Note    string `json:"note"`
+	Look    string `json:"look"`
+	Mine    bool   `json:"mine"`
 
 	ProjectID   string `json:"projectId"`
 	ProjectName string `json:"projectName"`
@@ -54,13 +61,17 @@ type pluginTab struct {
 	Key         string `json:"key"`
 }
 
-// pluginRecord is r as a plugin is told it, at number in the bar. A tab
+// pluginRecord is r as plugin is told it, at number in the bar. A tab
 // with no Claude of its own takes its float's, if that has one (list is the
 // tabs, floats included), as plugins never see the float.
-func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab) pluginTab {
+func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin string) pluginTab {
 	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
+		Note: r.NoteID, Mine: plugin != "" && r.OpenedBy != nil && r.OpenedBy.Plugin == plugin,
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key}
+	if r.Claude != nil {
+		t.Look = r.Claude.Look // a flag is always on the tab, never its float
+	}
 	if r.ProjectID != "" && s.work != nil {
 		if p, ok := s.work.Get(r.ProjectID); ok {
 			t.ProjectName = p.Name
@@ -156,7 +167,10 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged stri
 		if e.Kind == EventAdded {
 			name = "tab/opened"
 		}
-		s.host.Event(name, map[string]any{"tab": s.pluginRecord(tab.Record, n, list)})
+		rec := tab.Record
+		s.host.Event(name, plugin.PerPlugin(func(id string) any {
+			return map[string]any{"tab": s.pluginRecord(rec, n, list, id)}
+		}))
 		return
 	}
 }
@@ -174,21 +188,23 @@ type claudeHookParams struct {
 	Source         string `json:"source,omitempty"`
 	ToolName       string `json:"toolName,omitempty"`
 	ToolSummary    string `json:"toolSummary,omitempty"`
+	Float          string `json:"float,omitempty"`
 }
 
 // claudeEvents tells the plugins of a hook tab took (claude/stop and the
 // like, named after the hook), then of its Claude's new state when it
 // changed. A Claude that ended has no state to tell. A Claude in a float
-// is told as its tab's: plugins only see tabs in the bar. One in a panel
-// isn't told at all.
+// is told as its tab's, with float the float's id: plugins only see tabs in
+// the bar. One in a panel isn't told at all.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	if rec.PanelOf != "" {
 		return
 	}
+	float := ""
 	if rec.FloatOf != "" {
-		tab = rec.FloatOf
+		tab, float = rec.FloatOf, tab
 	}
 	session := e.SessionID
 	if session == "" && rec.Claude != nil {
@@ -208,7 +224,7 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 		}
 		s.host.Event(hookEvent(e.Name), claudeHookParams{Tab: tab, Session: session, Cwd: cwd,
 			TranscriptPath: transcript, Prompt: e.Prompt, Message: e.Message, Reason: e.Reason,
-			Model: e.Model, Source: e.Source, ToolName: e.ToolName, ToolSummary: e.ToolSummary})
+			Model: e.Model, Source: e.Source, ToolName: e.ToolName, ToolSummary: e.ToolSummary, Float: float})
 	}
 	c := rec.Claude
 	if !stateChanged || c == nil || c.State == "" {
@@ -218,7 +234,11 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	if !c.Since.IsZero() {
 		since = c.Since.Unix()
 	}
-	s.host.Event("claude/state", map[string]any{"tab": tab, "session": session, "state": string(c.State), "since": since})
+	params := map[string]any{"tab": tab, "session": session, "state": string(c.State), "since": since}
+	if float != "" {
+		params["float"] = float
+	}
+	s.host.Event("claude/state", params)
 }
 
 // hookEvent is the event a hook is told to plugins as: SessionStart is
@@ -391,15 +411,15 @@ func (s *Server) registerPluginMethods() {
 	s.registerSpaceMethods()
 	s.registerDeliverMethods()
 	m := s.pluginMethods
-	m["tabs/list"] = func(plugin.Caller, json.RawMessage) (any, error) {
+	m["tabs/list"] = func(c plugin.Caller, _ json.RawMessage) (any, error) {
 		out := []pluginTab{}
 		list := s.tabs.List()
 		for i, tab := range barTabs(slices.Clone(list)) {
-			out = append(out, s.pluginRecord(tab.Record, i+1, list))
+			out = append(out, s.pluginRecord(tab.Record, i+1, list, c.Plugin))
 		}
 		return out, nil
 	}
-	m["tab/get"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+	m["tab/get"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p tabParam
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
@@ -408,7 +428,7 @@ func (s *Server) registerPluginMethods() {
 		if err != nil {
 			return nil, err
 		}
-		return s.pluginRecord(tab.Record, n, s.tabs.List()), nil
+		return s.pluginRecord(tab.Record, n, s.tabs.List(), c.Plugin), nil
 	}
 	m["tab/read"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
@@ -430,19 +450,26 @@ func (s *Server) registerPluginMethods() {
 	}
 	m["tab/open"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
-			Kind   string   `json:"kind"`
-			Cwd    string   `json:"cwd"`
-			Name   string   `json:"name"`
-			Argv   []string `json:"argv"`
-			Prompt string   `json:"prompt"`
-			Resume string   `json:"resume"`
-			Group  string   `json:"group"`
-			After  string   `json:"after"`
+			Kind   string         `json:"kind"`
+			Cwd    string         `json:"cwd"`
+			Name   string         `json:"name"`
+			Argv   []string       `json:"argv"`
+			Prompt string         `json:"prompt"`
+			Resume string         `json:"resume"`
+			Group  string         `json:"group"`
+			After  string         `json:"after"`
+			Claude *claudeOptions `json:"claude"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		claudeArgs, err := p.Claude.args()
+		if err != nil {
+			return nil, err
+		}
 		switch {
+		case p.Claude != nil && p.Kind != "claude":
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "only a claude tab takes claude options"}
 		case p.Kind != "shell" && p.Kind != "claude" && p.Kind != "command":
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("kind %q: want shell, claude or command", p.Kind)}
 		case p.Kind == "command" && len(p.Argv) == 0:
@@ -461,7 +488,7 @@ func (s *Server) registerPluginMethods() {
 			p.Prompt = ""
 		}
 		tab, err := s.tabs.OpenFor(c.Plugin, p.After, Opening{Kind: p.Kind, Cwd: p.Cwd, Name: claude.OneLine(p.Name),
-			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group)})
+			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs})
 		if err != nil {
 			return nil, err
 		}
@@ -473,12 +500,19 @@ func (s *Server) registerPluginMethods() {
 			Name     *string `json:"name"`
 			Group    *string `json:"group"`
 			Position int     `json:"position"`
+			Note     *string `json:"note"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		if p.Note != nil && *p.Note != "" && !noteIDPattern.MatchString(*p.Note) {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("note %q: want a note id, YYYYMMDD-xxxx", *p.Note)}
+		}
 		if _, _, err := s.barTab(p.Tab); err != nil {
 			return nil, err
+		}
+		if p.Note != nil {
+			s.tabs.attachNote(p.Tab, *p.Note)
 		}
 		if p.Name != nil {
 			s.tabs.Rename(p.Tab, claude.OneLine(*p.Name))
@@ -506,6 +540,12 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		if p.Call == 0 && slices.Contains(c.Granted, "tabs.type") {
+			return nil, s.typeIntoOwn(c.Plugin, p.Tab, p.Text, p.Enter)
+		}
+		if !slices.Contains(c.Granted, "tabs.input") {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "answering a tool call needs the tabs.input permission"}
+		}
 		call, ok := s.host.OpenCall(c.Plugin, p.Call)
 		if !ok {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "there's no open mcp/call with that id"}
@@ -523,6 +563,33 @@ func (s *Server) registerPluginMethods() {
 		}
 		return nil, nil
 	}
+	m["tab/goto"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p tabParam
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if _, _, err := s.barTab(p.Tab); err != nil {
+			return nil, err
+		}
+		if err := s.goTo(p.Tab); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
+		}
+		return nil, nil
+	}
+	m["tab/notes"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p tabParam
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if _, _, err := s.barTab(s.lookTab(p.Tab)); err != nil {
+			return nil, err
+		}
+		path, err := s.notesPath(p.Tab)
+		if err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
+		}
+		return map[string]string{"path": path}, nil
+	}
 	m["tab/close"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p tabParam
 		if err := pluginParams(raw, &p); err != nil {
@@ -539,6 +606,61 @@ func (s *Server) registerPluginMethods() {
 		return nil, nil
 	}
 }
+
+// typeIntoOwn is tab/send without a tool call, for a plugin holding
+// tabs.type: plugin caller types only into a tab it opened itself.
+func (s *Server) typeIntoOwn(caller, id, text string, enter bool) error {
+	tab := s.tabs.Get(id)
+	if tab == nil {
+		return &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no tab has the id %s", id)}
+	}
+	if o := tab.Record.OpenedBy; o == nil || o.Plugin != caller {
+		return &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", s.numberOf(id))}
+	}
+	if !s.typeInto(id, text, enter) {
+		return &plugin.Error{Code: plugin.CodeRefused, Message: notTakingInput}
+	}
+	return nil
+}
+
+// claudeOptions are tab/open's options for a Claude tab.
+type claudeOptions struct {
+	AppendSystemPrompt string   `json:"appendSystemPrompt"`
+	AddDirs            []string `json:"addDirs"`
+	Model              string   `json:"model"`
+}
+
+// args is o on claude's command line, or -32602 for a folder that isn't
+// absolute or a model that isn't a plain name.
+func (o *claudeOptions) args() ([]string, error) {
+	if o == nil {
+		return nil, nil
+	}
+	var out []string
+	if o.AppendSystemPrompt != "" {
+		out = append(out, "--append-system-prompt", o.AppendSystemPrompt)
+	}
+	for _, d := range o.AddDirs {
+		if !filepath.IsAbs(d) {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("addDirs %q: want an absolute folder", d)}
+		}
+		out = append(out, "--add-dir", d)
+	}
+	if o.Model != "" {
+		if !modelPattern.MatchString(o.Model) {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("model %q: want letters, digits, - and ., not starting with -", o.Model)}
+		}
+		out = append(out, "--model", o.Model)
+	}
+	return out, nil
+}
+
+// modelPattern is a model name claude can only read as one: letters,
+// digits, - and ., not an option.
+var modelPattern = regexp.MustCompile(`^[A-Za-z0-9.][A-Za-z0-9.-]*$`)
+
+// noteIDPattern is a note id, YYYYMMDD-xxxx, as newNoteID makes them.
+var noteIDPattern = regexp.MustCompile(`^[0-9]{8}-[a-z0-9]{4}$`)
 
 // plainSessionID says whether id can only be read as a Claude session id
 // on a command line: letters, digits and -, and not an option.

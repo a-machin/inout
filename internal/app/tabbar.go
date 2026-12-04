@@ -135,9 +135,9 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		leadStyled = muted.Render(pad+" "+tree) + m.iconRender(tab, bg) + muted.Render(" ")
 	}
 	top = leadStyled + name.Render(label)
-	// Plugins' badges take the right end of the row; the name is cut to
-	// make room, and they're left out when that would leave it under 3
-	// cells.
+	// A plugin's label and then the badges take the right end of the row;
+	// the name is cut to make room, and they're left out when that would
+	// leave it under 3 cells.
 	badgeText, badgeW := m.badgeRow(tab, bg)
 	if textW-badgeW-ansi.StringWidth(lead) < 3 {
 		badgeText, badgeW = "", 0
@@ -198,10 +198,11 @@ func roleLabel(tab protocol.TabInfo) string {
 	return cleanLine(tab.Role)
 }
 
-// badgeWidth is the most columns one plugin's badge takes, and stripTextWidth
-// the most one plugin's strip text takes.
+// badgeWidth is the most columns one plugin's badge takes, labelWidth a
+// tab's label, and stripTextWidth one plugin's strip text.
 const (
 	badgeWidth     = 6
+	labelWidth     = 8
 	stripTextWidth = 40
 )
 
@@ -245,10 +246,29 @@ func (m *Model) badges(tab protocol.TabInfo) (texts []string, colours []color.Co
 	return texts, colours
 }
 
-// badgeRow is tab's badges drawn for the end of its first row, a space
-// before each, and their width.
+// label is tab's label (a plugin's word for it, the tab.label slot) cut to
+// labelWidth columns, with the colour of its style, or "" for none. The
+// server keeps one per tab; were there more, the last would do.
+func (m *Model) label(tab protocol.TabInfo) (string, color.Color) {
+	text, style := "", ""
+	for _, d := range tab.Decorations {
+		if d.Slot == "tab.label" {
+			text, style = ansi.Truncate(cleanLine(d.Text), labelWidth, ""), d.Style
+		}
+	}
+	if text == "" {
+		return "", nil
+	}
+	return text, m.decorationColour(style)
+}
+
+// badgeRow is tab's label and then its badges drawn for the end of its
+// first row, a space before each, and their width.
 func (m *Model) badgeRow(tab protocol.TabInfo, bg lipgloss.Style) (string, int) {
 	texts, colours := m.badges(tab)
+	if text, colour := m.label(tab); text != "" {
+		texts, colours = append([]string{text}, texts...), append([]color.Color{colour}, colours...)
+	}
 	out, w := "", 0
 	for i, text := range texts {
 		out += bg.Render(" ") + bg.Foreground(colours[i]).Render(text)

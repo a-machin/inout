@@ -85,6 +85,30 @@ func (s *Server) notesPath(id string) (string, error) {
 	return path, nil
 }
 
+// attachNote gives tab id the note noteID, taking it off any other tab that
+// has it, or with "" leaves the tab with no note (its next notes are a new
+// one).
+func (ts *Tabs) attachNote(id, noteID string) {
+	if noteID != "" {
+		for _, tab := range ts.List() {
+			if other := tab.Record.ID; other != id && tab.Record.NoteID == noteID {
+				ts.update(other, func(r *store.TabRecord) bool {
+					changed := r.NoteID == noteID
+					if changed {
+						r.NoteID = ""
+					}
+					return changed
+				})
+			}
+		}
+	}
+	ts.update(id, func(r *store.TabRecord) bool {
+		changed := r.NoteID != noteID
+		r.NoteID = noteID
+		return changed
+	})
+}
+
 // newNoteID is a note id, YYYYMMDD-xxxx, whose file isn't in dir yet.
 func newNoteID(dir string) string {
 	day := time.Now().Format("20060102")

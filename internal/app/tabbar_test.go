@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
@@ -472,5 +473,44 @@ func TestTabBarIndentLeavesRoomForTheName(t *testing.T) {
 		if !strings.Contains(row, name[:min(len(name), 6)]) {
 			t.Errorf("depth %d: %q has no room for its name", d/2, row)
 		}
+	}
+}
+
+// A plugin's label is drawn at the right end of the tab's first row, before
+// the badges, in its style's colour; the rail leaves it out.
+func TestTabBarDrawsLabelBeforeBadges(t *testing.T) {
+	h := badgeHarness(t)
+	tabs := slices.Clone(h.m.tabs)
+	tabs[1].Decorations = []protocol.Decoration{
+		{Plugin: "decisions", Slot: "tab.badge", Text: "◆ 2", Style: "needs-you"},
+		{Plugin: "notes", Slot: "tab.label", Text: "✎ review-and-more", Style: "accent"},
+	}
+	tabs[2].Decorations = []protocol.Decoration{{Plugin: "notes", Slot: "tab.label", Text: "parked", Style: "muted"}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	row := func(name string) string {
+		for _, l := range strings.Split(h.plain(), "\n") {
+			if strings.Contains(l, name) {
+				return l
+			}
+		}
+		t.Fatalf("no row with %q", name)
+		return ""
+	}
+	bar := func(l string) string { return strings.TrimRight(strings.SplitN(l, "│", 3)[1], " ") }
+	if r := bar(row("🐝 ring")); !strings.HasSuffix(r, " ✎ review ◆ 2") {
+		t.Fatalf("row %q", r)
+	}
+	if r := bar(row("zsh")); !strings.HasSuffix(r, " parked") || ansi.StringWidth(r) != 26 {
+		t.Fatalf("row %q", r)
+	}
+	x, y := at(t, h, "✎ review")
+	wantCell(t, screenOfView(h), "the label", x, y, theme.Default().Accent, nil)
+
+	h.press("ctrl+b", "R")
+	if strings.Contains(h.plain(), "review") || strings.Contains(h.plain(), "parked") {
+		t.Fatalf("the rail shows a label:\n%s", h.plain())
+	}
+	if sym, _ := h.m.railSymbol(h.m.tabs[2]); sym != "›" {
+		t.Fatalf("a shell with only a label has the rail symbol %q", sym)
 	}
 }

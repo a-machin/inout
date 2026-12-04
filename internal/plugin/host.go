@@ -505,6 +505,10 @@ func (h *Host) crashed(hs *hosted, gen int, why string) {
 	if stop {
 		n := len(hs.crashes.at)
 		line := fmt.Sprintf("%s stopped after %d crashes: inout plugin doctor %s", displayName(hs.p.Manifest), n, id)
+		if hs.p.Builtin {
+			// InOut's own: nothing to install or doctor, so said in its words.
+			line = fmt.Sprintf("%s stopped working after %d crashes", displayName(hs.p.Manifest), n)
+		}
 		hs.state, hs.stopped = StateStopped, line
 		failed, dropped := hs.pending, hs.dropped
 		hs.pending, hs.dropped = nil, 0
@@ -572,6 +576,10 @@ func (h *Host) State(id string) (state, why string) {
 	return "", ""
 }
 
+// PerPlugin is an event's params that differ by plugin: Event calls it with
+// each plugin's id it sends the event to.
+type PerPlugin func(plugin string) any
+
 // Event sends event name to every running plugin that subscribed to it and
 // holds its permission, and starts each idle one activated by it. Never
 // blocks.
@@ -588,6 +596,10 @@ func (h *Host) Event(name string, params any) {
 			continue
 		}
 		allowed := permitted(hs.p.Installed.Granted, perm)
+		params := params
+		if f, ok := params.(PerPlugin); ok {
+			params = f(p.Manifest.ID)
+		}
 		switch hs.state {
 		case StateRunning:
 			if allowed && hs.subs[name] {
@@ -862,7 +874,7 @@ func (h *Host) handlers(m *Manifest, granted []string) Handlers {
 		if !known {
 			return nil, &Error{CodeNoMethod, "no such method: " + method}
 		}
-		if !permitted(granted, perm) {
+		if also := MethodAlsoPermitted[method]; !permitted(granted, perm) && (also == "" || !permitted(granted, also)) {
 			return nil, &Error{CodeNotPermitted, fmt.Sprintf("%s needs the %s permission", method, perm)}
 		}
 		if method == "log" {

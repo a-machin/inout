@@ -289,6 +289,9 @@ type Opening struct {
 	// Unowned leaves OpenedBy empty, so no session may type into or close
 	// the tab as the one that opened it (Open only).
 	Unowned bool
+	// ClaudeArgs go on a Claude tab's command line after its session and
+	// before its prompt (a plugin's appendSystemPrompt, addDirs and model).
+	ClaudeArgs []string
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -357,17 +360,21 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 // OpenFor starts the tab o asks for from plugin (tab/open): right after tab
 // after when that is in the bar, else at the end. A Claude tab with Resume
 // runs `claude --resume <session>`, as the role a tab InOut knows of ran
-// that session in (sessionRole). OpenedBy records the plugin, so it may
-// close the tab. No window's focus moves.
+// that session in (sessionRole), and has o.ClaudeArgs after its session.
+// OpenedBy records the plugin, so it may close the tab. No window's focus
+// moves.
 func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
-	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, o.Prompt, o.Argv)
+	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, "", o.Argv)
 	if err != nil {
 		return nil, err
 	}
-	if o.Kind == "claude" && o.Resume != "" {
-		rec.ClaudeSession = o.Resume
-		rec.Role = ts.sessionRole(o.Resume)
-		rec.Argv = resumeArgv(rec.Role, o.Resume)
+	if o.Kind == "claude" {
+		if o.Resume != "" {
+			rec.ClaudeSession = o.Resume
+			rec.Role = ts.sessionRole(o.Resume)
+			rec.Argv = resumeArgv(rec.Role, o.Resume)
+		}
+		rec.Argv = append(rec.Argv, o.ClaudeArgs...)
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
 		}

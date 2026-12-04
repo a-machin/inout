@@ -881,3 +881,31 @@ func TestListMethodsTakeOwnLists(t *testing.T) {
 		t.Errorf("served %q, want %q", served, want)
 	}
 }
+
+// A built-in that keeps crashing is reported in InOut's words, with no
+// doctor hint (it can't be installed or debugged), as "Notes stopped
+// working after 3 crashes".
+func TestBuiltinCrashWording(t *testing.T) {
+	r := newHostRig(t, nil)
+	bin := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	RegisterBuiltin(Builtin{ID: "notes", Manifest: []byte(strings.Replace(strings.ReplaceAll(echoManifest, "echo", "notes"), "Echo", "Notes", 1))})
+	t.Cleanup(func() { ForgetBuiltin("notes") })
+	r.host.Load(r.reg)
+	r.waitState("notes", "stopped")
+
+	line := "Notes stopped working after 3 crashes"
+	if err := r.host.Send("notes", "command/run", map[string]any{}); err == nil || err.Error() != line {
+		t.Errorf("Send to the stopped built-in: %v", err)
+	}
+	r.host.Stop()
+	if said := r.saidLines(); !slices.Equal(said, []string{line}) {
+		t.Errorf("said %q, want once %q", said, line)
+	}
+	if log := r.pluginLog("notes"); !strings.Contains(log, "inout: stopped after 3 crashes") {
+		t.Errorf("plugin log lacks the stop:\n%s", log)
+	}
+}

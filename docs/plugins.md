@@ -208,7 +208,7 @@ The server's first message is `initialize`. Until the plugin answers, nothing el
 
 Messages to a plugin wait in a queue of their own, so a slow plugin never holds up the server or anything else. A plugin that stops reading until 1,000 messages are waiting is stopped, and that counts as a crash. The server waits 10 s for an answer to `mcp/call` (counted from Claude's call, so starting the plugin is included) and 2 s for anything else. Past that the caller gets an error ("Tally didn't answer in time") and a late answer is dropped. A plugin isn't told when Claude cancels a tool call, so the call stays open for it until that 10 s is up: it can still answer, and still type with `tab/send` under it, into tabs that Claude session opened.
 
-A plugin that exits when it wasn't asked to, fails `initialize` or fills its queue has crashed. The server starts it again after 1 s, then after 2 s, and a third crash within five minutes of the first stops it until the server next starts. The strip says so once ("Tally stopped after 3 crashes: inout plugin doctor tally"), and the plugin's log has the reason. While it's stopped its commands say so, its tools answer Claude with the same line, and its decorations are cleared.
+A plugin that exits when it wasn't asked to, fails `initialize` or fills its queue has crashed. The server starts it again after 1 s, then after 2 s, and a third crash within five minutes of the first stops it until the server next starts. The strip says so once ("Tally stopped after 3 crashes: inout plugin doctor tally"; for a built-in, "Notes stopped working after 3 crashes", as there's nothing to doctor), and the plugin's log has the reason. While it's stopped its commands say so, its tools answer Claude with the same line, and its decorations are cleared.
 
 When the server stops (a new build, `inout restart`, quitting, or the plugin being removed) it sends `shutdown`. The plugin answers and exits. After 2 s the server sends SIGTERM, and after another 2 s SIGKILL. A new server starts plugins from scratch, so anything a plugin needs to keep belongs in its data folder. Its panels keep running, as they're tabs, unless the plugin was removed.
 
@@ -236,6 +236,8 @@ Panels, spaces, lists, selections, settings, commands and keys need no permissio
 **Permissions are not a sandbox.** A plugin is an ordinary process running as the person using InOut, so it can read and write their files, use the network and run any program, InOut's own commands included. Permissions only limit what it does through this API. Installing a plugin means trusting its code the way installing any program does.
 
 `tab/send` has one more rule. A plugin can only type into a tab while it's answering a Claude's tool call: it passes `call`, the id of an `mcp/call` it has been sent and not yet answered, and the server takes that call's tab as the caller. The server then applies the same check as Claude's own `send_to_tab`, so only a tab that Claude session opened is allowed. Anything else gets `-32003` with the reason ("tab 4 wasn't opened by this session"). So a plugin can't type into a tab because of something the person did in its panel or with one of its commands.
+
+The one exception is a tab the plugin opened itself with `tab/open`. A plugin with `tabs.type` can type into that tab with `tab/send` and no `call`, at any time. Any other tab gets `-32003` ("tab 4 wasn't opened by this plugin"). With `call` the rule above applies, and needs `tabs.input`.
 
 ## What a plugin can add
 
@@ -294,7 +296,7 @@ A plugin pushes text into a slot with `tab/decorate`, and the server keeps it an
 | Slot | Where it shows | Room |
 | --- | --- | --- |
 | `tab.badge` | At the right end of the tab's first row in the bar, and its first character in the rail | 6 columns per plugin |
-| `tab.label` | A word at the right end of the tab's first row in the bar, before the badges. One per tab: a later plugin's label replaces an earlier one's | 8 columns |
+| `tab.label` | A word at the right end of the tab's first row in the bar, before the badges. Not in the rail. One per tab: a later plugin's label replaces an earlier one's, and clearing only clears a label the plugin still has | 8 columns |
 | `strip` | In the key strip while the tab is focused, before the key hints | 40 columns per plugin |
 | `topbar` | At the right of the thin bar across the top of the window, before InOut's own counts. It belongs to the window, so `tab/decorate` takes no `tab` for it | 8 columns per plugin |
 
@@ -304,7 +306,7 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 ### Toasts, flags, popups and inputs
 
-`toast/show` with a `tab` shows a toast in every window that isn't on that tab, titled with the plugin's name. Without a `tab` it shows in every window. `tab/flag` lights a tab up purple with the text, exactly as `inout look` does.
+`toast/show` with a `tab` shows a toast in every window that isn't on that tab, titled with the tab's emoji and name and the plugin's name. Without a `tab` it shows in every window, titled with the plugin's name. A built-in's toast is titled as InOut's own are: with the tab's emoji and name alone, or "InOut" without a `tab`. `tab/flag` lights a tab up purple with the text, exactly as `inout look` does.
 
 `popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The prefix key always gets past a popup, so the person can leave the tab without answering; the popup waits and shows again when they come back. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
 
@@ -390,10 +392,10 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
 | `window/focus` | `window`, `tab` (the tab the window moved to) | `tabs.read` |
-| `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since` | `tabs.read` |
-| `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
+| `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since`, `float` | `tabs.read` |
+| `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
-Events come in the order they happen for each tab, with no promise of order between tabs. `tab/changed` can come often, so treat it as "look again", not something to count. Screen output is never an event: a plugin that wants a tab's text asks with `tab/read`. A Claude in a floating terminal is reported as its tab's, and a Claude in a panel isn't reported at all.
+Events come in the order they happen for each tab, with no promise of order between tabs. `tab/changed` can come often, so treat it as "look again", not something to count. Screen output is never an event: a plugin that wants a tab's text asks with `tab/read`. A Claude in a floating terminal is reported as its tab's, with `float` the floating terminal's id (left out for the tab's own Claude), and a Claude in a panel isn't reported at all.
 
 ### Methods a plugin calls
 
@@ -402,10 +404,12 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tabs/list` | none | tab records, in bar order | `tabs.read` |
 | `tab/get` | `tab` | a tab record | `tabs.read` |
 | `tab/read` | `tab`, `lines` (50 unless given, at most 500) | `text` | `tabs.read-screen` |
-| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
-| `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar) | `null` | `tabs.write` |
+| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt <s> --add-dir <d>... --model <m> -- <prompt>`), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
+| `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar), `note` (a note id, `YYYYMMDD-xxxx`, which another tab with it loses, or `""` for none) | `null` | `tabs.write` |
+| `tab/goto` | `tab` | `null` | `tabs.write` |
+| `tab/notes` | `tab` | `path` (its notes file, made if it isn't there, as `notes_path` does) | `tabs.read` |
 | `tab/close` | `tab` (one this plugin opened) | `null` | `tabs.write` |
-| `tab/send` | `tab`, `text`, `enter` (press Enter after it), `call` (the id of the `mcp/call` it's answering) | `null` | `tabs.input` |
+| `tab/send` | `tab`, `text`, `enter` (press Enter after it), `call` (the id of the `mcp/call` it's answering) | `null` | `tabs.input`, or `tabs.type` without `call` |
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
@@ -427,7 +431,9 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `claude/deliver` takes a float's id to mean its tab. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
-A tab record, in the events and methods above, is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf` and `panelOf`, then `projectId`, `projectName`, `repo`, `role` and `key`.
+`tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. `tab/notes` takes a float's id to mean its tab.
+
+A tab record, in the events and methods above, is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`.
 
 The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
@@ -480,8 +486,10 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/read` | method | `tabs.read-screen` |
 | `tab/open` | method | `tabs.write` |
 | `tab/update` | method | `tabs.write` |
+| `tab/goto` | method | `tabs.write` |
+| `tab/notes` | method | `tabs.read` |
 | `tab/close` | method | `tabs.write` |
-| `tab/send` | method | `tabs.input` |
+| `tab/send` | method | `tabs.input` (or `tabs.type`) |
 | `tab/decorate` | method | `tabs.decorate` |
 | `toast/show` | method | `ui.notify` |
 | `tab/flag` | method | `ui.notify` |

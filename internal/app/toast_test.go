@@ -281,3 +281,13 @@ func TestGoToSkipsAToastThatDoesntShow(t *testing.T) {
 		t.Fatalf("went to %q, want c, waiting longest, not the hidden toast's tab", h.m.focused)
 	}
 }
+
+// A built-in's toast about a tab comes with no name: its title is the tab's
+// emoji and name, as InOut's own toasts about a tab are, and nothing else.
+func TestBuiltinToastTitledLikeInOut(t *testing.T) {
+	h, _ := toastHarness(t) // on tab d, 120×30
+	toastWith(h, protocol.Message{Tab: "a", Text: "Added a line to the notes"})
+	if _, _, rows := toastRows(t, h); rows[0] != edgeGlyph+"🐳 access logs PR" || rows[1] != edgeGlyph+"Added a line to the notes" {
+		t.Fatalf("rows %q", rows)
+	}
+}
