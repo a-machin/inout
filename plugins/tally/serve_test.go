@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -35,15 +37,16 @@ type fakeHost struct {
 	out *io.PipeReader // from the plugin
 	dir string
 
-	wmu     sync.Mutex
-	closing bool // set under wmu once the test is over, when writes may fail
-	mu      sync.Mutex
-	seen    []message
-	waiters map[int64]chan message
-	sentIDs map[string]int64
-	nextID  int64
-	handler func(method string, params json.RawMessage) (any, *rpcError)
-	done    chan struct{}
+	wmu        sync.Mutex
+	subscribed []string
+	closing    bool // set under wmu once the test is over, when writes may fail
+	mu         sync.Mutex
+	seen       []message
+	waiters    map[int64]chan message
+	sentIDs    map[string]int64
+	nextID     int64
+	handler    func(method string, params json.RawMessage) (any, *rpcError)
+	done       chan struct{}
 }
 
 // shortDir is a temp folder with a path short enough for a unix socket.
@@ -133,7 +136,9 @@ func (h *fakeHost) readLoop() {
 		} else {
 			resp["result"] = res
 		}
-		h.send(resp)
+		// Off the read loop: the pipes hold nothing, so a reply written here
+		// while the plugin writes to us would deadlock.
+		go h.send(resp)
 	}
 }
 
@@ -178,6 +183,9 @@ func (h *fakeHost) initialize() {
 	if m.Error != nil {
 		h.t.Fatalf("initialize: %v", m.Error)
 	}
+	var res struct{ Subscribe []string }
+	json.Unmarshal(m.Result, &res)
+	h.subscribed = res.Subscribe
 }
 
 // calls returns the plugin's requests of one method, as their params.
@@ -370,8 +378,8 @@ func TestTools(t *testing.T) {
 	}
 
 	text, isErr := h.toolCall("tally_send", "aaaa", map[string]any{"tab": "bbbb"})
-	if isErr {
-		t.Errorf("tally_send failed: %q", text)
+	if isErr || text != "Typed 4 turns so far into tab bbbb" {
+		t.Errorf("tally_send = %q %v", text, isErr)
 	}
 	sent := h.calls("tab/send")
 	if len(sent) != 1 || sent[0]["tab"] != "bbbb" || sent[0]["text"] != "4 turns so far" {
@@ -419,4 +427,99 @@ func (h *fakeHost) setHandler(f func(string, json.RawMessage) (any, *rpcError)) 
 	h.mu.Lock()
 	h.handler = f
 	h.mu.Unlock()
+}
+
+func TestTurnWording(t *testing.T) {
+	h := startHost(t, t.TempDir(), []map[string]any{tabA})
+	h.stop("aaaa")
+	h.waitFor("one turn", func() bool {
+		b, _, _ := h.decorated("aaaa", "tab.badge")
+		s, _, _ := h.decorated("aaaa", "strip")
+		return b == "#1" && s == "1 turn · prefix T resets"
+	})
+}
+
+func TestPanelOpenedSeedsFocus(t *testing.T) {
+	dir := shortDir(t)
+	h := startHost(t, dir, []map[string]any{tabA, tabB})
+	if subs := h.subscribed; !slices.Contains(subs, "panel/opened") {
+		t.Errorf("subscribe = %v", subs)
+	}
+	h.notify("panel/opened", map[string]any{"panel": "tally", "tab": "bbbb", "window": "w"})
+	var c net.Conn
+	var err error
+	for range 200 {
+		if c, err = net.Dial("unix", filepath.Join(dir, "panel.sock")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r := bufio.NewReader(c)
+	// Either the broadcast for panel/opened or the first snapshot has it.
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := r.ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s snapshotMsg
+	json.Unmarshal(line, &s)
+	if s.Focused != "bbbb" {
+		t.Errorf("focused = %q", s.Focused)
+	}
+}
+
+func TestStartPrunesTabsTheHostNoLongerHas(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "counts.json"), []byte(`{"aaaa":3,"gone":9}`), 0o644)
+	h := startHost(t, dir, []map[string]any{tabA})
+	h.waitFor("the badge back", func() bool { b, _, _ := h.decorated("aaaa", "tab.badge"); return b == "#3" })
+	h.waitFor("counts.json pruned", func() bool {
+		data, _ := os.ReadFile(filepath.Join(dir, "counts.json"))
+		return string(data) == `{"aaaa":3}`
+	})
+}
+
+func TestOnlyClaudeTabsAreListed(t *testing.T) {
+	dir := shortDir(t)
+	shellWithState := map[string]any{"id": "ssss", "number": 3, "name": "sh1", "kind": "shell", "state": "working"}
+	plainShell := map[string]any{"id": "pppp", "number": 4, "name": "sh2", "kind": "shell", "state": ""}
+	h := startHost(t, dir, []map[string]any{tabA, shellWithState, plainShell})
+	h.stop("aaaa")
+	var c net.Conn
+	var err error
+	for range 200 {
+		if c, err = net.Dial("unix", filepath.Join(dir, "panel.sock")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := bufio.NewReader(c).ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s snapshotMsg
+	json.Unmarshal(line, &s)
+	var ids []string
+	for _, tab := range s.Tabs {
+		ids = append(ids, tab.ID)
+	}
+	if !slices.Equal(ids, []string{"aaaa", "ssss"}) {
+		t.Errorf("listed %v", ids)
+	}
+}
+
+func TestShutdownTwiceDoesNotPanic(t *testing.T) {
+	h := startHost(t, t.TempDir(), nil)
+	h.request("shutdown", nil)
+	h.send(map[string]any{"jsonrpc": "2.0", "id": 99, "method": "shutdown"})
+	<-h.done
 }

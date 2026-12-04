@@ -10,7 +10,7 @@ import (
 )
 
 // The events serve asks for in initialize.
-var subscriptions = []string{"claude/stop", "tab/closed", "window/focus", "popup/answered"}
+var subscriptions = []string{"claude/stop", "tab/closed", "window/focus", "popup/answered", "panel/opened"}
 
 const (
 	turnsForToast = 20
@@ -67,11 +67,12 @@ func (q *queue) work() {
 
 // server is `tally serve`.
 type server struct {
-	peer *peer
-	dir  string
-	jobs *queue
-	hub  *panelHub
-	stop chan struct{}
+	peer     *peer
+	dir      string
+	jobs     *queue
+	hub      *panelHub
+	stop     chan struct{}
+	stopOnce sync.Once
 
 	mu      sync.Mutex // counts, focused and popups
 	counts  *counts
@@ -124,7 +125,7 @@ func (s *server) handle(m message) {
 		s.jobs.push(s.putBackBadges)
 	case "shutdown":
 		s.peer.reply(m.ID, nil)
-		close(s.stop)
+		s.stopOnce.Do(func() { close(s.stop) })
 	case "mcp/call":
 		go s.toolCall(m)
 	case "claude/stop":
@@ -142,6 +143,19 @@ func (s *server) handle(m message) {
 			s.mu.Lock()
 			s.focused = p.Tab
 			s.mu.Unlock()
+			s.broadcast()
+		})
+	case "panel/opened":
+		// Carries the tab A is on, so the pane can mark it before any
+		// window/focus has happened.
+		var p struct{ Tab string }
+		json.Unmarshal(m.Params, &p)
+		s.jobs.push(func() {
+			if p.Tab != "" {
+				s.mu.Lock()
+				s.focused = p.Tab
+				s.mu.Unlock()
+			}
 			s.broadcast()
 		})
 	case "command/run":
@@ -164,15 +178,23 @@ func (s *server) decorate(tab string, n int) {
 	badge, strip, style := "", "", ""
 	if n > 0 {
 		badge = fmt.Sprintf("#%d", n)
-		strip = fmt.Sprintf("%d turns · prefix T resets", n)
+		strip = fmt.Sprintf("%s · prefix T resets", turns(n))
 		style = "muted"
 	}
-	for slot, text := range map[string]string{"tab.badge": badge, "strip": strip} {
-		err := s.peer.call("tab/decorate", map[string]any{"tab": tab, "slot": slot, "text": text, "style": style}, nil)
+	for _, d := range []struct{ slot, text string }{{"tab.badge", badge}, {"strip", strip}} {
+		err := s.peer.call("tab/decorate", map[string]any{"tab": tab, "slot": d.slot, "text": d.text, "style": style}, nil)
 		if err != nil {
-			log.Printf("decorating %s of %s: %v", slot, tab, err)
+			log.Printf("decorating %s of %s: %v", d.slot, tab, err)
 		}
 	}
+}
+
+// turns is "1 turn" or "N turns".
+func turns(n int) string {
+	if n == 1 {
+		return "1 turn"
+	}
+	return fmt.Sprintf("%d turns", n)
 }
 
 // putBackBadges runs at start: the tabs the host still has get their
@@ -183,7 +205,9 @@ func (s *server) putBackBadges() {
 		log.Printf("listing tabs at start: %v", err)
 		return
 	}
+	here := map[string]bool{}
 	for _, t := range tabs {
+		here[t.ID] = true
 		s.mu.Lock()
 		n := s.counts.get(t.ID)
 		s.mu.Unlock()
@@ -191,6 +215,21 @@ func (s *server) putBackBadges() {
 			s.decorate(t.ID, n)
 		}
 	}
+	// Tabs closed while the server was down never sent tab/closed.
+	s.mu.Lock()
+	pruned := false
+	for id := range s.counts.byID {
+		if !here[id] {
+			s.counts.forget(id)
+			pruned = true
+		}
+	}
+	if pruned {
+		if err := s.counts.save(); err != nil {
+			log.Printf("saving counts: %v", err)
+		}
+	}
+	s.mu.Unlock()
 }
 
 func (s *server) turnEnded(tab string) {
@@ -288,7 +327,7 @@ func (s *server) toolCall(m message) {
 	}
 	switch p.Tool {
 	case "tally_get":
-		answer(fmt.Sprintf("%d turns", n), false)
+		answer(turns(n), false)
 	case "tally_send":
 		if p.Args.Tab == "" {
 			answer("give the id of the tab to type into, as tab", true)
@@ -335,6 +374,8 @@ func (s *server) snapshot() (snapshotMsg, error) {
 	snap := snapshotMsg{Tabs: []paneTab{}, Focused: s.focused}
 	for _, t := range tabs {
 		n := s.counts.get(t.ID)
+		// A Claude tab: a Claude is running (state), or it is a claude tab,
+		// or it has turns on record (a Claude that has since exited).
 		if t.Kind == "claude" || t.State != "" || n > 0 {
 			snap.Tabs = append(snap.Tabs, paneTab{ID: t.ID, Number: t.Number, Name: t.Name, Count: n})
 		}
