@@ -499,3 +499,48 @@ func TestDoneWakesForPostThatCameWhileWorking(t *testing.T) {
 	eventually(t, 10*time.Second, "main to be woken once done", func() bool { return typed(out) == wakeText(p)+"\n" })
 	eventually(t, 10*time.Second, "the note", func() bool { return slices.Equal(notes(t), []string{"woke main"}) })
 }
+
+// A session reopened after it closed isn't given again the posts it had
+// been given, and is given the ones made while it was closed.
+func TestReopenedSessionKeepsItsPosts(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	if _, err := srv.work.Create("SD-616", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := sessionTab(t, ts, dir, "main", claude.Working)
+	// Made two hours ago, and the posts an hour ago: a reopened tab that
+	// took the time it reopened as when it was made would miss them.
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Kind, r.Claude, r.Created = "shell", nil, time.Now().Add(-2*time.Hour).Unix()
+		return true
+	})
+	srv.clock = func() time.Time { return time.Now().Add(-time.Hour) }
+	post := func(text string) work.Post {
+		t.Helper()
+		p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1B1"}, Kind: "status", Text: text, Affects: []string{"main"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	post("Before")
+	if got := srv.pendingPosts(id); len(got) != 1 {
+		t.Fatalf("pendingPosts before closing = %+v", got)
+	}
+	ts.Close(id)
+	eventually(t, 5*time.Second, "the tab to close", func() bool { return ts.Get(id) == nil })
+	while := post("While closed")
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "reopen-tab", Args: json.RawMessage(`{}`)})
+	var got struct {
+		ID string `json:"id"`
+	}
+	if reply.Error != "" || json.Unmarshal(reply.Data, &got) != nil || got.ID == "" {
+		t.Fatalf("reopen-tab: %+v", reply)
+	}
+	if r := ts.Get(got.ID).Record; r.ProjectID != forumProject || r.Key != "main" {
+		t.Fatalf("reopened %+v", r)
+	}
+	if posts := srv.pendingPosts(got.ID); len(posts) != 1 || posts[0].ID != while.ID {
+		t.Fatalf("the reopened session was given %+v, want only %s", posts, while.ID)
+	}
+}

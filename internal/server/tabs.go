@@ -155,6 +155,9 @@ type Tabs struct {
 	// harness is the server's ensureHarness, under mu: the live harness
 	// tab's id, opening one when there is none ("" when it can't).
 	harness func() string
+	// projectLive is the server's answer to whether a project is still
+	// open, under mu; nil (no server) takes every project as open.
+	projectLive func(id string) bool
 	// lostKept is how many tabs Start has put in the tab history because
 	// their programs were lost and reopenTabs is off; under mu.
 	lostKept int

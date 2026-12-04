@@ -453,3 +453,55 @@ func TestReopenAfterFocusedTakesItsParent(t *testing.T) {
 		t.Fatalf("bar %v", bar)
 	}
 }
+
+// A reopened tab keeps its place in the tree: the tabs under it and the
+// tabs it opened are its again under its new id, and it keeps who opened
+// it and when it was made.
+func TestReopenKeepsItsPlaceInTheTree(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	parent := mustNew(t, ts, "shell", dir, "")
+	child := mustNew(t, ts, "shell", dir, "")
+	ts.update(parent, func(r *store.TabRecord) bool {
+		r.Created, r.OpenedBy = 1000, &store.Opener{Tab: "harness", Session: "s-h"}
+		return true
+	})
+	ts.update(child, func(r *store.TabRecord) bool {
+		r.Parent, r.OpenedBy = parent, &store.Opener{Tab: parent, Session: "s-main"}
+		return true
+	})
+	closeAndWait(t, ts, parent)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := got.Tab.Record
+	if got.Was != parent || now.Created != 1000 || now.OpenedBy == nil || *now.OpenedBy != (store.Opener{Tab: "harness", Session: "s-h"}) {
+		t.Fatalf("reopened %+v (was %q)", now, got.Was)
+	}
+	if r := ts.Get(child).Record; r.Parent != now.ID || r.OpenedBy == nil || *r.OpenedBy != (store.Opener{Tab: now.ID, Session: "s-main"}) {
+		t.Fatalf("the child names parent %q and opener %+v, want %s", r.Parent, r.OpenedBy, now.ID)
+	}
+}
+
+// A tab whose project was archived or has gone comes back at the top
+// level, not in the project, nor in the project of the tab A is on.
+func TestReopenOutOfAClosedProject(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	ts.onProjects(func(id string) bool { return id == "sd-700" })
+	on := mustNew(t, ts, "shell", dir, "")
+	ts.update(on, func(r *store.TabRecord) bool { r.ProjectID = "sd-700"; return true })
+	for _, project := range []string{"sd-616", "gone"} {
+		id := mustNew(t, ts, "shell", dir, "")
+		ts.update(id, func(r *store.TabRecord) bool { r.ProjectID, r.Key = project, "1B1"; return true })
+		closeAndWait(t, ts, id)
+		got, err := ts.Reopen("", 0, on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := got.Tab.Record; r.ProjectID != "" || r.Key != "" || r.Parent != "" {
+			t.Fatalf("a tab of %s came back with project %q, key %q, parent %q", project, r.ProjectID, r.Key, r.Parent)
+		}
+	}
+}

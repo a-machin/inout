@@ -80,14 +80,15 @@ func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
 }
 
 // closedRecord is the part of r the closed tabs keep: what reopening it
-// needs (its project and the role it was started as among it), what the
+// needs (its project, the role it was started as among it, and its place
+// in the tree: its parent, who opened it and when it was made), what the
 // list shows, and what is A's own (its notes file and its pins).
 func closedRecord(r store.TabRecord) store.TabRecord {
 	return store.TabRecord{
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		NoteID: r.NoteID, Pins: r.Pins,
+		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins,
 	}
 }
 
@@ -110,6 +111,15 @@ func (ts *Tabs) onHarness(harness func() string) {
 	ts.harness = harness
 }
 
+// onProjects has Reopen ask live whether a project is still open (there,
+// and not archived), so a tab of one that isn't comes back at the top
+// level.
+func (ts *Tabs) onProjects(live func(id string) bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.projectLive = live
+}
+
 // onClosedTabs has f told whenever the closed tabs change.
 func (ts *Tabs) onClosedTabs(f func()) {
 	ts.mu.Lock()
@@ -119,10 +129,12 @@ func (ts *Tabs) onClosedTabs(f func()) {
 
 // Reopened is what Reopen did: Tab is the tab now open, which is the one
 // already in the closed tab's Claude conversation when Existing is set;
-// Moved is the closed tab's folder when it had gone, so it opened in $HOME.
+// Was is the id the tab had before it closed; Moved is the closed tab's
+// folder when it had gone, so it opened in $HOME.
 type Reopened struct {
 	Tab      *Tab
 	Existing bool
+	Was      string
 	Moved    string
 }
 
@@ -130,7 +142,9 @@ type Reopened struct {
 // old id is id, or with id "", the one at index (0 the newest). A Claude
 // tab resumes its conversation as restore does; any other comes back as a
 // fresh shell in its folder. It goes after the tab it sat after, else under
-// its parent, else after tab focused (as a new tab does). When its
+// its parent, else after tab focused (as a new tab does). The tabs under
+// it, and the tabs it opened, are its again under its new id. A tab whose
+// project was archived or has gone comes back at the top level. When its
 // conversation is open in another tab already, nothing opens and Reopened
 // names that tab. A closed harness never comes back as a second harness:
 // reopening it goes to the live one (opened if there is none), or with no
@@ -176,11 +190,18 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		}
 	}
 	rec, _ := ts.restored(c.Record)
-	var got Reopened
+	got := Reopened{Was: c.Record.ID}
 	if c.Record.Cwd != "" && rec.Cwd != c.Record.Cwd {
 		got.Moved = c.Record.Cwd
 	}
 	rec.ID, rec.Order = newID(), 0
+	ts.mu.Lock()
+	live := ts.projectLive
+	ts.mu.Unlock()
+	topLevel := rec.ProjectID != "" && live != nil && !live(rec.ProjectID)
+	if topLevel {
+		rec.ProjectID, rec.Key, rec.Parent = "", "", ""
+	}
 	ts.mu.Lock()
 	inBar := func(id string) bool { e := ts.tabs[id]; return id != "" && e != nil && e.tab.Record.InBar() }
 	if rec.Parent != "" && !inBar(rec.Parent) {
@@ -188,6 +209,10 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	}
 	after, family := focused, true
 	switch {
+	case topLevel:
+		// Last in the bar: after any other tab it would take that tab's
+		// project.
+		after = ""
 	case inBar(c.After):
 		after, family = c.After, false
 	case rec.Parent != "":
@@ -204,8 +229,39 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		ts.closedTabs.putBack(at, c)
 		return Reopened{}, err
 	}
+	ts.adopt(c.Record.ID, rec.ID)
 	got.Tab = tab
 	return got, nil
+}
+
+// adopt makes the tabs whose parent or opener was tab was (closed, and now
+// reopened as tab now) name now instead.
+func (ts *Tabs) adopt(was, now string) {
+	var changed []string
+	ts.mu.Lock()
+	for id, e := range ts.tabs {
+		r := &e.tab.Record
+		moved := false
+		if r.Parent == was {
+			r.Parent, moved = now, true
+		}
+		if o := r.OpenedBy; o != nil && o.Tab == was {
+			// Copied, not changed in place: Get hands out the pointer.
+			next := *o
+			next.Tab = now
+			r.OpenedBy, moved = &next, true
+		}
+		if moved {
+			changed = append(changed, id)
+		}
+	}
+	ts.mu.Unlock()
+	for _, id := range changed {
+		ts.events.push(Event{EventChanged, id})
+	}
+	if len(changed) > 0 {
+		ts.markDirty()
+	}
 }
 
 // inSession is the listed tab in the bar (or the tab of a float) whose
@@ -263,6 +319,7 @@ func (c *client) reopen(m protocol.Message) {
 		c.fail(m.ID, "Can't reopen that tab: "+err.Error())
 		return
 	}
+	c.srv.reopened(got)
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
 	c.goTo(got.Tab.Record.ID)
@@ -297,11 +354,42 @@ func (s *Server) registerClosedCalls() {
 		if err != nil {
 			return nil, err
 		}
+		s.reopened(got)
 		out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
 		if got.Moved != "" {
 			out["moved"] = got.Moved
 		}
 		return out, nil
+	}
+}
+
+// projectOpen is whether project id is there and not archived. With no
+// projects loaded, every project counts as open.
+func (s *Server) projectOpen(id string) bool {
+	if s.work == nil {
+		return true
+	}
+	p, ok := s.work.Get(id)
+	return ok && !p.Archived
+}
+
+// reopened carries what the forum knows of a reopened tab under its old
+// id (the posts it was given or woken for) over to its new one, so the
+// hook doesn't give them again.
+func (s *Server) reopened(got Reopened) {
+	if got.Existing || got.Tab == nil || got.Was == "" || got.Tab.Record.ProjectID == "" {
+		return
+	}
+	pf, err := s.forumFor(got.Tab.Record.ProjectID)
+	if err != nil {
+		return
+	}
+	pf.mu.Lock()
+	defer pf.mu.Unlock()
+	if m := pf.marks[got.Was]; m != nil {
+		pf.marks[got.Tab.Record.ID] = m
+		delete(pf.marks, got.Was)
+		pf.save()
 	}
 }
 

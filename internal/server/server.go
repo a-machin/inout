@@ -459,6 +459,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.hooked(s.claudeEvents)
 	tabs.onClosedTabs(s.closedTabsChanged)
 	tabs.onHarness(s.ensureHarness)
+	tabs.onProjects(s.projectOpen)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	s.registerClaudeCalls()
 	s.registerTabCalls()
