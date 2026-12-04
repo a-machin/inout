@@ -154,6 +154,7 @@ type claudeHookParams struct {
 	Message        string `json:"message,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	Model          string `json:"model,omitempty"`
+	Source         string `json:"source,omitempty"`
 	ToolName       string `json:"toolName,omitempty"`
 	ToolSummary    string `json:"toolSummary,omitempty"`
 }
@@ -188,7 +189,7 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, s
 		}
 		s.host.Event(hookEvent(e.Name), claudeHookParams{Tab: tab, Session: session, Cwd: cwd,
 			TranscriptPath: transcript, Prompt: e.Prompt, Message: e.Message, Reason: e.Reason,
-			Model: e.Model, ToolName: e.ToolName, ToolSummary: e.ToolSummary})
+			Model: e.Model, Source: e.Source, ToolName: e.ToolName, ToolSummary: e.ToolSummary})
 	}
 	c := rec.Claude
 	if !stateChanged || c == nil || c.State == "" {

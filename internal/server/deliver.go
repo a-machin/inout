@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
 )
 
@@ -130,6 +132,68 @@ func (s *Server) registerDeliverMethods() {
 		if err := s.deliveries.add(tab, x); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
+		// The tab may have closed since the check above, after its queue was
+		// handed back: look again, and hand back what this left behind.
+		if _, _, err := s.barTab(tab); err != nil {
+			var rest []delivery
+			for _, o := range s.deliveries.drop(tab) {
+				if o.Plugin != x.Plugin || o.ID != x.ID {
+					rest = append(rest, o)
+				}
+			}
+			s.undeliver(tab, rest, "closed")
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
+		}
 		return map[string]bool{"queued": true}, nil
 	}
+}
+
+// handOver takes what is queued for the tab that ran hook e, for the hooks
+// that can carry it: PostToolUse, UserPromptSubmit and SessionStart add it
+// to Claude's context, Stop keeps Claude going with it as the reason. Text
+// for another session goes back to its plugin. Each plugin whose text went
+// is told after the answer is built.
+func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
+	ans := hookAnswer{Taken: true}
+	switch e.Name {
+	case "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop":
+	default:
+		return ans
+	}
+	tab, session := caller, e.SessionID
+	if t := s.tabs.Get(caller); t != nil {
+		if t.Record.FloatOf != "" {
+			tab = t.Record.FloatOf
+		}
+		if session == "" && t.Record.Claude != nil {
+			session = t.Record.Claude.ID
+		}
+		if session == "" {
+			session = t.Record.ClaudeSession
+		}
+	}
+	now, back := s.deliveries.take(tab, session)
+	var texts []string
+	for _, x := range now {
+		texts = append(texts, x.Text)
+	}
+	if e.Name == "Stop" {
+		ans.Block = strings.Join(texts, "\n\n")
+	} else {
+		ans.Context = strings.Join(texts, "\n\n")
+	}
+	var order []string
+	ids := map[string][]string{}
+	for _, x := range now {
+		if _, seen := ids[x.Plugin]; !seen {
+			order = append(order, x.Plugin)
+		}
+		ids[x.Plugin] = append(ids[x.Plugin], x.ID)
+	}
+	event := strings.TrimPrefix(hookEvent(e.Name), "claude/")
+	for _, p := range order {
+		_ = s.host.Send(p, "claude/delivered", map[string]any{"tab": tab, "session": session, "ids": ids[p], "event": event})
+	}
+	s.undeliver(tab, back, "session")
+	return ans
 }

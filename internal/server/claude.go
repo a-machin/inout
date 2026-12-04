@@ -41,6 +41,16 @@ type hookArgs struct {
 	Event claude.Event `json:"event"`
 }
 
+// hookAnswer is what the hook op answers: whether the tab took the hook,
+// and any text plugins have queued for its Claude. Context is added to
+// Claude's context; Block, on a Stop, keeps Claude going with that as the
+// reason.
+type hookAnswer struct {
+	Taken   bool   `json:"taken"`
+	Context string `json:"context,omitempty"`
+	Block   string `json:"block,omitempty"`
+}
+
 // registerClaudeCalls adds the ops Claude's hooks use.
 func (s *Server) registerClaudeCalls() {
 	s.calls["hook"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -51,9 +61,10 @@ func (s *Server) registerClaudeCalls() {
 		if caller == "" {
 			return nil, errors.New("a hook has to come from an InOut tab")
 		}
-		return struct {
-			Taken bool `json:"taken"`
-		}{s.tabs.Hook(caller, a.PID, a.Event)}, nil
+		if !s.tabs.Hook(caller, a.PID, a.Event) {
+			return hookAnswer{}, nil
+		}
+		return s.handOver(caller, a.Event), nil
 	}
 	s.calls["look"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a lookArgs

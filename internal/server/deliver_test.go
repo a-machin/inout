@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 func deliveryIDs(list []delivery) []string {
@@ -152,5 +154,169 @@ func TestDeliverHandedBackOnClose(t *testing.T) {
 	got := heard(msgs, "claude/undelivered")[0]
 	if got["tab"] != id || got["reason"] != "closed" || fmt.Sprint(got["ids"]) != "[d9]" {
 		t.Fatalf("claude/undelivered %v", got)
+	}
+}
+
+// hookReply sends a hook as inout hook does and returns the op's answer.
+func hookReply(t *testing.T, srv *Server, tab string, pid int, e claude.Event) hookAnswer {
+	t.Helper()
+	args, err := json.Marshal(hookArgs{PID: pid, Event: e})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "hook", Caller: tab, Args: args})
+	if reply.Error != "" {
+		t.Fatalf("%s: %s", e.Name, reply.Error)
+	}
+	var a hookAnswer
+	if err := json.Unmarshal(reply.Data, &a); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// hookTab is a tab running sleep, a server with a plugin allowed to
+// deliver, and the plugin's message log.
+func hookTab(t *testing.T) (srv *Server, tab *Tab, msgs, dir string) {
+	t.Helper()
+	dir = setup(t)
+	msgs = installFake(t, "fake", []string{"tabs.read", "claude.deliver"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", "running")
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, tab, msgs, dir
+}
+
+func queue(t *testing.T, srv *Server, tab, id, text, session string) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"tab": tab, "id": id, "text": text, "session": session})
+	if _, err := srv.pluginMethods["claude/deliver"](plugin.Caller{Plugin: "fake"}, raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHookHandsOverOnPostToolUse(t *testing.T) {
+	srv, tab, msgs, _ := hookTab(t)
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	queue(t, srv, id, "d3", "On decision 3: yes", "")
+	a := hookReply(t, srv, id, pid, claude.Event{Name: "PostToolUse", SessionID: "s1"})
+	if !a.Taken || a.Context != "On decision 3: yes" || a.Block != "" {
+		t.Fatalf("answer %+v", a)
+	}
+	eventually(t, 5*time.Second, "claude/delivered", func() bool { return len(heard(msgs, "claude/delivered")) == 1 })
+	got := heard(msgs, "claude/delivered")[0]
+	if got["tab"] != id || got["session"] != "s1" || got["event"] != "postToolUse" || fmt.Sprint(got["ids"]) != "[d3]" {
+		t.Fatalf("claude/delivered %v", got)
+	}
+	if a := hookReply(t, srv, id, pid, claude.Event{Name: "PostToolUse", SessionID: "s1"}); a.Context != "" || a.Block != "" {
+		t.Fatalf("a second hook answered %+v", a)
+	}
+}
+
+func TestHookJoinsInOrder(t *testing.T) {
+	srv, tab, _, _ := hookTab(t)
+	queue(t, srv, tab.Record.ID, "a", "one", "")
+	queue(t, srv, tab.Record.ID, "b", "two", "")
+	a := hookReply(t, srv, tab.Record.ID, tab.Term.ProgramPID(), claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"})
+	if a.Context != "one\n\ntwo" {
+		t.Fatalf("answer %+v", a)
+	}
+}
+
+func TestHookStopBlocks(t *testing.T) {
+	srv, tab, msgs, _ := hookTab(t)
+	queue(t, srv, tab.Record.ID, "d3", "go on", "")
+	a := hookReply(t, srv, tab.Record.ID, tab.Term.ProgramPID(), claude.Event{Name: "Stop", SessionID: "s1"})
+	if a.Block != "go on" || a.Context != "" {
+		t.Fatalf("answer %+v", a)
+	}
+	eventually(t, 5*time.Second, "claude/delivered", func() bool { return len(heard(msgs, "claude/delivered")) == 1 })
+	if got := heard(msgs, "claude/delivered")[0]; got["event"] != "stop" {
+		t.Fatalf("claude/delivered %v", got)
+	}
+}
+
+func TestHookNothingQueuedStopDoesNotBlock(t *testing.T) {
+	srv, tab, _, _ := hookTab(t)
+	a := hookReply(t, srv, tab.Record.ID, tab.Term.ProgramPID(), claude.Event{Name: "Stop", SessionID: "s1"})
+	if !a.Taken || a.Block != "" || a.Context != "" {
+		t.Fatalf("answer %+v", a)
+	}
+}
+
+func TestHookNotificationLeavesQueue(t *testing.T) {
+	srv, tab, _, _ := hookTab(t)
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	queue(t, srv, id, "d3", "wait", "")
+	a := hookReply(t, srv, id, pid, claude.Event{Name: "Notification", SessionID: "s1", NotificationType: "permission_prompt", Message: "?"})
+	if !a.Taken || a.Context != "" || a.Block != "" {
+		t.Fatalf("answer %+v", a)
+	}
+	if now, _ := srv.deliveries.take(id, "s1"); !slices.Equal(deliveryIDs(now), []string{"d3"}) {
+		t.Fatalf("the queue held %v", deliveryIDs(now))
+	}
+}
+
+func TestHookNotTakenLeavesQueue(t *testing.T) {
+	srv, tab, _, _ := hookTab(t)
+	id := tab.Record.ID
+	queue(t, srv, id, "d3", "wait", "")
+	a := hookReply(t, srv, id, tab.Term.ProgramPID()+1, claude.Event{Name: "PostToolUse", SessionID: "s1"})
+	if a.Taken || a.Context != "" {
+		t.Fatalf("answer %+v", a)
+	}
+	if now, _ := srv.deliveries.take(id, "s1"); len(now) != 1 {
+		t.Fatalf("the queue held %v", deliveryIDs(now))
+	}
+}
+
+func TestHookFloatUsesBarTab(t *testing.T) {
+	srv, tab, _, dir := hookTab(t)
+	float, err := srv.tabs.NewFloat(tab.Record.ID, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue(t, srv, tab.Record.ID, "d3", "for the float", "")
+	a := hookReply(t, srv, float.Record.ID, float.Term.ProgramPID(), claude.Event{Name: "PostToolUse", SessionID: "f1"})
+	if a.Context != "for the float" {
+		t.Fatalf("answer %+v", a)
+	}
+}
+
+func TestHookOtherSessionHandsBack(t *testing.T) {
+	srv, tab, msgs, _ := hookTab(t)
+	id := tab.Record.ID
+	queue(t, srv, id, "d3", "for s1", "s1")
+	a := hookReply(t, srv, id, tab.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "s2", Source: "clear"})
+	if a.Context != "" || a.Block != "" {
+		t.Fatalf("answer %+v", a)
+	}
+	eventually(t, 5*time.Second, "claude/undelivered", func() bool { return len(heard(msgs, "claude/undelivered")) == 1 })
+	got := heard(msgs, "claude/undelivered")[0]
+	if got["tab"] != id || got["reason"] != "session" || fmt.Sprint(got["ids"]) != "[d3]" {
+		t.Fatalf("claude/undelivered %v", got)
+	}
+	if n := len(heard(msgs, "claude/delivered")); n != 0 {
+		t.Fatalf("claude/delivered sent %d times", n)
+	}
+}
+
+func TestSessionStartEventHasSource(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read", "claude.events"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"claude/sessionStart"}})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", "running")
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hookReply(t, srv, tab.Record.ID, tab.Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "s1", Source: "resume", Cwd: dir})
+	eventually(t, 5*time.Second, "claude/sessionStart", func() bool { return len(heard(msgs, "claude/sessionStart")) == 1 })
+	if got := heard(msgs, "claude/sessionStart")[0]; got["source"] != "resume" {
+		t.Fatalf("claude/sessionStart %v", got)
 	}
 }
