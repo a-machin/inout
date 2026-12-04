@@ -576,8 +576,8 @@ func manifestName(m *plugin.Manifest) string {
 }
 
 // pluginsMessage is what the plugins add, for a window: every accepted
-// plugin's commands (stopped when it has stopped), keys and panels, each
-// panel with its tab once it has one.
+// plugin's commands (stopped when it has stopped), keys, panels (each with
+// its tab once it has one), spaces, lists, selections and settings.
 func (s *Server) pluginsMessage() protocol.Message {
 	panelTab := map[string]string{}
 	for _, tab := range s.tabs.List() {
@@ -593,7 +593,8 @@ func (s *Server) pluginsMessage() protocol.Message {
 		for _, c := range p.Commands {
 			when[c.ID] = c.When
 			info.Commands = append(info.Commands, protocol.PluginCommand{ID: c.ID, Title: pluginText(c.Title),
-				When: slices.Clone([]string(c.When)), Panel: c.Panel, Plugin: id, PluginName: name, Stopped: st == plugin.StateStopped})
+				When: slices.Clone([]string(c.When)), Panel: c.Panel, Space: c.Space, List: c.List, Plugin: id, PluginName: name,
+				Builtin: p.Builtin, Stopped: st == plugin.StateStopped})
 		}
 		for _, k := range p.Keys {
 			w := slices.Clone([]string(k.When))
@@ -602,11 +603,28 @@ func (s *Server) pluginsMessage() protocol.Message {
 					w = append(w, c)
 				}
 			}
-			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w})
+			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w, Group: k.Group})
 		}
 		for _, pn := range p.Panels {
 			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width,
 				Plugin: id, PluginName: name, Tab: panelTab[panelOf(id, pn.ID, "")]})
+		}
+		for _, sp := range p.Spaces {
+			info.Spaces = append(info.Spaces, protocol.PluginSpace{ID: sp.ID, Title: pluginText(sp.Title), Icon: sp.Icon})
+		}
+		for _, l := range p.Lists {
+			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty)}
+			for _, k := range l.Keys {
+				pl.Keys = append(pl.Keys, protocol.PluginListKey{Key: k.Key, Label: pluginText(k.Label), Stay: k.Stay})
+			}
+			info.Lists = append(info.Lists, pl)
+		}
+		for _, sel := range p.Selections {
+			info.Selections = append(info.Selections, protocol.PluginSelection{Key: sel.Key, Command: sel.Command})
+		}
+		for _, set := range p.Manifest.Settings {
+			info.Settings = append(info.Settings, protocol.PluginSetting{Plugin: id, Key: set.Key, Title: pluginText(set.Title),
+				About: pluginText(set.About), Type: set.Type, Choices: slices.Clone(set.Choices), Min: set.Min, Max: set.Max, Default: set.Default})
 		}
 	}
 	return protocol.Message{Type: protocol.TypePlugins, Plugins: info}

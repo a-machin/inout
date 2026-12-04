@@ -106,10 +106,13 @@ inputSchema = "schemas/tally_send.json"
 | `commands.title` | string | yes | What the palette shows. Start it with the plugin's name ("Tally: reset this tab") |
 | `commands.when` | string or list | no | Contexts that must all hold for it to show in the palette and for its keys to work. Always, when left out |
 | `commands.panel` | string | no | One of its panel ids. Running the command shows or hides that panel without the plugin being asked |
+| `commands.space` | string | no | One of its space ids. Running the command opens that space tab on the focused tab, or hides it if it's showing, without the plugin being asked |
+| `commands.list` | string | no | One of its list ids. Running the command drops that list straight away, from rows the window already has. A command has at most one of `panel`, `space` and `list` |
 | `[[keys]]` | array | no | Keys for its commands |
-| `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`), or `prefix ` and a key for after the prefix (`prefix T`). A direct key needs ctrl, alt or cmd (`super`), and can't be `ctrl+c`, so a plugin never takes ordinary typing from a tab |
+| `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`), `prefix ` and a key for after the prefix (`prefix T`), or `bar ` and a key for the tab bar (`bar p`), which runs the command for the highlighted tab. A direct key needs ctrl, alt or cmd (`super`), and can't be `ctrl+c`, so a plugin never takes ordinary typing from a tab. A tab bar key is one character the tab bar doesn't use itself: not `x`, `r`, `f`, `c`, `q`, `K`, `J`, `H`, `L`, `h`, `l`, `j`, `k`, `g`, `G`, a digit, or another of the vim moves (`w`, `b`, `$`, `/`, `n`, `N`, `:`) |
 | `keys.command` | string | yes | One of its own command ids |
 | `keys.when` | string or list | no | Extra contexts for this key, on top of the command's |
+| `keys.group` | string | no | `Tabs`, `Claude` or `View`: the group of InOut's own the key shows in, in the key popup and the strip. Left out, it shows under "Plugins" |
 | `[[panels]]` | array | no | Panels it shows |
 | `panels.id` | string | yes | The plugin's `id`, or `<id>.<name>` |
 | `panels.title` | string | yes | Shown at the top of the panel's frame |
@@ -118,7 +121,28 @@ inputSchema = "schemas/tally_send.json"
 | `panels.width` | string | no | Columns (`48`) or a share of the window (`40%`, the default). Never narrower than 30 columns or wider than 60% |
 | `panels.perWindow` | bool | no | `true` runs the panel once for each window that docks it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
-| `decorations.slot` | string | yes | `tab.badge`, `strip` or `topbar` |
+| `decorations.slot` | string | yes | `tab.badge`, `tab.label`, `strip` or `topbar` |
+| `[[spaces]]` | array | no | Kinds of space tab it adds: its program runs as a float of a tab |
+| `spaces.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
+| `spaces.title` | string | yes | Its name in the space's row, at most 20 characters |
+| `spaces.icon` | string | yes | One character, one column wide (`✎`), shown before the title |
+| `spaces.command` | list of strings | yes | The program, looked up like `run.command` |
+| `[[lists]]` | array | no | Lists its commands drop, drawn by InOut like its own lists |
+| `lists.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
+| `lists.title` | string | yes | Shown at the top of the list |
+| `lists.empty` | string | no | What the list says when it has no rows |
+| `lists.keys` | array | no | Its keys besides Enter, which is always there. Each has `key` (a name the `keys` setting accepts, and not one the list moves or closes with: not `enter`, `esc`, the arrows, `j`, `k` or the other vim moves), `label` (shown in the list's footer) and `stay` (`true` keeps the list open after it) |
+| `[[selections]]` | array | no | Keys in copy mode that send one of its commands the selection |
+| `selections.key` | string | yes | One character copy mode doesn't use itself: not `q`, `v`, `V`, `o`, `y`, `p`, `/`, `[`, `]`, `n`, `N`, `i`, a digit, or a vim move (`h`, `j`, `k`, `l`, `w`, `b`, `e`, `f`, `t` and the rest) |
+| `selections.command` | string | yes | One of its own command ids. That command isn't listed in the palette |
+| `[[settings]]` | array | no | Rows it adds to the settings page, saved in `settings.json` under `plugins.<id>` |
+| `settings.key` | string | yes | Letters and digits, starting with a letter (`askHours`). Its name under `plugins.<id>` |
+| `settings.title` | string | yes | The row's name |
+| `settings.about` | string | no | The sentence under the row saying what it does |
+| `settings.type` | string | yes | `bool`, `choice`, `number` or `text` |
+| `settings.choices` | list of strings | no | A `choice`'s values, at least two. A `bool` may give two, its off and on words |
+| `settings.min`, `settings.max` | integer | no | A `number`'s range. `min` must be less than `max` |
+| `settings.default` | bool, string or integer | no | What the row shows when it isn't set: `true` or `false` for a `bool`, one of the `choices` for a `choice`, a whole number from `min` to `max` for a `number`, a string for a `text` |
 | `[[claudeHooks]]` | array | no | Claude Code hooks it runs itself (see Claude Code hooks). Needs `claude.hooks` |
 | `claudeHooks.event` | string | yes | `PreToolUse`, `Stop` or `SessionStart` |
 | `claudeHooks.matcher` | string | no | The tool's name, as Claude Code gives it in `tool_name` (`AskUserQuestion`). The hook runs only for that tool. Left out, it runs for every tool. Only a PreToolUse has a tool, so a matcher on the others never matches |
@@ -131,12 +155,15 @@ inputSchema = "schemas/tally_send.json"
 
 Anything else in the file is a mistake, and the manifest is refused with the unknown field named, so a typo (`permisions`) doesn't quietly do nothing. A manifest is also refused when its parts don't fit together:
 
-- a key naming a command that isn't its own, or a `commands.panel` naming a panel that isn't;
-- two commands, panels or tools with the same id or name;
+- a key or selection naming a command that isn't its own, or a `commands.panel`, `commands.space` or `commands.list` naming a panel, space or list that isn't, or a command with more than one of them;
+- two commands, panels, spaces, lists, tools, selections or settings with the same id, name or key, or a panel, space or list with the same id as another;
 - `[[mcpTools]]` without `claude.tools`, `[[decorations]]` without `tabs.decorate`, or `[[claudeHooks]]` without `claude.hooks`;
 - a `claudeHooks` entry with an event other than `PreToolUse`, `Stop` or `SessionStart`, no command, or a timeout outside 1 to 30;
 - a permission, slot, `when` context or activation that isn't in this document;
 - a key name the `keys` setting wouldn't accept, or a direct key without ctrl, alt or cmd (`enter`, `a`, `shift+a`, `f5`), or `ctrl+c`;
+- a tab bar key or selection key that isn't one character (`bar ctrl+a`), or is one the tab bar or copy mode uses itself (`bar x`, a selection key `y`), or a `keys.group` other than `Tabs`, `Claude` and `View`;
+- a space whose icon isn't one column wide, whose title is over 20 characters or that has no command;
+- a setting whose type isn't one of the four, a `choice` with fewer than two choices, a `number` whose `min` isn't less than its `max`, or a default that doesn't fit its type;
 - a tool name with anything but `a-z`, `0-9`, `_` and `-`, or one longer than 52 characters (Claude sees it as `mcp__inout__` and the name, which can't be over 64).
 
 ## Installing it while you work on it
@@ -192,6 +219,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule below |
+| `tabs.type` | Type into a tab the plugin opened itself with `tab/send` without `call`, outside a Claude's tool call |
 | `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
@@ -200,7 +228,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `ui.notify` | Show toasts and flag tabs |
 | `ui.popup` | Show a popup that takes an answer |
 
-Panels, commands and keys need no permission: a plugin always has its own.
+Panels, spaces, lists, selections, settings, commands and keys need no permission: a plugin always has its own.
 
 **Permissions are not a sandbox.** A plugin is an ordinary process running as the person using InOut, so it can read and write their files, use the network and run any program, InOut's own commands included. Permissions only limit what it does through this API. Installing a plugin means trusting its code the way installing any program does.
 
@@ -221,6 +249,7 @@ A direct key is added to InOut's keymap and shown in the strip in a "Plugins" gr
 | `tab.claude` | The focused tab has a Claude running in it |
 | `tab.shell` | The focused tab is a shell with no Claude |
 | `tab.needs-you` | The focused tab's Claude needs the person, or the tab is flagged |
+| `tab.mine` | The focused tab (in the tab bar, the highlighted one) was opened by this plugin |
 | `float` | The floating terminal is showing |
 | `panel.<id>.open` | That panel is docked in this window |
 | `panel.<id>.focused` | That panel has the keys |
@@ -242,6 +271,7 @@ A plugin pushes text into a slot with `tab/decorate`, and the server keeps it an
 | Slot | Where it shows | Room |
 | --- | --- | --- |
 | `tab.badge` | At the right end of the tab's first row in the bar, and its first character in the rail | 6 columns per plugin |
+| `tab.label` | A word at the right end of the tab's first row in the bar, before the badges. One per tab: a later plugin's label replaces an earlier one's | 8 columns |
 | `strip` | In the key strip while the tab is focused, before the key hints | 40 columns per plugin |
 | `topbar` | At the right of the thin bar across the top of the window, before InOut's own counts. It belongs to the window, so `tab/decorate` takes no `tab` for it | 8 columns per plugin |
 
@@ -422,11 +452,11 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/focus` | method | none |
 | `log` | method | none |
 
-The slots (`tab.badge`, `strip`, `topbar`), the styles, the `when` contexts and the permissions in this document are also level 1.
+The slots (`tab.badge`, `tab.label`, `strip`, `topbar`), the styles, the `when` contexts and the permissions in this document are also level 1.
 
 ## Built-in plugins
 
-InOut can carry plugins of its own, compiled into the binary. Their manifest is embedded, with no `[run]` table, and their process is the `inout` binary itself started as `inout builtin <id>`. They go through the same host, the same JSON-RPC and the same permission checks as any plugin, so a crash in one still can't take the server down. Their permissions are granted without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`. Ids starting `builtin-` are kept for them, so a plugin can't be installed under one, and nor can a plugin take a built-in's id. None ships yet.
+InOut can carry plugins of its own, compiled into the binary. Their manifest is embedded, with no `[run]` table, and their process is the `inout` binary itself started as `inout builtin <id>`. They go through the same host, the same JSON-RPC and the same permission checks as any plugin, so a crash in one still can't take the server down. Their permissions are granted without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`. A built-in can have other programs besides its main process, each run as `inout builtin <id> <program> [args]`. In its manifest, a space's or panel's `command` is the words after `inout builtin <id>`: `["record"]` runs `inout builtin <id> record`. Ids starting `builtin-` are kept for them, so a plugin can't be installed under one, and nor can a plugin take a built-in's id. None ships yet.
 
 ## Tally, the worked example
 

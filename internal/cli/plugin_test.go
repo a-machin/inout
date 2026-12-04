@@ -1232,6 +1232,38 @@ func TestBuiltinCommand(t *testing.T) {
 	})
 }
 
+// TestBuiltinRunsProgram: inout builtin <id> <program> [args] runs that
+// program of the built-in, and an unknown program is refused.
+func TestBuiltinRunsProgram(t *testing.T) {
+	pluginEnv(t)
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "echo", Manifest: []byte(notesManifest),
+		Main: func(_ io.Reader, out, _ io.Writer) int {
+			fmt.Fprintln(out, "main ran")
+			return 0
+		},
+		Programs: map[string]func([]string, io.Reader, io.Writer, io.Writer) int{
+			"say": func(args []string, _ io.Reader, out, _ io.Writer) int {
+				fmt.Fprintln(out, strings.Join(args, " "))
+				return 4
+			},
+		}})
+	t.Cleanup(func() { plugin.ForgetBuiltin("echo") })
+
+	var out, errOut bytes.Buffer
+	if code := Builtin([]string{"echo", "say", "hi", "there"}, strings.NewReader(""), &out, &errOut); code != 4 || out.String() != "hi there\n" {
+		t.Errorf("say: exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	if code := Builtin([]string{"echo"}, strings.NewReader(""), &out, &errOut); code != 0 || out.String() != "main ran\n" {
+		t.Errorf("main: exit %d, stdout %q", code, out.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := Builtin([]string{"echo", "nope"}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "echo has no program called nope") {
+		t.Errorf("unknown program: exit %d, stderr %q", code, errOut.String())
+	}
+}
+
 func TestInstallRefusesBuiltinIDs(t *testing.T) {
 	pluginEnv(t)
 	registerNotes(t)

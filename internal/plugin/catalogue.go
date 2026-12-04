@@ -44,11 +44,14 @@ type Plugin struct {
 	Manifest  *Manifest
 	Installed Installed
 	// Builtin is set for a plugin compiled into InOut (see RegisterBuiltin).
-	Builtin  bool
-	Commands []Command
-	Keys     []Key
-	Panels   []Panel
-	Tools    []Tool
+	Builtin    bool
+	Commands   []Command
+	Keys       []Key
+	Panels     []Panel
+	Tools      []Tool
+	Spaces     []Space
+	Lists      []List
+	Selections []Selection
 }
 
 // Refusal is a plugin left out whole. Reason is one line; Detail is every
@@ -297,9 +300,9 @@ func refusal(id string, reasons []string) Refusal {
 }
 
 // accept is m's plugin without the items in dropped, which it logs to cat.
-// A key whose command was dropped goes too.
+// A key or selection whose command was dropped goes too.
 func accept(m *Manifest, in Installed, dropped map[string]Problem, cat *Catalogue) Plugin {
-	p := Plugin{Manifest: m, Installed: in, Panels: slices.Clone(m.Panels)}
+	p := Plugin{Manifest: m, Installed: in, Panels: slices.Clone(m.Panels), Spaces: slices.Clone(m.Spaces), Lists: slices.Clone(m.Lists)}
 	drop := func(pr Problem) {
 		cat.Dropped = append(cat.Dropped, Drop{Plugin: m.ID, What: pr.What(), Reason: pr.Message, ByInOut: pr.ByInOut})
 	}
@@ -333,6 +336,14 @@ func accept(m *Manifest, in Installed, dropped map[string]Problem, cat *Catalogu
 			continue
 		}
 		p.Keys = append(p.Keys, k)
+	}
+	for _, sel := range m.Selections {
+		if cmdDrop, gone := dropped["command "+sel.Command]; gone {
+			cat.Dropped = append(cat.Dropped, Drop{Plugin: m.ID, What: "selection key " + sel.Key,
+				Reason: fmt.Sprintf("its command %s was dropped", sel.Command), ByInOut: cmdDrop.ByInOut})
+			continue
+		}
+		p.Selections = append(p.Selections, sel)
 	}
 	return p
 }

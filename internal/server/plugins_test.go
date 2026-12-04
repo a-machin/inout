@@ -1459,6 +1459,111 @@ func TestPluginsMessage(t *testing.T) {
 	})
 }
 
+// TestPluginsMessageCarriesSpacesListsSettings: the windows' plugins
+// message has each plugin's spaces, lists, selections and settings, a key's
+// group, a command's space or list, and which commands are a built-in's.
+func TestPluginsMessageCarriesSpacesListsSettings(t *testing.T) {
+	setup(t)
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "inner", Manifest: []byte(`schema = 1
+id = "inner"
+name = "Inner"
+version = "0.1.0"
+api = 1
+
+[[commands]]
+id = "inner.go"
+title = "Go"
+`)})
+	t.Cleanup(func() { plugin.ForgetBuiltin("inner") })
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, `
+[[commands]]
+id = "fake.open"
+title = "Notes for this tab"
+space = "fake"
+
+[[commands]]
+id = "fake.pick"
+title = "Notes picker"
+list = "fake.picker"
+
+[[commands]]
+id = "fake.add"
+title = "Add selection"
+
+[[keys]]
+key = "prefix e"
+command = "fake.open"
+group = "View"
+
+[[spaces]]
+id = "fake"
+title = "Notes"
+icon = "✎"
+command = ["sh", "-c", "sleep 1"]
+
+[[lists]]
+id = "fake.picker"
+title = "Notes"
+empty = "No notes yet"
+
+[[lists.keys]]
+key = "d"
+label = "delete"
+stay = true
+
+[[selections]]
+key = "Y"
+command = "fake.add"
+
+[[settings]]
+key = "record"
+title = "Claude's record"
+about = "Keeps a record."
+type = "bool"
+default = true
+
+[[settings]]
+key = "hours"
+title = "Asks close after"
+type = "number"
+min = 1
+max = 24
+default = 4
+
+[[settings]]
+key = "model"
+title = "Model"
+type = "choice"
+choices = ["haiku", "sonnet"]
+default = "haiku"
+`)
+	srv, _ := pluginServer(t)
+
+	c := pipeClient(t, srv)
+	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	got := c.next("the plugins", isPlugins).Plugins
+	want := &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{
+			{ID: "inner.go", Title: "Go", Plugin: "inner", PluginName: "Inner", Builtin: true},
+			{ID: "fake.open", Title: "Notes for this tab", Space: "fake", Plugin: "fake", PluginName: "Fake"},
+			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
+			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
+		},
+		Keys:       []protocol.PluginKey{{Key: "prefix e", Command: "fake.open", Group: "View"}},
+		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎"}},
+		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
+		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add"}},
+		Settings: []protocol.PluginSetting{
+			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
+			{Plugin: "fake", Key: "hours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: float64(4)},
+			{Plugin: "fake", Key: "model", Title: "Model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("plugins %+v\nwant %+v", got, want)
+	}
+}
+
 func TestCommandRuns(t *testing.T) {
 	dir := setup(t)
 	oldBackoff := plugin.Backoff

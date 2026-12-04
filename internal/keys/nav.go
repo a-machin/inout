@@ -153,3 +153,24 @@ func (n *Nav) done(m Move) (Move, int, bool) {
 	n.Reset()
 	return m, count, true
 }
+
+// IsNavKey reports whether a Nav with vim on reads k: a digit of a count, g
+// of gg, or a move, and with text the text moves and the finds too. A
+// plugin can't have such a key where a Nav reads keys.
+func IsNavKey(k string, text bool) bool {
+	if k == "g" || (len(k) == 1 && k[0] >= '0' && k[0] <= '9') {
+		return true
+	}
+	if _, ok := always[k]; ok {
+		return true
+	}
+	if _, ok := vimOnly[k]; ok {
+		return true
+	}
+	if !text {
+		return false
+	}
+	_, isText := textOnly[k]
+	_, isFind := finds[k]
+	return isText || isFind
+}

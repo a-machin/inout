@@ -499,31 +499,87 @@ type ClosedTab struct {
 // PluginsInfo is what the accepted plugins add, each list in the order the
 // plugins were installed.
 type PluginsInfo struct {
-	Commands []PluginCommand `json:"commands,omitempty"`
-	Keys     []PluginKey     `json:"keys,omitempty"`
-	Panels   []PluginPanel   `json:"panels,omitempty"`
+	Commands   []PluginCommand   `json:"commands,omitempty"`
+	Keys       []PluginKey       `json:"keys,omitempty"`
+	Panels     []PluginPanel     `json:"panels,omitempty"`
+	Spaces     []PluginSpace     `json:"spaces,omitempty"`
+	Lists      []PluginList      `json:"lists,omitempty"`
+	Selections []PluginSelection `json:"selections,omitempty"`
+	Settings   []PluginSetting   `json:"settings,omitempty"`
 }
 
 // PluginCommand is one plugin command for the palette: When is the contexts
-// that must all hold for it to show, Panel the panel it shows or hides
-// ("" for one that runs in the plugin), and Stopped says its plugin has
-// stopped after crashing, so running it only says so.
+// that must all hold for it to show, Panel the panel it shows or hides,
+// Space the space tab it opens or hides, List the list it drops (all ""
+// for one that runs in the plugin), Builtin says its plugin is built into
+// InOut, and Stopped says its plugin has stopped after crashing, so
+// running it only says so.
 type PluginCommand struct {
 	ID         string   `json:"id"`
 	Title      string   `json:"title"`
 	When       []string `json:"when,omitempty"`
 	Panel      string   `json:"panel,omitempty"`
+	Space      string   `json:"space,omitempty"`
+	List       string   `json:"list,omitempty"`
 	Plugin     string   `json:"plugin"`
 	PluginName string   `json:"pluginName"`
+	Builtin    bool     `json:"builtin,omitempty"`
 	Stopped    bool     `json:"stopped,omitempty"`
 }
 
-// PluginKey is a key that runs a plugin command: a key name, or "prefix "
-// and one. When is the key's contexts joined with its command's.
+// PluginKey is a key that runs a plugin command: a key name, "prefix " and
+// one, or "bar " and one for the tab bar. When is the key's contexts joined
+// with its command's, and Group the group of InOut's it shows in ("" for
+// Plugins).
 type PluginKey struct {
 	Key     string   `json:"key"`
 	Command string   `json:"command"`
 	When    []string `json:"when,omitempty"`
+	Group   string   `json:"group,omitempty"`
+}
+
+// PluginSpace is a kind of space tab a plugin has: its name in the space's
+// row and the one-character icon before it.
+type PluginSpace struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Icon  string `json:"icon"`
+}
+
+// PluginList is a list a plugin's command drops: Empty is what it says
+// with no rows, and Keys are its keys besides Enter.
+type PluginList struct {
+	ID    string          `json:"id"`
+	Title string          `json:"title"`
+	Empty string          `json:"empty,omitempty"`
+	Keys  []PluginListKey `json:"keys,omitempty"`
+}
+
+// PluginListKey is a key in a plugin's list. Stay keeps the list open.
+type PluginListKey struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Stay  bool   `json:"stay,omitempty"`
+}
+
+// PluginSelection is a key in copy mode that sends Command the selection.
+type PluginSelection struct {
+	Key     string `json:"key"`
+	Command string `json:"command"`
+}
+
+// PluginSetting is a row a plugin adds to the settings page, saved under
+// plugins.<Plugin>.<Key>. Type is bool, choice, number or text.
+type PluginSetting struct {
+	Plugin  string   `json:"plugin"`
+	Key     string   `json:"key"`
+	Title   string   `json:"title"`
+	About   string   `json:"about,omitempty"`
+	Type    string   `json:"type"`
+	Choices []string `json:"choices,omitempty"`
+	Min     int      `json:"min,omitempty"`
+	Max     int      `json:"max,omitempty"`
+	Default any      `json:"default,omitempty"`
 }
 
 // PluginPanel is one plugin panel: Width is columns ("48") or a share of

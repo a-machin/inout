@@ -102,3 +102,36 @@ func TestBuiltinIDPrefixIsReserved(t *testing.T) {
 		t.Errorf("check: %v", err)
 	}
 }
+
+// TestBuiltinProgramCommand: in a built-in's manifest, a space's or panel's
+// command is the words after "inout builtin <id>".
+func TestBuiltinProgramCommand(t *testing.T) {
+	RegisterBuiltin(Builtin{ID: "echo", Manifest: []byte(echoManifest + `
+[[spaces]]
+id = "echo"
+title = "Record"
+icon = "✳"
+command = ["record"]
+
+[[panels]]
+id = "echo.side"
+title = "Side"
+command = ["side", "--wide"]
+`)})
+	t.Cleanup(func() { ForgetBuiltin("echo") })
+	t.Setenv("INOUT_BIN", "/opt/inout")
+	b, _ := FindBuiltin("echo")
+	m, err := BuiltinManifest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/opt/inout", "builtin", "echo", "record"}; !reflect.DeepEqual(m.Spaces[0].Command, want) {
+		t.Errorf("space command %v, want %v", m.Spaces[0].Command, want)
+	}
+	if want := []string{"/opt/inout", "builtin", "echo", "side", "--wide"}; !reflect.DeepEqual(m.Panels[0].Command, want) {
+		t.Errorf("panel command %v, want %v", m.Panels[0].Command, want)
+	}
+	if want := []string{"/opt/inout", "builtin", "echo"}; !reflect.DeepEqual(m.Run.Command, want) {
+		t.Errorf("run command %v, want %v", m.Run.Command, want)
+	}
+}

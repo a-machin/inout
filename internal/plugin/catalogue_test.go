@@ -236,6 +236,56 @@ command = "a"
 	}
 }
 
+// TestBuildCarriesSpacesListsSelections: the catalogue has a plugin's
+// spaces, lists and selections, less a selection whose command was dropped.
+func TestBuildCarriesSpacesListsSelections(t *testing.T) {
+	res := testReserved(t)
+	res.Commands["a.gone"] = true
+	ms := map[string]*Manifest{"a": manifestFor(t, "a", 1, `
+[[commands]]
+id = "a.add"
+title = "Add"
+[[commands]]
+id = "a.gone"
+title = "Gone"
+[[spaces]]
+id = "a"
+title = "Notes"
+icon = "n"
+command = ["bin/a", "edit"]
+[[lists]]
+id = "a.picker"
+title = "Pick"
+[[selections]]
+key = "Y"
+command = "a.add"
+[[selections]]
+key = "Z"
+command = "a.gone"
+`)}
+	cat := Build(registryOf("a"), readerOf(ms), res)
+	if len(cat.Plugins) != 1 {
+		t.Fatalf("plugins %+v, refused %+v", cat.Plugins, cat.Refused)
+	}
+	a := cat.Plugins[0]
+	if want := []Space{{ID: "a", Title: "Notes", Icon: "n", Command: []string{"bin/a", "edit"}}}; !reflect.DeepEqual(a.Spaces, want) {
+		t.Errorf("spaces %+v", a.Spaces)
+	}
+	if want := []List{{ID: "a.picker", Title: "Pick"}}; !reflect.DeepEqual(a.Lists, want) {
+		t.Errorf("lists %+v", a.Lists)
+	}
+	if want := []Selection{{Key: "Y", Command: "a.add"}}; !reflect.DeepEqual(a.Selections, want) {
+		t.Errorf("selections %+v", a.Selections)
+	}
+	var whats []string
+	for _, d := range cat.Dropped {
+		whats = append(whats, d.What)
+	}
+	if want := []string{"command a.gone", "selection key Z"}; !reflect.DeepEqual(whats, want) {
+		t.Errorf("dropped %v, want %v", whats, want)
+	}
+}
+
 func TestClashesForInstall(t *testing.T) {
 	res := testReserved(t)
 	ms := map[string]*Manifest{

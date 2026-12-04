@@ -14,8 +14,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 )
@@ -55,6 +58,10 @@ type Manifest struct {
 	Panels      []Panel      `toml:"panels"`
 	Decorations []Decoration `toml:"decorations"`
 	MCPTools    []Tool       `toml:"mcpTools"`
+	Spaces      []Space      `toml:"spaces"`
+	Lists       []List       `toml:"lists"`
+	Selections  []Selection  `toml:"selections"`
+	Settings    []Setting    `toml:"settings"`
 	// ClaudeHooks are Claude Code hooks the plugin runs itself (see
 	// inout plugin-hook).
 	ClaudeHooks []ClaudeHook `toml:"claudeHooks"`
@@ -67,20 +74,79 @@ type Manifest struct {
 }
 
 // Command is an entry in the palette. Panel, when set, makes running it show
-// or hide that panel.
+// or hide that panel, Space open or hide that space tab, and List drop that
+// list. A command has at most one of the three.
 type Command struct {
 	ID    string `toml:"id"`
 	Title string `toml:"title"`
 	When  When   `toml:"when"`
 	Panel string `toml:"panel"`
+	Space string `toml:"space"`
+	List  string `toml:"list"`
 }
 
-// Key binds a key to one of the plugin's commands.
+// Key binds a key to one of the plugin's commands. Group is which of
+// InOut's own groups it shows in (KeyGroups), "" for "Plugins".
 type Key struct {
 	Key     string `toml:"key"`
 	Command string `toml:"command"`
 	When    When   `toml:"when"`
+	Group   string `toml:"group"`
 }
+
+// KeyGroups are InOut's groups a plugin's key can show in.
+var KeyGroups = []string{"Tabs", "Claude", "View"}
+
+// Space is a kind of space tab: its program runs as a float of a tab.
+// Title is its name in the space's row, Icon one character before it.
+type Space struct {
+	ID      string   `toml:"id"`
+	Title   string   `toml:"title"`
+	Icon    string   `toml:"icon"`
+	Command []string `toml:"command"`
+}
+
+// List is a list the window drops, with rows the plugin sets. Empty is what
+// it says with no rows, and Keys are its keys besides Enter.
+type List struct {
+	ID    string    `toml:"id"`
+	Title string    `toml:"title"`
+	Empty string    `toml:"empty"`
+	Keys  []ListKey `toml:"keys"`
+}
+
+// ListKey is a key in a dropped list. Stay keeps the list open after it.
+type ListKey struct {
+	Key   string `toml:"key"`
+	Label string `toml:"label"`
+	Stay  bool   `toml:"stay"`
+}
+
+// Selection is a key in copy mode that sends Command the selection.
+type Selection struct {
+	Key     string `toml:"key"`
+	Command string `toml:"command"`
+}
+
+// Setting is a row on the settings page, saved under plugins.<id>.<Key>.
+// Type is one of SettingTypes. Default is a bool, a string or an int64, as
+// the type says, or nil.
+type Setting struct {
+	Key     string   `toml:"key"`
+	Title   string   `toml:"title"`
+	About   string   `toml:"about"`
+	Type    string   `toml:"type"`
+	Choices []string `toml:"choices"`
+	Min     int      `toml:"min"`
+	Max     int      `toml:"max"`
+	Default any      `toml:"default"`
+}
+
+// SettingTypes are the kinds of settings row.
+var SettingTypes = []string{"bool", "choice", "number", "text"}
+
+// Limits on a space.
+const maxSpaceTitle = 20
 
 // Panel is a program docked beside a tab. PerWindow runs it once for each
 // window that docks it, rather than once shared by every window.
@@ -151,15 +217,15 @@ func (w *When) UnmarshalTOML(v any) error {
 	return nil
 }
 
-// Permissions are the eleven a manifest may ask for, in the order the spec
+// Permissions are the twelve a manifest may ask for, in the order the spec
 // lists them.
 var Permissions = []string{
-	"tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate",
+	"tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.type", "tabs.decorate",
 	"claude.events", "claude.tools", "claude.deliver", "claude.hooks", "ui.notify", "ui.popup",
 }
 
 // Slots are the places a plugin can write text.
-var Slots = []string{"tab.badge", "strip", "topbar"}
+var Slots = []string{"tab.badge", "tab.label", "strip", "topbar"}
 
 // EventPermission is every event a plugin can subscribe to, with the
 // permission that allows it.
@@ -190,13 +256,14 @@ var Events = func() []string {
 // Styles are the theme colours a decoration can use.
 var Styles = []string{"muted", "accent", "needs-you", "working", "done", "running"}
 
-var staticContexts = []string{"tab.claude", "tab.shell", "tab.needs-you", "float"}
+var staticContexts = []string{"tab.claude", "tab.shell", "tab.needs-you", "tab.mine", "float"}
 
 var (
 	idPattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	widthColumn = regexp.MustCompile(`^[0-9]+$`)
 	toolName    = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	settingKey  = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*$`)
 )
 
 // MCPToolPrefix is what Claude Code puts before every inout mcp tool's name.
@@ -335,7 +402,8 @@ func (m *Manifest) check() error {
 			return fmt.Errorf("permission %q: want one of %s", p, strings.Join(Permissions, ", "))
 		}
 	}
-	return errors.Join(m.checkPanels(), m.checkCommands(), m.checkKeys(), m.checkDecorations(), m.checkTools(), m.checkClaudeHooks())
+	return errors.Join(m.checkPanels(), m.checkSpaces(), m.checkLists(), m.checkPlaceIDs(), m.checkCommands(), m.checkKeys(),
+		m.checkSelections(), m.checkSettings(), m.checkDecorations(), m.checkTools(), m.checkClaudeHooks())
 }
 
 func checkActivation(a string) error {
@@ -414,6 +482,108 @@ func (m *Manifest) hasPanel(id string) bool {
 	return slices.ContainsFunc(m.Panels, func(p Panel) bool { return p.ID == id })
 }
 
+func (m *Manifest) hasSpace(id string) bool {
+	return slices.ContainsFunc(m.Spaces, func(s Space) bool { return s.ID == id })
+}
+
+func (m *Manifest) hasList(id string) bool {
+	return slices.ContainsFunc(m.Lists, func(l List) bool { return l.ID == id })
+}
+
+func (m *Manifest) hasCommand(id string) bool {
+	return slices.ContainsFunc(m.Commands, func(c Command) bool { return c.ID == id })
+}
+
+func (m *Manifest) checkSpaces() error {
+	for _, s := range m.Spaces {
+		if err := m.checkOwnID("space", s.ID); err != nil {
+			return err
+		}
+		if s.Title == "" {
+			return fmt.Errorf("space %q: title is missing", s.ID)
+		}
+		if utf8.RuneCountInString(s.Title) > maxSpaceTitle {
+			return fmt.Errorf("space %q: title %q: at most %d characters", s.ID, s.Title, maxSpaceTitle)
+		}
+		if !oneColumn(s.Icon) {
+			return fmt.Errorf("space %q: icon %q must be one character wide", s.ID, s.Icon)
+		}
+		if len(s.Command) == 0 {
+			return fmt.Errorf("space %q: command is missing", s.ID)
+		}
+	}
+	return nil
+}
+
+// oneColumn reports whether s is printable text one column wide.
+func oneColumn(s string) bool {
+	for _, r := range s {
+		if !unicode.IsPrint(r) && !unicode.Is(unicode.Mn, r) {
+			return false
+		}
+	}
+	return ansi.StringWidth(s) == 1
+}
+
+func (m *Manifest) checkLists() error {
+	for _, l := range m.Lists {
+		if err := m.checkOwnID("list", l.ID); err != nil {
+			return err
+		}
+		if l.Title == "" {
+			return fmt.Errorf("list %q: title is missing", l.ID)
+		}
+		seen := map[string]bool{}
+		for _, k := range l.Keys {
+			if !keys.ValidName(k.Key) {
+				return fmt.Errorf("list %q: key %q isn't a key name the keys setting accepts", l.ID, k.Key)
+			}
+			if keys.IsNavKey(k.Key, false) {
+				return fmt.Errorf("list %q: key %q moves through the list or closes it, so a plugin can't have it", l.ID, k.Key)
+			}
+			if seen[k.Key] {
+				return fmt.Errorf("list %q: key %q is declared twice", l.ID, k.Key)
+			}
+			seen[k.Key] = true
+			if k.Label == "" {
+				return fmt.Errorf("list %q: key %q: label is missing", l.ID, k.Key)
+			}
+		}
+	}
+	return nil
+}
+
+// checkPlaceIDs refuses a panel, space or list with the id of another: a
+// window finds each by its id alone.
+func (m *Manifest) checkPlaceIDs() error {
+	seen := map[string]string{}
+	add := func(kind, id string) error {
+		if other, ok := seen[id]; ok && other != kind {
+			return fmt.Errorf("id %q is declared twice, as a %s and a %s", id, other, kind)
+		} else if ok {
+			return fmt.Errorf("%s %q is declared twice", kind, id)
+		}
+		seen[id] = kind
+		return nil
+	}
+	for _, p := range m.Panels {
+		if err := add("panel", p.ID); err != nil {
+			return err
+		}
+	}
+	for _, s := range m.Spaces {
+		if err := add("space", s.ID); err != nil {
+			return err
+		}
+	}
+	for _, l := range m.Lists {
+		if err := add("list", l.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Manifest) checkWhen(what string, w When) error {
 	for _, c := range w {
 		if !ValidContext(c) {
@@ -442,27 +612,150 @@ func (m *Manifest) checkCommands() error {
 		if c.Panel != "" && !m.hasPanel(c.Panel) {
 			return fmt.Errorf("command %q: panel %s isn't one of this plugin's", c.ID, c.Panel)
 		}
+		if c.Space != "" && !m.hasSpace(c.Space) {
+			return fmt.Errorf("command %q: space %s isn't one of this plugin's", c.ID, c.Space)
+		}
+		if c.List != "" && !m.hasList(c.List) {
+			return fmt.Errorf("command %q: list %s isn't one of this plugin's", c.ID, c.List)
+		}
+		if (c.Panel != "" && c.Space != "") || (c.Panel != "" && c.List != "") || (c.Space != "" && c.List != "") {
+			return fmt.Errorf("command %q: give it one of panel, space and list, not more", c.ID)
+		}
 	}
 	return nil
 }
 
 func (m *Manifest) checkKeys() error {
 	for _, k := range m.Keys {
-		name, after := strings.CutPrefix(k.Key, "prefix ")
-		if !keys.ValidName(name) {
-			return fmt.Errorf("key %q isn't a key name the keys setting accepts", k.Key)
-		}
-		if !after {
-			if err := CheckDirectKey(name); err != nil {
+		if bar, ok := strings.CutPrefix(k.Key, "bar "); ok {
+			if err := checkBarKey(k.Key, bar); err != nil {
 				return err
 			}
+		} else {
+			name, after := strings.CutPrefix(k.Key, "prefix ")
+			if !keys.ValidName(name) {
+				return fmt.Errorf("key %q isn't a key name the keys setting accepts", k.Key)
+			}
+			if !after {
+				if err := CheckDirectKey(name); err != nil {
+					return err
+				}
+			}
 		}
-		if !slices.ContainsFunc(m.Commands, func(c Command) bool { return c.ID == k.Command }) {
+		if !m.hasCommand(k.Command) {
 			return fmt.Errorf("key %q: command %q isn't its own", k.Key, k.Command)
+		}
+		if k.Group != "" && !slices.Contains(KeyGroups, k.Group) {
+			return fmt.Errorf("key %q: group %q: want one of %s, or leave it out for Plugins", k.Key, k.Group, strings.Join(KeyGroups, ", "))
 		}
 		if err := m.checkWhen("key "+k.Key, k.When); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// barTaken are the keys the tab bar uses itself, besides the moves a Nav
+// reads (see internal/app's tabBarKey).
+var barTaken = []string{"x", "r", "f", "c", "q", "K", "J", "H", "L", "h", "l", "j", "k", "g", "G"}
+
+// copyTaken are the keys copy mode uses itself, besides the moves a text
+// Nav reads (see internal/app's copyKey).
+var copyTaken = []string{"q", "v", "V", "o", "y", "p", "/", "[", "]", "n", "N", "i"}
+
+// oneKey reports whether k is one printable character other than a space,
+// as a key in the tab bar or copy mode must be.
+func oneKey(k string) bool {
+	r := []rune(k)
+	return len(r) == 1 && unicode.IsPrint(r[0]) && !unicode.IsSpace(r[0])
+}
+
+// checkBarKey checks key, "bar " and k: one character the tab bar doesn't
+// use.
+func checkBarKey(key, k string) error {
+	if !oneKey(k) {
+		return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", key)
+	}
+	if slices.Contains(barTaken, k) || keys.IsNavKey(k, false) {
+		return fmt.Errorf("key %q: the tab bar uses %s itself", key, k)
+	}
+	return nil
+}
+
+func (m *Manifest) checkSelections() error {
+	seen := map[string]bool{}
+	for _, s := range m.Selections {
+		if !oneKey(s.Key) {
+			return fmt.Errorf("selection key %q: give one character, without ctrl, alt or cmd", s.Key)
+		}
+		if slices.Contains(copyTaken, s.Key) || keys.IsNavKey(s.Key, true) {
+			return fmt.Errorf("selection key %q: copy mode uses it itself", s.Key)
+		}
+		if seen[s.Key] {
+			return fmt.Errorf("selection key %q is declared twice", s.Key)
+		}
+		seen[s.Key] = true
+		if !m.hasCommand(s.Command) {
+			return fmt.Errorf("selection key %q: command %q isn't its own", s.Key, s.Command)
+		}
+	}
+	return nil
+}
+
+func (m *Manifest) checkSettings() error {
+	seen := map[string]bool{}
+	for _, s := range m.Settings {
+		if !settingKey.MatchString(s.Key) {
+			return fmt.Errorf("setting %q: a key is letters and digits, starting with a letter", s.Key)
+		}
+		if seen[s.Key] {
+			return fmt.Errorf("setting %q is declared twice", s.Key)
+		}
+		seen[s.Key] = true
+		if s.Title == "" {
+			return fmt.Errorf("setting %q: title is missing", s.Key)
+		}
+		if err := s.checkType(); err != nil {
+			return fmt.Errorf("setting %q: %w", s.Key, err)
+		}
+	}
+	return nil
+}
+
+// checkType checks a setting's choices, range and default against its type.
+func (s Setting) checkType() error {
+	switch s.Type {
+	case "bool":
+		if len(s.Choices) != 0 && len(s.Choices) != 2 {
+			return fmt.Errorf("a bool's choices are its off and on words, two of them, or leave them out")
+		}
+		if _, ok := s.Default.(bool); s.Default != nil && !ok {
+			return fmt.Errorf("default %v: a bool's default is true or false", s.Default)
+		}
+	case "choice":
+		if len(s.Choices) < 2 {
+			return fmt.Errorf("a choice needs at least two choices")
+		}
+		if s.Default != nil {
+			if d, ok := s.Default.(string); !ok || !slices.Contains(s.Choices, d) {
+				return fmt.Errorf("default %q: want one of its choices, %s", fmt.Sprint(s.Default), strings.Join(s.Choices, ", "))
+			}
+		}
+	case "number":
+		if s.Min >= s.Max {
+			return fmt.Errorf("min %d, max %d: min must be less than max", s.Min, s.Max)
+		}
+		if s.Default != nil {
+			if d, ok := s.Default.(int64); !ok || d < int64(s.Min) || d > int64(s.Max) {
+				return fmt.Errorf("default %v: a number's default is a whole number from %d to %d", s.Default, s.Min, s.Max)
+			}
+		}
+	case "text":
+		if _, ok := s.Default.(string); s.Default != nil && !ok {
+			return fmt.Errorf("default %v: a text's default is a string", s.Default)
+		}
+	default:
+		return fmt.Errorf("type %q: want one of %s", s.Type, strings.Join(SettingTypes, ", "))
 	}
 	return nil
 }

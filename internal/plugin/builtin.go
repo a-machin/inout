@@ -13,11 +13,15 @@ import (
 
 // Builtin is a plugin compiled into the inout binary. Manifest is its
 // inout-plugin.toml, without a [run] table: InOut runs it as "inout builtin
-// <id>". Main is what that runs.
+// <id>". Main is what that runs. Programs are its other programs, such as a
+// space's or a panel's, each run as "inout builtin <id> <name> [args]": in
+// the manifest, a space's or panel's command is the words after "inout
+// builtin <id>" (["record"]).
 type Builtin struct {
 	ID       string
 	Manifest []byte
 	Main     func(stdin io.Reader, stdout, stderr io.Writer) int
+	Programs map[string]func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 }
 
 var (
@@ -75,8 +79,9 @@ func IsBuiltin(id string) bool {
 }
 
 // BuiltinManifest is b's manifest as InOut runs it: its run command is the
-// inout binary's "builtin <id>", and Dir is the empty folder
-// <state>/plugins/builtin-<id>, made if it isn't there.
+// inout binary's "builtin <id>", each space's and panel's command has that
+// put before it, and Dir is the empty folder <state>/plugins/builtin-<id>,
+// made if it isn't there.
 func BuiltinManifest(b Builtin) (*Manifest, error) {
 	dir := filepath.Join(paths.Plugins(), "builtin-"+b.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -89,12 +94,19 @@ func BuiltinManifest(b Builtin) (*Manifest, error) {
 			return nil, fmt.Errorf("find the inout binary: %w", err)
 		}
 	}
-	m, err := parseFS(b.Manifest, dir, os.DirFS(dir), []string{bin, "builtin", b.ID})
+	run := []string{bin, "builtin", b.ID}
+	m, err := parseFS(b.Manifest, dir, os.DirFS(dir), run)
 	if err != nil {
 		return nil, err
 	}
 	if m.ID != b.ID {
 		return nil, fmt.Errorf("its manifest says id %s, but it is registered as %s", m.ID, b.ID)
+	}
+	for i := range m.Spaces {
+		m.Spaces[i].Command = append(slices.Clone(run), m.Spaces[i].Command...)
+	}
+	for i := range m.Panels {
+		m.Panels[i].Command = append(slices.Clone(run), m.Panels[i].Command...)
 	}
 	return m, nil
 }

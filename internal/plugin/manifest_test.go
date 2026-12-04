@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -343,6 +344,98 @@ func TestParseRefuses(t *testing.T) {
 		{"panel context for bad id", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `when = "panel.Bad.open"`, 1)
 		}, []string{"panel.Bad.open"}},
+		{"space icon two wide", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"ab\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"space \"tally\"", "icon", "one character wide"}},
+		{"space title long", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"" + strings.Repeat("a", 21) + "\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"space \"tally\"", "title", "20 characters"}},
+		{"space no command", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"t\"\n"
+		}, []string{"space \"tally\"", "command is missing"}},
+		{"space id prefix", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"other\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"space id \"other\"", `must be "tally"`}},
+		{"space and panel share an id", func(s string) string {
+			return s + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"tally", "twice"}},
+		{"list and space share an id", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.x\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n\n[[lists]]\nid = \"tally.x\"\ntitle = \"T\"\n"
+		}, []string{"tally.x", "twice"}},
+		{"list id prefix", func(s string) string {
+			return s + "\n[[lists]]\nid = \"other.x\"\ntitle = \"T\"\n"
+		}, []string{"list id \"other.x\"", `must be "tally"`}},
+		{"list key enter", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\n\n[[lists.keys]]\nkey = \"enter\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "key \"enter\""}},
+		{"command with panel and space", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"`+"\nspace = \"tally.s\"", 1) +
+				"\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n\n[[spaces]]\nid = \"tally.s\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"command \"tally.reset\"", "one of panel, space and list"}},
+		{"command names another space", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `space = "nope"`, 1)
+		}, []string{"command \"tally.reset\"", "space nope"}},
+		{"command names another list", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `list = "nope"`, 1)
+		}, []string{"command \"tally.reset\"", "list nope"}},
+		{"key group", func(s string) string {
+			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\ngroup = \"Other\"\n", 1)
+		}, []string{`key "prefix T"`, `group "Other"`, "Tabs, Claude, View"}},
+		{"bar key taken", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar x"`, 1) }, []string{`key "bar x"`, "tab bar"}},
+		{"bar key a nav move", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar w"`, 1) }, []string{`key "bar w"`, "tab bar"}},
+		{"bar key digit", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar 3"`, 1) }, []string{`key "bar 3"`, "tab bar"}},
+		{"bar ctrl key", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar ctrl+a"`, 1) }, []string{`key "bar ctrl+a"`, "one character"}},
+		{"selection key taken", func(s string) string {
+			return s + "\n[[selections]]\nkey = \"y\"\ncommand = \"tally.reset\"\n"
+		}, []string{`selection key "y"`, "copy mode"}},
+		{"selection key a find", func(s string) string {
+			return s + "\n[[selections]]\nkey = \"f\"\ncommand = \"tally.reset\"\n"
+		}, []string{`selection key "f"`, "copy mode"}},
+		{"selection key not a character", func(s string) string {
+			return s + "\n[[selections]]\nkey = \"ctrl+y\"\ncommand = \"tally.reset\"\n"
+		}, []string{`selection key "ctrl+y"`, "one character"}},
+		{"selection command not its own", func(s string) string {
+			return s + "\n[[selections]]\nkey = \"Y\"\ncommand = \"other.x\"\n"
+		}, []string{`selection key "Y"`, "other.x", "isn't its own"}},
+		{"selection key twice", func(s string) string {
+			sel := "\n[[selections]]\nkey = \"Y\"\ncommand = \"tally.reset\"\n"
+			return s + sel + sel
+		}, []string{`selection key "Y"`, "twice"}},
+		{"choice with one choice", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"model\"\ntitle = \"Model\"\ntype = \"choice\"\nchoices = [\"haiku\"]\ndefault = \"haiku\"\n"
+		}, []string{`setting "model"`, "two choices"}},
+		{"number min equals max", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"hours\"\ntitle = \"Hours\"\ntype = \"number\"\nmin = 5\nmax = 5\ndefault = 5\n"
+		}, []string{`setting "hours"`, "min 5", "max 5"}},
+		{"setting key", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"ask-hours\"\ntitle = \"Hours\"\ntype = \"bool\"\n"
+		}, []string{`setting "ask-hours"`, "letters and digits"}},
+		{"setting type", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"x\"\ntitle = \"X\"\ntype = \"colour\"\n"
+		}, []string{`setting "x"`, `type "colour"`, "bool, choice, number, text"}},
+		{"setting twice", func(s string) string {
+			set := "\n[[settings]]\nkey = \"x\"\ntitle = \"X\"\ntype = \"bool\"\n"
+			return s + set + set
+		}, []string{`setting "x"`, "twice"}},
+		{"setting no title", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"x\"\ntype = \"bool\"\n"
+		}, []string{`setting "x"`, "title is missing"}},
+		{"bool default a string", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"x\"\ntitle = \"X\"\ntype = \"bool\"\ndefault = \"yes\"\n"
+		}, []string{`setting "x"`, "default", "bool"}},
+		{"number default out of range", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"x\"\ntitle = \"X\"\ntype = \"number\"\nmin = 1\nmax = 5\ndefault = 9\n"
+		}, []string{`setting "x"`, "default 9", "1 to 5"}},
+		{"choice default not a choice", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"x\"\ntitle = \"X\"\ntype = \"choice\"\nchoices = [\"a\", \"b\"]\ndefault = \"c\"\n"
+		}, []string{`setting "x"`, `default "c"`}},
+		{"text default a number", func(s string) string {
+			return s + "\n[[settings]]\nkey = \"x\"\ntitle = \"X\"\ntype = \"text\"\ndefault = 3\n"
+		}, []string{`setting "x"`, "default", "text"}},
+		{"label slot without tabs.decorate", func(s string) string {
+			s = strings.Replace(s, `"tabs.decorate", `, "", 1)
+			return strings.Replace(s, `slot = "tab.badge"`, `slot = "tab.label"`, 1)
+		}, []string{"tabs.decorate"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -403,13 +496,13 @@ func TestEventsMatchEventPermission(t *testing.T) {
 			t.Errorf("%s has no permission", e)
 		}
 	}
-	if len(Permissions) != 11 || Permissions[0] != "tabs.read" || Permissions[10] != "ui.popup" {
+	if len(Permissions) != 12 || Permissions[0] != "tabs.read" || Permissions[11] != "ui.popup" || !slices.Contains(Permissions, "tabs.type") {
 		t.Errorf("Permissions = %v", Permissions)
 	}
 }
 
 func TestValidContext(t *testing.T) {
-	for _, c := range []string{"tab.claude", "tab.shell", "tab.needs-you", "float", "panel.tally.open", "panel.tally.focused", "panel.decisions.open"} {
+	for _, c := range []string{"tab.claude", "tab.shell", "tab.needs-you", "tab.mine", "float", "panel.tally.open", "panel.tally.focused", "panel.decisions.open"} {
 		if !ValidContext(c) {
 			t.Errorf("ValidContext(%q) = false", c)
 		}
@@ -575,5 +668,144 @@ func TestParseClaudeHooksRefuses(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// jotManifest has one of each of spaces, lists, selections and settings, a
+// key in a group, a key in the tab bar and the label slot.
+const jotManifest = `
+schema = 1
+id = "jot"
+name = "Jot"
+version = "0.1.0"
+api = 1
+permissions = ["tabs.decorate", "tabs.type"]
+
+[run]
+command = ["bin/jot"]
+
+[[commands]]
+id = "jot.open"
+title = "Notes for this tab"
+space = "jot"
+
+[[commands]]
+id = "jot.pick"
+title = "Notes picker"
+list = "jot.picker"
+
+[[commands]]
+id = "jot.add"
+title = "Add selection"
+
+[[commands]]
+id = "jot.keep"
+title = "Keep this"
+when = "tab.mine"
+
+[[keys]]
+key = "prefix e"
+command = "jot.open"
+group = "View"
+
+[[keys]]
+key = "bar p"
+command = "jot.keep"
+
+[[spaces]]
+id = "jot"
+title = "Notes"
+icon = "✎"
+command = ["bin/jot", "edit"]
+
+[[lists]]
+id = "jot.picker"
+title = "Notes"
+empty = "No notes yet"
+
+[[lists.keys]]
+key = "d"
+label = "delete"
+stay = true
+
+[[lists.keys]]
+key = "o"
+label = "open"
+
+[[selections]]
+key = "Y"
+command = "jot.add"
+
+[[settings]]
+key = "record"
+title = "Claude's record"
+about = "Keeps a record of each session."
+type = "bool"
+default = true
+
+[[settings]]
+key = "model"
+title = "Record model"
+type = "choice"
+choices = ["haiku", "sonnet"]
+default = "haiku"
+
+[[settings]]
+key = "askHours"
+title = "Asks close after"
+type = "number"
+min = 1
+max = 24
+default = 4
+
+[[settings]]
+key = "claude"
+title = "Claude program"
+type = "text"
+
+[[decorations]]
+slot = "tab.label"
+`
+
+func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
+	m, err := Parse([]byte(jotManifest), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCommands := []Command{
+		{ID: "jot.open", Title: "Notes for this tab", Space: "jot"},
+		{ID: "jot.pick", Title: "Notes picker", List: "jot.picker"},
+		{ID: "jot.add", Title: "Add selection"},
+		{ID: "jot.keep", Title: "Keep this", When: When{"tab.mine"}},
+	}
+	if !reflect.DeepEqual(m.Commands, wantCommands) {
+		t.Errorf("commands = %+v\nwant %+v", m.Commands, wantCommands)
+	}
+	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}, {Key: "bar p", Command: "jot.keep"}}
+	if !reflect.DeepEqual(m.Keys, wantKeys) {
+		t.Errorf("keys = %+v", m.Keys)
+	}
+	if want := []Space{{ID: "jot", Title: "Notes", Icon: "✎", Command: []string{"bin/jot", "edit"}}}; !reflect.DeepEqual(m.Spaces, want) {
+		t.Errorf("spaces = %+v", m.Spaces)
+	}
+	wantLists := []List{{ID: "jot.picker", Title: "Notes", Empty: "No notes yet",
+		Keys: []ListKey{{Key: "d", Label: "delete", Stay: true}, {Key: "o", Label: "open"}}}}
+	if !reflect.DeepEqual(m.Lists, wantLists) {
+		t.Errorf("lists = %+v", m.Lists)
+	}
+	if want := []Selection{{Key: "Y", Command: "jot.add"}}; !reflect.DeepEqual(m.Selections, want) {
+		t.Errorf("selections = %+v", m.Selections)
+	}
+	wantSettings := []Setting{
+		{Key: "record", Title: "Claude's record", About: "Keeps a record of each session.", Type: "bool", Default: true},
+		{Key: "model", Title: "Record model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+		{Key: "askHours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: int64(4)},
+		{Key: "claude", Title: "Claude program", Type: "text"},
+	}
+	if !reflect.DeepEqual(m.Settings, wantSettings) {
+		t.Errorf("settings = %+v\nwant %+v", m.Settings, wantSettings)
+	}
+	if len(m.Decorations) != 1 || m.Decorations[0].Slot != "tab.label" {
+		t.Errorf("decorations = %+v", m.Decorations)
 	}
 }

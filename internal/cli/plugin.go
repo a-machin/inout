@@ -76,6 +76,7 @@ var permissionLines = map[string]string{
 	"tabs.read-screen": "read a tab's screen and scrollback as text",
 	"tabs.write":       "open tabs, rename and move any tab, and close tabs it opened",
 	"tabs.input":       "type into a tab",
+	"tabs.type":        "type into tabs it opened itself",
 	"tabs.decorate":    "write text on tab-bar rows, in the strip and in the top bar",
 	"claude.events":    "hear Claude Code's hook events, with their payloads (prompts included)",
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
@@ -1204,12 +1205,14 @@ func (d *doctorRun) start(m *plugin.Manifest) {
 	d.result("starts", "")
 }
 
-// Builtin is inout builtin <id>: it runs that built-in plugin's program on
-// stdin and stdout, and returns its exit code. The plugin host starts every
-// built-in this way.
+// Builtin is inout builtin <id> [<program> [args]]: it runs that built-in
+// plugin's program on stdin and stdout, and returns its exit code. With no
+// program it runs the plugin's main process, which is how the plugin host
+// starts every built-in; with one it runs that one of the built-in's
+// programs, such as a space's.
 func Builtin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(stderr, "inout builtin: want one argument, the built-in plugin's id")
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "inout builtin: want the built-in plugin's id, and optionally one of its programs")
 		return 1
 	}
 	b, ok := plugin.FindBuiltin(args[0])
@@ -1217,5 +1220,13 @@ func Builtin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "inout builtin: no built-in plugin called %s\n", args[0])
 		return 1
 	}
-	return b.Main(stdin, stdout, stderr)
+	if len(args) == 1 {
+		return b.Main(stdin, stdout, stderr)
+	}
+	run, ok := b.Programs[args[1]]
+	if !ok {
+		fmt.Fprintf(stderr, "inout builtin: %s has no program called %s\n", args[0], args[1])
+		return 1
+	}
+	return run(args[2:], stdin, stdout, stderr)
 }
