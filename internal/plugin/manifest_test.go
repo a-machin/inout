@@ -417,3 +417,18 @@ func TestArgv(t *testing.T) {
 		t.Errorf("Argv(nil) = %v", m.Argv(nil))
 	}
 }
+
+// TestTallyManifest checks the example plugin's own manifest against these
+// rules, so the example never drifts from them.
+func TestTallyManifest(t *testing.T) {
+	m, err := Read("../../plugins/tally")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Permissions) != 9 {
+		t.Errorf("permissions = %v, want all nine", m.Permissions)
+	}
+	if len(m.MCPTools) != 2 {
+		t.Errorf("tools = %+v, want two", m.MCPTools)
+	}
+}

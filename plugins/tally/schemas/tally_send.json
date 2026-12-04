@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "tab": {
+      "type": "string",
+      "description": "The id of a tab this session opened"
+    }
+  },
+  "required": ["tab"]
+}
