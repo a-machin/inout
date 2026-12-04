@@ -200,6 +200,42 @@ func TestInstallFolder(t *testing.T) {
 	})
 }
 
+func TestInstallListsTheKeys(t *testing.T) {
+	pluginEnv(t)
+	dir := pluginFiles{id: "tally", perms: `["tabs.read"]`, extra: `
+[[commands]]
+id = "tally.show"
+title = "Tally: Show panel"
+
+[[commands]]
+id = "tally.reset"
+title = "Tally: Reset this tab"
+
+[[keys]]
+key = "ctrl+shift+y"
+command = "tally.show"
+
+[[keys]]
+key = "prefix T"
+command = "tally.reset"
+`}.folder(t)
+	code, out, errOut := runPlugin(t, "n\n", "install", dir)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	want := "Keys: ctrl+shift+y for Show panel, prefix T for Reset this tab"
+	if i, j := strings.Index(out, want), strings.Index(out, "Install it?"); i < 0 || i > j {
+		t.Errorf("stdout lacks %q before the question:\n%s", want, out)
+	}
+
+	// A plugin with no keys says nothing about them.
+	pluginEnv(t)
+	_, out, _ = runPlugin(t, "n\n", "install", pluginFiles{id: "plain"}.folder(t))
+	if strings.Contains(out, "Keys:") {
+		t.Errorf("a plugin with no keys listed some:\n%s", out)
+	}
+}
+
 func TestInstallRefuses(t *testing.T) {
 	t.Run("manifest error", func(t *testing.T) {
 		pluginEnv(t)
@@ -355,6 +391,24 @@ func TestInstallAsksForAnotherKey(t *testing.T) {
 			t.Errorf("asked %d times, want 4:\n%s", n, out)
 		}
 		for _, want := range []string{"ctrl+x is already", "isn't a key name", "ctrl+n is already"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("stdout lacks %q:\n%s", want, out)
+			}
+		}
+		if got := settingsKeys(t)["tally.show"]; got != "ctrl+shift+y" {
+			t.Errorf("keys[tally.show] = %q", got)
+		}
+	})
+	t.Run("ordinary typing isn't taken as an answer", func(t *testing.T) {
+		dir := setup(t)
+		code, out, errOut := runPlugin(t, "y\na\nshift+tab\nctrl+shift+y\n", "install", dir)
+		if code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		if n := strings.Count(out, ask); n != 3 {
+			t.Errorf("asked %d times, want 3:\n%s", n, out)
+		}
+		for _, want := range []string{`key "a" is ordinary typing`, `key "shift+tab" is ordinary typing`} {
 			if !strings.Contains(out, want) {
 				t.Errorf("stdout lacks %q:\n%s", want, out)
 			}

@@ -106,7 +106,7 @@ inputSchema = "schemas/tally_send.json"
 | `commands.when` | string or list | no | Contexts that must all hold for it to show in the palette and for its keys to work. Always, when left out |
 | `commands.panel` | string | no | One of its panel ids. Running the command shows or hides that panel without the plugin being asked |
 | `[[keys]]` | array | no | Keys for its commands |
-| `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`), or `prefix ` and a key for after the prefix (`prefix T`) |
+| `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`), or `prefix ` and a key for after the prefix (`prefix T`). A direct key needs ctrl, alt or cmd (`super`), and can't be `ctrl+c`, so a plugin never takes ordinary typing from a tab |
 | `keys.command` | string | yes | One of its own command ids |
 | `keys.when` | string or list | no | Extra contexts for this key, on top of the command's |
 | `[[panels]]` | array | no | Panels it shows |
@@ -118,7 +118,7 @@ inputSchema = "schemas/tally_send.json"
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge`, `strip` or `topbar` |
 | `[[mcpTools]]` | array | no | Tools it adds to `inout mcp` |
-| `mcpTools.name` | string | yes | Starts with the plugin's id and `_` (`tally_get`), and isn't one of `inout mcp`'s own tools |
+| `mcpTools.name` | string | yes | Starts with the plugin's id and `_` (`tally_get`), is made of `a-z`, `0-9`, `_` and `-`, and isn't one of `inout mcp`'s own tools |
 | `mcpTools.description` | string | yes | What Claude reads to decide when to use it |
 | `mcpTools.inputSchema` | string | yes | A JSON Schema file for its arguments, whose top level is `"type": "object"` (MCP requires it). Read at install and server start, so `inout mcp` can list the tool without starting the plugin |
 
@@ -128,7 +128,8 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 - two commands, panels or tools with the same id or name;
 - `[[mcpTools]]` without `claude.tools`, or `[[decorations]]` without `tabs.decorate`;
 - a permission, slot, `when` context or activation that isn't in this document;
-- a key name the `keys` setting wouldn't accept.
+- a key name the `keys` setting wouldn't accept, or a direct key without ctrl, alt or cmd (`enter`, `a`, `shift+a`, `f5`), or `ctrl+c`;
+- a tool name with anything but `a-z`, `0-9`, `_` and `-`, or one longer than 52 characters (Claude sees it as `mcp__inout__` and the name, which can't be over 64).
 
 ## Installing it while you work on it
 

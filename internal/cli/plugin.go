@@ -423,6 +423,13 @@ func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installe
 	case !isUpdate:
 		c.say("It asks for no permissions.")
 	}
+	if len(m.Keys) > 0 {
+		var ks []string
+		for _, k := range m.Keys {
+			ks = append(ks, k.Key+" for "+commandLabel(m, k.Command))
+		}
+		c.say("Keys: %s", strings.Join(ks, ", "))
+	}
 	if len(m.Build.Command) > 0 {
 		c.say("Its build runs: %s", strings.Join(m.Build.Command, " "))
 	}
@@ -637,7 +644,11 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 				break // none: the taken key is already left out, so nothing to write
 			}
 			if !keys.ValidName(answer) {
-				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, f12).", answer)
+				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f).", answer)
+				continue
+			}
+			if err := plugin.CheckDirectKey(answer); err != nil {
+				c.say("%v.", err)
 				continue
 			}
 			if h := holder(answer); h != "" {
