@@ -136,7 +136,7 @@ The tree is the existing `Parent` field on tab records, which already says which
 
 - A project's main agent has no parent. Everything else in the project sits under the session that started it, as deep as needed (d18).
 - A project can have no main agent (a group brought over on upgrade) or tabs moved in that nothing started. Those sit at the project's root, in bar order, after the main agent if there is one. The forum tab is pinned first under the project's heading, and only shows once the project has a post or a main agent.
-- A tab opened by a Claude through `new_tab` or `start_session` sits under that Claude's tab. A tab A opens sits under the tab A was on, unless that's the main agent of a planned project, where it sits beside the workstreams.
+- A tab opened by a Claude through `new_tab` or `start_session` sits under that Claude's tab. A tab A opens in a project sits under the tab A was on, unless that's the main agent or the forum tab, where it sits at the project's root. At the top level it sits beside the tab A was on, so opening a few shells in a row doesn't nest each under the last (d65).
 - Each session can carry a key and a title (`1B1`, `Expired sign-in`), set by whoever starts it. The tab's name is `<key> <title>` and Claude doesn't rename it (the skill's rule).
 - Folding: any node folds (`za` with vim on, `-` and `+` without, or a click on its arrow). Folding is remembered per window.
 

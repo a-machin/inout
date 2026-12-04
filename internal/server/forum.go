@@ -260,8 +260,8 @@ func (s *Server) drafting(tab string, on bool) {
 
 // claudeMoved is told of every hook a tab's Claude sends, with its state
 // before (was) and after (now). A prompt sent means nothing A typed is
-// left unsent, and so does A answering what it asked (needs you to
-// working): the prompt took the keys. Any change of state means a wake
+// left unsent. A answering what it asked doesn't: text A typed before the
+// prompt may still be waiting under it. Any change of state means a wake
 // has been taken up. A Claude that is now done, in a tab no window shows,
 // is woken for a post that came while it worked and that no hook gave it,
 // away from the hook's goroutine.
@@ -271,7 +271,7 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 		return
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		if e.Name == "UserPromptSubmit" || (was == claude.NeedsYou && now == claude.Working) {
+		if e.Name == "UserPromptSubmit" {
 			f.Draft = false
 		}
 		if stateChanged {

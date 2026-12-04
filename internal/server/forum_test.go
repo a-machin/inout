@@ -434,8 +434,8 @@ func TestForumPendingForAFloat(t *testing.T) {
 
 // A answering a prompt with a key that types text (a permission prompt's
 // "2", say) leaves no draft, and once the session stops and nothing shows
-// it, a post wakes it. Something A typed while it was working and left
-// is let go once A answers a prompt, since the prompt took the keys.
+// it, a post wakes it. Something A typed while it was working stays a
+// draft after A answers a prompt, since it may still be waiting under it.
 func TestAnsweringAPromptLeavesNoDraft(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	id, out := sessionTab(t, ts, dir, "main", claude.Working)
@@ -453,7 +453,11 @@ func TestAnsweringAPromptLeavesNoDraft(t *testing.T) {
 	})
 	c.typeText(id, "2")
 	eventually(t, 10*time.Second, "the answer to start it working", func() bool { return state(ts, id) == claude.Working })
-	eventually(t, 10*time.Second, "the draft to be let go", func() bool { return !srv.wakeFactsOf(id).Draft })
+	if !srv.wakeFactsOf(id).Draft {
+		t.Fatal("answering a prompt let go of what A typed before it")
+	}
+	c.typeText(id, "\r")
+	eventually(t, 10*time.Second, "Enter to clear the draft", func() bool { return !srv.wakeFactsOf(id).Draft })
 
 	// It asks again, A answers with 2 from nothing typed, and it stops.
 	ts.update(id, func(r *store.TabRecord) bool {

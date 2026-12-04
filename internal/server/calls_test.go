@@ -800,28 +800,29 @@ func TestNewTabFromAWindowGoesAfterTheFocusedTab(t *testing.T) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 
-	// Another child of a: the next new tab goes after both.
+	// A child of a goes straight under it, before one, which sits beside a
+	// at the top level; the next new tab goes after a and its children.
 	child, fail := opCall(t, srv, "new-tab", a, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}, "under": true})
 	if fail != "" {
 		t.Fatalf("new-tab failed: %s", fail)
 	}
-	if got, want := orderOf(ts), []string{a, one, child, b, c}; !slices.Equal(got, want) {
+	if got, want := orderOf(ts), []string{a, child, one, b, c}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	two := newTab()
-	if got, want := orderOf(ts), []string{a, one, child, two, b, c}; !slices.Equal(got, want) {
+	if got, want := orderOf(ts), []string{a, child, two, one, b, c}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	for _, id := range []string{one, two} {
-		if p := ts.Get(id).Record.Parent; p != a {
-			t.Fatalf("tab %s's parent is %q, want a", id, p)
+		if p := ts.Get(id).Record.Parent; p != "" {
+			t.Fatalf("tab %s's parent is %q, want none at the top level", id, p)
 		}
 	}
 
 	// No tab focused: the end.
 	w.show("", 60, 15)
 	three := newTab()
-	if got, want := orderOf(ts), []string{a, one, child, two, b, c, three}; !slices.Equal(got, want) {
+	if got, want := orderOf(ts), []string{a, child, two, one, b, c, three}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }

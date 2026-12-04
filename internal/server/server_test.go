@@ -1253,20 +1253,28 @@ func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
 }
 
 // A tab A opens sits under the tab A was on, in its project; from a
-// project's main agent it sits at the project's root.
+// project's main agent or its forum tab it sits at the project's root,
+// and at the top level it sits beside the tab A was on.
 func TestATabAOpensSitsUnderTheirTab(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
-	open := func(on string) store.TabRecord {
+	open := func(on, project string) store.TabRecord {
 		t.Helper()
 		c.show(on, 80, 24, on)
-		c.inProjectNow("sd-616")
+		c.inProjectNow(project)
 		return ts.Get(windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}})).Record
 	}
-	if r := open(ids["a2"]); r.Parent != ids["a2"] || r.ProjectID != "sd-616" {
+	if r := open(ids["a2"], "sd-616"); r.Parent != ids["a2"] || r.ProjectID != "sd-616" {
 		t.Fatalf("a tab opened on a2: parent %q, project %q", r.Parent, r.ProjectID)
 	}
-	if r := open(ids["main"]); r.Parent != "" || r.ProjectID != "sd-616" {
+	if r := open(ids["main"], "sd-616"); r.Parent != "" || r.ProjectID != "sd-616" {
 		t.Fatalf("a tab opened on the main agent: parent %q, project %q", r.Parent, r.ProjectID)
+	}
+	if r := open(ids["top"], ""); r.Parent != "" || r.ProjectID != "" {
+		t.Fatalf("a tab opened on a top-level tab: parent %q, project %q", r.Parent, r.ProjectID)
+	}
+	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Kind = "forum"; return true })
+	if r := open(ids["a2"], "sd-616"); r.Parent != "" || r.ProjectID != "sd-616" {
+		t.Fatalf("a tab opened on the forum tab: parent %q, project %q", r.Parent, r.ProjectID)
 	}
 }
 
