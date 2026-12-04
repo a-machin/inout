@@ -8,23 +8,23 @@
 │▎ 4  make test            ││                                                                                          │
 │▎    running · ~/notes    ││                                                                                          │
 │                          ││                                                                                          │
-╭──────────────────────────────────────────────────────────────────────────────────╮                                   │
-│ ctrl+b                                                                esc closes │                                   │
-│                                                                                  │                                   │
-│ TABS                 CLAUDE                   VIEW                               │                                   │
-│ t    New tab         c  New Claude tab        [           Copy mode              │                                   │
-│ n    Next tab        g  Go to what needs me   P           Pins                   │                                   │
-│ p    Previous tab    N  Notifications         b           Tab bar                │                                   │
-│ 1-9  Go to tab 1-9                            : /         Command palette        │                                   │
-│ <    Move tab up                              \           Floating space         │                                   │
-│ >    Move tab down                            R           Rail mode              │                                   │
-│ x    Close tab                                z           Zoom                   │                                   │
-│ r    Rename tab                               d           Detach                 │                                   │
-│ L    Reload tab                               Q           Quit InOut             │                                   │
-│ H    Tab history                              ?           Help                   │                                   │
-│                                               ,           Settings               │                                   │
-│ PROJECTS                                      tab         Focus the panel        │                                   │
-│ h      Home                                   ctrl+b      Send ctrl+b to the tab │                                   │
-│ space  Harness                                direct key  Send it to the tab     │                                   │
-╰──────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────╮                               │
+│ ctrl+b                                                                    esc closes │                               │
+│                                                                                      │                               │
+│ TABS                 PROJECTS                     VIEW                               │                               │
+│ t    New tab         h      Home                  [           Copy mode              │                               │
+│ n    Next tab        o      Switch project        P           Pins                   │                               │
+│ p    Previous tab    m      Move tab to project   b           Tab bar                │                               │
+│ 1-9  Go to tab 1-9   space  Harness               : /         Command palette        │                               │
+│ <    Move tab up                                  \           Floating space         │                               │
+│ >    Move tab down   CLAUDE                       R           Rail mode              │                               │
+│ x    Close tab       c  New Claude tab            z           Zoom                   │                               │
+│ r    Rename tab      g  Go to what needs me       d           Detach                 │                               │
+│ L    Reload tab      N  Notifications             Q           Quit InOut             │                               │
+│ H    Tab history                                  ?           Help                   │                               │
+│                                                   ,           Settings               │                               │
+│                                                   tab         Focus the panel        │                               │
+│                                                   ctrl+b      Send ctrl+b to the tab │                               │
+│                                                   direct key  Send it to the tab     │                               │
+╰──────────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────╯
  ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab b…

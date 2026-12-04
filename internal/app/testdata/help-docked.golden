@@ -20,11 +20,11 @@
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ PROJECTS                             │
 │                          ││                                                  ││ Home                        ctrl+b h │
+│                          ││                                                  ││ Switch project              ctrl+b o │
+│                          ││                                                  ││ Move tab to project         ctrl+b m │
 │                          ││                                                  ││ Harness                 ctrl+b space │
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ CLAUDE                               │
 │                          ││                                                  ││ New Claude tab              ctrl+b c │
-│                          ││                                                  ││ Go to what needs me                  │
-│                          ││                                                  ││   ctrl+shift+g  ctrl+b g             │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…

@@ -91,6 +91,9 @@ type homePage struct {
 	// folders is the worktree folder of each tab folder worked out so far
 	// ("" while it is being worked out).
 	folders map[string]string
+	// dragging is the session row being dragged, from its press until it
+	// is let go: onto a project's row it moves the session there.
+	dragging string
 }
 
 // homeFoldersMsg brings worktree folders worked out off the UI loop.
@@ -99,7 +102,7 @@ type homeFoldersMsg struct{ folders map[string]string }
 // homeShown reports whether the home page shows: open, or under a
 // question it asked.
 func (m *Model) homeShown() bool {
-	return m.homePage != nil && (m.mode == modeHome || m.mode == modeConfirm && m.back == modeHome)
+	return m.homePage != nil && (m.mode == modeHome || m.mode == modeConfirm && m.back == modeHome || m.mode == modeProjectPicker && m.picker != nil && m.picker.back == modeHome)
 }
 
 // openHome shows the home page with the row of the tab A is on
@@ -434,8 +437,9 @@ func (m *Model) homeKey(k, text string) tea.Cmd {
 		p.naming = NewInput("", m.set.Vim)
 		return nil
 	case "m":
-		// Moving a tab to another project goes through the project
-		// picker, which isn't here yet.
+		if r.kind == homeTabRow {
+			m.openProjectPicker(r.tab.ID)
+		}
 		return nil
 	case "a":
 		m.homeArchive(r)
@@ -557,15 +561,67 @@ func (m *Model) homeArchive(r homeRow) {
 // homeTreeCols is the most columns the tree takes; the details get the rest.
 const homeTreeCols = 48
 
+// homeTreeWidth is the columns the tree takes of a page w cells wide.
+func homeTreeWidth(w int) int {
+	if w >= 60 {
+		return min(max(w*2/5, 24), homeTreeCols)
+	}
+	return w
+}
+
+// homeRowAt is the tree row under window cell x, y, or -1 when it is off
+// the tree.
+func (m *Model) homeRowAt(x, y int) int {
+	tabW, _ := m.tabArea()
+	ox, oy := m.tabOrigin()
+	list := m.homeShownRows()
+	j := min(m.homePage.top, len(list)) + y - oy
+	if x < ox || x >= ox+homeTreeWidth(tabW) || y < oy || j >= len(list) {
+		return -1
+	}
+	return list[j]
+}
+
+// homeMouse is the mouse while the home page shows, which is moved
+// through with keys except for dragging a session onto a project: pressing
+// a session's row picks it up, and letting go on a project's row (or the
+// top level's) moves the session there, with the tabs under it. Letting go
+// anywhere else puts it down.
+func (m *Model) homeMouse(msg tea.MouseMsg) {
+	p := m.homePage
+	e := msg.Mouse()
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		p.dragging = ""
+		if e.Button != tea.MouseLeft {
+			return
+		}
+		if i := m.homeRowAt(e.X, e.Y); i >= 0 && p.rows[i].kind == homeTabRow {
+			p.dragging = p.rows[i].tab.ID
+		}
+	case tea.MouseReleaseMsg:
+		id := p.dragging
+		p.dragging = ""
+		i := m.homeRowAt(e.X, e.Y)
+		if id == "" || i < 0 {
+			return
+		}
+		r := p.rows[i]
+		if r.kind != homeTopRow && (r.kind != homeProjectRow || r.archived) {
+			return
+		}
+		if at := m.allTabIndex(id); at >= 0 && m.allTabs[at].ProjectID != r.project {
+			m.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: id, Project: r.project})
+		}
+	}
+}
+
 // homeView is the home page, w by h cells: the tree, a line, and the
 // highlighted row's details.
 func (m *Model) homeView(w, h int) string {
 	p := m.homePage
 	t := m.theme
-	treeW := w
-	if w >= 60 {
-		treeW = min(max(w*2/5, 24), homeTreeCols)
-	}
+	treeW := homeTreeWidth(w)
 	list := m.homeShownRows()
 	var tree []string
 	for _, i := range list[min(p.top, len(list)):min(p.top+h, len(list))] {
@@ -810,7 +866,7 @@ func (m *Model) homeStrip(mode, muted, text lipgloss.Style, hints func([][2]stri
 	}
 	pairs := [][2]string{{move, "move"}, {"enter", "go"}, {"l/h", "unfold/fold"}, {"n", "new project"}, {"a", "archive"}, {"/", "search"}}
 	if p.rows[p.sel].kind == homeTabRow {
-		pairs = append(pairs, [2]string{"ctrl+o", "open PR"})
+		pairs = append(pairs, [2]string{"m", "move"}, [2]string{"ctrl+o", "open PR"})
 	}
 	s := mode.Render("Home") + "  " + hints(append(pairs, [2]string{"esc", "back"}))
 	if m.notice != "" {

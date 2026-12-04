@@ -67,6 +67,13 @@ const (
 	// Home shows the home page: the top level and every project as one
 	// tree.
 	Home Action = "home"
+	// ProjectPicker drops the list of projects, to switch the window to one
+	// (or the top level).
+	ProjectPicker Action = "project-picker"
+	// MoveTab drops the list of projects, to move the tab (and every tab
+	// under it) to one, or to the top level. m does it in the tab bar and on
+	// the home page.
+	MoveTab Action = "move-tab"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -121,6 +128,8 @@ var labels = map[Action]string{
 	Settings:       "Settings",
 	Harness:        "Harness",
 	Home:           "Home",
+	ProjectPicker:  "Switch project",
+	MoveTab:        "Move tab to project",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -136,7 +145,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -212,6 +221,8 @@ var afterPrefix = []struct {
 	}},
 	{"Projects", []prefixItem{
 		{"h", []string{"h"}, Home},
+		{"o", []string{"o"}, ProjectPicker},
+		{"m", []string{"m"}, MoveTab},
 		{"space", []string{"space"}, Harness},
 	}},
 	{"Claude", []prefixItem{

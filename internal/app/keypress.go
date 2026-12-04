@@ -55,6 +55,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
+	case modeProjectPicker:
+		m.pickerKey(k)
+		return nil
 	case modeSettings:
 		return m.settingsKey(k, msg.Text)
 	case modeHome:
@@ -260,6 +263,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.revealLanding = true
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
+	case keys.ProjectPicker:
+		m.openProjectPicker("")
+	case keys.MoveTab:
+		if at >= 0 {
+			m.openProjectPicker(m.tabs[at].ID)
+		}
 	case keys.CloseTab:
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
@@ -473,6 +482,11 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		return nil
 	case "r":
 		m.renameTab(m.barSel, modeTabBar)
+		return nil
+	case "m":
+		if m.barSel >= 0 && m.barSel < len(m.tabs) {
+			m.openProjectPicker(m.tabs[m.barSel].ID)
+		}
 		return nil
 	case "f":
 		m.showFound(m.barSel)

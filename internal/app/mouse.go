@@ -146,6 +146,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if _, press := msg.(tea.MouseClickMsg); press {
 		m.drag = nil // its release never came: this is a new press
 	}
+	if m.mode == modeHome {
+		m.homeMouse(msg)
+		return nil
+	}
 	if m.drag != nil {
 		m.dragMouse(msg)
 		return nil
@@ -159,7 +163,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
@@ -198,6 +202,9 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modeTabHistory:
 		m.tabHistoryClick(x, y)
+		return nil, true
+	case modeProjectPicker:
+		m.pickerClick(x, y)
 		return nil, true
 	case modeSettings:
 		return m.settingsClick(x, y), true
