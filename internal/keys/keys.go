@@ -90,7 +90,7 @@ var labels = map[Action]string{
 	Palette:        "Command palette",
 	Rail:           "Rail mode",
 	Zoom:           "Zoom",
-	Float:          "Floating terminal",
+	Float:          "Floating space",
 	Detach:         "Detach",
 	QuitAll:        "Quit InOut",
 	Help:           "Help",

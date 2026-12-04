@@ -17,7 +17,7 @@
 │ n    Next tab        g  Go to what needs me   P           Pins                   │                                   │
 │ p    Previous tab    N  Notifications         b           Tab bar                │                                   │
 │ 1-9  Go to tab 1-9                            : /         Command palette        │                                   │
-│ <    Move tab up                              \           Floating terminal      │                                   │
+│ <    Move tab up                              \           Floating space         │                                   │
 │ >    Move tab down                            R           Rail mode              │                                   │
 │ x    Close tab                                z           Zoom                   │                                   │
 │ r    Rename tab                               d           Detach                 │                                   │

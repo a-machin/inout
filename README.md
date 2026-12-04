@@ -20,7 +20,7 @@ Four keys are translated on their way to a tab, as the old floating terminal did
 
 | Key | Action |
 | --- | --- |
-| `ctrl+\` | Floating terminal |
+| `ctrl+\` | Floating space |
 | `ctrl+t` | New tab (after this one) |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab |
 | `ctrl+shift+k` | Move tab up |
@@ -49,7 +49,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `P` | Pins: the list of this tab's pinned text |
 | `b` | Tab bar |
 | `:` or `/` | Command palette |
-| `\` | Floating terminal |
+| `\` | Floating space |
 | `R` | Rail |
 | `z` | Zoom |
 | `d` | Detach (leave the window, tabs keep running) |

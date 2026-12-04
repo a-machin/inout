@@ -209,7 +209,7 @@ func TestFloatKeys(t *testing.T) {
 	if a, ok := km.AfterPrefix(`ctrl+\`); !ok || a != SendToTab {
 		t.Fatalf(`prefix ctrl+\ does %q`, a)
 	}
-	if Float.Label() != "Floating terminal" {
+	if Float.Label() != "Floating space" {
 		t.Fatalf("label %q", Float.Label())
 	}
 }
