@@ -297,6 +297,10 @@ type Server struct {
 	// forums is each project's forum, opened when first used, under forumMu.
 	forumMu sync.Mutex
 	forums  map[string]*projectForum
+	// wakeState is what is known of each tab for waking it (see
+	// wakeFactsOf), under wakeMu.
+	wakeMu    sync.Mutex
+	wakeState map[string]wakeFacts
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -350,6 +354,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		closingPanels: map[string]bool{},
 		panelTabs:     map[string]string{},
 		forums:        map[string]*projectForum{},
+		wakeState:     map[string]wakeFacts{},
 	}
 	for _, opt := range opts {
 		opt(s)

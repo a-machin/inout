@@ -93,20 +93,30 @@ var (
 	errOwnPost      = errors.New("wrote the post")
 	errWaitsOnA     = errors.New("is waiting on A")
 	errNotStopped   = errors.New("hasn't stopped")
+	errStarting     = errors.New("was just woken and hasn't started yet")
 	errShown        = errors.New("is showing in a window")
+	errDraft        = errors.New("has something A typed and didn't send")
 	errWokenAlready = errors.New("was already woken for this post")
 )
 
+// wakeFacts is what mayWake needs to know about a tab beyond its record.
+type wakeFacts struct {
+	Shown    bool // a window shows the tab, or a float over it
+	Draft    bool // A has typed into it since its last Enter or prompt
+	Starting bool // it was woken and its Claude hasn't changed state since
+	Woken    bool // it was already woken for (or given) this post
+}
+
 // mayWake says whether the server may type a prompt into target to deliver
-// post, a post in project that names it (the caller has worked that out
-// with work.Names), and why not when it may not. This is the only place
-// the rule lives (d39): only a Claude tab in the post's project, only when
-// its Claude is done, never while a window shows it (so a half-typed
-// message of A's is never typed into), never its own post, and at most
-// once per post (woken says it already was). shown is whether any window
-// shows the tab. A session that is working, or needs A, gets the post
-// through the hook instead.
-func mayWake(target store.TabRecord, post work.Post, project string, shown bool, woken bool) error {
+// post, a post in project, and why not when it may not. Whether the post
+// names target is the caller's to work out (work.Names); the rest of the
+// rule lives here (d39): only a Claude tab in the post's project, only when
+// its Claude is done and not already on its way to starting from an
+// earlier wake, never while a window shows it or while it holds something
+// A typed and didn't send (so A's words are never typed into or sent),
+// never its own post, and at most once per post. A session the rule turns
+// away gets the post through the hook instead.
+func mayWake(target store.TabRecord, post work.Post, project string, f wakeFacts) error {
 	switch {
 	case post.ID == "":
 		return errNoPost
@@ -120,9 +130,13 @@ func mayWake(target store.TabRecord, post work.Post, project string, shown bool,
 		return errWaitsOnA
 	case target.Claude.State != claude.Done:
 		return errNotStopped
-	case shown:
+	case f.Starting:
+		return errStarting
+	case f.Shown:
 		return errShown
-	case woken:
+	case f.Draft:
+		return errDraft
+	case f.Woken:
 		return errWokenAlready
 	}
 	return nil

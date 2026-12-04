@@ -458,6 +458,9 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
+	if rec.Created == 0 {
+		rec.Created = time.Now().Unix()
+	}
 	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
 		rec.ProjectID = a.tab.Record.ProjectID
 	}

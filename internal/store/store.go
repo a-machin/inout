@@ -65,6 +65,9 @@ type TabRecord struct {
 	Env           []string        `json:"env,omitempty"`
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
+	// Created is when the tab was made (unix seconds); 0 for a tab made
+	// before it was kept.
+	Created int64 `json:"created,omitempty"`
 }
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and

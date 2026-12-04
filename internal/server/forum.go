@@ -11,8 +11,12 @@ import (
 	"strings"
 	"sync"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -88,38 +92,200 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 
 // wake types a prompt into each session in project that p names and that
 // mayWake allows, and posts "woke <key>" for each. A session it doesn't
-// wake gets p through the hook (pendingPosts).
+// wake gets p through the hook (pendingPosts), or when A stops looking at
+// it (wakeWaiting).
 func (s *Server) wake(project string, p work.Post) {
 	pf, err := s.forumFor(project)
 	if err != nil {
 		log.Printf("server: can't wake anyone for %s in %s: %v", p.ID, project, err)
 		return
 	}
-	records := projectRecords(s.tabs.List(), project)
 	pf.mu.Lock()
-	defer pf.mu.Unlock()
+	records := projectRecords(s.tabs.List(), project)
+	var woken []store.TabRecord
 	for _, r := range records {
 		if r.Key == "" || !work.Names(p.Affects, r.Key, newestOnWorkstream(records, r.Key)) {
 			continue
 		}
-		// A session the hook has already given p counts as woken for it.
-		given := pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-		if mayWake(r, p, project, s.shownInWindow(r.ID), given) != nil {
-			continue
+		if s.claimWake(pf, r, p) {
+			woken = append(woken, r)
 		}
-		if !s.typeInto(r.ID, wakeText(p), true) {
-			continue
-		}
-		pf.mark(r.ID, p.ID, true)
-		if _, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock()); err != nil {
-			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
-		}
+	}
+	pf.mu.Unlock()
+	for _, r := range woken {
+		s.typeWake(pf, r, p)
 	}
 }
 
-// pendingPosts is the posts in tab's project that name it, or all, and
-// haven't been given to it yet, oldest first. They are marked as given.
-// Its own posts are never its to be given.
+// wakeWaiting wakes tab, once A has stopped looking at it, for the oldest
+// post naming it that it hasn't been given: a post that waited because a
+// window showed the tab. The rest reach it through the hook once it starts.
+func (s *Server) wakeWaiting(tab string) {
+	t := s.tabs.Get(tab)
+	if t == nil || t.Record.ProjectID == "" || t.Record.Key == "" {
+		return
+	}
+	project := t.Record.ProjectID
+	pf, err := s.forumFor(project)
+	if err != nil {
+		return
+	}
+	posts, err := pf.forum.Read("", "")
+	if err != nil {
+		log.Printf("server: can't read the forum for tab %s: %v", tab, err)
+		return
+	}
+	pf.mu.Lock()
+	records := projectRecords(s.tabs.List(), project)
+	i := slices.IndexFunc(records, func(r store.TabRecord) bool { return r.ID == tab })
+	if i < 0 {
+		pf.mu.Unlock()
+		return
+	}
+	r := records[i]
+	newest := newestOnWorkstream(records, r.Key)
+	for _, p := range posts {
+		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || !work.Names(p.Affects, r.Key, newest) {
+			continue
+		}
+		claimed := s.claimWake(pf, r, p)
+		pf.mu.Unlock()
+		if claimed {
+			s.typeWake(pf, r, p)
+		}
+		return
+	}
+	pf.mu.Unlock()
+}
+
+// claimWake asks mayWake whether r may be woken for p and, when it may,
+// marks it woken and starting, so nothing else wakes it meanwhile. pf.mu
+// must be held. The caller then types the prompt with typeWake, with no
+// lock held.
+func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) bool {
+	facts := s.wakeFactsOf(r.ID)
+	facts.Shown = s.shownInWindow(r.ID)
+	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
+	if mayWake(r, p, r.ProjectID, facts) != nil {
+		return false
+	}
+	pf.mark(r.ID, p.ID, true)
+	s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = true })
+	return true
+}
+
+// typeWake types the prompt for p into r, claimed by claimWake, and says
+// so in the forum. It looks again just before typing, on the tab's input
+// goroutine: if a window has started showing the tab, or A has started
+// typing in it, nothing is typed and the claim is let go, so the post
+// waits for the hook.
+func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
+	text := wakeText(p)
+	release := func() {
+		pf.mu.Lock()
+		pf.unmark(r.ID, p.ID)
+		pf.mu.Unlock()
+		s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = false })
+	}
+	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
+		if s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
+			release()
+			return
+		}
+		in.withTerm(s, func(tm *term.Term) {
+			tm.Paste(text)
+			tm.SendKey(uv.Key{Code: uv.KeyEnter})
+		})
+		if _, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock()); err != nil {
+			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
+		}
+	})
+	if !queued {
+		release()
+	}
+}
+
+// wakeFactsOf is what the server keeps in memory about tab for waking:
+// whether A left something unsent in it, and whether a wake is on its way.
+func (s *Server) wakeFactsOf(tab string) wakeFacts {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
+	return s.wakeState[tab]
+}
+
+// setWakeFact changes what wakeFactsOf says about tab.
+func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
+	f := s.wakeState[tab]
+	change(&f)
+	if f == (wakeFacts{}) {
+		delete(s.wakeState, tab)
+	} else {
+		s.wakeState[tab] = f
+	}
+}
+
+// keyTyped notes a key A typed into tab: Enter (with no modifier) or
+// ctrl+c leaves its prompt empty; a key that types text leaves a draft.
+func (s *Server) keyTyped(tab string, k uv.Key) {
+	mod := k.Mod &^ (uv.ModCapsLock | uv.ModNumLock)
+	switch {
+	case k.Code == uv.KeyEnter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
+		s.drafting(tab, false)
+	case k.Text != "":
+		s.drafting(tab, true)
+	}
+}
+
+// drafting says whether tab holds something A typed and didn't send.
+func (s *Server) drafting(tab string, on bool) {
+	s.setWakeFact(tab, func(f *wakeFacts) { f.Draft = on })
+}
+
+// claudeMoved is told of every hook a tab's Claude sends. A prompt sent
+// means nothing A typed is left unsent; any change of state means a wake
+// has been taken up.
+func (s *Server) claudeMoved(tab string, e claude.Event, stateChanged bool) {
+	if e.Name != "UserPromptSubmit" && !stateChanged {
+		return
+	}
+	s.setWakeFact(tab, func(f *wakeFacts) {
+		if e.Name == "UserPromptSubmit" {
+			f.Draft = false
+		}
+		if stateChanged {
+			f.Starting = false
+		}
+	})
+}
+
+// stoppedShowing is told the tabs a window has stopped showing. Each that
+// no window shows now (a float's owner included) is woken for a post that
+// waited for it, away from the caller's goroutine.
+func (s *Server) stoppedShowing(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	go func() {
+		seen := map[string]bool{}
+		for _, id := range ids {
+			for _, tab := range []string{id, s.lookTab(id)} {
+				if seen[tab] {
+					continue
+				}
+				seen[tab] = true
+				if !s.shownInWindow(tab) {
+					s.wakeWaiting(tab)
+				}
+			}
+		}
+	}()
+}
+
+// pendingPosts is the posts in tab's project that name it, or all, made
+// since the tab was, and not given to it yet, oldest first. They are
+// marked as given. Its own posts are never its to be given.
 func (s *Server) pendingPosts(tab string) []work.Post {
 	t := s.tabs.Get(tab)
 	if t == nil || t.Record.ProjectID == "" {
@@ -141,7 +307,7 @@ func (s *Server) pendingPosts(tab string) []work.Post {
 	defer pf.mu.Unlock()
 	var out []work.Post
 	for _, p := range posts {
-		if p.From.Tab == tab || pf.has(tab, p.ID, false) {
+		if p.From.Tab == tab || p.At < rec.Created || pf.has(tab, p.ID, false) {
 			continue
 		}
 		if slices.Contains(p.Affects, "all") || (rec.Key != "" && work.Names(p.Affects, rec.Key, newest)) {
@@ -182,6 +348,16 @@ func (pf *projectForum) mark(tab, post string, woken bool) {
 	if woken && !slices.Contains(m.Woken, post) {
 		m.Woken = append(m.Woken, post)
 	}
+	pf.save()
+}
+
+// unmark takes back mark: tab wasn't given post after all. pf.mu must be
+// held.
+func (pf *projectForum) unmark(tab, post string) {
+	m := pf.marksOf(tab)
+	other := func(id string) bool { return id == post }
+	m.Delivered = slices.DeleteFunc(m.Delivered, other)
+	m.Woken = slices.DeleteFunc(m.Woken, other)
 	pf.save()
 }
 
@@ -271,7 +447,8 @@ func splitSession(key string) (string, int, bool) {
 	return key[:i], n, true
 }
 
-// shownInWindow is whether any window shows tab id, or a float over it.
+// shownInWindow is whether any window shows tab id (a float included), or
+// a float over it.
 func (s *Server) shownInWindow(id string) bool {
 	for _, c := range s.windows() {
 		c.mu.Lock()
@@ -281,7 +458,7 @@ func (s *Server) shownInWindow(id string) bool {
 		}
 		c.mu.Unlock()
 		for _, v := range shown {
-			if s.lookTab(v) == id {
+			if v == id || s.lookTab(v) == id {
 				return true
 			}
 		}

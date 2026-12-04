@@ -165,6 +165,7 @@ type claudeHookParams struct {
 // is told as its tab's: plugins only see tabs in the bar. One in a panel
 // isn't told at all.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, stateChanged bool) {
+	s.claudeMoved(tab, e, stateChanged)
 	if rec.PanelOf != "" {
 		return
 	}

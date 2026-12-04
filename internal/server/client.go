@@ -152,6 +152,7 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		k := m.Key.UV()
 		if id := c.input(m, "a key", func(tm *term.Term) { tm.SendKey(k) }); id != "" {
+			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
 			if isCtrlZ(k) {
@@ -159,7 +160,9 @@ func (c *client) handle(m protocol.Message) bool {
 			}
 		}
 	case protocol.TypePaste:
-		c.input(m, "a paste", func(tm *term.Term) { tm.Paste(m.Text) })
+		if id := c.input(m, "a paste", func(tm *term.Term) { tm.Paste(m.Text) }); id != "" && m.Text != "" {
+			c.srv.drafting(id, true)
+		}
 	case protocol.TypeWheel:
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
 	case protocol.TypeHistory:
@@ -249,10 +252,12 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 		c.mu.Unlock()
 		return
 	}
+	var left []string
 	for id, v := range c.views {
 		if _, ok := want[id]; !ok {
 			close(v.stop)
 			delete(c.views, id)
+			left = append(left, id)
 		}
 	}
 	changed := map[string]*view{}
@@ -270,6 +275,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 	c.mu.Unlock()
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
+	c.srv.stoppedShowing(left)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
 			c.srv.tabs.SetLastUser(id, c.name)
@@ -692,13 +698,16 @@ func (c *client) drop() {
 		return
 	}
 	c.closed = true
+	var left []string
 	for id, v := range c.views {
 		close(v.stop)
 		delete(c.views, id)
+		left = append(left, id)
 	}
 	c.queue, c.screens = nil, nil
 	c.mu.Unlock()
 	close(c.done)
 	c.conn.Close()
 	c.srv.remove(c)
+	c.srv.stoppedShowing(left)
 }

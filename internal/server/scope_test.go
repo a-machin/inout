@@ -100,27 +100,28 @@ func TestMayWake(t *testing.T) {
 		name    string
 		target  store.TabRecord
 		project string
-		shown   bool
-		woken   bool
+		facts   wakeFacts
 		want    error
 	}{
-		{"done, named, same project, not shown, not woken", session(claude.Done), "sd-616", false, false, nil},
-		{"needs you", session(claude.NeedsYou), "sd-616", false, false, errWaitsOnA},
-		{"working", session(claude.Working), "sd-616", false, false, errNotStopped},
-		{"shown in a window", session(claude.Done), "sd-616", true, false, errShown},
-		{"already woken for this post", session(claude.Done), "sd-616", false, true, errWokenAlready},
-		{"another project", session(claude.Done), "sd-700", false, false, errOtherProject},
-		{"a shell tab", shell, "sd-616", false, false, errNotClaude},
-		{"a Claude tab with no session yet", noClaude, "sd-616", false, false, errNotClaude},
-		{"the post's own writer", own, "sd-616", false, false, errOwnPost},
+		{"done, named, same project, not shown, not woken", session(claude.Done), "sd-616", wakeFacts{}, nil},
+		{"needs you", session(claude.NeedsYou), "sd-616", wakeFacts{}, errWaitsOnA},
+		{"working", session(claude.Working), "sd-616", wakeFacts{}, errNotStopped},
+		{"shown in a window", session(claude.Done), "sd-616", wakeFacts{Shown: true}, errShown},
+		{"something A typed and didn't send", session(claude.Done), "sd-616", wakeFacts{Draft: true}, errDraft},
+		{"woken and not started yet", session(claude.Done), "sd-616", wakeFacts{Starting: true}, errStarting},
+		{"already woken for this post", session(claude.Done), "sd-616", wakeFacts{Woken: true}, errWokenAlready},
+		{"another project", session(claude.Done), "sd-700", wakeFacts{}, errOtherProject},
+		{"a shell tab", shell, "sd-616", wakeFacts{}, errNotClaude},
+		{"a Claude tab with no session yet", noClaude, "sd-616", wakeFacts{}, errNotClaude},
+		{"the post's own writer", own, "sd-616", wakeFacts{}, errOwnPost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := mayWake(tc.target, post, tc.project, tc.shown, tc.woken); got != tc.want {
+			if got := mayWake(tc.target, post, tc.project, tc.facts); got != tc.want {
 				t.Fatalf("mayWake = %v, want %v", got, tc.want)
 			}
 		})
 	}
-	if err := mayWake(session(claude.Done), work.Post{}, "sd-616", false, false); err == nil {
+	if err := mayWake(session(claude.Done), work.Post{}, "sd-616", wakeFacts{}); err == nil {
 		t.Fatal("waking with no post was allowed")
 	}
 }

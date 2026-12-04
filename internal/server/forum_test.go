@@ -3,7 +3,9 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,10 +103,8 @@ func TestPostWakesDoneSession(t *testing.T) {
 	want := wakeText(p) + "\n"
 	eventually(t, 10*time.Second, "the wake prompt to be typed into 1B2", func() bool { return typed(newest) == want })
 
+	eventually(t, 10*time.Second, "the note saying 1B2 was woken", func() bool { return len(forumPosts(t)) == 2 })
 	posts := forumPosts(t)
-	if len(posts) != 2 {
-		t.Fatalf("the forum has %d posts, want the post and one note: %+v", len(posts), posts)
-	}
 	if n := posts[1]; n.Kind != "note" || n.Text != "woke 1B2" || n.From.Key != "InOut" {
 		t.Fatalf("the note is %+v", n)
 	}
@@ -120,7 +120,7 @@ func TestPostWakesDoneSession(t *testing.T) {
 	if typed(old) != "" || typed(other) != "" {
 		t.Fatalf("a session the post doesn't name was typed into: 1B1 %q, 1A1 %q", typed(old), typed(other))
 	}
-	if got := srv.pendingPosts(srv.tabByKey("1B2")); len(got) != 0 {
+	if got := srv.pendingPosts(tabByKey(srv, "1B2")); len(got) != 0 {
 		t.Fatalf("a post 1B2 was woken for is still waiting for it: %+v", got)
 	}
 }
@@ -197,6 +197,7 @@ func TestStatusToMainWakesMainAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "the main agent to be woken", func() bool { return typed(mainOut) == wakeText(p)+"\n" })
+	eventually(t, 10*time.Second, "the note saying main was woken", func() bool { return len(forumPosts(t)) == 2 })
 	if got := typed(writerOut); got != "" {
 		t.Fatalf("the writer was typed into: %q", got)
 	}
@@ -207,11 +208,152 @@ func TestStatusToMainWakesMainAgent(t *testing.T) {
 }
 
 // tabByKey is the id of the tab in sd-616 with key.
-func (s *Server) tabByKey(key string) string {
+func tabByKey(s *Server, key string) string {
 	for _, tab := range s.tabs.List() {
 		if r := tab.Record; r.ProjectID == forumProject && r.Key == key {
 			return r.ID
 		}
 	}
 	return ""
+}
+
+// notes is the notes InOut has posted in sd-616's forum.
+func notes(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, p := range forumPosts(t) {
+		if p.From.Key == "InOut" {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
+// Something A typed into a done tab and left without sending holds the
+// wake: the post waits for the hook. Once A sends it, a post wakes the tab.
+func TestDraftHoldsTheWake(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	other, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.typeText(id, "let's also")
+	eventually(t, 10*time.Second, "the draft to be noted", func() bool { return srv.wakeFactsOf(id).Draft })
+	c.show(other, 80, 24, other) // A goes to another tab, leaving the draft
+	eventually(t, 10*time.Second, "1B1 to be shown nowhere", func() bool { return !srv.shownInWindow(id) })
+
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "One thing", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := notes(t); len(got) != 0 {
+		t.Fatalf("a tab holding A's draft was woken: %v", got)
+	}
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("pendingPosts = %+v, want %s", got, p.ID)
+	}
+
+	c.typeText(id, "\r")
+	eventually(t, 10*time.Second, "Enter to clear the draft", func() bool { return !srv.wakeFactsOf(id).Draft })
+	eventually(t, 10*time.Second, "cat to get A's line", func() bool { return typed(out) == "let's also\n" })
+	p2, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Another", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the wake once A's line was sent", func() bool { return typed(out) == "let's also\n"+wakeText(p2)+"\n" })
+}
+
+// Two posts close together wake a session once: after the first wake it
+// is still done until its Claude starts, so the second waits for the hook.
+// Once its state moves, a later post wakes it again.
+func TestTwoPostsWakeOnce(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	post := func(text string) work.Post {
+		t.Helper()
+		p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: text, Affects: []string{"1B"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p1, p2 := post("First"), post("Second")
+	eventually(t, 10*time.Second, "the first wake", func() bool { return typed(out) == wakeText(p1)+"\n" })
+	eventually(t, 10*time.Second, "its note", func() bool { return len(notes(t)) == 1 })
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p2.ID {
+		t.Fatalf("pendingPosts = %+v, want only %s", got, p2.ID)
+	}
+
+	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, true) // it started, and has since stopped
+	p3 := post("Third")
+	eventually(t, 10*time.Second, "the next wake", func() bool { return typed(out) == wakeText(p1)+"\n"+wakeText(p3)+"\n" })
+	if got := typed(out); strings.Contains(got, wakeText(p2)) {
+		t.Fatalf("the second post was typed too: %q", got)
+	}
+}
+
+// A post that waited because a window showed the tab wakes it once the
+// window stops showing it.
+func TestLeavingWakesWaitingPost(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	other, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "the window to show 1B1", func() bool { return srv.shownInWindow(id) })
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := notes(t); len(got) != 0 {
+		t.Fatalf("a shown tab was woken: %v", got)
+	}
+	c.show(other, 80, 24, other)
+	eventually(t, 10*time.Second, "1B1 to be woken once A left it", func() bool { return typed(out) == wakeText(p)+"\n" })
+	eventually(t, 10*time.Second, "the note", func() bool { return slices.Equal(notes(t), []string{"woke 1B1"}) })
+	if got := srv.pendingPosts(id); len(got) != 0 {
+		t.Fatalf("the post is still waiting after the wake: %+v", got)
+	}
+}
+
+// A new session's posts start when its tab was made: 1B2 isn't given the
+// posts to 1B from before it was there.
+func TestPendingPostsStartWhenTabMade(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	var shift atomic.Int64
+	srv.clock = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
+	sessionTab(t, ts, dir, "1B1", claude.Working)
+	shift.Store(int64(-time.Hour))
+	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Old", Affects: []string{"1B"}}); err != nil {
+		t.Fatal(err)
+	}
+	shift.Store(0)
+	id, _ := sessionTab(t, ts, dir, "1B2", claude.Working)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "New", Affects: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("pendingPosts = %+v, want only %s", got, p.ID)
+	}
+}
+
+// A float a window shows counts as shown, and so does the tab it floats
+// over.
+func TestShownCountsFloats(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	owner, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	fl, err := ts.NewFloat(owner, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(fl.Record.ID, 80, 24, fl.Record.ID)
+	eventually(t, 10*time.Second, "the float to count as shown", func() bool { return srv.shownInWindow(fl.Record.ID) })
+	if !srv.shownInWindow(owner) {
+		t.Fatal("the tab under a shown float doesn't count as shown")
+	}
 }
