@@ -98,7 +98,8 @@ type entry struct {
 
 // Tabs is every tab the server has.
 type Tabs struct {
-	settings settings.Settings
+	// set is the settings, swapped whole when A changes them; read with cfg.
+	set atomic.Pointer[settings.Settings]
 
 	mu        sync.Mutex
 	tabs      map[string]*entry
@@ -155,7 +156,6 @@ type Tabs struct {
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
 func NewTabs(s settings.Settings) *Tabs {
 	ts := &Tabs{
-		settings:   s,
 		tabs:       map[string]*entry{},
 		pending:    map[string]store.TabRecord{},
 		heldAside:  map[string]store.TabRecord{},
@@ -167,6 +167,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		closedTabs: loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
+	ts.setSettings(s)
 	return ts
 }
 
@@ -436,8 +437,8 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
-	if rec.InBar() && rec.Emoji == "" && ts.settings.TabIcons != "off" {
-		if ts.settings.TabIcons == "symbols" {
+	if icons := ts.cfg().TabIcons; rec.InBar() && rec.Emoji == "" && icons != "off" {
+		if icons == "symbols" {
 			rec.Emoji = emoji.PickForSymbol(ts.emojiUsedLocked(), ts.rand())
 		} else {
 			rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
@@ -1177,7 +1178,7 @@ func (ts *Tabs) save() {
 	}
 }
 
-func (ts *Tabs) shellArgv() []string { return []string{ts.settings.Shell, "-l"} }
+func (ts *Tabs) shellArgv() []string { return []string{ts.cfg().Shell, "-l"} }
 
 // newID is a new tab id: short, so holder socket paths stay well under
 // macOS's 104-byte limit.
@@ -1297,3 +1298,12 @@ func (q *eventQueue) stop() {
 		close(q.done)
 	}
 }
+
+// cfg is the settings the tabs use now. Read it once into a variable where
+// one piece of work needs several fields, so they all come from the same
+// settings.
+func (ts *Tabs) cfg() settings.Settings { return *ts.set.Load() }
+
+// setSettings swaps the settings the tabs use. Tabs already open keep what
+// they started with.
+func (ts *Tabs) setSettings(s settings.Settings) { ts.set.Store(&s) }

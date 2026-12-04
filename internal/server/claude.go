@@ -256,7 +256,7 @@ type contextRead struct {
 // Claude. It reads with ts.mu released (the file can be big or slow), and
 // keeps the last figure when there is nothing usable to read.
 func (ts *Tabs) readContext(r contextRead, en *entry) {
-	c, ok := claude.ReadContext(r.transcript, r.model, ts.settings.ContextWindows)
+	c, ok := claude.ReadContext(r.transcript, r.model, ts.cfg().ContextWindows)
 	ts.mu.Lock()
 	en.readingContext = false
 	ts.mu.Unlock()
@@ -721,11 +721,12 @@ func (c *client) pick(m protocol.Message) {
 			w.send(protocol.Message{Type: protocol.TypePick, Tab: m.Tab, ID: m.ID, Choice: m.Choice})
 		}
 	}
-	program := c.srv.tabs.settings.View
+	set := c.srv.tabs.cfg()
+	program := set.View
 	switch m.Choice {
 	case "view":
 	case "edit":
-		program = c.srv.tabs.settings.Edit
+		program = set.Edit
 	default:
 		return
 	}

@@ -86,6 +86,10 @@ const (
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
 	TypeClosedTabs = "closed-tabs"
+	// TypeSettingsChanged says settings.json changed. From a window, the
+	// server reads it again; the server then sends it on to every other
+	// window, so each reads it again too.
+	TypeSettingsChanged = "settings-changed"
 )
 
 // Message types, server to client.

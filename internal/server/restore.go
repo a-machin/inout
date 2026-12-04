@@ -54,7 +54,7 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 		t.mu.Unlock()
 		return nil
 	}
-	if t.settings.TabIcons != "off" {
+	if t.cfg().TabIcons != "off" {
 		dedupeEmoji(records, t.rand())
 	}
 	keep := map[string]bool{}
@@ -152,7 +152,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 	c, err := holder.Dial(socket)
 	if err == nil {
 		forgetPrompts(&rec)
-		return term.Attach(c, defaultCols, defaultRows, ts.settings.Scrollback, rec.Modes), rec, false, nil
+		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes), rec, false, nil
 	}
 	if answers(socket) {
 		return nil, rec, false, fmt.Errorf("%w: %v", errUnreachable, err)
@@ -309,7 +309,7 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {
-			return term.Attach(c, defaultCols, defaultRows, ts.settings.Scrollback, store.Modes{}), nil
+			return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}), nil
 		}
 	}
 	// The holder writes its exit file before it stops answering, so a

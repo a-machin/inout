@@ -221,6 +221,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.command(m)
 	case protocol.TypePanel:
 		c.panel(m)
+	case protocol.TypeSettingsChanged:
+		c.srv.settingsChanged(c)
 	case protocol.TypeReload:
 		// A swap or restart takes a while: never on the reader.
 		go c.reload(m.Tab)

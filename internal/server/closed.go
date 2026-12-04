@@ -141,7 +141,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	case inBar(focused):
 		rec.Parent = ts.tabs[focused].tab.Record.Parent // beside it, as Open does
 	}
-	if ts.settings.TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
+	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}
 	ts.mu.Unlock()

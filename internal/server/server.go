@@ -73,7 +73,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	restored := make(chan struct{})
 	go func() { tabs.restore(records); close(restored) }()
 
-	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify)}, opts...)...)
+	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -197,11 +197,12 @@ func loadRecords() ([]store.TabRecord, error) {
 
 // Server is what Run serves clients with.
 type Server struct {
-	tabs     *Tabs
-	build    string        // the build, told to clients in welcome
-	stopping chan int      // a client asked to restart or shut down
-	done     chan struct{} // closed when the server stops serving
-	wg       sync.WaitGroup
+	tabs         *Tabs
+	build        string        // the build, told to clients in welcome
+	settingsFile string        // read again on settings-changed
+	stopping     chan int      // a client asked to restart or shut down
+	done         chan struct{} // closed when the server stops serving
+	wg           sync.WaitGroup
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool
@@ -330,10 +331,13 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		opt(s)
 	}
 	// The host is made first, so nothing a tab tells the server finds it nil.
+	// The host keeps the settings it starts with: plugin-reload works out
+	// what InOut holds again when it needs to.
+	set := tabs.cfg()
 	s.host = plugin.NewHost(plugin.Options{
 		Version:  build,
-		Settings: tabs.settings,
-		Reserved: plugin.ReservedFor(tabs.settings),
+		Settings: set,
+		Reserved: plugin.ReservedFor(set),
 		Methods:  s.pluginMethods,
 		Theme:    theme.Names(theme.Default()),
 		Env:      os.Environ(),
@@ -857,5 +861,33 @@ func (in *tabInput) resize(s *Server, cols, rows int) {
 func (in *tabInput) withTerm(s *Server, f func(*term.Term)) {
 	if tab := s.tabs.Get(in.id); tab != nil {
 		f(tab.Term)
+	}
+}
+
+// withSettingsFile is where the server reads its settings again on
+// settings-changed. Run gives it paths.Settings(); with none, the server
+// keeps the settings it has.
+func withSettingsFile(path string) func(*Server) {
+	return func(s *Server) { s.settingsFile = path }
+}
+
+// settingsChanged reads the settings file again for the tabs, after window
+// from said it changed, and tells every other window so each reads it too.
+// A file that won't read leaves the settings as they were, logged, and the
+// other windows aren't told.
+func (s *Server) settingsChanged(from *client) {
+	if s.settingsFile == "" {
+		return
+	}
+	set, err := settings.Load(s.settingsFile)
+	if err != nil {
+		log.Printf("server: reading the settings again: %v", err)
+		return
+	}
+	s.tabs.setSettings(set)
+	for _, w := range s.windows() {
+		if w != from {
+			w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+		}
 	}
 }
