@@ -25,6 +25,10 @@ type Event struct {
 	Running          int
 	// Source is how a SessionStart began: startup, resume, clear or compact.
 	Source string
+	// AgentID is set when the hook fired inside a subagent (its tool calls
+	// fire PostToolUse with the parent's session id), empty in the main
+	// conversation.
+	AgentID string
 }
 
 // SummaryLength is the most characters ToolSummary keeps, "…" included.
@@ -65,6 +69,7 @@ type payload struct {
 	ToolInput        json.RawMessage `json:"tool_input"`
 	BackgroundTasks  json.RawMessage `json:"background_tasks"`
 	Source           text            `json:"source"`
+	AgentID          text            `json:"agent_id"`
 }
 
 // toolInput is the part of a tool_input InOut reads.
@@ -92,6 +97,7 @@ func ParseEvent(r io.Reader) (Event, error) {
 		Model:            string(p.Model),
 		ToolName:         string(p.ToolName),
 		Source:           string(p.Source),
+		AgentID:          string(p.AgentID),
 	}
 	// A tool_input that isn't an object gives no summary.
 	var input toolInput

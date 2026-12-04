@@ -218,6 +218,23 @@ func TestHookHandsOverOnPostToolUse(t *testing.T) {
 	}
 }
 
+// A subagent's tool call fires PostToolUse with the parent's session id. It
+// gets nothing: what is queued is for the main conversation's Claude, which
+// takes it on its own next hook.
+func TestHookSubagentToolCallLeavesQueue(t *testing.T) {
+	srv, tab, msgs, _ := hookTab(t)
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	queue(t, srv, id, "d3", "On decision 3: yes", "")
+	a := hookReply(t, srv, id, pid, claude.Event{Name: "PostToolUse", SessionID: "s1", AgentID: "a1"})
+	if !a.Taken || a.Context != "" || a.Block != "" {
+		t.Fatalf("the subagent got %+v", a)
+	}
+	if a := hookReply(t, srv, id, pid, claude.Event{Name: "PostToolUse", SessionID: "s1"}); a.Context != "On decision 3: yes" {
+		t.Fatalf("the main Claude got %+v", a)
+	}
+	eventually(t, 5*time.Second, "claude/delivered", func() bool { return len(heard(msgs, "claude/delivered")) == 1 })
+}
+
 func TestHookJoinsInOrder(t *testing.T) {
 	srv, tab, _, _ := hookTab(t)
 	queue(t, srv, tab.Record.ID, "a", "one", "")

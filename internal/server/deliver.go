@@ -149,9 +149,14 @@ func (s *Server) registerDeliverMethods() {
 // that can carry it: PostToolUse, UserPromptSubmit and SessionStart add it
 // to Claude's context, Stop keeps Claude going with it as the reason. Text
 // for another session goes back to its plugin. Each plugin whose text went
-// is told after the answer is built.
+// is told after the answer is built. A hook from inside a subagent gets
+// nothing: the text is for the main conversation's Claude, and a subagent
+// would take it and leave the main Claude never told.
 func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	ans := hookAnswer{Taken: true}
+	if e.AgentID != "" {
+		return ans
+	}
 	switch e.Name {
 	case "PostToolUse", "UserPromptSubmit", "SessionStart", "Stop":
 	default:

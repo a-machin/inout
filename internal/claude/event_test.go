@@ -158,3 +158,17 @@ func TestParseEventLargeToolResponse(t *testing.T) {
 		t.Fatalf("took %v", took)
 	}
 }
+
+// A subagent's tool call carries agent_id (Claude Code's hooks reference:
+// "the input carries the agent_id and agent_type ... that identify the
+// subagent"); the main conversation's doesn't.
+func TestParseEventAgentID(t *testing.T) {
+	e, err := ParseEvent(strings.NewReader(`{"hook_event_name":"PostToolUse","session_id":"s","agent_id":"a1","agent_type":"Explore","tool_name":"Read"}`))
+	if err != nil || e.AgentID != "a1" {
+		t.Fatalf("got %+v, %v", e, err)
+	}
+	e, err = ParseEvent(strings.NewReader(`{"hook_event_name":"PostToolUse","session_id":"s","agent_type":"reviewer","tool_name":"Read"}`))
+	if err != nil || e.AgentID != "" {
+		t.Fatalf("agent_type alone (a session started with --agent) gave %+v, %v", e, err)
+	}
+}
