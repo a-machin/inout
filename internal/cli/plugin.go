@@ -882,6 +882,8 @@ func (c *pluginCmd) list() int {
 			c.say("  state: refused: %s", builtinWhy)
 		} else if st, ok := byID[id]; running && ok {
 			c.say("  state: %s", stateText(st))
+		} else if listed, ok := reg.Plugins[id]; ok && !listed.Enabled {
+			c.say("  state: off") // known from plugins.json, server or not
 		}
 	}
 	switch {

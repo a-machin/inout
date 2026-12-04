@@ -629,6 +629,7 @@ Nothing runs against A's live InOut. Every test, and any trying out by hand whil
 - `inout mcp` reads the plugins' tools when it starts. A plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
 - Plugins can't answer Claude Code's hooks, only hear them.
 - A plugin can only type into a tab inside a Claude's tool call, under `mayTouch`, never because of something A did.
+- A plugin's tool call can outlive Claude cancelling it, for up to 10 s (the server's own limit on `mcp/call`): the plugin isn't told, and can still answer and type into a tab with `tab/send` under that call until then. `mayTouch` still applies, so it only reaches tabs that Claude session opened. Added in the final fix wave, no code change.
 - One thing docked at a time: docked help or one panel.
 - A plugin's settings are read when it starts, so changing them takes `inout restart`.
 
