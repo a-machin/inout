@@ -28,7 +28,7 @@ const homePosts = 3
 
 // projectDetails answers a project-details message: the project's main
 // agent's now line and its last homePosts forum posts, or with m.Tab set,
-// that tab's own last homePosts posts.
+// that tab's own last homePosts posts (the project's, for its forum tab).
 func (c *client) projectDetails(m protocol.Message) {
 	if _, err := c.srv.project(m.Project); err != nil {
 		c.fail(m.ID, err.Error())
@@ -41,9 +41,10 @@ func (c *client) projectDetails(m protocol.Message) {
 			c.fail(m.ID, "no such tab in "+m.Project)
 			return
 		}
-		key := tab.Record.Key
+		key, forum := tab.Record.Key, tab.Record.Kind == "forum"
+		// The forum tab writes nothing itself: it gives everyone's posts.
 		reply.Posts = c.srv.lastPosts(m.Project, func(p work.Post) bool {
-			return p.From.Tab == m.Tab || key != "" && p.From.Key == key
+			return forum || p.From.Tab == m.Tab || key != "" && p.From.Key == key
 		})
 		c.send(reply)
 		return

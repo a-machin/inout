@@ -741,8 +741,13 @@ func (m *Model) homeDetails(r homeRow, w int) []string {
 		m.homeTabDetails(r.tab, say, text, muted)
 		if r.project != "" {
 			gap()
+			heading, none := "Its latest in the forum", "No forum posts from it yet"
+			if r.tab.Kind == "forum" {
+				// The forum tab writes nothing itself: it shows everyone's.
+				heading, none = "Latest posts", "No forum posts yet"
+			}
 			if d, ok := m.homePage.details["tab:"+r.tab.ID]; ok {
-				m.homePosts(d.Posts, "Its latest in the forum", "No forum posts from it yet", say, gap, text, muted)
+				m.homePosts(d.Posts, heading, none, say, gap, text, muted)
 			} else {
 				say(muted, "Reading the forum…")
 			}

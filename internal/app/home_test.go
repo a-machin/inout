@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -401,5 +402,23 @@ func TestShowSaysCovered(t *testing.T) {
 	h.press("esc")
 	if s := h.srv.last(t, protocol.TypeShow); s.Covered {
 		t.Fatalf("settings closed: %+v", s)
+	}
+}
+
+// A forum tab's row shows the project's latest posts, whoever wrote them,
+// rather than looking for posts from the forum tab itself.
+func TestHomeForumRowShowsLatestPosts(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	forum := protocol.TabInfo{ID: "f", Name: "Forum", Kind: "forum", ProjectID: "sd-616"}
+	row := homeRow{kind: homeTabRow, project: "sd-616", tab: forum}
+	h.m.homePage.details["tab:f"] = protocol.Message{Type: protocol.TypeProjectDetails, Project: "sd-616", Tab: "f"}
+	if got := ansi.Strip(strings.Join(h.m.homeDetails(row, 60), "\n")); !strings.Contains(got, "No forum posts yet") || strings.Contains(got, "from it") {
+		t.Fatalf("an empty forum's row:\n%s", got)
+	}
+	h.m.homePage.details["tab:f"] = protocol.Message{Type: protocol.TypeProjectDetails, Project: "sd-616", Tab: "f",
+		Posts: []protocol.ForumPost{{ID: "p5", At: 1_796_000_500, From: "A", Kind: "question", Text: "Which way round?"}}}
+	got := ansi.Strip(strings.Join(h.m.homeDetails(row, 60), "\n"))
+	if !strings.Contains(got, "Latest posts") || strings.Contains(got, "Its latest") || !strings.Contains(got, "Which way round?") {
+		t.Fatalf("the forum's row:\n%s", got)
 	}
 }

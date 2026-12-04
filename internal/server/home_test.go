@@ -195,4 +195,18 @@ func TestSessionDetailsWindowMessage(t *testing.T) {
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "s2" {
 		t.Fatalf("error %+v", e)
 	}
+
+	// The forum tab has no posts of its own: it gives the project's last
+	// three, whoever wrote them.
+	inProject(ts, ids["top"], "sd-616", "", "", "")
+	ts.update(ids["top"], func(r *store.TabRecord) bool { r.Kind = "forum"; return true })
+	c.send(protocol.Message{Type: protocol.TypeProjectDetails, ID: "s3", Project: "sd-616", Tab: ids["top"]})
+	m = c.next("the forum tab's details", isType(protocol.TypeProjectDetails))
+	got = nil
+	for _, p := range m.Posts {
+		got = append(got, p.Text)
+	}
+	if m.ID != "s3" || !slices.Equal(got, []string{"4", "5", "6"}) {
+		t.Fatalf("the forum tab's details %+v, posts %q", m, got)
+	}
 }
