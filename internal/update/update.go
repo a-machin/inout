@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -144,6 +145,11 @@ type Options struct {
 // installs it, keeping the state file up to date. It doesn't check Eligible
 // (callers do) and doesn't swap the server.
 func Run(ctx context.Context, o Options) (Result, error) {
+	unlock, err := lock(filepath.Join(filepath.Dir(o.StatePath), "update.lock"))
+	if err != nil {
+		return Result{From: o.Version}, err
+	}
+	defer unlock()
 	log := o.Log
 	if log == nil {
 		log = io.Discard
@@ -199,6 +205,26 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	st.Failed, st.FailedErr = "", ""
 	res.Installed = true
 	return save(nil)
+}
+
+// ErrBusy is returned by Run when another update holds the lock.
+var ErrBusy = errors.New("an update is already running")
+
+// lock takes an exclusive lock on the file at path without waiting. The
+// lock goes when the process does, so a crash can't leave it stuck.
+func lock(path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 // badBuild is a release that didn't build or whose build failed its checks,

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -471,7 +473,7 @@ func TestFetchTurnsOffPasswordHelpers(t *testing.T) {
 	}
 	got := map[string]string{}
 	// The last of each name wins, as it does for exec.
-	for _, kv := range fetchEnv() {
+	for _, kv := range fetchEnv(context.Background(), t.TempDir()) {
 		k, v, _ := strings.Cut(kv, "=")
 		got[k] = v
 	}
@@ -511,5 +513,110 @@ func TestRunCancelledDoesNotRememberFailure(t *testing.T) {
 	}
 	if st := LoadState(s.statePath); st.Failed != "" || st.FailedErr != "" {
 		t.Fatalf("a cancelled update isn't the release's fault, but state = %+v", st)
+	}
+}
+
+func TestFetchKeepsCloneSSHCommand(t *testing.T) {
+	r := newRemote(t)
+	r.release("v0.1.0", 0)
+	src := r.clone(t.TempDir())
+	get := func() string {
+		for _, kv := range fetchEnv(context.Background(), src) {
+			if v, ok := strings.CutPrefix(kv, "GIT_SSH_COMMAND="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	if got := get(); got != "ssh -o BatchMode=yes" {
+		t.Errorf("without core.sshCommand: %q", got)
+	}
+	git(t, src, "config", "core.sshCommand", "ssh -i /keys/deploy")
+	if got := get(); got != "ssh -i /keys/deploy -o BatchMode=yes" {
+		t.Errorf("with core.sshCommand: %q", got)
+	}
+}
+
+func TestFetchMovedTag(t *testing.T) {
+	r := newRemote(t)
+	r.release("v0.1.0", 0)
+	src := r.clone(t.TempDir())
+	r.n++
+	if err := os.WriteFile(filepath.Join(r.dir, "README"), []byte("again\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, r.dir, "commit", "--quiet", "-am", "again")
+	git(t, r.dir, "tag", "-f", "-a", "v0.1.0", "-m", "v0.1.0 again")
+	want := git(t, r.dir, "rev-parse", "v0.1.0^{commit}")
+	if err := Fetch(context.Background(), src); err != nil {
+		t.Fatalf("Fetch with a re-made tag: %v", err)
+	}
+	if got := git(t, src, "rev-parse", "v0.1.0^{commit}"); got != want {
+		t.Errorf("tag at %s, want %s", got, want)
+	}
+}
+
+func TestFetchLimitStopsAHungOrigin(t *testing.T) {
+	r := newRemote(t)
+	r.release("v0.1.0", 0)
+	src := r.clone(t.TempDir())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close() // held open, never answered
+		}
+	}()
+	git(t, src, "remote", "set-url", "origin", "ssh://"+ln.Addr().String()+"/x")
+	defer func(d time.Duration) { FetchLimit = d }(FetchLimit)
+	FetchLimit = time.Second
+	start := time.Now()
+	err = Fetch(context.Background(), src)
+	if err != nil && strings.Contains(err.Error(), "No user exists for uid") {
+		t.Skip("ssh can't start here: this machine has no passwd entry for the current user (a bare container)")
+	}
+	if err == nil || !strings.Contains(err.Error(), "took longer than") {
+		t.Fatalf("err = %v, want one saying it took longer than", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("Fetch took %v", d)
+	}
+}
+
+func TestRunOneAtATime(t *testing.T) {
+	s := newSetup(t)
+	started := filepath.Join(t.TempDir(), "started")
+	proceed := filepath.Join(t.TempDir(), "proceed")
+	s.r.releaseWith("v0.2.0", "#!/bin/sh\ntouch "+started+"\nwhile [ ! -e "+proceed+" ]; do sleep 0.05; done\n"+fakeBuild(0)[len("#!/bin/sh\n"):])
+	first := make(chan error, 1)
+	go func() { _, err := s.run(false); first <- err }()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first update never reached its build")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := s.run(false); !errors.Is(err, ErrBusy) {
+		t.Errorf("second Run: %v, want ErrBusy", err)
+	}
+	if err := os.WriteFile(proceed, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-first; err != nil {
+		t.Fatalf("first Run: %v", err)
+	}
+	if _, err := s.run(false); err != nil {
+		t.Errorf("Run after the first finished: %v", err)
 	}
 }

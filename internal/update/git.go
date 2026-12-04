@@ -46,8 +46,8 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 func Fetch(ctx context.Context, dir string) error {
 	ctx, cancel := context.WithTimeout(ctx, FetchLimit)
 	defer cancel()
-	cmd := command(ctx, "git", "-C", dir, "fetch", "--tags", "--quiet", "origin")
-	cmd.Env = fetchEnv()
+	cmd := command(ctx, "git", "-C", dir, "fetch", "--tags", "--force", "--quiet", "origin")
+	cmd.Env = fetchEnv(ctx, dir)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Errorf("fetching into %s took longer than %v, so it was stopped", dir, FetchLimit)
@@ -135,11 +135,19 @@ func Probe(ctx context.Context, bin, tag string) error {
 
 // fetchEnv is the environment for a fetch: no terminal prompt, SSH in batch
 // mode, and the askpass helpers set but empty, so git doesn't fall back to
-// core.askPass or SSH_ASKPASS and pop up a password dialog.
-func fetchEnv() []string {
+// core.askPass or SSH_ASKPASS and pop up a password dialog. If the clone at
+// dir has its own core.sshCommand (say, to pick a deploy key), that is kept,
+// with BatchMode added.
+func fetchEnv(ctx context.Context, dir string) []string {
+	ssh := "ssh"
+	if out, err := command(ctx, "git", "-C", dir, "config", "core.sshCommand").Output(); err == nil {
+		if own := strings.TrimSpace(string(out)); own != "" {
+			ssh = own
+		}
+	}
 	return append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
-		"GIT_SSH_COMMAND=ssh -o BatchMode=yes",
+		"GIT_SSH_COMMAND="+ssh+" -o BatchMode=yes",
 		"GIT_ASKPASS=",
 		"SSH_ASKPASS=",
 	)
