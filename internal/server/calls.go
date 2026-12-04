@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // How many lines read-tab gives: readLines unless asked, never more than
@@ -48,6 +49,13 @@ type updateTabArgs struct {
 	Position int     `json:"position"`
 }
 
+// forumPending is what forum-pending answers: the posts waiting for the
+// calling tab (now marked as given to it) and the name of their project.
+type forumPending struct {
+	Project string      `json:"project,omitempty"`
+	Posts   []work.Post `json:"posts,omitempty"`
+}
+
 // registerMCPCalls adds the ops `inout mcp` uses to see and tidy tabs
 // (it also uses look, offer, new-tab, goto and notes-path).
 func (s *Server) registerMCPCalls() {
@@ -67,6 +75,22 @@ func (s *Server) registerMCPCalls() {
 			}
 		}
 		return nil, fmt.Errorf("no tab has the id %s", own)
+	}
+	s.calls["forum-pending"] = func(caller string, _ json.RawMessage) (any, error) {
+		rec, err := s.callerRecord("forum-pending", caller)
+		if err != nil {
+			return nil, err
+		}
+		a := forumPending{Posts: s.pendingPosts(caller)}
+		if len(a.Posts) > 0 {
+			a.Project = rec.ProjectID
+			if s.work != nil {
+				if p, ok := s.work.Get(rec.ProjectID); ok && p.Name != "" {
+					a.Project = p.Name
+				}
+			}
+		}
+		return a, nil
 	}
 	s.calls["list"] = func(caller string, _ json.RawMessage) (any, error) {
 		from, err := s.callerRecord("list", caller)

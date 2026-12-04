@@ -20,6 +20,14 @@ import (
 // Claude up.
 const hookWait = time.Second
 
+// forumWait is all the time the hook gives the server for the forum posts
+// waiting for this session.
+const forumWait = 300 * time.Millisecond
+
+// postLines is the most lines of one post the hook gives Claude; the rest is
+// read with forum_read.
+const postLines = 40
+
 // sessionStartNote is what Claude is told at the start of every session in
 // an InOut tab, naming inout by its full path so Claude can run it without
 // ~/.local/bin on its PATH. restarted is "reload" or "reopen" when InOut has
@@ -149,8 +157,60 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	if err := call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, &answer); err != nil {
 		answer = hookAnswer{}
 	}
+	if answer.Taken && (ev.Name == "PostToolUse" || ev.Name == "UserPromptSubmit") {
+		if text := forumText(tab); text != "" {
+			if answer.Context != "" {
+				answer.Context += "\n\n"
+			}
+			answer.Context += text
+		}
+	}
 	writeOutput(stdout, ev.Name, restarted, answer)
 	return 0
+}
+
+// forumPending mirrors what the server's forum-pending op answers: the
+// posts waiting for the tab and the name of their project.
+type forumPending struct {
+	Project string `json:"project"`
+	Posts   []struct {
+		ID   string `json:"id"`
+		From struct {
+			Key, Title string
+		} `json:"from"`
+		Kind string `json:"kind"`
+		Text string `json:"text"`
+	} `json:"posts"`
+}
+
+// forumText is the forum posts waiting for tab, worded for Claude, or ""
+// when there are none, the tab has no project, or the server doesn't answer
+// within forumWait.
+func forumText(tab string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), forumWait)
+	defer cancel()
+	var f forumPending
+	if err := call(ctx, "forum-pending", tab, nil, &f); err != nil || len(f.Posts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("New in the " + f.Project + " forum:")
+	for _, p := range f.Posts {
+		from := strings.TrimSpace(p.From.Key + " " + p.From.Title)
+		if from == "" {
+			from = "someone"
+		}
+		lines := strings.Split(strings.TrimSpace(p.Text), "\n")
+		cut := len(lines) > postLines
+		if cut {
+			lines = lines[:postLines]
+		}
+		b.WriteString("\n- " + from + ", " + p.Kind + " (" + p.ID + "): " + strings.Join(lines, "\n"))
+		if cut {
+			b.WriteString("\n(cut: forum_read " + p.ID + " for the rest)")
+		}
+	}
+	return b.String()
 }
 
 // writeOutput prints Claude Code's hook output for event: SessionStart's note

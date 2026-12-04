@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -311,5 +312,102 @@ func TestHookPrintsNothingWhenEmpty(t *testing.T) {
 		if got := runHook(ev); got != "" {
 			t.Fatalf("%s printed %q", ev, got)
 		}
+	}
+}
+
+// forumServerSays swaps in a Claude and a server that takes every hook and
+// answers forum-pending with f, after wait.
+func forumServerSays(t *testing.T, f string, wait time.Duration) *[]string {
+	t.Helper()
+	var ops []string
+	oldFind, oldCall, oldPath := findClaude, call, inoutPath
+	findClaude = func() int { return 4242 }
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		ops = append(ops, op)
+		switch op {
+		case "hook":
+			*out.(*hookAnswer) = hookAnswer{Taken: true}
+		case "forum-pending":
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			return json.Unmarshal([]byte(f), out)
+		}
+		return nil
+	}
+	inoutPath = func() string { return "/opt/x/inout" }
+	t.Cleanup(func() { findClaude, call, inoutPath = oldFind, oldCall, oldPath })
+	return &ops
+}
+
+func TestHookDeliversPendingPosts(t *testing.T) {
+	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p17","from":{"Key":"1C1","Title":"Session policy"},"kind":"contract","text":"Use the new rule."},{"id":"p18","from":{"Key":"A"},"kind":"note","text":"Heads up"}]}`, 0)
+	for _, event := range []string{"UserPromptSubmit", "PostToolUse"} {
+		want := `{"hookSpecificOutput":{"hookEventName":"` + event + `","additionalContext":"New in the SD-616 forum:\n- 1C1 Session policy, contract (p17): Use the new rule.\n- A, note (p18): Heads up"}}` + "\n"
+		if got := runHook(event); got != want {
+			t.Errorf("%s output\n%q\nwant\n%q", event, got, want)
+		}
+	}
+	if got := runHook("Stop"); got != "" {
+		t.Errorf("a Stop printed %q", got)
+	}
+}
+
+func TestHookCutsLongPost(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 45; i++ {
+		lines = append(lines, "line "+strconv.Itoa(i))
+	}
+	text, _ := json.Marshal(strings.Join(lines, "\n"))
+	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p17","from":{"Key":"1C1"},"kind":"note","text":`+string(text)+`}]}`, 0)
+	var got struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(runHook("PostToolUse")), &got); err != nil {
+		t.Fatal(err)
+	}
+	c := got.HookSpecificOutput.AdditionalContext
+	if !strings.Contains(c, "line 40") || strings.Contains(c, "line 41") || !strings.HasSuffix(c, "\n(cut: forum_read p17 for the rest)") {
+		t.Fatalf("context %q", c)
+	}
+}
+
+func TestHookSilentWhenServerSlow(t *testing.T) {
+	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p1","from":{"Key":"A"},"kind":"note","text":"x"}]}`, 5*time.Second)
+	start := time.Now()
+	got := runHook("UserPromptSubmit")
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("hook took %v", d)
+	}
+	if got != "" {
+		t.Fatalf("output %q", got)
+	}
+}
+
+func TestHookNothingOutsideProject(t *testing.T) {
+	forumServerSays(t, `{}`, 0)
+	if got := runHook("PostToolUse"); got != "" {
+		t.Fatalf("output %q", got)
+	}
+}
+
+// The forum text is added to what plugins queued, in one output.
+func TestHookMergesForumWithQueuedText(t *testing.T) {
+	forumServerSays(t, `{"project":"SD-616","posts":[{"id":"p1","from":{"Key":"A"},"kind":"note","text":"x"}]}`, 0)
+	oldCall := call
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		if op == "hook" {
+			*out.(*hookAnswer) = hookAnswer{Taken: true, Context: "queued"}
+			return nil
+		}
+		return oldCall(ctx, op, caller, args, out)
+	}
+	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"queued\n\nNew in the SD-616 forum:\n- A, note (p1): x"}}` + "\n"
+	if got := runHook("PostToolUse"); got != want {
+		t.Fatalf("output %q, want %q", got, want)
 	}
 }

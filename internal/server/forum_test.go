@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -355,5 +357,36 @@ func TestShownCountsFloats(t *testing.T) {
 	eventually(t, 10*time.Second, "the float to count as shown", func() bool { return srv.shownInWindow(fl.Record.ID) })
 	if !srv.shownInWindow(owner) {
 		t.Fatal("the tab under a shown float doesn't count as shown")
+	}
+}
+
+// forum-pending gives a tab the posts waiting for it once, with the project
+// they are in, and nothing to a tab outside a project.
+func TestForumPendingCall(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	plain, err := ts.New("command", dir, "plain", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Heads up", Affects: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
+	pending := func(tab string) forumPending {
+		reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-pending", Caller: tab})
+		var got forumPending
+		if reply.Error != "" || json.Unmarshal(reply.Data, &got) != nil {
+			t.Fatalf("forum-pending: %+v", reply)
+		}
+		return got
+	}
+	if got := pending(id); len(got.Posts) != 1 || got.Project != forumProject {
+		t.Fatalf("forum-pending = %+v", got)
+	}
+	if got := pending(id); len(got.Posts) != 0 {
+		t.Fatalf("the post was given twice: %+v", got)
+	}
+	if got := pending(plain.Record.ID); len(got.Posts) != 0 {
+		t.Fatalf("a tab outside a project got %+v", got)
 	}
 }
