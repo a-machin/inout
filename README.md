@@ -74,6 +74,8 @@ Help opens as a pop-up over the tab. `d` docks it as a panel down the right, whe
 
 The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
 
+A Claude tab's name, once you or Claude have given it one, is passed to Claude as its session name (`-n`), so it shows under that name in other sessions' peer lists. Renaming a tab while Claude runs doesn't change the running session; the new name applies the next time that tab's Claude starts (a reload or a restore).
+
 ## Floating space
 
 Each tab has its own floating space, shown in a box over the tab with `ctrl+\`, and the tab under it keeps updating. A space has its own row of tabs along the top of the box (`⌗ 1 zsh`, `⌗ 2 go`), each a shell in the tab's folder. It opens on the one you last had showing, or starts a shell when the space is empty.

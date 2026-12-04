@@ -230,6 +230,35 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 	return rec
 }
 
+// launchArgv is the program rec runs when it is started: rec.Argv, and for a
+// Claude tab with a name A or Claude gave it, `-n <name>` so the session
+// shows under that name in Claude's peer list. It goes in at launch, not in
+// the saved Argv, so a rename is picked up the next time Claude starts and
+// the positions restore reads in Argv stay as they are. It sits before a
+// `--` prompt separator, which stays last. A tab with only InOut's default
+// name, or whose command already names the session, runs as it is.
+func launchArgv(rec store.TabRecord) []string {
+	if rec.Kind != "claude" || !rec.Renamed || rec.Name == "" || len(rec.Argv) == 0 ||
+		filepath.Base(rec.Argv[0]) != "claude" {
+		return rec.Argv
+	}
+	end := len(rec.Argv)
+	for i, a := range rec.Argv[1:] {
+		switch {
+		case a == "--":
+			end = i + 1
+		case a == "-n" || a == "--name" || strings.HasPrefix(a, "--name="):
+			return rec.Argv
+		}
+		if end != len(rec.Argv) {
+			break
+		}
+	}
+	argv := slices.Clone(rec.Argv[:end])
+	argv = append(argv, "-n", rec.Name)
+	return append(argv, rec.Argv[end:]...)
+}
+
 // forgetClaudeProcess drops what was known of the process of r's Claude
 // (its pid, what it was doing) for a program started again; what it was
 // about stays. The Session is copied, not changed in place.
@@ -276,7 +305,7 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	if restarted != "" && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
-	pid, err := spawnHolder(rec.ID, rec.Argv, rec.Cwd, defaultCols, defaultRows, env)
+	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env)
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {

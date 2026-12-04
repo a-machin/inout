@@ -169,7 +169,7 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 		t.Fatalf("c2 ran %q in %q", c2[0], c2[1])
 	}
 	c3 := claudeArgs(t, dir, "c3")
-	if c3[0] != "--resume sess-3" || c3[1] != realPath(t, work) {
+	if c3[0] != "--resume sess-3 -n SD-616 · triage" || c3[1] != realPath(t, work) {
 		t.Fatalf("c3 ran %q in %q", c3[0], c3[1])
 	}
 	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "SD-616 · triage" {
@@ -426,5 +426,91 @@ func TestReopenedClaudeIsToldItWasReopened(t *testing.T) {
 		if slices.ContainsFunc(ts.Get(id).Record.Env, func(kv string) bool { return strings.HasPrefix(kv, "INOUT_RESTARTED") }) {
 			t.Fatalf("tab %s's record holds INOUT_RESTARTED: %v", id, ts.Get(id).Record.Env)
 		}
+	}
+}
+
+func TestLaunchArgvNamesAClaudeTabOnlyWhenItWasNamed(t *testing.T) {
+	cases := []struct {
+		name string
+		rec  store.TabRecord
+		want []string
+	}{
+		{"new session, named", store.TabRecord{Kind: "claude", Name: "Decisions plugin", Renamed: true,
+			Argv: []string{"claude", "--session-id", "s1"}},
+			[]string{"claude", "--session-id", "s1", "-n", "Decisions plugin"}},
+		{"default name", store.TabRecord{Kind: "claude", Name: "claude",
+			Argv: []string{"claude", "--session-id", "s1"}},
+			[]string{"claude", "--session-id", "s1"}},
+		{"resume after a rename", store.TabRecord{Kind: "claude", Name: "Renamed", Renamed: true,
+			Argv: []string{"claude", "--resume", "s2"}},
+			[]string{"claude", "--resume", "s2", "-n", "Renamed"}},
+		{"prompt stays last", store.TabRecord{Kind: "claude", Name: "Named", Renamed: true,
+			Argv: []string{"claude", "--session-id", "s3", "--", "-n is my prompt"}},
+			[]string{"claude", "--session-id", "s3", "-n", "Named", "--", "-n is my prompt"}},
+		{"a command that names the session itself", store.TabRecord{Kind: "claude", Name: "Named", Renamed: true,
+			Argv: []string{"claude", "--resume", "s4", "--name", "mine"}},
+			[]string{"claude", "--resume", "s4", "--name", "mine"}},
+		{"a shell", store.TabRecord{Kind: "shell", Name: "Named", Renamed: true, Argv: []string{"/bin/sh", "-l"}},
+			[]string{"/bin/sh", "-l"}},
+		{"another command", store.TabRecord{Kind: "command", Name: "Named", Renamed: true, Argv: []string{"tail", "-f", "x"}},
+			[]string{"tail", "-f", "x"}},
+	}
+	for _, c := range cases {
+		before := slices.Clone(c.rec.Argv)
+		if got := launchArgv(c.rec); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if !slices.Equal(c.rec.Argv, before) {
+			t.Errorf("%s: the saved Argv changed to %q", c.name, c.rec.Argv)
+		}
+	}
+}
+
+// A new Claude tab with a label starts with -n, and the label stays out of
+// its saved Argv; one with no label starts without.
+func TestNewClaudeTabLaunchesWithItsLabel(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	named, err := ts.New("claude", dir, "Decisions plugin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeArgs(t, dir, named.Record.ID)[0]; got != "--session-id "+named.Record.ClaudeSession+" -n Decisions plugin" {
+		t.Fatalf("named tab ran with %q", got)
+	}
+	if got := claudeArgs(t, dir, plain.Record.ID)[0]; got != "--session-id "+plain.Record.ClaudeSession {
+		t.Fatalf("unnamed tab ran with %q", got)
+	}
+	if slices.Contains(named.Record.Argv, "-n") {
+		t.Fatalf("saved Argv %q holds the name", named.Record.Argv)
+	}
+}
+
+// Restoring a tab after it was renamed resumes with the new name, and the
+// positions asClaude and restore read in Argv are untouched.
+func TestRestoredClaudeResumesWithItsCurrentName(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	recs := []store.TabRecord{
+		{ID: "n1", Kind: "claude", ClaudeSession: "sess-n1", Cwd: dir, Name: "New name", Renamed: true,
+			Argv: []string{"claude", "--session-id", "sess-n1"}},
+		{ID: "n2", Kind: "claude", ClaudeSession: "sess-n2", Cwd: dir, Name: "claude",
+			Argv: []string{"claude", "--session-id", "sess-n2"}},
+	}
+	ts := newTabs(t)
+	Start(ts, recs)
+	if got := claudeArgs(t, dir, "n1")[0]; got != "--resume sess-n1 -n New name" {
+		t.Fatalf("renamed tab ran with %q", got)
+	}
+	if got := claudeArgs(t, dir, "n2")[0]; got != "--resume sess-n2" {
+		t.Fatalf("default-named tab ran with %q", got)
+	}
+	if r := ts.Get("n1").Record; r.Argv[1] != "--resume" || r.Argv[2] != "sess-n1" || len(r.Argv) != 3 {
+		t.Fatalf("saved Argv %q", r.Argv)
 	}
 }
