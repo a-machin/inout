@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -97,8 +98,8 @@ func hooksFor(ev claude.Event) []hookRun {
 		if !in.Enabled || plugin.IsBuiltin(id) || !slices.Contains(in.Granted, "claude.hooks") {
 			continue
 		}
-		m, err := plugin.Read(paths.PluginDir(id))
-		if err != nil || m.ID != id {
+		m, err := plugin.ReadManifest(paths.PluginDir(id))
+		if err != nil || m.ID != id || refused(m, in) {
 			continue
 		}
 		for _, h := range m.ClaudeHooks {
@@ -108,6 +109,18 @@ func hooksFor(ev claude.Event) []hookRun {
 		}
 	}
 	return runs
+}
+
+// refused says whether the server would refuse m installed as in: an API
+// level this InOut doesn't speak, or a permission the manifest declares that
+// wasn't granted. It uses the same rules (plugin.Check) as the server.
+func refused(m *plugin.Manifest, in plugin.Installed) bool {
+	for _, p := range plugin.Check(m, in, plugin.Catalogue{}, plugin.Reserved{}) {
+		if p.Refuses {
+			return true
+		}
+	}
+	return false
 }
 
 // run starts the hook's command with the event on its stdin and returns what
@@ -137,7 +150,12 @@ func (r hookRun) run(event []byte, tab string) *hookReply {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = hookKillWait
-	if err := cmd.Run(); err != nil || ctx.Err() != nil {
+	err := cmd.Run()
+	// Whatever the command left running goes too, so nothing outlives the
+	// hook. One that holds stdout open after the command exits makes Run
+	// return ErrWaitDelay; the output it did write is still whole.
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if (err != nil && !errors.Is(err, exec.ErrWaitDelay)) || ctx.Err() != nil {
 		return nil
 	}
 	return parseHookReply(out.Bytes())

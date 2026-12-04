@@ -252,6 +252,27 @@ func ParseFS(data []byte, dir string, files fs.FS) (*Manifest, error) {
 // parseFS is ParseFS with run, when it isn't nil, as the run command
 // whatever the manifest says, set before the checks.
 func parseFS(data []byte, dir string, files fs.FS, run []string) (*Manifest, error) {
+	return parseManifest(data, dir, files, run, true)
+}
+
+// ReadManifest is Read without reading the input schemas or the instructions
+// file: the manifest alone, decoded and checked. For commands that run often
+// and need nothing else.
+func ReadManifest(dir string) (*Manifest, error) {
+	data, err := os.ReadFile(filepath.Join(dir, ManifestFile))
+	if err != nil {
+		return nil, err
+	}
+	m, err := parseManifest(data, dir, nil, nil, false)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, ManifestFile), err)
+	}
+	return m, nil
+}
+
+// parseManifest decodes and checks a manifest, and with withFiles reads its
+// input schemas and instructions from files.
+func parseManifest(data []byte, dir string, files fs.FS, run []string, withFiles bool) (*Manifest, error) {
 	var m Manifest
 	meta, err := toml.Decode(string(data), &m)
 	if err != nil {
@@ -266,6 +287,9 @@ func parseFS(data []byte, dir string, files fs.FS, run []string) (*Manifest, err
 	}
 	if err := m.check(); err != nil {
 		return nil, err
+	}
+	if !withFiles {
+		return &m, nil
 	}
 	if err := m.readSchemas(files); err != nil {
 		return nil, err

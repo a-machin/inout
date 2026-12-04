@@ -250,7 +250,7 @@ func TestPluginHookKillsAPluginOverItsTimeout(t *testing.T) {
 	}
 	marker := filepath.Join(t.TempDir(), "finished")
 	installHookPlugins(t,
-		hookPlugin{id: "slow", hooks: hook("timeout = 1\n"), scripts: map[string]string{"h.sh": "sleep 3\n" + ranMarker(marker) +
+		hookPlugin{id: "slow", hooks: hook("timeout = 1\n"), scripts: map[string]string{"h.sh": "(sleep 3; echo ran >> '" + marker + "') &\nwait\n" +
 			`echo '{"hookSpecificOutput":{"additionalContext":"too late"}}'` + "\n"}},
 		hookPlugin{id: "quick", hooks: hook(""), scripts: map[string]string{"h.sh": `echo '{"hookSpecificOutput":{"additionalContext":"on time"}}'` + "\n"}})
 	start := time.Now()
@@ -327,5 +327,48 @@ func TestPluginHookKeepsOutputToTheEvent(t *testing.T) {
 	}
 	if got := runPluginHook(t, `{"hook_event_name":"SessionStart"}`, hookTab); strings.Contains(got, "decision") || !strings.Contains(got, `"additionalContext":"c"`) {
 		t.Errorf("SessionStart printed %q", got)
+	}
+}
+
+func TestPluginHookSkipsPluginsTheServerWouldRefuse(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	hook := "[[claudeHooks]]\nevent = \"Stop\"\ncommand = [\"./h.sh\"]\n"
+	scripts := map[string]string{"h.sh": ranMarker(marker) + `echo '{"decision":"block","reason":"r"}'` + "\n"}
+	// The manifest declares tabs.input, which the registry never granted.
+	installHookPlugins(t, hookPlugin{id: "greedy", hooks: hook, scripts: scripts})
+	path := filepath.Join(paths.PluginDir("greedy"), plugin.ManifestFile)
+	data, _ := os.ReadFile(path)
+	os.WriteFile(path, []byte(strings.Replace(string(data), `permissions = ["claude.hooks"]`, `permissions = ["claude.hooks", "tabs.input"]`, 1)), 0o644)
+	if out := runPluginHook(t, stopEvent, hookTab); out != "" {
+		t.Errorf("ungranted permission: printed %q", out)
+	}
+	// An API level above what this InOut speaks.
+	installHookPlugins(t, hookPlugin{id: "future", hooks: hook, scripts: scripts})
+	path = filepath.Join(paths.PluginDir("future"), plugin.ManifestFile)
+	data, _ = os.ReadFile(path)
+	os.WriteFile(path, []byte(strings.Replace(string(data), "api = 1", "api = 99", 1)), 0o644)
+	if out := runPluginHook(t, stopEvent, hookTab); out != "" {
+		t.Errorf("api 99: printed %q", out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a refused plugin's hook ran")
+	}
+}
+
+// A command that leaves a child holding its stdout still has its output
+// used, and the child is killed.
+func TestPluginHookKeepsOutputWhenAChildHoldsStdout(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "child-ran")
+	installHookPlugins(t, hookPlugin{id: "one",
+		hooks: "[[claudeHooks]]\nevent = \"SessionStart\"\ncommand = [\"./h.sh\"]\n",
+		scripts: map[string]string{"h.sh": "(sleep 2; echo ran >> '" + marker + "') &\n" +
+			`echo '{"hookSpecificOutput":{"additionalContext":"kept"}}'` + "\n"}})
+	h := parseHookOutput(t, runPluginHook(t, `{"hook_event_name":"SessionStart"}`, hookTab))
+	if h.HookSpecificOutput.AdditionalContext != "kept" {
+		t.Errorf("context %q", h.HookSpecificOutput.AdditionalContext)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the background child outlived the hook")
 	}
 }

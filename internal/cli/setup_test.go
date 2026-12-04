@@ -134,6 +134,8 @@ func TestRunSetupFresh(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Added inout hook for SessionStart.",
+		"Added inout plugin-hook for PreToolUse.",
+		"Added inout plugin-hook for Stop.",
 		"Registered the inout MCP server.",
 		"Updates: off, ",
 		"rpm-ostree install google-noto-color-emoji-fonts",
