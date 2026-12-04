@@ -127,7 +127,7 @@ slot = "tab.badge"
 | `commands.when` | string or list | no | Contexts that must all hold for it to show in the palette and for its keys to work (see Keys). Always, when left out |
 | `commands.panel` | string | no | A panel id. Running the command shows or hides that panel, handled by the host without asking the plugin |
 | `[[keys]]` | array | no | Keys for its commands |
-| `keys.key` | string | yes | A direct key in the same names as the `keys` setting (`ctrl+shift+d`), or `prefix ` and a key for after the prefix (`prefix D`) |
+| `keys.key` | string | yes | A direct key in the same names as the `keys` setting (`ctrl+shift+d`), or `prefix ` and a key for after the prefix (`prefix D`). A direct key needs ctrl, alt or cmd and can't be `ctrl+c` (added in the final fix wave, so a plugin can't take ordinary typing) |
 | `keys.command` | string | yes | One of its own command ids |
 | `keys.when` | string or list | no | Extra contexts for this key only, on top of the command's |
 | `[[panels]]` | array | no | Panels it shows |
