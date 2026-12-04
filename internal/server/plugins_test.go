@@ -2054,6 +2054,8 @@ func TestPluginInstructions(t *testing.T) {
 	}
 }
 
+// perWindowContributions is fakeContributions(id) with its panel run once
+// per window.
 func perWindowContributions(id string) string {
 	return strings.Replace(fakeContributions(id), "width = \"48\"\n", "width = \"48\"\nperWindow = true\n", 1)
 }
