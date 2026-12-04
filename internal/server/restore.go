@@ -410,6 +410,20 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	return rec, fresh
 }
 
+// resumes is the Claude conversation restored would resume rec in: a
+// Claude tab's session, or the one a shell tab's Claude stopped in without
+// being ended. It is "" for any other tab.
+func resumes(rec store.TabRecord) string {
+	rec = asClaude(rec)
+	switch {
+	case rec.Kind == "shell":
+		return rec.Resume
+	case rec.Kind == "claude":
+		return rec.ClaudeSession
+	}
+	return ""
+}
+
 // hasConversation reports whether the transcript of the conversation rec's
 // Claude tab was in is still there to resume: at the path its record keeps,
 // else in Claude Code's projects under the Claude home.

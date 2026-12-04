@@ -264,6 +264,52 @@ func TestReopenGoesToTheSessionAlreadyOpen(t *testing.T) {
 	}
 }
 
+// The conversation open in another tab is found before the transcript is
+// looked for, so one with no transcript yet still goes to that tab rather
+// than opening a fresh Claude.
+func TestReopenGoesToTheSessionOpenWithNoTranscript(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "")
+	sess := ts.Get(id).Record.ClaudeSession
+	closeAndWait(t, ts, id)
+	open, err := ts.OpenFor("decisions", "", Opening{Kind: "claude", Resume: sess})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(ts.List())
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Existing || got.Tab.Record.ID != open.Record.ID {
+		t.Fatalf("got %+v, want the tab already in the session", got)
+	}
+	if len(ts.List()) != before {
+		t.Fatalf("%d tabs, was %d", len(ts.List()), before)
+	}
+}
+
+// A shell tab whose Claude stopped without being ended goes to the tab
+// already in that conversation too.
+func TestReopenedShellResumeGoesToTheSessionAlreadyOpen(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	open := mustNew(t, ts, "claude", dir, "")
+	sess := ts.Get(open).Record.ClaudeSession
+	ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "old", Kind: "shell", Resume: sess, Cwd: dir,
+		Argv: []string{"/bin/sh", "-l"}}})
+	got, err := ts.Reopen("old", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Existing || got.Tab.Record.ID != open {
+		t.Fatalf("got %+v, want the tab already in the session", got)
+	}
+}
+
 // A folder that has gone opens the tab in the home folder, and says which.
 func TestReopenWhenTheFolderHasGone(t *testing.T) {
 	dir := setup(t)

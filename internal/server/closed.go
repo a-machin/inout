@@ -141,12 +141,15 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	ts.closedChanged = true
 	ts.mu.Unlock()
 
-	rec, _ := ts.restored(c.Record)
-	if rec.Kind == "claude" {
-		if tab := ts.inSession(rec.ClaudeSession); tab != nil {
+	// Looked for before restored, which would start a fresh Claude under a
+	// new session when it finds no transcript (one open elsewhere may not
+	// have written it yet).
+	if session := resumes(c.Record); session != "" {
+		if tab := ts.inSession(session); tab != nil {
 			return Reopened{Tab: tab, Existing: true}, nil
 		}
 	}
+	rec, _ := ts.restored(c.Record)
 	var got Reopened
 	if c.Record.Cwd != "" && rec.Cwd != c.Record.Cwd {
 		got.Moved = c.Record.Cwd
