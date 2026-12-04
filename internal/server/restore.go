@@ -44,7 +44,8 @@ var errLost = errors.New("the program was lost and reopenTabs is off")
 // holder left an exit file is dropped; one whose holder runs but can't be
 // spoken to is held aside (kept in tabs.json, tried again next Start); any
 // other is restored with a new program, or with reopenTabs off goes to the
-// tab history instead (a float or panel is dropped). Restored Claude tabs
+// tab history instead (a float or panel is dropped), unless a float of its
+// still runs. Restored Claude tabs
 // start 1.5 s apart, so Start can take a while. Until Start reaches a record
 // it is still saved as it was, and Start stops once DetachAll or CloseAll is
 // called.
@@ -102,11 +103,33 @@ func dedupeEmoji(records []store.TabRecord, r *mrand.Rand) {
 // one it is bringing back, told whether it has said how many Claude tabs it
 // will start, and reopened and fresh what it has done so far (the tabs in
 // the bar it started programs for again, and of those the Claude tabs that
-// started fresh as their conversation had gone).
+// started fresh as their conversation had gone). keep is the tabs restored
+// even with reopenTabs off, as a float of theirs still runs.
 type restoreRun struct {
 	rest            []store.TabRecord
+	keep            map[string]bool
 	told            bool
 	reopened, fresh int
+}
+
+// reopens reports whether restore starts rec's program again should it
+// have been lost: always with reopenTabs on, and with it off only for a tab
+// with a float whose program still runs, which would otherwise be closed
+// with it.
+func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
+	return ts.cfg().ReopenTabs || run.keep[rec.ID]
+}
+
+// ownersOfRunningFloats is the tabs among records with a float whose holder
+// answers, so its program still runs.
+func ownersOfRunningFloats(records []store.TabRecord) map[string]bool {
+	keep := map[string]bool{}
+	for _, rec := range records {
+		if rec.FloatOf != "" && answers(paths.HolderSocket(rec.ID)) {
+			keep[rec.FloatOf] = true
+		}
+	}
+	return keep
 }
 
 // news is what a toast says once a restore finishes, or "" when it started
@@ -135,6 +158,9 @@ func (t *restoreRun) news() string {
 // tabs to start they are told, as the first starts, how long that will take.
 func (ts *Tabs) restore(records []store.TabRecord) {
 	run := &restoreRun{}
+	if !ts.cfg().ReopenTabs {
+		run.keep = ownersOfRunningFloats(records)
+	}
 	defer ts.closedNews()
 	defer func() {
 		if text := run.news(); text != "" {
@@ -188,20 +214,20 @@ func (ts *Tabs) claudeStarting(run *restoreRun) {
 		return
 	}
 	run.told = true
-	if n := 1 + ts.claudesToStart(run.rest); n > 1 {
+	if n := 1 + ts.claudesToStart(run); n > 1 {
 		ts.tellRestore(fmt.Sprintf("Reopening %d Claude tabs, one every %g s", n, claudeGap.Seconds()))
 	}
 }
 
-// claudesToStart is how many of records restore will start a Claude for
-// again: those whose holder has gone without an exit file, while
-// reopenTabs is on. A float showing a pin or a panel never runs one.
-func (ts *Tabs) claudesToStart(records []store.TabRecord) int {
-	if !ts.cfg().ReopenTabs {
-		return 0
-	}
+// claudesToStart is how many of the records after run's current one
+// restore will start a Claude for again: those it reopens whose holder has
+// gone without an exit file. A float showing a pin or a panel never runs one.
+func (ts *Tabs) claudesToStart(run *restoreRun) int {
 	n := 0
-	for _, rec := range records {
+	for _, rec := range run.rest {
+		if !ts.reopens(run, rec) {
+			continue
+		}
 		rec = asClaude(rec)
 		if rec.PanelOf != "" || rec.Pin != "" || rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") {
 			continue
@@ -227,7 +253,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	if ts.isClosed() {
 		return false
 	}
-	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.cfg().ReopenTabs, func() { ts.claudeStarting(run) })
+	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), func() { ts.claudeStarting(run) })
 	ts.mu.Lock()
 	switch {
 	case errors.Is(err, errUnreachable):

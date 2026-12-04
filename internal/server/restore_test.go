@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -603,6 +604,46 @@ func TestReopenTabsOffKeepsLostTabsInHistory(t *testing.T) {
 	savedSoon(t, "only the running tab saved", func(r []store.TabRecord) bool {
 		return reflect.DeepEqual(savedIDs(r), []string{live.Record.ID})
 	})
+}
+
+// With reopenTabs off, a lost tab that has a float whose program still runs
+// is restored as if reopenTabs were on, so the float isn't closed with it.
+func TestReopenTabsOffKeepsALostOwnerWithARunningFloat(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	owner, err := first.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := first.NewFloat(owner.Record.ID, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	floatPID, _, _ := f.Term.Info()
+	first.DetachAll()
+	if err := syscall.Kill(holderPID(t, owner.Record.ID), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the owner's holder to stop answering", func() bool {
+		return !answers(paths.HolderSocket(owner.Record.ID))
+	})
+
+	second := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(second.CloseAll)
+	Start(second, saved(t))
+	time.Sleep(300 * time.Millisecond)
+	if !slices.Contains(ids(second.List()), f.Record.ID) {
+		t.Fatalf("the running float was closed; listed %v", ids(second.List()))
+	}
+	if err := syscall.Kill(floatPID, 0); err != nil {
+		t.Fatalf("the float's program was stopped: %v", err)
+	}
+	if second.Get(owner.Record.ID) == nil {
+		t.Fatalf("the owner wasn't restored; listed %v", ids(second.List()))
+	}
+	if h := closedIDs(second); len(h) != 0 {
+		t.Fatalf("tab history %v, want none", h)
+	}
 }
 
 func TestReopenTabsOnRestoresAsBefore(t *testing.T) {
