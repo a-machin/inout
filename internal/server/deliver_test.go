@@ -103,7 +103,7 @@ func TestDeliverMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	float, err := ts.NewFloat(tab.Record.ID, dir)
+	float, err := ts.NewFloat(tab.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestHookNotTakenLeavesQueue(t *testing.T) {
 
 func TestHookFloatUsesBarTab(t *testing.T) {
 	srv, tab, _, dir := hookTab(t)
-	float, err := srv.tabs.NewFloat(tab.Record.ID, dir)
+	float, err := srv.tabs.NewFloat(tab.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,5 +318,32 @@ func TestSessionStartEventHasSource(t *testing.T) {
 	eventually(t, 5*time.Second, "claude/sessionStart", func() bool { return len(heard(msgs, "claude/sessionStart")) == 1 })
 	if got := heard(msgs, "claude/sessionStart")[0]; got["source"] != "resume" {
 		t.Fatalf("claude/sessionStart %v", got)
+	}
+}
+
+// A SessionStart's context is the plugins' instructions, then any delivered
+// text after a blank line. Other events never carry the instructions.
+func TestHookSessionStartStartsWithInstructions(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"tabs.read", "claude.deliver"}, []string{"startup"}, map[string]any{})
+	giveInstructions(t, "fake", "Ask before you add.")
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", "running")
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	const rules = "\n\n## Fake\n\nAsk before you add."
+
+	if a := hookReply(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"}); a.Context != rules {
+		t.Errorf("with nothing delivered, context %q", a.Context)
+	}
+	queue(t, srv, id, "d3", "On decision 3: yes", "")
+	if a := hookReply(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Source: "clear"}); a.Context != rules+"\n\nOn decision 3: yes" {
+		t.Errorf("with text delivered, context %q", a.Context)
+	}
+	if a := hookReply(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1"}); a.Context != "" {
+		t.Errorf("a prompt's context %q", a.Context)
 	}
 }

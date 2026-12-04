@@ -138,6 +138,7 @@ slot = "tab.badge"
 | `panels.width` | string | no | Columns (`48`) or a share of the window (`40%`). `40%` when left out. Never narrower than 30 columns or wider than 60% |
 | `[[decorations]]` | array | no | The slots it writes (see Decorations). Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge` or `strip` |
+| `instructions` | string | no | Path to a text file (at most 8 KiB) inside the plugin's folder, read when the manifest loads. Its text reaches Claude under a heading with the plugin's name, in `inout mcp`'s server instructions (the new `plugin-instructions` call) and at the start of the SessionStart hook's context |
 | `[[mcpTools]]` | array | no | Tools it adds to `inout mcp` |
 | `mcpTools.name` | string | yes | Starts with the plugin's id and `_` (`tally_get`), so two plugins can't clash. Must not be one of `inout mcp`'s own tools |
 | `mcpTools.description` | string | yes | What Claude reads to decide when to use it |

@@ -280,6 +280,11 @@ func (s *Server) registerPluginCalls() {
 		}
 		return out, nil
 	}
+	s.calls["plugin-instructions"] = func(string, json.RawMessage) (any, error) {
+		return struct {
+			Text string `json:"text"`
+		}{s.pluginInstructions()}, nil
+	}
 	// plugin-tool blocks for up to plugin.MCPToolWait, on the call's own
 	// connection, which serves nothing else.
 	s.calls["plugin-tool"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -308,6 +313,18 @@ func (s *Server) registerPluginCalls() {
 		}
 		return res, nil
 	}
+}
+
+// pluginInstructions is each plugin's instructions text in catalogue order,
+// each under a heading with the plugin's name, or "" when none has any.
+func (s *Server) pluginInstructions() string {
+	var out strings.Builder
+	for _, p := range s.host.Catalogue().Plugins {
+		if text := p.Manifest.InstructionsText; text != "" {
+			out.WriteString("\n\n## " + p.Manifest.Name + "\n\n" + text)
+		}
+	}
+	return out.String()
 }
 
 // pluginTool is one tool in plugin-tools' answer.

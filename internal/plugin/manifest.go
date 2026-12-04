@@ -55,8 +55,12 @@ type Manifest struct {
 	Panels      []Panel      `toml:"panels"`
 	Decorations []Decoration `toml:"decorations"`
 	MCPTools    []Tool       `toml:"mcpTools"`
+	// Instructions is a path inside the plugin's folder to a file of text for
+	// Claude, read at load into InstructionsText.
+	Instructions string `toml:"instructions"`
 
-	Dir string `toml:"-"`
+	InstructionsText string `toml:"-"`
+	Dir              string `toml:"-"`
 }
 
 // Command is an entry in the palette. Panel, when set, makes running it show
@@ -239,6 +243,9 @@ func parseFS(data []byte, dir string, files fs.FS, run []string) (*Manifest, err
 		return nil, err
 	}
 	if err := m.readSchemas(files); err != nil {
+		return nil, err
+	}
+	if err := m.readInstructions(files); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -491,6 +498,28 @@ func (m *Manifest) readSchemas(files fs.FS) error {
 		}
 		t.Schema = json.RawMessage(data)
 	}
+	return nil
+}
+
+// maxInstructions is the most text a plugin may tell Claude.
+const maxInstructions = 8 << 10
+
+func (m *Manifest) readInstructions(files fs.FS) error {
+	if m.Instructions == "" {
+		return nil
+	}
+	name := filepath.ToSlash(filepath.Clean(m.Instructions))
+	if !fs.ValidPath(name) {
+		return fmt.Errorf("instructions %s must be a path inside the plugin's folder", m.Instructions)
+	}
+	data, err := fs.ReadFile(files, name)
+	if err != nil {
+		return fmt.Errorf("reading instructions %s: %w", m.Instructions, err)
+	}
+	if len(data) > maxInstructions {
+		return fmt.Errorf("instructions %s is over 8 KiB", m.Instructions)
+	}
+	m.InstructionsText = string(data)
 	return nil
 }
 

@@ -232,7 +232,7 @@ func TestHookNoteSaysWhenInOutRestartedTheSession(t *testing.T) {
 	}
 }
 
-// answering swaps in a Claude and a server that answers every hook call
+// serverSays swaps in a Claude and a server that answers every hook call
 // with a (or err, when it isn't nil).
 func serverSays(t *testing.T, a hookAnswer, err error) {
 	t.Helper()

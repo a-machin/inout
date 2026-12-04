@@ -464,6 +464,45 @@ func TestDirectKeysWithAModifierPass(t *testing.T) {
 	}
 }
 
+// withInstructions is the tally manifest with an instructions path, which as
+// a top-level key has to come before the first table ([run]).
+func withInstructions(path string) string {
+	return strings.Replace(tallyManifest, "\n[run]\n", "instructions = \""+path+"\"\n\n[run]\n", 1)
+}
+
+func TestInstructionsFileIsRead(t *testing.T) {
+	dir := writeFiles(t, map[string]string{ManifestFile: withInstructions("instructions.md"), "schemas/x.json": schemaObject, "instructions.md": "Ask before you add.\n"})
+	m, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Instructions != "instructions.md" || m.InstructionsText != "Ask before you add.\n" {
+		t.Errorf("instructions %q, text %q", m.Instructions, m.InstructionsText)
+	}
+}
+
+func TestInstructionsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		path  string
+		files map[string]string
+		want  string
+	}{
+		"outside the folder": {"../x.md", nil, "instructions ../x.md must be a path inside the plugin's folder"},
+		"over 8 KiB":         {"big.md", map[string]string{"big.md": strings.Repeat("a", 9<<10)}, "instructions big.md is over 8 KiB"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{ManifestFile: withInstructions(c.path), "schemas/x.json": schemaObject}
+			for k, v := range c.files {
+				files[k] = v
+			}
+			_, err := Read(writeFiles(t, files))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error %v, want it to contain %q", err, c.want)
+			}
+		})
+	}
+}
+
 // TestLongestToolNamePasses: mcp__inout__ and the name fill 64 characters.
 func TestLongestToolNamePasses(t *testing.T) {
 	name := "tally_" + strings.Repeat("x", 64-len("mcp__inout__tally_"))

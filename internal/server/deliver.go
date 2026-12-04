@@ -181,6 +181,13 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 		ans.Block = strings.Join(texts, "\n\n")
 	} else {
 		ans.Context = strings.Join(texts, "\n\n")
+		if e.Name == "SessionStart" {
+			if rules := s.pluginInstructions(); rules != "" && ans.Context != "" {
+				ans.Context = rules + "\n\n" + ans.Context
+			} else if rules != "" {
+				ans.Context = rules
+			}
+		}
 	}
 	var order []string
 	ids := map[string][]string{}

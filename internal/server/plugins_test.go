@@ -2015,3 +2015,41 @@ func TestToastNeedsTheProcessRunning(t *testing.T) {
 		t.Error("a refused toast was kept")
 	}
 }
+
+// giveInstructions makes installed plugin id ship text as its instructions
+// file. Call it before the server loads the plugins.
+func giveInstructions(t *testing.T, id, text string) {
+	t.Helper()
+	dir := paths.PluginDir(id)
+	file := filepath.Join(dir, plugin.ManifestFile)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(data), "\n[run]\n", "instructions = \"rules.md\"\n\n[run]\n", 1)
+	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rules.md"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPluginInstructions(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", nil, nil, map[string]any{})
+	giveInstructions(t, "fake", "Ask before you add.")
+	installFake(t, "plain", nil, nil, map[string]any{})
+	srv, ts := pluginServer(t)
+	c, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, fail := rawCall(t, srv, "plugin-instructions", c.Record.ID, nil)
+	if fail != "" {
+		t.Fatalf("plugin-instructions: %s", fail)
+	}
+	if want := `{"text":"\n\n## Fake\n\nAsk before you add."}`; string(data) != want {
+		t.Errorf("plugin-instructions gave %s, want %s", data, want)
+	}
+}

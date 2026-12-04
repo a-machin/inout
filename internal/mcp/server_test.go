@@ -72,10 +72,10 @@ func (f *fakeServer) serve(nc net.Conn) {
 	protocol.NewEncoder(nc).Send(reply)
 }
 
-// got is the calls made, leaving out the plugin-tools every server in a tab
-// makes as it starts.
+// got is the calls made, leaving out the plugin-tools and plugin-instructions
+// every server in a tab makes as it starts.
 func (f *fakeServer) got() []protocol.Message {
-	return slices.DeleteFunc(f.all(), func(m protocol.Message) bool { return m.Op == "plugin-tools" })
+	return slices.DeleteFunc(f.all(), func(m protocol.Message) bool { return m.Op == "plugin-tools" || m.Op == "plugin-instructions" })
 }
 
 func (f *fakeServer) all() []protocol.Message {
@@ -365,5 +365,22 @@ func TestPluginToolsNeedATabAndAServer(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
 	if got := toolNames(t, connect(t, "tab1")); len(got) != 11 {
 		t.Errorf("with no server: %v", got)
+	}
+}
+
+// What plugins tell Claude is added after inout mcp's own instructions, and
+// only inside a tab with a server running.
+func TestPluginInstructionsAppended(t *testing.T) {
+	f := startFake(t)
+	f.answers["plugin-instructions"] = map[string]any{"text": "\n\n## Fake\n\nAsk before you add."}
+	if got, want := connect(t, "tab1").InitializeResult().Instructions, Instructions+"\n\n## Fake\n\nAsk before you add."; got != want {
+		t.Errorf("in a tab: %q", got)
+	}
+	if got := connect(t, "").InitializeResult().Instructions; got != Instructions {
+		t.Errorf("outside a tab: %q", got)
+	}
+	t.Setenv("INOUT_SOCKET", filepath.Join(t.TempDir(), "none"))
+	if got := connect(t, "tab1").InitializeResult().Instructions; got != Instructions {
+		t.Errorf("with no server: %q", got)
 	}
 }

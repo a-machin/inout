@@ -29,7 +29,7 @@ const (
 // program can take a moment. pluginCallWait is a plugin tool's, longer than
 // the server's own limit on the plugin (plugin.MCPToolWait, 10 s), so the
 // plugin's lateness is what Claude hears about. toolsWait is the limit on
-// asking for the plugins' tools at start.
+// asking for the plugins' instructions and tools at start.
 const (
 	callWait       = 10 * time.Second
 	pluginCallWait = 15 * time.Second
@@ -99,8 +99,12 @@ type server struct {
 // with environment env.
 func NewServer(tab string, env func(string) string) *sdk.Server {
 	s := &server{tab: tab, env: env}
+	// Asking for the plugins' instructions and tools shares one limit, so a
+	// server that doesn't answer costs a start toolsWait, not twice that.
+	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
+	defer cancel()
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
-		&sdk.ServerOptions{Instructions: Instructions})
+		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
 	add(m, s, "whoami", "This tab's id, number, name, project, parent tab, group and state.",
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "Every tab in the bar with its number, project, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
@@ -141,7 +145,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
-	s.addPluginTools(m)
+	s.addPluginTools(ctx, m)
 	return m
 }
 
@@ -158,16 +162,30 @@ type pluginToolArgs struct {
 	Args json.RawMessage `json:"args"`
 }
 
+// pluginInstructions asks the server for what the plugins tell Claude, to go
+// after InOut's own instructions. Outside an InOut tab, or with no server,
+// there is none.
+func (s *server) pluginInstructions(ctx context.Context) string {
+	if s.tab == "" {
+		return ""
+	}
+	var a struct {
+		Text string `json:"text"`
+	}
+	if err := client.Call(ctx, "plugin-instructions", s.tab, nil, &a); err != nil {
+		return ""
+	}
+	return a.Text
+}
+
 // addPluginTools asks the server for the plugins' tools and adds each beside
 // its own. Outside an InOut tab, or with no server, there are none. One whose
 // name is its own, or whose schema isn't an object, is left out (the server
 // checks both, so neither should arrive).
-func (s *server) addPluginTools(m *sdk.Server) {
+func (s *server) addPluginTools(ctx context.Context, m *sdk.Server) {
 	if s.tab == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), toolsWait)
-	defer cancel()
 	var tools []pluginTool
 	if err := client.Call(ctx, "plugin-tools", s.tab, nil, &tools); err != nil {
 		return
