@@ -393,3 +393,19 @@ func TestPinsFooterShowsTheKeysThatWork(t *testing.T) {
 		}
 	}
 }
+
+// "Pinned N lines" counts lines as the pins list does, leaving out blank
+// lines at either end.
+func TestPinnedCountIgnoresBlankEnds(t *testing.T) {
+	h := start(t, testSettings(t), 120, 32, threeTabs)
+	for text, want := range map[string]string{
+		"\n  \nfirst\nsecond\n\n": "Pinned 2 lines",
+		"only\n\n":                "Pinned 1 line",
+		"a\n\nb":                  "Pinned 3 lines",
+	} {
+		h.m.pinText("a", text)
+		if h.m.notice != want {
+			t.Errorf("pinning %q says %q, want %q", text, h.m.notice, want)
+		}
+	}
+}

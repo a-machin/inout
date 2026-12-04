@@ -39,7 +39,8 @@ func (m *Model) pinText(tab, text string) {
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypePin, Tab: tab, Text: text})
-	if n := strings.Count(text, "\n") + 1; n == 1 {
+	// Counted as the pins list counts, without blank lines at either end.
+	if n := strings.Count(strings.TrimSpace(text), "\n") + 1; n == 1 {
 		m.notice = "Pinned 1 line"
 	} else {
 		m.notice = "Pinned " + strconv.Itoa(n) + " lines"
