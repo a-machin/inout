@@ -974,7 +974,9 @@ func projectWindow(t *testing.T) (*Server, *Tabs, map[string]string, *testClient
 		}
 	}
 	inProject(ts, ids["main"], "sd-616", "planner", "main", "SD-616")
-	srv.work.SetMain("sd-616", ids["main"])
+	if err := srv.work.SetMain("sd-616", ids["main"]); err != nil {
+		t.Fatal(err)
+	}
 	inProject(ts, ids["a2"], "sd-616", "", "", "")
 	inProject(ts, ids["b1"], "sd-700", "", "", "")
 	inProject(ts, ids["b2"], "sd-700", "", "", "")
@@ -1029,8 +1031,10 @@ func TestNextTabStaysInProject(t *testing.T) {
 	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 1})
 	c.focusedOn(ids["main"])
 	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 3}) // there is no third
-	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 2})
+	// Still on main, so previous goes round to a2.
+	c.send(protocol.Message{Type: protocol.TypePrevious})
 	c.focusedOn(ids["a2"])
+	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 2})
 
 	// Switching to the top level moves to its first tab, the harness.
 	c.send(protocol.Message{Type: protocol.TypeProject})
@@ -1192,4 +1196,32 @@ func TestHarnessWindowMessage(t *testing.T) {
 	c.show(ids["harness"], 80, 24, ids["main"], ids["harness"])
 	c.send(protocol.Message{Type: protocol.TypeNext})
 	c.focusedOn(ids["main"]) // the project's first: at the top level it would be top
+}
+
+// A window on a tab that moves to another project goes with it, whether A
+// moved it from the window or the harness did.
+func TestWindowFollowsItsMovedTab(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: ids["a2"], Project: "sd-700"})
+	c.inProjectNow("sd-700")
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a2"], "project": "sd-616"}); fail != "" {
+		t.Fatal(fail)
+	}
+	c.inProjectNow("sd-616")
+}
+
+// The harness closing while it is dropped down over a project hands the
+// window back to the project's tab under it, not to the harness's
+// neighbour in the bar (main).
+func TestClosingTheDroppedDownHarnessStaysInProject(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.show(ids["harness"], 80, 24, ids["a2"], ids["harness"])
+	ts.Close(ids["harness"])
+	c.focusedOn(ids["a2"])
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["main"]) // still in sd-616
 }

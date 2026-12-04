@@ -483,6 +483,13 @@ func (c *client) goTo(id string) {
 	c.follow(id)
 }
 
+// shows reports whether the window shows tab id.
+func (c *client) shows(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.views[id] != nil
+}
+
 // projectNow is the project the window is in ("" the top level).
 func (c *client) projectNow() string {
 	c.mu.Lock()
@@ -589,8 +596,12 @@ func (c *client) newProject(m protocol.Message) {
 // shows it before it is ready.
 func (c *client) harness(m protocol.Message) {
 	id := c.srv.openHarness(c.name, c.srv.clock())
-	if id == "" {
+	switch {
+	case id == "":
 		c.fail(m.ID, "the harness couldn't be opened")
+		return
+	case c.srv.tabs.Get(id) == nil:
+		c.fail(m.ID, "the harness is still starting")
 		return
 	}
 	c.srv.sendTabsTo([]*client{c})

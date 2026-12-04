@@ -469,7 +469,13 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 // mainOf is the id of project's main agent tab (Key main), "" when it has
 // none.
 func (s *Server) mainOf(project string) string {
-	for _, tab := range s.tabs.List() {
+	return mainIn(s.tabs.List(), project)
+}
+
+// mainIn is mainOf for list, by Order: the first of project's tabs with
+// key main.
+func mainIn(list []*Tab, project string) string {
+	for _, tab := range list {
 		if r := tab.Record; r.ProjectID == project && r.Key == "main" {
 			return r.ID
 		}

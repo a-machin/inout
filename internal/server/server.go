@@ -698,7 +698,12 @@ func (s *Server) handle(e Event) {
 		}
 	}
 	for p, now := range trees {
-		if t := nextOrder(treesBefore[p], now, gone); len(t) > 0 {
+		// A tab still listed but no longer here has moved project: no
+		// removal will come for it here.
+		kept := slices.DeleteFunc(slices.Clone(treesBefore[p]), func(id string) bool {
+			return slices.Contains(ids, id) && !slices.Contains(now, id)
+		})
+		if t := nextOrder(kept, now, gone); len(t) > 0 {
 			s.trees[p] = t
 		}
 	}
@@ -719,11 +724,21 @@ func (s *Server) handle(e Event) {
 			next = owner
 		}
 		for _, c := range clients {
-			// The next tab in the window's project, while it has one.
+			// The next tab in the window's project, while it has one. A tab
+			// from outside it (the harness dropped down over it) hands
+			// back to the project's tab the window still shows, else to
+			// its first.
 			to, p := next, c.projectNow()
-			if !float && slices.Contains(treesBefore[p], e.Tab) {
+			switch {
+			case float:
+			case slices.Contains(treesBefore[p], e.Tab):
 				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
 					to = n
+				}
+			case len(trees[p]) > 0:
+				to = trees[p][0]
+				if i := slices.IndexFunc(trees[p], c.shows); i >= 0 {
+					to = trees[p][i]
 				}
 			}
 			c.vanished(e.Tab, to)
@@ -734,6 +749,10 @@ func (s *Server) handle(e Event) {
 		s.fit(e.Tab)
 		for _, c := range clients {
 			c.redraw(e.Tab)
+			// A tab moved to another project takes the window on it along.
+			if e.Kind == EventChanged && s.lookTab(c.focusedNow()) == e.Tab {
+				c.follow(e.Tab)
+			}
 		}
 	}
 }
@@ -843,6 +862,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	if s.work != nil {
 		projects = s.work.List()
 	}
+	byOrder := list
 	list, depth := inTreeOrder(list, projects)
 	labels := map[string]string{}
 	infos := make([]protocol.TabInfo, len(list))
@@ -892,7 +912,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, list),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder),
 		Topbar: decorations[""]}
 }
 
@@ -931,18 +951,17 @@ func inTreeOrder(list []*Tab, projects []work.Project) ([]*Tab, map[string]int) 
 }
 
 // projectInfos is projects as a tabs message gives them, with each one's
-// main agent and how many of its tabs in list have a Claude needing A.
+// main agent (as mainOf finds it, list being by Order) and how many of its
+// tabs in list have a Claude needing A.
 func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
-		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived}
+		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
+			Main: mainIn(list, p.ID)}
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID {
 				continue
-			}
-			if r.Key == "main" {
-				info.Main = r.ID
 			}
 			if r.InBar() && r.Claude != nil && r.Claude.State == claude.NeedsYou {
 				info.Waiting++
