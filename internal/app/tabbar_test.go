@@ -338,7 +338,7 @@ func TestTabBarMovesAmongSiblings(t *testing.T) {
 	}
 	h.press("J")
 	h.srv.none(t, protocol.TypeMove) // the last under main
-	h.press("k", "J") // the shell under 1B1 has no sibling
+	h.press("k", "J")                // the shell under 1B1 has no sibling
 	h.srv.none(t, protocol.TypeMove)
 	h.press("k", "J")
 	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "1b1" || mv.To != 5 {
