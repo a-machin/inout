@@ -437,6 +437,16 @@ func TestTurnWording(t *testing.T) {
 		s, _, _ := h.decorated("aaaa", "strip")
 		return b == "#1" && s == "1 turn · prefix T resets"
 	})
+	if text, isErr := h.toolCall("tally_get", "aaaa", map[string]any{}); text != "1 turn" || isErr {
+		t.Errorf("tally_get = %q %v", text, isErr)
+	}
+	text, isErr := h.toolCall("tally_send", "aaaa", map[string]any{"tab": "bbbb"})
+	if isErr || text != "Typed 1 turn so far into tab bbbb" {
+		t.Errorf("tally_send = %q %v", text, isErr)
+	}
+	if sent := h.calls("tab/send"); len(sent) != 1 || sent[0]["text"] != "1 turn so far" {
+		t.Errorf("tab/send = %v", sent)
+	}
 }
 
 func TestPanelOpenedSeedsFocus(t *testing.T) {

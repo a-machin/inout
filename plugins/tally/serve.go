@@ -335,14 +335,14 @@ func (s *server) toolCall(m message) {
 		}
 		err := s.peer.call("tab/send", map[string]any{
 			"tab":  p.Args.Tab,
-			"text": fmt.Sprintf("%d turns so far", n),
+			"text": turns(n) + " so far",
 			"call": m.ID, // the id of this very request, which it is still answering
 		}, nil)
 		if err != nil {
 			answer(err.Error(), true)
 			return
 		}
-		answer(fmt.Sprintf("Typed %d turns so far into tab %s", n, p.Args.Tab), false)
+		answer(fmt.Sprintf("Typed %s so far into tab %s", turns(n), p.Args.Tab), false)
 	default:
 		answer("tally has no tool "+p.Tool, true)
 	}
