@@ -172,7 +172,7 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 
 The server reads the manifest again every time it loads plugins, because a linked folder's manifest can change without an install. A manifest that now declares a permission that wasn't granted is refused until `inout plugin install` is run again.
 
-A key that's already taken, by InOut or a plugin installed earlier, doesn't stop an install. Install says who holds it and asks for another key, which goes into their `keys` setting under the command's id, or leaves the command with no key. `--yes` leaves it with none. The key works straight away, in windows already open too, as the server and windows read the `keys` setting again when told the plugins changed. A command or tool name that clashes does stop the install, as two of those can't both work.
+A key that's already taken, by InOut or a plugin installed earlier, doesn't stop an install. Install says who holds it and asks for another key (for a tab bar key, another character), which goes into their `keys` setting under the command's id, or leaves the command with no key. `--yes` leaves it with none. The key works straight away, in windows already open too, as the server and windows read the `keys` setting again when told the plugins changed. A command or tool name that clashes does stop the install, as two of those can't both work.
 
 `inout plugin doctor [<id>]` is the health check to run while developing. For each plugin it checks the manifest, the API level, that every permission is granted, clashes, the input schemas, that a git install is still at its locked commit, and that the program starts and answers `initialize` within 5 s. It runs the plugin on its own with an empty temporary data folder, so it never disturbs the real one. `inout plugin list` shows what's installed and, with a server running, whether each is running, not started yet, stopped after crashes, or refused and why.
 
@@ -240,9 +240,11 @@ Panels, spaces, lists, selections, settings, commands and keys need no permissio
 
 Each `[[commands]]` entry shows in the palette under its title, with its key beside it. Running it, from the palette or a key, sends `command/run` to the plugin, starting it first if needed. A command with `panel` set shows or hides that panel instead, and the plugin hears `panel/opened` or `panel/closed`.
 
-A direct key is added to InOut's keymap and shown in the strip in a "Plugins" group after InOut's own. A key after the prefix shows in the key popup in a "Plugins" group, labelled with the command's title less the plugin's name. A command's id is its name in the `keys` setting, so the person using InOut can rebind it like a built-in key (`{"tally.reset": "ctrl+shift+r"}`) or set it to `""` to leave it with none. If InOut later gains a key a plugin already uses, InOut's wins and the plugin's is dropped, with a line in `server.log`, in `inout plugin doctor` and once in the strip. When two plugins want the same key, the one installed first has it, after the `keys` setting is applied (so moving the first one's command to another key frees it for the second). The later one's command keeps any other key it has, and `inout plugin doctor` notes the key it lost.
+A direct key is added to InOut's keymap and shown in the strip in a "Plugins" group after InOut's own. A key after the prefix shows in the key popup in a "Plugins" group, labelled with the command's title less the plugin's name. A key with `group` shows in that group of InOut's instead, after InOut's own keys in it: in the key popup, in the strip (labelled in lower case, as InOut's own are) and in help, which also lists a command whose only key in the group is a direct one. A tab bar key (`bar p`) isn't in the strip or the key popup: in the tab bar it runs the command for the highlighted tab, with `tab` that tab, when the command's `when` holds for it, and the box beside the highlighted tab lists it among the keys that work there. A command's id is its name in the `keys` setting, so the person using InOut can rebind it like a built-in key (`{"tally.reset": "ctrl+shift+r"}`) or set it to `""` to leave it with none. The setting's key replaces the command's keys of its kind: a direct key replaces its direct keys, `"bar <k>"` its tab bar keys (`{"tally.keep": "bar z"}`), and `""` both. Its keys after the prefix stay. If InOut later gains a key a plugin already uses, InOut's wins and the plugin's is dropped, with a line in `server.log`, in `inout plugin doctor` and once in the strip. When two plugins want the same key, the one installed first has it, after the `keys` setting is applied (so moving the first one's command to another key frees it for the second). The later one's command keeps any other key it has, and `inout plugin doctor` notes the key it lost.
 
-`when` is one context, or a list that must all hold. A key whose `when` doesn't hold goes to the tab, as any key InOut doesn't use does.
+`when` is one context, or a list that must all hold. A key whose `when` doesn't hold goes to the tab, as any key InOut doesn't use does. In the tab bar the contexts are about the highlighted tab.
+
+A `[[selections]]` key works in copy mode while something is selected: it sends its command the selection as `text` in `command/run` (lines the terminal wrapped joined, as copying joins them) and `source`, the tab's running command or else its name, then leaves copy mode. InOut says nothing about it itself, so the plugin says what came of it. With nothing selected the key does nothing. Copy mode's strip lists the key after its own `p pin`, with the command's title in lower case.
 
 | Context | Holds when |
 | --- | --- |
@@ -371,7 +373,7 @@ The first nine are about the plugin's own commands, panels, popups, lists, input
 
 | Method | Params | Needs |
 | --- | --- | --- |
-| `command/run` | `command`, `tab` (the tab the person was on), `window` | none |
+| `command/run` | `command`, `tab` (the tab the person was on, or the tab highlighted for a tab bar key), `window`, and from a selection key `text` (the selection) and `source` (where it came from) | none |
 | `panel/opened` | `panel`, `tab` (their tab in that window), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |

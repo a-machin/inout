@@ -509,6 +509,13 @@ func TestPluginTabMethods(t *testing.T) {
 	if rec.OpenedBy == nil || rec.OpenedBy.Plugin != "fake" || rec.Name != "mine now" {
 		t.Fatalf("the opened tab %+v (opened by %+v)", rec, rec.OpenedBy)
 	}
+	// Windows are told which plugin opened it, for tab.mine.
+	for _, info := range srv.tabsMessage(ts.List()).Tabs {
+		want := map[string]string{opened.Tab: "fake"}[info.ID]
+		if info.OpenedBy != want {
+			t.Fatalf("tab %s sent as opened by %q, want %q", info.ID, info.OpenedBy, want)
+		}
+	}
 	if got := ids(barTabs(ts.List())); !slices.Equal(got, []string{a.Record.ID, opened.Tab, b.Record.ID}) {
 		t.Fatalf("bar %v", got)
 	}
@@ -1586,6 +1593,15 @@ func TestCommandRuns(t *testing.T) {
 	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 1 })
 	if got := heard(msgs, "command/run")[0]; got["command"] != "fake.reset" || got["tab"] != id || got["window"] != "client-1" {
 		t.Fatalf("command/run %v", got)
+	}
+	if got := heard(msgs, "command/run")[0]; got["text"] != nil || got["source"] != nil {
+		t.Fatalf("command/run without a selection has text or source: %v", got)
+	}
+	// A copy mode selection key's command has the selection and where it came from.
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "fake.reset", Tab: id, Text: "one\ntwo", Source: "go test"})
+	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 2 })
+	if got := heard(msgs, "command/run")[1]; got["text"] != "one\ntwo" || got["source"] != "go test" {
+		t.Fatalf("command/run with a selection %v", got)
 	}
 
 	waitPlugin(t, srv, "crashy", plugin.StateStopped)

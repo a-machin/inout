@@ -164,6 +164,14 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.leaveCopy()
 		return nil
 	}
+	if cmd, ok := m.selectionCommand(k); ok {
+		// A plugin's key that sends it the selection. Its plugin says what
+		// came of it, so the strip says nothing here.
+		if r, ok := c.region(); ok && m.holds(cmd.Plugin, cmd.When) {
+			m.takeRegionFor(r, cmd.ID)
+		}
+		return nil
+	}
 	switch k {
 	case "q":
 		m.leaveCopy()

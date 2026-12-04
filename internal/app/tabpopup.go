@@ -170,6 +170,7 @@ func (m *Model) popupKeys(tab protocol.TabInfo, i int) string {
 	if tab.Stale {
 		keys = append(keys, m.keymap.Prefix()+" L reload")
 	}
+	keys = append(keys, m.barPluginKeys(tab)...)
 	return strings.Join(keys, "  ")
 }
 

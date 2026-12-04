@@ -529,3 +529,73 @@ func TestCopyUsesTheTerminalWithNoClipboardTool(t *testing.T) {
 		t.Fatal("the copy was sent a second time")
 	}
 }
+
+// notesSelection is a built-in's copy mode key: Y sends the selection to
+// its add command.
+var notesSelection = &protocol.PluginsInfo{
+	Commands: []protocol.PluginCommand{
+		{ID: "builtin-notes.add", Title: "Add the selection to the notes", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true},
+	},
+	Selections: []protocol.PluginSelection{{Key: "Y", Command: "builtin-notes.add"}},
+}
+
+func TestSelectionKeySendsText(t *testing.T) {
+	rows := screenRows(strings.Repeat("x", testTabW), "y", "own line  ")
+	rows[39] = protocol.PlainLine{Text: "first half of a long ", Wrapped: true}
+	rows[40] = protocol.PlainLine{Text: "second half"}
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSelection})
+	h.srv.take()
+	h.fill(rows, protocol.Cursor{})
+	h.copyKeys("ctrl+x")
+	if !strings.Contains(h.plain(), "p pin  Y add the selection to the notes") {
+		t.Errorf("copy mode's strip doesn't list Y after pin:\n%s", h.plain())
+	}
+	h.copyKeys("k", "k", "V", "j", "j", "j", "j", "Y")
+	got := commands(h)
+	want := "first half of a long second half\n" + strings.Repeat("x", testTabW) + "y\nown line"
+	if len(got) != 1 || got[0].Name != "builtin-notes.add" || got[0].Tab != "a" || got[0].Text != want || got[0].Source != "zsh" {
+		t.Fatalf("Y sent %+v, want the add command with %q from zsh", got, want)
+	}
+	if h.m.mode != modeTab || h.m.copy != nil {
+		t.Errorf("still in copy mode")
+	}
+	h.wantCopied() // nothing went to the clipboard
+	if h.m.notice != "" {
+		t.Errorf("the strip says %q; the plugin says what happened", h.m.notice)
+	}
+
+	// The tab's running command is where it came from, when one runs.
+	tabs := slices.Clone(threeTabs)
+	tabs[0].Running, tabs[0].Command = true, "go test ./..."
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	h.srv.take()
+	h.copyKeys("ctrl+x", "v", "Y")
+	if got := commands(h); len(got) != 1 || got[0].Source != "go test ./..." {
+		t.Fatalf("Y sent %+v, want the source go test ./...", got)
+	}
+}
+
+func TestSelectionKeyWithoutSelection(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSelection})
+	h.srv.take()
+	h.fill(screenRows("one"), protocol.Cursor{})
+	h.copyKeys("ctrl+x", "Y")
+	if got := commands(h); len(got) != 0 {
+		t.Fatalf("Y with nothing selected sent %+v", got)
+	}
+	if h.m.mode != modeCopy {
+		t.Error("Y with nothing selected left copy mode")
+	}
+}
+
+func TestSelectionCommandNotInPalette(t *testing.T) {
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSelection})
+	h.press("ctrl+b", "/")
+	h.press("A", "d", "d")
+	if strings.Contains(h.plain(), "Add the selection") {
+		t.Fatalf("a selection's command is in the palette:\n%s", h.plain())
+	}
+}

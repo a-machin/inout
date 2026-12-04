@@ -693,3 +693,164 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 		t.Error("an unrelated action lost its alias")
 	}
 }
+
+// notesKeys are a built-in's keys in InOut's own groups: one command with
+// a direct key and a key after the prefix in View, one with only a direct
+// key in Claude, and a tab bar key.
+func notesKeys() []PluginKey {
+	return []PluginKey{
+		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
+		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
+		{Key: "ctrl+shift+o", Command: "notes.record", Label: "Claude's record for this tab", Group: "Claude"},
+		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Group: "Claude"},
+	}
+}
+
+func TestPluginKeyInGroup(t *testing.T) {
+	km := Resolve(defaults(t)).WithPlugins(notesKeys())
+	pop := km.Popup()
+	var titles []string
+	for _, g := range pop {
+		titles = append(titles, g.Title)
+	}
+	if !slices.Equal(titles, []string{"Tabs", "Projects", "Claude", "View"}) {
+		t.Fatalf("popup groups %v, want Tabs, Projects, Claude, View and no Plugins", titles)
+	}
+	view := pop[3].Items
+	last := view[len(view)-1]
+	if last != (PopupItem{Key: "e", Label: "Notes for this tab", Action: "notes.open"}) {
+		t.Errorf("View's last item = %+v, want the notes key after InOut's own", last)
+	}
+	if view[len(view)-2].Action != SendToTab {
+		t.Errorf("the notes key isn't straight after InOut's own: %+v", view)
+	}
+	// A command with only a direct key is listed for help, with no key for the popup.
+	claude := pop[2].Items
+	if got := claude[len(claude)-1]; got != (PopupItem{Label: "Claude's record for this tab", Action: "notes.record"}) {
+		t.Errorf("Claude's last item = %+v", got)
+	}
+	for _, g := range pop {
+		for _, it := range g.Items {
+			if it.Action == "asks.keep" {
+				t.Errorf("a tab bar key is in the popup: %+v", it)
+			}
+		}
+	}
+	// Ungrouped keys still go under Plugins.
+	pop = Resolve(defaults(t)).WithPlugins(tallyKeys()).Popup()
+	if pop[len(pop)-1].Title != "Plugins" {
+		t.Errorf("an ungrouped key isn't under Plugins: %+v", pop)
+	}
+}
+
+func TestStripPluginKeyInGroup(t *testing.T) {
+	km := Resolve(defaults(t)).WithPlugins(notesKeys())
+	var titles []string
+	byTitle := map[string][]Hint{}
+	for _, g := range km.HintGroups() {
+		titles = append(titles, g.Title)
+		byTitle[g.Title] = g.Hints
+	}
+	if !slices.Equal(titles, []string{"Tabs", "Claude", "View", ""}) {
+		t.Fatalf("strip groups %v", titles)
+	}
+	view := byTitle["View"]
+	if got := view[len(view)-1]; got != (Hint{"ctrl+shift+e", "notes for this tab"}) {
+		t.Errorf("View's last hint = %+v, want the notes key after InOut's own", got)
+	}
+	if got := byTitle["Claude"]; len(got) != 1 || got[0] != (Hint{"ctrl+shift+o", "claude's record for this tab"}) {
+		t.Errorf("Claude's hints = %+v", got)
+	}
+	for _, g := range km.HintGroups() {
+		for _, h := range g.Hints {
+			if strings.Contains(h.Key, "bar") || h.Key == "p" {
+				t.Errorf("a tab bar key is in the strip: %+v", h)
+			}
+		}
+	}
+}
+
+func TestBarKeys(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	km := Resolve(defaults(t)).WithPlugins(notesKeys())
+	if a, ok := km.Bar("p"); !ok || a != "asks.keep" {
+		t.Errorf("Bar(p) = %q, %v", a, ok)
+	}
+	if _, ok := km.Direct("bar p"); ok {
+		t.Error("a tab bar key is bound as a direct key")
+	}
+	if _, ok := km.Direct("p"); ok {
+		t.Error("a tab bar key is bound as a direct key")
+	}
+	if got := km.BarKeys("asks.keep"); !slices.Equal(got, []string{"p"}) {
+		t.Errorf("BarKeys = %v", got)
+	}
+	if got := km.KeyFor("asks.keep"); got != "" {
+		t.Errorf("KeyFor of a tab bar key = %q, want none (the palette can't press it)", got)
+	}
+
+	s := defaults(t)
+	s.Keys = map[string]string{"asks.keep": "bar z"}
+	km = Resolve(s).WithPlugins(notesKeys())
+	if _, ok := km.Bar("p"); ok {
+		t.Error("the manifest's tab bar key still acts after the setting moved it")
+	}
+	if a, ok := km.Bar("z"); !ok || a != "asks.keep" {
+		t.Errorf("Bar(z) = %q, %v", a, ok)
+	}
+
+	// A direct key in the setting leaves the tab bar key where it is.
+	s.Keys = map[string]string{"asks.keep": "ctrl+shift+u"}
+	km = Resolve(s).WithPlugins(notesKeys())
+	if a, _ := km.Bar("p"); a != "asks.keep" {
+		t.Error("a direct key in the setting took the tab bar key away")
+	}
+	if a, _ := km.Direct("ctrl+shift+u"); a != "asks.keep" {
+		t.Error("the setting's direct key isn't bound")
+	}
+
+	s.Keys = map[string]string{"asks.keep": ""}
+	km = Resolve(s).WithPlugins(notesKeys())
+	if _, ok := km.Bar("p"); ok {
+		t.Error("an empty setting should leave it with no key")
+	}
+
+	buf.Reset()
+	s.Keys = map[string]string{"asks.keep": "bar x"}
+	km = Resolve(s).WithPlugins(notesKeys())
+	if _, ok := km.Bar("x"); ok {
+		t.Error("a key the tab bar uses itself was taken")
+	}
+	if !strings.Contains(buf.String(), `"bar x"`) {
+		t.Errorf("not logged: %q", buf.String())
+	}
+
+	// The first plugin installed keeps a tab bar key two want.
+	buf.Reset()
+	km = Resolve(defaults(t)).WithPlugins([]PluginKey{
+		{Key: "bar p", Command: "one.keep", Label: "Keep"},
+		{Key: "bar p", Command: "two.keep", Label: "Keep too"},
+	})
+	if a, _ := km.Bar("p"); a != "one.keep" {
+		t.Errorf("Bar(p) = %q, want the first plugin's", a)
+	}
+	if !strings.Contains(buf.String(), "two.keep") {
+		t.Errorf("the lost key isn't logged: %q", buf.String())
+	}
+}
+
+func TestBarKeyFree(t *testing.T) {
+	for _, k := range []string{"p", "z", "Y"} {
+		if !BarKeyFree(k) {
+			t.Errorf("BarKeyFree(%q) = false", k)
+		}
+	}
+	for _, k := range []string{"x", "r", "m", "-", "j", "G", "5", "/", "ctrl+a", "pp", " "} {
+		if BarKeyFree(k) {
+			t.Errorf("BarKeyFree(%q) = true", k)
+		}
+	}
+}

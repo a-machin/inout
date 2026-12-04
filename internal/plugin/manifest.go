@@ -665,10 +665,6 @@ func (m *Manifest) checkKeys() error {
 	return nil
 }
 
-// barTaken are the keys the tab bar uses itself, besides the moves a Nav
-// reads (see internal/app's tabBarKey).
-var barTaken = []string{"x", "r", "f", "c", "q", "K", "J", "H", "L", "h", "l", "j", "k", "g", "G"}
-
 // copyTaken are the keys copy mode uses itself, besides the moves a text
 // Nav reads (see internal/app's copyKey).
 var copyTaken = []string{"q", "v", "V", "o", "y", "p", "/", "[", "]", "n", "N", "i"}
@@ -686,7 +682,7 @@ func checkBarKey(key, k string) error {
 	if !oneKey(k) {
 		return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", key)
 	}
-	if slices.Contains(barTaken, k) || keys.IsNavKey(k, false) {
+	if !keys.BarKeyFree(k) {
 		return fmt.Errorf("key %q: the tab bar uses %s itself", key, k)
 	}
 	return nil

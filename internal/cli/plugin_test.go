@@ -1621,3 +1621,48 @@ func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestKeyClashInTheTabBar(t *testing.T) {
+	pluginEnv(t)
+	if code, out, errOut := runPlugin(t, "", "install", keyFiles("tally", "Tally", "bar p").folder(t), "--yes"); code != 0 {
+		t.Fatalf("tally: %d %s %s", code, out, errOut)
+	}
+	// Tally holds p in the tab bar; asked for another, x is the tab bar's own.
+	code, out, _ := runPlugin(t, "y\nx\nz\n", "install", keyFiles("decisions", "Decisions", "bar p").folder(t))
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, "Decisions wants bar p for Show panel, which is Tally's Show panel.") {
+		t.Errorf("the clash isn't said:\n%s", out)
+	}
+	if !strings.Contains(out, "in the tab bar") || !strings.Contains(out, "The tab bar uses x itself") {
+		t.Errorf("the question or the refusal isn't about the tab bar:\n%s", out)
+	}
+	if k := settingsKeys(t); k["decisions.show"] != "bar z" {
+		t.Errorf("keys setting %v, want decisions.show: bar z", k)
+	}
+	if a, _ := appKeymap(t).Bar("z"); a != "decisions.show" {
+		t.Errorf("bar z is %q after install", a)
+	}
+}
+
+func TestDoctorTabBarKeys(t *testing.T) {
+	t.Setenv("FAKEPLUGIN", `{}`)
+	pluginEnv(t)
+	first := fakeFiles(t, "aaa")
+	first.extra = fmt.Sprintf(keyPlugin, "aaa", "Aaa", "bar p")
+	installFake(t, first)
+	second := fakeFiles(t, "bbb")
+	second.extra = fmt.Sprintf(keyPlugin, "bbb", "Bbb", "bar p")
+	if code, out, errOut := runPlugin(t, "y\n\n", "install", second.folder(t)); code != 0 {
+		t.Fatalf("install: %s%s", out, errOut)
+	}
+	// Its own tab bar key isn't a clash.
+	if _, out, _ := runPlugin(t, "", "doctor", "aaa"); strings.Contains(out, "bar p is") {
+		t.Errorf("doctor says aaa's own key is taken:\n%s", out)
+	}
+	want := "    bar p is Aaa's Show panel, so Show panel has no key\n"
+	if _, out, _ := runPlugin(t, "", "doctor", "bbb"); !strings.Contains(out, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+}

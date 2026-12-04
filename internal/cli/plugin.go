@@ -573,7 +573,7 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 	var commands []keys.PluginCommand
 	for _, p := range cat.Plugins {
 		for _, k := range p.Keys {
-			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: commandLabel(p.Manifest, k.Command)})
+			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: commandLabel(p.Manifest, k.Command), Group: k.Group})
 		}
 		for _, cmd := range p.Commands {
 			commands = append(commands, keys.PluginCommand{ID: cmd.ID, Label: commandLabel(p.Manifest, cmd.ID), Plugin: p.Manifest.ID})
@@ -594,6 +594,12 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 		return a.Label()
 	}
 	holder := func(key string) string {
+		if k, bar := strings.CutPrefix(key, "bar "); bar {
+			if a, ok := km.Bar(k); ok {
+				return holderOf(a)
+			}
+			return ""
+		}
 		name, after := strings.CutPrefix(key, "prefix ")
 		switch {
 		case after:
@@ -624,9 +630,13 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 	type clash struct{ key, command, held string }
 	var clashes []clash
 	for _, k := range m.Keys {
-		if _, after := strings.CutPrefix(k.Key, "prefix "); !after {
-			if _, rebound := s.Keys[k.Command]; rebound {
-				continue // A has already set this command's key
+		_, after := strings.CutPrefix(k.Key, "prefix ")
+		_, bar := strings.CutPrefix(k.Key, "bar ")
+		if set, rebound := s.Keys[k.Command]; rebound && !after {
+			// A has already set this command's key: a direct key leaves its
+			// tab bar keys, a tab bar key its direct keys.
+			if _, setBar := strings.CutPrefix(set, "bar "); bar == setBar || set == "" {
+				continue
 			}
 		}
 		if held := holder(k.Key); held != "" {
@@ -669,12 +679,17 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 	for _, cl := range clashes {
 		label := commandLabel(m, cl.command)
 		c.say("%s wants %s for %s, which is %s.", m.Name, cl.key, label, cl.held)
-		if k := keeps(cl.command); k != "" {
+		_, bar := strings.CutPrefix(cl.key, "bar ")
+		if k := keeps(cl.command); k != "" && !bar {
 			c.say("It keeps %s for that.", k)
 			continue
 		}
 		if c.yes {
 			c.say("It has no key for that.")
+			continue
+		}
+		if bar {
+			c.askBarKey(m, cl.command, holder, claimed, answers)
 			continue
 		}
 		_, after := strings.CutPrefix(cl.key, "prefix ")
@@ -717,6 +732,39 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 		return nil, nil
 	}
 	return answers, nil
+}
+
+// askBarKey asks for another key in the tab bar for command, whose own was
+// taken, until it gets one that is free or Enter for none. The answer goes
+// into answers as "bar <k>", and into claimed.
+func (c *pluginCmd) askBarKey(m *plugin.Manifest, command string, holder func(string) string, claimed, answers map[string]string) {
+	for {
+		fmt.Fprint(c.out, "Another key for it in the tab bar (one character, such as m), or Enter for none: ")
+		line, ok := c.readLine()
+		answer := strings.TrimSpace(line)
+		if !ok || answer == "" {
+			if !ok {
+				fmt.Fprintln(c.out)
+			}
+			return
+		}
+		key := "bar " + answer
+		if !keys.BarKeyFree(answer) {
+			c.say("The tab bar uses %s itself, or it isn't one character.", answer)
+			continue
+		}
+		if h := holder(key); h != "" {
+			c.say("%s is already %s.", key, h)
+			continue
+		}
+		if other, ok := claimed[key]; ok && other != command {
+			c.say("%s is already %s's.", key, commandLabel(m, other))
+			continue
+		}
+		answers[command] = key
+		claimed[key] = command
+		return
+	}
 }
 
 // saveKeys sets each command's entry under "keys" in settings.json, leaving
@@ -1104,14 +1152,8 @@ func (d *doctorRun) clashes(m *plugin.Manifest) {
 	d.result("clashes", "")
 	km, holder := keyHolders(d.s, d.all)
 	for _, k := range m.Keys {
-		name, after := strings.CutPrefix(k.Key, "prefix ")
-		var a keys.Action
-		var ok bool
-		if after {
-			a, ok = km.AfterPrefix(name)
-		} else {
-			a, ok = km.Direct(name)
-		}
+		_, after := strings.CutPrefix(k.Key, "prefix ")
+		a, ok := boundTo(km, k.Key)
 		if ok && a == keys.Action(k.Command) || holder(k.Key) == "" {
 			continue // its own, or free (the settings moved the command off it)
 		}
@@ -1124,6 +1166,18 @@ func (d *doctorRun) clashes(m *plugin.Manifest) {
 		}
 		d.c.say("    %s is %s, so %s %s", k.Key, d.holderOf(km, holder, k.Key), commandLabel(m, k.Command), uses)
 	}
+}
+
+// boundTo is what key, as a manifest writes it ("ctrl+shift+y", "prefix T",
+// "bar p"), does in km, if anything.
+func boundTo(km keys.Keymap, key string) (keys.Action, bool) {
+	if k, bar := strings.CutPrefix(key, "bar "); bar {
+		return km.Bar(k)
+	}
+	if k, after := strings.CutPrefix(key, "prefix "); after {
+		return km.AfterPrefix(k)
+	}
+	return km.Direct(key)
 }
 
 // later reports whether a is a command of a plugin after id in install order.
@@ -1140,15 +1194,7 @@ func (d *doctorRun) later(id string, a keys.Action) bool {
 // holderOf says what has key: "InOut's Go to what needs me", or "Aaa's Show
 // panel" for a plugin's command.
 func (d *doctorRun) holderOf(km keys.Keymap, holder func(string) string, key string) string {
-	name, after := strings.CutPrefix(key, "prefix ")
-	var a keys.Action
-	var ok bool
-	if after {
-		a, ok = km.AfterPrefix(name)
-	} else {
-		a, ok = km.Direct(name)
-	}
-	if ok {
+	if a, ok := boundTo(km, key); ok {
 		if !km.IsPlugin(a) {
 			return "InOut's " + a.Label()
 		}

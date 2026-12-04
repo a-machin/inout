@@ -925,6 +925,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID]}
+		if o := r.OpenedBy; o != nil {
+			info.OpenedBy = o.Plugin
+		}
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
 		}

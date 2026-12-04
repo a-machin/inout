@@ -147,7 +147,7 @@ func TestContexts(t *testing.T) {
 			h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, append(threeTabs[:3:3], tallyTab))
 			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyInfo})
 			c.setup(h.m)
-			if got := h.m.holds(c.ctx); got != c.want {
+			if got := h.m.holds("", c.ctx); got != c.want {
 				t.Fatalf("holds(%v) = %v", c.ctx, got)
 			}
 		})
@@ -172,14 +172,14 @@ func TestPluginKeyWhenIsThePressedKeys(t *testing.T) {
 		t.Fatalf("prefix T was held back by the other key's when: %+v", got)
 	}
 	// Other key's entry doesn't count, only its own: the float key's fails here.
-	if h.m.pluginKeyHolds("tally.reset", "ctrl+shift+y", false) {
+	if h.m.pluginKeyHolds(h.m.contextTab(), "tally.reset", "ctrl+shift+y") {
 		t.Fatal("float key held without a float")
 	}
-	if !h.m.pluginKeyHolds("tally.reset", "T", true) {
+	if !h.m.pluginKeyHolds(h.m.contextTab(), "tally.reset", "prefix T") {
 		t.Fatal("prefix T should hold on a Claude tab")
 	}
 	h.m.floatShown = true
-	if !h.m.pluginKeyHolds("tally.reset", "ctrl+shift+y", false) {
+	if !h.m.pluginKeyHolds(h.m.contextTab(), "tally.reset", "ctrl+shift+y") {
 		t.Fatal("float key should hold with a float")
 	}
 }
@@ -795,5 +795,119 @@ func TestPrefixLeavesAPluginPopup(t *testing.T) {
 	h.press("ctrl+b", "esc")
 	if h.m.mode != modePluginPopup || h.m.pluginPop.id != "p2" {
 		t.Fatalf("mode %v after the prefix then esc", h.m.mode)
+	}
+}
+
+// asksInfo is a built-in's tab bar key: p keeps the highlighted tab, when
+// that tab is one the plugin opened.
+var asksInfo = &protocol.PluginsInfo{
+	Commands: []protocol.PluginCommand{
+		{ID: "builtin-asks.keep", Title: "Keep this Ask", When: []string{"tab.mine"}, Plugin: "builtin-asks", PluginName: "Asks", Builtin: true},
+		{ID: "builtin-asks.any", Title: "Anything", Plugin: "builtin-asks", PluginName: "Asks", Builtin: true},
+	},
+	Keys: []protocol.PluginKey{
+		{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Group: "Claude"},
+		{Key: "bar z", Command: "builtin-asks.any", Group: "Claude"},
+	},
+}
+
+// asksTabs are threeTabs with tab b opened by the asks plugin.
+func asksTabs() []protocol.TabInfo {
+	tabs := slices.Clone(threeTabs)
+	tabs[1].OpenedBy = "builtin-asks"
+	return tabs
+}
+
+func TestBarKeyRunsOnHighlighted(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
+	h.focusTab("a")
+	h.press("ctrl+shift+b", "down", "down", "z")
+	got := commands(h)
+	if len(got) != 1 || got[0].Name != "builtin-asks.any" || got[0].Tab != "c" {
+		t.Fatalf("bar z sent %+v, want builtin-asks.any for the highlighted tab c", got)
+	}
+	if h.m.mode != modeTabBar {
+		t.Errorf("mode %v after a tab bar key, want the tab bar still", h.m.mode)
+	}
+	if h.m.focused != "a" {
+		t.Errorf("focus moved to %q", h.m.focused)
+	}
+	// Outside the tab bar, p and m are the tab's.
+	h.press("esc", "m")
+	if got := commands(h); len(got) != 0 {
+		t.Fatalf("m outside the tab bar sent %+v", got)
+	}
+}
+
+func TestBarKeyWhenMine(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
+	h.focusTab("a")
+	h.press("ctrl+shift+b", "p")
+	if got := commands(h); len(got) != 0 {
+		t.Fatalf("p on a tab the plugin didn't open sent %+v", got)
+	}
+	if strings.Contains(h.plain(), "p keep this ask") {
+		t.Errorf("the tab's box offers p on a tab it doesn't work on:\n%s", h.plain())
+	}
+	h.press("down")
+	if !strings.Contains(h.plain(), "p keep this ask") {
+		t.Errorf("the tab's box doesn't list p:\n%s", h.plain())
+	}
+	h.press("p")
+	if got := commands(h); len(got) != 1 || got[0].Name != "builtin-asks.keep" || got[0].Tab != "b" {
+		t.Fatalf("p on the plugin's tab sent %+v", got)
+	}
+}
+
+func TestTabMineContext(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
+	mine := []string{"tab.mine"}
+	h.focusTab("b")
+	if !h.m.holds("builtin-asks", mine) {
+		t.Error("tab.mine fails on the tab the plugin opened")
+	}
+	if h.m.holds("other", mine) {
+		t.Error("tab.mine holds for another plugin")
+	}
+	h.focusTab("a")
+	if h.m.holds("builtin-asks", mine) {
+		t.Error("tab.mine holds on a tab the plugin didn't open")
+	}
+	// In the tab bar it is the highlighted tab that counts.
+	h.press("ctrl+shift+b", "down")
+	if !h.m.holds("builtin-asks", mine) {
+		t.Error("tab.mine fails with the plugin's tab highlighted")
+	}
+}
+
+func TestHelpListsGroupedPluginKeys(t *testing.T) {
+	info := &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
+		Keys: []protocol.PluginKey{
+			{Key: "ctrl+shift+e", Command: "builtin-notes.open", Group: "View"},
+			{Key: "prefix e", Command: "builtin-notes.open", Group: "View"},
+		},
+	}
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	h.m.openHelp()
+	lines := h.m.helpLines().plain
+	view, row := -1, -1
+	for i, l := range lines {
+		if strings.TrimSpace(l) == "VIEW" {
+			view = i
+		}
+		if strings.Contains(l, "Notes for this tab") {
+			row = i
+		}
+	}
+	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+e") || !strings.Contains(lines[row], "ctrl+b e") {
+		t.Fatalf("help doesn't list the notes keys under View:\n%s", strings.Join(lines, "\n"))
+	}
+	if slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGINS" }) {
+		t.Error("help has a Plugins group")
 	}
 }

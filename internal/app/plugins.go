@@ -19,7 +19,7 @@ func (m *Model) rebuildKeymap() {
 	var commands []keys.PluginCommand
 	if m.pluginKeys != nil {
 		for _, c := range m.plugins.Commands {
-			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: strings.TrimPrefix(c.Title, c.PluginName+": "), Plugin: c.Plugin})
+			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: pluginLabel(c), Plugin: c.Plugin})
 		}
 	}
 	m.keymap = keys.Resolve(m.set).WithPlugins(m.pluginKeys, commands...)
@@ -39,8 +39,8 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		if !ok {
 			continue
 		}
-		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command,
-			Label: strings.TrimPrefix(c.Title, c.PluginName+": ")})
+		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Group: k.Group,
+			Label: pluginLabel(c)})
 	}
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
@@ -65,6 +65,11 @@ func (m *Model) reloadKeysSetting() {
 	m.set.Keys = s.Keys
 }
 
+// pluginLabel is c's title less "<plugin name>: ", as its keys show it.
+func pluginLabel(c protocol.PluginCommand) string {
+	return strings.TrimPrefix(c.Title, c.PluginName+": ")
+}
+
 // pluginCommand is the command with id.
 func (m *Model) pluginCommand(id string) (protocol.PluginCommand, bool) {
 	i := slices.IndexFunc(m.plugins.Commands, func(c protocol.PluginCommand) bool { return c.ID == id })
@@ -75,39 +80,49 @@ func (m *Model) pluginCommand(id string) (protocol.PluginCommand, bool) {
 }
 
 // pluginKeyHolds reports whether command id may run from the key just
-// pressed: its own contexts and that key's entry's hold. pressed is the key
-// as typed, afterPrefix says it came after the prefix. Other keys of the
-// command don't count. A key the settings moved has no entry, so only the
-// command's contexts apply.
-func (m *Model) pluginKeyHolds(id, pressed string, afterPrefix bool) bool {
+// pressed, on tab: its own contexts and that key's entry's hold. entry is
+// the key as the manifest writes it ("ctrl+shift+y", "prefix T", "bar p").
+// Other keys of the command don't count. A key the settings moved has no
+// entry, so only the command's contexts apply.
+func (m *Model) pluginKeyHolds(tab protocol.TabInfo, id, entry string) bool {
 	c, ok := m.pluginCommand(id)
-	if !ok || !m.holds(c.When) {
-		return false
-	}
-	entry := pressed
-	if afterPrefix {
-		entry = "prefix " + pressed
-	}
-	return m.keyEntryHolds(id, entry)
+	return ok && m.holdsOn(tab, c.Plugin, c.When) && m.keyEntryHolds(tab, c, entry)
 }
 
-// keyEntryHolds reports whether the contexts of command id's key entry
-// named entry (as the manifest writes it) hold; true when there is none.
-func (m *Model) keyEntryHolds(id, entry string) bool {
+// keyEntryHolds reports whether the contexts of command c's key entry
+// named entry (as the manifest writes it) hold on tab; true when there is
+// none.
+func (m *Model) keyEntryHolds(tab protocol.TabInfo, c protocol.PluginCommand, entry string) bool {
 	for _, k := range m.plugins.Keys {
-		if k.Command == id && k.Key == entry {
-			return m.holds(k.When)
+		if k.Command == c.ID && k.Key == entry {
+			return m.holdsOn(tab, c.Plugin, k.When)
 		}
 	}
 	return true
 }
 
-// holds reports whether every context holds, as this window knows it.
-func (m *Model) holds(contexts []string) bool {
-	var tab protocol.TabInfo
-	if i := m.focusedIndex(); i >= 0 {
-		tab = m.tabs[i]
+// contextTab is the tab the tab contexts are about: the one highlighted in
+// the tab bar while it has the keys, else the focused one. It is the zero
+// tab when there is none.
+func (m *Model) contextTab() protocol.TabInfo {
+	i := m.focusedIndex()
+	if m.mode == modeTabBar {
+		i = m.barSel
 	}
+	if i < 0 || i >= len(m.tabs) {
+		return protocol.TabInfo{}
+	}
+	return m.tabs[i]
+}
+
+// holds reports whether every context holds for a command of plugin, as
+// this window knows it, on the tab contexts are about.
+func (m *Model) holds(plugin string, contexts []string) bool {
+	return m.holdsOn(m.contextTab(), plugin, contexts)
+}
+
+// holdsOn is holds with the tab contexts are about given.
+func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) bool {
 	for _, c := range contexts {
 		var ok bool
 		switch {
@@ -117,6 +132,8 @@ func (m *Model) holds(contexts []string) bool {
 			ok = tab.Kind == "shell" && tab.State == ""
 		case c == "tab.needs-you":
 			ok = tab.State == "needs_you" || tab.Look != ""
+		case c == "tab.mine":
+			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
 			ok = m.floatShown
 		case strings.HasPrefix(c, "panel."):
@@ -159,11 +176,86 @@ func (m *Model) runPlugin(id string) {
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused})
 }
 
+// runPluginOn runs command id for tab, from a key in the tab bar. A
+// command that shows a panel, space tab or list does that as runPlugin
+// does, for the window and its focused tab.
+func (m *Model) runPluginOn(id, tab string) {
+	c, ok := m.pluginCommand(id)
+	if !ok {
+		return
+	}
+	if c.Panel != "" || c.Space != "" || c.List != "" {
+		m.runPlugin(id)
+		return
+	}
+	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
+}
+
+// barPluginKey runs the plugin command key k has in the tab bar, for the
+// highlighted tab when its contexts hold there, reporting whether k is
+// such a key.
+func (m *Model) barPluginKey(k string) bool {
+	a, ok := m.keymap.Bar(k)
+	if !ok {
+		return false
+	}
+	if m.barSel >= 0 && m.barSel < len(m.tabs) {
+		tab := m.tabs[m.barSel]
+		if m.pluginKeyHolds(tab, string(a), "bar "+k) {
+			m.runPluginOn(string(a), tab.ID)
+		}
+	}
+	return true
+}
+
+// barPluginKeys is the plugins' tab bar keys that work on tab, as the tab's
+// box lists them ("p keep this ask").
+func (m *Model) barPluginKeys(tab protocol.TabInfo) []string {
+	var out []string
+	for _, c := range m.plugins.Commands {
+		for _, k := range m.keymap.BarKeys(keys.Action(c.ID)) {
+			if m.pluginKeyHolds(tab, c.ID, "bar "+k) {
+				out = append(out, k+" "+strings.ToLower(pluginLabel(c)))
+			}
+		}
+	}
+	return out
+}
+
+// selectionCommand is the command a plugin's copy mode key k sends the
+// selection to, if k is one.
+func (m *Model) selectionCommand(k string) (protocol.PluginCommand, bool) {
+	for _, s := range m.plugins.Selections {
+		if s.Key == k {
+			return m.pluginCommand(s.Command)
+		}
+	}
+	return protocol.PluginCommand{}, false
+}
+
+// selectionHints is the plugins' copy mode keys as the copy mode strip
+// lists them, in lower case as its own are.
+func (m *Model) selectionHints() [][2]string {
+	var out [][2]string
+	for _, s := range m.plugins.Selections {
+		if c, ok := m.pluginCommand(s.Command); ok && m.holds(c.Plugin, c.When) {
+			out = append(out, [2]string{s.Key, strings.ToLower(pluginLabel(c))})
+		}
+	}
+	return out
+}
+
+// isSelectionCommand reports whether a copy mode key sends command id the
+// selection: such a command isn't in the palette, as it needs one.
+func (m *Model) isSelectionCommand(id string) bool {
+	return slices.ContainsFunc(m.plugins.Selections, func(s protocol.PluginSelection) bool { return s.Command == id })
+}
+
 // pluginPaletteItems are the commands whose contexts hold, as palette rows.
 func (m *Model) pluginPaletteItems(q string) []palItem {
 	var out []palItem
 	for _, c := range m.plugins.Commands {
-		if !m.holds(c.When) {
+		if m.isSelectionCommand(c.ID) || !m.holds(c.Plugin, c.When) {
 			continue
 		}
 		s := fuzzy(q, c.Title)
@@ -172,7 +264,7 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 		}
 		right := ""
 		for _, shown := range m.keymap.PluginKeys(keys.Action(c.ID)) {
-			if m.keyEntryHolds(c.ID, m.manifestKey(shown)) {
+			if m.keyEntryHolds(m.contextTab(), c, m.manifestKey(shown)) {
 				right = shown // the first key whose own contexts hold here
 				break
 			}

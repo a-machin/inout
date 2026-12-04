@@ -164,9 +164,10 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 type take int
 
 const (
-	takeCopy take = iota // copied with the keys
-	takeDrag             // copied by a mouse drag, so it can be pinned after
-	takePin              // pinned to the tab
+	takeCopy    take = iota // copied with the keys
+	takeDrag                // copied by a mouse drag, so it can be pinned after
+	takePin                 // pinned to the tab
+	takeCommand             // sent to a plugin's command
 )
 
 // copyJob is a copy or pin waiting for history rows from the server.
@@ -177,14 +178,45 @@ type copyJob struct {
 	use    take
 	region region
 	screen []protocol.PlainLine // the region's rows on the frozen screen
+	// command, for takeCommand, is the plugin command the text goes to, and
+	// source where it came from: the terminal's running command, else its
+	// name.
+	command, source string
 }
 
-// takeRegion copies or pins r and leaves copy mode. Rows on the frozen
-// screen are taken straight away; history rows are asked for first.
+// takeRegion copies or pins r and leaves copy mode.
 func (m *Model) takeRegion(r region, use take) {
+	m.takeJob(&copyJob{tab: m.scroll.tab, owner: m.focused, use: use, region: r})
+}
+
+// takeRegionFor sends r's text to plugin command id, as y copies it, and
+// leaves copy mode.
+func (m *Model) takeRegionFor(r region, id string) {
+	m.takeJob(&copyJob{tab: m.scroll.tab, owner: m.focused, use: takeCommand, region: r,
+		command: id, source: m.sourceOf(m.scroll.tab)})
+}
+
+// sourceOf is where text from terminal id comes from: its running command,
+// else its name.
+func (m *Model) sourceOf(id string) string {
+	for _, list := range [][]protocol.TabInfo{m.tabs, m.floats} {
+		for _, t := range list {
+			if t.ID == id {
+				if c := runningCommand(t); c != "" {
+					return c
+				}
+				return cleanWhole(t.Name)
+			}
+		}
+	}
+	return ""
+}
+
+// takeJob takes job's region and leaves copy mode. Rows on the frozen
+// screen are taken straight away; history rows are asked for first.
+func (m *Model) takeJob(job *copyJob) {
 	c := m.copy
-	tab, base := m.scroll.tab, c.base
-	job := &copyJob{tab: tab, owner: m.focused, use: use, region: r}
+	r, tab, base := job.region, job.tab, c.base
 	for row := max(r.top, base); row <= r.bottom && row-base < len(c.snapText); row++ {
 		job.screen = append(job.screen, c.snapText[row-base])
 	}
@@ -215,8 +247,12 @@ func (m *Model) finishCopy(msg protocol.Message) {
 
 // finishTake does with a region's text what job took it for.
 func (m *Model) finishTake(job *copyJob, text string) {
-	if job.use == takePin {
+	switch job.use {
+	case takePin:
 		m.pinText(job.owner, text)
+		return
+	case takeCommand:
+		m.send(protocol.Message{Type: protocol.TypeCommand, Name: job.command, Tab: job.owner, Text: text, Source: job.source})
 		return
 	}
 	if m.writeClipboard(text) && job.use == takeDrag {

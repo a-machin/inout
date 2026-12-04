@@ -199,6 +199,8 @@ func (m *Model) copyStrip(text, muted lipgloss.Style, hints func([][2]string) st
 			{"/", "search"}, {"esc", "leave"},
 		}
 	}
+	// The plugins' selection keys, after pin, as copy mode's own.
+	pairs = slices.Insert(pairs, 4, m.selectionHints()...)
 	s := lipgloss.NewStyle().Foreground(m.theme.Background).Background(m.theme.CopyBadge).Bold(true).Render(" COPY ")
 	if back := m.copy.base - m.viewTop(); back > 0 {
 		s += " " + muted.Render("↑ "+strconv.Itoa(back))

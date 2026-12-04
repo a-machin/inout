@@ -191,8 +191,10 @@ var groupOf = map[Action]string{
 	Float: "View", CopyMode: "View", TabBar: "View", Palette: "View", Rail: "View", Zoom: "View",
 }
 
-// groupOrder is the order the strip shows its groups in.
-var groupOrder = []string{"Tabs", "View", ""}
+// groupOrder is the order the strip shows its groups in, as the key popup
+// does. InOut has no direct key of its own in Claude: a plugin's key in
+// that group gives it one.
+var groupOrder = []string{"Tabs", "Claude", "View", ""}
 
 // pairs are two actions the strip shows as one hint when both have keys,
 // such as ctrl+shift+n/p next/prev.
@@ -272,16 +274,24 @@ type Keymap struct {
 	overridden map[Action]bool
 	// plugins are the plugin commands in install order.
 	plugins []pluginCommand
+	// bar is the plugins' keys in the tab bar, each without "bar ".
+	bar map[string]Action
 }
 
 // pluginCommand is a plugin command's place in the keymap. afterKeys are its
-// keys after the prefix, and shown every key it holds as the palette writes
-// it, both in manifest order.
+// keys after the prefix, afterGroups the group of InOut's each shows in (""
+// for Plugins), directGroups the same for its direct keys, and shown every
+// direct and after-prefix key it holds as the palette writes it, all in
+// manifest order. barKeys are its keys in the tab bar, which the palette
+// doesn't show.
 type pluginCommand struct {
-	action    Action
-	label     string
-	afterKeys []string
-	shown     []string
+	action       Action
+	label        string
+	afterKeys    []string
+	afterGroups  []string
+	directGroups map[string]string
+	shown        []string
+	barKeys      []string
 }
 
 type directKeys struct {
@@ -295,7 +305,7 @@ type directKeys struct {
 // the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
 	km := Keymap{prefix: s.Prefix, direct: map[string]Action{}, after: map[string]Action{},
-		unknown: map[string]string{}, overridden: map[Action]bool{}}
+		unknown: map[string]string{}, overridden: map[Action]bool{}, bar: map[string]Action{}}
 	known := map[Action]bool{}
 	for _, a := range All() {
 		known[a] = true
@@ -346,9 +356,25 @@ func Resolve(s settings.Settings) Keymap {
 }
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
-// manifest ("prefix T" or "ctrl+shift+y"), Command the command's id
-// ("tally.reset") and Label its title less "<plugin name>: ".
-type PluginKey struct{ Key, Command, Label string }
+// manifest ("prefix T", "ctrl+shift+y" or "bar p"), Command the command's id
+// ("tally.reset"), Label its title less "<plugin name>: " and Group the
+// group of InOut's the key shows in ("Tabs", "Claude" or "View"), or "" for
+// Plugins.
+type PluginKey struct{ Key, Command, Label, Group string }
+
+// barTaken are the keys the tab bar uses itself, besides the moves a Nav
+// reads (see internal/app's tabBarKey).
+var barTaken = []string{"x", "r", "m", "f", "c", "q", "K", "J", "H", "L", "-", "+", "h", "l", "j", "k", "g", "G"}
+
+// BarKeyFree reports whether k can be a plugin's key in the tab bar: one
+// printable character, not a space, that the tab bar doesn't use itself.
+func BarKeyFree(k string) bool {
+	r := []rune(k)
+	if len(r) != 1 || !unicode.IsPrint(r[0]) || unicode.IsSpace(r[0]) {
+		return false
+	}
+	return !slices.Contains(barTaken, k) && !IsNavKey(k, false)
+}
 
 // IsPlugin reports whether a is a plugin's command.
 func (km Keymap) IsPlugin(a Action) bool {
@@ -380,6 +406,12 @@ type PluginCommand struct{ ID, Label, Plugin string }
 // that matches one binds its key even when the command has no entry in pk
 // (its manifest key was taken, and the settings gave it another).
 //
+// A "bar <k>" key is the command's key in the tab bar, not a direct key. A
+// settings value "bar <k>" replaces the command's tab bar keys and leaves
+// its direct keys; a direct key replaces its direct keys and leaves its tab
+// bar keys; "" leaves it with neither. A key the tab bar uses itself, or one
+// an earlier plugin has there, is logged and left out.
+//
 // Names that match nothing are logged. With pk nil (no plugins message yet)
 // only names that can't be command ids (no dot) are; a non-nil pk, even
 // empty, means the plugins are known, so every unknown name is.
@@ -389,6 +421,10 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.after = maps.Clone(km.after)
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
+	out.bar = maps.Clone(km.bar)
+	if out.bar == nil {
+		out.bar = map[string]Action{}
+	}
 	used := map[string]bool{}
 	skipped := map[string]bool{}
 	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string) {
@@ -403,7 +439,34 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
+			if p.Group != "" {
+				if pc.directGroups == nil {
+					pc.directGroups = map[string]string{}
+				}
+				pc.directGroups[direct] = p.Group
+			}
 		}
+	}
+	bindBar := func(p PluginKey, pc *pluginCommand, k string) {
+		holder, held := out.bar[k]
+		switch {
+		case !BarKeyFree(k):
+			log.Printf("keys: %s can't have %q: the tab bar uses it itself", p.Command, "bar "+k)
+		case held:
+			log.Printf("keys: %s can't have %q: %s has it", p.Command, "bar "+k, holder)
+		default:
+			out.bar[k] = Action(p.Command)
+			pc.barKeys = append(pc.barKeys, k)
+		}
+	}
+	// bindOverride binds the key the settings gave a command, in the tab
+	// bar or as a direct key.
+	bindOverride := func(p PluginKey, pc *pluginCommand, oi int, override string) {
+		if k, bar := strings.CutPrefix(override, "bar "); bar {
+			bindBar(p, pc, k)
+			return
+		}
+		bindDirect(p, pc, oi, override)
 	}
 	at := map[Action]int{} // a command's place in out.plugins
 	bindKeyless := func(c PluginCommand) {
@@ -423,7 +486,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
 		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
 		at[a] = len(out.plugins) - 1
-		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
+		bindOverride(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
 
 	}
 	// A settings key for a command that has no entry in pk is bound in its
@@ -471,13 +534,22 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		}
 		pc := &out.plugins[pi]
 		oi := out.indexOf(a)
+		// The settings' key replaces the manifest's keys of its kind; ""
+		// replaces direct and tab bar keys alike.
+		_, barOverride := strings.CutPrefix(override, "bar ")
+		directReplaced := overridden && !barOverride
+		barReplaced := overridden && (barOverride || override == "")
 		if overridden {
 			used[p.Command] = true
 			if !seen && override != "" {
-				bindDirect(p, pc, oi, override)
+				bindOverride(p, pc, oi, override)
 			}
 		}
-		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
+		if k, bar := strings.CutPrefix(p.Key, "bar "); bar {
+			if !barReplaced {
+				bindBar(p, pc, k)
+			}
+		} else if k, after := strings.CutPrefix(p.Key, "prefix "); after {
 			if _, taken := out.after[k]; taken {
 				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
 			} else if _, passes := out.direct[k]; passes {
@@ -485,9 +557,10 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			} else {
 				out.after[k] = a
 				pc.afterKeys = append(pc.afterKeys, k)
+				pc.afterGroups = append(pc.afterGroups, p.Group)
 				pc.shown = append(pc.shown, out.prefix+" "+k)
 			}
-		} else if !overridden {
+		} else if !directReplaced {
 			bindDirect(p, pc, oi, p.Key)
 		}
 	}
@@ -512,6 +585,23 @@ func (km Keymap) PluginKeys(a Action) []string {
 	for _, p := range km.plugins {
 		if p.action == a {
 			return slices.Clone(p.shown)
+		}
+	}
+	return nil
+}
+
+// Bar is the plugin command key k runs in the tab bar, if any.
+func (km Keymap) Bar(k string) (Action, bool) {
+	a, ok := km.bar[k]
+	return a, ok
+}
+
+// BarKeys is every key plugin command a holds in the tab bar, each without
+// "bar ", in manifest order.
+func (km Keymap) BarKeys(a Action) []string {
+	for _, p := range km.plugins {
+		if p.action == a {
+			return slices.Clone(p.barKeys)
 		}
 	}
 	return nil
@@ -600,9 +690,12 @@ type HintGroup struct {
 	Hints []Hint
 }
 
-// HintGroups is the direct keys as the strip groups them: Tabs, View, then
-// anything else, with Plugins before the untitled group, with next/prev and move up/down each shown
-// as one hint. The prefix isn't in it.
+// HintGroups is the direct keys as the strip groups them: Tabs, Claude,
+// View, then anything else, with Plugins before the untitled group, with
+// next/prev and move up/down each shown as one hint. A plugin's key that
+// names a group shows in it after InOut's own, labelled in lower case as
+// InOut's are; one that names none shows under Plugins. The prefix isn't in
+// it.
 func (km Keymap) HintGroups() []HintGroup {
 	keyOf := map[Action]string{}
 	var acts []Action
@@ -638,6 +731,15 @@ func (km Keymap) HintGroups() []HintGroup {
 			}
 			g.Hints = append(g.Hints, Hint{keyOf[a], l})
 		}
+		if title != "" {
+			for _, p := range km.plugins {
+				for _, k := range km.directKeysOf(p.action) {
+					if p.directGroups[k] == title {
+						g.Hints = append(g.Hints, Hint{k, strings.ToLower(p.label)})
+					}
+				}
+			}
+		}
 		if len(g.Hints) > 0 {
 			out = append(out, g)
 		}
@@ -645,7 +747,9 @@ func (km Keymap) HintGroups() []HintGroup {
 	plugins := HintGroup{Title: "Plugins"}
 	for _, p := range km.plugins {
 		for _, k := range km.directKeysOf(p.action) {
-			plugins.Hints = append(plugins.Hints, Hint{k, p.label})
+			if p.directGroups[k] == "" {
+				plugins.Hints = append(plugins.Hints, Hint{k, p.label})
+			}
 		}
 	}
 	if len(plugins.Hints) > 0 {
@@ -708,8 +812,10 @@ type PopupItem struct {
 	Action     Action
 }
 
-// Popup is the keys after the prefix, grouped: Tabs, Projects, Claude, View,
-// then Plugins.
+// Popup is the keys after the prefix, grouped: Tabs, Projects, Claude,
+// View, then Plugins. A plugin's key that names one of InOut's groups shows
+// in it, after InOut's own; a command whose only keys there are direct is
+// listed with no Key, for help. A tab bar key isn't in it.
 func (km Keymap) Popup() []PopupGroup {
 	var out []PopupGroup
 	for _, g := range afterPrefix {
@@ -726,16 +832,37 @@ func (km Keymap) Popup() []PopupGroup {
 				pg.Items = append(pg.Items, PopupItem{Key: it.shown, Label: it.action.Label(), Action: it.action})
 			}
 		}
+		pg.Items = append(pg.Items, km.pluginItems(g.title)...)
 		out = append(out, pg)
 	}
-	plugins := PopupGroup{Title: "Plugins"}
-	for _, p := range km.plugins {
-		for _, k := range p.afterKeys {
-			plugins.Items = append(plugins.Items, PopupItem{Key: k, Label: p.label, Action: p.action})
-		}
-	}
+	plugins := PopupGroup{Title: "Plugins", Items: km.pluginItems("")}
 	if len(plugins.Items) > 0 {
 		out = append(out, plugins)
+	}
+	return out
+}
+
+// pluginItems is the plugins' popup items in group title ("" for Plugins),
+// in install order: each key after the prefix in it, or for a command with
+// none there but a direct key in it, one item with no Key.
+func (km Keymap) pluginItems(title string) []PopupItem {
+	var out []PopupItem
+	for _, p := range km.plugins {
+		n := len(out)
+		for i, k := range p.afterKeys {
+			if p.afterGroups[i] == title {
+				out = append(out, PopupItem{Key: k, Label: p.label, Action: p.action})
+			}
+		}
+		if len(out) > n || title == "" {
+			continue
+		}
+		for _, k := range km.directKeysOf(p.action) {
+			if p.directGroups[k] == title {
+				out = append(out, PopupItem{Label: p.label, Action: p.action})
+				break
+			}
+		}
 	}
 	return out
 }

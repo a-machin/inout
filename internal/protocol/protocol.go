@@ -52,8 +52,11 @@ const (
 	// server closes the popup in every other window.
 	TypePopupAnswer = "popup-answer"
 	// TypeCommand runs a plugin's command: Name (the command's id) and Tab
-	// (the tab A was on). A command that shows a panel is never sent as
-	// one: the app sends a panel message for it.
+	// (the tab A was on, or the tab highlighted in the tab bar for a tab
+	// bar key). From a copy mode selection key it also has Text (the
+	// selection) and Source (where it came from: the tab's running command,
+	// else its name). A command that shows a panel is never sent as one:
+	// the app sends a panel message for it.
 	TypeCommand = "command"
 	// TypePanel, app to server, is the window's state for one plugin panel
 	// each time it changes: Name (the panel's id), Open (docked here) and
@@ -247,8 +250,10 @@ type Message struct {
 	// key
 	Key *Key `json:"key,omitempty"`
 
-	// paste text, error text.
+	// paste text, error text, a command's selection.
 	Text string `json:"text,omitempty"`
+	// Source, in command, is where a selection came from.
+	Source string `json:"source,omitempty"`
 
 	// wheel
 	Up  bool `json:"up,omitempty"`
@@ -463,6 +468,9 @@ type TabInfo struct {
 	Key       string `json:"key,omitempty"`
 	Title     string `json:"title,omitempty"`
 	Depth     int    `json:"depth,omitempty"`
+	// OpenedBy is the id of the plugin that opened the tab, "" when no
+	// plugin did.
+	OpenedBy string `json:"openedBy,omitempty"`
 }
 
 // ProjectInfo is one project in a tabs message: Main is its main agent's

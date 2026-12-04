@@ -1039,7 +1039,8 @@ func (s *Server) registerPanelMethods() {
 
 // command runs a plugin's command for window c (a command message): its
 // plugin is sent command/run, starting it if need be. A stopped plugin's
-// line goes to the window's strip instead.
+// line goes to the window's strip instead. A command from a copy mode
+// selection key has text and source too.
 func (c *client) command(m protocol.Message) {
 	s := c.srv
 	p, cmd, ok := s.host.Catalogue().Command(m.Name)
@@ -1057,6 +1058,12 @@ func (c *client) command(m protocol.Message) {
 	s.used(c) // A ran it here
 	// Plugins know a float as its tab.
 	params := map[string]any{"command": cmd.ID, "tab": s.lookTab(m.Tab), "window": c.name}
+	if m.Text != "" {
+		params["text"] = m.Text
+	}
+	if m.Source != "" {
+		params["source"] = m.Source
+	}
 	if err := s.host.Send(p.Manifest.ID, "command/run", params); err != nil {
 		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: m.Tab, Text: err.Error()})
 	}
