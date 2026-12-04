@@ -17,10 +17,6 @@ import (
 	"time"
 )
 
-// LinuxSafe turns updates on for Linux. It was false until a new build kept
-// every tab there; it does now, so Linux follows the same rules as macOS.
-var LinuxSafe = true
-
 var releaseRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 
 // Eligible says whether the running build may update itself, and if not, why
@@ -28,9 +24,6 @@ var releaseRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 // and version.Source, stateDir is InOut's state folder, exe the running
 // binary and home the home folder.
 func Eligible(goos, ver, source, stateDir, exe, home string) (bool, string) {
-	if goos == "linux" && !LinuxSafe {
-		return false, "Updates on Linux are off until tabs survive a new build"
-	}
 	if !releaseRe.MatchString(ver) {
 		if source == "" {
 			return false, fmt.Sprintf("this is a build of %s, not a release", ver)

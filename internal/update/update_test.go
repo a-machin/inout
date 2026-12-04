@@ -142,28 +142,25 @@ func TestEligible(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer func(v bool) { LinuxSafe = v }(LinuxSafe)
 	cases := []struct {
-		name      string
-		goos      string
-		linuxSafe bool
-		ver       string
-		source    string
-		exe       string
-		ok        bool
-		why       string
+		name   string
+		goos   string
+		ver    string
+		source string
+		exe    string
+		ok     bool
+		why    string
 	}{
-		{"release from the clone", "darwin", false, "v0.1.0", source, exe, true, ""},
-		{"not a release", "darwin", false, "v0.1.0-3-gabc123", source, exe, false, "not a release"},
-		{"built elsewhere", "darwin", false, "v0.1.0", "/Users/a/inout", exe, false, "/Users/a/inout"},
-		{"running elsewhere", "darwin", false, "v0.1.0", source, elsewhere, false, elsewhere},
-		{"linux release from the clone", "linux", true, "v0.1.0", source, exe, true, ""},
-		{"linux not a release", "linux", true, "v0.1.0-3-gabc123", source, exe, false, "not a release"},
-		{"linux running elsewhere", "linux", true, "v0.1.0", source, elsewhere, false, elsewhere},
+		{"release from the clone", "darwin", "v0.1.0", source, exe, true, ""},
+		{"not a release", "darwin", "v0.1.0-3-gabc123", source, exe, false, "not a release"},
+		{"built elsewhere", "darwin", "v0.1.0", "/Users/a/inout", exe, false, "/Users/a/inout"},
+		{"running elsewhere", "darwin", "v0.1.0", source, elsewhere, false, elsewhere},
+		{"linux release from the clone", "linux", "v0.1.0", source, exe, true, ""},
+		{"linux not a release", "linux", "v0.1.0-3-gabc123", source, exe, false, "not a release"},
+		{"linux running elsewhere", "linux", "v0.1.0", source, elsewhere, false, elsewhere},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			LinuxSafe = c.linuxSafe
 			ok, why := Eligible(c.goos, c.ver, c.source, state, c.exe, home)
 			if ok != c.ok {
 				t.Fatalf("Eligible = %v (%q), want %v", ok, why, c.ok)
