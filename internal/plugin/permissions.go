@@ -30,10 +30,10 @@ var MethodPermission = map[string]string{
 }
 
 // OwnNotifications are what InOut tells a plugin about its own commands,
-// panels, popups, lists and inputs, and about the text it left for Claude. They need no
-// permission, can't be subscribed to, and only ever go to the plugin they are
-// about.
-var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "input/answered", "claude/delivered", "claude/undelivered"}
+// panels, popups, lists, inputs and settings, and about the text it left
+// for Claude. They need no permission, can't be subscribed to, and only ever
+// go to the plugin they are about.
+var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "input/answered", "claude/delivered", "claude/undelivered", "settings/changed"}
 
 // ServerRequests are the requests InOut sends a plugin.
 var ServerRequests = []string{"initialize", "mcp/call", "shutdown"}

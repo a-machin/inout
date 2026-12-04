@@ -29,10 +29,15 @@ func (m *Model) rebuildKeymap() {
 // in install order. A nil list means no plugins message yet; once one has
 // come, the list is never nil.
 func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
+	selected := ""
+	if p := m.settingsPage; p != nil {
+		selected = m.settingsRows()[p.sel].key
+	}
 	m.plugins = protocol.PluginsInfo{}
 	if info != nil {
 		m.plugins = *info
 	}
+	m.settingsRowsChanged(selected)
 	pk := []keys.PluginKey{}
 	for _, k := range m.plugins.Keys {
 		c, ok := m.pluginCommand(k.Command)

@@ -449,8 +449,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		opt(s)
 	}
 	// The host is made first, so nothing a tab tells the server finds it nil.
-	// The host keeps the settings it starts with: plugin-reload works out
-	// what InOut holds again when it needs to.
+	// The host is given the settings again on settings-changed; plugin-reload
+	// works out what InOut holds again when it needs to.
 	set := tabs.cfg()
 	s.host = plugin.NewHost(plugin.Options{
 		Version:  build,
@@ -1175,8 +1175,9 @@ func withSettingsFile(path string) func(*Server) {
 	return func(s *Server) { s.settingsFile = path }
 }
 
-// settingsChanged reads the settings file again for the tabs, after window
-// from said it changed, and tells every other window so each reads it too.
+// settingsChanged reads the settings file again for the tabs and the
+// plugins, after window from said it changed, and tells every other window
+// so each reads it too.
 // A file that won't read leaves the settings as they were, logged, and the
 // other windows aren't told.
 func (s *Server) settingsChanged(from *client) {
@@ -1189,6 +1190,7 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.tabs.setSettings(set)
+	s.host.SetSettings(set)
 	for _, w := range s.windows() {
 		if w != from {
 			w.send(protocol.Message{Type: protocol.TypeSettingsChanged})

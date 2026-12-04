@@ -202,7 +202,7 @@ The process is started in its folder with the server's environment, less every `
 | `INOUT_PLUGIN_DATA` | Its data folder |
 | `INOUT_PLUGIN_API` | The API level the server speaks |
 
-A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). They're read when the plugin starts, so a change takes `inout restart`.
+A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). The ones it declares in `[[settings]]` are rows on InOut's settings page, and each change there is saved straight away. Whenever `settings.json` changes (from the settings page, or edited and then Reload settings), a running plugin whose `plugins.<id>` object changed is sent `settings/changed` with the whole object again, so a change applies without a restart.
 
 The server's first message is `initialize`. Until the plugin answers, nothing else is sent and its own calls are refused with `-32005`. No answer in 5 s counts as a crash.
 
@@ -372,7 +372,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first nine are about the plugin's own commands, panels, popups, lists, inputs and delivered text. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first ten are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -385,6 +385,7 @@ The first nine are about the plugin's own commands, panels, popups, lists, input
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
+| `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
@@ -462,6 +463,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `input/answered` | notification about its own | none |
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
+| `settings/changed` | notification about its own | none |
 | `tab/opened` | event | `tabs.read` |
 | `tab/changed` | event | `tabs.read` |
 | `tab/closed` | event | `tabs.read` |

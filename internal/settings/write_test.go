@@ -202,3 +202,51 @@ func TestSetUsesItsOwnTemporaryFile(t *testing.T) {
 		t.Fatalf("left behind %v", names)
 	}
 }
+
+// A plugin's setting is two levels down, plugins.<id>.<key>: it goes in
+// place, and the plugin's other settings, other plugins and the other keys
+// stay as they were.
+func TestSetPluginSetting(t *testing.T) {
+	p := write(t, `{"vim":true,"plugins":{"notes":{"record":false,"askHours":4},"other":{"x":[1]}},"zeta":1}`)
+	if err := Set(p, "plugins.notes.askHours", 6); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(p, "plugins.fresh.on", true); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(p)
+	if got := strings.Join(topKeys(t, data), ","); got != "vim,plugins,zeta" {
+		t.Fatalf("key order %s", got)
+	}
+	var m struct {
+		Plugins map[string]json.RawMessage `json:"plugins"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	compact := func(raw json.RawMessage) string {
+		var b bytes.Buffer
+		if err := json.Compact(&b, raw); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	if got := compact(m.Plugins["notes"]); got != `{"record":false,"askHours":6}` {
+		t.Errorf("notes %s", got)
+	}
+	if got := compact(m.Plugins["other"]); got != `{"x":[1]}` {
+		t.Errorf("other %s", got)
+	}
+	if got := compact(m.Plugins["fresh"]); got != `{"on":true}` {
+		t.Errorf("fresh %s", got)
+	}
+	// A file with no plugins object yet gets one.
+	q := write(t, `{"vim":true}`)
+	if err := Set(q, "plugins.notes.askHours", 6); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(q)
+	if err := json.Unmarshal(data, &m); err != nil || compact(m.Plugins["notes"]) != `{"askHours":6}` {
+		t.Errorf("new plugins object %s", data)
+	}
+}

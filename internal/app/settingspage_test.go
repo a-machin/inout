@@ -56,7 +56,7 @@ func pageRow(t *testing.T, h *harness, label string) string {
 func goToRow(t *testing.T, h *harness, label string) {
 	t.Helper()
 	h.press("g", "g")
-	for i, r := range settingsRows {
+	for i, r := range h.m.settingsRows() {
 		if r.label == label {
 			for range i {
 				h.press("j")
@@ -89,7 +89,7 @@ func TestSettingsPageRows(t *testing.T) {
 		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Keys", "Context windows", "Plugins' settings",
 	}
 	var got []string
-	for _, r := range settingsRows {
+	for _, r := range h.m.settingsRows() {
 		got = append(got, r.label)
 	}
 	if !slices.Equal(got, want) {
@@ -100,8 +100,8 @@ func TestSettingsPageRows(t *testing.T) {
 		t.Errorf("title %q", lines[0])
 	}
 	// About half the window shows, as in the other lists; G scrolls to the rest.
-	shown := h.m.dropShown(len(settingsRows))
-	if shown >= len(settingsRows) {
+	shown := h.m.dropShown(len(h.m.settingsRows()))
+	if shown >= len(h.m.settingsRows()) {
 		t.Fatalf("all %d rows show in a 30-row window", shown)
 	}
 	text := strings.Join(lines, "\n")
@@ -463,7 +463,7 @@ func TestSettingsClickPicksChoice(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"topBar": false}`)
 	box, bx, by := h.m.settingsBox()
 	lines := strings.Split(ansi.Strip(box), "\n")
-	row := slices.IndexFunc(settingsRows, func(r settingRow) bool { return r.label == "Tab icons" })
+	row := slices.IndexFunc(h.m.settingsRows(), func(r settingRow) bool { return r.label == "Tab icons" })
 	line := lines[1+row]
 	col := ansi.StringWidth(line[:strings.Index(line, "symbols")])
 	h.clicked(bx+col+2, by+1+row)
@@ -542,5 +542,112 @@ func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
 	}
 	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "hidden") {
 		t.Errorf("row %q", r)
+	}
+}
+
+// notesSettings is a plugin's settings as the server sends them: each
+// default as JSON gives it, a number's a float64.
+var notesSettings = &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
+	{Plugin: "notes", Key: "record", Title: "Claude's record", About: "Keeps a short record of what each tab's Claude did.", Type: "bool", Default: true},
+	{Plugin: "notes", Key: "recordModel", Title: "Claude's record model", About: "The model that writes the record.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+	{Plugin: "notes", Key: "askHours", Title: "Asks' hours", About: "How long an Ask stays before it closes.", Type: "number", Min: 1, Max: 24, Default: float64(4)},
+	{Plugin: "notes", Key: "claude", Title: "Claude program", Type: "text", Default: "claude"},
+	{Plugin: "notes", Key: "strip", Title: "Notes strip", Type: "bool", Choices: []string{"hidden", "shown"}},
+}}
+
+// A plugin's settings are rows after Edit program and before Keys, drawn
+// as InOut's own rows of the same kind, each showing its default until set.
+func TestSettingsPageShowsPluginRows(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"topBar": false, "plugins": {"notes": {"recordModel": "sonnet"}}}`)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	var got []string
+	for _, r := range h.m.settingsRows() {
+		got = append(got, r.label)
+	}
+	want := []string{"Edit program", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Keys"}
+	at := slices.Index(got, "Edit program")
+	if at < 0 || !slices.Equal(got[at:at+len(want)], want) {
+		t.Fatalf("rows %q", got)
+	}
+	rows := map[string]string{
+		"Claude's record":       "‹ on ›  off",
+		"Claude's record model": "haiku  ‹ sonnet ›",
+		"Claude program":        "claude",
+		"Notes strip":           "shown  ‹ hidden ›", // a bool's choices are its off and on words
+	}
+	for label, value := range rows {
+		goToRow(t, h, label)
+		if r := pageRow(t, h, label); !strings.Contains(r, value) {
+			t.Errorf("%s row %q, want %q", label, r, value)
+		}
+	}
+	goToRow(t, h, "Asks' hours")
+	if r := pageRow(t, h, "Asks' hours"); !strings.Contains(r, "‹ 4 ›") {
+		t.Errorf("number row %q", r)
+	}
+	text := strings.Join(pageLines(t, h), "\n")
+	if !strings.Contains(text, "How long an Ask stays before it closes. Applies now.") {
+		t.Errorf("about in\n%s", text)
+	}
+	goToRow(t, h, "Claude program")
+	if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, "\n│ Applies now.") {
+		t.Errorf("a row without an about in\n%s", text)
+	}
+	goToRow(t, h, "Plugins' settings")
+	text = strings.Join(pageLines(t, h), "\n")
+	if !strings.Contains(text, "Each plugin's own settings, for plugins that don't list them here.") {
+		t.Errorf("plugins' settings about in\n%s", text)
+	}
+	if r := pageRow(t, h, "Plugins' settings"); !strings.Contains(r, "1 set") {
+		t.Errorf("plugins' settings row %q", r)
+	}
+}
+
+// A plugin's row saves under plugins.<id>.<key>, keeping the file's other
+// keys and the plugin's other settings, and the window tells the server.
+func TestSettingsPagePluginRowSaves(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"topBar": false, "plugins": {"notes": {"record": false}, "other": {"x": 1}}}`)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	goToRow(t, h, "Asks' hours")
+	h.press("l", "l")
+	if v := fileValue(t, path, "plugins"); v != `{"notes":{"record":false,"askHours":6},"other":{"x":1}}` {
+		t.Fatalf("plugins %s", v)
+	}
+	if fileValue(t, path, "topBar") != "false" {
+		t.Error("another key changed")
+	}
+	h.srv.last(t, protocol.TypeSettingsChanged)
+	if r := pageRow(t, h, "Asks' hours"); !strings.Contains(r, "‹ 6 ›") {
+		t.Errorf("row %q", r)
+	}
+	// Typed, and refused out of its range as InOut's own numbers are.
+	h.press("enter", "ctrl+u")
+	typeText(h, "30")
+	h.press("enter")
+	if !strings.Contains(h.plain(), "Asks' hours must be 1 to 24") {
+		t.Errorf("strip in\n%s", h.plain())
+	}
+	h.press("ctrl+u")
+	typeText(h, "12")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"askHours":12`) {
+		t.Fatalf("typed plugins %s", v)
+	}
+	goToRow(t, h, "Claude's record")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"record":true`) {
+		t.Fatalf("enter on a bool wrote %s", v)
+	}
+	goToRow(t, h, "Claude's record model")
+	h.press("l")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"recordModel":"sonnet"`) {
+		t.Fatalf("l on a choice wrote %s", v)
+	}
+	goToRow(t, h, "Claude program")
+	h.press("enter", "ctrl+u")
+	typeText(h, "/tmp/fake-claude")
+	h.press("enter")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"claude":"/tmp/fake-claude"`) {
+		t.Fatalf("text wrote %s", v)
 	}
 }

@@ -5,6 +5,7 @@ package app
 // and moves. Each change is written to the file straight away and applied.
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -41,12 +42,16 @@ type choice struct {
 
 // settingRow is one setting on the page. key is its name in settings.json
 // (dotted for one inside an object), and about the sentence under the rows
-// when it is selected, which says when a change takes effect.
+// when it is selected, which says when a change takes effect. A plugin's
+// row has plugin and name (its key under plugins.<plugin>) and def, the
+// value it shows until set.
 type settingRow struct {
 	key, label, about string
 	kind              rowKind
 	choices           []choice
 	min, max, step    int
+	plugin, name      string
+	def               any
 }
 
 // appliesNow, fromNow and editInFile end the about sentences.
@@ -66,9 +71,9 @@ func words(ws ...string) []choice {
 	return out
 }
 
-// settingsRows is every row in the order the page shows them. A later
+// inoutRows is InOut's own rows in the order the page shows them. A later
 // setting is one more entry here and one more case in settingValue.
-var settingsRows = []settingRow{
+var inoutRows = []settingRow{
 	{key: "vim", label: "Vim keys", kind: rowBool, choices: onOff("on", "off"),
 		about: "h/j/k/l, gg and G in lists, copy mode and text fields." + appliesNow},
 	{key: "prefix", label: "Prefix", kind: rowKey,
@@ -108,7 +113,123 @@ var settingsRows = []settingRow{
 	{key: "contextWindows", label: "Context windows", kind: rowShown,
 		about: "Each model's context window in tokens, for a Claude tab's context figure." + editInFile},
 	{key: "plugins", label: "Plugins' settings", kind: rowShown,
-		about: "Each plugin's own settings. Edit in settings.json; plugins pick it up after inout restart."},
+		about: "Each plugin's own settings, for plugins that don't list them here." + editInFile},
+}
+
+// settingsRows is every row the page shows, in order: InOut's own, with
+// the plugins' after Edit program.
+func (m *Model) settingsRows() []settingRow {
+	if len(m.plugins.Settings) == 0 {
+		return inoutRows
+	}
+	at := slices.IndexFunc(inoutRows, func(r settingRow) bool { return r.key == "edit" }) + 1
+	rows := slices.Clone(inoutRows[:at])
+	for _, ps := range m.plugins.Settings {
+		rows = append(rows, pluginRow(ps))
+	}
+	return append(rows, inoutRows[at:]...)
+}
+
+// settingsRowsChanged keeps the open page on the row with key selected
+// when the plugins' rows change under it. A row that went takes its text
+// box or prefix wait with it.
+func (m *Model) settingsRowsChanged(selected string) {
+	p := m.settingsPage
+	if p == nil {
+		return
+	}
+	rows := m.settingsRows()
+	if at := slices.IndexFunc(rows, func(r settingRow) bool { return r.key == selected }); at >= 0 {
+		p.sel = at
+	} else {
+		p.input, p.capture = nil, false
+	}
+	p.clamp(len(rows), m.settingsShown())
+}
+
+// pluginRow is a plugin's setting as a row like InOut's own of its kind.
+func pluginRow(ps protocol.PluginSetting) settingRow {
+	r := settingRow{key: "plugins." + ps.Plugin + "." + ps.Key, label: ps.Title,
+		about: strings.TrimSpace(ps.About + appliesNow), plugin: ps.Plugin, name: ps.Key}
+	switch {
+	case ps.Type == "bool":
+		r.kind, r.choices, r.def = rowBool, onOff("on", "off"), false
+		if len(ps.Choices) == 2 { // its off and on words
+			r.choices = onOff(ps.Choices[1], ps.Choices[0])
+		}
+		if d, ok := ps.Default.(bool); ok {
+			r.def = d
+		}
+	case ps.Type == "choice" && len(ps.Choices) > 0:
+		r.kind, r.choices = rowChoice, words(ps.Choices...)
+		r.def = ps.Choices[0]
+		if d, ok := ps.Default.(string); ok && slices.Contains(ps.Choices, d) {
+			r.def = d
+		}
+	case ps.Type == "number" && ps.Min < ps.Max:
+		r.kind, r.min, r.max, r.step = rowNumber, ps.Min, ps.Max, 1
+		r.def = min(max(0, r.min), r.max)
+		if d, ok := wholeNumber(ps.Default); ok {
+			r.def = min(max(d, r.min), r.max)
+		}
+	default:
+		r.kind, r.def = rowText, ""
+		if d, ok := ps.Default.(string); ok {
+			r.def = d
+		}
+	}
+	return r
+}
+
+// wholeNumber is v as an int when it is a whole number: from JSON a
+// float64, from a manifest an int64.
+func wholeNumber(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case float64:
+		if n == float64(int(n)) {
+			return int(n), true
+		}
+	}
+	return 0, false
+}
+
+// rowValue is r's value in s: a plugin row's from its plugin's object, its
+// default when not set or not one the row can show; InOut's from settingValue.
+func rowValue(s settings.Settings, r settingRow) any {
+	if r.plugin == "" {
+		return settingValue(s, r.key)
+	}
+	var obj map[string]any
+	if json.Unmarshal(s.Plugins[r.plugin], &obj) != nil {
+		return r.def
+	}
+	v, set := obj[r.name]
+	if !set {
+		return r.def
+	}
+	switch r.kind {
+	case rowBool:
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	case rowChoice:
+		if c, ok := v.(string); ok && choiceAt(r, c) >= 0 {
+			return c
+		}
+	case rowNumber:
+		if n, ok := wholeNumber(v); ok {
+			return min(max(n, r.min), r.max)
+		}
+	case rowText:
+		if t, ok := v.(string); ok {
+			return t
+		}
+	}
+	return r.def
 }
 
 // settingValue is the value of the row with key in s: a bool, int, string,
@@ -215,7 +336,7 @@ func settingsUnreadable(err error) string {
 // box or the wait for a new prefix takes it first.
 func (m *Model) settingsKey(k, text string) tea.Cmd {
 	p := m.settingsPage
-	r := settingsRows[p.sel]
+	r := m.settingsRows()[p.sel]
 	if p.capture {
 		p.capture = false
 		switch {
@@ -244,9 +365,9 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	p.side = func(right bool, count int) { cmd = m.settingsSide(right, count) }
-	m.dropKey(&p.dropList, k, len(settingsRows), keys.Settings, func(int) { cmd = m.settingsEnter() }, m.closeSettings)
+	m.dropKey(&p.dropList, k, len(m.settingsRows()), keys.Settings, func(int) { cmd = m.settingsEnter() }, m.closeSettings)
 	if m.settingsPage != nil {
-		m.settingsPage.clamp(len(settingsRows), m.settingsShown())
+		m.settingsPage.clamp(len(m.settingsRows()), m.settingsShown())
 	}
 	return cmd
 }
@@ -255,8 +376,8 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 // number or text opens the box, the prefix waits for a key.
 func (m *Model) settingsEnter() tea.Cmd {
 	p := m.settingsPage
-	r := settingsRows[p.sel]
-	v := settingValue(p.set, r.key)
+	r := m.settingsRows()[p.sel]
+	v := rowValue(p.set, r)
 	switch r.kind {
 	case rowChoice, rowBool:
 		return m.settingsSave(r, r.choices[(choiceAt(r, v)+1)%len(r.choices)].value)
@@ -276,8 +397,8 @@ func (m *Model) settingsEnter() tea.Cmd {
 // stopping at the ends, or a step, kept in bounds.
 func (m *Model) settingsSide(right bool, count int) tea.Cmd {
 	p := m.settingsPage
-	r := settingsRows[p.sel]
-	v := settingValue(p.set, r.key)
+	r := m.settingsRows()[p.sel]
+	v := rowValue(p.set, r)
 	dir := -count
 	if right {
 		dir = count
@@ -409,20 +530,20 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 		return nil
 	}
 	j := y - by - 1
-	if j < 0 || j >= min(m.settingsShown(), len(settingsRows)-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
+	if j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
 		return nil
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
-	r := settingsRows[p.sel]
+	r := m.settingsRows()[p.sel]
 	if r.kind != rowChoice && r.kind != rowBool {
 		return nil
 	}
 	inner, _ := m.settingsInner()
-	labels, starts := choiceSpans(r, settingValue(p.set, r.key), inner-settingsLabelW)
+	labels, starts := choiceSpans(r, rowValue(p.set, r), inner-settingsLabelW)
 	at := x - (bx + 2 + settingsLabelW)
 	for i, s := range starts {
 		if at >= s && at < s+ansi.StringWidth(labels[i]) {
-			if v := r.choices[i].value; v != settingValue(p.set, r.key) {
+			if v := r.choices[i].value; v != rowValue(p.set, r) {
 				return m.settingsSave(r, v)
 			}
 		}
@@ -472,10 +593,11 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	p := m.settingsPage
 	wrap := func(s string) []string { return strings.Split(ansi.Wordwrap(s, inner, ""), "\n") }
 	keep = 1
-	for _, r := range settingsRows {
+	all := m.settingsRows()
+	for _, r := range all {
 		keep = max(keep, min(len(wrap(r.about)), 2))
 	}
-	text := settingsRows[p.sel].about
+	text := all[p.sel].about
 	if p.broken != nil {
 		text = settingsUnreadable(p.broken)
 	}
@@ -498,7 +620,7 @@ func (m *Model) settingsShown() int {
 	if inner, ok := m.settingsInner(); ok {
 		_, keep = m.settingsAbout(inner)
 	}
-	return max(min(m.dropShown(len(settingsRows)), tabH-3-keep), 1)
+	return max(min(m.dropShown(len(m.settingsRows())), tabH-3-keep), 1)
 }
 
 // directKeyOf is the name of the action or plugin command whose direct key
@@ -541,10 +663,11 @@ func (m *Model) settingsBox() (box string, x, y int) {
 	base := lipgloss.NewStyle().Background(t.Raised)
 	room := inner - settingsLabelW
 	shown := m.settingsShown()
-	end := min(p.top+shown, len(settingsRows))
+	all := m.settingsRows()
+	end := min(p.top+shown, len(all))
 	var rows []string
 	for i := p.top; i < end; i++ {
-		r := settingsRows[i]
+		r := all[i]
 		bg := base
 		if i == p.sel {
 			bg = lipgloss.NewStyle().Background(t.Highlight)
@@ -578,7 +701,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 
 // settingsValue is row r's value as the page draws it in room cells.
 func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room int, bg, text, muted lipgloss.Style) string {
-	v := settingValue(p.set, r.key)
+	v := rowValue(p.set, r)
 	if selected && p.input != nil {
 		shown, _ := settingsInputView(p.input, room)
 		s := text.Render(shown)

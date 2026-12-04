@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -2444,4 +2445,68 @@ func TestPluginTabOpenResumesClaude(t *testing.T) {
 	}
 	_, err = callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "resume": session})
 	wantCode(t, err, plugin.CodeBadParams, "")
+}
+
+// settings-changed tells each running plugin whose plugins.<id> changed
+// its whole object again with settings/changed, and no one else; a plugin
+// started after it gets the new object in initialize.
+func TestPluginToldSettingsChanged(t *testing.T) {
+	dir := setup(t)
+	file := filepath.Join(dir, "settings.json")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"shell": "/bin/sh", "plugins": {"fake": {"askHours": 4}, "calm": {"on": true}, "late": {"n": 1}}}`)
+	msgs := installFake(t, "fake", nil, []string{"startup"}, map[string]any{})
+	calm := installFake(t, "calm", nil, []string{"startup"}, map[string]any{})
+	late := installFake(t, "late", []string{"tabs.read"}, []string{"event:tab/opened"}, map[string]any{})
+	set, err := settings.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := NewTabs(set)
+	ts.claudeHome = t.TempDir()
+	t.Cleanup(ts.CloseAll)
+	srv := newServer(ts, "test", withSettingsFile(file))
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	srv.loadPlugins()
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "calm", plugin.StateRunning)
+	c := pipeClient(t, srv)
+	c.hello()
+
+	write(`{"shell": "/bin/sh", "plugins": {"fake": {"askHours": 6, "record": false}, "calm": {"on": true}, "late": {"n": 2}}}`)
+	c.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	eventually(t, 10*time.Second, "settings/changed", func() bool { return len(heard(msgs, "settings/changed")) == 1 })
+	got, _ := json.Marshal(heard(msgs, "settings/changed")[0])
+	if string(got) != `{"settings":{"askHours":6,"record":false}}` {
+		t.Fatalf("settings/changed %s", got)
+	}
+
+	// The same file again changes nothing, so nothing is sent.
+	c.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	c.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: "after"})
+	c.next("the reply after", isType(protocol.TypeClosedTabs))
+	time.Sleep(200 * time.Millisecond)
+	if n := len(heard(msgs, "settings/changed")); n != 1 {
+		t.Errorf("fake told %d times", n)
+	}
+	if n := len(heard(calm, "settings/changed")); n != 0 {
+		t.Errorf("calm, whose settings didn't change, was told %d times", n)
+	}
+
+	if _, err := ts.New("shell", dir, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "late to start", func() bool { return len(heard(late, "initialize")) == 1 })
+	if s, _ := json.Marshal(heard(late, "initialize")[0]["settings"]); string(s) != `{"n":2}` {
+		t.Errorf("late started with %s", s)
+	}
+	if n := len(heard(late, "settings/changed")); n != 0 {
+		t.Errorf("late, not running then, was told %d times", n)
+	}
 }

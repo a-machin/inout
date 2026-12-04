@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -195,6 +196,47 @@ func (h *Host) SetReserved(r Reserved) {
 	h.mu.Unlock()
 }
 
+// SetSettings replaces the settings plugins start with, and tells each
+// running plugin whose plugins.<id> object changed its whole object again
+// with settings/changed. One still starting has it queued, as it started
+// with the old object. Never blocks.
+func (h *Host) SetSettings(s settings.Settings) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	old := h.o.Settings.Plugins
+	h.o.Settings = s
+	for id, hs := range h.plugins {
+		now := pluginSettings(s.Plugins, id)
+		if sameJSON(pluginSettings(old, id), now) {
+			continue
+		}
+		params := map[string]any{"settings": now}
+		switch hs.state {
+		case StateRunning:
+			_ = hs.proc.Peer().Notify("settings/changed", params)
+		case StateStarting:
+			h.queue(hs, outgoing{method: "settings/changed", params: params})
+		}
+	}
+}
+
+// pluginSettings is plugin id's object in plugins, or {} when it has none.
+func pluginSettings(plugins map[string]json.RawMessage, id string) json.RawMessage {
+	if raw, ok := plugins[id]; ok && len(raw) > 0 {
+		return raw
+	}
+	return json.RawMessage("{}")
+}
+
+// sameJSON says a and b are the same JSON, spacing aside.
+func sameJSON(a, b json.RawMessage) bool {
+	var ca, cb bytes.Buffer
+	if json.Compact(&ca, a) != nil || json.Compact(&cb, b) != nil {
+		return bytes.Equal(a, b)
+	}
+	return bytes.Equal(ca.Bytes(), cb.Bytes())
+}
+
 func (h *Host) apply(reg Registry, restart ...string) {
 	h.mu.Lock()
 	res := h.o.Reserved
@@ -323,10 +365,7 @@ func (h *Host) launch(hs *hosted) bool {
 	if granted == nil {
 		granted = []string{}
 	}
-	s := json.RawMessage("{}")
-	if raw, ok := h.o.Settings.Plugins[id]; ok && len(raw) > 0 {
-		s = raw
-	}
+	s := pluginSettings(h.o.Settings.Plugins, id)
 	l := Launch{
 		Manifest: m,
 		DataDir:  paths.PluginData(id),

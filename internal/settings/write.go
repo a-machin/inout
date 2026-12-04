@@ -83,6 +83,33 @@ func put(entries []entry, key string, value json.RawMessage) []entry {
 	return append(entries, entry{key, value})
 }
 
+// putPath sets the value at path inside entries, each name but the last an
+// object holding the next, made when missing.
+func putPath(entries []entry, path []string, value json.RawMessage) ([]entry, error) {
+	if len(path) == 1 {
+		return put(entries, path[0], value), nil
+	}
+	var inner []entry
+	for _, e := range entries {
+		if e.key != path[0] {
+			continue
+		}
+		var err error
+		if inner, err = parseObject(e.value); err != nil {
+			return nil, fmt.Errorf("%s is not an object: %w", path[0], err)
+		}
+	}
+	inner, err := putPath(inner, path[1:], value)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := encodeObject(inner)
+	if err != nil {
+		return nil, err
+	}
+	return put(entries, path[0], raw), nil
+}
+
 // marshal encodes value as JSON without turning <, > and & into escapes, so a
 // string reads in the file as it was typed.
 func marshal(value any) ([]byte, error) {
@@ -97,7 +124,8 @@ func marshal(value any) ([]byte, error) {
 
 // Set changes one setting in the file at path and leaves the rest as it was:
 // the other keys keep their order, and keys InOut doesn't know are kept. key
-// is a top-level name, or parent.child for one level down (keyPopup.corner).
+// is a top-level name, or a dotted path to one inside objects
+// (keyPopup.corner, plugins.notes.askHours), whose missing objects are made.
 // A missing file is made. A file that doesn't parse gives an error wrapping
 // ErrUnreadable and isn't touched.
 func Set(path, key string, value any) error {
@@ -125,23 +153,9 @@ func Set(path, key string, value any) error {
 			return fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
 		}
 	}
-	if parent, child, nested := strings.Cut(key, "."); nested {
-		var inner []entry
-		for _, e := range entries {
-			if e.key != parent {
-				continue
-			}
-			if inner, err = parseObject(e.value); err != nil {
-				return fmt.Errorf("settings %s: %s is not an object: %w", path, parent, err)
-			}
-		}
-		inner = put(inner, child, raw)
-		if raw, err = encodeObject(inner); err != nil {
-			return err
-		}
-		key = parent
+	if entries, err = putPath(entries, strings.Split(key, "."), raw); err != nil {
+		return fmt.Errorf("settings %s: %w", path, err)
 	}
-	entries = put(entries, key, raw)
 	flat, err := encodeObject(entries)
 	if err != nil {
 		return err
