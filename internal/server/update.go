@@ -233,15 +233,15 @@ func (s *Server) idle() bool {
 	return !s.popupOpen()
 }
 
-// popupOpen says whether a plugin popup is waiting on an answer from A. With
-// no window attached nobody can answer it, so it doesn't count.
+// popupOpen says whether a plugin popup or input is waiting on an answer
+// from A. With no window attached nobody can answer it, so it doesn't count.
 func (s *Server) popupOpen() bool {
 	if len(s.windows()) == 0 {
 		return false
 	}
 	s.plugMu.Lock()
 	defer s.plugMu.Unlock()
-	return len(s.popups) > 0
+	return len(s.popups) > 0 || len(s.plugInputs) > 0
 }
 
 // announceWait is how long a server that has just been updated waits for a

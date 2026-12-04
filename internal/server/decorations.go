@@ -359,7 +359,8 @@ func (s *Server) tabDecorations() map[string][]protocol.Decoration {
 }
 
 // pluginGone drops what plugin id pushed, as its process has gone: its
-// decorations, its lists' rows, and its popups, closed with no answer.
+// decorations, its lists' rows, and its popups and inputs, closed with no
+// answer.
 func (s *Server) pluginGone(id string) {
 	s.listsGone(id)
 	s.plugMu.Lock()
@@ -380,14 +381,16 @@ func (s *Server) pluginGone(id string) {
 			s.closePopup(pop, nil)
 		}
 	}
+	s.inputsGone(id)
 	s.plugMu.Unlock()
 	if cleared {
 		s.resendTabs()
 	}
 }
 
-// tabGone drops tab id's decorations and its popup, which is answered ""
-// as a replaced one is, so a plugin not told of tabs closing learns it went.
+// tabGone drops tab id's decorations, its popup, which is answered "" as a
+// replaced one is, and its inputs, answered cancelled, so a plugin not told
+// of tabs closing learns it went.
 func (s *Server) tabGone(id string) {
 	s.plugMu.Lock()
 	delete(s.decorations, id)
@@ -397,9 +400,13 @@ func (s *Server) tabGone(id string) {
 		s.closePopup(pop, nil)
 	}
 	delete(s.popupOn, id)
+	inputs := s.tabInputsGone(id)
 	s.plugMu.Unlock()
 	if pop != nil {
 		s.popupAnswered(pop, "")
+	}
+	for _, in := range inputs {
+		s.inputAnswered(in, "", true)
 	}
 }
 

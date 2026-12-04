@@ -71,6 +71,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.pinsKey(k)
 	case modePluginPopup:
 		return m.pluginPopupKey(k)
+	case modePluginInput:
+		return m.pluginInputKey(k, msg.Text)
 	case modeConfirm:
 		return m.confirmKey(k)
 	case modeRename:

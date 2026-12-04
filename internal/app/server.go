@@ -112,6 +112,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.listRowsArrived(msg)
 	case protocol.TypeListClose:
 		m.listCloseArrived(msg.List)
+	case protocol.TypeInput:
+		m.inputArrived(msg)
+	case protocol.TypeInputClose:
+		m.inputCloseArrived(msg.ID)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
 	case protocol.TypeToast:

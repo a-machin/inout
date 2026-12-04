@@ -604,8 +604,9 @@ func (c *client) note(id, line string) {
 
 // arrived is a window's focus going to focused (a tab, or a float): a tab
 // lit up is put out, and the window shown its line, offered every file
-// still waiting there and shown a plugin's popup waiting there (the window
-// shows each offer and popup once, however often it is sent).
+// still waiting there and shown a plugin's popup and the plugins' inputs
+// waiting there (the window shows each offer, popup and input once,
+// however often it is sent).
 func (c *client) arrived(focused string) {
 	if focused == "" {
 		return
@@ -618,6 +619,7 @@ func (c *client) arrived(focused string) {
 		c.offer(id, f)
 	}
 	c.popupFor(id)
+	c.inputsFor(id)
 }
 
 // offerArgs is what inout offer sends with the offer op.

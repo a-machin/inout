@@ -163,7 +163,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
@@ -208,6 +208,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	case modePluginList:
 		m.pluginListClick(x, y)
 		return nil, true
+	case modePluginInput:
+		return nil, true // the field waits for its own keys, as the rename does
 	case modeSettings:
 		return m.settingsClick(x, y), true
 	case modeHome:

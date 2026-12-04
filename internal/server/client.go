@@ -249,6 +249,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.popupAnswer(m)
 	case protocol.TypeListChosen:
 		c.listChosen(m)
+	case protocol.TypeInputAnswer:
+		c.inputAnswer(m)
 	case protocol.TypeCommand:
 		c.command(m)
 	case protocol.TypePanel:

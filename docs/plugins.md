@@ -226,7 +226,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook (see Delivering text to Claude) |
 | `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work (see Claude Code hooks) |
 | `ui.notify` | Show toasts and flag tabs |
-| `ui.popup` | Show a popup that takes an answer |
+| `ui.popup` | Show a popup that takes an answer, or ask for a line of text |
 
 Panels, spaces, lists, selections, settings, commands and keys need no permission: a plugin always has its own.
 
@@ -297,13 +297,15 @@ Empty text clears a slot. Text is cut to one line, with escape codes taken out, 
 
 A `topbar` item can also name `command`, one of the plugin's own commands, which runs when the item is clicked. A top bar item that doesn't fit is left out rather than cut, and the person can turn the bar off with `"topBar": false`.
 
-### Toasts, flags and popups
+### Toasts, flags, popups and inputs
 
 `toast/show` with a `tab` shows a toast in every window that isn't on that tab, titled with the plugin's name. Without a `tab` it shows in every window. `tab/flag` lights a tab up purple with the text, exactly as `inout look` does.
 
 `popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The prefix key always gets past a popup, so the person can leave the tab without answering; the popup waits and shows again when they come back. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
 
-These three share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast and flag text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`.
+`input/show` asks for a line of text in InOut's own text field, the one renaming a tab uses (with vim's insert and normal modes when vim mode is on), in a box dropped from the top centre of the tab area as the lists are, with the `title` on it and the field starting with `text`. It returns the input's id straight away. It shows in the window the person last typed in, if that window is on the tab; otherwise it shows when a window goes to the tab. Their answer arrives later as `input/answered`, with the `text`, or `cancelled` true (and no text) for Esc or a blank line. The prefix key always gets past it, as it does a popup; the input waits, keeping what was typed, and shows again when they come back. The first answer from any window wins, and it closes in the others. Each plugin has at most one input waiting per tab: showing another replaces it, and the replaced one is answered cancelled. An input on a tab that closes is answered cancelled; one whose plugin stops is closed without an answer.
+
+These four share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast and flag text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`. An input's title is one line cut to 80 characters, and its text one line cut to 2,000.
 
 ### Claude tools
 
@@ -350,8 +352,8 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | Code | Means |
 | --- | --- |
 | `-32001` | Not permitted: the plugin lacks the permission the message names |
-| `-32002` | No tab, panel, space, list or popup with that id |
-| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags and popups at once, or a call from a plugin that isn't running |
+| `-32002` | No tab, panel, space, list, popup or input with that id |
+| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags, popups and inputs at once, or a call from a plugin that isn't running |
 | `-32004` | Timed out |
 | `-32005` | Not initialised yet, or the API level isn't supported |
 
@@ -365,7 +367,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first eight are about the plugin's own commands, panels, popups, lists and delivered text. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first nine are about the plugin's own commands, panels, popups, lists, inputs and delivered text. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -375,6 +377,7 @@ The first eight are about the plugin's own commands, panels, popups, lists and d
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on), `window` | none |
+| `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
@@ -402,6 +405,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
 | `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it) | `{"queued": true}` | `claude.deliver` |
 | `popup/show` | `tab`, `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id) | `ui.popup` |
+| `input/show` | `tab`, `title`, `text` (what the field starts with) | `input` (its id) | `ui.popup` |
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
@@ -450,6 +454,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/focused` | notification about its own | none |
 | `popup/answered` | notification about its own | none |
 | `list/chosen` | notification about its own | none |
+| `input/answered` | notification about its own | none |
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
 | `tab/opened` | event | `tabs.read` |
@@ -475,6 +480,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/flag` | method | `ui.notify` |
 | `claude/deliver` | method | `claude.deliver` |
 | `popup/show` | method | `ui.popup` |
+| `input/show` | method | `ui.popup` |
 | `panel/show` | method | none |
 | `panel/hide` | method | none |
 | `panel/focus` | method | none |

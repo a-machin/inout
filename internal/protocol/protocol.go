@@ -179,6 +179,18 @@ const (
 	// List, Row (the row's id), ListKey ("enter" for Enter or a click, or
 	// one of the list's keys) and Tab (the tab the window was on).
 	TypeListChosen = "list-chosen"
+	// TypeInput is a plugin asking for a line of text on Tab: ID (the
+	// input), Title and Text (what the field starts with). It goes to the
+	// window A last typed in when that window is on Tab, and to any window
+	// that goes to Tab while it waits.
+	TypeInput = "input"
+	// TypeInputAnswer, from a window, is A's answer to input ID: Text, or
+	// Cancelled for Esc or a blank line. The first answer wins; the server
+	// closes the input in every other window.
+	TypeInputAnswer = "input-answer"
+	// TypeInputClose asks a window to drop input ID: answered elsewhere,
+	// replaced, or its plugin stopped.
+	TypeInputClose = "input-close"
 )
 
 // What a notification says happened.
@@ -294,6 +306,10 @@ type Message struct {
 	ListRows []ListRow `json:"listRows,omitempty"`
 	Row      string    `json:"row,omitempty"`
 	ListKey  string    `json:"listKey,omitempty"`
+
+	// input, input-answer: the input's title, and whether A cancelled it.
+	Title     string `json:"title,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
 
 	// tabs: the server's list of tabs, every project's included, in tree
 	// order: the top level's tabs in the bar, then each project's in the

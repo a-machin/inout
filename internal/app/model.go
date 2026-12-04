@@ -72,6 +72,7 @@ const (
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
 	modePluginList                // a plugin's list shows
+	modePluginInput               // a plugin's text field shows
 	modeSettings                  // the settings page shows
 	modeHome                      // the home page shows
 	modeProjectPicker             // the project picker shows
@@ -219,6 +220,8 @@ type Model struct {
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
+	plugInputs []*pluginInput     // plugins' inputs waiting for the window to be on their tab
+	plugInput  *pluginInput       // a plugin's input, while it shows
 
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
@@ -309,6 +312,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.syncOffer()
 	m.syncPluginPopup()
+	m.syncPluginInput()
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
@@ -346,7 +350,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -379,6 +383,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.link != linkUp:
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
+		case m.mode == modePluginInput:
+			m.plugInput.input.Insert(msg.Content)
 		case m.mode == modePalette:
 			m.palette.input.Insert(msg.Content)
 			m.palette.sel = m.paletteBest(m.paletteResults())
@@ -446,6 +452,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
+		m.plugInputs = nil // the server sends them again on the tab
 		m.screens = map[string]*screen{}
 		m.redock = m.dockedPanel() != ""
 		m.sendShow()

@@ -99,6 +99,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modePluginInput {
+		// As a plugin's list: over the tab and any toast.
+		if box, x, y := m.pluginInputBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if m.mode == modeSettings {
 		// As the tab history: over the tab and any toast.
 		if box, x, y := m.settingsBox(); box != "" {
@@ -163,6 +169,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.mode == modeSettings {
 		return m.settingsCursor() // in the text box, as in the rename
+	}
+	if m.mode == modePluginInput {
+		return m.pluginInputCursor()
 	}
 	if m.mode == modeHome {
 		return m.homeCursor()
