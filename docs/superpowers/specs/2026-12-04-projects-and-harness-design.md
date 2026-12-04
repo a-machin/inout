@@ -110,7 +110,7 @@ A project is a record in the server and a folder on disk:
 
 | Path | What |
 | --- | --- |
-| `~/.local/share/inout/projects.json` | Every project: id (a slug from its name), name, when it was made, its main agent's tab id, the ticket if it has one, and whether it's archived. (Today's `projects.json`, which holds repo colours, is renamed `repos.json`) |
+| `~/.local/share/inout/work.json` | Every project: id (a slug from its name), name, when it was made, its main agent's tab id, the ticket if it has one, and whether it's archived. One that won't read is moved aside to `work.json.unreadable` and InOut starts with no projects. (Today's `projects.json`, which holds repo colours, is renamed `repos.json`. The store doesn't take the name `projects.json`, because older builds still write colours there) |
 | `projects/<id>/plan.md` | A planned project's plan, written by the main agent: the outcome, what it assumes, the diagram, the dependency grid and the phase table. What the skill's `README.md` held |
 | `projects/<id>/common.md` | What every workstream does the same way, as the skill's `common.md` |
 | `projects/<id>/decided.md` | What's settled before anyone starts, as the skill's `decisions.md`. Named so it isn't mistaken for the decisions plugin's store |

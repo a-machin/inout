@@ -56,15 +56,11 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		return err
 	}
 	defer unlock()
-	// Before anything opens repos.json or projects.json.
-	if err := paths.MoveOldReposFile(); err != nil {
-		return err
-	}
 	// Before restore, which may start a tab as one of them.
 	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
 		log.Printf("server: couldn't copy InOut's roles into %s: %v", paths.Roles(), err)
 	}
-	ws, err := work.Open(paths.ProjectsFile())
+	ws, records, err := loadState(time.Now())
 	if err != nil {
 		return err
 	}
@@ -78,15 +74,6 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	notify, closeBus := desktopNotify()
 	defer closeBus()
 	tabs := NewTabs(s)
-	records, err := loadRecords()
-	if err != nil {
-		ln.Close()
-		return err
-	}
-	if records, err = upgradeOnce(records, ws, time.Now()); err != nil {
-		ln.Close()
-		return err
-	}
 	// Every record is in pending before anything can restart or shut down
 	// the server, so a save made then keeps them all.
 	records = prepareStart(tabs, records)
@@ -209,6 +196,48 @@ func listen(socket string) (net.Listener, error) {
 		return nil, err
 	}
 	return net.Listen("unix", socket)
+}
+
+// loadState is what the server starts from: the projects, and the saved
+// tabs, upgraded the first time from groups to projects. Only a store that
+// can't be read or moved aside stops the start: moving the old colours
+// file or the upgrade failing is logged, and both are tried again next
+// start.
+func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
+	// Before anything opens repos.json.
+	if err := paths.MoveOldReposFile(); err != nil {
+		log.Printf("server: couldn't move the old repo colours file to %s, so it's tried again next start: %v", paths.ReposFile(), err)
+	}
+	ws, err := loadProjects()
+	if err != nil {
+		return nil, nil, err
+	}
+	records, err := loadRecords()
+	if err != nil {
+		return nil, nil, err
+	}
+	upgraded, err := upgradeOnce(records, ws, now)
+	if err != nil {
+		log.Printf("server: couldn't make the tabs' groups into projects, so it's tried again next start: %v", err)
+		return ws, records, nil
+	}
+	return ws, upgraded, nil
+}
+
+// loadProjects reads the projects store. One that can't be read is moved
+// aside, as tabs.json is, and the server starts with no projects.
+func loadProjects() (*work.Store, error) {
+	path := paths.ProjectsFile()
+	ws, err := work.Open(path)
+	if err == nil {
+		return ws, nil
+	}
+	aside := path + ".unreadable"
+	if rerr := os.Rename(path, aside); rerr != nil {
+		return nil, fmt.Errorf("%v (and couldn't move it aside: %v)", err, rerr)
+	}
+	log.Printf("server: %s can't be read, so it was moved to %s and there are no projects: %v", path, aside, err)
+	return work.Open(path)
 }
 
 // loadRecords reads tabs.json. One that can't be read is moved aside rather

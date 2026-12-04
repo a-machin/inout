@@ -69,23 +69,36 @@ func TestMoveOldReposFileMovesColoursFile(t *testing.T) {
 	if err != nil || string(data) != `{"/x/repo": "#7dcfff"}` {
 		t.Fatalf("repos.json = %q, %v", data, err)
 	}
-	if _, err := os.Stat(ProjectsFile()); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "projects.json")); !os.IsNotExist(err) {
 		t.Fatalf("projects.json is still there (stat err %v)", err)
 	}
 }
 
+// The projects store has a name of its own: moving the old colours file
+// leaves it alone, and a projects.json that isn't colours stays put.
 func TestMoveOldReposFileLeavesProjectsStore(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("INOUT_STATE_DIR", dir)
-	writeState(t, dir, map[string]string{"projects.json": `[{"id":"sd-616","name":"SD-616","created":1}]`})
+	store := `[{"id":"sd-616","name":"SD-616","created":1}]`
+	writeState(t, dir, map[string]string{"projects.json": `{"/x": "#fff"}`, "work.json": store})
 	if err := MoveOldReposFile(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(ProjectsFile()); err != nil {
-		t.Fatalf("projects.json should stay: %v", err)
+	if data, err := os.ReadFile(ProjectsFile()); err != nil || string(data) != store {
+		t.Fatalf("the projects store is %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(ReposFile()); err != nil || string(data) != `{"/x": "#fff"}` {
+		t.Fatalf("repos.json is %q, %v", data, err)
+	}
+
+	other := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", other)
+	writeState(t, other, map[string]string{"projects.json": "[]"})
+	if err := MoveOldReposFile(); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(ReposFile()); !os.IsNotExist(err) {
-		t.Fatalf("repos.json should not exist (stat err %v)", err)
+		t.Fatalf("a projects.json that isn't colours was moved (stat err %v)", err)
 	}
 }
 
@@ -100,7 +113,7 @@ func TestMoveOldReposFileNeverOverwrites(t *testing.T) {
 	if string(data) != "r" {
 		t.Fatalf("repos.json overwritten: %q", data)
 	}
-	if _, err := os.Stat(ProjectsFile()); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "projects.json")); err != nil {
 		t.Fatalf("projects.json should stay when repos.json exists: %v", err)
 	}
 }
@@ -130,7 +143,7 @@ func TestMoveOldReposFileReportsRenameError(t *testing.T) {
 
 func TestProjectPaths(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", "/tmp/s")
-	if ProjectsFile() != "/tmp/s/projects.json" || Projects() != "/tmp/s/projects" || ProjectDir("a") != "/tmp/s/projects/a" {
+	if ProjectsFile() != "/tmp/s/work.json" || Projects() != "/tmp/s/projects" || ProjectDir("a") != "/tmp/s/projects/a" {
 		t.Errorf("%q %q %q", ProjectsFile(), Projects(), ProjectDir("a"))
 	}
 }

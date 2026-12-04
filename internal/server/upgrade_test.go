@@ -80,3 +80,77 @@ func TestUpgradeOnceMarker(t *testing.T) {
 		t.Fatalf("second run changed %+v, %v", out, err)
 	}
 }
+
+// A projects store that won't read is moved aside and the server starts
+// with no projects, and an older build's colours in projects.json don't
+// touch the store.
+func TestLoadStateMovesUnreadableProjectsAside(t *testing.T) {
+	dir := setup(t)
+	if err := os.WriteFile(filepath.Join(dir, "projects.json"), []byte(`{"/x/repo": "#7dcfff"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.ProjectsFile(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws, _, err := loadState(time.Now())
+	if err != nil {
+		t.Fatalf("an empty projects store stopped the start: %v", err)
+	}
+	if got := ws.List(); len(got) != 0 {
+		t.Fatalf("projects %+v, want none", got)
+	}
+	if _, err := os.Stat(paths.ProjectsFile() + ".unreadable"); err != nil {
+		t.Fatalf("the store wasn't moved aside: %v", err)
+	}
+	if _, err := ws.Create("SD-616", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// An older build writes its colours to projects.json again; the next
+	// start still has the project.
+	if err := os.WriteFile(filepath.Join(dir, "projects.json"), []byte(`{"/y": "#fff"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws, _, err = loadState(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ws.Get("sd-616"); !ok {
+		t.Fatalf("the project went after an older build wrote colours: %+v", ws.List())
+	}
+}
+
+// The upgrade or the colours move failing is logged and the server starts
+// with the tabs as saved; with no marker written, the upgrade runs on the
+// next start.
+func TestLoadStateCarriesOnWhenUpgradeFails(t *testing.T) {
+	dir := setup(t)
+	if err := store.Save(paths.Tabs(), []store.TabRecord{{ID: "a", Group: "Dev Env"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Neither a project's folder nor the old colours file can be read.
+	if err := os.WriteFile(paths.Projects(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "projects.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, records, err := loadState(time.Now())
+	if err != nil {
+		t.Fatalf("a failed upgrade stopped the start: %v", err)
+	}
+	if len(records) != 1 || records[0].Group != "Dev Env" || records[0].ProjectID != "" {
+		t.Fatalf("records %+v, want the tab as saved", records)
+	}
+	if _, err := os.Stat(upgradeMarker()); !os.IsNotExist(err) {
+		t.Fatalf("the marker was written (stat err %v)", err)
+	}
+
+	if err := os.Remove(paths.Projects()); err != nil {
+		t.Fatal(err)
+	}
+	_, records, err = loadState(time.Now())
+	if err != nil || len(records) != 1 || records[0].ProjectID != "dev-env" {
+		t.Fatalf("the next start's records %+v, %v", records, err)
+	}
+}

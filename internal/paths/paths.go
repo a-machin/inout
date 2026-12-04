@@ -45,8 +45,14 @@ func Harness() string { return filepath.Join(StateDir(), "harness") }
 // MoveOldReposFile renames that file at server start.
 func ReposFile() string { return filepath.Join(StateDir(), "repos.json") }
 
-// ProjectsFile is the store of projects (pieces of work).
-func ProjectsFile() string { return filepath.Join(StateDir(), "projects.json") }
+// oldReposFile is where builds from before projects keep each git root's
+// colour, and where they still look for it.
+func oldReposFile() string { return filepath.Join(StateDir(), "projects.json") }
+
+// ProjectsFile is the store of projects (pieces of work). It isn't named
+// projects.json, so an older build, which writes repo colours there, never
+// writes over it.
+func ProjectsFile() string { return filepath.Join(StateDir(), "work.json") }
 
 // Projects is the folder holding one folder per project.
 func Projects() string { return filepath.Join(StateDir(), "projects") }
@@ -56,8 +62,8 @@ func ProjectDir(id string) string { return filepath.Join(Projects(), id) }
 
 // MoveOldReposFile renames projects.json to repos.json when repos.json is
 // not there yet and projects.json is the old colours file (a JSON object of
-// repo root to colour). The projects store is a JSON list, so it stays put.
-// Call it before anything opens either file.
+// repo root to colour). Anything else in projects.json is left alone. Call
+// it before anything opens repos.json.
 func MoveOldReposFile() error {
 	repos := ReposFile()
 	if _, err := os.Stat(repos); err == nil {
@@ -65,7 +71,7 @@ func MoveOldReposFile() error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	old := ProjectsFile()
+	old := oldReposFile()
 	data, err := os.ReadFile(old)
 	if os.IsNotExist(err) {
 		return nil
