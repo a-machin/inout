@@ -190,24 +190,24 @@ func TestOpenPinOnce(t *testing.T) {
 func TestPinFloatAfterRestart(t *testing.T) {
 	dir := setup(t)
 	view := []string{"/usr/bin/tail", "-f"}
-	if err := os.MkdirAll(filepath.Dir(pinFile("p1")), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(pinFile("00000000000000a1")), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(pinFile("p1"), []byte("kept"), 0o600); err != nil {
+	if err := os.WriteFile(pinFile("00000000000000a1"), []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	recs := []store.TabRecord{
 		{ID: "o1", Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 0,
-			Pins: []store.Pin{{ID: "p1", Text: "kept", At: 1}, {ID: "p2", Text: "lost", At: 2}}},
-		{ID: "f1", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("p1")), Name: "kept", Renamed: true,
-			FloatOf: "o1", Pin: "p1", Order: 1},
-		{ID: "f2", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("p2")), Name: "lost", Renamed: true,
-			FloatOf: "o1", Pin: "p2", Order: 2},
+			Pins: []store.Pin{{ID: "00000000000000a1", Text: "kept", At: 1}, {ID: "00000000000000a2", Text: "lost", At: 2}}},
+		{ID: "f1", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("00000000000000a1")), Name: "kept", Renamed: true,
+			FloatOf: "o1", Pin: "00000000000000a1", Order: 1},
+		{ID: "f2", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("00000000000000a2")), Name: "lost", Renamed: true,
+			FloatOf: "o1", Pin: "00000000000000a2", Order: 2},
 	}
 	ts := pinTabs(t)
 	Start(ts, recs)
 	back := ts.Get("f1")
-	if back == nil || back.Record.Kind != "command" || back.Record.Pin != "p1" || !slices.Equal(back.Record.Argv, recs[1].Argv) {
+	if back == nil || back.Record.Kind != "command" || back.Record.Pin != "00000000000000a1" || !slices.Equal(back.Record.Argv, recs[1].Argv) {
 		t.Fatalf("the kept pin's float after Start: %+v", back)
 	}
 	if ts.Get("f2") != nil {
@@ -215,6 +215,44 @@ func TestPinFloatAfterRestart(t *testing.T) {
 	}
 	if n := len(ts.Get("o1").Record.Pins); n != 2 {
 		t.Fatalf("the owner has %d pins after Start, want 2", n)
+	}
+}
+
+// A pin id that isn't one newID makes (from a hand-edited tabs.json, say)
+// never names a file: its float isn't brought back, and closing it removes
+// nothing.
+func TestPinIDMustBeOurs(t *testing.T) {
+	dir := setup(t)
+	view := []string{"/usr/bin/tail", "-f"}
+	victim := filepath.Join(dir, "victim.txt")
+	if err := os.WriteFile(victim, []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad, err := filepath.Rel(filepath.Dir(pinFile("x")), strings.TrimSuffix(victim, ".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinFile(bad) != victim {
+		t.Fatalf("the test's bad id %q doesn't reach the victim: %s", bad, pinFile(bad))
+	}
+	recs := []store.TabRecord{
+		{ID: "o1", Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 0},
+		{ID: "f1", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), victim), Name: "bad", Renamed: true,
+			FloatOf: "o1", Pin: bad, Order: 1},
+	}
+	ts := pinTabs(t)
+	Start(ts, recs)
+	if ts.Get("f1") != nil {
+		t.Fatal("a float whose pin id isn't ours came back")
+	}
+	removePinFile(store.TabRecord{Pin: bad})
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatalf("a bad pin id removed a file outside pins: %v", err)
+	}
+	for id, want := range map[string]bool{newID(): true, "": false, "p1": false, "00000000000000A1": false, "0000000000000a1": false, bad: false} {
+		if got := validPinID(id); got != want {
+			t.Errorf("validPinID(%q) = %v, want %v", id, got, want)
+		}
 	}
 }
 

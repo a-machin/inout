@@ -168,7 +168,11 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 		return nil, rec, false, errGone
 	}
 	if rec.Pin != "" {
-		// A pin's float shows its file again, while the file is there.
+		// A pin's float shows its file again, while the file is there and
+		// its id is one InOut made.
+		if !validPinID(rec.Pin) {
+			return nil, rec, false, errGone
+		}
 		if _, err := os.Stat(pinFile(rec.Pin)); err != nil {
 			return nil, rec, false, errGone
 		}

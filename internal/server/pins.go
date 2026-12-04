@@ -29,6 +29,21 @@ const maxPinFirst = 200
 // maxPins is the most pins one tab holds.
 const maxPins = 100
 
+// validPinID reports whether id is one newID makes: 16 lower-case hex
+// digits. Only such an id names a pin's file, so an id from a hand-edited
+// tabs.json can't reach outside the pins folder.
+func validPinID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for _, c := range id {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // pinFile is where the text of pin id is written for its float to show.
 func pinFile(id string) string {
 	return filepath.Join(paths.StateDir(), "pins", id+".txt")
@@ -127,6 +142,9 @@ func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	if len(ts.settings.View) == 0 {
 		return nil, errors.New("no view program is set to show a pin")
 	}
+	if !validPinID(id) {
+		return nil, errors.New("that pin's id isn't one InOut made")
+	}
 	file := pinFile(id)
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return nil, err
@@ -199,9 +217,9 @@ func truncateRunes(s string, n int) string {
 }
 
 // removePinFile removes the file of the pin rec shows, if it is a pin's
-// float.
+// float whose pin id is one InOut made.
 func removePinFile(rec store.TabRecord) {
-	if rec.Pin != "" {
+	if validPinID(rec.Pin) {
 		os.Remove(pinFile(rec.Pin))
 	}
 }
