@@ -72,3 +72,17 @@ func TestDedupeKeepsFirst(t *testing.T) {
 		seen[e] = true
 	}
 }
+
+func TestPickForSymbolGivesDistinctSlots(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	used := map[string]bool{}
+	slots := map[int]bool{}
+	for i := 0; i < 20; i++ {
+		e := PickForSymbol(used, r)
+		if slots[Slot(e)] {
+			t.Fatalf("tab %d got %q, whose slot %d is already used", i, e, Slot(e))
+		}
+		slots[Slot(e)] = true
+		used[e] = true
+	}
+}

@@ -113,3 +113,27 @@ func TestNoteNewerReplaces(t *testing.T) {
 		t.Fatalf("after a toast:\n%s", p)
 	}
 }
+
+func TestToastShowsTheSymbolInItsColour(t *testing.T) {
+	h, _ := noteHarness(t)
+	h.m.set.TabIcons = "symbols"
+	for i := range h.m.tabs {
+		h.m.tabs[i].Emoji = []string{"🦊", "🐙", "🌵", "🍋", "🐝", "🦉"}[i%6]
+	}
+	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: noteText})
+	x, y, rows := noteToast(t, h)
+	var tab protocol.TabInfo
+	for _, tb := range h.m.tabs {
+		if tb.ID == "b" {
+			tab = tb
+		}
+	}
+	shape, slot := symbolFor(h.m.symbolSlots(), "b", tab.Emoji)
+	if tab.Emoji == "" || !strings.HasPrefix(rows[0], edgeGlyph+shape+" ") {
+		t.Fatalf("first row %q, want it to open with %q (emoji %q)", rows[0], shape, tab.Emoji)
+	}
+	th := theme.Default()
+	buf := screenOfView(h)
+	wantCell(t, buf, "the symbol", x+1, y, th.Symbols[slot/8], th.Raised)
+	wantCell(t, buf, "the name after it", x+3, y, th.Accent, th.Raised)
+}

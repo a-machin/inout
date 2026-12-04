@@ -1225,3 +1225,21 @@ func TestNewFloatAnother(t *testing.T) {
 	ts.Close(owner.Record.ID)
 	eventually(t, 5*time.Second, "the owner and both floats to go", func() bool { return len(ts.List()) == 0 })
 }
+
+func TestEmojiSymbolsGivesNewTabsDistinctSlots(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, TabIcons: "symbols"})
+	t.Cleanup(ts.CloseAll)
+	slots := map[int]bool{}
+	for i := 0; i < 20; i++ {
+		tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := emoji.Slot(tab.Record.Emoji)
+		if tab.Record.Emoji == "" || slots[s] {
+			t.Fatalf("tab %d has emoji %q, slot %d: empty or already used", i, tab.Record.Emoji, s)
+		}
+		slots[s] = true
+	}
+}

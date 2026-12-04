@@ -418,7 +418,11 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	}
 	rec.Order = ts.nextOrderLocked()
 	if rec.InBar() && rec.Emoji == "" && ts.settings.TabIcons != "off" {
-		rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
+		if ts.settings.TabIcons == "symbols" {
+			rec.Emoji = emoji.PickForSymbol(ts.emojiUsedLocked(), ts.rand())
+		} else {
+			rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
+		}
 	}
 	ts.pending[rec.ID] = rec
 	ts.mu.Unlock()

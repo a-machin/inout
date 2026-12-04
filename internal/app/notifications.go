@@ -287,8 +287,12 @@ func (m *Model) notesBox() (box string, x, y int) {
 		st := bg.Foreground(fg)
 		who := ansi.Truncate(m.noteWho(n), whoW, "…")
 		who += strings.Repeat(" ", whoW-ansi.StringWidth(who))
-		row := st.Render(m.noteWhen(n.At)+strings.Repeat(" ", max(whenW-ansi.StringWidth(m.noteWhen(n.At)), 0))+"  "+who+"  ") +
-			st.Render(notifyText(n))
+		lead := m.noteWhen(n.At) + strings.Repeat(" ", max(whenW-ansi.StringWidth(m.noteWhen(n.At)), 0)) + "  "
+		whoCell := st.Render(who + "  ")
+		if shape, coloured := m.symbolColoured(n.Tab, n.Emoji, bg); shape != "" && strings.HasPrefix(who, shape) {
+			whoCell = coloured + st.Render(strings.TrimPrefix(who, shape)+"  ")
+		}
+		row := st.Render(lead) + whoCell + st.Render(notifyText(n))
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
 	if len(rows) == 0 {

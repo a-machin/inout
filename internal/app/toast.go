@@ -254,12 +254,13 @@ func (m *Model) toastBox(t *toast) (box string, x, y int) {
 		tab, known = m.tabs[at], true
 	}
 	kind, message := m.toastLook(t)
-	who := ""
+	who, shape := "", ""
 	if known {
 		who = cleanLine(tab.Name)
 		if icon := m.tabIcon(tab); icon != "" {
 			who = icon + " " + who
 		}
+		shape, _ = m.symbolColoured(tab.ID, tab.Emoji, lipgloss.Style{})
 	}
 	title := strings.TrimSpace(who + "  " + cleanLine(kind))
 	message = cleanLine(message)
@@ -272,9 +273,20 @@ func (m *Model) toastBox(t *toast) (box string, x, y int) {
 		return edge + s + bg.Render(strings.Repeat(" ", inner-ansi.StringWidth(s))+" ")
 	}
 	rows := []string{
-		row(bg.Foreground(th.Accent).Bold(true).Render(ansi.Truncate(title, inner, "…"))),
+		row(m.toastTitle(title, shape, inner, bg.Foreground(th.Accent).Bold(true), tab)),
 		row(bg.Foreground(th.Text).Render(ansi.Truncate(message, inner, "…"))),
 	}
 	w := inner + 2
 	return strings.Join(rows, "\n"), ox + (tabW-w)/2, oy
+}
+
+// toastTitle draws the title row in style; a leading symbol is drawn in its
+// colour, with style carried on after it.
+func (m *Model) toastTitle(title, shape string, inner int, style lipgloss.Style, tab protocol.TabInfo) string {
+	title = ansi.Truncate(title, inner, "…")
+	if shape == "" || !strings.HasPrefix(title, shape) {
+		return style.Render(title)
+	}
+	_, coloured := m.symbolColoured(tab.ID, tab.Emoji, lipgloss.NewStyle().Background(m.theme.Raised).Bold(true))
+	return coloured + style.Render(strings.TrimPrefix(title, shape))
 }

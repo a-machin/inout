@@ -1,10 +1,9 @@
 package app
 
 import (
-	"hash/fnv"
-
 	"charm.land/lipgloss/v2"
 
+	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -14,10 +13,8 @@ import (
 var symbolShapes = [8]string{"●", "■", "▲", "◆", "★", "♥", "♠", "♣"}
 
 // symbolSlot is the slot an emoji prefers: an FNV-1a hash of it, mod 64.
-func symbolSlot(emoji string) int {
-	h := fnv.New32a()
-	h.Write([]byte(emoji))
-	return int(h.Sum32() % 64)
+func symbolSlot(e string) int {
+	return emoji.Slot(e)
 }
 
 // symbolSlots gives each tab that has an emoji a slot of 0..63. Tabs are
@@ -84,4 +81,15 @@ func (m *Model) iconRender(tab protocol.TabInfo, bg lipgloss.Style) string {
 		return bg.Render(tab.Emoji)
 	}
 	return bg.Foreground(m.theme.Symbols[slot/8]).Render(shape)
+}
+
+// symbolColoured is tab's symbol in its colour on bg, or "" when tab isn't
+// drawn as a symbol. The caller restyles what follows it, since the colour's
+// reset also ends the row's background.
+func (m *Model) symbolColoured(id, emoji string, bg lipgloss.Style) (shape, styled string) {
+	if emoji == "" || m.set.TabIcons != "symbols" {
+		return "", ""
+	}
+	shape, slot := symbolFor(m.symbolSlots(), id, emoji)
+	return shape, bg.Foreground(m.theme.Symbols[slot/8]).Render(shape)
 }

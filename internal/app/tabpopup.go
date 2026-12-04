@@ -222,6 +222,13 @@ func (m *Model) tabPopup() (box string, x, y int) {
 		wrapped := strings.Split(ansi.Wrap(l.text, inner, ""), "\n")
 		for j, w := range wrapped {
 			row := style.Render(w)
+			if l.kind == popupTitle && j == 0 {
+				if shape, coloured := m.symbolColoured(tab.ID, tab.Emoji, base.Bold(true)); shape != "" {
+					if at := strings.Index(w, shape); at >= 0 {
+						row = style.Render(w[:at]) + coloured + style.Render(w[at+len(shape):])
+					}
+				}
+			}
 			if l.kind == popupProject && j == len(wrapped)-1 {
 				// The swatch goes on the line's last row, or its own when full.
 				swatch := base.Foreground(m.projectColour(tab)).Render("██")
