@@ -43,14 +43,13 @@ func (m *Model) shownCommand() string {
 }
 
 // commandKey is a key while the command box shows: y copies the command
-// and closes the box, Esc or c closes it.
+// (as any copy does, so a mouse copy is no longer offered for pinning) and
+// closes the box, Esc or c closes it.
 func (m *Model) commandKey(k string) {
 	switch k {
 	case "y":
 		if c := m.shownCommand(); c != "" {
-			if err := m.clipboard(c); err != nil {
-				m.notice = "Couldn't copy the command: " + err.Error()
-			}
+			m.writeClipboard(c)
 		}
 		m.closeCommand()
 	case "esc", "c":
