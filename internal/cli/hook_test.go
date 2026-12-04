@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,5 +229,87 @@ func TestHookNoteSaysWhenInOutRestartedTheSession(t *testing.T) {
 				t.Fatalf("note\n%s\nwant\n%s", note, want)
 			}
 		})
+	}
+}
+
+// answering swaps in a Claude and a server that answers every hook call
+// with a (or err, when it isn't nil).
+func serverSays(t *testing.T, a hookAnswer, err error) {
+	t.Helper()
+	oldFind, oldCall, oldPath := findClaude, call, inoutPath
+	findClaude = func() int { return 4242 }
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		if err != nil {
+			return err
+		}
+		if p, ok := out.(*hookAnswer); ok {
+			*p = a
+		}
+		return nil
+	}
+	inoutPath = func() string { return "/opt/x/inout" }
+	t.Cleanup(func() { findClaude, call, inoutPath = oldFind, oldCall, oldPath })
+}
+
+func runHook(event string) string {
+	var out bytes.Buffer
+	in := `{"hook_event_name":"` + event + `","session_id":"abc","source":"startup"}`
+	Hook(strings.NewReader(in), &out, envOf(map[string]string{"INOUT_TAB_ID": "3"}))
+	return out.String()
+}
+
+func TestHookPrintsPostToolUseContext(t *testing.T) {
+	serverSays(t, hookAnswer{Taken: true, Context: "On decision 3: yes"}, nil)
+	want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"On decision 3: yes"}}` + "\n"
+	if got := runHook("PostToolUse"); got != want {
+		t.Fatalf("output %q, want %q", got, want)
+	}
+}
+
+func TestHookPrintsStopBlock(t *testing.T) {
+	serverSays(t, hookAnswer{Taken: true, Block: "x"}, nil)
+	want := `{"decision":"block","reason":"x"}` + "\n"
+	if got := runHook("Stop"); got != want {
+		t.Fatalf("output %q, want %q", got, want)
+	}
+}
+
+func TestHookSessionStartAppendsContext(t *testing.T) {
+	serverSays(t, hookAnswer{Taken: true, Context: "queued text"}, nil)
+	var got struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(runHook("SessionStart")), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := sessionStartNote("/opt/x/inout", "") + "\n\nqueued text"
+	if got.HookSpecificOutput.AdditionalContext != want {
+		t.Fatalf("context\n%s\nwant\n%s", got.HookSpecificOutput.AdditionalContext, want)
+	}
+}
+
+func TestHookSessionStartNoteWhenServerFails(t *testing.T) {
+	serverSays(t, hookAnswer{}, errors.New("no server"))
+	var got struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(runHook("SessionStart")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := sessionStartNote("/opt/x/inout", ""); got.HookSpecificOutput.AdditionalContext != want {
+		t.Fatalf("context\n%s\nwant the note alone", got.HookSpecificOutput.AdditionalContext)
+	}
+}
+
+func TestHookPrintsNothingWhenEmpty(t *testing.T) {
+	serverSays(t, hookAnswer{Taken: true}, nil)
+	for _, ev := range []string{"PostToolUse", "UserPromptSubmit", "Stop"} {
+		if got := runHook(ev); got != "" {
+			t.Fatalf("%s printed %q", ev, got)
+		}
 	}
 }

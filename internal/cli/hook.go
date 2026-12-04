@@ -105,12 +105,25 @@ type hookArgs struct {
 	Event claude.Event `json:"event"`
 }
 
+// hookAnswer mirrors what the server's hook op answers: whether the tab took
+// the hook, and any text plugins have queued for its Claude. Context is added
+// to Claude's context; Block, on a Stop, keeps Claude going with that as the
+// reason.
+type hookAnswer struct {
+	Taken   bool   `json:"taken"`
+	Context string `json:"context,omitempty"`
+	Block   string `json:"block,omitempty"`
+}
+
 // Hook is `inout hook`, which Claude Code runs for each hook event with the
 // event's JSON on stdin. In an InOut tab it hands the event and Claude's pid
-// to the server; on SessionStart it also prints the note telling Claude how
-// to flag the tab, and, when InOut started its program again, that it did. It always returns 0, gives up on the server after a
-// second, never starts one, and prints nothing else: anything on stdout
-// changes what Claude does.
+// to the server and prints what comes back as Claude Code's hook output: text
+// plugins have queued for Claude, or a reason to keep going on a Stop. On
+// SessionStart it also prints the note telling Claude how to flag the tab,
+// and, when InOut started its program again, that it did; the note goes out
+// even when the server can't be reached. It always returns 0, gives up on the
+// server after a second, never starts one, and prints nothing else: anything
+// on stdout changes what Claude does.
 func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), hookWait)
 	defer cancel()
@@ -126,29 +139,55 @@ func Hook(stdin io.Reader, stdout io.Writer, env func(string) string) int {
 	if err != nil {
 		return 0
 	}
-	if ev.Name == "SessionStart" {
-		// INOUT_RESTARTED lasts as long as Claude's environment does, so
-		// only a resume (not a /clear or compaction after it) is news.
-		restarted := ""
-		if ev.Source == "resume" {
-			restarted = env("INOUT_RESTARTED")
-		}
-		writeNote(stdout, restarted)
+	// INOUT_RESTARTED lasts as long as Claude's environment does, so only a
+	// resume (not a /clear or compaction after it) is news.
+	restarted := ""
+	if ev.Name == "SessionStart" && ev.Source == "resume" {
+		restarted = env("INOUT_RESTARTED")
 	}
-	call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, nil)
+	var answer hookAnswer
+	if err := call(ctx, "hook", tab, hookArgs{PID: pid, Event: ev}, &answer); err != nil {
+		answer = hookAnswer{}
+	}
+	writeOutput(stdout, ev.Name, restarted, answer)
 	return 0
 }
 
-// writeNote prints SessionStart's note as Claude Code's hook output.
-func writeNote(w io.Writer, restarted string) {
+// writeOutput prints Claude Code's hook output for event: SessionStart's note
+// followed by any queued text, queued text for a PostToolUse or
+// UserPromptSubmit, or a block on a Stop. It prints nothing when there is
+// nothing to say.
+func writeOutput(w io.Writer, event, restarted string, a hookAnswer) {
+	var out any
+	switch {
+	case event == "SessionStart":
+		text := sessionStartNote(inoutPath(), restarted)
+		if a.Context != "" {
+			text += "\n\n" + a.Context
+		}
+		out = specificOutput(event, text)
+	case (event == "PostToolUse" || event == "UserPromptSubmit") && a.Context != "":
+		out = specificOutput(event, a.Context)
+	case event == "Stop" && a.Block != "":
+		out = struct {
+			Decision string `json:"decision"`
+			Reason   string `json:"reason"`
+		}{"block", a.Block}
+	default:
+		return
+	}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.Encode(out)
+}
+
+// specificOutput is the hook output that adds text to Claude's context.
+func specificOutput(event, context string) any {
 	type specific struct {
 		HookEventName     string `json:"hookEventName"`
 		AdditionalContext string `json:"additionalContext"`
 	}
-	out := struct {
+	return struct {
 		HookSpecificOutput specific `json:"hookSpecificOutput"`
-	}{specific{"SessionStart", sessionStartNote(inoutPath(), restarted)}}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.Encode(out)
+	}{specific{event, context}}
 }
