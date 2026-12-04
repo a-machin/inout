@@ -280,14 +280,10 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 		byID[tab.Record.ID] = tab
 		records = append(records, tab.Record)
 	}
-	depth := map[string]int{}
-	for _, r := range treeOrder(records, p.ID) {
-		d := 0
-		if pd, ok := depth[r.Parent]; ok && r.Key != "main" {
-			d = pd + 1
-		}
-		depth[r.ID] = d
-		t := statusTab{ID: r.ID, Name: r.Name, Depth: d, Parent: r.Parent, Key: r.Key, Title: r.Title, Role: r.Role,
+	order := treeOrder(records, p.ID)
+	depth := treeDepths(order)
+	for _, r := range order {
+		t := statusTab{ID: r.ID, Name: r.Name, Depth: depth[r.ID], Parent: r.Parent, Key: r.Key, Title: r.Title, Role: r.Role,
 			IdleSeconds: int(max(now.Sub(byID[r.ID].LastOutput), 0) / time.Second)}
 		session := r.ClaudeSession
 		if c := r.Claude; c != nil {
@@ -332,8 +328,7 @@ func sessionNow(sessionID string) string {
 }
 
 // projectCreate is project-create: the harness makes a project and starts
-// its first session there, at its root with key main, as the project's
-// main agent. Everything is checked before the project is made.
+// its first session there (see makeProject).
 func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) {
 	var a projectCreateArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -342,47 +337,55 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 	if _, err := s.harnessCaller("project-create", caller, "make a project"); err != nil {
 		return nil, err
 	}
+	return s.makeProject(caller, a)
+}
+
+// makeProject makes the project a asks for and starts its first session
+// there, at its root with key main, as the project's main agent, opened
+// by tab opener ("" when A makes it from a window: then no tab opened it).
+// Everything is checked before the project is made.
+func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated, error) {
 	if s.work == nil {
-		return nil, errors.New("projects aren't loaded")
+		return projectCreated{}, errors.New("projects aren't loaded")
 	}
 	name := claude.OneLine(a.Name)
 	roleName := a.Role
 	switch {
 	case name == "":
-		return nil, errors.New("a project needs a name")
+		return projectCreated{}, errors.New("a project needs a name")
 	case a.Shape == "planned" && a.Role != "" && a.Role != plannerRole:
-		return nil, errors.New("a planned project's main agent is a planner")
+		return projectCreated{}, errors.New("a planned project's main agent is a planner")
 	case a.Shape == "planned":
 		roleName = plannerRole
 	case a.Shape != "single":
-		return nil, errors.New(`shape is "single" or "planned"`)
+		return projectCreated{}, errors.New(`shape is "single" or "planned"`)
 	case a.Role == "":
-		return nil, errors.New("a single-session project needs a role")
+		return projectCreated{}, errors.New("a single-session project needs a role")
 	}
 	role, err := startableRole(roleName)
 	if err != nil {
-		return nil, err
+		return projectCreated{}, err
 	}
 	if a.Cwd != "" {
 		if fi, err := os.Stat(a.Cwd); err != nil || !fi.IsDir() {
-			return nil, fmt.Errorf("no folder %s", a.Cwd)
+			return projectCreated{}, fmt.Errorf("no folder %s", a.Cwd)
 		}
 	}
 	p, err := s.work.Create(name, claude.OneLine(a.Ticket), time.Now())
 	if err != nil {
-		return nil, err
+		return projectCreated{}, err
 	}
 	cwd := a.Cwd
 	if cwd == "" {
 		cwd = paths.ProjectDir(p.ID)
 	}
-	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
+	tab, err := s.openSession(opener, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
 		Project: p.ID, Root: true})
 	if err != nil {
-		return nil, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
+		return projectCreated{}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
 	}
 	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
-		return nil, err
+		return projectCreated{}, err
 	}
 	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
 }
@@ -517,6 +520,24 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		}
 	}
 	return fmt.Sprintf("moved %d tabs", len(moved)), nil
+}
+
+// archiveProject archives project id and closes its tabs (the window
+// asked A first about the running ones). Its folder stays.
+func (s *Server) archiveProject(id string) error {
+	if _, err := s.project(id); err != nil {
+		return err
+	}
+	if err := s.work.Archive(id); err != nil {
+		return err
+	}
+	for _, tab := range s.tabs.List() {
+		if r := tab.Record; r.ProjectID == id && r.InBar() {
+			// Close writes to the holder, which a stuck tab may not read.
+			go s.tabs.Close(r.ID)
+		}
+	}
+	return nil
 }
 
 // claudeTranscripts is the folder Claude Code keeps the transcripts of

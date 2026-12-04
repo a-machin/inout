@@ -277,20 +277,23 @@ type Opening struct {
 // the opener and its Claude session, which is left empty when it has none.
 // The tab is in the opener's project (its float's tab's, for a float)
 // unless o.Project names one. A Claude tab with o.Role starts as that role.
-// No window's focus moves.
+// With no opener (A, from a window) the tab goes at the end, in o.Project
+// at its root, and no tab opened it. No window's focus moves.
 func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
-	from := ts.Get(opener)
-	if from == nil {
-		return nil, fmt.Errorf("no tab has the id %s", opener)
-	}
-	place := from
-	if owner := from.Record.FloatOf; owner != "" {
-		if place = ts.Get(owner); place == nil {
-			return nil, fmt.Errorf("no tab has the id %s", owner)
+	var from, place *Tab
+	if opener != "" {
+		if from = ts.Get(opener); from == nil {
+			return nil, fmt.Errorf("no tab has the id %s", opener)
+		}
+		place = from
+		if owner := from.Record.FloatOf; owner != "" {
+			if place = ts.Get(owner); place == nil {
+				return nil, fmt.Errorf("no tab has the id %s", owner)
+			}
 		}
 	}
 	cwd := o.Cwd
-	if cwd == "" {
+	if cwd == "" && from != nil {
 		cwd = from.Record.Cwd
 	}
 	rec, err := ts.newRecord(o.Kind, cwd, o.Name, o.Prompt, o.Argv)
@@ -306,6 +309,10 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	}
 	rec.Key, rec.Title = o.Key, o.Title
 	rec.Group = o.Group
+	if place == nil {
+		rec.ProjectID = o.Project
+		return ts.add(rec, "", false)
+	}
 	rec.ProjectID = place.Record.ProjectID
 	if o.Project != "" {
 		rec.ProjectID = o.Project
@@ -809,6 +816,21 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 		walk(r)
 	}
 	return out
+}
+
+// treeDepths is how far under its project's root each tab of order (a
+// project's tabs in treeOrder) sits: 0 at the root, which the main agent
+// and orphans always are.
+func treeDepths(order []store.TabRecord) map[string]int {
+	depth := map[string]int{}
+	for _, r := range order {
+		d := 0
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" {
+			d = pd + 1
+		}
+		depth[r.ID] = d
+	}
+	return depth
 }
 
 // barLocked is the listed tabs in the bar (not floats or panels), by

@@ -14,21 +14,15 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
-	"github.com/AaronMachin/inout/internal/work"
 )
 
-// harnessServer is callServer with a projects store, the builtin roles and
+// harnessServer is callServer with the builtin roles and
 // the builder role installed, the fake claude first on PATH (its arguments
 // go to the returned file), HOME a temp folder, and tab "harness" in the
 // harness's role at the top level with a Claude session.
 func harnessServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string, string) {
 	t.Helper()
 	srv, ts, ids, dir := callServer(t, append([]string{"harness"}, names...)...)
-	ws, err := work.Open(paths.ProjectsFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.work = ws
 	_, argvFile := builderRole(t, dir)
 	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
 		t.Fatal(err)

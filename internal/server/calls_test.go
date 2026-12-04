@@ -39,14 +39,20 @@ func opCall(t *testing.T, srv *Server, op, caller string, args any) (string, str
 	return got, ""
 }
 
-// callServer is a server reading its events, with a tab running sleep for
-// each name given, by name.
+// callServer is a server with a projects store reading its events, with a
+// tab running sleep for each name given, by name.
 func callServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string) {
 	t.Helper()
 	dir := setup(t)
 	ts := newTabs(t)
 	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
+	// Before the events are read: a tabs message lists the projects.
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
 	go srv.readEvents()
 	ids := map[string]string{}
 	for _, name := range names {
@@ -1110,11 +1116,7 @@ func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 // title, the project's main agent and the caller's repo.
 func TestWhoamiHasProjectAndRole(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "main", "worker")
-	projects, err := work.Open(paths.ProjectsFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.work = projects
+	projects := srv.work
 	p, err := projects.Create("SD-616 Sign-in", "SD-616", time.Now())
 	if err != nil {
 		t.Fatal(err)

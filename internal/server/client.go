@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/term"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -37,6 +38,7 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
+	project string             // the project the window is in ("" the top level)
 	queue   []protocol.Message // waiting to be written, ahead of screens
 	screens []*queuedScreen
 }
@@ -226,6 +228,38 @@ func (c *client) handle(m protocol.Message) bool {
 		c.panel(m)
 	case protocol.TypeSettingsChanged:
 		c.srv.settingsChanged(c)
+	case protocol.TypeProject:
+		c.srv.used(c)
+		c.switchProject(m)
+	case protocol.TypeNext, protocol.TypePrevious:
+		c.srv.used(c)
+		delta := 1
+		if m.Type == protocol.TypePrevious {
+			delta = -1
+		}
+		c.step(delta)
+	case protocol.TypeGoToNumber:
+		c.srv.used(c)
+		c.goToNumber(m.Index)
+	case protocol.TypeMoveTab:
+		c.srv.used(c)
+		if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil {
+			c.fail(m.ID, err.Error())
+		}
+	case protocol.TypeNewProject:
+		c.srv.used(c)
+		// Starting the main agent takes a moment: never on the reader.
+		go c.newProject(m)
+	case protocol.TypeArchiveProject:
+		c.srv.used(c)
+		if err := c.srv.archiveProject(m.Project); err != nil {
+			c.fail(m.ID, err.Error())
+		}
+	case protocol.TypeHarness:
+		c.srv.used(c)
+		// Opening the harness can mean starting it fresh, which takes a
+		// few seconds: never on the reader.
+		go c.harness(m)
 	case protocol.TypeReload:
 		// A swap or restart takes a while: never on the reader.
 		go c.reload(m.Tab)
@@ -283,6 +317,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 	c.mu.Unlock()
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
+	c.follow(focused)
 	c.srv.stoppedShowing(left)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
@@ -412,6 +447,7 @@ func (c *client) vanished(gone, next string) {
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, next)
+	c.follow(next)
 }
 
 // focusLocked moves the client's focus to tab id at cols by rows, without
@@ -444,6 +480,121 @@ func (c *client) goTo(id string) {
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, id)
+	c.follow(id)
+}
+
+// projectNow is the project the window is in ("" the top level).
+func (c *client) projectNow() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.project
+}
+
+// follow puts the window in the project of tab id, which its focus has
+// just moved to (a float's tab's, for a float). The harness, which drops
+// down over any project, and panels leave it where it is.
+func (c *client) follow(id string) {
+	tab := c.srv.tabs.Get(c.srv.lookTab(id))
+	if tab == nil || !tab.Record.InBar() || tab.Record.Role == roles.Harness {
+		return
+	}
+	c.setProject(tab.Record.ProjectID)
+}
+
+// setProject puts the window in project, sending it the tab list that says
+// so when that is a change.
+func (c *client) setProject(project string) {
+	c.mu.Lock()
+	changed := c.project != project
+	c.project = project
+	c.mu.Unlock()
+	if changed {
+		c.srv.sendTabsTo([]*client{c})
+	}
+}
+
+// bar is the window's project's tabs in the bar, in tree order.
+func (c *client) bar() []string {
+	var ids []string
+	for _, r := range treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow()) {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
+// switchProject is A switching the window to project m.Project ("" the top
+// level): unless it is on one of the project's tabs already, it moves to
+// the first in tree order.
+func (c *client) switchProject(m protocol.Message) {
+	if m.Project != "" {
+		if _, err := c.srv.project(m.Project); err != nil {
+			c.fail(m.ID, err.Error())
+			return
+		}
+	}
+	c.setProject(m.Project)
+	bar := c.bar()
+	if len(bar) > 0 && !slices.Contains(bar, c.srv.lookTab(c.focusedNow())) {
+		c.goTo(bar[0])
+	}
+}
+
+// step moves the window delta (1 or -1) tabs along its project's tabs in
+// tree order, going round at the ends. From a tab outside the project (the
+// harness dropped down over it), next goes to the first and previous to
+// the last.
+func (c *client) step(delta int) {
+	bar := c.bar()
+	if len(bar) == 0 {
+		return
+	}
+	on := c.srv.lookTab(c.focusedNow())
+	at := slices.Index(bar, on)
+	switch {
+	case at >= 0:
+		at = (at + delta + len(bar)) % len(bar)
+	case delta > 0:
+		at = 0
+	default:
+		at = len(bar) - 1
+	}
+	if bar[at] != on {
+		c.goTo(bar[at])
+	}
+}
+
+// goToNumber moves the window to tab n (1 the first) of its project in
+// tree order, if it has that many.
+func (c *client) goToNumber(n int) {
+	if bar := c.bar(); n >= 1 && n <= len(bar) {
+		c.goTo(bar[n-1])
+	}
+}
+
+// newProject makes the project A named in m, with a planner as its main
+// agent, and moves the window to that.
+func (c *client) newProject(m protocol.Message) {
+	made, err := c.srv.makeProject("", projectCreateArgs{Name: m.Name, Shape: "planned"})
+	if err != nil {
+		c.fail(m.ID, err.Error())
+		return
+	}
+	// The window learns of the tab before it goes there.
+	c.srv.sendTabsTo([]*client{c})
+	c.goTo(made.Tab)
+}
+
+// harness opens the harness for the window's drop-down (see openHarness)
+// and only then tells the window which tab it is, so the window never
+// shows it before it is ready.
+func (c *client) harness(m protocol.Message) {
+	id := c.srv.openHarness(c.name, c.srv.clock())
+	if id == "" {
+		c.fail(m.ID, "the harness couldn't be opened")
+		return
+	}
+	c.srv.sendTabsTo([]*client{c})
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: m.ID, Tab: id})
 }
 
 // focusedNow is the client's focused tab (or float).

@@ -50,6 +50,19 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeHistory, ID: "h2", Total: 100, From: 7, PlainLines: []PlainLine{{Text: "a", Wrapped: true}, {Text: "b"}, {Text: ""}}},
 		{Type: TypeScreen, Tab: "a", Rows: 2, Lines: map[int]string{0: "", 1: "x"}},
 		{Type: TypeError, ID: "h1", Text: "no such tab"},
+		{Type: TypeTabs, Project: "sd-616", Tabs: []TabInfo{{ID: "a", Name: "1B1 Expired sign-in", Kind: "claude",
+			ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", Key: "1B1", Title: "Expired sign-in", Depth: 2}},
+			Projects: []ProjectInfo{{ID: "sd-616", Name: "SD-616 Sign-in", Ticket: "SD-616", Main: "m", Waiting: 2},
+				{ID: "old", Name: "Old", Archived: true}}},
+		{Type: TypeProject, Project: "sd-616"},
+		{Type: TypeNext},
+		{Type: TypePrevious},
+		{Type: TypeGoToNumber, Index: 3},
+		{Type: TypeMoveTab, Tab: "a", Project: "sd-616"},
+		{Type: TypeNewProject, Name: "Tidy up"},
+		{Type: TypeArchiveProject, Project: "sd-616"},
+		{Type: TypeHarness, ID: "h3"},
+		{Type: TypeHarness, ID: "h3", Tab: "h"},
 	}
 	for _, m := range msgs {
 		if got := roundTrip(t, m); !reflect.DeepEqual(got, m) {

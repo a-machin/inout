@@ -90,6 +90,32 @@ const (
 	// server reads it again; the server then sends it on to every other
 	// window, so each reads it again too.
 	TypeSettingsChanged = "settings-changed"
+	// TypeProject switches the window to project Project ("" the top
+	// level): it moves to the project's first tab in tree order, unless
+	// it is on one of the project's tabs already.
+	TypeProject = "project"
+	// TypeNext, TypePrevious and TypeGoToNumber move the window through
+	// the tabs of its project in tree order: to the next or previous one
+	// (going round at the ends), or to the one at Index (1 the first).
+	TypeNext       = "next"
+	TypePrevious   = "previous"
+	TypeGoToNumber = "go-to-number"
+	// TypeMoveTab moves tab Tab, and every tab under it, to project
+	// Project ("" the top level), by the rules the harness's move_tab
+	// follows (one main agent per project).
+	TypeMoveTab = "move-tab"
+	// TypeNewProject makes a project named Name, with a main agent in the
+	// planner role, and moves the window to it.
+	TypeNewProject = "new-project"
+	// TypeArchiveProject closes every tab of project Project and archives
+	// it. The window asks A first about tabs whose programs are running,
+	// as it does before closing a tab.
+	TypeArchiveProject = "archive-project"
+	// TypeHarness, from a window, opens the harness for its drop-down,
+	// starting it fresh when it has been idle (ID pairs the reply). The
+	// reply has the same type, with Tab the harness's id, and only comes
+	// once the harness is ready to show; an error says why there is none.
+	TypeHarness = "harness"
 )
 
 // Message types, server to client.
@@ -223,8 +249,15 @@ type Message struct {
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
 
-	// tabs: the server's list of tabs.
-	Tabs []TabInfo `json:"tabs,omitempty"`
+	// tabs: the server's list of tabs, every project's included, in tree
+	// order: the top level's tabs in the bar, then each project's in the
+	// order of Projects (and any in a project not listed), then floats and
+	// panels. Projects is every project, archived ones last, and Project
+	// the project the window is in ("" the top level). Project also names
+	// the project in project, move-tab and archive-project.
+	Tabs     []TabInfo     `json:"tabs,omitempty"`
+	Projects []ProjectInfo `json:"projects,omitempty"`
+	Project  string        `json:"project,omitempty"`
 	// Topbar is the plugins' items in the top bar, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
@@ -232,7 +265,8 @@ type Message struct {
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
 
-	// reopen: which closed tab, when Tab doesn't say. closed-tabs: the
+	// reopen: which closed tab, when Tab doesn't say; go-to-number: which
+	// tab of the project, 1 the first. closed-tabs: the
 	// recently closed tabs, newest first.
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
@@ -347,6 +381,29 @@ type TabInfo struct {
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
+	// ProjectID is the tab's project ("" the top level). Role is the role
+	// its Claude started as and RoleLabel the role's label (its name when
+	// it has none). Key and Title name a workstream's session ("1B1",
+	// "Expired sign-in"). Depth is how far under its project's root the tab
+	// sits in the tree (0 at the root).
+	ProjectID string `json:"projectId,omitempty"`
+	Role      string `json:"role,omitempty"`
+	RoleLabel string `json:"roleLabel,omitempty"`
+	Key       string `json:"key,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Depth     int    `json:"depth,omitempty"`
+}
+
+// ProjectInfo is one project in a tabs message: Main is its main agent's
+// tab ("" when it has none), and Waiting how many of its tabs have a
+// Claude that needs A.
+type ProjectInfo struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Ticket   string `json:"ticket,omitempty"`
+	Main     string `json:"main,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
+	Waiting  int    `json:"waiting,omitempty"`
 }
 
 // PinInfo is one pin of a tab: its id, its first line that isn't blank,

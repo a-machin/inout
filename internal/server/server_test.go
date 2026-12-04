@@ -16,12 +16,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -958,4 +960,236 @@ func TestHolderStartLimitIsTenSeconds(t *testing.T) {
 	if spawnWait != 10*time.Second {
 		t.Fatalf("a holder has %v to start, want 10s", spawnWait)
 	}
+}
+
+// projectWindow is harnessServer with a window: project sd-616 holds
+// main (its main agent, a planner) and a2, project sd-700 holds b1 and b2,
+// and top is at the top level with the harness.
+func projectWindow(t *testing.T) (*Server, *Tabs, map[string]string, *testClient) {
+	t.Helper()
+	srv, ts, ids, _, _ := harnessServer(t, "main", "a2", "top", "b1", "b2")
+	for _, name := range []string{"SD-616", "SD-700"} {
+		if _, err := srv.work.Create(name, "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inProject(ts, ids["main"], "sd-616", "planner", "main", "SD-616")
+	srv.work.SetMain("sd-616", ids["main"])
+	inProject(ts, ids["a2"], "sd-616", "", "", "")
+	inProject(ts, ids["b1"], "sd-700", "", "", "")
+	inProject(ts, ids["b2"], "sd-700", "", "", "")
+	c := pipeClient(t, srv)
+	c.hello()
+	return srv, ts, ids, c
+}
+
+// inProjectNow waits for a tabs message saying the window is in project.
+func (c *testClient) inProjectNow(project string) protocol.Message {
+	c.t.Helper()
+	return c.next("the window to be in project "+strconv.Quote(project), func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && m.Project == project
+	})
+}
+
+// movedTo waits, in either order, for the server to move the window to tab
+// id (any tab, for "") and to tell it it is in project, and gives the tab.
+func (c *testClient) movedTo(id, project string) string {
+	c.t.Helper()
+	focused, in := "", false
+	c.next("the window to move to "+id+" in "+strconv.Quote(project), func(m protocol.Message) bool {
+		if m.Type == protocol.TypeScreen && m.Focused != "" && (id == "" || m.Focused == id) {
+			focused = m.Focused
+		}
+		in = in || m.Type == protocol.TypeTabs && m.Project == project
+		return focused != "" && in
+	})
+	return focused
+}
+
+// focusedOn waits for the server to move the window to tab id.
+func (c *testClient) focusedOn(id string) {
+	c.t.Helper()
+	c.next("the window to move to "+id, func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Focused == id
+	})
+}
+
+// Next, previous and go-to-number move through the window's project's
+// tabs in tree order, going round at the ends, and never leave it.
+func TestNextTabStaysInProject(t *testing.T) {
+	_, _, ids, c := projectWindow(t)
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["a2"])
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["main"])
+	c.send(protocol.Message{Type: protocol.TypePrevious})
+	c.focusedOn(ids["a2"])
+	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 1})
+	c.focusedOn(ids["main"])
+	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 3}) // there is no third
+	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 2})
+	c.focusedOn(ids["a2"])
+
+	// Switching to the top level moves to its first tab, the harness.
+	c.send(protocol.Message{Type: protocol.TypeProject})
+	c.movedTo(ids["harness"], "")
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["top"])
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["harness"])
+}
+
+// Going to a tab in another project, as goto does, puts the window in that
+// project, and next then stays there.
+func TestGotoOtherProjectSwitchesWindow(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	if _, fail := opCall(t, srv, "goto", "", map[string]any{"id": ids["b2"]}); fail != "" {
+		t.Fatal(fail)
+	}
+	c.movedTo(ids["b2"], "sd-700")
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["b1"])
+}
+
+// "Go to what needs me" crosses projects: a window opens on a tab that
+// needs A wherever it is, and showing it switches the window's project.
+func TestGoToNeedsYouCrossesProjects(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	withState(ts, ids["b2"], "sess-b2", claude.NeedsYou)
+	m := c.next("sd-700 waiting", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && len(m.Projects) == 2 && m.Projects[1].Waiting == 1
+	})
+	if m.Project != "sd-616" || m.Projects[0].Waiting != 0 {
+		t.Fatalf("tabs message %+v", m)
+	}
+	other := pipeClient(t, srv)
+	other.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	if w := other.next("welcome", isType(protocol.TypeWelcome)); w.NeedsYou != ids["b2"] {
+		t.Fatalf("welcome opens on %q, want b2 in another project", w.NeedsYou)
+	}
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+}
+
+// The tabs message has every project and every tab in tree order, each
+// with its project, role, key, title and depth.
+func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	if _, err := roles.Write(paths.Roles(), "scribe",
+		"---\nname: scribe\ndescription: Writes.\ninout:\n  label: Scribe\n---\nYou write.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.work.Archive("sd-700"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.work.Create("SD-901 Reply", "SD-901", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a3, err := ts.New("command", os.TempDir(), "a3", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["a2"], "sd-616", "scribe", "1A", "Sign-in")
+	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Parent = ids["main"]; return true })
+	ts.update(a3.Record.ID, func(r *store.TabRecord) bool { r.ProjectID, r.Parent = "sd-616", ids["a2"]; return true })
+	withState(ts, a3.Record.ID, "sess-a3", claude.NeedsYou)
+	m := c.next("the tree", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && len(m.Tabs) == 7 && m.Tabs[4].Depth == 2 && m.Projects[0].Waiting == 1
+	})
+	type row struct {
+		id, project, role, label, key, title string
+		depth                                int
+	}
+	var got []row
+	for _, tab := range m.Tabs {
+		got = append(got, row{tab.ID, tab.ProjectID, tab.Role, tab.RoleLabel, tab.Key, tab.Title, tab.Depth})
+	}
+	want := []row{
+		{ids["harness"], "", "harness", "harness", "", "", 0},
+		{ids["top"], "", "", "", "", "", 0},
+		{ids["main"], "sd-616", "planner", "planner", "main", "SD-616", 0},
+		{ids["a2"], "sd-616", "scribe", "Scribe", "1A", "Sign-in", 1},
+		{a3.Record.ID, "sd-616", "", "", "", "", 2},
+		{ids["b1"], "sd-700", "", "", "", "", 0},
+		{ids["b2"], "sd-700", "", "", "", "", 0},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("tabs\n%+v\nwant\n%+v", got, want)
+	}
+	wantProjects := []protocol.ProjectInfo{
+		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1},
+		{ID: "sd-901-reply", Name: "SD-901 Reply", Ticket: "SD-901"},
+		{ID: "sd-700", Name: "SD-700", Archived: true},
+	}
+	if !slices.Equal(m.Projects, wantProjects) {
+		t.Fatalf("projects\n%+v\nwant\n%+v", m.Projects, wantProjects)
+	}
+}
+
+// Closing the window's tab moves it to the next tab of its project in
+// tree order, not to the tab after it in the bar's order (top, at the top
+// level).
+func TestClosingStaysInProject(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	ts.Close(ids["a2"])
+	c.focusedOn(ids["main"])
+}
+
+// move-tab moves a tab by the harness's rules, new-project makes a
+// project with a planner main agent and moves the window to it, and
+// archive-project closes a project's tabs and archives it.
+func TestProjectWindowMessages(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: ids["top"], Project: "sd-616"})
+	eventually(t, 5*time.Second, "top to move", func() bool { return ts.Get(ids["top"]).Record.ProjectID == "sd-616" })
+	c.send(protocol.Message{Type: protocol.TypeMoveTab, ID: "m1", Tab: ids["harness"], Project: "sd-616"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "m1" || e.Text != "the harness stays at the top level" {
+		t.Fatalf("error %+v", e)
+	}
+	c.send(protocol.Message{Type: protocol.TypeProject, ID: "p1", Project: "nope"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "p1" || e.Text != `no project "nope"` {
+		t.Fatalf("error %+v", e)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeNewProject, Name: "Tidy up"})
+	on := c.movedTo("", "tidy-up")
+	p, ok := srv.work.Get("tidy-up")
+	if !ok || p.Main == "" || p.Main != on {
+		t.Fatalf("project %+v, window on %s", p, on)
+	}
+	if r := ts.Get(p.Main).Record; r.Role != "planner" || r.Key != "main" || r.ProjectID != "tidy-up" ||
+		r.Parent != "" || r.OpenedBy != nil || r.Cwd != paths.ProjectDir("tidy-up") {
+		t.Fatalf("main agent %+v", r)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "sd-700"})
+	eventually(t, 5*time.Second, "sd-700's tabs to close", func() bool {
+		return ts.Get(ids["b1"]) == nil && ts.Get(ids["b2"]) == nil
+	})
+	if p, _ := srv.work.Get("sd-700"); !p.Archived {
+		t.Fatalf("project %+v isn't archived", p)
+	}
+}
+
+// harness opens the harness and only then tells the window which tab it
+// is. Showing it doesn't take the window out of its project.
+func TestHarnessWindowMessage(t *testing.T) {
+	_, _, ids, c := projectWindow(t)
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "h1"})
+	if m := c.next("the harness", isType(protocol.TypeHarness)); m.ID != "h1" || m.Tab != ids["harness"] {
+		t.Fatalf("harness reply %+v", m)
+	}
+	c.show(ids["harness"], 80, 24, ids["main"], ids["harness"])
+	c.send(protocol.Message{Type: protocol.TypeNext})
+	c.focusedOn(ids["main"]) // the project's first: at the top level it would be top
 }

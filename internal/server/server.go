@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -331,6 +333,15 @@ type Server struct {
 	harnessMu      sync.Mutex
 	harnessStarted time.Time
 	harnessShown   time.Time
+	// trees is each project's bar tabs in tree order as the last event
+	// left them (keeping tabs whose removal is still to be handled, as
+	// order does), under mu: a window whose tab goes moves to the next one
+	// in its project.
+	trees map[string][]string
+	// labels is each role's label, read again when its file changes,
+	// under labelMu.
+	labelMu sync.Mutex
+	labels  map[string]roleLabel
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -385,6 +396,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		panelTabs:     map[string]string{},
 		forums:        map[string]*projectForum{},
 		wakeState:     map[string]wakeFacts{},
+		trees:         map[string][]string{},
+		labels:        map[string]roleLabel{},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -676,6 +689,19 @@ func (s *Server) handle(e Event) {
 		}
 	}
 	s.order = nextOrder(before, ids, gone)
+	trees := barTrees(list)
+	treesBefore := s.trees
+	s.trees = map[string][]string{}
+	for p := range treesBefore {
+		if _, ok := trees[p]; !ok {
+			trees[p] = nil // a project with none left still keeps what is going
+		}
+	}
+	for p, now := range trees {
+		if t := nextOrder(treesBefore[p], now, gone); len(t) > 0 {
+			s.trees[p] = t
+		}
+	}
 	clients := s.clientList()
 	s.mu.Unlock()
 
@@ -688,11 +714,19 @@ func (s *Server) handle(e Event) {
 	switch e.Kind {
 	case EventRemoved:
 		next := neighbour(before, ids, e.Tab)
-		if owner != "" && slices.Contains(ids, owner) {
+		float := owner != "" && slices.Contains(ids, owner)
+		if float {
 			next = owner
 		}
 		for _, c := range clients {
-			c.vanished(e.Tab, next)
+			// The next tab in the window's project, while it has one.
+			to, p := next, c.projectNow()
+			if !float && slices.Contains(treesBefore[p], e.Tab) {
+				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
+					to = n
+				}
+			}
+			c.vanished(e.Tab, to)
 		}
 	case EventAdded, EventChanged:
 		// A tab restored after its clients showed it, or reconnected to a
@@ -751,13 +785,42 @@ func neighbour(before, now []string, gone string) string {
 	return ""
 }
 
-// sendTabsTo sends each of clients the tab list as it is now.
+// barTrees is the ids of each project's tabs in the bar, by project ("" the
+// top level), in tree order.
+func barTrees(list []*Tab) map[string][]string {
+	records := tabRecords(list)
+	trees := map[string][]string{}
+	for _, r := range records {
+		if _, done := trees[r.ProjectID]; done || !r.InBar() {
+			continue
+		}
+		trees[r.ProjectID] = nil
+		for _, t := range treeOrder(records, r.ProjectID) {
+			trees[r.ProjectID] = append(trees[r.ProjectID], t.ID)
+		}
+	}
+	return trees
+}
+
+// tabRecords is the records of list.
+func tabRecords(list []*Tab) []store.TabRecord {
+	out := make([]store.TabRecord, len(list))
+	for i, tab := range list {
+		out[i] = tab.Record
+	}
+	return out
+}
+
+// sendTabsTo sends each of clients the tab list as it is now, with the
+// project the window is in.
 func (s *Server) sendTabsTo(clients []*client) {
 	s.tabsMu.Lock()
 	defer s.tabsMu.Unlock()
 	msg := s.tabsMessage(s.tabs.List())
 	for _, c := range clients {
-		c.sendTabs(msg)
+		m := msg
+		m.Project = c.projectNow()
+		c.sendTabs(m)
 	}
 }
 
@@ -769,12 +832,19 @@ func (s *Server) resendTabs() {
 	s.sendTabsTo(s.clientsNow())
 }
 
-// tabsMessage is the tab list for a window, each tab in the bar with the
-// plugins' decorations. Each tab's holder's build is compared with the
-// server's.
+// tabsMessage is the tab list for a window, in tree order (see
+// protocol.Message.Tabs), each tab in the bar with the plugins'
+// decorations and its depth in its project's tree, and every project. Each
+// tab's holder's build is compared with the server's.
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
+	var projects []work.Project
+	if s.work != nil {
+		projects = s.work.List()
+	}
+	list, depth := inTreeOrder(list, projects)
+	labels := map[string]string{}
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -783,9 +853,16 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
-			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command}
+			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
+			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID]}
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
+		}
+		if r.Role != "" {
+			if _, ok := labels[r.Role]; !ok {
+				labels[r.Role] = s.roleLabel(r.Role)
+			}
+			info.RoleLabel = labels[r.Role]
 		}
 		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
@@ -815,7 +892,95 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Topbar: decorations[""]}
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, list),
+		Topbar: decorations[""]}
+}
+
+// inTreeOrder is list in tree order: the top level's tabs in the bar,
+// then each project's in the order of projects, then those of any project
+// not in it, then the floats and panels, by Order. It also gives each bar
+// tab's depth in its project's tree.
+func inTreeOrder(list []*Tab, projects []work.Project) ([]*Tab, map[string]int) {
+	records := tabRecords(list)
+	byID := map[string]*Tab{}
+	ids := []string{""}
+	for _, p := range projects {
+		ids = append(ids, p.ID)
+	}
+	for _, tab := range list {
+		byID[tab.Record.ID] = tab
+		if r := tab.Record; r.InBar() && !slices.Contains(ids, r.ProjectID) {
+			ids = append(ids, r.ProjectID)
+		}
+	}
+	out := make([]*Tab, 0, len(list))
+	depth := map[string]int{}
+	for _, id := range ids {
+		order := treeOrder(records, id)
+		for _, r := range order {
+			out = append(out, byID[r.ID])
+		}
+		maps.Copy(depth, treeDepths(order))
+	}
+	for _, tab := range list {
+		if !tab.Record.InBar() {
+			out = append(out, tab)
+		}
+	}
+	return out, depth
+}
+
+// projectInfos is projects as a tabs message gives them, with each one's
+// main agent and how many of its tabs in list have a Claude needing A.
+func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
+	var out []protocol.ProjectInfo
+	for _, p := range projects {
+		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived}
+		for _, tab := range list {
+			r := tab.Record
+			if r.ProjectID != p.ID {
+				continue
+			}
+			if r.Key == "main" {
+				info.Main = r.ID
+			}
+			if r.InBar() && r.Claude != nil && r.Claude.State == claude.NeedsYou {
+				info.Waiting++
+			}
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
+// roleLabel is one role's label as it was when its file was last read.
+type roleLabel struct {
+	mod   time.Time
+	size  int64
+	label string
+}
+
+// roleLabel is role name's label, or its name when it has none or its
+// file doesn't read. The file is read again only when it has changed.
+func (s *Server) roleLabel(name string) string {
+	fi, err := os.Stat(filepath.Join(paths.Roles(), name+".md"))
+	if err != nil {
+		return name
+	}
+	s.labelMu.Lock()
+	l, ok := s.labels[name]
+	s.labelMu.Unlock()
+	if ok && l.mod.Equal(fi.ModTime()) && l.size == fi.Size() {
+		return l.label
+	}
+	l = roleLabel{mod: fi.ModTime(), size: fi.Size(), label: name}
+	if role, err := roles.Load(paths.Roles(), name); err == nil && role.Label != "" {
+		l.label = role.Label
+	}
+	s.labelMu.Lock()
+	s.labels[name] = l
+	s.labelMu.Unlock()
+	return l.label
 }
 
 // fit sizes tab id as its last user shows it, or failing that, as any
