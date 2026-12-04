@@ -480,10 +480,11 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		}
 		return nil
 	case "h", "l":
-		if m.set.Vim {
-			m.barSel = max(min(m.barSel+map[string]int{"h": -1, "l": 1}[k], len(m.tabs)-1), 0)
+		if !m.set.Vim {
+			return nil
 		}
-		return nil
+		// The floatterm's previous and next: up and down, counts included.
+		k = map[string]string{"h": "k", "l": "j"}[k]
 	}
 	move, count, ok := m.nav.Feed(k)
 	if !ok {
