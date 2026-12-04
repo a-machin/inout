@@ -619,3 +619,20 @@ func TestARefusalOnlyCancelsItsOwnAsk(t *testing.T) {
 		t.Fatal("its own refusal didn't hide it")
 	}
 }
+
+// A pin's space tab is a read-only view, so closing it asks nothing.
+func TestSpaceClosePinAsksNothing(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press(`ctrl+\`)
+	pin := floatOf("fa1", "a", 3)
+	pin.Name, pin.Pin, pin.Kind, pin.Running = "panic: runtime error", "p1", "command", true
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(pin)})
+	h.srv.take()
+	h.press("ctrl+b", "x")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa1" {
+		t.Fatalf("closed %q, want fa1 straight away", c.Tab)
+	}
+	if strings.Contains(h.plain(), "Its program stops") || h.m.floatShown {
+		t.Fatalf("closing a pin asked or left the space showing (shown %v):\n%s", h.m.floatShown, h.plain())
+	}
+}

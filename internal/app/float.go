@@ -215,7 +215,7 @@ func (m *Model) toggleFloat() {
 }
 
 // closeFloat closes the space tab that shows, asking first when something
-// runs in it. The next one shows, or the one before when it was the last;
+// runs in it (never for a pin's, which only shows the pin). The next one shows, or the one before when it was the last;
 // closing the only one hides the space. The tab under it stays.
 func (m *Model) closeFloat() {
 	id, owner := m.shownFloat(), m.focused
@@ -237,7 +237,8 @@ func (m *Model) closeFloat() {
 		}
 		return nil
 	}
-	if !space[at].Running {
+	if !space[at].Running || space[at].Pin != "" {
+		// A pin's space tab only shows the pin, so nothing is lost.
 		close()
 		return
 	}
