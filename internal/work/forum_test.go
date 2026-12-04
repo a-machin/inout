@@ -204,3 +204,18 @@ func TestFromName(t *testing.T) {
 		}
 	}
 }
+
+// A post is read with forum_read since the post before it, as the tool
+// can't read one post by its id.
+func TestReadFrom(t *testing.T) {
+	for id, want := range map[string]string{
+		"p17": "forum_read since p16",
+		"p2":  "forum_read since p1",
+		"p1":  "forum_read",
+		"x":   "forum_read",
+	} {
+		if got := ReadFrom(id); got != want {
+			t.Errorf("ReadFrom(%q) = %q, want %q", id, got, want)
+		}
+	}
+}

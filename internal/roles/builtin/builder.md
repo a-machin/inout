@@ -29,7 +29,7 @@ In a project with a forum, post as things happen, not at the end, with `forum_po
 - `affects`: the workstream keys without a session number (`1B`), `main` for the main agent, or `all`.
 - A contract someone has already built against doesn't change quietly: post the new shape beside the old and name every workstream that has to redo something.
 
-Read with `forum_read` (`affecting` your workstream key) on start, before each design section and before asking A to approve anything. New posts for you also arrive in your context as you work.
+Read with `forum_read` and no `affecting` filter, `since` the last post you've seen, and pick out what concerns you: posts to your workstream (`1B`), your own session (`1B1`) and `all`, and any contract you use. Read on start, before each design section and before asking A to approve anything. New posts for you also arrive in your context as you work.
 
 ## What waits for A
 

@@ -71,16 +71,16 @@ func forumPosts(t *testing.T) []work.Post {
 func TestWakeText(t *testing.T) {
 	p := work.Post{ID: "p17", From: work.From{Key: "1C1", Title: "Session policy"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n```diff\n+ 409\n```"}
-	want := "New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409 for an expired policy. Read it with forum_read p17 and carry on."
+	want := "New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409 for an expired policy. Read it with forum_read since p16 and carry on."
 	if got := wakeText(p); got != want {
 		t.Fatalf("wakeText =\n%q\nwant\n%q", got, want)
 	}
-	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from A, question: Which way? Read it with forum_read p4 and carry on." {
+	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from A, question: Which way? Read it with forum_read since p3 and carry on." {
 		t.Fatalf("a question came out as %q", got)
 	}
 	long := work.Post{ID: "p3", From: work.From{Key: "A"}, Kind: "question", Text: strings.Repeat("word ", 40)}
 	got := wakeText(long)
-	if !strings.HasPrefix(got, "New forum post for you from A, question: word word") || !strings.Contains(got, "... Read it with forum_read p3 and carry on.") {
+	if !strings.HasPrefix(got, "New forum post for you from A, question: word word") || !strings.Contains(got, "... Read it with forum_read since p2 and carry on.") {
 		t.Fatalf("a long first line came out as %q", got)
 	}
 }

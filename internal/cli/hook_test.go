@@ -376,7 +376,7 @@ func TestHookCutsLongPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := got.HookSpecificOutput.AdditionalContext
-	if !strings.Contains(c, "line 40") || strings.Contains(c, "line 41") || !strings.HasSuffix(c, "\n(cut: forum_read p17 for the rest)") {
+	if !strings.Contains(c, "line 40") || strings.Contains(c, "line 41") || !strings.HasSuffix(c, "\n(cut: forum_read since p16 for the rest)") {
 		t.Fatalf("context %q", c)
 	}
 }

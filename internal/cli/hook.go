@@ -212,7 +212,7 @@ func forumText(tab string) (string, []string) {
 		}
 		b.WriteString("\n- " + from + ", " + p.Kind + " (" + p.ID + "): " + strings.Join(lines, "\n"))
 		if cut {
-			b.WriteString("\n(cut: forum_read " + p.ID + " for the rest)")
+			b.WriteString("\n(cut: " + work.ReadFrom(p.ID) + " for the rest)")
 		}
 	}
 	return b.String(), ids

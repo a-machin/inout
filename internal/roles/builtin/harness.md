@@ -39,7 +39,8 @@ When A says what they want to work on, size it, make the project and start it. D
 **Pick the role.** `roles_list` shows every role and what it may use. The ones InOut ships: `builder` (code, end to end), `writer` (messages and documents in A's voice, no code), `scout` (a quick read-only answer), `reviewer` (a read-only review of a change), `planner` (only ever a planned project's main agent).
 
 **Write a role when none fits** (A decided this, d35), with `role_write`: a new name and the whole file. Frontmatter first (`name` the same as the file name, `description`, and optionally `model`, `tools`, `disallowedTools`, and InOut's own `inout:` with `mcp`, `plugins`, `label` and `skills: false`), then the prompt.
-- With no `tools` list the role has every tool. With one it has only those, plus `Skill` unless `inout.skills: false`, plus every tool of each server in `inout.mcp` (`inout`, `decisions`, `claude_ai_Slack` and so on). `inout.mcp` and `inout.skills: false` only work with `tools` listed. Add `ToolSearch` to a list that has MCP servers.
+- With no `tools` list the role has every tool. With one it has only those, plus `Skill` unless `inout.skills: false`, plus every tool of each server in `inout.mcp` (`inout`, `decisions`, `claude_ai_Slack` and so on). `inout.mcp` and `inout.skills: false` only work with `tools` listed. Adding `ToolSearch` to a list that has MCP servers can't hurt.
+- Listing `inout.plugins` turns off every plugin not listed, the decisions plugin included, so leave it out unless that's what you mean.
 - `color`, `hooks`, `permissionMode` and Claude Code's other agent fields are allowed in the file, but InOut doesn't pass them to Claude, so don't rely on them.
 - `role_write` never replaces a role that's there; A edits role files themselves. Write the prompt in the same plain style as this one.
 

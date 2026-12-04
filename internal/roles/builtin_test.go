@@ -65,6 +65,9 @@ func TestBuiltinRolesLoad(t *testing.T) {
 	if r := loaded["writer"]; r.may("Bash") {
 		t.Errorf("writer can use Bash (tools %v)", r.Tools)
 	}
+	if r := loaded["writer"]; !slices.Contains(r.DisallowedTools, "mcp__claude_ai_Slack__slack_send_message") {
+		t.Errorf("writer can send Slack messages (disallowed %v)", r.DisallowedTools)
+	}
 	if r := loaded["scout"]; r.Model != "haiku" {
 		t.Errorf("scout's model is %q, want haiku", r.Model)
 	}

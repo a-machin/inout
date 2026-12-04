@@ -227,3 +227,13 @@ func isSessionOf(key, workstream string) bool {
 	}
 	return true
 }
+
+// ReadFrom is the forum_read call that gives post id and those after it:
+// `forum_read since p16` for p17, and `forum_read` for the first post. The
+// tool can't read one post by its id.
+func ReadFrom(id string) string {
+	if n, err := strconv.Atoi(strings.TrimPrefix(id, "p")); err == nil && n > 1 && strings.HasPrefix(id, "p") {
+		return "forum_read since p" + strconv.Itoa(n-1)
+	}
+	return "forum_read"
+}
