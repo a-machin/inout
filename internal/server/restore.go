@@ -231,7 +231,7 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 }
 
 // launchArgv is the program rec runs when it is started: rec.Argv, and for a
-// Claude tab with a name A or Claude gave it, `-n <name>` so the session
+// Claude tab with a name A or Claude gave it, `--name=<name>` so the session
 // shows under that name in Claude's peer list. It goes in at launch, not in
 // the saved Argv, so a rename is picked up the next time Claude starts and
 // the positions restore reads in Argv stay as they are. It sits before a
@@ -255,7 +255,7 @@ func launchArgv(rec store.TabRecord) []string {
 		}
 	}
 	argv := slices.Clone(rec.Argv[:end])
-	argv = append(argv, "-n", rec.Name)
+	argv = append(argv, "--name="+rec.Name)
 	return append(argv, rec.Argv[end:]...)
 }
 

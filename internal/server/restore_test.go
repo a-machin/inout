@@ -169,7 +169,7 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 		t.Fatalf("c2 ran %q in %q", c2[0], c2[1])
 	}
 	c3 := claudeArgs(t, dir, "c3")
-	if c3[0] != "--resume sess-3 -n SD-616 · triage" || c3[1] != realPath(t, work) {
+	if c3[0] != "--resume sess-3 --name=SD-616 · triage" || c3[1] != realPath(t, work) {
 		t.Fatalf("c3 ran %q in %q", c3[0], c3[1])
 	}
 	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "SD-616 · triage" {
@@ -437,16 +437,16 @@ func TestLaunchArgvNamesAClaudeTabOnlyWhenItWasNamed(t *testing.T) {
 	}{
 		{"new session, named", store.TabRecord{Kind: "claude", Name: "Decisions plugin", Renamed: true,
 			Argv: []string{"claude", "--session-id", "s1"}},
-			[]string{"claude", "--session-id", "s1", "-n", "Decisions plugin"}},
+			[]string{"claude", "--session-id", "s1", "--name=Decisions plugin"}},
 		{"default name", store.TabRecord{Kind: "claude", Name: "claude",
 			Argv: []string{"claude", "--session-id", "s1"}},
 			[]string{"claude", "--session-id", "s1"}},
 		{"resume after a rename", store.TabRecord{Kind: "claude", Name: "Renamed", Renamed: true,
 			Argv: []string{"claude", "--resume", "s2"}},
-			[]string{"claude", "--resume", "s2", "-n", "Renamed"}},
+			[]string{"claude", "--resume", "s2", "--name=Renamed"}},
 		{"prompt stays last", store.TabRecord{Kind: "claude", Name: "Named", Renamed: true,
 			Argv: []string{"claude", "--session-id", "s3", "--", "-n is my prompt"}},
-			[]string{"claude", "--session-id", "s3", "-n", "Named", "--", "-n is my prompt"}},
+			[]string{"claude", "--session-id", "s3", "--name=Named", "--", "-n is my prompt"}},
 		{"a command that names the session itself", store.TabRecord{Kind: "claude", Name: "Named", Renamed: true,
 			Argv: []string{"claude", "--resume", "s4", "--name", "mine"}},
 			[]string{"claude", "--resume", "s4", "--name", "mine"}},
@@ -480,13 +480,13 @@ func TestNewClaudeTabLaunchesWithItsLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := claudeArgs(t, dir, named.Record.ID)[0]; got != "--session-id "+named.Record.ClaudeSession+" -n Decisions plugin" {
+	if got := claudeArgs(t, dir, named.Record.ID)[0]; got != "--session-id "+named.Record.ClaudeSession+" --name=Decisions plugin" {
 		t.Fatalf("named tab ran with %q", got)
 	}
 	if got := claudeArgs(t, dir, plain.Record.ID)[0]; got != "--session-id "+plain.Record.ClaudeSession {
 		t.Fatalf("unnamed tab ran with %q", got)
 	}
-	if slices.Contains(named.Record.Argv, "-n") {
+	if slices.ContainsFunc(named.Record.Argv, func(a string) bool { return strings.HasPrefix(a, "--name") }) {
 		t.Fatalf("saved Argv %q holds the name", named.Record.Argv)
 	}
 }
@@ -504,7 +504,7 @@ func TestRestoredClaudeResumesWithItsCurrentName(t *testing.T) {
 	}
 	ts := newTabs(t)
 	Start(ts, recs)
-	if got := claudeArgs(t, dir, "n1")[0]; got != "--resume sess-n1 -n New name" {
+	if got := claudeArgs(t, dir, "n1")[0]; got != "--resume sess-n1 --name=New name" {
 		t.Fatalf("renamed tab ran with %q", got)
 	}
 	if got := claudeArgs(t, dir, "n2")[0]; got != "--resume sess-n2" {
