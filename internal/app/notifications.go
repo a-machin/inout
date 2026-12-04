@@ -23,10 +23,8 @@ const notesKept = 500
 
 // notifyList is the notification list while it shows.
 type notifyList struct {
-	sel, top int
-	nav      *keys.Nav
-	seen     int64 // entries after this (unix ms) are new
-	prefixed bool  // the prefix was pressed, so the next key may be N
+	dropList
+	seen int64 // entries after this (unix ms) are new
 }
 
 // notesTitle is the box's top edge.
@@ -38,7 +36,7 @@ const notesAsk = "notifications"
 // openNotifications drops the list, asking the server for the history. What
 // the window has heard since it started shows until the reply comes.
 func (m *Model) openNotifications() {
-	m.notes = &notifyList{nav: keys.NewNav(m.set.Vim), seen: m.notesSeen}
+	m.notes = &notifyList{dropList: newDropList(m.set.Vim), seen: m.notesSeen}
 	m.mode, m.popupShown = modeNotifications, false
 	m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 }
@@ -92,22 +90,13 @@ func (m *Model) notified(msg protocol.Message) {
 
 // notesClamp keeps the selection on a row and in view.
 func (m *Model) notesClamp() {
-	l := m.notes
-	if l == nil {
-		return
+	if l := m.notes; l != nil {
+		l.clamp(len(m.notesAll), m.notesRows())
 	}
-	l.sel = max(min(l.sel, len(m.notesAll)-1), 0)
-	rows := m.notesRows()
-	l.top = max(min(l.top, l.sel), l.sel-rows+1)
-	l.top = max(min(l.top, len(m.notesAll)-rows), 0)
 }
 
-// notesRows is how many entries show at once: at most about half the
-// window's height, less the box's two edges.
-func (m *Model) notesRows() int {
-	_, tabH := m.tabArea()
-	return max(min(len(m.notesAll), m.h/2-2, tabH-2), 1)
-}
+// notesRows is how many entries show at once.
+func (m *Model) notesRows() int { return m.dropShown(len(m.notesAll)) }
 
 // notesUnseen is how many entries arrived since the list was last closed.
 func (m *Model) notesUnseen() int {
@@ -122,42 +111,7 @@ func (m *Model) notesUnseen() int {
 
 // notifyKey is a key while the list shows.
 func (m *Model) notifyKey(k string) tea.Cmd {
-	l := m.notes
-	if l.prefixed {
-		l.prefixed = false
-		if a, ok := m.keymap.AfterPrefix(k); ok && a == keys.Notifications {
-			m.closeNotifications()
-		}
-		return nil
-	}
-	if k == m.keymap.Prefix() {
-		l.prefixed = true
-		return nil
-	}
-	move, count, ok := l.nav.Feed(k)
-	if !ok {
-		return nil
-	}
-	count = max(count, 1)
-	page := max(m.notesRows()/2, 1)
-	switch move {
-	case keys.Up:
-		l.sel -= count
-	case keys.Down:
-		l.sel += count
-	case keys.HalfPageUp:
-		l.sel -= page
-	case keys.HalfPageDown:
-		l.sel += page
-	case keys.Top:
-		l.sel = 0
-	case keys.Bottom:
-		l.sel = len(m.notesAll) - 1
-	case keys.Accept:
-		m.notesGo(l.sel)
-	case keys.Cancel:
-		m.closeNotifications()
-	}
+	m.dropKey(&m.notes.dropList, k, len(m.notesAll), keys.Notifications, m.notesGo, m.closeNotifications)
 	m.notesClamp()
 	return nil
 }
@@ -184,15 +138,7 @@ func (m *Model) notesGo(i int) {
 // anywhere outside the box closes the list.
 func (m *Model) notifyClick(x, y int) {
 	box, bx, by := m.notesBox()
-	w, h := lipgloss.Width(box), lipgloss.Height(box)
-	if box == "" || x < bx || x >= bx+w || y < by || y >= by+h {
-		m.closeNotifications()
-		return
-	}
-	if j := y - by - 1; j >= 0 && j < min(m.notesRows(), len(m.notesAll)-m.notes.top) && x > bx && x < bx+w-1 {
-		m.notes.sel = m.notes.top + j
-		m.notesGo(m.notes.sel)
-	}
+	m.dropClick(&m.notes.dropList, box, bx, by, x, y, len(m.notesAll), m.notesGo, m.closeNotifications)
 }
 
 // noteWhen is when entry at happened, as the list says it: the time today,
@@ -256,13 +202,10 @@ func (m *Model) notesBox() (box string, x, y int) {
 		return "", 0, 0
 	}
 	t := m.theme
-	tabW, tabH := m.tabArea()
-	ox, oy := m.tabOrigin()
-	limit := min(toastWidth, tabW-toastMargin)
-	if limit < 12 || tabH < 3 {
+	inner, ok := m.dropInner()
+	if !ok {
 		return "", 0, 0
 	}
-	inner := limit - 4 // the edges, and a space inside each
 	base := lipgloss.NewStyle().Background(t.Raised)
 	rowsN := m.notesRows()
 	end := min(l.top+rowsN, len(m.notesAll))
@@ -303,16 +246,5 @@ func (m *Model) notesBox() (box string, x, y int) {
 		title += " · " + strconv.Itoa(n) + " new"
 	}
 	title += " "
-	move := "↑/↓"
-	if m.set.Vim {
-		move = "j/k"
-	}
-	footer := " enter go to tab   " + move + " move   esc close "
-	if ansi.StringWidth(footer) > inner {
-		footer = " enter go   esc close "
-	}
-	title, footer = ansi.Truncate(title, inner, ""), ansi.Truncate(footer, inner, "")
-	box = m.raisedBox(title, footer, rows)
-	w := lipgloss.Width(box)
-	return box, ox + max((tabW-w)/2, 0), oy
+	return m.dropBox(title, " enter go to tab   "+m.dropMoves()+" move   esc close ", " enter go   esc close ", inner, rows)
 }
