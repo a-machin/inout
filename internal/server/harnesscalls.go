@@ -492,16 +492,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		}
 	}
 	// The main agents among the tabs moving, and the projects they leave.
-	moving := map[string]bool{id: true}
 	list := s.tabs.List()
-	for grew := true; grew; {
-		grew = false
-		for _, t := range list {
-			if r := t.Record; !moving[r.ID] && moving[r.Parent] {
-				moving[r.ID], grew = true, true
-			}
-		}
-	}
+	moving := family(tabRecords(list), id)
 	var mains []store.TabRecord
 	for _, t := range list {
 		if r := t.Record; moving[r.ID] && r.Key == "main" && r.ProjectID != project {

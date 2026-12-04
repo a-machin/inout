@@ -227,6 +227,30 @@ func TestProjectCreateRefuses(t *testing.T) {
 	}
 }
 
+// move-tab leaves a tab under the moving one that is in another project
+// where it is: here a project's main agent, whose parent is at the top
+// level, doesn't count as moving into a project that has one.
+func TestMoveTabLeavesOtherProjects(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "pmain", "qmain")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := srv.work.Create("SD-700", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["qmain"], q.ID, "planner", "main", "SD-700")
+	ts.update(ids["pmain"], func(r *store.TabRecord) bool { r.Parent = ids["a"]; return true })
+	if got, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": q.ID}); fail != "" || got != "moved 1 tabs" {
+		t.Fatalf("move-tab gave %q, %q", got, fail)
+	}
+	if r := ts.Get(ids["pmain"]).Record; r.ProjectID != p.ID || r.Key != "main" {
+		t.Fatalf("SD-616's main agent went along: %+v", r)
+	}
+}
+
 // move-tab moves a tab and the tabs under it to a project or the top
 // level.
 func TestMoveTab(t *testing.T) {

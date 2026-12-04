@@ -744,28 +744,22 @@ func (ts *Tabs) Move(id string, to int) {
 	ts.markDirty()
 }
 
-// MoveToProject puts tab id, and every tab under it, in project ("" is the
-// top level), and returns the ids moved (none if there is no such tab). The
-// tab keeps its parent, so one moved out of its parent's project sits at the
-// root of its new one (see treeOrder) and goes back under its parent if it
-// returns.
+// MoveToProject puts tab id, and every tab under it in the same project
+// (see family), in project ("" is the top level), and returns the ids moved
+// (none if there is no such tab). The tab keeps its parent, so one moved
+// out of its parent's project sits at the root of its new one (see
+// treeOrder) and goes back under its parent if it returns.
 func (ts *Tabs) MoveToProject(id, project string) []string {
 	ts.mu.Lock()
 	if ts.tabs[id] == nil {
 		ts.mu.Unlock()
 		return nil
 	}
-	moving := map[string]bool{id: true}
-	for grew := true; grew; {
-		grew = false
-		for _, e := range ts.tabs {
-			r := e.tab.Record
-			if !moving[r.ID] && moving[r.Parent] {
-				moving[r.ID] = true
-				grew = true
-			}
-		}
+	records := make([]store.TabRecord, 0, len(ts.tabs))
+	for _, e := range ts.tabs {
+		records = append(records, e.tab.Record)
 	}
+	moving := family(records, id)
 	var moved []string
 	for _, e := range ts.ordered() {
 		if r := &e.tab.Record; moving[r.ID] && r.ProjectID != project {
@@ -781,6 +775,27 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 		ts.markDirty()
 	}
 	return moved
+}
+
+// family is tab id and the tabs under it, among records, that are in the
+// same project as their parent: what moves with it. A tab whose parent is
+// in another project (one moved on its own, or put in a project by the
+// upgrade) stays where it is, and so do the tabs under it.
+func family(records []store.TabRecord, id string) map[string]bool {
+	projectOf := map[string]string{}
+	for _, r := range records {
+		projectOf[r.ID] = r.ProjectID
+	}
+	in := map[string]bool{id: true}
+	for grew := true; grew; {
+		grew = false
+		for _, r := range records {
+			if !in[r.ID] && in[r.Parent] && r.ProjectID == projectOf[r.Parent] {
+				in[r.ID], grew = true, true
+			}
+		}
+	}
+	return in
 }
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree

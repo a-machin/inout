@@ -1359,6 +1359,28 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 	}
 }
 
+// A tab under the moving tab but in another project, and the tabs under
+// it, stay where they are.
+func TestMoveToProjectLeavesOtherProjects(t *testing.T) {
+	ts := NewTabs(settings.Settings{})
+	loaded(ts,
+		store.TabRecord{ID: "s", Order: 0},
+		store.TabRecord{ID: "c", Parent: "s", Order: 1},
+		store.TabRecord{ID: "away", Parent: "s", ProjectID: "inout", Order: 2},
+		store.TabRecord{ID: "awaykid", Parent: "away", ProjectID: "inout", Order: 3},
+	)
+	got := ts.MoveToProject("s", "sd-616")
+	slices.Sort(got)
+	if !reflect.DeepEqual(got, []string{"c", "s"}) {
+		t.Fatalf("moved %v", got)
+	}
+	for id, want := range map[string]string{"s": "sd-616", "c": "sd-616", "away": "inout", "awaykid": "inout"} {
+		if p := ts.Get(id).Record.ProjectID; p != want {
+			t.Errorf("%s is in %q, want %q", id, p, want)
+		}
+	}
+}
+
 func recordIDs(list []store.TabRecord) []string {
 	var out []string
 	for _, r := range list {
