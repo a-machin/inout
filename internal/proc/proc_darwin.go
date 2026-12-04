@@ -64,11 +64,19 @@ func Args(pid int) []string {
 	if pid <= 0 {
 		return nil
 	}
-	// kern.procargs2 is argc (4 bytes, little endian), the executable's
-	// path, NUL padding, then argc NUL-ended strings (the environment
-	// follows them).
 	raw, err := unix.SysctlRaw("kern.procargs2", pid)
-	if err != nil || len(raw) < 4 {
+	if err != nil {
+		return nil
+	}
+	return parseProcargs(raw)
+}
+
+// parseProcargs is the arguments in raw, a kern.procargs2 answer: argc (4
+// bytes, little endian), the executable's path, NUL padding, then argc
+// NUL-ended strings (the environment follows them). It is nil when raw
+// doesn't hold them all.
+func parseProcargs(raw []byte) []string {
+	if len(raw) < 4 {
 		return nil
 	}
 	argc := int(binary.LittleEndian.Uint32(raw[:4]))
@@ -77,7 +85,7 @@ func Args(pid int) []string {
 		return nil
 	}
 	rest = bytes.TrimLeft(rest, "\x00")
-	args := make([]string, 0, argc)
+	args := make([]string, 0, min(argc, len(raw))) // argc is the kernel's word; never more than raw can hold
 	for len(args) < argc {
 		arg, after, ok := bytes.Cut(rest, []byte{0})
 		if !ok {
