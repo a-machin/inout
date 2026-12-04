@@ -72,6 +72,25 @@ func synopsis(flags []flagDoc) string {
 	return strings.Join(parts, " ")
 }
 
+// findFlag is the flag in flags called name.
+func findFlag(flags []flagDoc, name string) (flagDoc, bool) {
+	for _, f := range flags {
+		if f.name == name {
+			return f, true
+		}
+	}
+	return flagDoc{}, false
+}
+
+// flagNames are the names of flags.
+func flagNames(flags []flagDoc) []string {
+	var names []string
+	for _, f := range flags {
+		names = append(names, f.name)
+	}
+	return names
+}
+
 // isHelp is whether arg asks for help.
 func isHelp(arg string) bool { return arg == "-h" || arg == "--help" }
 
@@ -213,13 +232,23 @@ func Help(args []string, stdout, stderr io.Writer) int {
 	if u, ok := lookupUsage(args); ok {
 		return showHelp(stdout, u)
 	}
+	if what, ok := internalHelp[args[0]]; ok {
+		fmt.Fprintf(stdout, "inout %s: %s\n", args[0], what)
+		return 0
+	}
 	for _, c := range append(append([]command{}, commands...), internalCommands...) {
 		if c.name == args[0] {
-			fmt.Fprintf(stdout, "inout %s: %s.\nIt takes no arguments, and is run by InOut or Claude Code rather than by hand.\n", c.name, strings.TrimSuffix(c.what, "."))
+			fmt.Fprintf(stdout, "inout %s: %s.\nIt is run by InOut rather than by hand.\n", c.name, strings.TrimSuffix(c.what, "."))
 			return 0
 		}
 	}
 	return UnknownCommand(args[0], stderr)
+}
+
+// internalHelp is what inout help says about the commands Claude Code runs.
+var internalHelp = map[string]string{
+	"hook": "Run by Claude Code in every InOut tab; reads the hook event on stdin.",
+	"mcp":  "Run by Claude Code as the inout MCP server.",
 }
 
 // lookupUsage finds the usage for the longest run of words in args that

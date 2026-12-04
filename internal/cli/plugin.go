@@ -116,13 +116,13 @@ func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(s
 	var code int
 	switch args[0] {
 	case "install":
-		rest, ok := c.flags(args[1:], "--yes")
+		rest, ok := c.flags(args[1:], flagNames(pluginInstallFlags)...)
 		if !ok || len(rest) > 1 {
 			return usage()
 		}
 		code = c.install(rest)
 	case "remove":
-		rest, ok := c.flags(args[1:], "--yes", "--data")
+		rest, ok := c.flags(args[1:], flagNames(pluginRemoveFlags)...)
 		if !ok || len(rest) != 1 {
 			return usage()
 		}

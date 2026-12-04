@@ -37,14 +37,13 @@ var installUsage = usage{
 func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	uninstall := false
 	for _, a := range args {
-		switch a {
-		case "--uninstall":
-			uninstall = true
-		case "-h", "--help":
+		if isHelp(a) {
 			return showHelp(stdout, installUsage)
-		default:
+		}
+		if _, ok := findFlag(installFlags, a); !ok {
 			return refuse(stderr, "install-claude", "don't know "+a, installUsage)
 		}
+		uninstall = true // --uninstall is its only flag
 	}
 	fail := func(err error) int {
 		fmt.Fprintln(stderr, "inout install-claude:", err)

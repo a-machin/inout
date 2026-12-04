@@ -79,7 +79,7 @@ func TestHelpForOneCommand(t *testing.T) {
 		}
 	}
 	var out, errOut bytes.Buffer
-	if code := Help([]string{"hook"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "by hand") {
+	if code := Help([]string{"hook"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "Run by Claude Code in every InOut tab; reads the hook event on stdin.") {
 		t.Errorf("help hook: exit %d, %q", code, out.String())
 	}
 }
@@ -154,6 +154,43 @@ func TestEveryCommandHelpAndUnknownFlag(t *testing.T) {
 		if code := Plugin([]string{sub, "--help"}, strings.NewReader(""), &out, &errOut, envOf(nil)); code != 0 ||
 			!strings.HasPrefix(out.String(), "usage: inout plugin "+sub) {
 			t.Errorf("plugin %s --help: exit %d, %q", sub, code, out.String())
+		}
+	}
+}
+
+// The tab new parser and its usage are one table: every flag has a setter
+// and every setter has a flag.
+func TestTabNewSettersMatchTheTable(t *testing.T) {
+	setters := tabNewSetters(&newTabArgs{})
+	if len(setters) != len(tabNewFlags) {
+		t.Errorf("%d setters for %d flags", len(setters), len(tabNewFlags))
+	}
+	for _, f := range tabNewFlags {
+		if setters[f.name] == nil {
+			t.Errorf("%s is in the usage but the parser has no setter for it", f.name)
+		}
+	}
+}
+
+// Every flag the other commands' parsers take is in their usage.
+func TestParsedFlagsAreInTheUsage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		u     usage
+		flags []string
+	}{
+		"offer":          {offerUsage, []string{"--line"}},
+		"install-claude": {installUsage, []string{"--uninstall"}},
+		"plugin install": {pluginInstallUsage, []string{"--yes"}},
+		"plugin remove":  {pluginRemoveUsage, []string{"--yes", "--data"}},
+	} {
+		got := strings.Join(flagNames(tc.u.flags), " ")
+		for _, f := range tc.flags {
+			if !strings.Contains(got, f) || !strings.Contains(tc.u.String(), f) {
+				t.Errorf("%s: %s isn't in the usage", name, f)
+			}
+		}
+		if len(tc.u.flags) != len(tc.flags) {
+			t.Errorf("%s: usage has flags %s the test doesn't know", name, got)
 		}
 	}
 }

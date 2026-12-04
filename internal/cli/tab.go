@@ -27,6 +27,18 @@ var tabNewFlags = []flagDoc{
 	{"--group", "<name>", "Put the tab in the group with this name, making it if needed"},
 }
 
+// tabNewSetters is what each flag in tabNewFlags does to a. A flag in the
+// table with no setter, or the reverse, fails the tests.
+func tabNewSetters(a *newTabArgs) map[string]func(string) {
+	return map[string]func(string){
+		"--under":  func(string) { a.Under = true },
+		"--claude": func(v string) { a.Kind, a.Prompt = "claude", v },
+		"--label":  func(v string) { a.Name = v },
+		"--cwd":    func(v string) { a.Cwd = v },
+		"--group":  func(v string) { a.Group = v },
+	}
+}
+
 var tabNewUsage = usage{
 	what:  "Opens a tab beside this one without moving the user's focus, and prints its new id. It needs an InOut tab to run in, and never starts a server.",
 	forms: []string{"inout tab new " + synopsis(tabNewFlags)},
@@ -74,26 +86,20 @@ func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	}
 	a := newTabArgs{Kind: "shell"}
 	rest := args[1:]
+	setters := tabNewSetters(&a)
 	for i := 0; i < len(rest); i++ {
 		flag := rest[i]
 		if isHelp(flag) {
 			return showHelp(stdout, tabNewUsage)
 		}
-		var into *string
-		switch flag {
-		case "--under":
-			a.Under = true
-			continue
-		case "--claude":
-			a.Kind, into = "claude", &a.Prompt
-		case "--label":
-			into = &a.Name
-		case "--cwd":
-			into = &a.Cwd
-		case "--group":
-			into = &a.Group
-		default:
+		f, ok := findFlag(tabNewFlags, flag)
+		set := setters[flag]
+		if !ok || set == nil {
 			return refuse(stderr, "tab new", "don't know "+flag, tabNewUsage)
+		}
+		if f.value == "" {
+			set("")
+			continue
 		}
 		// The value is taken whole, whatever it starts with: a prompt may
 		// well start with a dash.
@@ -101,7 +107,7 @@ func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 			return refuse(stderr, "tab new", flag+" needs a value", tabNewUsage)
 		}
 		i++
-		*into = rest[i]
+		set(rest[i])
 	}
 	if a.Cwd != "" {
 		dir, ok := folder(a.Cwd)

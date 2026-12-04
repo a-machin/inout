@@ -129,7 +129,7 @@ func offerFlags(args []string) (file string, line int, ok bool) {
 			files = append(files, a)
 			continue
 		}
-		if name != "line" {
+		if "--"+name != offerFlagDocs[0].name {
 			return "", 0, false
 		}
 		if !hasValue {
