@@ -5,6 +5,7 @@ package app
 // list is, to reopen one. Ctrl+shift+t reopens the newest without it.
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -35,8 +36,16 @@ func (m *Model) closeTabHistory() {
 }
 
 // closedTabs takes the server's list of closed tabs: the reply to the
-// window's ask, or the list sent to every window when it changes.
+// window's ask, or the list sent to every window when it changes. An open
+// list keeps its highlight on the same closed tab (a tab closing elsewhere
+// puts a row above it), or at the same place when that tab has gone.
 func (m *Model) closedTabs(msg protocol.Message) {
+	if l := m.tabHist; l != nil && l.sel >= 0 && l.sel < len(m.closed) {
+		on := m.closed[l.sel].ID
+		if i := slices.IndexFunc(msg.Closed, func(c protocol.ClosedTab) bool { return c.ID == on }); i >= 0 {
+			l.sel = i
+		}
+	}
 	m.closed = msg.Closed
 	m.tabHistoryClamp()
 }

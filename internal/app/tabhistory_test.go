@@ -204,3 +204,44 @@ func TestReopenIsInHelpNotThePopup(t *testing.T) {
 		t.Errorf("popup:\n%s", p)
 	}
 }
+
+// While the tab history shows, the top bar still works: the bell closes it
+// and opens the notification list, and needs you closes it and goes.
+func TestTabHistoryAndTheTopBar(t *testing.T) {
+	h := topBarHarness(t, 120, 30)
+	h.press("ctrl+b", "H")
+	x, _ := at(t, h, "🔔 3")
+	h.clicked(x, 0)
+	if h.m.mode != modeNotifications || h.m.tabHist != nil {
+		t.Fatalf("the bell left mode %v, list %v", h.m.mode, h.m.tabHist)
+	}
+	h.press("esc", "ctrl+b", "H")
+	x, _ = at(t, h, "● 2")
+	h.clicked(x+1, 0)
+	if h.m.mode != modeTab || h.m.tabHist != nil || h.m.focused != "c" {
+		t.Fatalf("needs you left mode %v on %q", h.m.mode, h.m.focused)
+	}
+}
+
+// A list that changes underneath keeps the highlight on the same closed
+// tab, so Enter never reopens one A didn't pick.
+func TestTabHistoryKeepsTheHighlightOnItsTab(t *testing.T) {
+	h := historyHarness(t)
+	h.press("j") // Plan review, x2
+	newer := append([]protocol.ClosedTab{{ID: "x0", Name: "just closed", Kind: "shell", Cwd: "/tmp", At: noteAt(3, 11, 0)}}, closedList()...)
+	h.server(protocol.Message{Type: protocol.TypeClosedTabs, Closed: newer})
+	h.srv.take()
+	h.press("enter")
+	if got := h.srv.last(t, protocol.TypeReopen); got.Tab != "x2" {
+		t.Fatalf("reopened %q, want x2", got.Tab)
+	}
+	// Its tab gone from the list (reopened elsewhere): the highlight stays
+	// at the same place.
+	h.press("ctrl+b", "H")
+	h.server(protocol.Message{Type: protocol.TypeClosedTabs, Closed: newer})
+	h.press("j", "j") // x2
+	h.server(protocol.Message{Type: protocol.TypeClosedTabs, Closed: []protocol.ClosedTab{newer[0], newer[1], newer[3]}})
+	if h.m.tabHist.sel != 2 {
+		t.Fatalf("selected %d", h.m.tabHist.sel)
+	}
+}
