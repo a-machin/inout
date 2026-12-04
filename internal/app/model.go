@@ -625,6 +625,7 @@ func (m *Model) setFocus(id string) {
 	}
 	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
+	m.pluginListFollow()   // its project may show other rows
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()
 	m.sendShow()

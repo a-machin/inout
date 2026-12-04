@@ -70,6 +70,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs)
+		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
 		s := m.screens[msg.Tab]
 		if s == nil {

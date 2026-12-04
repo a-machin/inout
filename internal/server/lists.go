@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"slices"
 
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -36,7 +37,8 @@ func (s *Server) ownList(c plugin.Caller, id string) error {
 	return nil
 }
 
-// cleanRows is rows made safe to show, or why they are refused.
+// cleanRows is rows made safe to show, or why they are refused. A row's
+// when comes in unix seconds and goes to windows in unix milliseconds.
 func cleanRows(rows []protocol.ListRow) ([]protocol.ListRow, error) {
 	if len(rows) > listRowsMax {
 		return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("a list has at most %d rows", listRowsMax)}
@@ -51,8 +53,12 @@ func cleanRows(rows []protocol.ListRow) ([]protocol.ListRow, error) {
 		if r.Style != "" && !slices.Contains(decorationStyles, r.Style) {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("style %q: want muted, accent, needs-you, working, done or running", r.Style)}
 		}
+		when := r.When // unix seconds from the plugin, as every time in the API
+		if when <= 0 || when > math.MaxInt64/1000 {
+			when = 0
+		}
 		out = append(out, protocol.ListRow{ID: r.ID, Text: pluginText(r.Text), Detail: pluginText(r.Detail),
-			When: max(r.When, 0), Style: r.Style, Project: r.Project})
+			When: when * 1000, Style: r.Style, Project: r.Project})
 	}
 	return out, nil
 }
@@ -97,6 +103,11 @@ func (s *Server) registerListMethods() {
 		}
 		if err := s.ownList(c, p.List); err != nil {
 			return nil, err
+		}
+		s.plugMu.Lock()
+		defer s.plugMu.Unlock()
+		if !s.running(c.Plugin) {
+			return nil, notRunning(c.Plugin)
 		}
 		for _, w := range s.windows() {
 			w.send(protocol.Message{Type: protocol.TypeListClose, List: p.List})

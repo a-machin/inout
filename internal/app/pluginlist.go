@@ -16,11 +16,12 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// pluginList is a plugin's list while it shows: which list, and the
-// command that dropped it, whose key after the prefix closes it.
+// pluginList is a plugin's list while it shows: which list, the command
+// that dropped it, whose key after the prefix closes it, and the id of the
+// row selected, which the selection follows when the rows that show change.
 type pluginList struct {
 	dropList
-	id, command string
+	id, command, on string
 }
 
 // pluginListDef is list id as the plugins declare it.
@@ -75,13 +76,6 @@ func (m *Model) visibleRows(id string) []protocol.ListRow {
 // its highlight on the same row, or at the same place when that row has
 // gone.
 func (m *Model) listRowsArrived(msg protocol.Message) {
-	l := m.plist
-	on := ""
-	if l != nil && l.id == msg.List {
-		if rows := m.visibleRows(l.id); l.sel >= 0 && l.sel < len(rows) {
-			on = rows[l.sel].ID
-		}
-	}
 	if m.listRows == nil {
 		m.listRows = map[string][]protocol.ListRow{}
 	}
@@ -90,10 +84,19 @@ func (m *Model) listRowsArrived(msg protocol.Message) {
 	} else {
 		m.listRows[msg.List] = msg.ListRows
 	}
-	if on != "" {
-		if i := slices.IndexFunc(m.visibleRows(l.id), func(r protocol.ListRow) bool { return r.ID == on }); i >= 0 {
-			l.sel = i
-		}
+	m.pluginListFollow()
+}
+
+// pluginListFollow keeps an open list's highlight on the row it was on
+// when the rows that show change (new rows, or another tab focused with
+// another project), or at the same place when that row no longer shows.
+func (m *Model) pluginListFollow() {
+	l := m.plist
+	if l == nil {
+		return
+	}
+	if i := slices.IndexFunc(m.visibleRows(l.id), func(r protocol.ListRow) bool { return r.ID == l.on }); i >= 0 {
+		l.sel = i
 	}
 	m.pluginListClamp()
 }
@@ -120,11 +123,15 @@ func (m *Model) pluginListsChanged() {
 	}
 }
 
-// pluginListClamp keeps the selection on a row and in view.
+// pluginListClamp keeps the selection on a row and in view, and notes
+// which row that is.
 func (m *Model) pluginListClamp() {
 	if l := m.plist; l != nil {
-		n := len(m.visibleRows(l.id))
-		l.clamp(n, m.dropShown(n))
+		rows := m.visibleRows(l.id)
+		l.clamp(len(rows), m.dropShown(len(rows)))
+		if l.sel < len(rows) {
+			l.on = rows[l.sel].ID
+		}
 	}
 }
 

@@ -60,7 +60,7 @@ func TestListSetSendsRows(t *testing.T) {
 
 	long := strings.Repeat("x", 300)
 	if err := setRows(t, srv, []map[string]any{
-		{"id": "n1", "text": "inout\x1b[31m red\nnotes", "detail": "~/inout", "when": 1733400000000, "style": "accent", "project": "/home/me/inout"},
+		{"id": "n1", "text": "inout\x1b[31m red\nnotes", "detail": "~/inout", "when": 1733400000, "style": "accent", "project": "/home/me/inout"},
 		{"id": "n2", "text": long},
 	}); err != nil {
 		t.Fatal(err)
@@ -72,6 +72,11 @@ func TestListSetSendsRows(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.ListRows, want) {
 		t.Fatalf("rows %+v\nwant %+v", got.ListRows, want)
+	}
+	// when comes in unix seconds and goes to windows in milliseconds: a
+	// December 2024 date, not one in January 1970.
+	if at := time.UnixMilli(got.ListRows[0].When).UTC(); at.Year() != 2024 || at.Month() != time.December || at.Day() != 5 {
+		t.Fatalf("when drew %v", at)
 	}
 	if n := len([]rune(got.ListRows[1].Text)); n > 200 {
 		t.Fatalf("text kept %d characters", n)

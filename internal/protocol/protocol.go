@@ -584,9 +584,11 @@ type PluginList struct {
 }
 
 // ListRow is one row of a plugin's list: Text, then Detail (muted), after
-// When (unix ms, 0 for none). Style is a decoration's style for Text ("" for
-// plain). A row with a Project (a git root's path, as a plugin's `project`
-// always is) shows only on tabs in that repo.
+// When (unix milliseconds, 0 for none: the server turns the plugin's unix
+// seconds into milliseconds, as the window's lists draw times). Style is a
+// decoration's style for Text ("" for plain). A row with a Project (a git
+// root's path, as a plugin's `project` always is) shows only on tabs in that
+// repo.
 type ListRow struct {
 	ID      string `json:"id"`
 	Text    string `json:"text,omitempty"`

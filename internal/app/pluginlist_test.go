@@ -87,6 +87,9 @@ func TestPluginListMovesLikeTabHistory(t *testing.T) {
 		{[]string{"down"}, 1},
 		{[]string{"down", "up", "up"}, 0},
 		{[]string{"j", "j", "k"}, 1},
+		{[]string{"ctrl+d"}, 5},
+		{[]string{"ctrl+d"}, 7},
+		{[]string{"ctrl+u"}, 3},
 	} {
 		h.press(step.keys...)
 		if h.m.plist.sel != step.want {
@@ -289,4 +292,34 @@ func TestPluginListLooksLikeTabHistory(t *testing.T) {
 		}
 	}
 	golden(t, h, "plugin-list-120x30")
+}
+
+// Changing tab while the list shows keeps the highlight on its row, though
+// the other tab's project shows other rows above it.
+func TestPluginListKeepsSelectionOnFocusChange(t *testing.T) {
+	h := listHarness(t, []protocol.ListRow{
+		{ID: "two", Text: "for two", Project: "/home/me/two"},
+		{ID: "r2", Text: "row 2"},
+		{ID: "r3", Text: "row 3"},
+	})
+	openPicker(t, h)
+	h.press("j") // r3, the second row on a
+	h.focusTab("b")
+	if h.m.plist == nil || h.m.plist.sel != 2 {
+		t.Fatalf("on b the highlight is on %v", h.m.plist)
+	}
+	h.press("enter")
+	if got := chosen(h); len(got) != 1 || got[0].Row != "r3" {
+		t.Fatalf("sent %+v, want r3", got)
+	}
+}
+
+// A row's when (unix ms from the server, which had unix seconds from the
+// plugin) draws as a date, as the tab history draws one.
+func TestPluginListDrawsWhen(t *testing.T) {
+	h := listHarness(t, []protocol.ListRow{{ID: "r1", Text: "older", Detail: "~/inout", When: 1733400000 * 1000}})
+	openPicker(t, h)
+	if p := h.plain(); !strings.Contains(p, "05 Dec     older  ~/inout") {
+		t.Fatalf("row in\n%s", p)
+	}
 }
