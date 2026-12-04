@@ -23,14 +23,16 @@ type Modes struct {
 // TabRecord is one saved tab. Project is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
 // "claude" or "command". FloatOf is set on a floating terminal's record to
-// the id of the tab it belongs to; a tab has at most one. Claude is the tab's
+// the id of the tab it belongs to; a tab can have several. Claude is the tab's
 // Claude while one runs in it. Resume is set on a shell tab whose Claude
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude
 // session that opened this tab, if one did, or the plugin. PanelOf is set on
 // a plugin panel's record to "<plugin id>/<panel id>". Env is what the
 // tab's program gets beyond a tab's environment (a panel's plugin
-// variables and theme colours), as KEY=value.
+// variables and theme colours), as KEY=value. Pins are the text A pinned
+// from the tab, oldest first; Pin is set on a floating terminal showing one
+// of its owner's pins, to that pin's id.
 type TabRecord struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -53,6 +55,20 @@ type TabRecord struct {
 	Found         []Found         `json:"found,omitempty"`
 	NoteID        string          `json:"noteId,omitempty"`
 	Env           []string        `json:"env,omitempty"`
+	Pins          []Pin           `json:"pins,omitempty"`
+	Pin           string          `json:"pin,omitempty"`
+}
+
+// Pin is text A pinned from a tab: its id, the text as it was selected, and
+// when it was pinned (unix milliseconds). First (its first line, cleaned and
+// cut) and Lines (how many lines it has) are worked out once when it is
+// made; pins saved before they were kept have neither.
+type Pin struct {
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	At    int64  `json:"at"`
+	First string `json:"first,omitempty"`
+	Lines int    `json:"lines,omitempty"`
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating

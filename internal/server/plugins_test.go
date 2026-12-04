@@ -158,7 +158,7 @@ func TestPluginHearsTabEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir)
+	float, err := ts.NewFloat(id, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestPluginHearsClaude(t *testing.T) {
 	hookVia(t, srv, panel.Record.ID, panel.Term.ProgramPID(), claude.Event{Name: "UserPromptSubmit", SessionID: "p1", Prompt: "go"})
 
 	// A Claude in a float is its tab's, as plugins see only the bar.
-	float, err := ts.NewFloat(id, dir)
+	float, err := ts.NewFloat(id, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestPluginSeesFloatsClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir)
+	float, err := ts.NewFloat(id, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestPluginTabMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	float, err := ts.NewFloat(a.Record.ID, dir)
+	float, err := ts.NewFloat(a.Record.ID, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +793,7 @@ func TestDecorate(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir)
+	float, err := ts.NewFloat(id, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1153,7 +1153,7 @@ func TestToastAndFlag(t *testing.T) {
 	_, err = callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": z, "text": "\x1b[1m\n"})
 	wantCode(t, err, plugin.CodeBadParams, "")
 	// A float's id lights its tab, as inout look does.
-	float, err := ts.NewFloat(y, dir)
+	float, err := ts.NewFloat(y, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}

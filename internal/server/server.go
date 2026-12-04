@@ -640,10 +640,11 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Project: r.Project, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
-			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent}
+			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command}
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
 		}
+		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""

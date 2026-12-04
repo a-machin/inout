@@ -124,6 +124,9 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.FocusPanel && m.panelWidth() == 0 {
 			continue // nothing docked to focus
 		}
+		if a == keys.PinCopied && m.lastCopy == nil {
+			continue // no mouse copy to pin
+		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
 			actions = append(actions, palItem{section: sectionActions, tab: -1, action: a, label: a.Label(),
 				right: m.keymap.KeyFor(a), score: s})

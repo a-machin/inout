@@ -27,4 +27,4 @@
 │                          ││   19                                                                                     │
 │                          ││   20                                                                                     │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────╯
- COPY   hjkl w b e f {} move  v V ctrl+v select  y copy  / n N search  q leave                                InOut Term
+ COPY   hjkl w b e f {} move  v V ctrl+v select  y copy  p pin  / n N search  q leave                         InOut Term

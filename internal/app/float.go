@@ -1,9 +1,11 @@
 package app
 
-// This file is the floating terminal: one shell per tab, shown in a box
-// over the tab area with Ctrl+\. While it shows it is the focused terminal:
-// keys, paste, copy mode, scrolling back and the gutter all work on it. It
-// follows the tab you're on, and the tab under it keeps updating.
+// This file is the floating space: each tab's own row of floating
+// terminals (space tabs), shown in a box over the tab area with Ctrl+\.
+// While it shows, the space tab showing is the focused terminal: keys,
+// paste, copy mode, scrolling back and the gutter all work on it. Next,
+// previous, new and close act on the space, changing the main tab any other
+// way hides it, and the tab under it keeps updating.
 
 import (
 	"slices"
@@ -26,13 +28,17 @@ const floatSidePct, floatTopPct, floatBottomPct = 8, 8, 10
 const heldMax = 4 << 10
 
 // floatTooSmall is the strip's notice when the tab area can't fit the box.
-const floatTooSmall = "The window is too small for the floating terminal"
+const floatTooSmall = "The window is too small for the floating space"
 
 // floatMinRows is the fewest rows the box takes when the tab area has them:
-// its border, its row of floats, a row of terminal and its row of keys.
+// its border, its row of space tabs, a row of terminal and its row of keys.
 const floatMinRows = 5
 
-// floatFor is the id of owner's float, or "" when it has none.
+// spaceAsk is a new space tab asked for (by the new message's id) for
+// owner, that hasn't come yet.
+type spaceAsk struct{ id, owner string }
+
+// floatFor is the id of owner's first float, or "" when it has none.
 func (m *Model) floatFor(owner string) string {
 	if owner == "" {
 		return ""
@@ -43,13 +49,89 @@ func (m *Model) floatFor(owner string) string {
 	return ""
 }
 
-// shownFloat is the float on screen: the focused tab's, while the float
-// shows and once the server has made it.
+// spaceTabs is owner's floats, its space tabs, in the order they were made.
+func (m *Model) spaceTabs(owner string) []protocol.TabInfo {
+	var out []protocol.TabInfo
+	for _, t := range m.floats {
+		if owner != "" && t.FloatOf == owner {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// shownFloat is the space tab on screen, while the space shows: the
+// focused tab's that showed last when it's still there, else its first. It
+// is "" until the server has made one.
 func (m *Model) shownFloat() string {
 	if !m.floatShown {
 		return ""
 	}
+	if cur := m.floatCur[m.focused]; cur != "" && slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool {
+		return t.ID == cur && t.FloatOf == m.focused
+	}) {
+		return cur
+	}
 	return m.floatFor(m.focused)
+}
+
+// showSpaceTab makes float id the one owner's space shows.
+func (m *Model) showSpaceTab(owner, id string) {
+	if m.floatCur == nil {
+		m.floatCur = map[string]string{}
+	}
+	m.floatCur[owner] = id
+}
+
+// switchSpace moves the space to its next space tab (step 1) or the one
+// before (step -1), going round at the ends. The main tab stays.
+func (m *Model) switchSpace(step int) {
+	space := m.spaceTabs(m.focused)
+	at := slices.IndexFunc(space, func(t protocol.TabInfo) bool { return t.ID == m.shownFloat() })
+	if at < 0 || len(space) < 2 {
+		return
+	}
+	m.pickSpaceTab(space[(at+step+len(space))%len(space)].ID)
+}
+
+// pickSpaceTab shows space tab id in the focused tab's space.
+func (m *Model) pickSpaceTab(id string) {
+	if id == m.shownFloat() {
+		return
+	}
+	m.leaveCopy()
+	m.showSpaceTab(m.focused, id)
+	m.syncShow()
+}
+
+// newSpaceTab asks the server for another space tab in the focused tab's
+// space: a terminal in the tab's folder, or with pin set, a tab showing that
+// pin (one already open just shows). The space shows, and the new one shows
+// once it comes.
+func (m *Model) newSpaceTab(pin string) {
+	if m.focused == "" {
+		return
+	}
+	if !m.floatShown {
+		if !m.floatFits() {
+			m.notice = floatTooSmall
+			return
+		}
+		m.leaveCopy()
+		m.floatShown = true
+	}
+	if pin != "" {
+		if i := slices.IndexFunc(m.spaceTabs(m.focused), func(t protocol.TabInfo) bool { return t.Pin == pin }); i >= 0 {
+			m.pickSpaceTab(m.spaceTabs(m.focused)[i].ID)
+			m.syncShow()
+			return
+		}
+	}
+	m.floatSeq++
+	id := "float-" + strconv.Itoa(m.floatSeq)
+	m.spaceAsks = append(m.spaceAsks, spaceAsk{id, m.focused})
+	m.send(protocol.Message{Type: protocol.TypeNew, ID: id, Kind: "shell", FloatOf: m.focused, Another: true, Pin: pin})
+	m.syncShow()
 }
 
 // termID is the focused terminal: the float while it shows, otherwise the
@@ -73,7 +155,7 @@ func (m *Model) termArea() (w, h int) {
 func (m *Model) termOrigin() (x, y int) {
 	if m.shownFloat() != "" {
 		bx, by, _, _ := m.floatRect()
-		return bx + 1, by + 2 // inside the border and below the row of floats
+		return bx + 1, by + 2 // inside the border and below the row of space tabs
 	}
 	return m.tabOrigin()
 }
@@ -93,7 +175,7 @@ func (m *Model) floatRect() (x, y, w, h int) {
 }
 
 // floatInner is the float's terminal size inside the box: less the border,
-// the row of floats and the row of keys.
+// the row of space tabs and the row of keys.
 func (m *Model) floatInner() (w, h int) {
 	_, _, bw, bh := m.floatRect()
 	return max(bw-2, 1), max(bh-4, 1)
@@ -110,8 +192,9 @@ func (m *Model) isTab(id string) bool {
 	return slices.ContainsFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })
 }
 
-// toggleFloat shows the focused tab's float, asking the server for it on
-// first use, or hides it; its shell keeps running.
+// toggleFloat shows the focused tab's floating space, on the space tab that
+// showed last, asking the server for a first one when the space is empty;
+// or hides it. Its shells keep running.
 func (m *Model) toggleFloat() {
 	if m.focused == "" {
 		return
@@ -131,28 +214,66 @@ func (m *Model) toggleFloat() {
 	m.sendShow()
 }
 
-// closeFloat closes the float that shows, asking first when something runs
-// in it, and hides it. The tab under it stays.
+// closeFloat closes the space tab that shows, asking first when something
+// runs in it (never for a pin's, which only shows the pin). The next one shows, or the one before when it was the last;
+// closing the only one hides the space. The tab under it stays.
 func (m *Model) closeFloat() {
-	id := m.shownFloat()
-	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id })
+	id, owner := m.shownFloat(), m.focused
+	space := m.spaceTabs(owner)
+	at := slices.IndexFunc(space, func(t protocol.TabInfo) bool { return t.ID == id })
+	if at < 0 {
+		return
+	}
 	close := func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: id})
-		if m.shownFloat() == id {
+		if m.shownFloat() != id {
+			return nil
+		}
+		if next := m.spaceNeighbour(space, at); next != "" {
+			m.pickSpaceTab(next)
+		} else {
 			m.hideFloat()
 			m.syncShow()
 		}
 		return nil
 	}
-	if !m.floats[i].Running {
+	if !space[at].Running || space[at].Pin != "" {
+		// A pin's space tab only shows the pin, so nothing is lost.
 		close()
 		return
 	}
-	label := "⌗"
-	if at := m.focusedIndex(); at >= 0 {
-		label += " " + strconv.Itoa(at+1) + " " + m.tabs[at].Name
+	m.ask("Close "+spaceLabel(space[at], at)+"?", "Its program stops.", "close", "keep it", modeTab, close)
+}
+
+// spaceNeighbour is the space tab to show once space[at] goes: the next in
+// space that's still here, else the one before, else "".
+func (m *Model) spaceNeighbour(space []protocol.TabInfo, at int) string {
+	gone := space[at].ID
+	still := func(id string) bool {
+		return id != gone && slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id })
 	}
-	m.ask("Close "+label+"?", "Its program stops.", "close", "keep it", modeTab, close)
+	for _, t := range space[at+1:] {
+		if still(t.ID) {
+			return t.ID
+		}
+	}
+	for i := at - 1; i >= 0; i-- {
+		if still(space[i].ID) {
+			return space[i].ID
+		}
+	}
+	return ""
+}
+
+// spaceLabel is how space tab t, the at'th of its space, is named in the
+// space's row and the question before closing it: "⌗ 1 zsh", or "📌 3
+// <first line>" for a pin.
+func spaceLabel(t protocol.TabInfo, at int) string {
+	mark := "⌗"
+	if t.Pin != "" {
+		mark = "📌"
+	}
+	return mark + " " + strconv.Itoa(at+1) + " " + t.Name
 }
 
 // hideFloat hides the float and lets go of anything typed for it. Callers
@@ -211,8 +332,8 @@ func (m *Model) sendHeld() {
 
 func (m *Model) dropHeld() { m.floatHeld, m.heldBytes = nil, 0 }
 
-// askFloat asks the server for the focused tab's float when the float shows
-// and the tab has none, unless it has already been asked.
+// askFloat asks the server for the focused tab's first float when the space
+// shows and is empty, unless it has already been asked.
 func (m *Model) askFloat() {
 	if !m.floatShown || m.focused == "" || m.floatFor(m.focused) != "" || m.floatAsked == m.focused {
 		return
@@ -222,24 +343,75 @@ func (m *Model) askFloat() {
 	m.send(protocol.Message{Type: protocol.TypeNew, ID: m.floatAskID, Kind: "shell", FloatOf: m.focused})
 }
 
-// floatRefused deals with the server refusing the float asked for last
-// (id): the float hides. A refusal of an earlier ask changes nothing.
+// floatRefused deals with the server refusing a float: a new space tab
+// asked for is forgotten, and when it is the first float asked for last
+// (id), that ask is forgotten too. Then when the space shows with nothing in
+// it and no other ask waits (a pin opened on an empty space, say), the space
+// hides. A refusal of an earlier first float's ask changes nothing.
 func (m *Model) floatRefused(id string) {
-	if id != m.floatAskID || m.floatAsked == "" {
+	n := len(m.spaceAsks)
+	m.spaceAsks = slices.DeleteFunc(m.spaceAsks, func(a spaceAsk) bool { return a.id == id })
+	first := id == m.floatAskID && m.floatAsked != ""
+	if !first && len(m.spaceAsks) == n {
 		return
 	}
-	m.floatAsked = ""
-	if m.floatShown && m.shownFloat() == "" {
+	if first {
+		m.floatAsked = ""
+	}
+	waiting := m.floatAsked == m.focused || slices.ContainsFunc(m.spaceAsks, func(a spaceAsk) bool { return a.owner == m.focused })
+	if m.floatShown && m.shownFloat() == "" && !waiting {
 		m.hideFloat()
 		m.syncShow()
 	}
 }
 
-// floatsChanged follows a new list of floats: the float hides when the one
-// that showed (before) has gone, and a float asked for has come.
-func (m *Model) floatsChanged(before string) {
-	if before != "" && !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == before }) {
-		m.hideFloat()
+// floatsChanged follows a new list of floats (old is the one before). When
+// the space tab that showed (before) has gone, the next one in its space
+// shows, or the space hides when none is left. A space tab asked for that
+// has come shows, and the asks of tabs that have gone are forgotten.
+func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
+	has := func(list []protocol.TabInfo, id string) bool {
+		return slices.ContainsFunc(list, func(t protocol.TabInfo) bool { return t.ID == id })
+	}
+	if before != "" && !has(m.floats, before) {
+		var space []protocol.TabInfo
+		owner := ""
+		for _, t := range old {
+			if t.ID == before {
+				owner = t.FloatOf
+			}
+		}
+		for _, t := range old {
+			if owner != "" && t.FloatOf == owner {
+				space = append(space, t)
+			}
+		}
+		at := slices.IndexFunc(space, func(t protocol.TabInfo) bool { return t.ID == before })
+		if at >= 0 {
+			if next := m.spaceNeighbour(space, at); next != "" {
+				m.showSpaceTab(owner, next)
+			}
+		}
+		if m.shownFloat() == "" {
+			m.hideFloat()
+		}
+	}
+	// New floats answer the asks for their owner, oldest ask first; the
+	// last of them to come shows.
+	for _, t := range m.floats {
+		if has(old, t.ID) {
+			continue
+		}
+		if i := slices.IndexFunc(m.spaceAsks, func(a spaceAsk) bool { return a.owner == t.FloatOf }); i >= 0 {
+			m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
+			m.showSpaceTab(t.FloatOf, t.ID)
+		}
+	}
+	m.spaceAsks = slices.DeleteFunc(m.spaceAsks, func(a spaceAsk) bool { return !m.isTab(a.owner) })
+	for owner, cur := range m.floatCur {
+		if !has(m.floats, cur) {
+			delete(m.floatCur, owner)
+		}
 	}
 	if m.floatAsked != "" && (m.floatFor(m.floatAsked) != "" || !m.isTab(m.floatAsked)) {
 		m.floatAsked = ""
@@ -247,8 +419,8 @@ func (m *Model) floatsChanged(before string) {
 }
 
 // floatBox draws the box: its border in the tab's project colour, a row
-// listing every float by its tab's number and name with the one showing
-// highlighted, the float's terminal, and a row of keys.
+// listing the space's own tabs with the one showing highlighted, the space
+// tab's terminal, and a row of keys.
 func (m *Model) floatBox() string {
 	_, _, w, _ := m.floatRect()
 	inner := max(w-2, 1)
@@ -279,23 +451,24 @@ func (m *Model) floatBox() string {
 	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(border).Render(strings.Join(out, "\n"))
 }
 
-// floatTabsRow is the box's top row: "⌗ <number> <name>" for each tab with a
-// float, by the tab's number, then the float's folder when there's room.
+// floatTabsRow is the box's top row: "⌗ <n> <name>" for each of the
+// focused tab's space tabs (📌 for a pin), then the folder of the one
+// showing when there's room.
 func (m *Model) floatTabsRow(width int) string {
 	t := m.theme
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
+	colour := t.Muted
+	if at := m.focusedIndex(); at >= 0 {
+		colour = m.projectColour(m.tabs[at])
+	}
 	var parts []string
 	shown := m.shownFloat()
 	folderOf := ""
-	for i, tab := range m.tabs {
-		f := m.floatFor(tab.ID)
-		if f == "" {
-			continue
-		}
-		label := " ⌗ " + strconv.Itoa(i+1) + " " + tab.Name + " "
-		if f == shown {
-			parts = append(parts, lipgloss.NewStyle().Foreground(m.projectColour(tab)).Bold(true).Background(t.Selected).Render(label))
-			folderOf = m.floats[slices.IndexFunc(m.floats, func(ft protocol.TabInfo) bool { return ft.ID == f })].Cwd
+	for i, tab := range m.spaceTabs(m.focused) {
+		label := " " + spaceLabel(tab, i) + " "
+		if tab.ID == shown {
+			parts = append(parts, lipgloss.NewStyle().Foreground(colour).Bold(true).Background(t.Selected).Render(label))
+			folderOf = tab.Cwd
 		} else {
 			parts = append(parts, muted.Render(label))
 		}
@@ -310,14 +483,44 @@ func (m *Model) floatTabsRow(width int) string {
 	return fit(row, width)
 }
 
-// floatKeysRow is the box's bottom row: the key that hides it, and the keys
-// that move to other tabs' floats.
+// spaceTabAt is the space tab drawn at window cell x, y in the box's top
+// row, or "" when there is none there.
+func (m *Model) spaceTabAt(x, y int) string {
+	if m.shownFloat() == "" {
+		return ""
+	}
+	bx, by, w, _ := m.floatRect()
+	if y != by+1 || x <= bx || x >= bx+w-1 {
+		return ""
+	}
+	col := x - bx - 1 // inside the border
+	for i, tab := range m.spaceTabs(m.focused) {
+		n := ansi.StringWidth(" " + spaceLabel(tab, i) + " ")
+		if col < n {
+			return tab.ID
+		}
+		col -= n + 1 // and the │ between
+		if col < 0 {
+			return ""
+		}
+	}
+	return ""
+}
+
+// floatKeysRow is the box's bottom row: the keys that hide the space, move
+// between its tabs, and make and close them.
 func (m *Model) floatKeysRow(width int) string {
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	row := " " + keyStyle.Render(m.keymap.KeyFor(keys.Float)) + " " + muted.Render("hide")
 	if next, prev := m.keymap.KeyFor(keys.NextTab), m.keymap.KeyFor(keys.PrevTab); next != "" && prev != "" {
-		row += "  " + keyStyle.Render(keyPair(next, prev)) + " " + muted.Render("other tabs' floats")
+		row += "  " + keyStyle.Render(keyPair(next, prev)) + " " + muted.Render("switch")
+	}
+	if k := m.keymap.KeyFor(keys.NewTab); k != "" {
+		row += "  " + keyStyle.Render(shortKey(k)) + " " + muted.Render("new")
+	}
+	if k := m.keymap.KeyFor(keys.CloseTab); k != "" {
+		row += "  " + keyStyle.Render(shortKey(k)) + " " + muted.Render("close")
 	}
 	return fit(row, width)
 }

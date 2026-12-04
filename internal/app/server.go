@@ -79,8 +79,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if msg.Focused != "" && msg.Focused != m.focused && m.isTab(msg.Focused) {
 			// The server moved this window on (from a tab that went, a goto,
 			// View/Edit from an offer). A float it names is ignored: the
-			// window says which float it shows, and a float that shows comes
-			// along to the new tab, as when A changes tab.
+			// window says which float it shows, and a floating space that
+			// shows hides, as when A changes tab.
 			m.setFocus(msg.Focused)
 		}
 		if msg.Tab == m.termID() {
@@ -123,9 +123,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 // applyTabs takes the server's tab list, floats apart. A tab this window
 // asked for takes focus when it comes; when the focused tab has gone, the
 // next one by order takes it, else the previous, else nothing. When the
-// float that shows has gone, the float hides.
+// space tab that shows has gone, the next in its space shows, or the space
+// hides when it has none left.
 func (m *Model) applyTabs(list []protocol.TabInfo) {
-	old, shownFloat := m.tabs, m.shownFloat()
+	old, oldFloats, shownFloat := m.tabs, m.floats, m.shownFloat()
 	oldGens := gens(m.tabs, m.floats)
 	oldAll := append(slices.Clone(m.tabs), m.floats...)
 	list = slices.Clone(list)
@@ -149,7 +150,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 			delete(m.screens, id)
 		}
 	}
-	m.floatsChanged(shownFloat)
+	m.floatsChanged(shownFloat, oldFloats)
 	if m.floatShown && m.focused != "" && !m.isTab(m.focused) {
 		// The tab under the float went: the float hides, and the next
 		// tab gets none.

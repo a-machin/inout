@@ -1,9 +1,10 @@
 // Package proc answers questions about other processes: their parent, the
-// name they were started as, and whether they still run.
+// name and command line they were started with, and whether they still run.
 package proc
 
 import (
 	"bytes"
+	"encoding/binary"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
@@ -47,19 +48,51 @@ func Name(pid int) string {
 	if pid <= 0 {
 		return ""
 	}
-	// kern.procargs2 is argc (4 bytes), the executable's path, NUL padding,
-	// then argv.
-	if args, err := unix.SysctlRaw("kern.procargs2", pid); err == nil && len(args) > 4 {
-		if _, rest, ok := bytes.Cut(args[4:], []byte{0}); ok {
-			rest = bytes.TrimLeft(rest, "\x00")
-			if argv0, _, ok := bytes.Cut(rest, []byte{0}); ok && len(argv0) > 0 {
-				return filepath.Base(string(argv0))
-			}
-		}
+	if args := Args(pid); len(args) > 0 && args[0] != "" {
+		return filepath.Base(args[0])
 	}
 	k, ok := kinfo(pid)
 	if !ok {
 		return ""
 	}
 	return unix.ByteSliceToString(k.Proc.P_comm[:])
+}
+
+// Args is pid's command line, argv[0] first, or nil when it can't be read
+// (pid isn't running, or belongs to another user).
+func Args(pid int) []string {
+	if pid <= 0 {
+		return nil
+	}
+	raw, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil {
+		return nil
+	}
+	return parseProcargs(raw)
+}
+
+// parseProcargs is the arguments in raw, a kern.procargs2 answer: argc (4
+// bytes, little endian), the executable's path, NUL padding, then argc
+// NUL-ended strings (the environment follows them). It is nil when raw
+// doesn't hold them all.
+func parseProcargs(raw []byte) []string {
+	if len(raw) < 4 {
+		return nil
+	}
+	argc := int(binary.LittleEndian.Uint32(raw[:4]))
+	_, rest, ok := bytes.Cut(raw[4:], []byte{0})
+	if !ok || argc <= 0 {
+		return nil
+	}
+	rest = bytes.TrimLeft(rest, "\x00")
+	args := make([]string, 0, min(argc, len(raw))) // argc is the kernel's word; never more than raw can hold
+	for len(args) < argc {
+		arg, after, ok := bytes.Cut(rest, []byte{0})
+		if !ok {
+			return nil
+		}
+		args = append(args, string(arg))
+		rest = after
+	}
+	return args
 }

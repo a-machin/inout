@@ -63,6 +63,8 @@ func (m *Model) strip() string {
 			numbers += ", 0"
 		}
 		return mode.Render("Found") + "  " + hints([][2]string{{numbers, "pick"}, {"esc", "back"}})
+	case modeCommand:
+		return mode.Render("Command") + "  " + hints([][2]string{{"y", "copy"}, {"c/esc", "close"}})
 	case modeTabBar:
 		move := "↑/↓"
 		if m.set.Vim {
@@ -70,7 +72,7 @@ func (m *Model) strip() string {
 		}
 		return mode.Render("Tab bar") + "  " + hints([][2]string{
 			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
-			{"K/J", "move tab"}, {"f", "found"}, {"1-9", "open"}, {"esc", "back"},
+			{"K/J", "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"esc", "back"},
 		})
 	}
 	if m.mode == modeTab && m.scrolledBack() {
@@ -163,12 +165,12 @@ func (m *Model) copyStrip(text, muted lipgloss.Style, hints func([][2]string) st
 		return text.Render("/" + c.search.Value())
 	}
 	pairs := [][2]string{
-		{"hjkl w b e f {}", "move"}, {"v V ctrl+v", "select"}, {"y", "copy"},
+		{"hjkl w b e f {}", "move"}, {"v V ctrl+v", "select"}, {"y", "copy"}, {"p", "pin"},
 		{"/ n N", "search"}, {"q", "leave"},
 	}
 	if !m.set.Vim {
 		pairs = [][2]string{
-			{"arrows", "move"}, {"shift+arrows", "select"}, {"enter", "copy"},
+			{"arrows", "move"}, {"shift+arrows", "select"}, {"enter", "copy"}, {"p", "pin"},
 			{"/", "search"}, {"esc", "leave"},
 		}
 	}

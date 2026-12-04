@@ -52,6 +52,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.foundKey(k)
 	case modeNotifications:
 		return m.notifyKey(k)
+	case modeCommand:
+		m.commandKey(k)
+		return nil
+	case modePins:
+		return m.pinsKey(k)
 	case modePluginPopup:
 		return m.pluginPopupKey(k)
 	case modeConfirm:
@@ -202,6 +207,24 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.runPlugin(string(a))
 		return nil
 	}
+	if m.floatShown {
+		// The floating space shows (or its first terminal is being made):
+		// next, previous, new and close are its own.
+		switch a {
+		case keys.NextTab:
+			m.switchSpace(1)
+			return nil
+		case keys.PrevTab:
+			m.switchSpace(-1)
+			return nil
+		case keys.NewTab:
+			m.newSpaceTab("")
+			return nil
+		case keys.CloseTab:
+			m.closeFloat()
+			return nil
+		}
+	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
 		kind := "shell"
@@ -223,10 +246,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveTab(at, a == keys.MoveTabLater)
 	case keys.CloseTab:
-		if m.shownFloat() != "" {
-			m.closeFloat()
-			return nil
-		}
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
 		m.renameTab(at, modeTab)
@@ -272,6 +291,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.goToNeedsYou()
 	case keys.Notifications:
 		m.openNotifications()
+	case keys.Pins:
+		m.openPins()
+	case keys.PinCopied:
+		m.pinCopied()
 	}
 	return nil
 }
@@ -423,6 +446,9 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		return nil
 	case "f":
 		m.showFound(m.barSel)
+		return nil
+	case "c":
+		m.showCommand(m.barSel)
 		return nil
 	case "K":
 		m.moveTab(m.barSel, false)

@@ -165,8 +165,14 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeNotifications:
 		c.send(protocol.Message{Type: protocol.TypeNotifications, ID: m.ID, Notifications: c.srv.history.list()})
 	case protocol.TypeNew:
+		if m.FloatOf != "" && m.Pin != "" {
+			if _, err := c.srv.tabs.OpenPin(m.FloatOf, m.Pin); err != nil {
+				c.fail(m.ID, err.Error())
+			}
+			return true
+		}
 		if m.FloatOf != "" {
-			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf)); err != nil {
+			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf), m.Another); err != nil {
 				c.fail(m.ID, err.Error())
 			}
 			return true
@@ -178,6 +184,12 @@ func (c *client) handle(m protocol.Message) bool {
 		if _, err := c.srv.tabs.NewAfterFamily(c.focusedNow(), m.Kind, cwd, m.Name, m.Argv); err != nil {
 			c.fail(m.ID, err.Error())
 		}
+	case protocol.TypePin:
+		if err := c.srv.tabs.AddPin(m.Tab, m.Text); err != nil {
+			c.fail(m.ID, err.Error())
+		}
+	case protocol.TypeUnpin:
+		c.srv.tabs.RemovePin(m.Tab, m.Pin)
 	case protocol.TypeClose:
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.

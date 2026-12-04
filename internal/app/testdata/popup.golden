@@ -9,20 +9,20 @@
 │▎    running · ~/notes    ││                                                                                          │
 │                          ││                                                                                          │
 │                          ││                                                                                          │
-│                          ││                                                                                          │
 ╭──────────────────────────────────────────────────────────────────────────────────╮                                   │
 │ ctrl+b                                                                esc closes │                                   │
 │                                                                                  │                                   │
 │ TABS                 CLAUDE                   VIEW                               │                                   │
 │ t    New tab         c  New Claude tab        [           Copy mode              │                                   │
-│ n    Next tab        g  Go to what needs me   b           Tab bar                │                                   │
-│ p    Previous tab    N  Notifications         : /         Command palette        │                                   │
-│ 1-9  Go to tab 1-9                            \           Floating terminal      │                                   │
-│ <    Move tab up                              R           Rail mode              │                                   │
-│ >    Move tab down                            z           Zoom                   │                                   │
-│ x    Close tab                                d           Detach                 │                                   │
-│ r    Rename tab                               Q           Quit InOut             │                                   │
-│ L    Reload tab                               ?           Help                   │                                   │
+│ n    Next tab        g  Go to what needs me   P           Pins                   │                                   │
+│ p    Previous tab    N  Notifications         b           Tab bar                │                                   │
+│ 1-9  Go to tab 1-9                            : /         Command palette        │                                   │
+│ <    Move tab up                              \           Floating space         │                                   │
+│ >    Move tab down                            R           Rail mode              │                                   │
+│ x    Close tab                                z           Zoom                   │                                   │
+│ r    Rename tab                               d           Detach                 │                                   │
+│ L    Reload tab                               Q           Quit InOut             │                                   │
+│                                               ?           Help                   │                                   │
 │                                               tab         Focus the panel        │                                   │
 │                                               ctrl+b      Send ctrl+b to the tab │                                   │
 │                                               direct key  Send it to the tab     │                                   │

@@ -68,6 +68,8 @@ const (
 	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
 	modeNotifications             // the notification list shows
+	modeCommand                   // the box with a tab's whole command shows
+	modePins                      // the focused tab's pins list shows
 )
 
 type linkState int
@@ -109,6 +111,8 @@ type Model struct {
 	floatAskID string             // the id of that new message
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
+	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
+	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
 	heldBytes  int
 
 	mode       mode
@@ -132,6 +136,7 @@ type Model struct {
 	clipboard   func(string) error
 	reqSeq      int      // numbers history requests
 	pendingCopy *copyJob // a copy waiting for history rows
+	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
 	find        *findJob // a search waiting for history rows
 
 	palette *palette  // the command palette, while it's open
@@ -156,16 +161,18 @@ type Model struct {
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
 
-	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
-	offer     *offerPopup        // the offer pop-up, while it shows
-	offerDone map[string]bool    // offers picked here or in another window
-	found     *foundList         // the found list, while it shows
+	offers     []protocol.Message // offers for the focused tab waiting to show, oldest first
+	offer      *offerPopup        // the offer pop-up, while it shows
+	offerDone  map[string]bool    // offers picked here or in another window
+	found      *foundList         // the found list, while it shows
+	commandTab string             // the tab whose command the command box shows
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
 	winH       int                   // the window's rows; h is what is left under the top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
 	notes     *notifyList             // the notification list, while it shows
+	pins      *pinList                // the pins list, while it shows
 	notesAll  []protocol.Notification // every entry this window knows, newest first
 	notesSeen int64                   // when the list was last closed here (unix ms)
 
@@ -284,7 +291,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -328,7 +335,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -494,11 +501,12 @@ func (m *Model) setFocus(id string) {
 	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
 		m.toast = nil // it was about here
 	}
+	if m.floatShown {
+		m.hideFloat() // the space belongs to the tab it opened on
+	}
 	m.focused = id
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()
-	m.dropHeld() // typed for another tab's float
-	m.askFloat()
 	m.sendShow()
 }
 

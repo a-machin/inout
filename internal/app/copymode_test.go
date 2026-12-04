@@ -224,7 +224,7 @@ func TestSearchFindsALine500RowsBack(t *testing.T) {
 func TestCopyModeStripListsTheKeys(t *testing.T) {
 	h := copyHarness(t, testSettings(t), numbered(50), protocol.Cursor{Y: 8})
 	p := h.plain()
-	for _, want := range []string{"COPY", "select", "copy", "search", "leave"} {
+	for _, want := range []string{"COPY", "select", "copy", "pin", "search", "leave"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("strip lacks %q:\n%s", want, p)
 		}

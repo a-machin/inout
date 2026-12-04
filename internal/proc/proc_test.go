@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -58,5 +59,23 @@ func TestAlive(t *testing.T) {
 	}
 	if Parent(-1) != 0 || Name(-1) != "" || Alive(-1) {
 		t.Fatal("pid -1 gives answers")
+	}
+}
+
+func TestArgsOfThisProcess(t *testing.T) {
+	if got := Args(os.Getpid()); !slices.Equal(got, os.Args) {
+		t.Fatalf("Args(self) = %q, want %q", got, os.Args)
+	}
+	if got := Args(0); got != nil {
+		t.Fatalf("Args(0) = %q, want nil", got)
+	}
+	// The second command stops sh from replacing itself with sleep.
+	cmd := exec.Command("/bin/sh", "-c", "sleep 5; :", "zero", "with space")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if got := Args(cmd.Process.Pid); !slices.Equal(got, []string{"/bin/sh", "-c", "sleep 5; :", "zero", "with space"}) {
+		t.Fatalf("Args(sh) = %q", got)
 	}
 }

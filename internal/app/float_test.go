@@ -65,52 +65,6 @@ func TestFloatOpensAndHides(t *testing.T) {
 	}
 }
 
-func TestNextAndPreviousMoveBetweenFloats(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	openFloat(t, h)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), floatOf("fc", "c", 4))})
-	h.srv.take()
-	// b has no float yet: the main tab moves to b and b's float is made.
-	h.press("ctrl+shift+n")
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "b" || h.m.focused != "b" {
-		t.Fatalf("ctrl+shift+n: sent %+v, focused %q", n, h.m.focused)
-	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), floatOf("fc", "c", 4), floatOf("fb", "b", 5))})
-	h.srv.take()
-	h.press("ctrl+shift+n")
-	show := h.srv.last(t, protocol.TypeShow)
-	if show.Focused != "fc" || show.Shown[0].Tab != "c" || show.Shown[1].Tab != "fc" {
-		t.Fatalf("ctrl+shift+n: %+v", show)
-	}
-	h.srv.none(t, protocol.TypeNew)
-	h.press("ctrl+shift+n")
-	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa" {
-		t.Fatalf("ctrl+shift+n wraps round: %+v", show)
-	}
-	h.press("ctrl+shift+p")
-	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fc" {
-		t.Fatalf("ctrl+shift+p: %+v", show)
-	}
-}
-
-func TestChangingTabWhileFloatShowsMakesItsFloat(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	openFloat(t, h)
-	h.srv.take()
-	// Go to tab 2 counts tabs, not floats, and takes the float along.
-	h.press("ctrl+b", "2")
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "b" {
-		t.Fatalf("going to tab 2 sent %+v, want new with floatOf b", n)
-	}
-	if h.m.focused != "b" {
-		t.Fatalf("focused %q", h.m.focused)
-	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), floatOf("fb", "b", 4))})
-	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fb" || len(show.Shown) != 2 || show.Shown[0].Tab != "b" {
-		t.Fatalf("show %+v", show)
-	}
-}
-
 func TestFloatExitingHidesIt(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	openFloat(t, h)
@@ -173,7 +127,7 @@ func TestFloatViewDrawsBothTerminals(t *testing.T) {
 		t.Fatalf("the main tab shows round the box:\n%s", strings.Join(rows, "\n"))
 	}
 	// The box starts 2 rows into the tab: its border, its row of floats, then the float.
-	if !strings.Contains(rows[4], "⌗ 1 zsh") || !strings.Contains(rows[5], "float-first") || !strings.Contains(rows[26], "hide") {
+	if !strings.Contains(rows[4], "⌗ 1 sh") || !strings.Contains(rows[5], "float-first") || !strings.Contains(rows[26], "hide") {
 		t.Fatalf("the box:\n%s", strings.Join(rows, "\n"))
 	}
 	// The main tab keeps updating under it.
@@ -342,23 +296,6 @@ func TestClosingTheOwnerWithItsFloatShowingHidesIt(t *testing.T) {
 	}
 }
 
-func TestARefusalOnlyCancelsItsOwnAsk(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.srv.take()
-	h.press(`ctrl+\`)
-	first := h.srv.last(t, protocol.TypeNew)
-	h.press("ctrl+shift+n")
-	second := h.srv.last(t, protocol.TypeNew)
-	h.server(protocol.Message{Type: protocol.TypeError, ID: first.ID, Text: "no"})
-	if !h.m.floatShown {
-		t.Fatal("an old refusal hid the float")
-	}
-	h.server(protocol.Message{Type: protocol.TypeError, ID: second.ID, Text: "no"})
-	if h.m.floatShown {
-		t.Fatal("its own refusal didn't hide it")
-	}
-}
-
 func TestNoFloatInATinyWindow(t *testing.T) {
 	h := start(t, testSettings(t), 40, 5, threeTabs)
 	h.srv.take()
@@ -402,7 +339,7 @@ func TestCloseTabWithTheFloatShowingClosesTheFloat(t *testing.T) {
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	h.srv.none(t, protocol.TypeClose)
-	if !strings.Contains(h.plain(), "Close ⌗ 1 zsh?") {
+	if !strings.Contains(h.plain(), "Close ⌗ 1 sh?") {
 		t.Fatalf("no question:\n%s", h.plain())
 	}
 	h.arm()
@@ -422,34 +359,280 @@ func TestTabBarCloseWithTheFloatShowingClosesTheTab(t *testing.T) {
 	}
 }
 
-// The server moving the window (a goto, View/Edit from an offer) while a
-// float shows takes the float along, as A changing tab does: keys reach the
-// new tab's float and the show says where the window is.
-func TestServerFocusMoveWhileFloatShows(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	openFloat(t, h)
-	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b"})
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "b" || h.m.focused != "b" {
-		t.Fatalf("the move sent %+v, focused %q; want new with floatOf b", n, h.m.focused)
+// lastOf is the last message of type typ in sent, which must hold one and
+// no new message.
+func lastOf(t *testing.T, sent []protocol.Message, typ string) protocol.Message {
+	t.Helper()
+	for _, m := range sent {
+		if m.Type == protocol.TypeNew {
+			t.Fatalf("a new message was sent: %+v", m)
+		}
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), floatOf("fb", "b", 4))})
-	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fb" || len(show.Shown) != 2 || show.Shown[0].Tab != "b" {
-		t.Fatalf("show %+v", show)
+	for i := len(sent) - 1; i >= 0; i-- {
+		if sent[i].Type == typ {
+			return sent[i]
+		}
+	}
+	t.Fatalf("no %s message sent; sent %+v", typ, sent)
+	return protocol.Message{}
+}
+
+// openSpace presses ctrl+\ on tab a and has the server bring back two
+// floats of a, fa1 and fa2, as after a restart.
+func openSpace(t *testing.T, h *harness) {
+	t.Helper()
+	h.srv.take()
+	h.press(`ctrl+\`)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4))})
+	if f := h.m.shownFloat(); f != "fa1" {
+		t.Fatalf("the space opened on %q, want fa1", f)
+	}
+}
+
+func TestSpaceSwitchesOwnTabs(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	for _, step := range []struct{ key, want string }{
+		{"ctrl+shift+n", "fa2"}, {"ctrl+shift+n", "fa1"}, {"ctrl+shift+p", "fa2"},
+	} {
+		h.press(step.key)
+		if show := h.srv.last(t, protocol.TypeShow); show.Focused != step.want || show.Shown[0].Tab != "a" {
+			t.Fatalf("%s: show %+v, want %s over a", step.key, show, step.want)
+		}
+		if h.m.focused != "a" {
+			t.Fatalf("%s moved the main tab to %q", step.key, h.m.focused)
+		}
 	}
 	h.press("x")
-	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fb" {
-		t.Fatalf("a key went to %q, want b's float", k.Tab)
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fa2" {
+		t.Fatalf("a key went to %q, want fa2", k.Tab)
 	}
+}
 
-	// b's float is already made: the next move shows it straight away.
+func TestSpaceNewTerminal(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
 	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Focused: "a"})
-	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa" || len(show.Shown) != 2 || show.Shown[0].Tab != "a" {
+	h.press("ctrl+t")
+	sent := h.srv.take()
+	var news []protocol.Message
+	for _, m := range sent {
+		if m.Type == protocol.TypeNew {
+			news = append(news, m)
+		}
+	}
+	if len(news) != 1 || news[0].FloatOf != "a" || !news[0].Another {
+		t.Fatalf("ctrl+t sent %+v, want one new with floatOf a and another", news)
+	}
+	// Until it comes, the one showing stays.
+	if f := h.m.shownFloat(); f != "fa1" {
+		t.Fatalf("showing %q while the new one is made", f)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5))})
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa3" || h.m.focused != "a" {
+		t.Fatalf("show %+v, focused %q; want fa3 over a", show, h.m.focused)
+	}
+}
+
+func TestSpaceTwoQuickNewTerminals(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	h.press("ctrl+t", "ctrl+t")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5))})
+	if f := h.m.shownFloat(); f != "fa3" {
+		t.Fatalf("the first new one: showing %q", f)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5), floatOf("fa4", "a", 6))})
+	if f := h.m.shownFloat(); f != "fa4" {
+		t.Fatalf("the second new one: showing %q", f)
+	}
+	// Both asks are answered: another float coming later doesn't take over.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5), floatOf("fa4", "a", 6), floatOf("fa5", "a", 7))})
+	if f := h.m.shownFloat(); f != "fa4" {
+		t.Fatalf("an unasked float took over: showing %q", f)
+	}
+}
+
+func TestSpaceRemembersLast(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	h.press("ctrl+shift+n", `ctrl+\`)
+	if h.m.floatShown {
+		t.Fatal("ctrl+\\ didn't hide the space")
+	}
+	h.srv.take()
+	h.press(`ctrl+\`)
+	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fa2" {
+		t.Fatalf("reopened on %+v, want fa2", show)
+	}
+}
+
+func TestSpaceHidesOnTabChange(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	h.srv.take()
+	h.clicked(5, barRowY(1))
+	if h.m.floatShown || h.m.focused != "b" {
+		t.Fatalf("after clicking tab 2: shown %v, focused %q", h.m.floatShown, h.m.focused)
+	}
+	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "b" || len(show.Shown) != 1 {
 		t.Fatalf("show %+v", show)
 	}
-	h.press("y")
-	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fa" {
-		t.Fatalf("a key went to %q, want a's float", k.Tab)
+
+	// The server moving the window (a goto, a toast's go-to) hides it too.
+	h = start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "c", Focused: "c"})
+	if h.m.floatShown || h.m.focused != "c" {
+		t.Fatalf("after the server's move: shown %v, focused %q", h.m.floatShown, h.m.focused)
+	}
+	h.srv.none(t, protocol.TypeNew)
+}
+
+func TestSpaceRowListsOnlyOwnTabs(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press(`ctrl+\`)
+	fb := floatOf("fb", "b", 5)
+	fb.Name = "bfloat"
+	fa2 := floatOf("fa2", "a", 4)
+	fa2.Name = "go"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), fa2, fb)})
+	_, by, _, _ := h.m.floatRect()
+	row := ansi.Strip(h.view()[by+1])
+	if !strings.Contains(row, "⌗ 1 sh") || !strings.Contains(row, "⌗ 2 go") || strings.Contains(row, "bfloat") || strings.Contains(row, "⌗ 3") {
+		t.Fatalf("space row %q", row)
+	}
+	_, rows := h.m.floatInner()
+	keys := ansi.Strip(h.view()[by+2+rows])
+	if !strings.Contains(keys, `ctrl+\ hide  ctrl+shift+n/p switch  ^t new  ^b x close`) {
+		t.Fatalf("keys row %q", keys)
+	}
+}
+
+func TestSpaceRowShowsPins(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press(`ctrl+\`)
+	pin := floatOf("fa2", "a", 4)
+	pin.Name, pin.Pin = "panic: runtime error", "p1"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), pin)})
+	_, by, _, _ := h.m.floatRect()
+	if row := ansi.Strip(h.view()[by+1]); !strings.Contains(row, "⌗ 1 sh") || !strings.Contains(row, "📌 2 panic") || strings.Count(row, "📌") != 1 {
+		t.Fatalf("space row %q", row)
+	}
+}
+
+func TestSpaceRowClickPicksTab(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	bx, by, _, _ := h.m.floatRect()
+	row := ansi.Strip(h.view()[by+1])
+	x := strings.Index(row, "⌗ 2")
+	if x < 0 {
+		t.Fatalf("space row %q", row)
+	}
+	h.srv.take()
+	h.clicked(ansi.StringWidth(row[:x])+1, by+1)
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa2" {
+		t.Fatalf("clicking ⌗ 2 at column %d (box at %d): show %+v", x, bx, show)
+	}
+	h.srv.none(t, protocol.TypeKey)
+}
+
+func TestSpaceCloseLastHides(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press(`ctrl+\`)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3))})
+	h.srv.take()
+	h.press("ctrl+b", "x")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa1" {
+		t.Fatalf("closed %q, want fa1", c.Tab)
+	}
+	if h.m.floatShown || h.m.focused != "a" {
+		t.Fatalf("shown %v, focused %q", h.m.floatShown, h.m.focused)
+	}
+}
+
+func TestSpaceCloseShowsNext(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	openSpace(t, h)
+	h.srv.take()
+	h.press("ctrl+b", "x")
+	sent := h.srv.take()
+	if c := lastOf(t, sent, protocol.TypeClose); c.Tab != "fa1" {
+		t.Fatalf("closed %q, want fa1", c.Tab)
+	}
+	if show := lastOf(t, sent, protocol.TypeShow); !h.m.floatShown || show.Focused != "fa2" {
+		t.Fatalf("shown %v, show %+v; want fa2", h.m.floatShown, show)
+	}
+}
+
+func TestSpaceTabExitingShowsNext(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press(`ctrl+\`)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5))})
+	h.press("ctrl+shift+n")
+	// fa2's shell exits: the next one, fa3, shows.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa3", "a", 5))})
+	if f := h.m.shownFloat(); f != "fa3" || !h.m.floatShown {
+		t.Fatalf("showing %q", f)
+	}
+	// fa3, the last, exits: the one before it shows.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3))})
+	if f := h.m.shownFloat(); f != "fa1" {
+		t.Fatalf("showing %q", f)
+	}
+	// fa1 exits too: nothing is left, so the space hides.
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs})
+	if h.m.floatShown {
+		t.Fatal("the empty space still shows")
+	}
+	h.srv.none(t, protocol.TypeNew)
+}
+
+func TestARefusalOnlyCancelsItsOwnAsk(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.srv.take()
+	h.press(`ctrl+\`)
+	first := h.srv.last(t, protocol.TypeNew)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3))})
+	h.press("ctrl+t")
+	second := h.srv.last(t, protocol.TypeNew)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: first.ID, Text: "no"})
+	h.server(protocol.Message{Type: protocol.TypeError, ID: second.ID, Text: "no"})
+	if !h.m.floatShown || h.m.shownFloat() != "fa1" {
+		t.Fatalf("a refused new terminal hid the space (shown %v, %q)", h.m.floatShown, h.m.shownFloat())
+	}
+	// The refused ask is forgotten: a float made elsewhere doesn't take over.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4))})
+	if f := h.m.shownFloat(); f != "fa1" {
+		t.Fatalf("showing %q", f)
+	}
+
+	// The first float refused: the space hides.
+	h = start(t, testSettings(t), 120, 30, threeTabs)
+	h.srv.take()
+	h.press(`ctrl+\`)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(t, protocol.TypeNew).ID, Text: "no"})
+	if h.m.floatShown {
+		t.Fatal("its own refusal didn't hide it")
+	}
+}
+
+// A pin's space tab is a read-only view, so closing it asks nothing.
+func TestSpaceClosePinAsksNothing(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press(`ctrl+\`)
+	pin := floatOf("fa1", "a", 3)
+	pin.Name, pin.Pin, pin.Kind, pin.Running = "panic: runtime error", "p1", "command", true
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(pin)})
+	h.srv.take()
+	h.press("ctrl+b", "x")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa1" {
+		t.Fatalf("closed %q, want fa1 straight away", c.Tab)
+	}
+	if strings.Contains(h.plain(), "Its program stops") || h.m.floatShown {
+		t.Fatalf("closing a pin asked or left the space showing (shown %v):\n%s", h.m.floatShown, h.plain())
 	}
 }

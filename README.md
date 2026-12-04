@@ -20,7 +20,7 @@ Four keys are translated on their way to a tab, as the old floating terminal did
 
 | Key | Action |
 | --- | --- |
-| `ctrl+\` | Floating terminal |
+| `ctrl+\` | Floating space |
 | `ctrl+t` | New tab (after this one) |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab |
 | `ctrl+shift+k` | Move tab up |
@@ -46,9 +46,10 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `r` | Rename tab |
 | `L` | Reload tab (asks first) |
 | `[` | Copy mode |
+| `P` | Pins: the list of this tab's pinned text |
 | `b` | Tab bar |
 | `:` or `/` | Command palette |
-| `\` | Floating terminal |
+| `\` | Floating space |
 | `R` | Rail |
 | `z` | Zoom |
 | `d` | Detach (leave the window, tabs keep running) |
@@ -57,7 +58,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `tab` | Focus the panel: move the keys between the tab and the plugin panel docked beside it |
 | the prefix, or any direct key | Send that key to the tab |
 
-While the floating terminal is showing, the prefix then `x` closes the floating terminal, not the tab under it.
+While the floating space is showing, the prefix then `x` closes the space tab showing in it, not the tab under it.
 
 Plugins' keys sit beside these: their direct keys in a "Plugins" group in the strip after InOut's own, and their keys after the prefix in a "Plugins" group in the key popup (see Plugins).
 
@@ -71,11 +72,19 @@ The mouse works outside the terminal too: click a tab in the bar to go to it, dr
 
 Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
 
-The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
+The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, and `K` and `J` move it up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
 
-## Floating terminal
+## Floating space
 
-Each tab has its own floating shell, shown in a box over the tab with `ctrl+\`. It follows the tab you're on and the tab under it keeps updating. Next and previous tab move between tabs' floating terminals while it shows.
+Each tab has its own floating space, shown in a box over the tab with `ctrl+\`, and the tab under it keeps updating. A space has its own row of tabs along the top of the box (`⌗ 1 zsh`, `⌗ 2 go`), each a shell in the tab's folder. It opens on the one you last had showing, or starts a shell when the space is empty.
+
+While it shows, next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move between the space's own tabs and go round at the ends, new tab (`ctrl+t`) starts another shell in the space, and the prefix then `x` closes the one showing (asking first when something runs in it). Closing the last one hides the space. Clicking a tab in the space's row shows it. Changing the main tab any other way (a click in the bar, the palette, a toast) hides the space; to get to another tab's space, hide this one, change tab and open it there. Space tabs keep running when hidden, survive a restart and close with their tab. Which one showed last isn't kept across a restart.
+
+### Pins
+
+To keep some text from a tab where you can find it again, select it in copy mode and press `p` (or `pp` for the line, `piw` for a word, `pip` for a paragraph), the way `y` copies it. A mouse drag still copies, and the strip then says "Copied 3 lines · ^b P to pin": the pins list starts with a row to pin it, and the palette has "Pin copied text", until something else is copied. Pinning from a space tab pins to the tab the space belongs to. A pin is at most 1 MB.
+
+The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top centre, like the notification list: newest first, each with its time, its first line and how many more lines it has. The arrows (or `j`/`k` with vim on) move, `enter` or a click opens it, `d` deletes it (no question), and `esc` or the prefix then `P` again closes. A pin opens as a space tab named 📌 and its first words, running the `view` program on the pin's text, so you can read it whole and copy from it; opening it again goes to that space tab. Closing it doesn't ask, since it only shows the pin, which stays in the list. Pins are kept with the tab across restarts and go when the tab closes.
 
 ## Copy mode and scrolling back
 
@@ -88,11 +97,12 @@ The wheel scrolls back through a tab's history. Copy mode freezes the view and m
 | `v`, `V`, `ctrl+v` | Select characters, lines, a block |
 | `shift+arrows` | Select |
 | `y` | Copy the selection (`yy` line, `y$` to line end, `yiw` word, `yip` paragraph) |
+| `p` | Pin the selection to the tab (`pp` line, `p$` to line end, `piw` word, `pip` paragraph) |
 | `o` | Swap the cursor to the other end of the selection |
 | `/`, `n`, `N` | Search |
 | `q` | Leave |
 
-With vim off, arrows move, `shift+arrows` select, Enter copies, `/` searches and Esc leaves. Copying joins wrapped lines.
+With vim off, arrows move, `shift+arrows` select, Enter copies, `p` pins, `/` searches and Esc leaves. Copying joins wrapped lines.
 
 In a Claude tab, `[` and `]` go to the previous and next of your own messages, in copy mode and while scrolled back, with vim on or off.
 
@@ -207,11 +217,11 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 `topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin and a `holders/` folder with one holder per tab. The server's socket is `inout.sock` in the config folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `projects.json`, `notifications.json` (the notification list's history), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder.
 
 ## Commands
 

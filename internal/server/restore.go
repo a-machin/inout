@@ -122,6 +122,7 @@ func (ts *Tabs) startOne(saved store.TabRecord) bool {
 	case err != nil:
 		delete(ts.pending, rec.ID)
 		ts.mu.Unlock()
+		removePinFile(rec)
 		if err != errGone { // a bare errGone is a program that exited with no server; nothing to say
 			log.Printf("server: tab %s can't be brought back, dropping it: %v", rec.ID, err)
 		}
@@ -165,6 +166,19 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 		// A panel isn't brought back once its program has gone: it starts
 		// again the next time it is shown.
 		return nil, rec, false, errGone
+	}
+	if rec.Pin != "" {
+		// A pin's float shows its file again, while the file is there and
+		// its id is one InOut made.
+		if !validPinID(rec.Pin) {
+			return nil, rec, false, errGone
+		}
+		if _, err := os.Stat(pinFile(rec.Pin)); err != nil {
+			return nil, rec, false, errGone
+		}
+		rec.Cwd, rec.Modes = usableDir(rec.Cwd), store.Modes{}
+		tm, err = ts.launch(rec, "reopen")
+		return tm, rec, err == nil, err
 	}
 	rec = ts.restored(rec)
 	forgetPrompts(&rec)

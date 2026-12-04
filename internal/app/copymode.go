@@ -38,7 +38,7 @@ type copyMode struct {
 	inclusive   bool // vim on: a selection takes the cell under the cursor too
 	pan         int  // columns the view is panned right to show the cursor
 	nav         *keys.Nav
-	op          string // "y" or "yi" waiting for the rest of an operator
+	op          string // "y", "yi", "p" or "pi" waiting for the rest of an operator
 	search      *Input // the search being typed
 	query       string // the last search
 	mouse       bool   // started by a mouse press, so a click that selects nothing ends it
@@ -184,11 +184,12 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.showCursor()
 		m.fetch()
 		return nil
-	case "y":
+	case "y", "p":
+		use := map[string]take{"y": takeCopy, "p": takePin}[k]
 		if r, ok := c.region(); ok {
-			m.copyRegion(r)
+			m.takeRegion(r, use)
 		} else {
-			c.op = "y"
+			c.op = k
 		}
 		return nil
 	case "/":
@@ -214,24 +215,30 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// operator finishes y: yy the line, y$ to the line's end, yiw the word, yip the paragraph.
+// operator finishes y (copy) or p (pin): yy the line, y$ to the line's
+// end, yiw the word, yip the paragraph, and pp, p$, piw and pip the same.
 func (m *Model) operator(k string) {
 	c := m.copy
 	op := c.op
 	c.op = ""
 	row := c.cur.row
-	switch op + k {
-	case "yy":
-		m.copyRegion(region{kind: selLines, top: row, bottom: row})
-	case "y$":
-		m.copyRegion(region{kind: selChars, top: row, bottom: row, start: c.cur.col, end: maxCol})
-	case "yi":
-		c.op = "yi"
-	case "yiw":
+	verb := op[:1]
+	use := takeCopy
+	if verb == "p" {
+		use = takePin
+	}
+	switch strings.TrimPrefix(op+k, verb) {
+	case verb:
+		m.takeRegion(region{kind: selLines, top: row, bottom: row}, use)
+	case "$":
+		m.takeRegion(region{kind: selChars, top: row, bottom: row, start: c.cur.col, end: maxCol}, use)
+	case "i":
+		c.op = verb + "i"
+	case "iw":
 		start, end := wordAround(cells(m.rowText(row).Text), c.cur.col)
-		m.copyRegion(region{kind: selChars, top: row, bottom: row, start: start, end: end})
-	case "yip":
+		m.takeRegion(region{kind: selChars, top: row, bottom: row, start: start, end: end}, use)
+	case "ip":
 		top, bottom := m.paragraphAround(row)
-		m.copyRegion(region{kind: selLines, top: top, bottom: bottom})
+		m.takeRegion(region{kind: selLines, top: top, bottom: bottom}, use)
 	}
 }

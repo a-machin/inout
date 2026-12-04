@@ -58,6 +58,11 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(box()).X(m.w-pw).Z(1))
 	}
+	if box, x, y := m.tabPopup(); box != "" {
+		// Beside the highlighted tab in tab bar mode; nothing is dimmed, and
+		// the bar's keys work as ever.
+		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
+	}
 	if t := m.shownToast(); t != nil {
 		// Over the tab; nothing is dimmed, and keys still go to the tab.
 		if box, x, y := m.toastBox(t); box != "" {
@@ -67,6 +72,12 @@ func (m *Model) View() tea.View {
 	if m.mode == modeNotifications {
 		// Over the tab and any toast; nothing is dimmed.
 		if box, x, y := m.notesBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
+	if m.mode == modePins {
+		// As the notification list: over the tab and any toast.
+		if box, x, y := m.pinsBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
@@ -120,7 +131,7 @@ func (m *Model) cursor() *tea.Cursor {
 		}
 		return nil
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if m.panelKeys() {
@@ -154,8 +165,8 @@ func (m *Model) cursor() *tea.Cursor {
 const behindDim = 0.3
 
 // overDimmed reports whether the screen is dimmed, as it is behind the
-// palette, the help pop-up, an offer's pop-up, the found list and a y/n
-// question, and the box drawn over it.
+// palette, the help pop-up, an offer's pop-up, the found list, the command
+// box and a y/n question, and the box drawn over it.
 // The key popup, toasts, the float and docked help never dim it.
 func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
@@ -184,6 +195,11 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		}
 		x, y, _, _ := m.helpRect()
 		box, x, y := m.easeIn(m.helpBox(), x, y, easeCentre)
+		return lipgloss.NewLayer(box).X(x).Y(y), true
+	case modeCommand:
+		box := m.commandBox()
+		x, y := m.centred(box)
+		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeConfirm:
 		box := m.confirmBox()

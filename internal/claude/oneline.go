@@ -39,9 +39,15 @@ func invisible(r rune) bool {
 // OneLineLength characters (as the terminal counts them), the last "…" when
 // it was cut (a space the cut lands after goes, so it is one fewer then).
 func OneLine(text string) string {
+	return Shorten(OneLineWhole(text), OneLineLength)
+}
+
+// OneLineWhole is OneLine without the cut: the whole text made safe to
+// show, for a box that wraps it across as many rows as it needs.
+func OneLineWhole(text string) string {
 	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
 	text = newlineRun.ReplaceAllString(lineBreaks.Replace(text), " ")
-	return Shorten(strings.TrimSpace(strings.Map(plain, text)), OneLineLength)
+	return strings.TrimSpace(strings.Map(plain, text))
 }
 
 // Lines is text made safe to show as rows, as OneLine but with its line

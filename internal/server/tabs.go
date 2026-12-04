@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/projects"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -67,6 +68,10 @@ type Tab struct {
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
+	// Command is the foreground process's whole command line, its
+	// arguments joined with spaces, or the tab's own program's when that
+	// can't be read. From the periodic info refresh; not saved.
+	Command string
 	// Colour is the project's colour, "#rrggbb", once the project is known.
 	Colour string
 	// Gen counts the times reconnect attached the tab to a new Term while
@@ -276,10 +281,12 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	return ts.add(rec, after, false)
 }
 
-// NewFloat returns owner's floating terminal, starting one (a shell in cwd)
-// when owner has none. Asks for one owner are taken one at a time, so two
-// make one float; asks for different owners don't wait for each other.
-func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
+// NewFloat returns owner's first floating terminal, starting one (a shell
+// in cwd) when owner has none. With another it always starts a new one, so
+// a tab's floating space can hold several. Asks for one owner are taken one
+// at a time, so two plain asks make one float; asks for different owners
+// don't wait for each other.
+func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	unlock := ts.lockFloat(owner)
 	defer unlock()
 	ts.mu.Lock()
@@ -288,23 +295,25 @@ func (ts *Tabs) NewFloat(owner, cwd string) (*Tab, error) {
 		ts.mu.Unlock()
 		return nil, errors.New("no such tab for a floating terminal")
 	}
-	for _, e := range ts.tabs {
-		if e.tab.Record.FloatOf == owner {
-			tab := e.tab
-			ts.mu.Unlock()
-			return &tab, nil
+	if !another {
+		for _, e := range ts.tabs {
+			if e.tab.Record.FloatOf == owner {
+				tab := e.tab
+				ts.mu.Unlock()
+				return &tab, nil
+			}
 		}
-	}
-	for _, r := range ts.pending {
-		if r.FloatOf == owner {
-			ts.mu.Unlock()
-			return nil, errors.New("that tab's floating terminal is still being brought back")
+		for _, r := range ts.pending {
+			if r.FloatOf == owner {
+				ts.mu.Unlock()
+				return nil, errors.New("that tab's floating terminal is still being brought back")
+			}
 		}
-	}
-	for _, r := range ts.heldAside {
-		if r.FloatOf == owner {
-			ts.mu.Unlock()
-			return nil, errors.New("that tab's floating terminal is running but can't be reached")
+		for _, r := range ts.heldAside {
+			if r.FloatOf == owner {
+				ts.mu.Unlock()
+				return nil, errors.New("that tab's floating terminal is running but can't be reached")
+			}
 		}
 	}
 	ts.mu.Unlock()
@@ -816,18 +825,27 @@ func (ts *Tabs) saveModes(id string, tm *term.Term) {
 }
 
 // refreshInfo picks up the program's name (unless the tab was renamed) and
-// folder, and whether something other than the tab's program has the pty.
+// folder, whether something other than the tab's program has the pty, and
+// the whole command line of whatever has it, quoted as a shell would need.
 func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	pid, name, cwd := tm.Info()
 	busy := pid != 0 && pid != tm.ProgramPID()
+	// A process that has gone since Info answered has no arguments to read,
+	// so the tab shows its own program rather than nothing.
+	args := proc.Args(pid)
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	busyChanged := e != nil && e.tab.Term == tm && e.tab.Busy != busy
-	if busyChanged {
-		e.tab.Busy = busy
+	changed := false
+	if e != nil && e.tab.Term == tm {
+		if args == nil {
+			args = e.tab.Record.Argv
+		}
+		command := proc.Join(args)
+		changed = e.tab.Busy != busy || e.tab.Command != command
+		e.tab.Busy, e.tab.Command = busy, command
 	}
 	ts.mu.Unlock()
-	if busyChanged {
+	if changed {
 		ts.events.push(Event{EventChanged, id})
 	}
 	ts.update(id, func(r *store.TabRecord) bool {
@@ -957,6 +975,7 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	if e == nil {
 		return
 	}
+	removePinFile(e.tab.Record)
 	ts.dropped(e)
 	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
 		log.Printf("server: claude --resume %s exited straight away; the session may never have been used", e.tab.Record.ClaudeSession)

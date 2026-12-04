@@ -24,7 +24,7 @@
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ VIEW                                 │
 │                          ││                                                  ││ Copy mode           ctrl+x  ctrl+b [ │
+│                          ││                                                  ││ Pins                        ctrl+b P │
 │                          ││                                                  ││ Tab bar       ctrl+shift+b  ctrl+b b │
-│                          ││                                                  ││ Command palette                      │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…
