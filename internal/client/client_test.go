@@ -271,9 +271,23 @@ func swapKeepsTab(t *testing.T, settle time.Duration) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	tabs := next(t, c, protocol.TypeTabs)
-	if len(tabs.Tabs) != 1 || !tabs.Tabs[0].Running {
-		t.Errorf("tabs after the swap: %+v", tabs.Tabs)
+	// The new server brings its tabs back after it starts answering, so
+	// the first tabs message can come before the tab is back.
+	timeout := time.After(10 * time.Second)
+	var last []protocol.TabInfo
+	for back := false; !back; {
+		select {
+		case m, ok := <-c.Messages():
+			if !ok {
+				t.Fatal("connection closed waiting for the tab to come back")
+			}
+			if m.Type == protocol.TypeTabs {
+				last = m.Tabs
+				back = len(last) == 1 && last[0].Running
+			}
+		case <-timeout:
+			t.Fatalf("tabs after the swap: %+v", last)
+		}
 	}
 	if after := sleepPid("3071"); after != before {
 		t.Errorf("the tab's program had pid %d, now %d", before, after)
