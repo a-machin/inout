@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -827,7 +826,7 @@ func (ts *Tabs) saveModes(id string, tm *term.Term) {
 
 // refreshInfo picks up the program's name (unless the tab was renamed) and
 // folder, whether something other than the tab's program has the pty, and
-// the whole command line of whatever has it.
+// the whole command line of whatever has it, quoted as a shell would need.
 func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	pid, name, cwd := tm.Info()
 	busy := pid != 0 && pid != tm.ProgramPID()
@@ -841,7 +840,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		if args == nil {
 			args = e.tab.Record.Argv
 		}
-		command := strings.Join(args, " ")
+		command := proc.Join(args)
 		changed = e.tab.Busy != busy || e.tab.Command != command
 		e.tab.Busy, e.tab.Command = busy, command
 	}

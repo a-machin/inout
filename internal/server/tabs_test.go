@@ -1132,6 +1132,25 @@ func TestCommandOfBusyShell(t *testing.T) {
 	}
 }
 
+// A command line is shown quoted, so copying it runs the same thing.
+func TestCommandIsQuoted(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("shell", resolved(t), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 5*time.Second, "the idle shell's command", func() bool {
+		return ts.Get(id).Command == "/bin/sh -l"
+	})
+	tab.Term.Paste("sh -c 'sleep 31; true' it\\'s\n")
+	want := `sh -c 'sleep 31; true' 'it'\''s'`
+	eventually(t, 5*time.Second, "the quoted command "+want, func() bool {
+		return ts.Get(id).Command == want
+	})
+}
+
 func TestNewFloatAnother(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
