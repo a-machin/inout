@@ -976,6 +976,7 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	if e == nil {
 		return
 	}
+	removePinFile(e.tab.Record)
 	ts.dropped(e)
 	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
 		log.Printf("server: claude --resume %s exited straight away; the session may never have been used", e.tab.Record.ClaudeSession)

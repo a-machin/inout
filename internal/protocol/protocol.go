@@ -68,6 +68,10 @@ const (
 	// TypeNotifications asks for the notification history (ID pairs the
 	// reply). The reply has the same type, with Notifications newest first.
 	TypeNotifications = "notifications"
+	// TypePin pins Text to tab Tab (a floating terminal's pin goes to the
+	// tab it belongs to). TypeUnpin removes pin Pin from tab Tab.
+	TypePin   = "pin"
+	TypeUnpin = "unpin"
 )
 
 // Message types, server to client.
@@ -173,7 +177,8 @@ type Message struct {
 	FloatOf string `json:"floatOf,omitempty"`
 	Another bool   `json:"another,omitempty"`
 	// Pin, in new with FloatOf, asks for a space tab showing that pin of
-	// the tab. The server doesn't act on it yet.
+	// the tab (Another is then ignored): the one already open, if there is
+	// one. In unpin it is the pin to remove.
 	Pin string `json:"pin,omitempty"`
 
 	// move: the new position.
@@ -261,8 +266,11 @@ type TabInfo struct {
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
 	// Pin is set on a floating terminal that shows one of its tab's pins:
-	// the pin's id. The server doesn't set it yet.
+	// the pin's id.
 	Pin string `json:"pin,omitempty"`
+	// Pins are the text pinned from the tab, oldest first, without the
+	// text itself.
+	Pins []PinInfo `json:"pins,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>".
 	PanelOf string `json:"panelOf,omitempty"`
 	// Gen goes up by one each time the server attaches the tab to a new
@@ -308,6 +316,17 @@ type TabInfo struct {
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
+}
+
+// PinInfo is one pin of a tab: its id, its first line that isn't blank,
+// cleaned of escape codes and control characters, how many lines it has
+// (not counting blank ones before and after), and when it was pinned (unix
+// milliseconds).
+type PinInfo struct {
+	ID    string `json:"id"`
+	First string `json:"first"`
+	Lines int    `json:"lines"`
+	At    int64  `json:"at"`
 }
 
 // Decoration is one plugin's text in one slot of a tab, or for the whole

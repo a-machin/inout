@@ -30,7 +30,9 @@ type Modes struct {
 // session that opened this tab, if one did, or the plugin. PanelOf is set on
 // a plugin panel's record to "<plugin id>/<panel id>". Env is what the
 // tab's program gets beyond a tab's environment (a panel's plugin
-// variables and theme colours), as KEY=value.
+// variables and theme colours), as KEY=value. Pins are the text A pinned
+// from the tab, oldest first; Pin is set on a floating terminal showing one
+// of its owner's pins, to that pin's id.
 type TabRecord struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -53,6 +55,16 @@ type TabRecord struct {
 	Found         []Found         `json:"found,omitempty"`
 	NoteID        string          `json:"noteId,omitempty"`
 	Env           []string        `json:"env,omitempty"`
+	Pins          []Pin           `json:"pins,omitempty"`
+	Pin           string          `json:"pin,omitempty"`
+}
+
+// Pin is text A pinned from a tab: its id, the text as it was selected, and
+// when it was pinned (unix milliseconds).
+type Pin struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+	At   int64  `json:"at"`
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating

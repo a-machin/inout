@@ -639,6 +639,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		if r.InBar() {
 			info.Decorations = decorations[r.ID]
 		}
+		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""
