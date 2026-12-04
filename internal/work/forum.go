@@ -1,0 +1,188 @@
+package work
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// From says who wrote a post. A's own posts have Key "A".
+type From struct{ Tab, Key, Title string }
+
+// Post is one message in a project's forum.
+type Post struct {
+	ID      string   `json:"id"` // "p1", "p2", ... per project
+	At      int64    `json:"at"`
+	From    From     `json:"from"`
+	Kind    string   `json:"kind"` // decision contract status question challenge note
+	Text    string   `json:"text"`
+	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
+	ReplyTo string   `json:"replyTo,omitempty"`
+}
+
+var postKinds = map[string]bool{
+	"decision": true, "contract": true, "status": true,
+	"question": true, "challenge": true, "note": true,
+}
+
+// Forum is a project's posts, one JSON post per line in forum.jsonl. It is
+// safe for concurrent use, but only one process should write the file.
+type Forum struct {
+	path string
+	mu   sync.Mutex
+	next int
+}
+
+// OpenForum opens the forum in projectDir, which need not have a file yet.
+// Ids continue from the last post in the file.
+func OpenForum(projectDir string) (*Forum, error) {
+	f := &Forum{path: filepath.Join(projectDir, "forum.jsonl"), next: 1}
+	posts, err := f.readAll()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range posts {
+		if n, err := strconv.Atoi(strings.TrimPrefix(p.ID, "p")); err == nil && n >= f.next {
+			f.next = n + 1
+		}
+	}
+	return f, nil
+}
+
+// Post appends p, giving it the next id and now as its time. An unknown
+// kind is refused and nothing is written.
+func (f *Forum) Post(p Post, now time.Time) (Post, error) {
+	if !postKinds[p.Kind] {
+		return Post{}, fmt.Errorf("unknown post kind %q", p.Kind)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p.ID = "p" + strconv.Itoa(f.next)
+	p.At = now.Unix()
+	line, err := json.Marshal(p)
+	if err != nil {
+		return Post{}, err
+	}
+	file, err := os.OpenFile(f.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return Post{}, err
+	}
+	if _, err := file.Write(append(line, '\n')); err != nil {
+		file.Close()
+		return Post{}, err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return Post{}, err
+	}
+	if err := file.Close(); err != nil {
+		return Post{}, err
+	}
+	f.next++
+	return p, nil
+}
+
+// Read returns the posts after the post with id since ("" is from the
+// start), keeping only those whose Affects contains affecting ("" keeps all).
+func (f *Forum) Read(since string, affecting string) ([]Post, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	posts, err := f.readAll()
+	if err != nil {
+		return nil, err
+	}
+	if since != "" {
+		for i, p := range posts {
+			if p.ID == since {
+				posts = posts[i+1:]
+				break
+			}
+		}
+	}
+	var out []Post
+	for _, p := range posts {
+		if affecting == "" || contains(p.Affects, affecting) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (f *Forum) readAll() ([]Post, error) {
+	data, err := os.ReadFile(f.path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var posts []Post
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(nil, len(data)+1)
+	for sc.Scan() {
+		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
+			continue
+		}
+		var p Post
+		if err := json.Unmarshal(sc.Bytes(), &p); err != nil {
+			return nil, fmt.Errorf("reading %s: %w", f.path, err)
+		}
+		posts = append(posts, p)
+	}
+	return posts, sc.Err()
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Names reports whether affects names the session with key. A workstream
+// such as "1B" names "1B2" only when newestOnWorkstream (the caller says
+// whether it is the newest open session there); a session such as "1B1"
+// names only itself; "main" names the main agent (key "main"). "all" names
+// nobody: it wakes no one, and the hook delivers it.
+func Names(affects []string, key string, newestOnWorkstream bool) bool {
+	for _, a := range affects {
+		switch {
+		case a == "all" || a == "":
+		case a == key:
+			return true
+		case newestOnWorkstream && isWorkstream(a) && isSessionOf(key, a):
+			return true
+		}
+	}
+	return false
+}
+
+// isWorkstream is true for a name ending in a letter, such as "1B"; a name
+// ending in a digit, such as "1B1", is one session.
+func isWorkstream(a string) bool {
+	c := a[len(a)-1]
+	return c < '0' || c > '9'
+}
+
+// isSessionOf is true when key is workstream followed by digits.
+func isSessionOf(key, workstream string) bool {
+	rest, ok := strings.CutPrefix(key, workstream)
+	if !ok || rest == "" {
+		return false
+	}
+	for _, r := range rest {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
