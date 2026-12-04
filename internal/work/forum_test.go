@@ -160,9 +160,9 @@ func TestNames(t *testing.T) {
 
 func TestTornLastLineIsSkipped(t *testing.T) {
 	dir := t.TempDir()
-	good := `{"id":"p1","at":1,"from":{"Tab":"","Key":"A","Title":""},"kind":"note","text":"a"}` + "\n" +
-		`{"id":"p2","at":2,"from":{"Tab":"","Key":"A","Title":""},"kind":"note","text":"b"}` + "\n"
-	torn := `{"id":"p3","at":3,"from":{"Tab":"","Key":"A","Ti`
+	good := `{"id":"p1","at":1,"from":{"tab":"","key":"A","title":""},"kind":"note","text":"a"}` + "\n" +
+		`{"id":"p2","at":2,"from":{"tab":"","key":"A","title":""},"kind":"note","text":"b"}` + "\n"
+	torn := `{"id":"p3","at":3,"from":{"tab":"","key":"A","ti`
 	if err := os.WriteFile(filepath.Join(dir, "forum.jsonl"), []byte(good+torn), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +181,38 @@ func TestTornLastLineIsSkipped(t *testing.T) {
 	posts, err = f.Read("p2", "")
 	if err != nil || len(posts) != 1 || posts[0].Text != "c" {
 		t.Fatalf("after = %+v, %v", posts, err)
+	}
+}
+
+// A post is written with the spec's lowercase from fields, and a line
+// written before they had tags (Tab, Key, Title) still reads.
+func TestFromFieldsLowercaseOldStillRead(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"id":"p1","at":1,"from":{"Tab":"t1","Key":"1C1","Title":"Session policy"},"kind":"note","text":"a"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "forum.jsonl"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := OpenForum(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Post(Post{From: From{Tab: "t2", Key: "1B1", Title: "Expired sign-in"}, Kind: "note", Text: "b"}, t0); err != nil {
+		t.Fatal(err)
+	}
+	posts, err := f.Read("", "")
+	if err != nil || len(posts) != 2 {
+		t.Fatalf("posts = %+v, %v", posts, err)
+	}
+	if want := (From{Tab: "t1", Key: "1C1", Title: "Session policy"}); posts[0].From != want {
+		t.Fatalf("the old line's from read as %+v, want %+v", posts[0].From, want)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "forum.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if want := `"from":{"tab":"t2","key":"1B1","title":"Expired sign-in"}`; len(lines) != 2 || !strings.Contains(lines[1], want) {
+		t.Fatalf("the new line is %q, want it to have %s", lines[len(lines)-1], want)
 	}
 }
 

@@ -15,7 +15,13 @@ import (
 )
 
 // From says who wrote a post. A's own posts have Key "A" and no Tab.
-type From struct{ Tab, Key, Title string }
+// Lines written before the fields had tags spell them Tab, Key and Title;
+// the decoder matches names whatever their case, so those still read.
+type From struct {
+	Tab   string `json:"tab"`
+	Key   string `json:"key"`
+	Title string `json:"title"`
+}
 
 // Name is who wrote a post as the forum, the hook and a wake prompt say
 // it: "A" only for A's own post (key A and no tab), otherwise the key and

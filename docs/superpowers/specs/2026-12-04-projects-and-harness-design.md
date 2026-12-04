@@ -84,8 +84,8 @@ Also Claude's calls in this design, for A to check while reading (each says "my 
  ├─ zsh (loose tab)
  │
  ├─ Project SD-616 ── ~/.local/share/inout/projects/sd-616/
+ │   ├─ Forum (pinned first, reads forum.jsonl)
  │   ├─ Main agent (role: planner) ── writes plan.md, common.md, briefs/
- │   │   ├─ Forum (pinned tab, reads forum.jsonl)
  │   │   ├─ 1B1 Expired sign-in (role: builder)
  │   │   │   └─ zsh (opened by 1B1)
  │   │   ├─ 1C1 Session policy (role: builder)
@@ -210,7 +210,7 @@ A project's forum is `forum.jsonl` in its folder: one JSON object per line, appe
 
 - `kind` is one of `decision`, `contract`, `status`, `question`, `challenge`, `note` (the skill's log kinds, plus `note` for anything else). `affects` is a list of workstream keys without the session number (`1B`), `all`, or empty.
 - Sessions post with `forum_post` and read with `forum_read` (all posts, posts since one, or posts affecting a key). The server appends, so two sessions posting at once never lose each other's.
-- A reads and posts in the forum tab: a pinned tab under the main agent (prefix then `f` from anywhere in the project), showing posts newest last with their kind and who they affect, and a line at the bottom to write in. A's posts come `from` A.
+- A reads and posts in the forum tab: pinned first under the project's heading (prefix then `f` from anywhere in the project), showing posts newest last with their kind and who they affect, and a line at the bottom to write in. A's posts come `from` A.
 
 **Who a post names.** A main agent's key is `main`, so a workstream finishing posts `status` with `affects: ["main"]`. A key without a session number (`1B`) names the newest open session on that workstream (`1B2` once it has taken over from `1B1`); a key with one (`1B1`) names only that session. `all` reaches every working session through the hook but wakes nobody, so sessions that have finished for good aren't started again by every announcement.
 
@@ -232,7 +232,7 @@ From the mockups, with Claude's pick on each board (d41).
 
 **The home page.** Every project and the top level as one tree, with the highlighted row's details on the right: for a project, its outcome, phase and what's waiting; for a session, its role, state, what it last did, its decisions waiting and its last forum posts. `j`/`k` and arrows move, `enter` goes to a tab (switching project), `l`/`h` unfold and fold, `n` new project, `m` move, `a` archive, `/` search. Prefix then `h` opens it from anywhere, and it's what a new window shows when no tab needs A (opening on a tab that needs A stays, from stage 2).
 
-**The tab bar.** The tree of where A is: the project's name at the top as a heading, then its tabs nested under whoever started them, the forum pinned under the main agent. At the top level: the harness first, then loose tabs. Next and previous tab move through the project's tabs in tree order. Prefix then `o` opens a picker of projects to switch to. "Go to what needs me" works across every project and switches project to get there. Rail mode shows the same tree as symbols.
+**The tab bar.** The tree of where A is: the project's name at the top as a heading, then the forum pinned first, then its tabs nested under whoever started them. At the top level: the harness first, then loose tabs. Next and previous tab move through the project's tabs in tree order. Prefix then `o` opens a picker of projects to switch to. "Go to what needs me" works across every project and switches project to get there. Rail mode shows the same tree as symbols.
 
 **The harness drop-down** (above).
 
