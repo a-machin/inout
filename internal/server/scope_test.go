@@ -5,6 +5,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 func TestMayTouch(t *testing.T) {
@@ -81,5 +82,45 @@ func TestMayTouchReadByProject(t *testing.T) {
 				t.Fatalf("mayTouch(read-tab) = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestMayWake(t *testing.T) {
+	post := work.Post{ID: "p17", From: work.From{Tab: "writer", Key: "1C1"}, Kind: "contract", Affects: []string{"1B"}}
+	session := func(state claude.State) store.TabRecord {
+		return store.TabRecord{ID: "1b1", Kind: "claude", ProjectID: "sd-616", Key: "1B1", Claude: &claude.Session{ID: "s1", State: state}}
+	}
+	shell := session(claude.Done)
+	shell.Kind = "shell"
+	noClaude := session(claude.Done)
+	noClaude.Claude = nil
+	own := session(claude.Done)
+	own.ID = "writer"
+	for _, tc := range []struct {
+		name    string
+		target  store.TabRecord
+		project string
+		shown   bool
+		woken   bool
+		want    error
+	}{
+		{"done, named, same project, not shown, not woken", session(claude.Done), "sd-616", false, false, nil},
+		{"needs you", session(claude.NeedsYou), "sd-616", false, false, errWaitsOnA},
+		{"working", session(claude.Working), "sd-616", false, false, errNotStopped},
+		{"shown in a window", session(claude.Done), "sd-616", true, false, errShown},
+		{"already woken for this post", session(claude.Done), "sd-616", false, true, errWokenAlready},
+		{"another project", session(claude.Done), "sd-700", false, false, errOtherProject},
+		{"a shell tab", shell, "sd-616", false, false, errNotClaude},
+		{"a Claude tab with no session yet", noClaude, "sd-616", false, false, errNotClaude},
+		{"the post's own writer", own, "sd-616", false, false, errOwnPost},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mayWake(tc.target, post, tc.project, tc.shown, tc.woken); got != tc.want {
+				t.Fatalf("mayWake = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if err := mayWake(session(claude.Done), work.Post{}, "sd-616", false, false); err == nil {
+		t.Fatal("waking with no post was allowed")
 	}
 }

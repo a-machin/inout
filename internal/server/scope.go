@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // Why mayTouch refuses. The op puts "tab <n> " in front.
@@ -81,4 +83,47 @@ func canRead(caller, target store.TabRecord, mainOf func(project string) string)
 		return errRepoUnknown
 	}
 	return errOtherRepo
+}
+
+// Why mayWake refuses.
+var (
+	errNoPost       = errors.New("has no post to deliver")
+	errOtherProject = errors.New("is in another project")
+	errNotClaude    = errors.New("isn't a Claude session")
+	errOwnPost      = errors.New("wrote the post")
+	errWaitsOnA     = errors.New("is waiting on A")
+	errNotStopped   = errors.New("hasn't stopped")
+	errShown        = errors.New("is showing in a window")
+	errWokenAlready = errors.New("was already woken for this post")
+)
+
+// mayWake says whether the server may type a prompt into target to deliver
+// post, a post in project that names it (the caller has worked that out
+// with work.Names), and why not when it may not. This is the only place
+// the rule lives (d39): only a Claude tab in the post's project, only when
+// its Claude is done, never while a window shows it (so a half-typed
+// message of A's is never typed into), never its own post, and at most
+// once per post (woken says it already was). shown is whether any window
+// shows the tab. A session that is working, or needs A, gets the post
+// through the hook instead.
+func mayWake(target store.TabRecord, post work.Post, project string, shown bool, woken bool) error {
+	switch {
+	case post.ID == "":
+		return errNoPost
+	case project == "" || target.ProjectID != project:
+		return errOtherProject
+	case target.Kind != "claude" || target.Claude == nil:
+		return errNotClaude
+	case post.From.Tab != "" && post.From.Tab == target.ID:
+		return errOwnPost
+	case target.Claude.State == claude.NeedsYou:
+		return errWaitsOnA
+	case target.Claude.State != claude.Done:
+		return errNotStopped
+	case shown:
+		return errShown
+	case woken:
+		return errWokenAlready
+	}
+	return nil
 }

@@ -293,6 +293,10 @@ type Server struct {
 	// pluginsLoaded is set once plugins.json has been read: before that
 	// the catalogue is empty, which says nothing about a panel's plugin.
 	pluginsLoaded atomic.Bool
+
+	// forums is each project's forum, opened when first used, under forumMu.
+	forumMu sync.Mutex
+	forums  map[string]*projectForum
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -345,6 +349,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		docked:        map[*client]map[string]panelState{},
 		closingPanels: map[string]bool{},
 		panelTabs:     map[string]string{},
+		forums:        map[string]*projectForum{},
 	}
 	for _, opt := range opts {
 		opt(s)
