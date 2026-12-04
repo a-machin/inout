@@ -3,7 +3,8 @@ package plugin
 import "slices"
 
 // MethodPermission is every method a plugin may call, with the permission
-// it needs. "" needs none: a panel is the plugin's own, and anyone may log.
+// it needs. "" needs none: a panel or space is the plugin's own, and anyone
+// may log.
 var MethodPermission = map[string]string{
 	"tabs/list":      "tabs.read",
 	"tab/get":        "tabs.read",
@@ -20,6 +21,8 @@ var MethodPermission = map[string]string{
 	"panel/show":     "",
 	"panel/hide":     "",
 	"panel/focus":    "",
+	"space/open":     "",
+	"space/close":    "",
 	"log":            "",
 }
 
@@ -35,6 +38,10 @@ var ServerRequests = []string{"initialize", "mcp/call", "shutdown"}
 // panelMethods are the methods whose panel param must be one of the
 // caller's own.
 var panelMethods = []string{"panel/show", "panel/hide", "panel/focus"}
+
+// spaceMethods are the methods whose space param must be one of the
+// caller's own.
+var spaceMethods = []string{"space/open", "space/close"}
 
 // permitted says whether granted holds perm; "" is always held.
 func permitted(granted []string, perm string) bool {

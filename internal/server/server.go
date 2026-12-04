@@ -922,7 +922,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.RoleLabel, info.RoleLine = labels[r.Role].label, labels[r.Role].line
 		}
-		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
+		info.Pin, info.Pins, info.Space = r.Pin, pinInfos(r.Pins), r.Space
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""

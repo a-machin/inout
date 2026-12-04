@@ -190,7 +190,7 @@ func (m *Model) pinsOpen(rows []pinRow) {
 		m.pinCopied()
 	} else {
 		m.closePins()
-		m.newSpaceTab(r.pin.ID)
+		m.newSpaceTab(r.pin.ID, "")
 	}
 }
 

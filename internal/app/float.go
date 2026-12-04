@@ -106,9 +106,9 @@ func (m *Model) pickSpaceTab(id string) {
 
 // newSpaceTab asks the server for another space tab in the focused tab's
 // space: a terminal in the tab's folder, or with pin set, a tab showing that
-// pin (one already open just shows). The space shows, and the new one shows
-// once it comes.
-func (m *Model) newSpaceTab(pin string) {
+// pin, or with space set, a plugin's space tab of that space (one already
+// open just shows). The space shows, and the new one shows once it comes.
+func (m *Model) newSpaceTab(pin, space string) {
 	if m.focused == "" {
 		return
 	}
@@ -121,8 +121,10 @@ func (m *Model) newSpaceTab(pin string) {
 		m.leaveCopy()
 		m.floatShown = true
 	}
-	if pin != "" {
-		if i := slices.IndexFunc(m.spaceTabs(m.focused), func(t protocol.TabInfo) bool { return t.Pin == pin }); i >= 0 {
+	if pin != "" || space != "" {
+		if i := slices.IndexFunc(m.spaceTabs(m.focused), func(t protocol.TabInfo) bool {
+			return pin != "" && t.Pin == pin || space != "" && spaceID(t) == space
+		}); i >= 0 {
 			m.pickSpaceTab(m.spaceTabs(m.focused)[i].ID)
 			m.syncShow()
 			return
@@ -131,8 +133,47 @@ func (m *Model) newSpaceTab(pin string) {
 	m.floatSeq++
 	id := "float-" + strconv.Itoa(m.floatSeq)
 	m.spaceAsks = append(m.spaceAsks, spaceAsk{id, m.focused})
-	m.send(protocol.Message{Type: protocol.TypeNew, ID: id, Kind: "shell", FloatOf: m.focused, Another: true, Pin: pin})
+	m.send(protocol.Message{Type: protocol.TypeNew, ID: id, Kind: "shell", FloatOf: m.focused, Another: true, Pin: pin, Space: space})
 	m.syncShow()
+}
+
+// toggleSpace runs a plugin's command that opens space: the space hides
+// when it shows the focused tab's space tab of that space, and otherwise
+// shows on it, asking the server for one when the tab has none.
+func (m *Model) toggleSpace(space string) {
+	if id := m.shownFloat(); id != "" {
+		if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 && spaceID(m.floats[i]) == space {
+			m.hideFloat()
+			m.syncShow()
+			return
+		}
+	}
+	m.newSpaceTab("", space)
+}
+
+// spaceFromServer shows the floating space on space tab id, which a plugin
+// opened, when it belongs to the focused tab.
+func (m *Model) spaceFromServer(id string) {
+	if m.focused == "" || !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id && t.FloatOf == m.focused }) {
+		return
+	}
+	if !m.floatShown {
+		if !m.floatFits() {
+			m.notice = floatTooSmall
+			return
+		}
+		m.leaveCopy()
+		m.floatShown = true
+	}
+	m.pickSpaceTab(id)
+	m.syncShow()
+}
+
+// spaceID is the space a plugin's space tab t is of, or "" for any other
+// float.
+func spaceID(t protocol.TabInfo) string {
+	_, id, _ := strings.Cut(t.Space, "/")
+	return id
 }
 
 // termID is the focused terminal: the harness or the float while it shows,
@@ -265,7 +306,7 @@ func (m *Model) closeFloat() {
 		close()
 		return
 	}
-	m.ask("Close "+spaceLabel(space[at], at)+"?", "Its program stops.", "close", "keep it", modeTab, close)
+	m.ask("Close "+m.spaceLabel(space[at], at)+"?", "Its program stops.", "close", "keep it", modeTab, close)
 }
 
 // spaceNeighbour is the space tab to show once space[at] goes: the next in
@@ -289,12 +330,19 @@ func (m *Model) spaceNeighbour(space []protocol.TabInfo, at int) string {
 }
 
 // spaceLabel is how space tab t, the at'th of its space, is named in the
-// space's row and the question before closing it: "⌗ 1 zsh", or "📌 3
-// <first line>" for a pin.
-func spaceLabel(t protocol.TabInfo, at int) string {
+// space's row and the question before closing it: "⌗ 1 zsh", "📌 3 <first
+// line>" for a pin, or a plugin's space tab with its space's icon, "✎ 2
+// Notes". One whose plugin has gone is drawn as a terminal.
+func (m *Model) spaceLabel(t protocol.TabInfo, at int) string {
 	mark := "⌗"
-	if t.Pin != "" {
+	switch {
+	case t.Pin != "":
 		mark = "📌"
+	case t.Space != "":
+		id := spaceID(t)
+		if i := slices.IndexFunc(m.plugins.Spaces, func(sp protocol.PluginSpace) bool { return sp.ID == id }); i >= 0 {
+			mark = m.plugins.Spaces[i].Icon
+		}
 	}
 	return mark + " " + strconv.Itoa(at+1) + " " + t.Name
 }
@@ -482,8 +530,9 @@ func (m *Model) floatBox() string {
 }
 
 // floatTabsRow is the box's top row: "⌗ <n> <name>" for each of the
-// focused tab's space tabs (📌 for a pin), then the folder of the one
-// showing when there's room.
+// focused tab's space tabs (📌 for a pin, its space's icon for a plugin's),
+// then the folder of the one showing when there's room (the tab's, for a
+// plugin's).
 func (m *Model) floatTabsRow(width int) string {
 	t := m.theme
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
@@ -495,10 +544,13 @@ func (m *Model) floatTabsRow(width int) string {
 	shown := m.shownFloat()
 	folderOf := ""
 	for i, tab := range m.spaceTabs(m.focused) {
-		label := " " + spaceLabel(tab, i) + " "
+		label := " " + m.spaceLabel(tab, i) + " "
 		if tab.ID == shown {
 			parts = append(parts, lipgloss.NewStyle().Foreground(colour).Bold(true).Background(t.Selected).Render(label))
 			folderOf = tab.Cwd
+			if i := m.focusedIndex(); tab.Space != "" && i >= 0 {
+				folderOf = m.tabs[i].Cwd // a plugin's space tab runs in its plugin's folder
+			}
 		} else {
 			parts = append(parts, muted.Render(label))
 		}
@@ -525,7 +577,7 @@ func (m *Model) spaceTabAt(x, y int) string {
 	}
 	col := x - bx - 1 // inside the border
 	for i, tab := range m.spaceTabs(m.focused) {
-		n := ansi.StringWidth(" " + spaceLabel(tab, i) + " ")
+		n := ansi.StringWidth(" " + m.spaceLabel(tab, i) + " ")
 		if col < n {
 			return tab.ID
 		}

@@ -1,0 +1,289 @@
+package server
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// spaceProgram writes its environment and folder to $INOUT_PLUGIN_DATA,
+// named after its space and owner, then keeps running.
+var spaceProgram = []string{"sh", "-c",
+	`env > "$INOUT_PLUGIN_DATA/env-$INOUT_SPACE_ID-$INOUT_SPACE_OWNER"; pwd > "$INOUT_PLUGIN_DATA/pwd-$INOUT_SPACE_ID"; exec sleep 60`}
+
+// notesSpace is a space of the plugin fake.
+var notesSpace = plugin.Space{ID: "fake.notes", Title: "Notes", Icon: "✎", Command: spaceProgram}
+
+// spaceEnv is what a space tab of fake is run with besides its own
+// variables: a plugin folder and data folder of dir.
+func spaceEnv(dir string) []string {
+	return []string{"INOUT_PLUGIN_ID=fake", "INOUT_PLUGIN_DIR=" + dir, "INOUT_PLUGIN_DATA=" + dir}
+}
+
+// readSoon is file's text once it has some.
+func readSoon(t *testing.T, file string) string {
+	t.Helper()
+	var text string
+	eventually(t, 5*time.Second, filepath.Base(file), func() bool {
+		b, err := os.ReadFile(file)
+		text = string(b)
+		return err == nil && strings.HasSuffix(text, "\n")
+	})
+	return text
+}
+
+func TestOpenSpaceStartsOnce(t *testing.T) {
+	dir := setup(t)
+	data := t.TempDir()
+	ts := newTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	id := owner.Record.ID
+
+	f, err := ts.OpenSpace(id, "fake", notesSpace, spaceEnv(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := f.Record
+	if r.Space != "fake/fake.notes" || r.FloatOf != id || r.Kind != "command" || r.Name != "Notes" || !r.Renamed ||
+		!slices.Equal(r.Argv, spaceProgram) {
+		t.Fatalf("space tab %+v", r)
+	}
+	env := readSoon(t, filepath.Join(data, "env-fake.notes-"+id))
+	for _, want := range []string{"INOUT_SPACE_OWNER=" + id, "INOUT_SPACE_ID=fake.notes", "INOUT_PLUGIN_ID=fake", "INOUT_TAB_ID=" + r.ID} {
+		if !strings.Contains(env, want+"\n") {
+			t.Errorf("its environment lacks %s:\n%s", want, env)
+		}
+	}
+	if pwd := strings.TrimSpace(readSoon(t, filepath.Join(data, "pwd-fake.notes"))); pwd != realPath(t, data) {
+		t.Errorf("it runs in %s, want the plugin's folder %s", pwd, data)
+	}
+
+	again, err := ts.OpenSpace(id, "fake", notesSpace, spaceEnv(data))
+	if err != nil || again.Record.ID != r.ID {
+		t.Fatalf("opening it again gave %v, %v; want the same float", again, err)
+	}
+	if n := len(floatsOf(ts)); n != 1 {
+		t.Fatalf("%d floats, want 1", n)
+	}
+	// Another space of the same owner is a space tab of its own.
+	other := notesSpace
+	other.ID, other.Title = "fake.record", "Claude"
+	o, err := ts.OpenSpace(id, "fake", other, spaceEnv(data))
+	if err != nil || o.Record.ID == r.ID || o.Record.Space != "fake/fake.record" {
+		t.Fatalf("another space gave %+v, %v", o, err)
+	}
+	if _, err := ts.OpenSpace("nosuchtab", "fake", notesSpace, spaceEnv(data)); err == nil {
+		t.Fatal("a space tab for no tab was made")
+	}
+	if _, err := ts.OpenSpace(r.ID, "fake", notesSpace, spaceEnv(data)); err == nil {
+		t.Fatal("a space tab of a float was made")
+	}
+}
+
+// The server restarting leaves a space tab's program running, and the new
+// server lists it as the same space tab of the same tab.
+func TestSpaceSurvivesRestart(t *testing.T) {
+	dir := setup(t)
+	data := t.TempDir()
+	first := newTabs(t)
+	owner, _ := first.New("command", dir, "", []string{"sleep", "60"})
+	f, err := first.OpenSpace(owner.Record.ID, "fake", notesSpace, spaceEnv(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _, _ := f.Term.Info()
+	first.DetachAll()
+
+	rec := savedRecord(t, f.Record.ID, func(store.TabRecord) bool { return true })
+	if rec.Space != "fake/fake.notes" {
+		t.Fatalf("saved %+v", rec)
+	}
+	second := newTabs(t)
+	Start(second, saved(t))
+	back := second.Get(f.Record.ID)
+	if back == nil || back.Record.Space != "fake/fake.notes" || back.Record.FloatOf != owner.Record.ID || back.Record.Name != "Notes" {
+		t.Fatalf("the space tab after the restart: %+v", back)
+	}
+	if p, _, _ := back.Term.Info(); p != pid {
+		t.Fatalf("its program is %d, was %d", p, pid)
+	}
+	if again, err := second.OpenSpace(owner.Record.ID, "fake", notesSpace, spaceEnv(data)); err != nil || again.Record.ID != f.Record.ID {
+		t.Fatalf("opening it after the restart gave %v, %v; want the same float", again, err)
+	}
+}
+
+// A space tab whose program went with the machine restarting runs its
+// program again, not a shell, as a pin's float shows its pin again.
+func TestSpaceFloatAfterReboot(t *testing.T) {
+	dir := setup(t)
+	data := t.TempDir()
+	recs := []store.TabRecord{
+		{ID: "o1", Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 0},
+		{ID: "f1", Kind: "command", Cwd: data, Argv: spaceProgram, Name: "Notes", Renamed: true,
+			FloatOf: "o1", Space: "fake/fake.notes", Env: append(spaceEnv(data), "INOUT_SPACE_OWNER=o1", "INOUT_SPACE_ID=fake.notes"), Order: 1},
+	}
+	ts := newTabs(t)
+	Start(ts, recs)
+	back := ts.Get("f1")
+	if back == nil || back.Record.Kind != "command" || back.Record.Space != "fake/fake.notes" || !slices.Equal(back.Record.Argv, spaceProgram) {
+		t.Fatalf("the space tab after Start: %+v", back)
+	}
+	readSoon(t, filepath.Join(data, "env-fake.notes-o1"))
+}
+
+func TestSpaceClosesWithOwner(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	f, err := ts.OpenSpace(owner.Record.ID, "fake", notesSpace, spaceEnv(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.Close(owner.Record.ID)
+	eventually(t, 5*time.Second, "the space tab to go", func() bool { return ts.Get(f.Record.ID) == nil })
+}
+
+// spacesManifest is manifest text declaring fake's space fake.notes, run
+// by spaceProgram.
+const spacesManifest = `
+[[spaces]]
+id = "fake.notes"
+title = "Notes"
+icon = "✎"
+command = ["sh", "-c", "env > \"$INOUT_PLUGIN_DATA/env-$INOUT_SPACE_ID-$INOUT_SPACE_OWNER\"; exec sleep 60"]
+`
+
+// spaceTabOf is owner's float of space ("<plugin>/<space id>"), or nil.
+func spaceTabOf(ts *Tabs, owner, space string) *Tab {
+	for _, tab := range floatsOf(ts) {
+		if tab.Record.FloatOf == owner && tab.Record.Space == space {
+			return tab
+		}
+	}
+	return nil
+}
+
+func TestSpaceOpenMethod(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, spacesManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	onX := windowOn(t, srv, x)
+
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	f := spaceTabOf(ts, x, "fake/fake.notes")
+	if f == nil {
+		t.Fatal("no space tab was opened")
+	}
+	if f.Record.Cwd != paths.PluginDir("fake") || f.Record.Name != "Notes" {
+		t.Fatalf("space tab %+v", f.Record)
+	}
+	env := readSoon(t, filepath.Join(paths.PluginData("fake"), "env-fake.notes-"+x))
+	for _, want := range []string{"INOUT_PLUGIN_ID=fake", "INOUT_PLUGIN_DIR=" + paths.PluginDir("fake"), "INOUT_COLOUR_ACCENT="} {
+		if !strings.Contains(env, want) {
+			t.Errorf("its environment lacks %s", want)
+		}
+	}
+	// The window A last typed in is on x, so it shows the space there.
+	onX.next("the tabs with the space tab", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool {
+			return i.ID == f.Record.ID && i.Space == "fake/fake.notes" && i.FloatOf == x
+		})
+	})
+	onX.next("the space to show", func(m protocol.Message) bool { return m.Type == protocol.TypeSpace && m.Tab == f.Record.ID })
+
+	// Again: the same space tab. On y, with the window on x, it opens but
+	// the window isn't moved.
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": y, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	var onY *Tab
+	eventually(t, 5*time.Second, "y's space tab", func() bool { onY = spaceTabOf(ts, y, "fake/fake.notes"); return onY != nil })
+	if n := len(floatsOf(ts)); n != 2 {
+		t.Fatalf("%d floats, want 2", n)
+	}
+	onX.next("x's space to show again", func(m protocol.Message) bool { return m.Type == protocol.TypeSpace && m.Tab == f.Record.ID })
+	onX.none("a second space message", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypeSpace })
+
+	var perr *plugin.Error
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": f.Record.ID, "space": "fake.notes"}); !errors.As(err, &perr) || perr.Code != plugin.CodeNoSuchThing {
+		t.Fatalf("space/open on a float: %v", err)
+	}
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.nothing"}); !errors.As(err, &perr) || perr.Code != plugin.CodeNoSuchThing {
+		t.Fatalf("space/open of no space: %v", err)
+	}
+}
+
+func TestSpaceCloseMethod(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, spacesManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	shell, err := ts.NewFloat(x, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	f := spaceTabOf(ts, x, "fake/fake.notes")
+	if f == nil {
+		t.Fatal("no space tab was opened")
+	}
+	if _, err := callAs(t, srv, "fake", "space/close", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the space tab to go", func() bool { return ts.Get(f.Record.ID) == nil })
+	if ts.Get(shell.Record.ID) == nil || ts.Get(x) == nil {
+		t.Fatal("closing the space tab closed more than it")
+	}
+	// Closing one that isn't open does nothing.
+	if _, err := callAs(t, srv, "fake", "space/close", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	var perr *plugin.Error
+	if _, err := callAs(t, srv, "fake", "space/close", map[string]any{"tab": "nosuchtab", "space": "fake.notes"}); !errors.As(err, &perr) || perr.Code != plugin.CodeNoSuchThing {
+		t.Fatalf("space/close on no tab: %v", err)
+	}
+}
+
+// A window asks for a space tab with new: the one already open, or a new
+// one.
+func TestSpaceOverTheProtocol(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, spacesManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	c := windowOn(t, srv, x)
+	c.send(protocol.Message{Type: protocol.TypeNew, FloatOf: x, Space: "fake.notes", Another: true})
+	c.next("tabs with the space tab", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool {
+			return i.FloatOf == x && i.Space == "fake/fake.notes"
+		})
+	})
+	c.send(protocol.Message{Type: protocol.TypeNew, FloatOf: x, Space: "fake.notes", Another: true})
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "float-9", FloatOf: x, Space: "nobody.notes"})
+	if m := c.next("an error", isType(protocol.TypeError)); m.ID != "float-9" {
+		t.Fatalf("error %+v", m)
+	}
+	if n := len(floatsOf(ts)); n != 1 {
+		t.Fatalf("%d floats, want 1", n)
+	}
+}

@@ -165,6 +165,10 @@ const (
 	// TypeNotified is one new entry of the notification history, in
 	// Notifications, sent to every window as it is recorded.
 	TypeNotified = "notified"
+	// TypeSpace asks a window on the tab float Tab belongs to to show its
+	// floating space on Tab: a plugin opened that space tab with
+	// space/open.
+	TypeSpace = "space"
 )
 
 // What a notification says happened.
@@ -252,6 +256,10 @@ type Message struct {
 	// the tab (Another is then ignored): the one already open, if there is
 	// one. In unpin it is the pin to remove.
 	Pin string `json:"pin,omitempty"`
+	// Space, in new with FloatOf, asks for a plugin's space tab of that
+	// tab: the space's id, as a command's Space names it. Asking again
+	// makes no second one (Another is then ignored).
+	Space string `json:"space,omitempty"`
 
 	// move: the new position.
 	To int `json:"to,omitempty"`
@@ -356,6 +364,9 @@ type TabInfo struct {
 	// Pin is set on a floating terminal that shows one of its tab's pins:
 	// the pin's id.
 	Pin string `json:"pin,omitempty"`
+	// Space is set on a floating terminal that is a plugin's space tab:
+	// "<plugin id>/<space id>".
+	Space string `json:"space,omitempty"`
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.
 	Pins []PinInfo `json:"pins,omitempty"`

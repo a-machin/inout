@@ -194,6 +194,12 @@ func (c *client) handle(m protocol.Message) bool {
 		// Starting the tab's program takes a moment: never on the reader.
 		go c.reopen(m)
 	case protocol.TypeNew:
+		if m.FloatOf != "" && m.Space != "" {
+			if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil {
+				c.fail(m.ID, err.Error())
+			}
+			return true
+		}
 		if m.FloatOf != "" && m.Pin != "" {
 			if _, err := c.srv.tabs.OpenPin(m.FloatOf, m.Pin); err != nil {
 				c.fail(m.ID, err.Error())

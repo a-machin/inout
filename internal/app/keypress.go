@@ -232,7 +232,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			m.switchSpace(-1)
 			return nil
 		case keys.NewTab:
-			m.newSpaceTab("")
+			m.newSpaceTab("", "")
 			return nil
 		case keys.CloseTab:
 			m.closeFloat()

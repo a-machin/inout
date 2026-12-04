@@ -134,8 +134,9 @@ func (m *Model) holds(contexts []string) bool {
 	return true
 }
 
-// runPlugin runs command id: a panel's is shown or hidden here, any other is
-// sent to the server, which tells the plugin. Nothing waits for the answer.
+// runPlugin runs command id: a panel's or space tab's is shown or hidden
+// here, any other is sent to the server, which tells the plugin. Nothing
+// waits for the answer.
 func (m *Model) runPlugin(id string) {
 	c, ok := m.pluginCommand(id)
 	if !ok {
@@ -143,6 +144,10 @@ func (m *Model) runPlugin(id string) {
 	}
 	if c.Panel != "" {
 		m.togglePanel(c.Panel)
+		return
+	}
+	if c.Space != "" {
+		m.toggleSpace(c.Space)
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused})

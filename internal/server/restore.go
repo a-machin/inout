@@ -357,6 +357,12 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
+	if rec.Space != "" {
+		// A plugin's space tab runs its program again, never a shell.
+		rec.Cwd, rec.Modes = usableDir(rec.Cwd), store.Modes{}
+		tm, err = ts.launch(rec, "reopen")
+		return tm, rec, err == nil, false, err
+	}
 	rec, fresh = ts.restored(rec)
 	forgetPrompts(&rec)
 	if rec.Kind == "claude" {

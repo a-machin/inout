@@ -386,6 +386,7 @@ type tabParam struct {
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
 	s.registerPanelMethods()
+	s.registerSpaceMethods()
 	s.registerDeliverMethods()
 	m := s.pluginMethods
 	m["tabs/list"] = func(plugin.Caller, json.RawMessage) (any, error) {
@@ -901,25 +902,35 @@ func (s *Server) panelTab(m *plugin.Manifest, pn plugin.Panel, window string) (*
 			}
 			continue
 		}
-		data := paths.PluginData(m.ID)
-		if err := os.MkdirAll(data, 0o755); err != nil {
+		env, err := pluginEnv(m)
+		if err != nil {
 			s.panelMu.Unlock()
 			return nil, err
 		}
-		env := append([]string{
-			"INOUT_PLUGIN_ID=" + m.ID,
-			"INOUT_PLUGIN_DIR=" + m.Dir,
-			"INOUT_PLUGIN_DATA=" + data,
-			"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
-			"INOUT_PANEL_ID=" + pn.ID,
-		}, theme.Env(theme.Default())...)
+		env = append(env, "INOUT_PANEL_ID="+pn.ID)
 		if window != "" {
 			env = append(env, "INOUT_PANEL_WINDOW="+window)
 		}
-		tab, err := s.tabs.OpenPanel(of, m.Dir, m.Argv(pn.Command), env, pluginText(pn.Title))
+		tab, err = s.tabs.OpenPanel(of, m.Dir, m.Argv(pn.Command), env, pluginText(pn.Title))
 		s.panelMu.Unlock()
 		return tab, err
 	}
+}
+
+// pluginEnv is what plugin m's panels and space tabs are run with besides
+// a tab's own variables: the four plugin variables and InOut's theme
+// colours. Its data folder is made if it isn't there.
+func pluginEnv(m *plugin.Manifest) ([]string, error) {
+	data := paths.PluginData(m.ID)
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		return nil, err
+	}
+	return append([]string{
+		"INOUT_PLUGIN_ID=" + m.ID,
+		"INOUT_PLUGIN_DIR=" + m.Dir,
+		"INOUT_PLUGIN_DATA=" + data,
+		"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
+	}, theme.Env(theme.Default())...), nil
 }
 
 // windowGone tells the plugins of each panel window c docked that it
@@ -1034,6 +1045,9 @@ func (c *client) command(m protocol.Message) {
 		return
 	case cmd.Panel != "":
 		c.fail(m.ID, fmt.Sprintf("%s shows a panel: send a panel message for %s", m.Name, cmd.Panel))
+		return
+	case cmd.Space != "":
+		c.fail(m.ID, fmt.Sprintf("%s opens a space tab: send a new message for %s", m.Name, cmd.Space))
 		return
 	}
 	s.used(c) // A ran it here

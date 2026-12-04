@@ -122,6 +122,18 @@ func (c Catalogue) Panel(id string) (*Plugin, Panel, bool) {
 	return nil, Panel{}, false
 }
 
+// Space is the accepted space with this id, and its plugin.
+func (c Catalogue) Space(id string) (*Plugin, Space, bool) {
+	for i := range c.Plugins {
+		for _, s := range c.Plugins[i].Spaces {
+			if s.ID == id {
+				return &c.Plugins[i], s, true
+			}
+		}
+	}
+	return nil, Space{}, false
+}
+
 // Problem is one thing Check found. A Problem that Refuses means the plugin
 // can't be used at all; any other is a clash that costs it one key, command
 // or tool, named by Kind ("key", "command" or "tool") and Name.

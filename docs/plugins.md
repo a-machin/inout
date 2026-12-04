@@ -264,6 +264,16 @@ A panel with `perWindow = true` gets a panel tab of its own in each window that 
 
 A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four plugin variables above, `INOUT_PANEL_ID`, `INOUT_PANEL_WINDOW` (the window's name, set for a per-window panel only), and InOut's theme colours as `#rrggbb` so it can match InOut's look: `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE` and `INOUT_COLOUR_LOOK`. Having `INOUT_SOCKET` means a panel can make the same calls any tab's program can, such as tally's `goto`.
 
+### Space tabs
+
+A space tab is a plugin's own tab in a tab's floating space, next to its terminals (`⌗`) and pins (`📌`). It is a float of that tab, kind `command`, running the space's command in the plugin's folder, drawn in the space's row as its icon, its number and its title (`✎ 2 Notes`). It's moved between and closed with the same keys as any other space tab, closes with its tab, and is left out of the tab bar, the rail, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
+
+It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float.
+
+Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id).
+
+`space/open` acts on the window the person last typed in: if that window is on the tab, it shows the floating space on the space tab. `space/close` closes the tab's space tab of that space, if it has one.
+
 ### Decorations
 
 A plugin pushes text into a slot with `tab/decorate`, and the server keeps it and sends it to windows with the tab list.
@@ -332,7 +342,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | Code | Means |
 | --- | --- |
 | `-32001` | Not permitted: the plugin lacks the permission the message names |
-| `-32002` | No tab, panel or popup with that id |
+| `-32002` | No tab, panel, space or popup with that id |
 | `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags and popups at once, or a call from a plugin that isn't running |
 | `-32004` | Timed out |
 | `-32005` | Not initialised yet, or the API level isn't supported |
@@ -386,7 +396,11 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
+| `space/open` | `tab`, `space` | `null` | none (its own) |
+| `space/close` | `tab`, `space` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
+
+`space/open` and `space/close` take a tab in the bar, not a float. `space/open` fails with `-32002` for a tab that isn't in the bar or a space that isn't the plugin's, and `-32003` when its program can't be started.
 
 `claude/deliver` takes a float's id to mean its tab. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
@@ -450,6 +464,8 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/show` | method | none |
 | `panel/hide` | method | none |
 | `panel/focus` | method | none |
+| `space/open` | method | none |
+| `space/close` | method | none |
 | `log` | method | none |
 
 The slots (`tab.badge`, `tab.label`, `strip`, `topbar`), the styles, the `when` contexts and the permissions in this document are also level 1.

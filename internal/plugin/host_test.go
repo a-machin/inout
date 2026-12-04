@@ -346,6 +346,58 @@ func TestPermissionRefused(t *testing.T) {
 	}
 }
 
+// space/open and space/close only take one of the caller's own spaces.
+func TestSpaceMethodsTakeOwnSpaces(t *testing.T) {
+	var mu sync.Mutex
+	var served []string
+	serve := func(name string) Method {
+		return func(c Caller, params json.RawMessage) (any, error) {
+			mu.Lock()
+			served = append(served, name+" "+string(params))
+			mu.Unlock()
+			return nil, nil
+		}
+	}
+	r := newHostRig(t, map[string]Method{"space/open": serve("space/open"), "space/close": serve("space/close")})
+	r.installWith("fake", nil, []string{"startup"}, map[string]any{
+		"afterInit": []map[string]any{
+			{"method": "space/open", "params": map[string]any{"tab": "t1", "space": "fake.notes"}},
+			{"method": "space/open", "params": map[string]any{"tab": "t1", "space": "other.notes"}},
+			{"method": "space/close", "params": map[string]any{"tab": "t1"}},
+			{"method": "space/close", "params": map[string]any{"tab": "t1", "space": "fake.notes"}},
+		},
+	}, "0.1.0", "\n[[spaces]]\nid = \"fake.notes\"\ntitle = \"Notes\"\nicon = \"✎\"\ncommand = [\"sleep\", \"60\"]\n")
+	r.host.Load(r.reg)
+
+	answers := map[float64]map[string]any{}
+	waitFor(t, "four answers", func() bool {
+		for _, m := range r.messages("fake") {
+			if id, ok := m["id"].(float64); ok && m["method"] == nil {
+				answers[id] = m
+			}
+		}
+		return len(answers) == 4
+	})
+	code := func(id float64) (float64, string) {
+		e, _ := answers[id]["error"].(map[string]any)
+		c, _ := e["code"].(float64)
+		msg, _ := e["message"].(string)
+		return c, msg
+	}
+	if c, msg := code(2); c != CodeNoSuchThing || !strings.Contains(msg, "other.notes") {
+		t.Errorf("someone else's space answered %v %q", c, msg)
+	}
+	if c, msg := code(3); c != CodeBadParams || !strings.Contains(msg, "space") {
+		t.Errorf("space/close with no space answered %v %q", c, msg)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{`space/open {"space":"fake.notes","tab":"t1"}`, `space/close {"space":"fake.notes","tab":"t1"}`}
+	if !reflect.DeepEqual(served, want) {
+		t.Errorf("served %q, want %q", served, want)
+	}
+}
+
 func TestCrashRestartsThenStops(t *testing.T) {
 	r := newHostRig(t, nil)
 	r.install("fake", nil, []string{"startup"}, map[string]any{"exitAfterInit": true, "exitCode": 3}, "0.1.0")

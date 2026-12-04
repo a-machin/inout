@@ -845,6 +845,22 @@ func (h *Host) handlers(m *Manifest, granted []string) Handlers {
 				return nil, &Error{CodeNoSuchThing, fmt.Sprintf("%s has no panel %q", displayName(m), p.Panel)}
 			}
 		}
+		if slices.Contains(spaceMethods, method) {
+			var p struct {
+				Space string `json:"space"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, &Error{CodeBadParams, err.Error()}
+				}
+			}
+			if p.Space == "" {
+				return nil, &Error{CodeBadParams, method + " needs a space"}
+			}
+			if !m.hasSpace(p.Space) {
+				return nil, &Error{CodeNoSuchThing, fmt.Sprintf("%s has no space %q", displayName(m), p.Space)}
+			}
+		}
 		fn := h.o.Methods[method]
 		if fn == nil {
 			return nil, &Error{CodeNoMethod, "no such method: " + method}
