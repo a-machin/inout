@@ -1,0 +1,171 @@
+schema = 1
+id = "notes"
+name = "Notes"
+version = "0.1.0"
+description = "Each tab's notes, Claude's record of each session, and Asks"
+api = 1
+
+activation = ["startup"]
+permissions = [
+  "tabs.read",
+  "tabs.read-screen",
+  "tabs.write",
+  "tabs.type",
+  "tabs.decorate",
+  "claude.events",
+  "ui.notify",
+  "ui.popup",
+]
+
+[[decorations]]
+slot = "tab.badge"
+
+[[decorations]]
+slot = "tab.label"
+
+[[decorations]]
+slot = "strip"
+
+[[spaces]]
+id = "notes.notes"
+title = "Notes"
+icon = "✎"
+command = ["edit"]
+
+[[spaces]]
+id = "notes.record"
+title = "Claude"
+icon = "✳"
+command = ["record"]
+
+[[lists]]
+id = "notes.picker"
+title = "Notes"
+empty = "No notes in this project yet. Prefix then E adds a line."
+keys = [{ key = "d", label = "delete", stay = true }]
+
+[[lists]]
+id = "notes.asks"
+title = "Asks"
+empty = "No Asks yet. Prefix then a asks a question."
+keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
+
+# Keys after the prefix have no label, so the key popup shows the whole
+# title as it does for InOut's own; direct and tab bar keys get the strip's
+# short lower-case word.
+
+[[commands]]
+id = "notes.open"
+title = "Notes for this tab"
+space = "notes.notes"
+
+[[keys]]
+key = "ctrl+shift+e"
+command = "notes.open"
+group = "View"
+label = "notes"
+
+[[keys]]
+key = "prefix e"
+command = "notes.open"
+group = "View"
+
+[[commands]]
+id = "notes.record"
+title = "Claude's record for this tab"
+space = "notes.record"
+
+[[keys]]
+key = "ctrl+shift+o"
+command = "notes.record"
+group = "Claude"
+label = "record"
+
+[[keys]]
+key = "prefix C"
+command = "notes.record"
+group = "Claude"
+
+[[commands]]
+id = "notes.picker"
+title = "Notes picker"
+list = "notes.picker"
+
+[[keys]]
+key = "prefix O"
+command = "notes.picker"
+group = "View"
+
+[[commands]]
+id = "notes.line"
+title = "Add a line to this tab's notes"
+
+[[keys]]
+key = "prefix E"
+command = "notes.line"
+group = "View"
+
+[[commands]]
+id = "notes.refresh"
+title = "Refresh Claude's record"
+
+[[commands]]
+id = "notes.ask"
+title = "Ask a question"
+
+[[keys]]
+key = "prefix a"
+command = "notes.ask"
+group = "Claude"
+
+[[commands]]
+id = "notes.asks"
+title = "Asks"
+list = "notes.asks"
+
+[[keys]]
+key = "prefix A"
+command = "notes.asks"
+group = "Claude"
+
+[[commands]]
+id = "notes.keep"
+title = "Keep this Ask"
+when = "tab.mine"
+
+[[keys]]
+key = "bar p"
+command = "notes.keep"
+group = "Claude"
+label = "keep"
+
+[[commands]]
+id = "notes.selection"
+title = "Add the selection to notes"
+
+[[selections]]
+key = "Y"
+command = "notes.selection"
+label = "add to notes"
+
+[[settings]]
+key = "record"
+title = "Claude's record"
+about = "A small Claude writes a record of each Claude tab's session after each turn."
+type = "bool"
+default = true
+
+[[settings]]
+key = "model"
+title = "Claude's record model"
+type = "choice"
+choices = ["haiku", "sonnet"]
+default = "haiku"
+
+[[settings]]
+key = "askHours"
+title = "Asks close after (hours)"
+type = "number"
+min = 1
+max = 48
+default = 4
