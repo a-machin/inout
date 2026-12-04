@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -51,7 +53,8 @@ func TestHarnessDropsDown(t *testing.T) {
 	tabW, tabH := h.m.tabArea()
 	boxW, boxH := tabW*80/100, tabH*60/100
 	show := h.srv.last(t, protocol.TypeShow)
-	want := []protocol.ShownTab{{Tab: "1b1", Cols: tabW, Rows: tabH}, {Tab: "h", Cols: boxW - 2, Rows: boxH - 2}}
+	// Inside the border, less the title row.
+	want := []protocol.ShownTab{{Tab: "1b1", Cols: tabW, Rows: tabH}, {Tab: "h", Cols: boxW - 2, Rows: boxH - 3}}
 	if show.Focused != "h" || len(show.Shown) != 2 || show.Shown[0] != want[0] || show.Shown[1] != want[1] {
 		t.Fatalf("show %+v, want %+v focused on h", show, want)
 	}
@@ -61,9 +64,13 @@ func TestHarnessDropsDown(t *testing.T) {
 	if x != ox+(tabW-boxW)/2 || y != oy || w != boxW || hh != boxH {
 		t.Fatalf("box at %d,%d %dx%d", x, y, w, hh)
 	}
-	h.server(screenOf("h", boxH-2, map[int]string{0: "harness-first"}))
+	h.server(screenOf("h", boxH-3, map[int]string{0: "harness-first"}))
 	rows := strings.Split(h.plain(), "\n")
-	if !strings.Contains(rows[y+1], "harness-first") {
+	// The title row: the harness's name and the keys that put it away.
+	if title := rows[y+1]; !strings.Contains(title, "Harness") || !strings.Contains(title, "^b ␣ hide") || !strings.Contains(title, "esc esc hide") {
+		t.Fatalf("title row %q", title)
+	}
+	if !strings.Contains(rows[y+2], "harness-first") {
 		t.Fatalf("the harness isn't in the box:\n%s", strings.Join(rows, "\n"))
 	}
 	// Nothing is dimmed: the tab under it still shows below the box.
@@ -98,7 +105,10 @@ func TestHarnessKeysGoToHarness(t *testing.T) {
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "h" || k.Key.Code != '\\' {
 		t.Fatalf("prefix then ctrl+\\ sent %+v", k)
 	}
-	// Going to another tab puts it away, and keys go to that tab.
+	// Next tab steps from the tab under it (the server steps from the
+	// focused tab its last show named), puts it away, and keys go to the
+	// tab it lands on.
+	h.srv.take()
 	h.press("ctrl+shift+n")
 	if h.m.focused != "sh" || h.m.harnessUp {
 		t.Fatalf("on %q, harness up %v", h.m.focused, h.m.harnessUp)
@@ -106,6 +116,12 @@ func TestHarnessKeysGoToHarness(t *testing.T) {
 	h.press("y")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "sh" {
 		t.Fatalf("a key went to %q after moving on", k.Tab)
+	}
+	// Previous likewise, from the tab under it, not the bar's last.
+	dropHarness(t, h)
+	h.press("ctrl+b", "p")
+	if h.m.focused != "1b1" || h.m.harnessUp {
+		t.Fatalf("previous: on %q, harness up %v", h.m.focused, h.m.harnessUp)
 	}
 }
 
@@ -231,5 +247,89 @@ func TestHarnessAndFloatTakeTurns(t *testing.T) {
 	dropHarness(t, h)
 	if !h.m.harnessUp || h.m.floatShown {
 		t.Fatalf("harness up %v, float %v", h.m.harnessUp, h.m.floatShown)
+	}
+}
+
+// workingHarness is treeTabs with the harness's Claude mid-turn.
+func workingHarness() []protocol.TabInfo {
+	tabs := append([]protocol.TabInfo{}, treeTabs...)
+	tabs[0].State = "working"
+	return tabs
+}
+
+func TestEscEscWhileTheHarnessWorksGoesToClaude(t *testing.T) {
+	h, now := harnessWindow(t)
+	dropHarness(t, h)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: workingHarness(), Projects: treeProjects, Project: "sd-616"})
+	h.server(screenOf("h", 10, nil))
+	_, y, _, _ := h.m.harnessRect()
+	if title := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(title, "^b ␣ hide") || strings.Contains(title, "esc esc") {
+		t.Fatalf("title row while working %q", title)
+	}
+	h.srv.take()
+	h.press("esc")
+	*now = now.Add(100 * time.Millisecond)
+	h.press("esc")
+	if !h.m.harnessUp {
+		t.Fatal("esc esc put a working harness away")
+	}
+	var escs int
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey && m.Tab == "h" && m.Key.Code == 0x1b {
+			escs++
+		}
+	}
+	if escs != 2 {
+		t.Fatalf("%d escs went to the working harness, want both", escs)
+	}
+	// Prefix then space still puts it away.
+	h.press("ctrl+b", "space")
+	if h.m.harnessUp {
+		t.Fatal("prefix then space left it up")
+	}
+	// Once it's done, esc esc puts it away again.
+	dropHarness(t, h)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: treeProjects, Project: "sd-616"})
+	h.press("esc", "esc")
+	if h.m.harnessUp {
+		t.Fatal("esc esc left an idle harness up")
+	}
+}
+
+func TestFloatTooSmallLeavesTheHarness(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 7})
+	if _, tabH := h.m.tabArea(); !h.m.harnessFits() || h.m.floatFits() {
+		t.Fatalf("a %d-row tab area: want room for the harness and not the float", tabH)
+	}
+	dropHarness(t, h)
+	h.srv.take()
+	h.press(`ctrl+\`)
+	if !h.m.harnessUp || h.m.termID() != "h" {
+		t.Fatalf("up %v, keys to %q", h.m.harnessUp, h.m.termID())
+	}
+	h.srv.none(t, protocol.TypeShow)
+}
+
+func TestHarnessGoneTellsTheServer(t *testing.T) {
+	h, _ := harnessWindow(t)
+	dropHarness(t, h)
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs[1:], Projects: treeProjects, Project: "sd-616"})
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "1b1" || len(show.Shown) != 1 {
+		t.Fatalf("show %+v", show)
+	}
+}
+
+func TestLateHarnessAnswerTellsTheServer(t *testing.T) {
+	h, _ := harnessWindow(t)
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.press("ctrl+b", "space")
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "1b1" || len(show.Shown) != 1 {
+		t.Fatalf("show %+v", show)
 	}
 }

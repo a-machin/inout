@@ -1217,6 +1217,23 @@ func TestHarnessWindowMessage(t *testing.T) {
 	c.focusedOn(ids["main"]) // the project's first: at the top level it would be top
 }
 
+// The window counts as showing the harness from the server's answer, before
+// its show comes, so nothing wakes into it in between; a show without it
+// stops that.
+func TestHarnessCountsAsShownFromItsAnswer(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "h1"})
+	c.next("the harness", isType(protocol.TypeHarness))
+	if !srv.shownInWindow(ids["harness"]) {
+		t.Fatal("the harness isn't counted as shown after the answer")
+	}
+	c.show(ids["main"], 80, 24, ids["main"])
+	eventually(t, 5*time.Second, "the harness to stop counting as shown", func() bool {
+		return !srv.shownInWindow(ids["harness"])
+	})
+}
+
 // A window on a tab that moves to another project goes with it, whether A
 // moved it from the window or the harness did.
 func TestWindowFollowsItsMovedTab(t *testing.T) {

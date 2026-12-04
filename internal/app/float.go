@@ -163,7 +163,7 @@ func (m *Model) termArea() (w, h int) {
 func (m *Model) termOrigin() (x, y int) {
 	if m.shownHarness() != "" {
 		bx, by, _, _ := m.harnessRect()
-		return bx + 1, by + 1 // inside the border
+		return bx + 1, by + 2 // inside the border and below the title row
 	}
 	if m.shownFloat() != "" {
 		bx, by, _, _ := m.floatRect()
@@ -226,11 +226,11 @@ func (m *Model) toggleFloat() {
 		m.syncShow()
 		return
 	}
-	m.hideHarness() // one box over the tab at a time
 	if !m.floatFits() {
 		m.notice = floatTooSmall
 		return
 	}
+	m.hideHarness() // one box over the tab at a time: the show below says so
 	m.leaveCopy()
 	m.floatShown = true
 	m.askFloat()

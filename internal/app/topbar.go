@@ -113,7 +113,10 @@ func (m *Model) topBarItems() []topBarItem {
 
 // harnessHint is the harness's key as the key popup names keys: the prefix
 // then the key, with space as ␣, so "^b ␣ harness".
-func (m *Model) harnessHint() string {
+func (m *Model) harnessHint() string { return m.harnessKeyName() + " harness" }
+
+// harnessKeyName is the harness's key as the key popup names keys: "^b ␣".
+func (m *Model) harnessKeyName() string {
 	prefix := shortKey(m.keymap.Prefix())
 	key := "space"
 	if k := m.keymap.KeyFor(keys.Harness); k != "" {
@@ -127,7 +130,7 @@ func (m *Model) harnessHint() string {
 	if key == "space" {
 		key = "␣"
 	}
-	return strings.TrimSpace(prefix+" "+shortKey(key)) + " harness"
+	return strings.TrimSpace(prefix + " " + shortKey(key))
 }
 
 // crumb is where A is, drawn on base: the project (or "Top level") then the

@@ -234,6 +234,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			return nil
 		}
 	}
+	if m.harnessUp && (a == keys.NextTab || a == keys.PrevTab) {
+		// The server steps from the window's focused tab, which is the
+		// harness while it shows: put it away first, so the step is from
+		// the tab under it.
+		m.hideHarness()
+		m.syncShow()
+	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
 		kind := "shell"

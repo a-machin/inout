@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -22,9 +23,9 @@ import (
 // The box is this percentage of the tab area's width and height.
 const harnessWidePct, harnessHighPct = 80, 60
 
-// harnessMinRows is the fewest rows (and columns) the box takes: its border
-// and one of terminal.
-const harnessMinRows = 3
+// harnessMinRows is the fewest rows the box takes: its border, its title
+// row and one of terminal; harnessMinCols the fewest columns.
+const harnessMinRows, harnessMinCols = 4, 3
 
 // escEscWithin is how close together two escs are to put the harness away.
 const escEscWithin = 400 * time.Millisecond
@@ -82,13 +83,17 @@ func (m *Model) toggleHarness() {
 // away, or one after another ask, is ignored.
 func (m *Model) harnessArrived(msg protocol.Message) {
 	if !m.harnessUp || msg.ID != m.harnessAsk {
+		if msg.Tab != "" {
+			// The server counts it as shown from its answer: say it isn't.
+			m.sendShow()
+		}
 		return
 	}
 	m.harnessAsk = ""
 	if msg.Tab == "" || msg.Tab == m.focused {
 		// Nothing to drop down, or A has since gone to the harness itself.
 		m.hideHarness()
-		m.syncShow()
+		m.sendShow()
 		return
 	}
 	m.harnessTab = msg.Tab
@@ -117,12 +122,13 @@ func (m *Model) hideHarness() {
 	m.dropHeld()
 }
 
-// harnessKey looks at key k on its way to the harness: the second of two
-// escs within escEscWithin puts it away and reports true (that esc goes
-// nowhere). Any other key, the first esc included, carries on to the
-// harness.
+// harnessKey looks at key k on its way to the harness: while its Claude
+// isn't working, the second of two escs within escEscWithin puts it away
+// and reports true (that esc goes nowhere). Any other key, the first esc
+// included, carries on to the harness. While it works, esc is Claude's
+// (it interrupts), and prefix then space puts the harness away.
 func (m *Model) harnessKey(k string) bool {
-	if k != "esc" {
+	if k != "esc" || m.harnessWorking() {
 		m.escAt = time.Time{}
 		return false
 	}
@@ -136,28 +142,36 @@ func (m *Model) harnessKey(k string) bool {
 	return false
 }
 
+// harnessWorking reports whether the harness's Claude is in the middle of a
+// turn. Until the server says which tab it is, it isn't.
+func (m *Model) harnessWorking() bool {
+	i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.harnessTab })
+	return m.harnessTab != "" && i >= 0 && m.allTabs[i].State == "working"
+}
+
 // harnessRect is the box in the window: 80% of the tab area wide and 60%
 // high, centred, from the tab area's top, but never fewer than
-// harnessMinRows rows or columns when the area has them.
+// harnessMinRows rows and harnessMinCols columns when the area has them.
 func (m *Model) harnessRect() (x, y, w, h int) {
 	tabW, tabH := m.tabArea()
 	w, h = tabW*harnessWidePct/100, tabH*harnessHighPct/100
-	w = max(w, min(harnessMinRows, tabW))
+	w = max(w, min(harnessMinCols, tabW))
 	h = max(h, min(harnessMinRows, tabH))
 	ox, oy := m.tabOrigin()
 	return ox + (tabW-w)/2, oy, w, h
 }
 
-// harnessInner is the harness's terminal size inside the box's border.
+// harnessInner is the harness's terminal size inside the box's border,
+// below its title row.
 func (m *Model) harnessInner() (w, h int) {
 	_, _, bw, bh := m.harnessRect()
-	return max(bw-2, 1), max(bh-2, 1)
+	return max(bw-2, 1), max(bh-3, 1)
 }
 
 // harnessFits reports whether the tab area has room for the box.
 func (m *Model) harnessFits() bool {
 	tabW, tabH := m.tabArea()
-	return tabW >= harnessMinRows && tabH >= harnessMinRows
+	return tabW >= harnessMinCols && tabH >= harnessMinRows
 }
 
 // hideHarnessIfTooSmall puts the drop-down away, saying why in the strip,
@@ -169,11 +183,11 @@ func (m *Model) hideHarnessIfTooSmall() {
 	}
 }
 
-// harnessBox draws the box: a border round the harness's terminal, or
-// round harnessStarting until the server says it is ready.
+// harnessBox draws the box: a border round a title row and the harness's
+// terminal, or harnessStarting until the server says it is ready.
 func (m *Model) harnessBox() string {
 	inner, rows := m.harnessInner()
-	var out []string
+	out := []string{m.harnessTitleRow(inner)}
 	if m.shownHarness() == "" {
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 		out = append(out, cut(" "+muted.Render(harnessStarting), inner))
@@ -198,4 +212,22 @@ func (m *Model) harnessBox() string {
 		}
 	}
 	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(m.theme.Accent).Render(strings.Join(out, "\n"))
+}
+
+// harnessTitleRow is the box's top row: "Harness" on the left and the keys
+// that put it away on the right, esc esc only while its Claude isn't
+// working (then esc is Claude's).
+func (m *Model) harnessTitleRow(width int) string {
+	accent := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	left := " " + accent.Bold(true).Render("Harness")
+	right := accent.Render(m.harnessKeyName()) + " " + muted.Render("hide")
+	if !m.harnessWorking() {
+		right += "  " + accent.Render("esc esc") + " " + muted.Render("hide")
+	}
+	right += " "
+	if gap := width - ansi.StringWidth(left) - ansi.StringWidth(right); gap >= 1 {
+		return cut(left+strings.Repeat(" ", gap)+right, width)
+	}
+	return cut(left, width)
 }

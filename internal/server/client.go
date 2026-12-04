@@ -38,9 +38,13 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
-	project string             // the project the window is in ("" the top level)
-	queue   []protocol.Message // waiting to be written, ahead of screens
-	screens []*queuedScreen
+	project string // the project the window is in ("" the top level)
+	// dropping is the harness the window was told it may drop down, which
+	// counts as shown (so nothing wakes into it) until the window's next
+	// show says what it shows.
+	dropping string
+	queue    []protocol.Message // waiting to be written, ahead of screens
+	screens  []*queuedScreen
 }
 
 // view is one tab a client shows. Its goroutine sends the client the tab's
@@ -314,6 +318,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string) {
 		changed[id] = v
 	}
 	c.focused = focused
+	c.dropping = ""
 	c.mu.Unlock()
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
@@ -605,6 +610,10 @@ func (c *client) harness(m protocol.Message) {
 		return
 	}
 	c.srv.sendTabsTo([]*client{c})
+	// The window shows it from the answer on, before its show says so.
+	c.mu.Lock()
+	c.dropping = id
+	c.mu.Unlock()
 	c.send(protocol.Message{Type: protocol.TypeHarness, ID: m.ID, Tab: id})
 }
 

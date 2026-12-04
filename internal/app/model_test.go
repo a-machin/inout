@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,9 @@ type fakeServer struct {
 	// moves is the next, previous and go-to-number messages the harness
 	// hasn't answered yet, as the real server would.
 	moves []protocol.Message
+	// focused is the focused tab the window's last show named, which the
+	// real server steps from.
+	focused string
 }
 
 func newFake() *fakeServer { return &fakeServer{msgs: make(chan protocol.Message, 16)} }
@@ -34,6 +38,8 @@ func (f *fakeServer) Send(m protocol.Message) error {
 	switch m.Type {
 	case protocol.TypeNext, protocol.TypePrevious, protocol.TypeGoToNumber:
 		f.moves = append(f.moves, m)
+	case protocol.TypeShow:
+		f.focused = m.Focused
 	}
 	return nil
 }
@@ -167,13 +173,21 @@ func (h *harness) answerMoves() {
 	h.srv.mu.Lock()
 	moves := h.srv.moves
 	h.srv.moves = nil
+	from := h.srv.focused
 	h.srv.mu.Unlock()
 	for _, mv := range moves {
 		bar := h.m.tabs
 		if len(bar) == 0 {
 			continue
 		}
-		at := h.m.focusedIndex()
+		// From the focused tab the last show named, a float standing for
+		// the tab it floats over, as the server's lookTab has it.
+		for _, f := range h.m.floats {
+			if f.ID == from {
+				from = f.FloatOf
+			}
+		}
+		at := slices.IndexFunc(bar, func(t protocol.TabInfo) bool { return t.ID == from })
 		to := -1
 		switch {
 		case mv.Type == protocol.TypeGoToNumber:
@@ -195,6 +209,7 @@ func (h *harness) answerMoves() {
 		// The server goes there and redraws the tab, saying it has focus;
 		// the screen the window holds for it stays as it was.
 		id := bar[to].ID
+		from = id
 		screen := protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id}
 		if s := h.m.screens[id]; s != nil {
 			screen.Rows, screen.Cursor = len(s.lines), &s.cursor
