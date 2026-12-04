@@ -107,8 +107,11 @@ type MCPCall struct {
 	Tab     string          `json:"tab"`
 	Session string          `json:"session"`
 	Repo    string          `json:"project"`
-	Cwd     string          `json:"cwd"`
-	From    string          `json:"-"`
+	// ProjectID is the InOut project's id ("" at the top level); project
+	// stays the git root's name.
+	ProjectID string `json:"projectId"`
+	Cwd       string `json:"cwd"`
+	From      string `json:"-"`
 }
 
 // hosted is one accepted plugin and its process.

@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // fakePluginBin is the fake plugin, built by TestMain.
@@ -388,6 +389,65 @@ func wantCode(t *testing.T, err error, code int, text string) {
 	}
 }
 
+func TestPluginTabRecordHasProject(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"tabs.read"}, []string{"startup"}, nil)
+	srv, ts := pluginServer(t)
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	p, err := ws.Create("SD-616 Sign-in", "SD-616", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: dir, Argv: ts.shellArgv(),
+		ProjectID: p.ID, Role: "builder", Key: "0"}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoKnown(t, ts, in.Record.ID)
+	repoKnown(t, ts, top.Record.ID)
+
+	out, err := callMethod(t, srv, "tabs/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(out, &list); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]map[string]any{}
+	for _, m := range list {
+		byID[m["id"].(string)] = m
+	}
+	rec := ts.Get(in.Record.ID).Record
+	if rec.Repo == "" {
+		t.Fatal("the tab's git root isn't known")
+	}
+	m := byID[in.Record.ID]
+	for k, want := range map[string]string{"project": rec.Repo, "repo": rec.Repo, "projectId": p.ID,
+		"projectName": p.Name, "role": "builder", "key": "0"} {
+		if m[k] != want {
+			t.Errorf("%s is %v, want %q (%s)", k, m[k], want, out)
+		}
+	}
+	m = byID[top.Record.ID]
+	for _, k := range []string{"projectId", "projectName", "role", "key"} {
+		if m[k] != "" {
+			t.Errorf("at the top level %s is %v, want empty", k, m[k])
+		}
+	}
+	if m["project"] != ts.Get(top.Record.ID).Record.Repo {
+		t.Errorf("project changed meaning: %v", m["project"])
+	}
+}
+
 func TestPluginTabMethods(t *testing.T) {
 	dir := setup(t)
 	msgs := installFakeWith(t, "fake", []string{"tabs.read", "tabs.read-screen", "tabs.write"}, []string{"startup"},
@@ -626,7 +686,7 @@ func TestPluginToolCall(t *testing.T) {
 	calls := heard(msgs, "mcp/call")
 	rec := ts.Get(c.Record.ID).Record
 	want := map[string]any{"tool": "fake_get", "args": map[string]any{"n": 2.0}, "tab": c.Record.ID,
-		"session": "sess-1", "project": rec.Repo, "cwd": rec.Cwd}
+		"session": "sess-1", "project": rec.Repo, "projectId": "", "cwd": rec.Cwd}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
 		t.Errorf("the fake heard %v, want %v", calls, want)
 	}

@@ -27,6 +27,11 @@ import (
 // plugin needs added. Number is its place in the bar from 1, or 0 when it
 // isn't in the bar; State is its Claude's (working, needs_you, done), or
 // empty; Since is when its Claude went into that state, in unix seconds.
+//
+// Repo (sent as "project", as it always was: plugins already read it) is the
+// tab's git root. ProjectID, ProjectName, GitRoot, Role and Key are the
+// InOut project (ProjectID is "" at the top level), the git root's path and
+// the tab's role and key in that project.
 type pluginTab struct {
 	ID      string `json:"id"`
 	Number  int    `json:"number"`
@@ -41,14 +46,26 @@ type pluginTab struct {
 	Since   int64  `json:"since"`
 	FloatOf string `json:"floatOf"`
 	PanelOf string `json:"panelOf"`
+
+	ProjectID   string `json:"projectId"`
+	ProjectName string `json:"projectName"`
+	GitRoot     string `json:"repo"`
+	Role        string `json:"role"`
+	Key         string `json:"key"`
 }
 
 // pluginRecord is r as a plugin is told it, at number in the bar. A tab
 // with no Claude of its own takes its float's, if that has one (list is the
 // tabs, floats included), as plugins never see the float.
-func pluginRecord(r store.TabRecord, number int, list []*Tab) pluginTab {
+func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab) pluginTab {
 	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
-		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf}
+		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
+		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key}
+	if r.ProjectID != "" && s.work != nil {
+		if p, ok := s.work.Get(r.ProjectID); ok {
+			t.ProjectName = p.Name
+		}
+	}
 	c := r.Claude
 	if c == nil {
 		c = floatClaude(list, r.ID)
@@ -139,7 +156,7 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged stri
 		if e.Kind == EventAdded {
 			name = "tab/opened"
 		}
-		s.host.Event(name, map[string]any{"tab": pluginRecord(tab.Record, n, list)})
+		s.host.Event(name, map[string]any{"tab": s.pluginRecord(tab.Record, n, list)})
 		return
 	}
 }
@@ -301,7 +318,7 @@ func (s *Server) registerPluginCalls() {
 			return nil, err
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
-			Repo: rec.Repo, Cwd: rec.Cwd, From: rec.ID}
+			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
 		if rec.FloatOf != "" {
 			call.Tab = rec.FloatOf // plugins know a float as its tab
 		}
@@ -374,7 +391,7 @@ func (s *Server) registerPluginMethods() {
 		out := []pluginTab{}
 		list := s.tabs.List()
 		for i, tab := range barTabs(slices.Clone(list)) {
-			out = append(out, pluginRecord(tab.Record, i+1, list))
+			out = append(out, s.pluginRecord(tab.Record, i+1, list))
 		}
 		return out, nil
 	}
@@ -387,7 +404,7 @@ func (s *Server) registerPluginMethods() {
 		if err != nil {
 			return nil, err
 		}
-		return pluginRecord(tab.Record, n, s.tabs.List()), nil
+		return s.pluginRecord(tab.Record, n, s.tabs.List()), nil
 	}
 	m["tab/read"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {

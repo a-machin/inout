@@ -660,7 +660,7 @@ func TestCallTool(t *testing.T) {
 			sent, _ = m["params"].(map[string]any)
 		}
 	}
-	want := map[string]any{"tool": "fake_get", "args": map[string]any{"n": 1.0}, "tab": "t1", "session": "s1", "project": "/p", "cwd": "/p/sub"}
+	want := map[string]any{"tool": "fake_get", "args": map[string]any{"n": 1.0}, "tab": "t1", "session": "s1", "project": "/p", "projectId": "", "cwd": "/p/sub"}
 	if !reflect.DeepEqual(sent, want) {
 		t.Errorf("mcp/call params %v, want %v", sent, want)
 	}
