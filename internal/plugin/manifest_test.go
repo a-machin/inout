@@ -402,7 +402,7 @@ func TestEventsMatchEventPermission(t *testing.T) {
 			t.Errorf("%s has no permission", e)
 		}
 	}
-	if len(Permissions) != 9 || Permissions[0] != "tabs.read" || Permissions[8] != "ui.popup" {
+	if len(Permissions) != 10 || Permissions[0] != "tabs.read" || Permissions[9] != "ui.popup" {
 		t.Errorf("Permissions = %v", Permissions)
 	}
 }

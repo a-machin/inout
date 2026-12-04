@@ -122,11 +122,11 @@ func (w *When) UnmarshalTOML(v any) error {
 	return nil
 }
 
-// Permissions are the nine a manifest may ask for, in the order the spec
+// Permissions are the ten a manifest may ask for, in the order the spec
 // lists them.
 var Permissions = []string{
 	"tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate",
-	"claude.events", "claude.tools", "ui.notify", "ui.popup",
+	"claude.events", "claude.tools", "claude.deliver", "ui.notify", "ui.popup",
 }
 
 // Slots are the places a plugin can write text.

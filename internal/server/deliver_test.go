@@ -1,0 +1,156 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/plugin"
+)
+
+func deliveryIDs(list []delivery) []string {
+	var out []string
+	for _, x := range list {
+		out = append(out, x.ID)
+	}
+	return out
+}
+
+func TestDeliveriesTakeInOrder(t *testing.T) {
+	var d deliveries
+	d.add("t1", delivery{ID: "a", Text: "x"})
+	d.add("t1", delivery{ID: "b", Text: "y"})
+	now, back := d.take("t1", "s1")
+	if got := deliveryIDs(now); !slices.Equal(got, []string{"a", "b"}) || len(back) != 0 {
+		t.Fatalf("take gave now %v, back %v", got, deliveryIDs(back))
+	}
+	if now, back := d.take("t1", "s1"); len(now) != 0 || len(back) != 0 {
+		t.Fatalf("a second take gave %v and %v", now, back)
+	}
+}
+
+func TestDeliveriesOtherSessionComesBack(t *testing.T) {
+	var d deliveries
+	d.add("t1", delivery{ID: "a", Text: "x", Session: "s1"})
+	d.add("t1", delivery{ID: "b", Text: "y"})
+	now, back := d.take("t1", "s2")
+	if !slices.Equal(deliveryIDs(now), []string{"b"}) || !slices.Equal(deliveryIDs(back), []string{"a"}) {
+		t.Fatalf("now %v, back %v", deliveryIDs(now), deliveryIDs(back))
+	}
+	// What came back stays queued for its own session.
+	if now, _ := d.take("t1", "s1"); !slices.Equal(deliveryIDs(now), []string{"a"}) {
+		t.Fatalf("s1 then took %v", deliveryIDs(now))
+	}
+}
+
+func TestDeliveriesSameIDReplaces(t *testing.T) {
+	var d deliveries
+	d.add("t1", delivery{Plugin: "decisions", ID: "d3", Text: "one"})
+	d.add("t1", delivery{Plugin: "decisions", ID: "d3", Text: "two"})
+	d.add("t1", delivery{Plugin: "other", ID: "d3", Text: "mine"})
+	now, _ := d.take("t1", "s1")
+	if len(now) != 2 || now[0].Text != "two" || now[1].Plugin != "other" {
+		t.Fatalf("take gave %+v", now)
+	}
+}
+
+func TestDeliveriesCaps(t *testing.T) {
+	var d deliveries
+	for i := range deliverMax {
+		if err := d.add("t1", delivery{ID: fmt.Sprint(i), Text: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.add("t1", delivery{ID: "one more", Text: "x"}); err == nil || err.Error() != "t1's queue is full" {
+		t.Fatalf("the 65th add gave %v", err)
+	}
+	var e deliveries
+	if err := e.add("t1", delivery{ID: "big", Text: strings.Repeat("x", deliverBytes-1)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.add("t1", delivery{ID: "more", Text: "xx"}); err == nil || err.Error() != "t1's queue is full" {
+		t.Fatalf("an add past 64 KiB gave %v", err)
+	}
+	// A replacement is judged on what is left, so it may be as big as the
+	// one it replaces.
+	if err := e.add("t1", delivery{ID: "big", Text: strings.Repeat("y", deliverBytes)}); err != nil {
+		t.Fatalf("replacing the big one gave %v", err)
+	}
+}
+
+func TestDeliverMethod(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "nope", []string{"tabs.read"}, []string{"startup"}, map[string]any{
+		"afterInit": []map[string]any{{"method": "claude/deliver", "params": map[string]any{"tab": "x", "id": "a", "text": "hi"}}},
+	})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "nope", "running")
+	eventually(t, 5*time.Second, "the refusal", func() bool {
+		for _, m := range fakeMessages(msgs) {
+			if e, ok := m["error"].(map[string]any); ok && e["code"] == float64(plugin.CodeNotPermitted) {
+				return strings.Contains(fmt.Sprint(e["message"]), "claude.deliver")
+			}
+		}
+		return false
+	})
+
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	float, err := ts.NewFloat(tab.Record.ID, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(p map[string]any) (json.RawMessage, error) {
+		raw, _ := json.Marshal(p)
+		out, err := srv.pluginMethods["claude/deliver"](plugin.Caller{Plugin: "decisions", Granted: []string{"claude.deliver"}}, raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	}
+	out, err := call(map[string]any{"tab": tab.Record.ID, "id": "d1", "text": "hello"})
+	if err != nil || string(out) != `{"queued":true}` {
+		t.Fatalf("got %s, %v", out, err)
+	}
+	// A float counts as its tab.
+	if _, err := call(map[string]any{"tab": float.Record.ID, "id": "d2", "text": "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := srv.deliveries.take(tab.Record.ID, "")
+	if !slices.Equal(deliveryIDs(now), []string{"d1", "d2"}) || now[0].Plugin != "decisions" {
+		t.Fatalf("queued %+v", now)
+	}
+	_, err = call(map[string]any{"tab": "x", "id": "d1", "text": "hello"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "no tab x")
+	_, err = call(map[string]any{"tab": tab.Record.ID, "id": "d1"})
+	wantCode(t, err, plugin.CodeBadParams, "give some text")
+	_, err = call(map[string]any{"tab": tab.Record.ID, "text": "hi"})
+	wantCode(t, err, plugin.CodeBadParams, "give an id")
+}
+
+func TestDeliverHandedBackOnClose(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.read", "claude.deliver"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", "running")
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"tab": tab.Record.ID, "id": "d9", "text": "hi"})
+	if _, err := srv.pluginMethods["claude/deliver"](plugin.Caller{Plugin: "fake"}, raw); err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	ts.Close(id)
+	eventually(t, 5*time.Second, "claude/undelivered", func() bool { return len(heard(msgs, "claude/undelivered")) == 1 })
+	got := heard(msgs, "claude/undelivered")[0]
+	if got["tab"] != id || got["reason"] != "closed" || fmt.Sprint(got["ids"]) != "[d9]" {
+		t.Fatalf("claude/undelivered %v", got)
+	}
+}

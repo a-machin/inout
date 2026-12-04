@@ -120,6 +120,7 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged stri
 		s.tabEvent(Event{EventChanged, ownerChanged}, list, false, "")
 	}
 	if e.Kind == EventRemoved {
+		s.undeliver(e.Tab, s.deliveries.drop(e.Tab), "closed")
 		if wasInBar {
 			s.host.Event("tab/closed", map[string]any{"id": e.Tab})
 		}
@@ -348,6 +349,7 @@ type tabParam struct {
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
 	s.registerPanelMethods()
+	s.registerDeliverMethods()
 	m := s.pluginMethods
 	m["tabs/list"] = func(plugin.Caller, json.RawMessage) (any, error) {
 		out := []pluginTab{}

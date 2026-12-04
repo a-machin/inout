@@ -71,7 +71,7 @@ So a key A presses for a plugin goes: app (keymap lookup) to server (`command` m
 
 `inout-plugin.toml` at the root of the plugin's folder. The server reads it without running the plugin. Every path in it is relative to the plugin's folder.
 
-A cut-down version of the example plugin's (the full one adds the panel, the other commands and keys, and all nine permissions):
+A cut-down version of the example plugin's (the full one adds the panel, the other commands and keys, and all ten permissions):
 
 ```toml
 # inout-plugin.toml
@@ -271,6 +271,7 @@ Declared in the manifest, listed at install and granted with a y/n, stored in `p
 | `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
+| `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook |
 | `ui.notify` | Show toasts and flag tabs |
 | `ui.popup` | Show a popup that takes an answer |
 
@@ -428,11 +429,14 @@ A tab record is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cw
 | `tab/decorate` | `tab`, `slot`, `text`, `style` | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` (lights it up purple, like `inout look`) | `null` | `ui.notify` |
+| `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it) | `{"queued": true}` | `claude.deliver` |
 | `popup/show` | `tab` (the window on that tab shows it), `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id; the answer comes as `popup/answered`) | `ui.popup` |
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
+
+`claude/deliver` queues text in memory for a tab (a float's id means its tab), at most 64 entries and 64 KiB per tab. The same plugin queuing the same `id` again replaces the first. Errors are `no tab <tab>`, `give an id`, `give some text` and `<tab>'s queue is full`. When a tab closes with text still queued, each owning plugin is sent a `claude/undelivered` notification (no permission, only to that plugin) with `tab`, `ids` and `reason` (`closed`, or `session` when it was for a session that has ended).
 
 A tab a plugin opens with `tab/open` records the plugin as its opener (a new `Plugin` field on `store.Opener`), which is how `tab/close` knows it may close it. `kind` `command` runs `argv`; `prompt` is only for `claude`. `tab/update`'s `position` is 1-based in the bar, as in `update_tab`.
 
@@ -486,7 +490,7 @@ This stage builds the support for built-ins (the `inout builtin` entry point, em
 | Toast | A toast when a tab reaches 20 turns |
 | Panel | A Bubble Tea list of every Claude tab and its count, in InOut's colours from the environment, `j`/`k` to move and Enter to go to the tab (through `INOUT_SOCKET`'s `goto` call, as any tab can) |
 | Claude tools | `tally_get`: how many turns this tab has had. `tally_send`, above |
-| Permissions | All nine, so each one's check is exercised |
+| Permissions | All ten, so each one's check is exercised |
 | Data on disk | Counts saved to `counts.json` in its data folder, so they survive a server restart |
 
 It's its own Go module, so `go test ./...` at the root doesn't reach it: `make build` and `make test` run in its folder too.

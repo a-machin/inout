@@ -79,6 +79,7 @@ var permissionLines = map[string]string{
 	"tabs.decorate":    "write text on tab-bar rows, in the strip and in the top bar",
 	"claude.events":    "hear Claude Code's hook events, with their payloads (prompts included)",
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
+	"claude.deliver":   "leave text for a tab's Claude, given to it through its hooks",
 	"ui.notify":        "show toasts and flag tabs",
 	"ui.popup":         "show a popup that takes an answer",
 }

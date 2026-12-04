@@ -238,8 +238,10 @@ type Server struct {
 	// in by newServer and never changed after.
 	host          *plugin.Host
 	pluginMethods map[string]plugin.Method
-	focusSent     map[*client]string // the bar tab each window was last said to be on; under mu
-	floatClaudes  map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
+	// deliveries are the text plugins have left for each tab's Claude.
+	deliveries   deliveries
+	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
+	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
 
 	// plugMu guards what plugins have pushed: decorations by tab, plugin
 	// and slot, and the popups waiting by id and by tab. Never held across
