@@ -23,8 +23,8 @@
 │ L    Reload tab                               Q           Quit InOut             │                                   │
 │ H    Tab history                              ?           Help                   │                                   │
 │                                               ,           Settings               │                                   │
-│                                               tab         Focus the panel        │                                   │
-│                                               ctrl+b      Send ctrl+b to the tab │                                   │
+│ PROJECTS                                      tab         Focus the panel        │                                   │
+│ space  Harness                                ctrl+b      Send ctrl+b to the tab │                                   │
 │                                               direct key  Send it to the tab     │                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────────╯
  ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab b…

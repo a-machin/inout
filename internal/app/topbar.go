@@ -19,11 +19,6 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 )
 
-// harnessAction is the keys action that goes to the harness. The action
-// itself arrives with the harness key; until the keys config knows it, the
-// bar shows the default, space after the prefix.
-const harnessAction keys.Action = "harness"
-
 // crumbSep is between the project and the tab in the breadcrumb, and
 // crumbMinWidth the fewest columns worth showing it in.
 const (
@@ -121,7 +116,7 @@ func (m *Model) topBarItems() []topBarItem {
 func (m *Model) harnessHint() string {
 	prefix := shortKey(m.keymap.Prefix())
 	key := "space"
-	if k := m.keymap.KeyFor(harnessAction); k != "" {
+	if k := m.keymap.KeyFor(keys.Harness); k != "" {
 		key = k
 		if rest, ok := strings.CutPrefix(k, m.keymap.Prefix()+" "); ok {
 			key = rest

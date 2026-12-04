@@ -31,8 +31,8 @@ func (m *Model) View() tea.View {
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
-	case m.floatShown:
-		// The tab under the float stays live, and isn't dimmed.
+	case m.floatShown || m.harnessUp:
+		// The tab under the float or the harness stays live, and isn't dimmed.
 		if s := m.screens[m.focused]; s != nil {
 			g := m.shrinkFor(tabW, tabH)
 			if g > 0 {
@@ -43,6 +43,10 @@ func (m *Model) View() tea.View {
 		if m.shownFloat() != "" {
 			x, y, _, _ := m.floatRect()
 			layers = append(layers, lipgloss.NewLayer(m.floatBox()).X(x).Y(y).Z(1))
+		}
+		if m.harnessUp {
+			x, y, _, _ := m.harnessRect()
+			layers = append(layers, lipgloss.NewLayer(m.harnessBox()).X(x).Y(y).Z(1))
 		}
 	case m.screens[m.focused] != nil || m.offLive():
 		if m.gutter > 0 {

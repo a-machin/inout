@@ -1,0 +1,235 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// harnessWindow is a window in SD-616 on 1B1, with a clock that only moves
+// when the test moves it.
+func harnessWindow(t *testing.T) (*harness, *time.Time) {
+	t.Helper()
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	now := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	h.m.now = func() time.Time { return now }
+	return h, &now
+}
+
+// dropHarness presses the prefix then space and has the server answer
+// that the harness is tab h.
+func dropHarness(t *testing.T, h *harness) {
+	t.Helper()
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	if ask.ID == "" {
+		t.Fatalf("the harness message has no id: %+v", ask)
+	}
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+}
+
+func TestHarnessDropsDown(t *testing.T) {
+	h, _ := harnessWindow(t)
+	h.server(screenOf("1b1", 27, map[int]string{0: "under-top", 26: "under-bottom"}))
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	// Nothing shows the harness until the server says which tab it is.
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeShow && len(m.Shown) > 1 {
+			t.Fatalf("showed before the server answered: %+v", m)
+		}
+	}
+	if !strings.Contains(h.plain(), "Starting the harness") {
+		t.Fatalf("no line while the harness starts:\n%s", h.plain())
+	}
+
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	tabW, tabH := h.m.tabArea()
+	boxW, boxH := tabW*80/100, tabH*60/100
+	show := h.srv.last(t, protocol.TypeShow)
+	want := []protocol.ShownTab{{Tab: "1b1", Cols: tabW, Rows: tabH}, {Tab: "h", Cols: boxW - 2, Rows: boxH - 2}}
+	if show.Focused != "h" || len(show.Shown) != 2 || show.Shown[0] != want[0] || show.Shown[1] != want[1] {
+		t.Fatalf("show %+v, want %+v focused on h", show, want)
+	}
+	// Centred, from the top of the tab area.
+	x, y, w, hh := h.m.harnessRect()
+	ox, oy := h.m.tabOrigin()
+	if x != ox+(tabW-boxW)/2 || y != oy || w != boxW || hh != boxH {
+		t.Fatalf("box at %d,%d %dx%d", x, y, w, hh)
+	}
+	h.server(screenOf("h", boxH-2, map[int]string{0: "harness-first"}))
+	rows := strings.Split(h.plain(), "\n")
+	if !strings.Contains(rows[y+1], "harness-first") {
+		t.Fatalf("the harness isn't in the box:\n%s", strings.Join(rows, "\n"))
+	}
+	// Nothing is dimmed: the tab under it still shows below the box.
+	if !strings.Contains(h.plain(), "under-bottom") || strings.Contains(h.m.View().Content, "\x1b[2m") {
+		t.Fatalf("the tab under it:\n%s", h.plain())
+	}
+	// The bar keeps its highlight on the tab under the drop-down.
+	if h.m.focused != "1b1" || h.m.focusedIndex() < 0 {
+		t.Fatalf("focused %q at %d", h.m.focused, h.m.focusedIndex())
+	}
+
+	// Prefix then space again puts it away, and tells the server.
+	h.press("ctrl+b", "space")
+	show = h.srv.last(t, protocol.TypeShow)
+	if show.Focused != "1b1" || len(show.Shown) != 1 || show.Shown[0] != want[0] {
+		t.Fatalf("after hiding: show %+v", show)
+	}
+	if strings.Contains(h.plain(), "harness-first") {
+		t.Fatal("the harness still shows")
+	}
+}
+
+func TestHarnessKeysGoToHarness(t *testing.T) {
+	h, _ := harnessWindow(t)
+	dropHarness(t, h)
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "h" {
+		t.Fatalf("a key went to %q, want the harness", k.Tab)
+	}
+	// The prefix then a direct key sends it to the harness, as with the float.
+	h.press("ctrl+b", `ctrl+\`)
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "h" || k.Key.Code != '\\' {
+		t.Fatalf("prefix then ctrl+\\ sent %+v", k)
+	}
+	// Going to another tab puts it away, and keys go to that tab.
+	h.press("ctrl+shift+n")
+	if h.m.focused != "sh" || h.m.harnessUp {
+		t.Fatalf("on %q, harness up %v", h.m.focused, h.m.harnessUp)
+	}
+	h.press("y")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "sh" {
+		t.Fatalf("a key went to %q after moving on", k.Tab)
+	}
+}
+
+func TestDoubleEscHides(t *testing.T) {
+	h, now := harnessWindow(t)
+	dropHarness(t, h)
+	h.srv.take()
+	h.press("esc")
+	*now = now.Add(300 * time.Millisecond)
+	h.press("esc")
+	if h.m.harnessUp {
+		t.Fatal("esc esc left the harness up")
+	}
+	var escs int
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey && m.Tab == "h" {
+			escs++
+		}
+		if m.Type == protocol.TypeShow && (m.Focused != "1b1" || len(m.Shown) != 1) {
+			t.Fatalf("show %+v", m)
+		}
+	}
+	if escs != 1 {
+		t.Fatalf("%d escs went to the harness, want only the first", escs)
+	}
+	// Two escs further apart than 400 ms both go to the harness.
+	dropHarness(t, h)
+	h.press("esc")
+	*now = now.Add(500 * time.Millisecond)
+	h.press("esc")
+	if !h.m.harnessUp {
+		t.Fatal("escs 500 ms apart hid the harness")
+	}
+}
+
+func TestSingleEscGoesToClaude(t *testing.T) {
+	h, _ := harnessWindow(t)
+	dropHarness(t, h)
+	h.press("esc")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "h" || k.Key.Code != 0x1b {
+		t.Fatalf("esc sent %+v", k)
+	}
+	if !h.m.harnessUp || h.m.termID() != "h" {
+		t.Fatal("one esc hid the harness")
+	}
+}
+
+func TestHarnessKeysTypedWhileItStartsAreHeld(t *testing.T) {
+	h, _ := harnessWindow(t)
+	h.srv.take()
+	h.press("ctrl+b", "space", "h", "i")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.srv.none(t, protocol.TypeKey)
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	var typed string
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey {
+			if m.Tab != "h" {
+				t.Fatalf("a held key went to %q", m.Tab)
+			}
+			typed += string(rune(m.Key.Code))
+		}
+	}
+	if typed != "hi" {
+		t.Fatalf("sent %q once the harness came, want hi", typed)
+	}
+}
+
+func TestHarnessAnswerAfterHidingIsIgnored(t *testing.T) {
+	h, _ := harnessWindow(t)
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.press("ctrl+b", "space") // put away before it came
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	if h.m.harnessUp {
+		t.Fatal("a late answer dropped the harness down")
+	}
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeShow && len(m.Shown) > 1 {
+			t.Fatalf("showed the harness: %+v", m)
+		}
+	}
+}
+
+func TestHarnessRefusedPutsItAway(t *testing.T) {
+	h, _ := harnessWindow(t)
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "the harness couldn't be opened"})
+	if h.m.harnessUp || !strings.Contains(h.plain(), "the harness couldn't be opened") {
+		t.Fatalf("up %v:\n%s", h.m.harnessUp, h.plain())
+	}
+}
+
+func TestHarnessGoneHidesIt(t *testing.T) {
+	h, _ := harnessWindow(t)
+	dropHarness(t, h)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs[1:], Projects: treeProjects, Project: "sd-616"})
+	if h.m.harnessUp || h.m.termID() != "1b1" {
+		t.Fatalf("up %v, keys to %q", h.m.harnessUp, h.m.termID())
+	}
+}
+
+func TestHarnessOnTheHarnessDropsNothing(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "h", treeTabs)
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	h.srv.none(t, protocol.TypeHarness)
+	if h.m.harnessUp {
+		t.Fatal("dropped the harness over itself")
+	}
+}
+
+func TestHarnessAndFloatTakeTurns(t *testing.T) {
+	h, _ := harnessWindow(t)
+	dropHarness(t, h)
+	h.press(`ctrl+\`)
+	if h.m.harnessUp || !h.m.floatShown {
+		t.Fatalf("harness up %v, float %v", h.m.harnessUp, h.m.floatShown)
+	}
+	dropHarness(t, h)
+	if !h.m.harnessUp || h.m.floatShown {
+		t.Fatalf("harness up %v, float %v", h.m.harnessUp, h.m.floatShown)
+	}
+}

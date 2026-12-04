@@ -62,6 +62,8 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
+	// Harness drops the harness down over the tab, or puts it away.
+	Harness Action = "harness"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -114,6 +116,7 @@ var labels = map[Action]string{
 	FocusPanel:     "Focus the panel",
 	ReloadSettings: "Reload settings",
 	Settings:       "Settings",
+	Harness:        "Harness",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -129,7 +132,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -202,6 +205,9 @@ var afterPrefix = []struct {
 		{"r", []string{"r"}, RenameTab},
 		{"L", []string{"L"}, ReloadTab},
 		{"H", []string{"H"}, TabHistory},
+	}},
+	{"Projects", []prefixItem{
+		{"space", []string{"space"}, Harness},
 	}},
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},
@@ -681,7 +687,8 @@ type PopupItem struct {
 	Action     Action
 }
 
-// Popup is the keys after the prefix, grouped: Tabs, Claude, View, then Plugins.
+// Popup is the keys after the prefix, grouped: Tabs, Projects, Claude, View,
+// then Plugins.
 func (km Keymap) Popup() []PopupGroup {
 	var out []PopupGroup
 	for _, g := range afterPrefix {

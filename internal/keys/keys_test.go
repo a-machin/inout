@@ -144,7 +144,7 @@ func TestPopupGroups(t *testing.T) {
 	for _, g := range groups {
 		titles = append(titles, g.Title)
 	}
-	if !reflect.DeepEqual(titles, []string{"Tabs", "Claude", "View"}) {
+	if !reflect.DeepEqual(titles, []string{"Tabs", "Projects", "Claude", "View"}) {
 		t.Fatalf("titles %v", titles)
 	}
 	keysOf := func(g PopupGroup) []string {
@@ -157,14 +157,17 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[0]), []string{"t", "", "n", "p", "1-9", "<", ">", "x", "r", "L", "H"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Tabs %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[1]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[1]), []string{"space"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != Harness {
+		t.Errorf("Projects %v, want %v for the harness", got, want)
+	}
+	if got, want := keysOf(groups[2]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[2]), []string{"[", "P", "b", ": /", `\`, "R", "z", "d", "Q", "?", ",", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[3]), []string{"[", "P", "b", ": /", `\`, "R", "z", "d", "Q", "?", ",", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("View %v, want %v", got, want)
 	}
-	if groups[1].Items[0].Label != "New Claude tab" {
-		t.Errorf("label %q", groups[1].Items[0].Label)
+	if groups[2].Items[0].Label != "New Claude tab" {
+		t.Errorf("label %q", groups[2].Items[0].Label)
 	}
 	for _, g := range groups {
 		for _, it := range g.Items {
@@ -275,7 +278,7 @@ func TestFocusPanelAfterPrefix(t *testing.T) {
 	if !slices.Contains(All(), FocusPanel) {
 		t.Error("All() leaves out focus-panel")
 	}
-	view := km.Popup()[2]
+	view := km.Popup()[3]
 	var got []string
 	for _, it := range view.Items {
 		got = append(got, it.Key)

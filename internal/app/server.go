@@ -121,6 +121,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeHarness:
+		m.harnessArrived(msg)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeError:
@@ -132,6 +134,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
 			m.floatRefused(msg.ID)
+		}
+		if strings.HasPrefix(msg.ID, "harness-") {
+			m.harnessRefused(msg.ID)
 		}
 	}
 }
@@ -173,6 +178,9 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 		// The tab under the float went: the float hides, and the next
 		// tab gets none.
 		m.hideFloat()
+	}
+	if m.harnessTab != "" && !m.isTab(m.harnessTab) {
+		m.hideHarness() // the harness closed
 	}
 	var added []string
 	for _, t := range m.allTabs {

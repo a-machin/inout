@@ -97,6 +97,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeTabBar:
 		return m.tabBarKey(k)
 	}
+	if m.harnessUp && m.harnessKey(k) {
+		return nil // esc esc put it away
+	}
 	if k == m.keymap.Prefix() {
 		return m.startPrefix()
 	}
@@ -286,6 +289,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.syncShow()
 	case keys.Float:
 		m.toggleFloat()
+	case keys.Harness:
+		m.toggleHarness()
 	case keys.Help:
 		m.openHelp()
 	case keys.FocusPanel:

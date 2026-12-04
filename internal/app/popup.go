@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -8,14 +9,15 @@ import (
 )
 
 // popup draws the key popup on the raised background: the prefix and how
-// to close it, then the keys after the prefix, one column per group, or the
-// groups one under another when the columns don't fit the tab.
+// to close it, then the keys after the prefix in columns of groups, or the
+// groups one under another when the columns don't fit the tab. A short
+// group sits under the one before it when together they are no taller than
+// the tallest group, so one key (Projects) doesn't take a column of its own.
 func (m *Model) popup() string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
 	title, keyStyle, label := base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true), base.Foreground(t.Text)
-	var columns [][]string
-	var widths []int
+	var groups [][]string
 	for _, g := range m.keymap.Popup() {
 		keyW := 0
 		for _, it := range g.Items {
@@ -29,11 +31,27 @@ func (m *Model) popup() string {
 			pad := strings.Repeat(" ", keyW-lipgloss.Width(it.Key)+2)
 			lines = append(lines, keyStyle.Render(it.Key)+base.Render(pad)+label.Render(it.Label))
 		}
+		groups = append(groups, lines)
+	}
+	tallest := 0
+	for _, g := range groups {
+		tallest = max(tallest, len(g))
+	}
+	var columns [][]string
+	for _, g := range groups {
+		if n := len(columns); n > 0 && len(columns[n-1])+1+len(g) <= tallest {
+			columns[n-1] = append(append(columns[n-1], ""), g...)
+			continue
+		}
+		columns = append(columns, slices.Clone(g))
+	}
+	var widths []int
+	for _, c := range columns {
 		w := 0
-		for _, l := range lines {
+		for _, l := range c {
 			w = max(w, ansi.StringWidth(l))
 		}
-		columns, widths = append(columns, lines), append(widths, w)
+		widths = append(widths, w)
 	}
 	const gap = 3
 	side := 0
@@ -65,11 +83,11 @@ func (m *Model) popup() string {
 			body = append(body, line)
 		}
 	} else {
-		for i, c := range columns {
+		for i, g := range groups {
 			if i > 0 {
 				body = append(body, "")
 			}
-			body = append(body, c...)
+			body = append(body, g...)
 		}
 	}
 	inner := 0

@@ -44,6 +44,7 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.winH > 0 {
 		m.h = m.winH - m.topRows()
 		m.hideFloatIfTooSmall()
+		m.hideHarnessIfTooSmall()
 	}
 	if m.fullBarWidth() != barW {
 		m.stopSlide() // the slide was to the old width

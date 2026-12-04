@@ -131,6 +131,17 @@ type Model struct {
 	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
 	heldBytes  int
 
+	// harnessUp is the harness dropped down over the focused tab, which
+	// stays the tab under it. harnessTab is the harness's id once the server
+	// has said it is ready (until then "Starting the harness" shows), and
+	// harnessAsk the harness message waiting on that answer. escAt is when
+	// esc last went to the harness, for esc esc to put it away.
+	harnessUp  bool
+	harnessTab string
+	harnessAsk string
+	harnessSeq int
+	escAt      time.Time
+
 	mode       mode
 	prefixSeq  int  // which prefix press a popup timer belongs to
 	popupShown bool // the key popup is up
@@ -309,6 +320,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
+		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
@@ -407,6 +419,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
+		if m.harnessUp && m.harnessTab == "" {
+			m.hideHarness() // its ask went with the old server
+		}
 		m.dropHeld()
 		m.leaveCopy()
 		m.pendingCopy = nil
@@ -551,6 +566,10 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 		pw, ph := m.panelInner()
 		shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
 	}
+	if id := m.shownHarness(); id != "" {
+		w, h = m.harnessInner()
+		return append(shown, protocol.ShownTab{Tab: id, Cols: w - m.shrinkFor(w, h), Rows: h}), id
+	}
 	f := m.shownFloat()
 	if f == "" {
 		return shown, m.focused
@@ -569,6 +588,7 @@ func (m *Model) setFocus(id string) {
 	if m.floatShown {
 		m.hideFloat() // the space belongs to the tab it opened on
 	}
+	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()

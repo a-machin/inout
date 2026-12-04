@@ -117,6 +117,7 @@ func (m *Model) newSpaceTab(pin string) {
 			m.notice = floatTooSmall
 			return
 		}
+		m.hideHarness() // one box over the tab at a time
 		m.leaveCopy()
 		m.floatShown = true
 	}
@@ -134,9 +135,13 @@ func (m *Model) newSpaceTab(pin string) {
 	m.syncShow()
 }
 
-// termID is the focused terminal: the float while it shows, otherwise the
-// focused tab. It is "" while a float that shows is still being made.
+// termID is the focused terminal: the harness or the float while it shows,
+// otherwise the focused tab. It is "" while a harness or float that shows is
+// still being made.
 func (m *Model) termID() string {
+	if m.harnessUp {
+		return m.harnessTab
+	}
 	if m.floatShown {
 		return m.shownFloat()
 	}
@@ -145,6 +150,9 @@ func (m *Model) termID() string {
 
 // termArea is the focused terminal's size in the window, gutter included.
 func (m *Model) termArea() (w, h int) {
+	if m.shownHarness() != "" {
+		return m.harnessInner()
+	}
 	if m.shownFloat() != "" {
 		return m.floatInner()
 	}
@@ -153,6 +161,10 @@ func (m *Model) termArea() (w, h int) {
 
 // termOrigin is where the focused terminal's top left cell is in the window.
 func (m *Model) termOrigin() (x, y int) {
+	if m.shownHarness() != "" {
+		bx, by, _, _ := m.harnessRect()
+		return bx + 1, by + 1 // inside the border
+	}
 	if m.shownFloat() != "" {
 		bx, by, _, _ := m.floatRect()
 		return bx + 1, by + 2 // inside the border and below the row of space tabs
@@ -214,6 +226,7 @@ func (m *Model) toggleFloat() {
 		m.syncShow()
 		return
 	}
+	m.hideHarness() // one box over the tab at a time
 	if !m.floatFits() {
 		m.notice = floatTooSmall
 		return
@@ -311,25 +324,32 @@ func (m *Model) toTerm(msg protocol.Message) {
 		m.send(msg)
 		return
 	}
-	if !m.floatShown || m.floatAsked == "" {
-		return
+	starting := "The harness"
+	if !m.harnessUp {
+		if !m.floatShown || m.floatAsked == "" {
+			return
+		}
+		starting = "The floating terminal"
 	}
 	n := len(msg.Text) + 1
 	if msg.Key != nil {
 		n += len(msg.Key.Text)
 	}
 	if m.heldBytes+n > heldMax {
-		m.notice = "The floating terminal is still starting, so typing past 4 KB was dropped"
+		m.notice = starting + " is still starting, so typing past 4 KB was dropped"
 		return
 	}
 	m.floatHeld = append(m.floatHeld, msg)
 	m.heldBytes += n
 }
 
-// sendHeld sends what was typed while the float was being made, in order,
-// once it shows.
+// sendHeld sends what was typed while the float or the harness was being
+// made, in order, once it shows.
 func (m *Model) sendHeld() {
-	id := m.shownFloat()
+	id := m.shownHarness()
+	if !m.harnessUp {
+		id = m.shownFloat()
+	}
 	if id == "" || len(m.floatHeld) == 0 {
 		return
 	}
