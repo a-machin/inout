@@ -107,3 +107,14 @@ func TestRepairLeavesAMissingMCPServerAndAMissingSettingsFile(t *testing.T) {
 		t.Error("made a settings file")
 	}
 }
+
+func TestRepairLeavesABareMCPCommand(t *testing.T) {
+	r := newRig(t, "{}", "inout")
+	moved, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home)
+	if err != nil || moved {
+		t.Fatalf("moved %v, err %v", moved, err)
+	}
+	if _, err := os.Stat(r.log); err == nil {
+		t.Error("claude was asked to change something")
+	}
+}

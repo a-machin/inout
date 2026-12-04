@@ -109,7 +109,7 @@ func repairMCP(exe string, getenv func(string) string, home string) (bool, error
 		return false, nil // not registered, or claude gave no answer: leave it
 	}
 	argv := MCPArgv(out)
-	if len(argv) == 0 || exists(argv[0]) {
+	if len(argv) == 0 || !strings.Contains(argv[0], "/") || exists(argv[0]) {
 		return false, nil
 	}
 	return RegisterMCP(claude, exe, false, io.Discard, DefaultWait)
