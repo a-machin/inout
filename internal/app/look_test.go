@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,8 +170,8 @@ func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	if _, y := at(t, h, "3 · 日本語のメモ · ~/notes/日記"); y != 0 {
 		t.Errorf("the title is on row %d", y)
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append([]protocol.TabInfo{
-		{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9}}, lookTabs...)})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(lookTabs),
+		protocol.TabInfo{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9})})
 	h.press("ctrl+b", "5")
 	wantCell(t, screenOfView(h), "a tab with no repo yet", 28, 0, theme.Default().Muted, nil)
 }

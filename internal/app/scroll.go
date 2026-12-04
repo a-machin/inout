@@ -75,7 +75,7 @@ func gens(lists ...[]protocol.TabInfo) map[string]int {
 // of that tab off the live screen, scrolled back or in copy mode, returns
 // to live. Other tabs' views stay where they are.
 func (m *Model) reattached(old map[string]int) {
-	for _, t := range append(slices.Clone(m.tabs), m.floats...) {
+	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		if gen, ok := old[t.ID]; !ok || gen == t.Gen {
 			continue
 		}
@@ -360,7 +360,7 @@ func (m *Model) scrollHint() string {
 // promptsOf is the lines where A's prompts start in tab or float id, as the
 // server last sent them.
 func (m *Model) promptsOf(id string) []int {
-	for _, list := range [][]protocol.TabInfo{m.tabs, m.floats} {
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats} {
 		for _, t := range list {
 			if t.ID == id {
 				return t.Prompts

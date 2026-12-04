@@ -1,7 +1,7 @@
 package app
 
-// This file is what the app window remembers between runs: for now, only
-// what is docked down the right.
+// This file is what the app window remembers between runs: what is docked
+// down the right, and the tabs folded in the bar.
 
 import (
 	"encoding/json"
@@ -20,6 +20,9 @@ type appState struct {
 	// NotesSeen is when the notification list was last closed in any
 	// window (unix ms).
 	NotesSeen int64 `json:"notesSeen,omitempty"`
+	// Folded is the tabs folded in the bar by the window that saved last,
+	// by id.
+	Folded []string `json:"folded,omitempty"`
 }
 
 // loadAppState reads the state at path. A missing file is the defaults; a
@@ -64,13 +67,14 @@ func saveAppState(path string, s appState) error {
 	return nil
 }
 
-// rememberDock writes what is docked, when the window has a state file. A
-// panel remembered from last time and not yet named by the plugins stays.
+// rememberDock writes what is docked and what is folded, when the window
+// has a state file. A panel remembered from last time and not yet named by
+// the plugins stays.
 func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: m.notesSeen}
+	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: m.notesSeen, Folded: m.foldedIDs()}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel
 	}

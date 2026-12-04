@@ -315,7 +315,7 @@ func (m *Model) flashDone(old []protocol.TabInfo) {
 	for _, t := range old {
 		was[t.ID] = t.State
 	}
-	for _, t := range m.tabs {
+	for _, t := range m.allTabs {
 		if before, ok := was[t.ID]; ok && t.State == "done" && before != "done" {
 			if m.flashes == nil {
 				m.flashes = map[string]time.Time{}

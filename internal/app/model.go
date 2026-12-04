@@ -102,9 +102,20 @@ type Model struct {
 	theme      theme.Theme
 	home       string
 
-	w, h    int
-	tabs    []protocol.TabInfo // by order, floats left out
-	focused string             // the tab: the float, when it shows, sits over it
+	w, h int
+	// allTabs is every tab in a bar, every project's, in tree order (floats
+	// and panels left out); tabs is the bar's: the tabs of the project the
+	// window is in (project, "" the top level), the forum pinned first.
+	// projects is every project, as the server last listed them.
+	allTabs  []protocol.TabInfo
+	tabs     []protocol.TabInfo
+	project  string
+	projects []protocol.ProjectInfo
+	// folded is the tabs folded in the bar, their tabs under them hidden;
+	// foldKey is a z waiting for the a of za (vim).
+	folded  map[string]bool
+	foldKey bool
+	focused string // the tab: the float, when it shows, sits over it
 	screens map[string]*screen
 
 	floats     []protocol.TabInfo // the floating terminals, by order
@@ -239,6 +250,10 @@ func New(srv Server, o Options) *Model {
 	}
 	m.applySettings(o.Settings)
 	saved := loadAppState(o.AppState)
+	m.folded = map[string]bool{}
+	for _, id := range saved.Folded {
+		m.folded[id] = true
+	}
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
 	}
@@ -568,6 +583,8 @@ func (m *Model) focusAsInput(id string) {
 	}
 }
 
+// focusedIndex is the focused tab's place in the bar, or -1 when it isn't
+// in it (none, or the harness dropped down over another project).
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 }

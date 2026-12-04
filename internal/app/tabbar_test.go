@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,5 +108,270 @@ func TestTabBarHLIgnoredWithVimOffButQLeaves(t *testing.T) {
 	h.press("q")
 	if h.m.mode != modeTab {
 		t.Fatalf("q: mode %v, want the tab", h.m.mode)
+	}
+}
+
+// treeTabs is every tab in a bar, in the tree order the server sends: the
+// top level's (the harness first), then SD-616's (its main agent, 1B1
+// under it with a shell under that, and 1C1), then a tab in SD-700.
+var treeTabs = []protocol.TabInfo{
+	{ID: "h", Name: "harness", Kind: "claude", Cwd: "/home/me", Role: "harness", RoleLabel: "Harness", Order: 0},
+	{ID: "loose", Name: "zsh", Kind: "shell", Cwd: "/home/me", Order: 1},
+	{ID: "main", Name: "main SD-616", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Role: "planner", RoleLabel: "Planner", Key: "main", State: "done", Order: 2},
+	{ID: "1b1", Name: "1B1 Expired sign-in", Kind: "claude", Cwd: "/home/me/inout-1b", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", RoleLine: "Builder: Opus, all tools", Key: "1B1", Title: "Expired sign-in",
+		Parent: "main", Depth: 1, State: "working", Order: 3},
+	{ID: "sh", Name: "zsh", Kind: "shell", Cwd: "/home/me/inout-1b", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Parent: "1b1", Depth: 2, Order: 4},
+	{ID: "1c1", Name: "1C1 Session policy", Kind: "claude", Cwd: "/home/me/inout-1c", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", Key: "1C1", Title: "Session policy",
+		Parent: "main", Depth: 1, State: "needs_you", Order: 5},
+	{ID: "other", Name: "SD-700 main", Kind: "claude", Cwd: "/home/me", ProjectID: "sd-700", Role: "planner", RoleLabel: "Planner", Key: "main", Order: 6},
+}
+
+var treeProjects = []protocol.ProjectInfo{
+	{ID: "sd-616", Name: "SD-616", Main: "main", Waiting: 1},
+	{ID: "sd-700", Name: "SD-700", Main: "other"},
+}
+
+// treeWindow is a 120×30 window in project ("" the top level) with
+// treeTabs, on tab on.
+func treeWindow(t *testing.T, o Options, project, on string, tabs []protocol.TabInfo) *harness {
+	t.Helper()
+	if o.Settings.TabBarWidth == 0 {
+		o.Settings = testSettings(t)
+	}
+	h := startWith(t, o, 120, 30, nil)
+	h.m.openOn = on // as the window opening on a tab that needs A does
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: treeProjects, Project: project})
+	if h.m.focused != on {
+		t.Fatalf("on %q, want %q", h.m.focused, on)
+	}
+	return h
+}
+
+// barText is the bar's rows as plain text, inside its border.
+func barText(h *harness) []string {
+	var out []string
+	w := h.m.barWidth()
+	for _, l := range strings.Split(h.plain(), "\n")[1 : h.m.bodyRows()-1] {
+		out = append(out, strings.TrimRight(ansi.Cut(l, 1, w-1), " "))
+	}
+	return out
+}
+
+func TestTabBarProjectTree(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	golden(t, h, "tree-project")
+	// Wider, so nothing is cut.
+	s := testSettings(t)
+	s.TabBarWidth = 42
+	bar := barText(treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs))
+	want := []string{
+		" SD-616",
+		"▎ 1 ▾ main SD-616               Planner",
+		"▎     ✓ done",
+		"▎ 2   ▾ 1B1 Expired sign-in     Builder",
+		"▎       ◌ working",
+		"▎ 3       zsh",
+		"▎         idle · ~/inout-1b",
+		"▎ 4     1C1 Session policy      Builder",
+		"▎       ● needs you",
+	}
+	for i, w := range want {
+		if bar[i] != w {
+			t.Errorf("bar row %d is %q, want %q", i, bar[i], w)
+		}
+	}
+	for _, gone := range []string{"harness", "SD-700"} {
+		if strings.Contains(strings.Join(bar, "\n"), gone) {
+			t.Errorf("the bar shows %q from outside SD-616", gone)
+		}
+	}
+	// The numbers are the project's: the server's go-to-number counts them so.
+	h.press("ctrl+b", "4")
+	if got := h.srv.last(t, protocol.TypeGoToNumber); got.Index != 4 {
+		t.Fatalf("sent %+v", got)
+	}
+	if h.m.focused != "1c1" {
+		t.Fatalf("on %q after 4, want 1c1", h.m.focused)
+	}
+}
+
+func TestTabBarTopLevel(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	golden(t, h, "tree-top-level")
+	bar := barText(h)
+	if bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎ 1  harness") || !strings.HasSuffix(bar[1], "Harness") || !strings.HasPrefix(bar[3], "▎ 2  zsh") {
+		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
+	}
+	if bar[5] != "" {
+		t.Errorf("a third tab at the top level: %q", bar[5])
+	}
+}
+
+func TestTabBarFolded(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "app.json")
+	h := treeWindow(t, Options{AppState: state}, "sd-616", "1c1", treeTabs)
+	h.press("ctrl+shift+b", "home", "j") // 1B1
+	h.press("-")
+	golden(t, h, "tree-folded")
+	bar := barText(h)
+	if !strings.HasPrefix(bar[3], "▎ 2   ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[5], "▎ 4     1C1") {
+		t.Fatalf("1B1 folded:\n%s", strings.Join(bar, "\n"))
+	}
+	// Moving down skips the shell under 1B1.
+	h.press("j")
+	if h.m.barSel != 3 {
+		t.Fatalf("j from folded 1B1 highlights %d, want 3 (1C1)", h.m.barSel)
+	}
+	// The fold is saved, and a new window starts with it.
+	if saved := loadAppState(state); !slices.Equal(saved.Folded, []string{"1b1"}) {
+		t.Fatalf("app.json folds %v", saved.Folded)
+	}
+	h2 := treeWindow(t, Options{AppState: state}, "sd-616", "main", treeTabs)
+	if bar := barText(h2); !strings.Contains(bar[3], "▸ 1B1") {
+		t.Fatalf("a new window doesn't start folded:\n%s", strings.Join(bar, "\n"))
+	}
+	// On the shell under the fold, the bar highlights 1B1.
+	h2.server(protocol.Message{Type: protocol.TypeScreen, Tab: "sh", Focused: "sh"})
+	if h2.m.focused != "sh" || h2.m.barSelection() != 1 {
+		t.Fatalf("on %q, the bar highlights %d; want sh, 1 (1B1)", h2.m.focused, h2.m.barSelection())
+	}
+
+	// + unfolds, and za folds and unfolds again with vim.
+	h.press("k", "+")
+	if strings.Contains(barText(h)[3], foldShut) {
+		t.Fatal("+ didn't unfold")
+	}
+	h.press("z", "a")
+	if !strings.Contains(barText(h)[3], foldShut) {
+		t.Fatal("za didn't fold")
+	}
+	h.press("z", "a")
+	if strings.Contains(barText(h)[3], foldShut) {
+		t.Fatal("za didn't unfold")
+	}
+	// A tab with nothing under it doesn't fold.
+	h.press("j", "j", "-")
+	if len(h.m.folded) != 0 {
+		t.Fatalf("folded %v", h.m.folded)
+	}
+
+	// A click on the arrow folds; on the name it goes to the tab.
+	h.press("esc")
+	x := 1 + h.m.foldArrowCol(1)
+	if got := ansi.Cut(strings.Split(h.plain(), "\n")[barRowY(1)+1], x, x+1); got != foldOpen {
+		t.Fatalf("no arrow at %d: %q", x, got)
+	}
+	h.clicked(x, barRowY(1)+1)
+	if !h.m.folded["1b1"] || h.m.focused != "1c1" {
+		t.Fatalf("click on the arrow: folded %v, on %q", h.m.folded, h.m.focused)
+	}
+	h.clicked(x, barRowY(1)+1)
+	if h.m.folded["1b1"] {
+		t.Fatal("a second click didn't unfold")
+	}
+}
+
+// Review Focus 2: a tab whose parent closed comes at its project's root
+// (the server gives it depth 0, after the main agent's tree) and is drawn
+// there, not lost.
+func TestTabBarOrphanAtRoot(t *testing.T) {
+	tabs := slices.Clone(treeTabs)
+	tabs = slices.Insert(tabs, 6, protocol.TabInfo{ID: "orphan", Name: "1D1 Left behind", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout",
+		Colour: "#ff7eb6", ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", Key: "1D1", Parent: "closed-long-ago", Depth: 0, Order: 7})
+	h := treeWindow(t, Options{}, "sd-616", "orphan", tabs)
+	golden(t, h, "tree-orphan")
+	bar := barText(h)
+	if !strings.HasPrefix(bar[9], "▎ 5   1D1 Left behind") {
+		t.Fatalf("the orphan isn't at the root after the tree:\n%s", strings.Join(bar, "\n"))
+	}
+	// Folding the main agent leaves the orphan showing.
+	h.press("ctrl+shift+b", "home", "-")
+	bar = barText(h)
+	if !strings.HasPrefix(bar[3], "▎ 5   1D1 Left behind") {
+		t.Fatalf("folding main hid the orphan:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+func TestRailShowsTree(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+b", "R")
+	golden(t, h, "tree-rail")
+	rows := barText(h)
+	if rows[0] != " ◆" || len(rows) < 5 || rows[4] != "" && !strings.HasPrefix(rows[4], " ") {
+		t.Fatalf("rail:\n%s", strings.Join(rows, "\n"))
+	}
+	h.press("ctrl+shift+b", "home", "j", "-", "esc")
+	rows = barText(h)
+	if rows[2] != "▎◌" && rows[2] != "▸◌" {
+		t.Fatalf("folded 1B1 in the rail:\n%s", strings.Join(rows, "\n"))
+	}
+	if rows[4] != "" {
+		t.Fatalf("the shell under folded 1B1 still shows in the rail:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+// The forum, once a project has one, is pinned first under the heading.
+func TestTabBarForumPinnedFirst(t *testing.T) {
+	tabs := slices.Clone(treeTabs)
+	tabs = slices.Insert(tabs, 6, protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "sd-616", Parent: "main", Depth: 1, Order: 8})
+	h := treeWindow(t, Options{}, "sd-616", "main", tabs)
+	bar := barText(h)
+	if !strings.HasPrefix(bar[1], "▎ 1  ") || !strings.Contains(bar[1], "Forum") || strings.Contains(bar[1], "  ▾") {
+		t.Fatalf("the forum isn't first at the root:\n%s", strings.Join(bar, "\n"))
+	}
+	if !strings.Contains(bar[3], "main SD-616") {
+		t.Fatalf("main isn't after the forum:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+// K and J move a tab past its neighbour under the same parent, which the
+// server places by every tab's order, across projects.
+func TestTabBarMovesAmongSiblings(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1c1", treeTabs)
+	h.press("ctrl+shift+b", "K")
+	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "1c1" || mv.To != 3 {
+		t.Fatalf("K on 1C1 sent %+v, want it to 1B1's place (3)", mv)
+	}
+	h.press("J")
+	h.srv.none(t, protocol.TypeMove) // the last under main
+	h.press("k", "J") // the shell under 1B1 has no sibling
+	h.srv.none(t, protocol.TypeMove)
+	h.press("k", "J")
+	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "1b1" || mv.To != 5 {
+		t.Fatalf("J on 1B1 sent %+v, want it to 1C1's place (5)", mv)
+	}
+}
+
+// The server moving the window to a tab in another project (going to what
+// needs A) takes it there: the bar becomes that project's.
+func TestTabBarFollowsTheWindowsProject(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "other", Focused: "other"})
+	if h.m.focused != "other" {
+		t.Fatalf("on %q, want other", h.m.focused)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: treeProjects, Project: "sd-700"})
+	bar := barText(h)
+	if bar[0] != " SD-700" || !strings.HasPrefix(bar[1], "▎ 1  SD-700 main") || bar[3] != "" {
+		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+func TestTabPopupDescribesTheRole(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+shift+b")
+	lines := h.m.tabPopupLines(h.m.tabs[1], 1)
+	if !slices.Contains(lines, "Builder: Opus, all tools") {
+		t.Errorf("popup lines %q lack the role", lines)
+	}
+	if last := lines[len(lines)-1]; !strings.Contains(last, "-/+ fold") {
+		t.Errorf("popup keys %q lack folding", last)
+	}
+	if lines := h.m.tabPopupLines(h.m.tabs[3], 3); !slices.Contains(lines, "Started as Builder") {
+		t.Errorf("a role without its line: %q", lines)
 	}
 }

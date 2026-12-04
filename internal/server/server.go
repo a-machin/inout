@@ -864,7 +864,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	}
 	byOrder := list
 	list, depth := inTreeOrder(list, projects)
-	labels := map[string]string{}
+	labels := map[string]roleLabel{}
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -882,7 +882,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			if _, ok := labels[r.Role]; !ok {
 				labels[r.Role] = s.roleLabel(r.Role)
 			}
-			info.RoleLabel = labels[r.Role]
+			info.RoleLabel, info.RoleLine = labels[r.Role].label, labels[r.Role].line
 		}
 		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
@@ -972,34 +972,39 @@ func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 	return out
 }
 
-// roleLabel is one role's label as it was when its file was last read.
+// roleLabel is one role's label, and the role in a line (roles.Describe),
+// as they were when its file was last read.
 type roleLabel struct {
-	mod   time.Time
-	size  int64
-	label string
+	mod         time.Time
+	size        int64
+	label, line string
 }
 
 // roleLabel is role name's label, or its name when it has none or its
-// file doesn't read. The file is read again only when it has changed.
-func (s *Server) roleLabel(name string) string {
+// file doesn't read, with the role in a line ("" when it doesn't read).
+// The file is read again only when it has changed.
+func (s *Server) roleLabel(name string) roleLabel {
 	fi, err := os.Stat(filepath.Join(paths.Roles(), name+".md"))
 	if err != nil {
-		return name
+		return roleLabel{label: name}
 	}
 	s.labelMu.Lock()
 	l, ok := s.labels[name]
 	s.labelMu.Unlock()
 	if ok && l.mod.Equal(fi.ModTime()) && l.size == fi.Size() {
-		return l.label
+		return l
 	}
 	l = roleLabel{mod: fi.ModTime(), size: fi.Size(), label: name}
-	if role, err := roles.Load(paths.Roles(), name); err == nil && role.Label != "" {
-		l.label = role.Label
+	if role, err := roles.Load(paths.Roles(), name); err == nil {
+		if role.Label != "" {
+			l.label = role.Label
+		}
+		l.line = role.Describe()
 	}
 	s.labelMu.Lock()
 	s.labels[name] = l
 	s.labelMu.Unlock()
-	return l.label
+	return l
 }
 
 // fit sizes tab id as its last user shows it, or failing that, as any

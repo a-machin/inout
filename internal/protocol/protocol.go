@@ -385,10 +385,13 @@ type TabInfo struct {
 	// its Claude started as and RoleLabel the role's label (its name when
 	// it has none). Key and Title name a workstream's session ("1B1",
 	// "Expired sign-in"). Depth is how far under its project's root the tab
-	// sits in the tree (0 at the root).
+	// sits in the tree (0 at the root). RoleLine is the role in a line for
+	// the tab popup ("Writer: Opus, tools Read Grep"), "" when its file
+	// doesn't read.
 	ProjectID string `json:"projectId,omitempty"`
 	Role      string `json:"role,omitempty"`
 	RoleLabel string `json:"roleLabel,omitempty"`
+	RoleLine  string `json:"roleLine,omitempty"`
 	Key       string `json:"key,omitempty"`
 	Title     string `json:"title,omitempty"`
 	Depth     int    `json:"depth,omitempty"`

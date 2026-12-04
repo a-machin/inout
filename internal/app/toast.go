@@ -71,7 +71,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	for _, t := range old {
 		was[t.ID] = t
 	}
-	for _, t := range append(slices.Clone(m.tabs), m.floats...) {
+	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
 		if !ok {
 			continue
@@ -173,7 +173,7 @@ func (m *Model) waitingOrder() []string {
 		at    int
 	}
 	var all []waiting
-	for _, t := range append(slices.Clone(m.tabs), m.floats...) {
+	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		if t.State != "needs_you" && t.Look == "" {
 			continue
 		}
@@ -181,7 +181,7 @@ func (m *Model) waitingOrder() []string {
 		if t.FloatOf != "" {
 			id = t.FloatOf
 		}
-		at := slices.IndexFunc(m.tabs, func(x protocol.TabInfo) bool { return x.ID == id })
+		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == id })
 		if at < 0 {
 			continue
 		}
@@ -247,11 +247,11 @@ func (m *Model) toastBox(t *toast) (box string, x, y int) {
 	var tab protocol.TabInfo
 	known := false
 	if t.tab != "" {
-		at := slices.IndexFunc(m.tabs, func(x protocol.TabInfo) bool { return x.ID == t.tab })
+		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == t.tab })
 		if at < 0 {
 			return "", 0, 0
 		}
-		tab, known = m.tabs[at], true
+		tab, known = m.allTabs[at], true
 	}
 	kind, message := m.toastLook(t)
 	who, shape := "", ""

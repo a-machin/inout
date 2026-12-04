@@ -29,23 +29,25 @@ type barDrag struct {
 type barLineKind int
 
 const (
-	rowName   barLineKind = iota // a tab's first row (its only row in the rail)
-	rowDetail                    // a tab's second row in the full bar
-	rowRule                      // the rail's rule before a new repo's first tab
-	rowDrop                      // where the dragged tab will land
+	rowName    barLineKind = iota // a tab's first row (its only row in the rail)
+	rowDetail                     // a tab's second row in the full bar
+	rowRule                       // the rail's rule before a new repo's first tab
+	rowDrop                       // where the dragged tab will land
+	rowHeading                    // the heading: the project's name, or "Top level"
 )
 
 // barLine is one row inside the bar's border: what it shows, and for a
-// tab's rows and a rule, which tab.
+// tab's rows and a rule, which tab (-1 for the heading).
 type barLine struct {
 	tab  int
 	kind barLineKind
 }
 
-// barLayout is the bar's rows, rows high, from its first visible tab: the
-// full bar's two rows a tab, or the rail's one with rules between repos,
-// and the drop line while a tab is dragged onto another. Drawing and the
-// mouse both go by it, so a click lands on the tab drawn there.
+// barLayout is the bar's rows, rows high: the heading with the project's
+// name, then from its first visible tab the full bar's two rows a tab, or
+// the rail's one with rules between repos, and the drop line while a tab
+// is dragged onto another. Tabs under a folded tab are left out. Drawing
+// and the mouse both go by it, so a click lands on the tab drawn there.
 func (m *Model) barLayout(rows int, rail bool) []barLine {
 	from, over, dropping := m.dropAt()
 	per := 2
@@ -60,10 +62,19 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 		out = append(out, r)
 		return true
 	}
+	if m.headingRows() > 0 && !add(barLine{-1, rowHeading}) {
+		return out
+	}
+	shown := m.barShown()
+	prev := -1 // the tab drawn last
 	for i := m.barTop; i < len(m.tabs); i++ {
-		if rail && i > m.barTop && m.newRepo(i) && !add(barLine{i, rowRule}) {
+		if !shown[i] {
+			continue
+		}
+		if rail && prev >= 0 && m.tabs[i].Repo != m.tabs[prev].Repo && !add(barLine{i, rowRule}) {
 			break
 		}
+		prev = i
 		if dropping && i == over && over < from {
 			if len(out)+1+per > rows {
 				break
@@ -115,12 +126,12 @@ func (m *Model) tabIndex(id string) int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })
 }
 
-// barTabAt is the tab drawn on window row y of the bar, or -1 for a rule,
-// the drop line, the border or the room below the last tab.
+// barTabAt is the tab drawn on window row y of the bar, or -1 for the
+// heading, a rule, the drop line, the border or the room below the last tab.
 func (m *Model) barTabAt(y int) int {
 	rows := m.barLayout(m.barRows(), m.railShown())
 	r := y - 1 // the bar's top border
-	if r < 0 || r >= len(rows) || rows[r].kind == rowRule || rows[r].kind == rowDrop {
+	if r < 0 || r >= len(rows) || rows[r].kind == rowRule || rows[r].kind == rowDrop || rows[r].kind == rowHeading {
 		return -1
 	}
 	return rows[r].tab
@@ -314,9 +325,24 @@ func (m *Model) barPress(x, y int) bool {
 		return true // a question or a rename in the strip waits for its keys
 	}
 	if i := m.barTabAt(y); i >= 0 {
+		if m.onFoldArrow(i, x, y) {
+			m.setFold(i, !m.folded[m.tabs[i].ID])
+			return true
+		}
 		m.drag = &barDrag{id: m.tabs[i].ID, over: i}
 	}
 	return true
+}
+
+// onFoldArrow reports whether window cell x, y is bar tab i's fold arrow,
+// on its first row in the full bar.
+func (m *Model) onFoldArrow(i, x, y int) bool {
+	if m.railShown() || m.foldArrow(i) == "" {
+		return false
+	}
+	rows := m.barLayout(m.barRows(), false)
+	r := y - 1 // the bar's top border
+	return r >= 0 && r < len(rows) && rows[r].kind == rowName && x == 1+m.foldArrowCol(i)
 }
 
 // dragMouse is the pointer moving or let go while a tab is pressed: the
@@ -341,8 +367,8 @@ func (m *Model) dragMouse(msg tea.MouseMsg) {
 		case from < 0:
 		case d.over == from:
 			m.clickTab(from)
-		default:
-			m.send(protocol.Message{Type: protocol.TypeMove, Tab: d.id, To: d.over})
+		case d.over >= 0 && d.over < len(m.tabs):
+			m.moveOnto(d.id, m.tabs[d.over].ID)
 		}
 	}
 }
@@ -376,7 +402,8 @@ func (m *Model) barScrollsDown() bool {
 			last = r.tab
 		}
 	}
-	return last < len(m.tabs)-1
+	list := m.shownList()
+	return len(list) > 0 && last < list[len(list)-1]
 }
 
 // clickTab goes to tab i, as A's own input in this window: tab bar mode,

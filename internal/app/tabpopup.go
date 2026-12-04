@@ -74,6 +74,11 @@ func (m *Model) popupLines(tab protocol.TabInfo, i int) []popupLine {
 		title += icon + " "
 	}
 	add(popupTitle, title+cleanWhole(tab.Name))
+	if line := cleanWhole(tab.RoleLine); line != "" {
+		say(line)
+	} else if label := roleLabel(tab); label != "" {
+		say("Started as " + label)
+	}
 	if tab.Stale {
 		say("Running on an older InOut build. Prefix then L to reload it.")
 	}
@@ -145,14 +150,17 @@ func (m *Model) popupLines(tab protocol.TabInfo, i int) []popupLine {
 	if tab.Cwd != "" {
 		say("In " + folder(tab.Cwd, m.home, 1<<16))
 	}
-	add(popupKeys, m.popupKeys(tab))
+	add(popupKeys, m.popupKeys(tab, i))
 	return out
 }
 
-// popupKeys is the keys that apply to tab in the bar, as the popup's last
-// line lists them.
-func (m *Model) popupKeys(tab protocol.TabInfo) string {
+// popupKeys is the keys that apply to tab i in the bar, as the popup's
+// last line lists them.
+func (m *Model) popupKeys(tab protocol.TabInfo, i int) string {
 	keys := []string{"enter open", "r rename", "x close", "K/J move"}
+	if m.hasChildren(i) {
+		keys = append(keys, "-/+ fold")
+	}
 	if tab.Found > 0 {
 		keys = append(keys, "f found")
 	}

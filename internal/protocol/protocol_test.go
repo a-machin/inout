@@ -51,7 +51,7 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeScreen, Tab: "a", Rows: 2, Lines: map[int]string{0: "", 1: "x"}},
 		{Type: TypeError, ID: "h1", Text: "no such tab"},
 		{Type: TypeTabs, Project: "sd-616", Tabs: []TabInfo{{ID: "a", Name: "1B1 Expired sign-in", Kind: "claude",
-			ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", Key: "1B1", Title: "Expired sign-in", Depth: 2}},
+			ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", RoleLine: "Builder: Opus, all tools", Key: "1B1", Title: "Expired sign-in", Depth: 2}},
 			Projects: []ProjectInfo{{ID: "sd-616", Name: "SD-616 Sign-in", Ticket: "SD-616", Main: "m", Waiting: 2},
 				{ID: "old", Name: "Old", Archived: true}}},
 		{Type: TypeProject, Project: "sd-616"},

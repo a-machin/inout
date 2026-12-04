@@ -199,7 +199,7 @@ func (m *Model) hideFloatIfTooSmall() {
 
 // isTab reports whether id is a tab (not a float) the window knows.
 func (m *Model) isTab(id string) bool {
-	return slices.ContainsFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })
+	return slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == id })
 }
 
 // toggleFloat shows the focused tab's floating space, on the space tab that

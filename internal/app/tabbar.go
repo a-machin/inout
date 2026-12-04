@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,10 +39,11 @@ const (
 const staleMark = "↻"
 
 // tabBar draws the tab bar, barW columns by bodyH rows, border included: the
-// full bar, or a rail when barW is that narrow. Each tab takes two rows: its
-// number, emoji and name, then its live row (a Claude's state) or its state
-// and folder. While a tab is dragged its rows are muted, and a line in the
-// accent colour shows where it will land.
+// full bar, or a rail when barW is that narrow. Under the heading with the
+// project's name, each tab takes two rows: its number, fold arrow, emoji
+// and name, indented by its depth in the tree, then its live row (a
+// Claude's state) or its state and folder. While a tab is dragged its rows
+// are muted, and a line in the accent colour shows where it will land.
 func (m *Model) tabBar(barW, bodyH int) string {
 	if barW == layout.RailCols {
 		return m.rail(bodyH)
@@ -53,6 +55,8 @@ func (m *Model) tabBar(barW, bodyH int) string {
 	var top, detail string
 	for _, r := range m.barLayout(m.barRowsIn(bodyH), false) {
 		switch r.kind {
+		case rowHeading:
+			out = append(out, fitStyled(base.Render(" ")+base.Foreground(t.Text).Bold(true).Render(m.heading()), inner, base))
 		case rowName:
 			top, detail = m.barTabRows(r.tab, inner-edgeCols)
 			if m.dragging(r.tab) {
@@ -115,11 +119,20 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		digits := strings.TrimLeft(pad, " ")
 		pad = pad[:len(pad)-len(digits)-1] + staleMark + digits
 	}
-	lead := pad + "  "
+	// The tree: two columns a level, then while any tab has one the fold
+	// arrow and a space, which stand in for the space before the name.
+	tree := strings.Repeat(" ", depthCols*tab.Depth)
+	if room := m.foldRoom(); room > 0 {
+		tree += fit(m.foldArrow(i), room)
+	}
+	lead := pad + " " + tree
+	if m.foldRoom() == 0 {
+		lead += " "
+	}
 	leadStyled := muted.Render(lead)
 	if icon := m.tabIcon(tab); icon != "" {
-		lead = pad + " " + icon + " "
-		leadStyled = muted.Render(pad+" ") + m.iconRender(tab, bg) + muted.Render(" ")
+		lead = pad + " " + tree + icon + " "
+		leadStyled = muted.Render(pad+" "+tree) + m.iconRender(tab, bg) + muted.Render(" ")
 	}
 	top = leadStyled + name.Render(label)
 	// Plugins' badges take the right end of the row; the name is cut to
@@ -131,7 +144,10 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	}
 	fullW := textW
 	textW -= badgeW
-	group, float := "", ""
+	role, group, float := "", "", ""
+	if label := roleLabel(tab); label != "" {
+		role = muted.Render(" " + label + " ")
+	}
 	if tab.Group != "" {
 		group = muted.Render(" " + tab.Group + " ")
 	}
@@ -140,15 +156,18 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		float = muted.Render(floatMark)
 	}
 	// The name keeps a blank cell before the marks at the right end, so
-	// the group never reads as part of it. The group gives way before
-	// the name is cut under minNameRoom cells, the float mark when the
-	// bar is narrower still.
+	// the role or group never reads as part of it. The group, then the
+	// role, give way before the name is cut under minNameRoom cells, the
+	// float mark when the bar is narrower still.
 	nameRoom := func(mark string) int {
 		return textW - ansi.StringWidth(lead) - ansi.StringWidth(mark) - 1
 	}
-	mark := group + float
+	mark := role + group + float
 	if group != "" && nameRoom(mark) < minNameRoom {
-		mark = float
+		mark = role + float
+	}
+	if role != "" && nameRoom(mark) < min(ansi.StringWidth(label), minRoleNameRoom) {
+		mark = float // the name matters more than its role
 	}
 	if mark != "" && nameRoom(mark) < 3 {
 		mark = ""
@@ -159,7 +178,24 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	}
 	top = fitStyled(top, textW-ansi.StringWidth(mark)-gap, bg) + bg.Render(strings.Repeat(" ", gap)) + mark + badgeText
 	edge := edgeBg.Foreground(m.repoColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
-	return edge + top, edge + fitStyled(m.tabDetail(tab, numW+3, fullW, bg), fullW, bg)
+	indent := numW + 2 + depthCols*tab.Depth + max(m.foldRoom(), 1)
+	return edge + top, edge + fitStyled(m.tabDetail(tab, indent, fullW, bg), fullW, bg)
+}
+
+// foldArrowCol is the column of bar tab i's fold arrow inside the bar's
+// border: past its edge, its number and a space, and its depth.
+func (m *Model) foldArrowCol(i int) int {
+	numW := len(strconv.Itoa(len(m.tabs)))
+	return edgeCols + 1 + numW + 1 + depthCols*m.tabs[i].Depth
+}
+
+// roleLabel is the label of the role a tab's Claude started as, "" for a
+// tab with none.
+func roleLabel(tab protocol.TabInfo) string {
+	if tab.RoleLabel != "" {
+		return cleanLine(tab.RoleLabel)
+	}
+	return cleanLine(tab.Role)
 }
 
 // badgeWidth is the most columns one plugin's badge takes, and stripTextWidth
@@ -254,8 +290,12 @@ func (m *Model) tabDetail(tab protocol.TabInfo, indent, width int, bg lipgloss.S
 }
 
 // minNameRoom is the least room a tab's name keeps before its group label
-// is left out.
-const minNameRoom = 8
+// is left out, and minRoleNameRoom before its role label is (unless the
+// whole name fits in less).
+const (
+	minNameRoom     = 8
+	minRoleNameRoom = 12
+)
 
 // minLiveRoom is the least room the live row keeps for itself before the
 // context figure is left out.
@@ -321,7 +361,7 @@ type workingTickMsg struct{}
 
 // anyWorking reports whether some tab's Claude is working.
 func (m *Model) anyWorking() bool {
-	for _, tab := range m.tabs {
+	for _, tab := range m.allTabs {
 		if tab.State == "working" {
 			return true
 		}
@@ -370,12 +410,12 @@ func (m *Model) barRowsIn(bodyH int) int { return max(bodyH-2, 0) }
 func (m *Model) barRows() int { return m.barRowsIn(m.bodyRows()) }
 
 // barSelection is the tab the bar highlights: the selection in tab bar
-// mode, otherwise the focused tab.
+// mode, otherwise the focused tab, or the folded tab it is under.
 func (m *Model) barSelection() int {
 	if m.mode == modeTabBar {
 		return m.barSel
 	}
-	return m.focusedIndex()
+	return m.shownTab(m.focusedIndex())
 }
 
 // scrollBar moves the bar's first visible tab so the selection is in view.
@@ -387,19 +427,25 @@ func (m *Model) scrollBar() {
 		m.scrollRail(m.barRows())
 		return
 	}
-	fits := max(m.barRows()/2, 1)
-	sel := m.barSelection()
-	if sel < 0 {
+	fits := max((m.barRows()-m.headingRows())/2, 1)
+	list := m.shownList()
+	sel := slices.Index(list, m.shownTab(m.barSelection()))
+	if sel < 0 || len(list) == 0 {
 		m.barTop = 0
 		return
 	}
-	if sel < m.barTop {
-		m.barTop = sel
+	top := slices.IndexFunc(list, func(i int) bool { return i >= m.barTop })
+	if top < 0 {
+		top = len(list) - 1
 	}
-	if sel >= m.barTop+fits {
-		m.barTop = sel - fits + 1
+	if sel < top {
+		top = sel
 	}
-	m.barTop = max(min(m.barTop, len(m.tabs)-fits), 0)
+	if sel >= top+fits {
+		top = sel - fits + 1
+	}
+	top = max(min(top, len(list)-fits), 0)
+	m.barTop = list[top]
 }
 
 // folder is cwd as the bar shows it: ~ for home, and shortened from the

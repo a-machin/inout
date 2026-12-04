@@ -119,6 +119,7 @@ func TestToastShowsTheSymbolInItsColour(t *testing.T) {
 	h.m.set.TabIcons = "symbols"
 	for i := range h.m.tabs {
 		h.m.tabs[i].Emoji = []string{"🦊", "🐙", "🌵", "🍋", "🐝", "🦉"}[i%6]
+		h.m.allTabs[i].Emoji = h.m.tabs[i].Emoji
 	}
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: noteText})
 	x, y, rows := noteToast(t, h)

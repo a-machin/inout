@@ -435,22 +435,27 @@ func TestOfferMidPressEndsTheDrag(t *testing.T) {
 	}
 }
 
-// Going to a tab by its number (the prefix and 2), next and previous, tab bar Enter and the
-// palette are A's input too, even onto the tab already shown.
+// Tab bar Enter is A's input, even onto the tab already shown. Going to a
+// tab by its number (the prefix and 2), next and previous ask the server,
+// which moves the window and counts it as the one A used.
 func TestKeyGoToSendsInput(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.srv.take()
 	for _, tc := range []struct {
 		keys []string
-		want string
+		want protocol.Message
 	}{
-		{[]string{"ctrl+b", "2"}, "b"},
-		{[]string{"ctrl+b", "2"}, "b"},
-		{[]string{"ctrl+shift+n"}, "c"},
-		{[]string{"ctrl+shift+p"}, "b"},
-		{[]string{"ctrl+b", "b", "j", "enter"}, "c"},
+		{[]string{"ctrl+b", "2"}, protocol.Message{Type: protocol.TypeGoToNumber, Index: 2}},
+		{[]string{"ctrl+shift+n"}, protocol.Message{Type: protocol.TypeNext}},
+		{[]string{"ctrl+shift+p"}, protocol.Message{Type: protocol.TypePrevious}},
 	} {
 		h.press(tc.keys...)
-		wantFocusShow(t, h, tc.want)
+		if got := h.srv.last(t, tc.want.Type); got.Index != tc.want.Index {
+			t.Errorf("%v sent %+v, want %+v", tc.keys, got, tc.want)
+		}
 	}
+	h.press("ctrl+b", "b", "j", "enter")
+	wantFocusShow(t, h, "c")
+	h.press("ctrl+b", "b", "enter")
+	wantFocusShow(t, h, "c")
 }

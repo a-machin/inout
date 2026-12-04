@@ -2,6 +2,7 @@ package app
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -43,24 +44,29 @@ func (m *Model) railSymbol(tab protocol.TabInfo) (string, color.Color) {
 	return "›", nil
 }
 
-// newRepo reports whether the tab at i starts a different repo from the one before.
-func (m *Model) newRepo(i int) bool {
-	return i > 0 && m.tabs[i].Repo != m.tabs[i-1].Repo
-}
+// railProject and railTopLevel are the rail's heading: ◆ in a project, ⌂ at
+// the top level.
+const (
+	railProject  = "◆"
+	railTopLevel = "⌂"
+)
 
-// railSpan is the rows tabs from..to take in the rail, rules included.
-func (m *Model) railSpan(from, to int) int {
+// railSpan is the rows the shown tabs from..to (places in list) take in
+// the rail, rules included.
+func (m *Model) railSpan(list []int, from, to int) int {
 	rows := to - from + 1
-	for i := from + 1; i <= to; i++ {
-		if m.newRepo(i) {
+	for k := from + 1; k <= to; k++ {
+		if m.tabs[list[k]].Repo != m.tabs[list[k-1]].Repo {
 			rows++
 		}
 	}
 	return rows
 }
 
-// rail draws the tab bar as a rail, bodyH rows with its border: a symbol per tab, the selected one marked with its
-// repo's colour, and a rule in the next repo's colour between repos.
+// rail draws the tab bar as a rail, bodyH rows with its border: the
+// heading's symbol, then a symbol per tab the full bar draws, in the same
+// tree order, the selected one marked with its repo's colour, a folded one
+// with ▸, and a rule in the next repo's colour between repos.
 func (m *Model) rail(bodyH int) string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Surface)
@@ -69,6 +75,13 @@ func (m *Model) rail(bodyH int) string {
 	var out []string
 	for _, r := range m.barLayout(rows, true) {
 		switch r.kind {
+		case rowHeading:
+			sym := railProject
+			if m.project == "" {
+				sym = railTopLevel
+			}
+			out = append(out, base.Render(" ")+base.Foreground(t.Accent).Bold(true).Render(fit(sym, railInner-1)))
+			continue
 		case rowRule:
 			out = append(out, base.Foreground(m.repoColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))
 			continue
@@ -93,6 +106,8 @@ func (m *Model) rail(bodyH int) string {
 			mark = bg.Foreground(m.repoColour(tab)).Render("▎")
 		case tab.Stale:
 			mark = bg.Foreground(t.Muted).Render(staleMark)
+		case m.foldArrow(i) == foldShut:
+			mark = bg.Foreground(t.Muted).Render(foldShut)
 		}
 		sym, colour := m.railSymbol(tab)
 		if tab.State == "done" && tab.Look == "" {
@@ -121,19 +136,25 @@ func (m *Model) rail(bodyH int) string {
 // scrollRail moves the first tab the rail shows so the selection is in view
 // and no room is left empty below the last tab while earlier ones are hidden.
 func (m *Model) scrollRail(rows int) {
-	sel := m.barSelection()
-	if sel < 0 {
+	rows -= m.headingRows()
+	list := m.shownList()
+	sel := slices.Index(list, m.shownTab(m.barSelection()))
+	if sel < 0 || len(list) == 0 {
 		m.barTop = 0
 		return
 	}
-	m.barTop = max(min(m.barTop, len(m.tabs)-1), 0)
-	if sel < m.barTop {
-		m.barTop = sel
+	top := slices.IndexFunc(list, func(i int) bool { return i >= m.barTop })
+	if top < 0 {
+		top = len(list) - 1
 	}
-	for m.barTop < sel && m.railSpan(m.barTop, sel) > rows {
-		m.barTop++
+	if sel < top {
+		top = sel
 	}
-	for m.barTop > 0 && m.railSpan(m.barTop-1, len(m.tabs)-1) <= rows {
-		m.barTop--
+	for top < sel && m.railSpan(list, top, sel) > rows {
+		top++
 	}
+	for top > 0 && m.railSpan(list, top-1, len(list)-1) <= rows {
+		top--
+	}
+	m.barTop = list[top]
 }

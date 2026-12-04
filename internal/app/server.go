@@ -68,6 +68,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
+		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs)
 	case protocol.TypeScreen:
 		s := m.screens[msg.Tab]
@@ -129,33 +130,35 @@ func (m *Model) fromServer(msg protocol.Message) {
 	}
 }
 
-// applyTabs takes the server's tab list, floats apart. A tab this window
-// asked for takes focus when it comes; when the focused tab has gone, the
-// next one by order takes it, else the previous, else nothing. When the
+// applyTabs takes the server's tab list, floats apart, the bar being the
+// tabs of the window's project. A tab this window asked for takes focus
+// when it comes; when the focused tab has gone, the next one in the bar
+// takes it, else the previous, else the first of any project's. When the
 // space tab that shows has gone, the next in its space shows, or the space
 // hides when it has none left.
 func (m *Model) applyTabs(list []protocol.TabInfo) {
 	old, oldFloats, shownFloat := m.tabs, m.floats, m.shownFloat()
-	oldGens := gens(m.tabs, m.floats)
-	oldAll := append(slices.Clone(m.tabs), m.floats...)
-	list = slices.Clone(list)
-	slices.SortStableFunc(list, func(a, b protocol.TabInfo) int { return a.Order - b.Order })
-	m.tabs, m.floats, m.panelTabs = nil, nil, nil
+	oldGens := gens(m.allTabs, m.floats)
+	oldAll := append(slices.Clone(m.allTabs), m.floats...)
+	// The list comes in tree order (see protocol.Message.Tabs), which the
+	// bar keeps.
+	m.allTabs, m.floats, m.panelTabs = nil, nil, nil
 	for _, t := range list {
 		if t.PanelOf != "" {
 			m.panelTabs = append(m.panelTabs, t) // never an ordinary tab
 		} else if t.FloatOf != "" {
 			m.floats = append(m.floats, t)
 		} else {
-			m.tabs = append(m.tabs, t)
+			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.tabs = barTabs(m.allTabs, m.project)
 	m.reattached(oldGens)
 	has := func(tabs []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
 	}
 	for id := range m.screens {
-		if !has(m.tabs, id) && !has(m.floats, id) && !has(m.panelTabs, id) {
+		if !has(m.allTabs, id) && !has(m.floats, id) && !has(m.panelTabs, id) {
 			delete(m.screens, id)
 		}
 	}
@@ -166,12 +169,12 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 		m.hideFloat()
 	}
 	var added []string
-	for _, t := range m.tabs {
-		if !has(old, t.ID) {
+	for _, t := range m.allTabs {
+		if !has(oldAll, t.ID) {
 			added = append(added, t.ID)
 		}
 	}
-	m.barSel = max(min(m.barSel, len(m.tabs)-1), 0)
+	m.barSel = m.shownTab(max(min(m.barSel, len(m.tabs)-1), 0))
 	if m.mode == modeRename && !has(m.tabs, m.renaming) {
 		m.mode, m.input = m.back, nil
 	}
@@ -181,23 +184,27 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
-	case openOn != "" && has(m.tabs, openOn):
+	case openOn != "" && has(m.allTabs, openOn):
 		m.setFocus(openOn)
-	case m.focused != "" && has(m.tabs, m.focused):
+	case m.focused != "" && has(m.allTabs, m.focused):
 	default:
 		m.setFocus(m.neighbour(old))
 	}
 	m.toastChanges(oldAll)
-	m.flashDone(old)
+	m.flashDone(oldAll)
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()
 }
 
 // neighbour is the tab to focus after the focused one went from old: the
-// next by order that's still here, else the previous, else the first.
+// next in the bar that's still here, else the previous, else the first,
+// else the first of any project's.
 func (m *Model) neighbour(old []protocol.TabInfo) string {
 	if len(m.tabs) == 0 {
+		if len(m.allTabs) > 0 {
+			return m.allTabs[0].ID
+		}
 		return ""
 	}
 	at := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })

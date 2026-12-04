@@ -20,6 +20,9 @@ type fakeServer struct {
 	mu   sync.Mutex
 	sent []protocol.Message
 	msgs chan protocol.Message
+	// moves is the next, previous and go-to-number messages the harness
+	// hasn't answered yet, as the real server would.
+	moves []protocol.Message
 }
 
 func newFake() *fakeServer { return &fakeServer{msgs: make(chan protocol.Message, 16)} }
@@ -28,6 +31,10 @@ func (f *fakeServer) Send(m protocol.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, m)
+	switch m.Type {
+	case protocol.TypeNext, protocol.TypePrevious, protocol.TypeGoToNumber:
+		f.moves = append(f.moves, m)
+	}
 	return nil
 }
 
@@ -149,7 +156,52 @@ func startWith(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harn
 func (h *harness) update(msg tea.Msg) tea.Cmd {
 	h.t.Helper()
 	_, cmd := h.m.Update(msg)
+	h.answerMoves()
 	return cmd
+}
+
+// answerMoves moves the window as the server does for the next, previous
+// and go-to-number messages it sent: through the bar's tabs in order,
+// going round at the ends.
+func (h *harness) answerMoves() {
+	h.srv.mu.Lock()
+	moves := h.srv.moves
+	h.srv.moves = nil
+	h.srv.mu.Unlock()
+	for _, mv := range moves {
+		bar := h.m.tabs
+		if len(bar) == 0 {
+			continue
+		}
+		at := h.m.focusedIndex()
+		to := -1
+		switch {
+		case mv.Type == protocol.TypeGoToNumber:
+			if mv.Index >= 1 && mv.Index <= len(bar) {
+				to = mv.Index - 1
+			}
+		case at < 0 && mv.Type == protocol.TypeNext:
+			to = 0
+		case at < 0:
+			to = len(bar) - 1
+		case mv.Type == protocol.TypeNext:
+			to = (at + 1) % len(bar)
+		default:
+			to = (at - 1 + len(bar)) % len(bar)
+		}
+		if to < 0 || bar[to].ID == h.m.focused {
+			continue
+		}
+		// The server goes there and redraws the tab, saying it has focus;
+		// the screen the window holds for it stays as it was.
+		id := bar[to].ID
+		screen := protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id}
+		if s := h.m.screens[id]; s != nil {
+			screen.Rows, screen.Cursor = len(s.lines), &s.cursor
+			screen.WantsWheel, screen.History, screen.Dropped = s.wantsWheel, s.hist, s.dropped
+		}
+		h.server(screen)
+	}
 }
 
 func (h *harness) press(names ...string) tea.Cmd {

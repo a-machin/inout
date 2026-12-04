@@ -189,7 +189,7 @@ func (m *Model) alongTheLine(name string, pk protocol.Key) protocol.Key {
 // atPromptOrClaude reports whether tab id is a shell with nothing running in
 // it, or has a Claude in it. A tab the window doesn't know is neither.
 func (m *Model) atPromptOrClaude(id string) bool {
-	for _, list := range [][]protocol.TabInfo{m.tabs, m.floats} {
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats} {
 		for _, t := range list {
 			if t.ID == id {
 				return !t.Running || hasClaude(t)
@@ -203,9 +203,9 @@ func (m *Model) atPromptOrClaude(id string) bool {
 func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
-		if n <= len(m.tabs) {
-			m.focusAsInput(m.tabs[n-1].ID)
-		}
+		// The server moves the window: it knows the project's tabs in
+		// tree order, as the bar numbers them.
+		m.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: n})
 		return nil
 	}
 	if _, ok := m.pluginCommand(string(a)); ok {
@@ -239,17 +239,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.newSeq++
 		m.pendingNew++
 		m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind})
-	case keys.NextTab, keys.PrevTab:
-		if len(m.tabs) == 0 {
-			return nil
-		}
-		step := 1
-		if a == keys.PrevTab {
-			step = -1
-		}
-		m.focusAsInput(m.tabs[(max(at, 0)+step+len(m.tabs))%len(m.tabs)].ID)
+	case keys.NextTab:
+		m.send(protocol.Message{Type: protocol.TypeNext})
+	case keys.PrevTab:
+		m.send(protocol.Message{Type: protocol.TypePrevious})
 	case keys.MoveTabEarlier, keys.MoveTabLater:
-		m.moveTab(at, a == keys.MoveTabLater)
+		m.moveAmongSiblings(at, a == keys.MoveTabLater)
 	case keys.CloseTab:
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
@@ -263,7 +258,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			m.zoomed = false // there's no bar to move through while zoomed
 			m.syncShow()
 		}
-		m.mode, m.barSel = modeTabBar, max(at, 0)
+		m.mode, m.barSel, m.foldKey = modeTabBar, m.shownTab(max(at, 0)), false
 		m.nav.Reset()
 	case keys.Detach:
 		return tea.Quit
@@ -312,17 +307,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		}
 	}
 	return nil
-}
-
-func (m *Model) moveTab(at int, later bool) {
-	to := at - 1
-	if later {
-		to = at + 1
-	}
-	if at < 0 || to < 0 || to >= len(m.tabs) {
-		return
-	}
-	m.send(protocol.Message{Type: protocol.TypeMove, Tab: m.tabs[at].ID, To: to})
 }
 
 // hasClaude reports whether a Claude is in tab: a Claude tab, or a shell tab
@@ -374,7 +358,7 @@ func (m *Model) reloadTab(at int, back mode) {
 // reloadAll moves every tab, floating terminals included, onto the build
 // now installed, asking first.
 func (m *Model) reloadAll(back mode) {
-	all := append(slices.Clone(m.tabs), m.floats...)
+	all := append(slices.Clone(m.allTabs), m.floats...)
 	if len(all) == 0 {
 		return
 	}
@@ -389,7 +373,7 @@ func (m *Model) reloadAll(back mode) {
 		what = strconv.Itoa(restarts) + " will restart their program"
 	}
 	// Floats are counted apart: the bar doesn't show them.
-	count := plural(len(m.tabs), "tab")
+	count := plural(len(m.allTabs), "tab")
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
@@ -444,6 +428,17 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 
 // tabBarKey handles a key in tab bar mode.
 func (m *Model) tabBarKey(k string) tea.Cmd {
+	if fold := m.foldKey; fold || k == "z" && m.set.Vim {
+		// z waits for the a of za, which folds or unfolds the highlighted tab.
+		m.foldKey = !fold
+		if fold && k == "a" && m.barSel < len(m.tabs) {
+			m.setFold(m.barSel, !m.folded[m.tabs[m.barSel].ID])
+		}
+		if fold && k != "a" {
+			return m.tabBarKey(k)
+		}
+		return nil
+	}
 	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
 		m.mode = modeTab
 		return m.do(keys.GoToTab(int(k[0] - '0')))
@@ -469,15 +464,18 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		m.mode = modeTab
 		return nil
 	case "K":
-		m.moveTab(m.barSel, false)
+		m.moveAmongSiblings(m.barSel, false)
 		return nil
 	case "J":
-		m.moveTab(m.barSel, true)
+		m.moveAmongSiblings(m.barSel, true)
 		return nil
 	case "H", "L":
 		if m.set.Vim {
-			m.moveTab(m.barSel, k == "L")
+			m.moveAmongSiblings(m.barSel, k == "L")
 		}
+		return nil
+	case "-", "+":
+		m.setFold(m.barSel, k == "-")
 		return nil
 	case "h", "l":
 		if !m.set.Vim {
@@ -490,30 +488,29 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	last := len(m.tabs) - 1
 	page := max(m.barRows()/4, 1)
+	all := len(m.tabs) // more than the tabs shown: a step to either end
 	switch move {
 	case keys.Up:
-		m.barSel -= count
+		m.barStep(-count)
 	case keys.Down:
-		m.barSel += count
+		m.barStep(count)
 	case keys.HalfPageUp:
-		m.barSel -= page * count
+		m.barStep(-page * count)
 	case keys.HalfPageDown:
-		m.barSel += page * count
+		m.barStep(page * count)
 	case keys.Top:
-		m.barSel = 0
+		m.barStep(-all)
 	case keys.Bottom:
-		m.barSel = last
+		m.barStep(all)
 	case keys.Accept:
 		m.mode = modeTab
-		if m.barSel <= last {
+		if m.barSel < len(m.tabs) {
 			m.focusAsInput(m.tabs[m.barSel].ID)
 		}
 	case keys.Cancel:
 		m.mode = modeTab
 	}
-	m.barSel = max(min(m.barSel, last), 0)
 	return nil
 }
 

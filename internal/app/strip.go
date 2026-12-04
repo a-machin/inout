@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,10 +71,18 @@ func (m *Model) strip() string {
 		if m.set.Vim {
 			move, moveTab = "j/k/h/l", "K/J/H/L"
 		}
-		return mode.Render("Tab bar") + "  " + hints([][2]string{
+		keys := [][2]string{
 			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
 			{moveTab, "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"q/esc", "back"},
-		})
+		}
+		if m.foldRoom() > 0 {
+			fold := "-/+"
+			if m.set.Vim {
+				fold = "za -/+"
+			}
+			keys = slices.Insert(keys, 5, [2]string{fold, "fold"})
+		}
+		return mode.Render("Tab bar") + "  " + hints(keys)
 	}
 	if m.mode == modeTab && m.scrolledBack() {
 		return text.Render(m.scrollHint())
@@ -152,7 +161,7 @@ func (m *Model) stripText() string {
 // lit the tab up.
 func (m *Model) waiting() int {
 	n := 0
-	for _, tab := range m.tabs {
+	for _, tab := range m.allTabs {
 		if tab.State == "needs_you" || tab.Look != "" {
 			n++
 		}

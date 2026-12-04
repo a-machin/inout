@@ -1126,6 +1126,13 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("tabs\n%+v\nwant\n%+v", got, want)
 	}
+	scribe, err := roles.Load(paths.Roles(), "scribe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := m.Tabs[3].RoleLine; line == "" || line != scribe.Describe() {
+		t.Errorf("a2's role line %q, want %q", line, scribe.Describe())
+	}
 	wantProjects := []protocol.ProjectInfo{
 		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1},
 		{ID: "sd-901-reply", Name: "SD-901 Reply", Ticket: "SD-901"},
