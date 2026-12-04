@@ -154,6 +154,16 @@ type Tabs struct {
 	// lostKept is how many tabs Start has put in the tab history because
 	// their programs were lost and reopenTabs is off; under mu.
 	lostKept int
+
+	// claudeHome is the folder whose .claude/projects holds Claude Code's
+	// transcripts; "" means $HOME. Tests set it before Start.
+	claudeHome string
+
+	// restoreSay is told what a restore did, for a toast. What a restore
+	// says before it is set waits in unsaid, in order. Both under sayMu.
+	sayMu      sync.Mutex
+	restoreSay func(text string)
+	unsaid     []string
 }
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
@@ -1084,7 +1094,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		reconnecting(id)
 	}
 	rec.Modes = old.Modes()
-	tm, rec, launched, err := ts.bringBack(rec)
+	tm, rec, launched, _, err := ts.bringBack(rec, nil)
 	switch {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)

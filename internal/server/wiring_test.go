@@ -2,6 +2,7 @@ package server
 
 import (
 	"path/filepath"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,5 +71,34 @@ func TestRepairThatMovedNothingIsQuiet(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := len(srv.history.list()); n != 0 {
 		t.Errorf("history has %d entries", n)
+	}
+}
+
+// What a restore said before the server was made is toasted as InOut's, in
+// the order it was said, once windowWait has passed with no window.
+func TestRestoreNewsIsToastedInOrder(t *testing.T) {
+	setup(t)
+	old := windowWait
+	windowWait = 50 * time.Millisecond
+	t.Cleanup(func() { windowWait = old })
+	ts := newTabs(t)
+	ts.tellRestore("Reopening 2 Claude tabs, one every 1.5 s")
+	ts.tellRestore("Reopened 2 tabs")
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	deadline := time.Now().Add(3 * time.Second)
+	for len(srv.history.list()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	var got []string
+	for _, n := range srv.history.list() {
+		if n.Kind != protocol.NotifyInOut || n.Plugin != "InOut" {
+			t.Errorf("entry %+v", n)
+		}
+		got = append(got, n.Text)
+	}
+	// The history is newest first.
+	if want := []string{"Reopened 2 tabs", "Reopening 2 Claude tabs, one every 1.5 s"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("history %q, want %q", got, want)
 	}
 }

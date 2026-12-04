@@ -206,6 +206,7 @@ func TestReopenResumesClaudeWithItsName(t *testing.T) {
 	ts := newTabs(t)
 	id := mustNew(t, ts, "claude", dir, "Plan review")
 	sess := ts.Get(id).Record.ClaudeSession
+	transcripts(t, ts, sess)
 	claudeArgs(t, dir, id)
 	closeAndWait(t, ts, id)
 	got, err := ts.Reopen("", 0, "")
@@ -244,6 +245,7 @@ func TestReopenGoesToTheSessionAlreadyOpen(t *testing.T) {
 	ts := newTabs(t)
 	id := mustNew(t, ts, "claude", dir, "")
 	sess := ts.Get(id).Record.ClaudeSession
+	transcripts(t, ts, sess)
 	closeAndWait(t, ts, id)
 	open, err := ts.OpenFor("decisions", "", Opening{Kind: "claude", Resume: sess})
 	if err != nil {
@@ -367,6 +369,7 @@ func TestQuickExitAfterReopenIsNotKeptAgain(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	ts := newTabs(t)
 	id := mustNew(t, ts, "claude", dir, "")
+	transcripts(t, ts, ts.Get(id).Record.ClaudeSession)
 	closeAndWait(t, ts, id)
 	got, err := ts.Reopen("", 0, "")
 	if err != nil {

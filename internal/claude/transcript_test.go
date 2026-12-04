@@ -71,3 +71,35 @@ func TestReadContextIgnoresMessagesBeyondTheTail(t *testing.T) {
 		t.Fatal("found a message outside the last 4 MB")
 	}
 }
+
+func TestTranscriptExists(t *testing.T) {
+	home := t.TempDir()
+	proj := filepath.Join(home, ".claude", "projects", "-Users-a-work")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "sess-1.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(proj, "sess-dir.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		home, session string
+		want          bool
+	}{
+		{home, "sess-1", true},
+		{home, "sess-2", false},
+		{home, "", false},
+		{home, "*", false},
+		{home, "../-Users-a-work/sess-1", false},
+		{home, "sess-dir", false},
+		{t.TempDir(), "sess-1", false},
+		{"", "sess-1", false},
+	}
+	for _, c := range cases {
+		if got := TranscriptExists(c.home, c.session); got != c.want {
+			t.Errorf("TranscriptExists(%q, %q) = %v, want %v", c.home, c.session, got, c.want)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -154,6 +155,7 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 			Argv: []string{"claude", "--resume", "sess-3", "resume"}, Order: 3},
 	}
 	ts := newTabs(t)
+	transcripts(t, ts, "sess-1", "sess-2", "sess-3")
 	began := time.Now()
 	Start(ts, recs)
 	if took := time.Since(began); took < 3000*time.Millisecond {
@@ -330,6 +332,7 @@ func TestStartResumesStoppedClaude(t *testing.T) {
 	}
 	recs := []store.TabRecord{{ID: "r1", Kind: "shell", Cwd: work, Argv: []string{"/bin/sh", "-l"}, Resume: "sess-r"}}
 	ts := newTabs(t)
+	transcripts(t, ts, "sess-r")
 	Start(ts, recs)
 	got := claudeArgs(t, dir, "r1")
 	if got[0] != "--resume sess-r" || got[1] != realPath(t, work) {
@@ -353,6 +356,7 @@ func TestRelaunchedClaudeKeepsWhatItWasAbout(t *testing.T) {
 	recs := []store.TabRecord{{ID: "k1", Kind: "claude", ClaudeSession: "sess-k", Cwd: dir,
 		Argv: []string{"claude", "--session-id", "sess-k"}, Claude: old}}
 	ts := newTabs(t)
+	transcripts(t, ts, "sess-k")
 	Start(ts, recs)
 	claudeArgs(t, dir, "k1")
 	tab := ts.Get("k1")
@@ -411,6 +415,7 @@ func TestReopenedClaudeIsToldItWasReopened(t *testing.T) {
 	dir := setup(t)
 	fakeClaude(t, dir)
 	ts := newTabs(t)
+	transcripts(t, ts, "sess-r")
 	Start(ts, []store.TabRecord{{ID: "r1", Kind: "claude", ClaudeSession: "sess-r", Cwd: dir,
 		Argv: []string{"claude", "--session-id", "sess-r"}}})
 	claudeArgs(t, dir, "r1")
@@ -506,6 +511,7 @@ func TestRestoredClaudeResumesWithItsCurrentName(t *testing.T) {
 			Argv: []string{"claude", "--session-id", "sess-n2"}},
 	}
 	ts := newTabs(t)
+	transcripts(t, ts, "sess-n1", "sess-n2")
 	Start(ts, recs)
 	if got := claudeArgs(t, dir, "n1")[0]; got != "--resume sess-n1 --name=New name" {
 		t.Fatalf("renamed tab ran with %q", got)
@@ -674,5 +680,234 @@ func TestLostTabPastAFullHistoryIsLogged(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "tab lost50's program was lost and the tab history is full") {
 		t.Fatalf("log %q", logs.String())
+	}
+}
+
+// transcripts gives ts a Claude home of its own, with a transcript for each
+// of sessions in it, and returns that home.
+func transcripts(t *testing.T, ts *Tabs, sessions ...string) string {
+	t.Helper()
+	proj := filepath.Join(ts.claudeHome, ".claude", "projects", "-work")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range sessions {
+		if err := os.WriteFile(filepath.Join(proj, s+".jsonl"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ts.claudeHome
+}
+
+// restoreToasts has ts's restore toasts gathered, for reading with the
+// function returned.
+func restoreToasts(ts *Tabs) func() []string {
+	var mu sync.Mutex
+	var got []string
+	ts.onRestoreNews(func(text string) { mu.Lock(); got = append(got, text); mu.Unlock() })
+	return func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+}
+
+// A restored Claude tab whose conversation has gone starts a fresh claude in
+// its folder, under a new session, rather than a resume that exits at once;
+// one whose transcript is there (by the record's path, or in Claude's
+// projects) resumes.
+func TestRestoredClaudeWithoutItsConversationStartsFresh(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	work := filepath.Join(dir, "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-here")
+	kept := filepath.Join(dir, "elsewhere.jsonl")
+	if err := os.WriteFile(kept, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	recs := []store.TabRecord{
+		{ID: "here", Kind: "claude", ClaudeSession: "sess-here", Cwd: work,
+			Argv: []string{"claude", "--session-id", "sess-here"}, Order: 0},
+		{ID: "gone", Kind: "claude", ClaudeSession: "sess-gone", Cwd: work,
+			Argv: []string{"claude", "--session-id", "sess-gone"}, Order: 1,
+			Claude: &claude.Session{ID: "sess-gone", LastPrompt: "fix the build"}},
+		{ID: "path", Kind: "claude", ClaudeSession: "sess-path", Cwd: work,
+			Argv: []string{"claude", "--session-id", "sess-path"}, Order: 2,
+			Claude: &claude.Session{ID: "sess-path", Transcript: kept}},
+	}
+	Start(ts, recs)
+	if got := claudeArgs(t, dir, "here"); got[0] != "--resume sess-here" {
+		t.Fatalf("here ran %q", got[0])
+	}
+	if got := claudeArgs(t, dir, "path"); got[0] != "--resume sess-path" {
+		t.Fatalf("path ran %q", got[0])
+	}
+	got := claudeArgs(t, dir, "gone")
+	r := ts.Get("gone").Record
+	if r.Kind != "claude" || r.ClaudeSession == "" || r.ClaudeSession == "sess-gone" {
+		t.Fatalf("gone record %+v", r)
+	}
+	if got[0] != "--session-id "+r.ClaudeSession || got[1] != realPath(t, work) {
+		t.Fatalf("gone ran %q in %q, want a fresh claude in its folder", got[0], got[1])
+	}
+	if !reflect.DeepEqual(r.Argv, []string{"claude", "--session-id", r.ClaudeSession}) {
+		t.Fatalf("gone argv %v", r.Argv)
+	}
+	if r.Claude != nil && r.Claude.ID == "sess-gone" {
+		t.Fatalf("gone still names its old conversation: %+v", r.Claude)
+	}
+	if got := claudeRestarted(t, dir, "gone"); got != "unset" {
+		t.Fatalf("a fresh claude was told it was restarted: %q", got)
+	}
+}
+
+// Reopening a Claude tab from the tab history whose conversation has gone
+// starts a fresh claude too.
+func TestReopenedClaudeWithoutItsConversationStartsFresh(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "Plan review")
+	old := ts.Get(id).Record.ClaudeSession
+	claudeArgs(t, dir, id)
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := got.Tab.Record
+	if r.Kind != "claude" || r.ClaudeSession == "" || r.ClaudeSession == old {
+		t.Fatalf("reopened %+v", r)
+	}
+	if args := claudeArgs(t, dir, r.ID); args[0] != "--session-id "+r.ClaudeSession+" --name=Plan review" || args[1] != realPath(t, dir) {
+		t.Fatalf("reopened claude ran %q in %q", args[0], args[1])
+	}
+}
+
+// A Start that starts programs again says so once it finishes, with how many
+// Claude tabs started fresh; first, with two or more Claude tabs to start,
+// how long that will take.
+func TestRestoreSaysWhatItDid(t *testing.T) {
+	cases := []struct {
+		name  string
+		have  []string
+		toast []string
+	}{
+		{"one fresh", []string{"sess-a"}, []string{
+			"Reopening 2 Claude tabs, one every 1.5 s",
+			"Reopened 3 tabs · 1 started fresh, its conversation had gone"}},
+		{"two fresh", nil, []string{
+			"Reopening 2 Claude tabs, one every 1.5 s",
+			"Reopened 3 tabs · 2 started fresh, their conversation had gone"}},
+		{"none fresh", []string{"sess-a", "sess-b"}, []string{
+			"Reopening 2 Claude tabs, one every 1.5 s",
+			"Reopened 3 tabs"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := setup(t)
+			fakeClaude(t, dir)
+			ts := newTabs(t)
+			transcripts(t, ts, c.have...)
+			toasts := restoreToasts(ts)
+			Start(ts, []store.TabRecord{
+				{ID: "a", Kind: "claude", ClaudeSession: "sess-a", Cwd: dir, Argv: []string{"claude", "--session-id", "sess-a"}, Order: 0},
+				{ID: "s", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh", "-l"}, Order: 1},
+				{ID: "b", Kind: "claude", ClaudeSession: "sess-b", Cwd: dir, Argv: []string{"claude", "--session-id", "sess-b"}, Order: 2},
+			})
+			if got := toasts(); !reflect.DeepEqual(got, c.toast) {
+				t.Fatalf("toasts %q, want %q", got, c.toast)
+			}
+		})
+	}
+}
+
+// One tab started again is "1 tab", and one Claude tab to start needs no
+// word on how long it will take.
+func TestRestoreOfOneTabSaysOneTab(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-a")
+	toasts := restoreToasts(ts)
+	Start(ts, []store.TabRecord{{ID: "a", Kind: "claude", ClaudeSession: "sess-a", Cwd: dir,
+		Argv: []string{"claude", "--session-id", "sess-a"}}})
+	if got, want := toasts(), []string{"Reopened 1 tab"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("toasts %q, want %q", got, want)
+	}
+}
+
+// A Start that only reattached says nothing.
+func TestReattachOnlyRestoreIsQuiet(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	if _, err := first.New("command", dir, "", []string{"sleep", "60"}); err != nil {
+		t.Fatal(err)
+	}
+	first.DetachAll()
+	second := newTabs(t)
+	toasts := restoreToasts(second)
+	Start(second, saved(t))
+	if len(second.List()) != 1 {
+		t.Fatalf("listed %v", ids(second.List()))
+	}
+	if got := toasts(); len(got) != 0 {
+		t.Fatalf("toasts %q, want none", got)
+	}
+}
+
+// With reopenTabs off, tabs sent to the tab history aren't counted as
+// reopened, nor as Claude tabs to start.
+func TestRestoreWithReopenTabsOffCountsNoLostTabs(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	_, _, recs := lostAndLive(t, dir)
+	recs = append(recs, store.TabRecord{ID: "lost3", Kind: "claude", ClaudeSession: "sess-3", Cwd: dir,
+		Argv: []string{"claude", "--session-id", "sess-3"}, Order: 4})
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	toasts := restoreToasts(ts)
+	Start(ts, recs)
+	if got := toasts(); len(got) != 0 {
+		t.Fatalf("toasts %q, want none", got)
+	}
+}
+
+// What a restore says before anyone listens for it is kept, in order, for
+// the first to listen.
+func TestRestoreNewsWaitsForAListener(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	Start(ts, []store.TabRecord{{ID: "s", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh", "-l"}}})
+	toasts := restoreToasts(ts)
+	if got, want := toasts(), []string{"Reopened 1 tab"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("toasts %q, want %q", got, want)
+	}
+}
+
+// A Claude tab whose program still runs is reattached, so it is neither
+// counted among the Claude tabs to start nor among those reopened.
+func TestRestoreCountsOnlyClaudesItStarts(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	first := newTabs(t)
+	live := mustNew(t, first, "claude", dir, "")
+	claudeArgs(t, dir, live)
+	first.DetachAll()
+	recs := saved(t)
+	for i, s := range []string{"sess-a", "sess-b"} {
+		recs = append(recs, store.TabRecord{ID: fmt.Sprintf("lost%d", i), Kind: "claude", ClaudeSession: s, Cwd: dir,
+			Argv: []string{"claude", "--session-id", s}, Order: i + 1})
+	}
+	second := newTabs(t)
+	transcripts(t, second, "sess-a", "sess-b")
+	toasts := restoreToasts(second)
+	Start(second, recs)
+	if len(second.List()) != 3 {
+		t.Fatalf("listed %v", ids(second.List()))
+	}
+	want := []string{"Reopening 2 Claude tabs, one every 1.5 s", "Reopened 2 tabs"}
+	if got := toasts(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("toasts %q, want %q", got, want)
 	}
 }

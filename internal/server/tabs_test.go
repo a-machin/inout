@@ -95,10 +95,13 @@ func cleanupHolders(t *testing.T) {
 	t.Cleanup(func() { killHolders(dir) })
 }
 
-// newTabs makes a Tabs whose programs are hung up when the test ends.
+// newTabs makes a Tabs whose programs are hung up when the test ends. Its
+// Claude home is a folder of its own, with no transcripts until transcripts
+// puts some there.
 func newTabs(t *testing.T) *Tabs {
 	t.Helper()
 	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true})
+	ts.claudeHome = t.TempDir()
 	t.Cleanup(ts.CloseAll)
 	return ts
 }

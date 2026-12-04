@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -97,14 +98,53 @@ func dedupeEmoji(records []store.TabRecord, r *mrand.Rand) {
 	}
 }
 
+// restoreRun is where a restore has got to: rest is the records after the
+// one it is bringing back, told whether it has said how many Claude tabs it
+// will start, and reopened and fresh what it has done so far (the tabs in
+// the bar it started programs for again, and of those the Claude tabs that
+// started fresh as their conversation had gone).
+type restoreRun struct {
+	rest            []store.TabRecord
+	told            bool
+	reopened, fresh int
+}
+
+// news is what a toast says once a restore finishes, or "" when it started
+// no program again.
+func (t *restoreRun) news() string {
+	if t.reopened == 0 {
+		return ""
+	}
+	text := fmt.Sprintf("Reopened %d tabs", t.reopened)
+	if t.reopened == 1 {
+		text = "Reopened 1 tab"
+	}
+	switch {
+	case t.fresh == 1:
+		text += " · 1 started fresh, its conversation had gone"
+	case t.fresh > 1:
+		text += fmt.Sprintf(" · %d started fresh, their conversation had gone", t.fresh)
+	}
+	return text
+}
+
 // restore is the slow part of Start: it brings back the records
 // prepareStart took, one at a time, stopping once the Tabs is finished with.
-// Windows are told once, at the end, of the tabs it put in the tab history.
+// Windows are told once, at the end, of the tabs it put in the tab history,
+// and, when it started programs again, of how many. With two or more Claude
+// tabs to start they are told, as the first starts, how long that will take.
 func (ts *Tabs) restore(records []store.TabRecord) {
+	run := &restoreRun{}
 	defer ts.closedNews()
+	defer func() {
+		if text := run.news(); text != "" {
+			ts.tellRestore(text)
+		}
+	}()
 	after := ""
-	for _, rec := range records {
-		if !ts.startOne(rec, after) {
+	for i, rec := range records {
+		run.rest = records[i+1:]
+		if !ts.startOne(rec, after, run) {
 			return
 		}
 		if rec.InBar() {
@@ -115,16 +155,79 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 	ts.markDirty()
 }
 
-// startOne brings back one of Start's records. after is the bar tab above
-// it in the saved order, for the tab history should its program have been
-// lost. It reports false once the Tabs is finished with.
-func (ts *Tabs) startOne(saved store.TabRecord, after string) bool {
+// tellRestore has text, what a restore did, toasted; it waits for
+// onRestoreNews when nothing listens yet.
+func (ts *Tabs) tellRestore(text string) {
+	ts.sayMu.Lock()
+	defer ts.sayMu.Unlock()
+	if ts.restoreSay == nil {
+		ts.unsaid = append(ts.unsaid, text)
+		return
+	}
+	ts.restoreSay(text)
+}
+
+// onRestoreNews has f told what each restore did, starting with what it
+// said before f was set. f must not wait.
+func (ts *Tabs) onRestoreNews(f func(text string)) {
+	ts.sayMu.Lock()
+	defer ts.sayMu.Unlock()
+	ts.restoreSay = f
+	for _, text := range ts.unsaid {
+		f(text)
+	}
+	ts.unsaid = nil
+}
+
+// claudeStarting is told when restore is about to start a Claude again.
+// The first time, it works out how many more will follow and, with two or
+// more in all, says how long they will take. Counting waits until then so
+// a restore that only reattaches never knocks on the holders twice.
+func (ts *Tabs) claudeStarting(run *restoreRun) {
+	if run.told {
+		return
+	}
+	run.told = true
+	if n := 1 + ts.claudesToStart(run.rest); n > 1 {
+		ts.tellRestore(fmt.Sprintf("Reopening %d Claude tabs, one every %g s", n, claudeGap.Seconds()))
+	}
+}
+
+// claudesToStart is how many of records restore will start a Claude for
+// again: those whose holder has gone without an exit file, while
+// reopenTabs is on. A float showing a pin or a panel never runs one.
+func (ts *Tabs) claudesToStart(records []store.TabRecord) int {
+	if !ts.cfg().ReopenTabs {
+		return 0
+	}
+	n := 0
+	for _, rec := range records {
+		rec = asClaude(rec)
+		if rec.PanelOf != "" || rec.Pin != "" || rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") {
+			continue
+		}
+		if _, err := os.Stat(paths.HolderExit(rec.ID)); err == nil {
+			continue
+		}
+		if answers(paths.HolderSocket(rec.ID)) {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+// startOne brings back one of Start's records, counting it in run when its
+// program was started again. after is the bar tab above it in the saved
+// order, for the tab history should its program have been lost. It reports
+// false once the Tabs is finished with.
+func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) bool {
 	ts.startMu.Lock()
 	defer ts.startMu.Unlock()
 	if ts.isClosed() {
 		return false
 	}
-	tm, rec, launched, err := ts.bringBack(saved)
+	tm, rec, launched, fresh, err := ts.bringBack(saved, func() { ts.claudeStarting(run) })
 	ts.mu.Lock()
 	switch {
 	case errors.Is(err, errUnreachable):
@@ -168,6 +271,12 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string) bool {
 	e := ts.insertLocked(rec, tm, launched)
 	ts.mu.Unlock()
 	ts.started(e)
+	if launched && rec.InBar() {
+		run.reopened++
+		if fresh {
+			run.fresh++
+		}
+	}
 	return true
 }
 
@@ -175,51 +284,56 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string) bool {
 // file, restores the tab in a new one. It returns errGone when the program
 // exited (having deleted the exit file), errUnreachable when the holder
 // runs but can't be spoken to, and errLost instead of restoring when
-// reopenTabs is off. The record returned is what now runs, and
-// launched says whether its program was just started.
-func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabRecord, launched bool, err error) {
+// reopenTabs is off. The record returned is what now runs, launched says
+// whether its program was just started, and fresh whether that was a new
+// Claude because its conversation had gone. claudeStarting, when not nil,
+// is called just before a Claude is started again.
+func (ts *Tabs) bringBack(rec store.TabRecord, claudeStarting func()) (tm *term.Term, now store.TabRecord, launched, fresh bool, err error) {
 	socket := paths.HolderSocket(rec.ID)
 	c, err := holder.Dial(socket)
 	if err == nil {
 		forgetPrompts(&rec)
-		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes), rec, false, nil
+		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes), rec, false, false, nil
 	}
 	if answers(socket) {
-		return nil, rec, false, fmt.Errorf("%w: %v", errUnreachable, err)
+		return nil, rec, false, false, fmt.Errorf("%w: %v", errUnreachable, err)
 	}
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {
 		os.Remove(exit)
-		return nil, rec, false, errGone
+		return nil, rec, false, false, errGone
 	}
 	if rec.PanelOf != "" {
 		// A panel isn't brought back once its program has gone: it starts
 		// again the next time it is shown.
-		return nil, rec, false, errGone
+		return nil, rec, false, false, errGone
 	}
 	if !ts.cfg().ReopenTabs {
-		return nil, rec, false, errLost
+		return nil, rec, false, false, errLost
 	}
 	if rec.Pin != "" {
 		// A pin's float shows its file again, while the file is there and
 		// its id is one InOut made.
 		if !validPinID(rec.Pin) {
-			return nil, rec, false, errGone
+			return nil, rec, false, false, errGone
 		}
 		if _, err := os.Stat(pinFile(rec.Pin)); err != nil {
-			return nil, rec, false, errGone
+			return nil, rec, false, false, errGone
 		}
 		rec.Cwd, rec.Modes = usableDir(rec.Cwd), store.Modes{}
 		tm, err = ts.launch(rec, "reopen")
-		return tm, rec, err == nil, err
+		return tm, rec, err == nil, false, err
 	}
-	rec = ts.restored(rec)
+	rec, fresh = ts.restored(rec)
 	forgetPrompts(&rec)
 	if rec.Kind == "claude" {
+		if claudeStarting != nil {
+			claudeStarting()
+		}
 		ts.waitClaudeTurn()
 	}
 	tm, err = ts.launch(rec, "reopen")
-	return tm, rec, err == nil, err
+	return tm, rec, err == nil, fresh, err
 }
 
 // forgetPrompts drops r's prompt lines, for a tab getting a new terminal:
@@ -240,8 +354,10 @@ func forgetPrompts(r *store.TabRecord) {
 // resume their session, as do shell tabs whose Claude stopped without being
 // ended, every other tab is a shell, and a folder that no longer exists
 // becomes $HOME. What was known of the old program's Claude (its process,
-// what it was doing) goes; what it was about stays.
-func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
+// what it was doing) goes; what it was about stays. A Claude whose
+// conversation has gone (no transcript is left to resume) starts fresh
+// instead, under a new session, and fresh says so.
+func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
@@ -251,16 +367,48 @@ func (ts *Tabs) restored(rec store.TabRecord) store.TabRecord {
 	rec.Resume = ""
 	forgetClaudeProcess(&rec)
 	switch {
-	case rec.Kind == "claude" && rec.ClaudeSession != "":
+	case rec.Kind == "claude" && rec.ClaudeSession != "" && ts.hasConversation(rec):
 		rec.Argv = []string{"claude", "--resume", rec.ClaudeSession}
 	case rec.Kind == "claude":
+		if rec.ClaudeSession != "" {
+			fresh = true
+			forgetConversation(&rec)
+		}
 		rec.ClaudeSession = newUUID()
 		rec.Argv = []string{"claude", "--session-id", rec.ClaudeSession}
 	default:
 		rec.Kind = "shell"
 		rec.Argv = ts.shellArgv()
 	}
-	return rec
+	return rec, fresh
+}
+
+// hasConversation reports whether the transcript of the conversation rec's
+// Claude tab was in is still there to resume: at the path its record keeps,
+// else in Claude Code's projects under the Claude home.
+func (ts *Tabs) hasConversation(rec store.TabRecord) bool {
+	if c := rec.Claude; c != nil && c.Transcript != "" && (c.ID == "" || c.ID == rec.ClaudeSession) {
+		if info, err := os.Stat(c.Transcript); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	home := ts.claudeHome
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	return claude.TranscriptExists(home, rec.ClaudeSession)
+}
+
+// forgetConversation drops what named the conversation r's Claude was in,
+// for one that has gone; what it was about stays. The Session is copied,
+// not changed in place.
+func forgetConversation(r *store.TabRecord) {
+	if r.Claude == nil {
+		return
+	}
+	c := *r.Claude
+	c.ID, c.Transcript = "", ""
+	r.Claude = &c
 }
 
 // launchArgv is the program rec runs when it is started: rec.Argv, and for a

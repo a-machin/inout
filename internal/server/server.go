@@ -274,6 +274,12 @@ type Server struct {
 	// pluginsLoaded is set once plugins.json has been read: before that
 	// the catalogue is empty, which says nothing about a panel's plugin.
 	pluginsLoaded atomic.Bool
+
+	// laterToast is closed once the last toast given to toastWhenSeen has
+	// gone (or nil when there was none), so the next waits for it; under
+	// laterMu.
+	laterMu    sync.Mutex
+	laterToast chan struct{}
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -349,6 +355,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
 	tabs.onClosedTabs(s.closedTabsChanged)
+	tabs.onRestoreNews(s.toastWhenSeen)
 	s.registerClaudeCalls()
 	s.registerTabCalls()
 	s.registerClosedCalls()

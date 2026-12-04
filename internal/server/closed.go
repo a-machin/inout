@@ -141,7 +141,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	ts.closedChanged = true
 	ts.mu.Unlock()
 
-	rec := ts.restored(c.Record)
+	rec, _ := ts.restored(c.Record)
 	if rec.Kind == "claude" {
 		if tab := ts.inSession(rec.ClaudeSession); tab != nil {
 			return Reopened{Tab: tab, Existing: true}, nil
