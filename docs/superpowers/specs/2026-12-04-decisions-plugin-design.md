@@ -12,7 +12,7 @@ A uses InOut every day and switched to it on 4 December. The decisions pane is w
 
 A chose to port everything the mod does first, then do the redesign (d24).
 
-**Phase 1, the mod in InOut.** Everything the mod's README describes, in an InOut panel: the list with the session card, a decision with its discussion, the thread, the assumptions batch, the send screen, the Session page with pull request checks, conditions, parking, unsending, every kind, quick-model, fork and main-session replies, and every Claude tool. Same keys, so A's habits carry over. Badges on tabs and the strip line replace the mod's band and status line.
+**Phase 1, the mod in InOut.** Everything the mod's README describes, in an InOut panel: the list (without the mod's session card at the top, A doesn't want it), a decision with its discussion, the thread, the assumptions batch, the send screen, the Session page with pull request checks, conditions, parking, unsending, every kind, quick-model, fork and main-session replies, and every Claude tool. Same keys, so A's habits carry over. Badges on tabs and the strip line replace the mod's band and status line.
 
 **Phase 2, the redesign.** Every session's decisions one key away, a notification row and a toast for each new decision, the top bar count, the threshold per project, Claude's calls since A last looked (agree or overrule), and `decisions_calls` for the harness.
 
