@@ -268,7 +268,7 @@ Declared in the manifest, listed at install and granted with a y/n, stored in `p
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule in "Typing into a tab" |
-| `tabs.decorate` | Write text on tab-bar rows and in the strip, in the slots its manifest declares |
+| `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `ui.notify` | Show toasts and flag tabs |
