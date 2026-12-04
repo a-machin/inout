@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,5 +207,31 @@ func TestRunSkipsUndoneTag(t *testing.T) {
 	s.r.release("v0.3.0", 0)
 	if res, err := s.run(false); err != nil || res.To != "v0.3.0" || !res.Installed {
 		t.Fatalf("a newer release should install: %+v, %v", res, err)
+	}
+}
+
+func TestUndoIsBusyWhileAnUpdateRuns(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "inout")
+	newBin := filepath.Join(t.TempDir(), "inout")
+	writeBin(t, dest, "old")
+	writeBin(t, newBin, "new")
+	if err := Install(newBin, dest); err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(t.TempDir(), "update.json")
+	unlock, err := lock(filepath.Join(filepath.Dir(statePath), "update.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Undo(dest, statePath, "v0.2.0"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("Undo = %v, want ErrBusy", err)
+	}
+	if got := read(t, dest); got != "new" {
+		t.Fatalf("dest = %q, Undo changed it while busy", got)
+	}
+	unlock()
+	if err := Undo(dest, statePath, "v0.2.0"); err != nil {
+		t.Fatal(err)
 	}
 }

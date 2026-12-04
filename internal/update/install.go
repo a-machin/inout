@@ -100,6 +100,14 @@ func copyBeside(src, dest string) (string, error) {
 // the hard link was made) isn't a previous build: renaming it over dest
 // would do nothing, so it's removed instead.
 func Undo(dest, statePath, undone string) error {
+	if statePath != "" {
+		// The server's updater may be mid-build: wait for neither, say so.
+		unlock, err := lock(filepath.Join(filepath.Dir(statePath), "update.lock"))
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	none := errors.New("there's no previous build to go back to")
 	old := dest + ".old"
 	oldInfo, err := os.Lstat(old)
