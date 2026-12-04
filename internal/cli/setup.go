@@ -320,14 +320,17 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 	}
 }
 
-const setupUsage = `usage: inout setup [--uninstall] [--undo-emoji-font]
+var setupFlags = []flagDoc{
+	{"--uninstall", "", "Take the Claude Code hooks and MCP server out again"},
+	{"--undo-emoji-font", "", "Remove the font settings file setup wrote"},
+}
 
-Checks each part of InOut's setup and fixes what's wrong, saying what it
-changed: the Claude Code hooks and MCP server, PATH, updates, and on Linux
-the emoji font and copying. Safe to run again at any time.
---uninstall takes the Claude Code wiring out. --undo-emoji-font removes the
-font settings file setup wrote. inout install-claude is another name for this.
-`
+var setupUsage = usage{
+	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server, PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time. inout install-claude is another name for it.",
+	forms:    []string{"inout setup " + synopsis(setupFlags)},
+	flags:    setupFlags,
+	examples: []string{"inout setup", "inout setup --uninstall"},
+}
 
 // Setup is `inout setup` (and `inout install-claude`).
 func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -339,11 +342,9 @@ func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) 
 		case "--undo-emoji-font":
 			undoFont = true
 		case "-h", "--help":
-			fmt.Fprint(stdout, setupUsage)
-			return 0
+			return showHelp(stdout, setupUsage)
 		default:
-			fmt.Fprint(stderr, setupUsage)
-			return 2
+			return refuse(stderr, "setup", "don't know "+a, setupUsage)
 		}
 	}
 	if uninstall {

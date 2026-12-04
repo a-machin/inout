@@ -141,7 +141,9 @@ var commands = []command{
 	{"goto", "Take the window the user last typed in to a tab"},
 	{"notes-path", "Print the full path of this tab's notes file"},
 	{"plugin", "Install, list, remove or check plugins"},
-	{"install-claude", "Add InOut's hook and MCP server to Claude Code's settings"},
+	{"setup", "Check InOut's setup and fix what's wrong, saying what changed"},
+	{"update", "Build and install the newest release from InOut's own clone"},
+	{"install-claude", "Another name for setup"},
 	{"help", "Show this list, or the usage of one command"},
 }
 
@@ -191,7 +193,9 @@ var usages = map[string]usage{
 	"plugin list":    pluginListUsage,
 	"plugin remove":  pluginRemoveUsage,
 	"plugin doctor":  pluginDoctorUsage,
-	"install-claude": installUsage,
+	"install-claude": setupUsage,
+	"setup":          setupUsage,
+	"update":         updateUsage,
 	"restart":        restartUsage,
 	"keys":           keysUsage,
 	"version":        versionUsage,

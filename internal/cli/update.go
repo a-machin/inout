@@ -18,14 +18,17 @@ import (
 	"github.com/AaronMachin/inout/internal/version"
 )
 
-const updateUsage = `usage: inout update [--check | --undo]
+var updateFlags = []flagDoc{
+	{"--check", "", "Only fetch, and say whether there's a newer release"},
+	{"--undo", "", "Put the previous build (inout.old) back and swap the server"},
+}
 
-Fetches release tags into InOut's own clone (<state folder>/source), builds
-the newest release if it's newer than this build, installs it beside the
-current one and swaps the running server for it. Tabs keep running.
---check only fetches and says what's newer. --undo puts the previous build
-(inout.old) back and swaps the server.
-`
+var updateUsage = usage{
+	what:     "Fetches release tags into InOut's own clone (<state folder>/source), builds the newest release if it's newer than this build, installs it beside the current one and swaps the running server for it. Tabs keep running.",
+	forms:    []string{"inout update [--check | --undo]"},
+	flags:    updateFlags,
+	examples: []string{"inout update", "inout update --check"},
+}
 
 // cloneHint is how to make InOut's own clone when there isn't one.
 const cloneHint = "git clone https://github.com/AaronMachin/inout ~/.local/share/inout/source"
@@ -101,16 +104,13 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 		case "--undo":
 			undo = true
 		case "-h", "--help":
-			fmt.Fprint(stdout, updateUsage)
-			return 0
+			return showHelp(stdout, updateUsage)
 		default:
-			fmt.Fprint(stderr, updateUsage)
-			return 2
+			return refuse(stderr, "update", "don't know "+a, updateUsage)
 		}
 	}
 	if check && undo {
-		fmt.Fprint(stderr, updateUsage)
-		return 2
+		return refuse(stderr, "update", "--check and --undo can't go together", updateUsage)
 	}
 	say := func(format string, a ...any) { fmt.Fprintf(stdout, format+"\n", a...) }
 	fail := func(format string, a ...any) int {
