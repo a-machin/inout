@@ -369,7 +369,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 // clash of command, tool or panel (a key clash is asked about instead).
 func (c *pluginCmd) refusals(m *plugin.Manifest, reg plugin.Registry, cat plugin.Catalogue, res plugin.Reserved) []string {
 	var out []string
-	if in, ok := reg.Plugins[m.ID]; ok && in.Source == plugin.BuiltinSource {
+	if plugin.IsBuiltin(m.ID) {
 		return []string{"it is built in"}
 	}
 	in := plugin.Installed{Granted: m.Permissions, Enabled: true}
@@ -720,14 +720,13 @@ func (c *pluginCmd) remove(id string, data bool) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	in, ok := reg.Plugins[id]
-	if !ok {
+	if plugin.IsBuiltin(id) {
+		return c.fail("%s is built in: turn it off in plugins.json instead", title(id))
+	}
+	if _, ok := reg.Plugins[id]; !ok {
 		return c.fail("no plugin %q is installed", id)
 	}
 	name := title(id)
-	if in.Source == plugin.BuiltinSource {
-		return c.fail("%s is built in: turn it off in plugins.json instead", name)
-	}
 	if !c.yes && !c.confirm("Remove "+name+"? [y/N] ") {
 		c.say("Nothing changed.")
 		return 0
@@ -804,6 +803,22 @@ func permissionText(granted []string) string {
 	return strings.Join(granted, ", ")
 }
 
+// listedIDs is each registered built-in, by id, then each installed plugin
+// in install order. A registry entry for a built-in only turns it off, so it
+// isn't listed twice.
+func listedIDs(reg plugin.Registry) []string {
+	var ids []string
+	for _, b := range plugin.Builtins() {
+		ids = append(ids, b.ID)
+	}
+	for _, id := range reg.IDs {
+		if !plugin.IsBuiltin(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // list is inout plugin list: one block per plugin, with its state from the
 // running server when there is one.
 func (c *pluginCmd) list() int {
@@ -811,7 +826,8 @@ func (c *pluginCmd) list() int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	if len(reg.IDs) == 0 {
+	ids := listedIDs(reg)
+	if len(ids) == 0 {
 		c.say("No plugins are installed.")
 		return 0
 	}
@@ -824,14 +840,17 @@ func (c *pluginCmd) list() int {
 	for _, st := range states {
 		byID[st.ID] = st
 	}
-	for i, id := range reg.IDs {
+	for i, id := range ids {
 		in := reg.Plugins[id]
 		if i > 0 {
 			c.say("")
 		}
-		if in.Source == plugin.BuiltinSource {
+		if b, ok := plugin.FindBuiltin(id); ok {
 			c.say("%s", id)
 			c.say("  built in")
+			if m, err := plugin.BuiltinManifest(b); err == nil {
+				in.Granted = m.Permissions
+			}
 		} else if m, err := readInstalledManifest(id); err != nil {
 			c.say("%s", id)
 			c.say("  its manifest can't be read: %v", err)
@@ -871,9 +890,9 @@ func (c *pluginCmd) doctor(args []string) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	ids := reg.IDs
+	ids := listedIDs(reg)
 	if len(args) == 1 {
-		if _, ok := reg.Plugins[args[0]]; !ok {
+		if _, ok := reg.Plugins[args[0]]; !ok && !plugin.IsBuiltin(args[0]) {
 			return c.fail("no plugin %q is installed", args[0])
 		}
 		ids = args
@@ -939,7 +958,7 @@ func (d *doctorRun) result(name string, why string) {
 
 // run does every check and says whether they all passed.
 func (d *doctorRun) run() bool {
-	if d.in.Source == plugin.BuiltinSource {
+	if plugin.IsBuiltin(d.id) {
 		d.c.say("  built in: InOut checks it itself")
 		return true
 	}
@@ -1103,4 +1122,20 @@ func (d *doctorRun) start(m *plugin.Manifest) {
 	}
 	proc.Stop()
 	d.result("starts", "")
+}
+
+// Builtin is inout builtin <id>: it runs that built-in plugin's program on
+// stdin and stdout, and returns its exit code. The plugin host starts every
+// built-in this way.
+func Builtin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "inout builtin: want one argument, the built-in plugin's id")
+		return 1
+	}
+	b, ok := plugin.FindBuiltin(args[0])
+	if !ok || b.Main == nil {
+		fmt.Fprintf(stderr, "inout builtin: no built-in plugin called %s\n", args[0])
+		return 1
+	}
+	return b.Main(stdin, stdout, stderr)
 }
