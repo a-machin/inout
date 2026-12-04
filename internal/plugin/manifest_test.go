@@ -304,7 +304,25 @@ func TestParseRefuses(t *testing.T) {
 		{"key name", func(s string) string {
 			return strings.Replace(s, `"prefix T"`, `"ctrl+banana"`, 1)
 		}, []string{"key", "ctrl+banana"}},
+		{"plain typing key", func(s string) string {
+			return strings.Replace(s, `"prefix T"`, `"enter"`, 1)
+		}, []string{`key "enter" is ordinary typing`, "ctrl, alt or cmd"}},
+		{"letter", func(s string) string { return strings.Replace(s, `"prefix T"`, `"a"`, 1) }, []string{`key "a"`, "ordinary typing"}},
+		{"shift only", func(s string) string { return strings.Replace(s, `"prefix T"`, `"shift+a"`, 1) }, []string{`key "shift+a"`, "ordinary typing"}},
+		{"esc", func(s string) string { return strings.Replace(s, `"prefix T"`, `"esc"`, 1) }, []string{`key "esc"`, "ordinary typing"}},
+		{"tab", func(s string) string { return strings.Replace(s, `"prefix T"`, `"tab"`, 1) }, []string{`key "tab"`, "ordinary typing"}},
+		{"f-key", func(s string) string { return strings.Replace(s, `"prefix T"`, `"f5"`, 1) }, []string{`key "f5"`, "ordinary typing"}},
+		{"ctrl+c", func(s string) string { return strings.Replace(s, `"prefix T"`, `"ctrl+c"`, 1) }, []string{`key "ctrl+c"`, "stops"}},
+		{"meta only", func(s string) string { return strings.Replace(s, `"prefix T"`, `"meta+a"`, 1) }, []string{`key "meta+a"`, "ordinary typing"}},
+		{"typing key with when", func(s string) string {
+			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"enter\"\nwhen = \"float\"\n", 1)
+		}, []string{`key "enter"`, "ordinary typing"}},
 		{"tool prefix", func(s string) string { return strings.Replace(s, `"tally_get"`, `"get"`, 1) }, []string{"get", "start with tally_"}},
+		{"tool name characters", func(s string) string { return strings.Replace(s, `"tally_get"`, `"tally_Get.x"`, 1) }, []string{"tally_Get.x", "a-z, 0-9"}},
+		{"tool name space", func(s string) string { return strings.Replace(s, `"tally_get"`, `"tally_get it"`, 1) }, []string{"tally_get it", "a-z, 0-9"}},
+		{"tool name length", func(s string) string {
+			return strings.Replace(s, `"tally_get"`, `"tally_`+strings.Repeat("x", 47)+`"`, 1)
+		}, []string{"64"}},
 		{"command id prefix", func(s string) string {
 			s = strings.Replace(s, `id = "tally.reset"`, `id = "other.x"`, 1)
 			return strings.Replace(s, `command = "tally.reset"`, `command = "other.x"`, 1)
@@ -430,5 +448,27 @@ func TestTallyManifest(t *testing.T) {
 	}
 	if len(m.MCPTools) != 2 {
 		t.Errorf("tools = %+v, want two", m.MCPTools)
+	}
+}
+
+// TestDirectKeysWithAModifierPass: a direct key with ctrl, alt or cmd is
+// taken, and a key after the prefix may be anything the keys setting takes.
+func TestDirectKeysWithAModifierPass(t *testing.T) {
+	for _, key := range []string{"ctrl+shift+y", "alt+f", "super+k", "ctrl+enter", "alt+shift+tab", "prefix T", "prefix enter", "prefix a"} {
+		t.Run(key, func(t *testing.T) {
+			body := strings.Replace(tallyManifest, `"prefix T"`, `"`+key+`"`, 1)
+			if _, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject})); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestLongestToolNamePasses: mcp__inout__ and the name fill 64 characters.
+func TestLongestToolNamePasses(t *testing.T) {
+	name := "tally_" + strings.Repeat("x", 64-len("mcp__inout__tally_"))
+	body := strings.Replace(tallyManifest, `"tally_get"`, `"`+name+`"`, 1)
+	if _, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject})); err != nil {
+		t.Fatal(err)
 	}
 }

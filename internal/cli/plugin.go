@@ -36,7 +36,7 @@ var permissionLines = map[string]string{
 	"tabs.read-screen": "read a tab's screen and scrollback as text",
 	"tabs.write":       "open tabs, rename and move any tab, and close tabs it opened",
 	"tabs.input":       "type into a tab",
-	"tabs.decorate":    "write text on tab-bar rows and in the strip",
+	"tabs.decorate":    "write text on tab-bar rows, in the strip and in the top bar",
 	"claude.events":    "hear Claude Code's hook events, with their payloads (prompts included)",
 	"claude.tools":     "add tools to inout mcp and be called by Claude",
 	"ui.notify":        "show toasts and flag tabs",
@@ -369,7 +369,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 // clash of command, tool or panel (a key clash is asked about instead).
 func (c *pluginCmd) refusals(m *plugin.Manifest, reg plugin.Registry, cat plugin.Catalogue, res plugin.Reserved) []string {
 	var out []string
-	if in, ok := reg.Plugins[m.ID]; ok && in.Source == plugin.BuiltinSource {
+	if plugin.IsBuiltin(m.ID) {
 		return []string{"it is built in"}
 	}
 	in := plugin.Installed{Granted: m.Permissions, Enabled: true}
@@ -422,6 +422,13 @@ func (c *pluginCmd) describePlan(m *plugin.Manifest, p plan, old plugin.Installe
 		}
 	case !isUpdate:
 		c.say("It asks for no permissions.")
+	}
+	if len(m.Keys) > 0 {
+		var ks []string
+		for _, k := range m.Keys {
+			ks = append(ks, k.Key+" for "+commandLabel(m, k.Command))
+		}
+		c.say("Keys: %s", strings.Join(ks, ", "))
 	}
 	if len(m.Build.Command) > 0 {
 		c.say("Its build runs: %s", strings.Join(m.Build.Command, " "))
@@ -637,7 +644,11 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 				break // none: the taken key is already left out, so nothing to write
 			}
 			if !keys.ValidName(answer) {
-				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, f12).", answer)
+				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f).", answer)
+				continue
+			}
+			if err := plugin.CheckDirectKey(answer); err != nil {
+				c.say("%v.", err)
 				continue
 			}
 			if h := holder(answer); h != "" {
@@ -720,14 +731,13 @@ func (c *pluginCmd) remove(id string, data bool) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	in, ok := reg.Plugins[id]
-	if !ok {
+	if plugin.IsBuiltin(id) {
+		return c.fail("%s is built in: turn it off in plugins.json instead", title(id))
+	}
+	if _, ok := reg.Plugins[id]; !ok {
 		return c.fail("no plugin %q is installed", id)
 	}
 	name := title(id)
-	if in.Source == plugin.BuiltinSource {
-		return c.fail("%s is built in: turn it off in plugins.json instead", name)
-	}
 	if !c.yes && !c.confirm("Remove "+name+"? [y/N] ") {
 		c.say("Nothing changed.")
 		return 0
@@ -804,6 +814,22 @@ func permissionText(granted []string) string {
 	return strings.Join(granted, ", ")
 }
 
+// listedIDs is each registered built-in, by id, then each installed plugin
+// in install order. A registry entry for a built-in only turns it off, so it
+// isn't listed twice.
+func listedIDs(reg plugin.Registry) []string {
+	var ids []string
+	for _, b := range plugin.Builtins() {
+		ids = append(ids, b.ID)
+	}
+	for _, id := range reg.IDs {
+		if !plugin.IsBuiltin(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // list is inout plugin list: one block per plugin, with its state from the
 // running server when there is one.
 func (c *pluginCmd) list() int {
@@ -811,7 +837,8 @@ func (c *pluginCmd) list() int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	if len(reg.IDs) == 0 {
+	ids := listedIDs(reg)
+	if len(ids) == 0 {
 		c.say("No plugins are installed.")
 		return 0
 	}
@@ -824,14 +851,21 @@ func (c *pluginCmd) list() int {
 	for _, st := range states {
 		byID[st.ID] = st
 	}
-	for i, id := range reg.IDs {
+	for i, id := range ids {
 		in := reg.Plugins[id]
 		if i > 0 {
 			c.say("")
 		}
-		if in.Source == plugin.BuiltinSource {
+		builtinWhy := ""
+		if b, ok := plugin.FindBuiltin(id); ok {
 			c.say("%s", id)
 			c.say("  built in")
+			m, err := plugin.BuiltinManifest(b)
+			if err == nil {
+				in.Granted = m.Permissions
+			} else {
+				builtinWhy = err.Error()
+			}
 		} else if m, err := readInstalledManifest(id); err != nil {
 			c.say("%s", id)
 			c.say("  its manifest can't be read: %v", err)
@@ -844,8 +878,12 @@ func (c *pluginCmd) list() int {
 			}
 		}
 		c.say("  permissions: %s", permissionText(in.Granted))
-		if st, ok := byID[id]; running && ok {
+		if builtinWhy != "" {
+			c.say("  state: refused: %s", builtinWhy)
+		} else if st, ok := byID[id]; running && ok {
 			c.say("  state: %s", stateText(st))
+		} else if listed, ok := reg.Plugins[id]; ok && !listed.Enabled {
+			c.say("  state: off") // known from plugins.json, server or not
 		}
 	}
 	switch {
@@ -871,9 +909,9 @@ func (c *pluginCmd) doctor(args []string) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	ids := reg.IDs
+	ids := listedIDs(reg)
 	if len(args) == 1 {
-		if _, ok := reg.Plugins[args[0]]; !ok {
+		if _, ok := reg.Plugins[args[0]]; !ok && !plugin.IsBuiltin(args[0]) {
 			return c.fail("no plugin %q is installed", args[0])
 		}
 		ids = args
@@ -939,7 +977,7 @@ func (d *doctorRun) result(name string, why string) {
 
 // run does every check and says whether they all passed.
 func (d *doctorRun) run() bool {
-	if d.in.Source == plugin.BuiltinSource {
+	if plugin.IsBuiltin(d.id) {
 		d.c.say("  built in: InOut checks it itself")
 		return true
 	}
@@ -1000,20 +1038,14 @@ func (d *doctorRun) read(dir string) (m *plugin.Manifest, schemaErr string) {
 // clashes fails on a command or tool another plugin or InOut has. A key it
 // loses is no failure (install asked for another, or left it without):
 // each is noted under the ok, with who has it and what the command uses.
+// Which keys it lost comes from the keymap the window builds (every plugin
+// in install order, with the keys setting), so the lines say what happens
+// when the key is pressed.
 func (d *doctorRun) clashes(m *plugin.Manifest) {
 	var fatal []string
-	var lostKeys []plugin.Problem
-	problems := plugin.Check(m, d.in, d.before, d.res)
-	dropped := map[string]bool{}
-	for _, pr := range problems {
+	for _, pr := range plugin.Check(m, d.in, d.before, d.res) {
 		if !pr.Refuses && pr.Kind != "key" {
-			dropped[pr.Kind+" "+pr.Name] = true
 			fatal = append(fatal, pr.Message)
-		}
-	}
-	for _, pr := range problems {
-		if !pr.Refuses && pr.Kind == "key" {
-			lostKeys = append(lostKeys, pr)
 		}
 	}
 	if len(fatal) > 0 {
@@ -1022,19 +1054,38 @@ func (d *doctorRun) clashes(m *plugin.Manifest) {
 	}
 	d.result("clashes", "")
 	km, holder := keyHolders(d.s, d.all)
-	for _, pr := range lostKeys {
-		who := d.holderOf(km, holder, pr.Name)
-		for _, k := range m.Keys {
-			if k.Key != pr.Name {
-				continue
-			}
-			uses := "has no key"
-			if now := km.PluginKeys(keys.Action(k.Command)); len(now) > 0 {
-				uses = "uses " + strings.Join(now, " and ")
-			}
-			d.c.say("    %s is %s, so %s %s", pr.Name, who, commandLabel(m, k.Command), uses)
+	for _, k := range m.Keys {
+		name, after := strings.CutPrefix(k.Key, "prefix ")
+		var a keys.Action
+		var ok bool
+		if after {
+			a, ok = km.AfterPrefix(name)
+		} else {
+			a, ok = km.Direct(name)
 		}
+		if ok && a == keys.Action(k.Command) || holder(k.Key) == "" {
+			continue // its own, or free (the settings moved the command off it)
+		}
+		if _, moved := d.s.Keys[k.Command]; moved && !after && ok && d.later(m.ID, a) {
+			continue // a later plugin has it only because the settings moved this command off it
+		}
+		uses := "has no key"
+		if now := km.PluginKeys(keys.Action(k.Command)); len(now) > 0 {
+			uses = "uses " + strings.Join(now, " and ")
+		}
+		d.c.say("    %s is %s, so %s %s", k.Key, d.holderOf(km, holder, k.Key), commandLabel(m, k.Command), uses)
 	}
+}
+
+// later reports whether a is a command of a plugin after id in install order.
+func (d *doctorRun) later(id string, a keys.Action) bool {
+	p, _, ok := d.all.Command(string(a))
+	if !ok {
+		return false
+	}
+	mine := slices.IndexFunc(d.all.Plugins, func(q plugin.Plugin) bool { return q.Manifest.ID == id })
+	theirs := slices.IndexFunc(d.all.Plugins, func(q plugin.Plugin) bool { return q.Manifest.ID == p.Manifest.ID })
+	return mine >= 0 && theirs > mine
 }
 
 // holderOf says what has key: "InOut's Go to what needs me", or "Aaa's Show
@@ -1103,4 +1154,20 @@ func (d *doctorRun) start(m *plugin.Manifest) {
 	}
 	proc.Stop()
 	d.result("starts", "")
+}
+
+// Builtin is inout builtin <id>: it runs that built-in plugin's program on
+// stdin and stdout, and returns its exit code. The plugin host starts every
+// built-in this way.
+func Builtin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "inout builtin: want one argument, the built-in plugin's id")
+		return 1
+	}
+	b, ok := plugin.FindBuiltin(args[0])
+	if !ok || b.Main == nil {
+		fmt.Fprintf(stderr, "inout builtin: no built-in plugin called %s\n", args[0])
+		return 1
+	}
+	return b.Main(stdin, stdout, stderr)
 }

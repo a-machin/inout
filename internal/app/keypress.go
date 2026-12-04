@@ -93,14 +93,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.tabBarKey(k)
 	}
 	if k == m.keymap.Prefix() {
-		m.mode = modePrefix
-		m.prefixSeq++
-		if m.set.KeyPopup.DelayMs <= 0 {
-			m.popupShown = true
-			return nil
-		}
-		seq := m.prefixSeq
-		return tea.Tick(time.Duration(m.set.KeyPopup.DelayMs)*time.Millisecond, func(time.Time) tea.Msg { return popupMsg{seq} })
+		return m.startPrefix()
 	}
 	if m.panelKeys() {
 		m.sendKey(msg) // every other key, Esc too, is the panel's
@@ -115,6 +108,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	m.sendKey(msg)
 	return nil
+}
+
+// startPrefix goes into prefix mode, with the key popup after its delay.
+func (m *Model) startPrefix() tea.Cmd {
+	m.mode = modePrefix
+	m.prefixSeq++
+	if m.set.KeyPopup.DelayMs <= 0 {
+		m.popupShown = true
+		return nil
+	}
+	seq := m.prefixSeq
+	return tea.Tick(time.Duration(m.set.KeyPopup.DelayMs)*time.Millisecond, func(time.Time) tea.Msg { return popupMsg{seq} })
 }
 
 // keepsScroll reports whether k, pressed while scrolled back, leaves the

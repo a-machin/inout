@@ -60,6 +60,8 @@ func main() {
 		err = serveMCP()
 	case "plugin":
 		os.Exit(cli.Plugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+	case "builtin":
+		os.Exit(cli.Builtin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "install-claude":
 		os.Exit(cli.InstallClaude(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:
@@ -108,7 +110,7 @@ func runApp() error {
 	if c, ok := conn.(*client.Conn); ok {
 		needsYou = c.NeedsYou()
 	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState()})
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState(), SettingsFile: paths.Settings()})
 	_, err = tea.NewProgram(m).Run()
 	return err
 }

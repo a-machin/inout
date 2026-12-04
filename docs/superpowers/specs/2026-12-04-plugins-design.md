@@ -38,7 +38,7 @@ The research left seven open questions. A was away, so these are Claude's calls,
 | 2. Do plugins outlive a server restart? | No. Plugins restart with the server, and anything a plugin needs to keep goes on disk in its data folder. Claude's call, A to confirm | Surviving would mean holder-style processes and reconnecting, which is a lot of work for plugins that keep their state in files anyway |
 | 3. Terminal panels or host-drawn ones? | Terminal panels first: a panel is a hidden holder-backed tab, like a floating terminal, and InOut passes its theme colours in the panel's environment. Claude's call, A to confirm | Far less to build, a Bubble Tea UI just works, and the colours in the environment let it match InOut's look |
 | 4. How far does `when` go? | A small fixed set of contexts, not an expression language. Claude's call, A to confirm | The decisions plugin needs two or three; VS Code's language is a lot to build and test |
-| 5. Can plugins add keys after the prefix? | Yes, shown in a "Plugins" group of the key popup. A key that clashes with a built-in one is refused at install. Claude's call, A to confirm | The prefix is where InOut's less common actions live, and a plugin's are the same kind of thing |
+| 5. Can plugins add keys after the prefix? | Yes, shown in a "Plugins" group of the key popup. A key that clashes with a built-in one is refused at install. Claude's call, A to confirm. (Superseded on 4 December: a key clash now asks for another key, `--yes` leaves none, and only a command or tool name clash refuses.) | The prefix is where InOut's less common actions live, and a plugin's are the same kind of thing |
 | 6. Answers back to Claude | Left to the decisions plugin's redesign. The host offers typing into a tab, under A's existing `mayTouch` rule, and nothing more yet. Claude's call, A to confirm | Anything more direct (through the hook, say) depends on what the redesign wants |
 | 7. Built-ins as plugins | Built-ins (Notes, Asks in later stages) run through the same plugin API from the same binary, like Zellij's built-ins. Claude's call, A to confirm | One API to keep honest, and the built-ins prove it works |
 
@@ -127,7 +127,7 @@ slot = "tab.badge"
 | `commands.when` | string or list | no | Contexts that must all hold for it to show in the palette and for its keys to work (see Keys). Always, when left out |
 | `commands.panel` | string | no | A panel id. Running the command shows or hides that panel, handled by the host without asking the plugin |
 | `[[keys]]` | array | no | Keys for its commands |
-| `keys.key` | string | yes | A direct key in the same names as the `keys` setting (`ctrl+shift+d`), or `prefix ` and a key for after the prefix (`prefix D`) |
+| `keys.key` | string | yes | A direct key in the same names as the `keys` setting (`ctrl+shift+d`), or `prefix ` and a key for after the prefix (`prefix D`). A direct key needs ctrl, alt or cmd and can't be `ctrl+c` (added in the final fix wave, so a plugin can't take ordinary typing) |
 | `keys.command` | string | yes | One of its own command ids |
 | `keys.when` | string or list | no | Extra contexts for this key only, on top of the command's |
 | `[[panels]]` | array | no | Panels it shows |
@@ -266,7 +266,7 @@ Declared in the manifest, listed at install and granted with a y/n, stored in `p
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule in "Typing into a tab" |
-| `tabs.decorate` | Write text on tab-bar rows and in the strip, in the slots its manifest declares |
+| `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `ui.notify` | Show toasts and flag tabs |
@@ -302,7 +302,7 @@ A `[[keys]]` entry is either a direct key or a key after the prefix:
 - **Direct keys** are added to the keymap beside InOut's. They're shown in the strip in a "Plugins" group after InOut's own.
 - **Keys after the prefix** show in the key popup in a "Plugins" group after InOut's groups, labelled with the command's title less the plugin's name.
 
-At install, a key that's already one of InOut's (direct or after the prefix, defaults and A's `keys` setting both) or another installed plugin's is refused, and the install stops, naming both. `inout keys` is the way to find a free one.
+At install, a key that's already one of InOut's (direct or after the prefix, defaults and A's `keys` setting both) or another installed plugin's doesn't stop the install. Install names who holds it and asks for another key, saved in A's `keys` setting under the command's id, or leaves the command with none; `--yes` leaves it with none. Only a command or tool name that clashes refuses the install. `inout keys` is the way to find a free one.
 
 `when` is one context, or a list that must all hold:
 
@@ -629,6 +629,7 @@ Nothing runs against A's live InOut. Every test, and any trying out by hand whil
 - `inout mcp` reads the plugins' tools when it starts. A plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
 - Plugins can't answer Claude Code's hooks, only hear them.
 - A plugin can only type into a tab inside a Claude's tool call, under `mayTouch`, never because of something A did.
+- A plugin's tool call can outlive Claude cancelling it, for up to 10 s (the server's own limit on `mcp/call`): the plugin isn't told, and can still answer and type into a tab with `tab/send` under that call until then. `mayTouch` still applies, so it only reaches tabs that Claude session opened. Added in the final fix wave, no code change.
 - One thing docked at a time: docked help or one panel.
 - A plugin's settings are read when it starts, so changing them takes `inout restart`.
 

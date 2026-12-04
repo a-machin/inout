@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -709,5 +711,89 @@ func TestPopupLongBodyKeepsChoicesOnScreen(t *testing.T) {
 	}
 	if !strings.Contains(h.plain(), "…") {
 		t.Fatal("the cut body has no …")
+	}
+}
+
+// TestPluginsMessageReadsTheKeysSettingAgain: a key install saved to the
+// settings works in a window that was already open once the plugins message
+// that follows the install comes, and the rest of the window's settings stay
+// as they were.
+func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"topBar": true, "vim": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tabs := slices.Clone(threeTabs)
+	h := startWith(t, Options{Settings: testSettings(t), SettingsFile: path}, 120, 30, tabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyCommands})
+	h.srv.take()
+	if _, ok := h.m.keymap.Direct("ctrl+shift+u"); ok {
+		t.Fatal("ctrl+shift+u bound before the settings named it")
+	}
+
+	// inout plugin install saves the answer, then tells the server, which
+	// sends every window the plugins again.
+	if err := os.WriteFile(path, []byte(`{"topBar": true, "vim": false, "keys": {"tally.float": "ctrl+shift+u"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyCommands})
+	h.srv.take()
+	if a, ok := h.m.keymap.Direct("ctrl+shift+u"); !ok || a != "tally.float" {
+		t.Errorf("ctrl+shift+u is %q (%v), want tally.float", a, ok)
+	}
+	if h.m.set.TopBar || !h.m.set.Vim {
+		t.Errorf("other settings changed: topBar %v, vim %v", h.m.set.TopBar, h.m.set.Vim)
+	}
+
+	// A settings file that no longer reads keeps the keys the window has.
+	if err := os.WriteFile(path, []byte(`{nope`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyCommands})
+	h.srv.take()
+	if a, _ := h.m.keymap.Direct("ctrl+shift+u"); a != "tally.float" {
+		t.Errorf("a broken file lost the key: ctrl+shift+u is %q", a)
+	}
+}
+
+// TestPrefixLeavesAPluginPopup: the prefix gets past a plugin's popup, so a
+// plugin that shows its popup again after every Esc can't keep A on its tab.
+// The popup goes back to waiting and shows again on coming back.
+func TestPrefixLeavesAPluginPopup(t *testing.T) {
+	h, now := popupHarness(t)
+	h.focusTab("b")
+	h.server(popupMessage("b", "p1", true))
+	if h.m.mode != modePluginPopup {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+	// Even in the dead time after it shows, as the prefix isn't an answer.
+	h.press("ctrl+b", "n")
+	if h.m.focused != "c" {
+		t.Fatalf("focused %q after the prefix then n, want c", h.m.focused)
+	}
+	if h.m.mode != modeTab {
+		t.Fatalf("mode %v after moving off the popup's tab", h.m.mode)
+	}
+	if got := answers(h); len(got) != 0 {
+		t.Fatalf("leaving answered the popup: %+v", got)
+	}
+
+	// Back on b it shows again and still takes its answer.
+	h.press("ctrl+b", "p")
+	if h.m.mode != modePluginPopup || h.m.pluginPop.id != "p1" {
+		t.Fatalf("mode %v on coming back", h.m.mode)
+	}
+	*now = now.Add(time.Second)
+	h.press("y")
+	if got := answers(h); len(got) != 1 || got[0].ID != "p1" || got[0].Choice != "y" {
+		t.Fatalf("answers %+v", got)
+	}
+
+	// The prefix then a key that doesn't move leaves the popup showing.
+	h.server(popupMessage("b", "p2", true))
+	*now = now.Add(time.Second)
+	h.press("ctrl+b", "esc")
+	if h.m.mode != modePluginPopup || h.m.pluginPop.id != "p2" {
+		t.Fatalf("mode %v after the prefix then esc", h.m.mode)
 	}
 }

@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 		bin, err := build(dir, "dev")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			os.RemoveAll(dir)
 			os.Exit(1)
 		}
 		os.Setenv("INOUT_BIN", bin)

@@ -38,19 +38,16 @@ func ReservedFor(s settings.Settings) Reserved {
 	return r
 }
 
-// BuiltinSource is the registry source of a plugin compiled into InOut (see
-// Plugin.Builtin).
-const BuiltinSource = "builtin"
-
 // Plugin is an accepted plugin with what survived the clash checks.
 type Plugin struct {
 	Manifest  *Manifest
 	Installed Installed
-	Builtin   bool
-	Commands  []Command
-	Keys      []Key
-	Panels    []Panel
-	Tools     []Tool
+	// Builtin is set for a plugin compiled into InOut (see RegisterBuiltin).
+	Builtin  bool
+	Commands []Command
+	Keys     []Key
+	Panels   []Panel
+	Tools    []Tool
 }
 
 // Refusal is a plugin left out whole. Reason is one line; Detail is every
@@ -166,11 +163,6 @@ func splitJoined(err error) []error {
 	return []error{err}
 }
 
-type owner struct {
-	plugin  *Plugin
-	command string
-}
-
 // possessive is "A's" and "Decisions'".
 func possessive(name string) string {
 	if strings.HasSuffix(name, "s") {
@@ -179,17 +171,17 @@ func possessive(name string) string {
 	return name + "'s"
 }
 
+// clashes is what m loses to InOut (res) or to the plugins in c. A key is
+// checked against InOut's only: between plugins, the keymap (keys.WithPlugins)
+// gives a key to the one installed first, with the keys setting applied, so
+// that is the one place it is decided.
 func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
-	keyOwner := map[string]owner{}
 	commandOwner := map[string]*Plugin{}
 	toolOwner := map[string]*Plugin{}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]
 		if p.Manifest.ID == m.ID {
 			continue
-		}
-		for _, k := range p.Keys {
-			keyOwner[k.Key] = owner{p, k.Command}
 		}
 		for _, cmd := range p.Commands {
 			commandOwner[cmd.ID] = p
@@ -205,11 +197,8 @@ func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
 		if after {
 			reserved = res.AfterPrefix[name]
 		}
-		switch o, taken := keyOwner[k.Key]; {
-		case reserved:
+		if reserved {
 			out = append(out, Problem{Kind: "key", Name: k.Key, ByInOut: true, Message: k.Key + " is already InOut's"})
-		case taken:
-			out = append(out, Problem{Kind: "key", Name: k.Key, Message: fmt.Sprintf("%s is already %s %s", k.Key, possessive(o.plugin.Manifest.Name), o.command)})
 		}
 	}
 	for _, cmd := range m.Commands {
@@ -230,7 +219,8 @@ func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
 }
 
 // Clashes is each way m, being installed, clashes with InOut (res) or with
-// the plugins in c, as a sentence naming both sides. A plugin with m's id in
+// the plugins in c, as a sentence naming both sides. A key is only checked
+// against InOut's (see clashes). A plugin with m's id in
 // c is ignored: that is an update.
 func Clashes(m *Manifest, c Catalogue, res Reserved) []string {
 	var out []string
@@ -240,17 +230,30 @@ func Clashes(m *Manifest, c Catalogue, res Reserved) []string {
 	return out
 }
 
-// Build works out what each enabled plugin in reg adds, in registry order.
-// read gives a plugin's manifest by id. A plugin that Check refuses, or
+// Build works out what each enabled plugin adds: the built-ins first, by id,
+// then the plugins in reg, in registry order. A built-in is on unless reg has
+// an entry for it that is disabled, and is granted what its manifest
+// declares. read gives a plugin's manifest by id. A plugin that Check refuses, or
 // whose manifest won't read or has another id than it was installed as, is
 // left out whole and listed in Refused. A key, command or tool that clashes
 // is dropped from the plugin and listed in Dropped; the rest of it carries
 // on.
 func Build(reg Registry, read func(id string) (*Manifest, error), res Reserved) Catalogue {
 	var cat Catalogue
+	for _, b := range Builtins() {
+		if in, ok := reg.Plugins[b.ID]; ok && !in.Enabled {
+			continue
+		}
+		m, err := BuiltinManifest(b)
+		if err != nil {
+			cat.Refused = append(cat.Refused, refusal(b.ID, []string{err.Error()}))
+			continue
+		}
+		cat.add(m, Installed{Granted: slices.Clone(m.Permissions), Enabled: true}, res, true)
+	}
 	for _, id := range reg.IDs {
 		in := reg.Plugins[id]
-		if !in.Enabled {
+		if !in.Enabled || IsBuiltin(id) {
 			continue
 		}
 		m, err := read(id)
@@ -262,22 +265,29 @@ func Build(reg Registry, read func(id string) (*Manifest, error), res Reserved) 
 			cat.Refused = append(cat.Refused, refusal(id, []string{fmt.Sprintf("its manifest says id %s, but it is installed as %s", m.ID, id)}))
 			continue
 		}
-		var fatal []string
-		dropped := map[string]Problem{}
-		for _, p := range Check(m, in, cat, res) {
-			if p.Refuses {
-				fatal = append(fatal, p.Message)
-			} else {
-				dropped[p.What()] = p
-			}
-		}
-		if len(fatal) > 0 {
-			cat.Refused = append(cat.Refused, refusal(id, fatal))
-			continue
-		}
-		cat.Plugins = append(cat.Plugins, accept(m, in, dropped, &cat))
+		cat.add(m, in, res, false)
 	}
 	return cat
+}
+
+// add checks m installed as in and adds it to c, or lists it as refused.
+func (c *Catalogue) add(m *Manifest, in Installed, res Reserved, builtin bool) {
+	var fatal []string
+	dropped := map[string]Problem{}
+	for _, p := range Check(m, in, *c, res) {
+		if p.Refuses {
+			fatal = append(fatal, p.Message)
+		} else {
+			dropped[p.What()] = p
+		}
+	}
+	if len(fatal) > 0 {
+		c.Refused = append(c.Refused, refusal(m.ID, fatal))
+		return
+	}
+	p := accept(m, in, dropped, c)
+	p.Builtin = builtin
+	c.Plugins = append(c.Plugins, p)
 }
 
 func refusal(id string, reasons []string) Refusal {

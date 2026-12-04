@@ -44,6 +44,10 @@ type Options struct {
 	// AppState is the file the window remembers things in between runs
 	// (paths.AppState()); nothing is remembered when it is "".
 	AppState string
+	// SettingsFile is settings.json (paths.Settings()). Its keys setting is
+	// read again with each plugins message, as inout plugin install may have
+	// saved a key to it; nothing is read again when it is "".
+	SettingsFile string
 }
 
 // reconnectFor is how long the app keeps trying to reach a server that went away.
@@ -84,8 +88,10 @@ type Model struct {
 	reconnectFor time.Duration
 	link         linkState
 
-	set    settings.Settings
-	keymap keys.Keymap
+	set settings.Settings
+	// settingsFile is where the keys setting is read again from (Options.SettingsFile).
+	settingsFile string
+	keymap       keys.Keymap
 	// plugins is what the last plugins message said; pluginKeys its keys in
 	// install order, nil until the first message.
 	plugins    protocol.PluginsInfo
@@ -222,6 +228,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
+		settingsFile: o.SettingsFile,
 	}
 	saved := loadAppState(o.AppState)
 	if saved.NotesSeen > 0 {

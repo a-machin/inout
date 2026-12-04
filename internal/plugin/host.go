@@ -184,8 +184,19 @@ func (h *Host) Load(reg Registry) { h.apply(reg) }
 // its crash count back.
 func (h *Host) Reload(reg Registry, restart ...string) { h.apply(reg, restart...) }
 
+// SetReserved replaces what InOut uses, for the next Reload: the server
+// reads the keys setting again before each one.
+func (h *Host) SetReserved(r Reserved) {
+	h.mu.Lock()
+	h.o.Reserved = r
+	h.mu.Unlock()
+}
+
 func (h *Host) apply(reg Registry, restart ...string) {
-	cat := Build(reg, readInstalled, h.o.Reserved)
+	h.mu.Lock()
+	res := h.o.Reserved
+	h.mu.Unlock()
+	cat := Build(reg, readInstalled, res)
 	var logs, say []string
 	for _, r := range cat.Refused {
 		logs = append(logs, fmt.Sprintf("plugin %s refused: %s", r.ID, r.Detail))
@@ -259,8 +270,8 @@ func (h *Host) apply(reg Registry, restart ...string) {
 
 // retire stops hs's process, if it has one, in the background, and makes
 // anything still running for hs stale. It returns a channel closed once
-// the process has gone (nil if there was none), and failed with hs's
-// pending requests added. Called with h.mu held.
+// the process has gone (nil if there was none, and no older copy is still
+// stopping), and failed with hs's pending requests added. Called with h.mu held.
 func (h *Host) retire(hs *hosted, why string, failed []outgoing) (<-chan struct{}, []outgoing) {
 	hs.gen++
 	if hs.timer != nil {
@@ -273,7 +284,12 @@ func (h *Host) retire(hs *hosted, why string, failed []outgoing) (<-chan struct{
 	hs.state = StateIdle
 	if proc == nil {
 		// A start may be in flight: it stops its own process, and the
-		// replacement waits for that.
+		// replacement waits for that. With none ever made, an older copy
+		// hs was waiting for may still be stopping: the replacement waits
+		// for that instead.
+		if hs.started == nil {
+			return hs.prev, failed
+		}
 		return hs.started, failed
 	}
 	id := hs.p.Manifest.ID

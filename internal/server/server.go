@@ -199,6 +199,10 @@ type Server struct {
 	popups      map[string]*popup
 	popupOn     map[string]string
 
+	// notices is each plugin's allowance of notifications, under noticeMu.
+	noticeMu sync.Mutex
+	notices  map[string]*noticeBucket
+
 	// tabsMu is held while a tabs message is made and queued, so a list
 	// made earlier never replaces a newer one still waiting; pluginsMu the
 	// same for a plugins message.
@@ -261,6 +265,7 @@ func newServer(tabs *Tabs, build string) *Server {
 		decorations:   map[string]map[string]map[string]protocol.Decoration{},
 		popups:        map[string]*popup{},
 		popupOn:       map[string]string{},
+		notices:       map[string]*noticeBucket{},
 		docked:        map[*client]map[string]panelState{},
 		closingPanels: map[string]bool{},
 		panelTabs:     map[string]string{},

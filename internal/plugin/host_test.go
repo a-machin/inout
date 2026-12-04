@@ -481,6 +481,37 @@ func TestReloadWaitsForAStartInFlight(t *testing.T) {
 	}
 }
 
+// TestTwoReloadsOfANeverStartedCopyWait: a copy that was reloaded before it
+// ever started still waits for the copy before it to stop, however many
+// reloads come in between.
+func TestTwoReloadsOfANeverStartedCopyWait(t *testing.T) {
+	r := newHostRig(t, nil)
+	slow := map[string]any{"ignoreShutdown": true, "ignoreTerm": true}
+	r.install("fake", nil, []string{"startup"}, slow, "0.1.0")
+	r.host.Load(r.reg)
+	r.waitState("fake", "running")
+
+	// Two quick updates that don't start it: the first copy is still
+	// stopping (it takes two ShutdownWaits, 400 ms) through both.
+	start := time.Now()
+	r.install("fake", nil, nil, slow, "0.2.0")
+	r.host.Reload(r.reg)
+	r.install("fake", nil, nil, slow, "0.3.0")
+	r.host.Reload(r.reg)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := r.host.Request(ctx, "fake", "mcp/call", map[string]any{"tool": "fake_x"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.methods("fake"); !slices.Equal(got[:3], []string{"initialize", "shutdown", "initialize"}) {
+		t.Fatalf("messages %v", got)
+	}
+	if took := time.Since(start); took < 300*time.Millisecond {
+		t.Errorf("the newest copy started %v after the reloads, before the first had gone", took)
+	}
+}
+
 // TestRequestGivingUpForgetsTheCall has the caller give up just as the
 // request is sent, from the start-up queue: whichever way it goes, the call
 // mustn't stay open in the peer.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -199,6 +200,42 @@ func TestInstallFolder(t *testing.T) {
 	})
 }
 
+func TestInstallListsTheKeys(t *testing.T) {
+	pluginEnv(t)
+	dir := pluginFiles{id: "tally", perms: `["tabs.read"]`, extra: `
+[[commands]]
+id = "tally.show"
+title = "Tally: Show panel"
+
+[[commands]]
+id = "tally.reset"
+title = "Tally: Reset this tab"
+
+[[keys]]
+key = "ctrl+shift+y"
+command = "tally.show"
+
+[[keys]]
+key = "prefix T"
+command = "tally.reset"
+`}.folder(t)
+	code, out, errOut := runPlugin(t, "n\n", "install", dir)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	want := "Keys: ctrl+shift+y for Show panel, prefix T for Reset this tab"
+	if i, j := strings.Index(out, want), strings.Index(out, "Install it?"); i < 0 || i > j {
+		t.Errorf("stdout lacks %q before the question:\n%s", want, out)
+	}
+
+	// A plugin with no keys says nothing about them.
+	pluginEnv(t)
+	_, out, _ = runPlugin(t, "n\n", "install", pluginFiles{id: "plain"}.folder(t))
+	if strings.Contains(out, "Keys:") {
+		t.Errorf("a plugin with no keys listed some:\n%s", out)
+	}
+}
+
 func TestInstallRefuses(t *testing.T) {
 	t.Run("manifest error", func(t *testing.T) {
 		pluginEnv(t)
@@ -354,6 +391,24 @@ func TestInstallAsksForAnotherKey(t *testing.T) {
 			t.Errorf("asked %d times, want 4:\n%s", n, out)
 		}
 		for _, want := range []string{"ctrl+x is already", "isn't a key name", "ctrl+n is already"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("stdout lacks %q:\n%s", want, out)
+			}
+		}
+		if got := settingsKeys(t)["tally.show"]; got != "ctrl+shift+y" {
+			t.Errorf("keys[tally.show] = %q", got)
+		}
+	})
+	t.Run("ordinary typing isn't taken as an answer", func(t *testing.T) {
+		dir := setup(t)
+		code, out, errOut := runPlugin(t, "y\na\nshift+tab\nctrl+shift+y\n", "install", dir)
+		if code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		if n := strings.Count(out, ask); n != 3 {
+			t.Errorf("asked %d times, want 3:\n%s", n, out)
+		}
+		for _, want := range []string{`key "a" is ordinary typing`, `key "shift+tab" is ordinary typing`} {
 			if !strings.Contains(out, want) {
 				t.Errorf("stdout lacks %q:\n%s", want, out)
 			}
@@ -957,17 +1012,22 @@ func TestRemove(t *testing.T) {
 	})
 	t.Run("a built-in", func(t *testing.T) {
 		pluginEnv(t)
+		registerNotes(t)
 		var reg plugin.Registry
-		reg.Put("notes", plugin.Installed{Source: plugin.BuiltinSource, Enabled: true})
+		reg.Put("notes", plugin.Installed{Enabled: false})
 		if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
 			t.Fatal(err)
 		}
-		code, _, errOut := runPlugin(t, "y\n", "remove", "notes", "--yes")
-		if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off in plugins.json instead") {
-			t.Fatalf("exit %d, stderr %q", code, errOut)
-		}
-		if _, ok := installed(t).Plugins["notes"]; !ok {
-			t.Error("removed")
+		for _, name := range []string{"with an entry", "without one"} {
+			if name == "without one" {
+				if err := os.Remove(paths.PluginsFile()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, _, errOut := runPlugin(t, "y\n", "remove", "notes", "--yes")
+			if code != 1 || !strings.Contains(errOut, "Notes is built in: turn it off in plugins.json instead") {
+				t.Fatalf("%s: exit %d, stderr %q", name, code, errOut)
+			}
 		}
 	})
 }
@@ -1127,6 +1187,100 @@ func installFake(t *testing.T, p pluginFiles) string {
 	return dir
 }
 
+// notesManifest is the manifest of the built-in notes the tests register.
+const notesManifest = `schema = 1
+id = "notes"
+name = "Notes"
+version = "0.1.0"
+api = 1
+permissions = ["tabs.read"]
+`
+
+// registerNotes registers a built-in "notes" for the test, with no entry in
+// plugins.json.
+func registerNotes(t *testing.T) {
+	t.Helper()
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "notes", Manifest: []byte(notesManifest), Main: func(_ io.Reader, out, _ io.Writer) int {
+		fmt.Fprintln(out, "notes ran")
+		return 3
+	}})
+	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
+}
+
+func TestBuiltinCommand(t *testing.T) {
+	pluginEnv(t)
+	t.Run("unknown", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		code := Builtin([]string{"nope"}, strings.NewReader(""), &out, &errOut)
+		if code != 1 || !strings.Contains(errOut.String(), "no built-in plugin called nope") {
+			t.Errorf("exit %d, stderr %q", code, errOut.String())
+		}
+	})
+	t.Run("no id", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		if code := Builtin(nil, strings.NewReader(""), &out, &errOut); code != 1 || errOut.Len() == 0 {
+			t.Errorf("exit %d, stderr %q", code, errOut.String())
+		}
+	})
+	t.Run("runs it", func(t *testing.T) {
+		registerNotes(t)
+		var out, errOut bytes.Buffer
+		code := Builtin([]string{"notes"}, strings.NewReader(""), &out, &errOut)
+		if code != 3 || out.String() != "notes ran\n" {
+			t.Errorf("exit %d, stdout %q", code, out.String())
+		}
+	})
+}
+
+func TestInstallRefusesBuiltinIDs(t *testing.T) {
+	pluginEnv(t)
+	registerNotes(t)
+	for name, id := range map[string]string{"a registered built-in": "notes", "the builtin- prefix": "builtin-other"} {
+		dir := pluginFiles{id: id}.folder(t)
+		code, _, errOut := runPlugin(t, "", "install", dir, "--yes")
+		if code != 1 {
+			t.Fatalf("%s: exit %d, stderr %q", name, code, errOut)
+		}
+		want := "it is built in"
+		if id != "notes" {
+			want = "ids starting builtin- are kept for InOut's own plugins"
+		}
+		if !strings.Contains(errOut, want) {
+			t.Errorf("%s: stderr %q lacks %q", name, errOut, want)
+		}
+		if _, err := os.Stat(paths.PluginDir(id)); err == nil {
+			t.Errorf("%s: plugin folder was made", name)
+		}
+	}
+}
+
+func TestListShowsABuiltinThatIsRefused(t *testing.T) {
+	pluginEnv(t)
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "broken", Manifest: []byte("schema = 1\nid = \"broken\"\n")})
+	t.Cleanup(func() { plugin.ForgetBuiltin("broken") })
+	code, out, _ := runPlugin(t, "", "list")
+	if code != 0 || !strings.Contains(out, "broken\n  built in\n  permissions: none\n  state: refused: ") {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
+}
+
+func TestBuiltinListAndDoctor(t *testing.T) {
+	pluginEnv(t)
+	registerNotes(t)
+	code, out, _ := runPlugin(t, "", "list")
+	if code != 0 || !strings.Contains(out, "notes\n  built in\n  permissions: tabs.read\n") {
+		t.Errorf("list: exit %d, stdout %q", code, out)
+	}
+	code, out, _ = runPlugin(t, "", "doctor", "notes")
+	if code != 0 || !strings.Contains(out, "built in: InOut checks it itself") {
+		t.Errorf("doctor: exit %d, stdout %q", code, out)
+	}
+	code, out, _ = runPlugin(t, "", "doctor")
+	if code != 0 || !strings.Contains(out, "built in: InOut checks it itself") {
+		t.Errorf("doctor all: exit %d, stdout %q", code, out)
+	}
+}
+
 func TestListWithoutServer(t *testing.T) {
 	pluginEnv(t)
 	t.Run("nothing installed", func(t *testing.T) {
@@ -1143,8 +1297,12 @@ func TestListWithoutServer(t *testing.T) {
 	if code, _, errOut := runPlugin(t, "", "install", repo.url()+"@v0.1.0", "--yes"); code != 0 {
 		t.Fatal(errOut)
 	}
+	registerNotes(t)
+	// other is turned off in plugins.json, which list can say without a server.
 	reg := installed(t)
-	reg.Put("notes", plugin.Installed{Source: plugin.BuiltinSource, Granted: []string{"tabs.read"}, Enabled: true})
+	off := reg.Plugins["other"]
+	off.Enabled = false
+	reg.Put("other", off)
 	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
 		t.Fatal(err)
 	}
@@ -1159,7 +1317,7 @@ func TestListWithoutServer(t *testing.T) {
 		"  permissions: tabs.read, ui.notify\n",
 		"other 0.1.0\n",
 		"  from " + repo.url() + " at v0.1.0\n",
-		"  permissions: none\n",
+		"  permissions: none\n  state: off\n",
 		"notes\n  built in\n",
 		"No InOut server is running, so no plugin is either.\n",
 	} {
@@ -1167,8 +1325,8 @@ func TestListWithoutServer(t *testing.T) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "state:") {
-		t.Errorf("states without a server:\n%s", out)
+	if n := strings.Count(out, "state:"); n != 1 {
+		t.Errorf("%d states without a server, want only other's off:\n%s", n, out)
 	}
 }
 
@@ -1401,6 +1559,33 @@ func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
 		want := "    ctrl+shift+y is Aaa's Show panel, so Show panel has no key\n"
 		if code != 0 || !strings.Contains(out, want) {
 			t.Errorf("exit %d, stdout lacks %q:\n%s", code, want, out)
+		}
+	})
+	t.Run("the earlier plugin's key was moved in the settings", func(t *testing.T) {
+		pluginEnv(t)
+		first := fakeFiles(t, "aaa")
+		first.extra = fmt.Sprintf(keyPlugin, "aaa", "Aaa", "ctrl+shift+y")
+		installFake(t, first)
+		second := fakeFiles(t, "bbb")
+		second.extra = fmt.Sprintf(keyPlugin, "bbb", "Bbb", "ctrl+shift+y")
+		if code, out, errOut := runPlugin(t, "y\n\n", "install", second.folder(t)); code != 0 {
+			t.Fatalf("install: %s%s", out, errOut)
+		}
+		// A moves Aaa's command off ctrl+shift+y, so the keymap gives the
+		// key to Bbb, and doctor says nothing about it.
+		if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"aaa.show": "ctrl+shift+u"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := appKeymap(t).Direct("ctrl+shift+y"); a != "bbb.show" {
+			t.Fatalf("ctrl+shift+y is %q's, want bbb.show", a)
+		}
+		code, out, _ := runPlugin(t, "", "doctor", "bbb")
+		if code != 0 || strings.Contains(out, "ctrl+shift+y is") {
+			t.Errorf("exit %d, doctor says the key is lost:\n%s", code, out)
+		}
+		code, out, _ = runPlugin(t, "", "doctor", "aaa")
+		if code != 0 || strings.Contains(out, "ctrl+shift+y is") {
+			t.Errorf("exit %d, doctor says aaa lost a key it moved:\n%s", code, out)
 		}
 	})
 }

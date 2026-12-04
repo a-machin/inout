@@ -1,11 +1,13 @@
 package app
 
 import (
+	"log"
 	"slices"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // This file is where the window uses the plugins' commands: which show here,
@@ -41,7 +43,25 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 			Label: strings.TrimPrefix(c.Title, c.PluginName+": ")})
 	}
 	m.pluginKeys = pk
+	m.reloadKeysSetting()
 	m.rebuildKeymap()
+}
+
+// reloadKeysSetting reads the keys setting from settings.json again, as
+// inout plugin install saves the key it asked for there before telling the
+// server, whose plugins message comes next. Only the keys are taken: the rest
+// of the window's settings stay as they were. A file that won't read leaves
+// the keys as they were.
+func (m *Model) reloadKeysSetting() {
+	if m.settingsFile == "" {
+		return
+	}
+	s, err := settings.Load(m.settingsFile)
+	if err != nil {
+		log.Printf("app: reading the keys setting again: %v", err)
+		return
+	}
+	m.set.Keys = s.Keys
 }
 
 // pluginCommand is the command with id.

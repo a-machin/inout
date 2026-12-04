@@ -41,6 +41,8 @@ Plan: `docs/superpowers/plans/2026-12-02-stage-1-terminal.md`.
 
 ## Plugins (between stages 2 and 3)
 
+Plan: `docs/superpowers/plans/2026-12-04-plugins.md`.
+
 A decided on 3 December that the plugin system comes before stage 3, so decisions, notes and Asks are built as plugins once rather than moved out later. It starts with research into how VS Code, Zed, WezTerm and Neovim do plugins.
 
 - *(new)* InOut Term is highly pluggable: plugins can add their own panes, tab-bar rows, palette entries, keys, popups and Claude tools (through `inout mcp`), and react to tab and Claude events, without changing InOut itself. Built-in features that could be plugins (Asks, notes, the message board) are written against the same plugin interface where it's ready. Each plugin is described by a manifest file (its name, version, the InOut versions it works with, what it adds and what it needs access to), and the plugin system follows common practice from editors and terminals that already do this well (VS Code, Zed, WezTerm, Neovim): plugins run in their own process, ask for what they need up front, and a broken plugin can't take InOut down.

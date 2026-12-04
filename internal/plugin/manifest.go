@@ -167,7 +167,11 @@ var (
 	idPattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	widthColumn = regexp.MustCompile(`^[0-9]+$`)
+	toolName    = regexp.MustCompile(`^[a-z0-9_-]+$`)
 )
+
+// MCPToolPrefix is what Claude Code puts before every inout mcp tool's name.
+const MCPToolPrefix = "mcp__inout__"
 
 // validDottedID is a plugin id, or a plugin id and ".<name>".
 func validDottedID(s string) bool {
@@ -213,6 +217,12 @@ func Parse(data []byte, dir string) (*Manifest, error) {
 // ParseFS is Parse with the input schemas read from files, so a manifest
 // compiled into the binary can name schema files that are too.
 func ParseFS(data []byte, dir string, files fs.FS) (*Manifest, error) {
+	return parseFS(data, dir, files, nil)
+}
+
+// parseFS is ParseFS with run, when it isn't nil, as the run command
+// whatever the manifest says, set before the checks.
+func parseFS(data []byte, dir string, files fs.FS, run []string) (*Manifest, error) {
 	var m Manifest
 	meta, err := toml.Decode(string(data), &m)
 	if err != nil {
@@ -222,6 +232,9 @@ func ParseFS(data []byte, dir string, files fs.FS) (*Manifest, error) {
 		return nil, fmt.Errorf("unknown field %s", undecoded[0])
 	}
 	m.Dir = dir
+	if run != nil {
+		m.Run.Command = run
+	}
 	if err := m.check(); err != nil {
 		return nil, err
 	}
@@ -237,6 +250,9 @@ func (m *Manifest) check() error {
 	}
 	if !idPattern.MatchString(m.ID) {
 		return fmt.Errorf("id %q: use lowercase letters, digits and -, starting with a letter, at most 32 characters", m.ID)
+	}
+	if strings.HasPrefix(m.ID, "builtin-") {
+		return fmt.Errorf("id %q: ids starting builtin- are kept for InOut's own plugins", m.ID)
 	}
 	if m.Name == "" {
 		return errors.New("name is missing")
@@ -376,9 +392,14 @@ func (m *Manifest) checkCommands() error {
 
 func (m *Manifest) checkKeys() error {
 	for _, k := range m.Keys {
-		name := strings.TrimPrefix(k.Key, "prefix ")
+		name, after := strings.CutPrefix(k.Key, "prefix ")
 		if !keys.ValidName(name) {
 			return fmt.Errorf("key %q isn't a key name the keys setting accepts", k.Key)
+		}
+		if !after {
+			if err := CheckDirectKey(name); err != nil {
+				return err
+			}
 		}
 		if !slices.ContainsFunc(m.Commands, func(c Command) bool { return c.ID == k.Command }) {
 			return fmt.Errorf("key %q: command %q isn't its own", k.Key, k.Command)
@@ -388,6 +409,23 @@ func (m *Manifest) checkKeys() error {
 		}
 	}
 	return nil
+}
+
+// CheckDirectKey refuses a direct key a plugin can't have: one without
+// ctrl, alt or cmd (super), which would take ordinary typing from every
+// tab, and ctrl+c, which stops what runs in a tab. Shift alone doesn't
+// count. key is a name keys.ValidName accepts.
+func CheckDirectKey(key string) error {
+	if key == "ctrl+c" {
+		return fmt.Errorf("key %q stops what runs in a tab; a plugin can't have it", key)
+	}
+	parts := strings.Split(key, "+")
+	for _, mod := range parts[:len(parts)-1] {
+		if mod == "ctrl" || mod == "alt" || mod == "super" {
+			return nil
+		}
+	}
+	return fmt.Errorf("key %q is ordinary typing; a plugin's direct key needs ctrl, alt or cmd", key)
 }
 
 func (m *Manifest) checkDecorations() error {
@@ -407,6 +445,12 @@ func (m *Manifest) checkTools() error {
 	for _, t := range m.MCPTools {
 		if !strings.HasPrefix(t.Name, m.ID+"_") {
 			return fmt.Errorf("tool %q: names start with %s_", t.Name, m.ID)
+		}
+		if !toolName.MatchString(t.Name) {
+			return fmt.Errorf("tool %q: a name is made of a-z, 0-9, _ and -", t.Name)
+		}
+		if len(MCPToolPrefix)+len(t.Name) > 64 {
+			return fmt.Errorf("tool %q: Claude sees it as %s%s, which is longer than the 64 characters a tool name can have", t.Name, MCPToolPrefix, t.Name)
 		}
 		if seen[t.Name] {
 			return fmt.Errorf("tool %q is declared twice", t.Name)
