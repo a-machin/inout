@@ -964,3 +964,22 @@ func TestNoHomeFolderResumesTheConversation(t *testing.T) {
 		t.Fatal("with no home folder the conversation was taken to have gone")
 	}
 }
+
+// A Claude in a floating-space tab isn't counted among the Claude tabs to
+// start, as it isn't among those reopened: the two toasts count the same
+// tabs.
+func TestRestoreCountsNoFloatsAmongClaudesToStart(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-a", "sess-f", "sess-g")
+	toasts := restoreToasts(ts)
+	Start(ts, []store.TabRecord{
+		{ID: "f", Kind: "claude", ClaudeSession: "sess-f", Cwd: dir, FloatOf: "a", Argv: []string{"claude", "--session-id", "sess-f"}, Order: 0},
+		{ID: "a", Kind: "claude", ClaudeSession: "sess-a", Cwd: dir, Argv: []string{"claude", "--session-id", "sess-a"}, Order: 1},
+		{ID: "g", Kind: "claude", ClaudeSession: "sess-g", Cwd: dir, FloatOf: "a", Argv: []string{"claude", "--session-id", "sess-g"}, Order: 2},
+	})
+	if got, want := toasts(), []string{"Reopened 1 tab"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("toasts %q, want %q", got, want)
+	}
+}

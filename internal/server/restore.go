@@ -205,9 +205,9 @@ func (ts *Tabs) onRestoreNews(f func(text string)) {
 	ts.unsaid = nil
 }
 
-// claudeStarting is told when restore is about to start a Claude again.
-// The first time, it works out how many more will follow and, with two or
-// more in all, says how long they will take. Counting waits until then so
+// claudeStarting is told when restore is about to start a Claude in the bar
+// again. The first time, it works out how many more will follow and, with
+// two or more in all, says how long they will take. Counting waits until then so
 // a restore that only reattaches never knocks on the holders twice.
 func (ts *Tabs) claudeStarting(run *restoreRun) {
 	if run.told {
@@ -221,15 +221,16 @@ func (ts *Tabs) claudeStarting(run *restoreRun) {
 
 // claudesToStart is how many of the records after run's current one
 // restore will start a Claude for again: those it reopens whose holder has
-// gone without an exit file. A float showing a pin or a panel never runs one.
+// gone without an exit file. Only tabs in the bar count, as only they count
+// as reopened.
 func (ts *Tabs) claudesToStart(run *restoreRun) int {
 	n := 0
 	for _, rec := range run.rest {
-		if !ts.reopens(run, rec) {
+		if !rec.InBar() || !ts.reopens(run, rec) {
 			continue
 		}
 		rec = asClaude(rec)
-		if rec.PanelOf != "" || rec.Pin != "" || rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") {
+		if rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") {
 			continue
 		}
 		if _, err := os.Stat(paths.HolderExit(rec.ID)); err == nil {
@@ -253,7 +254,11 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	if ts.isClosed() {
 		return false
 	}
-	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), func() { ts.claudeStarting(run) })
+	var starting func()
+	if saved.InBar() {
+		starting = func() { ts.claudeStarting(run) }
+	}
+	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
 	ts.mu.Lock()
 	switch {
 	case errors.Is(err, errUnreachable):
