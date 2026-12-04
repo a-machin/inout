@@ -243,7 +243,7 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 `popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The prefix key always gets past a popup, so the person can leave the tab without answering; the popup waits and shows again when they come back. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
 
-These three share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows or push older entries out of the notification list. Toast and flag text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`.
+These three share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast and flag text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`.
 
 ### Claude tools
 
