@@ -15,6 +15,20 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/keys"
+)
+
+// harnessAction is the keys action that goes to the harness. The action
+// itself arrives with the harness key; until the keys config knows it, the
+// bar shows the default, space after the prefix.
+const harnessAction keys.Action = "harness"
+
+// crumbSep is between the project and the tab in the breadcrumb, and
+// crumbMinWidth the fewest columns worth showing it in.
+const (
+	crumbSep      = " › "
+	crumbMinWidth = 6
 )
 
 // topBarItemWidth is the most columns a plugin's top bar item takes.
@@ -53,6 +67,7 @@ const (
 	topBarPlugin topBarAct = iota
 	topBarNotes
 	topBarNeeds
+	topBarHarnessKey // the harness's key: only a reminder, a click does nothing
 )
 
 // notesUnseenCount is how many notifications arrived since the list was
@@ -91,10 +106,51 @@ func (m *Model) topBarItems() []topBarItem {
 	if n := m.notesUnseenCount(); n > 0 {
 		items = append(items, topBarItem{text: icon + " " + strconv.Itoa(n), colour: m.theme.Text, act: topBarNotes})
 	}
+	// waitingOrder covers every project's tabs, not only the one the window is in.
 	if n := len(m.waitingOrder()); n > 0 {
 		items = append(items, topBarItem{text: "● " + strconv.Itoa(n), colour: m.theme.NeedsYou, act: topBarNeeds})
 	}
+	if m.treeShown() {
+		items = append(items, topBarItem{text: m.harnessHint(), colour: m.theme.Muted, act: topBarHarnessKey})
+	}
 	return items
+}
+
+// harnessHint is the harness's key as the key popup names keys: the prefix
+// then the key, with space as ␣, so "^b ␣ harness".
+func (m *Model) harnessHint() string {
+	prefix := shortKey(m.keymap.Prefix())
+	key := "space"
+	if k := m.keymap.KeyFor(harnessAction); k != "" {
+		key = k
+		if rest, ok := strings.CutPrefix(k, m.keymap.Prefix()+" "); ok {
+			key = rest
+		} else {
+			prefix = "" // a direct key, with no prefix before it
+		}
+	}
+	if key == "space" {
+		key = "␣"
+	}
+	return strings.TrimSpace(prefix+" "+shortKey(key)) + " harness"
+}
+
+// crumb is where A is, drawn on base: the project (or "Top level") then the
+// tab, "" when the bar has no tree to place A in.
+func (m *Model) crumb(base lipgloss.Style) string {
+	if !m.treeShown() {
+		return ""
+	}
+	out := base.Foreground(m.theme.Accent).Render("◆ ") + base.Foreground(m.theme.Text).Render(m.heading())
+	for _, t := range m.allTabs {
+		if t.ID == m.focused {
+			if name := cleanLine(t.Name); name != "" {
+				out += base.Foreground(m.theme.Muted).Render(crumbSep) + base.Foreground(m.theme.Text).Render(name)
+			}
+			break
+		}
+	}
+	return out
 }
 
 // topBarSpans lays the items out from the right edge: each item's first
@@ -127,7 +183,19 @@ func (m *Model) topBarRow() string {
 		at = xs[i] + ansi.StringWidth(it.text)
 	}
 	b.WriteString(bg.Render(strings.Repeat(" ", max(m.w-at, 0))))
-	return b.String()
+	// The breadcrumb takes the room left of the leftmost item that fits, and
+	// is cut before any item is: it shortens, then goes.
+	left := m.w - topBarEdge
+	if len(items) > 0 {
+		left = xs[0] - topBarGap
+	}
+	room := left - topBarEdge
+	row := b.String()
+	if crumb := m.crumb(bg); crumb != "" && room >= crumbMinWidth {
+		crumb = ansi.Truncate(crumb, room, bg.Render("…"))
+		row = bg.Render(strings.Repeat(" ", topBarEdge)) + crumb + ansi.Cut(row, topBarEdge+ansi.StringWidth(crumb), m.w)
+	}
+	return row
 }
 
 // belowTopBar is the mouse message as the rest of the app sees it: moved
@@ -163,6 +231,9 @@ func (m *Model) topBarMouse(msg tea.Msg) tea.Cmd {
 	for i, it := range items {
 		if c.X < xs[i] || c.X >= xs[i]+ansi.StringWidth(it.text) {
 			continue
+		}
+		if it.act == topBarHarnessKey {
+			return nil
 		}
 		switch m.mode {
 		case modeTab, modePrefix, modeTabBar, modeCopy, modeNotifications:

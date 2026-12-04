@@ -1,6 +1,7 @@
 package app
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
 	"time"
@@ -255,5 +256,65 @@ func TestTopBarPressEndsATabDrag(t *testing.T) {
 	h.update(click(2, 0))
 	if h.m.drag != nil {
 		t.Fatal("a press on the top bar left the drag going")
+	}
+}
+
+func TestTopBarBreadcrumb(t *testing.T) {
+	s := testSettings(t)
+	s.TopBar = true
+	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
+	row := strings.Split(h.plain(), "\n")[0]
+	if !strings.HasPrefix(strings.TrimLeft(row, " "), "◆ SD-616 › 1B1 Expired sign-in") {
+		t.Errorf("left of the top bar: %q", row)
+	}
+	// The right keeps its counts, then the harness's key: the real prefix, then space.
+	i, j := strings.Index(row, "● "), strings.Index(row, "^b ␣ harness")
+	if i < 0 || j < i {
+		t.Errorf("right of the top bar: %q", row)
+	}
+	// Waiting covers every project's tabs: 1C1 in SD-616 needs A, and this
+	// window is in SD-700 here.
+	other := treeWindow(t, Options{Settings: s}, "sd-700", "other", treeTabs)
+	row = strings.Split(other.plain(), "\n")[0]
+	if !strings.Contains(row, "◆ SD-700 › SD-700 main") || !strings.Contains(row, "● 1") {
+		t.Errorf("top bar in SD-700: %q", row)
+	}
+	top := treeWindow(t, Options{Settings: s}, "", "loose", treeTabs)
+	if row = strings.Split(top.plain(), "\n")[0]; !strings.Contains(row, "◆ Top level › zsh") {
+		t.Errorf("top bar at the top level: %q", row)
+	}
+}
+
+func TestTopBarNarrowCutsBreadcrumbFirst(t *testing.T) {
+	s := testSettings(t)
+	s.TopBar = true
+	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
+	h.update(tea.WindowSizeMsg{Width: 40, Height: 30})
+	row := strings.TrimRight(strings.Split(h.plain(), "\n")[0], " ")
+	if !strings.Contains(row, "^b ␣ harness") || !strings.Contains(row, "● 1") {
+		t.Errorf("a narrow bar lost its right side: %q", row)
+	}
+	if !strings.Contains(row, "…") || !strings.HasPrefix(strings.TrimLeft(row, " "), "◆ SD-616") {
+		t.Errorf("a narrow bar did not cut the breadcrumb: %q", row)
+	}
+	if ansi.StringWidth(row) > 40 {
+		t.Errorf("row is %d columns in 40", ansi.StringWidth(row))
+	}
+}
+
+func TestBreadcrumbInStripWhenTopBarOff(t *testing.T) {
+	s := testSettings(t)
+	s.TopBar = false
+	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
+	lines := strings.Split(h.plain(), "\n")
+	strip := lines[len(lines)-1]
+	if !strings.Contains(strip, "◆ SD-616 › 1B1 Expired sign-in") {
+		t.Errorf("strip: %q", strip)
+	}
+	s.TopBar = true
+	on := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
+	lines = strings.Split(on.plain(), "\n")
+	if strings.Contains(lines[len(lines)-1], "◆") {
+		t.Errorf("strip repeats the breadcrumb with the top bar on: %q", lines[len(lines)-1])
 	}
 }

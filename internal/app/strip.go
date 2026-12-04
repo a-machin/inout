@@ -134,6 +134,12 @@ func (m *Model) strip() string {
 		}
 		s = count + "  " + s
 	}
+	// With no top bar, where A is goes at the strip's left end.
+	if m.topRows() == 0 {
+		if crumb := m.crumb(lipgloss.NewStyle()); crumb != "" {
+			s = crumb + "  " + s
+		}
+	}
 	return strings.TrimRight(s, " ")
 }
 
