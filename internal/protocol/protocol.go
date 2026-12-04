@@ -111,6 +111,17 @@ const (
 	// it. The window asks A first about tabs whose programs are running,
 	// as it does before closing a tab.
 	TypeArchiveProject = "archive-project"
+	// TypeProjectDetails asks for what the home page shows of project
+	// Project that the tabs message doesn't carry (ID pairs the reply). The
+	// reply has the same type and Project, with Text its main agent's now
+	// line ("" when it has none) and Posts the last three posts in its
+	// forum, newest last.
+	TypeProjectDetails = "project-details"
+	// TypeOpenPR opens tab Tab's pull request in the browser: the first
+	// link in its Claude notes that looks like one, else their first link,
+	// else the pull request gh finds for the branch in its folder. An info
+	// says which was opened; an error (ID pairs it) says why none was.
+	TypeOpenPR = "open-pr"
 	// TypeHarness, from a window, opens the harness for its drop-down,
 	// starting it fresh when it has been idle (ID pairs the reply). The
 	// reply has the same type, with Tab the harness's id, and only comes
@@ -262,6 +273,9 @@ type Message struct {
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
 
+	// project-details: the project's last forum posts, newest last.
+	Posts []ForumPost `json:"posts,omitempty"`
+
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
 
@@ -407,6 +421,17 @@ type ProjectInfo struct {
 	Main     string `json:"main,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
 	Waiting  int    `json:"waiting,omitempty"`
+}
+
+// ForumPost is one post in a project's forum as a window shows it: From
+// is who wrote it, their key and title ("1C1 Session policy"), and At when
+// (unix seconds).
+type ForumPost struct {
+	ID   string `json:"id"`
+	At   int64  `json:"at"`
+	From string `json:"from"`
+	Kind string `json:"kind"`
+	Text string `json:"text"`
 }
 
 // PinInfo is one pin of a tab: its id, its first line that isn't blank,

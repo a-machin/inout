@@ -1,0 +1,315 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// homeTabs is treeTabs with their Claudes running, as they are once started.
+var homeTabs = func() []protocol.TabInfo {
+	out := slices.Clone(treeTabs)
+	for i := range out {
+		out[i].Running = out[i].Kind == "claude"
+	}
+	return out
+}()
+
+// homeProjects is treeProjects with an archived project after them.
+var homeProjects = append(slices.Clone(treeProjects), protocol.ProjectInfo{ID: "old", Name: "SD-500 Old work", Archived: true})
+
+// homeWindow is a 120×30 window on tab on with homeTabs and homeProjects,
+// with the home page open from prefix then h, and the folders of the
+// tabs worked out.
+func homeWindow(t *testing.T, on string) *harness {
+	t.Helper()
+	s := testSettings(t)
+	s.KeyPopup.DelayMs = 0
+	h := startWith(t, Options{Settings: s}, 120, 30, nil)
+	h.m.openOn = on // as the window opening on a tab that needs A does
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: homeTabs, Projects: homeProjects, Project: projectOf(on)})
+	h.m.now = func() time.Time { return time.Unix(1_796_000_600, 0) }
+	h.srv.take()
+	h.runAll(h.press("ctrl+b", "h"))
+	if h.m.mode != modeHome {
+		t.Fatalf("prefix then h: mode %v, want home", h.m.mode)
+	}
+	return h
+}
+
+// projectOf is the project of treeTabs' tab id.
+func projectOf(id string) string {
+	for _, t := range treeTabs {
+		if t.ID == id {
+			return t.ProjectID
+		}
+	}
+	return ""
+}
+
+// runAll runs cmd and what it gives back, feeding the home page's own
+// messages to the window, as Bubble Tea would.
+func (h *harness) runAll(cmd tea.Cmd) {
+	h.t.Helper()
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			h.runAll(c)
+		}
+	case homeFoldersMsg:
+		h.runAll(h.update(msg))
+	}
+}
+
+// sizedWindow is a 120×30 window that has had no tabs message yet.
+func sizedWindow(t *testing.T, o Options) *harness {
+	t.Helper()
+	h := &harness{t: t, srv: newFake()}
+	o.Home = "/home/me"
+	h.m = New(h.srv, o)
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	return h
+}
+
+// homeRowsText is the home page's tree as plain rows, the highlighted
+// one marked with >.
+func homeRowsText(h *harness) []string {
+	var out []string
+	for _, i := range h.m.homeShownRows() {
+		mark := "  "
+		if i == h.m.homePage.sel {
+			mark = "> "
+		}
+		out = append(out, mark+strings.Repeat("  ", h.m.homePage.rows[i].depth)+h.m.homePage.rows[i].label())
+	}
+	return out
+}
+
+// The home page is the top level and every project as one tree, archived
+// projects folded at the bottom, the highlighted row's details on the
+// right. It opens on the row of the tab A came from.
+func TestHomeTreeGolden(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	want := []string{
+		"  Top level",
+		"    harness",
+		"    zsh",
+		"  SD-616",
+		"    main SD-616",
+		">     1B1 Expired sign-in",
+		"        zsh",
+		"      1C1 Session policy",
+		"  SD-700",
+		"    SD-700 main",
+		"  Archived",
+	}
+	if got := homeRowsText(h); !slices.Equal(got, want) {
+		t.Fatalf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	golden(t, h, "home-session")
+
+	// Up to SD-616's main agent, then to the project: its details are
+	// asked for, and show when they come.
+	h.press("k", "k")
+	ask := h.srv.last(t, protocol.TypeProjectDetails)
+	if ask.Project != "sd-616" || ask.ID == "" {
+		t.Fatalf("details asked %+v", ask)
+	}
+	h.server(protocol.Message{Type: protocol.TypeProjectDetails, ID: ask.ID, Project: "sd-616", Text: "Planning workstream 1C",
+		Posts: []protocol.ForumPost{
+			{ID: "p3", At: 1_796_000_000, From: "1B1 Expired sign-in", Kind: "status", Text: "Sign-in tests pass"},
+			{ID: "p4", At: 1_796_000_300, From: "1C1 Session policy", Kind: "contract", Text: "The session policy endpoint now returns 409"},
+			{ID: "p5", At: 1_796_000_500, From: "A", Kind: "question", Text: "Which way round?"},
+		}})
+	golden(t, h, "home-project")
+
+	// l unfolds Archived; h folds it again.
+	h.press("G", "l")
+	if got := homeRowsText(h); got[len(got)-2] != "> Archived" || got[len(got)-1] != "    SD-500 Old work" {
+		t.Fatalf("archived unfolded: %q", got)
+	}
+	h.press("h")
+	if got := homeRowsText(h); got[len(got)-1] != "> Archived" {
+		t.Fatalf("archived folded: %q", got)
+	}
+	// h on a project folds it; l unfolds it.
+	h.press("g", "g", "j", "j", "j", "h")
+	if got := homeRowsText(h); !slices.Contains(got, "> SD-616") || slices.Contains(got, "    main SD-616") {
+		t.Fatalf("SD-616 folded: %q", got)
+	}
+	h.press("right")
+	if got := homeRowsText(h); !slices.Contains(got, "    main SD-616") {
+		t.Fatalf("SD-616 unfolded: %q", got)
+	}
+
+	// esc goes back to the tab A came from.
+	h.press("esc")
+	if h.m.mode != modeTab || h.m.focused != "1b1" {
+		t.Fatalf("esc: mode %v on %q", h.m.mode, h.m.focused)
+	}
+}
+
+// / searches: the highlight goes to the first row that matches, enter
+// keeps it there, esc puts it back.
+func TestHomeSearch(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	h.press("/", "p", "o", "l")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.tab.ID != "1c1" {
+		t.Fatalf("/pol highlights %+v", r)
+	}
+	h.press("enter")
+	if h.m.homePage.search != nil || h.m.homePage.rows[h.m.homePage.sel].tab.ID != "1c1" {
+		t.Fatal("enter keeps the search's row")
+	}
+	h.press("/", "S", "D", "-", "7", "esc", "esc")
+	if h.m.homePage.rows[h.m.homePage.sel].tab.ID != "1c1" {
+		t.Fatal("esc puts the highlight back")
+	}
+	// A match inside a fold unfolds it.
+	h.press("G", "/", "o", "l", "d", "enter")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.project != "old" || r.kind != homeProjectRow {
+		t.Fatalf("/old highlights %+v", r)
+	}
+}
+
+// enter on a project switches the window to it, on the top level to the
+// top level, and on a session goes to its tab, whichever project it is in.
+func TestHomeEnterSwitchesProject(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	h.press("j", "j", "j", "enter") // SD-700
+	if p := h.srv.last(t, protocol.TypeProject); p.Project != "sd-700" {
+		t.Fatalf("enter on SD-700 sent %+v", p)
+	}
+	if h.m.mode != modeTab {
+		t.Fatalf("mode %v after enter", h.m.mode)
+	}
+
+	h.runAll(h.press("ctrl+b", "h"))
+	h.press("g", "g", "enter")
+	if p := h.srv.last(t, protocol.TypeProject); p.Project != "" {
+		t.Fatalf("enter on the top level sent %+v", p)
+	}
+
+	h.runAll(h.press("ctrl+b", "h"))
+	h.press("g", "g", "j", "j", "j", "j", "j", "j", "j", "j", "j", "enter") // SD-700 main
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "other" || !s.Input {
+		t.Fatalf("enter on SD-700 main showed %+v", s)
+	}
+}
+
+// n asks a name and sends new-project with it; esc or an empty name sends
+// nothing.
+func TestHomeNewProjectSendsMessage(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	h.press("n", "esc", "esc")
+	h.srv.none(t, protocol.TypeNewProject)
+	if h.m.mode != modeHome {
+		t.Fatalf("esc out of the name: mode %v", h.m.mode)
+	}
+	h.press("n", "enter")
+	h.srv.none(t, protocol.TypeNewProject)
+	h.press("n")
+	if !strings.Contains(h.plain(), "New project") {
+		t.Fatal("the strip doesn't ask for the name")
+	}
+	h.update(tea.PasteMsg{Content: "Tidy up"})
+	h.press("enter")
+	if n := h.srv.last(t, protocol.TypeNewProject); n.Name != "Tidy up" {
+		t.Fatalf("new-project %+v", n)
+	}
+	if h.m.mode != modeTab {
+		t.Fatalf("mode %v after making a project", h.m.mode)
+	}
+}
+
+// a on a project asks first, saying its running programs stop, and only
+// y sends archive-project; a on anything else does nothing.
+func TestHomeArchiveAsksFirst(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	h.press("a")
+	if h.m.mode != modeHome || h.m.confirm != nil {
+		t.Fatal("a on a session asks nothing")
+	}
+	h.press("k", "k", "a") // SD-616
+	if h.m.mode != modeConfirm || h.m.confirm == nil {
+		t.Fatalf("a on SD-616: mode %v", h.m.mode)
+	}
+	if c := h.m.confirm; c.title != "Archive SD-616?" || !strings.Contains(c.body, "3 programs running") {
+		t.Fatalf("question %q %q", c.title, c.body)
+	}
+	golden(t, h, "home-archive")
+	h.arm()
+	h.press("n")
+	h.srv.none(t, protocol.TypeArchiveProject)
+	if h.m.mode != modeHome {
+		t.Fatalf("no: mode %v, want home", h.m.mode)
+	}
+	h.press("a")
+	h.arm()
+	h.press("y")
+	if a := h.srv.last(t, protocol.TypeArchiveProject); a.Project != "sd-616" {
+		t.Fatalf("archive-project %+v", a)
+	}
+	if h.m.mode != modeHome {
+		t.Fatalf("yes: mode %v, want home", h.m.mode)
+	}
+	h.press("g", "g", "a")
+	if h.m.confirm != nil {
+		t.Fatal("the top level can't be archived")
+	}
+}
+
+// ctrl+o on a session asks the server to open its pull request; on a
+// project it does nothing. m does nothing until the project picker comes.
+func TestHomeOpenPR(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	h.press("ctrl+o")
+	if o := h.srv.last(t, protocol.TypeOpenPR); o.Tab != "1b1" {
+		t.Fatalf("open-pr %+v", o)
+	}
+	h.server(protocol.Message{Type: protocol.TypeError, ID: "pr-1", Text: "No pull request found for 1B1 Expired sign-in."})
+	if !strings.Contains(h.plain(), "No pull request found") {
+		t.Fatal("the failure isn't in the strip")
+	}
+	h.press("k", "k", "ctrl+o", "m")
+	h.srv.none(t, protocol.TypeOpenPR)
+	if h.m.mode != modeHome {
+		t.Fatalf("m: mode %v", h.m.mode)
+	}
+}
+
+// A new window opens on home, unless a tab needs A: then on that tab, as
+// before. A window with no projects or roles opens on its tab.
+func TestNewWindowOpensHomeUnlessNeeded(t *testing.T) {
+	s := testSettings(t)
+	h := sizedWindow(t, Options{Settings: s})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects})
+	if h.m.mode != modeHome || h.m.focused == "" {
+		t.Fatalf("mode %v on %q, want home over a tab", h.m.mode, h.m.focused)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects})
+	h.press("esc")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects})
+	if h.m.mode != modeTab {
+		t.Fatal("only the first tabs open home")
+	}
+
+	needs := sizedWindow(t, Options{Settings: s, NeedsYou: "1c1"})
+	needs.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects, Project: "sd-616"})
+	if needs.m.mode != modeTab || needs.m.focused != "1c1" {
+		t.Fatalf("needs A: mode %v on %q", needs.m.mode, needs.m.focused)
+	}
+
+	plain := start(t, s, 120, 30, threeTabs)
+	if plain.m.mode != modeTab {
+		t.Fatalf("no projects: mode %v", plain.m.mode)
+	}
+}

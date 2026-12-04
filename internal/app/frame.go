@@ -29,7 +29,11 @@ func (m *Model) frame() string {
 
 // frameTitle is the title on the frame's top edge, at most width cells with
 // a space either side, or nothing when there's no focused tab or no room.
+// Over the home page it is "Home".
 func (m *Model) frameTitle(width int) string {
+	if m.homeShown() && width >= 6 {
+		return " Home "
+	}
 	i := m.focusedIndex()
 	if i < 0 || width < 3 {
 		return ""
@@ -46,8 +50,11 @@ func (m *Model) frameTitle(width int) string {
 }
 
 // frameColour is the focused tab's repo colour, muted before the server
-// has sent one, or the border colour with no tab.
+// has sent one, or the border colour with no tab or the home page showing.
 func (m *Model) frameColour() color.Color {
+	if m.homeShown() {
+		return m.theme.Border // the home page isn't the tab's
+	}
 	if i := m.focusedIndex(); i >= 0 {
 		return m.repoColour(m.tabs[i])
 	}

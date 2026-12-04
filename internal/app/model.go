@@ -72,6 +72,7 @@ const (
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
 	modeSettings                  // the settings page shows
+	modeHome                      // the home page shows
 )
 
 type linkState int
@@ -205,6 +206,7 @@ type Model struct {
 	pins         *pinList                // the pins list, while it shows
 	tabHist      *dropList               // the tab history, while it shows
 	settingsPage *settingsPage           // the settings page, while it shows
+	homePage     *homePage               // the home page, once it has shown
 	closed       []protocol.ClosedTab    // the recently closed tabs, newest first, as the server last said
 	notesAll     []protocol.Notification // every entry this window knows, newest first
 	notesSeen    int64                   // when the list was last closed here (unix ms)
@@ -215,6 +217,10 @@ type Model struct {
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
 	toastNew bool   // a toast came with the last message, and needs its timer
+
+	// homeFirst is set until the first tabs come: then the window opens on
+	// the home page unless it opens on a tab that needs A.
+	homeFirst bool
 
 	readReduce    func() bool          // reads macOS Reduce motion
 	reduceRead    bool                 // Reduce motion has been read
@@ -260,7 +266,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
-		settingsFile: o.SettingsFile,
+		settingsFile: o.SettingsFile, homeFirst: true,
 	}
 	m.applySettings(o.Settings)
 	saved := loadAppState(o.AppState)
@@ -333,7 +339,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -379,6 +385,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modeSettings:
 			m.settingsPaste(msg.Content) // into the text box, if one is up
+		case m.mode == modeHome:
+			m.homePaste(msg.Content) // into the name or search, if one is up
 		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
@@ -400,6 +408,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmds = append(cmds, m.noteArrived(msg.msg))
 		case protocol.TypeSettingsChanged:
 			cmds = append(cmds, m.motionRead())
+		case protocol.TypeTabs:
+			if m.homeShown() {
+				cmds = append(cmds, m.homeFolders())
+			}
 		}
 		if m.toastNew {
 			m.toastNew = false
@@ -434,6 +446,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
+	case homeFoldersMsg:
+		m.homeFoldersCame(msg)
 	case toastGoneMsg:
 		m.toastGone()
 	case motionTickMsg:

@@ -24,7 +24,7 @@
 │ H    Tab history                              ?           Help                   │                                   │
 │                                               ,           Settings               │                                   │
 │ PROJECTS                                      tab         Focus the panel        │                                   │
-│ space  Harness                                ctrl+b      Send ctrl+b to the tab │                                   │
-│                                               direct key  Send it to the tab     │                                   │
+│ h      Home                                   ctrl+b      Send ctrl+b to the tab │                                   │
+│ space  Harness                                direct key  Send it to the tab     │                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────────╯
  ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab b…

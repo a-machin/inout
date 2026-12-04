@@ -1,0 +1,167 @@
+package server
+
+// This file is what the home page asks the server for that the tabs
+// message doesn't carry: a project's main agent's now line and its last
+// forum posts, and a tab's pull request to open in the browser. Both read
+// files, so each runs in its own goroutine, never on the client's reader
+// or under the tab lock.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// homePosts is how many of a project's latest forum posts the home page shows.
+const homePosts = 3
+
+// projectDetails answers a project-details message: the project's main
+// agent's now line and its last homePosts forum posts.
+func (c *client) projectDetails(m protocol.Message) {
+	if _, err := c.srv.project(m.Project); err != nil {
+		c.fail(m.ID, err.Error())
+		return
+	}
+	reply := protocol.Message{Type: protocol.TypeProjectDetails, ID: m.ID, Project: m.Project}
+	if tab := c.srv.tabs.Get(c.srv.mainOf(m.Project)); tab != nil {
+		session := tab.Record.ClaudeSession
+		if cl := tab.Record.Claude; cl != nil && cl.ID != "" {
+			session = cl.ID
+		}
+		reply.Text = sessionNow(session)
+	}
+	if pf, err := c.srv.forumFor(m.Project); err == nil {
+		posts, _ := pf.forum.Read("", "") // a forum that won't read shows no posts
+		for _, p := range posts[max(len(posts)-homePosts, 0):] {
+			reply.Posts = append(reply.Posts, forumPostInfo(p))
+		}
+	}
+	c.send(reply)
+}
+
+// forumPostInfo is p as a window shows it.
+func forumPostInfo(p work.Post) protocol.ForumPost {
+	from := strings.TrimSpace(p.From.Key + " " + p.From.Title)
+	return protocol.ForumPost{ID: p.ID, At: p.At, From: from, Kind: p.Kind, Text: p.Text}
+}
+
+// openPR answers an open-pr message: it finds tab m.Tab's pull request
+// (see findPR) and opens it in the browser, saying which in the window's
+// strip, or why there is none.
+func (c *client) openPR(m protocol.Message) {
+	tab := c.srv.tabs.Get(c.srv.lookTab(m.Tab))
+	if tab == nil {
+		c.fail(m.ID, "no such tab")
+		return
+	}
+	rec := tab.Record
+	notes := ""
+	if rec.NoteID != "" {
+		notes = filepath.Join(c.srv.tabs.repoOf(rec), ".nvim", "fterm", "notes", rec.NoteID+".claude.json")
+	}
+	url := findPR(notes, rec.Cwd)
+	if url == "" {
+		c.fail(m.ID, "No pull request found for "+claude.OneLine(rec.Name)+".")
+		return
+	}
+	if err := openURL(url); err != nil {
+		c.fail(m.ID, "Couldn't open "+url+": "+err.Error())
+		return
+	}
+	c.send(protocol.Message{Type: protocol.TypeInfo, ID: m.ID, Tab: rec.ID, Text: "Opened " + url})
+}
+
+// findPR is a tab's pull request, as the floatterm's overview found it:
+// the first link in its Claude notes (notes, "" for none) that looks like
+// a pull request, else their first link. With no link there it is the
+// pull request gh finds for the branch checked out in cwd, "" for none.
+func findPR(notes, cwd string) string {
+	if url := prInNotes(notes); url != "" {
+		return url
+	}
+	return ghPR(cwd)
+}
+
+// prLink is a GitHub pull request's address, and prWord "PR" as a word in
+// a link's title ("PR #231 cloud/console").
+var (
+	prLink = regexp.MustCompile(`^https?://github\.com/[^/]+/[^/]+/pull/\d+`)
+	prWord = regexp.MustCompile(`(^|\W)PR(\W|$)`)
+)
+
+// prInNotes is the link to open from the Claude notes at path: the first
+// of its prs and then links that looks like a pull request, else the
+// first of them, "" when it has none or won't read.
+func prInNotes(path string) string {
+	if path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	type link struct{ URL, Title string }
+	var notes struct{ PRs, Links []link }
+	if json.Unmarshal(data, &notes) != nil {
+		return ""
+	}
+	var links []link
+	for _, l := range append(notes.PRs, notes.Links...) {
+		l.URL = strings.TrimRight(strings.TrimSpace(l.URL), ".,;:!?)]>'\"`")
+		if strings.HasPrefix(l.URL, "http://") || strings.HasPrefix(l.URL, "https://") {
+			links = append(links, l)
+		}
+	}
+	for _, l := range links {
+		if prLink.MatchString(l.URL) || prWord.MatchString(l.Title) {
+			return l.URL
+		}
+	}
+	if len(links) > 0 {
+		return links[0].URL
+	}
+	return ""
+}
+
+// ghWait is how long findPR waits for gh.
+const ghWait = 10 * time.Second
+
+// ghPR is the address of the pull request gh finds for the branch checked
+// out in dir, "" when there is none or gh can't say. Swapped by tests.
+var ghPR = func(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), ghWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "pr", "view", "--json", "url", "--jq", ".url")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// openURL opens url in the browser. Swapped by tests.
+var openURL = func(url string) error {
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return errors.New("not a web address")
+	}
+	opener := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		opener = "open"
+	}
+	return exec.Command(opener, url).Run()
+}

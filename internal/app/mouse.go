@@ -201,6 +201,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modeSettings:
 		return m.settingsClick(x, y), true
+	case modeHome:
+		return nil, true // the home page is moved through with keys
 	case modeCommand:
 		m.commandClick(x, y)
 		return nil, true

@@ -73,11 +73,42 @@ func (m *Model) headingRows() int {
 	return 0
 }
 
-// hasChildren reports whether bar tab i has tabs under it: the tree comes
-// in order, so they are the tabs after it that are deeper.
-func (m *Model) hasChildren(i int) bool {
-	return i >= 0 && i+1 < len(m.tabs) && m.tabs[i+1].Depth > m.tabs[i].Depth
+// treeHasChildren reports whether row i of a tree has rows under it. A
+// tree is its rows' depths in order, so they are the rows after it that
+// are deeper. The bar and the home page both draw their trees from this.
+func treeHasChildren(depths []int, i int) bool {
+	return i >= 0 && i+1 < len(depths) && depths[i+1] > depths[i]
 }
+
+// treeShownRows is which rows of a tree show: those not under a row that
+// folded says is folded.
+func treeShownRows(depths []int, folded func(i int) bool) []bool {
+	out := make([]bool, len(depths))
+	hideBelow := -1 // the depth of the folded row whose rows are being hidden
+	for i, d := range depths {
+		if hideBelow >= 0 && d > hideBelow {
+			continue
+		}
+		hideBelow = -1
+		out[i] = true
+		if folded(i) && treeHasChildren(depths, i) {
+			hideBelow = d
+		}
+	}
+	return out
+}
+
+// barDepths is the bar's tree: its tabs' depths in order.
+func (m *Model) barDepths() []int {
+	out := make([]int, len(m.tabs))
+	for i, t := range m.tabs {
+		out[i] = t.Depth
+	}
+	return out
+}
+
+// hasChildren reports whether bar tab i has tabs under it.
+func (m *Model) hasChildren(i int) bool { return treeHasChildren(m.barDepths(), i) }
 
 // foldRoom is the columns the fold arrows take in the full bar: foldCols
 // while some tab has tabs under it, otherwise none.
@@ -103,19 +134,7 @@ func (m *Model) foldArrow(i int) string {
 
 // barShown is which bar tabs the bar draws: those not under a folded tab.
 func (m *Model) barShown() []bool {
-	out := make([]bool, len(m.tabs))
-	hideBelow := -1 // the depth of the folded tab whose tabs are being hidden
-	for i, t := range m.tabs {
-		if hideBelow >= 0 && t.Depth > hideBelow {
-			continue
-		}
-		hideBelow = -1
-		out[i] = true
-		if m.folded[t.ID] && m.hasChildren(i) {
-			hideBelow = t.Depth
-		}
-	}
-	return out
+	return treeShownRows(m.barDepths(), func(i int) bool { return m.folded[m.tabs[i].ID] })
 }
 
 // shownList is the bar tabs the bar draws, in order.
@@ -135,14 +154,19 @@ func (m *Model) shownTab(i int) int {
 	if i < 0 || i >= len(m.tabs) {
 		return i
 	}
-	shown := m.barShown()
-	depth := m.tabs[i].Depth
+	return treeShownAt(m.barDepths(), m.barShown(), i)
+}
+
+// treeShownAt is row i of a tree if shown says it shows, otherwise the
+// nearest row above it in the tree that does; i when none does.
+func treeShownAt(depths []int, shown []bool, i int) int {
+	depth := depths[i]
 	for j := i; j >= 0; j-- {
-		if m.tabs[j].Depth <= depth {
+		if depths[j] <= depth {
 			if shown[j] {
 				return j
 			}
-			depth = m.tabs[j].Depth - 1
+			depth = depths[j] - 1
 		}
 	}
 	return i

@@ -57,6 +57,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case modeSettings:
 		return m.settingsKey(k, msg.Text)
+	case modeHome:
+		return m.homeKey(k, msg.Text)
 	case modeCommand:
 		m.commandKey(k)
 		return nil
@@ -298,6 +300,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.toggleFloat()
 	case keys.Harness:
 		m.toggleHarness()
+	case keys.Home:
+		return m.openHome()
 	case keys.Help:
 		m.openHelp()
 	case keys.FocusPanel:

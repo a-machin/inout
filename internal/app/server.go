@@ -123,6 +123,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerPicked(msg)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
+	case protocol.TypeProjectDetails:
+		m.homeDetailsCame(msg)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeError:
@@ -192,8 +194,8 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 	if m.mode == modeRename && !has(m.tabs, m.renaming) {
 		m.mode, m.input = m.back, nil
 	}
-	openOn := m.openOn
-	m.openOn = "" // only the first tabs after the window connected
+	openOn, first := m.openOn, m.homeFirst
+	m.openOn, m.homeFirst = "", false // only the first tabs after the window connected
 	switch {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
@@ -203,6 +205,15 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 	case m.focused != "" && has(m.allTabs, m.focused):
 	default:
 		m.setFocus(m.neighbour(old))
+	}
+	if m.homeShown() {
+		m.homeRebuild()
+		m.homeSync()
+	}
+	if first && m.mode == modeTab && !(openOn != "" && has(m.allTabs, openOn)) && m.treeShown() {
+		// A new window opens on home, unless on a tab that needs A. Its
+		// folders are worked out with the tabs message (see update).
+		m.openHome()
 	}
 	m.toastChanges(oldAll)
 	m.flashDone(oldAll)

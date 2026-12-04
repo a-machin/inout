@@ -28,6 +28,8 @@ func (m *Model) View() tea.View {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(barW))
 	}
 	switch {
+	case m.homeShown():
+		layers = append(layers, lipgloss.NewLayer(m.homeView(tabW, tabH)).X(ox).Y(oy))
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
@@ -149,6 +151,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.mode == modeSettings {
 		return m.settingsCursor() // in the text box, as in the rename
+	}
+	if m.mode == modeHome {
+		return m.homeCursor()
 	}
 	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeCommand || m.mode == modePins {
 		return nil

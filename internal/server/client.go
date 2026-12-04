@@ -259,6 +259,13 @@ func (c *client) handle(m protocol.Message) bool {
 		if err := c.srv.archiveProject(m.Project); err != nil {
 			c.fail(m.ID, err.Error())
 		}
+	case protocol.TypeProjectDetails:
+		// Reads the forum and the decisions record: never on the reader.
+		go c.projectDetails(m)
+	case protocol.TypeOpenPR:
+		c.srv.used(c)
+		// Reads the tab's notes and may ask gh: never on the reader.
+		go c.openPR(m)
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a

@@ -19,12 +19,12 @@
 │                          ││                                                  ││ Tab history                 ctrl+b H │
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ PROJECTS                             │
+│                          ││                                                  ││ Home                        ctrl+b h │
 │                          ││                                                  ││ Harness                 ctrl+b space │
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ CLAUDE                               │
 │                          ││                                                  ││ New Claude tab              ctrl+b c │
 │                          ││                                                  ││ Go to what needs me                  │
 │                          ││                                                  ││   ctrl+shift+g  ctrl+b g             │
-│                          ││                                                  ││ Notifications               ctrl+b N │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…

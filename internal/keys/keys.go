@@ -64,6 +64,9 @@ const (
 	Settings Action = "settings"
 	// Harness drops the harness down over the tab, or puts it away.
 	Harness Action = "harness"
+	// Home shows the home page: the top level and every project as one
+	// tree.
+	Home Action = "home"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -117,6 +120,7 @@ var labels = map[Action]string{
 	ReloadSettings: "Reload settings",
 	Settings:       "Settings",
 	Harness:        "Harness",
+	Home:           "Home",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -132,7 +136,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -207,6 +211,7 @@ var afterPrefix = []struct {
 		{"H", []string{"H"}, TabHistory},
 	}},
 	{"Projects", []prefixItem{
+		{"h", []string{"h"}, Home},
 		{"space", []string{"space"}, Harness},
 	}},
 	{"Claude", []prefixItem{
