@@ -132,7 +132,8 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 		return swap(ctx, e, say, fail)
 	}
 
-	force := false
+	// A hand-run is the retry for a release recorded as failed.
+	force := true
 	ok, why := update.Eligible(e.goos, e.version, e.source, e.stateDir, e.exe, e.home)
 	own := !ok && isCheckout(e.source) && !samePath(e.source, clone)
 	switch {
@@ -153,7 +154,6 @@ func runUpdate(args []string, e updateEnv, stdout, stderr io.Writer) int {
 			say("Left your build alone.")
 			return 0
 		}
-		force = true
 	default:
 		say("Not updating: %s.", why)
 		return 1

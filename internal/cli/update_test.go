@@ -233,3 +233,23 @@ func TestUpdateBadFlag(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 }
+
+// A release recorded as failed is built again by inout update: run by hand
+// is the retry, so it must pass Force even on a build that updates itself.
+func TestUpdateByHandRetriesAFailedRelease(t *testing.T) {
+	r := newUpdateRig(t, "v0.1.0")
+	var got update.Options
+	r.env.run = func(_ context.Context, o update.Options) (update.Result, error) {
+		got = o
+		return update.Result{From: o.Version, To: "v0.2.0", Installed: true}, nil
+	}
+	if err := update.Edit(filepath.Join(r.state, "update.json"), func(st *update.State) {
+		st.Failed, st.FailedErr = "v0.2.0", "proxy was down"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code := r.run()
+	if code != 0 || !got.Force || r.swaps != 1 {
+		t.Errorf("exit %d opts %+v swaps %d\n%s", code, got, r.swaps, out)
+	}
+}
