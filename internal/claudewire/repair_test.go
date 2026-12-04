@@ -1,8 +1,10 @@
 package claudewire
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -79,10 +81,131 @@ func TestRepairPointsMissingHooksAndMCPAtThisInout(t *testing.T) {
 	}
 }
 
+// pluginHooksJSON is settings with inout hook at command on each of
+// HookEvents and inout plugin-hook at pluginCommand on each of
+// PluginHookEvents.
+func pluginHooksJSON(command, pluginCommand string) string {
+	var b strings.Builder
+	b.WriteString(`{"hooks":{`)
+	events := append(slices.Clone(HookEvents), "PreToolUse")
+	for i, e := range events {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`"` + e + `":[`)
+		var hs []string
+		if slices.Contains(HookEvents, e) {
+			hs = append(hs, `{"hooks":[{"type":"command","command":`+strconv.Quote(command)+`}]}`)
+		}
+		if slices.Contains(PluginHookEvents, e) {
+			hs = append(hs, `{"hooks":[{"type":"command","command":`+strconv.Quote(pluginCommand)+`}]}`)
+		}
+		b.WriteString(strings.Join(hs, ",") + "]")
+	}
+	b.WriteString("}}")
+	return b.String()
+}
+
+// commandsIn is every hook command in the settings at path, by event.
+func commandsIn(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	out := map[string][]string{}
+	for e, groups := range s.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				out[e] = append(out[e], h.Command)
+			}
+		}
+	}
+	return out
+}
+
+// A plugin-hook left at an InOut that has gone is re-pointed too, even when
+// inout hook itself is fine.
+func TestRepairPointsAMissingPluginHookAtThisInout(t *testing.T) {
+	other := filepath.Join(t.TempDir(), "inout")
+	os.WriteFile(other, []byte("x"), 0o755)
+	gone := "/nowhere/bin/inout"
+	r := newRig(t, pluginHooksJSON(`"`+other+`" hook`, `"`+gone+`" plugin-hook`), "")
+	exe := filepath.Join(r.home, "inout")
+	moved, err := Repair(exe, r.env, r.home)
+	if err != nil || !moved {
+		t.Fatalf("moved %v, err %v", moved, err)
+	}
+	cmds := commandsIn(t, r.settings)
+	for _, e := range PluginHookEvents {
+		if !slices.Contains(cmds[e], `"`+exe+`" plugin-hook`) {
+			t.Errorf("%s runs %q", e, cmds[e])
+		}
+	}
+	for e, cs := range cmds {
+		for _, c := range cs {
+			if strings.Contains(c, gone) {
+				t.Errorf("%s still runs %q", e, c)
+			}
+		}
+	}
+}
+
+// Settings from before plugin-hook (inout hook only) get plugin-hook beside
+// it, at the same inout, so A needn't run install-claude again.
+func TestRepairAddsPluginHookBesideInoutHook(t *testing.T) {
+	other := filepath.Join(t.TempDir(), "inout")
+	os.WriteFile(other, []byte("x"), 0o755)
+	r := newRig(t, hooksJSON(`"`+other+`" hook`), "")
+	if _, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home); err != nil {
+		t.Fatal(err)
+	}
+	cmds := commandsIn(t, r.settings)
+	for _, e := range PluginHookEvents {
+		if !slices.Contains(cmds[e], `"`+other+`" plugin-hook`) {
+			t.Errorf("%s runs %q, want plugin-hook at %s", e, cmds[e], other)
+		}
+	}
+	for _, e := range HookEvents {
+		if !slices.Contains(cmds[e], `"`+other+`" hook`) {
+			t.Errorf("%s lost inout hook: %q", e, cmds[e])
+		}
+	}
+	// Once added, a second repair changes nothing.
+	before, _ := os.ReadFile(r.settings)
+	if _, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(r.settings); string(after) != string(before) {
+		t.Errorf("second repair changed\n%s\nto\n%s", before, after)
+	}
+}
+
+// Without inout hook (InOut was never installed, or was uninstalled),
+// plugin-hook isn't added.
+func TestRepairAddsNoPluginHookWithoutInoutHook(t *testing.T) {
+	settings := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"/x/floatterm\""}]}]}}`
+	r := newRig(t, settings, "")
+	if _, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(r.settings); string(data) != settings {
+		t.Errorf("settings changed: %s", data)
+	}
+}
+
 func TestRepairLeavesAPathThatExists(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "inout")
 	os.WriteFile(other, []byte("x"), 0o755)
-	settings := hooksJSON(`"` + other + `" hook`)
+	settings := pluginHooksJSON(`"`+other+`" hook`, `"`+other+`" plugin-hook`)
 	r := newRig(t, settings, other)
 	moved, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home)
 	if err != nil || moved {

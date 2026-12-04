@@ -19,10 +19,13 @@ var DefaultSystemDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/home/l
 // something, and neither install-claude nor the server may hang on it.
 const DefaultWait = 10 * time.Second
 
-// Repair points Claude Code's InOut hooks and inout MCP server at exe when
-// they point at an InOut that no longer exists (A moved it, or reinstalled
-// somewhere else). A path that exists is left alone even when it's another
-// InOut, since A may be trying a build. It says whether it changed anything.
+// Repair points Claude Code's InOut hooks (inout hook and inout
+// plugin-hook) and inout MCP server at exe when they point at an InOut that
+// no longer exists (A moved it, or reinstalled somewhere else). A path that
+// exists is left alone even when it's another InOut, since A may be trying a
+// build. Settings with inout hook but no plugin-hook (from an InOut before
+// plugins had hooks) get plugin-hook added beside it. It says whether it
+// moved anything; adding plugin-hook alone doesn't count.
 func Repair(exe string, getenv func(string) string, home string) (moved bool, err error) {
 	var errs []error
 	changed, err := repairHooks(exe, SettingsPath(getenv, home))
@@ -50,33 +53,68 @@ func repairHooks(exe, settings string) (bool, error) {
 		return false, err
 	}
 	var gone bool
-	_, _, err = editHooks(data, func(hooks *JSONObject) ([]string, error) {
-		for _, e := range HookEvents {
-			groups, err := hookGroups(hooks, e)
-			if err != nil {
-				return nil, err
-			}
-			for _, g := range groups {
-				for _, h := range groupHooks(g) {
-					if p := hookProgram(hookCommandOf(h)); p != "" && !exists(p) {
-						gone = true
+	hookCommand := ""    // the first inout hook command, to put plugin-hook beside
+	var missing []string // PluginHookEvents with no plugin-hook
+	updated, added, err := editHooks(data, func(hooks *JSONObject) ([]string, error) {
+		for _, kind := range hookKinds {
+			for _, e := range kind.events {
+				groups, err := hookGroups(hooks, e)
+				if err != nil {
+					return nil, err
+				}
+				found := false
+				for _, g := range groups {
+					for _, h := range groupHooks(g) {
+						c := hookCommandOf(h)
+						if !kind.is(c) {
+							continue
+						}
+						found = true
+						if kind.subcommand == "hook" && hookCommand == "" {
+							hookCommand = c
+						}
+						if p := hookProgram(c); p != "" && !exists(p) {
+							gone = true
+						}
 					}
+				}
+				if !found && kind.subcommand == "plugin-hook" {
+					missing = append(missing, e)
 				}
 			}
 		}
-		return nil, nil
+		if gone || hookCommand == "" || len(missing) == 0 {
+			return nil, nil
+		}
+		// InOut from before plugin-hook: add it beside inout hook, at the
+		// same inout, so A needn't run install-claude again.
+		plugin := hookKinds[1]
+		plugin.events = missing
+		return addHook(hooks, plugin, PluginHookCommand(hookCommand))
 	})
-	if err != nil || !gone {
+	if err != nil {
 		return false, err
 	}
-	lines, err := UpdateSettings(settings, `"`+exe+`" hook`, false)
-	return len(lines) > 0, err
+	if gone {
+		lines, err := UpdateSettings(settings, `"`+exe+`" hook`, false)
+		return len(lines) > 0, err
+	}
+	if len(added) == 0 {
+		return false, nil
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return false, err
+	}
+	// Adding plugin-hook isn't a move: say nothing changed, so there is no
+	// "moved" toast.
+	return false, WriteFileAtomically(target, updated, info.Mode().Perm())
 }
 
-// hookProgram is the quoted path of an inout hook command, or "" for a hook
-// that isn't inout's or runs inout by name only.
+// hookProgram is the quoted path of an inout hook or plugin-hook command,
+// or "" for a hook that isn't inout's or runs inout by name only.
 func hookProgram(command string) string {
-	if !IsInoutHook(command) {
+	if !hookKinds[0].is(command) && !hookKinds[1].is(command) {
 		return ""
 	}
 	rest, ok := strings.CutPrefix(command, `"`)
