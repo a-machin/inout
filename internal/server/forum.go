@@ -123,9 +123,11 @@ func (s *Server) wake(project string, p work.Post) {
 	}
 }
 
-// wakeWaiting wakes tab, once A has stopped looking at it, for the oldest
-// post naming it that it hasn't been given: a post that waited because a
-// window showed the tab. The rest reach it through the hook once it starts.
+// wakeWaiting wakes tab, once A has stopped looking at it or its Claude
+// has stopped, for the oldest post naming it that it hasn't been given: a
+// post that waited because a window showed the tab, or because it was
+// working and its turn ended before a hook gave it the post. The rest
+// reach it through the hook once it starts.
 func (s *Server) wakeWaiting(tab string) {
 	t := s.tabs.Get(tab)
 	if t == nil || t.Record.ProjectID == "" || t.Record.Key == "" {
@@ -233,13 +235,18 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 }
 
 // keyTyped notes a key A typed into tab: Enter (with no modifier) or
-// ctrl+c leaves its prompt empty; a key that types text leaves a draft.
+// ctrl+c leaves its prompt empty; a key that types text leaves a draft,
+// unless its Claude is waiting on A, when the key answers what it asked
+// (a permission prompt's "2", say) and leaves nothing unsent.
 func (s *Server) keyTyped(tab string, k uv.Key) {
 	mod := k.Mod &^ (uv.ModCapsLock | uv.ModNumLock)
 	switch {
 	case k.Code == uv.KeyEnter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
 		s.drafting(tab, false)
 	case k.Text != "":
+		if t := s.tabs.Get(tab); t != nil && claudeState(t.Record) == claude.NeedsYou {
+			return
+		}
 		s.drafting(tab, true)
 	}
 }
@@ -249,21 +256,33 @@ func (s *Server) drafting(tab string, on bool) {
 	s.setWakeFact(tab, func(f *wakeFacts) { f.Draft = on })
 }
 
-// claudeMoved is told of every hook a tab's Claude sends. A prompt sent
-// means nothing A typed is left unsent; any change of state means a wake
-// has been taken up.
-func (s *Server) claudeMoved(tab string, e claude.Event, stateChanged bool) {
+// claudeMoved is told of every hook a tab's Claude sends, with its state
+// before (was) and after (now). A prompt sent means nothing A typed is
+// left unsent, and so does A answering what it asked (needs you to
+// working): the prompt took the keys. Any change of state means a wake
+// has been taken up. A Claude that is now done, in a tab no window shows,
+// is woken for a post that came while it worked and that no hook gave it,
+// away from the hook's goroutine.
+func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) {
+	stateChanged := was != now
 	if e.Name != "UserPromptSubmit" && !stateChanged {
 		return
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		if e.Name == "UserPromptSubmit" {
+		if e.Name == "UserPromptSubmit" || (was == claude.NeedsYou && now == claude.Working) {
 			f.Draft = false
 		}
 		if stateChanged {
 			f.Starting = false
 		}
 	})
+	if stateChanged && now == claude.Done {
+		go func() {
+			if !s.shownInWindow(tab) {
+				s.wakeWaiting(tab)
+			}
+		}()
+	}
 }
 
 // stoppedShowing is told the tabs a window has stopped showing. Each that

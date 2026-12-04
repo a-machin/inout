@@ -192,7 +192,6 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			changed = true
 		}
 		after := cloneRecord(en.tab.Record)
-		stateChanged := claudeState(after) != was
 		watch := en.tab.Record.Claude != nil
 		read, reading := contextRead{}, false
 		if c := en.tab.Record.Claude; c != nil && c.Transcript != "" && !en.readingContext &&
@@ -208,7 +207,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.events.push(Event{EventChanged, tabID})
 			ts.markDirty()
 		}
-		ts.tellHook(tabID, e, after, stateChanged)
+		ts.tellHook(tabID, e, after, was)
 		switch {
 		case effect.Became == claude.NeedsYou:
 			ts.tell(tabID, newsNeedsYou, after)
@@ -347,7 +346,7 @@ func (ts *Tabs) Answered(id string) {
 		return true
 	})
 	if answered {
-		ts.tellHook(id, claude.Event{}, after, true)
+		ts.tellHook(id, claude.Event{}, after, claude.NeedsYou)
 	}
 }
 
@@ -360,7 +359,7 @@ func claudeState(r store.TabRecord) claude.State {
 }
 
 // hooked has f told of every hook a tab takes (see Tabs.onHook).
-func (ts *Tabs) hooked(f func(tab string, e claude.Event, rec store.TabRecord, stateChanged bool)) {
+func (ts *Tabs) hooked(f func(tab string, e claude.Event, rec store.TabRecord, was claude.State)) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.onHook = f
@@ -368,12 +367,12 @@ func (ts *Tabs) hooked(f func(tab string, e claude.Event, rec store.TabRecord, s
 
 // tellHook passes a hook, or a change of state, to onHook. Called with
 // ts.mu released.
-func (ts *Tabs) tellHook(tab string, e claude.Event, rec store.TabRecord, stateChanged bool) {
+func (ts *Tabs) tellHook(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	ts.mu.Lock()
 	f := ts.onHook
 	ts.mu.Unlock()
 	if f != nil {
-		f(tab, e, rec, stateChanged)
+		f(tab, e, rec, was)
 	}
 }
 

@@ -61,9 +61,16 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	b1 := start("1B1", "Expired sign-in")
 	c1 := start("1C1", "Session policy")
 
-	// 1B1 is done and no window shows it; 1C1 works on, and posts a
-	// contract affecting workstream 1B.
+	// A's window shows the harness, so 1B1, done, is shown in no window;
+	// 1C1 works on, and posts a contract affecting workstream 1B.
+	w := pipeClient(t, srv)
+	w.hello()
+	w.show(harness, 80, 24, harness)
+	eventually(t, 10*time.Second, "the window to be on the harness", func() bool { return w.srvFocus(srv) == harness })
 	stopClaude(t, srv, b1)
+	if !srv.shownInWindow(harness) || srv.shownInWindow(b1) {
+		t.Fatalf("shown: harness %v, 1B1 %v; want the harness only", srv.shownInWindow(harness), srv.shownInWindow(b1))
+	}
 	contractID, fail := opCall(t, srv, "forum-post", c1, map[string]any{"kind": "contract", "affects": []string{"1B"},
 		"text": "The session policy endpoint now returns 409 for an expired policy.\n```diff\n+ 409\n```"})
 	if fail != "" {
@@ -73,7 +80,7 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	eventually(t, 10*time.Second, "1B1 to be woken", func() bool { return slices.Contains(inoutNotes(t, project), "woke 1B1") })
 	waitTyped(t, ts, b1, wakeText(contract))
 	srv.wake(project, contract) // the same post again wakes nobody
-	time.Sleep(200 * time.Millisecond)
+	inputSettled(t, srv, b1)
 	if got := typedCount(ts, b1, wakeText(contract)); got != 1 {
 		t.Fatalf("1B1 was given the wake text %d times", got)
 	}
@@ -82,9 +89,11 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	}
 
 	// 1B1 takes the wake up, finishes, and posts status to main, which
-	// wakes the main agent, done since it started the workstreams.
+	// wakes the main agent, done since it started the workstreams. 1C1 is
+	// done too, and nothing names it.
 	hookVia(t, srv, b1, pidOf(ts, b1), claude.Event{Name: "UserPromptSubmit", SessionID: sessionOf(ts, b1), Prompt: wakeText(contract)})
 	stopClaude(t, srv, main)
+	stopClaude(t, srv, c1)
 	statusID, fail := opCall(t, srv, "forum-post", b1, map[string]any{"kind": "status", "affects": []string{"main"},
 		"text": "Done: expired sign-in returns 409 and is merged."})
 	if fail != "" {
@@ -93,7 +102,8 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	status := postIn(t, project, statusID)
 	eventually(t, 10*time.Second, "the main agent to be woken", func() bool { return slices.Contains(inoutNotes(t, project), "woke main") })
 	waitTyped(t, ts, main, wakeText(status))
-	if got := typedCount(ts, c1, "New forum post"); got != 0 {
+	inputSettled(t, srv, c1)
+	if got := typedCount(ts, c1, "New forum post"); got != 0 || slices.Contains(inoutNotes(t, project), "woke 1C1") {
 		t.Fatalf("1C1, which no post named, was woken %d times", got)
 	}
 
@@ -109,7 +119,7 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 		"0 Forum||||",
 		"0 main SD-616 Sign-in|main|SD-616 Sign-in|planner|done",
 		"1 1B1 Expired sign-in|1B1|Expired sign-in|builder|working",
-		"1 1C1 Session policy|1C1|Session policy|builder|working",
+		"1 1C1 Session policy|1C1|Session policy|builder|done",
 	}
 	if st.ID != project || st.Main != main || !slices.Equal(lines, want) {
 		t.Fatalf("project-status %s\n%s\nwant\n%s", st.ID, strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -122,10 +132,6 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 
 	// A, on the harness at the top level, opens a shell: it stays at the
 	// top level.
-	w := pipeClient(t, srv)
-	w.hello()
-	w.show(harness, 80, 24, harness)
-	eventually(t, 10*time.Second, "the window to be on the harness", func() bool { return w.srvFocus(srv) == harness })
 	before := map[string]bool{}
 	for _, tab := range ts.List() {
 		before[tab.Record.ID] = true
@@ -142,6 +148,104 @@ func TestPlannedProjectEndToEnd(t *testing.T) {
 	})
 	if r := ts.Get(shell).Record; r.ProjectID != "" || r.Parent != "" || r.Kind != "shell" {
 		t.Fatalf("A's shell %+v, want it at the top level", r)
+	}
+}
+
+// Posts reach the sessions they name in the ordinary cases: the main agent
+// A answered a permission prompt in with "2" is still working when 1B1's
+// status lands, and is woken for it once its turn ends; and a float A has
+// open over 1B1 doesn't take 1B1's posts, which 1B1's own Claude gets.
+func TestProjectPostsReachTheirSessions(t *testing.T) {
+	srv, ts, ids, dir, _ := harnessServer(t)
+	harness := ids["harness"]
+	var made projectCreated
+	opAnswer(t, srv, "project-create", harness, map[string]any{"name": "SD-616 Sign-in", "ticket": "SD-616",
+		"shape": "planned", "prompt": "A wants SD-616 planned and built."}, &made)
+	project, main := made.Project, made.Tab
+	startClaude(t, srv, main)
+	start := func(key string) string {
+		t.Helper()
+		id, fail := opCall(t, srv, "start-session", main, map[string]any{"role": "builder", "key": key, "prompt": "Build " + key + "."})
+		if fail != "" {
+			t.Fatalf("start-session %s failed: %s", key, fail)
+		}
+		startClaude(t, srv, id)
+		return id
+	}
+	b1, c1 := start("1B1"), start("1C1")
+
+	// The main agent asks A's permission; A answers 2 in its tab, and it
+	// works on.
+	w := pipeClient(t, srv)
+	w.hello()
+	w.show(main, 300, 24, main) // wide, so the wake text shows on one line
+	eventually(t, 10*time.Second, "the window to be on the main agent", func() bool { return w.srvFocus(srv) == main })
+	hookVia(t, srv, main, pidOf(ts, main), claude.Event{Name: "Notification", SessionID: sessionOf(ts, main), Message: "Claude needs your permission to use Bash"})
+	if got := state(ts, main); got != claude.NeedsYou {
+		t.Fatalf("the main agent is %q, want needs you", got)
+	}
+	w.typeText(main, "2")
+	eventually(t, 10*time.Second, "the answer to start it working", func() bool { return state(ts, main) == claude.Working })
+
+	// A opens a float over 1B1 and looks at it there, so the main agent is
+	// shown in no window and 1B1 is shown through its float.
+	fl, err := ts.NewFloat(b1, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.show(fl.Record.ID, 80, 24, fl.Record.ID)
+	eventually(t, 10*time.Second, "the window to show the float", func() bool { return srv.shownInWindow(fl.Record.ID) })
+	if srv.shownInWindow(main) || !srv.shownInWindow(b1) {
+		t.Fatalf("shown: main %v, 1B1 %v; want 1B1 only", srv.shownInWindow(main), srv.shownInWindow(b1))
+	}
+
+	// 1C1 posts a contract for 1B. The float's Claude, asking as its hook
+	// would, is given nothing; 1B1's own Claude is given the contract.
+	contractID, fail := opCall(t, srv, "forum-post", c1, map[string]any{"kind": "contract", "affects": []string{"1B"},
+		"text": "The session policy endpoint now returns 409 for an expired policy."})
+	if fail != "" {
+		t.Fatalf("1C1's contract: %s", fail)
+	}
+	var got forumPending
+	opAnswer(t, srv, "forum-pending", fl.Record.ID, nil, &got)
+	if len(got.Posts) != 0 {
+		t.Fatalf("the float's Claude was given %+v", got.Posts)
+	}
+	opCall(t, srv, "forum-delivered", fl.Record.ID, map[string]any{"ids": []string{contractID}})
+	opAnswer(t, srv, "forum-pending", b1, nil, &got)
+	if len(got.Posts) != 1 || got.Posts[0].ID != contractID {
+		t.Fatalf("1B1's own Claude was given %+v, want %s", got.Posts, contractID)
+	}
+
+	// 1B1 posts status to main while the main agent works on; its turn
+	// ends with no hook left to give it the post, and it is woken for it.
+	statusID, fail := opCall(t, srv, "forum-post", b1, map[string]any{"kind": "status", "affects": []string{"main"},
+		"text": "Done: expired sign-in returns 409 and is merged."})
+	if fail != "" {
+		t.Fatalf("1B1's status: %s", fail)
+	}
+	status := postIn(t, project, statusID)
+	inputSettled(t, srv, main)
+	if slices.Contains(inoutNotes(t, project), "woke main") {
+		t.Fatal("the main agent was woken while it worked")
+	}
+	stopClaude(t, srv, main)
+	eventually(t, 10*time.Second, "the main agent to be woken", func() bool { return slices.Contains(inoutNotes(t, project), "woke main") })
+	waitTyped(t, ts, main, wakeText(status))
+}
+
+// inputSettled waits for everything queued for tab's input before now (a
+// wake's typing, say) to have run, by queueing a step that does nothing.
+func inputSettled(t *testing.T, srv *Server, tab string) {
+	t.Helper()
+	ran := make(chan struct{})
+	if !srv.input(tab, "a test's no-op", func(*tabInput) { close(ran) }) {
+		t.Fatalf("tab %s isn't taking input", tab)
+	}
+	select {
+	case <-ran:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("tab %s's input didn't get to the no-op", tab)
 	}
 }
 

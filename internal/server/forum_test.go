@@ -287,7 +287,7 @@ func TestTwoPostsWakeOnce(t *testing.T) {
 		t.Fatalf("pendingPosts = %+v, want only %s", got, p2.ID)
 	}
 
-	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, true) // it started, and has since stopped
+	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Done, claude.Working) // it started, and has since stopped
 	p3 := post("Third")
 	eventually(t, 10*time.Second, "the next wake", func() bool { return typed(out) == wakeText(p1)+"\n"+wakeText(p3)+"\n" })
 	if got := typed(out); strings.Contains(got, wakeText(p2)) {
@@ -403,7 +403,9 @@ func TestForumPendingCall(t *testing.T) {
 	}
 }
 
-// A Claude in a float gets, and acknowledges, its owner tab's posts.
+// A Claude in a float is given none of its owner tab's posts and can't
+// mark them as given: they are the owner's own Claude's, which still gets
+// them.
 func TestForumPendingForAFloat(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	owner, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
@@ -418,12 +420,82 @@ func TestForumPendingForAFloat(t *testing.T) {
 	}
 	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-pending", Caller: fl.Record.ID})
 	var got forumPending
-	if reply.Error != "" || json.Unmarshal(reply.Data, &got) != nil || len(got.Posts) != 1 {
+	if reply.Error != "" || json.Unmarshal(reply.Data, &got) != nil || len(got.Posts) != 0 {
 		t.Fatalf("a float's forum-pending: %+v", reply)
 	}
 	args, _ := json.Marshal(map[string]any{"ids": []string{post.ID}})
-	srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-delivered", Caller: fl.Record.ID, Args: args})
-	if again := srv.unseenPosts(owner); len(again) != 0 {
-		t.Fatalf("the owner is still offered %+v", again)
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "forum-delivered", Caller: fl.Record.ID, Args: args}); reply.Error != "" {
+		t.Fatalf("a float's forum-delivered: %+v", reply)
 	}
+	if again := srv.unseenPosts(owner); len(again) != 1 || again[0].ID != post.ID {
+		t.Fatalf("the owner is offered %+v, want %s", again, post.ID)
+	}
+}
+
+// A answering a prompt with a key that types text (a permission prompt's
+// "2", say) leaves no draft, and once the session stops and nothing shows
+// it, a post wakes it. Something A typed while it was working and left
+// is let go once A answers a prompt, since the prompt took the keys.
+func TestAnsweringAPromptLeavesNoDraft(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "main", claude.Working)
+	other, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.typeText(id, "h") // one key, so the next can't land before it
+	eventually(t, 10*time.Second, "the draft to be noted", func() bool { return srv.wakeFactsOf(id).Draft })
+	ts.update(id, func(r *store.TabRecord) bool {
+		s := *r.Claude
+		s.State = claude.NeedsYou
+		r.Claude = &s
+		return true
+	})
+	c.typeText(id, "2")
+	eventually(t, 10*time.Second, "the answer to start it working", func() bool { return state(ts, id) == claude.Working })
+	eventually(t, 10*time.Second, "the draft to be let go", func() bool { return !srv.wakeFactsOf(id).Draft })
+
+	// It asks again, A answers with 2 from nothing typed, and it stops.
+	ts.update(id, func(r *store.TabRecord) bool {
+		s := *r.Claude
+		s.State = claude.NeedsYou
+		r.Claude = &s
+		return true
+	})
+	c.typeText(id, "2")
+	eventually(t, 10*time.Second, "the second answer", func() bool { return state(ts, id) == claude.Working })
+	if srv.wakeFactsOf(id).Draft {
+		t.Fatal("answering a prompt counted as a draft")
+	}
+	ts.update(id, func(r *store.TabRecord) bool {
+		s := *r.Claude
+		s.State = claude.Done
+		r.Claude = &s
+		return true
+	})
+	c.show(other, 80, 24, other)
+	eventually(t, 10*time.Second, "main to be shown nowhere", func() bool { return !srv.shownInWindow(id) })
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1B1"}, Kind: "status", Text: "Done", Affects: []string{"main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "main to be woken", func() bool { return strings.HasSuffix(typed(out), wakeText(p)+"\n") })
+}
+
+// A post that lands while a session is working waits for its hook; if its
+// turn ends with no hook left to give it, it is woken for the post once
+// its Claude is done.
+func TestDoneWakesForPostThatCameWhileWorking(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "main", claude.Working)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "status", Text: "Done", Affects: []string{"main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := notes(t); len(got) != 0 {
+		t.Fatalf("a working session was woken: %v", got)
+	}
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-main"})
+	eventually(t, 10*time.Second, "main to be woken once done", func() bool { return typed(out) == wakeText(p)+"\n" })
+	eventually(t, 10*time.Second, "the note", func() bool { return slices.Equal(notes(t), []string{"woke main"}) })
 }

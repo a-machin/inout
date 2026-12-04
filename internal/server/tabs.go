@@ -141,9 +141,9 @@ type Tabs struct {
 	news func(id string, news claudeNews, rec store.TabRecord)
 	// onHook is told of every hook a tab takes (e.Name empty: its Claude's
 	// state changed with no hook, as when A answers it), with the record
-	// after it and whether its Claude's state changed; under mu, and only
-	// ever called with mu released.
-	onHook   func(tab string, e claude.Event, rec store.TabRecord, stateChanged bool)
+	// after it and its Claude's state before it ("" with no Claude); under
+	// mu, and only ever called with mu released.
+	onHook   func(tab string, e claude.Event, rec store.TabRecord, was claude.State)
 	finished chan struct{} // closed once DetachAll or CloseAll begins
 
 	// closedTabs are the tabs that closed recently, for reopening.

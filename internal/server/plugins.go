@@ -181,8 +181,9 @@ type claudeHookParams struct {
 // changed. A Claude that ended has no state to tell. A Claude in a float
 // is told as its tab's: plugins only see tabs in the bar. One in a panel
 // isn't told at all.
-func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, stateChanged bool) {
-	s.claudeMoved(tab, e, stateChanged)
+func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
+	stateChanged := claudeState(rec) != was
+	s.claudeMoved(tab, e, was, claudeState(rec))
 	if rec.PanelOf != "" {
 		return
 	}

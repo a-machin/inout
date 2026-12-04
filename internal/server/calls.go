@@ -116,13 +116,17 @@ func (s *Server) registerMCPCalls() {
 		}
 		return nil, fmt.Errorf("no tab has the id %s", own)
 	}
-	// A Claude in a float is its owner tab's Claude, so both ops work on
-	// the owner (as queued text does).
+	// A tab's posts are for its own Claude: a Claude in a float, like queued
+	// text, is given none of them and marks none as given.
 	s.calls["forum-pending"] = func(caller string, _ json.RawMessage) (any, error) {
-		if _, err := s.callerRecord("forum-pending", caller); err != nil {
+		from, err := s.callerRecord("forum-pending", caller)
+		if err != nil {
 			return nil, err
 		}
-		tab := s.lookTab(caller)
+		if from.FloatOf != "" {
+			return forumPending{}, nil
+		}
+		tab := caller
 		a := forumPending{Posts: s.unseenPosts(tab)}
 		if len(a.Posts) > 0 {
 			a.Project = s.tabs.Get(tab).Record.ProjectID
@@ -144,10 +148,13 @@ func (s *Server) registerMCPCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		if _, err := s.callerRecord("forum-delivered", caller); err != nil {
+		from, err := s.callerRecord("forum-delivered", caller)
+		if err != nil {
 			return nil, err
 		}
-		s.markDelivered(s.lookTab(caller), a.IDs)
+		if from.FloatOf == "" {
+			s.markDelivered(caller, a.IDs)
+		}
 		return "ok", nil
 	}
 	s.calls["list"] = func(caller string, _ json.RawMessage) (any, error) {
