@@ -2217,3 +2217,48 @@ func TestSharedPanelUnchanged(t *testing.T) {
 		t.Fatal("a window closing closed the shared panel")
 	}
 }
+
+// tab/open with resume starts a Claude tab as `claude --resume <session>`,
+// and refuses a resume that isn't a plain session id, or isn't for a
+// Claude tab.
+func TestPluginTabOpenResumesClaude(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	exactClaude(t, dir)
+
+	session := "3f2a9c1e-7b4d-4e8a-9f00-1234abcd5678"
+	out, err := callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "resume": session, "group": "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened struct {
+		Tab string `json:"tab"`
+	}
+	if err := json.Unmarshal(out, &opened); err != nil || opened.Tab == "" {
+		t.Fatalf("tab/open %s %v", out, err)
+	}
+	rec := ts.Get(opened.Tab).Record
+	if rec.Kind != "claude" || rec.ClaudeSession != session || rec.Group != "work" {
+		t.Fatalf("the opened tab %+v", rec)
+	}
+	var got []string
+	eventually(t, 10*time.Second, "the fake claude's arguments", func() bool {
+		b, err := os.ReadFile(filepath.Join(dir, "args-"+opened.Tab))
+		if err != nil {
+			return false
+		}
+		got = strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+		return true
+	})
+	if want := []string{"--resume", session}; !slices.Equal(got, want) {
+		t.Fatalf("claude got %q, want %q", got, want)
+	}
+
+	for _, bad := range []string{"--dangerously-skip-permissions", "abc def", "abc;rm", "a/b", "x\n"} {
+		_, err = callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "resume": bad})
+		wantCode(t, err, plugin.CodeBadParams, "")
+	}
+	_, err = callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "resume": session})
+	wantCode(t, err, plugin.CodeBadParams, "")
+}

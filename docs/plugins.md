@@ -344,7 +344,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tabs/list` | none | tab records, in bar order | `tabs.read` |
 | `tab/get` | `tab` | a tab record | `tabs.read` |
 | `tab/read` | `tab`, `lines` (50 unless given, at most 500) | `text` | `tabs.read-screen` |
-| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
+| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
 | `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar) | `null` | `tabs.write` |
 | `tab/close` | `tab` (one this plugin opened) | `null` | `tabs.write` |
 | `tab/send` | `tab`, `text`, `enter` (press Enter after it), `call` (the id of the `mcp/call` it's answering) | `null` | `tabs.input` |

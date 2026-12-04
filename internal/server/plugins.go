@@ -413,6 +413,7 @@ func (s *Server) registerPluginMethods() {
 			Name   string   `json:"name"`
 			Argv   []string `json:"argv"`
 			Prompt string   `json:"prompt"`
+			Resume string   `json:"resume"`
 			Group  string   `json:"group"`
 			After  string   `json:"after"`
 		}
@@ -424,6 +425,10 @@ func (s *Server) registerPluginMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("kind %q: want shell, claude or command", p.Kind)}
 		case p.Kind == "command" && len(p.Argv) == 0:
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a command tab needs argv"}
+		case p.Resume != "" && p.Kind != "claude":
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "only a claude tab can resume a session"}
+		case p.Resume != "" && !plainSessionID(p.Resume):
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("resume %q: want a session id (letters, digits and -, not starting with -)", p.Resume)}
 		}
 		if p.After != "" {
 			if _, _, err := s.barTab(p.After); err != nil {
@@ -434,7 +439,7 @@ func (s *Server) registerPluginMethods() {
 			p.Prompt = ""
 		}
 		tab, err := s.tabs.OpenFor(c.Plugin, p.After, Opening{Kind: p.Kind, Cwd: p.Cwd, Name: claude.OneLine(p.Name),
-			Prompt: p.Prompt, Argv: p.Argv, Group: claude.OneLine(p.Group)})
+			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group)})
 		if err != nil {
 			return nil, err
 		}
@@ -511,6 +516,20 @@ func (s *Server) registerPluginMethods() {
 		s.tabs.Close(p.Tab)
 		return nil, nil
 	}
+}
+
+// plainSessionID says whether id can only be read as a Claude session id
+// on a command line: letters, digits and -, and not an option.
+func plainSessionID(id string) bool {
+	if id == "" || id[0] == '-' {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // panelState is one panel as one window last said it was: docked there,

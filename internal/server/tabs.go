@@ -227,6 +227,7 @@ func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.
 type Opening struct {
 	Kind, Cwd, Name string
 	Prompt          string   // a Claude tab's first prompt
+	Resume          string   // a Claude tab resumes this session rather than starting one
 	Argv            []string // a command tab's program
 	Group           string
 	Under           bool // the new tab is the opener's child, rather than its sibling
@@ -270,12 +271,20 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 }
 
 // OpenFor starts the tab o asks for from plugin (tab/open): right after tab
-// after when that is in the bar, else at the end. OpenedBy records the
+// after when that is in the bar, else at the end. A Claude tab with Resume
+// runs `claude --resume <session>`. OpenedBy records the
 // plugin, so it may close the tab. No window's focus moves.
 func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, o.Prompt, o.Argv)
 	if err != nil {
 		return nil, err
+	}
+	if o.Kind == "claude" && o.Resume != "" {
+		rec.ClaudeSession = o.Resume
+		rec.Argv = []string{"claude", "--resume", o.Resume}
+		if o.Prompt != "" {
+			rec.Argv = append(rec.Argv, "--", o.Prompt)
+		}
 	}
 	rec.Group = o.Group
 	rec.OpenedBy = &store.Opener{Plugin: plugin}
