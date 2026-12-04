@@ -125,6 +125,10 @@ func TestBrokenSettingsKeepsCurrent(t *testing.T) {
 	if !strings.Contains(h.plain(), "settings.json can't be read") {
 		t.Errorf("the strip doesn't say so:\n%s", h.plain())
 	}
+	// The same words as the settings page, without the file's path.
+	if want := "settings.json can't be read: invalid character 'n' looking for beginning of object key string. e to fix it"; h.m.notice != want {
+		t.Errorf("notice %q, want %q", h.m.notice, want)
+	}
 
 	// Fixing the file clears the notice.
 	writeSettings(t, path, `{"topBar": false}`)

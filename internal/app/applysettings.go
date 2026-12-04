@@ -61,7 +61,7 @@ func (m *Model) reloadSettings(tellServer bool) error {
 	}
 	s, err := settings.Load(m.settingsFile)
 	if err != nil {
-		m.notice = unreadableSettings + err.Error()
+		m.notice = settingsUnreadable(err)
 		return err
 	}
 	if strings.HasPrefix(m.notice, unreadableSettings) {
