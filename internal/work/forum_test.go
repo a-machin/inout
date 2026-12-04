@@ -19,6 +19,15 @@ func newForum(t *testing.T) (*Forum, string) {
 	return f, dir
 }
 
+func mustPost(t *testing.T, f *Forum, p Post) Post {
+	t.Helper()
+	got, err := f.Post(p, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 func TestPostAssignsIDs(t *testing.T) {
 	f, _ := newForum(t)
 	a, err := f.Post(Post{Kind: "note", Text: "one", From: From{Key: "A"}}, t0)
@@ -49,10 +58,10 @@ func TestPostRefusesUnknownKind(t *testing.T) {
 
 func TestReadSinceAndAffecting(t *testing.T) {
 	f, _ := newForum(t)
-	f.Post(Post{Kind: "note", Text: "a", Affects: []string{"1B"}}, t0)
-	f.Post(Post{Kind: "note", Text: "b", Affects: []string{"main", "1B1"}}, t0)
-	f.Post(Post{Kind: "note", Text: "c"}, t0)
-	f.Post(Post{Kind: "note", Text: "d", Affects: []string{"1B"}}, t0)
+	mustPost(t, f, Post{Kind: "note", Text: "a", Affects: []string{"1B"}})
+	mustPost(t, f, Post{Kind: "note", Text: "b", Affects: []string{"main", "1B1"}})
+	mustPost(t, f, Post{Kind: "note", Text: "c"})
+	mustPost(t, f, Post{Kind: "note", Text: "d", Affects: []string{"1B"}})
 
 	all, err := f.Read("", "")
 	if err != nil || len(all) != 4 {
@@ -108,8 +117,8 @@ func TestConcurrentPostsKeepEveryPost(t *testing.T) {
 
 func TestForumSurvivesReopen(t *testing.T) {
 	f, dir := newForum(t)
-	f.Post(Post{Kind: "note", Text: "a"}, t0)
-	f.Post(Post{Kind: "note", Text: "b"}, t0)
+	mustPost(t, f, Post{Kind: "note", Text: "a"})
+	mustPost(t, f, Post{Kind: "note", Text: "b"})
 	g, err := OpenForum(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -146,5 +155,31 @@ func TestNames(t *testing.T) {
 		if got := Names(c.affects, c.key, c.newest); got != c.want {
 			t.Errorf("Names(%v, %q, %v) = %v, want %v", c.affects, c.key, c.newest, got, c.want)
 		}
+	}
+}
+
+func TestTornLastLineIsSkipped(t *testing.T) {
+	dir := t.TempDir()
+	good := `{"id":"p1","at":1,"from":{"Tab":"","Key":"A","Title":""},"kind":"note","text":"a"}` + "\n" +
+		`{"id":"p2","at":2,"from":{"Tab":"","Key":"A","Title":""},"kind":"note","text":"b"}` + "\n"
+	torn := `{"id":"p3","at":3,"from":{"Tab":"","Key":"A","Ti`
+	if err := os.WriteFile(filepath.Join(dir, "forum.jsonl"), []byte(good+torn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := OpenForum(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts, err := f.Read("", "")
+	if err != nil || len(posts) != 2 {
+		t.Fatalf("posts = %d, %v", len(posts), err)
+	}
+	p, err := f.Post(Post{Kind: "note", Text: "c"}, t0)
+	if err != nil || p.ID != "p3" {
+		t.Fatalf("post = %+v, %v", p, err)
+	}
+	posts, err = f.Read("p2", "")
+	if err != nil || len(posts) != 1 || posts[0].Text != "c" {
+		t.Fatalf("after = %+v, %v", posts, err)
 	}
 }

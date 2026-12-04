@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -70,9 +71,16 @@ func (f *Forum) Post(p Post, now time.Time) (Post, error) {
 	if err != nil {
 		return Post{}, err
 	}
-	file, err := os.OpenFile(f.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(f.path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return Post{}, err
+	}
+	// A crash mid-append can leave a last line with no newline; start afresh.
+	if end, err := endsWithoutNewline(file); err != nil {
+		file.Close()
+		return Post{}, err
+	} else if end {
+		line = append([]byte{'\n'}, line...)
 	}
 	if _, err := file.Write(append(line, '\n')); err != nil {
 		file.Close()
@@ -132,11 +140,26 @@ func (f *Forum) readAll() ([]Post, error) {
 		}
 		var p Post
 		if err := json.Unmarshal(sc.Bytes(), &p); err != nil {
-			return nil, fmt.Errorf("reading %s: %w", f.path, err)
+			log.Printf("work: skipping unreadable line in %s: %v", f.path, err)
+			continue
 		}
 		posts = append(posts, p)
 	}
 	return posts, sc.Err()
+}
+
+// endsWithoutNewline is true when file has content and its last byte is not
+// a newline.
+func endsWithoutNewline(file *os.File) (bool, error) {
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return false, err
+	}
+	last := make([]byte, 1)
+	if _, err := file.ReadAt(last, info.Size()-1); err != nil {
+		return false, err
+	}
+	return last[0] != '\n', nil
 }
 
 func contains(list []string, s string) bool {
