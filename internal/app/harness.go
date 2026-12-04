@@ -122,13 +122,15 @@ func (m *Model) hideHarness() {
 	m.dropHeld()
 }
 
-// harnessKey looks at key k on its way to the harness: while its Claude
-// isn't working, the second of two escs within escEscWithin puts it away
-// and reports true (that esc goes nowhere). Any other key, the first esc
-// included, carries on to the harness. While it works, esc is Claude's
-// (it interrupts), and prefix then space puts the harness away.
+// harnessKey looks at key k on its way to the harness. An esc while its
+// Claude isn't busy starts an esc esc: a second esc within escEscWithin
+// puts it away and reports true (that esc goes nowhere), whatever the
+// first esc did to Claude's state meanwhile. Any other key, the first esc
+// included, carries on to the harness. While it is busy, every esc is
+// Claude's (it interrupts, or declines what Claude asked), and prefix then
+// space puts the harness away.
 func (m *Model) harnessKey(k string) bool {
-	if k != "esc" || m.harnessWorking() {
+	if k != "esc" {
 		m.escAt = time.Time{}
 		return false
 	}
@@ -138,15 +140,23 @@ func (m *Model) harnessKey(k string) bool {
 		m.syncShow()
 		return true
 	}
-	m.escAt = now
+	m.escAt = time.Time{}
+	if !m.harnessBusy() {
+		m.escAt = now
+	}
 	return false
 }
 
-// harnessWorking reports whether the harness's Claude is in the middle of a
-// turn. Until the server says which tab it is, it isn't.
-func (m *Model) harnessWorking() bool {
+// harnessBusy reports whether the harness's Claude is working or waiting
+// on A, where esc is its own. Done or with no state yet, it isn't, nor is
+// it until the server says which tab it is.
+func (m *Model) harnessBusy() bool {
 	i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.harnessTab })
-	return m.harnessTab != "" && i >= 0 && m.allTabs[i].State == "working"
+	if m.harnessTab == "" || i < 0 {
+		return false
+	}
+	state := m.allTabs[i].State
+	return state == "working" || state == "needs_you"
 }
 
 // harnessRect is the box in the window: 80% of the tab area wide and 60%
@@ -215,14 +225,14 @@ func (m *Model) harnessBox() string {
 }
 
 // harnessTitleRow is the box's top row: "Harness" on the left and the keys
-// that put it away on the right, esc esc only while its Claude isn't
-// working (then esc is Claude's).
+// that put it away on the right, esc esc only while its Claude isn't busy
+// (then esc is Claude's).
 func (m *Model) harnessTitleRow(width int) string {
 	accent := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	left := " " + accent.Bold(true).Render("Harness")
 	right := accent.Render(m.harnessKeyName()) + " " + muted.Render("hide")
-	if !m.harnessWorking() {
+	if !m.harnessBusy() {
 		right += "  " + accent.Render("esc esc") + " " + muted.Render("hide")
 	}
 	right += " "

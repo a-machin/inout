@@ -333,3 +333,62 @@ func TestLateHarnessAnswerTellsTheServer(t *testing.T) {
 		t.Fatalf("show %+v", show)
 	}
 }
+
+// harnessIn is treeTabs with the harness's Claude in state.
+func harnessIn(state string) []protocol.TabInfo {
+	tabs := append([]protocol.TabInfo{}, treeTabs...)
+	tabs[0].State = state
+	return tabs
+}
+
+func TestEscEscWhileTheHarnessNeedsYouGoesToClaude(t *testing.T) {
+	h, now := harnessWindow(t)
+	dropHarness(t, h)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: harnessIn("needs_you"), Projects: treeProjects, Project: "sd-616"})
+	h.server(screenOf("h", 10, nil))
+	_, y, _, _ := h.m.harnessRect()
+	if title := strings.Split(h.plain(), "\n")[y+1]; strings.Contains(title, "esc esc") {
+		t.Fatalf("title row while it needs A %q", title)
+	}
+	h.srv.take()
+	h.press("esc")
+	// The esc declines what Claude asked, and it goes back to work.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: harnessIn("working"), Projects: treeProjects, Project: "sd-616"})
+	*now = now.Add(100 * time.Millisecond)
+	h.press("esc")
+	if !h.m.harnessUp {
+		t.Fatal("esc esc put a harness that needed A away")
+	}
+	var escs int
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey && m.Tab == "h" && m.Key.Code == 0x1b {
+			escs++
+		}
+	}
+	if escs != 2 {
+		t.Fatalf("%d escs went to the harness, want both", escs)
+	}
+}
+
+func TestEscEscOnADoneHarnessHidesWhateverTheSecondSees(t *testing.T) {
+	h, now := harnessWindow(t)
+	dropHarness(t, h)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: harnessIn("done"), Projects: treeProjects, Project: "sd-616"})
+	h.srv.take()
+	h.press("esc")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: harnessIn("working"), Projects: treeProjects, Project: "sd-616"})
+	*now = now.Add(100 * time.Millisecond)
+	h.press("esc")
+	if h.m.harnessUp {
+		t.Fatal("esc esc on a done harness left it up")
+	}
+	var escs int
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey && m.Tab == "h" {
+			escs++
+		}
+	}
+	if escs != 1 {
+		t.Fatalf("%d escs went to the harness, want only the first", escs)
+	}
+}
