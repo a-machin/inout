@@ -184,8 +184,19 @@ func (h *Host) Load(reg Registry) { h.apply(reg) }
 // its crash count back.
 func (h *Host) Reload(reg Registry, restart ...string) { h.apply(reg, restart...) }
 
+// SetReserved replaces what InOut uses, for the next Reload: the server
+// reads the keys setting again before each one.
+func (h *Host) SetReserved(r Reserved) {
+	h.mu.Lock()
+	h.o.Reserved = r
+	h.mu.Unlock()
+}
+
 func (h *Host) apply(reg Registry, restart ...string) {
-	cat := Build(reg, readInstalled, h.o.Reserved)
+	h.mu.Lock()
+	res := h.o.Reserved
+	h.mu.Unlock()
+	cat := Build(reg, readInstalled, res)
 	var logs, say []string
 	for _, r := range cat.Refused {
 		logs = append(logs, fmt.Sprintf("plugin %s refused: %s", r.ID, r.Detail))

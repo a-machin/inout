@@ -128,25 +128,44 @@ key = "ctrl+shift+y"
 command = "b.go"
 `
 
-func TestBuildDropsClashes(t *testing.T) {
+// TestBuildLeavesPluginKeysToTheKeymap: two plugins wanting the same key
+// both keep it in the catalogue. The keymap gives it to the one installed
+// first, with the keys setting applied, so the catalogue doesn't judge it on
+// the manifests alone.
+func TestBuildLeavesPluginKeysToTheKeymap(t *testing.T) {
 	ms := map[string]*Manifest{
 		"a": manifestFor(t, "a", 1, aToml),
 		"b": manifestFor(t, "b", 1, bToml),
 	}
 	cat := Build(registryOf("a", "b"), readerOf(ms), testReserved(t))
-	if len(cat.Plugins) != 2 || len(cat.Refused) != 0 {
+	if len(cat.Plugins) != 2 || len(cat.Refused) != 0 || len(cat.Dropped) != 0 {
 		t.Fatalf("%+v", cat)
 	}
-	b := cat.Find("b")
-	if len(b.Keys) != 1 || b.Keys[0].Key != "ctrl+shift+y" || len(b.Commands) != 1 {
+	if b := cat.Find("b"); len(b.Keys) != 2 || len(b.Commands) != 1 {
 		t.Errorf("b keeps %+v", b.Keys)
 	}
 	if len(cat.Find("a").Keys) != 1 {
 		t.Errorf("a lost a key: %+v", cat.Find("a").Keys)
 	}
-	want := []Drop{{Plugin: "b", What: "key prefix T", Reason: "prefix T is already A's a.go"}}
-	if !reflect.DeepEqual(cat.Dropped, want) {
-		t.Errorf("dropped %+v, want %+v", cat.Dropped, want)
+
+	// The keymap gives prefix T to a, installed first, unless the settings
+	// say otherwise, and b's other key is b's.
+	var pk []keys.PluginKey
+	var commands []keys.PluginCommand
+	for _, p := range cat.Plugins {
+		for _, k := range p.Keys {
+			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: "Go"})
+		}
+		for _, c := range p.Commands {
+			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: "Go", Plugin: p.Manifest.ID})
+		}
+	}
+	km := keys.Resolve(settings.Settings{Prefix: "ctrl+b", Keys: map[string]string{}}).WithPlugins(pk, commands...)
+	if a, _ := km.AfterPrefix("T"); a != "a.go" {
+		t.Errorf("prefix T is %q's, want a.go", a)
+	}
+	if a, _ := km.Direct("ctrl+shift+y"); a != "b.go" {
+		t.Errorf("ctrl+shift+y is %q's, want b.go", a)
 	}
 }
 
@@ -226,8 +245,6 @@ func TestClashesForInstall(t *testing.T) {
 	b := manifestFor(t, "b", 1, bToml+"[[keys]]\nkey = \"prefix t\"\ncommand = \"b.go\"\n[[keys]]\nkey = \"ctrl+t\"\ncommand = \"b.go\"\n")
 	got := Clashes(b, cat, res)
 	want := []string{
-		"prefix T is already A's a.go",
-		"ctrl+shift+y is already A's a.go",
 		"prefix t is already InOut's",
 		"ctrl+t is already InOut's",
 	}

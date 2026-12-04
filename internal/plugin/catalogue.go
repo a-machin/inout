@@ -163,11 +163,6 @@ func splitJoined(err error) []error {
 	return []error{err}
 }
 
-type owner struct {
-	plugin  *Plugin
-	command string
-}
-
 // possessive is "A's" and "Decisions'".
 func possessive(name string) string {
 	if strings.HasSuffix(name, "s") {
@@ -176,17 +171,17 @@ func possessive(name string) string {
 	return name + "'s"
 }
 
+// clashes is what m loses to InOut (res) or to the plugins in c. A key is
+// checked against InOut's only: between plugins, the keymap (keys.WithPlugins)
+// gives a key to the one installed first, with the keys setting applied, so
+// that is the one place it is decided.
 func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
-	keyOwner := map[string]owner{}
 	commandOwner := map[string]*Plugin{}
 	toolOwner := map[string]*Plugin{}
 	for i := range c.Plugins {
 		p := &c.Plugins[i]
 		if p.Manifest.ID == m.ID {
 			continue
-		}
-		for _, k := range p.Keys {
-			keyOwner[k.Key] = owner{p, k.Command}
 		}
 		for _, cmd := range p.Commands {
 			commandOwner[cmd.ID] = p
@@ -202,11 +197,8 @@ func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
 		if after {
 			reserved = res.AfterPrefix[name]
 		}
-		switch o, taken := keyOwner[k.Key]; {
-		case reserved:
+		if reserved {
 			out = append(out, Problem{Kind: "key", Name: k.Key, ByInOut: true, Message: k.Key + " is already InOut's"})
-		case taken:
-			out = append(out, Problem{Kind: "key", Name: k.Key, Message: fmt.Sprintf("%s is already %s %s", k.Key, possessive(o.plugin.Manifest.Name), o.command)})
 		}
 	}
 	for _, cmd := range m.Commands {
@@ -227,7 +219,8 @@ func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
 }
 
 // Clashes is each way m, being installed, clashes with InOut (res) or with
-// the plugins in c, as a sentence naming both sides. A plugin with m's id in
+// the plugins in c, as a sentence naming both sides. A key is only checked
+// against InOut's (see clashes). A plugin with m's id in
 // c is ignored: that is an update.
 func Clashes(m *Manifest, c Catalogue, res Reserved) []string {
 	var out []string

@@ -1875,3 +1875,36 @@ func TestBuiltinRuns(t *testing.T) {
 		t.Fatalf("echo not in the catalogue as a built-in: %+v", p)
 	}
 }
+
+// TestPluginsChangedReadsTheKeysSettingAgain: a key InOut no longer uses,
+// because the settings moved its action off it after the server started, is
+// a plugin's once plugins-changed comes.
+func TestPluginsChangedReadsTheKeysSettingAgain(t *testing.T) {
+	setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, `
+[[commands]]
+id = "fake.go"
+title = "Fake: go"
+
+[[keys]]
+key = "ctrl+shift+g"
+command = "fake.go"
+`)
+	srv, _ := pluginServer(t)
+	hasKey := func() bool {
+		p := srv.host.Catalogue().Find("fake")
+		return p != nil && len(p.Keys) == 1
+	}
+	if hasKey() {
+		t.Fatal("the plugin has ctrl+shift+g while it is InOut's")
+	}
+	if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"go-to-needs-you": "ctrl+shift+o"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	if !hasKey() {
+		t.Fatalf("after plugins-changed the plugin keeps %+v", srv.host.Catalogue().Find("fake"))
+	}
+}

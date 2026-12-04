@@ -75,8 +75,10 @@ func TestBuiltinKeysBeatInstalledKeys(t *testing.T) {
 	t.Cleanup(func() { ForgetBuiltin("echo") })
 	ms := map[string]*Manifest{"one": manifestFor(t, "one", 1, "[[commands]]\nid = \"one.go\"\ntitle = \"Go\"\n\n[[keys]]\nkey = \"prefix E\"\ncommand = \"one.go\"\n")}
 	cat := Build(registryOf("one"), readerOf(ms), testReserved(t))
-	if len(cat.Dropped) != 1 || cat.Dropped[0].Plugin != "one" || cat.Dropped[0].What != "key prefix E" {
-		t.Fatalf("dropped %+v, refused %+v", cat.Dropped, cat.Refused)
+	// Built-ins come first in the catalogue, which is the order the keymap
+	// hands out keys in, so echo's prefix E wins.
+	if len(cat.Plugins) != 2 || cat.Plugins[0].Manifest.ID != "echo" || cat.Plugins[1].Manifest.ID != "one" {
+		t.Fatalf("plugins %+v, refused %+v", cat.Plugins, cat.Refused)
 	}
 }
 

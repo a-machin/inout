@@ -1036,20 +1036,14 @@ func (d *doctorRun) read(dir string) (m *plugin.Manifest, schemaErr string) {
 // clashes fails on a command or tool another plugin or InOut has. A key it
 // loses is no failure (install asked for another, or left it without):
 // each is noted under the ok, with who has it and what the command uses.
+// Which keys it lost comes from the keymap the window builds (every plugin
+// in install order, with the keys setting), so the lines say what happens
+// when the key is pressed.
 func (d *doctorRun) clashes(m *plugin.Manifest) {
 	var fatal []string
-	var lostKeys []plugin.Problem
-	problems := plugin.Check(m, d.in, d.before, d.res)
-	dropped := map[string]bool{}
-	for _, pr := range problems {
+	for _, pr := range plugin.Check(m, d.in, d.before, d.res) {
 		if !pr.Refuses && pr.Kind != "key" {
-			dropped[pr.Kind+" "+pr.Name] = true
 			fatal = append(fatal, pr.Message)
-		}
-	}
-	for _, pr := range problems {
-		if !pr.Refuses && pr.Kind == "key" {
-			lostKeys = append(lostKeys, pr)
 		}
 	}
 	if len(fatal) > 0 {
@@ -1058,19 +1052,38 @@ func (d *doctorRun) clashes(m *plugin.Manifest) {
 	}
 	d.result("clashes", "")
 	km, holder := keyHolders(d.s, d.all)
-	for _, pr := range lostKeys {
-		who := d.holderOf(km, holder, pr.Name)
-		for _, k := range m.Keys {
-			if k.Key != pr.Name {
-				continue
-			}
-			uses := "has no key"
-			if now := km.PluginKeys(keys.Action(k.Command)); len(now) > 0 {
-				uses = "uses " + strings.Join(now, " and ")
-			}
-			d.c.say("    %s is %s, so %s %s", pr.Name, who, commandLabel(m, k.Command), uses)
+	for _, k := range m.Keys {
+		name, after := strings.CutPrefix(k.Key, "prefix ")
+		var a keys.Action
+		var ok bool
+		if after {
+			a, ok = km.AfterPrefix(name)
+		} else {
+			a, ok = km.Direct(name)
 		}
+		if ok && a == keys.Action(k.Command) || holder(k.Key) == "" {
+			continue // its own, or free (the settings moved the command off it)
+		}
+		if _, moved := d.s.Keys[k.Command]; moved && !after && ok && d.later(m.ID, a) {
+			continue // a later plugin has it only because the settings moved this command off it
+		}
+		uses := "has no key"
+		if now := km.PluginKeys(keys.Action(k.Command)); len(now) > 0 {
+			uses = "uses " + strings.Join(now, " and ")
+		}
+		d.c.say("    %s is %s, so %s %s", k.Key, d.holderOf(km, holder, k.Key), commandLabel(m, k.Command), uses)
 	}
+}
+
+// later reports whether a is a command of a plugin after id in install order.
+func (d *doctorRun) later(id string, a keys.Action) bool {
+	p, _, ok := d.all.Command(string(a))
+	if !ok {
+		return false
+	}
+	mine := slices.IndexFunc(d.all.Plugins, func(q plugin.Plugin) bool { return q.Manifest.ID == id })
+	theirs := slices.IndexFunc(d.all.Plugins, func(q plugin.Plugin) bool { return q.Manifest.ID == p.Manifest.ID })
+	return mine >= 0 && theirs > mine
 }
 
 // holderOf says what has key: "InOut's Go to what needs me", or "Aaa's Show
