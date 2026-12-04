@@ -259,7 +259,7 @@ These three share one allowance per plugin: 10 at once, then 5 a second. A call 
 
 ### Claude tools
 
-When `inout mcp` starts it asks the server for the plugins' tools and lists them beside its own, so Claude sees tally's as `mcp__inout__tally_get`. A call goes to the plugin as `mcp/call` with the tab it came from, that tab's Claude session id, project (the git root's name), `projectId` (the InOut project's id, empty at the top level) and folder. The plugin's answer (MCP content, or a JSON-RPC error, or `isError: true`) reaches Claude as the tool's result. `inout mcp` reads the tool list when it starts, so a plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
+When `inout mcp` starts it asks the server for the plugins' tools and lists them beside its own, so Claude sees tally's as `mcp__inout__tally_get`. A call goes to the plugin as `mcp/call` with the tab it came from, that tab's Claude session id, `project` (the git root's path), `projectId` (the InOut project's id, empty at the top level) and folder. The plugin's answer (MCP content, or a JSON-RPC error, or `isError: true`) reaches Claude as the tool's result. `inout mcp` reads the tool list when it starts, so a plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
 
 ### Instructions for Claude
 
@@ -362,7 +362,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 A tab record, in the events and methods above, is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf` and `panelOf`, then `projectId`, `projectName`, `repo`, `role` and `key`.
 
-The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` still means the git root's name, as it always did, and wasn't renamed to the InOut project because plugins already read it as that. To group by InOut project use `projectId`.
+The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
 What a few messages look like:
 

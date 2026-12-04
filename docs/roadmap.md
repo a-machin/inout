@@ -82,19 +82,29 @@ Left for A:
 
 ## Projects and the harness (after setup, updates and Linux; before stage 3)
 
-From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU4DX5LgEWbqnP). This is a direction, not a design yet. It changes stage 3's groups and parent and child tabs, and brings the home screen and message board forward. A decided on 4 December that a first version comes straight after setup, updates and Linux, so stage 3's own work can run through it; it gets its own design first.
+Spec: `docs/superpowers/specs/2026-12-04-projects-and-harness-design.md`. Plan: `docs/superpowers/plans/2026-12-04-projects-and-harness.md`. From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU4DX5LgEWbqnP). A decided on 4 December (d40) that a first version comes straight after setup, updates and Linux, so stage 3's own work can run through it, and that the later steps keep getting built after it.
 
-- *(new)* Projects (workstreams) are something you launch, and everything in InOut is scoped to the one you're in.
-- *(new)* The harness: one Claude you can talk to about any project. It knows what's going on everywhere and takes you to the right place. It has its own MCP tools to start sessions and read their state.
-- *(new)* Each project has a main agent, with the project's other sessions underneath it. Sessions can have sessions under them, as deep as needed. A session is started with a role: the tools, skills and personality for its job.
-- *(new)* Agents talk to each other, like the message board below, because workstreams need it to work. This brings the message board forward from after switching over.
-- *(new)* A home page showing every project and session as a tree, a big overview of everything happening. Click or move with the keyboard into any of them. This brings the home screen forward from after switching over.
-- *(new)* The tab bar is scoped to where you are: it shows the tabs of the project (or branch of the tree) you're in, not every tab.
-- *(new)* Decisions from every session in one place, like notifications: a new decision anywhere gets a row in the notification list. The decisions pane opens on the tab you're in, with every session's decisions one key away (A, 4 December).
-- *(new, A asked 4 December)* A threshold per workstream for how much an agent brings to you. It's a scale: at the bottom the agent asks you about everything; higher up it takes more choices itself; at the top, "Auto", it takes its own recommendation every time. However high it's set, every choice it makes is still recorded as a decision, marked as Claude's call with the option it took and why, the way "Claude's call" works in the decisions pane today. Nothing is decided without a record.
-- *(new, A asked 4 December)* A list of every decision Claude made for you since you last looked, across every workstream, newest first: what it chose, its reason, and the tab it came from. You can agree, or overrule one, which goes back to that session as your answer. You can also ask the harness, which picks out the ones that matter and summarises them ("while you were away the auth work chose JWTs over sessions, and the plugin build kept one panel at a time").
+The first version is built on the `projects-harness` branch, not merged yet. The README's Projects section says how to use it.
+
+- *(new)* Projects (workstreams) are something you launch, and everything in InOut is scoped to the one you're in. Each has its own folder for its plan, briefs and forum, can span several repos, and archives from the home page. Groups Claude named before become projects.
+- *(new)* The harness: one Claude you can talk to about any project, dropped down over any tab with the prefix then `space`. It reads what's going on everywhere through its own tools, starts work as projects with the right sessions, takes you to the right place, and starts fresh with its own memory file after it has been idle.
+- *(new)* Each project has a main agent, with the project's other sessions underneath it, as deep as needed. A planned project's main agent (the `planner` role) splits the work with A and starts a session per workstream.
+- *(new)* Roles: a session is started as a Claude Code agent file with the tools, MCP servers, plugins and prompt for its job. InOut ships `harness`, `planner`, `builder`, `reviewer`, `scout` and `writer`, and the harness writes new ones when none fits.
+- *(new)* The forum: each project's channel for its sessions. A post reaches the sessions it affects at their next prompt or tool call, wakes one that has finished its turn, and never types into one waiting on A or showing in a window. A reads and posts in the forum tab. This brings the message board forward from after switching over.
+- *(new)* A home page showing every project and session as a tree, with the highlighted row's details beside it. This brings the home screen forward from after switching over.
+- *(new)* The tab bar is scoped to where you are: it shows the tree of the project you're in, not every tab. The prefix then `o` switches project, and `m` moves a tab to another one.
+
+Second version, with the decisions plugin (A, 4 December, d40):
+
+- *(new)* Decisions from every session in one place, like notifications: a new decision anywhere gets a row in the notification list. The decisions pane opens on the tab you're in, with every session's decisions one key away.
+- *(new, A asked 4 December)* A threshold per project for how much an agent brings to you, set on the home page or through the harness, in four steps (d38): ask me everything; ask about what changes the outcome; ask only about what's hard to undo; Auto, which takes its own recommendation on everything except what leaves the machine (a push, a PR, a deploy, a message to people, a ticket update). However high it's set, every choice it makes is still recorded as a decision, marked as Claude's call with the option it took and why. Nothing is decided without a record.
+- *(new, A asked 4 December)* A list of every decision Claude made for you since you last looked, across every project, newest first: what it chose, its reason, and the tab it came from. You can agree, or overrule one, which goes back to that session as your answer. You can also ask the harness, which picks out the ones that matter and summarises them ("while you were away the auth work chose JWTs over sessions, and the plugin build kept one panel at a time").
+- The home page shows a project's outcome and phase, and a session's decisions waiting. The first version shows what's waiting on A, the main agent's now line and the forum posts, but not these.
+
+After that:
+
 - *(new)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
-- *(new)* "Catch me up" on a session from its summary: what it's for, what's done, what it's waiting on and what changed since you last looked.
+- *(new)* "Catch me up" on a session from its summary: what it's for, what's done, what it's waiting on and what changed since you last looked. It needs stage 4's session summaries.
 
 ## Stage 3: Finding your way around
 
@@ -109,8 +119,9 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 - The palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
 - Palette filters: `Alt+t` for tabs, `Alt+s` for closed sessions, once closed sessions join it. These come from the plugins that add those rows.
 - Putting a tab under another needs a new key: the floatterm's `Ctrl+Shift+g` is "go to what needs me" in InOut.
-- Parent and child tabs, group headings and folding, the suggested parent from a `.superpowers/` folder. Marks.
-- *(new)* Groups named by Claude (from `new_tab` and `update_tab`) show as headings in the tab bar and fold like any group. Until then a group shows as a label on its tabs.
+- Parent and child tabs, headings and folding are done by Projects and the harness: the tab bar is the project's tree, under its name, and any tab with tabs under it folds. Projects replace the suggested parent from a `.superpowers/` folder. Marks are still to come.
+- Groups named by Claude became projects with Projects and the harness. A group named since is a label on its tabs.
+- The tab popup says what role a tab was started as.
 - The palette gains closed sessions (with search through transcripts) and decisions, plus decisions counts on tabs.
 - *(new)* Peek: the highlighted tab's last lines in the palette's right-hand side, and on hovering a tab in the bar.
 
@@ -151,5 +162,4 @@ Still missing from the floatterm, for later:
 ## After switching over
 
 - *(new)* Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
-- *(new)* A home screen for a new window or after the last tab closes: recent sessions to resume, what's in Asks, open decisions per project, and the most used keys.
-- *(new)* A message board per project for Claude sessions, mainly for sessions talking to each other: one posts "changing UserResource's fields, hold off on its tests", and every other session in the project is told about it at its next turn without having to ask (through `inout hook`). A team of sessions working on one piece of work uses it as their channel. Sessions post, read and reply through `inout mcp`, and A can read it in InOut too.
+- The home screen and the message board are done by Projects and the harness, as the home page and the forum.

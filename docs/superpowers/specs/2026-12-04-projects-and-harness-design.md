@@ -218,7 +218,7 @@ A project's forum is `forum.jsonl` in its folder: one JSON object per line, appe
 
 **Waking a stopped session** (d39). When a post names a workstream, the server looks at each session in the project with that key:
 
-- on `done`: it types a short prompt into it ("New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409... Read it with forum_read p17 and carry on."), and the forum shows "woke 1B1";
+- on `done`: it types a short prompt into it ("New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409... Read it with forum_read since p16 and carry on."), and the forum shows "woke 1B1";
 - on `needs you`, or with any window showing that tab: it waits, and the post reaches it through the hook when A answers or leaves the tab. My call, so a half-typed message of A's is never typed into;
 - working: the hook delivers it.
 

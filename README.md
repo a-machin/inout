@@ -81,6 +81,11 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `r` | Rename tab |
 | `L` | Reload tab (asks first) |
 | `H` | Tab history: the tabs that closed recently, to reopen one |
+| `h` | Home: every project and session as one tree |
+| `o` | Switch project |
+| `m` | Move the tab (and the tabs under it) to another project |
+| `f` | The project's forum |
+| `space` | The harness, dropped down over the tab (again to put it away) |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
 | `b` | Tab bar |
@@ -109,7 +114,7 @@ The mouse works outside the terminal too: click a tab in the bar to go to it, dr
 
 Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
 
-The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, `K` and `J` move it up and down, and `q` leaves the bar as Esc does. With vim on, `h` and `l` move the highlight up and down, and `H` and `L` move the selected tab up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its group and project, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
+The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, `K` and `J` move it up and down among the tabs beside it, `m` moves it to another project, `-` and `+` fold and unfold the tabs under it (`za` with vim on, or a click on its arrow), and `q` leaves the bar as Esc does. With vim on, `h` and `l` move the highlight up and down, and `H` and `L` move the selected tab up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its role, group and repo, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
 
 InOut keeps the last 50 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program exited while InOut's server wasn't running isn't in it either. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers and `inout tab reopen [n]` reopens one from a tab's shell.
 
@@ -181,6 +186,63 @@ In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting
 
 InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hook in Claude Code's settings and each ignores the other's tabs. Inside an InOut tab the floatterm's `floatterm-look`, `-offer`, `-tab`, `-goto` and `-notes-path` hand over to `inout`, so the floatterm skill keeps working.
 
+## Projects
+
+A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
+
+The tab bar shows only where you are: the project's name as a heading, then its tabs, each under the session that started it, as deep as it goes. At the top level the harness comes first. The left of the top bar says where you are (`SD-616 › 1B1 Expired sign-in`), or the start of the strip with `topBar` off. Next and previous tab stay within the project, `ctrl+shift+g` goes to what needs you in any project and switches project to get there, and the rail shows the same tree as symbols.
+
+A new tab joins the project of the tab it was opened from, whether you or Claude opened it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` in the tab bar or on the home page, or the prefix then `m`, drops the same list to move the tab there, with every tab under it. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
+
+Each project has a folder, `projects/<id>/` in the state folder, with its forum (`forum.jsonl`) and, for a planned project, what its main agent writes: `plan.md`, `common.md`, `decided.md`, `background.md` and a brief per workstream in `briefs/`.
+
+### The home page
+
+The prefix then `h` shows every project and the top level as one tree, with the highlighted row's details on the right: for a project, what's waiting on you, what its main agent says it's doing and the latest forum posts; for a session, its role, its state, what it last did, its folder and its own latest posts. Once there's a project, a new window opens on it, unless a tab needs you.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, arrows | Move |
+| `enter` | Go to the tab, or into the project |
+| `l` / `h`, `→` / `←` | Unfold / fold |
+| `n` | New project: asks for a name and starts it with a main agent in the planner role |
+| `m` | Move the tab to another project (dragging a session onto a project does the same) |
+| `a` | Archive the project: its tabs close (asking first), its folder stays and it moves to the Archived fold at the bottom |
+| `/` | Search |
+| `ctrl+o` | Open the session's pull request |
+| `esc` / `q` | Back to the tab |
+
+### The harness
+
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. The prefix then `space` drops it down over whatever tab you're on, and the prefix then `space` again puts it away, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). It's also the first tab at the top level.
+
+Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane. A one-session project that turns out bigger asks you before a planner is put above it.
+
+It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It adds to that file after each turn, and can search its earlier conversations when the memory doesn't have the detail.
+
+### Roles
+
+A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`mcp` for the MCP servers it may use, `plugins` for the Claude Code plugins left on, `label` for the tab, and `skills: false` for none). InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
+
+| Role | For |
+| --- | --- |
+| `harness` | The harness |
+| `planner` | A planned project's main agent: splits the work with you, writes the plan and briefs, starts and coordinates the workstreams |
+| `builder` | Building one piece of work end to end |
+| `reviewer` | Reviewing a change read-only and reporting findings |
+| `scout` | Answering one narrow question quickly, read-only |
+| `writer` | Drafting messages and documents in your voice, never sending them |
+
+The role shows on the tab's row and the tab popup spells it out, and restoring or reloading a tab starts it as the same role. A role limits what Claude Code loads, not what the session can do on the machine, and it can't pick skills one by one: a role has all of them or, with `skills: false`, none. None of the shipped roles can push.
+
+### The forum
+
+Each project has a forum where its sessions tell each other what they've decided and changed. Sessions post with a kind (`decision`, `contract`, `status`, `question`, `challenge` or `note`) and say which workstreams they affect: a key such as `1B` (the newest open session on that workstream), `1B1` (only that session), `main` (the main agent) or `all`.
+
+A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session waiting on you, one a window is showing or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
+
+The prefix then `f` goes to the project's forum tab, pinned first under the project's heading once the project has a post or a main agent. Posts show newest last with their kind and who they affect. Typing starts a post, `tab` changes its kind, `@1B` in the text says who it affects, and `enter` posts it as you.
+
 ## Commands for Claude
 
 These are what Claude runs from inside a tab. None of them starts a server. Outside an InOut tab, or with nothing answering, the commands say so and exit 1, and the MCP tools say so in their answer. A mistake in how a command is run (an unknown flag, say) prints that command's usage and exits 2.
@@ -195,7 +257,18 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
-`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same git project, while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened (and `update_tab` its own).
+`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness reads any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). `whoami` and `list_tabs` give each tab's project, role and key, and `list_tabs` lists only the caller's project (or the top level).
+
+| Tool | Who | What it does |
+| --- | --- | --- |
+| `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
+| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
+| `project_path` | anyone in a project | The project's folder |
+| `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
+| `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state |
+| `projects_list`, `project_create`, `move_tab` | harness | Lists projects, makes one and starts its first session, moves a tab to a project |
+| `roles_list`, `role_write` | harness | Lists roles, writes a new one |
+| `harness_history` | harness | Searches its earlier conversations |
 
 `inout install-claude` adds `inout hook` to Claude Code's user settings (`~/.claude/settings.json`) for the same events as the floatterm's hook, leaving that one where it is, and registers `inout mcp` as the `inout` MCP server. Run it again after moving `inout` and it replaces its own entries with the new path. `--uninstall` takes both out. It rewrites the settings file, so don't run it while Claude Code is changing its own settings.
 
@@ -258,19 +331,20 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `keyHints` | `true` |
 | `tabBarWidth` | 28 |
 | `reopenTabs` | `true` |
+| `harness` | `{"freshAfterMinutes": 30}` |
 | `contextWindows` | `{}` |
 | `keys` | `{}` |
 | `plugins` | `{}` |
 
-`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `keyHints` is whether the strip along the bottom lists the keys for the tab (the prefix and the groups of direct keys, and the key beside the waiting count); off, it keeps the waiting count, notices, plugins' strip text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys). `tabBarWidth` is how many columns the full tab bar takes, from 16 to 60 (a value outside that is brought to the nearest end). `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a floating-space tab whose program was lost isn't started again either. A tab whose floating-space tab still runs is started again anyway, so that program isn't stopped. `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
+`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `keyHints` is whether the strip along the bottom lists the keys for the tab (the prefix and the groups of direct keys, and the key beside the waiting count); off, it keeps the waiting count, notices, plugins' strip text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys). `tabBarWidth` is how many columns the full tab bar takes, from 16 to 60 (a value outside that is brought to the nearest end). `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a floating-space tab whose program was lost isn't started again either. A tab whose floating-space tab still runs is started again anyway, so that program isn't stopped. `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `settings`, `reload-settings`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `settings`, `reload-settings`, `harness`, `home`, `project-picker`, `move-tab`, `forum`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 
 The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows the defaults and says why. `keys`, `contextWindows` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them, and "Reload settings" in the palette applies a hand edit. `esc`, the prefix then `,` again, or a click outside closes the page.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json`, `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `projects.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder and `memory.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ## Commands
 
