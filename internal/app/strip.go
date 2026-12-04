@@ -66,13 +66,13 @@ func (m *Model) strip() string {
 	case modeCommand:
 		return mode.Render("Command") + "  " + hints([][2]string{{"y", "copy"}, {"c/esc", "close"}})
 	case modeTabBar:
-		move := "↑/↓"
+		move, moveTab := "↑/↓", "K/J"
 		if m.set.Vim {
-			move = "j/k"
+			move, moveTab = "j/k/h/l", "K/J/H/L"
 		}
 		return mode.Render("Tab bar") + "  " + hints([][2]string{
 			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
-			{"K/J", "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"esc", "back"},
+			{moveTab, "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"q/esc", "back"},
 		})
 	}
 	if m.mode == modeTab && m.scrolledBack() {
