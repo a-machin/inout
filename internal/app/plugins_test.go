@@ -808,7 +808,7 @@ var asksInfo = &protocol.PluginsInfo{
 	},
 	Keys: []protocol.PluginKey{
 		{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Group: "Claude"},
-		{Key: "bar z", Command: "builtin-asks.any", Group: "Claude"},
+		{Key: "bar u", Command: "builtin-asks.any", Group: "Claude"},
 	},
 }
 
@@ -835,10 +835,10 @@ func TestBarKeyRunsOnHighlighted(t *testing.T) {
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
 	h.focusTab("a")
-	h.press("ctrl+shift+b", "down", "down", "z")
+	h.press("ctrl+shift+b", "down", "down", "u")
 	got := commands(h)
 	if len(got) != 1 || got[0].Name != "builtin-asks.any" || got[0].Tab != "c" {
-		t.Fatalf("bar z sent %+v, want builtin-asks.any for the highlighted tab c", got)
+		t.Fatalf("bar u sent %+v, want builtin-asks.any for the highlighted tab c", got)
 	}
 	if h.m.mode != modeTabBar {
 		t.Errorf("mode %v after a tab bar key, want the tab bar still", h.m.mode)

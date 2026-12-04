@@ -367,7 +367,7 @@ type PluginKey struct{ Key, Command, Label, Group, Short string }
 
 // barTaken are the keys the tab bar uses itself, besides the moves a Nav
 // reads (see internal/app's tabBarKey).
-var barTaken = []string{"x", "r", "m", "f", "c", "q", "K", "J", "H", "L", "-", "+", "h", "l", "j", "k", "g", "G"}
+var barTaken = []string{"x", "r", "m", "f", "c", "q", "K", "J", "H", "L", "-", "+", "z", "h", "l", "j", "k", "g", "G"}
 
 // BarKeyFree reports whether k can be a plugin's key in the tab bar: one
 // printable character, not a space, that the tab bar doesn't use itself.

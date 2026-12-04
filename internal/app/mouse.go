@@ -205,6 +205,7 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modeProjectPicker:
 		m.pickerClick(x, y)
+		return nil, true
 	case modePluginList:
 		m.pluginListClick(x, y)
 		return nil, true

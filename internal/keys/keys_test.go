@@ -793,13 +793,13 @@ func TestBarKeys(t *testing.T) {
 	}
 
 	s := defaults(t)
-	s.Keys = map[string]string{"asks.keep": "bar z"}
+	s.Keys = map[string]string{"asks.keep": "bar u"}
 	km = Resolve(s).WithPlugins(notesKeys())
 	if _, ok := km.Bar("p"); ok {
 		t.Error("the manifest's tab bar key still acts after the setting moved it")
 	}
-	if a, ok := km.Bar("z"); !ok || a != "asks.keep" {
-		t.Errorf("Bar(z) = %q, %v", a, ok)
+	if a, ok := km.Bar("u"); !ok || a != "asks.keep" {
+		t.Errorf("Bar(u) = %q, %v", a, ok)
 	}
 
 	// A direct key in the setting leaves the tab bar key where it is.
@@ -843,12 +843,12 @@ func TestBarKeys(t *testing.T) {
 }
 
 func TestBarKeyFree(t *testing.T) {
-	for _, k := range []string{"p", "z", "Y"} {
+	for _, k := range []string{"p", "u", "Y"} {
 		if !BarKeyFree(k) {
 			t.Errorf("BarKeyFree(%q) = false", k)
 		}
 	}
-	for _, k := range []string{"x", "r", "m", "-", "j", "G", "5", "/", "ctrl+a", "pp", " "} {
+	for _, k := range []string{"x", "r", "m", "-", "z", "j", "G", "5", "/", "ctrl+a", "pp", " "} {
 		if BarKeyFree(k) {
 			t.Errorf("BarKeyFree(%q) = true", k)
 		}
@@ -870,7 +870,7 @@ func TestPluginKeyShortLabel(t *testing.T) {
 	if hint != (Hint{"ctrl+shift+e", "notes"}) {
 		t.Errorf("strip hint %+v, want the short label", hint)
 	}
-	view := km.Popup()[2].Items
+	view := km.Popup()[3].Items
 	if got := view[len(view)-1]; got.Key != "e" || got.Label != "notes" || got.Title != "Notes for this tab" {
 		t.Errorf("popup item %+v, want the short label", got)
 	}

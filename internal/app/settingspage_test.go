@@ -555,8 +555,9 @@ var notesSettings = &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
 	{Plugin: "notes", Key: "strip", Title: "Notes strip", Type: "bool", Choices: []string{"hidden", "shown"}},
 }}
 
-// A plugin's settings are rows after Edit program and before Keys, drawn
-// as InOut's own rows of the same kind, each showing its default until set.
+// A plugin's settings are rows after Edit program and Harness fresh after,
+// before Keys, drawn as InOut's own rows of the same kind, each showing its
+// default until set.
 func TestSettingsPageShowsPluginRows(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"topBar": false, "plugins": {"notes": {"recordModel": "sonnet"}}}`)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
@@ -564,7 +565,7 @@ func TestSettingsPageShowsPluginRows(t *testing.T) {
 	for _, r := range h.m.settingsRows() {
 		got = append(got, r.label)
 	}
-	want := []string{"Edit program", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Keys"}
+	want := []string{"Edit program", "Harness fresh after", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Keys"}
 	at := slices.Index(got, "Edit program")
 	if at < 0 || !slices.Equal(got[at:at+len(want)], want) {
 		t.Fatalf("rows %q", got)

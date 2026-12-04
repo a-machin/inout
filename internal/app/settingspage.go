@@ -117,12 +117,12 @@ var inoutRows = []settingRow{
 }
 
 // settingsRows is every row the page shows, in order: InOut's own, with
-// the plugins' after Edit program.
+// the plugins' after Edit program and Harness fresh after, before Keys.
 func (m *Model) settingsRows() []settingRow {
 	if len(m.plugins.Settings) == 0 {
 		return inoutRows
 	}
-	at := slices.IndexFunc(inoutRows, func(r settingRow) bool { return r.key == "edit" }) + 1
+	at := slices.IndexFunc(inoutRows, func(r settingRow) bool { return r.key == "keys" })
 	rows := slices.Clone(inoutRows[:at])
 	for _, ps := range m.plugins.Settings {
 		rows = append(rows, pluginRow(ps))

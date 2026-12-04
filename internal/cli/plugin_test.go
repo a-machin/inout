@@ -1628,7 +1628,7 @@ func TestKeyClashInTheTabBar(t *testing.T) {
 		t.Fatalf("tally: %d %s %s", code, out, errOut)
 	}
 	// Tally holds p in the tab bar; asked for another, x is the tab bar's own.
-	code, out, _ := runPlugin(t, "y\nx\nz\n", "install", keyFiles("decisions", "Decisions", "bar p").folder(t))
+	code, out, _ := runPlugin(t, "y\nx\nu\n", "install", keyFiles("decisions", "Decisions", "bar p").folder(t))
 	if code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
@@ -1638,11 +1638,11 @@ func TestKeyClashInTheTabBar(t *testing.T) {
 	if !strings.Contains(out, "in the tab bar") || !strings.Contains(out, "The tab bar uses x itself") {
 		t.Errorf("the question or the refusal isn't about the tab bar:\n%s", out)
 	}
-	if k := settingsKeys(t); k["decisions.show"] != "bar z" {
-		t.Errorf("keys setting %v, want decisions.show: bar z", k)
+	if k := settingsKeys(t); k["decisions.show"] != "bar u" {
+		t.Errorf("keys setting %v, want decisions.show: bar u", k)
 	}
-	if a, _ := appKeymap(t).Bar("z"); a != "decisions.show" {
-		t.Errorf("bar z is %q after install", a)
+	if a, _ := appKeymap(t).Bar("u"); a != "decisions.show" {
+		t.Errorf("bar u is %q after install", a)
 	}
 }
 
