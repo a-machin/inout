@@ -60,7 +60,9 @@ func Run(ctx context.Context, socket string, s settings.Settings, version string
 	restored := make(chan struct{})
 	go func() { tabs.restore(records); close(restored) }()
 
-	srv := newServer(tabs, version)
+	notify, closeBus := desktopNotify()
+	defer closeBus()
+	srv := newServer(tabs, version, withNotify(notify))
 	srv.loadPlugins()
 	go srv.readEvents()
 	srv.wg.Add(1)
@@ -248,7 +250,8 @@ type tabInput struct {
 
 // newServer makes the server for tabs. build is the server's build, told to
 // clients in welcome and to plugins in initialize.
-func newServer(tabs *Tabs, build string) *Server {
+// A withNotify option replaces macNotify.
+func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s := &Server{
 		tabs:          tabs,
 		build:         build,
@@ -269,6 +272,9 @@ func newServer(tabs *Tabs, build string) *Server {
 		docked:        map[*client]map[string]panelState{},
 		closingPanels: map[string]bool{},
 		panelTabs:     map[string]string{},
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	// The host is made first, so nothing a tab tells the server finds it nil.
 	s.host = plugin.NewHost(plugin.Options{

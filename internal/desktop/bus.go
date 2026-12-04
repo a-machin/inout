@@ -24,17 +24,46 @@ type sessionBus struct {
 	conn *dbus.Conn
 }
 
-// SessionBus connects to the session bus, with a 2 s limit on each call. It
-// errors when there's no session bus (macOS, a container). Call it once and
-// reuse the Bus: the connection stays open for the life of the process, so no
-// Close is needed for that use.
-func SessionBus() (Bus, error) {
-	conn, err := dbus.ConnectSessionBus()
-	if err != nil {
-		return nil, err
-	}
-	return &sessionBus{conn: conn}, nil
+// BusCloser is a Bus that can be closed when its owner is done with it.
+type BusCloser interface {
+	Bus
+	Close() error
 }
+
+// connectLimit is the longest SessionBus waits to connect.
+const connectLimit = 2 * time.Second
+
+// SessionBus connects to the session bus, waiting up to 2 s, with a 2 s limit
+// on each call. It errors when there's no session bus (macOS, a container) or
+// it doesn't answer in time. The caller closes it when done.
+func SessionBus() (BusCloser, error) {
+	type result struct {
+		conn *dbus.Conn
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		conn, err := dbus.ConnectSessionBus()
+		ch <- result{conn, err}
+	}()
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			return nil, r.err
+		}
+		return &sessionBus{conn: r.conn}, nil
+	case <-time.After(connectLimit):
+		// A connection that arrives late is closed, so it doesn't leak.
+		go func() {
+			if r := <-ch; r.conn != nil {
+				r.conn.Close()
+			}
+		}()
+		return nil, errors.New("session bus didn't answer in time")
+	}
+}
+
+func (s *sessionBus) Close() error { return s.conn.Close() }
 
 func (s *sessionBus) Call(dest, path, method string, args ...any) ([]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callLimit)

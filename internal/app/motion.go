@@ -101,9 +101,10 @@ func systemReduceMotion() bool {
 // linuxReduceMotion asks the desktop: the settings portal over the session
 // bus, then gsettings, then KDE's config.
 func linuxReduceMotion() bool {
-	bus, err := desktop.SessionBus()
-	if err != nil {
-		bus = nil
+	var bus desktop.Bus
+	if conn, err := desktop.SessionBus(); err == nil {
+		defer conn.Close()
+		bus = conn
 	}
 	run := func(name string, args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), reduceMotionWait)
