@@ -14,6 +14,12 @@ That clones InOut to `~/.local/share/inout/source`, checks out the newest releas
 
 For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with a muted `↻` before their number. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `make release` is for whoever publishes releases (see Updates).
 
+InOut's own yes/no questions (closing a tab or a floating terminal, quitting, reloading) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it, and a click outside the box says no.
+
+Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once.
+
+Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
+
 ### inout setup
 
 `inout setup` checks everything InOut needs on this machine and only changes what's wrong, printing one line per change. It can be run any time, and `inout install-claude` is another name for it. It:
@@ -27,9 +33,9 @@ For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/i
 
 ### Updates
 
-A build updates itself when its version is exactly a release tag (`v0.4.0`, not `v0.4.0-3-gabc123`) and it was built from the clone in `~/.local/share/inout/source`. The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`. It then swaps the server for the new build once no window has had a key, paste or scroll for a minute and no plugin popup is open, and tabs keep running. A toast says "InOut updated to v0.4.1", or "InOut v0.4.1 didn't build, see update.log" if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs still on the old build show `↻`; reload them with the prefix then `L`. What happened is in `update.log` and `update.json` in the state folder.
+A build updates itself when its version is exactly a release tag (`v0.4.0`, not `v0.4.0-3-gabc123`), it was built from the clone in `~/.local/share/inout/source`, and it's running from `~/.local/bin/inout`. The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`. It then swaps the server for the new build once no window has had a key, paste, scroll or click for a minute and no plugin popup is open, and tabs keep running. A toast says "InOut updated to v0.4.1", or "InOut v0.4.1 didn't build, see update.log" if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs still on the old build show `↻`; reload them with the prefix then `L`. What happened is in `update.log` and `update.json` in the state folder.
 
-`inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on one from your own checkout it asks y/n first.
+`inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on your own build it asks y/n first when there's a clone to update from, and otherwise says how to make one.
 
 `make release` makes a release: it refuses unless on `main` with a clean tree matching `origin/main`, runs both test suites, tags the next patch version (`BUMP=minor` or `BUMP=major` for others) and pushes `main` and the tag to `origin` and to a remote named `github`. `DRY_RUN=1` shows what it would do.
 
@@ -38,12 +44,6 @@ A build updates itself when its version is exactly a release tag (`v0.4.0`, not 
 InOut runs on Linux (built for Bazzite, with Warp). Notifications go through the desktop's D-Bus service, copying uses `wl-copy`, `xclip` or `xsel` and falls back to OSC 52 through the terminal when none is installed (on Bazzite `rpm-ostree install wl-clipboard`, then reboot, makes it reliable), and the server starts in its own systemd scope (`inout-server-<pid>.scope`) so closing Warp doesn't stop the tabs. Updates are on, as on the Mac.
 
 If emoji draw badly in Warp, `inout setup` offers the fontconfig fix, or set `"tabIcons": "symbols"` for a coloured shape per tab instead.
-
-InOut's own yes/no questions (closing a tab or a floating terminal, quitting, reloading) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it, and a click outside the box says no.
-
-Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once.
-
-Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
 
 ## Keys
 
