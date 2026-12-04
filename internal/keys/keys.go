@@ -59,6 +59,9 @@ const (
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
+	// Settings drops the settings page, to change settings.json from inside
+	// InOut.
+	Settings Action = "settings"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -110,6 +113,7 @@ var labels = map[Action]string{
 	SendToTab:      "Send the key to the tab",
 	FocusPanel:     "Focus the panel",
 	ReloadSettings: "Reload settings",
+	Settings:       "Settings",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -129,7 +133,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -214,6 +218,7 @@ var afterPrefix = []struct {
 		{"d", []string{"d"}, Detach},
 		{"Q", []string{"Q"}, QuitAll},
 		{"?", []string{"?"}, Help},
+		{",", []string{","}, Settings},
 		{"tab", []string{"tab"}, FocusPanel},
 		{"", nil, SendToTab}, // the prefix key itself, and any direct key
 	}},

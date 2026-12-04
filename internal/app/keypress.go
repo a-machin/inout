@@ -55,6 +55,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
+	case modeSettings:
+		return m.settingsKey(k, msg.Text)
 	case modeCommand:
 		m.commandKey(k)
 		return nil
@@ -296,6 +298,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.openNotifications()
 	case keys.TabHistory:
 		m.openTabHistory()
+	case keys.Settings:
+		m.openSettings()
 	case keys.ReopenTab:
 		m.send(protocol.Message{Type: protocol.TypeReopen})
 	case keys.Pins:
