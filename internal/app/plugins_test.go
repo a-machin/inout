@@ -755,3 +755,45 @@ func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 		t.Errorf("a broken file lost the key: ctrl+shift+u is %q", a)
 	}
 }
+
+// TestPrefixLeavesAPluginPopup: the prefix gets past a plugin's popup, so a
+// plugin that shows its popup again after every Esc can't keep A on its tab.
+// The popup goes back to waiting and shows again on coming back.
+func TestPrefixLeavesAPluginPopup(t *testing.T) {
+	h, now := popupHarness(t)
+	h.focusTab("b")
+	h.server(popupMessage("b", "p1", true))
+	if h.m.mode != modePluginPopup {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+	// Even in the dead time after it shows, as the prefix isn't an answer.
+	h.press("ctrl+b", "n")
+	if h.m.focused != "c" {
+		t.Fatalf("focused %q after the prefix then n, want c", h.m.focused)
+	}
+	if h.m.mode != modeTab {
+		t.Fatalf("mode %v after moving off the popup's tab", h.m.mode)
+	}
+	if got := answers(h); len(got) != 0 {
+		t.Fatalf("leaving answered the popup: %+v", got)
+	}
+
+	// Back on b it shows again and still takes its answer.
+	h.press("ctrl+b", "p")
+	if h.m.mode != modePluginPopup || h.m.pluginPop.id != "p1" {
+		t.Fatalf("mode %v on coming back", h.m.mode)
+	}
+	*now = now.Add(time.Second)
+	h.press("y")
+	if got := answers(h); len(got) != 1 || got[0].ID != "p1" || got[0].Choice != "y" {
+		t.Fatalf("answers %+v", got)
+	}
+
+	// The prefix then a key that doesn't move leaves the popup showing.
+	h.server(popupMessage("b", "p2", true))
+	*now = now.Add(time.Second)
+	h.press("ctrl+b", "esc")
+	if h.m.mode != modePluginPopup || h.m.pluginPop.id != "p2" {
+		t.Fatalf("mode %v after the prefix then esc", h.m.mode)
+	}
+}

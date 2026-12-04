@@ -241,7 +241,7 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 `toast/show` with a `tab` shows a toast in every window that isn't on that tab, titled with the plugin's name. Without a `tab` it shows in every window. `tab/flag` lights a tab up purple with the text, exactly as `inout look` does.
 
-`popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
+`popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The prefix key always gets past a popup, so the person can leave the tab without answering; the popup waits and shows again when they come back. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
 
 ### Claude tools
 

@@ -28,6 +28,11 @@ type pluginPopup struct {
 	shown                time.Time // when it showed, for the dead time on its keys
 }
 
+// message is the popup message that shows p again.
+func (p *pluginPopup) message() protocol.Message {
+	return protocol.Message{Type: protocol.TypePopup, Tab: p.tab, ID: p.id, Name: p.title, Text: p.body, Choices: p.choices, Open: true}
+}
+
 // popupArrived takes a plugin's popup message: open adds it to those waiting
 // (the same id once only) and closed takes it away, whether showing or waiting.
 func (m *Model) popupArrived(msg protocol.Message) {
@@ -59,9 +64,7 @@ func (m *Model) dropPopup(id string) {
 // window is moved off its tab, and shows again when it comes back.
 func (m *Model) syncPluginPopup() {
 	if m.mode == modePluginPopup && m.pluginPop.tab != m.focused {
-		p := m.pluginPop
-		m.pluginPops = append([]protocol.Message{{Type: protocol.TypePopup, Tab: p.tab, ID: p.id,
-			Name: p.title, Text: p.body, Choices: p.choices, Open: true}}, m.pluginPops...)
+		m.pluginPops = append([]protocol.Message{m.pluginPop.message()}, m.pluginPops...)
 		m.closePluginPopup()
 	}
 	if m.mode != modeTab || m.link != linkUp {
@@ -97,9 +100,17 @@ func cleanBody(s string) string {
 
 // pluginPopupKey is a key while a plugin's popup shows: dead for offerArm,
 // then a choice's key or Enter on the highlighted row answers, and Esc
-// answers "".
+// answers "". The prefix always gets past it, dead time or not: the popup
+// goes back to waiting and the next key moves on as after the prefix, so a
+// plugin that shows its popup again after every Esc can't keep A on its tab.
+// The popup shows again once the window is back in its tab mode on that tab.
 func (m *Model) pluginPopupKey(k string) tea.Cmd {
 	p := m.pluginPop
+	if k == m.keymap.Prefix() {
+		m.pluginPops = append([]protocol.Message{p.message()}, m.pluginPops...)
+		m.closePluginPopup()
+		return m.startPrefix()
+	}
 	if m.now().Sub(p.shown) < offerArm {
 		return nil
 	}
