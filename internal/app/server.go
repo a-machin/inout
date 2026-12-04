@@ -63,6 +63,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 	switch msg.Type {
 	case protocol.TypeTabs:
 		m.topbar = msg.Topbar
+		if !m.notesAsked && m.topRows() > 0 {
+			// With the list closed, so the bell counts what came before this window.
+			m.notesAsked = true
+			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
+		}
 		m.applyTabs(msg.Tabs)
 	case protocol.TypeScreen:
 		s := m.screens[msg.Tab]

@@ -142,7 +142,7 @@ func (m *Model) belowTopBar(msg tea.Msg) (shifted tea.Msg, onBar bool) {
 	case tea.MouseClickMsg:
 		onBar = e.Y < top
 		e.Y = max(e.Y-top, 0)
-		return e, onBar && m.drag == nil
+		return e, onBar
 	case tea.MouseMotionMsg:
 		e.Y = max(e.Y-top, 0)
 		return e, false
