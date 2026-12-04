@@ -35,7 +35,7 @@ func TestFrameFollowsTheBar(t *testing.T) {
 func TestTabAreaForPanel(t *testing.T) {
 	// 120 less the 28-column bar and the 40-column panel leaves 52 columns,
 	// and the frame takes 2 of those.
-	if w, h := TabAreaFor(120, 30, FullBarCols, 40); w != 50 || h != 27 {
+	if w, h := TabAreaFor(120, 30, 28, 40); w != 50 || h != 27 {
 		t.Errorf("TabAreaFor(120, 30, 28, 40) = %d×%d, want 50×27", w, h)
 	}
 	for cols, want := range map[int]int{120: 40, 90: 30, 80: 26, 79: 0} {
@@ -62,6 +62,27 @@ func TestPluginPanelCols(t *testing.T) {
 	} {
 		if got := PluginPanelCols(c.cols, c.width); got != c.want {
 			t.Errorf("PluginPanelCols(%d, %q) = %d, want %d", c.cols, c.width, got, c.want)
+		}
+	}
+}
+
+func TestBarColsWidth(t *testing.T) {
+	for _, c := range []struct {
+		cols, width int
+		rail, zoom  bool
+		want        int
+	}{
+		{100, 28, false, false, 28},
+		{99, 28, false, false, 4},
+		{110, 40, false, false, 4}, // a wide bar would leave under 72 columns
+		{112, 40, false, false, 40},
+		{59, 28, false, false, 0},
+		{200, 28, true, false, 4},
+		{200, 28, false, true, 0},
+		{110, 60, false, false, 4},
+	} {
+		if got := BarCols(c.cols, c.width, c.rail, c.zoom); got != c.want {
+			t.Errorf("BarCols(%d, %d, %v, %v) = %d, want %d", c.cols, c.width, c.rail, c.zoom, got, c.want)
 		}
 	}
 }

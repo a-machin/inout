@@ -474,7 +474,16 @@ func (m *Model) barWidth() int {
 	if m.slide != nil {
 		return m.slide.from
 	}
-	return layout.BarCols(m.w, m.railChosen, m.zoomed)
+	return layout.BarCols(m.w, m.fullBarWidth(), m.railChosen, m.zoomed)
+}
+
+// fullBarWidth is the full tab bar's width: the tabBarWidth setting, kept
+// between its least and most (so a model without it set gets the default).
+func (m *Model) fullBarWidth() int {
+	if m.set.TabBarWidth == 0 {
+		return settings.DefaultTabBarWidth
+	}
+	return min(max(m.set.TabBarWidth, settings.MinTabBarWidth), settings.MaxTabBarWidth)
 }
 
 // railShown reports whether the bar is a rail.

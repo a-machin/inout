@@ -4,14 +4,18 @@ package layout
 import (
 	"strconv"
 	"strings"
+
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
-// FullBarCols and RailCols are the tab bar's widths with its border. The
-// full bar shows from fullBarWindow columns, a rail from minBarWindow, and
-// below that there is no bar.
+// RailCols is the rail's width with its border. The full bar, whose width is
+// the tabBarWidth setting, shows when the window leaves at least
+// minTabCols beside it, a rail from minBarWindow columns, and below that
+// there is no bar.
 const (
-	FullBarCols, RailCols       = 28, 4
-	minBarWindow, fullBarWindow = 60, 100
+	RailCols     = 4
+	minBarWindow = 60
+	minTabCols   = 72
 )
 
 // FrameCols and FrameRows are what the frame round the tab's terminal takes:
@@ -22,17 +26,17 @@ const (
 	minFrameCols, minFrameRows = 16, 4
 )
 
-// BarCols is the tab bar's width in a window of cols columns: none when
-// zoomed or too narrow, a rail when the user chose one or the window is
-// under 100 columns, otherwise the full bar.
-func BarCols(cols int, rail, zoom bool) int {
+// BarCols is the tab bar's width in a window of cols columns when the full
+// bar is width wide: none when zoomed or too narrow, a rail when the user
+// chose one or the window is under width+72 columns, otherwise the full bar.
+func BarCols(cols, width int, rail, zoom bool) int {
 	switch {
 	case zoom || cols < minBarWindow:
 		return 0
-	case rail || cols < fullBarWindow:
+	case rail || cols < width+minTabCols:
 		return RailCols
 	}
-	return FullBarCols
+	return width
 }
 
 // BodyRows is the rows above the strip, where the bar and the framed tab go.
@@ -89,9 +93,9 @@ func PluginPanelCols(cols int, width string) int {
 }
 
 // TabArea is the size of the tab in a window of cols×rows with the bar the
-// window gets on its own and no panel, never below 1×1.
+// window gets on its own (the default width) and no panel, never below 1×1.
 func TabArea(cols, rows int) (w, h int) {
-	return TabAreaFor(cols, rows, BarCols(cols, false, false), 0)
+	return TabAreaFor(cols, rows, BarCols(cols, settings.DefaultTabBarWidth, false, false), 0)
 }
 
 // TabAreaFor is the size of the tab's terminal beside a bar barCols wide
