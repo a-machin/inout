@@ -333,3 +333,74 @@ func TestReopenOverTheProtocol(t *testing.T) {
 		t.Fatal("the window was moved to a tab it hadn't been told of")
 	}
 }
+
+// A reopened tab keeps its notes file and its pins: they are A's.
+func TestReopenKeepsNotesAndPins(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "")
+	pins := []store.Pin{{ID: "p1", Text: "keep me", At: 1}}
+	ts.update(id, func(r *store.TabRecord) bool { r.NoteID, r.Pins = "20261204-ab12", pins; return true })
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got.Tab.Record; r.NoteID != "20261204-ab12" || len(r.Pins) != 1 || r.Pins[0].Text != "keep me" {
+		t.Fatalf("reopened %+v", r)
+	}
+}
+
+// A Claude whose resume exits straight away (the session can't be resumed)
+// isn't kept again, so ctrl+shift+t can't go round in a loop on it.
+func TestQuickExitAfterReopenIsNotKeptAgain(t *testing.T) {
+	dir := setup(t)
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Starts fine as a new session; a resume exits at once.
+	script := "#!/bin/sh\ncase \"$1\" in --resume) exit 1;; esac\nexec sleep 60\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "")
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the resume to exit", func() bool { return ts.Get(got.Tab.Record.ID) == nil })
+	time.Sleep(100 * time.Millisecond)
+	if ids := closedIDs(ts); len(ids) != 0 {
+		t.Fatalf("kept again: %v", ids)
+	}
+}
+
+// Falling back to after the focused tab, the tab takes the focused tab's
+// parent, as a tab opened beside it does.
+func TestReopenAfterFocusedTakesItsParent(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	p := mustNew(t, ts, "shell", dir, "parent")
+	child, err := ts.Open(p, Opening{Kind: "shell", Name: "child", Under: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lone := mustNew(t, ts, "shell", dir, "lone")
+	other := mustNew(t, ts, "shell", dir, "other")
+	closeAndWait(t, ts, other) // sat after lone
+	closeAndWait(t, ts, lone)
+	got, err := ts.Reopen(other, 0, child.Record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got.Tab.Record; r.Parent != p {
+		t.Fatalf("parent %q, want %q", r.Parent, p)
+	}
+	if bar := barIDs(ts); !slices.Equal(bar, []string{p, child.Record.ID, got.Tab.Record.ID}) {
+		t.Fatalf("bar %v", bar)
+	}
+}

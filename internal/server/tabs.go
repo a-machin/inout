@@ -469,7 +469,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	delete(ts.pending, rec.ID)
-	e := ts.insertLocked(rec, tm, false)
+	e := ts.insertLocked(rec, tm, true) // its program was just started
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1

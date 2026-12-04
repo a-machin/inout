@@ -47,6 +47,14 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("INOUT_BIN", bin)
+	// A test that forgets setup still never reads or writes A's live state
+	// or config (tabs.json, closed.json, notifications.json, the socket):
+	// by default they are in this run's own folder.
+	for _, v := range []string{"INOUT_STATE_DIR", "INOUT_CONFIG_DIR"} {
+		os.Setenv(v, filepath.Join(dir, "default-"+strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(v, "INOUT_"), "_DIR"))))
+	}
+	os.Setenv("INOUT_SOCKET", "")
+	os.Setenv("INOUT_TAB_ID", "")
 	if fakePluginBin, err = testprocs.BuildFakePlugin(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.RemoveAll(dir)
@@ -1148,6 +1156,7 @@ func TestEmojiSameSavedOnesComeBackDifferent(t *testing.T) {
 // Tests pick emoji from a fixed seed, so a broken uniqueness check fails
 // every run, not only some.
 func TestEmojiPicksAreSeededInTests(t *testing.T) {
+	setup(t)
 	first := func() int64 {
 		ts := NewTabs(settings.Settings{Shell: "/bin/sh"})
 		ts.mu.Lock()

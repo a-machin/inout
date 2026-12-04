@@ -20,8 +20,8 @@ const closedKept = 50
 
 // closedTab is a tab that closed: what it was, its project's colour then,
 // the bar tab it sat after ("" when it was first), and when it closed (unix
-// milliseconds). Its record keeps only what reopening it needs and what
-// the list shows.
+// milliseconds). Its record keeps only what reopening it needs, what the
+// list shows, and what is A's own: its notes file and its pins.
 type closedTab struct {
 	Record store.TabRecord `json:"record"`
 	Colour string          `json:"colour,omitempty"`
@@ -45,9 +45,15 @@ func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 	if ts.closed || !r.InBar() {
 		return
 	}
+	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
+		// A Claude whose resume exited straight away: its session can't be
+		// resumed, so reopening it again would only do the same.
+		return
+	}
 	c := closedTab{Record: store.TabRecord{
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Project: r.Project,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
+		NoteID: r.NoteID, Pins: r.Pins,
 	}, Colour: e.tab.Colour, At: time.Now().UnixMilli()}
 	for i, o := range order {
 		if o == e && i > 0 {
@@ -132,6 +138,8 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		after, family = c.After, false
 	case rec.Parent != "":
 		after = rec.Parent
+	case inBar(focused):
+		rec.Parent = ts.tabs[focused].tab.Record.Parent // beside it, as Open does
 	}
 	if ts.settings.TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
