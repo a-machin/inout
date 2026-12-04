@@ -302,6 +302,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.openPins()
 	case keys.PinCopied:
 		m.pinCopied()
+	case keys.ReloadSettings:
+		if m.reloadSettings(true) == nil {
+			return m.motionRead()
+		}
 	}
 	return nil
 }

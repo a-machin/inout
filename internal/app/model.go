@@ -90,7 +90,7 @@ type Model struct {
 	link         linkState
 
 	set settings.Settings
-	// settingsFile is where the keys setting is read again from (Options.SettingsFile).
+	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
 	keymap       keys.Keymap
 	// plugins is what the last plugins message said; pluginKeys its keys in
@@ -229,13 +229,13 @@ func New(srv Server, o Options) *Model {
 	}
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
-		set: o.Settings, keymap: keys.Resolve(o.Settings).WithPlugins(nil), nav: keys.NewNav(o.Settings.Vim),
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
 		settingsFile: o.SettingsFile,
 	}
+	m.applySettings(o.Settings)
 	saved := loadAppState(o.AppState)
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
@@ -364,8 +364,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		cmds := []tea.Cmd{m.listen()}
-		if msg.msg.Type == protocol.TypeNote {
+		switch msg.msg.Type {
+		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
+		case protocol.TypeSettingsChanged:
+			cmds = append(cmds, m.motionRead())
 		}
 		if m.toastNew {
 			m.toastNew = false

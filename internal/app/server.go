@@ -86,6 +86,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if msg.Tab == m.termID() {
 			m.screenChanged()
 		}
+	case protocol.TypeSettingsChanged:
+		// Another window saved, and the server has already taken the file:
+		// apply it here too, without telling the server again.
+		_ = m.reloadSettings(false)
 	case protocol.TypePlugins:
 		m.pluginsInfo(msg.Plugins)
 		m.pluginsArrived(msg.Plugins)

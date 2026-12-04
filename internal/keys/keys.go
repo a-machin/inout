@@ -56,6 +56,9 @@ const (
 	PinCopied Action = "pin-copied"
 	// FocusPanel moves focus between a tab and the panel docked beside it.
 	FocusPanel Action = "focus-panel"
+	// ReloadSettings reads settings.json again and applies it, for a hand
+	// edit of the file. It has no key of its own: the palette runs it.
+	ReloadSettings Action = "reload-settings"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -106,6 +109,7 @@ var labels = map[Action]string{
 	PinCopied:      "Pin copied text",
 	SendToTab:      "Send the key to the tab",
 	FocusPanel:     "Focus the panel",
+	ReloadSettings: "Reload settings",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -125,7 +129,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, ReloadSettings, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
