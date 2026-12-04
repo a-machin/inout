@@ -179,3 +179,26 @@ func TestSetRefusesTextAfterObject(t *testing.T) {
 		t.Fatalf("file changed: %s", data)
 	}
 }
+
+// Set writes through a temporary file of its own: something already at
+// settings.json.tmp doesn't stop it, and nothing is left beside the file.
+func TestSetUsesItsOwnTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"vim": true}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".tmp", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(path, "vim", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"vim": false`) {
+		t.Fatalf("file %s", b)
+	}
+	names, _ := filepath.Glob(filepath.Join(dir, ".settings-*"))
+	if len(names) != 0 {
+		t.Fatalf("left behind %v", names)
+	}
+}
