@@ -125,7 +125,7 @@ inputSchema = "schemas/tally_send.json"
 | `[[spaces]]` | array | no | Kinds of space tab it adds: its program runs as a float of a tab |
 | `spaces.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
 | `spaces.title` | string | yes | Its name in the space's row, at most 20 characters |
-| `spaces.icon` | string | yes | One character, one column wide (`✎`), shown before the title |
+| `spaces.icon` | string | yes | One character, one or two columns wide (`✎`, `📌`), shown before the title |
 | `spaces.command` | list of strings | yes | The program, looked up like `run.command` |
 | `[[lists]]` | array | no | Lists its commands drop, drawn by InOut like its own lists |
 | `lists.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
@@ -133,7 +133,7 @@ inputSchema = "schemas/tally_send.json"
 | `lists.empty` | string | no | What the list says when it has no rows |
 | `lists.keys` | array | no | Its keys besides Enter, which is always there. Each has `key` (a name the `keys` setting accepts, and not one the list moves or closes with: not `enter`, `esc`, the arrows, `j`, `k` or the other vim moves), `label` (shown in the list's footer) and `stay` (`true` keeps the list open after it) |
 | `[[selections]]` | array | no | Keys in copy mode that send one of its commands the selection |
-| `selections.key` | string | yes | One character copy mode doesn't use itself: not `q`, `v`, `V`, `o`, `y`, `p`, `/`, `[`, `]`, `n`, `N`, `i`, a digit, or a vim move (`h`, `j`, `k`, `l`, `w`, `b`, `e`, `f`, `t` and the rest) |
+| `selections.key` | string | yes | One character copy mode doesn't use itself: not `q`, `v`, `V`, `o`, `y`, `p`, `/`, `[`, `]`, `n`, `N`, `i`, a digit, or a key copy mode moves with: `h`, `j`, `k`, `l`, `w`, `b`, `e`, `G`, `H`, `M`, `L`, `g`, `0`, `$`, `{`, `}`, `:`, `f`, `F`, `t` or `T` |
 | `selections.command` | string | yes | One of its own command ids. That command isn't listed in the palette |
 | `[[settings]]` | array | no | Rows it adds to the settings page, saved in `settings.json` under `plugins.<id>` |
 | `settings.key` | string | yes | Letters and digits, starting with a letter (`askHours`). Its name under `plugins.<id>` |
@@ -162,7 +162,7 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 - a permission, slot, `when` context or activation that isn't in this document;
 - a key name the `keys` setting wouldn't accept, or a direct key without ctrl, alt or cmd (`enter`, `a`, `shift+a`, `f5`), or `ctrl+c`;
 - a tab bar key or selection key that isn't one character (`bar ctrl+a`), or is one the tab bar or copy mode uses itself (`bar x`, a selection key `y`), or a `keys.group` other than `Tabs`, `Claude` and `View`;
-- a space whose icon isn't one column wide, whose title is over 20 characters or that has no command;
+- a space whose icon isn't one printable character one or two columns wide, whose title is over 20 characters or that has no command;
 - a setting whose type isn't one of the four, a `choice` with fewer than two choices, a `number` whose `min` isn't less than its `max`, or a default that doesn't fit its type;
 - a tool name with anything but `a-z`, `0-9`, `_` and `-`, or one longer than 52 characters (Claude sees it as `mcp__inout__` and the name, which can't be over 64).
 

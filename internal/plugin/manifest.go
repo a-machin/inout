@@ -19,6 +19,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 
 	"github.com/AaronMachin/inout/internal/keys"
 )
@@ -505,8 +506,8 @@ func (m *Manifest) checkSpaces() error {
 		if utf8.RuneCountInString(s.Title) > maxSpaceTitle {
 			return fmt.Errorf("space %q: title %q: at most %d characters", s.ID, s.Title, maxSpaceTitle)
 		}
-		if !oneColumn(s.Icon) {
-			return fmt.Errorf("space %q: icon %q must be one character wide", s.ID, s.Icon)
+		if !oneSymbol(s.Icon) {
+			return fmt.Errorf("space %q: icon %q must be one printable character, one or two columns wide", s.ID, s.Icon)
 		}
 		if len(s.Command) == 0 {
 			return fmt.Errorf("space %q: command is missing", s.ID)
@@ -515,14 +516,23 @@ func (m *Manifest) checkSpaces() error {
 	return nil
 }
 
-// oneColumn reports whether s is printable text one column wide.
-func oneColumn(s string) bool {
+// oneSymbol reports whether s is one printable character (one grapheme,
+// so an emoji with its joiners and variation selectors counts as one), one
+// or two columns wide, like ⌗ or 📌.
+func oneSymbol(s string) bool {
+	if uniseg.GraphemeClusterCount(s) != 1 {
+		return false
+	}
 	for _, r := range s {
-		if !unicode.IsPrint(r) && !unicode.Is(unicode.Mn, r) {
+		if !unicode.IsPrint(r) && !unicode.In(r, unicode.Mn, unicode.Me) && r != '\u200d' {
+			return false
+		}
+		if unicode.IsSpace(r) {
 			return false
 		}
 	}
-	return ansi.StringWidth(s) == 1
+	w := ansi.StringWidth(s)
+	return w == 1 || w == 2
 }
 
 func (m *Manifest) checkLists() error {

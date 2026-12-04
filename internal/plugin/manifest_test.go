@@ -346,7 +346,16 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"panel.Bad.open"}},
 		{"space icon two wide", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"ab\"\ncommand = [\"bin/tally\"]\n"
-		}, []string{"space \"tally\"", "icon", "one character wide"}},
+		}, []string{"space \"tally\"", "icon \"ab\"", "one printable character"}},
+		{"space icon empty", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"space \"tally\"", "icon", "one printable character"}},
+		{"space icon two emoji", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"📌📌\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"space \"tally\"", "icon", "one printable character"}},
+		{"space icon a control character", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"\\u0007\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"space \"tally\"", "icon", "one printable character"}},
 		{"space title long", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"" + strings.Repeat("a", 21) + "\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
 		}, []string{"space \"tally\"", "title", "20 characters"}},
@@ -807,5 +816,18 @@ func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
 	}
 	if len(m.Decorations) != 1 || m.Decorations[0].Slot != "tab.label" {
 		t.Errorf("decorations = %+v", m.Decorations)
+	}
+}
+
+// TestSpaceIconsPass: an icon is one character one or two columns wide,
+// emoji included, like InOut's own ⌗ and 📌.
+func TestSpaceIconsPass(t *testing.T) {
+	for _, icon := range []string{"⌗", "📌", "✎", "✳", "n", "❤️"} {
+		t.Run(icon, func(t *testing.T) {
+			body := tallyManifest + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"" + icon + "\"\ncommand = [\"bin/tally\"]\n"
+			if _, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject})); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
