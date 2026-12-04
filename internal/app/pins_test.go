@@ -259,7 +259,7 @@ func TestPinsEnterOpens(t *testing.T) {
 		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, h.m.floatShown)
 	}
 	float := floatOf("fa", "a", 3)
-	float.Pin, float.Kind, float.Name = "p1", "command", "📌 older pin"
+	float.Pin, float.Kind, float.Name = "p1", "command", "older pin"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(pinTabs(h.m.tabs[0].Pins...), float)})
 	if got := h.m.shownFloat(); got != "fa" {
 		t.Fatalf("the space shows %q, want the pin's float", got)

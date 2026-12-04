@@ -517,7 +517,7 @@ func TestSpaceRowShowsPins(t *testing.T) {
 	pin.Name, pin.Pin = "panic: runtime error", "p1"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), pin)})
 	_, by, _, _ := h.m.floatRect()
-	if row := ansi.Strip(h.view()[by+1]); !strings.Contains(row, "⌗ 1 sh") || !strings.Contains(row, "📌 2 panic") {
+	if row := ansi.Strip(h.view()[by+1]); !strings.Contains(row, "⌗ 1 sh") || !strings.Contains(row, "📌 2 panic") || strings.Count(row, "📌") != 1 {
 		t.Fatalf("space row %q", row)
 	}
 }

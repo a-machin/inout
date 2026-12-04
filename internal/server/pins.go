@@ -86,8 +86,9 @@ func (ts *Tabs) RemovePin(tab, id string) {
 
 // OpenPin returns owner's float showing its pin id, starting one when there
 // is none: the pin's text is written to its file and the view program run on
-// it, in a float named 📌 and the start of the pin's first line. Asks for one
-// owner are taken one at a time with NewFloat's, so two asks make one float.
+// it, in a float named with the start of the pin's first line (the window
+// adds the 📌). Asks for one owner are taken one at a time with NewFloat's,
+// so two asks make one float.
 func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	unlock := ts.lockFloat(owner)
 	defer unlock()
@@ -121,7 +122,7 @@ func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	if err := os.WriteFile(file, []byte(pin.Text), 0o600); err != nil {
 		return nil, fmt.Errorf("couldn't write the pin to a file: %w", err)
 	}
-	name := "📌 " + strings.TrimSpace(truncateRunes(pinFirstLine(pin.Text), pinNameLen))
+	name := strings.TrimSpace(truncateRunes(pinFirstLine(pin.Text), pinNameLen))
 	rec := store.TabRecord{ID: newID(), Kind: "command", Cwd: usableDir(cwd), Name: name, Renamed: true,
 		Argv: append(slices.Clone(ts.settings.View), file), FloatOf: owner, Pin: id}
 	tab, err := ts.add(rec, "", false)

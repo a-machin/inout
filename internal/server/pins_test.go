@@ -124,7 +124,7 @@ func TestOpenPinOnce(t *testing.T) {
 	if r.FloatOf != owner.Record.ID || r.Pin != pin || r.Kind != "command" || !slices.Equal(r.Argv, []string{"/usr/bin/tail", "-f", file}) {
 		t.Fatalf("pin float %+v", r)
 	}
-	if want := "📌 a long first line of the pin,"; r.Name != want {
+	if want := "a long first line of the pin,"; r.Name != want {
 		t.Fatalf("named %q, want %q", r.Name, want)
 	}
 	if got, err := os.ReadFile(file); err != nil || string(got) != text {
@@ -167,9 +167,9 @@ func TestPinFloatAfterRestart(t *testing.T) {
 	recs := []store.TabRecord{
 		{ID: "o1", Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 0,
 			Pins: []store.Pin{{ID: "p1", Text: "kept", At: 1}, {ID: "p2", Text: "lost", At: 2}}},
-		{ID: "f1", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("p1")), Name: "📌 kept", Renamed: true,
+		{ID: "f1", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("p1")), Name: "kept", Renamed: true,
 			FloatOf: "o1", Pin: "p1", Order: 1},
-		{ID: "f2", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("p2")), Name: "📌 lost", Renamed: true,
+		{ID: "f2", Kind: "command", Cwd: dir, Argv: append(slices.Clone(view), pinFile("p2")), Name: "lost", Renamed: true,
 			FloatOf: "o1", Pin: "p2", Order: 2},
 	}
 	ts := pinTabs(t)
