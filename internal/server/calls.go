@@ -305,28 +305,15 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	switch {
 	case a.Role == "":
 		return nil, errors.New("start-session needs a role")
-	case a.Role == roles.Harness:
-		return nil, errors.New("only InOut starts the harness")
 	case strings.EqualFold(claude.OneLine(a.Key), "main"):
 		// Key main is what makes a tab its project's main agent.
 		return nil, errors.New("only the harness makes a project's main agent")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
 	}
-	role, err := roles.Load(paths.Roles(), a.Role)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("no role %s", a.Role)
-	}
+	role, err := startableRole(a.Role)
 	if err != nil {
 		return nil, err
-	}
-	key, title := claude.OneLine(a.Key), claude.OneLine(a.Title)
-	name := strings.TrimSpace(key + " " + title)
-	if key == "" {
-		name = role.Label
-		if name == "" {
-			name = role.Name
-		}
 	}
 	cwd := a.Cwd
 	if a.Worktree != "" {
@@ -340,12 +327,41 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		// Open refuses a caller (or a float's tab) that closed while git ran,
 		// so no session starts that nobody is waiting for.
 	}
-	tab, err := s.tabs.Open(caller, Opening{Kind: "claude", Cwd: cwd, Name: name, Prompt: a.Prompt,
-		Role: role, Key: key, Title: title, Under: true})
+	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true})
 	if err != nil {
 		return nil, err
 	}
 	return tab.Record.ID, nil
+}
+
+// startableRole is role name from the roles folder, for starting a session in.
+// The harness's role is never started this way.
+func startableRole(name string) (roles.Role, error) {
+	if name == roles.Harness {
+		return roles.Role{}, errors.New("only InOut starts the harness")
+	}
+	role, err := roles.Load(paths.Roles(), name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return roles.Role{}, fmt.Errorf("no role %s", name)
+	}
+	return role, err
+}
+
+// openSession opens a Claude tab started as role from tab caller, placed and
+// put in a project as o says, named "<key> <title>", or after the role when
+// there's no key. It is what start-session, project-create and
+// project-grow share; only the last two give key main.
+func (s *Server) openSession(caller string, role roles.Role, o Opening) (*Tab, error) {
+	o.Kind, o.Role = "claude", role
+	o.Key, o.Title = claude.OneLine(o.Key), claude.OneLine(o.Title)
+	o.Name = strings.TrimSpace(o.Key + " " + o.Title)
+	if o.Key == "" {
+		o.Name = role.Label
+		if o.Name == "" {
+			o.Name = role.Name
+		}
+	}
+	return s.tabs.Open(caller, o)
 }
 
 // worktreeWait is the most time `git worktree add` gets before it is

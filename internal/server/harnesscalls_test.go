@@ -1,0 +1,473 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// harnessServer is callServer with a projects store, the builtin roles and
+// the builder role installed, the fake claude first on PATH (its arguments
+// go to the returned file), HOME a temp folder, and tab "harness" in the
+// harness's role at the top level with a Claude session.
+func harnessServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string, string) {
+	t.Helper()
+	srv, ts, ids, dir := callServer(t, append([]string{"harness"}, names...)...)
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	_, argvFile := builderRole(t, dir)
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", filepath.Join(dir, "home"))
+	inProject(ts, ids["harness"], "", roles.Harness, "", "")
+	withSession(ts, ids["harness"], "sess-harness")
+	return srv, ts, ids, dir, argvFile
+}
+
+// withState gives tab id a Claude session in state.
+func withState(ts *Tabs, id, session string, state claude.State) {
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: session, State: state}
+		return true
+	})
+}
+
+// projects-list gives every project with its main agent, how many sessions
+// it has, how many wait on A, and whether it's archived.
+func TestProjectsList(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main", "worker", "shell", "old")
+	a, err := srv.work.Create("SD-616 Sign-in", "SD-616", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := srv.work.Create("Tidy up", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.work.Archive(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], a.ID, "planner", "main", "SD-616 Sign-in")
+	withState(ts, ids["main"], "s-main", claude.Done)
+	inProject(ts, ids["worker"], a.ID, "builder", "1B1", "Expired sign-in")
+	withState(ts, ids["worker"], "s-worker", claude.NeedsYou)
+	inProject(ts, ids["shell"], a.ID, "", "", "")
+	inProject(ts, ids["old"], b.ID, "builder", "", "")
+	withState(ts, ids["old"], "s-old", claude.Working)
+
+	var got []projectSummary
+	opAnswer(t, srv, "projects-list", ids["harness"], nil, &got)
+	want := []projectSummary{
+		{ID: a.ID, Name: "SD-616 Sign-in", Ticket: "SD-616", Main: ids["main"], Sessions: 2, Waiting: 1},
+		{ID: b.ID, Name: "Tidy up", Sessions: 1, Archived: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("projects-list gave %+v\nwant %+v", got, want)
+	}
+}
+
+// project-status gives a project's tree in tree order with each tab's key,
+// title, role, state, idle seconds and decisions now line; the harness
+// names the project, a main agent gets its own.
+func TestProjectStatus(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "worker", "main", "sub", "loose")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "SD-616")
+	withState(ts, ids["main"], "s-main", claude.Done)
+	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Expired sign-in")
+	withState(ts, ids["worker"], "s-worker", claude.NeedsYou)
+	inProject(ts, ids["sub"], p.ID, "", "", "")
+	ts.update(ids["worker"], func(r *store.TabRecord) bool { r.Parent = ids["main"]; return true })
+	ts.update(ids["sub"], func(r *store.TabRecord) bool { r.Parent = ids["worker"]; return true })
+	// The decisions plugin's session record for the worker.
+	record := filepath.Join(os.Getenv("HOME"), ".claude", "decisions", "inout-1234", "session-s-worker.json")
+	if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, []byte(`{"title":"x","now":{"text":"Waiting on A for the copy","waitsOn":["d3"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var got projectStatus
+	opAnswer(t, srv, "project-status", ids["harness"], map[string]any{"project": p.ID}, &got)
+	if got.ID != p.ID || got.Name != "SD-616" || got.Main != ids["main"] {
+		t.Fatalf("project-status gave %+v", got)
+	}
+	var lines []string
+	for _, tab := range got.Tabs {
+		if tab.IdleSeconds < 0 {
+			t.Errorf("tab %s idle %d", tab.ID, tab.IdleSeconds)
+		}
+		lines = append(lines, fmt.Sprintf("%d %s|%s|%s|%s|%s|%s", tab.Depth, tab.ID, tab.Key, tab.Title, tab.Role, tab.State, tab.Now))
+	}
+	want := []string{
+		"0 " + ids["main"] + "|main|SD-616|planner|done|",
+		"1 " + ids["worker"] + "|1B1|Expired sign-in|builder|needs_you|Waiting on A for the copy",
+		"2 " + ids["sub"] + "|||||",
+	}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("project-status tabs\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+
+	// The main agent reads its own project without naming it.
+	var own projectStatus
+	opAnswer(t, srv, "project-status", ids["main"], nil, &own)
+	if own.ID != p.ID || len(own.Tabs) != 3 {
+		t.Fatalf("the main agent's own status %+v", own)
+	}
+	if _, fail := opCall(t, srv, "project-status", ids["harness"], map[string]any{"project": "nope"}); fail != `no project "nope"` {
+		t.Fatalf("an unknown project failed with %q", fail)
+	}
+}
+
+// sessionNow is the decisions session record's now line, or "" when there
+// is none or it can't be read.
+func TestSessionNow(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".claude", "decisions", "repo-1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "session-a.json"), []byte(`{"now":{"text":"Writing the brief"}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "session-bad.json"), []byte(`not json`), 0o600)
+	for session, want := range map[string]string{"a": "Writing the brief", "bad": "", "missing": "", "": "", "*": ""} {
+		if got := sessionNow(session); got != want {
+			t.Errorf("sessionNow(%q) = %q, want %q", session, got, want)
+		}
+	}
+}
+
+// project-create "planned" makes the project and starts its main agent as
+// a planner in the project's folder, with key main, at the project's root,
+// opened by the harness, and records it as the project's main agent.
+func TestProjectCreatePlanned(t *testing.T) {
+	srv, ts, ids, _, argvFile := harnessServer(t)
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "SD-901 Reply", "ticket": "SD-901",
+		"shape": "planned", "prompt": "A wants the reply to SD-901 planned."}, &got)
+	p, ok := srv.work.Get(got.Project)
+	if !ok || p.ID != "sd-901-reply" || p.Name != "SD-901 Reply" || p.Ticket != "SD-901" || p.Main != got.Tab {
+		t.Fatalf("project %+v (answer %+v)", p, got)
+	}
+	rec := ts.Get(got.Tab).Record
+	planner, err := roles.Load(paths.Roles(), "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Kind != "claude" || rec.Role != "planner" || rec.Key != "main" || rec.Title != "SD-901 Reply" ||
+		rec.Name != "main SD-901 Reply" || rec.ProjectID != p.ID || rec.Parent != "" || rec.Cwd != paths.ProjectDir(p.ID) ||
+		rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: ids["harness"], Session: "sess-harness"}) {
+		t.Fatalf("record %+v", rec)
+	}
+	want := append(planner.Argv("")[1:], "--session-id", rec.ClaudeSession, "--name=main SD-901 Reply", "--", "A wants the reply to SD-901 planned.")
+	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
+		t.Fatalf("claude got %q\nwant %q", got, want)
+	}
+	if srv.mainOf(p.ID) != got.Tab {
+		t.Fatalf("mainOf is %q", srv.mainOf(p.ID))
+	}
+	if err := mayTouch("send-tab", ts.Get(ids["harness"]).Record, rec, nil); err != nil {
+		t.Fatalf("the harness may not type into the main agent it started: %v", err)
+	}
+}
+
+// project-create "single" starts one session in the role given, with key
+// main, in the folder given.
+func TestProjectCreateSingle(t *testing.T) {
+	srv, ts, ids, dir, argvFile := harnessServer(t)
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "Fix typo", "shape": "single",
+		"role": "builder", "prompt": "Fix the typo.", "cwd": dir}, &got)
+	rec := ts.Get(got.Tab).Record
+	if rec.Role != "builder" || rec.Key != "main" || rec.ProjectID != got.Project || rec.Cwd != dir || rec.Parent != "" {
+		t.Fatalf("record %+v", rec)
+	}
+	if p, _ := srv.work.Get(got.Project); p.Main != got.Tab {
+		t.Fatalf("project %+v", p)
+	}
+	if argv := fakeClaudeArgv(t, argvFile); argv[len(argv)-1] != "Fix the typo." {
+		t.Fatalf("claude got %q", argv)
+	}
+}
+
+// project-create refuses what it can't start, before making a project.
+func TestProjectCreateRefuses(t *testing.T) {
+	srv, _, ids, dir, _ := harnessServer(t)
+	for _, tc := range []struct {
+		args map[string]any
+		fail string
+	}{
+		{map[string]any{"shape": "planned"}, "a project needs a name"},
+		{map[string]any{"name": "x"}, `shape is "single" or "planned"`},
+		{map[string]any{"name": "x", "shape": "single"}, "a single-session project needs a role"},
+		{map[string]any{"name": "x", "shape": "single", "role": "harness"}, "only InOut starts the harness"},
+		{map[string]any{"name": "x", "shape": "single", "role": "nobody"}, "no role nobody"},
+		{map[string]any{"name": "x", "shape": "planned", "role": "builder"}, "a planned project's main agent is a planner"},
+		{map[string]any{"name": "x", "shape": "planned", "cwd": filepath.Join(dir, "none")}, "no folder " + filepath.Join(dir, "none")},
+	} {
+		if _, fail := opCall(t, srv, "project-create", ids["harness"], tc.args); !strings.Contains(fail, tc.fail) {
+			t.Errorf("project-create %v failed with %q, want %q", tc.args, fail, tc.fail)
+		}
+	}
+	if list := srv.work.List(); len(list) != 0 {
+		t.Fatalf("refusals made projects %+v", list)
+	}
+}
+
+// move-tab moves a tab and the tabs under it to a project or the top
+// level.
+func TestMoveTab(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "child")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(ids["child"], func(r *store.TabRecord) bool { r.Parent = ids["a"]; return true })
+	if got, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": p.ID}); fail != "" || got != "moved 2 tabs" {
+		t.Fatalf("move-tab gave %q, %q", got, fail)
+	}
+	if ts.Get(ids["a"]).Record.ProjectID != p.ID || ts.Get(ids["child"]).Record.ProjectID != p.ID {
+		t.Fatal("the tabs didn't move")
+	}
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": ""}); fail != "" {
+		t.Fatal(fail)
+	}
+	if ts.Get(ids["child"]).Record.ProjectID != "" {
+		t.Fatal("the child didn't move to the top level")
+	}
+	for _, tc := range []struct {
+		args map[string]any
+		fail string
+	}{
+		{map[string]any{"id": ids["a"], "project": "nope"}, `no project "nope"`},
+		{map[string]any{"id": "nope", "project": p.ID}, "no tab has the id nope"},
+		{map[string]any{"id": ids["harness"], "project": p.ID}, "the harness stays at the top level"},
+	} {
+		if _, fail := opCall(t, srv, "move-tab", ids["harness"], tc.args); fail != tc.fail {
+			t.Errorf("move-tab %v failed with %q, want %q", tc.args, fail, tc.fail)
+		}
+	}
+}
+
+// roles-list gives every role with its description and line; role-write
+// saves a new one, never the harness and never over one that's there.
+func TestRolesListAndWrite(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	content := "---\nname: tester\ndescription: Writes tests.\n---\nYou write tests.\n"
+	path, fail := opCall(t, srv, "role-write", ids["harness"], map[string]any{"name": "tester", "content": content})
+	if fail != "" || path != filepath.Join(paths.Roles(), "tester.md") {
+		t.Fatalf("role-write gave %q, %q", path, fail)
+	}
+	var list []roleInfo
+	opAnswer(t, srv, "roles-list", ids["harness"], nil, &list)
+	var names []string
+	for _, r := range list {
+		names = append(names, r.Name)
+		if r.Name == "tester" && (r.Description != "Writes tests." || r.About != "tester: all tools") {
+			t.Errorf("tester listed as %+v", r)
+		}
+	}
+	if !slices.Contains(names, "tester") || !slices.Contains(names, "planner") || !slices.Contains(names, "builder") {
+		t.Fatalf("roles-list gave %q", names)
+	}
+	if _, fail := opCall(t, srv, "role-write", ids["harness"], map[string]any{"name": "tester", "content": content}); fail != "a role called tester is already there" {
+		t.Fatalf("writing tester again failed with %q", fail)
+	}
+	if _, fail := opCall(t, srv, "role-write", ids["harness"], map[string]any{"name": "harness",
+		"content": "---\nname: harness\ndescription: x\n---\nx\n"}); fail != "the harness role is InOut's own and can't be written" {
+		t.Fatalf("writing the harness failed with %q", fail)
+	}
+}
+
+// project-grow starts a planner as the project's main agent above the
+// session that asked, which becomes its child with key 0.
+func TestProjectGrowPutsPlannerAbove(t *testing.T) {
+	srv, ts, ids, _, argvFile := harnessServer(t)
+	var made projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "Fix sign-in", "shape": "single",
+		"role": "builder", "prompt": "Fix it."}, &made)
+	session := made.Tab
+	fakeClaudeArgv(t, argvFile)
+	os.Remove(argvFile)
+	withSession(ts, session, "sess-single")
+
+	planner, fail := opCall(t, srv, "project-grow", session, map[string]any{"brief": "Sign-in is three pieces of work."})
+	if fail != "" {
+		t.Fatalf("project-grow failed: %s", fail)
+	}
+	rec := ts.Get(planner).Record
+	if rec.Role != "planner" || rec.Key != "main" || rec.ProjectID != made.Project || rec.Parent != "" ||
+		rec.Title != "Fix sign-in" || rec.Name != "main Fix sign-in" {
+		t.Fatalf("planner %+v", rec)
+	}
+	if argv := fakeClaudeArgv(t, argvFile); argv[len(argv)-1] != "Sign-in is three pieces of work." {
+		t.Fatalf("claude got %q", argv)
+	}
+	old := ts.Get(session).Record
+	if old.Key != "0" || old.Parent != planner || old.ProjectID != made.Project || old.Name != "0 Fix sign-in" {
+		t.Fatalf("the session that grew %+v", old)
+	}
+	if p, _ := srv.work.Get(made.Project); p.Main != planner || srv.mainOf(made.Project) != planner {
+		t.Fatalf("project %+v, mainOf %q", p, srv.mainOf(made.Project))
+	}
+	order := treeOrder(recordsOf(ts), made.Project)
+	if len(order) != 2 || order[0].ID != planner || order[1].ID != session {
+		t.Fatalf("tree %+v", order)
+	}
+	// Once planned, it can't grow again: the planner is the main agent now.
+	if _, fail := opCall(t, srv, "project-grow", planner, map[string]any{"brief": "x"}); fail != "only a one-session project's session can grow it" {
+		t.Fatalf("a planner growing failed with %q", fail)
+	}
+	if _, fail := opCall(t, srv, "project-grow", session, map[string]any{"brief": "x"}); fail != "only a one-session project's session can grow it" {
+		t.Fatalf("the old session growing again failed with %q", fail)
+	}
+}
+
+// recordsOf is every tab's record.
+func recordsOf(ts *Tabs) []store.TabRecord {
+	var out []store.TabRecord
+	for _, tab := range ts.List() {
+		out = append(out, tab.Record)
+	}
+	return out
+}
+
+// harness-history finds lines A and the harness wrote in the harness
+// folder's earlier conversations, with each conversation's date, newest
+// conversation first, never the current one, at most 30.
+func TestHarnessHistory(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	withSession(ts, ids["harness"], "current")
+	dir := claudeTranscripts(os.Getenv("HOME"), paths.Harness())
+	if !strings.HasSuffix(dir, "-harness") || strings.ContainsAny(filepath.Base(dir), "/.") {
+		t.Fatalf("transcripts folder %s", dir)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entry := func(kind, at string, content any) string {
+		b, _ := json.Marshal(map[string]any{"type": kind, "timestamp": at, "message": map[string]any{"role": kind, "content": content}})
+		return string(b)
+	}
+	write := func(name string, mod time.Time, lines ...string) {
+		t.Helper()
+		f := filepath.Join(dir, name+".jsonl")
+		if err := os.WriteFile(f, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		os.Chtimes(f, mod, mod)
+	}
+	now := time.Now()
+	write("old", now.Add(-48*time.Hour),
+		`{"type":"mode","mode":"normal"}`,
+		entry("user", "2026-12-01T09:00:00Z", "What's happening with SD-616?"),
+		entry("assistant", "2026-12-01T09:00:05Z", []any{
+			map[string]any{"type": "thinking", "thinking": "sd-616 is in the thinking"},
+			map[string]any{"type": "text", "text": "Nothing yet.\nSD-616 has two sessions waiting."},
+		}),
+		entry("user", "2026-12-01T09:01:00Z", []any{map[string]any{"type": "tool_result", "content": "SD-616 tool output"}}))
+	write("new", now.Add(-time.Hour), entry("user", "2026-12-03T10:00:00Z", "Archive sd-616 please"))
+	write("current", now, entry("user", "2026-12-04T10:00:00Z", "SD-616 again"))
+
+	got, fail := opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": "sd-616"})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	want := strings.Join([]string{
+		"2026-12-03 A: Archive sd-616 please",
+		"2026-12-01 A: What's happening with SD-616?",
+		"2026-12-01 harness: SD-616 has two sessions waiting.",
+	}, "\n")
+	if got != want {
+		t.Fatalf("harness-history gave\n%s\nwant\n%s", got, want)
+	}
+
+	var many []string
+	for i := range 40 {
+		many = append(many, entry("user", "2026-11-30T09:00:00Z", fmt.Sprintf("needle %d", i)))
+	}
+	write("many", now.Add(-72*time.Hour), many...)
+	got, _ = opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": "needle"})
+	if n := len(strings.Split(got, "\n")); n != 30 {
+		t.Fatalf("%d lines, want 30", n)
+	}
+	got, _ = opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": "nowhere"})
+	if got != `Nothing in the harness's earlier conversations has "nowhere".` {
+		t.Fatalf("no match gave %q", got)
+	}
+	if _, fail := opCall(t, srv, "harness-history", ids["harness"], map[string]any{"query": " "}); fail != "harness-history needs a query" {
+		t.Fatalf("an empty query failed with %q", fail)
+	}
+}
+
+// Only the harness makes projects, lists them, moves tabs, lists and
+// writes roles and searches its history; a main agent reads only its own
+// project's status; only a one-session project's session grows it.
+func TestHarnessToolsRefusedForOthers(t *testing.T) {
+	srv, ts, ids, dir, _ := harnessServer(t, "builder", "main", "othermain")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := srv.work.Create("SD-700", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["builder"], p.ID, "builder", "1B1", "")
+	inProject(ts, ids["othermain"], q.ID, "builder", "main", "SD-700")
+	float, err := ts.NewFloat(ids["harness"], dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		op, caller string
+		args       map[string]any
+		fail       string
+	}{
+		{"project-create", ids["builder"], map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
+		{"project-create", ids["main"], map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
+		{"project-create", float.Record.ID, map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
+		{"projects-list", ids["main"], nil, "only the harness can list projects"},
+		{"move-tab", ids["main"], map[string]any{"id": ids["builder"], "project": ""}, "only the harness can move a tab"},
+		{"roles-list", ids["builder"], nil, "only the harness can list roles"},
+		{"role-write", ids["main"], map[string]any{"name": "x", "content": "x"}, "only the harness can write a role"},
+		{"harness-history", ids["builder"], map[string]any{"query": "x"}, "only the harness can search its history"},
+		{"project-status", ids["main"], map[string]any{"project": q.ID}, "only the harness or this project's main agent can read its status"},
+		{"project-status", ids["builder"], nil, "only the harness or this project's main agent can read its status"},
+		{"project-status", ids["harness"], nil, "project-status needs a project"},
+		{"project-grow", ids["builder"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
+		{"project-grow", ids["main"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
+		{"project-grow", ids["harness"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
+		{"project-grow", ids["othermain"], nil, "project-grow needs a brief"},
+	} {
+		if _, fail := opCall(t, srv, tc.op, tc.caller, tc.args); fail != tc.fail {
+			t.Errorf("%s from %s failed with %q, want %q", tc.op, tc.caller, fail, tc.fail)
+		}
+	}
+	if list := srv.work.List(); len(list) != 2 {
+		t.Fatalf("refusals made projects: %+v", list)
+	}
+	if ts.Get(ids["builder"]).Record.ProjectID != p.ID {
+		t.Fatal("a refused move moved the tab")
+	}
+}

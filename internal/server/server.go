@@ -378,6 +378,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerTabCalls()
 	s.registerNotesCalls()
 	s.registerMCPCalls()
+	s.registerHarnessCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
 	return s

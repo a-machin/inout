@@ -138,8 +138,9 @@ func TestToolsAndInstructions(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"close_tab", "flag", "forum_post", "forum_read", "goto_tab", "list_tabs", "new_tab", "notes_path", "offer_file",
-		"project_path", "read_tab", "send_to_tab", "start_session", "update_tab", "whoami"}
+	want := []string{"close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
+		"notes_path", "offer_file", "project_create", "project_grow", "project_path", "project_status", "projects_list", "read_tab",
+		"role_write", "roles_list", "send_to_tab", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
@@ -387,14 +388,23 @@ func TestPluginInstructionsAppended(t *testing.T) {
 	}
 }
 
-// start_session, forum_post, forum_read and project_path each make their
-// call with what Claude gave, a relative cwd made full.
+// The project tools (start_session, the forum's, project_path and the
+// harness's) each make their call with what Claude gave, a relative cwd
+// made full.
 func TestProjectToolsReachTheServer(t *testing.T) {
 	f := startFake(t)
 	f.answers["start-session"] = "t9"
 	f.answers["forum-post"] = "p3"
 	f.answers["forum-read"] = []map[string]any{{"id": "p1", "kind": "note", "text": "hi"}}
 	f.answers["project-path"] = "/state/projects/sd-616"
+	f.answers["projects-list"] = []map[string]any{{"id": "sd-616"}}
+	f.answers["project-status"] = map[string]any{"id": "sd-616"}
+	f.answers["project-create"] = map[string]any{"project": "sd-901", "tab": "t10"}
+	f.answers["move-tab"] = "moved 1 tabs"
+	f.answers["roles-list"] = []map[string]any{{"name": "writer"}}
+	f.answers["role-write"] = "/roles/tester.md"
+	f.answers["project-grow"] = "t11"
+	f.answers["harness-history"] = "2026-12-01 A: SD-616"
 	dir := t.TempDir()
 	t.Chdir(dir)
 	cs := connect(t, "tab1")
@@ -414,6 +424,16 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 		{"forum_read", map[string]any{"since": "p0"}, `[{"id":"p1","kind":"note","text":"hi"}]`,
 			"forum-read", `{"since":"p0"}`},
 		{"project_path", nil, "/state/projects/sd-616", "project-path", ``},
+		{"projects_list", nil, `[{"id":"sd-616"}]`, "projects-list", ``},
+		{"project_status", map[string]any{"project": "sd-616"}, `{"id":"sd-616"}`, "project-status", `{"project":"sd-616"}`},
+		{"project_create", map[string]any{"name": "SD-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
+			`{"project":"sd-901","tab":"t10"}`, "project-create",
+			`{"name":"SD-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},
+		{"move_tab", map[string]any{"id": "t3", "project": ""}, "moved 1 tabs", "move-tab", `{"id":"t3","project":""}`},
+		{"roles_list", nil, `[{"name":"writer"}]`, "roles-list", ``},
+		{"role_write", map[string]any{"name": "tester", "content": "x"}, "/roles/tester.md", "role-write", `{"name":"tester","content":"x"}`},
+		{"project_grow", map[string]any{"brief": "Bigger."}, "t11", "project-grow", `{"brief":"Bigger."}`},
+		{"harness_history", map[string]any{"query": "SD-616"}, "2026-12-01 A: SD-616", "harness-history", `{"query":"SD-616"}`},
 	} {
 		before := len(f.got())
 		if got, isErr := callTool(t, cs, tc.tool, tc.args); got != tc.answer || isErr {

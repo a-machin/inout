@@ -109,6 +109,31 @@ type (
 		Since     string `json:"since,omitempty" jsonschema:"only posts after this post id"`
 		Affecting string `json:"affecting,omitempty" jsonschema:"only posts that affect this key"`
 	}
+	projectStatusArgs struct {
+		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
+	}
+	projectCreateArgs struct {
+		Name   string `json:"name" jsonschema:"the project's name, such as SD-901 Reply to Acme"`
+		Ticket string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
+		Shape  string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
+		Role   string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
+		Prompt string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
+		Cwd    string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+	}
+	moveTabArgs struct {
+		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`
+		Project string `json:"project" jsonschema:"the project's id, or empty for the top level"`
+	}
+	roleWriteArgs struct {
+		Name    string `json:"name" jsonschema:"the role's name: lower case letters, digits and dashes"`
+		Content string `json:"content" jsonschema:"the role file: frontmatter with the same name and a description, then the role's prompt"`
+	}
+	projectGrowArgs struct {
+		Brief string `json:"brief" jsonschema:"what this session has done and what the work now needs, as the planner's first prompt"`
+	}
+	historyArgs struct {
+		Query string `json:"query" jsonschema:"the words to look for, any case"`
+	}
 )
 
 // server is the tools for one tab: "" when not running in an InOut tab.
@@ -168,6 +193,27 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
+	add(m, s, "projects_list", "The harness only: every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",
+		func(noArgs) (string, any) { return "projects-list", nil })
+	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line.",
+		func(a projectStatusArgs) (string, any) { return "project-status", a })
+	add(m, s, "project_create", "The harness only: makes a project and starts its first session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
+		func(a projectCreateArgs) (string, any) {
+			if a.Cwd != "" {
+				a.Cwd = absolute(a.Cwd)
+			}
+			return "project-create", a
+		})
+	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level.",
+		func(a moveTabArgs) (string, any) { return "move-tab", a })
+	add(m, s, "roles_list", "The harness only: every role with its description and what it may use.",
+		func(noArgs) (string, any) { return "roles-list", nil })
+	add(m, s, "role_write", "The harness only: saves a new role when none fits (never over one that is there, never the harness), and gives its file.",
+		func(a roleWriteArgs) (string, any) { return "role-write", a })
+	add(m, s, "project_grow", "The session of a one-session project only, once the user has said yes on its tab: starts a main agent in the planner role above this session with the brief, and gives its tab id.",
+		func(a projectGrowArgs) (string, any) { return "project-grow", a })
+	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
+		func(a historyArgs) (string, any) { return "harness-history", a })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, a offerArgs) (*sdk.CallToolResult, any, error) {
 			a.Path = absolute(a.Path)

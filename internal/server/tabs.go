@@ -236,6 +236,10 @@ type Opening struct {
 	// Key and Title name a workstream's session (1B1, "Expired sign-in").
 	Role       roles.Role
 	Key, Title string
+	// Project, when set, is the tab's project rather than the opener's, and
+	// Root puts the tab at its project's root with no parent (Open only).
+	Project string
+	Root    bool
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -243,8 +247,9 @@ type Opening struct {
 // after it that are its children (and theirs): under the opener with Under,
 // otherwise beside it, as a child of the opener's own parent. OpenedBy is
 // the opener and its Claude session, which is left empty when it has none.
-// The tab is in the opener's project (its float's tab's, for a float). A
-// Claude tab with o.Role starts as that role. No window's focus moves.
+// The tab is in the opener's project (its float's tab's, for a float)
+// unless o.Project names one. A Claude tab with o.Role starts as that role.
+// No window's focus moves.
 func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	from := ts.Get(opener)
 	if from == nil {
@@ -274,8 +279,14 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	rec.Key, rec.Title = o.Key, o.Title
 	rec.Group = o.Group
 	rec.ProjectID = place.Record.ProjectID
+	if o.Project != "" {
+		rec.ProjectID = o.Project
+	}
 	rec.Parent = place.Record.Parent
-	if o.Under {
+	switch {
+	case o.Root:
+		rec.Parent = ""
+	case o.Under:
 		rec.Parent = place.Record.ID
 	}
 	rec.OpenedBy = &store.Opener{Tab: opener}

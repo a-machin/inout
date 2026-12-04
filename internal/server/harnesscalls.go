@@ -1,0 +1,574 @@
+package server
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// The planner's role: a planned project's main agent.
+const plannerRole = "planner"
+
+// projectSummary is one project as projects-list gives it: Sessions is how
+// many of its tabs run Claude, Waiting how many of those need A.
+type projectSummary struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Ticket   string `json:"ticket,omitempty"`
+	Main     string `json:"main,omitempty"`
+	Sessions int    `json:"sessions"`
+	Waiting  int    `json:"waiting"`
+	Archived bool   `json:"archived,omitempty"`
+}
+
+// projectStatus is what project-status gives: the project and its tabs in
+// tree order.
+type projectStatus struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Ticket string      `json:"ticket,omitempty"`
+	Main   string      `json:"main,omitempty"`
+	Tabs   []statusTab `json:"tabs"`
+}
+
+// statusTab is one tab in project-status. Depth is how far under the
+// project's root it sits; State is its Claude's, or empty for a tab with
+// no Claude; Now is its decisions session record's now line.
+type statusTab struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Depth       int    `json:"depth"`
+	Parent      string `json:"parent,omitempty"`
+	Key         string `json:"key,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Role        string `json:"role,omitempty"`
+	State       string `json:"state"`
+	IdleSeconds int    `json:"idleSeconds"`
+	Now         string `json:"now,omitempty"`
+}
+
+// projectCreateArgs is what project-create is sent: shape is "single" (one
+// session in role) or "planned" (a main agent in the planner role). Prompt
+// is the first session's first prompt; cwd defaults to the project's folder.
+type projectCreateArgs struct {
+	Name   string `json:"name"`
+	Ticket string `json:"ticket"`
+	Shape  string `json:"shape"`
+	Role   string `json:"role"`
+	Prompt string `json:"prompt"`
+	Cwd    string `json:"cwd"`
+}
+
+// projectCreated is project-create's answer.
+type projectCreated struct {
+	Project string `json:"project"`
+	Tab     string `json:"tab"`
+}
+
+// roleInfo is one role as roles-list gives it.
+type roleInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	About       string `json:"about"` // Describe's line
+}
+
+// historyMatches is the most lines harness-history gives, and historyWidth
+// the most characters of each.
+const (
+	historyMatches = 30
+	historyWidth   = 300
+)
+
+// registerHarnessCalls adds the ops only the harness (and, for some, a
+// project's main agent or its one session) may use.
+func (s *Server) registerHarnessCalls() {
+	s.calls["projects-list"] = func(caller string, _ json.RawMessage) (any, error) {
+		if _, err := s.harnessCaller("projects-list", caller, "list projects"); err != nil {
+			return nil, err
+		}
+		return s.projectsList(), nil
+	}
+	s.calls["project-status"] = s.projectStatusCall
+	s.calls["project-create"] = s.projectCreate
+	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			ID      string `json:"id"`
+			Project string `json:"project"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if _, err := s.harnessCaller("move-tab", caller, "move a tab"); err != nil {
+			return nil, err
+		}
+		tab := s.tabs.Get(a.ID)
+		switch {
+		case a.ID == "":
+			return nil, errors.New("no tab id given")
+		case tab == nil || !tab.Record.InBar():
+			return nil, fmt.Errorf("no tab has the id %s", a.ID)
+		case tab.Record.Role == roles.Harness:
+			return nil, errors.New("the harness stays at the top level")
+		}
+		if a.Project != "" {
+			if _, err := s.project(a.Project); err != nil {
+				return nil, err
+			}
+		}
+		return fmt.Sprintf("moved %d tabs", len(s.tabs.MoveToProject(a.ID, a.Project))), nil
+	}
+	s.calls["roles-list"] = func(caller string, _ json.RawMessage) (any, error) {
+		if _, err := s.harnessCaller("roles-list", caller, "list roles"); err != nil {
+			return nil, err
+		}
+		list, err := roles.List(paths.Roles())
+		if len(list) == 0 && err != nil {
+			return nil, err
+		}
+		out := []roleInfo{}
+		for _, r := range list {
+			out = append(out, roleInfo{Name: r.Name, Description: r.Description, About: r.Describe()})
+		}
+		return out, nil
+	}
+	s.calls["role-write"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			Name    string `json:"name"`
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if _, err := s.harnessCaller("role-write", caller, "write a role"); err != nil {
+			return nil, err
+		}
+		r, err := roles.Write(paths.Roles(), a.Name, a.Content)
+		if err != nil {
+			return nil, err
+		}
+		return r.Path, nil
+	}
+	s.calls["project-grow"] = s.projectGrow
+	s.calls["harness-history"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			Query string `json:"query"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		r, err := s.harnessCaller("harness-history", caller, "search its history")
+		if err != nil {
+			return nil, err
+		}
+		query := strings.TrimSpace(a.Query)
+		if query == "" {
+			return nil, errors.New("harness-history needs a query")
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		current := r.ClaudeSession
+		if r.Claude != nil && r.Claude.ID != "" {
+			current = r.Claude.ID
+		}
+		found := searchTranscripts(claudeTranscripts(home, paths.Harness()), query, current)
+		if len(found) == 0 {
+			return fmt.Sprintf("Nothing in the harness's earlier conversations has %q.", query), nil
+		}
+		return strings.Join(found, "\n"), nil
+	}
+}
+
+// harnessCaller is the record of tab caller, which op has to come from,
+// when it is the harness (a float over it isn't); what says what op does.
+func (s *Server) harnessCaller(op, caller, what string) (store.TabRecord, error) {
+	r, err := s.callerRecord(op, caller)
+	if err != nil {
+		return r, err
+	}
+	if r.Role != roles.Harness {
+		return r, fmt.Errorf("only the harness can %s", what)
+	}
+	return r, nil
+}
+
+// project is the project with id from the store.
+func (s *Server) project(id string) (work.Project, error) {
+	if s.work == nil {
+		return work.Project{}, errors.New("projects aren't loaded")
+	}
+	p, ok := s.work.Get(id)
+	if !ok {
+		return work.Project{}, fmt.Errorf("no project %q", id)
+	}
+	return p, nil
+}
+
+// projectsList is every project with its main agent (mainOf, else the one
+// it recorded) and its Claude sessions, waiting ones counted.
+func (s *Server) projectsList() []projectSummary {
+	out := []projectSummary{}
+	if s.work == nil {
+		return out
+	}
+	list := s.tabs.List()
+	for _, p := range s.work.List() {
+		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived}
+		if sum.Main == "" {
+			sum.Main = p.Main
+		}
+		for _, tab := range list {
+			r := tab.Record
+			if r.ProjectID != p.ID || !r.InBar() || (r.Kind != "claude" && r.Claude == nil) {
+				continue
+			}
+			sum.Sessions++
+			if r.Claude != nil && r.Claude.State == claude.NeedsYou {
+				sum.Waiting++
+			}
+		}
+		out = append(out, sum)
+	}
+	return out
+}
+
+// projectStatusCall is project-status: the harness reads any project it
+// names, a main agent its own.
+func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Project string `json:"project"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+	}
+	r, err := s.callerRecord("project-status", caller)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case r.Role == roles.Harness:
+		if a.Project == "" {
+			return nil, errors.New("project-status needs a project")
+		}
+	case r.ProjectID != "" && s.mainOf(r.ProjectID) == r.ID && (a.Project == "" || a.Project == r.ProjectID):
+		a.Project = r.ProjectID
+	default:
+		return nil, errors.New("only the harness or this project's main agent can read its status")
+	}
+	p, err := s.project(a.Project)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectStatus(p, time.Now()), nil
+}
+
+// projectStatus is project p's tabs at now in tree order.
+func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
+	st := projectStatus{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Tabs: []statusTab{}}
+	if st.Main == "" {
+		st.Main = p.Main
+	}
+	byID := map[string]*Tab{}
+	var records []store.TabRecord
+	for _, tab := range s.tabs.List() {
+		byID[tab.Record.ID] = tab
+		records = append(records, tab.Record)
+	}
+	depth := map[string]int{}
+	for _, r := range treeOrder(records, p.ID) {
+		d := 0
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" {
+			d = pd + 1
+		}
+		depth[r.ID] = d
+		t := statusTab{ID: r.ID, Name: r.Name, Depth: d, Parent: r.Parent, Key: r.Key, Title: r.Title, Role: r.Role,
+			IdleSeconds: int(max(now.Sub(byID[r.ID].LastOutput), 0) / time.Second)}
+		session := r.ClaudeSession
+		if c := r.Claude; c != nil {
+			t.State = string(c.State)
+			if c.ID != "" {
+				session = c.ID
+			}
+		}
+		t.Now = sessionNow(session)
+		st.Tabs = append(st.Tabs, t)
+	}
+	return st
+}
+
+// sessionNow is the now line of Claude session sessionID's record in the
+// decisions plugin (~/.claude/decisions/<repo dir>/session-<id>.json), or
+// "" when it has none. The one place that knows where the plugin keeps it.
+func sessionNow(sessionID string) string {
+	if sessionID == "" || strings.ContainsAny(sessionID, `/\*?[`) {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	files, _ := filepath.Glob(filepath.Join(home, ".claude", "decisions", "*", "session-"+sessionID+".json"))
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var rec struct {
+			Now struct {
+				Text string `json:"text"`
+			} `json:"now"`
+		}
+		if json.Unmarshal(data, &rec) == nil && rec.Now.Text != "" {
+			return claude.OneLine(rec.Now.Text)
+		}
+	}
+	return ""
+}
+
+// projectCreate is project-create: the harness makes a project and starts
+// its first session there, at its root with key main, as the project's
+// main agent. Everything is checked before the project is made.
+func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) {
+	var a projectCreateArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	if _, err := s.harnessCaller("project-create", caller, "make a project"); err != nil {
+		return nil, err
+	}
+	if s.work == nil {
+		return nil, errors.New("projects aren't loaded")
+	}
+	name := claude.OneLine(a.Name)
+	roleName := a.Role
+	switch {
+	case name == "":
+		return nil, errors.New("a project needs a name")
+	case a.Shape == "planned" && a.Role != "" && a.Role != plannerRole:
+		return nil, errors.New("a planned project's main agent is a planner")
+	case a.Shape == "planned":
+		roleName = plannerRole
+	case a.Shape != "single":
+		return nil, errors.New(`shape is "single" or "planned"`)
+	case a.Role == "":
+		return nil, errors.New("a single-session project needs a role")
+	}
+	role, err := startableRole(roleName)
+	if err != nil {
+		return nil, err
+	}
+	if a.Cwd != "" {
+		if fi, err := os.Stat(a.Cwd); err != nil || !fi.IsDir() {
+			return nil, fmt.Errorf("no folder %s", a.Cwd)
+		}
+	}
+	p, err := s.work.Create(name, claude.OneLine(a.Ticket), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	cwd := a.Cwd
+	if cwd == "" {
+		cwd = paths.ProjectDir(p.ID)
+	}
+	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
+		Project: p.ID, Root: true})
+	if err != nil {
+		return nil, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
+	}
+	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
+		return nil, err
+	}
+	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
+}
+
+// projectGrow is project-grow: the session of a one-session project (its
+// main agent, in any role but the planner's) asks, once A has said yes, for
+// a planner above it. The planner becomes the main agent with key main and
+// the brief as its first prompt; the session becomes its child with key 0.
+func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Brief string `json:"brief"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+	}
+	r, err := s.callerRecord("project-grow", caller)
+	if err != nil {
+		return nil, err
+	}
+	if r.ProjectID == "" || r.Role == plannerRole || s.mainOf(r.ProjectID) != r.ID {
+		return nil, errors.New("only a one-session project's session can grow it")
+	}
+	if strings.TrimSpace(a.Brief) == "" {
+		return nil, errors.New("project-grow needs a brief")
+	}
+	p, err := s.project(r.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	role, err := startableRole(plannerRole)
+	if err != nil {
+		return nil, err
+	}
+	// The session gives up key main first, so the project never has two.
+	// A name made from its key follows the key.
+	rekey := func(key string) {
+		s.tabs.update(r.ID, func(rec *store.TabRecord) bool {
+			if rec.Name == strings.TrimSpace(rec.Key+" "+rec.Title) {
+				rec.Name = strings.TrimSpace(key + " " + rec.Title)
+			}
+			rec.Key = key
+			return true
+		})
+	}
+	rekey("0")
+	tab, err := s.openSession(caller, role, Opening{Prompt: a.Brief, Key: "main", Title: p.Name, Root: true})
+	if err != nil {
+		rekey(r.Key)
+		return nil, err
+	}
+	planner := tab.Record.ID
+	s.tabs.update(r.ID, func(rec *store.TabRecord) bool {
+		rec.Parent = planner
+		return true
+	})
+	if err := s.work.SetMain(p.ID, planner); err != nil {
+		return nil, err
+	}
+	return planner, nil
+}
+
+// claudeTranscripts is the folder Claude Code keeps the transcripts of
+// sessions started in folder in: ~/.claude/projects/ then folder's path with
+// every character that isn't a letter or digit as "-".
+func claudeTranscripts(home, folder string) string {
+	enc := []rune(folder)
+	for i, c := range enc {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			enc[i] = '-'
+		}
+	}
+	return filepath.Join(home, ".claude", "projects", string(enc))
+}
+
+// searchTranscripts is the lines of A's prompts and Claude's replies in the
+// transcripts in dir that have query (any case), each as "<date> A: <line>"
+// or "<date> harness: <line>" with the date the conversation started:
+// newest conversation first, leaving out session current, at most
+// historyMatches lines.
+func searchTranscripts(dir, query, current string) []string {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	type transcript struct {
+		path string
+		mod  time.Time
+	}
+	var list []transcript
+	for _, f := range files {
+		if strings.TrimSuffix(filepath.Base(f), ".jsonl") == current {
+			continue
+		}
+		if fi, err := os.Stat(f); err == nil {
+			list = append(list, transcript{f, fi.ModTime()})
+		}
+	}
+	slices.SortFunc(list, func(a, b transcript) int { return b.mod.Compare(a.mod) })
+	query = strings.ToLower(query)
+	var out []string
+	for _, t := range list {
+		out = searchTranscript(t.path, query, out)
+		if len(out) >= historyMatches {
+			return out[:historyMatches]
+		}
+	}
+	return out
+}
+
+// searchTranscript adds to out the matching lines of one transcript (see
+// searchTranscripts), query being in lower case.
+func searchTranscript(path, query string, out []string) []string {
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	rd := bufio.NewReader(f)
+	date := ""
+	for len(out) < historyMatches {
+		line, err := rd.ReadBytes('\n')
+		if len(line) > 0 {
+			var e struct {
+				Type      string `json:"type"`
+				Timestamp string `json:"timestamp"`
+				Message   struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(line, &e) == nil {
+				if date == "" && len(e.Timestamp) >= 10 {
+					date = e.Timestamp[:10]
+				}
+				who := map[string]string{"user": "A", "assistant": "harness"}[e.Type]
+				if who != "" {
+					for _, l := range strings.Split(messageText(e.Message.Content), "\n") {
+						if l = strings.TrimSpace(l); l != "" && strings.Contains(strings.ToLower(l), query) {
+							out = append(out, date+" "+who+": "+cut(l, historyWidth))
+						}
+					}
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return out
+}
+
+// messageText is a transcript message's text: the content when it is a
+// string, else its text blocks (not thinking, tool calls or tool results).
+func messageText(content json.RawMessage) string {
+	var s string
+	if json.Unmarshal(content, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(content, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// cut is s cut to at most n characters, with "..." when cut.
+func cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n]) + "..."
+}
