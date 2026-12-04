@@ -137,7 +137,7 @@ var commands = []command{
 	{"restart", "Swap a running server for the installed build; tabs carry on"},
 	{"look", `Flag this tab as needing the user, with one line saying why`},
 	{"offer", "Show the user a file in a pop-up and print what they picked"},
-	{"tab", "Open a tab: a shell, or a Claude session with a first prompt"},
+	{"tab", "Open a tab (a shell, or a Claude session with a first prompt), or reopen one that closed"},
 	{"goto", "Take the window the user last typed in to a tab"},
 	{"notes-path", "Print the full path of this tab's notes file"},
 	{"plugin", "Install, list, remove or check plugins"},
@@ -185,6 +185,8 @@ func writeCommands(b *strings.Builder, list []command) {
 var usages = map[string]usage{
 	"tab":            tabUsage,
 	"tab new":        tabNewUsage,
+	"tab closed":     tabClosedUsage,
+	"tab reopen":     tabReopenUsage,
 	"look":           lookUsage,
 	"offer":          offerUsage,
 	"goto":           gotoUsage,
