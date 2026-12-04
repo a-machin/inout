@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 var allPermissions = `["tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate", "claude.events", "claude.tools", "ui.notify", "ui.popup"]`
@@ -298,18 +299,28 @@ func TestInstallAsksForAnotherKey(t *testing.T) {
 		if _, ok := installed(t).Plugins["tally"]; !ok {
 			t.Error("not installed")
 		}
+		// The window builds its keymap from the plugins message and the
+		// settings. The answer has to end up bound to the command.
+		km := appKeymap(t)
+		if a, ok := km.Direct("ctrl+shift+y"); !ok || a != "tally.show" {
+			t.Errorf("the answer is bound to %q (%v), want tally.show", a, ok)
+		}
+		if a, _ := km.Direct(taken); a == "tally.show" {
+			t.Error("the taken key went to the plugin as well")
+		}
 	})
-	t.Run("Enter saves no key", func(t *testing.T) {
+	t.Run("Enter writes nothing", func(t *testing.T) {
 		dir := setup(t)
 		code, _, errOut := runPlugin(t, "y\n\n", "install", dir)
 		if code != 0 {
 			t.Fatalf("exit %d, stderr %q", code, errOut)
 		}
-		got, ok := settingsKeys(t)["tally.show"]
-		if !ok || got != "" {
-			t.Errorf("keys[tally.show] = %q, present %v; want present and empty", got, ok)
+		if got, err := os.ReadFile(paths.Settings()); err != nil || string(got) != startingSettings {
+			t.Errorf("Enter changed the settings: %q (%v)", got, err)
 		}
-		untouched(t)
+		if _, ok := installed(t).Plugins["tally"]; !ok {
+			t.Error("not installed")
+		}
 	})
 	t.Run("yes leaves it with none and says so", func(t *testing.T) {
 		dir := setup(t)
@@ -404,6 +415,102 @@ func TestInstallAsksForAnotherKey(t *testing.T) {
 			t.Error("installed anyway")
 		}
 	})
+}
+
+// appKeymap is the keymap the window builds after the server's plugins
+// message: the accepted plugins' commands and keys in install order, over
+// A's settings.
+func appKeymap(t *testing.T) keys.Keymap {
+	t.Helper()
+	s, err := settings.Load(paths.Settings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := plugin.Build(installed(t), func(id string) (*plugin.Manifest, error) { return plugin.Read(paths.PluginDir(id)) }, plugin.ReservedFor(s))
+	pk := []keys.PluginKey{}
+	var commands []keys.PluginCommand
+	for _, p := range cat.Plugins {
+		label := func(id string) string {
+			for _, c := range p.Manifest.Commands {
+				if c.ID == id {
+					return strings.TrimPrefix(c.Title, p.Manifest.Name+": ")
+				}
+			}
+			return id
+		}
+		for _, k := range p.Keys {
+			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: label(k.Command)})
+		}
+		for _, c := range p.Commands {
+			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: label(c.ID)})
+		}
+	}
+	return keys.Resolve(s).WithPlugins(pk, commands...)
+}
+
+func TestKeyClashKeepsAFreeKey(t *testing.T) {
+	pluginEnv(t)
+	two := pluginFiles{id: "tally", perms: `["tabs.read"]`, extra: `
+[[commands]]
+id = "tally.show"
+title = "Tally: Show panel"
+
+[[keys]]
+key = "ctrl+shift+g"
+command = "tally.show"
+
+[[keys]]
+key = "ctrl+shift+y"
+command = "tally.show"
+`}
+	code, out, errOut := runPlugin(t, "y\n", "install", two.folder(t))
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if strings.Contains(out, "Another key for it") || !strings.Contains(out, "It keeps ctrl+shift+y for that.") {
+		t.Errorf("stdout:\n%s", out)
+	}
+	if exists(paths.Settings()) {
+		t.Error("wrote settings nobody needed")
+	}
+	if a, _ := appKeymap(t).Direct("ctrl+shift+y"); a != "tally.show" {
+		t.Errorf("the free key is bound to %q", a)
+	}
+}
+
+func TestKeyClashAfterThePrefix(t *testing.T) {
+	pluginEnv(t)
+	// "prefix t" is InOut's new tab.
+	dir := keyFiles("tally", "Tally", "prefix t").folder(t)
+	code, out, _ := runPlugin(t, "y\n\n", "install", dir)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, "only a direct key") {
+		t.Errorf("the question doesn't say only a direct key can be given:\n%s", out)
+	}
+	if exists(paths.Settings()) {
+		t.Error("Enter wrote settings")
+	}
+}
+
+func TestUpdateOnlyClashesWithEarlierPlugins(t *testing.T) {
+	pluginEnv(t)
+	tallyDir := keyFiles("tally", "Tally", "ctrl+shift+y").folder(t)
+	if code, out, errOut := runPlugin(t, "", "install", tallyDir, "--yes"); code != 0 {
+		t.Fatalf("tally: %d %s %s", code, out, errOut)
+	}
+	// Decisions comes second, so Tally holds ctrl+shift+y and Decisions has none.
+	if code, out, _ := runPlugin(t, "y\n\n", "install", keyFiles("decisions", "Decisions", "ctrl+shift+y").folder(t)); code != 0 {
+		t.Fatalf("decisions: %d %s", code, out)
+	}
+	code, out, errOut := runPlugin(t, "", "install", tallyDir)
+	if code != 0 || strings.Contains(out, "wants") || strings.Contains(out, "Another key") {
+		t.Fatalf("updating Tally: exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+	if a, _ := appKeymap(t).Direct("ctrl+shift+y"); a != "tally.show" {
+		t.Errorf("ctrl+shift+y is %q after the update, want tally.show", a)
+	}
 }
 
 func TestInstallBuildFails(t *testing.T) {
@@ -760,6 +867,26 @@ func TestRemove(t *testing.T) {
 			t.Error("removing the link deleted the developer's own folder")
 		}
 	})
+	t.Run("keys still naming it", func(t *testing.T) {
+		pluginEnv(t)
+		if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"tally.show": "ctrl+shift+y", "new-tab": "ctrl+n", "tallyho.x": "ctrl+k"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errOut := runPlugin(t, "", "install", keyFiles("tally", "Tally", "ctrl+shift+u").folder(t), "--yes"); code != 0 {
+			t.Fatal(errOut)
+		}
+		before, _ := os.ReadFile(paths.Settings())
+		code, out, _ := runPlugin(t, "", "remove", "tally", "--yes")
+		if code != 0 || !strings.Contains(out, "Your keys setting still names tally.show; take it out if you don't want it.") {
+			t.Fatalf("exit %d, stdout:\n%s", code, out)
+		}
+		if strings.Contains(out, "tallyho") || strings.Contains(out, "new-tab") {
+			t.Errorf("named keys that aren't the plugin's:\n%s", out)
+		}
+		if after, _ := os.ReadFile(paths.Settings()); string(after) != string(before) {
+			t.Error("remove changed the settings")
+		}
+	})
 	t.Run("not installed", func(t *testing.T) {
 		pluginEnv(t)
 		code, _, errOut := runPlugin(t, "y\n", "remove", "tally")
@@ -770,7 +897,7 @@ func TestRemove(t *testing.T) {
 	t.Run("a built-in", func(t *testing.T) {
 		pluginEnv(t)
 		var reg plugin.Registry
-		reg.Put("notes", plugin.Installed{Source: "builtin", Enabled: true})
+		reg.Put("notes", plugin.Installed{Source: plugin.BuiltinSource, Enabled: true})
 		if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
 			t.Fatal(err)
 		}

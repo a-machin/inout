@@ -27,9 +27,6 @@ import (
 const pluginUsage = `usage: inout plugin install [<folder> | <git url>@<tag>] [--yes]
        inout plugin remove <id> [--data] [--yes]`
 
-// builtinSource is the registry source of a plugin compiled into InOut.
-const builtinSource = "builtin"
-
 // permissionLines is what each permission lets a plugin do, as install
 // lists it.
 var permissionLines = map[string]string{
@@ -310,14 +307,25 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	others := plugin.Registry{}
+	// Commands, tools and panels clash with every other plugin. A key clashes
+	// only with a plugin listed before this one in plugins.json: a new plugin
+	// goes last, and an update keeps its place, so that is what the keymap
+	// does with them at run time.
+	others, earlier := plugin.Registry{}, plugin.Registry{}
+	seen := false
 	for _, id := range reg.IDs {
-		if id != m.ID {
-			others.Put(id, reg.Plugins[id])
+		if id == m.ID {
+			seen = true
+			continue
+		}
+		others.Put(id, reg.Plugins[id])
+		if !seen {
+			earlier.Put(id, reg.Plugins[id])
 		}
 	}
 	res := plugin.ReservedFor(s)
 	cat := plugin.Build(others, readInstalledManifest, res)
+	catBefore := plugin.Build(earlier, readInstalledManifest, res)
 
 	if problems := c.refusals(m, reg, cat, res); len(problems) > 0 {
 		for _, msg := range problems {
@@ -333,7 +341,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 		return 0
 	}
 
-	answers, err := c.askKeys(m, s, cat)
+	answers, err := c.askKeys(m, s, catBefore)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -348,7 +356,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 // clash of command, tool or panel (a key clash is asked about instead).
 func (c *pluginCmd) refusals(m *plugin.Manifest, reg plugin.Registry, cat plugin.Catalogue, res plugin.Reserved) []string {
 	var out []string
-	if in, ok := reg.Plugins[m.ID]; ok && in.Source == builtinSource {
+	if in, ok := reg.Plugins[m.ID]; ok && in.Source == plugin.BuiltinSource {
 		return []string{"it is built in"}
 	}
 	in := plugin.Installed{Granted: m.Permissions, Enabled: true}
@@ -555,30 +563,48 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 			claimed[k.Key] = k.Command
 		}
 	}
+	// keeps is a direct key the command still has: one of its own that
+	// isn't taken, one A's settings give it, or one just typed.
 	answers := map[string]string{}
+	keeps := func(command string) string {
+		if k := answers[command]; k != "" {
+			return k
+		}
+		if k := s.Keys[command]; k != "" {
+			return k
+		}
+		for _, k := range m.Keys {
+			if _, after := strings.CutPrefix(k.Key, "prefix "); !after && k.Command == command && claimed[k.Key] == command {
+				return k.Key
+			}
+		}
+		return ""
+	}
 	for _, cl := range clashes {
 		label := commandLabel(m, cl.command)
 		c.say("%s wants %s for %s, which is %s.", m.Name, cl.key, label, cl.held)
+		if k := keeps(cl.command); k != "" {
+			c.say("It keeps %s for that.", k)
+			continue
+		}
 		if c.yes {
 			c.say("It has no key for that.")
 			continue
 		}
+		_, after := strings.CutPrefix(cl.key, "prefix ")
+		prompt := "Another key for it, or Enter for none: "
+		if after {
+			prompt = "Another key for it (only a direct key, such as ctrl+shift+y, can be given), or Enter for none: "
+		}
 		for {
-			fmt.Fprint(c.out, "Another key for it, or Enter for none: ")
+			fmt.Fprint(c.out, prompt)
 			line, ok := c.readLine()
 			answer := strings.TrimSpace(line)
 			if !ok || answer == "" {
 				if !ok {
 					fmt.Fprintln(c.out)
 				}
-				// A key after the prefix that is taken is already left
-				// out; the keys setting can only name direct keys.
-				if _, after := strings.CutPrefix(cl.key, "prefix "); !after {
-					if _, set := answers[cl.command]; !set {
-						answers[cl.command] = ""
-					}
-				}
-				break
+				break // none: the taken key is already left out, so nothing to write
 			}
 			if !keys.ValidName(answer) {
 				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, f12).", answer)
@@ -669,7 +695,7 @@ func (c *pluginCmd) remove(id string, data bool) int {
 		return c.fail("no plugin %q is installed", id)
 	}
 	name := title(id)
-	if in.Source == builtinSource {
+	if in.Source == plugin.BuiltinSource {
 		return c.fail("%s is built in: turn it off in plugins.json instead", name)
 	}
 	if !c.yes && !c.confirm("Remove "+name+"? [y/N] ") {
@@ -699,6 +725,18 @@ func (c *pluginCmd) remove(id string, data bool) int {
 		}
 	}
 	c.say("Removed %s.", name)
+	if st, err := settings.Load(paths.Settings()); err == nil {
+		var named []string
+		for k := range st.Keys {
+			if k == id || strings.HasPrefix(k, id+".") {
+				named = append(named, k)
+			}
+		}
+		sort.Strings(named)
+		if len(named) > 0 {
+			c.say("Your keys setting still names %s; take it out if you don't want it.", strings.Join(named, ", "))
+		}
+	}
 	c.removed = true
 	return 0
 }
