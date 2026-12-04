@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -16,9 +17,6 @@ version = "0.1.0"
 api = 1
 activation = ["startup"]
 permissions = ["tabs.read", "ui.notify"]
-
-[run]
-command = ["placeholder"]
 `
 
 // registerEcho registers a built-in echo for the test.
@@ -92,5 +90,13 @@ func TestBuiltinsByID(t *testing.T) {
 	}
 	if !IsBuiltin("zed") || IsBuiltin("echo") {
 		t.Error("IsBuiltin wrong")
+	}
+}
+
+func TestBuiltinIDPrefixIsReserved(t *testing.T) {
+	m := manifestFor(t, "x", 1, "")
+	m.ID = "builtin-x"
+	if err := m.check(); err == nil || !strings.Contains(err.Error(), "ids starting builtin- are kept for InOut's own plugins") {
+		t.Errorf("check: %v", err)
 	}
 }

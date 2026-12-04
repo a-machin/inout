@@ -12,8 +12,8 @@ import (
 )
 
 // Builtin is a plugin compiled into the inout binary. Manifest is its
-// inout-plugin.toml; its [run] table is needed to pass the manifest's checks
-// but is replaced by "inout builtin <id>". Main is what that runs.
+// inout-plugin.toml, without a [run] table: InOut runs it as "inout builtin
+// <id>". Main is what that runs.
 type Builtin struct {
 	ID       string
 	Manifest []byte
@@ -82,19 +82,19 @@ func BuiltinManifest(b Builtin) (*Manifest, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("make its folder: %w", err)
 	}
-	m, err := ParseFS(b.Manifest, dir, os.DirFS(dir))
+	bin := os.Getenv("INOUT_BIN")
+	if bin == "" {
+		var err error
+		if bin, err = os.Executable(); err != nil {
+			return nil, fmt.Errorf("find the inout binary: %w", err)
+		}
+	}
+	m, err := parseFS(b.Manifest, dir, os.DirFS(dir), []string{bin, "builtin", b.ID})
 	if err != nil {
 		return nil, err
 	}
 	if m.ID != b.ID {
 		return nil, fmt.Errorf("its manifest says id %s, but it is registered as %s", m.ID, b.ID)
 	}
-	bin := os.Getenv("INOUT_BIN")
-	if bin == "" {
-		if bin, err = os.Executable(); err != nil {
-			return nil, fmt.Errorf("find the inout binary: %w", err)
-		}
-	}
-	m.Run.Command = []string{bin, "builtin", b.ID}
 	return m, nil
 }

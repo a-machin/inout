@@ -213,6 +213,12 @@ func Parse(data []byte, dir string) (*Manifest, error) {
 // ParseFS is Parse with the input schemas read from files, so a manifest
 // compiled into the binary can name schema files that are too.
 func ParseFS(data []byte, dir string, files fs.FS) (*Manifest, error) {
+	return parseFS(data, dir, files, nil)
+}
+
+// parseFS is ParseFS with run, when it isn't nil, as the run command
+// whatever the manifest says, set before the checks.
+func parseFS(data []byte, dir string, files fs.FS, run []string) (*Manifest, error) {
 	var m Manifest
 	meta, err := toml.Decode(string(data), &m)
 	if err != nil {
@@ -222,6 +228,9 @@ func ParseFS(data []byte, dir string, files fs.FS) (*Manifest, error) {
 		return nil, fmt.Errorf("unknown field %s", undecoded[0])
 	}
 	m.Dir = dir
+	if run != nil {
+		m.Run.Command = run
+	}
 	if err := m.check(); err != nil {
 		return nil, err
 	}
@@ -237,6 +246,9 @@ func (m *Manifest) check() error {
 	}
 	if !idPattern.MatchString(m.ID) {
 		return fmt.Errorf("id %q: use lowercase letters, digits and -, starting with a letter, at most 32 characters", m.ID)
+	}
+	if strings.HasPrefix(m.ID, "builtin-") {
+		return fmt.Errorf("id %q: ids starting builtin- are kept for InOut's own plugins", m.ID)
 	}
 	if m.Name == "" {
 		return errors.New("name is missing")
