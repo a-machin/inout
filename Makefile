@@ -7,6 +7,7 @@ DEST    := $(HOME)/.local/bin
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/inout
+	cd plugins/tally && go build -o bin/tally .
 
 # install puts the build in ~/.local/bin, then has any running server
 # swapped for it. Tabs keep running.
@@ -18,6 +19,8 @@ install: build
 
 test:
 	go test -race ./...
+	cd plugins/tally && go test -race ./...
 
 lint:
 	go vet ./...
+	cd plugins/tally && go vet ./...
