@@ -1,7 +1,7 @@
 package app
 
 // This file is copy mode's selections: drawing them, and copying a region
-// of rows to the clipboard.
+// of rows to the clipboard or pinning it.
 
 import (
 	"math"
@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -151,33 +152,44 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 		}
 		c.dragging = false
 		if r, ok := c.region(); ok {
-			m.copyRegion(r)
+			m.takeRegion(r, takeDrag)
 		} else if c.mouse {
 			m.leaveCopy()
 		}
 	}
 }
 
-// copyJob is a copy waiting for history rows from the server.
+// take is what a region taken in copy mode is for.
+type take int
+
+const (
+	takeCopy take = iota // copied with the keys
+	takeDrag             // copied by a mouse drag, so it can be pinned after
+	takePin              // pinned to the tab
+)
+
+// copyJob is a copy or pin waiting for history rows from the server.
 type copyJob struct {
 	id     string
-	tab    string
+	tab    string // the terminal the rows come from
+	owner  string // the tab a pin goes to: the focused tab, never its float
+	use    take
 	region region
 	screen []protocol.PlainLine // the region's rows on the frozen screen
 }
 
-// copyRegion copies r and leaves copy mode. Rows on the frozen screen are
-// copied straight away; history rows are asked for first.
-func (m *Model) copyRegion(r region) {
+// takeRegion copies or pins r and leaves copy mode. Rows on the frozen
+// screen are taken straight away; history rows are asked for first.
+func (m *Model) takeRegion(r region, use take) {
 	c := m.copy
 	tab, base := m.scroll.tab, c.base
-	job := &copyJob{tab: tab, region: r}
+	job := &copyJob{tab: tab, owner: m.focused, use: use, region: r}
 	for row := max(r.top, base); row <= r.bottom && row-base < len(c.snapText); row++ {
 		job.screen = append(job.screen, c.snapText[row-base])
 	}
 	m.leaveCopy()
 	if r.top >= base {
-		m.writeClipboard(regionText(r, job.screen))
+		m.finishTake(job, regionText(r, job.screen))
 		return
 	}
 	m.reqSeq++
@@ -187,8 +199,8 @@ func (m *Model) copyRegion(r region) {
 		From: r.top, Count: min(r.bottom, base-1) - r.top + 1})
 }
 
-// finishCopy copies a region once its history rows have come. Lines that
-// dropped off the history meanwhile are left out.
+// finishCopy copies or pins a region once its history rows have come.
+// Lines that dropped off the history meanwhile are left out.
 func (m *Model) finishCopy(msg protocol.Message) {
 	job := m.pendingCopy
 	m.pendingCopy = nil
@@ -197,7 +209,32 @@ func (m *Model) finishCopy(msg protocol.Message) {
 		r.top, r.start = msg.From, 0
 	}
 	rows := append(append([]protocol.PlainLine(nil), msg.PlainLines...), job.screen...)
-	m.writeClipboard(regionText(r, rows))
+	m.finishTake(job, regionText(r, rows))
+}
+
+// finishTake does with a region's text what job took it for.
+func (m *Model) finishTake(job *copyJob, text string) {
+	if job.use == takePin {
+		m.pinText(job.owner, text)
+		return
+	}
+	m.writeClipboard(text)
+	if job.use == takeDrag && m.notice != "" && !strings.HasPrefix(m.notice, "Couldn't") {
+		m.lastCopy = &copied{tab: job.owner, text: text}
+		if k := m.keymap.KeyFor(keys.Pins); k != "" {
+			m.notice += " · " + shortPrefixKey(k) + " to pin"
+		}
+	}
+}
+
+// shortPrefixKey writes a key as the strip does, the prefix part and all:
+// "ctrl+b P" is "^b P".
+func shortPrefixKey(k string) string {
+	parts := strings.Fields(k)
+	for i, p := range parts {
+		parts[i] = shortKey(p)
+	}
+	return strings.Join(parts, " ")
 }
 
 // regionText is the text r takes from rows (its rows, top to bottom). A
@@ -226,8 +263,10 @@ func regionText(r region, rows []protocol.PlainLine) string {
 	return strings.Join(lines, "\n")
 }
 
-// writeClipboard puts text on the clipboard and says so in the strip.
+// writeClipboard puts text on the clipboard and says so in the strip. A
+// mouse copy offered for pinning is forgotten.
 func (m *Model) writeClipboard(text string) {
+	m.lastCopy = nil
 	if err := m.clipboard(text); err != nil {
 		m.notice = "Couldn't copy: " + err.Error()
 		return

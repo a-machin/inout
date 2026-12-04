@@ -284,6 +284,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.goToNeedsYou()
 	case keys.Notifications:
 		m.openNotifications()
+	case keys.PinCopied:
+		m.pinCopied()
 	}
 	return nil
 }

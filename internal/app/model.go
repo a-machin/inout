@@ -129,6 +129,7 @@ type Model struct {
 	clipboard   func(string) error
 	reqSeq      int      // numbers history requests
 	pendingCopy *copyJob // a copy waiting for history rows
+	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
 	find        *findJob // a search waiting for history rows
 
 	palette *palette  // the command palette, while it's open

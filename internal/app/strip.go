@@ -165,12 +165,12 @@ func (m *Model) copyStrip(text, muted lipgloss.Style, hints func([][2]string) st
 		return text.Render("/" + c.search.Value())
 	}
 	pairs := [][2]string{
-		{"hjkl w b e f {}", "move"}, {"v V ctrl+v", "select"}, {"y", "copy"},
+		{"hjkl w b e f {}", "move"}, {"v V ctrl+v", "select"}, {"y", "copy"}, {"p", "pin"},
 		{"/ n N", "search"}, {"q", "leave"},
 	}
 	if !m.set.Vim {
 		pairs = [][2]string{
-			{"arrows", "move"}, {"shift+arrows", "select"}, {"enter", "copy"},
+			{"arrows", "move"}, {"shift+arrows", "select"}, {"enter", "copy"}, {"p", "pin"},
 			{"/", "search"}, {"esc", "leave"},
 		}
 	}

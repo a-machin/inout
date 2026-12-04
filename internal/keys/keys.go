@@ -46,6 +46,10 @@ const (
 	GoToNeedsYou Action = "go-to-needs-you"
 	// Notifications opens the list of past toasts and notes from every tab.
 	Notifications Action = "notifications"
+	// Pins drops the list of the focused tab's pins; PinCopied pins what
+	// the mouse last copied.
+	Pins      Action = "pins"
+	PinCopied Action = "pin-copied"
 	// FocusPanel moves focus between a tab and the panel docked beside it.
 	FocusPanel Action = "focus-panel"
 
@@ -92,6 +96,8 @@ var labels = map[Action]string{
 	Help:           "Help",
 	GoToNeedsYou:   "Go to what needs me",
 	Notifications:  "Notifications",
+	Pins:           "Pins",
+	PinCopied:      "Pin copied text",
 	SendToTab:      "Send the key to the tab",
 	FocusPanel:     "Focus the panel",
 }
@@ -113,7 +119,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -185,6 +191,7 @@ var afterPrefix = []struct {
 	}},
 	{"View", []prefixItem{
 		{"[", []string{"["}, CopyMode},
+		{"P", []string{"P"}, Pins},
 		{"b", []string{"b"}, TabBar},
 		{": /", []string{":", "/"}, Palette},
 		{`\`, []string{`\`}, Float},

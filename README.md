@@ -87,11 +87,12 @@ The wheel scrolls back through a tab's history. Copy mode freezes the view and m
 | `v`, `V`, `ctrl+v` | Select characters, lines, a block |
 | `shift+arrows` | Select |
 | `y` | Copy the selection (`yy` line, `y$` to line end, `yiw` word, `yip` paragraph) |
+| `p` | Pin the selection to the tab (`pp` line, `p$` to line end, `piw` word, `pip` paragraph) |
 | `o` | Swap the cursor to the other end of the selection |
 | `/`, `n`, `N` | Search |
 | `q` | Leave |
 
-With vim off, arrows move, `shift+arrows` select, Enter copies, `/` searches and Esc leaves. Copying joins wrapped lines.
+With vim off, arrows move, `shift+arrows` select, Enter copies, `p` pins, `/` searches and Esc leaves. Copying joins wrapped lines.
 
 In a Claude tab, `[` and `]` go to the previous and next of your own messages, in copy mode and while scrolled back, with vim on or off.
 

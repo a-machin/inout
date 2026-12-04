@@ -49,7 +49,7 @@ func (m *Model) move(move keys.Move, count int) {
 		c.cur.col = max(len(cells(m.rowText(c.cur.row).Text))-1, 0)
 	case keys.Accept:
 		if r, ok := c.region(); ok {
-			m.copyRegion(r)
+			m.takeRegion(r, takeCopy)
 		}
 		return
 	case keys.Cancel:
