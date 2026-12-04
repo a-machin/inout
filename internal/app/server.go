@@ -90,6 +90,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		// Another window saved, and the server has already taken the file:
 		// apply it here too, without telling the server again.
 		_ = m.reloadSettings(false) // a file that won't read is shown in the strip by reloadSettings
+		if m.settingsPage != nil {
+			m.settingsRead() // an open page steps from the file's values, not the old ones
+		}
 	case protocol.TypePlugins:
 		m.pluginsInfo(msg.Plugins)
 		m.pluginsArrived(msg.Plugins)

@@ -49,7 +49,7 @@ type settingRow struct {
 	min, max, step    int
 }
 
-// fromNow, applied and editInFile end the about sentences.
+// appliesNow, fromNow and editInFile end the about sentences.
 const (
 	appliesNow = " Applies now."
 	fromNow    = " Applies to tabs opened from now on."
@@ -80,7 +80,7 @@ var settingsRows = []settingRow{
 	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
 		about: "The thin bar of counts across the top of the window." + appliesNow},
 	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
-		about: "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none." + appliesNow},
+		about: "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none. Applies now, but tabs opened while it was off stay without one."},
 	{key: "lineNumbers", label: "Line numbers", kind: rowChoice, choices: words("copy", "always", "off"),
 		about: "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never." + appliesNow},
 	{key: "keyPopup.corner", label: "Key popup corner", kind: rowChoice, choices: words("bottom-left", "bottom-right", "top-right", "top-left"),
@@ -171,6 +171,7 @@ const settingsLabelW = 24
 // openSettings drops the page, reading settings.json as it is now.
 func (m *Model) openSettings() {
 	m.settingsPage = &settingsPage{dropList: newDropList(m.set.Vim), set: m.set}
+	m.settingsPage.shown = m.settingsShown
 	m.settingsRead()
 	m.mode, m.popupShown = modeSettings, false
 }
@@ -213,6 +214,8 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		case k == "esc":
 		case !keys.ValidName(k) || !strings.Contains(k, "ctrl+") && !strings.Contains(k, "alt+"):
 			m.notice = "The prefix needs ctrl or alt in it, as ctrl+b does."
+		case m.directKeyOf(k) != "":
+			m.notice = k + " is " + m.directKeyOf(k) + "'s key"
 		default:
 			return m.settingsSave(r, k)
 		}
@@ -478,15 +481,33 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	return lines, keep
 }
 
-// settingsShown is how many rows show at once: every one when the tab area
-// has room, less the box's edges, the rule and the sentence under it.
+// settingsShown is how many rows show at once: as many as the other
+// dropped lists show (about half the window), less the rule and the
+// sentence under it when the tab area is too short for them as well.
 func (m *Model) settingsShown() int {
 	_, tabH := m.tabArea()
 	keep := 2
 	if inner, ok := m.settingsInner(); ok {
 		_, keep = m.settingsAbout(inner)
 	}
-	return max(min(len(settingsRows), tabH-3-keep), 1)
+	return max(min(m.dropShown(len(settingsRows)), tabH-3-keep), 1)
+}
+
+// directKeyOf is the name of the action or plugin command whose direct key
+// is k, or "".
+func (m *Model) directKeyOf(k string) string {
+	a, ok := m.keymap.Direct(k)
+	if !ok {
+		return ""
+	}
+	if m.keymap.IsPlugin(a) {
+		for _, c := range m.plugins.Commands {
+			if c.ID == string(a) {
+				return c.Title
+			}
+		}
+	}
+	return a.Label()
 }
 
 // settingsSideKeys is how the footer names ←/→.

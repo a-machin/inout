@@ -15,12 +15,14 @@ import (
 // dropList is where a dropped list is: the selected row, the first row in
 // view, its moves, and whether the prefix was just pressed (so the next key
 // may be the one that closes it). side, when set, takes ←/→ (h/l with vim
-// on) count times, as the settings page does to change a value.
+// on) count times, as the settings page does to change a value; shown, when
+// set, is how many rows show, for a list that keeps rows for more below.
 type dropList struct {
 	sel, top int
 	nav      *keys.Nav
 	prefixed bool
 	side     func(right bool, count int)
+	shown    func() int
 }
 
 func newDropList(vim bool) dropList { return dropList{nav: keys.NewNav(vim)} }
@@ -59,7 +61,11 @@ func (m *Model) dropKey(l *dropList, k string, n int, toggle keys.Action, accept
 		return
 	}
 	count = max(count, 1)
-	page := max(m.dropShown(n)/2, 1)
+	shown := m.dropShown(n)
+	if l.shown != nil {
+		shown = l.shown()
+	}
+	page := max(shown/2, 1)
 	switch move {
 	case keys.Up:
 		l.sel -= count

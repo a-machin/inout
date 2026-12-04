@@ -99,15 +99,33 @@ func TestSettingsPageRows(t *testing.T) {
 	if !strings.Contains(lines[0], "Settings") {
 		t.Errorf("title %q", lines[0])
 	}
-	at := 0
-	text := strings.Join(lines, "\n")
-	for _, w := range want {
-		i := strings.Index(text[at:], w)
-		if i < 0 {
-			t.Fatalf("%q missing or out of order in\n%s", w, text)
-		}
-		at += i
+	// About half the window shows, as in the other lists; G scrolls to the rest.
+	shown := h.m.dropShown(len(settingsRows))
+	if shown >= len(settingsRows) {
+		t.Fatalf("all %d rows show in a 30-row window", shown)
 	}
+	text := strings.Join(lines, "\n")
+	inOrder := func(text string, want []string) {
+		t.Helper()
+		at := 0
+		for _, w := range want {
+			i := strings.Index(text[at:], w)
+			if i < 0 {
+				t.Fatalf("%q missing or out of order in\n%s", w, text)
+			}
+			at += i
+		}
+	}
+	inOrder(text, want[:shown])
+	if strings.Contains(text, want[len(want)-1]) {
+		t.Errorf("the last row shows before scrolling:\n%s", text)
+	}
+	h.press("G")
+	inOrder(strings.Join(pageLines(t, h), "\n"), want[len(want)-shown:])
+	if r := pageRow(t, h, "Keys"); !strings.Contains(r, "none") {
+		t.Errorf("keys row %q", r)
+	}
+	h.press("g", "g")
 	if r := pageRow(t, h, "Vim keys"); !strings.Contains(r, "‹ on ›  off") {
 		t.Errorf("vim row %q", r)
 	}
@@ -120,12 +138,6 @@ func TestSettingsPageRows(t *testing.T) {
 	}
 	if !strings.Contains(text, "h/l change   enter edit   e settings.json   j/k move   esc close") {
 		t.Errorf("footer in\n%s", text)
-	}
-	if r := pageRow(t, h, "Keys"); !strings.Contains(r, "none") {
-		t.Errorf("keys row %q", r)
-	}
-	if r := pageRow(t, h, "Edit program"); !strings.Contains(r, "nvim") {
-		t.Errorf("edit row %q", r)
 	}
 	// The selected row's sentence, under a rule.
 	text = strings.Join(pageLines(t, h), "\n")
@@ -140,8 +152,21 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	h.press("ctrl+b", ",", "j", "j")
 	box, _, _ := h.m.settingsBox()
 	tabW, _ := h.m.tabArea()
-	if w := ansi.StringWidth(strings.Split(ansi.Strip(box), "\n")[0]); w != min(80, tabW-4) {
+	lines := strings.Split(ansi.Strip(box), "\n")
+	if w := ansi.StringWidth(lines[0]); w != min(80, tabW-4) {
 		t.Errorf("box %d wide in a tab area %d wide", w, tabW)
+	}
+	if !strings.HasPrefix(lines[0], "╭ Settings ─") {
+		t.Errorf("title %q", lines[0])
+	}
+	if want := "│ Vim keys                ‹ on ›  off"; !strings.HasPrefix(lines[1], want) {
+		t.Errorf("first row %q, want it to start %q", lines[1], want)
+	}
+	if want := "│ Tab bar width           ‹ 28 ›"; !strings.HasPrefix(lines[3], want) {
+		t.Errorf("selected row %q, want it to start %q", lines[3], want)
+	}
+	if want := "╰ h/l change   enter edit   e settings.json   esc close ─"; !strings.HasPrefix(lines[len(lines)-1], want) {
+		t.Errorf("footer %q, want it to start %q", lines[len(lines)-1], want)
 	}
 	if testing.Verbose() {
 		t.Log("\n" + h.plain())
@@ -457,5 +482,47 @@ func TestSettingsClickPicksChoice(t *testing.T) {
 	h.clicked(bx+w+2, by+1)
 	if h.m.mode != modeTab || h.m.settingsPage != nil {
 		t.Fatalf("a click outside left mode %v", h.m.mode)
+	}
+}
+
+// ctrl+d and ctrl+u page by half the rows the page shows.
+func TestSettingsHalfPage(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"topBar": false}`)
+	half := h.m.settingsShown() / 2
+	h.press("ctrl+d")
+	if h.m.settingsPage.sel != half {
+		t.Fatalf("ctrl+d went to %d, want %d", h.m.settingsPage.sel, half)
+	}
+	h.press("ctrl+u")
+	if h.m.settingsPage.sel != 0 {
+		t.Fatalf("ctrl+u went to %d", h.m.settingsPage.sel)
+	}
+}
+
+// Another window saved: the open page steps from the file's new value.
+func TestSettingsChangedElsewhereRereads(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	goToRow(t, h, "Tab bar width")
+	writeSettings(t, path, `{"topBar": false, "tabBarWidth": 40}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if r := pageRow(t, h, "Tab bar width"); !strings.Contains(r, "‹ 40 ›") {
+		t.Errorf("row %q", r)
+	}
+	h.press("l")
+	if v := fileValue(t, path, "tabBarWidth"); v != "42" {
+		t.Fatalf("l wrote %s, want 42", v)
+	}
+}
+
+// A prefix that is already an action's direct key is refused, naming it.
+func TestSettingsPrefixTaken(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	goToRow(t, h, "Prefix")
+	h.press("enter", "ctrl+t")
+	if v := fileValue(t, path, "prefix"); v != "" {
+		t.Fatalf("ctrl+t wrote %s", v)
+	}
+	if !strings.Contains(h.plain(), "ctrl+t is New tab's key") {
+		t.Errorf("strip in\n%s", h.plain())
 	}
 }
