@@ -316,3 +316,21 @@ func TestPinsClick(t *testing.T) {
 		t.Fatal("a click outside didn't close the list")
 	}
 }
+
+// A pin opened on an empty space that the server refuses hides the space
+// again, so typing goes to the tab rather than nowhere.
+func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
+	h := pinsHarness(t)
+	h.srv.take()
+	h.press("j", "enter")
+	n := h.srv.last(t, protocol.TypeNew)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: n.ID, Text: "no view program is set to show a pin"})
+	if h.m.floatShown {
+		t.Fatal("the refused pin left the empty space showing")
+	}
+	h.srv.take()
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" {
+		t.Fatalf("a key went to %q, want the main tab a", k.Tab)
+	}
+}

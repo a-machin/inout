@@ -344,15 +344,21 @@ func (m *Model) askFloat() {
 
 // floatRefused deals with the server refusing a float: a new space tab
 // asked for is forgotten, and when it is the first float asked for last
-// (id) and none has come, the space hides. A refusal of an earlier first
-// float's ask changes nothing.
+// (id), that ask is forgotten too. Then when the space shows with nothing in
+// it and no other ask waits (a pin opened on an empty space, say), the space
+// hides. A refusal of an earlier first float's ask changes nothing.
 func (m *Model) floatRefused(id string) {
+	n := len(m.spaceAsks)
 	m.spaceAsks = slices.DeleteFunc(m.spaceAsks, func(a spaceAsk) bool { return a.id == id })
-	if id != m.floatAskID || m.floatAsked == "" {
+	first := id == m.floatAskID && m.floatAsked != ""
+	if !first && len(m.spaceAsks) == n {
 		return
 	}
-	m.floatAsked = ""
-	if m.floatShown && m.shownFloat() == "" {
+	if first {
+		m.floatAsked = ""
+	}
+	waiting := m.floatAsked == m.focused || slices.ContainsFunc(m.spaceAsks, func(a spaceAsk) bool { return a.owner == m.focused })
+	if m.floatShown && m.shownFloat() == "" && !waiting {
 		m.hideFloat()
 		m.syncShow()
 	}
