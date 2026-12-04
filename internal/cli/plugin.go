@@ -25,7 +25,9 @@ import (
 )
 
 const pluginUsage = `usage: inout plugin install [<folder> | <git url>@<tag>] [--yes]
-       inout plugin remove <id> [--data] [--yes]`
+       inout plugin list
+       inout plugin remove <id> [--data] [--yes]
+       inout plugin doctor [<id>]`
 
 // permissionLines is what each permission lets a plugin do, as install
 // lists it.
@@ -53,8 +55,9 @@ type pluginCmd struct {
 	removed bool
 }
 
-// Plugin is `inout plugin install [<folder> | <git url>@<tag>] [--yes]` and
-// `inout plugin remove <id> [--data] [--yes]`. Both change what is on disk,
+// Plugin is `inout plugin install [<folder> | <git url>@<tag>] [--yes]`,
+// `inout plugin list`, `inout plugin remove <id> [--data] [--yes]` and
+// `inout plugin doctor [<id>]`. Install and remove change what is on disk,
 // then tell a running server with plugins-changed (never starting one).
 func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(string) string) int {
 	c := &pluginCmd{in: bufio.NewReader(stdin), out: stdout, err: stderr, env: env}
@@ -79,6 +82,16 @@ func Plugin(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(s
 			return usage()
 		}
 		code = c.remove(rest[0], slices.Contains(args[1:], "--data"))
+	case "list":
+		if len(args) != 1 {
+			return usage()
+		}
+		return c.list()
+	case "doctor":
+		if len(args) > 2 || (len(args) == 2 && strings.HasPrefix(args[1], "-")) {
+			return usage()
+		}
+		return c.doctor(args[1:])
 	default:
 		return usage()
 	}
@@ -496,10 +509,10 @@ func commandLabel(m *plugin.Manifest, command string) string {
 	return command
 }
 
-// askKeys finds each of m's keys that is already taken and asks A for
-// another, or with --yes leaves it without one. It returns the keys setting
-// to save, by command id. cat holds the plugins installed already.
-func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.Catalogue) (map[string]string, error) {
+// keyHolders is the keymap with the plugins in cat bound as the app binds
+// them, and a function giving what holds a key ("ctrl+shift+g", or
+// "prefix T") as a phrase, or "" when nothing does.
+func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(key string) string) {
 	var pk []keys.PluginKey
 	var commands []keys.PluginCommand
 	for _, p := range cat.Plugins {
@@ -543,6 +556,14 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 		}
 		return ""
 	}
+	return km, holder
+}
+
+// askKeys finds each of m's keys that is already taken and asks A for
+// another, or with --yes leaves it without one. It returns the keys setting
+// to save, by command id. cat holds the plugins installed already.
+func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.Catalogue) (map[string]string, error) {
+	_, holder := keyHolders(s, cat)
 
 	type clash struct{ key, command, held string }
 	var clashes []clash
@@ -748,4 +769,338 @@ func (c *pluginCmd) remove(id string, data bool) int {
 	}
 	c.removed = true
 	return 0
+}
+
+// pluginState is one plugin in plugin-status's answer.
+type pluginState struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Why   string `json:"why,omitempty"`
+}
+
+// stateText is a plugin-status state as list shows it.
+func stateText(st pluginState) string {
+	switch st.State {
+	case plugin.StateRunning:
+		return "running"
+	case plugin.StateStarting:
+		return "starting"
+	case plugin.StateIdle:
+		return "not started yet"
+	case plugin.StateStopped:
+		return "stopped after crashes: " + st.Why
+	case plugin.StateRefused:
+		return "refused: " + st.Why
+	case "disabled":
+		return "off"
+	}
+	return st.State
+}
+
+func permissionText(granted []string) string {
+	if len(granted) == 0 {
+		return "none"
+	}
+	return strings.Join(granted, ", ")
+}
+
+// list is inout plugin list: one block per plugin, with its state from the
+// running server when there is one.
+func (c *pluginCmd) list() int {
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	if len(reg.IDs) == 0 {
+		c.say("No plugins are installed.")
+		return 0
+	}
+	var states []pluginState
+	ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+	defer cancel()
+	serverErr := call(ctx, "plugin-status", c.env("INOUT_TAB_ID"), nil, &states)
+	running := serverErr == nil
+	byID := map[string]pluginState{}
+	for _, st := range states {
+		byID[st.ID] = st
+	}
+	for i, id := range reg.IDs {
+		in := reg.Plugins[id]
+		if i > 0 {
+			c.say("")
+		}
+		if in.Source == plugin.BuiltinSource {
+			c.say("%s", id)
+			c.say("  built in")
+		} else if m, err := readInstalledManifest(id); err != nil {
+			c.say("%s", id)
+			c.say("  its manifest can't be read: %v", err)
+		} else {
+			c.say("%s %s", id, m.Version)
+			if in.Tag != "" {
+				c.say("  from %s at %s", in.Source, in.Tag)
+			} else {
+				c.say("  from %s", in.Source)
+			}
+		}
+		c.say("  permissions: %s", permissionText(in.Granted))
+		if st, ok := byID[id]; running && ok {
+			c.say("  state: %s", stateText(st))
+		}
+	}
+	switch {
+	case errors.Is(serverErr, client.ErrNoServer):
+		c.say("")
+		c.say("No InOut server is running, so no plugin is either.")
+	case serverErr != nil:
+		return c.fail("couldn't ask the running InOut for each plugin's state: %v", serverErr)
+	}
+	return 0
+}
+
+// anySchema stands in for a plugin's schema files, so a manifest can be
+// checked apart from them.
+type anySchema struct{}
+
+func (anySchema) Open(string) (fs.File, error)    { return nil, fs.ErrNotExist }
+func (anySchema) ReadFile(string) ([]byte, error) { return []byte(`{"type":"object"}`), nil }
+
+// doctor is inout plugin doctor [<id>].
+func (c *pluginCmd) doctor(args []string) int {
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	ids := reg.IDs
+	if len(args) == 1 {
+		if _, ok := reg.Plugins[args[0]]; !ok {
+			return c.fail("no plugin %q is installed", args[0])
+		}
+		ids = args
+	}
+	if len(ids) == 0 {
+		c.say("No plugins are installed.")
+		return 0
+	}
+	s, err := settings.Load(paths.Settings())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	res := plugin.ReservedFor(s)
+	all := plugin.Build(reg, readInstalledManifest, res)
+	lock, err := plugin.LoadLock(paths.PluginsLock())
+	if err != nil {
+		return c.fail("%v", err)
+	}
+	code := 0
+	for i, id := range ids {
+		if i > 0 {
+			c.say("")
+		}
+		c.say("%s", id)
+		before := plugin.Registry{}
+		for _, other := range reg.IDs {
+			if other == id {
+				break
+			}
+			before.Put(other, reg.Plugins[other])
+		}
+		d := doctorRun{c: c, id: id, in: reg.Plugins[id], res: res, s: s, all: all,
+			before: plugin.Build(before, readInstalledManifest, res), locked: lock[id]}
+		if !d.run() {
+			code = 1
+		}
+	}
+	return code
+}
+
+// doctorRun is the checks of one plugin.
+type doctorRun struct {
+	c      *pluginCmd
+	id     string
+	in     plugin.Installed
+	res    plugin.Reserved
+	s      settings.Settings
+	all    plugin.Catalogue // every plugin, as the app builds it
+	before plugin.Catalogue // the plugins installed before this one
+	locked plugin.Locked
+	failed bool
+}
+
+// result prints one check's line: ok, or FAIL and why.
+func (d *doctorRun) result(name string, why string) {
+	if why == "" {
+		d.c.say("  %s: ok", name)
+		return
+	}
+	d.failed = true
+	d.c.say("  %s: FAIL %s", name, why)
+}
+
+// run does every check and says whether they all passed.
+func (d *doctorRun) run() bool {
+	if d.in.Source == plugin.BuiltinSource {
+		d.c.say("  built in: InOut checks it itself")
+		return true
+	}
+	dir := paths.PluginDir(d.id)
+	m, schemaErr := d.read(dir)
+	if m == nil {
+		d.git(dir)
+		return false
+	}
+	switch {
+	case m.API < plugin.APICompatible || m.API > plugin.APILevel:
+		d.result("API level", fmt.Sprintf("it needs plugin API %d; this InOut speaks %d to %d", m.API, plugin.APICompatible, plugin.APILevel))
+	default:
+		d.result("API level", "")
+	}
+	var ungranted []string
+	for _, perm := range m.Permissions {
+		if !slices.Contains(d.in.Granted, perm) {
+			ungranted = append(ungranted, perm)
+		}
+	}
+	if len(ungranted) > 0 {
+		d.result("permissions", fmt.Sprintf("it declares %s, which weren't granted: run inout plugin install again", strings.Join(ungranted, ", ")))
+	} else {
+		d.result("permissions", "")
+	}
+	d.clashes(m)
+	d.result("input schemas", schemaErr)
+	d.git(dir)
+	d.start(m)
+	return !d.failed
+}
+
+// read is the manifest in dir, printing its line. The manifest is nil when
+// it fails. A failure that is only in an input schema file is returned as
+// schemaErr, the manifest being sound.
+func (d *doctorRun) read(dir string) (m *plugin.Manifest, schemaErr string) {
+	m, err := plugin.Read(dir)
+	if err != nil {
+		data, readErr := os.ReadFile(filepath.Join(dir, plugin.ManifestFile))
+		if readErr == nil {
+			if sound, parseErr := plugin.ParseFS(data, dir, anySchema{}); parseErr == nil {
+				d.result("manifest", "")
+				return sound, err.Error()
+			}
+		}
+		d.result("manifest", err.Error())
+		return nil, ""
+	}
+	if m.ID != d.id {
+		d.result("manifest", fmt.Sprintf("its manifest says id %s, but it is installed as %s", m.ID, d.id))
+		return nil, ""
+	}
+	d.result("manifest", "")
+	return m, ""
+}
+
+// clashes fails on a command or tool another plugin or InOut has. A key it
+// loses is no failure (install asked for another, or left it without):
+// each is noted under the ok, with who has it and what the command uses.
+func (d *doctorRun) clashes(m *plugin.Manifest) {
+	var fatal []string
+	var lostKeys []plugin.Problem
+	problems := plugin.Check(m, d.in, d.before, d.res)
+	dropped := map[string]bool{}
+	for _, pr := range problems {
+		if !pr.Refuses && pr.Kind != "key" {
+			dropped[pr.Kind+" "+pr.Name] = true
+			fatal = append(fatal, pr.Message)
+		}
+	}
+	for _, pr := range problems {
+		if !pr.Refuses && pr.Kind == "key" {
+			lostKeys = append(lostKeys, pr)
+		}
+	}
+	if len(fatal) > 0 {
+		d.result("clashes", strings.Join(fatal, "; "))
+		return
+	}
+	d.result("clashes", "")
+	km, holder := keyHolders(d.s, d.all)
+	for _, pr := range lostKeys {
+		who := d.holderOf(km, holder, pr.Name)
+		for _, k := range m.Keys {
+			if k.Key != pr.Name {
+				continue
+			}
+			uses := "has no key"
+			if now := km.PluginKeys(keys.Action(k.Command)); len(now) > 0 {
+				uses = "uses " + strings.Join(now, " and ")
+			}
+			d.c.say("    %s is %s, so %s %s", pr.Name, who, commandLabel(m, k.Command), uses)
+		}
+	}
+}
+
+// holderOf says what has key: "InOut's Go to what needs me", or "Aaa's Show
+// panel" for a plugin's command.
+func (d *doctorRun) holderOf(km keys.Keymap, holder func(string) string, key string) string {
+	name, after := strings.CutPrefix(key, "prefix ")
+	var a keys.Action
+	var ok bool
+	if after {
+		a, ok = km.AfterPrefix(name)
+	} else {
+		a, ok = km.Direct(name)
+	}
+	if ok {
+		if !km.IsPlugin(a) {
+			return "InOut's " + a.Label()
+		}
+		if p, cmd, found := d.all.Command(string(a)); found {
+			return owns(p.Manifest.Name) + " " + commandLabel(p.Manifest, cmd.ID)
+		}
+	}
+	if h := holder(key); h != "" {
+		return h
+	}
+	return "taken"
+}
+
+// git compares a git install's folder with the commit plugins.lock records.
+func (d *doctorRun) git(dir string) {
+	switch {
+	case d.locked.Commit != "":
+		head, err := runGit(dir, "rev-parse", "HEAD")
+		switch {
+		case err != nil:
+			d.result("git commit", fmt.Sprintf("couldn't read the folder's commit: %v", err))
+		case head != d.locked.Commit:
+			d.result("git commit", fmt.Sprintf("the folder is at %s, but plugins.lock has %s", head, d.locked.Commit))
+		default:
+			d.result("git commit", "")
+		}
+	case d.in.Tag != "":
+		d.result("git commit", "plugins.lock has no entry for it")
+	default:
+		d.c.say("  git commit: ok (installed from a folder, so there is none to compare)")
+	}
+}
+
+// start runs the plugin through plugin.Start on its own, with an empty data
+// folder and log in a temporary one, and stops it again.
+func (d *doctorRun) start(m *plugin.Manifest) {
+	tmp, err := os.MkdirTemp("", "inout-doctor-")
+	if err != nil {
+		d.result("starts", err.Error())
+		return
+	}
+	defer os.RemoveAll(tmp)
+	proc, _, err := plugin.Start(plugin.Launch{
+		Manifest: m,
+		DataDir:  filepath.Join(tmp, "data"),
+		LogPath:  filepath.Join(tmp, "plugin.log"),
+		Init:     plugin.InitParams{Granted: d.in.Granted},
+	})
+	if err != nil {
+		d.result("starts", strings.ReplaceAll(err.Error(), "\n", " / "))
+		return
+	}
+	proc.Stop()
+	d.result("starts", "")
 }

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
 var allPermissions = `["tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate", "claude.events", "claude.tools", "ui.notify", "ui.popup"]`
@@ -47,7 +49,7 @@ func runPlugin(t *testing.T, stdin string, args ...string) (code int, stdout, st
 
 // pluginFiles is a plugin's files. extra is appended to the manifest.
 type pluginFiles struct {
-	id, perms, extra, build string
+	id, perms, extra, build, run string
 }
 
 func (p pluginFiles) files() map[string]string {
@@ -56,6 +58,9 @@ func (p pluginFiles) files() map[string]string {
 	}
 	if p.build == "" {
 		p.build = `["sh", "-c", "mkdir -p bin && cp run.sh bin/run"]`
+	}
+	if p.run == "" {
+		p.run = `["bin/run"]`
 	}
 	name := strings.ToUpper(p.id[:1]) + p.id[1:]
 	return map[string]string{
@@ -68,11 +73,11 @@ api = 1
 permissions = %s
 
 [run]
-command = ["bin/run"]
+command = %s
 
 [build]
 command = %s
-%s`, p.id, name, p.perms, p.build, p.extra),
+%s`, p.id, name, p.perms, p.run, p.build, p.extra),
 		"run.sh": "#!/bin/sh\nexit 0\n",
 	}
 }
@@ -969,7 +974,7 @@ func TestRemove(t *testing.T) {
 
 func TestUsage(t *testing.T) {
 	pluginEnv(t)
-	for _, args := range [][]string{nil, {"frobnicate"}, {"remove"}, {"install", "a", "b"}, {"install", "--nope"}} {
+	for _, args := range [][]string{nil, {"frobnicate"}, {"remove"}, {"install", "a", "b"}, {"install", "--nope"}, {"list", "x"}, {"doctor", "a", "b"}, {"doctor", "--nope"}} {
 		if code, _, errOut := runPlugin(t, "", args...); code != 2 || !strings.Contains(errOut, "usage: inout plugin") {
 			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
 		}
@@ -979,6 +984,12 @@ func TestUsage(t *testing.T) {
 // listening is a fake InOut server in the temp folder that takes every call
 // and hands each one over.
 func listening(t *testing.T) <-chan protocol.Message {
+	t.Helper()
+	return listeningWith(t, `"ok"`)
+}
+
+// listeningWith is listening, answering every call with reply (JSON).
+func listeningWith(t *testing.T, reply string) <-chan protocol.Message {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "io")
 	if err != nil {
@@ -1006,7 +1017,7 @@ func listening(t *testing.T) <-chan protocol.Message {
 					return
 				}
 				got <- m
-				protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Data: json.RawMessage(`"ok"`)})
+				protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Data: json.RawMessage(reply)})
 			}()
 		}
 	}()
@@ -1064,6 +1075,332 @@ func TestTellsRunningServer(t *testing.T) {
 		}
 		if code, _, errOut := runPlugin(t, "", "remove", "tally", "--yes"); code != 0 || errOut != "" {
 			t.Fatalf("remove: exit %d, stderr %q", code, errOut)
+		}
+	})
+}
+
+var (
+	fakeOnce sync.Once
+	fakeDir  string
+	fakePath string
+	fakeErr  error
+)
+
+// fakePlugin is the fake plugin program, built once for the package.
+func fakePlugin(t *testing.T) string {
+	t.Helper()
+	fakeOnce.Do(func() {
+		fakeDir, fakeErr = os.MkdirTemp("", "inout-cli-fake")
+		if fakeErr == nil {
+			fakePath, fakeErr = testprocs.BuildFakePlugin(fakeDir)
+		}
+	})
+	if fakeErr != nil {
+		t.Fatal(fakeErr)
+	}
+	return fakePath
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if fakeDir != "" {
+		os.RemoveAll(fakeDir)
+	}
+	os.Exit(code)
+}
+
+// fakeFiles is a plugin whose program is the fake plugin, which follows the
+// script in FAKEPLUGIN (set it with t.Setenv).
+func fakeFiles(t *testing.T, id string) pluginFiles {
+	t.Helper()
+	return pluginFiles{id: id, run: fmt.Sprintf("[%q]", fakePlugin(t)), build: `["true"]`}
+}
+
+// installFake installs a fake-program plugin from a folder and returns the
+// folder.
+func installFake(t *testing.T, p pluginFiles) string {
+	t.Helper()
+	dir := p.folder(t)
+	if code, out, errOut := runPlugin(t, "", "install", dir, "--yes"); code != 0 {
+		t.Fatalf("install: exit %d\n%s%s", code, out, errOut)
+	}
+	return dir
+}
+
+func TestListWithoutServer(t *testing.T) {
+	pluginEnv(t)
+	t.Run("nothing installed", func(t *testing.T) {
+		code, out, _ := runPlugin(t, "", "list")
+		if code != 0 || !strings.Contains(out, "No plugins are installed.") {
+			t.Errorf("exit %d, stdout %q", code, out)
+		}
+	})
+	dir := pluginFiles{id: "tally", perms: `["tabs.read", "ui.notify"]`}.folder(t)
+	if code, _, errOut := runPlugin(t, "", "install", dir, "--yes"); code != 0 {
+		t.Fatal(errOut)
+	}
+	repo := newRepo(t, pluginFiles{id: "other", perms: `[]`})
+	if code, _, errOut := runPlugin(t, "", "install", repo.url()+"@v0.1.0", "--yes"); code != 0 {
+		t.Fatal(errOut)
+	}
+	reg := installed(t)
+	reg.Put("notes", plugin.Installed{Source: plugin.BuiltinSource, Granted: []string{"tabs.read"}, Enabled: true})
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := runPlugin(t, "", "list")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{
+		"tally 0.1.0\n",
+		"  from " + dir + "\n",
+		"  permissions: tabs.read, ui.notify\n",
+		"other 0.1.0\n",
+		"  from " + repo.url() + " at v0.1.0\n",
+		"  permissions: none\n",
+		"notes\n  built in\n",
+		"No InOut server is running, so no plugin is either.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "state:") {
+		t.Errorf("states without a server:\n%s", out)
+	}
+}
+
+func TestListWithServer(t *testing.T) {
+	pluginEnv(t)
+	for _, id := range []string{"aaa", "bbb", "ccc", "ddd", "eee"} {
+		if code, _, errOut := runPlugin(t, "", "install", pluginFiles{id: id, perms: `[]`}.folder(t), "--yes"); code != 0 {
+			t.Fatal(errOut)
+		}
+	}
+	got := listeningWith(t, `[
+		{"id":"aaa","state":"running"},
+		{"id":"bbb","state":"idle"},
+		{"id":"ccc","state":"stopped","why":"it crashed 3 times"},
+		{"id":"ddd","state":"refused","why":"declares ui.popup, which wasn't granted"},
+		{"id":"eee","state":"disabled"}]`)
+	code, out, errOut := runPlugin(t, "", "list")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if m := <-got; m.Op != "plugin-status" {
+		t.Errorf("asked the server %s", m.Op)
+	}
+	for _, want := range []string{
+		"aaa 0.1.0\n  from ",
+		"  state: running\n",
+		"  state: not started yet\n",
+		"  state: stopped after crashes: it crashed 3 times\n",
+		"  state: refused: declares ui.popup, which wasn't granted\n",
+		"  state: off\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "No InOut server is running") {
+		t.Errorf("said no server:\n%s", out)
+	}
+}
+
+// doctorLines is each check's line of one plugin's report (not the key
+// notes under a check), keyed by check name.
+func doctorLines(out string) map[string]string {
+	lines := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") {
+			name, rest, _ := strings.Cut(strings.TrimPrefix(l, "  "), ": ")
+			lines[name] = rest
+		}
+	}
+	return lines
+}
+
+func TestDoctorPasses(t *testing.T) {
+	pluginEnv(t)
+	t.Setenv("FAKEPLUGIN", `{}`)
+	installFake(t, fakeFiles(t, "tally"))
+	data := paths.PluginData("tally")
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(data, "marker")
+	if err := os.WriteFile(marker, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := runPlugin(t, "", "doctor", "tally")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	lines := doctorLines(out)
+	oks := 0
+	for name, rest := range lines {
+		if strings.HasPrefix(rest, "ok") {
+			oks++
+		} else {
+			t.Errorf("%s: %s", name, rest)
+		}
+	}
+	if oks != 7 {
+		t.Errorf("%d ok lines, want 7:\n%s", oks, out)
+	}
+	entries, err := os.ReadDir(data)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "marker" {
+		t.Errorf("the real data folder holds %v (%v)", entries, err)
+	}
+	if b, _ := os.ReadFile(marker); string(b) != "mine" {
+		t.Errorf("marker is %q", b)
+	}
+	if exists(paths.PluginLog("tally")) {
+		t.Error("doctor wrote the plugin's real log")
+	}
+
+	t.Run("with no id it checks them all", func(t *testing.T) {
+		installFake(t, fakeFiles(t, "second"))
+		code, out, _ := runPlugin(t, "", "doctor")
+		if code != 0 || !strings.Contains(out, "tally\n") || !strings.Contains(out, "second\n") {
+			t.Errorf("exit %d\n%s", code, out)
+		}
+	})
+	t.Run("an id that isn't installed", func(t *testing.T) {
+		code, _, errOut := runPlugin(t, "", "doctor", "nope")
+		if code != 1 || !strings.Contains(errOut, `no plugin "nope" is installed`) {
+			t.Errorf("exit %d, stderr %q", code, errOut)
+		}
+	})
+}
+
+func TestDoctorFails(t *testing.T) {
+	t.Run("a permission that wasn't granted", func(t *testing.T) {
+		pluginEnv(t)
+		t.Setenv("FAKEPLUGIN", `{}`)
+		installFake(t, fakeFiles(t, "tally"))
+		reg := installed(t)
+		in := reg.Plugins["tally"]
+		in.Granted = []string{"tabs.read"}
+		reg.Put("tally", in)
+		if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+			t.Fatal(err)
+		}
+		code, out, _ := runPlugin(t, "", "doctor", "tally")
+		got := doctorLines(out)["permissions"]
+		if code != 1 || !strings.HasPrefix(got, "FAIL ") || !strings.Contains(got, "tabs.write") {
+			t.Errorf("exit %d, permissions %q\n%s", code, got, out)
+		}
+	})
+	t.Run("a git folder at another commit", func(t *testing.T) {
+		pluginEnv(t)
+		t.Setenv("FAKEPLUGIN", `{}`)
+		repo := newRepo(t, fakeFiles(t, "tally"))
+		if code, out, errOut := runPlugin(t, "", "install", repo.url()+"@v0.1.0", "--yes"); code != 0 {
+			t.Fatalf("%s%s", out, errOut)
+		}
+		if code, out, _ := runPlugin(t, "", "doctor", "tally"); code != 0 || !strings.HasPrefix(doctorLines(out)["git commit"], "ok") {
+			t.Fatalf("before: exit %d\n%s", code, out)
+		}
+		git(t, paths.PluginDir("tally"), "commit", "-q", "--allow-empty", "-m", "moved")
+		code, out, _ := runPlugin(t, "", "doctor", "tally")
+		if got := doctorLines(out)["git commit"]; code != 1 || !strings.HasPrefix(got, "FAIL ") || !strings.Contains(got, "plugins.lock") {
+			t.Errorf("exit %d, git commit %q\n%s", code, got, out)
+		}
+	})
+	t.Run("a plugin that is slow to initialise", func(t *testing.T) {
+		pluginEnv(t)
+		t.Setenv("FAKEPLUGIN", `{"initDelayMs": 6000}`)
+		plugin.InitWait = 300 * time.Millisecond
+		t.Cleanup(func() { plugin.InitWait = 5 * time.Second })
+		installFake(t, fakeFiles(t, "tally"))
+		start := time.Now()
+		code, out, _ := runPlugin(t, "", "doctor", "tally")
+		got := doctorLines(out)["starts"]
+		if code != 1 || !strings.HasPrefix(got, "FAIL ") || !strings.Contains(got, "initialize") {
+			t.Errorf("exit %d, starts %q\n%s", code, got, out)
+		}
+		if time.Since(start) > 4*time.Second {
+			t.Errorf("took %v", time.Since(start))
+		}
+	})
+	t.Run("a command InOut has", func(t *testing.T) {
+		pluginEnv(t)
+		t.Setenv("FAKEPLUGIN", `{}`)
+		// Install refuses this, so it is what a later InOut that gains a
+		// command of its own leaves behind.
+		p := fakeFiles(t, "new-tab")
+		p.extra = "\n[[commands]]\nid = \"new-tab\"\ntitle = \"New-tab: Open\"\n"
+		dir := p.folder(t)
+		if err := os.MkdirAll(paths.Plugins(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dir, paths.PluginDir("new-tab")); err != nil {
+			t.Fatal(err)
+		}
+		reg := plugin.Registry{}
+		reg.Put("new-tab", plugin.Installed{Source: dir, Granted: []string{"tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate", "claude.events", "claude.tools", "ui.notify", "ui.popup"}, Enabled: true})
+		if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+			t.Fatal(err)
+		}
+		code, out, _ := runPlugin(t, "", "doctor")
+		if got := doctorLines(out)["clashes"]; code != 1 || got != "FAIL new-tab is already InOut's" {
+			t.Errorf("exit %d, clashes %q\n%s", code, got, out)
+		}
+	})
+}
+
+func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
+	t.Setenv("FAKEPLUGIN", `{}`)
+	setup := func(t *testing.T, answers string) string {
+		pluginEnv(t)
+		files := fakeFiles(t, "tally")
+		files.extra = fmt.Sprintf(keyPlugin, "tally", "Tally", "ctrl+shift+g")
+		dir := files.folder(t)
+		if code, out, errOut := runPlugin(t, "y\n"+answers, "install", dir); code != 0 {
+			t.Fatalf("install: %s%s", out, errOut)
+		}
+		code, out, _ := runPlugin(t, "", "doctor", "tally")
+		if code != 0 {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		if got := doctorLines(out)["clashes"]; got != "ok" {
+			t.Fatalf("clashes %q\n%s", got, out)
+		}
+		return out
+	}
+	t.Run("another key was given", func(t *testing.T) {
+		out := setup(t, "ctrl+shift+y\n")
+		want := "    ctrl+shift+g is InOut's Go to what needs me, so Show panel uses ctrl+shift+y\n"
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	})
+	t.Run("it was left without one", func(t *testing.T) {
+		out := setup(t, "\n")
+		want := "    ctrl+shift+g is InOut's Go to what needs me, so Show panel has no key\n"
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	})
+	t.Run("another plugin has it", func(t *testing.T) {
+		pluginEnv(t)
+		first := fakeFiles(t, "aaa")
+		first.extra = fmt.Sprintf(keyPlugin, "aaa", "Aaa", "ctrl+shift+y")
+		installFake(t, first)
+		second := fakeFiles(t, "bbb")
+		second.extra = fmt.Sprintf(keyPlugin, "bbb", "Bbb", "ctrl+shift+y")
+		dir := second.folder(t)
+		if code, out, errOut := runPlugin(t, "y\n\n", "install", dir); code != 0 {
+			t.Fatalf("install: %s%s", out, errOut)
+		}
+		code, out, _ := runPlugin(t, "", "doctor", "bbb")
+		want := "    ctrl+shift+y is Aaa's Show panel, so Show panel has no key\n"
+		if code != 0 || !strings.Contains(out, want) {
+			t.Errorf("exit %d, stdout lacks %q:\n%s", code, want, out)
 		}
 	})
 }
