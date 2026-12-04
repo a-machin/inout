@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, TabBarWidth: 28, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, KeyHints: true, TabBarWidth: 28, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -207,5 +207,17 @@ func TestTabBarWidthDefaultAndClamp(t *testing.T) {
 	}
 	if s.ReopenTabs {
 		t.Fatal("reopenTabs should be false")
+	}
+}
+
+func TestKeyHintsDefaultsOnAndCanBeTurnedOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := Load(path)
+	if err != nil || !s.KeyHints {
+		t.Fatalf("default = %v, %v", s.KeyHints, err)
+	}
+	os.WriteFile(path, []byte(`{"keyHints":false}`), 0o644)
+	if s, err = Load(path); err != nil || s.KeyHints {
+		t.Fatalf("keyHints false gave %v, %v", s.KeyHints, err)
 	}
 }

@@ -84,7 +84,7 @@ func fileValue(t *testing.T, path, key string) string {
 func TestSettingsPageRows(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"topBar": false}`)
 	want := []string{
-		"Vim keys", "Prefix", "Tab bar width", "Reopen tabs on start", "Top bar", "Tab icons",
+		"Vim keys", "Prefix", "Tab bar width", "Reopen tabs on start", "Top bar", "Key hints", "Tab icons",
 		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Desktop notifications",
 		"Shell", "Scrollback lines", "View program", "Edit program", "Keys", "Context windows", "Plugins' settings",
 	}
@@ -524,5 +524,23 @@ func TestSettingsPrefixTaken(t *testing.T) {
 	}
 	if !strings.Contains(h.plain(), "ctrl+t is New tab's key") {
 		t.Errorf("strip in\n%s", h.plain())
+	}
+}
+
+func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "shown") {
+		t.Fatalf("row %q", r)
+	}
+	goToRow(t, h, "Key hints")
+	h.press("l")
+	if got := fileValue(t, path, "keyHints"); got != "false" {
+		t.Fatalf("file has keyHints %q", got)
+	}
+	if h.m.set.KeyHints {
+		t.Error("the window still shows key hints")
+	}
+	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "hidden") {
+		t.Errorf("row %q", r)
 	}
 }

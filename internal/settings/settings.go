@@ -41,6 +41,10 @@ type Settings struct {
 	Motion string `json:"motion"`
 	// TopBar is whether the thin bar of counts shows across the top of the window.
 	TopBar bool `json:"topBar"`
+	// KeyHints is whether the strip along the bottom shows the keys you can
+	// press in the tab. Off, it keeps the waiting count, notices, plugins'
+	// text and the line of a mode you have entered.
+	KeyHints bool `json:"keyHints"`
 	// TabBarWidth is how many columns the full tab bar takes, from
 	// MinTabBarWidth to MaxTabBarWidth.
 	TabBarWidth int `json:"tabBarWidth"`
@@ -87,6 +91,7 @@ func defaults() Settings {
 		Notify:      true,
 		Motion:      "auto",
 		TopBar:      true,
+		KeyHints:    true,
 		TabBarWidth: DefaultTabBarWidth,
 		ReopenTabs:  true,
 

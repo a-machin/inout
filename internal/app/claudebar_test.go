@@ -233,3 +233,35 @@ func TestSelectedFlaggedRowStillShowsTheCursor(t *testing.T) {
 		t.Errorf("the unselected flagged tab's name is bold")
 	}
 }
+
+// With keyHints off the strip loses the general key hints for the tab but
+// keeps the waiting count, a notice, and what a mode shows once you are in it.
+func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
+	h := claudeHarness(t, 160, 30)
+	last := func() string {
+		lines := strings.Split(h.plain(), "\n")
+		return lines[len(lines)-1]
+	}
+	if !strings.Contains(last(), "commands") {
+		t.Fatalf("hints are missing by default: %q", last())
+	}
+	s := h.m.set
+	s.KeyHints = false
+	h.m.applySettings(s)
+	h.m.notice = "something happened"
+	got := last()
+	for _, hint := range []string{"commands", "next", h.m.keymap.Prefix()} {
+		if strings.Contains(got, hint) {
+			t.Errorf("strip still has %q: %q", hint, got)
+		}
+	}
+	for _, keep := range []string{"● 2 waiting", "something happened"} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("strip lost %q: %q", keep, got)
+		}
+	}
+	h.press("ctrl+b")
+	if got := last(); !strings.Contains(got, "commands") {
+		t.Errorf("the prefix's line is gone: %q", got)
+	}
+}

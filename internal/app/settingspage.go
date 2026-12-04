@@ -79,6 +79,8 @@ var settingsRows = []settingRow{
 		about: "Whether tabs whose program was lost (after a restart or a crash) start again. Applies the next time InOut's server starts."},
 	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
 		about: "The thin bar of counts across the top of the window." + appliesNow},
+	{key: "keyHints", label: "Key hints", kind: rowBool, choices: onOff("shown", "hidden"),
+		about: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show." + appliesNow},
 	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
 		about: "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none. Applies now, but tabs opened while it was off stay without one."},
 	{key: "lineNumbers", label: "Line numbers", kind: rowChoice, choices: words("copy", "always", "off"),
@@ -121,6 +123,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.ReopenTabs
 	case "topBar":
 		return s.TopBar
+	case "keyHints":
+		return s.KeyHints
 	case "tabIcons":
 		return s.TabIcons
 	case "lineNumbers":
