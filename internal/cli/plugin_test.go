@@ -1298,6 +1298,14 @@ func TestListWithoutServer(t *testing.T) {
 		t.Fatal(errOut)
 	}
 	registerNotes(t)
+	// other is turned off in plugins.json, which list can say without a server.
+	reg := installed(t)
+	off := reg.Plugins["other"]
+	off.Enabled = false
+	reg.Put("other", off)
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
 
 	code, out, errOut := runPlugin(t, "", "list")
 	if code != 0 {
@@ -1309,7 +1317,7 @@ func TestListWithoutServer(t *testing.T) {
 		"  permissions: tabs.read, ui.notify\n",
 		"other 0.1.0\n",
 		"  from " + repo.url() + " at v0.1.0\n",
-		"  permissions: none\n",
+		"  permissions: none\n  state: off\n",
 		"notes\n  built in\n",
 		"No InOut server is running, so no plugin is either.\n",
 	} {
@@ -1317,8 +1325,8 @@ func TestListWithoutServer(t *testing.T) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "state:") {
-		t.Errorf("states without a server:\n%s", out)
+	if n := strings.Count(out, "state:"); n != 1 {
+		t.Errorf("%d states without a server, want only other's off:\n%s", n, out)
 	}
 }
 

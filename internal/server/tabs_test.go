@@ -43,11 +43,13 @@ func TestMain(m *testing.M) {
 	bin := filepath.Join(dir, "inout")
 	if out, err := exec.Command("go", "build", "-tags", "inouttest", "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build: %v\n%s", err, out)
+		os.RemoveAll(dir)
 		os.Exit(1)
 	}
 	os.Setenv("INOUT_BIN", bin)
 	if fakePluginBin, err = testprocs.BuildFakePlugin(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
 		os.Exit(1)
 	}
 	emojiSeed = func() int64 { return 1 }
