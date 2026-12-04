@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -36,6 +37,46 @@ func (p *popup) message(open bool) protocol.Message {
 		m.Name, m.Text, m.Choices, m.Open = p.title, p.body, slices.Clone(p.choices), true
 	}
 	return m
+}
+
+// The limits on what a plugin shows A. Toast and flag text is one line of
+// at most claude.OneLineLength (200) characters, as pluginText leaves it.
+const (
+	popupTitleLength = 80
+	popupBodyLength  = 2000
+	popupChoices     = 9
+
+	// noticeRate and noticeBurst are each plugin's allowance of toast/show,
+	// tab/flag and popup/show together: noticeBurst at once, then
+	// noticeRate a second.
+	noticeRate  = 5
+	noticeBurst = 10
+)
+
+// noticeBucket is one plugin's allowance: tokens left at last.
+type noticeBucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// allowNotice takes one of plugin id's allowance of notifications, or says
+// it has none left.
+func (s *Server) allowNotice(id string) error {
+	s.noticeMu.Lock()
+	defer s.noticeMu.Unlock()
+	now := time.Now()
+	b := s.notices[id]
+	if b == nil {
+		b = &noticeBucket{tokens: noticeBurst, last: now}
+		s.notices[id] = b
+	}
+	b.tokens = min(noticeBurst, b.tokens+now.Sub(b.last).Seconds()*noticeRate)
+	b.last = now
+	if b.tokens < 1 {
+		return &plugin.Error{Code: plugin.CodeRefused, Message: "too many notifications"}
+	}
+	b.tokens--
+	return nil
 }
 
 // pluginText is text from a plugin made safe to show on one row: escape
@@ -128,6 +169,12 @@ func (s *Server) registerDecorationMethods() {
 		if text == "" {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
 		}
+		if !s.running(c.Plugin) {
+			return nil, notRunning(c.Plugin)
+		}
+		if err := s.allowNotice(c.Plugin); err != nil {
+			return nil, err
+		}
 		var on []*client
 		if p.Tab != "" {
 			if _, _, err := s.barTab(p.Tab); err != nil {
@@ -145,7 +192,7 @@ func (s *Server) registerDecorationMethods() {
 		}
 		return nil, nil
 	}
-	m["tab/flag"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+	m["tab/flag"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			Tab  string `json:"tab"`
 			Text string `json:"text"`
@@ -160,6 +207,9 @@ func (s *Server) registerDecorationMethods() {
 		// A float's id is its tab's, as for inout look.
 		id := s.lookTab(p.Tab)
 		if _, _, err := s.barTab(id); err != nil {
+			return nil, err
+		}
+		if err := s.allowNotice(c.Plugin); err != nil {
 			return nil, err
 		}
 		if _, err := s.look(id, line); err != nil {
@@ -177,7 +227,11 @@ func (s *Server) registerDecorationMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		pop := &popup{id: newID(), plugin: c.Plugin, tab: p.Tab, title: pluginText(p.Title), body: pluginText(p.Body)}
+		if len(p.Choices) > popupChoices {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("a popup has at most %d choices", popupChoices)}
+		}
+		pop := &popup{id: newID(), plugin: c.Plugin, tab: p.Tab, title: claude.Shorten(pluginText(p.Title), popupTitleLength),
+			body: claude.Lines(ansi.Strip(p.Body), popupBodyLength)}
 		for _, ch := range p.Choices {
 			ch := protocol.Choice{Key: pluginText(ch.Key), Label: pluginText(ch.Label)}
 			if ch.Key == "" || slices.ContainsFunc(pop.choices, func(o protocol.Choice) bool { return o.Key == ch.Key }) {
@@ -189,6 +243,9 @@ func (s *Server) registerDecorationMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a popup needs at least one choice"}
 		}
 		if _, _, err := s.barTab(p.Tab); err != nil {
+			return nil, err
+		}
+		if err := s.allowNotice(c.Plugin); err != nil {
 			return nil, err
 		}
 		s.plugMu.Lock()

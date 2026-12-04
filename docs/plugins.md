@@ -243,6 +243,8 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 `popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The prefix key always gets past a popup, so the person can leave the tab without answering; the popup waits and shows again when they come back. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
 
+These three share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows or push older entries out of the notification list. Toast and flag text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`.
+
 ### Claude tools
 
 When `inout mcp` starts it asks the server for the plugins' tools and lists them beside its own, so Claude sees tally's as `mcp__inout__tally_get`. A call goes to the plugin as `mcp/call` with the tab it came from, that tab's Claude session id, project and folder. The plugin's answer (MCP content, or a JSON-RPC error, or `isError: true`) reaches Claude as the tool's result. `inout mcp` reads the tool list when it starts, so a plugin installed later shows up in Claude sessions started after it, or after `/mcp` reconnects.
@@ -263,7 +265,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | --- | --- |
 | `-32001` | Not permitted: the plugin lacks the permission the message names |
 | `-32002` | No tab, panel or popup with that id |
-| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare |
+| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags and popups at once, or a call from a plugin that isn't running |
 | `-32004` | Timed out |
 | `-32005` | Not initialised yet, or the API level isn't supported |
 

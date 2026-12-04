@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -1195,7 +1197,7 @@ func TestPopupFirstAnswerWins(t *testing.T) {
 	later := windowOn(t, srv, y)
 
 	id := showPopup(t, srv, "fake", x)
-	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start counting again", Open: true,
+	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start\ncounting again", Open: true,
 		Choices: []protocol.Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No !"}}}
 	for _, w := range []*testClient{one, two} {
 		if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
@@ -1906,5 +1908,110 @@ command = "fake.go"
 	}
 	if !hasKey() {
 		t.Fatalf("after plugins-changed the plugin keeps %+v", srv.host.Catalogue().Find("fake"))
+	}
+}
+
+// TestNotificationsAreLimited: toast/show, tab/flag and popup/show share one
+// allowance per plugin, 10 at once and then 5 a second. Past it a call is
+// refused, so a flood never pushes A's older notifications out of the
+// history. Text is cut before it is kept or sent.
+func TestNotificationsAreLimited(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"ui.notify", "ui.popup"}, []string{"startup"}, map[string]any{})
+	installFake(t, "other", []string{"ui.notify"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "other", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+
+	srv.record(protocol.NotifyLook, x, "an older note A hasn't read", "")
+	ok, refused := 0, 0
+	for i := range historyKept + 100 {
+		_, err := callAs(t, srv, "fake", "toast/show", map[string]any{"text": fmt.Sprintf("flood %d", i)})
+		if err == nil {
+			ok++
+			continue
+		}
+		wantCode(t, err, plugin.CodeRefused, "too many notifications")
+		refused++
+	}
+	if ok < 10 || ok > 12 {
+		t.Errorf("%d toasts taken from a flood, want about 10", ok)
+	}
+	list := srv.history.list()
+	if !slices.ContainsFunc(list, func(n protocol.Notification) bool { return n.Text == "an older note A hasn't read" }) {
+		t.Errorf("the flood pushed the older note out of the history (%d entries)", len(list))
+	}
+	// The allowance is shared by the three methods, and is the plugin's own.
+	_, err := callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": x, "text": "look"})
+	wantCode(t, err, plugin.CodeRefused, "too many notifications")
+	_, err = callAs(t, srv, "fake", "popup/show", map[string]any{"tab": x, "title": "t", "choices": []map[string]string{{"key": "y", "label": "Yes"}}})
+	wantCode(t, err, plugin.CodeRefused, "too many notifications")
+	if _, err := callAs(t, srv, "other", "toast/show", map[string]any{"text": "mine"}); err != nil {
+		t.Errorf("another plugin was held back by fake's flood: %v", err)
+	}
+	// It comes back at 5 a second.
+	time.Sleep(450 * time.Millisecond)
+	if _, err := callAs(t, srv, "fake", "toast/show", map[string]any{"text": "later"}); err != nil {
+		t.Errorf("after a wait: %v", err)
+	}
+}
+
+func TestNotificationTextIsCut(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"ui.notify", "ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	onY := windowOn(t, srv, y)
+	onX := windowOn(t, srv, x)
+
+	long := strings.Repeat("é", 300)
+	if _, err := callAs(t, srv, "fake", "toast/show", map[string]any{"text": long}); err != nil {
+		t.Fatal(err)
+	}
+	if m := onY.next("the toast", isType(protocol.TypeToast)); utf8.RuneCountInString(m.Text) != 200 {
+		t.Errorf("toast of %d characters, want 200", utf8.RuneCountInString(m.Text))
+	}
+	if n := srv.history.list()[0]; n.Kind != protocol.NotifyPlugin || utf8.RuneCountInString(n.Text) != 200 {
+		t.Errorf("history kept %d characters, want 200", utf8.RuneCountInString(n.Text))
+	}
+	if _, err := callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": x, "text": long}); err != nil {
+		t.Fatal(err)
+	}
+	if m := onX.next("the note", isType(protocol.TypeNote)); utf8.RuneCountInString(m.Text) != 200 {
+		t.Errorf("flag of %d characters, want 200", utf8.RuneCountInString(m.Text))
+	}
+
+	choices := func(n int) []map[string]string {
+		var out []map[string]string
+		for i := range n {
+			out = append(out, map[string]string{"key": strconv.Itoa(i + 1), "label": "x"})
+		}
+		return out
+	}
+	if _, err := callAs(t, srv, "fake", "popup/show", map[string]any{"tab": x, "title": strings.Repeat("t", 100),
+		"body": strings.Repeat("b", 3000), "choices": choices(9)}); err != nil {
+		t.Fatal(err)
+	}
+	m := onX.next("the popup", isType(protocol.TypePopup))
+	title, body := utf8.RuneCountInString(m.Name), utf8.RuneCountInString(m.Text)
+	if title != 80 || body != 2000 || len(m.Choices) != 9 {
+		t.Errorf("popup title %d, body %d, choices %d; want 80, 2000, 9", title, body, len(m.Choices))
+	}
+	_, err := callAs(t, srv, "fake", "popup/show", map[string]any{"tab": x, "title": "t", "choices": choices(10)})
+	wantCode(t, err, plugin.CodeBadParams, "a popup has at most 9 choices")
+}
+
+// TestToastNeedsTheProcessRunning: as for the other methods, a toast from a
+// plugin that isn't running is refused.
+func TestToastNeedsTheProcessRunning(t *testing.T) {
+	setup(t)
+	installFake(t, "fake", []string{"ui.notify"}, nil, map[string]any{})
+	srv, _ := pluginServer(t)
+	_, err := callAs(t, srv, "fake", "toast/show", map[string]any{"text": "hello"})
+	wantCode(t, err, plugin.CodeRefused, "plugin fake isn't running")
+	if len(srv.history.list()) != 0 {
+		t.Error("a refused toast was kept")
 	}
 }

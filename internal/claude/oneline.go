@@ -41,26 +41,49 @@ func invisible(r rune) bool {
 func OneLine(text string) string {
 	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
 	text = newlineRun.ReplaceAllString(lineBreaks.Replace(text), " ")
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t' || r == '\r':
-			return ' '
-		case r < 0x20 || (r >= 0x7f && r < 0xa0) || invisible(r):
-			return -1
-		}
-		return r
-	}, text)
-	text = strings.TrimSpace(text)
-	rest, n := text, 0
+	return Shorten(strings.TrimSpace(strings.Map(plain, text)), OneLineLength)
+}
+
+// Lines is text made safe to show as rows, as OneLine but with its line
+// breaks kept (a Windows line end, or a Unicode line or paragraph separator,
+// is one newline), trimmed, and cut to n characters, the last "…" when it
+// was cut.
+func Lines(text string, n int) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+	text = strings.ReplaceAll(lineBreaks.Replace(text), "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(strings.Map(plain, l), " ")
+	}
+	return Shorten(strings.TrimSpace(strings.Join(lines, "\n")), n)
+}
+
+// plain maps a tab or lone return to a space and drops any other control
+// character and the invisible characters that move text about.
+func plain(r rune) rune {
+	switch {
+	case r == '\t' || r == '\r':
+		return ' '
+	case r < 0x20 || (r >= 0x7f && r < 0xa0) || invisible(r):
+		return -1
+	}
+	return r
+}
+
+// Shorten is text cut to n characters (as the terminal counts them), the
+// last "…" when it was cut (a space the cut lands after goes, so it is one
+// fewer then).
+func Shorten(text string, n int) string {
+	rest, count := text, 0
 	for rest != "" {
 		c, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
-		if n == OneLineLength-1 && len(c) < len(rest) {
+		if count == n-1 && len(c) < len(rest) {
 			// More than one character left: this one becomes the "…", with
 			// no space before it.
 			return strings.TrimRight(text[:len(text)-len(rest)], " ") + "…"
 		}
 		rest = rest[len(c):]
-		n++
+		count++
 	}
 	return text
 }
