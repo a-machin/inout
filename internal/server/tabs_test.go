@@ -1320,10 +1320,11 @@ func TestTreeOrder(t *testing.T) {
 		{ID: "1C1", ProjectID: "p", Parent: "main", Order: 5},
 		{ID: "sh", ProjectID: "p", Parent: "1B1", Order: 9},
 		{ID: "1B1", ProjectID: "p", Parent: "main", Order: 3},
-		{ID: "main", ProjectID: "p", Order: 7},
+		{ID: "main", ProjectID: "p", Key: "main", Order: 7},
+		{ID: "loose", ProjectID: "p", Order: 2},
 		{ID: "float", ProjectID: "p", FloatOf: "main", Order: 1},
 	}
-	if got := recordIDs(treeOrder(list, "p")); !reflect.DeepEqual(got, []string{"main", "1B1", "sh", "1C1"}) {
+	if got := recordIDs(treeOrder(list, "p")); !reflect.DeepEqual(got, []string{"main", "1B1", "sh", "1C1", "loose"}) {
 		t.Fatalf("order = %v", got)
 	}
 }
@@ -1331,7 +1332,7 @@ func TestTreeOrder(t *testing.T) {
 func TestTreeOrderOrphanAtRoot(t *testing.T) {
 	list := []store.TabRecord{
 		{ID: "gone-child", ProjectID: "p", Parent: "closed", Order: 1},
-		{ID: "main", ProjectID: "p", Order: 4},
+		{ID: "main", ProjectID: "p", Key: "main", Order: 4},
 		{ID: "away-child", ProjectID: "p", Parent: "elsewhere", Order: 2},
 		{ID: "elsewhere", ProjectID: "q", Order: 0},
 		{ID: "kid", ProjectID: "p", Parent: "gone-child", Order: 3},
