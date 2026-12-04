@@ -154,6 +154,12 @@ If a key the plugin wants is already taken, by InOut or by a plugin installed ea
 
 What's installed is in `plugins.json` and `plugins.lock` beside `settings.json` (so a dotfiles repo can carry them). The plugin folders and data are under `~/.local/share/inout/` in `plugins/` and `plugin-data/`.
 
+## The top bar
+
+A thin row across the top of the window, above the tab bar and the tab, keeps the counts that matter in view. It is empty until something has a count, then shows at the right, each as an icon and a number: plugins' items first (in install order), then `🔔 3` for notifications that arrived since the list was last closed (the number in the list's header), then `● 2` in the needs-you colour for tabs that need you (asking, or flagged). With `tabIcons` set to `"off"` the bell is `N 3`. Clicking `🔔` opens the notification list (again to close it), clicking `●` goes to the tab that has been waiting longest, as `ctrl+shift+g` does, and clicking a plugin's item runs its command if it named one. The tab area is one row shorter with the bar; `"topBar": false` takes it away and the layout is as it was. Windows under 8 rows high don't get it. An item that doesn't fit is left out, never cut.
+
+A plugin with the `tabs.decorate` permission adds an item by declaring `[[decorations]]` with `slot = "topbar"` and calling `tab/decorate` with `slot` `"topbar"`, no `tab`, `text` (one line, 8 columns at most), `style` (as for badges) and, optionally, `command` (the id of one of its own commands, run when the item is clicked). Empty text clears it. The server sends the items to windows with the tab list (`topbar` on the `tabs` message) and drops a plugin's items when it stops.
+
 ## Settings and state
 
 Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults, and a broken one gives the defaults and a notice.
@@ -171,10 +177,11 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `tabIcons` | `"emoji"` |
 | `notify` | `true` |
 | `motion` | `"auto"` |
+| `topBar` | `true` |
 | `contextWindows` | `{}` |
 | `keys` | `{}` |
 
-`tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
+`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"` or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
 `keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `help`, `detach` and `quit-all`.
 

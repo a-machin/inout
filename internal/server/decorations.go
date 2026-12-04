@@ -13,7 +13,11 @@ import (
 )
 
 // slotRoom is the columns each plugin has in each slot.
-var slotRoom = map[string]int{"tab.badge": 6, "strip": 40}
+var slotRoom = map[string]int{"tab.badge": 6, "strip": 40, "topbar": 8}
+
+// windowSlot is the slot that belongs to the window, not a tab; its items are
+// kept under the tab id "".
+const windowSlot = "topbar"
 
 // decorationStyles are the theme colours a decoration may be drawn in.
 var decorationStyles = []string{"muted", "accent", "needs-you", "working", "done", "running"}
@@ -70,6 +74,8 @@ func (s *Server) registerDecorationMethods() {
 			Slot  string `json:"slot"`
 			Text  string `json:"text"`
 			Style string `json:"style"`
+			// Command is a command of the plugin a click on a topbar item runs.
+			Command string `json:"command"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
@@ -81,6 +87,9 @@ func (s *Server) registerDecorationMethods() {
 		text := ansi.Truncate(pluginText(p.Text), slotRoom[p.Slot], "")
 		if text != "" && !slices.Contains(decorationStyles, p.Style) {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("style %q: want muted, accent, needs-you, working, done or running", p.Style)}
+		}
+		if p.Slot == windowSlot {
+			return s.decorateWindow(c, cp, p.Tab, protocol.Decoration{Plugin: c.Plugin, Slot: p.Slot, Text: text, Style: p.Style, Command: cleanCommand(p.Command)})
 		}
 		tab := s.tabs.Get(p.Tab)
 		switch {
@@ -209,6 +218,35 @@ func (s *Server) registerDecorationMethods() {
 		}
 		return map[string]string{"popup": pop.id}, nil
 	}
+}
+
+// cleanCommand is a command id as given, which a click names later.
+func cleanCommand(s string) string { return pluginText(s) }
+
+// decorateWindow sets (or clears) plugin c's item in the top bar. The slot
+// is the window's, so it takes no tab, and a command it names must be one
+// of the plugin's own.
+func (s *Server) decorateWindow(c plugin.Caller, cp *plugin.Plugin, tab string, d protocol.Decoration) (any, error) {
+	if tab != "" {
+		return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "the topbar slot is window-wide: leave out the tab"}
+	}
+	if d.Command != "" && !slices.ContainsFunc(cp.Commands, func(cmd plugin.Command) bool { return cmd.ID == d.Command }) {
+		return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("command %q isn't one of the plugin's commands", d.Command)}
+	}
+	if d.Text == "" {
+		d.Command = ""
+	}
+	s.plugMu.Lock()
+	if !s.running(c.Plugin) {
+		s.plugMu.Unlock()
+		return nil, notRunning(c.Plugin)
+	}
+	changed := s.setDecoration("", d)
+	s.plugMu.Unlock()
+	if changed {
+		s.resendTabs()
+	}
+	return nil, nil
 }
 
 // setDecoration sets (or, with no text, clears) one plugin's text in one

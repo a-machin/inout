@@ -62,6 +62,7 @@ func (m *Model) reconnect() tea.Cmd {
 func (m *Model) fromServer(msg protocol.Message) {
 	switch msg.Type {
 	case protocol.TypeTabs:
+		m.topbar = msg.Topbar
 		m.applyTabs(msg.Tabs)
 	case protocol.TypeScreen:
 		s := m.screens[msg.Tab]

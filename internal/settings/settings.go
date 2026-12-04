@@ -38,6 +38,8 @@ type Settings struct {
 	// in, a finished tab's row flashing): "auto" (on unless macOS Reduce
 	// motion is on), "on" or "off".
 	Motion string `json:"motion"`
+	// TopBar is whether the thin bar of counts shows across the top of the window.
+	TopBar bool `json:"topBar"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`
 }
@@ -68,6 +70,7 @@ func defaults() Settings {
 		TabIcons:    "emoji",
 		Notify:      true,
 		Motion:      "auto",
+		TopBar:      true,
 
 		ContextWindows: map[string]int{},
 		Plugins:        map[string]json.RawMessage{},

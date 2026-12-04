@@ -77,7 +77,8 @@ func golden(t *testing.T, h *harness, name string) {
 	}
 	// Wide characters keep every border in its column: each row of the bar
 	// and the frame is the window's width, ending on the frame's border.
-	for i, l := range strings.Split(h.plain(), "\n")[:29] {
+	top := h.m.topRows() // the top bar's row is as wide but has no border
+	for i, l := range strings.Split(h.plain(), "\n")[top:29] {
 		if w := ansi.StringWidth(l); w != 120 || !strings.ContainsAny(ansi.Cut(l, 119, 120), "│╮╯") {
 			t.Errorf("%s: row %d is %d wide: %q", name, i, w, l)
 		}
@@ -86,7 +87,7 @@ func golden(t *testing.T, h *harness, name string) {
 
 // screenOfView draws the view into a 120×30 cell buffer, to read each cell's colours.
 func screenOfView(h *harness) uv.ScreenBuffer {
-	buf := uv.NewScreenBuffer(h.m.w, h.m.h)
+	buf := uv.NewScreenBuffer(h.m.w, h.m.winH)
 	uv.NewStyledString(h.m.View().Content).Draw(buf, buf.Bounds())
 	return buf
 }

@@ -666,7 +666,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos}
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Topbar: decorations[""]}
 }
 
 // fit sizes tab id as its last user shows it, or failing that, as any

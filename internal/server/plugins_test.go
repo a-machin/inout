@@ -1772,3 +1772,90 @@ func TestStrayPanelClosedAtStart(t *testing.T) {
 	eventually(t, 5*time.Second, "the stray panel to close", func() bool { return second.Get(panel.Record.ID) == nil })
 	eventually(t, 5*time.Second, "its program to stop", func() bool { return !holderRunning(panel.Record.ID) })
 }
+
+// topbarSlot declares the window-wide slot, and a command a topbar item may name.
+const topbarOnly = "\n[[decorations]]\nslot = \"topbar\"\n"
+
+const topbarSlot = topbarOnly + "\n[[commands]]\nid = \"fake.open\"\ntitle = \"Open\"\n"
+
+// topbarOf is the topbar items in a tabs message.
+func topbarOf(m protocol.Message) ([]protocol.Decoration, bool) {
+	return m.Topbar, m.Type == protocol.TypeTabs
+}
+
+func (c *testClient) topbarWith(want []protocol.Decoration) {
+	c.t.Helper()
+	c.next(fmt.Sprintf("tabs with top bar %v", want), func(m protocol.Message) bool {
+		got, ok := topbarOf(m)
+		return ok && reflect.DeepEqual(got, want)
+	})
+}
+
+func TestDecorateTopbar(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.decorate"}, []string{"startup"}, map[string]any{}, topbarSlot+badgeSlot)
+	installFakeWith(t, "other", []string{"tabs.decorate"}, []string{"startup"}, map[string]any{}, topbarOnly)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "other", plugin.StateRunning)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	set := func(plugin string, params map[string]any) error {
+		t.Helper()
+		params["slot"] = "topbar"
+		_, err := callAs(t, srv, plugin, "tab/decorate", params)
+		return err
+	}
+
+	// No tab: the item is window-wide, cut to 8 columns, on one line.
+	if err := set("fake", map[string]any{"text": "◆ 2", "style": "needs-you", "command": "fake.open"}); err != nil {
+		t.Fatal(err)
+	}
+	c.topbarWith([]protocol.Decoration{{Plugin: "fake", Slot: "topbar", Text: "◆ 2", Style: "needs-you", Command: "fake.open"}})
+	cut := strings.Repeat("🎉", 5000) + "\n\x1b[31mx"
+	if err := set("fake", map[string]any{"text": cut, "style": "muted"}); err != nil {
+		t.Fatal(err)
+	}
+	c.topbarWith([]protocol.Decoration{{Plugin: "fake", Slot: "topbar", Text: "🎉🎉🎉🎉", Style: "muted"}})
+
+	// Install order, whatever order they were set in.
+	if err := set("other", map[string]any{"text": "B", "style": "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := set("fake", map[string]any{"text": "A", "style": "done"}); err != nil {
+		t.Fatal(err)
+	}
+	c.topbarWith([]protocol.Decoration{
+		{Plugin: "fake", Slot: "topbar", Text: "A", Style: "done"},
+		{Plugin: "other", Slot: "topbar", Text: "B", Style: "done"},
+	})
+
+	// A tab's decorations never show up in the top bar, and a top bar item
+	// never lands on a tab.
+	if _, err := callAs(t, srv, "fake", "tab/decorate", map[string]any{"tab": tab.Record.ID, "slot": "tab.badge", "text": "x", "style": "muted"}); err != nil {
+		t.Fatal(err)
+	}
+	c.next("tabs with the badge on the tab only", func(m protocol.Message) bool {
+		got, _ := decorationsOf(m, tab.Record.ID)
+		return m.Type == protocol.TypeTabs && len(got) == 1 && got[0].Slot == "tab.badge" && len(m.Topbar) == 2
+	})
+
+	// Refused: a tab on a window-wide slot, a slot that isn't declared, a
+	// command the plugin doesn't have, a badge with no tab.
+	wantCode(t, set("fake", map[string]any{"tab": tab.Record.ID, "text": "x", "style": "muted"}), plugin.CodeBadParams, "")
+	wantCode(t, set("fake", map[string]any{"text": "x", "style": "muted", "command": "fake.nope"}), plugin.CodeBadParams, "")
+	_, err = callAs(t, srv, "fake", "tab/decorate", map[string]any{"slot": "tab.badge", "text": "x", "style": "muted"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+
+	// "" clears; a plugin that stops takes its items with it.
+	if err := set("fake", map[string]any{"text": "", "style": ""}); err != nil {
+		t.Fatal(err)
+	}
+	c.topbarWith([]protocol.Decoration{{Plugin: "other", Slot: "topbar", Text: "B", Style: "done"}})
+	srv.pluginGone("other")
+	c.topbarWith(nil)
+}

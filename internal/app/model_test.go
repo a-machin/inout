@@ -69,6 +69,7 @@ func testSettings(t *testing.T) settings.Settings {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.TopBar = false // the older tests are of the window without the top bar
 	return s
 }
 
