@@ -952,3 +952,15 @@ func TestRestoreCountsOnlyClaudesItStarts(t *testing.T) {
 		t.Fatalf("toasts %q, want %q", got, want)
 	}
 }
+
+// With no home folder to look in, a conversation is taken to be there, so
+// the tab resumes it as it did before transcripts were looked for.
+func TestNoHomeFolderResumesTheConversation(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	ts.claudeHome = ""
+	t.Setenv("HOME", "")
+	if !ts.hasConversation(store.TabRecord{ID: "a", Kind: "claude", ClaudeSession: "sess-a"}) {
+		t.Fatal("with no home folder the conversation was taken to have gone")
+	}
+}

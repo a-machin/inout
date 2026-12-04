@@ -426,7 +426,8 @@ func resumes(rec store.TabRecord) string {
 
 // hasConversation reports whether the transcript of the conversation rec's
 // Claude tab was in is still there to resume: at the path its record keeps,
-// else in Claude Code's projects under the Claude home.
+// else in Claude Code's projects under the Claude home. With no home folder
+// to look in, it reports true.
 func (ts *Tabs) hasConversation(rec store.TabRecord) bool {
 	if c := rec.Claude; c != nil && c.Transcript != "" && (c.ID == "" || c.ID == rec.ClaudeSession) {
 		if info, err := os.Stat(c.Transcript); err == nil && info.Mode().IsRegular() {
@@ -436,6 +437,9 @@ func (ts *Tabs) hasConversation(rec store.TabRecord) bool {
 	home := ts.claudeHome
 	if home == "" {
 		home, _ = os.UserHomeDir()
+	}
+	if home == "" {
+		return true // nowhere to look, so resume as InOut always did
 	}
 	return claude.TranscriptExists(home, rec.ClaudeSession)
 }
