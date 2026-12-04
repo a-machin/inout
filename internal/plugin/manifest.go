@@ -93,6 +93,24 @@ type Key struct {
 	Command string `toml:"command"`
 	When    When   `toml:"when"`
 	Group   string `toml:"group"`
+	// Label is the key's short label where InOut shows one (the strip, the
+	// key popup, the tab bar's box), "" for the command's title.
+	Label string `toml:"label"`
+}
+
+// MaxKeyLabel is how many characters a key's or selection's label may have.
+const MaxKeyLabel = 16
+
+// checkKeyLabel checks a key's or selection's short label: at most
+// MaxKeyLabel characters, on one line.
+func checkKeyLabel(label string) error {
+	if strings.ContainsFunc(label, unicode.IsControl) {
+		return fmt.Errorf("label %q: give it one line", label)
+	}
+	if utf8.RuneCountInString(label) > MaxKeyLabel {
+		return fmt.Errorf("label %q: give it at most %d characters", label, MaxKeyLabel)
+	}
+	return nil
 }
 
 // KeyGroups are InOut's groups a plugin's key can show in.
@@ -127,6 +145,9 @@ type ListKey struct {
 type Selection struct {
 	Key     string `toml:"key"`
 	Command string `toml:"command"`
+	// Label is the key's short label in copy mode's strip, "" for the
+	// command's title.
+	Label string `toml:"label"`
 }
 
 // Setting is a row on the settings page, saved under plugins.<id>.<Key>.
@@ -658,6 +679,9 @@ func (m *Manifest) checkKeys() error {
 		if k.Group != "" && !slices.Contains(KeyGroups, k.Group) {
 			return fmt.Errorf("key %q: group %q: want one of %s, or leave it out for Plugins", k.Key, k.Group, strings.Join(KeyGroups, ", "))
 		}
+		if err := checkKeyLabel(k.Label); err != nil {
+			return fmt.Errorf("key %q: %w", k.Key, err)
+		}
 		if err := m.checkWhen("key "+k.Key, k.When); err != nil {
 			return err
 		}
@@ -703,6 +727,9 @@ func (m *Manifest) checkSelections() error {
 		seen[s.Key] = true
 		if !m.hasCommand(s.Command) {
 			return fmt.Errorf("selection key %q: command %q isn't its own", s.Key, s.Command)
+		}
+		if err := checkKeyLabel(s.Label); err != nil {
+			return fmt.Errorf("selection key %q: %w", s.Key, err)
 		}
 	}
 	return nil

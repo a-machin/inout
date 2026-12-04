@@ -40,7 +40,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 			continue
 		}
 		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Group: k.Group,
-			Label: pluginLabel(c)})
+			Label: pluginLabel(c), Short: k.Label})
 	}
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
@@ -215,7 +215,7 @@ func (m *Model) barPluginKeys(tab protocol.TabInfo) []string {
 	for _, c := range m.plugins.Commands {
 		for _, k := range m.keymap.BarKeys(keys.Action(c.ID)) {
 			if m.pluginKeyHolds(tab, c.ID, "bar "+k) {
-				out = append(out, k+" "+strings.ToLower(pluginLabel(c)))
+				out = append(out, k+" "+m.keymap.BarLabel(keys.Action(c.ID), k))
 			}
 		}
 	}
@@ -234,12 +234,17 @@ func (m *Model) selectionCommand(k string) (protocol.PluginCommand, bool) {
 }
 
 // selectionHints is the plugins' copy mode keys as the copy mode strip
-// lists them, in lower case as its own are.
+// lists them: the selection's label, else the command's title in lower
+// case as its own are.
 func (m *Model) selectionHints() [][2]string {
 	var out [][2]string
 	for _, s := range m.plugins.Selections {
 		if c, ok := m.pluginCommand(s.Command); ok && m.holds(c.Plugin, c.When) {
-			out = append(out, [2]string{s.Key, strings.ToLower(pluginLabel(c))})
+			label := s.Label
+			if label == "" {
+				label = strings.ToLower(pluginLabel(c))
+			}
+			out = append(out, [2]string{s.Key, label})
 		}
 	}
 	return out

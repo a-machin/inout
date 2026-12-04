@@ -581,13 +581,14 @@ type PluginCommand struct {
 
 // PluginKey is a key that runs a plugin command: a key name, "prefix " and
 // one, or "bar " and one for the tab bar. When is the key's contexts joined
-// with its command's, and Group the group of InOut's it shows in ("" for
-// Plugins).
+// with its command's, Group the group of InOut's it shows in ("" for
+// Plugins) and Label its short label ("" for the command's title).
 type PluginKey struct {
 	Key     string   `json:"key"`
 	Command string   `json:"command"`
 	When    []string `json:"when,omitempty"`
 	Group   string   `json:"group,omitempty"`
+	Label   string   `json:"label,omitempty"`
 }
 
 // PluginSpace is a kind of space tab a plugin has: its name in the space's
@@ -633,6 +634,7 @@ type PluginListKey struct {
 type PluginSelection struct {
 	Key     string `json:"key"`
 	Command string `json:"command"`
+	Label   string `json:"label,omitempty"`
 }
 
 // PluginSetting is a row a plugin adds to the settings page, saved under

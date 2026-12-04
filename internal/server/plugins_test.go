@@ -1500,6 +1500,7 @@ title = "Add selection"
 [[keys]]
 key = "prefix e"
 command = "fake.open"
+label = "notes"
 group = "View"
 
 [[spaces]]
@@ -1521,6 +1522,7 @@ stay = true
 [[selections]]
 key = "Y"
 command = "fake.add"
+label = "add to notes"
 
 [[settings]]
 key = "record"
@@ -1556,10 +1558,10 @@ default = "haiku"
 			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:       []protocol.PluginKey{{Key: "prefix e", Command: "fake.open", Group: "View"}},
+		Keys:       []protocol.PluginKey{{Key: "prefix e", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎"}},
 		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
-		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add"}},
+		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
 			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
 			{Plugin: "fake", Key: "hours", Title: "Asks close after", Type: "number", Min: 1, Max: 24, Default: float64(4)},

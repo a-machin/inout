@@ -606,7 +606,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 					w = append(w, c)
 				}
 			}
-			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w, Group: k.Group})
+			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w, Group: k.Group, Label: pluginText(k.Label)})
 		}
 		for _, pn := range p.Panels {
 			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width,
@@ -623,7 +623,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 			info.Lists = append(info.Lists, pl)
 		}
 		for _, sel := range p.Selections {
-			info.Selections = append(info.Selections, protocol.PluginSelection{Key: sel.Key, Command: sel.Command})
+			info.Selections = append(info.Selections, protocol.PluginSelection{Key: sel.Key, Command: sel.Command, Label: pluginText(sel.Label)})
 		}
 		for _, set := range p.Manifest.Settings {
 			info.Settings = append(info.Settings, protocol.PluginSetting{Plugin: id, Key: set.Key, Title: pluginText(set.Title),

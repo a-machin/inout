@@ -811,6 +811,18 @@ var asksInfo = &protocol.PluginsInfo{
 	},
 }
 
+func TestBarKeyShortLabel(t *testing.T) {
+	info := *asksInfo
+	info.Keys = []protocol.PluginKey{{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Label: "keep"}}
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+	h.focusTab("a")
+	h.press("ctrl+shift+b", "down")
+	if p := h.plain(); !strings.Contains(p, "p keep") || strings.Contains(p, "keep this ask") {
+		t.Errorf("the tab's box doesn't use the short label:\n%s", p)
+	}
+}
+
 // asksTabs are threeTabs with tab b opened by the asks plugin.
 func asksTabs() []protocol.TabInfo {
 	tabs := slices.Clone(threeTabs)

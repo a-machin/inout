@@ -390,6 +390,15 @@ func TestParseRefuses(t *testing.T) {
 		{"key group", func(s string) string {
 			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\ngroup = \"Other\"\n", 1)
 		}, []string{`key "prefix T"`, `group "Other"`, "Tabs, Claude, View"}},
+		{"key label too long", func(s string) string {
+			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\nlabel = \"reset every tally\"\n", 1)
+		}, []string{`key "prefix T"`, "label", "16 characters"}},
+		{"key label two lines", func(s string) string {
+			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\nlabel = \"re\\nset\"\n", 1)
+		}, []string{`key "prefix T"`, "label", "one line"}},
+		{"selection label too long", func(s string) string {
+			return s + "\n[[selections]]\nkey = \"Y\"\ncommand = \"tally.reset\"\nlabel = \"add it to the notes\"\n"
+		}, []string{`selection key "Y"`, "label", "16 characters"}},
 		{"bar key taken", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar x"`, 1) }, []string{`key "bar x"`, "tab bar"}},
 		{"bar key a nav move", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar w"`, 1) }, []string{`key "bar w"`, "tab bar"}},
 		{"bar key digit", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar 3"`, 1) }, []string{`key "bar 3"`, "tab bar"}},
@@ -720,6 +729,7 @@ group = "View"
 [[keys]]
 key = "bar p"
 command = "jot.keep"
+label = "keep"
 
 [[spaces]]
 id = "jot"
@@ -744,6 +754,7 @@ label = "open"
 [[selections]]
 key = "Y"
 command = "jot.add"
+label = "add to notes"
 
 [[settings]]
 key = "record"
@@ -790,7 +801,7 @@ func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
 	if !reflect.DeepEqual(m.Commands, wantCommands) {
 		t.Errorf("commands = %+v\nwant %+v", m.Commands, wantCommands)
 	}
-	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}, {Key: "bar p", Command: "jot.keep"}}
+	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}, {Key: "bar p", Command: "jot.keep", Label: "keep"}}
 	if !reflect.DeepEqual(m.Keys, wantKeys) {
 		t.Errorf("keys = %+v", m.Keys)
 	}
@@ -802,7 +813,7 @@ func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
 	if !reflect.DeepEqual(m.Lists, wantLists) {
 		t.Errorf("lists = %+v", m.Lists)
 	}
-	if want := []Selection{{Key: "Y", Command: "jot.add"}}; !reflect.DeepEqual(m.Selections, want) {
+	if want := []Selection{{Key: "Y", Command: "jot.add", Label: "add to notes"}}; !reflect.DeepEqual(m.Selections, want) {
 		t.Errorf("selections = %+v", m.Selections)
 	}
 	wantSettings := []Setting{

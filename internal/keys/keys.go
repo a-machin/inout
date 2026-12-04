@@ -283,8 +283,10 @@ type Keymap struct {
 // for Plugins), directGroups the same for its direct keys, and shown every
 // direct and after-prefix key it holds as the palette writes it, all in
 // manifest order. barKeys are its keys in the tab bar, which the palette
-// doesn't show.
+// doesn't show. shorts are the manifest's short labels, by key as the
+// keymap holds it ("ctrl+shift+e", "prefix e", "bar p").
 type pluginCommand struct {
+	shorts       map[string]string
 	action       Action
 	label        string
 	afterKeys    []string
@@ -359,8 +361,9 @@ func Resolve(s settings.Settings) Keymap {
 // manifest ("prefix T", "ctrl+shift+y" or "bar p"), Command the command's id
 // ("tally.reset"), Label its title less "<plugin name>: " and Group the
 // group of InOut's the key shows in ("Tabs", "Claude" or "View"), or "" for
-// Plugins.
-type PluginKey struct{ Key, Command, Label, Group string }
+// Plugins. Short is the key's short label from the manifest, shown in place
+// of Label wherever InOut shows a short label; "" keeps Label.
+type PluginKey struct{ Key, Command, Label, Group, Short string }
 
 // barTaken are the keys the tab bar uses itself, besides the moves a Nav
 // reads (see internal/app's tabBarKey).
@@ -439,6 +442,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
+			pc.setShort(direct, p.Short)
 			if p.Group != "" {
 				if pc.directGroups == nil {
 					pc.directGroups = map[string]string{}
@@ -457,6 +461,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		default:
 			out.bar[k] = Action(p.Command)
 			pc.barKeys = append(pc.barKeys, k)
+			pc.setShort("bar "+k, p.Short)
 		}
 	}
 	// bindOverride binds the key the settings gave a command, in the tab
@@ -558,6 +563,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 				out.after[k] = a
 				pc.afterKeys = append(pc.afterKeys, k)
 				pc.afterGroups = append(pc.afterGroups, p.Group)
+				pc.setShort("prefix "+k, p.Short)
 				pc.shown = append(pc.shown, out.prefix+" "+k)
 			}
 		} else if !directReplaced {
@@ -588,6 +594,41 @@ func (km Keymap) PluginKeys(a Action) []string {
 		}
 	}
 	return nil
+}
+
+// setShort keeps key's short label, if it has one.
+func (pc *pluginCommand) setShort(key, short string) {
+	if short == "" {
+		return
+	}
+	if pc.shorts == nil {
+		pc.shorts = map[string]string{}
+	}
+	pc.shorts[key] = short
+}
+
+// labelFor is key's label where InOut shows a short one: its own short
+// label, else the command's label, in lower case when lower (as InOut's own
+// are in the strip).
+func (pc pluginCommand) labelFor(key string, lower bool) string {
+	if s := pc.shorts[key]; s != "" {
+		return s
+	}
+	if lower {
+		return strings.ToLower(pc.label)
+	}
+	return pc.label
+}
+
+// BarLabel is the label the tab bar's box gives command a's key k there:
+// its short label, else the command's label in lower case.
+func (km Keymap) BarLabel(a Action, k string) string {
+	for _, p := range km.plugins {
+		if p.action == a {
+			return p.labelFor("bar "+k, true)
+		}
+	}
+	return ""
 }
 
 // Bar is the plugin command key k runs in the tab bar, if any.
@@ -735,7 +776,7 @@ func (km Keymap) HintGroups() []HintGroup {
 			for _, p := range km.plugins {
 				for _, k := range km.directKeysOf(p.action) {
 					if p.directGroups[k] == title {
-						g.Hints = append(g.Hints, Hint{k, strings.ToLower(p.label)})
+						g.Hints = append(g.Hints, Hint{k, p.labelFor(k, true)})
 					}
 				}
 			}
@@ -748,7 +789,7 @@ func (km Keymap) HintGroups() []HintGroup {
 	for _, p := range km.plugins {
 		for _, k := range km.directKeysOf(p.action) {
 			if p.directGroups[k] == "" {
-				plugins.Hints = append(plugins.Hints, Hint{k, p.label})
+				plugins.Hints = append(plugins.Hints, Hint{k, p.labelFor(k, false)})
 			}
 		}
 	}
@@ -851,7 +892,7 @@ func (km Keymap) pluginItems(title string) []PopupItem {
 		n := len(out)
 		for i, k := range p.afterKeys {
 			if p.afterGroups[i] == title {
-				out = append(out, PopupItem{Key: k, Label: p.label, Action: p.action})
+				out = append(out, PopupItem{Key: k, Label: p.labelFor("prefix "+k, false), Action: p.action})
 			}
 		}
 		if len(out) > n || title == "" {

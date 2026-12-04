@@ -576,6 +576,18 @@ func TestSelectionKeySendsText(t *testing.T) {
 	}
 }
 
+func TestSelectionShortLabel(t *testing.T) {
+	info := *notesSelection
+	info.Selections = []protocol.PluginSelection{{Key: "Y", Command: "builtin-notes.add", Label: "add to notes"}}
+	h := start(t, testSettings(t), 120, testWinH, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+	h.fill(screenRows("one"), protocol.Cursor{})
+	h.copyKeys("ctrl+x")
+	if !strings.Contains(h.plain(), "p pin  Y add to notes  ") {
+		t.Errorf("copy mode's strip doesn't use the short label:\n%s", h.plain())
+	}
+}
+
 func TestSelectionKeyWithoutSelection(t *testing.T) {
 	h := start(t, testSettings(t), 120, testWinH, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSelection})

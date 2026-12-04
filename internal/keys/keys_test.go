@@ -854,3 +854,27 @@ func TestBarKeyFree(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginKeyShortLabel(t *testing.T) {
+	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
+		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
+		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
+		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Short: "keep"},
+	})
+	var hint Hint
+	for _, g := range km.HintGroups() {
+		if g.Title == "View" {
+			hint = g.Hints[len(g.Hints)-1]
+		}
+	}
+	if hint != (Hint{"ctrl+shift+e", "notes"}) {
+		t.Errorf("strip hint %+v, want the short label", hint)
+	}
+	view := km.Popup()[2].Items
+	if got := view[len(view)-1]; got.Key != "e" || got.Label != "notes" {
+		t.Errorf("popup item %+v, want the short label", got)
+	}
+	if got := km.BarLabel("asks.keep", "p"); got != "keep" {
+		t.Errorf("BarLabel = %q", got)
+	}
+}
