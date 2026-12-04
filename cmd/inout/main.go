@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/app"
 	"github.com/AaronMachin/inout/internal/cli"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/forumview"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -82,6 +83,8 @@ func main() {
 		os.Exit(cli.NotesPath(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "mcp":
 		err = serveMCP()
+	case "forum":
+		err = forumview.Run(os.Args[2:], os.Getenv)
 	case "plugin":
 		os.Exit(cli.Plugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	case "builtin":

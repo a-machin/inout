@@ -387,6 +387,9 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
 		return projectCreated{}, err
 	}
+	if a.Shape == "planned" {
+		s.openForumFor(p.ID) // a planned project's main agent has started
+	}
 	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
 }
 
@@ -446,6 +449,7 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 	if err := s.work.SetMain(p.ID, planner.ID); err != nil {
 		return nil, err
 	}
+	s.openForumFor(p.ID) // its main agent, a planner, has started
 	return planner.ID, nil
 }
 
@@ -475,6 +479,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		return nil, fmt.Errorf("no tab has the id %s", id)
 	case tab.Record.Role == roles.Harness:
 		return nil, errors.New("the harness stays at the top level")
+	case tab.Record.Kind == "forum":
+		return nil, errors.New("a forum tab stays with its project")
 	}
 	if project != "" {
 		if _, err := s.project(project); err != nil {

@@ -116,9 +116,9 @@ type restoreRun struct {
 // reopens reports whether restore starts rec's program again should it
 // have been lost: always with reopenTabs on, and with it off only for a tab
 // with a float whose program still runs, which would otherwise be closed
-// with it.
+// with it, and for a project's forum tab, which is InOut's own.
 func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
-	return ts.cfg().ReopenTabs || run.keep[rec.ID]
+	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum"
 }
 
 // ownersOfRunningFloats is the tabs among records with a float whose holder
@@ -385,8 +385,8 @@ func forgetPrompts(r *store.TabRecord) {
 
 // restored is rec as it comes back after its program was lost: Claude tabs
 // resume their session (as their role again, for one started as a role),
-// as do shell tabs whose Claude stopped without being ended, every other
-// tab is a shell, and a folder that no longer exists becomes $HOME. What
+// as do shell tabs whose Claude stopped without being ended, a forum tab
+// runs this build's forum program, every other tab is a shell, and a folder that no longer exists becomes $HOME. What
 // was known of the old program's Claude (its process, what it was doing)
 // goes; what it was about stays. A Claude whose conversation has gone (no
 // transcript is left to resume) starts fresh instead, under a new session,
@@ -403,6 +403,8 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	switch {
 	case rec.Kind == "claude" && rec.ClaudeSession != "" && ts.hasConversation(rec):
 		rec.Argv = resumeArgv(rec.Role, rec.ClaudeSession)
+	case rec.Kind == "forum":
+		rec = asForum(rec)
 	case rec.Kind == "claude":
 		if rec.ClaudeSession != "" {
 			fresh = true

@@ -269,6 +269,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Reads the tab's notes and may ask gh: never on the reader.
 		go c.openPR(m)
+	case protocol.TypeForum:
+		c.srv.used(c)
+		// Opening the forum tab starts a program: never on the reader.
+		go c.goToForum(m.Project, m.ID)
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a

@@ -44,8 +44,8 @@ func (ts *Tabs) ClosedTabs() []closedTab { return ts.closedTabs.list() }
 // the bar as it was with the tab in it. ts.mu must be held.
 func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 	r := e.tab.Record
-	if ts.closed || !r.InBar() {
-		return
+	if ts.closed || !r.InBar() || r.Kind == "forum" {
+		return // the window's forum key opens a forum tab again
 	}
 	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
 		// A Claude whose resume exited straight away: its session can't be

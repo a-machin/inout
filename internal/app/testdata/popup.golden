@@ -15,13 +15,13 @@
 │ t    New tab         h      Home                  [           Copy mode              │                               │
 │ n    Next tab        o      Switch project        P           Pins                   │                               │
 │ p    Previous tab    m      Move tab to project   b           Tab bar                │                               │
-│ 1-9  Go to tab 1-9   space  Harness               : /         Command palette        │                               │
-│ <    Move tab up                                  \           Floating space         │                               │
-│ >    Move tab down   CLAUDE                       R           Rail mode              │                               │
-│ x    Close tab       c  New Claude tab            z           Zoom                   │                               │
-│ r    Rename tab      g  Go to what needs me       d           Detach                 │                               │
-│ L    Reload tab      N  Notifications             Q           Quit InOut             │                               │
-│ H    Tab history                                  ?           Help                   │                               │
+│ 1-9  Go to tab 1-9   f      Forum                 : /         Command palette        │                               │
+│ <    Move tab up     space  Harness               \           Floating space         │                               │
+│ >    Move tab down                                R           Rail mode              │                               │
+│ x    Close tab       CLAUDE                       z           Zoom                   │                               │
+│ r    Rename tab      c  New Claude tab            d           Detach                 │                               │
+│ L    Reload tab      g  Go to what needs me       Q           Quit InOut             │                               │
+│ H    Tab history     N  Notifications             ?           Help                   │                               │
 │                                                   ,           Settings               │                               │
 │                                                   tab         Focus the panel        │                               │
 │                                                   ctrl+b      Send ctrl+b to the tab │                               │

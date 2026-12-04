@@ -309,6 +309,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.toggleFloat()
 	case keys.Harness:
 		m.toggleHarness()
+	case keys.Forum:
+		m.goToForum()
 	case keys.Home:
 		m.openHome()
 		return m.homeFolders()
@@ -554,4 +556,22 @@ func plural(n int, what string) string {
 		return "1 " + what
 	}
 	return strconv.Itoa(n) + " " + what + "s"
+}
+
+// noForumHere is the notice for the forum key at the top level.
+const noForumHere = "The top level has no forum"
+
+// goToForum asks the server to move the window to its project's forum
+// tab, opening it when it isn't open. The harness, dropped down over the
+// tab, is put away first, as the window is leaving that tab.
+func (m *Model) goToForum() {
+	if m.project == "" {
+		m.notice = noForumHere
+		return
+	}
+	if m.harnessUp {
+		m.hideHarness()
+		m.syncShow()
+	}
+	m.send(protocol.Message{Type: protocol.TypeForum, Project: m.project})
 }

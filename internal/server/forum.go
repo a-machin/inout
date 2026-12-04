@@ -76,7 +76,8 @@ func (s *Server) forumFor(project string) (*projectForum, error) {
 }
 
 // postToForum appends p to project's forum and then wakes each stopped
-// session it names (see wake). It returns the post as written, with its id.
+// session it names (see wake). The project's first post opens its forum
+// tab. It returns the post as written, with its id.
 func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	pf, err := s.forumFor(project)
 	if err != nil {
@@ -85,6 +86,9 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	posted, err := pf.forum.Post(p, s.clock())
 	if err != nil {
 		return work.Post{}, err
+	}
+	if posted.ID == "p1" {
+		s.openForumFor(project) // the project's first post
 	}
 	s.wake(project, posted)
 	return posted, nil
@@ -301,8 +305,8 @@ func (s *Server) pendingPosts(tab string) []work.Post {
 // markDelivered says the tab was given it.
 func (s *Server) unseenPosts(tab string) []work.Post {
 	t := s.tabs.Get(tab)
-	if t == nil || t.Record.ProjectID == "" {
-		return nil
+	if t == nil || t.Record.ProjectID == "" || t.Record.Kind == "forum" {
+		return nil // the forum tab shows every post itself
 	}
 	rec := t.Record
 	pf, err := s.forumFor(rec.ProjectID)

@@ -74,6 +74,9 @@ const (
 	// under it) to one, or to the top level. m does it in the tab bar and on
 	// the home page.
 	MoveTab Action = "move-tab"
+	// Forum goes to the window's project's forum tab, opening it when it
+	// isn't open. The top level has no forum.
+	Forum Action = "forum"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -130,6 +133,7 @@ var labels = map[Action]string{
 	Home:           "Home",
 	ProjectPicker:  "Switch project",
 	MoveTab:        "Move tab to project",
+	Forum:          "Forum",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -145,7 +149,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Forum, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -223,6 +227,7 @@ var afterPrefix = []struct {
 		{"h", []string{"h"}, Home},
 		{"o", []string{"o"}, ProjectPicker},
 		{"m", []string{"m"}, MoveTab},
+		{"f", []string{"f"}, Forum},
 		{"space", []string{"space"}, Harness},
 	}},
 	{"Claude", []prefixItem{

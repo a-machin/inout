@@ -1,0 +1,127 @@
+package server
+
+import (
+	"errors"
+	"log"
+	"os"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// A project's forum tab is where A reads the project's forum and posts to
+// it: a tab of kind "forum" running `inout forum <project id>`, pinned first
+// in its project's bar. There is at most one per project. The server opens
+// it on the project's first post and as a planned project's main agent
+// starts; A closing it is allowed, and the window's forum key opens it
+// again. Its posts come from A (see forumPoster).
+
+// forumTabName is a forum tab's name in the bar.
+const forumTabName = "Forum"
+
+// errNoForumAtTop is the window's forum key at the top level.
+var errNoForumAtTop = errors.New("The top level has no forum")
+
+// forumArgv is the program a forum tab of project runs: this build's
+// `inout forum <project>`, which is INOUT_BIN when set.
+func forumArgv(project string) []string {
+	bin := os.Getenv("INOUT_BIN")
+	if bin == "" {
+		var err error
+		if bin, err = os.Executable(); err != nil {
+			bin = "inout"
+		}
+	}
+	return []string{bin, "forum", project}
+}
+
+// asForum is rec, a forum tab's record, running this build's forum program
+// with the theme's colours in its environment, as a plugin panel gets
+// them. Restore uses it too, so a forum tab comes back as the forum.
+func asForum(rec store.TabRecord) store.TabRecord {
+	rec.Kind = "forum"
+	rec.Argv = forumArgv(rec.ProjectID)
+	rec.Env = theme.Env(theme.Default())
+	rec.Name, rec.Renamed = forumTabName, true
+	return rec
+}
+
+// OpenForum starts project's forum tab, in the project's folder, at its
+// root with no parent, opened by nobody, so no session may type into or
+// close it. The caller makes sure there isn't one already (forumOf).
+func (ts *Tabs) OpenForum(project string) (*Tab, error) {
+	rec := asForum(store.TabRecord{ID: newID(), ProjectID: project, Cwd: usableDir(paths.ProjectDir(project))})
+	return ts.add(rec, "", false)
+}
+
+// forumOf is the id of project's forum tab, open or waiting to be brought
+// back, or "" when it has none.
+func (ts *Tabs) forumOf(project string) string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for id, e := range ts.tabs {
+		if r := e.tab.Record; r.Kind == "forum" && r.ProjectID == project && !e.hungUp {
+			return id
+		}
+	}
+	for id, r := range ts.pending {
+		if r.Kind == "forum" && r.ProjectID == project {
+			return id
+		}
+	}
+	return ""
+}
+
+// ensureForumTab is the id of project's forum tab, opened when it has none.
+// Asks for one project are taken one at a time, so two never open two.
+func (s *Server) ensureForumTab(project string) (string, error) {
+	if project == "" {
+		return "", errNoForumAtTop
+	}
+	s.forumTabMu.Lock()
+	defer s.forumTabMu.Unlock()
+	if id := s.tabs.forumOf(project); id != "" {
+		return id, nil
+	}
+	tab, err := s.tabs.OpenForum(project)
+	if err != nil {
+		return "", err
+	}
+	return tab.Record.ID, nil
+}
+
+// openForumFor opens project's forum tab when it has none, for the server's
+// own reasons (a first post, a main agent starting): one that can't be
+// opened is logged, as nothing waits on it.
+func (s *Server) openForumFor(project string) {
+	if _, err := s.ensureForumTab(project); err != nil {
+		log.Printf("server: can't open the forum tab of project %s: %v", project, err)
+	}
+}
+
+// goToForum moves window c to project's forum tab, opening it when it
+// isn't open. The top level and an archived project have none.
+func (c *client) goToForum(project string, id string) {
+	if project == "" {
+		c.fail(id, errNoForumAtTop.Error())
+		return
+	}
+	p, err := c.srv.project(project)
+	switch {
+	case err != nil:
+		c.fail(id, err.Error())
+		return
+	case p.Archived:
+		c.fail(id, p.Name+" is archived, so its forum can't be opened")
+		return
+	}
+	tab, err := c.srv.ensureForumTab(project)
+	if err != nil {
+		c.fail(id, "The forum couldn't be opened: "+err.Error())
+		return
+	}
+	// The window learns of the tab before it goes there.
+	c.srv.sendTabsTo([]*client{c})
+	c.goTo(tab)
+}

@@ -128,6 +128,9 @@ const (
 	// reply has the same type, with Tab the harness's id, and only comes
 	// once the harness is ready to show; an error says why there is none.
 	TypeHarness = "harness"
+	// TypeForum moves the window to project Project's forum tab, opening
+	// it when it isn't open; an error (ID pairs it) says why it couldn't.
+	TypeForum = "forum"
 )
 
 // Message types, server to client.

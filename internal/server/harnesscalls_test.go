@@ -349,6 +349,9 @@ func TestProjectGrowPutsPlannerAbove(t *testing.T) {
 	fakeClaudeArgv(t, argvFile)
 	os.Remove(argvFile)
 	withSession(ts, session, "sess-single")
+	if got := forumTabs(ts, made.Project); len(got) != 0 {
+		t.Fatalf("a single-session project opened its forum as it started: %v", got)
+	}
 
 	planner, fail := opCall(t, srv, "project-grow", session, map[string]any{"brief": "Sign-in is three pieces of work."})
 	if fail != "" {
@@ -382,8 +385,9 @@ func TestProjectGrowPutsPlannerAbove(t *testing.T) {
 	if p, _ := srv.work.Get(made.Project); p.Main != planner || srv.mainOf(made.Project) != planner {
 		t.Fatalf("project %+v, mainOf %q", p, srv.mainOf(made.Project))
 	}
+	// Its main agent now a planner, the project has its forum, pinned first.
 	order := treeOrder(recordsOf(ts), made.Project)
-	if len(order) != 2 || order[0].ID != planner || order[1].ID != session {
+	if len(order) != 3 || order[0].Kind != "forum" || order[1].ID != planner || order[2].ID != session {
 		t.Fatalf("tree %+v", order)
 	}
 	// Once planned, it can't grow again: the planner is the main agent now.

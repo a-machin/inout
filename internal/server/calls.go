@@ -225,10 +225,14 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
+		from, err := s.forumPoster(caller, r)
+		if err != nil {
+			return nil, err
+		}
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
-		posted, err := s.postToForum(r.ProjectID, work.Post{From: work.From{Tab: r.ID, Key: r.Key, Title: r.Title},
+		posted, err := s.postToForum(r.ProjectID, work.Post{From: from,
 			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo})
 		if err != nil {
 			return nil, err
@@ -308,6 +312,9 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	case strings.EqualFold(claude.OneLine(a.Key), "main"):
 		// Key main is what makes a tab its project's main agent.
 		return nil, errors.New("only the harness makes a project's main agent")
+	case strings.EqualFold(claude.OneLine(a.Key), aKey):
+		// Key A is who A's forum posts come from.
+		return nil, errors.New("key A is A's own")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
 	}
@@ -398,6 +405,26 @@ func addWorktree(repo, branch string) (string, error) {
 	}
 	return dir, nil
 }
+
+// forumPoster is who a post from tab caller, speaking for r (see
+// projectCaller), comes from. The forum tab's program is A's, so its posts
+// come from A, with no tab. Nothing else posts as A: a float over the
+// forum tab isn't the forum, and a tab with A's key is refused.
+func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error) {
+	if r.Kind == "forum" {
+		if r.ID != caller {
+			return work.From{}, errors.New("only the forum itself posts from the forum tab")
+		}
+		return work.From{Key: aKey}, nil
+	}
+	if strings.EqualFold(r.Key, aKey) {
+		return work.From{}, errors.New("only A posts as A")
+	}
+	return work.From{Tab: r.ID, Key: r.Key, Title: r.Title}, nil
+}
+
+// aKey is the key A's own posts come from.
+const aKey = "A"
 
 // projectCaller is the record of the tab caller speaks for in its project
 // (a float's tab, for a float), which op has to come from. A tab at the top

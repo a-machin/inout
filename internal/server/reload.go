@@ -307,6 +307,9 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	}
 	ts.mu.Unlock()
 	rec = withRole(rec)
+	if rec.Kind == "forum" {
+		rec = asForum(rec) // this build's forum program
+	}
 	tm, err := ts.launch(rec, "reload")
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)

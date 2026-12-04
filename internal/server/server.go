@@ -316,6 +316,9 @@ type Server struct {
 	// forums is each project's forum, opened when first used, under forumMu.
 	forumMu sync.Mutex
 	forums  map[string]*projectForum
+	// forumTabMu is held while a project's forum tab is found and opened,
+	// so there is never a second (see ensureForumTab).
+	forumTabMu sync.Mutex
 	// wakeState is what is known of each tab for waking it (see
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
