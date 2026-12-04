@@ -84,8 +84,10 @@ func main() {
 		os.Exit(cli.Plugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	case "builtin":
 		os.Exit(cli.Builtin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
-	case "install-claude":
-		os.Exit(cli.InstallClaude(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "setup", "install-claude":
+		os.Exit(cli.Setup(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "update":
+		os.Exit(cli.Update(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:
 		os.Exit(cli.UnknownCommand(cmd, os.Stderr))
 	}

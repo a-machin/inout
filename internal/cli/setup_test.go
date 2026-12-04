@@ -106,6 +106,7 @@ func newSetupRig(t *testing.T) *setupRig {
 		goos:      "linux",
 		exe:       testInout,
 		stateDir:  t.TempDir(),
+		tabIcons:  "emoji",
 		ask:       func(q string) bool { r.asks = append(r.asks, q); return true },
 		fcList:    func() (string, error) { return "DejaVu Sans\n", nil },
 		osRelease: "ID=bazzite\n",
@@ -235,5 +236,101 @@ func TestRunSetupNotOnMac(t *testing.T) {
 	out, _ := r.run(t)
 	if strings.Contains(out, "Copying") {
 		t.Errorf("copying step on a Mac:\n%s", out)
+	}
+}
+
+func TestRunSetupSymbolsSkipsEmoji(t *testing.T) {
+	r := newSetupRig(t)
+	r.env.tabIcons = "symbols"
+	r.env.fcList = func() (string, error) { t.Error("checked fonts with tabIcons symbols"); return "", nil }
+	out, _ := r.run(t)
+	if strings.Contains(out, "emoji") {
+		t.Errorf("mentioned emoji:\n%s", out)
+	}
+}
+
+func TestRunSetupNoEmojiFontHintMentionsSymbols(t *testing.T) {
+	r := newSetupRig(t)
+	out, _ := r.run(t)
+	if !strings.Contains(out, `Or set "tabIcons": "symbols"`) {
+		t.Errorf("no symbols hint:\n%s", out)
+	}
+}
+
+func TestRunSetupEmojiFontTwice(t *testing.T) {
+	r := newSetupRig(t)
+	r.env.fcList = func() (string, error) { return "Noto Color Emoji\n", nil }
+	r.env.exists = func(p string) bool { _, err := os.Stat(p); return err == nil }
+	r.run(t)
+	asks := len(r.asks)
+	out, _ := r.run(t)
+	if len(r.asks) != asks || strings.Contains(out, "Quit Warp") || strings.Contains(out, "Emoji font") {
+		t.Errorf("second run asked or reported again (asks %d -> %d):\n%s", asks, len(r.asks), out)
+	}
+	if !strings.Contains(out, "Everything was already set up") {
+		t.Errorf("second run changed something:\n%s", out)
+	}
+}
+
+func TestRunSetupFloattermFontFile(t *testing.T) {
+	r := newSetupRig(t)
+	r.env.fcList = func() (string, error) { return "Noto Color Emoji\n", nil }
+	r.env.exists = func(p string) bool { _, err := os.Stat(p); return err == nil }
+	dir := filepath.Join(r.home, ".config", "fontconfig", "conf.d")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "60-floatterm-color-emoji.conf"), []byte("x"), 0o644)
+	asks := len(r.asks)
+	out, _ := r.run(t)
+	if !strings.Contains(out, "nothing was written") {
+		t.Errorf("didn't say:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "60-inout-color-emoji.conf")); err == nil {
+		t.Error("wrote beside the floatterm's file")
+	}
+	// Only the PATH question.
+	if len(r.asks)-asks != 1 {
+		t.Errorf("asks: %v", r.asks)
+	}
+}
+
+func TestRealSetupEnvReadsTabIcons(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("INOUT_CONFIG_DIR", cfg)
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	t.Setenv("INOUT_SOCKET", "")
+	t.Setenv("INOUT_TAB_ID", "")
+	home := t.TempDir()
+	get := envOf(map[string]string{"HOME": home})
+	if got := realSetupEnv(get, &bytes.Buffer{}).tabIcons; got != "emoji" {
+		t.Errorf("default: %q", got)
+	}
+	os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(`{"tabIcons":"symbols"}`), 0o644)
+	e := realSetupEnv(get, &bytes.Buffer{})
+	if e.tabIcons != "symbols" || e.home != home || e.lookPath == nil || e.fcList == nil {
+		t.Errorf("env: %+v", e)
+	}
+	// Not a terminal under go test, so nobody to ask.
+	if e.ask != nil {
+		t.Error("ask set without a terminal")
+	}
+}
+
+func TestSetupUpdatesLineShowsOrigin(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	dir := t.TempDir()
+	if cloneOrigin(dir) != "" {
+		t.Error("origin for a non-repo")
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://example.test/inout"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if got := cloneOrigin(dir); got != "https://example.test/inout" {
+		t.Errorf("origin %q", got)
 	}
 }

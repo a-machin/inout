@@ -44,5 +44,5 @@ echo "Installed to $bin_dir/inout"
 "$bin_dir/inout" restart
 echo "Restarted any running server"
 
-"$bin_dir/inout" install-claude
+"$bin_dir/inout" setup
 echo "Set up Claude"

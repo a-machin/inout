@@ -1,14 +1,21 @@
 package cli
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"github.com/charmbracelet/x/term"
 
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/desktop"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/update"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -51,6 +58,9 @@ type setupEnv struct {
 	goos     string
 	exe      string // this binary, as Claude Code's settings should name it
 	stateDir string
+	// tabIcons is the tabIcons setting. Only "emoji" needs a colour emoji
+	// font, so any other value skips the emoji step.
+	tabIcons string
 	// ask puts a yes or no question to A. Nil when there is no terminal to
 	// ask on: setup then only says what it would do.
 	ask func(string) bool
@@ -136,16 +146,21 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 
 	// 4: updates.
 	if ok, why := update.Eligible(e.goos, version.Version, version.Source, e.stateDir, e.exe, e.home); ok {
-		say("Updates: on, from %s", tilde(filepath.Join(e.stateDir, "source"), e.home))
+		clone := filepath.Join(e.stateDir, "source")
+		if url := cloneOrigin(clone); url != "" {
+			say("Updates: on, from %s (origin %s)", tilde(clone, e.home), url)
+		} else {
+			say("Updates: on, from %s", tilde(clone, e.home))
+		}
 		if e.lookPath != nil {
 			var missing []string
-			for _, tool := range []string{"go", "git", "make"} {
+			for _, tool := range []string{"go", "git"} {
 				if _, err := e.lookPath(tool); err != nil {
 					missing = append(missing, tool)
 				}
 			}
 			if len(missing) > 0 {
-				say("The updater needs go, git and make, and can't find %s.", strings.Join(missing, ", "))
+				say("The updater needs go and git, and can't find %s.", strings.Join(missing, ", "))
 			}
 		}
 	} else {
@@ -153,10 +168,8 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 	}
 
 	if e.goos == "linux" {
-		// 5: emoji. Only when tabIcons is "emoji"; reading that setting needs
-		// config loading internal/cli can't reach, so it's taken as "emoji",
-		// the default.
-		if e.fcList != nil {
+		// 5: emoji, only when tabIcons is "emoji".
+		if e.fcList != nil && e.tabIcons == "emoji" {
 			changes += setupEmoji(e, say, stderr)
 		}
 		// 6: copying.
@@ -185,7 +198,7 @@ func setupEmoji(e setupEnv, say func(string, ...any), stderr io.Writer) int {
 		return 0
 	}
 	if !have {
-		say("No colour emoji font found, so emoji in the tab bar may not draw. Install one: %s.", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
+		say("No colour emoji font found, so emoji in the tab bar may not draw. Install one: %s. Or set \"tabIcons\": \"symbols\".", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
 		return 0
 	}
 	configHome := e.getenv("XDG_CONFIG_HOME")
@@ -251,4 +264,106 @@ func tilde(path, home string) string {
 		return "~" + strings.TrimPrefix(path, home)
 	}
 	return path
+}
+
+// cloneOrigin is the URL of origin in the git clone at dir, or "" when it
+// can't be found.
+func cloneOrigin(dir string) string {
+	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// stdinIsTerminal says whether there is someone to ask a question of.
+func stdinIsTerminal() bool { return term.IsTerminal(os.Stdin.Fd()) }
+
+// askOnTerminal is a y/n question put on stdout and answered on stdin. Only
+// y or yes counts as yes. Nil when stdin isn't a terminal.
+func askOnTerminal(stdout io.Writer) func(string) bool {
+	if !stdinIsTerminal() {
+		return nil
+	}
+	in := bufio.NewReader(os.Stdin)
+	return func(q string) bool {
+		fmt.Fprintf(stdout, "%s [y/N] ", q)
+		line, _ := in.ReadString('\n')
+		line = strings.ToLower(strings.TrimSpace(line))
+		return line == "y" || line == "yes"
+	}
+}
+
+// realSetupEnv is the machine's own setupEnv.
+func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
+	home, _ := os.UserHomeDir()
+	if h := getenv("HOME"); h != "" {
+		home = h
+	}
+	osRelease, _ := os.ReadFile("/etc/os-release")
+	s, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
+	return setupEnv{
+		getenv:    getenv,
+		home:      home,
+		goos:      runtime.GOOS,
+		exe:       inoutPath(),
+		stateDir:  paths.StateDir(),
+		tabIcons:  s.TabIcons,
+		ask:       askOnTerminal(stdout),
+		osRelease: string(osRelease),
+		lookPath:  exec.LookPath,
+		fcList: func() (string, error) {
+			out, err := exec.Command("fc-list", ":", "family").Output()
+			return string(out), err
+		},
+		fcCache: func() error { return exec.Command("fc-cache", "-f").Run() },
+	}
+}
+
+const setupUsage = `usage: inout setup [--uninstall] [--undo-emoji-font]
+
+Checks each part of InOut's setup and fixes what's wrong, saying what it
+changed: the Claude Code hooks and MCP server, PATH, updates, and on Linux
+the emoji font and copying. Safe to run again at any time.
+--uninstall takes the Claude Code wiring out. --undo-emoji-font removes the
+font settings file setup wrote. inout install-claude is another name for this.
+`
+
+// Setup is `inout setup` (and `inout install-claude`).
+func Setup(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	var uninstall, undoFont bool
+	for _, a := range args {
+		switch a {
+		case "--uninstall":
+			uninstall = true
+		case "--undo-emoji-font":
+			undoFont = true
+		case "-h", "--help":
+			fmt.Fprint(stdout, setupUsage)
+			return 0
+		default:
+			fmt.Fprint(stderr, setupUsage)
+			return 2
+		}
+	}
+	if uninstall {
+		return InstallClaude([]string{"--uninstall"}, stdout, stderr, getenv)
+	}
+	if undoFont {
+		home, _ := os.UserHomeDir()
+		if h := getenv("HOME"); h != "" {
+			home = h
+		}
+		configHome := getenv("XDG_CONFIG_HOME")
+		if configHome == "" {
+			configHome = filepath.Join(home, ".config")
+		}
+		if err := removeEmojiFontConf(configHome); err != nil {
+			fmt.Fprintln(stderr, "inout setup:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "Removed InOut's emoji font settings. Run fc-cache -f, then quit Warp completely and open it again.")
+		return 0
+	}
+	return runSetup(realSetupEnv(getenv, stdout), stdout, stderr)
 }
