@@ -345,8 +345,8 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 // role's flags across a resume. Call it without ts.mu held.
 func withRole(rec store.TabRecord) store.TabRecord {
 	if rec.Kind == "claude" && rec.Role != "" && rec.ClaudeSession != "" &&
-		slices.Equal(rec.Argv, []string{"claude", "--resume", rec.ClaudeSession}) {
-		rec.Argv = resumeArgv(rec.Role, rec.ClaudeSession)
+		slices.Equal(rec.Argv, append([]string{"claude", "--resume", rec.ClaudeSession}, rec.ClaudeArgs...)) {
+		rec.Argv = append(resumeArgv(rec.Role, rec.ClaudeSession), rec.ClaudeArgs...)
 	}
 	return rec
 }
@@ -360,11 +360,12 @@ var restartLaunched func(id string)
 // folder it was last in. A tab with a Claude session known (the one its
 // Claude runs now, after a /clear say, else the one a Claude tab started
 // with, else one a shell tab's Claude left to resume) resumes it with
-// `claude --resume`, and no prompt; any other tab runs what it was first
-// opened with. What was known of the old program's Claude (its process, what
-// it was doing) goes; what it was about stays. A role's flags are added by
-// withRole when the program starts, not here: restart calls this with ts.mu
-// held, and reading a role can mean asking claude for its plugins.
+// `claude --resume`, with the options a plugin opened it with and no
+// prompt; any other tab runs what it was first opened with. What was known
+// of the old program's Claude (its process, what it was doing) goes; what
+// it was about stays. A role's flags are added by withRole when the program
+// starts, not here: restart calls this with ts.mu held, and reading a role
+// can mean asking claude for its plugins.
 func restartRecord(rec store.TabRecord) store.TabRecord {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
@@ -381,7 +382,7 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session
-		rec.Argv = []string{"claude", "--resume", session}
+		rec.Argv = append([]string{"claude", "--resume", session}, rec.ClaudeArgs...)
 	}
 	return rec
 }

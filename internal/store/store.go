@@ -33,10 +33,12 @@ type Modes struct {
 // tab's program gets beyond a tab's environment (a panel's plugin
 // variables and theme colours), as KEY=value. Pins are the text A pinned
 // from the tab, oldest first; Pin is set on a floating terminal showing one
-// of its owner's pins, to that pin's id. ProjectID is the project the tab
-// belongs to ("" at the top level), Role the role it was started as, and
-// Key and Title (1B1, "Expired sign-in") name a workstream's session; Group
-// is a label inside a project.
+// of its owner's pins, to that pin's id. ClaudeArgs are a Claude tab's
+// options from the plugin that opened it (its system prompt, folders and
+// model), given again whenever its Claude is started again. ProjectID is the
+// project the tab belongs to ("" at the top level), Role the role it was
+// started as, and Key and Title (1B1, "Expired sign-in") name a workstream's
+// session; Group is a label inside a project.
 type TabRecord struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -66,6 +68,7 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	Space         string          `json:"space,omitempty"`
+	ClaudeArgs    []string        `json:"claudeArgs,omitempty"`
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`

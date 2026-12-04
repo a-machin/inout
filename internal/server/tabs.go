@@ -374,7 +374,8 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 			rec.Role = ts.sessionRole(o.Resume)
 			rec.Argv = resumeArgv(rec.Role, o.Resume)
 		}
-		rec.Argv = append(rec.Argv, o.ClaudeArgs...)
+		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
+		rec.Argv = append(rec.Argv, rec.ClaudeArgs...)
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
 		}

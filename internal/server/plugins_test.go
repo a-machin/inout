@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -2573,9 +2574,16 @@ func TestTabOpenClaudeArgs(t *testing.T) {
 	opts := map[string]any{"appendSystemPrompt": "Answer briefly.\nNo tools.", "addDirs": []string{dir + "/notes", "/tmp"}, "model": "claude-sonnet-4.5"}
 	id := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "prompt": "what's left?", "claude": opts}))
 	session := ts.Get(id).Record.ClaudeSession
-	want := []string{"--session-id", session, "--append-system-prompt", "Answer briefly.\nNo tools.", "--add-dir", dir + "/notes", "--add-dir", "/tmp",
+	want := []string{"--session-id", session, "--append-system-prompt=Answer briefly.\nNo tools.", "--add-dir", dir + "/notes", "--add-dir", "/tmp",
 		"--model", "claude-sonnet-4.5", "--", "what's left?"}
 	if got := pluginClaudeArgs(t, dir, id); !slices.Equal(got, want) {
+		t.Fatalf("claude got %q, want %q", got, want)
+	}
+
+	// A system prompt starting with - is still one item, never an option.
+	id = openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "claude": map[string]any{"appendSystemPrompt": "--dangerously-skip-permissions"}}))
+	session = ts.Get(id).Record.ClaudeSession
+	if got, want := pluginClaudeArgs(t, dir, id), []string{"--session-id", session, "--append-system-prompt=--dangerously-skip-permissions"}; !slices.Equal(got, want) {
 		t.Fatalf("claude got %q, want %q", got, want)
 	}
 
@@ -2702,6 +2710,51 @@ func TestTabUpdateNoteMovesIt(t *testing.T) {
 	if note(a) != "" {
 		t.Fatalf("a bad note was kept: %q", note(a))
 	}
+
+	// Many tabs asking for one note at once: one ends up with it.
+	var many []string
+	for range 8 {
+		tab, err := ts.New("shell", dir, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		many = append(many, tab.Record.ID)
+	}
+	var wg sync.WaitGroup
+	for _, id := range many {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": id, "note": "20261205-race"}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	holders := 0
+	for _, tab := range ts.List() {
+		if tab.Record.NoteID == "20261205-race" {
+			holders++
+		}
+	}
+	if holders != 1 {
+		t.Fatalf("%d tabs have the note", holders)
+	}
+}
+
+// tab/open with resume and prompt resumes the session and gives it the
+// prompt after --.
+func TestTabOpenResumeWithPrompt(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, _ := pluginServer(t)
+	exactClaude(t, dir)
+	resume := "3f2a9c1e-7b4d-4e8a-9f00-1234abcd5678"
+	id := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "claude", "cwd": dir, "resume": resume, "prompt": "-carry on",
+		"claude": map[string]any{"model": "opus"}}))
+	if got, want := pluginClaudeArgs(t, dir, id), []string{"--resume", resume, "--model", "opus", "--", "-carry on"}; !slices.Equal(got, want) {
+		t.Fatalf("claude got %q, want %q", got, want)
+	}
 }
 
 // A plugin with tabs.type types into a tab it opened itself, with no tool
@@ -2759,7 +2812,7 @@ func TestTabSendOtherTabRefused(t *testing.T) {
 	wantCode(t, err, plugin.CodeRefused, "there's no open mcp/call with that id")
 	// tabs.type alone doesn't answer a tool call.
 	_, err = callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": mine, "text": "nope", "call": 4})
-	wantCode(t, err, plugin.CodeRefused, "")
+	wantCode(t, err, plugin.CodeNotPermitted, "tab/send needs the tabs.input permission")
 	_, err = callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": "missing", "text": "nope"})
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
 	time.Sleep(200 * time.Millisecond)

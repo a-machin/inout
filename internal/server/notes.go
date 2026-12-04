@@ -87,26 +87,30 @@ func (s *Server) notesPath(id string) (string, error) {
 
 // attachNote gives tab id the note noteID, taking it off any other tab that
 // has it, or with "" leaves the tab with no note (its next notes are a new
-// one).
+// one). It's all done under one hold of the tabs, so two at once can't
+// leave two tabs with one note.
 func (ts *Tabs) attachNote(id, noteID string) {
-	if noteID != "" {
-		for _, tab := range ts.List() {
-			if other := tab.Record.ID; other != id && tab.Record.NoteID == noteID {
-				ts.update(other, func(r *store.TabRecord) bool {
-					changed := r.NoteID == noteID
-					if changed {
-						r.NoteID = ""
-					}
-					return changed
-				})
+	var changed []string
+	ts.mu.Lock()
+	if e := ts.tabs[id]; e != nil {
+		for other, o := range ts.tabs {
+			if other != id && noteID != "" && o.tab.Record.NoteID == noteID {
+				o.tab.Record.NoteID = ""
+				changed = append(changed, other)
 			}
 		}
+		if e.tab.Record.NoteID != noteID {
+			e.tab.Record.NoteID = noteID
+			changed = append(changed, id)
+		}
 	}
-	ts.update(id, func(r *store.TabRecord) bool {
-		changed := r.NoteID != noteID
-		r.NoteID = noteID
-		return changed
-	})
+	ts.mu.Unlock()
+	for _, c := range changed {
+		ts.events.push(Event{EventChanged, c})
+	}
+	if len(changed) > 0 {
+		ts.markDirty()
+	}
 }
 
 // newNoteID is a note id, YYYYMMDD-xxxx, whose file isn't in dir yet.

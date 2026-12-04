@@ -587,3 +587,29 @@ func TestReloadRestartsARoleTabAsItsRole(t *testing.T) {
 		t.Fatalf("saved argv %q", r.Argv)
 	}
 }
+
+// A Claude tab a plugin opened with claude options resumes with them after
+// a reload, without its first prompt.
+func TestReloadedAskKeepsItsClaudeOptions(t *testing.T) {
+	dir := setup(t)
+	exactClaude(t, dir)
+	oldHolderBin(t)
+	ts := newTabs(t)
+	opts := []string{"--append-system-prompt=Answer briefly.", "--add-dir", "/tmp", "--model", "opus"}
+	tab, err := ts.OpenFor("notes", "", Opening{Kind: "claude", Cwd: dir, Prompt: "first question", ClaudeArgs: opts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, session := tab.Record.ID, tab.Record.ClaudeSession
+	pluginClaudeArgs(t, dir, id)
+	os.Remove(filepath.Join(dir, "args-"+id))
+	if got, err := ts.Reload(id); err != nil || got != Restarted {
+		t.Fatalf("Reload = %q, %v; want restarted", got, err)
+	}
+	if got, want := pluginClaudeArgs(t, dir, id), append([]string{"--resume", session}, opts...); !slices.Equal(got, want) {
+		t.Fatalf("reloaded with %q, want %q", got, want)
+	}
+	if got := restartRecord(ts.Get(id).Record); !slices.Equal(got.Argv, append([]string{"claude", "--resume", session}, opts...)) {
+		t.Fatalf("restartRecord %q", got.Argv)
+	}
+}

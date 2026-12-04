@@ -421,7 +421,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	}
 	switch {
 	case rec.Kind == "claude" && rec.ClaudeSession != "" && ts.hasConversation(rec):
-		rec.Argv = resumeArgv(rec.Role, rec.ClaudeSession)
+		rec.Argv = append(resumeArgv(rec.Role, rec.ClaudeSession), rec.ClaudeArgs...)
 	case rec.Kind == "forum":
 		rec = asForum(rec)
 	case rec.Kind == "claude":
@@ -434,6 +434,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		if r, ok := loadRole(rec.Role); ok {
 			rec.Argv = append(r.Argv(""), "--session-id", rec.ClaudeSession)
 		}
+		rec.Argv = append(rec.Argv, rec.ClaudeArgs...)
 	default:
 		rec.Kind = "shell"
 		rec.Argv = ts.shellArgv()

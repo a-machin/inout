@@ -237,7 +237,7 @@ Panels, spaces, lists, selections, settings, commands and keys need no permissio
 
 `tab/send` has one more rule. A plugin can only type into a tab while it's answering a Claude's tool call: it passes `call`, the id of an `mcp/call` it has been sent and not yet answered, and the server takes that call's tab as the caller. The server then applies the same check as Claude's own `send_to_tab`, so only a tab that Claude session opened is allowed. Anything else gets `-32003` with the reason ("tab 4 wasn't opened by this session"). So a plugin can't type into a tab because of something the person did in its panel or with one of its commands.
 
-The one exception is a tab the plugin opened itself with `tab/open`. A plugin with `tabs.type` can type into that tab with `tab/send` and no `call`, at any time. Any other tab gets `-32003` ("tab 4 wasn't opened by this plugin"). With `call` the rule above applies, and needs `tabs.input`.
+The one exception is a tab the plugin opened itself with `tab/open`. A plugin with `tabs.type` can type into that tab with `tab/send` and no `call`, at any time. Any other tab gets `-32003` ("tab 4 wasn't opened by this plugin"). With `call` the rule above applies, and needs `tabs.input` (`-32001` without it).
 
 ## What a plugin can add
 
@@ -404,7 +404,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tabs/list` | none | tab records, in bar order | `tabs.read` |
 | `tab/get` | `tab` | a tab record | `tabs.read` |
 | `tab/read` | `tab`, `lines` (50 unless given, at most 500) | `text` | `tabs.read-screen` |
-| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt <s> --add-dir <d>... --model <m> -- <prompt>`), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
+| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`, then `-- <prompt>` when `prompt` is given too), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt=<s> --add-dir <d>... --model <m> -- <prompt>`, and gets them again whenever its Claude is resumed after a reload or a restart), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
 | `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar), `note` (a note id, `YYYYMMDD-xxxx`, which another tab with it loses, or `""` for none) | `null` | `tabs.write` |
 | `tab/goto` | `tab` | `null` | `tabs.write` |
 | `tab/notes` | `tab` | `path` (its notes file, made if it isn't there, as `notes_path` does) | `tabs.read` |

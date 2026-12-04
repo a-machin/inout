@@ -1092,3 +1092,31 @@ func TestRestoredRoleThatDoesNotReadTellsA(t *testing.T) {
 		t.Fatalf("said %q, want %q", said, want)
 	}
 }
+
+// askArgs are an Ask's claude options as tab/open puts them on the record.
+var askArgs = []string{"--append-system-prompt=Answer briefly.", "--add-dir", "/tmp", "--model", "opus"}
+
+// A Claude tab a plugin opened with claude options is brought back after a
+// reboot with them, whether its conversation is resumed or has gone.
+func TestRestoredAskKeepsItsClaudeOptions(t *testing.T) {
+	dir := setup(t)
+	exactClaude(t, dir)
+	ask := func(id, session string) store.TabRecord {
+		return store.TabRecord{ID: id, Kind: "claude", ClaudeSession: session, Cwd: dir, ClaudeArgs: askArgs,
+			Argv:     append(append([]string{"claude", "--session-id", session}, askArgs...), "--", "first question"),
+			OpenedBy: &store.Opener{Plugin: "notes"}}
+	}
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-kept")
+	Start(ts, []store.TabRecord{ask("a1", "sess-kept"), ask("a2", "sess-gone")})
+	if got, want := pluginClaudeArgs(t, dir, "a1"), append([]string{"--resume", "sess-kept"}, askArgs...); !slices.Equal(got, want) {
+		t.Errorf("resumed with %q, want %q", got, want)
+	}
+	fresh := ts.Get("a2").Record.ClaudeSession
+	if got, want := pluginClaudeArgs(t, dir, "a2"), append([]string{"--session-id", fresh}, askArgs...); fresh == "sess-gone" || !slices.Equal(got, want) {
+		t.Errorf("started fresh with %q, want %q", got, want)
+	}
+	if r := ts.Get("a1").Record; !slices.Equal(r.ClaudeArgs, askArgs) {
+		t.Errorf("the record lost its options: %q", r.ClaudeArgs)
+	}
+}

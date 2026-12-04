@@ -544,7 +544,7 @@ func (s *Server) registerPluginMethods() {
 			return nil, s.typeIntoOwn(c.Plugin, p.Tab, p.Text, p.Enter)
 		}
 		if !slices.Contains(c.Granted, "tabs.input") {
-			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "answering a tool call needs the tabs.input permission"}
+			return nil, &plugin.Error{Code: plugin.CodeNotPermitted, Message: "tab/send needs the tabs.input permission"}
 		}
 		call, ok := s.host.OpenCall(c.Plugin, p.Call)
 		if !ok {
@@ -638,7 +638,8 @@ func (o *claudeOptions) args() ([]string, error) {
 	}
 	var out []string
 	if o.AppendSystemPrompt != "" {
-		out = append(out, "--append-system-prompt", o.AppendSystemPrompt)
+		// One item, so a prompt starting with - can't be read as an option.
+		out = append(out, "--append-system-prompt="+o.AppendSystemPrompt)
 	}
 	for _, d := range o.AddDirs {
 		if !filepath.IsAbs(d) {
