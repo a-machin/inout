@@ -277,3 +277,75 @@ func TestRunOpensTheHarness(t *testing.T) {
 		t.Fatalf("after the restart the tabs are %+v, want only the harness %s", tabs, id)
 	}
 }
+
+// harnessTabs is the ids of the listed tabs in the harness's role.
+func harnessTabs(ts *Tabs) []string {
+	var out []string
+	for _, tab := range ts.List() {
+		if tab.Record.Role == roles.Harness {
+			out = append(out, tab.Record.ID)
+		}
+	}
+	return out
+}
+
+// Reopening a closed harness after another was opened goes to the live one,
+// so there is never a second tab that can read every tab.
+func TestReopeningAClosedHarnessGoesToTheLiveOne(t *testing.T) {
+	srv, ts, argvFile := harnessTabServer(t)
+	old, _ := startedHarness(t, srv, ts, argvFile, time.Now())
+	closeAndWait(t, ts, old)
+	live := srv.ensureHarness()
+	if live == "" || live == old {
+		t.Fatalf("ensureHarness gave %q after %q closed", live, old)
+	}
+	got, err := ts.Reopen(old, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Existing || got.Tab.Record.ID != live {
+		t.Fatalf("reopen gave %s (existing %v), want the live harness %s", got.Tab.Record.ID, got.Existing, live)
+	}
+	if h := harnessTabs(ts); !slices.Equal(h, []string{live}) {
+		t.Fatalf("harness tabs %v, want only %s", h, live)
+	}
+	if h := closedIDs(ts); slices.Contains(h, old) {
+		t.Fatalf("the closed harness is still in the tab history: %v", h)
+	}
+}
+
+// With no live harness, reopening the closed one opens the harness as
+// ensureHarness does.
+func TestReopeningAClosedHarnessOpensOneWhenThereIsNone(t *testing.T) {
+	srv, ts, argvFile := harnessTabServer(t)
+	old, _ := startedHarness(t, srv, ts, argvFile, time.Now())
+	closeAndWait(t, ts, old)
+	got, err := ts.Reopen(old, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := harnessTabs(ts); !slices.Equal(h, []string{got.Tab.Record.ID}) {
+		t.Fatalf("harness tabs %v, want only the reopened %s", h, got.Tab.Record.ID)
+	}
+	if again := srv.ensureHarness(); again != got.Tab.Record.ID {
+		t.Fatalf("ensureHarness gave %q, want %q", again, got.Tab.Record.ID)
+	}
+}
+
+// Tabs with no server to ask reopen a closed harness as plain Claude at
+// the top level, never in the harness's role.
+func TestReopeningAClosedHarnessWithoutAServerIsPlainClaude(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	ts.closedTabs.insert(0, closedTab{Record: store.TabRecord{ID: "h1", Kind: "claude", Role: roles.Harness,
+		Key: "1A", Title: "Harness", ProjectID: "p1", ClaudeSession: "s", Cwd: dir}})
+	got, err := ts.Reopen("h1", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := ts.Get(got.Tab.Record.ID).Record
+	if r.Role != "" || r.Key != "" || r.Title != "" || r.ProjectID != "" || r.Kind != "claude" {
+		t.Fatalf("reopened %+v", r)
+	}
+}

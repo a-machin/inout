@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -101,6 +102,14 @@ func (ts *Tabs) closedNews() {
 	}
 }
 
+// onHarness has Reopen ask harness for the live harness tab, which it
+// opens when there is none, rather than reopen a closed one.
+func (ts *Tabs) onHarness(harness func() string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.harness = harness
+}
+
 // onClosedTabs has f told whenever the closed tabs change.
 func (ts *Tabs) onClosedTabs(f func()) {
 	ts.mu.Lock()
@@ -123,7 +132,9 @@ type Reopened struct {
 // fresh shell in its folder. It goes after the tab it sat after, else under
 // its parent, else after tab focused (as a new tab does). When its
 // conversation is open in another tab already, nothing opens and Reopened
-// names that tab.
+// names that tab. A closed harness never comes back as a second harness:
+// reopening it goes to the live one (opened if there is none), or with no
+// server to ask, reopens it as plain Claude at the top level.
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	c, at, ok := ts.closedTabs.take(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
@@ -140,7 +151,21 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	defer ts.closedNews()
 	ts.mu.Lock()
 	ts.closedChanged = true
+	harness := ts.harness
 	ts.mu.Unlock()
+
+	// Only ensureHarness gives a tab the harness's role, as it may read
+	// every tab.
+	if c.Record.Role == roles.Harness {
+		if harness != nil {
+			if tab := ts.Get(harness()); tab != nil {
+				return Reopened{Tab: tab, Existing: true}, nil
+			}
+			ts.closedTabs.putBack(at, c)
+			return Reopened{}, errors.New("the harness couldn't be opened")
+		}
+		c.Record.Role, c.Record.Key, c.Record.Title, c.Record.ProjectID = "", "", "", ""
+	}
 
 	// Looked for before restored, which would start a fresh Claude under a
 	// new session when it finds no transcript (one open elsewhere may not

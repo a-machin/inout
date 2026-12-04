@@ -152,6 +152,9 @@ type Tabs struct {
 	closedTabs    *keptList[closedTab]
 	closedChanged bool
 	onClosed      func()
+	// harness is the server's ensureHarness, under mu: the live harness
+	// tab's id, opening one when there is none ("" when it can't).
+	harness func() string
 	// lostKept is how many tabs Start has put in the tab history because
 	// their programs were lost and reopenTabs is off; under mu.
 	lostKept int

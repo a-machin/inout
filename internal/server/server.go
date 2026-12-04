@@ -408,6 +408,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
 	tabs.onClosedTabs(s.closedTabsChanged)
+	tabs.onHarness(s.ensureHarness)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	s.registerClaudeCalls()
 	s.registerTabCalls()
