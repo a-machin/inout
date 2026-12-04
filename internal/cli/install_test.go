@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -182,26 +183,40 @@ func TestInstallClaudeAddsTheHooksBesideTheFloatterms(t *testing.T) {
 		t.Fatalf("something outside the hooks changed:\n%s", got)
 	}
 	ours := `"` + testInout + `" hook`
+	oursPlugin := `"` + testInout + `" plugin-hook`
 	hooks := hooksOf(t, got)
 	for _, e := range hookEvents {
 		groups := hooks[e]
-		if len(groups) < 2 {
+		// Ours, and for the events a plugin can hook, plugin-hook after it.
+		after := 1
+		if slices.Contains(pluginHookEvents, e) {
+			after = 2
+			last := groups[len(groups)-1]
+			if len(last.Hooks) != 1 || last.Hooks[0] != (hookCommand{"command", oursPlugin, 35}) {
+				t.Errorf("%s: last group %+v, want the plugin-hook entry", e, last)
+			}
+		}
+		if len(groups) < after+1 {
 			t.Fatalf("%s: %d groups, want the floatterm's and ours", e, len(groups))
 		}
-		if c := groups[len(groups)-2].Hooks[0].Command; c != floattermHook {
+		if c := groups[len(groups)-after-1].Hooks[0].Command; c != floattermHook {
 			t.Errorf("%s: the floatterm's entry is now %q", e, c)
 		}
-		last := groups[len(groups)-1]
-		if len(last.Hooks) != 1 || last.Hooks[0] != (hookCommand{"command", ours, 5}) {
-			t.Errorf("%s: last group %+v, want our hook", e, last)
+		mine := groups[len(groups)-after]
+		if len(mine.Hooks) != 1 || mine.Hooks[0] != (hookCommand{"command", ours, 5}) {
+			t.Errorf("%s: our group %+v, want our hook", e, mine)
 		}
+	}
+	// PreToolUse isn't one of the floatterm's: only plugin-hook is on it.
+	if g := hooks["PreToolUse"]; len(g) != 1 || g[0].Hooks[0] != (hookCommand{"command", oursPlugin, 35}) {
+		t.Errorf("PreToolUse: %+v", g)
 	}
 	if hooks["Notification"][0].Matcher != "permission_prompt|idle_prompt" {
 		t.Errorf("the notify hook changed: %+v", hooks["Notification"][0])
 	}
 	// The floatterm's entries keep their bytes and their order, and ours
 	// goes at the end of each event's list.
-	floatStop := "\"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"\\\"/Users/a/.config/nvim/bin/floatterm-claude-hook\\\"\",\n            \"timeout\": 5\n          }\n        ]\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"\\\"/opt/x/inout\\\" hook\",\n            \"timeout\": 5\n          }\n        ]\n      }\n    ]"
+	floatStop := "\"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"\\\"/Users/a/.config/nvim/bin/floatterm-claude-hook\\\"\",\n            \"timeout\": 5\n          }\n        ]\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"\\\"/opt/x/inout\\\" hook\",\n            \"timeout\": 5\n          }\n        ]\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"\\\"/opt/x/inout\\\" plugin-hook\",\n            \"timeout\": 35\n          }\n        ]\n      }\n    ]"
 	if !strings.Contains(got, floatStop) {
 		t.Errorf("Stop isn't formatted as expected:\n%s", got)
 	}
@@ -210,7 +225,8 @@ func TestInstallClaudeAddsTheHooksBesideTheFloatterms(t *testing.T) {
 	}
 
 	want := "Added inout hook for SessionStart.\nAdded inout hook for UserPromptSubmit.\nAdded inout hook for Notification.\n" +
-		"Added inout hook for PostToolUse.\nAdded inout hook for Stop.\nAdded inout hook for SessionEnd.\nRegistered the inout MCP server.\n"
+		"Added inout hook for PostToolUse.\nAdded inout hook for Stop.\nAdded inout hook for SessionEnd.\n" +
+		"Added inout plugin-hook for PreToolUse.\nAdded inout plugin-hook for Stop.\nAdded inout plugin-hook for SessionStart.\nRegistered the inout MCP server.\n"
 	if out != want {
 		t.Errorf("printed\n%s\nwant\n%s", out, want)
 	}
@@ -259,7 +275,8 @@ func TestInstallClaudeUninstallLeavesTheOriginal(t *testing.T) {
 		t.Fatalf("uninstall left\n%s\nwant\n%s", got, original)
 	}
 	want := "Removed inout hook for SessionStart.\nRemoved inout hook for UserPromptSubmit.\nRemoved inout hook for Notification.\n" +
-		"Removed inout hook for PostToolUse.\nRemoved inout hook for Stop.\nRemoved inout hook for SessionEnd.\nRemoved the inout MCP server.\n"
+		"Removed inout hook for PostToolUse.\nRemoved inout hook for Stop.\nRemoved inout hook for SessionEnd.\n" +
+		"Removed inout plugin-hook for PreToolUse.\nRemoved inout plugin-hook for Stop.\nRemoved inout plugin-hook for SessionStart.\nRemoved the inout MCP server.\n"
 	if out != want {
 		t.Errorf("printed\n%s\nwant\n%s", out, want)
 	}
@@ -324,7 +341,7 @@ func TestInstallClaudeAddsHooksAtTheEnd(t *testing.T) {
 		!strings.HasSuffix(got, "\n  }\n}\n") {
 		t.Fatalf("got\n%s", got)
 	}
-	if n := len(hooksOf(t, got)); n != 6 {
+	if n := len(hooksOf(t, got)); n != 7 {
 		t.Fatalf("%d events", n)
 	}
 	s.run(t, "--uninstall")
@@ -423,7 +440,7 @@ func TestInstallClaudeWritesThroughADanglingLink(t *testing.T) {
 	if info, err := os.Lstat(s.settings); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("the link was replaced")
 	}
-	if b, err := os.ReadFile(real); err != nil || len(hooksOf(t, string(b))) != 6 {
+	if b, err := os.ReadFile(real); err != nil || len(hooksOf(t, string(b))) != 7 {
 		t.Fatalf("the linked file wasn't written: %v\n%s", err, b)
 	}
 }
@@ -442,12 +459,26 @@ func TestInstallClaudeUpdatesAMovedInout(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	want := strings.ReplaceAll(floattermHooks, floattermHookJSON, `"\"/opt/x/inout\" hook"`)
-	if got := s.read(t); got != settingsBefore+want+settingsAfter {
-		t.Fatalf("got\n%s\nwant\n%s", got, settingsBefore+want+settingsAfter)
+	// Every event runs inout at its new path once, and nothing at the old.
+	for e, groups := range hooksOf(t, s.read(t)) {
+		n := 0
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				if strings.Contains(h.Command, "/old/place/") {
+					t.Errorf("%s still runs %q", e, h.Command)
+				}
+				if h.Command == `"/opt/x/inout" hook` {
+					n++
+				}
+			}
+		}
+		if slices.Contains(hookEvents, e) && n != 1 {
+			t.Errorf("%s has %d hooks at the new path", e, n)
+		}
 	}
 	wantOut := "Updated inout hook for SessionStart.\nUpdated inout hook for UserPromptSubmit.\nUpdated inout hook for Notification.\n" +
-		"Updated inout hook for PostToolUse.\nUpdated inout hook for Stop.\nUpdated inout hook for SessionEnd.\nUpdated the inout MCP server.\n"
+		"Updated inout hook for PostToolUse.\nUpdated inout hook for Stop.\nUpdated inout hook for SessionEnd.\n" +
+		"Added inout plugin-hook for PreToolUse.\nAdded inout plugin-hook for Stop.\nAdded inout plugin-hook for SessionStart.\nUpdated the inout MCP server.\n"
 	if out != wantOut {
 		t.Errorf("printed\n%s\nwant\n%s", out, wantOut)
 	}
@@ -512,7 +543,7 @@ func TestInstallClaudeTakesNullAsEmpty(t *testing.T) {
 		if _, code := s.run(t); code != 0 {
 			t.Fatalf("exit %d for\n%s", code, original)
 		}
-		if n := len(hooksOf(t, s.read(t))); n != 6 {
+		if n := len(hooksOf(t, s.read(t))); n != 7 {
 			t.Errorf("%d events from\n%s", n, original)
 		}
 	}
@@ -610,7 +641,7 @@ func TestInstallClaudeLeavesHooksThatOnlyEndLikeInouts(t *testing.T) {
 			stop = append(stop, h.Command)
 		}
 	}
-	want := []string{`"/opt/not-inout" hook`, `"/x/myinout" hook`, floattermHook, `"/opt/x/inout" hook`}
+	want := []string{`"/opt/not-inout" hook`, `"/x/myinout" hook`, floattermHook, `"/opt/x/inout" hook`, `"/opt/x/inout" plugin-hook`}
 	if strings.Join(stop, "|") != strings.Join(want, "|") {
 		t.Fatalf("Stop runs %q, want %q", stop, want)
 	}
@@ -646,5 +677,34 @@ func TestInstallClaudePutsTheOldServerBackWhenAddFails(t *testing.T) {
 	calls := strings.Join(s.calls(), "|")
 	if !strings.HasSuffix(calls, "|mcp add --scope user inout -- /old/place/inout mcp") {
 		t.Errorf("claude ran with %q", calls)
+	}
+}
+
+// A plugin-hook entry from another path goes on --uninstall, with the
+// floatterm's entries and inout hook's own kept or removed as before.
+func TestInstallClaudeUninstallTakesAnyPluginHook(t *testing.T) {
+	other := strings.Replace(floattermHooks, `"Stop": [`, `"Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/old/place/inout\" plugin-hook",
+            "timeout": 35
+          }
+        ]
+      },`, 1)
+	original := settingsBefore + other + settingsAfter
+	s := newClaudeSetup(t, &original)
+	if _, code := s.run(t, "--uninstall"); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if got := s.read(t); got != settingsBefore+floattermHooks+settingsAfter {
+		t.Fatalf("uninstall left\n%s", got)
+	}
+}
+
+func TestInstallClaudePluginHookIsNotAnInoutHook(t *testing.T) {
+	if isInoutHook(`"/opt/x/inout" plugin-hook`) {
+		t.Error("plugin-hook counted as inout hook, so addHook would drop one for the other")
 	}
 }

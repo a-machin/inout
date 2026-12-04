@@ -55,6 +55,9 @@ type Manifest struct {
 	Panels      []Panel      `toml:"panels"`
 	Decorations []Decoration `toml:"decorations"`
 	MCPTools    []Tool       `toml:"mcpTools"`
+	// ClaudeHooks are Claude Code hooks the plugin runs itself (see
+	// inout plugin-hook).
+	ClaudeHooks []ClaudeHook `toml:"claudeHooks"`
 	// Instructions is a path inside the plugin's folder to a file of text for
 	// Claude, read at load into InstructionsText.
 	Instructions string `toml:"instructions"`
@@ -104,6 +107,26 @@ type Tool struct {
 	Schema json.RawMessage `toml:"-"`
 }
 
+// ClaudeHook is a command InOut runs for a Claude Code hook event in an
+// InOut tab. Matcher, when set, must equal the tool's name (tool_name) for
+// it to run. Timeout is in seconds.
+type ClaudeHook struct {
+	Event   string   `toml:"event"`
+	Matcher string   `toml:"matcher"`
+	Command []string `toml:"command"`
+	Timeout int      `toml:"timeout"`
+}
+
+// ClaudeHookEvents are the events a plugin's hook can be for.
+var ClaudeHookEvents = []string{"PreToolUse", "Stop", "SessionStart"}
+
+// Timeouts a claudeHooks entry may ask for, in seconds, and the one it gets
+// when it says nothing.
+const (
+	MaxHookTimeout     = 30
+	DefaultHookTimeout = 10
+)
+
 // When is a context, or a list of contexts that must all hold. In the file it
 // is a string or a list of strings.
 type When []string
@@ -128,11 +151,11 @@ func (w *When) UnmarshalTOML(v any) error {
 	return nil
 }
 
-// Permissions are the ten a manifest may ask for, in the order the spec
+// Permissions are the eleven a manifest may ask for, in the order the spec
 // lists them.
 var Permissions = []string{
 	"tabs.read", "tabs.read-screen", "tabs.write", "tabs.input", "tabs.decorate",
-	"claude.events", "claude.tools", "claude.deliver", "ui.notify", "ui.popup",
+	"claude.events", "claude.tools", "claude.deliver", "claude.hooks", "ui.notify", "ui.popup",
 }
 
 // Slots are the places a plugin can write text.
@@ -288,7 +311,7 @@ func (m *Manifest) check() error {
 			return fmt.Errorf("permission %q: want one of %s", p, strings.Join(Permissions, ", "))
 		}
 	}
-	return errors.Join(m.checkPanels(), m.checkCommands(), m.checkKeys(), m.checkDecorations(), m.checkTools())
+	return errors.Join(m.checkPanels(), m.checkCommands(), m.checkKeys(), m.checkDecorations(), m.checkTools(), m.checkClaudeHooks())
 }
 
 func checkActivation(a string) error {
@@ -474,6 +497,28 @@ func (m *Manifest) checkTools() error {
 	}
 	if len(m.MCPTools) > 0 && !slices.Contains(m.Permissions, "claude.tools") {
 		return errors.New("[[mcpTools]] needs the claude.tools permission")
+	}
+	return nil
+}
+
+func (m *Manifest) checkClaudeHooks() error {
+	for i := range m.ClaudeHooks {
+		h := &m.ClaudeHooks[i]
+		if !slices.Contains(ClaudeHookEvents, h.Event) {
+			return fmt.Errorf("claudeHooks event %q: want one of %s", h.Event, strings.Join(ClaudeHookEvents, ", "))
+		}
+		if len(h.Command) == 0 {
+			return fmt.Errorf("claudeHooks %s: command is missing", h.Event)
+		}
+		if h.Timeout == 0 {
+			h.Timeout = DefaultHookTimeout
+		}
+		if h.Timeout < 1 || h.Timeout > MaxHookTimeout {
+			return fmt.Errorf("claudeHooks %s: timeout %d: give seconds, 1 to %d", h.Event, h.Timeout, MaxHookTimeout)
+		}
+	}
+	if len(m.ClaudeHooks) > 0 && !slices.Contains(m.Permissions, "claude.hooks") {
+		return errors.New("[[claudeHooks]] needs the claude.hooks permission")
 	}
 	return nil
 }

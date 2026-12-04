@@ -8,12 +8,16 @@ import (
 	"github.com/AaronMachin/inout/internal/claudewire"
 )
 
+// pluginHookEvents are the events inout plugin-hook is installed for: the
+// ones a plugin's claudeHooks can name.
+var pluginHookEvents = claudewire.PluginHookEvents
+
 var installFlags = []flagDoc{
 	{"--uninstall", "", "Take the hook and the MCP server out again"},
 }
 
 var installUsage = usage{
-	what:     "Adds inout hook to Claude Code's user settings for each event the floatterm's hook is on, and registers inout mcp as the inout MCP server. The settings file is ~/.claude/settings.json unless CLAUDE_SETTINGS_FILE is set. Run it again after moving inout.",
+	what:     "Adds inout hook to Claude Code's user settings for each event the floatterm's hook is on, adds inout plugin-hook (which runs plugins' own hooks) for PreToolUse, Stop and SessionStart, and registers inout mcp as the inout MCP server. The settings file is ~/.claude/settings.json unless CLAUDE_SETTINGS_FILE is set. Run it again after moving inout.",
 	forms:    []string{"inout install-claude " + synopsis(installFlags)},
 	flags:    installFlags,
 	examples: []string{"inout install-claude", "inout install-claude --uninstall"},

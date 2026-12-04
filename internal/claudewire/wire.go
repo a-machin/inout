@@ -15,13 +15,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/plugin"
 )
 
 // HookEvents are the Claude Code events inout hook is installed for,
 // the same as the floatterm's.
 var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PostToolUse", "Stop", "SessionEnd"}
+
+// PluginHookEvents are the events inout plugin-hook is installed for: the
+// ones a plugin's claudeHooks can name.
+var PluginHookEvents = []string{"PreToolUse", "Stop", "SessionStart"}
+
+// pluginHookTimeout is the seconds Claude Code gives inout plugin-hook: the
+// longest a plugin's hook may run, and a little over.
+const pluginHookTimeout = plugin.MaxHookTimeout + 5
 
 // SettingsPath is Claude Code's user settings file: CLAUDE_SETTINGS_FILE
 // when set, else ~/.claude/settings.json.
@@ -155,11 +166,12 @@ func FindClaude(getenv func(string) string, home string, systemDirs []string) (s
 	return "", exec.ErrNotFound
 }
 
-// UpdateSettings makes each of HookEvents run command (see
-// addHook), or with uninstall takes out every hook whose command ends in
-// inout" hook. It returns a line for each event it changed,
-// and writes the file only when there are some. A link is written through
-// to the file it points at.
+// UpdateSettings makes each of HookEvents run command (see addHook) and
+// each of PluginHookEvents run command's plugin-hook form, or with uninstall
+// takes out every hook whose command ends in inout" hook or inout"
+// plugin-hook. command is the quoted path to inout and " hook". It returns a
+// line for each event it changed, and writes the file only when there are
+// some. A link is written through to the file it points at.
 func UpdateSettings(path, command string, uninstall bool) ([]string, error) {
 	target, err := FollowLinks(path)
 	if err != nil {
@@ -177,10 +189,21 @@ func UpdateSettings(path, command string, uninstall bool) ([]string, error) {
 		data = []byte("{}\n")
 	}
 	updated, changed, err := editHooks(data, func(hooks *JSONObject) ([]string, error) {
+		hookKind, pluginKind := hookKinds[0], hookKinds[1]
 		if uninstall {
-			return removeInoutHooks(hooks)
+			a, err := removeInoutHooks(hooks, hookKind)
+			if err != nil {
+				return nil, err
+			}
+			b, err := removeInoutHooks(hooks, pluginKind)
+			return append(a, b...), err
 		}
-		return addHook(hooks, command)
+		a, err := addHook(hooks, hookKind, command)
+		if err != nil {
+			return nil, err
+		}
+		b, err := addHook(hooks, pluginKind, PluginHookCommand(command))
+		return append(a, b...), err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -238,19 +261,44 @@ func WriteFileAtomically(path string, data []byte, mode fs.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// IsInoutHook says whether a hook command is inout's, wherever inout is:
-// its program is called exactly inout, so "/opt/not-inout" isn't.
-func IsInoutHook(command string) bool {
-	return strings.HasSuffix(command, `/inout" hook`) || command == `"inout" hook`
+// hookKind is one of the commands install-claude puts in the settings:
+// inout hook, or inout plugin-hook.
+type hookKind struct {
+	events []string
+	// subcommand is the word after inout's quoted path in the command.
+	subcommand string
+	// timeout is the seconds Claude Code gives the command.
+	timeout int
 }
 
-// addHook makes each event run command once: it adds a group running it,
-// or points an inout hook at another path at this one in place and drops
-// any other inout hooks, so there is never a second. It returns a line for
-// each event it changed.
-func addHook(hooks *JSONObject, command string) ([]string, error) {
+// hookKinds are inout hook and inout plugin-hook.
+var hookKinds = [2]hookKind{
+	{HookEvents, "hook", 5},
+	{PluginHookEvents, "plugin-hook", pluginHookTimeout},
+}
+
+// PluginHookCommand is the plugin-hook command beside hookCommand, an inout
+// hook command.
+func PluginHookCommand(hookCommand string) string {
+	return strings.TrimSuffix(hookCommand, " hook") + " plugin-hook"
+}
+
+// IsInoutHook says whether a hook command is inout's, wherever inout is:
+// its program is called exactly inout, so "/opt/not-inout" isn't.
+func IsInoutHook(command string) bool { return hookKinds[0].is(command) }
+
+// is says whether command is this kind of inout command.
+func (k hookKind) is(command string) bool {
+	return strings.HasSuffix(command, `/inout" `+k.subcommand) || command == `"inout" `+k.subcommand
+}
+
+// addHook makes each of kind's events run command once: it adds a group
+// running it, or points an inout hook of that kind at another path at this
+// one in place and drops any other, so there is never a second. It returns a
+// line for each event it changed.
+func addHook(hooks *JSONObject, kind hookKind, command string) ([]string, error) {
 	var changed []string
-	for _, e := range HookEvents {
+	for _, e := range kind.events {
 		groups, err := hookGroups(hooks, e)
 		if err != nil {
 			return nil, err
@@ -258,7 +306,7 @@ func addHook(hooks *JSONObject, command string) ([]string, error) {
 		var inout []any
 		for _, g := range groups {
 			for _, h := range groupHooks(g) {
-				if IsInoutHook(hookCommandOf(h)) {
+				if kind.is(hookCommandOf(h)) {
 					inout = append(inout, h)
 				}
 			}
@@ -270,11 +318,11 @@ func addHook(hooks *JSONObject, command string) ([]string, error) {
 			entry := &JSONObject{}
 			entry.Set("type", RawJSON("command"))
 			entry.Set("command", RawJSON(command))
-			entry.Set("timeout", json.RawMessage("5"))
+			entry.Set("timeout", json.RawMessage(strconv.Itoa(kind.timeout)))
 			group := &JSONObject{}
 			group.Set("hooks", []any{entry})
 			hooks.Set(e, append(groups, group))
-			changed = append(changed, "Added inout hook for "+e+".")
+			changed = append(changed, "Added inout "+kind.subcommand+" for "+e+".")
 			continue
 		}
 		// Keep the one already at command if there is one, else the first.
@@ -286,8 +334,8 @@ func addHook(hooks *JSONObject, command string) ([]string, error) {
 			}
 		}
 		keep.(*JSONObject).Set("command", RawJSON(command))
-		hooks.Set(e, dropHooks(groups, func(h any) bool { return h != keep && IsInoutHook(hookCommandOf(h)) }))
-		changed = append(changed, "Updated inout hook for "+e+".")
+		hooks.Set(e, dropHooks(groups, func(h any) bool { return h != keep && kind.is(hookCommandOf(h)) }))
+		changed = append(changed, "Updated inout "+kind.subcommand+" for "+e+".")
 	}
 	return changed, nil
 }
@@ -319,12 +367,12 @@ func dropHooks(groups []any, drop func(any) bool) []any {
 	return kept
 }
 
-// removeInoutHooks takes out every hook whose command ends in inout" hook,
-// dropping groups and events left empty. It returns a line for each event
-// it changed.
-func removeInoutHooks(hooks *JSONObject) ([]string, error) {
+// removeInoutHooks takes out every hook of kind (a command ending in inout"
+// and its subcommand), dropping groups and events left empty. It returns a
+// line for each event it changed.
+func removeInoutHooks(hooks *JSONObject, kind hookKind) ([]string, error) {
 	var changed []string
-	for _, e := range HookEvents {
+	for _, e := range kind.events {
 		groups, err := hookGroups(hooks, e)
 		if err != nil {
 			return nil, err
@@ -332,7 +380,7 @@ func removeInoutHooks(hooks *JSONObject) ([]string, error) {
 		removed := false
 		for _, g := range groups {
 			for _, h := range groupHooks(g) {
-				if IsInoutHook(hookCommandOf(h)) {
+				if kind.is(hookCommandOf(h)) {
 					removed = true
 				}
 			}
@@ -340,12 +388,12 @@ func removeInoutHooks(hooks *JSONObject) ([]string, error) {
 		if !removed {
 			continue
 		}
-		if kept := dropHooks(groups, func(h any) bool { return IsInoutHook(hookCommandOf(h)) }); len(kept) == 0 {
+		if kept := dropHooks(groups, func(h any) bool { return kind.is(hookCommandOf(h)) }); len(kept) == 0 {
 			hooks.Remove(e)
 		} else {
 			hooks.Set(e, kept)
 		}
-		changed = append(changed, "Removed inout hook for "+e+".")
+		changed = append(changed, "Removed inout "+kind.subcommand+" for "+e+".")
 	}
 	return changed, nil
 }

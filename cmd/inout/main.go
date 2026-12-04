@@ -68,6 +68,8 @@ func main() {
 		err = hold(os.Args[2:])
 	case "hook":
 		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
+	case "plugin-hook":
+		os.Exit(cli.PluginHook(os.Stdin, os.Stdout, os.Getenv))
 	case "look":
 		os.Exit(cli.Look(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "offer":

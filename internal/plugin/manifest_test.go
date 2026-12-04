@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -402,7 +403,7 @@ func TestEventsMatchEventPermission(t *testing.T) {
 			t.Errorf("%s has no permission", e)
 		}
 	}
-	if len(Permissions) != 10 || Permissions[0] != "tabs.read" || Permissions[9] != "ui.popup" {
+	if len(Permissions) != 11 || Permissions[0] != "tabs.read" || Permissions[10] != "ui.popup" {
 		t.Errorf("Permissions = %v", Permissions)
 	}
 }
@@ -509,5 +510,70 @@ func TestLongestToolNamePasses(t *testing.T) {
 	body := strings.Replace(tallyManifest, `"tally_get"`, `"`+name+`"`, 1)
 	if _, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject})); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const hooksManifest = `
+schema = 1
+id = "hooky"
+name = "Hooky"
+version = "0.1.0"
+api = 1
+permissions = ["claude.hooks"]
+
+[run]
+command = ["bin/hooky"]
+
+[[claudeHooks]]
+event = "PreToolUse"
+matcher = "AskUserQuestion"
+command = ["bin/pre"]
+timeout = 30
+
+[[claudeHooks]]
+event = "Stop"
+command = ["bin/stop", "--quick"]
+`
+
+func TestParseClaudeHooks(t *testing.T) {
+	m, err := Parse([]byte(hooksManifest), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ClaudeHook{
+		{Event: "PreToolUse", Matcher: "AskUserQuestion", Command: []string{"bin/pre"}, Timeout: 30},
+		{Event: "Stop", Command: []string{"bin/stop", "--quick"}, Timeout: 10},
+	}
+	if !reflect.DeepEqual(m.ClaudeHooks, want) {
+		t.Errorf("claudeHooks = %+v, want %+v", m.ClaudeHooks, want)
+	}
+}
+
+func TestParseClaudeHooksRefuses(t *testing.T) {
+	hook := func(extra string) string {
+		return strings.Replace(hooksManifest, "[[claudeHooks]]\nevent = \"Stop\"", "[[claudeHooks]]\nevent = \"Stop\"\n"+extra, 1)
+	}
+	cases := []struct {
+		name, manifest string
+		words          []string
+	}{
+		{"timeout over 30", hook("timeout = 31"), []string{"timeout 31", "1 to 30"}},
+		{"timeout negative", hook("timeout = -1"), []string{"timeout -1", "1 to 30"}},
+		{"unknown event", strings.Replace(hooksManifest, `event = "Stop"`, `event = "Notification"`, 1), []string{"Notification", "PreToolUse, Stop, SessionStart"}},
+		{"no command", strings.Replace(hooksManifest, `command = ["bin/stop", "--quick"]`, `command = []`, 1), []string{"claudeHooks", "command is missing"}},
+		{"no permission", strings.Replace(hooksManifest, `permissions = ["claude.hooks"]`, `permissions = []`, 1), []string{"claudeHooks", "claude.hooks"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Parse([]byte(c.manifest), t.TempDir())
+			if err == nil {
+				t.Fatal("manifest accepted")
+			}
+			for _, w := range c.words {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q lacks %q", err, w)
+				}
+			}
+		})
 	}
 }

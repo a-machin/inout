@@ -119,6 +119,11 @@ inputSchema = "schemas/tally_send.json"
 | `panels.perWindow` | bool | no | `true` runs the panel once for each window that docks it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge`, `strip` or `topbar` |
+| `[[claudeHooks]]` | array | no | Claude Code hooks it runs itself (see Claude Code hooks). Needs `claude.hooks` |
+| `claudeHooks.event` | string | yes | `PreToolUse`, `Stop` or `SessionStart` |
+| `claudeHooks.matcher` | string | no | The tool's name, as Claude Code gives it in `tool_name` (`AskUserQuestion`). The hook runs only for that tool. Left out, it runs for every tool. Only a PreToolUse has a tool, so a matcher on the others never matches |
+| `claudeHooks.command` | list of strings | yes | The program and its arguments, looked up like `run.command` and run in the plugin's folder |
+| `claudeHooks.timeout` | integer | no | Seconds it gets before it is killed, 1 to 30. 10 when left out |
 | `[[mcpTools]]` | array | no | Tools it adds to `inout mcp` |
 | `mcpTools.name` | string | yes | Starts with the plugin's id and `_` (`tally_get`), is made of `a-z`, `0-9`, `_` and `-`, and isn't one of `inout mcp`'s own tools |
 | `mcpTools.description` | string | yes | What Claude reads to decide when to use it |
@@ -128,7 +133,8 @@ Anything else in the file is a mistake, and the manifest is refused with the unk
 
 - a key naming a command that isn't its own, or a `commands.panel` naming a panel that isn't;
 - two commands, panels or tools with the same id or name;
-- `[[mcpTools]]` without `claude.tools`, or `[[decorations]]` without `tabs.decorate`;
+- `[[mcpTools]]` without `claude.tools`, `[[decorations]]` without `tabs.decorate`, or `[[claudeHooks]]` without `claude.hooks`;
+- a `claudeHooks` entry with an event other than `PreToolUse`, `Stop` or `SessionStart`, no command, or a timeout outside 1 to 30;
 - a permission, slot, `when` context or activation that isn't in this document;
 - a key name the `keys` setting wouldn't accept, or a direct key without ctrl, alt or cmd (`enter`, `a`, `shift+a`, `f5`), or `ctrl+c`;
 - a tool name with anything but `a-z`, `0-9`, `_` and `-`, or one longer than 52 characters (Claude sees it as `mcp__inout__` and the name, which can't be over 64).
@@ -190,6 +196,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook (see Delivering text to Claude) |
+| `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work (see Claude Code hooks) |
 | `ui.notify` | Show toasts and flag tabs |
 | `ui.popup` | Show a popup that takes an answer |
 
@@ -263,6 +270,22 @@ A plugin's `instructions` file is read when its manifest loads, and its text is 
 A plugin with `claude.deliver` calls `claude/deliver` to leave text for a tab's Claude. The server holds it in memory (a restart of InOut forgets it) until `inout hook` next runs in that tab, and `inout hook` hands it to Claude at the hook it is running for. PostToolUse, UserPromptSubmit and SessionStart add it to Claude's context (`additionalContext`), after the instructions on a SessionStart. Stop doesn't take context, so there it keeps Claude going instead: the text is the reason of a block. Any other hook takes nothing, and text stays queued until one of those four comes. Several entries go out together, oldest first, separated by a blank line.
 
 A tab holds at most 64 entries and 64 KiB of text between them. Queuing the same `id` again from the same plugin replaces the first, so a plugin can keep one entry up to date. When a Claude session is given, only that session gets the text. Once it has been handed over the plugin is sent `claude/delivered`, and when it can't be, `claude/undelivered`. Both need no permission and go only to the plugin whose text it was.
+
+### Claude Code hooks
+
+A plugin with `claude.hooks` can run its own program for three Claude Code events: PreToolUse, Stop and SessionStart. `inout install-claude` registers `inout plugin-hook` for those events beside `inout hook` (`inout install-claude --uninstall` takes both out), and it does the work. Where `inout hook` only hands the event to the server and never waits on a plugin, `plugin-hook` runs the plugins' programs and waits for them, up to each one's timeout.
+
+In an InOut tab (`INOUT_TAB_ID` set and not `FLOATTERM_TAB_ID`), `inout plugin-hook` reads `plugins.json` and each manifest from disk, without calling the server. It takes the plugins that are turned on and were granted `claude.hooks`, and from them each `[[claudeHooks]]` entry for the event whose `matcher` is empty or equals `tool_name`. It runs the commands at the same time, in the plugin's folder, with Claude Code's event JSON on stdin, and with `INOUT_PLUGIN_ID`, `INOUT_PLUGIN_DIR`, `INOUT_PLUGIN_DATA` (the plugin's data folder) and `INOUT_TAB_ID` set. A command still running at its timeout is killed, along with anything it started, and gives nothing. Anything it prints that isn't one JSON object is dropped, and so is the output of a command that exits with an error.
+
+What a command may print is Claude Code's own hook output, and `plugin-hook` merges the plugins' into one:
+
+| Event | What it uses |
+| --- | --- |
+| PreToolUse | `hookSpecificOutput.additionalContext` and `hookSpecificOutput.permissionDecision` of `"deny"`, with `permissionDecisionReason`, which stops the tool and gives Claude the reason |
+| SessionStart | `hookSpecificOutput.additionalContext` |
+| Stop | `decision` of `"block"` with `reason`, which sends Claude back to work with the reason |
+
+The `additionalContext` of every plugin is joined with a blank line, in install order. Where two plugins deny or block, the first one in install order wins, with its reason. Anything an event doesn't use in this table is left out. `inout plugin-hook` always exits 0 and prints nothing when no plugin says anything, so a plugin that fails never holds Claude up beyond its timeout.
 
 ## The API
 

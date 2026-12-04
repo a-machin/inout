@@ -152,6 +152,7 @@ var internalCommands = []command{
 	{"server", "The InOut server"},
 	{"hold", "Holds one tab's program (the server starts it)"},
 	{"hook", "Claude Code's hook handler"},
+	{"plugin-hook", "Runs the Claude Code hooks plugins declare"},
 	{"mcp", "The MCP server Claude Code starts"},
 	{"builtin", "Runs a plugin built into InOut"},
 }
@@ -251,8 +252,9 @@ func Help(args []string, stdout, stderr io.Writer) int {
 
 // internalHelp is what inout help says about the commands Claude Code runs.
 var internalHelp = map[string]string{
-	"hook": "Run by Claude Code in every InOut tab; reads the hook event on stdin.",
-	"mcp":  "Run by Claude Code as the inout MCP server.",
+	"hook":        "Run by Claude Code in every InOut tab; reads the hook event on stdin.",
+	"plugin-hook": "Run by Claude Code in every InOut tab for PreToolUse, Stop and SessionStart; runs the hooks plugins declare and reads the event on stdin.",
+	"mcp":         "Run by Claude Code as the inout MCP server.",
 }
 
 // lookupUsage finds the usage for the longest run of words in args that
