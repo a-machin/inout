@@ -170,6 +170,9 @@ func TestListNewestFirst(t *testing.T) {
 		`{"title":"  Fix the deploy ","summary":"Deploys fail on main.\nSecond line.","hashtags":["deploy","#ci"],"now":"x"}`)
 	write(t, filepath.Join(dir, "20261204-eeee.claude.md"), "Fix the deploy\n")
 	write(t, filepath.Join(dir, "notes.txt"), "not a note")
+	// Only InOut's and the floatterm's ids: a note picked has to be one a
+	// tab can take.
+	write(t, filepath.Join(dir, "scratch.md"), "# Scratch\n\ntext\n")
 
 	notes, err := List(dir)
 	if err != nil {

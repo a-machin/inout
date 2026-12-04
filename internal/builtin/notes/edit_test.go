@@ -19,6 +19,13 @@ import (
 // server answers notes-path, and sends each call it got on the channel.
 func fakeInOut(t *testing.T, path string) chan protocol.Message {
 	t.Helper()
+	return fakeInOutFailing(t, path, 0)
+}
+
+// fakeInOutFailing is fakeInOut answering its first fails calls "no such
+// tab", as the server does while a new tab is still starting.
+func fakeInOutFailing(t *testing.T, path string, fails int) chan protocol.Message {
+	t.Helper()
 	// Under /tmp: a unix socket's path can't be as long as t.TempDir's.
 	dir, err := os.MkdirTemp("/tmp", "nt")
 	if err != nil {
@@ -32,7 +39,7 @@ func fakeInOut(t *testing.T, path string) chan protocol.Message {
 	}
 	t.Cleanup(func() { ln.Close() })
 	t.Setenv("INOUT_SOCKET", sock)
-	calls := make(chan protocol.Message, 10)
+	calls := make(chan protocol.Message, 100)
 	go func() {
 		for {
 			nc, err := ln.Accept()
@@ -43,7 +50,12 @@ func fakeInOut(t *testing.T, path string) chan protocol.Message {
 			if err == nil {
 				calls <- m
 				data, _ := json.Marshal(path)
-				protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeReply, Data: data})
+				reply := protocol.Message{Type: protocol.TypeReply, Data: data}
+				if fails > 0 {
+					fails--
+					reply = protocol.Message{Type: protocol.TypeReply, Error: "no such tab"}
+				}
+				protocol.NewEncoder(nc).Send(reply)
 			}
 			nc.Close()
 		}
@@ -147,4 +159,21 @@ func TestEditProgramFailureWaitsForAKey(t *testing.T) {
 			t.Fatalf("said %q, left %d unread", out.String(), in.Len())
 		}
 	})
+}
+
+// The Notes tab's program can start before InOut has its tab: it asks
+// again until InOut knows it, rather than failing.
+func TestEditProgramAsksAgainWhileTabStarts(t *testing.T) {
+	testDirs(t)
+	writeSettings(t, `{"edit": ["fake-edit"]}`)
+	t.Setenv("INOUT_TAB_ID", "f1")
+	calls := fakeInOutFailing(t, "/n.md", 3)
+	got := recordExec(t)
+	var out bytes.Buffer
+	if code := editProgram(nil, strings.NewReader(""), &out, &out); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if !slices.Equal(*got, []string{"fake-edit", "/n.md"}) || len(calls) != 4 {
+		t.Fatalf("ran %q after %d calls", *got, len(calls))
+	}
 }

@@ -22,6 +22,9 @@ import (
 // notes file.
 const askWait = 5 * time.Second
 
+// askAgain is how long the edit program waits before asking again.
+const askAgain = 100 * time.Millisecond
+
 // execProgram replaces this process with argv. Swapped by tests.
 var execProgram = func(argv []string) error {
 	bin, err := exec.LookPath(argv[0])
@@ -58,14 +61,27 @@ func notesFile() (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), askWait)
 	defer cancel()
-	var path string
-	if err := inout.Call(ctx, "notes-path", tab, nil, &path); err != nil {
+	// The program can start before InOut has finished adding its tab, when
+	// InOut answers "no such tab": so then it asks again until askWait is
+	// up. Anything else is said straight away.
+	for {
+		var path string
+		err := inout.Call(ctx, "notes-path", tab, nil, &path)
+		if err == nil {
+			return path, nil
+		}
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("InOut didn't answer")
 		}
-		return "", err
+		if err.Error() != "no such tab" {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(askAgain):
+		}
 	}
-	return path, nil
 }
 
 // editor is the edit setting's program and arguments, else $EDITOR's, else

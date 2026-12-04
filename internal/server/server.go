@@ -735,6 +735,11 @@ func (s *Server) handle(e Event) {
 	if key == "" {
 		delete(s.floatClaudes, e.Tab)
 	}
+	// A float opening or closing changes its owner's record too: its
+	// spaces, which plugins are told of.
+	if fo := cmp.Or(floatOf[e.Tab], owner); fo != "" && (e.Kind == EventAdded || e.Kind == EventRemoved) {
+		ownerChanged = fo
+	}
 	s.floatOf = floatOf
 	gone := ""
 	if e.Kind == EventRemoved {

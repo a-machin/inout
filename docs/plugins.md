@@ -228,7 +228,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
 | `claude.deliver` | Leave text for a tab's Claude, which `inout hook` gives it at its next hook (see Delivering text to Claude) |
 | `claude.hooks` | Run its own Claude Code hooks, which can stop a tool or send Claude back to work (see Claude Code hooks) |
-| `ui.notify` | Show toasts and flag tabs |
+| `ui.notify` | Show toasts, flag tabs and say a line in the strip |
 | `ui.popup` | Show a popup that takes an answer, or ask for a line of text |
 
 Panels, spaces, lists, selections, settings, commands and keys need no permission: a plugin always has its own.
@@ -312,7 +312,9 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 `input/show` asks for a line of text in InOut's own text field, the one renaming a tab uses (with vim's insert and normal modes when vim mode is on), in a box dropped from the top centre of the tab area as the lists are, with the `title` on it and the field starting with `text`. It returns the input's id straight away. It shows in the window the person last typed in, if that window is on the tab; otherwise it shows when a window goes to the tab. Their answer arrives later as `input/answered`, with the `text`, or `cancelled` true (and no text) for Esc or a blank line. The prefix key always gets past it, as it does a popup; the input waits, keeping what was typed, and shows again when they come back. The first answer from any window wins, and it closes in the others. Each plugin has at most one input waiting per tab: showing another replaces it, and the replaced one is answered cancelled. An input on a tab that closes is answered cancelled; one whose plugin stops is closed without an answer.
 
-These four share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast and flag text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`. An input's title is one line cut to 80 characters, and its text is made one line; text over 2,000 characters is refused with `-32602`.
+`strip/say` is InOut's own one-off line in the strip, the kind that says "Pinned 1 line": in each window on the tab it shows at the strip's left end in the text colour, until the next key. A window not on the tab doesn't show it, then or later. Use it to say what came of something the person just did, such as a selection key; use the `strip` decoration for something that stays.
+
+These five share one allowance per plugin: 10 at once, then 5 a second. A call past it gets `-32003` ("too many notifications") and shows nothing, so a plugin stuck in a loop can't flood the windows, and takes minutes rather than a moment to push older entries out of the notification list. Toast, flag and strip line text is one line, with escape codes taken out, cut to 200 characters. A popup's title is one line cut to 80 characters, and its body keeps its line breaks and is cut to 2,000. A popup has at most 9 choices; more is refused with `-32602`. An input's title is one line cut to 80 characters, and its text is made one line; text over 2,000 characters is refused with `-32602`.
 
 ### Claude tools
 
@@ -360,7 +362,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | --- | --- |
 | `-32001` | Not permitted: the plugin lacks the permission the message names |
 | `-32002` | No tab, panel, space, list, popup or input with that id |
-| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags, popups and inputs at once, or a call from a plugin that isn't running |
+| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags, strip lines, popups and inputs at once, or a call from a plugin that isn't running |
 | `-32004` | Timed out |
 | `-32005` | Not initialised yet, or the API level isn't supported |
 
@@ -413,6 +415,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
+| `strip/say` | `tab`, `text` | `null` | `ui.notify` |
 | `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it) | `{"queued": true}` | `claude.deliver` |
 | `popup/show` | `tab`, `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id) | `ui.popup` |
 | `input/show` | `tab`, `title`, `text` (what the field starts with) | `input` (its id) | `ui.popup` |
@@ -437,7 +440,7 @@ A tab record, in the events and methods above, is `id`, `number` (its place in t
 
 The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
-`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.notes"]`), or `[]`. Another plugin's space tabs aren't in it.
+`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.notes"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
 
 What a few messages look like:
 
@@ -495,6 +498,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/decorate` | method | `tabs.decorate` |
 | `toast/show` | method | `ui.notify` |
 | `tab/flag` | method | `ui.notify` |
+| `strip/say` | method | `ui.notify` |
 | `claude/deliver` | method | `claude.deliver` |
 | `popup/show` | method | `ui.popup` |
 | `input/show` | method | `ui.popup` |

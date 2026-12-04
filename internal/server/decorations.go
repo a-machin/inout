@@ -160,6 +160,38 @@ func (s *Server) registerDecorationMethods() {
 		}
 		return nil, nil
 	}
+	// strip/say is InOut's own one-off line in the strip ("Pinned 1 line"):
+	// shown in the windows on the tab, in the text colour at the strip's
+	// left end, until their next key.
+	m["strip/say"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p tabParam
+		var q struct {
+			Text string `json:"text"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if err := pluginParams(raw, &q); err != nil {
+			return nil, err
+		}
+		text := pluginText(q.Text)
+		if text == "" {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
+		}
+		if !s.running(c.Plugin) {
+			return nil, notRunning(c.Plugin)
+		}
+		if _, _, err := s.barTab(p.Tab); err != nil {
+			return nil, err
+		}
+		if err := s.allowNotice(c.Plugin); err != nil {
+			return nil, err
+		}
+		for _, w := range s.windowsOn(p.Tab) {
+			w.send(protocol.Message{Type: protocol.TypeInfo, Tab: p.Tab, Text: text})
+		}
+		return nil, nil
+	}
 	m["toast/show"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			Tab  string `json:"tab"`

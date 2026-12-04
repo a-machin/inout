@@ -31,6 +31,10 @@ const tailSize = 64 << 10
 // noteLine is a line AddLine wrote: "- 15:04 ".
 var noteLine = regexp.MustCompile(`^- \d\d:\d\d `)
 
+// noteID is the shape of a note's id, YYYYMMDD-xxxx, as InOut and the
+// floatterm make them and as a tab takes them.
+var noteID = regexp.MustCompile(`^[0-9]{8}-[a-z0-9]{4}$`)
+
 // heading is a note's title line: "# " and the title.
 var heading = regexp.MustCompile(`^#[\t ]+(.*)$`)
 
@@ -169,7 +173,9 @@ type Note struct {
 }
 
 // List is every note in dir with something in it, or with a record of
-// Claude's, newest first. A folder that isn't there has none.
+// Claude's, newest first. A note is <id>.md with an id of InOut's shape,
+// YYYYMMDD-xxxx, so another markdown file in the folder isn't one. A folder
+// that isn't there has none.
 func List(dir string) ([]Note, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -181,7 +187,7 @@ func List(dir string) ([]Note, error) {
 	var notes []Note
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".md") || strings.HasSuffix(name, ".claude.md") {
+		if e.IsDir() || !strings.HasSuffix(name, ".md") || !noteID.MatchString(strings.TrimSuffix(name, ".md")) {
 			continue
 		}
 		path := filepath.Join(dir, name)

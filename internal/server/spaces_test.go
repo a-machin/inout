@@ -434,3 +434,68 @@ func TestTabRecordSaysOpenSpaces(t *testing.T) {
 	}
 	eventually(t, 5*time.Second, "the space to close", func() bool { return len(spaces(x, "fake")) == 0 })
 }
+
+// Opening or closing a space tab changes its owner's record (its spaces),
+// so the owner's tab/changed says so.
+func TestSpaceOpenAndCloseChangeOwner(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"tab/changed"}}, spacesManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := tab.Record.ID
+	quiet := func() {
+		t.Helper()
+		// Until nothing else about x has changed for a second, so what
+		// follows is the space's doing.
+		n := -1
+		eventually(t, 10*time.Second, "x to settle", func() bool {
+			now := len(heard(msgs, "tab/changed"))
+			if now == n {
+				return true
+			}
+			n = now
+			time.Sleep(time.Second)
+			return false
+		})
+	}
+	changed := func(from int, want []string) func() bool {
+		return func() bool {
+			for _, p := range heard(msgs, "tab/changed")[from:] {
+				r, _ := p["tab"].(map[string]any)
+				if r["id"] != x {
+					continue
+				}
+				var got []string
+				for _, s := range r["spaces"].([]any) {
+					got = append(got, s.(string))
+				}
+				if slices.Equal(got, want) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	quiet()
+	before := len(heard(msgs, "tab/changed"))
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "tab/changed with the space open", changed(before, []string{"fake.notes"}))
+	quiet()
+	before = len(heard(msgs, "tab/changed"))
+	f := spaceTabOf(ts, x, "fake/fake.notes")
+	ts.Close(f.Record.ID) // as its program exiting, or the prefix then x
+	eventually(t, 5*time.Second, "tab/changed with the space closed", changed(before, nil))
+
+	for _, p := range heard(msgs, "tab/changed") {
+		if tabOf(p) == f.Record.ID {
+			t.Fatalf("a space tab was told of: %v", p)
+		}
+	}
+}

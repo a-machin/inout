@@ -17,7 +17,8 @@ const callWait = 5 * time.Second
 
 // initialized is the notification handle is given, as if from InOut, once
 // initialize has been answered and InOut will take calls.
-const initialized = "initialized"
+// Its name has a space, so no method of InOut's can have it.
+const initialized = "notes initialized"
 
 // codeNoMethod is JSON-RPC's "no such method".
 const codeNoMethod = -32601

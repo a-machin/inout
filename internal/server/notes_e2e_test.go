@@ -82,6 +82,15 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	}
 
 	var args []string
+	t.Cleanup(func() {
+		if t.Failed() {
+			if g := ts.Get(f.Record.ID); g != nil {
+				t.Logf("the Notes tab shows %q", lastLines(g.Term, 20))
+			} else {
+				t.Logf("the Notes tab has closed")
+			}
+		}
+	})
 	eventually(t, 10*time.Second, "the edit program to start", func() bool {
 		b, err := os.ReadFile(edited)
 		args = strings.Fields(string(b))

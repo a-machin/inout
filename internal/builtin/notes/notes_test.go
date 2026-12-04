@@ -192,11 +192,13 @@ func TestManifestNeverSaysPlugin(t *testing.T) {
 
 // host is InOut's end of the pipes to Main.
 type host struct {
-	t   *testing.T
-	in  io.WriteCloser // Main's stdin
-	out *bufio.Scanner // Main's stdout
+	t       *testing.T
+	in      io.WriteCloser      // Main's stdin
+	answers chan map[string]any // Main's answers to the host's requests
 }
 
+// startMain starts Main. Its own requests (asking for the tabs when it
+// starts) are answered with nothing at once, so it never waits on them.
 func startMain(t *testing.T) (*host, chan int) {
 	t.Helper()
 	inR, inW := io.Pipe()
@@ -208,7 +210,25 @@ func startMain(t *testing.T) (*host, chan int) {
 		done <- code
 	}()
 	t.Cleanup(func() { inW.Close() })
-	return &host{t: t, in: inW, out: bufio.NewScanner(outR)}, done
+	h := &host{t: t, in: inW, answers: make(chan map[string]any, 100)}
+	go func() {
+		defer close(h.answers)
+		out := bufio.NewScanner(outR)
+		for out.Scan() {
+			var m map[string]any
+			json.Unmarshal(out.Bytes(), &m)
+			switch {
+			case m["method"] == nil:
+				h.answers <- m
+			case m["id"] != nil:
+				// From a goroutine of its own, so this loop keeps reading
+				// while Main waits to take it. Main may have gone already.
+				b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": nil})
+				go inW.Write(append(b, '\n'))
+			}
+		}
+	}()
+	return h, done
 }
 
 func (h *host) send(v any) {
@@ -219,25 +239,12 @@ func (h *host) send(v any) {
 	}
 }
 
-// next is Main's next line, decoded, leaving out its own requests and
-// notifications (such as asking for the tabs when it starts).
+// next is Main's next answer to the host, decoded.
 func (h *host) next() map[string]any {
 	h.t.Helper()
-	got := make(chan map[string]any, 1)
-	go func() {
-		for h.out.Scan() {
-			var m map[string]any
-			json.Unmarshal(h.out.Bytes(), &m)
-			if m["method"] == nil {
-				got <- m
-				return
-			}
-		}
-		got <- nil
-	}()
 	select {
-	case m := <-got:
-		if m == nil {
+	case m, ok := <-h.answers:
+		if !ok {
 			h.t.Fatal("Main's output ended")
 		}
 		return m

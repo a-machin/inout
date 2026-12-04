@@ -20,9 +20,8 @@ const apiLevel = 1
 // subscriptions are the events the built-in asks for in initialize.
 var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed"}
 
-// stripFor is how long a line the built-in puts in the strip stays.
-// Swapped by tests.
-var stripFor = 3 * time.Second
+// clock is the time lines and blocks are stamped with. Swapped by tests.
+var clock = time.Now
 
 // refreshAfter is how long a tab changing waits before the picker and the
 // badges are read again, so a burst of changes reads the notes once.
@@ -76,7 +75,6 @@ type plugin struct {
 	soon    *time.Timer     // a refresh waiting, or nil
 	lines   map[string]bool // text fields open for a line, by id
 	deletes map[string]pick // delete questions open, by popup id
-	strips  map[string]int  // each tab's latest strip line, counted
 }
 
 // Main is `inout builtin notes`: it speaks the plugin API over stdin and
@@ -276,28 +274,12 @@ func (p *plugin) notesPath(id string) (string, bool) {
 	return out.Path, true
 }
 
-// say puts text in the tab's strip for stripFor, then takes it away
-// unless another line has replaced it.
+// say puts a line in the strip of the windows on the tab, as InOut's own
+// "Pinned 1 line" is, until their next key.
 func (p *plugin) say(id, text string) {
-	p.waitMu.Lock()
-	if p.strips == nil {
-		p.strips = map[string]int{}
+	if err := p.c.call("strip/say", map[string]string{"tab": id, "text": text}, nil); err != nil {
+		p.log.Printf("saying %q on tab %s: %v", text, id, err)
 	}
-	p.strips[id]++
-	n := p.strips[id]
-	p.waitMu.Unlock()
-	p.decorate(id, "strip", text, "muted")
-	time.AfterFunc(stripFor, func() {
-		p.waitMu.Lock()
-		latest := p.strips[id] == n
-		if latest {
-			delete(p.strips, id)
-		}
-		p.waitMu.Unlock()
-		if latest {
-			p.decorate(id, "strip", "", "")
-		}
-	})
 }
 
 // decorate sets one of a tab's slots.
@@ -343,7 +325,7 @@ func (p *plugin) answered(input, id, text string, cancelled bool) {
 	if !ok {
 		return
 	}
-	if err := notesfile.AddLine(path, text, time.Now()); err != nil {
+	if err := notesfile.AddLine(path, text, clock()); err != nil {
 		p.log.Printf("adding a line to %s: %v", path, err)
 		return
 	}
@@ -364,7 +346,7 @@ func (p *plugin) addSelection(id, text, source string) {
 	if !ok {
 		return
 	}
-	if err := notesfile.AddBlock(path, source, text, time.Now()); err != nil {
+	if err := notesfile.AddBlock(path, source, text, clock()); err != nil {
 		p.log.Printf("adding the selection to %s: %v", path, err)
 		return
 	}
@@ -387,6 +369,9 @@ func (p *plugin) picked(rowID, key, on string) {
 		t, ok := p.tab(on)
 		if !ok {
 			return
+		}
+		if t.Project != note.project {
+			return // a row left from before the tab's folder changed
 		}
 		if t.notesOpen() {
 			p.say(on, openRefusal)

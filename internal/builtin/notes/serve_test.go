@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// testNow is the time lines and blocks are stamped with in these tests.
+var testNow = time.Date(2026, 12, 5, 9, 7, 0, 0, time.Local)
+
 // fakeTab is a tab as the fake host keeps it and tells Main of it.
 type fakeTab struct {
 	ID      string   `json:"id"`
@@ -45,9 +48,9 @@ type fakeHost struct {
 func startHost(t *testing.T, tabs ...fakeTab) *fakeHost {
 	t.Helper()
 	testDirs(t)
-	old := stripFor
-	stripFor = 200 * time.Millisecond
-	t.Cleanup(func() { stripFor = old })
+	old := clock
+	clock = func() time.Time { return testNow }
+	t.Cleanup(func() { clock = old })
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	h := &fakeHost{t: t, in: inW, tabs: tabs}
@@ -98,7 +101,9 @@ func (h *fakeHost) serve(out io.Reader) {
 		if err != "" {
 			reply = map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32002, "message": err}}
 		}
-		h.send(reply)
+		// From a goroutine of its own, so this loop keeps reading while
+		// Main waits to take it.
+		go h.send(reply)
 	}
 }
 
@@ -332,22 +337,31 @@ func TestPickerAttachRefusedWhileOpen(t *testing.T) {
 
 	// t1's Notes tab is open: its note isn't swapped under nvim.
 	chosen("To delete", "enter")
-	h.wait("the refusal", "tab/decorate", func(p map[string]any) bool {
-		return p["tab"] == "t1" && p["slot"] == "strip" && p["text"] == "Close the Notes tab first (prefix x)"
+	h.wait("the refusal", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "t1" && p["text"] == "Close the Notes tab first (prefix x)"
 	})
-	eventually(t, "the strip to clear", func() bool { text, _, _ := h.decorated("t1", "strip"); return text == "" })
 	if n := h.count("tab/update", nil); n != 0 {
 		t.Fatalf("the note was swapped while open")
 	}
 	// Nor is its note deleted.
 	chosen("Mine", "d")
 	time.Sleep(50 * time.Millisecond)
-	if n := h.count("tab/decorate", func(p map[string]any) bool { return p["text"] == "Close the Notes tab first (prefix x)" }); n != 2 {
+	if n := h.count("strip/say", func(p map[string]any) bool { return p["text"] == "Close the Notes tab first (prefix x)" }); n != 2 {
 		t.Fatalf("deleting an open note wasn't refused (%d refusals)", n)
 	}
 	if h.count("popup/show", nil) != 0 {
 		t.Fatal("asked to delete an open note")
 	}
+
+	// A row from another project (the list was open when the tab's
+	// folder changed) attaches nothing.
+	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces, tabs[0].Project = nil, t.TempDir() })
+	chosen("To delete", "enter")
+	time.Sleep(50 * time.Millisecond)
+	if n := h.count("tab/update", nil); n != 0 {
+		t.Fatal("a note from another project was attached")
+	}
+	h.setTabs(func(tabs []fakeTab) { tabs[0].Project = one })
 
 	// Closed, Enter attaches it, off the tab that had it.
 	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces = nil })
@@ -393,15 +407,16 @@ func TestSelectionAddsBlock(t *testing.T) {
 		t.Fatal("a note with only its heading has a badge")
 	}
 	h.notify("command/run", map[string]any{"command": "notes.selection", "tab": "t1", "window": "w1", "text": "ok ```` done\n", "source": "go test"})
-	h.wait("the strip", "tab/decorate", func(p map[string]any) bool {
-		return p["tab"] == "t1" && p["slot"] == "strip" && p["text"] == "Added to notes for build"
+	h.wait("the strip", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "t1" && p["text"] == "Added to notes for build"
 	})
 	b, _ := os.ReadFile(path)
-	stamp := time.Now().Format("15:04")
-	if want := "# Build\n\n### " + stamp + " · go test\n`````\nok ```` done\n`````\n"; string(b) != want {
+	if want := "# Build\n\n### 09:07 · go test\n`````\nok ```` done\n`````\n"; string(b) != want {
 		t.Fatalf("got %q, want %q", b, want)
 	}
-	eventually(t, "the strip to clear", func() bool { text, _, _ := h.decorated("t1", "strip"); return text == "" })
+	if h.count("tab/decorate", func(p map[string]any) bool { return p["slot"] == "strip" }) != 0 {
+		t.Fatal("the line went in the strip's lasting slot")
+	}
 	// The note has something in it now: the badge, and a picker row.
 	eventually(t, "the badge", func() bool {
 		text, style, _ := h.decorated("t1", "tab.badge")
@@ -445,7 +460,7 @@ func TestBadgeWhenContent(t *testing.T) {
 	var note string
 	h.setTabs(func(tabs []fakeTab) { note = tabs[2].Note })
 	b, _ := os.ReadFile(notePath(one, note))
-	if want := "# none\n\n- " + time.Now().Format("15:04") + " remember the flag\n"; string(b) != want {
+	if want := "# none\n\n- 09:07 remember the flag\n"; string(b) != want {
 		t.Fatalf("got %q, want %q", b, want)
 	}
 

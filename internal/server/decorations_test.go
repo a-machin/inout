@@ -3,6 +3,7 @@ package server
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -100,4 +101,29 @@ permissions = ["ui.notify"]
 	if n := got[1]; n.Kind != protocol.NotifyPlugin || n.Plugin != "" || n.Tab != x || n.Name != name {
 		t.Errorf("the toast about x is kept as %+v", n)
 	}
+}
+
+// strip/say is InOut's own one-off line in the strip, shown in the windows
+// on the tab and gone at their next key, as "Pinned 1 line" is.
+func TestStripSay(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"ui.notify"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	onX := windowOn(t, srv, x)
+	onY := windowOn(t, srv, y)
+
+	if _, err := callAs(t, srv, "fake", "strip/say", map[string]any{"tab": x, "text": "Added to\nnotes\x1b[1m"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := onX.next("the line", isType(protocol.TypeInfo)); m.Text != "Added to notes" {
+		t.Fatalf("info %+v", m)
+	}
+	onY.none("the line on another tab", 300*time.Millisecond, isType(protocol.TypeInfo))
+
+	_, err := callAs(t, srv, "fake", "strip/say", map[string]any{"tab": "nope", "text": "x"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	_, err = callAs(t, srv, "fake", "strip/say", map[string]any{"tab": x, "text": "\x1b[1m\n"})
+	wantCode(t, err, plugin.CodeBadParams, "")
 }
