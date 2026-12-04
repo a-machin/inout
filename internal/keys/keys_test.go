@@ -871,7 +871,7 @@ func TestPluginKeyShortLabel(t *testing.T) {
 		t.Errorf("strip hint %+v, want the short label", hint)
 	}
 	view := km.Popup()[2].Items
-	if got := view[len(view)-1]; got.Key != "e" || got.Label != "notes" {
+	if got := view[len(view)-1]; got.Key != "e" || got.Label != "notes" || got.Title != "Notes for this tab" {
 		t.Errorf("popup item %+v, want the short label", got)
 	}
 	if got := km.BarLabel("asks.keep", "p"); got != "keep" {

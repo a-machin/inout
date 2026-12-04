@@ -848,9 +848,13 @@ type PopupGroup struct {
 // PopupItem is one key in the key popup, and the action it does ("" for
 // the 1-9 row, which stands for nine). An item with no Key has only a
 // direct key: help lists it, the key popup leaves it out.
+//
+// Title is a plugin command's whole title (less its plugin's name) when
+// Label is its key's short label, for help, which lists every action by
+// its whole name; "" when Label is already that.
 type PopupItem struct {
-	Key, Label string
-	Action     Action
+	Key, Label, Title string
+	Action            Action
 }
 
 // Popup is the keys after the prefix, grouped: Tabs, Projects, Claude,
@@ -892,7 +896,11 @@ func (km Keymap) pluginItems(title string) []PopupItem {
 		n := len(out)
 		for i, k := range p.afterKeys {
 			if p.afterGroups[i] == title {
-				out = append(out, PopupItem{Key: k, Label: p.labelFor("prefix "+k, false), Action: p.action})
+				it := PopupItem{Key: k, Label: p.labelFor("prefix "+k, false), Action: p.action}
+				if it.Label != p.label {
+					it.Title = p.label
+				}
+				out = append(out, it)
 			}
 		}
 		if len(out) > n || title == "" {

@@ -136,6 +136,9 @@ func (m *Model) helpLines() *helpPage {
 	for i, g := range groups {
 		for _, it := range g.Items {
 			r := row{label: it.Label}
+			if it.Title != "" {
+				r.label = it.Title // a plugin key's short label is for the popup
+			}
 			if it.Key != "" {
 				r.after = m.keymap.Prefix() + " " + it.Key
 			}

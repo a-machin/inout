@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -892,6 +893,26 @@ func TestTabMineContext(t *testing.T) {
 	h.press("ctrl+shift+b", "down")
 	if !h.m.holds("builtin-asks", mine) {
 		t.Error("tab.mine fails with the plugin's tab highlighted")
+	}
+}
+
+func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
+	info := &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
+		Keys:     []protocol.PluginKey{{Key: "prefix e", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
+	}
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	h.press("ctrl+b")
+	h.m.popupShown = true
+	if p := h.plain(); !regexp.MustCompile(`\be +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
+		t.Errorf("the key popup doesn't use the short label:\n%s", p)
+	}
+	h.press("esc")
+	h.m.openHelp()
+	help := strings.Join(h.m.helpLines().plain, "\n")
+	if !strings.Contains(help, "Notes for this tab") {
+		t.Errorf("help doesn't use the whole title:\n%s", help)
 	}
 }
 
