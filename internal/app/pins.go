@@ -295,7 +295,11 @@ func (m *Model) pinsBox() (box string, x, y int) {
 			rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 		}
 	}
-	footer := " enter open   d delete   j/k move   esc close "
+	move := "↑/↓"
+	if m.set.Vim {
+		move = "j/k"
+	}
+	footer := " enter open   d delete   " + move + " move   esc close "
 	if ansi.StringWidth(footer) > inner {
 		footer = " enter open   esc close "
 	}
