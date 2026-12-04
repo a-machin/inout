@@ -501,15 +501,19 @@ func commandLabel(m *plugin.Manifest, command string) string {
 // to save, by command id. cat holds the plugins installed already.
 func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.Catalogue) (map[string]string, error) {
 	var pk []keys.PluginKey
+	var commands []keys.PluginCommand
 	for _, p := range cat.Plugins {
 		for _, k := range p.Keys {
 			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: commandLabel(p.Manifest, k.Command)})
+		}
+		for _, cmd := range p.Commands {
+			commands = append(commands, keys.PluginCommand{ID: cmd.ID, Label: commandLabel(p.Manifest, cmd.ID), Plugin: p.Manifest.ID})
 		}
 	}
 	// WithPlugins logs the keys it can't bind; here that is the question.
 	logged := log.Writer()
 	log.SetOutput(io.Discard)
-	km := keys.Resolve(s).WithPlugins(append([]keys.PluginKey{}, pk...))
+	km := keys.Resolve(s).WithPlugins(append([]keys.PluginKey{}, pk...), commands...)
 	log.SetOutput(logged)
 
 	holderOf := func(a keys.Action) string {
@@ -570,8 +574,13 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 		if k := answers[command]; k != "" {
 			return k
 		}
-		if k := s.Keys[command]; k != "" {
-			return k
+		if k, set := s.Keys[command]; set {
+			// The settings replace the manifest's direct keys, with none
+			// when "": then the manifest's keys are never bound.
+			if k != "" && holder(k) == "" {
+				return k
+			}
+			return ""
 		}
 		for _, k := range m.Keys {
 			if _, after := strings.CutPrefix(k.Key, "prefix "); !after && k.Command == command && claimed[k.Key] == command {

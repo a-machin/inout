@@ -17,7 +17,7 @@ func (m *Model) rebuildKeymap() {
 	var commands []keys.PluginCommand
 	if m.pluginKeys != nil {
 		for _, c := range m.plugins.Commands {
-			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: strings.TrimPrefix(c.Title, c.PluginName+": ")})
+			commands = append(commands, keys.PluginCommand{ID: c.ID, Label: strings.TrimPrefix(c.Title, c.PluginName+": "), Plugin: c.Plugin})
 		}
 	}
 	m.keymap = keys.Resolve(m.set).WithPlugins(m.pluginKeys, commands...)
