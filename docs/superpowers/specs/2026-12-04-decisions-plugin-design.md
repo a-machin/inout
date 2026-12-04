@@ -56,7 +56,7 @@ Also considered: typing into the tab (the plugins spec's proposal), a mix of hoo
 
 - **The plugin** is a Go program (d21) in its own repository (`git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`), installed like tally with `inout plugin install`. One binary, two modes: `serve` (the plugin process: the store, Claude's tools, badges, delivery, discussion replies) and `pane` (the panel, a Bubble Tea program in InOut's colours from the environment). The pane talks to `serve` over a Unix socket in the plugin's data folder.
 - **The store** is the mod's: one JSON file per decision under `~/.claude/decisions/<repository>/`, plus `session-<id>.json` records, read and written in the same format, with new fields added and none changed (d25).
-- **Host changes** in InOut, on this branch: `claude/deliver`, `claude/delivered` and the hook side; plugin paragraphs in `inout mcp`'s instructions and the SessionStart note (d27).
+- **Host changes** in InOut, on this branch: `claude/deliver`, `claude/delivered` and the hook side; plugin paragraphs in `inout mcp`'s instructions and the SessionStart note (d27); a panel per window (below).
 - **The mod** stands down inside InOut tabs when the plugin is installed (d22): with `INOUT_TAB_ID` set and the plugin's folder present, it registers no tools, hooks or pane. Outside InOut it works as now. A change in `~/claude-decisions`.
 
 ## Claude's tools
@@ -94,7 +94,9 @@ Before workstreams exist the level is kept per InOut project (d26). Each decisio
 
 ## How it looks
 
-Mockups: https://claude.ai/artifact/PSNPFyWuuivZ1G749pyd5q (the window with the pane, three pane layouts, a decision open, badge and strip options, held answers, and phase 2's every-session list and calls list). The choices they show are d31 to d33 in the pane, and d34 covers answering a closed session's decision: the plugin opens it with `claude --resume` in a new tab and the answers go in through the SessionStart hook.
+Mockups: https://claude.ai/artifact/PSNPFyWuuivZ1G749pyd5q (the window with the pane, three pane layouts, a decision open, badge and strip options, held answers, and phase 2's every-session list and calls list). A chose the mod's list without its session card (d31; the Session page stays behind a key, d44), `◆ 3` on the tab (d32), and being told about held answers when sending plus a reminder on the strip (d33).
+
+**Each window's pane follows that window's tab (d36).** With two windows open, each pane shows the decisions for the tab that window is on, and changes as A moves between tabs. Today a panel is one hidden tab shared by every window, so it can only show one thing. The host change: a manifest option `perWindow = true` on a panel gives each window its own panel tab, started with `INOUT_PANEL_WINDOW` set to that window's name; `panel/opened` and `window/focus` already carry the window and its tab, so `serve` tells each pane which tab to show. A panel without the option works as now. The choices were d31 to d33 in the pane, and d34 covers answering a closed session's decision: the plugin opens it with `claude --resume` in a new tab and the answers go in through the SessionStart hook.
 
 ## Around InOut
 
