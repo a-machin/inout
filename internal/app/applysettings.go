@@ -62,6 +62,10 @@ func (m *Model) reloadSettings(tellServer bool) error {
 	s, err := settings.Load(m.settingsFile)
 	if err != nil {
 		m.notice = settingsUnreadable(err)
+		if m.settingsPage == nil {
+			// e only opens the file from the settings page.
+			m.notice = strings.TrimSuffix(m.notice, ". e to fix it") + ". Settings then e to fix it"
+		}
 		return err
 	}
 	if strings.HasPrefix(m.notice, unreadableSettings) {
