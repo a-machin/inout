@@ -50,12 +50,19 @@ func loadKept[T any](path, what string, kept int) *keptList[T] {
 }
 
 // push puts e first, dropping the oldest beyond kept.
-func (l *keptList[T]) push(e T) {
+func (l *keptList[T]) push(e T) { l.insert(0, e) }
+
+// insert puts e at index i (or last, when the list is shorter), dropping
+// the oldest beyond kept.
+func (l *keptList[T]) insert(i int, e T) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	next := make([]T, 0, min(len(l.entries)+1, l.kept))
-	next = append(next, e)
-	l.entries = append(next, l.entries[:min(len(l.entries), l.kept-1)]...)
+	i = min(max(i, 0), len(l.entries))
+	if i >= l.kept {
+		return
+	}
+	next := slices.Insert(slices.Clone(l.entries), i, e)
+	l.entries = next[:min(len(next), l.kept)]
 	l.changedLocked()
 }
 

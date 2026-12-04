@@ -151,6 +151,9 @@ type Tabs struct {
 	closedTabs    *keptList[closedTab]
 	closedChanged bool
 	onClosed      func()
+	// lostKept is how many tabs Start has put in the tab history because
+	// their programs were lost and reopenTabs is off; under mu.
+	lostKept int
 }
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.

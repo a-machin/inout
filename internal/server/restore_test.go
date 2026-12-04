@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -512,5 +513,101 @@ func TestRestoredClaudeResumesWithItsCurrentName(t *testing.T) {
 	}
 	if r := ts.Get("n1").Record; r.Argv[1] != "--resume" || r.Argv[2] != "sess-n1" || len(r.Argv) != 3 {
 		t.Fatalf("saved Argv %q", r.Argv)
+	}
+}
+
+// lostAndLive is a tab whose program still runs (its holder answers) and
+// what Start is given for it, followed by two bar tabs and a float on the
+// second whose holders went with no exit file, as after a Mac restart.
+func lostAndLive(t *testing.T, dir string) (live *Tab, pid int, recs []store.TabRecord) {
+	t.Helper()
+	first := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true})
+	t.Cleanup(first.CloseAll)
+	tab, err := first.New("command", dir, "", []string{"sh", "-c", "echo still-here; exec sleep 60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the program's output", func() bool { return screenHas(tab, "still-here") })
+	pid, _, _ = tab.Term.Info()
+	first.DetachAll()
+	recs = saved(t)
+	if len(recs) != 1 {
+		t.Fatalf("saved %+v", recs)
+	}
+	recs[0].Order = 0
+	pins := []store.Pin{{ID: "0123456789abcdef", Text: "kept text"}}
+	recs = append(recs,
+		store.TabRecord{ID: "lost1", Kind: "shell", Cwd: dir, Name: "notes", Renamed: true,
+			Argv: []string{"/bin/sh", "-l"}, Pins: pins, Order: 1},
+		store.TabRecord{ID: "lost2", Kind: "claude", ClaudeSession: "sess-2", Cwd: dir,
+			Argv: []string{"claude", "--session-id", "sess-2"}, Order: 2},
+		store.TabRecord{ID: "float2", Kind: "shell", Cwd: dir, FloatOf: "lost2",
+			Argv: []string{"/bin/sh", "-l"}, Order: 3},
+	)
+	return tab, pid, recs
+}
+
+func TestReopenTabsOffKeepsLostTabsInHistory(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	live, livePID, recs := lostAndLive(t, dir)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	told := 0
+	ts.onClosedTabs(func() { told++ })
+	Start(ts, recs)
+
+	again := ts.Get(live.Record.ID)
+	if again == nil {
+		t.Fatal("the tab whose program still runs wasn't reattached")
+	}
+	if p, _, _ := again.Term.Info(); p != livePID {
+		t.Fatalf("pid %d, was %d: a running program was replaced", p, livePID)
+	}
+	if got := ids(ts.List()); !reflect.DeepEqual(got, []string{live.Record.ID}) {
+		t.Fatalf("listed %v, want only the running tab", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args", "lost2")); err == nil {
+		t.Fatal("the lost Claude tab was started again")
+	}
+
+	closed := ts.ClosedTabs()
+	if got := closedIDs(ts); !reflect.DeepEqual(got, []string{"lost1", "lost2"}) {
+		t.Fatalf("tab history %v, want the top lost tab newest and no float", got)
+	}
+	if closed[0].After != live.Record.ID || closed[1].After != "lost1" {
+		t.Fatalf("after %q and %q", closed[0].After, closed[1].After)
+	}
+	r := closed[0].Record
+	if r.Name != "notes" || !r.Renamed || r.Kind != "shell" || r.Cwd != dir || len(r.Pins) != 1 || r.Pins[0].Text != "kept text" {
+		t.Fatalf("kept %+v", r)
+	}
+	if r := closed[1].Record; r.Kind != "claude" || r.ClaudeSession != "sess-2" {
+		t.Fatalf("kept %+v", r)
+	}
+	if told != 1 {
+		t.Fatalf("windows told of the tab history %d times, want once", told)
+	}
+	eventually(t, 5*time.Second, "closed.json to have the lost tabs", func() bool {
+		b, err := os.ReadFile(paths.Closed())
+		return err == nil && strings.Contains(string(b), `"lost1"`) && strings.Contains(string(b), `"lost2"`)
+	})
+	savedSoon(t, "only the running tab saved", func(r []store.TabRecord) bool {
+		return reflect.DeepEqual(savedIDs(r), []string{live.Record.ID})
+	})
+}
+
+func TestReopenTabsOnRestoresAsBefore(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	live, _, recs := lostAndLive(t, dir)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true})
+	t.Cleanup(ts.CloseAll)
+	Start(ts, recs)
+	if got := ids(ts.List()); !reflect.DeepEqual(got, []string{live.Record.ID, "lost1", "lost2", "float2"}) {
+		t.Fatalf("listed %v", got)
+	}
+	if got := closedIDs(ts); len(got) != 0 {
+		t.Fatalf("tab history %v, want none", got)
 	}
 }

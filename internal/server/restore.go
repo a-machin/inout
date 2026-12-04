@@ -33,13 +33,20 @@ var errGone = errors.New("the program has exited")
 // The program is still running, so the tab must not be restored over it.
 var errUnreachable = errors.New("the holder is running but can't be spoken to")
 
+// errLost means the tab's holder has gone without an exit file (its program
+// was lost, as after a Mac restart) and reopenTabs is off, so it isn't
+// started again.
+var errLost = errors.New("the program was lost and reopenTabs is off")
+
 // Start brings back the saved tabs when the server starts, in Order. A tab
 // whose holder answers is reattached (its program kept running); one whose
 // holder left an exit file is dropped; one whose holder runs but can't be
 // spoken to is held aside (kept in tabs.json, tried again next Start); any
-// other is restored with a new program. Restored Claude tabs start 1.5 s
-// apart, so Start can take a while. Until Start reaches a record it is still
-// saved as it was, and Start stops once DetachAll or CloseAll is called.
+// other is restored with a new program, or with reopenTabs off goes to the
+// tab history instead (a float or panel is dropped). Restored Claude tabs
+// start 1.5 s apart, so Start can take a while. Until Start reaches a record
+// it is still saved as it was, and Start stops once DetachAll or CloseAll is
+// called.
 func Start(t *Tabs, records []store.TabRecord) { t.restore(prepareStart(t, records)) }
 
 // prepareStart is the quick part of Start: it takes every record into
@@ -92,19 +99,26 @@ func dedupeEmoji(records []store.TabRecord, r *mrand.Rand) {
 
 // restore is the slow part of Start: it brings back the records
 // prepareStart took, one at a time, stopping once the Tabs is finished with.
+// Windows are told once, at the end, of the tabs it put in the tab history.
 func (ts *Tabs) restore(records []store.TabRecord) {
+	defer ts.closedNews()
+	after := ""
 	for _, rec := range records {
-		if !ts.startOne(rec) {
+		if !ts.startOne(rec, after) {
 			return
+		}
+		if rec.InBar() {
+			after = rec.ID
 		}
 	}
 	ts.closeOrphanFloats()
 	ts.markDirty()
 }
 
-// startOne brings back one of Start's records. It reports false once the
-// Tabs is finished with.
-func (ts *Tabs) startOne(saved store.TabRecord) bool {
+// startOne brings back one of Start's records. after is the bar tab above
+// it in the saved order, for the tab history should its program have been
+// lost. It reports false once the Tabs is finished with.
+func (ts *Tabs) startOne(saved store.TabRecord, after string) bool {
 	ts.startMu.Lock()
 	defer ts.startMu.Unlock()
 	if ts.isClosed() {
@@ -118,6 +132,21 @@ func (ts *Tabs) startOne(saved store.TabRecord) bool {
 		ts.heldAside[rec.ID] = saved
 		ts.mu.Unlock()
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
+		return true
+	case errors.Is(err, errLost) && ts.closed:
+		// DetachAll or CloseAll came first: it stays saved, for the next server.
+		ts.mu.Unlock()
+		return false
+	case errors.Is(err, errLost):
+		delete(ts.pending, rec.ID)
+		if rec.InBar() {
+			// Its pins go with it into the tab history.
+			ts.keepLostLocked(saved, after)
+			ts.mu.Unlock()
+		} else {
+			ts.mu.Unlock()
+			removePinFile(rec)
+		}
 		return true
 	case err != nil:
 		delete(ts.pending, rec.ID)
@@ -144,8 +173,9 @@ func (ts *Tabs) startOne(saved store.TabRecord) bool {
 
 // bringBack reconnects to rec's holder, or, when it has gone without an exit
 // file, restores the tab in a new one. It returns errGone when the program
-// exited (having deleted the exit file) and errUnreachable when the holder
-// runs but can't be spoken to. The record returned is what now runs, and
+// exited (having deleted the exit file), errUnreachable when the holder
+// runs but can't be spoken to, and errLost instead of restoring when
+// reopenTabs is off. The record returned is what now runs, and
 // launched says whether its program was just started.
 func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabRecord, launched bool, err error) {
 	socket := paths.HolderSocket(rec.ID)
@@ -166,6 +196,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord) (tm *term.Term, now store.TabReco
 		// A panel isn't brought back once its program has gone: it starts
 		// again the next time it is shown.
 		return nil, rec, false, errGone
+	}
+	if !ts.cfg().ReopenTabs {
+		return nil, rec, false, errLost
 	}
 	if rec.Pin != "" {
 		// A pin's float shows its file again, while the file is there and

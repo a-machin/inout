@@ -17,7 +17,7 @@ import (
 // keeps running, so a pin's float stays open.
 func pinTabs(t *testing.T) *Tabs {
 	t.Helper()
-	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, View: []string{"/usr/bin/tail", "-f"}})
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, View: []string{"/usr/bin/tail", "-f"}, ReopenTabs: true})
 	t.Cleanup(ts.CloseAll)
 	return ts
 }

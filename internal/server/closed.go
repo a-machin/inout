@@ -50,11 +50,7 @@ func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 		// resumed, so reopening it again would only do the same.
 		return
 	}
-	c := closedTab{Record: store.TabRecord{
-		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Project: r.Project,
-		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		NoteID: r.NoteID, Pins: r.Pins,
-	}, Colour: e.tab.Colour, At: time.Now().UnixMilli()}
+	c := closedTab{Record: closedRecord(r), Colour: e.tab.Colour, At: time.Now().UnixMilli()}
 	for i, o := range order {
 		if o == e && i > 0 {
 			c.After = order[i-1].tab.Record.ID
@@ -62,6 +58,30 @@ func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 	}
 	ts.closedTabs.push(c)
 	ts.closedChanged = true
+}
+
+// keepLostLocked adds rec, a tab in the bar whose program was lost while no
+// server ran (a Mac restart, say), to the closed tabs, for Start when
+// reopenTabs is off. after is the bar tab above it in the saved order ("" when
+// it was first). The ones one Start keeps go in at the front in bar order,
+// the top one newest, so reopening them one after another puts them back
+// in the order they had. ts.mu must be held.
+func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
+	c := closedTab{Record: closedRecord(rec), After: after, At: time.Now().UnixMilli()}
+	ts.closedTabs.insert(ts.lostKept, c)
+	ts.lostKept++
+	ts.closedChanged = true
+}
+
+// closedRecord is the part of r the closed tabs keep: what reopening it
+// needs, what the list shows, and what is A's own (its notes file and its
+// pins).
+func closedRecord(r store.TabRecord) store.TabRecord {
+	return store.TabRecord{
+		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Project: r.Project,
+		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
+		NoteID: r.NoteID, Pins: r.Pins,
+	}
 }
 
 // closedNews tells the server the closed tabs changed, if they did.

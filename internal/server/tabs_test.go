@@ -98,7 +98,7 @@ func cleanupHolders(t *testing.T) {
 // newTabs makes a Tabs whose programs are hung up when the test ends.
 func newTabs(t *testing.T) *Tabs {
 	t.Helper()
-	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000})
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true})
 	t.Cleanup(ts.CloseAll)
 	return ts
 }
@@ -426,7 +426,7 @@ func TestFailedRestoreKeepsItsLog(t *testing.T) {
 	log.SetOutput(logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	// The tab comes back as a shell after its holder dies, and this shell can't be run.
-	ts := NewTabs(settings.Settings{Shell: filepath.Join(dir, "no-such-shell"), Scrollback: 1000})
+	ts := NewTabs(settings.Settings{Shell: filepath.Join(dir, "no-such-shell"), Scrollback: 1000, ReopenTabs: true})
 	t.Cleanup(ts.CloseAll)
 	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
 	if err != nil {
