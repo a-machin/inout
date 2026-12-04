@@ -157,3 +157,46 @@ func TestPanelSocketSendsSnapshots(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestPaneWithNoTabsDoesNothingOnEnter(t *testing.T) {
+	sock, got := fakeSocket(t)
+	var model tea.Model = newPane(paneConfig{Socket: sock, Tab: "cccc"})
+	model, _ = model.Update(snapshotMsg{Tabs: []paneTab{}})
+	model, _ = model.Update(keyPress("j"))
+	model, _ = model.Update(keyPress("k"))
+	if c := model.(paneModel).cursor; c != 0 {
+		t.Errorf("cursor = %d", c)
+	}
+	if _, cmd := model.Update(keyPress("enter")); cmd != nil {
+		t.Error("enter with no tabs did something")
+	}
+	select {
+	case c := <-got:
+		t.Errorf("a call reached the socket: %v", c)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestPaneQuits(t *testing.T) {
+	for _, k := range []tea.KeyPressMsg{keyPress("q"), {Code: 'c', Mod: tea.ModCtrl}} {
+		_, cmd := newPane(paneConfig{}).Update(k)
+		if cmd == nil {
+			t.Fatalf("%v didn't quit", k)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Errorf("%v gave %T", k, cmd())
+		}
+	}
+}
+
+func TestPaneSelectedRowSpansTheWholeRow(t *testing.T) {
+	var model tea.Model = newPane(paneConfig{Colour: map[string]string{"selected": "#112233", "accent": "#aabbcc", "text": "#ffffff"}})
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 30, Height: 5})
+	model, _ = model.Update(snapshotMsg{Tabs: []paneTab{{ID: "a", Number: 1, Name: "api", Count: 3}}, Focused: "a"})
+	row := strings.Split(model.View().Content, "\n")[0]
+	// Each piece of the row (padding, mark, name and count) carries the
+	// selected background itself, so nothing cuts it short.
+	if n := strings.Count(row, "48;2;17;34;51"); n != 3 {
+		t.Errorf("%d pieces carry the selected background, want 3: %q", n, row)
+	}
+}

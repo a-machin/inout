@@ -98,8 +98,10 @@ func (m paneModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		switch msg.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
 		case "j", "down":
-			m.cursor = min(m.cursor+1, len(m.tabs)-1)
+			m.cursor = max(min(m.cursor+1, len(m.tabs)-1), 0)
 		case "k", "up":
 			m.cursor = max(m.cursor-1, 0)
 		case "enter":
@@ -119,7 +121,6 @@ func (m paneModel) colour(name string) color.Color {
 }
 
 func (m paneModel) View() tea.View {
-	text := lipgloss.NewStyle().Foreground(m.colour("text"))
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 	var lines []string
 	switch {
@@ -129,18 +130,23 @@ func (m paneModel) View() tea.View {
 		lines = append(lines, muted.Render("No Claude tabs"))
 	}
 	for i, t := range m.tabs {
+		base := lipgloss.NewStyle().Foreground(m.colour("text"))
+		if i == m.cursor {
+			base = base.Background(m.colour("selected"))
+		}
+		markStyle := base
 		mark := " "
 		if t.ID == m.focused {
-			mark = lipgloss.NewStyle().Foreground(m.colour("accent")).Render("●")
+			mark = "●"
+			markStyle = base.Foreground(m.colour("accent"))
 		}
 		count := fmt.Sprintf("%d", t.Count)
 		room := max(m.width-4-lipgloss.Width(count), 1)
 		name := lipgloss.NewStyle().MaxWidth(room).Render(fmt.Sprintf("%d %s", t.Number, t.Name))
 		gap := strings.Repeat(" ", max(room-lipgloss.Width(name), 0))
-		row := text.Render(" " + mark + " " + name + gap + " " + count)
-		if i == m.cursor {
-			row = lipgloss.NewStyle().Background(m.colour("selected")).Foreground(m.colour("text")).Render(" " + mark + " " + name + gap + " " + count)
-		}
+		// Each piece is styled on its own, so the selected background runs
+		// the whole row.
+		row := base.Render(" ") + markStyle.Render(mark) + base.Render(" "+name+gap+" "+count)
 		lines = append(lines, row)
 	}
 	if m.status != "" {
