@@ -52,6 +52,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		return err
 	}
 	defer unlock()
+	// Before anything opens repos.json or projects.json.
+	if err := paths.MoveOldReposFile(); err != nil {
+		return err
+	}
 	ln, err := listen(socket)
 	if err != nil {
 		return err

@@ -1,0 +1,163 @@
+// Package work keeps the projects: pieces of work, each with its own folder.
+package work
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// Project is a piece of work with its own folder.
+type Project struct {
+	ID       string `json:"id"` // slug of Name
+	Name     string `json:"name"`
+	Created  int64  `json:"created"`        // unix seconds
+	Main     string `json:"main,omitempty"` // main agent's tab id
+	Ticket   string `json:"ticket,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
+}
+
+// Store is the projects saved at a path as a JSON list. It is safe for
+// concurrent use, but only one process should write the file.
+type Store struct {
+	path string
+	mu   sync.Mutex
+	list []Project
+}
+
+// Open reads the store at path. A missing file is an empty store; a file
+// that is not a list of projects is an error, so it is never overwritten.
+func Open(path string) (*Store, error) {
+	s := &Store{path: path}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &s.list); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Slug is name in lower case with each run of other characters as one "-".
+func Slug(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+		} else {
+			dash = true
+		}
+	}
+	return b.String()
+}
+
+// Create adds a project and makes its folder with an empty briefs folder.
+// A name whose slug is taken gets -2, -3 and so on.
+func (s *Store) Create(name, ticket string, now time.Time) (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	base := Slug(name)
+	if base == "" {
+		base = "project"
+	}
+	id := base
+	for n := 2; s.index(id) >= 0; n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+	if err := os.MkdirAll(filepath.Join(paths.ProjectDir(id), "briefs"), 0o700); err != nil {
+		return Project{}, err
+	}
+	p := Project{ID: id, Name: name, Created: now.Unix(), Ticket: ticket}
+	s.list = append(s.list, p)
+	if err := s.save(); err != nil {
+		s.list = s.list[:len(s.list)-1]
+		return Project{}, err
+	}
+	return p, nil
+}
+
+// Get is the project with id.
+func (s *Store) Get(id string) (Project, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.index(id); i >= 0 {
+		return s.list[i], true
+	}
+	return Project{}, false
+}
+
+// List is every project in creation order, archived ones last.
+func (s *Store) List() []Project {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := append([]Project(nil), s.list...)
+	sort.SliceStable(out, func(i, j int) bool { return !out[i].Archived && out[j].Archived })
+	return out
+}
+
+// SetMain records the tab id of the project's main agent.
+func (s *Store) SetMain(id, tab string) error {
+	return s.change(id, func(p *Project) { p.Main = tab })
+}
+
+// Archive marks the project archived. Its folder stays.
+func (s *Store) Archive(id string) error {
+	return s.change(id, func(p *Project) { p.Archived = true })
+}
+
+func (s *Store) change(id string, f func(*Project)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	old := s.list[i]
+	f(&s.list[i])
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return err
+	}
+	return nil
+}
+
+func (s *Store) index(id string) int {
+	for i, p := range s.list {
+		if p.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// save writes the list; the caller holds s.mu.
+func (s *Store) save() error {
+	data, err := json.MarshalIndent(s.list, "", "  ")
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(s.path), 0o700)
+	}
+	if err == nil {
+		err = store.WriteFile(s.path, data)
+	}
+	if err != nil {
+		return fmt.Errorf("saving %s: %w", s.path, err)
+	}
+	return nil
+}

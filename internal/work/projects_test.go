@@ -1,0 +1,118 @@
+package work
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+)
+
+func newStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", dir)
+	path := filepath.Join(dir, "projects.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, path
+}
+
+var t0 = time.Unix(1700000000, 0)
+
+func TestSlug(t *testing.T) {
+	for in, want := range map[string]string{
+		"SD-616":            "sd-616",
+		"Dev Env":           "dev-env",
+		"  Fix: the bar!  ": "fix-the-bar",
+	} {
+		if got := Slug(in); got != want {
+			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCreateMakesFolder(t *testing.T) {
+	s, _ := newStore(t)
+	p, err := s.Create("SD-616", "SD-616", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID != "sd-616" || p.Created != t0.Unix() || p.Ticket != "SD-616" {
+		t.Fatalf("project = %+v", p)
+	}
+	if fi, err := os.Stat(filepath.Join(paths.ProjectDir("sd-616"), "briefs")); err != nil || !fi.IsDir() {
+		t.Fatalf("briefs folder missing: %v", err)
+	}
+	if l := s.List(); len(l) != 1 || l[0].ID != "sd-616" {
+		t.Fatalf("list = %+v", l)
+	}
+}
+
+func TestCreateSameNameGetsSuffix(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("SD-616", "", t0)
+	p, err := s.Create("SD-616", "", t0)
+	if err != nil || p.ID != "sd-616-2" {
+		t.Fatalf("got %+v, %v", p, err)
+	}
+}
+
+func TestStoreSurvivesReopen(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "T-1", t0)
+	if err := s.SetMain("one", "tab9"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive("one"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s2.Get("one")
+	if !ok || p.Main != "tab9" || !p.Archived || p.Ticket != "T-1" || p.Created != t0.Unix() {
+		t.Fatalf("reopened = %+v, %v", p, ok)
+	}
+}
+
+func TestListArchivedLast(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("a", "", t0)
+	s.Create("b", "", t0)
+	s.Create("c", "", t0)
+	s.Archive("a")
+	var ids []string
+	for _, p := range s.List() {
+		ids = append(ids, p.ID)
+	}
+	if len(ids) != 3 || ids[0] != "b" || ids[1] != "c" || ids[2] != "a" {
+		t.Fatalf("order = %v", ids)
+	}
+}
+
+func TestUnknownProject(t *testing.T) {
+	s, _ := newStore(t)
+	if err := s.SetMain("nope", "x"); err == nil {
+		t.Error("SetMain on unknown id should fail")
+	}
+	if err := s.Archive("nope"); err == nil {
+		t.Error("Archive on unknown id should fail")
+	}
+	if _, ok := s.Get("nope"); ok {
+		t.Error("Get on unknown id")
+	}
+}
+
+func TestOpenRejectsBadFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "projects.json")
+	os.WriteFile(path, []byte(`{"/x": "#fff"}`), 0o600)
+	if _, err := Open(path); err == nil {
+		t.Fatal("a colours file is not a projects store")
+	}
+}

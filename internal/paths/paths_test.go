@@ -47,39 +47,88 @@ func TestPathsDefaults(t *testing.T) {
 	}
 }
 
-func TestReposFileMovesOldProjectsFile(t *testing.T) {
+func writeState(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestMoveOldReposFileMovesColoursFile(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("INOUT_STATE_DIR", dir)
-	old := filepath.Join(dir, "projects.json")
-	if err := os.WriteFile(old, []byte(`{"/x/repo": "#7dcfff"}`), 0o600); err != nil {
+	writeState(t, dir, map[string]string{"projects.json": `{"/x/repo": "#7dcfff"}`})
+	if err := MoveOldReposFile(); err != nil {
 		t.Fatal(err)
 	}
-	got := ReposFile()
-	if got != filepath.Join(dir, "repos.json") {
-		t.Fatalf("ReposFile() = %q", got)
-	}
-	data, err := os.ReadFile(got)
+	data, err := os.ReadFile(ReposFile())
 	if err != nil || string(data) != `{"/x/repo": "#7dcfff"}` {
 		t.Fatalf("repos.json = %q, %v", data, err)
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
+	if _, err := os.Stat(ProjectsFile()); !os.IsNotExist(err) {
 		t.Fatalf("projects.json is still there (stat err %v)", err)
 	}
 }
 
-func TestReposFileKeepsExistingReposFile(t *testing.T) {
+func TestMoveOldReposFileLeavesProjectsStore(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("INOUT_STATE_DIR", dir)
-	for name, body := range map[string]string{"projects.json": "p", "repos.json": "r"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	writeState(t, dir, map[string]string{"projects.json": `[{"id":"sd-616","name":"SD-616","created":1}]`})
+	if err := MoveOldReposFile(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(ProjectsFile()); err != nil {
+		t.Fatalf("projects.json should stay: %v", err)
+	}
+	if _, err := os.Stat(ReposFile()); !os.IsNotExist(err) {
+		t.Fatalf("repos.json should not exist (stat err %v)", err)
+	}
+}
+
+func TestMoveOldReposFileNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", dir)
+	writeState(t, dir, map[string]string{"projects.json": `{"/x": "#fff"}`, "repos.json": "r"})
+	if err := MoveOldReposFile(); err != nil {
+		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(ReposFile())
 	if string(data) != "r" {
 		t.Fatalf("repos.json overwritten: %q", data)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "projects.json")); err != nil {
+	if _, err := os.Stat(ProjectsFile()); err != nil {
 		t.Fatalf("projects.json should stay when repos.json exists: %v", err)
+	}
+}
+
+func TestMoveOldReposFileNothingThere(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	if err := MoveOldReposFile(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMoveOldReposFileReportsRenameError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", dir)
+	writeState(t, dir, map[string]string{"projects.json": `{"/x": "#fff"}`})
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	if err := MoveOldReposFile(); err == nil {
+		t.Fatal("expected the rename error")
+	}
+}
+
+func TestProjectPaths(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", "/tmp/s")
+	if ProjectsFile() != "/tmp/s/projects.json" || Projects() != "/tmp/s/projects" || ProjectDir("a") != "/tmp/s/projects/a" {
+		t.Errorf("%q %q %q", ProjectsFile(), Projects(), ProjectDir("a"))
 	}
 }

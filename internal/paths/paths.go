@@ -2,6 +2,7 @@
 package paths
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 )
@@ -33,14 +34,42 @@ func StateDir() string {
 func Socket() string   { return filepath.Join(ConfigDir(), "inout.sock") }
 func Settings() string { return filepath.Join(ConfigDir(), "settings.json") }
 
-// ReposFile is each git root's colour. It used to be projects.json: the
-// first call renames that file if repos.json is not there yet.
-func ReposFile() string {
-	repos := filepath.Join(StateDir(), "repos.json")
-	if _, err := os.Stat(repos); os.IsNotExist(err) {
-		_ = os.Rename(filepath.Join(StateDir(), "projects.json"), repos)
+// ReposFile is each git root's colour. It used to be projects.json;
+// MoveOldReposFile renames that file at server start.
+func ReposFile() string { return filepath.Join(StateDir(), "repos.json") }
+
+// ProjectsFile is the store of projects (pieces of work).
+func ProjectsFile() string { return filepath.Join(StateDir(), "projects.json") }
+
+// Projects is the folder holding one folder per project.
+func Projects() string { return filepath.Join(StateDir(), "projects") }
+
+// ProjectDir is a project's own folder.
+func ProjectDir(id string) string { return filepath.Join(Projects(), id) }
+
+// MoveOldReposFile renames projects.json to repos.json when repos.json is
+// not there yet and projects.json is the old colours file (a JSON object of
+// repo root to colour). The projects store is a JSON list, so it stays put.
+// Call it before anything opens either file.
+func MoveOldReposFile() error {
+	repos := ReposFile()
+	if _, err := os.Stat(repos); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
 	}
-	return repos
+	old := ProjectsFile()
+	data, err := os.ReadFile(old)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		return nil
+	}
+	return os.Rename(old, repos)
 }
 
 func Tabs() string { return filepath.Join(StateDir(), "tabs.json") }
