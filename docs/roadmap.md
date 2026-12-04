@@ -84,7 +84,7 @@ Left for A:
 
 Spec: `docs/superpowers/specs/2026-12-04-projects-and-harness-design.md`. Plan: `docs/superpowers/plans/2026-12-04-projects-and-harness.md`. From the AWS agent harness demo (write-up: https://claude.ai/artifact/L62LiiVMQU4DX5LgEWbqnP). A decided on 4 December (d40) that a first version comes straight after setup, updates and Linux, so stage 3's own work can run through it, and that the later steps keep getting built after it.
 
-The first version is built on the `projects-harness` branch, not merged yet. The README's Projects section says how to use it.
+The first version is done, on main on 5 December. The README's Projects section says how to use it.
 
 - *(new)* Projects (workstreams) are something you launch, and everything in InOut is scoped to the one you're in. Each has its own folder for its plan, briefs and forum, can span several repos, and archives from the home page. Groups Claude named before become projects.
 - *(new)* The harness: one Claude you can talk to about any project, dropped down over any tab with the prefix then `space`. It reads what's going on everywhere through its own tools, starts work as projects with the right sessions, takes you to the right place, and starts fresh with its own memory file after it has been idle.
