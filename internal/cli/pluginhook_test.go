@@ -372,3 +372,16 @@ func TestPluginHookKeepsOutputWhenAChildHoldsStdout(t *testing.T) {
 		t.Error("the background child outlived the hook")
 	}
 }
+
+// A hook whose command can't start doesn't stop the others or the exit status.
+func TestPluginHookSurvivesACommandThatWontStart(t *testing.T) {
+	hook := "[[claudeHooks]]\nevent = \"SessionStart\"\ncommand = [\"./missing.sh\"]\n"
+	installHookPlugins(t,
+		hookPlugin{id: "broken", hooks: hook, scripts: map[string]string{}},
+		hookPlugin{id: "good", hooks: "[[claudeHooks]]\nevent = \"SessionStart\"\ncommand = [\"./h.sh\"]\n",
+			scripts: map[string]string{"h.sh": `echo '{"hookSpecificOutput":{"additionalContext":"still here"}}'` + "\n"}})
+	h := parseHookOutput(t, runPluginHook(t, `{"hook_event_name":"SessionStart"}`, hookTab))
+	if h.HookSpecificOutput.AdditionalContext != "still here" {
+		t.Errorf("context %q", h.HookSpecificOutput.AdditionalContext)
+	}
+}

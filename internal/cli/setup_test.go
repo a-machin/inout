@@ -144,6 +144,18 @@ func TestRunSetupFresh(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
+	hooks := hooksOf(t, r.read(t))
+	for _, e := range pluginHookEvents {
+		found := false
+		for _, g := range hooks[e] {
+			for _, h := range g.Hooks {
+				found = found || h.Command == `"`+testInout+`" plugin-hook`
+			}
+		}
+		if !found {
+			t.Errorf("the settings have no plugin-hook for %s", e)
+		}
+	}
 	rc, _ := os.ReadFile(filepath.Join(r.home, ".bashrc"))
 	if got := strings.Count(string(rc), `export PATH="$HOME/.local/bin:$PATH"`); got != 1 {
 		t.Errorf(".bashrc has the line %d times:\n%s", got, rc)

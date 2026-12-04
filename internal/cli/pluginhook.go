@@ -154,7 +154,9 @@ func (r hookRun) run(event []byte, tab string) *hookReply {
 	// Whatever the command left running goes too, so nothing outlives the
 	// hook. One that holds stdout open after the command exits makes Run
 	// return ErrWaitDelay; the output it did write is still whole.
-	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if cmd.Process != nil { // nil when the command never started
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if (err != nil && !errors.Is(err, exec.ErrWaitDelay)) || ctx.Err() != nil {
 		return nil
 	}
