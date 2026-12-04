@@ -196,7 +196,10 @@ func typeInShell(t *testing.T, ts *Tabs, id, line string) {
 		lines, _, _ := ts.Get(id).Term.Screen()
 		return strings.TrimSpace(strings.Join(lines, "")) != ""
 	})
-	ts.Get(id).Term.Paste(line + "\n")
+	// Bash 5.1 and later turn bracketed paste on, so a pasted newline is text
+	// and doesn't run the line. Enter is a key, as it is for a person.
+	ts.Get(id).Term.Paste(line)
+	ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter})
 }
 
 // A claude typed in a shell tab is taken; a second one started behind it
@@ -255,7 +258,7 @@ func TestKeyAnswersNeedsYou(t *testing.T) {
 	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
 
 	c := pipeClient(t, srv)
-	c.hello()
+	tabs := c.hello()
 	c.show(id, 80, 24, id)
 	c.send(protocol.Message{Type: protocol.TypeWheel, Tab: id, Up: true})
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "x"})
@@ -263,10 +266,12 @@ func TestKeyAnswersNeedsYou(t *testing.T) {
 	if got := state(ts, id); got != claude.NeedsYou {
 		t.Fatalf("after a wheel notch and a paste %q", got)
 	}
-	m := c.next("a tabs message saying needs_you", func(m protocol.Message) bool {
-		return m.Type == protocol.TypeTabs && len(m.Tabs) == 1 && m.Tabs[0].State == "needs_you"
-	})
-	if info := m.Tabs[0]; info.NeedsYou != "Approve?" || info.Since == 0 {
+	// The hello's tabs already say it. No later tabs message is guaranteed:
+	// one only comes if the project lookup finishes after hello.
+	if len(tabs) != 1 {
+		t.Fatalf("hello listed %+v, want one tab", tabs)
+	}
+	if info := tabs[0]; info.State != "needs_you" || info.NeedsYou != "Approve?" || info.Since == 0 {
 		t.Fatalf("tab info %+v", info)
 	}
 	k := protocol.Key{Code: '1', Text: "1"}

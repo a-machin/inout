@@ -16,10 +16,9 @@ import (
 	"time"
 )
 
-// LinuxSafe turns updates on for Linux. It stays false until a new build
-// keeps every tab there: part 2 sets it once TestSwapRightAfterANewTabKeepsIt
-// passes on Linux.
-var LinuxSafe = false
+// LinuxSafe turns updates on for Linux. It was false until a new build kept
+// every tab there; it does now, so Linux follows the same rules as macOS.
+var LinuxSafe = true
 
 var releaseRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 

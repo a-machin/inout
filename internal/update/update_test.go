@@ -152,8 +152,9 @@ func TestEligible(t *testing.T) {
 		{"not a release", "darwin", false, "v0.1.0-3-gabc123", source, exe, false, "not a release"},
 		{"built elsewhere", "darwin", false, "v0.1.0", "/Users/a/inout", exe, false, "/Users/a/inout"},
 		{"running elsewhere", "darwin", false, "v0.1.0", source, elsewhere, false, elsewhere},
-		{"linux off", "linux", false, "v0.1.0", source, exe, false, "Updates on Linux are off until tabs survive a new build"},
-		{"linux on", "linux", true, "v0.1.0", source, exe, true, ""},
+		{"linux release from the clone", "linux", true, "v0.1.0", source, exe, true, ""},
+		{"linux not a release", "linux", true, "v0.1.0-3-gabc123", source, exe, false, "not a release"},
+		{"linux running elsewhere", "linux", true, "v0.1.0", source, elsewhere, false, elsewhere},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
