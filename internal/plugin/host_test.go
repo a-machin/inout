@@ -830,3 +830,54 @@ func TestGoneTold(t *testing.T) {
 		t.Errorf("gone told of keeps %d times", n)
 	}
 }
+
+func TestListMethodsTakeOwnLists(t *testing.T) {
+	var mu sync.Mutex
+	var served []string
+	serve := func(name string) Method {
+		return func(c Caller, params json.RawMessage) (any, error) {
+			mu.Lock()
+			served = append(served, name+" "+string(params))
+			mu.Unlock()
+			return nil, nil
+		}
+	}
+	r := newHostRig(t, map[string]Method{"list/set": serve("list/set"), "list/close": serve("list/close")})
+	r.installWith("fake", nil, []string{"startup"}, map[string]any{
+		"afterInit": []map[string]any{
+			{"method": "list/set", "params": map[string]any{"list": "fake.picker", "rows": []any{}}},
+			{"method": "list/set", "params": map[string]any{"list": "other.picker", "rows": []any{}}},
+			{"method": "list/close", "params": map[string]any{}},
+			{"method": "list/close", "params": map[string]any{"list": "fake.picker"}},
+		},
+	}, "0.1.0", "\n[[lists]]\nid = \"fake.picker\"\ntitle = \"Notes\"\n")
+	r.host.Load(r.reg)
+
+	answers := map[float64]map[string]any{}
+	waitFor(t, "four answers", func() bool {
+		for _, m := range r.messages("fake") {
+			if id, ok := m["id"].(float64); ok && m["method"] == nil {
+				answers[id] = m
+			}
+		}
+		return len(answers) == 4
+	})
+	code := func(id float64) (float64, string) {
+		e, _ := answers[id]["error"].(map[string]any)
+		c, _ := e["code"].(float64)
+		msg, _ := e["message"].(string)
+		return c, msg
+	}
+	if c, msg := code(2); c != CodeNoSuchThing || !strings.Contains(msg, "other.picker") {
+		t.Errorf("someone else's list answered %v %q", c, msg)
+	}
+	if c, msg := code(3); c != CodeBadParams || !strings.Contains(msg, "list") {
+		t.Errorf("list/close with no list answered %v %q", c, msg)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{`list/set {"list":"fake.picker","rows":[]}`, `list/close {"list":"fake.picker"}`}
+	if !reflect.DeepEqual(served, want) {
+		t.Errorf("served %q, want %q", served, want)
+	}
+}

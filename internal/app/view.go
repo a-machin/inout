@@ -93,6 +93,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modePluginList {
+		// As the tab history: over the tab and any toast.
+		if box, x, y := m.pluginListBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if m.mode == modeSettings {
 		// As the tab history: over the tab and any toast.
 		if box, x, y := m.settingsBox(); box != "" {
@@ -161,7 +167,7 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.mode == modeHome {
 		return m.homeCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if m.panelKeys() {

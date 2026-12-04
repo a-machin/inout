@@ -359,8 +359,9 @@ func (s *Server) tabDecorations() map[string][]protocol.Decoration {
 }
 
 // pluginGone drops what plugin id pushed, as its process has gone: its
-// decorations, and its popups, closed with no answer.
+// decorations, its lists' rows, and its popups, closed with no answer.
 func (s *Server) pluginGone(id string) {
+	s.listsGone(id)
 	s.plugMu.Lock()
 	cleared := false
 	for tab, byPlugin := range s.decorations {

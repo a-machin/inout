@@ -1,0 +1,202 @@
+package server
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// pickerList is manifest text declaring the list fake.picker, with a key
+// that keeps it open, and a command that drops it.
+const pickerList = `
+[[commands]]
+id = "fake.pick"
+title = "Notes picker"
+list = "fake.picker"
+
+[[lists]]
+id = "fake.picker"
+title = "Notes"
+empty = "No notes yet"
+
+[[lists.keys]]
+key = "d"
+label = "delete"
+stay = true
+`
+
+// isRows matches the rows of list id.
+func isRows(id string) func(protocol.Message) bool {
+	return func(m protocol.Message) bool { return m.Type == protocol.TypeListRows && m.List == id }
+}
+
+// listServer is a server with the fake plugin, declaring fake.picker, running.
+func listServer(t *testing.T, script map[string]any) (*Server, *Tabs, string) {
+	t.Helper()
+	msgs := installFakeWith(t, "fake", nil, []string{"startup"}, script, pickerList)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	return srv, ts, msgs
+}
+
+func setRows(t *testing.T, srv *Server, rows []map[string]any) error {
+	t.Helper()
+	_, err := callAs(t, srv, "fake", "list/set", map[string]any{"list": "fake.picker", "rows": rows})
+	return err
+}
+
+func TestListSetSendsRows(t *testing.T) {
+	setup(t)
+	srv, _, _ := listServer(t, map[string]any{})
+	c := pipeClient(t, srv)
+	c.hello()
+	c.next("no rows yet", isRows("fake.picker"))
+
+	long := strings.Repeat("x", 300)
+	if err := setRows(t, srv, []map[string]any{
+		{"id": "n1", "text": "inout\x1b[31m red\nnotes", "detail": "~/inout", "when": 1733400000000, "style": "accent", "project": "/home/me/inout"},
+		{"id": "n2", "text": long},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := c.next("the rows", isRows("fake.picker"))
+	want := []protocol.ListRow{
+		{ID: "n1", Text: "inout red notes", Detail: "~/inout", When: 1733400000000, Style: "accent", Project: "/home/me/inout"},
+		{ID: "n2", Text: pluginText(long)},
+	}
+	if !reflect.DeepEqual(got.ListRows, want) {
+		t.Fatalf("rows %+v\nwant %+v", got.ListRows, want)
+	}
+	if n := len([]rune(got.ListRows[1].Text)); n > 200 {
+		t.Fatalf("text kept %d characters", n)
+	}
+
+	// What it refuses: too many rows, a row with no id or the same id twice,
+	// a style the decorations don't have.
+	many := make([]map[string]any, 501)
+	for i := range many {
+		many[i] = map[string]any{"id": fmt.Sprint(i), "text": "x"}
+	}
+	wantCode(t, setRows(t, srv, many), plugin.CodeBadParams, "")
+	wantCode(t, setRows(t, srv, []map[string]any{{"text": "x"}}), plugin.CodeBadParams, "")
+	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a"}, {"id": "a"}}), plugin.CodeBadParams, "")
+	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a", "style": "loud"}}), plugin.CodeBadParams, "")
+
+	// list/close closes it in every window.
+	if _, err := callAs(t, srv, "fake", "list/close", map[string]any{"list": "fake.picker"}); err != nil {
+		t.Fatal(err)
+	}
+	c.next("the list closed", func(m protocol.Message) bool { return m.Type == protocol.TypeListClose && m.List == "fake.picker" })
+}
+
+func TestListRowsToNewWindow(t *testing.T) {
+	setup(t)
+	srv, _, _ := listServer(t, map[string]any{})
+	if err := setRows(t, srv, []map[string]any{{"id": "n1", "text": "one"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	got := c.next("the rows", isRows("fake.picker"))
+	if want := []protocol.ListRow{{ID: "n1", Text: "one"}}; !reflect.DeepEqual(got.ListRows, want) {
+		t.Fatalf("rows %+v", got.ListRows)
+	}
+}
+
+func TestListChosenReachesPlugin(t *testing.T) {
+	dir := setup(t)
+	srv, ts, msgs := listServer(t, map[string]any{})
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setRows(t, srv, []map[string]any{{"id": "n1", "text": "one"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	c.next("the rows", isRows("fake.picker"))
+	id := tab.Record.ID
+	c.send(protocol.Message{Type: protocol.TypeListChosen, List: "fake.picker", Row: "n1", ListKey: "enter", Tab: id})
+	c.send(protocol.Message{Type: protocol.TypeListChosen, List: "fake.picker", Row: "n1", ListKey: "d", Tab: id})
+	// Ignored: a key the list hasn't, a row it hasn't, a list nobody has.
+	c.send(protocol.Message{Type: protocol.TypeListChosen, List: "fake.picker", Row: "n1", ListKey: "q", Tab: id})
+	c.send(protocol.Message{Type: protocol.TypeListChosen, List: "fake.picker", Row: "gone", ListKey: "enter", Tab: id})
+	c.send(protocol.Message{Type: protocol.TypeListChosen, List: "other.list", Row: "n1", ListKey: "enter", Tab: id})
+	eventually(t, 5*time.Second, "list/chosen twice", func() bool { return len(heard(msgs, "list/chosen")) >= 2 })
+	time.Sleep(200 * time.Millisecond)
+	got := heard(msgs, "list/chosen")
+	window := onlyWindow(t, srv)
+	want := []map[string]any{
+		{"list": "fake.picker", "row": "n1", "key": "enter", "tab": id, "window": window},
+		{"list": "fake.picker", "row": "n1", "key": "d", "tab": id, "window": window},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("list/chosen %v\nwant %v", got, want)
+	}
+}
+
+// onlyWindow is the name of srv's one window.
+func onlyWindow(t *testing.T, srv *Server) string {
+	t.Helper()
+	ws := srv.windows()
+	if len(ws) != 1 {
+		t.Fatalf("%d windows", len(ws))
+	}
+	return ws[0].name
+}
+
+func TestListClearedWhenPluginStops(t *testing.T) {
+	setup(t)
+	srv, _, _ := listServer(t, map[string]any{})
+	c := pipeClient(t, srv)
+	c.hello()
+	c.next("no rows yet", isRows("fake.picker"))
+	if err := setRows(t, srv, []map[string]any{{"id": "n1", "text": "one"}}); err != nil {
+		t.Fatal(err)
+	}
+	c.next("the rows", func(m protocol.Message) bool { return isRows("fake.picker")(m) && len(m.ListRows) == 1 })
+
+	reg, err := plugin.LoadRegistry(paths.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Remove("fake")
+	if err := plugin.SaveRegistry(paths.PluginsFile(), reg); err != nil {
+		t.Fatal(err)
+	}
+	if reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "plugins-changed"}); reply.Error != "" {
+		t.Fatal(reply.Error)
+	}
+	c.next("the rows cleared", func(m protocol.Message) bool { return isRows("fake.picker")(m) && len(m.ListRows) == 0 })
+	srv.plugMu.Lock()
+	left := len(srv.lists)
+	srv.plugMu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d lists kept after the plugin went", left)
+	}
+	later := pipeClient(t, srv)
+	later.hello()
+	later.none("rows of a plugin that has gone", 300*time.Millisecond, func(m protocol.Message) bool {
+		return isRows("fake.picker")(m) && len(m.ListRows) > 0
+	})
+}
+
+func TestListSetRefusesUnknownList(t *testing.T) {
+	setup(t)
+	installFakeWith(t, "other", nil, []string{"startup"}, map[string]any{}, "")
+	srv, _, _ := listServer(t, map[string]any{})
+	_, err := callAs(t, srv, "fake", "list/set", map[string]any{"list": "fake.nope", "rows": []any{}})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	// Another plugin's list is refused just the same.
+	_, err = callAs(t, srv, "other", "list/set", map[string]any{"list": "fake.picker", "rows": []any{}})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+	_, err = callAs(t, srv, "other", "list/close", map[string]any{"list": "fake.picker"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}

@@ -306,12 +306,13 @@ type Server struct {
 	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
 
 	// plugMu guards what plugins have pushed: decorations by tab, plugin
-	// and slot, and the popups waiting by id and by tab. Never held across
-	// a call to a plugin or a Term.
+	// and slot, the popups waiting by id and by tab, and the lists' rows
+	// by list. Never held across a call to a plugin or a Term.
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
 	popups      map[string]*popup
 	popupOn     map[string]string
+	lists       map[string]*listRows
 
 	// notices is each plugin's allowance of notifications, under noticeMu.
 	noticeMu sync.Mutex
@@ -430,6 +431,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		decorations:    map[string]map[string]map[string]protocol.Decoration{},
 		popups:         map[string]*popup{},
 		popupOn:        map[string]string{},
+		lists:          map[string]*listRows{},
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},

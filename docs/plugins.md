@@ -274,6 +274,14 @@ Its environment is a panel's (a tab's, the four plugin variables and the theme c
 
 `space/open` acts on the window the person last typed in: if that window is on the tab, it shows the floating space on the space tab. `space/close` closes the tab's space tab of that space, if it has one.
 
+### Lists
+
+A list is dropped from the top centre of the tab area by a command with `list`, and drawn by InOut exactly like its own lists (the tab history, the notification list): the same box, colours and footer, moved through with the same keys (`j`/`k` or the arrows, counts, `gg`/`G`, `ctrl+u`/`ctrl+d`), and closed with Esc, a click outside it, or the prefix then the command's key again. The window drops it straight away from rows it already has, without asking the plugin.
+
+The plugin gives the rows with `list/set`, and gives them all again whenever they change. The server keeps the latest rows of each list and sends them to every window, and to a window that connects. Each row has an `id`, `text`, `detail` (drawn muted after the text), `when` (unix milliseconds, drawn as InOut's lists draw times, or 0 for none), `style` (one of the decoration styles, for the text, or empty) and `project` (when set, the row shows only on that project's tabs). Text and detail are cut to one line, with escape codes taken out, cut to 200 characters. A list has at most 500 rows, each with an id of its own; anything else is refused with `-32602`. Rows are cleared when the plugin stops or is removed.
+
+Enter or a click on a row, or one of the list's keys, sends the plugin `list/chosen` with the row's id and the key (`enter` for Enter and a click), and closes the list unless the key has `stay`. A row that updates while the list shows keeps the highlight. `list/close` closes the list in every window showing it.
+
 ### Decorations
 
 A plugin pushes text into a slot with `tab/decorate`, and the server keeps it and sends it to windows with the tab list.
@@ -342,7 +350,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | Code | Means |
 | --- | --- |
 | `-32001` | Not permitted: the plugin lacks the permission the message names |
-| `-32002` | No tab, panel, space or popup with that id |
+| `-32002` | No tab, panel, space, list or popup with that id |
 | `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags and popups at once, or a call from a plugin that isn't running |
 | `-32004` | Timed out |
 | `-32005` | Not initialised yet, or the API level isn't supported |
@@ -357,7 +365,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first seven are about the plugin's own commands, panels, popups and delivered text. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first eight are about the plugin's own commands, panels, popups, lists and delivered text. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -366,6 +374,7 @@ The first seven are about the plugin's own commands, panels, popups and delivere
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
+| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on), `window` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
@@ -398,7 +407,11 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
 | `space/open` | `tab`, `space` | `null` | none (its own) |
 | `space/close` | `tab`, `space` | `null` | none (its own) |
+| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`) | `null` | none (its own) |
+| `list/close` | `list` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
+
+`list/set` and `list/close` fail with `-32002` for a list that isn't the plugin's.
 
 `space/open` and `space/close` take a tab in the bar, not a float. `space/open` fails with `-32002` for a tab that isn't in the bar or a space that isn't the plugin's, and `-32003` when its program can't be started.
 
@@ -436,6 +449,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/closed` | notification about its own | none |
 | `panel/focused` | notification about its own | none |
 | `popup/answered` | notification about its own | none |
+| `list/chosen` | notification about its own | none |
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
 | `tab/opened` | event | `tabs.read` |
@@ -466,6 +480,8 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/focus` | method | none |
 | `space/open` | method | none |
 | `space/close` | method | none |
+| `list/set` | method | none |
+| `list/close` | method | none |
 | `log` | method | none |
 
 The slots (`tab.badge`, `tab.label`, `strip`, `topbar`), the styles, the `when` contexts and the permissions in this document are also level 1.

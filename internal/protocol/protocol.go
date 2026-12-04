@@ -169,6 +169,16 @@ const (
 	// floating space on Tab: a plugin opened that space tab with
 	// space/open.
 	TypeSpace = "space"
+	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
+	// to every window when the plugin sets them and to a window that says
+	// hello. No rows means the list is empty (or its plugin has gone).
+	TypeListRows = "list-rows"
+	// TypeListClose asks a window showing list List to close it.
+	TypeListClose = "list-close"
+	// TypeListChosen, from a window, is a row picked in a plugin's list:
+	// List, Row (the row's id), ListKey ("enter" for Enter or a click, or
+	// one of the list's keys) and Tab (the tab the window was on).
+	TypeListChosen = "list-chosen"
 )
 
 // What a notification says happened.
@@ -277,6 +287,13 @@ type Message struct {
 
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
+
+	// list-rows, list-close, list-chosen: a plugin's list, its rows, and
+	// the row picked with which key.
+	List     string    `json:"list,omitempty"`
+	ListRows []ListRow `json:"listRows,omitempty"`
+	Row      string    `json:"row,omitempty"`
+	ListKey  string    `json:"listKey,omitempty"`
 
 	// tabs: the server's list of tabs, every project's included, in tree
 	// order: the top level's tabs in the bar, then each project's in the
@@ -564,6 +581,19 @@ type PluginList struct {
 	Title string          `json:"title"`
 	Empty string          `json:"empty,omitempty"`
 	Keys  []PluginListKey `json:"keys,omitempty"`
+}
+
+// ListRow is one row of a plugin's list: Text, then Detail (muted), after
+// When (unix ms, 0 for none). Style is a decoration's style for Text ("" for
+// plain). A row with a Project (a git root's path, as a plugin's `project`
+// always is) shows only on tabs in that repo.
+type ListRow struct {
+	ID      string `json:"id"`
+	Text    string `json:"text,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	When    int64  `json:"when,omitempty"`
+	Style   string `json:"style,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 // PluginListKey is a key in a plugin's list. Stay keeps the list open.

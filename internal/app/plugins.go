@@ -45,6 +45,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
 	m.rebuildKeymap()
+	m.pluginListsChanged()
 }
 
 // reloadKeysSetting reads the keys setting from settings.json again, as
@@ -135,8 +136,9 @@ func (m *Model) holds(contexts []string) bool {
 }
 
 // runPlugin runs command id: a panel's or space tab's is shown or hidden
-// here, any other is sent to the server, which tells the plugin. Nothing
-// waits for the answer.
+// here, a list's dropped or taken down from the rows already here, and any
+// other is sent to the server, which tells the plugin. Nothing waits for
+// the answer.
 func (m *Model) runPlugin(id string) {
 	c, ok := m.pluginCommand(id)
 	if !ok {
@@ -148,6 +150,10 @@ func (m *Model) runPlugin(id string) {
 	}
 	if c.Space != "" {
 		m.toggleSpace(c.Space)
+		return
+	}
+	if c.List != "" {
+		m.togglePluginList(c)
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused})

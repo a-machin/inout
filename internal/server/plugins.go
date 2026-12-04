@@ -385,6 +385,7 @@ type tabParam struct {
 // host checks each caller's permission first, and serves log itself.
 func (s *Server) registerPluginMethods() {
 	s.registerDecorationMethods()
+	s.registerListMethods()
 	s.registerPanelMethods()
 	s.registerSpaceMethods()
 	s.registerDeliverMethods()

@@ -152,6 +152,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.greeted(c)
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
+		c.srv.sendListsTo(c)
 	case protocol.TypeShow:
 		c.show(m.Shown, m.Focused, m.Covered)
 		if m.Input {
@@ -246,6 +247,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.pick(m)
 	case protocol.TypePopupAnswer:
 		c.popupAnswer(m)
+	case protocol.TypeListChosen:
+		c.listChosen(m)
 	case protocol.TypeCommand:
 		c.command(m)
 	case protocol.TypePanel:

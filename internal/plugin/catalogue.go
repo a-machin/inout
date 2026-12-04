@@ -135,6 +135,18 @@ func (c Catalogue) Space(id string) (*Plugin, Space, bool) {
 	return nil, Space{}, false
 }
 
+// List is the plugin declaring list id, and the list.
+func (c Catalogue) List(id string) (*Plugin, List, bool) {
+	for i := range c.Plugins {
+		for _, l := range c.Plugins[i].Lists {
+			if l.ID == id {
+				return &c.Plugins[i], l, true
+			}
+		}
+	}
+	return nil, List{}, false
+}
+
 // SpaceInstalled says whether space ("<plugin id>/<space id>") is declared
 // by a plugin plugins.json has turned on: a built-in not turned off, or an
 // installed plugin whose manifest reads. It is for before the host has

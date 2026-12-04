@@ -3,8 +3,8 @@ package plugin
 import "slices"
 
 // MethodPermission is every method a plugin may call, with the permission
-// it needs. "" needs none: a panel or space is the plugin's own, and anyone
-// may log.
+// it needs. "" needs none: a panel, space or list is the plugin's own,
+// and anyone may log.
 var MethodPermission = map[string]string{
 	"tabs/list":      "tabs.read",
 	"tab/get":        "tabs.read",
@@ -23,14 +23,16 @@ var MethodPermission = map[string]string{
 	"panel/focus":    "",
 	"space/open":     "",
 	"space/close":    "",
+	"list/set":       "",
+	"list/close":     "",
 	"log":            "",
 }
 
 // OwnNotifications are what InOut tells a plugin about its own commands,
-// panels and popups, and about the text it left for Claude. They need no
+// panels, popups and lists, and about the text it left for Claude. They need no
 // permission, can't be subscribed to, and only ever go to the plugin they are
 // about.
-var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "claude/delivered", "claude/undelivered"}
+var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "claude/delivered", "claude/undelivered"}
 
 // ServerRequests are the requests InOut sends a plugin.
 var ServerRequests = []string{"initialize", "mcp/call", "shutdown"}
@@ -42,6 +44,10 @@ var panelMethods = []string{"panel/show", "panel/hide", "panel/focus"}
 // spaceMethods are the methods whose space param must be one of the
 // caller's own.
 var spaceMethods = []string{"space/open", "space/close"}
+
+// listMethods are the methods whose list param must be one of the
+// caller's own.
+var listMethods = []string{"list/set", "list/close"}
 
 // permitted says whether granted holds perm; "" is always held.
 func permitted(granted []string, perm string) bool {

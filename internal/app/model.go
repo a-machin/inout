@@ -71,6 +71,7 @@ const (
 	modeCommand                   // the box with a tab's whole command shows
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
+	modePluginList                // a plugin's list shows
 	modeSettings                  // the settings page shows
 	modeHome                      // the home page shows
 	modeProjectPicker             // the project picker shows
@@ -204,15 +205,17 @@ type Model struct {
 	winH       int                   // the window's rows; h is what is left under the top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
-	notes        *notifyList             // the notification list, while it shows
-	pins         *pinList                // the pins list, while it shows
-	tabHist      *dropList               // the tab history, while it shows
-	picker       *projectPicker          // the project picker, while it shows
-	settingsPage *settingsPage           // the settings page, while it shows
-	homePage     *homePage               // the home page, once it has shown
-	closed       []protocol.ClosedTab    // the recently closed tabs, newest first, as the server last said
-	notesAll     []protocol.Notification // every entry this window knows, newest first
-	notesSeen    int64                   // when the list was last closed here (unix ms)
+	notes        *notifyList                   // the notification list, while it shows
+	pins         *pinList                      // the pins list, while it shows
+	tabHist      *dropList                     // the tab history, while it shows
+	plist        *pluginList                   // a plugin's list, while it shows
+	listRows     map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
+	picker       *projectPicker                // the project picker, while it shows
+	settingsPage *settingsPage                 // the settings page, while it shows
+	homePage     *homePage                     // the home page, once it has shown
+	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	notesAll     []protocol.Notification       // every entry this window knows, newest first
+	notesSeen    int64                         // when the list was last closed here (unix ms)
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -343,7 +346,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -391,7 +394,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modeHome:
 			m.homePaste(msg.Content) // into the name or search, if one is up
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeCommand || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.

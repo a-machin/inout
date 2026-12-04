@@ -861,6 +861,22 @@ func (h *Host) handlers(m *Manifest, granted []string) Handlers {
 				return nil, &Error{CodeNoSuchThing, fmt.Sprintf("%s has no space %q", displayName(m), p.Space)}
 			}
 		}
+		if slices.Contains(listMethods, method) {
+			var p struct {
+				List string `json:"list"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, &Error{CodeBadParams, err.Error()}
+				}
+			}
+			if p.List == "" {
+				return nil, &Error{CodeBadParams, method + " needs a list"}
+			}
+			if !m.hasList(p.List) {
+				return nil, &Error{CodeNoSuchThing, fmt.Sprintf("%s has no list %q", displayName(m), p.List)}
+			}
+		}
 		fn := h.o.Methods[method]
 		if fn == nil {
 			return nil, &Error{CodeNoMethod, "no such method: " + method}

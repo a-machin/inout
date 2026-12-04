@@ -237,6 +237,8 @@ func (m *Model) topBarMouse(msg tea.Msg) tea.Cmd {
 		case modeTab, modePrefix, modeTabBar, modeCopy, modeNotifications:
 		case modeTabHistory:
 			m.closeTabHistory() // as the notification list: the item then does what it does
+		case modePluginList:
+			m.closePluginList() // as the tab history
 		case modeSettings:
 			m.closeSettings() // as the tab history
 		case modeHome:
