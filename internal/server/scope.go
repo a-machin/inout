@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -59,9 +60,6 @@ func openedBy(caller, target store.TabRecord) bool {
 	return o != nil && o.Session != "" && *o == store.Opener{Tab: caller.ID, Session: caller.Claude.ID}
 }
 
-// roleHarness is the Role of the harness tab.
-const roleHarness = "harness"
-
 // canRead says whether caller may read target. Any of these is enough:
 // the same git repo; the same project (an empty project is never the same
 // as another); caller is the harness, which reads anything; caller is the
@@ -69,7 +67,7 @@ const roleHarness = "harness"
 // not yet known (git hasn't answered, just after a restart) is no one's.
 func canRead(caller, target store.TabRecord, mainOf func(project string) string) error {
 	switch {
-	case caller.Role == roleHarness:
+	case caller.Role == roles.Harness:
 		return nil
 	case caller.ProjectID != "" && caller.ProjectID == target.ProjectID:
 		return nil

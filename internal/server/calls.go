@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -306,6 +307,9 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("start-session needs a role")
 	case a.Role == roles.Harness:
 		return nil, errors.New("only InOut starts the harness")
+	case strings.EqualFold(claude.OneLine(a.Key), "main"):
+		// Key main is what makes a tab its project's main agent.
+		return nil, errors.New("only the harness makes a project's main agent")
 	case a.Cwd != "" && a.Worktree != "":
 		return nil, errors.New("give a cwd or a worktree, not both")
 	}
@@ -333,6 +337,8 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		if cwd, err = addWorktree(repo, a.Worktree); err != nil {
 			return nil, err
 		}
+		// Open refuses a caller (or a float's tab) that closed while git ran,
+		// so no session starts that nobody is waiting for.
 	}
 	tab, err := s.tabs.Open(caller, Opening{Kind: "claude", Cwd: cwd, Name: name, Prompt: a.Prompt,
 		Role: role, Key: key, Title: title, Under: true})
@@ -342,18 +348,32 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	return tab.Record.ID, nil
 }
 
+// worktreeWait is the most time `git worktree add` gets before it is
+// stopped. The MCP side waits longer than this for a start_session with a
+// worktree (mcp.worktreeCallWait), so it hears the answer. A variable so
+// tests can shorten it.
+var worktreeWait = 60 * time.Second
+
 // addWorktree runs `git worktree add <repo>-<branch> -b <branch>` in repo
 // and gives the new folder. A name git wouldn't take as a branch is refused
-// before anything is made; git's own refusal is the error.
+// before anything is made; git's own refusal is the error. Git is killed
+// after worktreeWait.
 func addWorktree(repo, branch string) (string, error) {
 	if repo == "" {
 		return "", errors.New("this tab's repo isn't known yet")
 	}
-	if strings.HasPrefix(branch, "-") || exec.Command("git", "check-ref-format", "--branch", branch).Run() != nil {
+	if strings.HasPrefix(branch, "-") || exec.Command("git", "-C", repo, "check-ref-format", "refs/heads/"+branch).Run() != nil {
 		return "", fmt.Errorf("%q isn't a name git takes for a branch", branch)
 	}
 	dir := repo + "-" + branch
-	out, err := exec.Command("git", "-C", repo, "worktree", "add", dir, "-b", branch).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), worktreeWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "add", dir, "-b", branch)
+	cmd.WaitDelay = time.Second // a child holding git's output open doesn't hold the call
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("git worktree add took longer than %v, so it was stopped (%s may be half made)", worktreeWait, dir)
+	}
 	if err != nil {
 		if msg := strings.TrimSpace(string(out)); msg != "" {
 			return "", errors.New(msg)
@@ -465,20 +485,16 @@ func barTabs(list []*Tab) []*Tab {
 func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	list := s.tabs.List()
 	project := caller.ProjectID
-	mains := map[string]string{} // project id to its main agent's tab
 	for _, tab := range list {
-		r := tab.Record
-		if caller.FloatOf != "" && r.ID == caller.FloatOf {
-			project = r.ProjectID
-		}
-		if r.ProjectID != "" && r.Key == "main" {
-			mains[r.ProjectID] = r.ID
+		if caller.FloatOf != "" && tab.Record.ID == caller.FloatOf {
+			project = tab.Record.ProjectID
 		}
 	}
+	mains := map[string]string{} // project id to its main agent's tab, from mainOf
 	var out []listedTab
 	for i, tab := range barTabs(list) {
 		r := tab.Record
-		if caller.Role != roleHarness && r.ProjectID != project {
+		if caller.Role != roles.Harness && r.ProjectID != project {
 			continue
 		}
 		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
@@ -486,7 +502,12 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
 			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
 		if r.ProjectID != "" {
-			l.Main = mains[r.ProjectID]
+			main, ok := mains[r.ProjectID]
+			if !ok {
+				main = s.mainOf(r.ProjectID)
+				mains[r.ProjectID] = main
+			}
+			l.Main = main
 			if s.work != nil {
 				if p, ok := s.work.Get(r.ProjectID); ok {
 					l.ProjectName = p.Name

@@ -425,3 +425,14 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 		}
 	}
 }
+
+// A start_session with a worktree waits longer than the server lets git
+// run, so Claude hears how it went; without one it waits as long as any call.
+func TestStartSessionWaitsForTheWorktree(t *testing.T) {
+	if got := startWait(startArgs{Role: "builder", Worktree: "1b"}); got != worktreeCallWait || got <= 60*time.Second {
+		t.Fatalf("with a worktree it waits %v", got)
+	}
+	if got := startWait(startArgs{Role: "builder"}); got != callWait {
+		t.Fatalf("without one it waits %v", got)
+	}
+}

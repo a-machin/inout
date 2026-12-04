@@ -30,10 +30,14 @@ const (
 // the server's own limit on the plugin (plugin.MCPToolWait, 10 s), so the
 // plugin's lateness is what Claude hears about. toolsWait is the limit on
 // asking for the plugins' instructions and tools at start.
+// worktreeCallWait is a start_session's with a worktree: longer than the
+// server's own limit on `git worktree add` (60 s), so Claude hears how it
+// went rather than a timeout while the session starts anyway.
 const (
-	callWait       = 10 * time.Second
-	pluginCallWait = 15 * time.Second
-	toolsWait      = 2 * time.Second
+	callWait         = 10 * time.Second
+	pluginCallWait   = 15 * time.Second
+	worktreeCallWait = 75 * time.Second
+	toolsWait        = 2 * time.Second
 )
 
 // Run serves MCP on stdin and stdout until the client goes or ctx ends,
@@ -151,8 +155,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
 		func(noArgs) (string, any) { return "notes-path", nil })
-	add(m, s, "start_session", "Starts a Claude session as a role in a tab under this one, in this project, and gives its tab id (send_to_tab and close_tab work on it).",
-		func(a startArgs) (string, any) {
+	addWithin(m, s, "start_session", "Starts a Claude session as a role in a tab under this one, in this project, and gives its tab id (send_to_tab and close_tab work on it).",
+		startWait, func(a startArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)
 			}
@@ -259,14 +263,28 @@ func (s *server) pluginToolHandler(name string) sdk.ToolHandler {
 	}
 }
 
+// startWait is how long a start_session call gives the server: a worktree
+// means a checkout first.
+func startWait(a startArgs) time.Duration {
+	if a.Worktree != "" {
+		return worktreeCallWait
+	}
+	return callWait
+}
+
 // add adds a tool that makes the call op gives for its arguments and
 // answers with what the server answered.
 func add[In any](m *sdk.Server, s *server, name, about string, op func(In) (string, any)) {
+	addWithin(m, s, name, about, func(In) time.Duration { return callWait }, op)
+}
+
+// addWithin is add giving the server as long as wait says for the arguments.
+func addWithin[In any](m *sdk.Server, s *server, name, about string, wait func(In) time.Duration, op func(In) (string, any)) {
 	sdk.AddTool(m, &sdk.Tool{Name: name, Description: about},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
 			call, args := op(in)
 			var answer json.RawMessage
-			if res, err := s.call(ctx, call, args, &answer); res != nil || err != nil {
+			if res, err := s.callWithin(ctx, wait(in), call, args, &answer); res != nil || err != nil {
 				return res, nil, err
 			}
 			// A string answer ("flagged", a path) is given as it is; anything

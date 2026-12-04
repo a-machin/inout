@@ -902,6 +902,8 @@ func TestStartSessionRefuses(t *testing.T) {
 		fail string
 	}{
 		{map[string]any{"role": "harness"}, "only InOut starts the harness"},
+		{map[string]any{"role": "builder", "key": "main"}, "only the harness makes a project's main agent"},
+		{map[string]any{"role": "builder", "key": " Main\n"}, "only the harness makes a project's main agent"},
 		{map[string]any{}, "start-session needs a role"},
 		{map[string]any{"role": "nobody"}, "no role nobody"},
 		{map[string]any{"role": "builder", "cwd": dir, "worktree": "x"}, "give a cwd or a worktree, not both"},
@@ -923,14 +925,43 @@ func TestStartSessionRefuses(t *testing.T) {
 	if r := ts.Get(f.Record.ID).Record; r.Role != "" || r.ProjectID != "" {
 		t.Fatalf("a float over the harness has Role %q and project %q", r.Role, r.ProjectID)
 	}
+	// What it can list is the top level, not every tab.
+	inProject(ts, caller, "", roles.Harness, "", "")
+	other, err := ts.New("command", dir, "other", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, other.Record.ID, "p", "", "", "")
+	var list []listedTab
+	opAnswer(t, srv, "list", f.Record.ID, nil, &list)
+	if len(list) != 1 || list[0].ID != caller {
+		t.Fatalf("a float over the harness lists %+v, want only the harness", list)
+	}
 }
 
-// start-session with a worktree adds a git worktree on a new branch beside
-// the caller's repo and starts there; git's own refusal is the call's.
-func TestStartSessionWorktree(t *testing.T) {
-	srv, ts, _, dir := callServer(t)
-	builderRole(t, dir)
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+// slowGit puts a git first on PATH that sleeps for wait on worktree add
+// and runs the real git for everything else.
+func slowGit(t *testing.T, dir string, wait time.Duration) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "slowgit")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = worktree ] && exec sleep %g; done\nexec %q \"$@\"\n", wait.Seconds(), real)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+// worktreeCaller is a tab with a session in a new git repo, whose repo is
+// known.
+func worktreeCaller(t *testing.T, ts *Tabs, dir string) string {
+	t.Helper()
 	repo := filepath.Join(dir, "repo")
 	if err := os.Mkdir(repo, 0o700); err != nil {
 		t.Fatal(err)
@@ -941,9 +972,65 @@ func TestStartSessionWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller := tab.Record.ID
-	withSession(ts, caller, "sess-1")
-	repoKnown(t, ts, caller)
+	withSession(ts, tab.Record.ID, "sess-1")
+	repoKnown(t, ts, tab.Record.ID)
+	return tab.Record.ID
+}
+
+// A git worktree add that takes too long is stopped and is the call's
+// error, and no session starts.
+func TestStartSessionWorktreeTimesOut(t *testing.T) {
+	srv, ts, _, dir := callServer(t)
+	builderRole(t, dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	caller := worktreeCaller(t, ts, dir)
+	slowGit(t, dir, 30*time.Second)
+	old := worktreeWait
+	worktreeWait = 300 * time.Millisecond
+	t.Cleanup(func() { worktreeWait = old })
+	start := time.Now()
+	_, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "slow"})
+	if !strings.Contains(fail, "git worktree add took longer than 300ms, so it was stopped") {
+		t.Fatalf("a slow worktree failed with %q", fail)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the call took %v", took)
+	}
+	if n := len(ts.List()); n != 1 {
+		t.Fatalf("%d tabs, want only the caller", n)
+	}
+}
+
+// A caller that closes while git makes its worktree gets no session.
+func TestStartSessionCallerGoneDuringWorktree(t *testing.T) {
+	srv, ts, _, dir := callServer(t)
+	builderRole(t, dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	caller := worktreeCaller(t, ts, dir)
+	slowGit(t, dir, time.Second)
+	done := make(chan string, 1)
+	go func() {
+		_, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "gone"})
+		done <- fail
+	}()
+	time.Sleep(200 * time.Millisecond)
+	ts.Close(caller)
+	eventually(t, 10*time.Second, "the caller to close", func() bool { return ts.Get(caller) == nil })
+	if fail := <-done; fail != "no tab has the id "+caller {
+		t.Fatalf("start-session failed with %q", fail)
+	}
+	if n := len(ts.List()); n != 0 {
+		t.Fatalf("%d tabs left, want none", n)
+	}
+}
+
+// start-session with a worktree adds a git worktree on a new branch beside
+// the caller's repo and starts there; git's own refusal is the call's.
+func TestStartSessionWorktree(t *testing.T) {
+	srv, ts, _, dir := callServer(t)
+	builderRole(t, dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	caller := worktreeCaller(t, ts, dir)
 	root := ts.Get(caller).Record.Repo
 
 	id, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "worktree": "1b-expired"})
@@ -1034,6 +1121,15 @@ func TestWhoamiHasProjectAndRole(t *testing.T) {
 	}
 	inProject(ts, ids["main"], p.ID, "", "main", "")
 	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Expired sign-in")
+	// A second tab keyed main (made some other way): whoami agrees with mainOf.
+	second, err := ts.New("command", os.TempDir(), "second", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, second.Record.ID, p.ID, "", "main", "")
+	if srv.mainOf(p.ID) != ids["main"] {
+		t.Fatalf("mainOf is %q, want the first main %q", srv.mainOf(p.ID), ids["main"])
+	}
 	repoKnown(t, ts, ids["worker"])
 	var me listedTab
 	opAnswer(t, srv, "whoami", ids["worker"], nil, &me)
@@ -1043,7 +1139,9 @@ func TestWhoamiHasProjectAndRole(t *testing.T) {
 	}
 	raw := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "whoami", Caller: ids["worker"]}).Data
 	var fields map[string]any
-	json.Unmarshal(raw, &fields)
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("whoami's answer %s: %v", raw, err)
+	}
 	if fields["project"] != p.ID || fields["repo"] != me.Repo {
 		t.Fatalf("whoami's JSON %s: project should be the project's id and repo the git root", raw)
 	}
