@@ -70,8 +70,8 @@ func (m *Model) popupLines(tab protocol.TabInfo, i int) []popupLine {
 	say := func(text string) { add(popupText, text) }
 
 	title := strconv.Itoa(i+1) + " "
-	if tab.Emoji != "" && m.set.TabIcons != "off" {
-		title += tab.Emoji + " "
+	if icon := m.tabIcon(tab); icon != "" {
+		title += icon + " "
 	}
 	add(popupTitle, title+cleanWhole(tab.Name))
 	if tab.Stale {

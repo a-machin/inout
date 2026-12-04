@@ -257,8 +257,8 @@ func (m *Model) toastBox(t *toast) (box string, x, y int) {
 	who := ""
 	if known {
 		who = cleanLine(tab.Name)
-		if tab.Emoji != "" && m.set.TabIcons != "off" {
-			who = tab.Emoji + " " + who
+		if icon := m.tabIcon(tab); icon != "" {
+			who = icon + " " + who
 		}
 	}
 	title := strings.TrimSpace(who + "  " + cleanLine(kind))

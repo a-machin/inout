@@ -25,7 +25,8 @@ type Settings struct {
 	// LineNumbers is when the gutter of relative line numbers shows beside a
 	// tab's rows: "copy" (in copy mode and while scrolled back), "always" or "off".
 	LineNumbers string `json:"lineNumbers"`
-	// TabIcons is whether each tab gets an emoji: "emoji" or "off".
+	// TabIcons is whether each tab gets an emoji: "emoji", "symbols" (a coloured shape instead, for terminals
+	// that draw emoji badly) or "off".
 	TabIcons string `json:"tabIcons"`
 	// ContextWindows is each model id's context window in tokens, for the
 	// context figure of a live Claude row. A model not listed gets 200k, or 1M
@@ -46,7 +47,7 @@ type Settings struct {
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
-var tabIcons = map[string]bool{"emoji": true, "off": true}
+var tabIcons = map[string]bool{"emoji": true, "symbols": true, "off": true}
 
 var motions = map[string]bool{"auto": true, "on": true, "off": true}
 

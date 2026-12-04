@@ -129,7 +129,7 @@ func TestTabIconsDefaultsAndRejectsUnknown(t *testing.T) {
 	if err != nil || s.TabIcons != "emoji" {
 		t.Fatalf("default = %q, %v", s.TabIcons, err)
 	}
-	for in, want := range map[string]string{"off": "off", "symbols": "emoji"} {
+	for in, want := range map[string]string{"off": "off", "symbols": "symbols", "sparkles": "emoji"} {
 		os.WriteFile(path, []byte(`{"tabIcons":"`+in+`"}`), 0o644)
 		if s, _ := Load(path); s.TabIcons != want {
 			t.Errorf("tabIcons %q gives %q, want %q", in, s.TabIcons, want)

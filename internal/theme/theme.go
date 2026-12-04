@@ -31,7 +31,9 @@ type Theme struct {
 	// stuck on you: its row in the tab bar, and the note's body.
 	LookBackground color.Color
 	LookText       color.Color
-	Edge           lipgloss.Border
+	// Symbols are the 8 colours of the tab symbols under tabIcons "symbols".
+	Symbols [8]color.Color
+	Edge    lipgloss.Border
 }
 
 // Default is InOut's look, from the agreed mockup. Edge is rounded; a
@@ -55,7 +57,11 @@ func Default() Theme {
 		Look:           lipgloss.Color("#a98bff"),
 		LookBackground: lipgloss.Color("#2c2250"),
 		LookText:       lipgloss.Color("#d6c8ff"),
-		Edge:           lipgloss.RoundedBorder(),
+		Symbols: [8]color.Color{
+			lipgloss.Color("#a98bff"), lipgloss.Color("#e0af68"), lipgloss.Color("#ff9e64"), lipgloss.Color("#7aa2f7"),
+			lipgloss.Color("#9ece6a"), lipgloss.Color("#f7768e"), lipgloss.Color("#7dcfff"), lipgloss.Color("#ff7eb6"),
+		},
+		Edge: lipgloss.RoundedBorder(),
 	}
 }
 

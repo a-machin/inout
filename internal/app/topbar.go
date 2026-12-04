@@ -85,7 +85,7 @@ func (m *Model) topBarItems() []topBarItem {
 		items = append(items, topBarItem{text: text, colour: m.decorationColour(d.Style), act: topBarPlugin, cmd: d.Command})
 	}
 	icon := "🔔"
-	if m.set.TabIcons == "off" {
+	if m.set.TabIcons != "emoji" {
 		icon = "N"
 	}
 	if n := m.notesUnseenCount(); n > 0 {

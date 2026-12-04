@@ -116,10 +116,12 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		pad = pad[:len(pad)-len(digits)-1] + staleMark + digits
 	}
 	lead := pad + "  "
-	if tab.Emoji != "" && m.set.TabIcons != "off" {
-		lead = pad + " " + tab.Emoji + " "
+	leadStyled := muted.Render(lead)
+	if icon := m.tabIcon(tab); icon != "" {
+		lead = pad + " " + icon + " "
+		leadStyled = muted.Render(pad+" ") + m.iconRender(tab, bg) + muted.Render(" ")
 	}
-	top = muted.Render(lead) + name.Render(label)
+	top = leadStyled + name.Render(label)
 	// Plugins' badges take the right end of the row; the name is cut to
 	// make room, and they're left out when that would leave it under 3
 	// cells.

@@ -218,7 +218,12 @@ func (m *Model) noteWho(n protocol.Notification) string {
 		who = cleanLine(n.Plugin)
 	}
 	if n.Emoji != "" && m.set.TabIcons != "off" {
-		who = n.Emoji + " " + who
+		if m.set.TabIcons == "symbols" {
+			shape, _ := symbolFor(m.symbolSlots(), n.Tab, n.Emoji)
+			who = shape + " " + who
+		} else {
+			who = n.Emoji + " " + who
+		}
 	}
 	return who
 }
