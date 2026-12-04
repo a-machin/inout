@@ -22,7 +22,7 @@
 │ x    Close tab                                z           Zoom                   │                                   │
 │ r    Rename tab                               d           Detach                 │                                   │
 │ L    Reload tab                               Q           Quit InOut             │                                   │
-│                                               ?           Help                   │                                   │
+│ H    Tab history                              ?           Help                   │                                   │
 │                                               tab         Focus the panel        │                                   │
 │                                               ctrl+b      Send ctrl+b to the tab │                                   │
 │                                               direct key  Send it to the tab     │                                   │

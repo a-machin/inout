@@ -99,6 +99,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.notesHistory(msg)
 	case protocol.TypeNotified:
 		m.notified(msg)
+	case protocol.TypeClosedTabs:
+		m.closedTabs(msg)
 	case protocol.TypePopup:
 		m.popupArrived(msg)
 	case protocol.TypeOffer:

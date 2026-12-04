@@ -386,16 +386,15 @@ type Notification struct {
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
-// the id it had (a reopen names it by this), Colour its project's colour,
-// and At when it closed, in unix milliseconds.
+// the id it had (a reopen names it by this), and At when it closed, in
+// unix milliseconds.
 type ClosedTab struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Emoji  string `json:"emoji,omitempty"`
-	Kind   string `json:"kind"`
-	Cwd    string `json:"cwd"`
-	Colour string `json:"colour,omitempty"`
-	At     int64  `json:"at"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Emoji string `json:"emoji,omitempty"`
+	Kind  string `json:"kind"`
+	Cwd   string `json:"cwd"`
+	At    int64  `json:"at"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the

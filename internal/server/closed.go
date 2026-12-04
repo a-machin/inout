@@ -175,7 +175,7 @@ func (ts *Tabs) closedInfo() []protocol.ClosedTab {
 	var out []protocol.ClosedTab
 	for _, c := range ts.ClosedTabs() {
 		out = append(out, protocol.ClosedTab{ID: c.Record.ID, Name: c.Record.Name, Emoji: c.Record.Emoji,
-			Kind: c.Record.Kind, Cwd: c.Record.Cwd, Colour: c.Colour, At: c.At})
+			Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At})
 	}
 	return out
 }

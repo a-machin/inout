@@ -135,7 +135,10 @@ func (m *Model) helpLines() *helpPage {
 	rows := make([][]row, len(groups))
 	for i, g := range groups {
 		for _, it := range g.Items {
-			r := row{label: it.Label, after: m.keymap.Prefix() + " " + it.Key}
+			r := row{label: it.Label}
+			if it.Key != "" {
+				r.after = m.keymap.Prefix() + " " + it.Key
+			}
 			if it.Action != "" && it.Action != keys.SendToTab {
 				r.direct = m.keymap.DirectKey(it.Action)
 			}
@@ -163,10 +166,7 @@ func (m *Model) helpLines() *helpPage {
 				add(text.Render(pad(r.label, lw+2)) + keyStyle.Render(pad(r.direct, dw+2)) + keyStyle.Render(r.after))
 				continue
 			}
-			both := r.after
-			if r.direct != "" {
-				both = r.direct + "  " + r.after
-			}
+			both := strings.TrimSpace(r.direct + "  " + r.after)
 			if gap := w - ansi.StringWidth(r.label) - ansi.StringWidth(both); gap >= 2 {
 				add(text.Render(r.label) + strings.Repeat(" ", gap) + keyStyle.Render(both))
 				continue

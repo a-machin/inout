@@ -70,6 +70,7 @@ const (
 	modeNotifications             // the notification list shows
 	modeCommand                   // the box with a tab's whole command shows
 	modePins                      // the focused tab's pins list shows
+	modeTabHistory                // the list of recently closed tabs shows
 )
 
 type linkState int
@@ -176,6 +177,8 @@ type Model struct {
 
 	notes     *notifyList             // the notification list, while it shows
 	pins      *pinList                // the pins list, while it shows
+	tabHist   *dropList               // the tab history, while it shows
+	closed    []protocol.ClosedTab    // the recently closed tabs, newest first, as the server last said
 	notesAll  []protocol.Notification // every entry this window knows, newest first
 	notesSeen int64                   // when the list was last closed here (unix ms)
 
@@ -301,7 +304,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.mode == modePalette {
@@ -345,7 +348,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeCommand || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.

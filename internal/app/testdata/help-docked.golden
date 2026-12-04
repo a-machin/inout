@@ -6,7 +6,8 @@
 │▎ 3  日本語のメモ         ││⏺ Read(docs/specs/inout-design.md)                ││                                      │
 │▎    idle · ~/notes/日記  ││  ⎿ Read 171 lines                                ││ TABS                                 │
 │▎ 4  make test            ││                                                  ││ New tab             ctrl+t  ctrl+b t │
-│▎    running · ~/notes    ││                                                  ││ Next tab      ctrl+shift+n  ctrl+b n │
+│▎    running · ~/notes    ││                                                  ││ Reopen closed tab       ctrl+shift+t │
+│                          ││                                                  ││ Next tab      ctrl+shift+n  ctrl+b n │
 │                          ││                                                  ││ Previous tab  ctrl+shift+p  ctrl+b p │
 │                          ││                                                  ││ Go to tab 1-9             ctrl+b 1-9 │
 │                          ││                                                  ││ Move tab up   ctrl+shift+k  ctrl+b < │
@@ -15,6 +16,7 @@
 │                          ││                                                  ││ Close tab                   ctrl+b x │
 │                          ││                                                  ││ Rename tab                  ctrl+b r │
 │                          ││                                                  ││ Reload tab                  ctrl+b L │
+│                          ││                                                  ││ Tab history                 ctrl+b H │
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ CLAUDE                               │
 │                          ││                                                  ││ New Claude tab              ctrl+b c │
@@ -24,7 +26,5 @@
 │                          ││                                                  ││                                      │
 │                          ││                                                  ││ VIEW                                 │
 │                          ││                                                  ││ Copy mode           ctrl+x  ctrl+b [ │
-│                          ││                                                  ││ Pins                        ctrl+b P │
-│                          ││                                                  ││ Tab bar       ctrl+shift+b  ctrl+b b │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…
