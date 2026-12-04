@@ -57,7 +57,7 @@ A decided on 3 December that the plugin system comes before stage 3, so decision
 
 - *(new, A asked 4 December)* A thin top bar, one row, for high-level counts as icons and numbers: unseen notifications, tabs that need you, and anything a plugin adds through a new `topbar` slot (the decisions plugin's open decisions, say). Clicking one, or its key, opens it (the notification list for notifications). Built in this plugin build.
 
-## Setup, updates and Linux (after plugins)
+## Setup, updates and Linux (built, not released)
 
 Part 1 is on main (4 December): `inout setup`, the updater and `scripts/release`, and the Linux versions of notifications, clipboard, Reduce motion and process names. Part 2 wires them into the server, app and commands: `docs/superpowers/plans/` has its plan.
 
@@ -67,6 +67,18 @@ A decided on 4 December that this comes straight after plugins and before stage 
 - *(new)* Release builds for macOS and Linux, and InOut updating itself: it checks for a new release, installs it, and offers to reload tabs onto it.
 - *(new)* InOut runs on Linux: the macOS-only parts (notifications, clipboard, how the server is started, paths) get a Linux version, and the tests run on both.
 - On Linux, the floatterm's fixes for fonts that draw emoji badly come back: "symbols" tab icons and something like `fix-emoji-font`.
+
+Built on the `linux` branch in two parts, as the spec's Status section lists. Setup is `scripts/setup` for a new machine and `inout setup` after; updating is the server checking a minute after start and every 6 hours, or `inout update`. Linux has notifications, copying (OSC 52 when no tool is installed), the systemd scope, `"tabIcons": "symbols"`, and updates turned on once the tab-loss fix passed. Tests run on both with `make test` and `make test-linux`.
+
+Left for A:
+- Merge `linux` into `main`, then `make release`. The first release is v0.1.0, and A makes it (it pushes). Nothing updates itself until a tag exists.
+- Check by hand on the home PC (none of this can be tested from the Mac):
+  - Shift+Enter reaches Claude as a new line, and Ctrl+Shift+n moves to the next tab, in Warp on Linux.
+  - Copying in copy mode reaches the clipboard, and `inout setup` says which way it went.
+  - A notification shows when a Claude tab you're not on needs you, with no window open.
+  - Closing Warp completely leaves tabs running, and `systemctl --user status 'inout-server-*'` shows the scope.
+  - `inout update` after a `make release` on the Mac: tabs keep running, the toast shows, reload works.
+  - Emoji or symbols in the tab bar look right.
 
 ## Projects and the harness (after setup, updates and Linux; before stage 3)
 

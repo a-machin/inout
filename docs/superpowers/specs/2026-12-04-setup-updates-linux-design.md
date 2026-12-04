@@ -196,42 +196,38 @@ Two plans (Claude's call): one now, in full detail, for the "Now" column; a seco
 - The wording of setup's and update's lines, within the examples above.
 - Whether D-Bus calls use `godbus/dbus/v5` directly or a thin wrapper.
 
-## Part 1 status
+## Status
 
-Part 1 is built on the `linux` branch in `~/inout-linux` (from 527c387, ending with the final review's fixes) and isn't merged. Part 2 starts by rebasing it on `main` once the plugin system has merged. `go.mod` and `go.sum` will need a small merge for godbus.
-
-What's on the branch:
+All of it is built on the `linux` branch in `~/inout-linux`, rebased on `main` after the plugin merge, and isn't merged. Part 1 (functions and scripts) was built first, then part 2 wired them in. The first release (`make release`, v0.1.0) is A's to make, since it pushes.
 
 | Piece | Where | State |
 | --- | --- | --- |
-| Running the tests in a Linux container | `scripts/test-linux.sh` | Built. Uses the Mac's own arch by default, because emulated amd64 times out in 5 more tests |
-| Holder race (a tab's pty used after it was closed) | `internal/holder/holder.go` | Fixed, with a test |
-| Process name from argv[0] on Linux | `internal/proc/proc_other.go` | Built |
-| Notifications, Reduce motion, systemd scope and sandbox check | `internal/desktop` | Built as functions. Nothing calls notifications or the scope yet |
-| Clipboard on Linux (wl-copy, xclip, xsel) | `internal/clipboard`, `app/selection.go` | Built and used by copy mode |
-| Reduce motion on Linux | `app/motion.go` | Built and used |
-| Build, setup and release scripts | `scripts/build`, `scripts/setup`, `scripts/release` | Built. `release` has only been run against throwaway local remotes |
-| Updater steps (fetch, pick the newest tag, build, check, install, undo) | `internal/update` | Built as functions. Updates on Linux stay off (`LinuxSafe=false`) until the tab-loss fix below |
-| `inout setup`'s steps 1 to 6 | `internal/cli/setup.go`, `emojifont.go`, `install.go` | Built as functions. The command itself is part 2 |
+| Tests in a Linux container | `scripts/test-linux.sh`, `make test-linux` | Built, passes |
+| Tabs lost on a new build (a tab still starting when a restart arrived was hung up) | `internal/server` | Fixed, with a test that passes on Linux |
+| Linux test fixes (Ctrl+Z paste, `TestKeyAnswersNeedsYou` timing) | `internal/server` tests | Fixed |
+| Updates on Linux | `internal/update` | On |
+| `make build`, `make test-linux`, `make release` | `Makefile`, `scripts/` | Built. `release` has only been run against throwaway local remotes |
+| Notifications and the systemd scope | `internal/desktop`, `internal/server` | Wired in. Real D-Bus is checked by hand |
+| Copying with OSC 52 when no tool is installed | `internal/clipboard`, `internal/app` | Built |
+| `"tabIcons": "symbols"` | `internal/settings`, `internal/app`, `internal/server` | Built |
+| Repairing Claude Code's hooks on server start | `internal/server` | Built |
+| Updater lock and git fixes | `internal/update` | Built |
+| The server updating itself (check at 1 minute and every 6 hours, swap after a quiet minute, toasts) | `internal/server` | Built |
+| `inout setup` (and `install-claude`), `inout update` | `internal/cli`, `cmd/inout` | Built |
 
-Tests on d79b13e: everything passes on the Mac. On Linux, two tests fail, both expected:
-- `TestSwapRightAfterANewTabKeepsIt`. This is the "a new build loses tabs on Linux" bug: a tab that is still starting when a restart arrives gets hung up. The fix is in `internal/server`, which the plugin build owns, so it's written up as steps in the research doc under "Fix (part 2)".
-- `TestCtrlZLeavesJobInInnerShellStopped`. Bash 5.2's bracketed paste stops the test's pasted command from running. Test fix in part 2.
+Tests: `go vet`, `make test` and `scripts/test-linux.sh` pass (results in the Task 11 report).
 
-`TestKeyAnswersNeedsYou` sometimes fails on Linux too (git answers before the client says hello). That's a timing problem in the test, also written up for part 2.
+Open points from part 2:
+- A build from `~/inout` that A says y to in `inout update` bypasses the "not eligible" reason.
+- `--undo` and install ignore `INOUT_BIN_DIR`.
+- A git `core.sshCommand` ending in `;`, `#` or `&` breaks the batch-mode option the updater appends.
+- The updater's lock fails with a raw error if the state folder doesn't exist.
+- A release tag that is re-made after a bad build stays skipped. Never re-make a tag.
+- The MCP check on server start has no "/" guard, so a bare `inout` registration is looked up relative to the folder the server runs in and re-registered, with a toast, at every start.
+- A server that fails to start its successor leaves no server until a window opens, and a key typed between the idle check and the swap can be lost.
+- Past 64 tabs symbols repeat, and `★ ♥ ♠ ♣` may draw as emoji in some terminals. Tabs from before symbols was turned on can change symbol when an earlier tab closes.
+- Two copies handled in one update cycle would overwrite the pending OSC 52 write.
+- `scripts/setup` runs the real `claude` binary. In manual checks, unset `CLAUDE_CONFIG_DIR` and `CLAUDE_SETTINGS_FILE` and set `HOME` to a temp folder.
+- `update.LinuxSafe` is always true now, so its branch in `Eligible` is dead code and can go.
 
-What part 2 needs to know:
-- Turn `update.LinuxSafe` on only after the tab-loss fix is in and `TestSwapRightAfterANewTabKeepsIt` passes with `-count=10`.
-- `findClaude` is called `findClaudeBinary`, because `hook.go` already has a `findClaude` (the one that finds Claude's process).
-- When the `inout setup` command is wired up, it must pass a real `lookPath` (step 6 calls `clipboard.Way` with it and would crash on nil), an `fcCache` that runs `fc-cache`, and the `tabIcons` setting (setup currently assumes emoji).
-- `Eligible` gives no sentence when updates are on, so setup prints "Updates: on, from <state dir>/source" without the git remote. The spec's example adds "(origin ...)".
-- `update.Undo` is now `Undo(dest, statePath, undone)`: it records the undone tag as failed, so the next check doesn't install it again. `inout update --undo` passes the state path and the tag.
-- `scripts/build` exits 127 when it can't find `go` or `git`, and the updater doesn't count that against the release. A machine with no `go` will fail every check, so the toast for that shouldn't show every minute.
-- No release can be made until part 2: `scripts/release` needs both test runs to pass, and the two Linux failures above (and the flaky `TestKeyAnswersNeedsYou`) are fixed in part 2. Fix those first.
-- Left for part 2 by the final review:
-  - Fetch sets `GIT_SSH_COMMAND`, which overrides a `core.sshCommand` in the clone. Check that the Mac's remote doesn't need a key set that way.
-  - Nothing stops `inout update` by hand and the server's timer running the updater at once. The spec says one at a time, so part 2 needs a lock.
-  - A release tag that's re-made stops every later fetch ("would clobber existing tag"). Never re-make a tag, or fetch with `--force`.
-  - Connecting to the session bus has no time limit, so a stuck bus leaves the Reduce motion read waiting.
-  - `scripts/setup` checks for `make`, which nothing uses any more.
-  - A test for the 60 s fetch limit with a server that never answers (checked by hand in the final review), the colour-font branches in the run-twice setup test, and lower-casing `Eligible`'s Linux sentence so setup doesn't print "Updates: off, Updates on Linux...".
+Checks by hand on the home PC are in the section above.

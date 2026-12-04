@@ -4,7 +4,40 @@ InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, 
 
 ## Install
 
-`make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with a muted `↻` before their number. Run `inout` to open the window, and `inout install-claude` once so Claude Code tells InOut what it's doing (see Claude in a tab). `make build`, `make test` (`go test -race ./...`) and `make lint` (`go vet ./...`) do what they say.
+On a new machine (Mac or Linux), with `git` and `go` installed, one line sets InOut up:
+
+```
+git clone https://github.com/AaronMachin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
+```
+
+That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see Updates). If `go` isn't found it stops before building and says how to get it (`brew install go`; Bazzite ships Homebrew).
+
+For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with, and the tab bar marks those tabs with a muted `↻` before their number. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `make release` is for whoever publishes releases (see Updates).
+
+### inout setup
+
+`inout setup` checks everything InOut needs on this machine and only changes what's wrong, printing one line per change. It can be run any time, and `inout install-claude` is another name for it. It:
+
+- finds Claude Code and adds InOut's hooks and MCP server to it (see Claude in a tab), moving them if InOut has moved. No Claude Code found: it says how to install it and exits 1.
+- offers to add `~/.local/bin` to `PATH` in your shell's rc file when it isn't there.
+- says whether this build updates itself, and why not if it doesn't ("Updates: off, this is a build of e34c3b8 from ~/inout").
+- on Linux, checks for a colour emoji font and offers to write a fontconfig file that makes it every font's fallback, then says which way copying works (`wl-copy`, `xclip`, `xsel`, or OSC 52 through the terminal).
+
+`inout setup --uninstall` takes the Claude Code wiring out. `inout setup --undo-emoji-font` removes the fontconfig file InOut wrote. Separately, when the server starts it checks that Claude Code's hooks and MCP server still point at an InOut that exists, and repairs them if not, with a toast ("Moved Claude Code's InOut hooks to ~/.local/bin/inout"). A path that exists and is a different InOut build is left alone. It does nothing when `INOUT_CONFIG_DIR` or `INOUT_STATE_DIR` is set.
+
+### Updates
+
+A build updates itself when its version is exactly a release tag (`v0.4.0`, not `v0.4.0-3-gabc123`) and it was built from the clone in `~/.local/share/inout/source`. The server fetches tags in that clone a minute after it starts and every 6 hours, checks out the newest, builds it, tests the new binary and installs it to `~/.local/bin/inout`, keeping the old one as `inout.old`. It then swaps the server for the new build once no window has had a key, paste or scroll for a minute and no plugin popup is open, and tabs keep running. A toast says "InOut updated to v0.4.1", or "InOut v0.4.1 didn't build, see update.log" if it failed. If the new build can't talk to an open window, the swap waits until no window is open and the toast says to close and reopen InOut. Tabs still on the old build show `↻`; reload them with the prefix then `L`. What happened is in `update.log` and `update.json` in the state folder.
+
+`inout update` does the same now and prints each step. `inout update --check` only fetches and says what's newer. `inout update --undo` puts `inout.old` back and swaps the server. On a build that doesn't update itself it says why, and on one from your own checkout it asks y/n first.
+
+`make release` makes a release: it refuses unless on `main` with a clean tree matching `origin/main`, runs both test suites, tags the next patch version (`BUMP=minor` or `BUMP=major` for others) and pushes `main` and the tag to `origin` and to a remote named `github`. `DRY_RUN=1` shows what it would do.
+
+### Linux
+
+InOut runs on Linux (built for Bazzite, with Warp). Notifications go through the desktop's D-Bus service, copying uses `wl-copy`, `xclip` or `xsel` and falls back to OSC 52 through the terminal when none is installed (on Bazzite `rpm-ostree install wl-clipboard`, then reboot, makes it reliable), and the server starts in its own systemd scope (`inout-server-<pid>.scope`) so closing Warp doesn't stop the tabs. Updates are on, as on the Mac.
+
+If emoji draw badly in Warp, `inout setup` offers the fontconfig fix, or set `"tabIcons": "symbols"` for a coloured shape per tab instead.
 
 InOut's own yes/no questions (closing a tab or a floating terminal, quitting, reloading) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it, and a click outside the box says no.
 
@@ -218,7 +251,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `keys` | `{}` |
 | `plugins` | `{}` |
 
-`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send macOS notifications. `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
+`topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
 `keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `go-to-needs-you`, `notifications`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `tab-bar`, `palette`, `float`, `rail`, `zoom`, `focus-panel`, `help`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
@@ -228,7 +261,7 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `proje
 
 ## Commands
 
-`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout install-claude` sets up Claude Code (see Commands for Claude), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
+`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout setup` (also `inout install-claude`) sets up Claude Code and, on Linux, emoji and copying, with `--uninstall` and `--undo-emoji-font` (see Install), `inout update` installs a new release, with `--check` to only look and `--undo` to go back (see Install), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
 
 ## What's coming
 
