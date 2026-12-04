@@ -2,12 +2,14 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -18,25 +20,35 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// oldHolderBin builds inout with no build string, so its holders say no
-// Build in their Hello, as holders from before reloading do, and makes it
-// the binary new holders start from for the rest of the test.
+// oldHolderBin makes inout built with no build string the binary new
+// holders start from for the rest of the test, so its holders say no Build
+// in their Hello, as holders from before reloading do. It is built once
+// for the package: linking it took most of each reload test's time.
 func oldHolderBin(t *testing.T) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "iobin")
-	if err != nil {
-		t.Fatal(err)
+	oldHolder.once.Do(func() {
+		bin := filepath.Join(testBinDir, "inout-oldholder")
+		ld := "-X github.com/AaronMachin/inout/internal/version.Version="
+		if out, err := exec.Command("go", "build", "-ldflags", ld, "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
+			oldHolder.err = fmt.Errorf("build: %v\n%s", err, out)
+			return
+		}
+		// Run it once: macOS checks a new binary on its first run, which can
+		// take longer than a holder has to make its socket.
+		exec.Command(bin, "version").Run()
+		oldHolder.bin = bin
+	})
+	if oldHolder.err != nil {
+		t.Fatal(oldHolder.err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	bin := filepath.Join(dir, "inout")
-	ld := "-X github.com/AaronMachin/inout/internal/version.Version="
-	if out, err := exec.Command("go", "build", "-ldflags", ld, "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	// Run it once: macOS checks a new binary on its first run, which can
-	// take longer than a holder has to make its socket.
-	exec.Command(bin, "version").Run()
-	t.Setenv("INOUT_BIN", bin)
+	t.Setenv("INOUT_BIN", oldHolder.bin)
+}
+
+// oldHolder is the binary oldHolderBin builds, once.
+var oldHolder struct {
+	once sync.Once
+	bin  string
+	err  error
 }
 
 func isRunning(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }

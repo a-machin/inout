@@ -28,6 +28,10 @@ import (
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
+// testBinDir is where TestMain puts the binaries it builds; it goes when
+// the tests end.
+var testBinDir string
+
 // TestMain builds inout once and points SpawnHolder at it.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "iobin")
@@ -35,6 +39,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	testBinDir = dir
 	bin := filepath.Join(dir, "inout")
 	if out, err := exec.Command("go", "build", "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build: %v\n%s", err, out)
