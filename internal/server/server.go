@@ -301,6 +301,11 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// mainMu is held by project-grow and move-tab from checking who is a
+	// project's main agent until they have changed it, so two calls at
+	// once can't both act on what the first changes. Never held with
+	// another server lock.
+	mainMu sync.Mutex
 }
 
 // callHandler does one op for the tab caller (the calling tab's

@@ -240,6 +240,9 @@ type Opening struct {
 	// Root puts the tab at its project's root with no parent (Open only).
 	Project string
 	Root    bool
+	// Unowned leaves OpenedBy empty, so no session may type into or close
+	// the tab as the one that opened it (Open only).
+	Unowned bool
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -289,9 +292,11 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	case o.Under:
 		rec.Parent = place.Record.ID
 	}
-	rec.OpenedBy = &store.Opener{Tab: opener}
-	if c := from.Record.Claude; c != nil {
-		rec.OpenedBy.Session = c.ID
+	if !o.Unowned {
+		rec.OpenedBy = &store.Opener{Tab: opener}
+		if c := from.Record.Claude; c != nil {
+			rec.OpenedBy.Session = c.ID
+		}
 	}
 	return ts.add(rec, place.Record.ID, true)
 }

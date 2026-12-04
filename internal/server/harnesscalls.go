@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,6 +86,13 @@ type roleInfo struct {
 	About       string `json:"about"` // Describe's line
 }
 
+// rolesListed is roles-list's answer: every role that reads, and what's
+// wrong with each file in the roles folder that doesn't.
+type rolesListed struct {
+	Roles    []roleInfo `json:"roles"`
+	Problems string     `json:"problems,omitempty"`
+}
+
 // historyMatches is the most lines harness-history gives, and historyWidth
 // the most characters of each.
 const (
@@ -114,33 +122,21 @@ func (s *Server) registerHarnessCalls() {
 		if _, err := s.harnessCaller("move-tab", caller, "move a tab"); err != nil {
 			return nil, err
 		}
-		tab := s.tabs.Get(a.ID)
-		switch {
-		case a.ID == "":
-			return nil, errors.New("no tab id given")
-		case tab == nil || !tab.Record.InBar():
-			return nil, fmt.Errorf("no tab has the id %s", a.ID)
-		case tab.Record.Role == roles.Harness:
-			return nil, errors.New("the harness stays at the top level")
-		}
-		if a.Project != "" {
-			if _, err := s.project(a.Project); err != nil {
-				return nil, err
-			}
-		}
-		return fmt.Sprintf("moved %d tabs", len(s.tabs.MoveToProject(a.ID, a.Project))), nil
+		return s.moveTab(a.ID, a.Project)
 	}
 	s.calls["roles-list"] = func(caller string, _ json.RawMessage) (any, error) {
 		if _, err := s.harnessCaller("roles-list", caller, "list roles"); err != nil {
 			return nil, err
 		}
 		list, err := roles.List(paths.Roles())
-		if len(list) == 0 && err != nil {
-			return nil, err
+		out := rolesListed{Roles: []roleInfo{}}
+		if err != nil {
+			// A file that isn't a role is named with why, so the harness
+			// doesn't take its name for free.
+			out.Problems = err.Error()
 		}
-		out := []roleInfo{}
 		for _, r := range list {
-			out = append(out, roleInfo{Name: r.Name, Description: r.Description, About: r.Describe()})
+			out.Roles = append(out.Roles, roleInfo{Name: r.Name, Description: r.Description, About: r.Describe()})
 		}
 		return out, nil
 	}
@@ -218,8 +214,8 @@ func (s *Server) project(id string) (work.Project, error) {
 	return p, nil
 }
 
-// projectsList is every project with its main agent (mainOf, else the one
-// it recorded) and its Claude sessions, waiting ones counted.
+// projectsList is every project with its main agent as it is now (mainOf)
+// and its Claude sessions, waiting ones counted.
 func (s *Server) projectsList() []projectSummary {
 	out := []projectSummary{}
 	if s.work == nil {
@@ -228,9 +224,6 @@ func (s *Server) projectsList() []projectSummary {
 	list := s.tabs.List()
 	for _, p := range s.work.List() {
 		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived}
-		if sum.Main == "" {
-			sum.Main = p.Main
-		}
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() || (r.Kind != "claude" && r.Claude == nil) {
@@ -281,9 +274,6 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 // projectStatus is project p's tabs at now in tree order.
 func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 	st := projectStatus{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Tabs: []statusTab{}}
-	if st.Main == "" {
-		st.Main = p.Main
-	}
 	byID := map[string]*Tab{}
 	var records []store.TabRecord
 	for _, tab := range s.tabs.List() {
@@ -400,7 +390,8 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 // projectGrow is project-grow: the session of a one-session project (its
 // main agent, in any role but the planner's) asks, once A has said yes, for
 // a planner above it. The planner becomes the main agent with key main and
-// the brief as its first prompt; the session becomes its child with key 0.
+// the brief as its first prompt, in the project's folder; the session
+// becomes its child with key 0, opened by it.
 func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Brief string `json:"brief"`
@@ -410,6 +401,18 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 	}
+	if strings.TrimSpace(a.Brief) == "" {
+		return nil, errors.New("project-grow needs a brief")
+	}
+	if _, err := s.callerRecord("project-grow", caller); err != nil {
+		return nil, err
+	}
+	role, err := startableRole(plannerRole)
+	if err != nil {
+		return nil, err
+	}
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
 	r, err := s.callerRecord("project-grow", caller)
 	if err != nil {
 		return nil, err
@@ -417,43 +420,103 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 	if r.ProjectID == "" || r.Role == plannerRole || s.mainOf(r.ProjectID) != r.ID {
 		return nil, errors.New("only a one-session project's session can grow it")
 	}
-	if strings.TrimSpace(a.Brief) == "" {
-		return nil, errors.New("project-grow needs a brief")
-	}
 	p, err := s.project(r.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	role, err := startableRole(plannerRole)
-	if err != nil {
-		return nil, err
-	}
 	// The session gives up key main first, so the project never has two.
-	// A name made from its key follows the key.
-	rekey := func(key string) {
-		s.tabs.update(r.ID, func(rec *store.TabRecord) bool {
-			if rec.Name == strings.TrimSpace(rec.Key+" "+rec.Title) {
-				rec.Name = strings.TrimSpace(key + " " + rec.Title)
-			}
-			rec.Key = key
-			return true
-		})
-	}
-	rekey("0")
-	tab, err := s.openSession(caller, role, Opening{Prompt: a.Brief, Key: "main", Title: p.Name, Root: true})
+	s.setKey(r.ID, "0")
+	// No session opened the planner, so the one under it can't type into or
+	// close its own main agent; the planner becomes the session's opener.
+	tab, err := s.openSession(caller, role, Opening{Cwd: paths.ProjectDir(p.ID), Prompt: a.Brief, Key: "main",
+		Title: p.Name, Root: true, Unowned: true})
 	if err != nil {
-		rekey(r.Key)
+		s.setKey(r.ID, r.Key)
 		return nil, err
 	}
-	planner := tab.Record.ID
+	planner := tab.Record
 	s.tabs.update(r.ID, func(rec *store.TabRecord) bool {
-		rec.Parent = planner
+		rec.Parent = planner.ID
+		rec.OpenedBy = &store.Opener{Tab: planner.ID, Session: planner.ClaudeSession}
 		return true
 	})
-	if err := s.work.SetMain(p.ID, planner); err != nil {
+	if err := s.work.SetMain(p.ID, planner.ID); err != nil {
 		return nil, err
 	}
-	return planner, nil
+	return planner.ID, nil
+}
+
+// setKey gives tab id key; a name made from its old key and title follows.
+func (s *Server) setKey(id, key string) {
+	s.tabs.update(id, func(rec *store.TabRecord) bool {
+		if rec.Name == strings.TrimSpace(rec.Key+" "+rec.Title) {
+			rec.Name = strings.TrimSpace(key + " " + rec.Title)
+		}
+		rec.Key = key
+		return true
+	})
+}
+
+// moveTab is move-tab: tab id and the tabs under it go to project ("" is
+// the top level). A project's main agent moves only to a project with
+// none, where it becomes the main agent; moved to the top level it is no
+// one's main agent and loses key main. Project.Main follows on both sides.
+func (s *Server) moveTab(id, project string) (any, error) {
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
+	tab := s.tabs.Get(id)
+	switch {
+	case id == "":
+		return nil, errors.New("no tab id given")
+	case tab == nil || !tab.Record.InBar():
+		return nil, fmt.Errorf("no tab has the id %s", id)
+	case tab.Record.Role == roles.Harness:
+		return nil, errors.New("the harness stays at the top level")
+	}
+	if project != "" {
+		if _, err := s.project(project); err != nil {
+			return nil, err
+		}
+	}
+	// The main agents among the tabs moving, and the projects they leave.
+	moving := map[string]bool{id: true}
+	list := s.tabs.List()
+	for grew := true; grew; {
+		grew = false
+		for _, t := range list {
+			if r := t.Record; !moving[r.ID] && moving[r.Parent] {
+				moving[r.ID], grew = true, true
+			}
+		}
+	}
+	var mains []store.TabRecord
+	for _, t := range list {
+		if r := t.Record; moving[r.ID] && r.Key == "main" && r.ProjectID != project {
+			mains = append(mains, r)
+		}
+	}
+	if project != "" && len(mains) > 0 {
+		if len(mains) > 1 {
+			return nil, errors.New("those tabs hold more than one main agent")
+		}
+		if other := s.mainOf(project); other != "" {
+			return nil, fmt.Errorf("project %s already has a main agent", project)
+		}
+	}
+	moved := s.tabs.MoveToProject(id, project)
+	for _, m := range mains {
+		if m.ProjectID != "" && s.mainOf(m.ProjectID) == "" {
+			if err := s.work.SetMain(m.ProjectID, ""); err != nil {
+				log.Printf("server: clearing project %s's main agent: %v", m.ProjectID, err)
+			}
+		}
+		if project == "" {
+			s.setKey(m.ID, "")
+		} else if err := s.work.SetMain(project, m.ID); err != nil {
+			return nil, err
+		}
+	}
+	return fmt.Sprintf("moved %d tabs", len(moved)), nil
 }
 
 // claudeTranscripts is the folder Claude Code keeps the transcripts of

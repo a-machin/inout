@@ -236,7 +236,7 @@ func TestProjectCreateRefuses(t *testing.T) {
 // move-tab moves a tab and the tabs under it to a project or the top
 // level.
 func TestMoveTab(t *testing.T) {
-	srv, ts, ids, _, _ := harnessServer(t, "a", "child")
+	srv, ts, ids, _, _ := harnessServer(t, "a", "child", "pmain", "qmain")
 	p, err := srv.work.Create("SD-616", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -254,6 +254,46 @@ func TestMoveTab(t *testing.T) {
 	if ts.Get(ids["child"]).Record.ProjectID != "" {
 		t.Fatal("the child didn't move to the top level")
 	}
+	// Main agents: one moves only to a project with none, and Project.Main
+	// follows; at the top level it loses key main.
+	q, err := srv.work.Create("SD-700", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["qmain"], q.ID, "planner", "main", "SD-700")
+	srv.work.SetMain(p.ID, ids["pmain"])
+	srv.work.SetMain(q.ID, ids["qmain"])
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["pmain"], "project": q.ID}); fail != "project sd-700 already has a main agent" {
+		t.Fatalf("moving a main agent onto another failed with %q", fail)
+	}
+	if ts.Get(ids["pmain"]).Record.ProjectID != p.ID {
+		t.Fatal("a refused move moved the main agent")
+	}
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["qmain"], "project": ""}); fail != "" {
+		t.Fatal(fail)
+	}
+	if r := ts.Get(ids["qmain"]).Record; r.Key != "" || r.ProjectID != "" || r.Name != "qmain" {
+		t.Fatalf("a main agent moved to the top level %+v", r)
+	}
+	if got, _ := srv.work.Get(q.ID); got.Main != "" || srv.mainOf(q.ID) != "" {
+		t.Fatalf("SD-700 still has main %q / %q", got.Main, srv.mainOf(q.ID))
+	}
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["pmain"], "project": q.ID}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, _ := srv.work.Get(q.ID); got.Main != ids["pmain"] || srv.mainOf(q.ID) != ids["pmain"] {
+		t.Fatalf("SD-700's main is %q / %q, want the one moved in", got.Main, srv.mainOf(q.ID))
+	}
+	if got, _ := srv.work.Get(p.ID); got.Main != "" {
+		t.Fatalf("SD-616 still names %q as its main agent", got.Main)
+	}
+	var list []projectSummary
+	opAnswer(t, srv, "projects-list", ids["harness"], nil, &list)
+	if list[0].Main != "" || list[1].Main != ids["pmain"] {
+		t.Fatalf("projects-list gave %+v", list)
+	}
+
 	for _, tc := range []struct {
 		args map[string]any
 		fail string
@@ -277,10 +317,16 @@ func TestRolesListAndWrite(t *testing.T) {
 	if fail != "" || path != filepath.Join(paths.Roles(), "tester.md") {
 		t.Fatalf("role-write gave %q, %q", path, fail)
 	}
-	var list []roleInfo
-	opAnswer(t, srv, "roles-list", ids["harness"], nil, &list)
+	if err := os.WriteFile(filepath.Join(paths.Roles(), "broken.md"), []byte("no frontmatter"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var listed rolesListed
+	opAnswer(t, srv, "roles-list", ids["harness"], nil, &listed)
+	if !strings.Contains(listed.Problems, "broken.md") {
+		t.Errorf("a role file that won't read isn't named: %q", listed.Problems)
+	}
 	var names []string
-	for _, r := range list {
+	for _, r := range listed.Roles {
 		names = append(names, r.Name)
 		if r.Name == "tester" && (r.Description != "Writes tests." || r.About != "tester: all tools") {
 			t.Errorf("tester listed as %+v", r)
@@ -316,15 +362,28 @@ func TestProjectGrowPutsPlannerAbove(t *testing.T) {
 	}
 	rec := ts.Get(planner).Record
 	if rec.Role != "planner" || rec.Key != "main" || rec.ProjectID != made.Project || rec.Parent != "" ||
-		rec.Title != "Fix sign-in" || rec.Name != "main Fix sign-in" {
+		rec.Title != "Fix sign-in" || rec.Name != "main Fix sign-in" || rec.Cwd != paths.ProjectDir(made.Project) ||
+		rec.OpenedBy != nil {
 		t.Fatalf("planner %+v", rec)
 	}
 	if argv := fakeClaudeArgv(t, argvFile); argv[len(argv)-1] != "Sign-in is three pieces of work." {
 		t.Fatalf("claude got %q", argv)
 	}
 	old := ts.Get(session).Record
-	if old.Key != "0" || old.Parent != planner || old.ProjectID != made.Project || old.Name != "0 Fix sign-in" {
+	if old.Key != "0" || old.Parent != planner || old.ProjectID != made.Project || old.Name != "0 Fix sign-in" ||
+		old.OpenedBy == nil || *old.OpenedBy != (store.Opener{Tab: planner, Session: rec.ClaudeSession}) {
 		t.Fatalf("the session that grew %+v", old)
+	}
+	// The planner steers the session under it, as one it started; the
+	// session can't type into or close its main agent.
+	withSession(ts, planner, rec.ClaudeSession)
+	for _, op := range []string{"send-tab", "close-tab"} {
+		if err := mayTouch(op, ts.Get(planner).Record, ts.Get(session).Record, nil); err != nil {
+			t.Errorf("the planner may not %s the session under it: %v", op, err)
+		}
+		if err := mayTouch(op, ts.Get(session).Record, ts.Get(planner).Record, nil); err == nil {
+			t.Errorf("the session under the planner may %s it", op)
+		}
 	}
 	if p, _ := srv.work.Get(made.Project); p.Main != planner || srv.mainOf(made.Project) != planner {
 		t.Fatalf("project %+v, mainOf %q", p, srv.mainOf(made.Project))
@@ -339,6 +398,36 @@ func TestProjectGrowPutsPlannerAbove(t *testing.T) {
 	}
 	if _, fail := opCall(t, srv, "project-grow", session, map[string]any{"brief": "x"}); fail != "only a one-session project's session can grow it" {
 		t.Fatalf("the old session growing again failed with %q", fail)
+	}
+}
+
+// Two project-grow calls at once from the same session open one planner.
+func TestProjectGrowOnce(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	var made projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "Fix sign-in", "shape": "single",
+		"role": "builder"}, &made)
+	withSession(ts, made.Tab, "sess-single")
+	fails := make(chan string, 2)
+	for range 2 {
+		go func() {
+			_, fail := opCall(t, srv, "project-grow", made.Tab, map[string]any{"brief": "Bigger."})
+			fails <- fail
+		}()
+	}
+	got := []string{<-fails, <-fails}
+	slices.Sort(got)
+	if got[0] != "" || got[1] != "only a one-session project's session can grow it" {
+		t.Fatalf("two grows failed with %q", got)
+	}
+	planners := 0
+	for _, r := range recordsOf(ts) {
+		if r.Role == "planner" {
+			planners++
+		}
+	}
+	if planners != 1 {
+		t.Fatalf("%d planners, want 1", planners)
 	}
 }
 
