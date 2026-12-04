@@ -344,8 +344,10 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	})
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
+	tabs.onClosedTabs(s.closedTabsChanged)
 	s.registerClaudeCalls()
 	s.registerTabCalls()
+	s.registerClosedCalls()
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerPluginMethods()
@@ -516,6 +518,7 @@ func (s *Server) close() {
 	}
 	s.wg.Wait()
 	s.history.close()
+	s.tabs.closedTabs.close()
 }
 
 func (s *Server) remove(c *client) {

@@ -143,6 +143,13 @@ type Tabs struct {
 	// ever called with mu released.
 	onHook   func(tab string, e claude.Event, rec store.TabRecord, stateChanged bool)
 	finished chan struct{} // closed once DetachAll or CloseAll begins
+
+	// closedTabs are the tabs that closed recently, for reopening.
+	// closedChanged says they changed since onClosed was last told; both
+	// under mu.
+	closedTabs    *keptList[closedTab]
+	closedChanged bool
+	onClosed      func()
 }
 
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
@@ -157,6 +164,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		rootOf:     projects.Root,
 		roots:      map[string]string{},
 		finished:   make(chan struct{}),
+		closedTabs: loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	return ts
@@ -1009,6 +1017,9 @@ func (ts *Tabs) exited(id string) { ts.drop(id, false) }
 func (ts *Tabs) drop(id string, keepLog bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	if e != nil {
+		ts.keepClosedLocked(e, ts.barLocked())
+	}
 	delete(ts.tabs, id)
 	if e != nil {
 		// A reload waits on any restart, which now won't happen.
@@ -1030,6 +1041,7 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	}
 	ts.events.push(Event{EventRemoved, id})
 	ts.markDirty()
+	ts.closedNews()
 }
 
 // holdAside unlists a tab whose holder runs but can't be spoken to. Its

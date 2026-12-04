@@ -7,54 +7,26 @@ package server
 // come.
 
 import (
-	"encoding/json"
-	"log"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/store"
 )
 
 // historyKept is how many entries the history keeps; older ones are dropped.
 const historyKept = 500
 
-// history is the list, saved to path. Nothing that adds to it waits on the
-// disk: a writer goroutine runs while there is something unsaved.
+// history is the list, saved to path.
 type history struct {
-	path string
-
-	mu      sync.Mutex
-	entries []protocol.Notification // newest first
-	dirty   bool                    // entries differ from the file
-	writing bool                    // the writer is running
-	wg      sync.WaitGroup
+	*keptList[protocol.Notification]
 }
 
 // newHistory loads path. A missing file or one that isn't a history gives
 // an empty one (the next save replaces it).
 func newHistory(path string) *history {
-	h := &history{path: path}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			log.Printf("server: can't read the notification history: %v", err)
-		}
-		return h
-	}
-	if err := json.Unmarshal(b, &h.entries); err != nil {
-		log.Printf("server: the notification history is unreadable, starting a new one: %v", err)
-		h.entries = nil
-	}
-	if len(h.entries) > historyKept {
-		h.entries = h.entries[:historyKept]
-	}
-	return h
+	return &history{loadKept[protocol.Notification](path, "notification history", historyKept)}
 }
 
 // add puts n first, stamping it with the time if it has none, and returns it.
@@ -62,55 +34,9 @@ func (h *history) add(n protocol.Notification) protocol.Notification {
 	if n.At == 0 {
 		n.At = time.Now().UnixMilli()
 	}
-	h.mu.Lock()
-	// A new slice each time: the writer may be saving the old one.
-	next := make([]protocol.Notification, 0, min(len(h.entries)+1, historyKept))
-	next = append(next, n)
-	h.entries = append(next, h.entries[:min(len(h.entries), historyKept-1)]...)
-	h.dirty = true
-	if !h.writing {
-		h.writing = true
-		h.wg.Add(1)
-		go h.write()
-	}
-	h.mu.Unlock()
+	h.push(n)
 	return n
 }
-
-// list is a copy of the entries, newest first.
-func (h *history) list() []protocol.Notification {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return slices.Clone(h.entries)
-}
-
-// write saves the entries while any are unsaved, then ends.
-func (h *history) write() {
-	defer h.wg.Done()
-	for {
-		h.mu.Lock()
-		if !h.dirty {
-			h.writing = false
-			h.mu.Unlock()
-			return
-		}
-		snapshot := h.entries // never changed in place: add makes a new slice
-		h.dirty = false
-		h.mu.Unlock()
-		b, err := json.Marshal(snapshot)
-		if err == nil {
-			if err = os.MkdirAll(filepath.Dir(h.path), 0o700); err == nil {
-				err = store.WriteFile(h.path, b)
-			}
-		}
-		if err != nil {
-			log.Printf("server: can't save the notification history: %v", err)
-		}
-	}
-}
-
-// close waits for what is unsaved to be saved.
-func (h *history) close() { h.wg.Wait() }
 
 // record adds an entry of kind about tab id (or about none, with id "") to
 // the history, with the tab's name and emoji as they are now, and tells

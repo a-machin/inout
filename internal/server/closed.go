@@ -1,0 +1,252 @@
+package server
+
+// This file keeps the tabs that closed recently, as a browser does, so one
+// can be reopened: the newest with ctrl+shift+t, any from the tab history.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// closedKept is how many closed tabs are kept; older ones are dropped.
+const closedKept = 50
+
+// closedTab is a tab that closed: what it was, its project's colour then,
+// the bar tab it sat after ("" when it was first), and when it closed (unix
+// milliseconds). Its record keeps only what reopening it needs and what
+// the list shows.
+type closedTab struct {
+	Record store.TabRecord `json:"record"`
+	Colour string          `json:"colour,omitempty"`
+	After  string          `json:"after,omitempty"`
+	At     int64           `json:"at"`
+}
+
+// errNoClosed is a reopen with no closed tabs to reopen. Its text is what
+// the window's toast says.
+var errNoClosed = errors.New("No closed tabs")
+
+// ClosedTabs is the closed tabs, newest first.
+func (ts *Tabs) ClosedTabs() []closedTab { return ts.closedTabs.list() }
+
+// keepClosedLocked adds e's tab to the front of the closed tabs, when it is
+// a tab in the bar that closed while the Tabs runs: quitting InOut and a
+// restart don't count, as those tabs come back through restore. order is
+// the bar as it was with the tab in it. ts.mu must be held.
+func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
+	r := e.tab.Record
+	if ts.closed || !r.InBar() {
+		return
+	}
+	c := closedTab{Record: store.TabRecord{
+		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Project: r.Project,
+		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
+	}, Colour: e.tab.Colour, At: time.Now().UnixMilli()}
+	for i, o := range order {
+		if o == e && i > 0 {
+			c.After = order[i-1].tab.Record.ID
+		}
+	}
+	ts.closedTabs.push(c)
+	ts.closedChanged = true
+}
+
+// closedNews tells the server the closed tabs changed, if they did.
+func (ts *Tabs) closedNews() {
+	ts.mu.Lock()
+	changed, tell := ts.closedChanged, ts.onClosed
+	ts.closedChanged = false
+	ts.mu.Unlock()
+	if changed && tell != nil {
+		tell()
+	}
+}
+
+// onClosedTabs has f told whenever the closed tabs change.
+func (ts *Tabs) onClosedTabs(f func()) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.onClosed = f
+}
+
+// Reopened is what Reopen did: Tab is the tab now open, which is the one
+// already in the closed tab's Claude conversation when Existing is set;
+// Moved is the closed tab's folder when it had gone, so it opened in $HOME.
+type Reopened struct {
+	Tab      *Tab
+	Existing bool
+	Moved    string
+}
+
+// Reopen takes a closed tab off the list and opens it again: the one whose
+// old id is id, or with id "", the one at index (0 the newest). A Claude
+// tab resumes its conversation as restore does; any other comes back as a
+// fresh shell in its folder. It goes after the tab it sat after, else under
+// its parent, else after tab focused (as a new tab does). When its
+// conversation is open in another tab already, nothing opens and Reopened
+// names that tab.
+func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
+	c, at, ok := ts.closedTabs.take(func(i int, c closedTab) bool {
+		return id != "" && c.Record.ID == id || id == "" && i == index
+	})
+	if !ok {
+		switch {
+		case len(ts.closedTabs.list()) == 0:
+			return Reopened{}, errNoClosed
+		case id != "":
+			return Reopened{}, fmt.Errorf("no closed tab had the id %s", id)
+		}
+		return Reopened{}, fmt.Errorf("there is no closed tab %d", index)
+	}
+	defer ts.closedNews()
+	ts.mu.Lock()
+	ts.closedChanged = true
+	ts.mu.Unlock()
+
+	rec := ts.restored(c.Record)
+	if rec.Kind == "claude" {
+		if tab := ts.inSession(rec.ClaudeSession); tab != nil {
+			return Reopened{Tab: tab, Existing: true}, nil
+		}
+	}
+	var got Reopened
+	if c.Record.Cwd != "" && rec.Cwd != c.Record.Cwd {
+		got.Moved = c.Record.Cwd
+	}
+	rec.ID, rec.Order = newID(), 0
+	ts.mu.Lock()
+	inBar := func(id string) bool { e := ts.tabs[id]; return id != "" && e != nil && e.tab.Record.InBar() }
+	if rec.Parent != "" && !inBar(rec.Parent) {
+		rec.Parent = ""
+	}
+	after, family := focused, true
+	switch {
+	case inBar(c.After):
+		after, family = c.After, false
+	case rec.Parent != "":
+		after = rec.Parent
+	}
+	if ts.settings.TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
+		rec.Emoji = "" // add picks another, unless icons are off
+	}
+	ts.mu.Unlock()
+	tab, err := ts.add(rec, after, family)
+	if err != nil {
+		ts.closedTabs.putBack(at, c)
+		return Reopened{}, err
+	}
+	got.Tab = tab
+	return got, nil
+}
+
+// inSession is the listed tab in the bar (or the tab of a float) whose
+// Claude is in conversation session, or nil.
+func (ts *Tabs) inSession(session string) *Tab {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, e := range ts.ordered() {
+		r := e.tab.Record
+		if e.hungUp || r.PanelOf != "" {
+			continue
+		}
+		if r.ClaudeSession == session || r.Claude != nil && r.Claude.ID == session {
+			owner := e
+			if r.FloatOf != "" {
+				if owner = ts.tabs[r.FloatOf]; owner == nil {
+					continue
+				}
+			}
+			tab := owner.tab
+			return &tab
+		}
+	}
+	return nil
+}
+
+// closedInfo is the closed tabs as windows are told of them, newest first.
+func (ts *Tabs) closedInfo() []protocol.ClosedTab {
+	var out []protocol.ClosedTab
+	for _, c := range ts.ClosedTabs() {
+		out = append(out, protocol.ClosedTab{ID: c.Record.ID, Name: c.Record.Name, Emoji: c.Record.Emoji,
+			Kind: c.Record.Kind, Cwd: c.Record.Cwd, Colour: c.Colour, At: c.At})
+	}
+	return out
+}
+
+// closedTabsChanged sends every window the closed tabs.
+func (s *Server) closedTabsChanged() {
+	msg := protocol.Message{Type: protocol.TypeClosedTabs, Closed: s.tabs.closedInfo()}
+	for _, w := range s.windows() {
+		w.send(msg)
+	}
+}
+
+// reopen reopens the closed tab m names (by its old id in Tab, else by
+// Index) for window c, and moves c to it. Nothing to reopen, or a folder
+// that had gone, is said in a toast.
+func (c *client) reopen(m protocol.Message) {
+	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.srv.lookTab(c.focusedNow()))
+	switch {
+	case errors.Is(err, errNoClosed):
+		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})
+		return
+	case err != nil:
+		c.fail(m.ID, "Can't reopen that tab: "+err.Error())
+		return
+	}
+	// The window learns of the tab before it goes there.
+	c.srv.sendTabsTo([]*client{c})
+	c.goTo(got.Tab.Record.ID)
+	if got.Moved != "" {
+		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut",
+			Text: tildePath(got.Moved, os.Getenv("HOME")) + " has gone, so it opened in your home folder"})
+	}
+}
+
+// reopenArgs is what the reopen-tab call is sent.
+type reopenArgs struct {
+	Index int `json:"index"`
+}
+
+// registerClosedCalls adds the ops inout tab closed and inout tab reopen use.
+func (s *Server) registerClosedCalls() {
+	s.calls["closed-tabs"] = func(string, json.RawMessage) (any, error) {
+		list := s.tabs.closedInfo()
+		if list == nil {
+			list = []protocol.ClosedTab{}
+		}
+		return list, nil
+	}
+	s.calls["reopen-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a reopenArgs
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
+		got, err := s.tabs.Reopen("", a.Index, s.lookTab(caller))
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"id": got.Tab.Record.ID, "existing": got.Existing}
+		if got.Moved != "" {
+			out["moved"] = got.Moved
+		}
+		return out, nil
+	}
+}
+
+// tildePath is path with home written as ~.
+func tildePath(path, home string) string {
+	if home != "" && (path == home || strings.HasPrefix(path, home+"/")) {
+		return "~" + path[len(home):]
+	}
+	return path
+}

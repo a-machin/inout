@@ -38,6 +38,9 @@ func Tabs() string     { return filepath.Join(StateDir(), "tabs.json") }
 // Notifications is the history of toasts and notes from every tab.
 func Notifications() string { return filepath.Join(StateDir(), "notifications.json") }
 
+// Closed is the recently closed tabs, newest first, for reopening.
+func Closed() string { return filepath.Join(StateDir(), "closed.json") }
+
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 

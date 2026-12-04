@@ -1,0 +1,335 @@
+package server
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// closedIDs is the old ids of the closed tabs, newest first.
+func closedIDs(ts *Tabs) []string {
+	var out []string
+	for _, c := range ts.ClosedTabs() {
+		out = append(out, c.Record.ID)
+	}
+	return out
+}
+
+// closeAndWait closes tab id and waits until it has gone.
+func closeAndWait(t *testing.T, ts *Tabs, id string) {
+	t.Helper()
+	ts.Close(id)
+	eventually(t, 5*time.Second, "tab "+id+" to go", func() bool { return ts.Get(id) == nil })
+}
+
+// barIDs is the ids of the tabs in the bar, in order.
+func barIDs(ts *Tabs) []string { return ids(barTabs(ts.List())) }
+
+func mustNew(t *testing.T, ts *Tabs, kind, cwd, name string, argv ...string) string {
+	t.Helper()
+	tab, err := ts.New(kind, cwd, name, argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tab.Record.ID
+}
+
+// A tab A closes, and one whose program exits, go to the front of the list
+// with what they were and what they sat after.
+func TestClosingATabKeepsIt(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	a := mustNew(t, ts, "shell", dir, "first")
+	b := mustNew(t, ts, "shell", dir, "second")
+	ts.update(b, func(r *store.TabRecord) bool { r.Group = "deploy"; r.Parent = a; return true })
+	closeAndWait(t, ts, b)
+	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
+	got := ts.ClosedTabs()[0]
+	r := got.Record
+	if r.ID != b || r.Name != "second" || !r.Renamed || r.Kind != "shell" || r.Group != "deploy" || r.Parent != a ||
+		realPath(t, r.Cwd) != realPath(t, dir) {
+		t.Fatalf("kept %+v", r)
+	}
+	if got.After != a {
+		t.Fatalf("after %q, want %q", got.After, a)
+	}
+	if got.At == 0 || time.Since(time.UnixMilli(got.At)) > time.Minute {
+		t.Fatalf("closed at %d", got.At)
+	}
+
+	quick := mustNew(t, ts, "command", dir, "", "/bin/sh", "-c", "sleep 0.3")
+	eventually(t, 5*time.Second, "the exited tab to be kept", func() bool {
+		return slices.Equal(closedIDs(ts), []string{quick, b})
+	})
+}
+
+// Floats and panels aren't tabs A closes from the bar: they aren't kept.
+func TestClosingAFloatOrPanelIsNotKept(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	owner := mustNew(t, ts, "shell", dir, "")
+	float, err := ts.NewFloat(owner, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := ts.OpenPanel("tally/side", dir, []string{"sleep", "60"}, nil, "Side")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeAndWait(t, ts, float.Record.ID)
+	closeAndWait(t, ts, panel.Record.ID)
+	time.Sleep(100 * time.Millisecond)
+	if got := closedIDs(ts); len(got) != 0 {
+		t.Fatalf("kept %v", got)
+	}
+}
+
+// Quitting InOut closes every tab, but they aren't closed tabs: none is kept.
+func TestQuitAllKeepsNothing(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	mustNew(t, ts, "shell", dir, "")
+	mustNew(t, ts, "shell", dir, "")
+	ts.CloseAll()
+	if got := closedIDs(ts); len(got) != 0 {
+		t.Fatalf("quitting kept %v", got)
+	}
+	if b, err := os.ReadFile(paths.Closed()); err == nil && string(b) != "[]" {
+		t.Fatalf("closed.json holds %s", b)
+	}
+}
+
+// The list keeps the newest 50, and a new server on the same state folder
+// has them.
+func TestClosedListCapsAndSurvivesRestart(t *testing.T) {
+	dir := setup(t)
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000})
+	real := mustNew(t, ts, "shell", dir, "real one")
+	closeAndWait(t, ts, real)
+	for i := range 55 {
+		ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "old" + strconv.Itoa(i), Kind: "shell"}, At: int64(i)})
+	}
+	if n := len(ts.ClosedTabs()); n != closedKept {
+		t.Fatalf("%d kept, want %d", n, closedKept)
+	}
+	ts.DetachAll()
+	ts.closedTabs.close()
+
+	next := newTabs(t)
+	got := closedIDs(next)
+	if len(got) != closedKept || got[0] != "old54" || got[49] != "old5" {
+		t.Fatalf("after a restart: %d kept, from %v to %v", len(got), got[0], got[len(got)-1])
+	}
+}
+
+// A reopened tab goes after the tab it sat after; failing that, under its
+// parent; failing that, after the focused tab.
+func TestReopenPlacesTheTab(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+
+	// After its old neighbour.
+	a := mustNew(t, ts, "shell", dir, "a")
+	b := mustNew(t, ts, "shell", dir, "b")
+	c := mustNew(t, ts, "shell", dir, "c")
+	closeAndWait(t, ts, b)
+	got, err := ts.Reopen("", 0, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2 := got.Tab.Record.ID
+	if bar := barIDs(ts); !slices.Equal(bar, []string{a, b2, c}) {
+		t.Fatalf("bar %v, want b back between a and c", bar)
+	}
+	if got.Tab.Record.Name != "b" || len(ts.ClosedTabs()) != 0 {
+		t.Fatalf("reopened %+v, list %v", got.Tab.Record, closedIDs(ts))
+	}
+
+	// Under its parent: x sat after its sibling y, which has gone too.
+	parent, err := ts.Open(c, Opening{Kind: "shell", Name: "parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := parent.Record.ID
+	y, err := ts.Open(p, Opening{Kind: "shell", Name: "y", Under: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := ts.Open(y.Record.ID, Opening{Kind: "shell", Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := mustNew(t, ts, "shell", dir, "q")
+	closeAndWait(t, ts, x.Record.ID)
+	closeAndWait(t, ts, y.Record.ID)
+	got, err = ts.Reopen(x.Record.ID, 0, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x2 := got.Tab.Record
+	if bar := barIDs(ts); !slices.Equal(bar, []string{a, b2, c, p, x2.ID, q}) {
+		t.Fatalf("bar %v, want x back under its parent", bar)
+	}
+	if x2.Parent != p {
+		t.Fatalf("parent %q, want %q", x2.Parent, p)
+	}
+
+	// After the focused tab: y sat after its parent, which has gone.
+	closeAndWait(t, ts, x2.ID)
+	closeAndWait(t, ts, p)
+	got, err = ts.Reopen(y.Record.ID, 0, b2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	y2 := got.Tab.Record
+	if bar := barIDs(ts); !slices.Equal(bar, []string{a, b2, y2.ID, c, q}) {
+		t.Fatalf("bar %v, want y after the focused tab", bar)
+	}
+	if y2.Parent != "" {
+		t.Fatalf("parent %q, want none: it has gone", y2.Parent)
+	}
+}
+
+// A Claude tab comes back resuming its conversation, under its name.
+func TestReopenResumesClaudeWithItsName(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "Plan review")
+	sess := ts.Get(id).Record.ClaudeSession
+	claudeArgs(t, dir, id)
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args := claudeArgs(t, dir, got.Tab.Record.ID)[0]; args != "--resume "+sess+" --name=Plan review" {
+		t.Fatalf("reopened claude ran with %q", args)
+	}
+	if r := got.Tab.Record; r.Kind != "claude" || r.ClaudeSession != sess {
+		t.Fatalf("reopened %+v", r)
+	}
+}
+
+// A shell comes back as a fresh shell in its folder: what ran in it isn't
+// run again.
+func TestReopenShellIsAFreshShell(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "command", dir, "", "sleep", "60")
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got.Tab.Record; r.Kind != "shell" || !slices.Equal(r.Argv, []string{"/bin/sh", "-l"}) {
+		t.Fatalf("reopened %+v", r)
+	}
+}
+
+// When the conversation is already open in another tab, reopening goes to
+// that tab and the entry goes: never two Claudes in one conversation.
+func TestReopenGoesToTheSessionAlreadyOpen(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "")
+	sess := ts.Get(id).Record.ClaudeSession
+	closeAndWait(t, ts, id)
+	open, err := ts.OpenFor("decisions", "", Opening{Kind: "claude", Resume: sess})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(ts.List())
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Existing || got.Tab.Record.ID != open.Record.ID {
+		t.Fatalf("got %+v, want the tab already in the session", got)
+	}
+	if len(ts.List()) != before || len(ts.ClosedTabs()) != 0 {
+		t.Fatalf("%d tabs (was %d), list %v", len(ts.List()), before, closedIDs(ts))
+	}
+}
+
+// A folder that has gone opens the tab in the home folder, and says which.
+func TestReopenWhenTheFolderHasGone(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	gone := filepath.Join(dir, "gone")
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id := mustNew(t, ts, "shell", gone, "")
+	closeAndWait(t, ts, id)
+	os.Remove(gone)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := os.UserHomeDir()
+	if got.Tab.Record.Cwd != home || got.Moved != gone {
+		t.Fatalf("cwd %q moved %q", got.Tab.Record.Cwd, got.Moved)
+	}
+}
+
+func TestReopenWithNothingClosed(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	if _, err := ts.Reopen("", 0, ""); !errors.Is(err, errNoClosed) {
+		t.Fatalf("err %v, want errNoClosed", err)
+	}
+}
+
+// Over the protocol: the window that asks gets the reopened tab focused, an
+// empty list says so in a toast, and every window hears the list change.
+func TestReopenOverTheProtocol(t *testing.T) {
+	dir := setup(t)
+	runServer(t, dir)
+	c := dial(t)
+	c.hello()
+
+	c.send(protocol.Message{Type: protocol.TypeReopen})
+	toast := c.next("the toast", isType(protocol.TypeToast))
+	if toast.Text != "No closed tabs" || toast.Tab != "" {
+		t.Fatalf("toast %+v", toast)
+	}
+
+	keep := c.newTab("command", "sleep", "60")
+	gone := c.newTab("command", "sleep", "60")
+	c.show(keep, 60, 15, keep)
+	c.send(protocol.Message{Type: protocol.TypeClose, Tab: gone})
+	list := c.next("the closed list", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeClosedTabs && len(m.Closed) == 1
+	})
+	if list.Closed[0].ID != gone || list.Closed[0].At == 0 {
+		t.Fatalf("closed %+v", list.Closed)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: "ask"})
+	if reply := c.next("the reply", func(m protocol.Message) bool { return m.Type == protocol.TypeClosedTabs && m.ID == "ask" }); len(reply.Closed) != 1 {
+		t.Fatalf("reply %+v", reply.Closed)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeReopen, Tab: gone})
+	s := c.next("a screen that moves focus", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
+	if s.Focused == keep || s.Focused == gone {
+		t.Fatalf("focus went to %s", s.Focused)
+	}
+	c.mu.Lock()
+	listed := slices.ContainsFunc(c.tabs, func(t protocol.TabInfo) bool { return t.ID == s.Focused })
+	c.mu.Unlock()
+	if !listed {
+		t.Fatal("the window was moved to a tab it hadn't been told of")
+	}
+}
