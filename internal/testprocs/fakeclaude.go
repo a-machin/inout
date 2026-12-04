@@ -38,3 +38,18 @@ func ReadFakeClaudeArgv(file string) ([]string, bool) {
 	}
 	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), true
 }
+
+// QuietClaude writes a program called claude into dir and returns dir, for
+// the front of PATH for a whole test binary, so no test starts the real
+// one: a server opens the harness, a Claude tab, when it starts. It answers
+// `claude plugin ...` with nothing and otherwise sleeps for ten minutes.
+func QuietClaude(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	script := "#!/bin/sh\n[ \"$1\" = plugin ] && exit 0\nexec sleep 600\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}

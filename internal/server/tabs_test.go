@@ -53,7 +53,16 @@ func TestMain(m *testing.M) {
 		os.RemoveAll(dir)
 		os.Exit(1)
 	}
+	// A server opens the harness, a Claude tab, as it starts: never the real claude.
+	quiet, err := testprocs.QuietClaude(filepath.Join(dir, "quietclaude"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	os.Setenv("PATH", quiet+":"+os.Getenv("PATH"))
 	emojiSeed = func() int64 { return 1 }
+	harnessAtStart = false // TestRunOpensTheHarness turns it on
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

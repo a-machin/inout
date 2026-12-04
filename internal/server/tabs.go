@@ -735,9 +735,10 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 }
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree
-// order: the roots (the main agent, whose Key is "main", first, then tabs
-// with no parent in Order, then orphans whose parent is closed or in another project), each
-// followed by its children, depth first, in Order.
+// order: the roots (the main agent, whose Key is "main", or at the top
+// level the harness, first, then tabs with no parent in Order, then
+// orphans whose parent is closed or in another project), each followed by
+// its children, depth first, in Order.
 func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	var in []store.TabRecord
 	have := map[string]bool{}
@@ -752,7 +753,7 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	var roots, orphans []store.TabRecord
 	for _, r := range in {
 		switch {
-		case r.Key == "main":
+		case r.Key == "main", project == "" && r.Role == roles.Harness:
 			roots = append([]store.TabRecord{r}, roots...)
 		case r.Parent == "":
 			roots = append(roots, r)

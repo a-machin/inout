@@ -267,6 +267,7 @@ func (s *Server) stoppedShowing(ids []string) {
 	if len(ids) == 0 {
 		return
 	}
+	s.harnessLeft(ids)
 	go func() {
 		seen := map[string]bool{}
 		for _, id := range ids {

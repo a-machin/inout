@@ -98,6 +98,12 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
 	}
 	srv.announceUpdate()
+	// After the upgrade and the built-in roles, and once every saved record
+	// is in pending, so a harness being brought back isn't opened twice.
+	// Away from the start: reading the role can mean asking claude.
+	if harnessAtStart {
+		go srv.ensureHarness()
+	}
 	go srv.readEvents()
 	if srv.upd != nil {
 		go srv.runUpdater()
@@ -141,6 +147,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	return nil
 }
+
+// harnessAtStart is whether a starting server opens the harness. Tests
+// that aren't about the harness turn it off, so they see only their tabs.
+var harnessAtStart = true
 
 // lockWait is how long a starting server waits for the lock: the time an
 // old server may take to detach its tabs and save them.
@@ -306,6 +316,14 @@ type Server struct {
 	// once can't both act on what the first changes. Never held with
 	// another server lock.
 	mainMu sync.Mutex
+	// harnessOpen is held while the harness tab is found and opened or
+	// started fresh, so there is never a second and never two fresh
+	// starts at once. harnessMu guards harnessStarted and harnessShown
+	// (see harnessIdleSince) and is never held across anything slow.
+	harnessOpen    sync.Mutex
+	harnessMu      sync.Mutex
+	harnessStarted time.Time
+	harnessShown   time.Time
 }
 
 // callHandler does one op for the tab caller (the calling tab's

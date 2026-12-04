@@ -115,7 +115,7 @@ func (ts *Tabs) Reload(id string) (string, error) {
 	}
 	program := tm.ProgramPID()
 	if tm.Build() == "" {
-		return ts.restart(e, tm, program)
+		return ts.restart(e, tm, program, restartRecord)
 	}
 	if err := tm.Reexec(reexecWait); err != nil {
 		return "", err
@@ -143,13 +143,44 @@ func (ts *Tabs) Reload(id string) (string, error) {
 	}
 }
 
-// restart ends the program of tab e, whose holder is too old to swap, and
-// waits for watch to start it again (restartAfterExit). What to start is
-// settled before the hangup: once the program is ending, its Claude's hooks
-// and the Claude check change the record. hungUp keeps the end of its
-// Claude from being news. A program still running restartKillAfter after
-// the hangup is killed, so the restart always happens.
-func (ts *Tabs) restart(e *entry, tm *term.Term, program int) (string, error) {
+// Renew ends tab id's program and starts next's in its place, in the same
+// tab, as a reload does for a holder too old to swap. next makes the record
+// to start from a copy of the tab's, with ts.mu held, so it must not read a
+// role or run anything. It returns once the tab is back.
+func (ts *Tabs) Renew(id string, next func(store.TabRecord) store.TabRecord) error {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil {
+		ts.mu.Unlock()
+		return fmt.Errorf("no tab has the id %s", id)
+	}
+	if e.reloading {
+		ts.mu.Unlock()
+		return errors.New("it is already being reloaded")
+	}
+	e.reloading = true
+	tm := e.tab.Term
+	ts.mu.Unlock()
+	defer func() {
+		ts.mu.Lock()
+		e.reloading = false
+		ts.mu.Unlock()
+	}()
+	if !tm.HasHolder() {
+		return errors.New("it has no holder")
+	}
+	_, err := ts.restart(e, tm, tm.ProgramPID(), next)
+	return err
+}
+
+// restart ends the program of tab e and waits for watch to start the one
+// next makes from its record (restartAfterExit): for a reload, the same
+// program again (restartRecord). What to start is settled before the
+// hangup: once the program is ending, its Claude's hooks and the Claude
+// check change the record. hungUp keeps the end of its Claude from being
+// news. A program still running restartKillAfter after the hangup is
+// killed, so the restart always happens.
+func (ts *Tabs) restart(e *entry, tm *term.Term, program int, next func(store.TabRecord) store.TabRecord) (string, error) {
 	// The holder is the program's parent; the kill checks it still is.
 	holder := proc.Parent(program)
 	p := &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1)}
@@ -159,7 +190,7 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int) (string, error) {
 		ts.mu.Unlock()
 		return "", errors.New("the tab changed while it was being reloaded")
 	}
-	p.rec = restartRecord(cloneRecord(e.tab.Record))
+	p.rec = next(cloneRecord(e.tab.Record))
 	e.restart, e.hungUp = p, true
 	ts.mu.Unlock()
 	tm.Close()

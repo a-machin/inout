@@ -13,6 +13,13 @@ type KeyPopup struct {
 	DelayMs int    `json:"delayMs"`
 }
 
+// Harness is how the harness tab behaves.
+type Harness struct {
+	// FreshAfterMinutes is how long the harness can sit idle before A
+	// coming back to it starts a fresh Claude in its tab.
+	FreshAfterMinutes int `json:"freshAfterMinutes"`
+}
+
 type Settings struct {
 	Prefix     string            `json:"prefix"`
 	Shell      string            `json:"shell"`
@@ -41,6 +48,8 @@ type Settings struct {
 	Motion string `json:"motion"`
 	// TopBar is whether the thin bar of counts shows across the top of the window.
 	TopBar bool `json:"topBar"`
+	// Harness is the harness tab's settings.
+	Harness Harness `json:"harness"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`
 }
@@ -72,6 +81,7 @@ func defaults() Settings {
 		Notify:      true,
 		Motion:      "auto",
 		TopBar:      true,
+		Harness:     Harness{FreshAfterMinutes: 30},
 
 		ContextWindows: map[string]int{},
 		Plugins:        map[string]json.RawMessage{},
@@ -107,6 +117,9 @@ func Load(path string) (Settings, error) {
 	}
 	if s.KeyPopup.DelayMs < 0 {
 		s.KeyPopup.DelayMs = def.KeyPopup.DelayMs
+	}
+	if s.Harness.FreshAfterMinutes < 0 {
+		s.Harness.FreshAfterMinutes = def.Harness.FreshAfterMinutes
 	}
 	if !lineNumbers[s.LineNumbers] {
 		s.LineNumbers = def.LineNumbers

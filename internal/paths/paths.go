@@ -38,10 +38,10 @@ func Settings() string { return filepath.Join(ConfigDir(), "settings.json") }
 // settings.json so a dotfiles repo can carry them.
 func Roles() string { return filepath.Join(ConfigDir(), "roles") }
 
-// ReposFile is each git root's colour. It used to be projects.json;
 // Harness is the harness's own folder, its working folder.
 func Harness() string { return filepath.Join(StateDir(), "harness") }
 
+// ReposFile is each git root's colour. It used to be projects.json;
 // MoveOldReposFile renames that file at server start.
 func ReposFile() string { return filepath.Join(StateDir(), "repos.json") }
 

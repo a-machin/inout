@@ -28,6 +28,7 @@ func TestLoadDefaults(t *testing.T) {
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, Plugins: map[string]json.RawMessage{},
+		Harness: Harness{FreshAfterMinutes: 30},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -181,5 +182,20 @@ func TestTopBarDefaultsOnAndCanBeTurnedOff(t *testing.T) {
 	os.WriteFile(path, []byte(`{"topBar":false}`), 0o644)
 	if s, err = Load(path); err != nil || s.TopBar {
 		t.Fatalf("topBar false gave %v, %v", s.TopBar, err)
+	}
+}
+
+func TestHarnessFreshAfterMinutes(t *testing.T) {
+	s, err := Load(write(t, `{"harness": {"freshAfterMinutes": 5}}`))
+	if err != nil || s.Harness.FreshAfterMinutes != 5 {
+		t.Fatalf("set to 5 gave %d, %v", s.Harness.FreshAfterMinutes, err)
+	}
+	s, err = Load(write(t, `{"harness": {"freshAfterMinutes": -1}}`))
+	if err != nil || s.Harness.FreshAfterMinutes != 30 {
+		t.Fatalf("a negative value gave %d, %v; want the default 30", s.Harness.FreshAfterMinutes, err)
+	}
+	s, err = Load(write(t, `{"harness": {}}`))
+	if err != nil || s.Harness.FreshAfterMinutes != 30 {
+		t.Fatalf("left out gave %d, %v; want the default 30", s.Harness.FreshAfterMinutes, err)
 	}
 }

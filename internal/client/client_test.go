@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -57,6 +58,14 @@ func TestMain(m *testing.M) {
 		}
 		os.Setenv("INOUT_BIN", bin)
 	}
+	// A server opens the harness, a Claude tab, as it starts: never the real claude.
+	quiet, err := testprocs.QuietClaude(filepath.Join(dir, "quietclaude"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	os.Setenv("PATH", quiet+":"+os.Getenv("PATH"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -293,7 +302,9 @@ func swapKeepsTab(t *testing.T, settle time.Duration) {
 			}
 			if m.Type == protocol.TypeTabs {
 				last = m.Tabs
-				back = len(last) == 1 && last[0].Running
+				// The server opens the harness beside it.
+				ours := slices.DeleteFunc(slices.Clone(last), func(t protocol.TabInfo) bool { return t.Kind == "claude" })
+				back = len(ours) == 1 && ours[0].Running
 			}
 		case <-timeout:
 			t.Fatalf("tabs after the swap: %+v", last)

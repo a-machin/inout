@@ -1,0 +1,233 @@
+package server
+
+// This file keeps the harness tab: the Claude A talks to about everything,
+// at the top of the top level, in the harness role, working in its own
+// folder. When A comes back to it after it has sat idle for a while, its
+// Claude is ended and a fresh one started in the same tab, which reads the
+// memory the last one left.
+
+import (
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// harnessPrompt is the first prompt of every Claude the harness tab starts.
+const harnessPrompt = "Read memory.md in this folder, then wait for A."
+
+// ensureHarness is the harness tab's id, opening it at the top of the top
+// level when there isn't one. A harness brought back from tabs.json (or
+// still being brought back) is the harness: no second one is opened. It
+// gives "" when the harness couldn't be opened, which is logged.
+func (s *Server) ensureHarness() string {
+	s.harnessOpen.Lock()
+	defer s.harnessOpen.Unlock()
+	return s.ensureHarnessLocked()
+}
+
+// ensureHarnessLocked is ensureHarness with s.harnessOpen held.
+func (s *Server) ensureHarnessLocked() string {
+	if id := s.tabs.harnessID(); id != "" {
+		return id
+	}
+	dir, err := harnessFolder()
+	if err != nil {
+		log.Printf("server: couldn't make the harness's folder: %v", err)
+		return ""
+	}
+	role, argv, err := harnessArgv()
+	if err != nil {
+		log.Printf("server: couldn't read the harness's role: %v", err)
+		return ""
+	}
+	name := role.Label
+	if name == "" {
+		name = "Harness"
+	}
+	rec, err := s.tabs.newRecord("claude", dir, name, "", nil)
+	if err != nil {
+		log.Printf("server: couldn't open the harness: %v", err)
+		return ""
+	}
+	// Only here does a tab get the harness's role: it may read every tab.
+	rec.Role = roles.Harness
+	rec.Argv = harnessStart(argv, rec.ClaudeSession)
+	tab, err := s.tabs.add(rec, "", false)
+	if err != nil {
+		log.Printf("server: couldn't open the harness: %v", err)
+		return ""
+	}
+	s.tabs.Move(tab.Record.ID, 0)
+	s.harnessMu.Lock()
+	s.harnessStarted = s.clock()
+	s.harnessMu.Unlock()
+	return tab.Record.ID
+}
+
+// openHarness is told window is opening the harness (its drop-down) at now,
+// and gives the harness tab's id. A harness that isn't open is opened. One
+// idle for longer than harness.freshAfterMinutes has its Claude ended and a
+// fresh one started in the same tab. A window that shows it now counts as
+// A being with it, so it is never started fresh while it is in view.
+func (s *Server) openHarness(window string, now time.Time) string {
+	s.harnessOpen.Lock()
+	defer s.harnessOpen.Unlock()
+	id := s.tabs.harnessID()
+	tab := s.tabs.Get(id)
+	if tab == nil {
+		if id != "" {
+			return id // still being brought back
+		}
+		return s.ensureHarnessLocked()
+	}
+	if window != "" {
+		s.tabs.SetLastUser(id, window)
+	}
+	idle := now.Sub(s.harnessIdleSince(tab.Record))
+	fresh := time.Duration(s.tabs.settings.Harness.FreshAfterMinutes) * time.Minute
+	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && idle >= fresh {
+		if err := s.freshHarness(id); err != nil {
+			log.Printf("server: couldn't start the harness fresh: %v", err)
+		}
+	}
+	s.harnessMu.Lock()
+	s.harnessShown = now // the window shows it from now
+	s.harnessMu.Unlock()
+	return id
+}
+
+// harnessIdleSince is when the harness was last active: its Claude's last
+// change of state or turn, this server starting its Claude, or a window
+// last showing it, whichever is later.
+func (s *Server) harnessIdleSince(r store.TabRecord) time.Time {
+	s.harnessMu.Lock()
+	last := later(s.harnessStarted, s.harnessShown)
+	s.harnessMu.Unlock()
+	if c := r.Claude; c != nil {
+		last = later(last, later(c.Since, c.Turn))
+	}
+	return last
+}
+
+// harnessBusy is whether the harness's Claude is in the middle of
+// something: working, or waiting on A. Neither is idle, however long ago
+// it started.
+func harnessBusy(r store.TabRecord) bool {
+	return r.Claude != nil && (r.Claude.State == claude.Working || r.Claude.State == claude.NeedsYou)
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// harnessLeft is told the tabs a window has stopped showing: a window
+// showing the harness is A being with it, so the time it stopped is
+// activity.
+func (s *Server) harnessLeft(ids []string) {
+	id := s.tabs.harnessID()
+	if id == "" {
+		return
+	}
+	for _, v := range ids {
+		if v == id || s.lookTab(v) == id {
+			s.harnessMu.Lock()
+			s.harnessShown = s.clock()
+			s.harnessMu.Unlock()
+			return
+		}
+	}
+}
+
+// freshHarness ends the harness tab's Claude and starts a new session of
+// the harness role in the same tab, in the harness's folder, with
+// harnessPrompt. The role is read before the tab's lock is taken: reading
+// it can mean asking claude for its plugins.
+func (s *Server) freshHarness(id string) error {
+	dir, err := harnessFolder()
+	if err != nil {
+		return err
+	}
+	_, argv, err := harnessArgv()
+	if err != nil {
+		return err
+	}
+	session := newUUID()
+	err = s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
+		r.Kind, r.Role, r.Cwd = "claude", roles.Harness, dir
+		r.Modes = store.Modes{}
+		r.ClaudeSession, r.Resume, r.Claude = session, "", nil
+		r.Argv = harnessStart(argv, session)
+		return r
+	})
+	if err != nil {
+		return err
+	}
+	s.harnessMu.Lock()
+	s.harnessStarted = s.clock()
+	s.harnessMu.Unlock()
+	return nil
+}
+
+// harnessStart is the harness role's argv starting a new session, session,
+// with harnessPrompt.
+func harnessStart(argv []string, session string) []string {
+	return append(append([]string{}, argv...), "--session-id", session, "--", harnessPrompt)
+}
+
+// harnessArgv is the harness's role and the command that starts a Claude
+// as it, with no session given.
+func harnessArgv() (roles.Role, []string, error) {
+	role, err := roles.Load(paths.Roles(), roles.Harness)
+	if err != nil {
+		return roles.Role{}, nil, err
+	}
+	return role, role.Argv(""), nil
+}
+
+// harnessFolder makes the harness's folder, with an empty memory.md when it
+// has none, and gives its path.
+func harnessFolder() (string, error) {
+	dir := paths.Harness()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "memory.md"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	switch {
+	case errors.Is(err, os.ErrExist):
+		return dir, nil
+	case err != nil:
+		return "", err
+	}
+	return dir, f.Close()
+}
+
+// harnessID is the harness tab's id (listed, waiting to be brought back,
+// or held aside), or "" when there is none.
+func (ts *Tabs) harnessID() string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	is := func(r store.TabRecord) bool { return r.Role == roles.Harness && r.InBar() }
+	for id, e := range ts.tabs {
+		if is(e.tab.Record) {
+			return id
+		}
+	}
+	for _, m := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
+		for id, r := range m {
+			if is(r) {
+				return id
+			}
+		}
+	}
+	return ""
+}
