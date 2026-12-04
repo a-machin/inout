@@ -164,7 +164,7 @@ func TestArgvForAgent(t *testing.T) {
 	if w["prompt"] != r.Prompt || w["description"] != r.Description || w["model"] != "opus" {
 		t.Fatalf("agent %v", w)
 	}
-	wantTools := []string{"Read", "Grep", "Glob", "WebFetch", "Write", "mcp__claude_ai_Slack", "mcp__claude_ai_Jira"}
+	wantTools := []string{"Read", "Grep", "Glob", "WebFetch", "Write", "mcp__claude_ai_Slack", "mcp__claude_ai_Jira", "Skill"}
 	if got := stringList(w["tools"]); !slices.Equal(got, wantTools) {
 		t.Fatalf("tools %q, want %q", got, wantTools)
 	}
@@ -283,6 +283,9 @@ func TestWriteRefusesBadFrontmatter(t *testing.T) {
 		"no description":          "---\nname: writer\n---\nYou draft.\n",
 		"another name":            "---\nname: reader\ndescription: x\n---\nYou draft.\n",
 		"unknown field":           "---\nname: writer\ndescription: x\ncolour: blue\n---\nYou draft.\n",
+		"skills off, no tools":    "---\nname: writer\ndescription: x\ninout:\n  skills: false\n---\nYou draft.\n",
+		"skills off with Skill":   "---\nname: writer\ndescription: x\ntools: Read, Skill\ninout:\n  skills: false\n---\nYou draft.\n",
+		"frontmatter a list":      "---\n- name\n---\nYou draft.\n",
 		"unknown inout field":     "---\nname: writer\ndescription: x\ninout:\n  skills: [a]\n---\nYou draft.\n",
 		"MCP without tools":       "---\nname: writer\ndescription: x\ninout:\n  mcp: [inout]\n---\nYou draft.\n",
 		"no prompt":               "---\nname: writer\ndescription: x\n---\n\n",
@@ -370,5 +373,75 @@ func TestInstallBuiltinsNeverOverwrites(t *testing.T) {
 	}
 	if _, err := Load(dir, "scout"); err != nil {
 		t.Fatalf("a builtin that had gone wasn't put back: %v", err)
+	}
+}
+
+// A role with no skills leaves Skill out of its tools and says so.
+func TestArgvNoSkills(t *testing.T) {
+	fixedPlugins(t)
+	dir := t.TempDir()
+	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ntools: Read, Grep\ninout:\n  skills: false\n---\nYou read.\n")
+	r, err := Load(dir, "scout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.NoSkills {
+		t.Fatal("NoSkills not set")
+	}
+	if got := stringList(agentJSON(t, r.Argv(""))["scout"]["tools"]); !slices.Equal(got, []string{"Read", "Grep"}) {
+		t.Fatalf("tools %q, want no Skill", got)
+	}
+	if got := r.Describe(); got != "scout: tools Read Grep, no skills" {
+		t.Fatalf("Describe() = %q", got)
+	}
+}
+
+// A role that lists Skill itself doesn't get it twice.
+func TestArgvSkillListedOnce(t *testing.T) {
+	fixedPlugins(t)
+	dir := t.TempDir()
+	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ntools: Read, Skill\n---\nYou read.\n")
+	r, err := Load(dir, "scout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stringList(agentJSON(t, r.Argv(""))["scout"]["tools"]); !slices.Equal(got, []string{"Read", "Skill"}) {
+		t.Fatalf("tools %q", got)
+	}
+}
+
+// Claude Code's own agent fields are accepted, so an agent file works as a
+// role, but they don't go into the command.
+func TestLoadTakesClaudeCodeAgentFields(t *testing.T) {
+	fixedPlugins(t)
+	dir := t.TempDir()
+	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ncolor: blue\npermissionMode: plan\nmaxTurns: 5\n---\nYou read.\n")
+	r, err := Load(dir, "scout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := agentJSON(t, r.Argv(""))["scout"]
+	for _, f := range []string{"color", "permissionMode", "maxTurns"} {
+		if _, ok := agent[f]; ok {
+			t.Errorf("%s went into the command: %v", f, agent)
+		}
+	}
+}
+
+// Only InstallBuiltins writes the harness role: a tab in it may read every tab.
+func TestWriteRefusesHarness(t *testing.T) {
+	dir := t.TempDir()
+	content := strings.Replace(writerFile, "name: writer", "name: harness", 1)
+	if _, err := Write(dir, "harness", content); err == nil {
+		t.Fatal("Write wrote the harness role")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "harness.md")); !os.IsNotExist(err) {
+		t.Fatal("harness.md was written")
+	}
+	if err := InstallBuiltins(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir, "harness"); err != nil {
+		t.Fatalf("InstallBuiltins should still write it: %v", err)
 	}
 }

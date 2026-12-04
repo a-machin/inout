@@ -33,6 +33,7 @@ type Role struct {
 	MCP                      []string // inout.mcp: MCP servers the role may call
 	Plugins                  []string // inout.plugins: plugins left on; nil leaves every plugin as it is
 	Label                    string   // inout.label: the name shown on the tab
+	NoSkills                 bool     // inout.skills: false - no Skill tool, so no skills at all
 	Prompt                   string   // the body
 	Path                     string
 }
@@ -105,12 +106,50 @@ type frontmatter struct {
 		MCP     []string `yaml:"mcp"`
 		Plugins []string `yaml:"plugins"`
 		Label   string   `yaml:"label"`
+		Skills  *bool    `yaml:"skills"`
 	} `yaml:"inout"`
 }
 
-// parse reads a role file's content. Any field it doesn't know is refused,
-// so a Claude Code field InOut would leave out of the command isn't dropped
-// without a word.
+// fields is every frontmatter field a role may have: InOut's own, then the
+// other fields of a Claude Code agent file. Those others are accepted, so an
+// agent file can be used as a role as it is, but they stay in the file only:
+// the command is built from InOut's fields alone, and a role written by
+// Claude can't give itself hooks or a permission mode that way.
+var fields = []string{"name", "description", "model", "tools", "disallowedTools", "inout",
+	"color", "permissionMode", "maxTurns", "skills", "mcpServers", "hooks", "memory",
+	"background", "effort", "isolation", "initialPrompt"}
+
+// inoutFields is every field under `inout:`.
+var inoutFields = []string{"mcp", "plugins", "label", "skills"}
+
+// checkFields refuses a field a role can't have, at the top level or under
+// `inout:`, so a misspelt field isn't skipped without a word.
+func checkFields(doc *yaml.Node) error {
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return nil
+	}
+	top := doc.Content[0]
+	if top.Kind != yaml.MappingNode {
+		return errors.New("the frontmatter must be fields, one per line")
+	}
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		key, val := top.Content[i].Value, top.Content[i+1]
+		if !slices.Contains(fields, key) {
+			return fmt.Errorf("line %d: a role has no field %q", top.Content[i].Line, key)
+		}
+		if key != "inout" || val.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(val.Content); j += 2 {
+			if k := val.Content[j].Value; !slices.Contains(inoutFields, k) {
+				return fmt.Errorf("line %d: inout has no field %q", val.Content[j].Line, k)
+			}
+		}
+	}
+	return nil
+}
+
+// parse reads a role file's content.
 func parse(content string) (Role, error) {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	rest, ok := strings.CutPrefix(content, "---\n")
@@ -124,17 +163,25 @@ func parse(content string) (Role, error) {
 			return Role{}, errors.New("the frontmatter has no closing --- line")
 		}
 	}
-	var fm frontmatter
-	dec := yaml.NewDecoder(strings.NewReader(head))
-	dec.KnownFields(true)
-	if err := dec.Decode(&fm); err != nil && !errors.Is(err, io.EOF) {
+	var doc yaml.Node
+	if err := yaml.NewDecoder(strings.NewReader(head)).Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return Role{}, fmt.Errorf("the frontmatter: %w", err)
+	}
+	if err := checkFields(&doc); err != nil {
+		return Role{}, fmt.Errorf("the frontmatter: %w", err)
+	}
+	var fm frontmatter
+	if doc.Kind != 0 {
+		if err := doc.Decode(&fm); err != nil {
+			return Role{}, fmt.Errorf("the frontmatter: %w", err)
+		}
 	}
 	r := Role{
 		Name: fm.Name, Description: strings.TrimSpace(fm.Description), Model: fm.Model,
 		Tools: fm.Tools, DisallowedTools: fm.DisallowedTools,
 		MCP: fm.InOut.MCP, Plugins: fm.InOut.Plugins, Label: fm.InOut.Label,
-		Prompt: strings.TrimSpace(body),
+		Prompt:   strings.TrimSpace(body),
+		NoSkills: fm.InOut.Skills != nil && !*fm.InOut.Skills,
 	}
 	switch {
 	case r.Name == "":
@@ -147,6 +194,10 @@ func parse(content string) (Role, error) {
 		// With no tools listed the role has every tool, MCP ones included,
 		// and an MCP server can only be chosen by listing tools.
 		return Role{}, errors.New("inout.mcp only limits MCP servers when tools are listed too")
+	case r.NoSkills && len(r.Tools) == 0:
+		return Role{}, errors.New("inout.skills: false only takes skills away when tools are listed too")
+	case r.NoSkills && slices.Contains(r.Tools, "Skill"):
+		return Role{}, errors.New("inout.skills is false but tools has Skill")
 	}
 	if err := checkName(r.Name); err != nil {
 		return Role{}, err
@@ -207,11 +258,19 @@ func List(dir string) ([]Role, error) {
 	return list, errors.Join(errs...)
 }
 
+// Harness is the harness's role. A tab with it may read every tab, so only
+// InstallBuiltins writes its file: Write refuses the name even when the file
+// has gone.
+const Harness = "harness"
+
 // Write saves content as role name in dir, once it parses as a role of that
-// name. It never replaces a role that is there.
+// name. It never replaces a role that is there, and never writes Harness.
 func Write(dir, name, content string) (Role, error) {
 	if err := checkName(name); err != nil {
 		return Role{}, err
+	}
+	if name == Harness {
+		return Role{}, errors.New("the harness role is InOut's own and can't be written")
 	}
 	r, err := parse(content)
 	if err != nil {
@@ -311,12 +370,20 @@ func (r Role) keeps(id string) bool {
 	return slices.Contains(r.Plugins, id) || slices.Contains(r.Plugins, name)
 }
 
-// agentTools is the agent's tools: the role's, then each MCP server as
-// `mcp__<server>`, which lets the session call every tool on it.
+// agentTools is the agent's tools: none when the role lists none (it has
+// every tool), otherwise the role's, then each MCP server as
+// `mcp__<server>` (every tool on it), then Skill unless the role has no
+// skills. Without Skill a session has no skills at all.
 func (r Role) agentTools() []string {
+	if len(r.Tools) == 0 {
+		return nil
+	}
 	tools := slices.Clone(r.Tools)
 	for _, s := range r.MCP {
 		tools = append(tools, "mcp__"+s)
+	}
+	if !r.NoSkills && !slices.Contains(tools, "Skill") {
+		tools = append(tools, "Skill")
 	}
 	return tools
 }
@@ -367,7 +434,8 @@ func (r Role) Argv(resume string) []string {
 
 // Describe is the role in a line, for the tab popup: "Writer: Opus, tools
 // Read Grep, MCP: Slack, Jira". Plugins only limit plugin skills, so a role
-// that lists them says A's own skills are there too.
+// that lists them says A's own skills are there too; a role with no skills
+// says so.
 func (r Role) Describe() string {
 	label := r.Label
 	if label == "" {
@@ -389,7 +457,10 @@ func (r Role) Describe() string {
 		}
 		parts = append(parts, "MCP: "+strings.Join(names, ", "))
 	}
-	if len(r.Plugins) > 0 {
+	switch {
+	case r.NoSkills:
+		parts = append(parts, "no skills")
+	case len(r.Plugins) > 0:
 		parts = append(parts, "plugins: "+strings.Join(r.Plugins, ", ")+" (and A's own skills)")
 	}
 	return label + ": " + strings.Join(parts, ", ")

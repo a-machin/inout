@@ -23,6 +23,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/repos"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
@@ -273,8 +274,9 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 
 // OpenFor starts the tab o asks for from plugin (tab/open): right after tab
 // after when that is in the bar, else at the end. A Claude tab with Resume
-// runs `claude --resume <session>`. OpenedBy records the
-// plugin, so it may close the tab. No window's focus moves.
+// runs `claude --resume <session>`, as the role a tab InOut knows of ran
+// that session in (sessionRole). OpenedBy records the plugin, so it may
+// close the tab. No window's focus moves.
 func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	rec, err := ts.newRecord(o.Kind, o.Cwd, o.Name, o.Prompt, o.Argv)
 	if err != nil {
@@ -282,7 +284,8 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	}
 	if o.Kind == "claude" && o.Resume != "" {
 		rec.ClaudeSession = o.Resume
-		rec.Argv = []string{"claude", "--resume", o.Resume}
+		rec.Role = ts.sessionRole(o.Resume)
+		rec.Argv = resumeArgv(rec.Role, o.Resume)
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
 		}
@@ -290,6 +293,32 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	rec.Group = o.Group
 	rec.OpenedBy = &store.Opener{Plugin: plugin}
 	return ts.add(rec, after, false)
+}
+
+// sessionRole is the role of a tab InOut knows of (open, waiting to be
+// brought back, or held aside) that runs or ran Claude session, or "" for
+// none. It is never the harness's role: that role may read every tab, so a
+// plugin naming the harness's session must not get a tab with it.
+func (ts *Tabs) sessionRole(session string) string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	runs := func(r store.TabRecord) bool {
+		return r.Role != "" && r.Role != roles.Harness &&
+			(r.ClaudeSession == session || r.Resume == session || (r.Claude != nil && r.Claude.ID == session))
+	}
+	for _, e := range ts.tabs {
+		if runs(e.tab.Record) {
+			return e.tab.Record.Role
+		}
+	}
+	for _, m := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
+		for _, r := range m {
+			if runs(r) {
+				return r.Role
+			}
+		}
+	}
+	return ""
 }
 
 // NewFloat returns owner's first floating terminal, starting one (a shell

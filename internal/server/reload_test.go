@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -540,13 +541,49 @@ func TestKillOnlyTouchesTheTabsOwnProgram(t *testing.T) {
 	}
 }
 
-// A reload restarts a role's Claude with the role's flags again.
-func TestRestartRecordRepassesRole(t *testing.T) {
+// restartRecord runs with ts.mu held, so it never reads a role (which can
+// mean asking claude for its plugins): the role's flags go on at launch.
+func TestRestartRecordLeavesTheRoleForLaunch(t *testing.T) {
 	dir := setup(t)
 	role, _ := builderRole(t, dir)
-	got := restartRecord(store.TabRecord{Kind: "claude", Role: "builder", ClaudeSession: "first", Cwd: dir,
-		Argv: role.Argv(""), Claude: &claude.Session{ID: "now", PID: 42}})
-	if !slices.Equal(got.Argv, role.Argv("now")) {
-		t.Fatalf("argv %q, want %q", got.Argv, role.Argv("now"))
+	roles.InstalledPlugins = func() []string { t.Error("restartRecord read a role"); return nil }
+	rec := restartRecord(store.TabRecord{Kind: "claude", Role: "builder", ClaudeSession: "first", Cwd: dir,
+		Argv: []string{"claude", "--agent", "builder"}, Claude: &claude.Session{ID: "now", PID: 42}})
+	if !slices.Equal(rec.Argv, []string{"claude", "--resume", "now"}) {
+		t.Fatalf("argv %q", rec.Argv)
+	}
+	roles.InstalledPlugins = func() []string { return nil }
+	if got := withRole(rec).Argv; !slices.Equal(got, role.Argv("now")) {
+		t.Fatalf("withRole argv %q, want %q", got, role.Argv("now"))
+	}
+	plain := restartRecord(store.TabRecord{Kind: "claude", ClaudeSession: "s", Cwd: dir})
+	if got := withRole(plain).Argv; !slices.Equal(got, []string{"claude", "--resume", "s"}) {
+		t.Fatalf("a tab with no role: %q", got)
+	}
+}
+
+// A reload that restarts a role's Claude starts it as the role again.
+func TestReloadRestartsARoleTabAsItsRole(t *testing.T) {
+	dir := setup(t)
+	role, argvFile := builderRole(t, dir)
+	oldHolderBin(t)
+	ts := newTabs(t)
+	tab, err := ts.New("claude", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	fakeClaudeArgv(t, argvFile)
+	ts.update(id, func(r *store.TabRecord) bool { r.Role = "builder"; return true })
+	withSession(ts, id, "sess-now")
+	os.Remove(argvFile)
+	if got, err := ts.Reload(id); err != nil || got != Restarted {
+		t.Fatalf("Reload = %q, %v; want restarted", got, err)
+	}
+	if got, want := fakeClaudeArgv(t, argvFile), role.Argv("sess-now")[1:]; !slices.Equal(got, want) {
+		t.Fatalf("claude got %q\nwant %q", got, want)
+	}
+	if r := ts.Get(id).Record; !slices.Equal(r.Argv, role.Argv("sess-now")) {
+		t.Fatalf("saved argv %q", r.Argv)
 	}
 }

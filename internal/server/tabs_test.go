@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/repos"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/testprocs"
@@ -1340,5 +1341,47 @@ func TestTreeOrderOrphanAtRoot(t *testing.T) {
 	want := []string{"main", "gone-child", "kid", "away-child"}
 	if got := recordIDs(treeOrder(list, "p")); !reflect.DeepEqual(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+// A plugin resuming a session a role tab runs gets it as that role, but
+// never as the harness's role, which may read every tab.
+func TestOpenForResumesAsTheSessionsRole(t *testing.T) {
+	dir := setup(t)
+	role, argvFile := builderRole(t, dir)
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
+	ts := newTabs(t)
+	for session, r := range map[string]string{"sess-b": "builder", "sess-h": roles.Harness} {
+		tab, err := ts.New("command", dir, "", []string{"cat"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts.update(tab.Record.ID, func(rec *store.TabRecord) bool { rec.Role, rec.ClaudeSession = r, session; return true })
+	}
+
+	harness, err := ts.OpenFor("fake/p", "", Opening{Kind: "claude", Cwd: dir, Resume: "sess-h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, []string{"--resume", "sess-h"}) {
+		t.Fatalf("the harness's session: claude got %q", got)
+	}
+	if r := ts.Get(harness.Record.ID).Record.Role; r != "" {
+		t.Fatalf("the harness's session opened with Role %q", r)
+	}
+
+	os.Remove(argvFile)
+	built, err := ts.OpenFor("fake/p", "", Opening{Kind: "claude", Cwd: dir, Resume: "sess-b", Prompt: "go on"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(role.Argv("sess-b")[1:], "--", "go on")
+	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
+		t.Fatalf("claude got %q\nwant %q", got, want)
+	}
+	if r := ts.Get(built.Record.ID).Record.Role; r != "builder" {
+		t.Fatalf("Role %q, want builder", r)
 	}
 }
