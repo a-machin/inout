@@ -1042,8 +1042,15 @@ func TestDecorationsClearWhenPluginStops(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.hello()
 	eventually(t, 10*time.Second, "the first restart", func() bool {
+		// The crash first: the host marks the plugin starting before it
+		// logs the crash, so running after the crash is logged can only be
+		// the restarted process. Read the other way round, the running
+		// could be the first process just before its crash was handled.
+		if crashes(t, "fake") != 1 {
+			return false
+		}
 		st, _ := srv.host.State("fake")
-		return st == plugin.StateRunning && crashes(t, "fake") == 1
+		return st == plugin.StateRunning
 	})
 	if _, err := callAs(t, srv, "fake", "tab/decorate", map[string]any{"tab": a.Record.ID, "slot": "tab.badge", "text": "#1", "style": "muted"}); err != nil {
 		t.Fatal(err)
