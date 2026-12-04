@@ -1,0 +1,456 @@
+package notes
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeTab is a tab as the fake host keeps it and tells Main of it.
+type fakeTab struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Project string   `json:"project"`
+	Note    string   `json:"note"`
+	Spaces  []string `json:"spaces"`
+}
+
+// fakeCall is a request Main made of the host.
+type fakeCall struct {
+	Method string
+	Params map[string]any
+}
+
+// fakeHost is InOut's end of Main's pipes: it answers Main's calls from
+// its tabs and keeps every call, for a test to wait on.
+type fakeHost struct {
+	t  *testing.T
+	in io.WriteCloser
+
+	mu    sync.Mutex
+	tabs  []fakeTab
+	calls []fakeCall
+	next  int
+}
+
+// startHost starts Main with tabs, and initializes it.
+func startHost(t *testing.T, tabs ...fakeTab) *fakeHost {
+	t.Helper()
+	testDirs(t)
+	old := stripFor
+	stripFor = 200 * time.Millisecond
+	t.Cleanup(func() { stripFor = old })
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	h := &fakeHost{t: t, in: inW, tabs: tabs}
+	done := make(chan struct{})
+	go func() {
+		Main(inR, outW, io.Discard)
+		outW.Close()
+		close(done)
+	}()
+	go h.serve(outR)
+	t.Cleanup(func() {
+		h.send(map[string]any{"jsonrpc": "2.0", "id": 999, "method": "shutdown"})
+		inW.Close()
+		<-done
+	})
+	h.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"api": 1, "plugin": "notes", "settings": map[string]any{}}})
+	return h
+}
+
+func (h *fakeHost) send(v any) {
+	b, _ := json.Marshal(v)
+	h.in.Write(append(b, '\n'))
+}
+
+// notify sends Main a notification.
+func (h *fakeHost) notify(method string, params map[string]any) {
+	h.send(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
+// serve answers Main's requests until its output ends.
+func (h *fakeHost) serve(out io.Reader) {
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
+	for sc.Scan() {
+		var m struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params map[string]any  `json:"params"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) != nil || m.Method == "" {
+			continue
+		}
+		result, err := h.answer(m.Method, m.Params)
+		if len(m.ID) == 0 {
+			continue
+		}
+		reply := map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result}
+		if err != "" {
+			reply = map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32002, "message": err}}
+		}
+		h.send(reply)
+	}
+}
+
+func (h *fakeHost) answer(method string, params map[string]any) (any, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, fakeCall{method, params})
+	tab, _ := params["tab"].(string)
+	find := func() int {
+		return slices.IndexFunc(h.tabs, func(x fakeTab) bool { return x.ID == tab })
+	}
+	switch method {
+	case "tabs/list":
+		return h.tabs, ""
+	case "tab/get":
+		if i := find(); i >= 0 {
+			return h.tabs[i], ""
+		}
+		return nil, "no tab " + tab
+	case "tab/notes":
+		i := find()
+		if i < 0 {
+			return nil, "no tab " + tab
+		}
+		if h.tabs[i].Note == "" {
+			h.next++
+			h.tabs[i].Note = fmt.Sprintf("20261205-n%03d", h.next)
+		}
+		path := notePath(h.tabs[i].Project, h.tabs[i].Note)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if _, err := os.Stat(path); err != nil {
+			os.WriteFile(path, []byte("# "+h.tabs[i].Name+"\n"), 0o644)
+		}
+		return map[string]string{"path": path}, ""
+	case "tab/update":
+		if note, ok := params["note"].(string); ok {
+			for j := range h.tabs {
+				if h.tabs[j].ID != tab && note != "" && h.tabs[j].Note == note {
+					h.tabs[j].Note = ""
+				}
+			}
+			if i := find(); i >= 0 {
+				h.tabs[i].Note = note
+			}
+		}
+		return nil, ""
+	case "input/show", "popup/show":
+		h.next++
+		key := strings.TrimSuffix(method, "/show")
+		return map[string]string{key: fmt.Sprintf("%s%d", key, h.next)}, ""
+	}
+	return nil, ""
+}
+
+// setTabs changes the host's tabs.
+func (h *fakeHost) setTabs(fn func(tabs []fakeTab)) {
+	h.mu.Lock()
+	fn(h.tabs)
+	h.mu.Unlock()
+}
+
+// wait waits for a call of method that ok accepts, and returns it.
+func (h *fakeHost) wait(what, method string, ok func(p map[string]any) bool) map[string]any {
+	h.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		for _, c := range h.calls {
+			if c.Method == method && (ok == nil || ok(c.Params)) {
+				h.mu.Unlock()
+				return c.Params
+			}
+		}
+		h.mu.Unlock()
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.t.Fatalf("no %s (%s)", what, method)
+	return nil
+}
+
+// count is how many calls of method ok accepts.
+func (h *fakeHost) count(method string, ok func(p map[string]any) bool) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, c := range h.calls {
+		if c.Method == method && (ok == nil || ok(c.Params)) {
+			n++
+		}
+	}
+	return n
+}
+
+// lastRows are the picker's rows in the latest list/set.
+func (h *fakeHost) lastRows() []map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.calls) - 1; i >= 0; i-- {
+		if c := h.calls[i]; c.Method == "list/set" && c.Params["list"] == "notes.picker" {
+			var rows []map[string]any
+			for _, r := range c.Params["rows"].([]any) {
+				rows = append(rows, r.(map[string]any))
+			}
+			return rows
+		}
+	}
+	return nil
+}
+
+// decorated says whether tab's slot was last set to text.
+func (h *fakeHost) decorated(tab, slot string) (text, style string, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.calls) - 1; i >= 0; i-- {
+		c := h.calls[i]
+		if c.Method == "tab/decorate" && c.Params["tab"] == tab && c.Params["slot"] == slot {
+			text, _ := c.Params["text"].(string)
+			style, _ := c.Params["style"].(string)
+			return text, style, true
+		}
+	}
+	return "", "", false
+}
+
+// eventually waits for ok.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func notePath(project, id string) string {
+	return filepath.Join(project, ".nvim", "fterm", "notes", id+".md")
+}
+
+// writeNote writes a note in project, changed at when.
+func writeNote(t *testing.T, project, id, text string, when time.Time) string {
+	t.Helper()
+	path := notePath(project, id)
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.Chtimes(path, when, when)
+	return path
+}
+
+func rowID(r map[string]any) string { s, _ := r["id"].(string); return s }
+
+func TestPickerRows(t *testing.T) {
+	one, two := t.TempDir(), t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	writeNote(t, one, "20261201-aaaa", "# Older\n\nsomething\n", now.Add(-time.Hour))
+	path := writeNote(t, one, "20261203-bbbb", "# Deploys\n\n- 09:00 a line\n", now)
+	os.WriteFile(strings.TrimSuffix(path, ".md")+".claude.json", []byte(`{"title":"Fix the deploy","summary":"S"}`), 0o644)
+	writeNote(t, one, "20261204-cccc", "# Only a heading\n", now)
+	writeNote(t, two, "20261202-dddd", "# Elsewhere\n\ntext\n", now)
+
+	h := startHost(t,
+		fakeTab{ID: "t1", Name: "deploy work", Project: one, Note: "20261203-bbbb"},
+		fakeTab{ID: "t2", Name: "other", Project: two},
+		fakeTab{ID: "t3", Name: "same project", Project: one})
+	h.wait("the picker's rows", "list/set", func(p map[string]any) bool { return p["list"] == "notes.picker" })
+	rows := h.lastRows()
+	if len(rows) != 3 {
+		t.Fatalf("rows %v", rows)
+	}
+	byID := map[string]map[string]any{}
+	var order []string
+	for _, r := range rows {
+		byID[rowID(r)] = r
+		if r["project"] == one {
+			order = append(order, r["text"].(string))
+		}
+	}
+	if !slices.Equal(order, []string{"Deploys", "Older"}) {
+		t.Fatalf("project one's rows, newest first: %v", order)
+	}
+	deploys := rows[slices.IndexFunc(rows, func(r map[string]any) bool { return r["text"] == "Deploys" })]
+	if deploys["detail"] != "Fix the deploy · ● deploy work" || deploys["when"] != float64(now.Unix()) || deploys["project"] != one {
+		t.Errorf("the attached note's row %v", deploys)
+	}
+	older := rows[slices.IndexFunc(rows, func(r map[string]any) bool { return r["text"] == "Older" })]
+	if d, _ := older["detail"].(string); d != "" {
+		t.Errorf("a note nobody has, with no record, has detail %q", d)
+	}
+	if i := slices.IndexFunc(rows, func(r map[string]any) bool { return r["text"] == "Elsewhere" }); i < 0 || rows[i]["project"] != two {
+		t.Errorf("the other project's note %v", rows)
+	}
+
+	// A tab changing (here, t3 taking the note) refreshes the rows.
+	h.setTabs(func(tabs []fakeTab) { tabs[0].Note, tabs[2].Note = "", "20261203-bbbb" })
+	h.notify("tab/changed", map[string]any{"tab": map[string]any{"id": "t3"}})
+	eventually(t, "the rows to follow the note", func() bool {
+		for _, r := range h.lastRows() {
+			if r["text"] == "Deploys" {
+				return r["detail"] == "Fix the deploy · ● same project"
+			}
+		}
+		return false
+	})
+}
+
+func TestPickerAttachRefusedWhileOpen(t *testing.T) {
+	one := t.TempDir()
+	now := time.Now()
+	writeNote(t, one, "20261201-aaaa", "# Mine\n\ntext\n", now)
+	gone := writeNote(t, one, "20261202-bbbb", "# To delete\n\ntext\n", now.Add(-time.Minute))
+	os.WriteFile(strings.TrimSuffix(gone, ".md")+".claude.json", []byte(`{}`), 0o644)
+	h := startHost(t,
+		fakeTab{ID: "t1", Name: "here", Project: one, Note: "20261201-aaaa", Spaces: []string{"notes.notes"}},
+		fakeTab{ID: "t2", Name: "holder", Project: one, Note: "20261202-bbbb"})
+	h.wait("the picker's rows", "list/set", nil)
+	row := func(title string) string {
+		for _, r := range h.lastRows() {
+			if r["text"] == title {
+				return rowID(r)
+			}
+		}
+		t.Fatalf("no row %q", title)
+		return ""
+	}
+	chosen := func(title, key string) {
+		h.notify("list/chosen", map[string]any{"list": "notes.picker", "row": row(title), "key": key, "tab": "t1", "window": "w1"})
+	}
+
+	// t1's Notes tab is open: its note isn't swapped under nvim.
+	chosen("To delete", "enter")
+	h.wait("the refusal", "tab/decorate", func(p map[string]any) bool {
+		return p["tab"] == "t1" && p["slot"] == "strip" && p["text"] == "Close the Notes tab first (prefix x)"
+	})
+	eventually(t, "the strip to clear", func() bool { text, _, _ := h.decorated("t1", "strip"); return text == "" })
+	if n := h.count("tab/update", nil); n != 0 {
+		t.Fatalf("the note was swapped while open")
+	}
+	// Nor is its note deleted.
+	chosen("Mine", "d")
+	time.Sleep(50 * time.Millisecond)
+	if n := h.count("tab/decorate", func(p map[string]any) bool { return p["text"] == "Close the Notes tab first (prefix x)" }); n != 2 {
+		t.Fatalf("deleting an open note wasn't refused (%d refusals)", n)
+	}
+	if h.count("popup/show", nil) != 0 {
+		t.Fatal("asked to delete an open note")
+	}
+
+	// Closed, Enter attaches it, off the tab that had it.
+	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces = nil })
+	chosen("To delete", "enter")
+	h.wait("the note to move", "tab/update", func(p map[string]any) bool { return p["tab"] == "t1" && p["note"] == "20261202-bbbb" })
+
+	// d asks first; n keeps it.
+	chosen("To delete", "d")
+	pop := h.wait("the question", "popup/show", nil)
+	if pop["tab"] != "t1" || pop["title"] != "Delete the notes To delete?" {
+		t.Fatalf("popup %v", pop)
+	}
+	choices, _ := json.Marshal(pop["choices"])
+	if string(choices) != `[{"key":"y","label":"Delete them"},{"key":"n","label":"Keep them"}]` {
+		t.Fatalf("choices %s", choices)
+	}
+	h.notify("popup/answered", map[string]any{"popup": "popup1", "choice": "n", "tab": "t1"})
+	time.Sleep(50 * time.Millisecond)
+	if _, err := os.Stat(gone); err != nil {
+		t.Fatal("n deleted the note")
+	}
+	// y deletes it, and the tab that had it has none.
+	chosen("To delete", "d")
+	eventually(t, "the second question", func() bool { return h.count("popup/show", nil) == 2 })
+	h.notify("popup/answered", map[string]any{"popup": "popup2", "choice": "y", "tab": "t1"})
+	h.wait("the tab to lose its note", "tab/update", func(p map[string]any) bool { return p["tab"] == "t1" && p["note"] == "" })
+	eventually(t, "the files to go", func() bool {
+		_, err1 := os.Stat(gone)
+		_, err2 := os.Stat(strings.TrimSuffix(gone, ".md") + ".claude.json")
+		return os.IsNotExist(err1) && os.IsNotExist(err2)
+	})
+	eventually(t, "its row to go", func() bool {
+		return !slices.ContainsFunc(h.lastRows(), func(r map[string]any) bool { return r["text"] == "To delete" })
+	})
+}
+
+func TestSelectionAddsBlock(t *testing.T) {
+	one := t.TempDir()
+	path := writeNote(t, one, "20261201-aaaa", "# Build\n", time.Now())
+	h := startHost(t, fakeTab{ID: "t1", Name: "build", Project: one, Note: "20261201-aaaa"})
+	h.wait("the picker's rows", "list/set", nil)
+	if text, _, _ := h.decorated("t1", "tab.badge"); text != "" {
+		t.Fatal("a note with only its heading has a badge")
+	}
+	h.notify("command/run", map[string]any{"command": "notes.selection", "tab": "t1", "window": "w1", "text": "ok ```` done\n", "source": "go test"})
+	h.wait("the strip", "tab/decorate", func(p map[string]any) bool {
+		return p["tab"] == "t1" && p["slot"] == "strip" && p["text"] == "Added to notes for build"
+	})
+	b, _ := os.ReadFile(path)
+	stamp := time.Now().Format("15:04")
+	if want := "# Build\n\n### " + stamp + " · go test\n`````\nok ```` done\n`````\n"; string(b) != want {
+		t.Fatalf("got %q, want %q", b, want)
+	}
+	eventually(t, "the strip to clear", func() bool { text, _, _ := h.decorated("t1", "strip"); return text == "" })
+	// The note has something in it now: the badge, and a picker row.
+	eventually(t, "the badge", func() bool {
+		text, style, _ := h.decorated("t1", "tab.badge")
+		return text == "✎" && style == "muted"
+	})
+	eventually(t, "the row", func() bool { return len(h.lastRows()) == 1 })
+}
+
+func TestBadgeWhenContent(t *testing.T) {
+	one := t.TempDir()
+	writeNote(t, one, "20261201-aaaa", "# Full\n\ntext\n", time.Now())
+	writeNote(t, one, "20261201-bbbb", "# Empty\n", time.Now())
+	h := startHost(t,
+		fakeTab{ID: "t1", Name: "full", Project: one, Note: "20261201-aaaa"},
+		fakeTab{ID: "t2", Name: "empty", Project: one, Note: "20261201-bbbb"},
+		fakeTab{ID: "t3", Name: "none", Project: one})
+	h.wait("t1's badge", "tab/decorate", func(p map[string]any) bool {
+		return p["tab"] == "t1" && p["slot"] == "tab.badge" && p["text"] == "✎" && p["style"] == "muted"
+	})
+	if h.count("tab/decorate", func(p map[string]any) bool { return p["tab"] != "t1" }) != 0 {
+		t.Fatal("a tab without notes in it has a badge")
+	}
+
+	// A line added to t3, which had no notes: its notes are made, and it
+	// gets the badge.
+	h.notify("command/run", map[string]any{"command": "notes.line", "tab": "t3", "window": "w1"})
+	in := h.wait("the text field", "input/show", nil)
+	if in["tab"] != "t3" || in["title"] != "Note for none" || in["text"] != "" {
+		t.Fatalf("input %v", in)
+	}
+	// Cancelled, nothing is written.
+	h.notify("input/answered", map[string]any{"input": "input1", "text": "", "cancelled": true, "tab": "t3"})
+	time.Sleep(50 * time.Millisecond)
+	if h.count("tab/notes", nil) != 0 {
+		t.Fatal("a cancelled line made notes")
+	}
+	h.notify("command/run", map[string]any{"command": "notes.line", "tab": "t3", "window": "w1"})
+	eventually(t, "the second text field", func() bool { return h.count("input/show", nil) == 2 })
+	h.notify("input/answered", map[string]any{"input": "input2", "text": "remember the flag", "cancelled": false, "tab": "t3"})
+	eventually(t, "t3's badge", func() bool { text, _, _ := h.decorated("t3", "tab.badge"); return text == "✎" })
+	var note string
+	h.setTabs(func(tabs []fakeTab) { note = tabs[2].Note })
+	b, _ := os.ReadFile(notePath(one, note))
+	if want := "# none\n\n- " + time.Now().Format("15:04") + " remember the flag\n"; string(b) != want {
+		t.Fatalf("got %q, want %q", b, want)
+	}
+
+	// Emptied by hand, the badge goes at the next refresh.
+	os.WriteFile(notePath(one, "20261201-aaaa"), []byte("# Full\n"), 0o644)
+	h.notify("tab/changed", map[string]any{"tab": map[string]any{"id": "t1"}})
+	eventually(t, "t1's badge to clear", func() bool { text, _, _ := h.decorated("t1", "tab.badge"); return text == "" })
+}

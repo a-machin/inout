@@ -15,6 +15,10 @@ const maxLine = 16 << 20
 // callWait is how long a call to the host waits for its answer.
 const callWait = 5 * time.Second
 
+// initialized is the notification handle is given, as if from InOut, once
+// initialize has been answered and InOut will take calls.
+const initialized = "initialized"
+
 // codeNoMethod is JSON-RPC's "no such method".
 const codeNoMethod = -32601
 
@@ -155,6 +159,10 @@ func (c *client) read(in io.Reader) error {
 			}
 			if m.Method == "shutdown" {
 				return nil
+			}
+			if m.Method == "initialize" && err == nil {
+				// InOut takes calls now, so the built-in can start.
+				c.jobs.push(job{method: initialized})
 			}
 		default:
 			c.jobs.push(job{m.Method, m.Params})

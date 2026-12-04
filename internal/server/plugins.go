@@ -35,7 +35,8 @@ import (
 // Repo (sent as "project", as it always was: plugins already read it) is the
 // tab's git root. ProjectID, ProjectName, GitRoot, Role and Key are the
 // InOut project (ProjectID is "" at the top level), the git root's path and
-// the tab's role and key in that project.
+// the tab's role and key in that project. Spaces are the ids of the
+// plugin's own space tabs the tab has open.
 type pluginTab struct {
 	ID      string `json:"id"`
 	Number  int    `json:"number"`
@@ -59,6 +60,8 @@ type pluginTab struct {
 	GitRoot     string `json:"repo"`
 	Role        string `json:"role"`
 	Key         string `json:"key"`
+
+	Spaces []string `json:"spaces"`
 }
 
 // pluginRecord is r as plugin is told it, at number in the bar. A tab
@@ -68,7 +71,15 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
 		Note: r.NoteID, Mine: plugin != "" && r.OpenedBy != nil && r.OpenedBy.Plugin == plugin,
-		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key}
+		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{}}
+	for _, tab := range list {
+		if tab.Record.FloatOf != r.ID {
+			continue
+		}
+		if id, sp, ok := strings.Cut(tab.Record.Space, "/"); ok && plugin != "" && id == plugin {
+			t.Spaces = append(t.Spaces, sp)
+		}
+	}
 	if r.Claude != nil {
 		t.Look = r.Claude.Look // a flag is always on the tab, never its float
 	}

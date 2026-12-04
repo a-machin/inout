@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -382,4 +383,54 @@ func TestSpaceOverTheProtocol(t *testing.T) {
 	if n := len(floatsOf(ts)); n != 1 {
 		t.Fatalf("%d floats, want 1", n)
 	}
+}
+
+// A tab record says which of the plugin's own space tabs the tab has open,
+// so the notes picker can leave a note alone while it's open in nvim.
+func TestTabRecordSaysOpenSpaces(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, spacesManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	if _, err := ts.NewFloat(x, dir, false); err != nil { // a terminal isn't a space
+		t.Fatal(err)
+	}
+	spaces := func(id, as string) []string {
+		t.Helper()
+		raw, err := callAs(t, srv, as, "tab/get", map[string]any{"tab": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec struct {
+			Spaces []string `json:"spaces"`
+		}
+		if err := json.Unmarshal(raw, &rec); err != nil || !strings.Contains(string(raw), `"spaces":[`) {
+			t.Fatalf("tab/get gave %s", raw)
+		}
+		return rec.Spaces
+	}
+	if got := spaces(x, "fake"); len(got) != 0 {
+		t.Fatalf("before opening: %v", got)
+	}
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := spaces(x, "fake"); !slices.Equal(got, []string{"fake.notes"}) {
+		t.Fatalf("with it open: %v", got)
+	}
+	if got := spaces(y, "fake"); len(got) != 0 {
+		t.Fatalf("another tab: %v", got)
+	}
+	if got := spaces(x, "other"); len(got) != 0 {
+		t.Fatalf("another plugin is told of it: %v", got)
+	}
+	raw, _ := callAs(t, srv, "fake", "tabs/list", nil)
+	if !strings.Contains(string(raw), `"spaces":["fake.notes"]`) {
+		t.Fatalf("tabs/list gave %s", raw)
+	}
+	if _, err := callAs(t, srv, "fake", "space/close", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the space to close", func() bool { return len(spaces(x, "fake")) == 0 })
 }

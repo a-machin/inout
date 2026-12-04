@@ -219,18 +219,21 @@ func (h *host) send(v any) {
 	}
 }
 
-// next is Main's next line, decoded.
+// next is Main's next line, decoded, leaving out its own requests and
+// notifications (such as asking for the tabs when it starts).
 func (h *host) next() map[string]any {
 	h.t.Helper()
 	got := make(chan map[string]any, 1)
 	go func() {
-		if !h.out.Scan() {
-			got <- nil
-			return
+		for h.out.Scan() {
+			var m map[string]any
+			json.Unmarshal(h.out.Bytes(), &m)
+			if m["method"] == nil {
+				got <- m
+				return
+			}
 		}
-		var m map[string]any
-		json.Unmarshal(h.out.Bytes(), &m)
-		got <- m
+		got <- nil
 	}()
 	select {
 	case m := <-got:
