@@ -124,9 +124,28 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 
 ## Stage 5: Parity
 
-- The overview of every Claude tab, the settings page, and anything from the parity list still missing.
-- Settings the floatterm had that InOut doesn't yet: the tab bar's width and reopening tabs on start.
-- An InOut skill for Claude to replace the floatterm skill, covering notes and Asks once they exist.
+Spec: `docs/superpowers/specs/2026-12-04-stage-5-parity-design.md`. Plan: `docs/superpowers/plans/2026-12-04-stage-5-parity.md`.
+
+Done on 4 December:
+
+- The settings page: the prefix then `,`, `ctrl+shift+,` or "Settings" in the palette drops a list of every setting from the top centre, like the notification list. `h`/`l` (or the arrows) change a value, Enter cycles a choice or edits a number or text, `e` opens `settings.json` in a tab. Each change is saved to the file straight away, keeping its other keys and their order, and applies without a restart, in every open window. "Reload settings" in the palette picks up a hand edit.
+- Settings the floatterm had: `tabBarWidth` (16 to 60, 28 by default), `reopenTabs` (off: tabs whose program was lost, after a Mac restart say, wait in the tab history instead of starting again) and `keyHints` (the strip's key hints).
+- From a sweep of the floatterm's keys and features: `q`, `h`/`l` and `H`/`L` in the tab bar; `ctrl+shift+\` for next tab and `ctrl+alt+arrows` to move a tab; a Claude tab whose conversation has gone starts a fresh `claude` rather than a resume that fails; a restore says what it did in a toast ("Reopened 7 tabs").
+
+Not here:
+
+- The overview of every Claude tab is built as part of the Projects home page (agreed with that session on 4 December). It adds the PR key and the worktree folder per row from the floatterm's overview.
+- An InOut skill for Claude to replace the floatterm skill, covering notes and Asks. It waits for notes and Asks to be on main.
+
+Still missing from the floatterm, for later:
+
+- A restored shell tab showing what last ran in it (the floatterm's `last_command`).
+- A Claude resume that exits straight away kept and tried once more at the next start, before it's dropped.
+- The tab bar along the top of the window (the floatterm's `tabbar = "top"`).
+- A size setting for the floating space (the floatterm's docked sizes).
+- From notes: `ctrl+enter` typing a note's line into the tab's prompt without sending it. Plugins can only type into a tab while answering a Claude tool call today, so it needs a new permission.
+- From Asks: an Ask offering a tab or closed session to go to, and the summary run flagging a tab when Claude should have and didn't.
+- Turning tab icons back on doesn't give an emoji to tabs opened while they were off.
 - A planned to switch over at the end of this stage, but switched early, on 4 December, during the plugin build. The floatterm stays but gets no new features. Anything from the floatterm A misses day to day jumps the queue rather than waiting for this stage.
 
 ## After switching over
