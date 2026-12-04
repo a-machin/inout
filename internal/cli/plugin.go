@@ -845,11 +845,15 @@ func (c *pluginCmd) list() int {
 		if i > 0 {
 			c.say("")
 		}
+		builtinWhy := ""
 		if b, ok := plugin.FindBuiltin(id); ok {
 			c.say("%s", id)
 			c.say("  built in")
-			if m, err := plugin.BuiltinManifest(b); err == nil {
+			m, err := plugin.BuiltinManifest(b)
+			if err == nil {
 				in.Granted = m.Permissions
+			} else {
+				builtinWhy = err.Error()
 			}
 		} else if m, err := readInstalledManifest(id); err != nil {
 			c.say("%s", id)
@@ -863,7 +867,9 @@ func (c *pluginCmd) list() int {
 			}
 		}
 		c.say("  permissions: %s", permissionText(in.Granted))
-		if st, ok := byID[id]; running && ok {
+		if builtinWhy != "" {
+			c.say("  state: refused: %s", builtinWhy)
+		} else if st, ok := byID[id]; running && ok {
 			c.say("  state: %s", stateText(st))
 		}
 	}

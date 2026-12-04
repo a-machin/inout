@@ -1140,9 +1140,6 @@ name = "Notes"
 version = "0.1.0"
 api = 1
 permissions = ["tabs.read"]
-
-[run]
-command = ["placeholder"]
 `
 
 // registerNotes registers a built-in "notes" for the test, with no entry in
@@ -1179,6 +1176,38 @@ func TestBuiltinCommand(t *testing.T) {
 			t.Errorf("exit %d, stdout %q", code, out.String())
 		}
 	})
+}
+
+func TestInstallRefusesBuiltinIDs(t *testing.T) {
+	pluginEnv(t)
+	registerNotes(t)
+	for name, id := range map[string]string{"a registered built-in": "notes", "the builtin- prefix": "builtin-notes"} {
+		dir := pluginFiles{id: id}.folder(t)
+		code, _, errOut := runPlugin(t, "", "install", dir, "--yes")
+		if code != 1 {
+			t.Fatalf("%s: exit %d, stderr %q", name, code, errOut)
+		}
+		want := "it is built in"
+		if id != "notes" {
+			want = "ids starting builtin- are kept for InOut's own plugins"
+		}
+		if !strings.Contains(errOut, want) {
+			t.Errorf("%s: stderr %q lacks %q", name, errOut, want)
+		}
+		if _, err := os.Stat(paths.PluginDir(id)); err == nil {
+			t.Errorf("%s: plugin folder was made", name)
+		}
+	}
+}
+
+func TestListShowsABuiltinThatIsRefused(t *testing.T) {
+	pluginEnv(t)
+	plugin.RegisterBuiltin(plugin.Builtin{ID: "broken", Manifest: []byte("schema = 1\nid = \"broken\"\n")})
+	t.Cleanup(func() { plugin.ForgetBuiltin("broken") })
+	code, out, _ := runPlugin(t, "", "list")
+	if code != 0 || !strings.Contains(out, "broken\n  built in\n  permissions: none\n  state: refused: ") {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
 }
 
 func TestBuiltinListAndDoctor(t *testing.T) {

@@ -21,9 +21,6 @@ version = "0.1.0"
 api = 1
 activation = ["startup"]
 permissions = []
-
-[run]
-command = ["placeholder"]
 `),
 		Main: echoMain,
 	})
