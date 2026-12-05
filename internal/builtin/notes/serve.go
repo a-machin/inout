@@ -1,6 +1,7 @@
 package notes
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,13 +13,14 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
 
 // apiLevel is the plugin API level the built-in speaks.
 const apiLevel = 1
 
 // subscriptions are the events the built-in asks for in initialize.
-var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed"}
+var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed", "claude/sessionStart", "claude/stop"}
 
 // clock is the time lines and blocks are stamped with. Swapped by tests.
 var clock = time.Now
@@ -75,12 +77,32 @@ type plugin struct {
 	soon    *time.Timer     // a refresh waiting, or nil
 	lines   map[string]bool // text fields open for a line, by id
 	deletes map[string]pick // delete questions open, by popup id
+
+	// Claude's record: runs end when ctx does, at shutdown.
+	ctx   context.Context
+	stop  context.CancelFunc
+	sched *record.Scheduler
+
+	// Guarding the fields after it.
+	recMu      sync.Mutex
+	sessions   map[string]session // each tab's Claude's transcript, as its last hook said
+	flagged    map[string]string  // the line last flagged for each tab
+	refreshing map[string]bool    // tabs showing refreshing in the strip
+	running    int                // runs going now
+	ending     bool               // InOut is stopping: no run starts
+	ended      chan struct{}      // closed when the last run going ends
 }
 
 // Main is `inout builtin notes`: it speaks the plugin API over stdin and
 // stdout, and logs to stderr, which is its log in InOut.
 func Main(stdin io.Reader, stdout, stderr io.Writer) int {
 	p := &plugin{log: log.New(stderr, "", 0)}
+	ctx, stop := context.WithCancel(context.Background())
+	p.stop = stop
+	p.startRecords(ctx)
+	// A run going when InOut stops is killed, and waited for, so its
+	// claude doesn't outlive the built-in.
+	defer p.endRecords()
 	p.c = newClient(stdout, p.handle, p.answer)
 	if err := p.c.read(stdin); err != nil {
 		p.log.Printf("reading from InOut: %v", err)
@@ -101,6 +123,7 @@ func (p *plugin) answer(method string, params json.RawMessage) (any, error) {
 		p.setOptions(in.Settings)
 		return map[string]any{"api": apiLevel, "subscribe": subscriptions}, nil
 	case "shutdown":
+		p.stop() // a run going now is killed, not waited for
 		return nil, nil
 	}
 	return nil, errNoMethod(method)
@@ -111,9 +134,28 @@ func (p *plugin) answer(method string, params json.RawMessage) (any, error) {
 func (p *plugin) handle(method string, params json.RawMessage) {
 	switch method {
 	case initialized:
+		if tabs, ok := p.tabs(); ok {
+			p.putLabelsBack(tabs)
+		}
 		p.refresh()
-	case "tab/opened", "tab/changed", "tab/closed":
+	case "tab/opened", "tab/changed":
 		p.refreshSoon()
+	case "tab/closed":
+		var in struct {
+			ID string `json:"id"`
+		}
+		json.Unmarshal(params, &in)
+		p.forgetTab(in.ID)
+		p.refreshSoon()
+	case "claude/sessionStart", "claude/stop":
+		var in struct {
+			Tab        string `json:"tab"`
+			Cwd        string `json:"cwd"`
+			Transcript string `json:"transcriptPath"`
+			Float      string `json:"float"`
+		}
+		json.Unmarshal(params, &in)
+		p.heard(in.Tab, in.Transcript, in.Cwd, in.Float, method == "claude/stop")
 	case "input/answered":
 		var in struct {
 			Input     string `json:"input"`
@@ -170,9 +212,10 @@ func (p *plugin) command(id, tab, text, source string) {
 		p.askLine(tab)
 	case "notes.selection":
 		p.addSelection(tab, text, source)
+	case "notes.refresh":
+		p.refreshRecord(tab)
 	default:
-		// notes.refresh, notes.ask and notes.keep come with the parts
-		// they belong to.
+		// notes.ask and notes.keep come with the parts they belong to.
 	}
 }
 
@@ -215,8 +258,11 @@ func (p *plugin) options() options {
 type tab struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
+	Cwd     string   `json:"cwd"`
 	Project string   `json:"project"`
+	Session string   `json:"session"`
 	Note    string   `json:"note"`
+	Look    string   `json:"look"`
 	Spaces  []string `json:"spaces"`
 }
 

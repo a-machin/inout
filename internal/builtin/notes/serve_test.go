@@ -21,8 +21,11 @@ var testNow = time.Date(2026, 12, 5, 9, 7, 0, 0, time.Local)
 type fakeTab struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
+	Cwd     string   `json:"cwd"`
 	Project string   `json:"project"`
+	Session string   `json:"session"`
 	Note    string   `json:"note"`
+	Look    string   `json:"look"`
 	Spaces  []string `json:"spaces"`
 }
 
@@ -42,11 +45,41 @@ type fakeHost struct {
 	tabs  []fakeTab
 	calls []fakeCall
 	next  int
+	logs  strings.Builder // what Main logged
+
+	shutdown func() // shuts Main down, once
+}
+
+// logged is what Main has logged so far.
+func (h *fakeHost) logged() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.logs.String()
+}
+
+// logWriter is Main's stderr, kept in h.logs.
+type logWriter struct{ h *fakeHost }
+
+func (w logWriter) Write(b []byte) (int, error) {
+	w.h.mu.Lock()
+	defer w.h.mu.Unlock()
+	return w.h.logs.Write(b)
 }
 
 // startHost starts Main with tabs, and initializes it.
 func startHost(t *testing.T, tabs ...fakeTab) *fakeHost {
 	t.Helper()
+	return startHostWith(t, map[string]any{}, tabs...)
+}
+
+// startHostWith starts Main with tabs, and initializes it with settings.
+// Without a claude setting, Claude's record runs a program that isn't
+// there: never the real claude.
+func startHostWith(t *testing.T, settings map[string]any, tabs ...fakeTab) *fakeHost {
+	t.Helper()
+	if _, ok := settings["claude"]; !ok {
+		settings["claude"] = filepath.Join(t.TempDir(), "no-claude")
+	}
 	testDirs(t)
 	old := clock
 	clock = func() time.Time { return testNow }
@@ -56,17 +89,21 @@ func startHost(t *testing.T, tabs ...fakeTab) *fakeHost {
 	h := &fakeHost{t: t, in: inW, tabs: tabs}
 	done := make(chan struct{})
 	go func() {
-		Main(inR, outW, io.Discard)
+		Main(inR, outW, logWriter{h})
 		outW.Close()
 		close(done)
 	}()
 	go h.serve(outR)
-	t.Cleanup(func() {
-		h.send(map[string]any{"jsonrpc": "2.0", "id": 999, "method": "shutdown"})
-		inW.Close()
-		<-done
-	})
-	h.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"api": 1, "plugin": "notes", "settings": map[string]any{}}})
+	var once sync.Once
+	h.shutdown = func() {
+		once.Do(func() {
+			h.send(map[string]any{"jsonrpc": "2.0", "id": 999, "method": "shutdown"})
+			inW.Close()
+			<-done
+		})
+	}
+	t.Cleanup(h.shutdown)
+	h.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"api": 1, "plugin": "notes", "settings": settings}})
 	return h
 }
 

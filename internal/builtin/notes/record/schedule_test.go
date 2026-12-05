@@ -178,3 +178,47 @@ func TestSchedulerNoWriteAfterNoteMoved(t *testing.T) {
 	})
 	noFiles(t, filepath.Dir(j.NotePath))
 }
+
+func TestSchedulerNow(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var ran []string
+	s := NewScheduler(time.Hour, func(j Job) error {
+		mu.Lock()
+		ran = append(ran, j.Transcript)
+		n := len(ran)
+		mu.Unlock()
+		if n == 1 {
+			<-release
+		}
+		return nil
+	})
+	// A turn settling for an hour: Now runs it straight away, on its job.
+	s.Stop(Job{Tab: "1", Transcript: "turn"})
+	if !s.Pending("1") {
+		t.Fatal("a settling tab isn't pending")
+	}
+	s.Now(Job{Tab: "1", Transcript: "now"})
+	waitFor(t, "the run", func() bool { mu.Lock(); defer mu.Unlock(); return len(ran) == 1 })
+	if s.Pending("1") {
+		t.Fatal("a tab running with nothing after it is pending")
+	}
+	// Now during a run gives one more run after it.
+	s.Now(Job{Tab: "1", Transcript: "again"})
+	if !s.Pending("1") {
+		t.Fatal("a run asked for during one isn't pending")
+	}
+	close(release)
+	waitFor(t, "the second run", func() bool { mu.Lock(); defer mu.Unlock(); return len(ran) == 2 })
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(ran) != 2 || ran[0] != "now" || ran[1] != "again" {
+		t.Fatalf("ran %v", ran)
+	}
+	// A tab with nothing is run at once too.
+	s.Now(Job{Tab: "2", Transcript: "fresh"})
+	mu.Unlock()
+	waitFor(t, "tab 2's run", func() bool { mu.Lock(); defer mu.Unlock(); return len(ran) == 3 })
+	mu.Lock()
+}

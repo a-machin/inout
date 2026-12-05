@@ -1,0 +1,301 @@
+package notes
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+)
+
+// settle is how long after a turn the record's run starts: Stop can come
+// before the last reply is in the transcript. Swapped by tests.
+var settle = time.Second
+
+// refreshing is the strip's line while a refresh asked for by hand runs, as
+// InOut's own "Reading the forum…" is while it reads.
+const refreshing = "Refreshing Claude's record…"
+
+// maxLook is the most characters a flag's line has, as the floatterm's.
+const maxLook = 200
+
+// labels are the tab's label and its style for each mark Claude gives it.
+// "none" clears it; a mark that isn't here leaves the label as it is.
+var labels = map[string][2]string{
+	"done":    {"done", "done"},
+	"review":  {"review", "accent"},
+	"blocked": {"blocked", "needs-you"},
+	"parked":  {"parked", "muted"},
+	"none":    {"", ""},
+}
+
+// session is where a tab's Claude keeps its transcript, and its folder, as
+// its last hook said.
+type session struct{ transcript, cwd string }
+
+// startRecords sets up the record's runs, which end when ctx does.
+func (p *plugin) startRecords(ctx context.Context) {
+	p.ctx = ctx
+	p.sched = record.NewScheduler(settle, p.update)
+	p.sched.MayWrite = p.mayWrite
+}
+
+// endWait is the longest the built-in waits, as it ends, for a killed run.
+const endWait = 2 * time.Second
+
+// endRecords ends the record's runs: none starts, and claude is killed and
+// waited for, up to endWait.
+func (p *plugin) endRecords() {
+	p.stop()
+	p.recMu.Lock()
+	p.ending = true
+	if p.running == 0 {
+		p.recMu.Unlock()
+		return
+	}
+	p.ended = make(chan struct{})
+	ended := p.ended
+	p.recMu.Unlock()
+	select {
+	case <-ended:
+	case <-time.After(endWait):
+	}
+}
+
+// heard takes a hook of a tab's Claude: where its transcript is, and after
+// a turn (stop) an update of its record when the record is on. A Claude in
+// the tab's floating terminal is left out, so a quick question there never
+// rewrites the tab's record.
+func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
+	if float != "" || tab == "" || transcript == "" {
+		return
+	}
+	p.recMu.Lock()
+	if p.sessions == nil {
+		p.sessions = map[string]session{}
+	}
+	p.sessions[tab] = session{transcript, cwd}
+	p.recMu.Unlock()
+	if !stop || !p.options().Record {
+		return
+	}
+	if j, ok := p.job(tab, transcript, cwd); ok {
+		p.sched.Stop(j)
+	}
+}
+
+// refreshRecord runs an update of the tab's record now, showing so in the
+// strip until it's done. A tab whose Claude's transcript can't be found has
+// nothing to update it from.
+func (p *plugin) refreshRecord(id string) {
+	p.recMu.Lock()
+	s, ok := p.sessions[id]
+	p.recMu.Unlock()
+	if !ok {
+		t, found := p.tab(id)
+		if !found {
+			return
+		}
+		s = session{transcriptOf(t.Session), t.Cwd}
+	}
+	if s.transcript == "" {
+		p.log.Printf("no transcript to refresh tab %s's record from", id)
+		return
+	}
+	j, ok := p.job(id, s.transcript, s.cwd)
+	if !ok {
+		return
+	}
+	p.recMu.Lock()
+	if p.refreshing == nil {
+		p.refreshing = map[string]bool{}
+	}
+	p.refreshing[id] = true
+	p.recMu.Unlock()
+	p.decorate(id, "strip", refreshing, "muted")
+	p.sched.Now(j)
+}
+
+// job is an update of the tab's record, giving the tab a note if it has
+// none.
+func (p *plugin) job(id, transcript, cwd string) (record.Job, bool) {
+	path, ok := p.notesPath(id)
+	if !ok {
+		return record.Job{}, false
+	}
+	o := p.options()
+	return record.Job{Kind: p.kindOf(id), Tab: id, NotePath: path, Transcript: transcript,
+		Cwd: cwd, Model: o.Model, Claude: o.Claude}, true
+}
+
+// kindOf is which record the tab's runs write. Every tab's is a dossier for
+// now; an Ask's tab gets its answer card (record.KindAsk) once Asks are in.
+func (p *plugin) kindOf(string) record.Kind { return record.KindDossier }
+
+// update is one run of the record, on the scheduler's goroutine: written,
+// the tab's label, its flag and the picker follow it. A failure is only
+// logged; no turn in the transcript, or shutting down, isn't one.
+func (p *plugin) update(j record.Job) error {
+	p.recMu.Lock()
+	if p.ending {
+		p.recMu.Unlock()
+		return p.ctx.Err()
+	}
+	p.running++
+	p.recMu.Unlock()
+	defer func() {
+		p.recMu.Lock()
+		p.running--
+		if p.running == 0 && p.ended != nil {
+			close(p.ended)
+			p.ended = nil
+		}
+		p.recMu.Unlock()
+	}()
+	v, wrote, err := p.sched.Update(p.ctx, j)
+	switch {
+	case err == nil, errors.Is(err, record.ErrNoTurn), p.ctx.Err() != nil:
+	default:
+		p.log.Printf("updating tab %s's record: %v", j.Tab, err)
+	}
+	if wrote {
+		p.after(j.Tab, v)
+	}
+	p.doneRefreshing(j.Tab)
+	return err
+}
+
+// mayWrite says whether the run may write the record: its tab is still open
+// and still has its note.
+func (p *plugin) mayWrite(j record.Job) bool {
+	t, ok := p.tab(j.Tab)
+	ok = ok && t.Note != "" && filepath.Base(j.NotePath) == t.Note+".md"
+	if !ok {
+		p.doneRefreshing(j.Tab) // nothing more runs
+	}
+	return ok
+}
+
+// doneRefreshing takes the strip's line off the tab once no update of it is
+// left to run.
+func (p *plugin) doneRefreshing(id string) {
+	p.recMu.Lock()
+	done := p.refreshing[id] && !p.sched.Pending(id)
+	if done {
+		delete(p.refreshing, id)
+	}
+	p.recMu.Unlock()
+	if done {
+		p.decorate(id, "strip", "", "")
+	}
+}
+
+// after shows a record just written: the tab's label, the purple flag with
+// Claude's line for A when Claude should have flagged and didn't, and the
+// picker and badges again.
+func (p *plugin) after(id string, v any) {
+	var mark, forYou string
+	switch r := v.(type) {
+	case *record.Dossier:
+		mark, forYou = r.Mark, r.ForYou
+	case *record.AskCard:
+		mark, forYou = r.Mark, r.ForYou
+	}
+	p.label(id, mark)
+	p.flag(id, forYou)
+	p.refresh()
+}
+
+// label puts the mark's label on the tab.
+func (p *plugin) label(id, mark string) {
+	if l, ok := labels[strings.TrimSpace(mark)]; ok {
+		p.decorate(id, "tab.label", l[0], l[1])
+	}
+}
+
+// flag lights the tab up with line, unless it's empty, the tab is lit up
+// already (Claude flagged it itself) or it's the line last flagged for the
+// tab.
+func (p *plugin) flag(id, line string) {
+	line = cleanLook(line)
+	if line == "" {
+		return
+	}
+	t, ok := p.tab(id)
+	if !ok || t.Look != "" {
+		return
+	}
+	p.recMu.Lock()
+	same := p.flagged[id] == line
+	if !same {
+		if p.flagged == nil {
+			p.flagged = map[string]string{}
+		}
+		p.flagged[id] = line
+	}
+	p.recMu.Unlock()
+	if same {
+		return
+	}
+	if err := p.c.call("tab/flag", map[string]string{"tab": id, "text": line}, nil); err != nil {
+		p.log.Printf("flagging tab %s: %v", id, err)
+	}
+}
+
+var lookBreaks = regexp.MustCompile(`[\t\n\v\f\r ]*\n[\t\n\v\f\r ]*`)
+
+// cleanLook is a flag's line as the floatterm's: trimmed, on one line, and
+// cut to maxLook characters with "…".
+func cleanLook(line string) string {
+	line = lookBreaks.ReplaceAllString(strings.Trim(line, "\t\n\v\f\r "), " ")
+	if r := []rune(line); len(r) > maxLook {
+		line = string(r[:maxLook-1]) + "…"
+	}
+	return line
+}
+
+// forgetTab drops what's kept of a closed tab: an update still to start,
+// the line last flagged, its transcript.
+func (p *plugin) forgetTab(id string) {
+	p.sched.Forget(id)
+	p.recMu.Lock()
+	delete(p.sessions, id)
+	delete(p.flagged, id)
+	delete(p.refreshing, id)
+	p.recMu.Unlock()
+}
+
+// putLabelsBack puts each open tab's label back from its record, as InOut
+// starts. A record that can't be read gives no label.
+func (p *plugin) putLabelsBack(tabs []tab) {
+	for _, t := range tabs {
+		if t.Project == "" || t.Note == "" {
+			continue
+		}
+		mark := notesfile.Mark(filepath.Join(notesDir(t.Project), t.Note+".md"))
+		if l, ok := labels[mark]; ok && l[0] != "" {
+			p.decorate(t.ID, "tab.label", l[0], l[1])
+		}
+	}
+}
+
+// transcriptOf is the transcript Claude Code keeps of a session,
+// ~/.claude/projects/<folder>/<session>.jsonl, or "" when there's none.
+func transcriptOf(session string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || session == "" || session != filepath.Base(session) || strings.ContainsAny(session, `*?[\`) || strings.HasPrefix(session, ".") {
+		return ""
+	}
+	found, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", session+".jsonl"))
+	for _, path := range found {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return ""
+}

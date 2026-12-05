@@ -39,7 +39,13 @@ func NewScheduler(settle time.Duration, run func(Job) error) *Scheduler {
 }
 
 // Stop is a turn of the job's tab ending. It never waits on a run.
-func (s *Scheduler) Stop(j Job) {
+func (s *Scheduler) Stop(j Job) { s.queue(j, false) }
+
+// Now is an update asked for by hand: it starts straight away rather than
+// after settle, or right after a run going now. It never waits on a run.
+func (s *Scheduler) Now(j Job) { s.queue(j, true) }
+
+func (s *Scheduler) queue(j Job, now bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.tabs[j.Tab]
@@ -48,13 +54,29 @@ func (s *Scheduler) Stop(j Job) {
 		s.tabs[j.Tab] = t
 	}
 	t.job = j
+	wait := s.settle
+	if now {
+		wait = 0
+	}
 	switch {
 	case t.running:
 		t.again = true
 	case t.timer == nil:
-		t.timer = time.AfterFunc(s.settle, func() { s.runs(j.Tab, t) })
+		t.timer = time.AfterFunc(wait, func() { s.runs(j.Tab, t) })
+	case now && t.timer.Stop():
+		// Settling: started now instead, on this job.
+		t.timer = time.AfterFunc(0, func() { s.runs(j.Tab, t) })
 	}
 	// Settling already: the run will take this job.
+}
+
+// Pending says whether the tab has an update still to start: one settling,
+// or one more after the run going now.
+func (s *Scheduler) Pending(tab string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tabs[tab]
+	return t != nil && (t.timer != nil || t.again)
 }
 
 // Forget drops the tab's updates: one still settling never starts, and a run

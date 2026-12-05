@@ -238,12 +238,8 @@ func hasRecord(notePath string) bool {
 // can't be read gives nothing. The title is only one Claude wrote, never
 // the summary standing in for it.
 func claudePart(path string) (title, summary string, tags []string) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", "", nil
-	}
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(b, &raw) != nil {
+	raw := recordFields(path)
+	if raw == nil {
 		return "", "", nil
 	}
 	var d record.Dossier
@@ -268,6 +264,30 @@ func claudePart(path string) (title, summary string, tags []string) {
 		tags = d.Hashtags
 	}
 	return title, summary, tags
+}
+
+// recordFields is a .claude.json's fields, each to be decoded on its own so
+// one of another type doesn't lose the rest, or nil when the file can't be
+// read as an object.
+func recordFields(path string) map[string]json.RawMessage {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(b, &raw) != nil {
+		return nil
+	}
+	return raw
+}
+
+// Mark is the label Claude last gave the tab of the note at notePath, from
+// its record ("done", "review", "blocked", "parked" or "none"), or "" when
+// the record has none or can't be read.
+func Mark(notePath string) string {
+	var mark string
+	json.Unmarshal(recordFields(ClaudeJSON(notePath))["mark"], &mark)
+	return strings.TrimSpace(mark)
 }
 
 // Delete deletes the note id in dir and Claude's files beside it. A file

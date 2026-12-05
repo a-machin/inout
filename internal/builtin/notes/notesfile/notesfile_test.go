@@ -268,3 +268,28 @@ func TestDelete(t *testing.T) {
 		t.Fatal("deleted outside the folder")
 	}
 }
+
+// The mark Claude last gave a note's tab, from .claude.json files of any age:
+// one that's broken, missing, or holds the mark as another type has none.
+func TestMarkForgives(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "20261205-abcd.md")
+	if got := Mark(note); got != "" {
+		t.Fatalf("no record gives %q", got)
+	}
+	for text, want := range map[string]string{
+		`{"title":"T","mark":" review "}`:          "review",
+		`{"title":["old shape"],"mark":"blocked"}`: "blocked",
+		`{"mark":3}`:                             "",
+		`{"mark":{"word":"done"}}`:               "",
+		`[1,2]`:                                  "",
+		`{"title":"half`:                         "",
+		"":                                       "",
+		`{"tasks":"not a list","mark":"parked"}`: "parked",
+	} {
+		write(t, ClaudeJSON(note), text)
+		if got := Mark(note); got != want {
+			t.Errorf("%q gives %q, want %q", text, got, want)
+		}
+	}
+}
