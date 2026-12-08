@@ -210,16 +210,24 @@ func TestAskClosesAfterHours(t *testing.T) {
 		asks.Ask{Tab: "fresh", Session: "s3", Question: "Fresh", AskedAt: 3, AnsweredAt: now - 1800, Open: true},
 		asks.Ask{Tab: "kept", Session: "s4", Question: "Kept", AskedAt: 4, AnsweredAt: now - 9*3600, Kept: true, Open: true},
 		asks.Ask{Tab: "working", Session: "s5", Question: "Working", AskedAt: 5, AnsweredAt: now - 9*3600, Open: true},
-		asks.Ask{Tab: "waiting", Session: "s6", Question: "Waiting", AskedAt: 6, AnsweredAt: now - 9*3600, Open: true})
+		asks.Ask{Tab: "waiting", Session: "s6", Question: "Waiting", AskedAt: 6, AnsweredAt: now - 9*3600, Open: true},
+		// Reopened, its Claude not yet heard from: no countdown until it's
+		// done, as on its card.
+		asks.Ask{Tab: "reopened", Session: "s7", Question: "Reopened", AskedAt: 7, AnsweredAt: now - 9*3600, Open: true})
 	tab := func(id, state string) fakeTab { return fakeTab{ID: id, Kind: "claude", Mine: true, State: state} }
 	h := startHostIn(t, data, map[string]any{"askHours": 1},
 		tab("due", "done"), tab("atLimit", "done"), tab("fresh", "done"), tab("kept", "done"),
-		tab("working", "working"), tab("waiting", "needs_you"))
+		tab("working", "working"), tab("waiting", "needs_you"), tab("reopened", ""))
 	h.wait("the due Ask to close", "tab/close", func(p map[string]any) bool { return p["tab"] == "due" })
 	h.wait("the Ask at its limit to close", "tab/close", func(p map[string]any) bool { return p["tab"] == "atLimit" })
 	time.Sleep(100 * time.Millisecond)
 	if n := h.count("tab/close", nil); n != 2 {
 		t.Fatalf("closed %d", n)
+	}
+	for _, r := range h.askRows() {
+		if r["id"] == "open/reopened" && strings.Contains(r["detail"].(string), "closes in") {
+			t.Fatalf("a reopened Ask counts down before it's done: %v", r)
+		}
 	}
 	// Closed, they're earlier Asks.
 	eventually(t, "the closed Asks to be earlier ones", func() bool {

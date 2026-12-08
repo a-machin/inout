@@ -360,11 +360,10 @@ func (p *plugin) toggleKeep(id string) {
 	p.refresh()
 }
 
-// busy says whether a tab's Claude is working or waiting on A.
-func busy(state string) bool { return state == "working" || state == "needs_you" }
-
 // closeDue closes the Asks whose time is up, except one a window is on or
-// was last on, one whose Claude is working or waiting on A, and kept ones.
+// was last on, one whose Claude isn't done (working, waiting on A, or not
+// yet heard from), and kept ones. As on the card and in the floatterm, an
+// Ask counts down only once its Claude is done.
 func (p *plugin) closeDue() {
 	st := p.store()
 	if st == nil {
@@ -383,7 +382,7 @@ func (p *plugin) closeDue() {
 			if t.ID != a.Tab || t.Shown || t.ID == last {
 				continue
 			}
-			if left, ok := asks.TimeLeft(a, !busy(t.State), hours, now); ok && left <= 0 {
+			if left, ok := asks.TimeLeft(a, t.State == "done", hours, now); ok && left <= 0 {
 				if err := p.c.call("tab/close", map[string]string{"tab": t.ID}, nil); err != nil {
 					p.log.Printf("closing the Ask in tab %s: %v", t.ID, err)
 				}

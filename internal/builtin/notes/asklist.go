@@ -103,7 +103,7 @@ func (p *plugin) askRows(tabs []tab) (rows []row, note string) {
 		}
 		if a.Kept {
 			detail = append(detail, "kept")
-		} else if left, ok := asks.TimeLeft(a, !busy(state[a.Tab]), hours, now); ok {
+		} else if left, ok := asks.TimeLeft(a, state[a.Tab] == "done", hours, now); ok {
 			detail = append(detail, "closes in "+asks.FormatLeft(max(left, 0)))
 		}
 		r.Detail = strings.Join(detail, " · ")
