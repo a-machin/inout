@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/kitty"
@@ -251,28 +250,7 @@ func (t *Term) sendKey(k uv.Key) {
 		t.emu.SendText(seq)
 		return
 	}
-	t.emu.SendKey(uv.KeyPressEvent(altShiftText(k)))
-}
-
-// altShiftText gives alt+shift+<printable> the text it types. With every key
-// reported as an escape code the window gets no text for it, and the emulator
-// drops the alt and then sends nothing but the ESC, losing the character.
-// Keys with ctrl, or without a printable shifted form (enter, arrows), are
-// returned as they came.
-func altShiftText(k uv.Key) uv.Key {
-	const mods = uv.ModAlt | uv.ModShift | uv.ModCtrl
-	if k.Text != "" || k.Mod&mods != uv.ModAlt|uv.ModShift {
-		return k
-	}
-	r := k.ShiftedCode
-	if r == 0 {
-		r = unicode.ToUpper(k.Code)
-	}
-	if r == k.Code && !unicode.IsUpper(r) || !unicode.IsPrint(r) || r > unicode.MaxRune {
-		return k
-	}
-	k.Text = string(r)
-	return k
+	t.emu.SendKey(uv.KeyPressEvent(k))
 }
 
 // Paste sends text as a paste, bracketed if the program asked for that.

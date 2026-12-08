@@ -156,26 +156,3 @@ func TestCtrlVIsTheControlByte(t *testing.T) {
 	tm.SendKey(uv.Key{Code: 'v', Mod: uv.ModCtrl})
 	r.waitFor(t, "\x16")
 }
-
-// With every key reported as an escape code, alt+shift+<key> reaches the
-// server with no text. A program that asked for no kitty flags still gets ESC
-// then the shifted character, as it did before.
-func TestAltShiftKeysKeepTheirCharacter(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		key  uv.Key
-		want string
-	}{
-		{"alt+shift+1", uv.Key{Code: '1', ShiftedCode: '!', Mod: uv.ModAlt | uv.ModShift}, "\x1b!"},
-		{"alt+shift+a", uv.Key{Code: 'a', ShiftedCode: 'A', Mod: uv.ModAlt | uv.ModShift}, "\x1bA"},
-		{"alt+shift+a without the shifted key", uv.Key{Code: 'a', Mod: uv.ModAlt | uv.ModShift}, "\x1bA"},
-		{"alt+shift+enter", uv.Key{Code: uv.KeyEnter, Mod: uv.ModAlt | uv.ModShift}, "\x1b"},
-		{"alt+shift+up", uv.Key{Code: uv.KeyUp, Mod: uv.ModAlt | uv.ModShift}, "\x1b[1;4A"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			tm, r := detached(t, 80, 24, store.Modes{})
-			tm.SendKey(c.key)
-			r.waitFor(t, c.want)
-		})
-	}
-}
