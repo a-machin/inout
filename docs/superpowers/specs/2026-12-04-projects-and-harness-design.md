@@ -247,12 +247,12 @@ New and changed tools. The server checks each call against the caller's tab: its
 | Tool | Who | What it does |
 | --- | --- | --- |
 | `whoami` | everyone | Gains the tab's project, role, key, title and main agent |
-| `list_tabs` | everyone | Gains project, role and key. Lists the caller's project (the harness: every tab) |
+| `list_tabs` | everyone | Gains project, role and key. Lists every tab, in every project and the top level, each with its project |
 | `start_session` | everyone | Starts a Claude in a role under the caller, in the caller's project: `role`, `prompt`, `key`, `title`, `cwd` or `worktree`. Returns its tab id |
 | `forum_post` | anyone in a project | Posts: `kind`, `text`, `affects`, `replyTo` |
 | `forum_read` | anyone in a project | Posts, all or `since` an id or `affecting` a key |
 | `project_path` | anyone in a project | The project's folder |
-| `projects_list` | harness | Every project with its main agent, how many sessions, what's waiting |
+| `projects_list` | everyone | Every project with its main agent, how many sessions, what's waiting |
 | `project_status` | harness, main agent | A project's tree: each tab's key, title, role, state, how long idle, its decisions session record's now line if there is one |
 | `project_create` | harness | `name`, `ticket`, `shape` (`single` or `planned`), and for `single` the session's `role`, `prompt` and `cwd`. Makes the project and starts its first session |
 | `move_tab` | harness | Moves a tab, and the tabs under it, to a project or the top level |

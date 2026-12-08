@@ -154,7 +154,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
 	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state.",
 		func(noArgs) (string, any) { return "whoami", nil })
-	add(m, s, "list_tabs", "The tabs in this tab's InOut project (or at the top level, outside one) with each one's number, project, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
+	add(m, s, "list_tabs", "Every tab, in every InOut project and the top level, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
 		func(noArgs) (string, any) { return "list", nil })
 	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
 		func(a flagArgs) (string, any) { return "look", a })
@@ -193,7 +193,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
-	add(m, s, "projects_list", "The harness only: every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",
+	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })

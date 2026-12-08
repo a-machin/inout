@@ -577,24 +577,15 @@ func barTabs(list []*Tab) []*Tab {
 	return slices.DeleteFunc(list, func(t *Tab) bool { return !t.Record.InBar() })
 }
 
-// listed is the tabs in the bar that caller sees at now: those in its
-// project (a float's tab's), or at the top level for a tab there; the
-// harness sees every tab. Numbers are places in the whole bar.
+// listed is the tabs in the bar as caller sees them at now: every tab, in
+// every project and the top level, each with its project. Numbers are
+// places in the whole bar.
 func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	list := s.tabs.List()
-	project := caller.ProjectID
-	for _, tab := range list {
-		if caller.FloatOf != "" && tab.Record.ID == caller.FloatOf {
-			project = tab.Record.ProjectID
-		}
-	}
 	mains := map[string]string{} // project id to its main agent's tab, from mainOf
 	var out []listedTab
 	for i, tab := range barTabs(list) {
 		r := tab.Record
-		if caller.Role != roles.Harness && r.ProjectID != project {
-			continue
-		}
 		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
 			Role: r.Role, Key: r.Key, Title: r.Title,
 			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
