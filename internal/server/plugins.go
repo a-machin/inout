@@ -550,12 +550,13 @@ func (s *Server) registerPluginMethods() {
 			Text  string `json:"text"`
 			Enter bool   `json:"enter"`
 			Call  int64  `json:"call"`
+			As    string `json:"as"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
 		if p.Call == 0 && slices.Contains(c.Granted, "tabs.type") {
-			return nil, s.typeIntoOwn(c.Plugin, p.Tab, p.Text, p.Enter)
+			return s.askToType(c.Plugin, p.As, p.Tab, p.Text, p.Enter)
 		}
 		if !slices.Contains(c.Granted, "tabs.input") {
 			return nil, &plugin.Error{Code: plugin.CodeNotPermitted, Message: "tab/send needs the tabs.input permission"}
@@ -619,22 +620,6 @@ func (s *Server) registerPluginMethods() {
 		s.tabs.Close(p.Tab)
 		return nil, nil
 	}
-}
-
-// typeIntoOwn is tab/send without a tool call, for a plugin holding
-// tabs.type: plugin caller types only into a tab it opened itself.
-func (s *Server) typeIntoOwn(caller, id, text string, enter bool) error {
-	tab := s.tabs.Get(id)
-	if tab == nil {
-		return &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no tab has the id %s", id)}
-	}
-	if o := tab.Record.OpenedBy; o == nil || o.Plugin != caller {
-		return &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", s.numberOf(id))}
-	}
-	if !s.typeInto(id, text, enter) {
-		return &plugin.Error{Code: plugin.CodeRefused, Message: notTakingInput}
-	}
-	return nil
 }
 
 // claudeOptions are tab/open's options for a Claude tab.

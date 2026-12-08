@@ -79,8 +79,8 @@ func (p *plugin) serveFollowUp(conn net.Conn) {
 	conn.Write(append(b, '\n'))
 }
 
-// followUp types text into the Ask in tab id as A's next question, once its
-// Claude has finished answering.
+// followUp asks A, in the Ask's tab, whether to type text into the Ask in
+// tab id as their next question, once its Claude has finished answering.
 func (p *plugin) followUp(id, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("Nothing to ask")
@@ -96,7 +96,7 @@ func (p *plugin) followUp(id, text string) error {
 		p.say(id, notYet)
 		return errors.New(notYet)
 	}
-	if err := p.c.call("tab/send", map[string]any{"tab": id, "text": text, "enter": true}, nil); err != nil {
+	if err := p.c.call("tab/send", map[string]any{"tab": id, "text": text, "enter": true, "as": "Asks"}, nil); err != nil {
 		p.log.Printf("asking a follow-up in tab %s: %v", id, err)
 		return errors.New("Couldn't type into the Ask")
 	}

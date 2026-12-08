@@ -31,6 +31,10 @@ type popup struct {
 	id, plugin, tab string
 	title, body     string
 	choices         []protocol.Choice
+	// typing, for a popup asking A whether the plugin may type into the
+	// tab, is what it would type. It isn't in popupOn: it waits beside the
+	// plugin's own popup on the tab rather than replacing it.
+	typing *typing
 }
 
 // message is the popup message that shows p (open) or closes it.
@@ -457,10 +461,18 @@ func (s *Server) tabGone(id string) {
 		s.closePopup(pop, nil)
 	}
 	delete(s.popupOn, id)
+	asks := s.typingOn(id)
+	for _, a := range asks {
+		delete(s.popups, a.id)
+		s.closePopup(a, nil)
+	}
 	inputs := s.tabInputsGone(id)
 	s.plugMu.Unlock()
 	if pop != nil {
 		s.popupAnswered(pop, "")
+	}
+	for _, a := range asks {
+		s.popupAnswered(a, "")
 	}
 	for _, in := range inputs {
 		s.inputAnswered(in, "", true)
@@ -507,7 +519,12 @@ func (c *client) popupAnswer(m protocol.Message) {
 	}
 	s.closePopup(pop, c)
 	s.plugMu.Unlock()
-	s.popupAnswered(pop, m.Choice)
+	choice := m.Choice
+	if pop.typing != nil && choice == "y" && !s.typeInto(pop.tab, pop.typing.text, pop.typing.enter) {
+		log.Printf("server: plugin %s's text for tab %s wasn't typed: %s", pop.plugin, pop.tab, notTakingInput)
+		choice = ""
+	}
+	s.popupAnswered(pop, choice)
 }
 
 // popupFor sends window c the popup waiting on tab id, if there is one.
@@ -517,5 +534,8 @@ func (c *client) popupFor(id string) {
 	defer s.plugMu.Unlock()
 	if pop := s.popups[s.popupOn[id]]; pop != nil {
 		c.send(pop.message(true))
+	}
+	for _, a := range s.typingOn(id) {
+		c.send(a.message(true))
 	}
 }

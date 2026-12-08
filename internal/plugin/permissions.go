@@ -33,8 +33,9 @@ var MethodPermission = map[string]string{
 }
 
 // MethodAlsoPermitted is a second permission that lets a plugin call a
-// method: tab/send with tabs.type types into a tab the plugin opened itself,
-// with no tool call (the server checks which way it was called).
+// method: tab/send with tabs.type and no tool call asks A whether the
+// plugin may type into a tab, any tab (the server checks which way it was
+// called).
 var MethodAlsoPermitted = map[string]string{"tab/send": "tabs.type"}
 
 // OwnNotifications are what InOut tells a plugin about its own commands,

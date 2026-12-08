@@ -222,7 +222,7 @@ A plugin declares its permissions in the manifest. Install lists them and asks, 
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
 | `tabs.input` | Type into a tab, under the rule below |
-| `tabs.type` | Type into a tab the plugin opened itself with `tab/send` without `call`, outside a Claude's tool call |
+| `tabs.type` | Ask to type into any tab with `tab/send` without `call`: the person is taken to the tab and says yes or no first |
 | `tabs.decorate` | Write text on tab-bar rows, in the strip and in the top bar, in the slots its manifest declares |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |
@@ -237,7 +237,7 @@ Panels, spaces, lists, selections, settings, commands and keys need no permissio
 
 `tab/send` has one more rule. A plugin can only type into a tab while it's answering a Claude's tool call: it passes `call`, the id of an `mcp/call` it has been sent and not yet answered, and the server takes that call's tab as the caller. The server then applies the same check as Claude's own `send_to_tab`, so only a tab that Claude session opened is allowed. Anything else gets `-32003` with the reason ("tab 4 wasn't opened by this session"). So a plugin can't type into a tab because of something the person did in its panel or with one of its commands.
 
-The one exception is a tab the plugin opened itself with `tab/open`. A plugin with `tabs.type` can type into that tab with `tab/send` and no `call`, at any time. Any other tab gets `-32003` ("tab 4 wasn't opened by this plugin"). With `call` the rule above applies, and needs `tabs.input` (`-32001` without it).
+A plugin with `tabs.type` can also type into a tab on its own, with `tab/send` and no `call`, but only once the person says yes. The window they last used goes to the tab, which can be any tab in the bar, and a popup there shows "<plugin name> wants to type here", the exact text (line breaks kept, other control characters shown as symbols, such as ␛ for ESC and ⇥ for a tab, and characters that hide themselves as �), and "Then presses Enter." when `enter` is set. Its choices are `n` Don't type it, highlighted first, and `y` Type it, and as with any popup the keys do nothing for its first moment, so a key the person was already pressing can't answer it. `tab/send` returns `{"popup": id}` straight away, and the answer arrives later as `popup/answered`: `y` once the text has been typed, `n` for no, and `""` for Esc, the tab closing or the tab not taking input. It works like a `popup/show` popup otherwise (the prefix gets past it, the first answer from any window wins, it closes without an answer if the plugin stops), except that it waits beside the plugin's own popup on the tab rather than replacing it. A plugin can have one waiting at a time: another `tab/send` while it waits gets `-32003`. Text over 2,000 characters, or no text and no `enter`, gets `-32602`, and with no InOut window open it's `-32003`. A built-in can pass `as`, the name the popup shows in place of the plugin's (notes passes "Asks"); any other plugin passing it gets `-32602`. With `call` the rule above applies instead, with no popup, and needs `tabs.input` (`-32001` without it).
 
 ## What a plugin can add
 
@@ -362,7 +362,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 | --- | --- |
 | `-32001` | Not permitted: the plugin lacks the permission the message names |
 | `-32002` | No tab, panel, space, list, popup or input with that id |
-| `-32003` | Refused by a rule: typing outside a tool call or into a tab the session didn't open, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags, strip lines, popups and inputs at once, or a call from a plugin that isn't running |
+| `-32003` | Refused by a rule: typing into a tab the session didn't open, asking to type while already waiting on an answer, closing a tab it didn't open, decorating a tab that isn't in the bar, a slot its manifest doesn't declare, too many toasts, flags, strip lines, popups and inputs at once, or a call from a plugin that isn't running |
 | `-32004` | Timed out |
 | `-32005` | Not initialised yet, or the API level isn't supported |
 
@@ -411,7 +411,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/goto` | `tab` | `null` | `tabs.write` |
 | `tab/notes` | `tab` | `path` (its notes file, made if it isn't there, as `notes_path` does) | `tabs.read` |
 | `tab/close` | `tab` (one this plugin opened) | `null` | `tabs.write` |
-| `tab/send` | `tab`, `text`, `enter` (press Enter after it), `call` (the id of the `mcp/call` it's answering) | `null` | `tabs.input`, or `tabs.type` without `call` |
+| `tab/send` | `tab`, `text`, `enter` (press Enter after it), `call` (the id of the `mcp/call` it's answering), `as` (a built-in only: the name its popup shows) | `null`, or without `call` `popup` (the id of the popup asking the person) | `tabs.input`, or `tabs.type` without `call` |
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |

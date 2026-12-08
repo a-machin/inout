@@ -438,8 +438,8 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 	if got := followUp(t, data, "a1", "And the tests?"); got["error"] != nil {
 		t.Fatalf("answer %v", got)
 	}
-	send := h.wait("the follow-up typed", "tab/send", nil)
-	if send["tab"] != "a1" || send["text"] != "And the tests?" || send["enter"] != true {
+	send := h.wait("the follow-up asked about", "tab/send", nil)
+	if send["tab"] != "a1" || send["text"] != "And the tests?" || send["enter"] != true || send["as"] != "Asks" {
 		t.Fatalf("tab/send %v", send)
 	}
 	h.mu.Lock()
