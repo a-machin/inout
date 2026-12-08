@@ -67,6 +67,9 @@ type Options struct {
 	AskHours int    // how long after its last answer an Ask closes
 	DataDir  string // the data folder, with asks.json and the Ask's socket
 	Now      func() time.Time
+	// Settings, when set, reads the vim and "Asks close after" settings
+	// again; each check applies them, so they apply straight away.
+	Settings func() (vim bool, askHours int)
 }
 
 // Messages the view's commands give back.
@@ -104,6 +107,21 @@ func New(src Source, c Colours, o Options) *Model {
 
 func (m *Model) Init() tea.Cmd { return m.load() }
 
+// applySettings takes the settings as they are now.
+func (m *Model) applySettings() {
+	if m.o.Settings == nil {
+		return
+	}
+	vim, hours := m.o.Settings()
+	if vim != m.o.Vim {
+		m.o.Vim, m.nav = vim, keys.NewNav(vim)
+	}
+	if hours <= 0 {
+		hours = askHours
+	}
+	m.o.AskHours = hours
+}
+
 // load reads the record, its folds and the tabs, in the background.
 func (m *Model) load() tea.Cmd {
 	path, src, o := m.snap.path, m.src, m.o
@@ -127,6 +145,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sel = min(m.sel, len(m.targets())-1)
 		return m, tea.Tick(checkEvery, func(time.Time) tea.Msg { return tickMsg{} })
 	case tickMsg:
+		m.applySettings()
 		return m, m.load()
 	case doneMsg:
 		m.notice = msg.notice
@@ -216,7 +235,7 @@ func (m *Model) draw() ([]string, []target) {
 		c.card(s.card, s)
 	case s.kind == kindText:
 		for _, line := range strings.Split(s.text, "\n") {
-			for _, part := range strings.Split(ansi.Wrap(ansi.Strip(line), c.w, " "), "\n") {
+			for _, part := range strings.Split(ansi.Wrap(notesfile.Clean(line), c.w, " "), "\n") {
 				c.row().put(part, c.p.fg("text")).end()
 			}
 		}

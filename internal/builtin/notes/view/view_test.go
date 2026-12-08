@@ -238,15 +238,20 @@ func TestDossierEmpty(t *testing.T) {
 }
 
 // A record that can't be read as JSON shows its plain text instead, never
-// an error.
+// an error, cleaned as any record is.
 func TestDossierPlainText(t *testing.T) {
 	path := noteIn(t, "20261208-text")
 	os.WriteFile(notesfile.ClaudeJSON(path), []byte("{not json"), 0o644)
-	os.WriteFile(notesfile.ClaudeMD(path), []byte("Old title\nNow: something\n"), 0o644)
+	os.WriteFile(notesfile.ClaudeMD(path), []byte("Old title\a\x1b[2J\nNow: some\rthing\b\n"), 0o644)
 	m := open(t, &fakeSource{path: path}, 80, 6, Options{})
 	got := plain(m)
 	if !strings.Contains(got, "Old title") || !strings.Contains(got, "Now: something") {
-		t.Fatalf("the plain text isn't shown:\n%s", got)
+		t.Fatalf("the plain text isn't shown:\n%q", got)
+	}
+	// Control characters are taken out, as everywhere else a record is
+	// drawn.
+	if strings.ContainsAny(got, "\a\r\b") {
+		t.Fatalf("control characters drawn: %q", got)
 	}
 }
 
@@ -616,5 +621,24 @@ func TestBlockedBarIsRed(t *testing.T) {
 	m := open(t, &fakeSource{path: path}, 80, 10, Options{})
 	if !strings.Contains(m.View().Content, "38;2;247;118;142m█") {
 		t.Fatalf("the bar isn't red:\n%q", m.View().Content)
+	}
+}
+
+// The vim and "Asks close after" settings apply straight away, as the
+// settings page says: each 1.5 s check reads them again.
+func TestSettingsApplyStraightAway(t *testing.T) {
+	path := noteIn(t, "20261208-sets")
+	writeJSON(t, notesfile.ClaudeJSON(path), fullRecord)
+	vim, hours := false, 4
+	m := open(t, &fakeSource{path: path}, 80, 8, Options{Settings: func() (bool, int) { return vim, hours }})
+	press(m, "j")
+	if m.top != 0 {
+		t.Fatalf("j scrolled with vim off (%d)", m.top)
+	}
+	vim, hours = true, 9
+	m.Update(tickMsg{})
+	press(m, "j")
+	if m.top != 1 || m.o.AskHours != 9 {
+		t.Fatalf("after the check: top %d, hours %d", m.top, m.o.AskHours)
 	}
 }

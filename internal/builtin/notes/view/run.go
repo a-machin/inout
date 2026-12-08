@@ -32,14 +32,21 @@ func Run(env func(string) string) int {
 	if owner == "" {
 		owner = tab
 	}
-	s, _ := settings.Load(paths.Settings())
-	o := Options{Owner: owner, Vim: s.Vim, AskHours: hoursOf(s), DataDir: env("INOUT_PLUGIN_DATA")}
+	o := Options{Owner: owner, DataDir: env("INOUT_PLUGIN_DATA"), Settings: currentSettings}
+	o.Vim, o.AskHours = currentSettings()
 	src := socketSource{tab: tab, owner: owner, data: o.DataDir}
 	if _, err := tea.NewProgram(New(src, ColoursFrom(env), o)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
+}
+
+// currentSettings is the vim and "Asks close after" settings now. A
+// settings file that can't be read gives the defaults.
+func currentSettings() (vim bool, askHours int) {
+	s, _ := settings.Load(paths.Settings())
+	return s.Vim, hoursOf(s)
 }
 
 // hoursOf is the "Asks close after" setting.
