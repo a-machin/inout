@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +49,11 @@ type listedTab struct {
 	Parent      string `json:"parent,omitempty"`
 	Group       string `json:"group,omitempty"`
 	State       string `json:"state"`
+	// NeedsYou is what the tab's Claude asked, while it waits on A.
+	NeedsYou string `json:"needsYou,omitempty"`
+	// Notes is the path of the tab's notes file, once it has one, so
+	// Claude's record of it can be read beside it.
+	Notes       string `json:"notes,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	OpenedByMe  bool   `json:"openedByMe"`
 }
@@ -611,6 +617,12 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 		}
 		if r.Claude != nil {
 			l.State = string(r.Claude.State)
+			if r.Claude.State == claude.NeedsYou {
+				l.NeedsYou = r.Claude.NeedsYou
+			}
+		}
+		if r.NoteID != "" {
+			l.Notes = filepath.Join(s.tabs.repoOf(r), ".nvim", "fterm", "notes", r.NoteID+".md")
 		}
 		out = append(out, l)
 	}

@@ -7,6 +7,9 @@ package notes
 import (
 	_ "embed"
 	"io"
+	"os"
+
+	"github.com/AaronMachin/inout/internal/builtin/notes/view"
 
 	pluginapi "github.com/AaronMachin/inout/internal/plugin"
 )
@@ -22,6 +25,9 @@ func Builtin() pluginapi.Builtin {
 		Main:     Main,
 		Programs: map[string]func(args []string, stdin io.Reader, stdout, stderr io.Writer) int{
 			"edit": editProgram,
+			"record": func([]string, io.Reader, io.Writer, io.Writer) int {
+				return view.Run(os.Getenv)
+			},
 		},
 	}
 }

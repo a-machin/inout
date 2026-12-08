@@ -1,7 +1,6 @@
 package notes
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -9,21 +8,13 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/charmbracelet/x/term"
 
-	inout "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
-
-// askWait is how long the edit program waits for InOut to give it the
-// notes file.
-const askWait = 5 * time.Second
-
-// askAgain is how long the edit program waits before asking again.
-const askAgain = 100 * time.Millisecond
 
 // execProgram replaces this process with argv. Swapped by tests.
 var execProgram = func(argv []string) error {
@@ -54,35 +45,7 @@ func editProgram(_ []string, stdin io.Reader, stdout, _ io.Writer) int {
 
 // notesFile is the notes file of the tab this program runs in (a space
 // tab's notes are its tab's).
-func notesFile() (string, error) {
-	tab := os.Getenv("INOUT_TAB_ID")
-	if tab == "" {
-		return "", fmt.Errorf("this isn't an InOut tab")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), askWait)
-	defer cancel()
-	// The program can start before InOut has finished adding its tab, when
-	// InOut answers "no such tab": so then it asks again until askWait is
-	// up. Anything else is said straight away.
-	for {
-		var path string
-		err := inout.Call(ctx, "notes-path", tab, nil, &path)
-		if err == nil {
-			return path, nil
-		}
-		if ctx.Err() != nil {
-			return "", fmt.Errorf("InOut didn't answer")
-		}
-		if err.Error() != "no such tab" {
-			return "", err
-		}
-		select {
-		case <-ctx.Done():
-			return "", err
-		case <-time.After(askAgain):
-		}
-	}
-}
+func notesFile() (string, error) { return notesfile.Find(os.Getenv("INOUT_TAB_ID")) }
 
 // editor is the edit setting's program and arguments, else $EDITOR's, else
 // vi. A settings file that can't be read gives the default.

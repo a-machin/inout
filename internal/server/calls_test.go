@@ -657,6 +657,27 @@ func TestListAndWhoami(t *testing.T) {
 	}
 }
 
+// list gives what a waiting Claude asked, and the path of a tab's notes
+// once it has a note, so the Claude tab can draw a tab's workstreams.
+func TestListGivesNeedsYouAndNotes(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "caller", "plain")
+	caller := ids["caller"]
+	ts.update(caller, func(r *store.TabRecord) bool {
+		r.Claude = &claude.Session{ID: "sess-1", State: claude.NeedsYou, NeedsYou: "Which region?"}
+		r.NoteID = "20261208-abcd"
+		return true
+	})
+	var list []listedTab
+	opAnswer(t, srv, "list", caller, nil, &list)
+	want := filepath.Join(ts.repoOf(ts.Get(caller).Record), ".nvim", "fterm", "notes", "20261208-abcd.md")
+	if list[0].NeedsYou != "Which region?" || list[0].Notes != want {
+		t.Fatalf("listed %+v, want needsYou and notes %s", list[0], want)
+	}
+	if list[1].NeedsYou != "" || list[1].Notes != "" {
+		t.Fatalf("a tab with no Claude and no note listed %+v", list[1])
+	}
+}
+
 // idleSeconds counts from a tab's last output.
 func TestListIdleSeconds(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "caller")
