@@ -38,7 +38,7 @@ type homeRow struct {
 	project  string
 	name     string // a project's name
 	ticket   string
-	waiting  int // a project's tabs that need A
+	waiting  int // a project's tabs that need A or flagged A
 	count    int // the archived heading's projects
 	archived bool
 	tab      protocol.TabInfo
@@ -718,15 +718,7 @@ func (m *Model) homeDetails(r homeRow, w int) []string {
 	say(title, r.label())
 	switch r.kind {
 	case homeTopRow, homeArchivedRow:
-		n, waiting := 0, 0
-		for _, tab := range m.allTabs {
-			if tab.ProjectID == "" {
-				n++
-				if tab.State == "needs_you" {
-					waiting++
-				}
-			}
-		}
+		waiting, n, _ := projectWaiting(m.allTabs, "")
 		if r.kind == homeArchivedRow {
 			say(text, plural(r.count, "archived project"))
 			break
