@@ -275,10 +275,10 @@ func TestFormatLeft(t *testing.T) {
 		time.Minute:                     "1m",
 		44*time.Minute + time.Second:    "45m",
 		45 * time.Minute:                "45m",
-		time.Hour:                       "1h 0m",
+		time.Hour:                       "1h",
 		time.Hour + 9*time.Minute + 1:   "1h 10m",
-		4 * time.Hour:                   "4h 0m",
-		59*time.Minute + 30*time.Second: "1h 0m",
+		4 * time.Hour:                   "4h",
+		59*time.Minute + 30*time.Second: "1h",
 	} {
 		if got := FormatLeft(d); got != want {
 			t.Errorf("FormatLeft(%v) = %q, want %q", d, got, want)

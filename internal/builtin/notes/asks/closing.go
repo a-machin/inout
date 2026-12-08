@@ -17,7 +17,7 @@ func TimeLeft(a Ask, done bool, hours int, now time.Time) (time.Duration, bool) 
 	return time.Unix(a.AnsweredAt, 0).Add(time.Duration(hours) * time.Hour).Sub(now), true
 }
 
-// FormatLeft is d as "1h 10m", "45m" or "under a minute", rounded up so it
+// FormatLeft is d as "1h 10m", "4h", "45m" or "under a minute", rounded up so it
 // never says less than is left.
 func FormatLeft(d time.Duration) string {
 	if d < time.Minute {
@@ -26,6 +26,9 @@ func FormatLeft(d time.Duration) string {
 	minutes := int(math.Ceil(d.Minutes()))
 	if minutes < 60 {
 		return fmt.Sprintf("%dm", minutes)
+	}
+	if minutes%60 == 0 {
+		return fmt.Sprintf("%dh", minutes/60)
 	}
 	return fmt.Sprintf("%dh %dm", minutes/60, minutes%60)
 }

@@ -276,7 +276,7 @@ func TestKeepToggles(t *testing.T) {
 	}
 	// Letting go restarts the clock.
 	keep("a1")
-	h.wait("let go", "strip/say", func(p map[string]any) bool { return p["tab"] == "a1" && p["text"] == "This Ask closes in 2h 0m" })
+	h.wait("let go", "strip/say", func(p map[string]any) bool { return p["tab"] == "a1" && p["text"] == "This Ask closes in 2h" })
 	if a, _ := stored(t, data, "a1"); a.Kept || a.AnsweredAt != testNow.Unix() {
 		t.Fatalf("stored %+v", a)
 	}
@@ -468,7 +468,7 @@ func TestAsksSurviveRestart(t *testing.T) {
 	eventually(t, "the badge back", func() bool { text, _, _ := again.decorated("new2", "tab.badge"); return text == "●" })
 	eventually(t, "the rows", func() bool {
 		rows := again.askRows()
-		return len(rows) == 2 && rows[0]["detail"] == "closes in 1h 0m" && rows[1]["id"] == "earlier/s9"
+		return len(rows) == 2 && rows[0]["detail"] == "closes in 1h" && rows[1]["id"] == "earlier/s9"
 	})
 	time.Sleep(100 * time.Millisecond)
 	if again.count("tab/close", nil) != 0 {
