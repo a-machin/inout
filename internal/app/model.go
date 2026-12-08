@@ -140,7 +140,10 @@ type Model struct {
 	// has said it is ready (until then "Starting the harness" shows), and
 	// harnessAsk the harness message waiting on that answer. escAt is when
 	// esc last went to the harness, for esc esc to put it away.
+	// harnessTop is that the one down is the top-level harness, not a
+	// project's main agent.
 	harnessUp  bool
+	harnessTop bool
 	harnessTab string
 	harnessAsk string
 	harnessSeq int

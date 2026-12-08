@@ -314,7 +314,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Float:
 		m.toggleFloat()
 	case keys.Harness:
-		m.toggleHarness()
+		m.toggleHarness(false)
+	case keys.TopHarness:
+		m.toggleHarness(true)
 	case keys.Forum:
 		m.goToForum()
 	case keys.Home:

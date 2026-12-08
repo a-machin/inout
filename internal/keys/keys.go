@@ -62,8 +62,12 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
-	// Harness drops the harness down over the tab, or puts it away.
+	// Harness drops down the harness for where you are, or puts it away:
+	// the project's main agent inside a project, the top-level harness
+	// otherwise.
 	Harness Action = "harness"
+	// TopHarness drops down the top-level harness, inside a project too.
+	TopHarness Action = "top-harness"
 	// Home shows the home page: the top level and every project as one
 	// tree.
 	Home Action = "home"
@@ -130,6 +134,7 @@ var labels = map[Action]string{
 	ReloadSettings: "Reload settings",
 	Settings:       "Settings",
 	Harness:        "Harness",
+	TopHarness:     "Top-level harness",
 	Home:           "Home",
 	ProjectPicker:  "Switch project",
 	MoveTab:        "Move tab to project",
@@ -149,7 +154,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Forum, Harness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Forum, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -176,12 +181,14 @@ var defaultDirect = []struct {
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
 	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
+	{Harness, []string{"ctrl+shift+h"}, "harness"},
+	{TopHarness, []string{"ctrl+alt+shift+h"}, "top harness"},
 }
 
 // notInStrip are the actions whose direct key the strip's groups leave
 // out: go to what needs me shows beside the waiting count instead, and
-// reopen closed and settings are left out so the strip keeps its room for the rest.
-var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true}
+// reopen closed, settings and the harness keys are left out so the strip keeps its room for the rest.
+var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true, Harness: true, TopHarness: true}
 
 // groupOf is the strip group each action's direct key shows in. An action
 // that isn't here shows after the groups, with no title.
@@ -231,6 +238,7 @@ var afterPrefix = []struct {
 		{"m", []string{"m"}, MoveTab},
 		{"f", []string{"f"}, Forum},
 		{"space", []string{"space"}, Harness},
+		{"S", []string{"S", "shift+space"}, TopHarness},
 	}},
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},
@@ -711,6 +719,13 @@ func (km Keymap) KeyFor(a Action) string {
 	if n := a.TabNumber(); n > 0 {
 		return km.prefix + " " + strconv.Itoa(n)
 	}
+	return km.PrefixKeyFor(a)
+}
+
+// PrefixKeyFor is action a's key after the prefix as the key popup shows it
+// ("ctrl+b space"), whether or not a has a direct key too, or "" when it
+// has none after the prefix.
+func (km Keymap) PrefixKeyFor(a Action) string {
 	for _, g := range afterPrefix {
 		for _, it := range g.items {
 			if it.action == a && len(it.keys) > 0 {

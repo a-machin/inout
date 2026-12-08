@@ -17,12 +17,12 @@
 │ p    Previous tab    m      Move tab to project   b           Tab bar                │                               │
 │ 1-9  Go to tab 1-9   f      Forum                 : /         Command palette        │                               │
 │ <    Move tab up     space  Harness               \           Floating space         │                               │
-│ >    Move tab down                                R           Rail mode              │                               │
-│ x    Close tab       CLAUDE                       z           Zoom                   │                               │
-│ r    Rename tab      c  New Claude tab            d           Detach                 │                               │
-│ L    Reload tab      g  Go to what needs me       Q           Quit InOut             │                               │
-│ H    Tab history     N  Notifications             ?           Help                   │                               │
-│                                                   ,           Settings               │                               │
+│ >    Move tab down   S      Top-level harness     R           Rail mode              │                               │
+│ x    Close tab                                    z           Zoom                   │                               │
+│ r    Rename tab      CLAUDE                       d           Detach                 │                               │
+│ L    Reload tab      c  New Claude tab            Q           Quit InOut             │                               │
+│ H    Tab history     g  Go to what needs me       ?           Help                   │                               │
+│                      N  Notifications             ,           Settings               │                               │
 │                                                   tab         Focus the panel        │                               │
 │                                                   ctrl+b      Send ctrl+b to the tab │                               │
 │                                                   direct key  Send it to the tab     │                               │

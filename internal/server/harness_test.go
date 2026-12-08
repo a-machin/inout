@@ -349,3 +349,31 @@ func TestReopeningAClosedHarnessWithoutAServerIsPlainClaude(t *testing.T) {
 		t.Fatalf("reopened %+v", r)
 	}
 }
+
+// A harness message naming a project asks for that project's main agent,
+// with none of the harness's fresh-start rules (they would count a window
+// showing the harness). A project with no main agent gets the harness.
+func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	before := func() time.Time {
+		srv.harnessMu.Lock()
+		defer srv.harnessMu.Unlock()
+		return srv.harnessShown
+	}
+	shown := before()
+
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a1", Project: "sd-616"})
+	if m := c.next("the main agent", isType(protocol.TypeHarness)); m.ID != "a1" || m.Tab != ids["main"] {
+		t.Fatalf("reply %+v, want the main agent %s", m, ids["main"])
+	}
+	if got := before(); !got.Equal(shown) {
+		t.Fatalf("harnessShown moved from %v to %v: the harness's rules ran", shown, got)
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a2", Project: "sd-700"})
+	if m := c.next("the harness", isType(protocol.TypeHarness)); m.ID != "a2" || m.Tab != ids["harness"] {
+		t.Fatalf("reply %+v, want the harness %s for a project with no main agent", m, ids["harness"])
+	}
+}

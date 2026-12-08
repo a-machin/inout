@@ -119,7 +119,16 @@ func (m *Model) harnessHint() string { return m.harnessKeyName() + " harness" }
 func (m *Model) harnessKeyName() string {
 	prefix := shortKey(m.keymap.Prefix())
 	key := "space"
-	if k := m.keymap.KeyFor(keys.Harness); k != "" {
+	action := keys.Harness
+	if m.harnessUp && m.harnessTop && m.project != "" {
+		action = keys.TopHarness // in a project, the top-level harness has its own key
+	}
+	// The prefix key is the one named, as before the direct keys.
+	k := m.keymap.PrefixKeyFor(action)
+	if k == "" {
+		k = m.keymap.KeyFor(action)
+	}
+	if k != "" {
 		key = k
 		if rest, ok := strings.CutPrefix(k, m.keymap.Prefix()+" "); ok {
 			key = rest

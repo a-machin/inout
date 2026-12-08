@@ -23,8 +23,8 @@
 │                          ││                                                  ││ Switch project              ctrl+b o │
 │                          ││                                                  ││ Move tab to project         ctrl+b m │
 │                          ││                                                  ││ Forum                       ctrl+b f │
-│                          ││                                                  ││ Harness                 ctrl+b space │
-│                          ││                                                  ││                                      │
-│                          ││                                                  ││ CLAUDE                               │
+│                          ││                                                  ││ Harness   ctrl+shift+h  ctrl+b space │
+│                          ││                                                  ││ Top-level harness                    │
+│                          ││                                                  ││   ctrl+alt+shift+h  ctrl+b S         │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯╰ ^⇧? to use ──────────────────────────╯
 ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…
