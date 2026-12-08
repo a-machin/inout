@@ -29,8 +29,8 @@ const (
 const tabNumberScore = 100000
 
 const (
-	sectionTabs = iota
-	sectionActions
+	paletteTabs = iota
+	paletteActions
 )
 
 // palette is the open palette's state.
@@ -92,7 +92,7 @@ func (m *Model) paletteResults() []palItem {
 					continue
 				}
 				if s := fuzzy(first, a.Label()); s >= 0 {
-					out = append(out, palItem{section: sectionActions, tab: -1, action: a, label: a.Label(), right: rest, arg: rest, score: s})
+					out = append(out, palItem{section: paletteActions, tab: -1, action: a, label: a.Label(), right: rest, arg: rest, score: s})
 				}
 			}
 			if len(out) > 0 {
@@ -113,7 +113,7 @@ func (m *Model) paletteResults() []palItem {
 			s = max(s, tabNumberScore)
 		}
 		if s >= 0 {
-			tabs = append(tabs, palItem{section: sectionTabs, tab: i, label: strconv.Itoa(i+1) + "  " + t.Name,
+			tabs = append(tabs, palItem{section: paletteTabs, tab: i, label: strconv.Itoa(i+1) + "  " + t.Name,
 				right: repoName(t), score: s})
 		}
 	}
@@ -128,7 +128,7 @@ func (m *Model) paletteResults() []palItem {
 			continue // no mouse copy to pin
 		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
-			actions = append(actions, palItem{section: sectionActions, tab: -1, action: a, label: a.Label(),
+			actions = append(actions, palItem{section: paletteActions, tab: -1, action: a, label: a.Label(),
 				right: m.keymap.KeyFor(a), score: s})
 		}
 	}
@@ -355,7 +355,7 @@ func paletteLines(res []palItem) []palLine {
 	for i, it := range res {
 		if i == 0 || res[i-1].section != it.section {
 			title := "Tabs"
-			if it.section == sectionActions {
+			if it.section == paletteActions {
 				title = "Actions"
 			}
 			out = append(out, palLine{header: title, item: -1})
@@ -437,10 +437,10 @@ func (m *Model) paletteBox() string {
 		if l.item == p.sel {
 			bg := lipgloss.NewStyle().Background(t.Highlight)
 			leftStyle, rightStyle, gap = bg.Foreground(t.Text).Bold(true), bg.Foreground(t.Muted), bg
-			if it.section == sectionActions {
+			if it.section == paletteActions {
 				rightStyle = bg.Foreground(t.Accent)
 			}
-		} else if it.section == sectionActions {
+		} else if it.section == paletteActions {
 			rightStyle = accent
 		}
 		right := ansi.Truncate(it.right, inner/2, "…")

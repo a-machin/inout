@@ -173,14 +173,14 @@ func TestTabBarProjectTree(t *testing.T) {
 	want := []string{
 		" ‹ Back to top level",
 		" SD-616",
-		"▎ 1 ▾ main SD-616               Planner",
+		"▎ 1   main SD-616               Planner",
 		"▎     ✓ done",
-		"▎ 2   ▾ 1B1 Expired sign-in     Builder",
-		"▎       ◌ working",
-		"▎ 3       zsh",
-		"▎         idle · ~/inout-1b",
-		"▎ 4     1C1 Session policy      Builder",
-		"▎       ● needs you",
+		"▎ 2 ▾ 1B1 Expired sign-in       Builder",
+		"▎     ◌ working",
+		"▎ 3     zsh",
+		"▎       idle · ~/inout-1b",
+		"▎ 4   1C1 Session policy        Builder",
+		"▎     ● needs you",
 	}
 	for i, w := range want {
 		if bar[i] != w {
@@ -266,7 +266,7 @@ func TestTabBarFolded(t *testing.T) {
 	h.press("-")
 	golden(t, h, "tree-folded")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[4], "▎ 2   ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[6], "▎ 4     1C1") {
+	if !strings.HasPrefix(bar[4], "▎ 2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[6], "▎ 4   1C1") {
 		t.Fatalf("1B1 folded:\n%s", strings.Join(bar, "\n"))
 	}
 	// Moving down skips the shell under 1B1.
@@ -336,11 +336,12 @@ func TestTabBarOrphanAtRoot(t *testing.T) {
 	if !strings.HasPrefix(bar[10], "▎ 5   1D1 Left behind") {
 		t.Fatalf("the orphan isn't at the root after the tree:\n%s", strings.Join(bar, "\n"))
 	}
-	// Folding the main agent leaves the orphan showing.
-	h.press("ctrl+shift+b", "home", "j", "-")
+	// Folding 1B1 (the main agent shows alone, so it has nothing to fold)
+	// leaves the orphan showing.
+	h.press("ctrl+shift+b", "home", "j", "j", "-")
 	bar = barText(h)
-	if !strings.HasPrefix(bar[4], "▎ 5   1D1 Left behind") {
-		t.Fatalf("folding main hid the orphan:\n%s", strings.Join(bar, "\n"))
+	if !strings.HasPrefix(bar[8], "▎ 5   1D1 Left behind") {
+		t.Fatalf("folding 1B1 hid the orphan:\n%s", strings.Join(bar, "\n"))
 	}
 }
 

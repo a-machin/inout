@@ -113,6 +113,7 @@ type Model struct {
 	// projects is every project, as the server last listed them.
 	allTabs  []protocol.TabInfo
 	tabs     []protocol.TabInfo
+	barOwn   int // how many of tabs lead it as the Project section; 0 means none
 	project  string
 	projects []protocol.ProjectInfo
 	// folded is the tabs folded in the bar, their tabs under them hidden;

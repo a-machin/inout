@@ -1,12 +1,12 @@
 ╭──────────────────────────╮╭─ 4 · 1C1 Session policy · ~/inout-1c ────────────────────────────────────────────────────╮
 │ ‹ Back to top level      ││                                                                                          │
 │ SD-616                   ││                                                                                          │
-│▎ 1 ▾ main SD-616         ││                                                                                          │
+│▎ 1   main SD-616         ││                                                                                          │
 │▎     ✓ done              │╭───────────────────────────────────────────────────╮                                      │
-│▎ 2   ▸ 1B1 Expired sign-…││ 2 1B1 Expired sign-in                             │                                      │
-│▎       ◌ working         ││ Builder: Opus, all tools                          │                                      │
-│▎ 4     1C1 Session policy││ Claude is working on this turn                    │                                      │
-│▎       ● needs you       ││ Repo ~/inout, shown in this colour ██             │                                      │
+│▎ 2 ▸ 1B1 Expired sign-in ││ 2 1B1 Expired sign-in                             │                                      │
+│▎     ◌ working           ││ Builder: Opus, all tools                          │                                      │
+│▎ 4   1C1 Session policy  ││ Claude is working on this turn                    │                                      │
+│▎     ● needs you         ││ Repo ~/inout, shown in this colour ██             │                                      │
 │                          ││ In ~/inout-1b                                     │                                      │
 │                          ││ enter open  r rename  x close  K/J move  -/+ fold │                                      │
 │                          │╰───────────────────────────────────────────────────╯                                      │
