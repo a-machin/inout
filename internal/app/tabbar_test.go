@@ -195,14 +195,10 @@ func TestTabBarProjectTree(t *testing.T) {
 			t.Errorf("the bar shows %q from outside SD-616", gone)
 		}
 	}
-	// The numbers are the project's: the server's go-to-number counts them so.
+	// The numbers are the bar's, which the window follows itself while the
+	// bar is in sections.
 	h.press("ctrl+b", "4")
-	if got := h.srv.last(t, protocol.TypeGoToNumber); got.Index != 4 {
-		t.Fatalf("sent %+v", got)
-	}
-	if h.m.focused != "1c1" {
-		t.Fatalf("on %q after 4, want 1c1", h.m.focused)
-	}
+	wantWindowSide(t, h, "1c1")
 }
 
 func TestTabBarTopLevel(t *testing.T) {
@@ -1186,4 +1182,74 @@ func TestRailSectionsBreakOnly(t *testing.T) {
 	if h.m.barTabAt(5) != -1 {
 		t.Fatal("the break is a tab's row")
 	}
+}
+
+// wantWindowSide wants the window to have gone to id itself, as a click
+// does, and not asked the server to step or number.
+func wantWindowSide(t *testing.T, h *harness, id string) {
+	t.Helper()
+	sent := h.srv.take()
+	for _, m := range sent {
+		switch m.Type {
+		case protocol.TypeNext, protocol.TypePrevious, protocol.TypeGoToNumber:
+			t.Fatalf("the server was asked to move: %+v", m)
+		}
+	}
+	if h.m.focused != id {
+		t.Fatalf("focused %q, want %q", h.m.focused, id)
+	}
+	if i := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeShow && m.Focused == id }); i < 0 || sent[i].Focused != id || !sent[i].Input {
+		t.Fatalf("no show of %q as input in %+v", id, sent)
+	}
+}
+
+func TestNextTabFollowsSections(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	h.srv.take()
+	h.press("ctrl+shift+n")
+	wantWindowSide(t, h, "1b1") // the server's own order would go to ask
+}
+
+func TestPrevTabWraps(t *testing.T) {
+	h := plannedWindow(t, "forum", 0)
+	h.srv.take()
+	h.press("ctrl+shift+p")
+	wantWindowSide(t, h, "zsh")
+	h.press("ctrl+shift+n")
+	wantWindowSide(t, h, "forum")
+}
+
+func TestNumberKeysFollowSections(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	h.srv.take()
+	h.press("ctrl+b", "3")
+	wantWindowSide(t, h, "1b1") // the server's third is ask
+	h.press("ctrl+b", "9")      // past the last: stays
+	if h.m.focused != "1b1" {
+		t.Fatalf("on %q after 9, want 1b1", h.m.focused)
+	}
+}
+
+func TestDragNotAcrossRealParent(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	idx := func(id string) int { return h.m.tabIndex(id) }
+	if h.m.dropsOnto(idx("1b1"), idx("zsh")) {
+		t.Error("1B1 drops onto zsh, across a real parent")
+	}
+	if !h.m.dropsOnto(idx("zsh"), idx("ask")) {
+		t.Error("zsh doesn't drop onto ask")
+	}
+	if !h.m.dropsOnto(idx("1b1"), idx("2a1")) {
+		t.Error("1B1 doesn't drop onto 2A1, its sibling")
+	}
+}
+
+func TestNextTabOutsideSectionsAsksServer(t *testing.T) {
+	h := plannedWindow(t, "main", 0, plannedTabs(0)[0], plannedTabs(0)[2])
+	if h.m.barOwn != 0 {
+		t.Fatalf("barOwn %d, want 0", h.m.barOwn)
+	}
+	h.srv.take()
+	h.press("ctrl+shift+n")
+	h.srv.last(t, protocol.TypeNext)
 }

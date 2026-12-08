@@ -216,6 +216,13 @@ func (m *Model) atPromptOrClaude(id string) bool {
 func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
+		if m.sectionsApply() {
+			// The bar's order is not the server's tree order: number as it does.
+			if n <= len(m.tabs) {
+				m.goToBarTab(n - 1)
+			}
+			return nil
+		}
 		// The server moves the window: it knows the project's tabs in
 		// tree order, as the bar numbers them.
 		m.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: n})
@@ -266,11 +273,16 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			msg.Tab = m.focused
 		}
 		m.send(msg)
-	case keys.NextTab:
-		m.send(protocol.Message{Type: protocol.TypeNext})
-		m.revealLanding = true
-	case keys.PrevTab:
-		m.send(protocol.Message{Type: protocol.TypePrevious})
+	case keys.NextTab, keys.PrevTab:
+		delta, msg := 1, protocol.TypeNext
+		if a == keys.PrevTab {
+			delta, msg = -1, protocol.TypePrevious
+		}
+		if m.sectionsApply() {
+			m.stepBarTab(delta)
+			return nil
+		}
+		m.send(protocol.Message{Type: msg})
 		m.revealLanding = true
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
@@ -617,4 +629,43 @@ func (m *Model) goToForum() {
 		m.syncShow()
 	}
 	m.send(protocol.Message{Type: protocol.TypeForum, Project: m.project})
+}
+
+// sectionsApply reports whether the bar shows the window's own project in
+// sections, so its order is not the server's tree order and next, previous
+// and the tab numbers have to follow it here. A bar browsing another
+// project doesn't count: those keys are about where A is.
+func (m *Model) sectionsApply() bool {
+	return !m.browsing && m.barOwn > 0
+}
+
+// goToBarTab goes to bar tab i as a click on it does, unfolding what hides
+// it as the server's move does.
+func (m *Model) goToBarTab(i int) {
+	if i < 0 || i >= len(m.tabs) {
+		return
+	}
+	m.clickTab(i)
+	m.revealTab(m.tabs[i].ID)
+}
+
+// stepBarTab goes delta (1 or -1) tabs along the bar, going round at the
+// ends. Like the server's walk it doesn't skip tabs under a fold. From a tab
+// that isn't in the bar next goes to the first and previous to the last.
+func (m *Model) stepBarTab(delta int) {
+	if len(m.tabs) == 0 {
+		return
+	}
+	_, at := m.focusedTab()
+	switch {
+	case at >= 0:
+		at = (at + delta + len(m.tabs)) % len(m.tabs)
+	case delta > 0:
+		at = 0
+	default:
+		at = len(m.tabs) - 1
+	}
+	if m.tabs[at].ID != m.focused {
+		m.goToBarTab(at)
+	}
 }

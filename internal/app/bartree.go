@@ -518,14 +518,16 @@ func (m *Model) parentOf(i int) int {
 }
 
 // dropsOnto reports whether bar tab from can take tab onto's place: they
-// are different tabs under the same parent, neither of them pinned. A move
+// are different tabs under the same parent in the bar and the same real
+// parent (a session the main agent started isn't dropped among loose
+// shells: the server would put it back), neither of them pinned. A move
 // only changes the order, so any other place would not be where it lands.
 func (m *Model) dropsOnto(from, onto int) bool {
 	if from < 0 || onto < 0 || from >= len(m.tabs) || onto >= len(m.tabs) || from == onto {
 		return false
 	}
 	return m.tabs[from].Depth == m.tabs[onto].Depth && m.parentOf(from) == m.parentOf(onto) &&
-		!m.pinned(from) && !m.pinned(onto)
+		m.tabs[from].Parent == m.tabs[onto].Parent && !m.pinned(from) && !m.pinned(onto)
 }
 
 // revealTab unfolds every tab bar tab with id is under, so the bar draws
