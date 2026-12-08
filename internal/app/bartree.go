@@ -113,15 +113,15 @@ func (m *Model) barProject() string {
 
 // browseTo shows project's tabs in the bar ("" the top level) without
 // moving the window, the selection on its first row: the Back row inside
-// a project, the first tab at the top level.
+// a project, the harness (or whatever comes first) at the top level.
 func (m *Model) browseTo(project string) {
 	m.browsing, m.browse = true, project
 	m.tabs = barTabs(m.allTabs, project)
 	m.barTop, m.barSel, m.barPick = 0, 0, barPick{}
 	if m.backShown() {
 		m.barPick.back = true
-	} else if list := m.shownList(); len(list) > 0 {
-		m.barSel = list[0]
+	} else if entries := m.barEntries(); len(entries) > 0 {
+		m.pickRow(entries, 0)
 	}
 }
 
@@ -299,27 +299,120 @@ func (m *Model) foldedIDs() []string {
 	return out
 }
 
+// barEntry is one thing the bar lists under its heading: a tab, or at
+// the top level a project's row (tab -1).
+type barEntry struct {
+	tab     int    // the bar tab, -1 for a project's row
+	project string // the project's id, on a project's row
+}
+
+// barEntries is what the bar lists under its heading, in order: the tabs
+// it draws and, at the top level, a row for each project that isn't
+// archived, after the harness and before the loose tabs.
+func (m *Model) barEntries() []barEntry {
+	list := m.shownList()
+	out := make([]barEntry, 0, len(list)+len(m.projects))
+	var projects []barEntry
+	if m.barProject() == "" {
+		for _, p := range m.projects {
+			if !p.Archived {
+				projects = append(projects, barEntry{tab: -1, project: p.ID})
+			}
+		}
+	}
+	for _, i := range list {
+		if projects != nil && m.tabs[i].Depth == 0 && m.tabs[i].Role != "harness" {
+			out, projects = append(out, projects...), nil
+		}
+		out = append(out, barEntry{tab: i})
+	}
+	return append(out, projects...)
+}
+
+// entryAt is the place in barEntries of the row the tab bar's selection
+// is on (the focused tab's outside it), -1 for the Back row or none.
+func (m *Model) entryAt(entries []barEntry) int {
+	if m.mode == modeTabBar && m.barPick.project != "" {
+		return slices.IndexFunc(entries, func(e barEntry) bool { return e.project == m.barPick.project })
+	}
+	sel := m.shownTab(m.barSelection())
+	if sel < 0 {
+		return -1
+	}
+	return slices.IndexFunc(entries, func(e barEntry) bool { return e.project == "" && e.tab == sel })
+}
+
+// projectPicked reports whether the bar highlights project's row: it is
+// the selection in tab bar mode.
+func (m *Model) projectPicked(project string) bool {
+	return m.mode == modeTabBar && project != "" && m.barPick.project == project
+}
+
+// projectWaiting is, of tabs, those in project id ("" the top level):
+// how many wait on A (their Claude needs A, or they flagged A), how many
+// there are, and whether any flagged A.
+func projectWaiting(tabs []protocol.TabInfo, id string) (waiting, count int, look bool) {
+	for _, t := range tabs {
+		if t.ProjectID != id {
+			continue
+		}
+		count++
+		if t.State == "needs_you" || t.Look != "" {
+			waiting++
+		}
+		look = look || t.Look != ""
+	}
+	return waiting, count, look
+}
+
+// pickGone drops a selection the bar no longer draws: the Back row once
+// the bar shows the top level, or a project's row that went.
+func (m *Model) pickGone() {
+	p := m.barPick
+	switch {
+	case p.back && !m.backShown():
+	case p.project != "" && !slices.ContainsFunc(m.barEntries(), func(e barEntry) bool { return e.project == p.project }):
+	default:
+		return
+	}
+	m.barPick = barPick{}
+}
+
 // barStep moves the tab bar's selection count rows down (up when
 // negative) through the rows it can select, stopping at the ends: the Back
-// row when it shows, then the tabs the bar draws.
+// row when it shows, then what the bar lists, tabs and projects' rows.
 func (m *Model) barStep(count int) {
-	list := m.shownList()
-	first := 0 // the first tab's place among the rows
+	entries := m.barEntries()
+	first := 0 // the first entry's place among the rows
 	if m.backShown() {
 		first = 1
 	}
-	if first+len(list) == 0 {
+	if first+len(entries) == 0 {
 		m.barSel, m.barPick = 0, barPick{}
 		return
 	}
 	at := 0 // the Back row
-	if !m.barPick.back {
-		at = first + max(slices.Index(list, m.shownTab(m.barSel)), 0)
+	switch {
+	case m.barPick.project != "":
+		at = first + max(slices.IndexFunc(entries, func(e barEntry) bool { return e.project == m.barPick.project }), 0)
+	case !m.barPick.back:
+		sel := m.shownTab(m.barSel)
+		at = first + max(slices.IndexFunc(entries, func(e barEntry) bool { return e.project == "" && e.tab == sel }), 0)
 	}
-	at = max(min(at+count, first+len(list)-1), 0)
-	m.barPick = barPick{back: at < first}
-	if at >= first {
-		m.barSel = list[at-first]
+	at = max(min(at+count, first+len(entries)-1), 0)
+	m.pickRow(entries, at-first)
+}
+
+// pickRow makes row at of entries the tab bar's selection, the Back row
+// when at is below 0.
+func (m *Model) pickRow(entries []barEntry, at int) {
+	switch {
+	case at < 0:
+		m.barPick = barPick{back: true}
+	case entries[at].project != "":
+		m.barPick = barPick{project: entries[at].project}
+	default:
+		m.barSel, m.barPick = entries[at].tab, barPick{}
 	}
 }
 

@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"image/color"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,6 +62,11 @@ func (m *Model) tabBar(barW, bodyH int) string {
 			out = append(out, fitStyled(bg.Render(" ")+bg.Foreground(t.Text).Render(backLabel), inner, bg))
 		case rowHeading:
 			out = append(out, fitStyled(base.Render(" ")+base.Foreground(t.Text).Bold(true).Render(m.heading()), inner, base))
+		case rowProject:
+			top, detail = m.barProjectRows(r.project, inner)
+			out = append(out, top)
+		case rowProjectDetail:
+			out = append(out, detail)
 		case rowName:
 			top, detail = m.barTabRows(r.tab, inner-edgeCols)
 			if m.dragging(r.tab) {
@@ -186,6 +190,34 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	edge := edgeBg.Foreground(m.repoColour(tab)).Render(strings.Repeat(edgeGlyph, edgeCols))
 	indent := numW + 2 + depthCols*m.drawnDepth(i) + max(m.foldRoom(), 1)
 	return edge + top, edge + fitStyled(m.tabDetail(tab, indent, fullW, bg), fullW, bg)
+}
+
+// barProjectRows is project id's two rows in the full bar, width columns
+// wide, laid out as a tab's: no number, ▸ where a fold arrow goes, its
+// name and what waits on A at the right, then how many tabs it has. It
+// is purple while any of its tabs flagged A.
+func (m *Model) barProjectRows(id string, width int) (top, detail string) {
+	t := m.theme
+	waiting, count, look := projectWaiting(m.allTabs, id)
+	bg := lipgloss.NewStyle().Background(t.Surface)
+	switch {
+	case m.projectPicked(id):
+		bg = bg.Background(t.Selected)
+	case look:
+		bg = bg.Background(t.LookBackground)
+	}
+	muted := bg.Foreground(t.Muted)
+	numW := len(strconv.Itoa(len(m.tabs)))
+	lead := strings.Repeat(" ", edgeCols+1+numW+1) // the edge, the number and the spaces round it
+	wait, waitW := "", 0
+	if waiting > 0 {
+		s := " ● " + strconv.Itoa(waiting)
+		wait, waitW = bg.Foreground(t.NeedsYou).Render(s), ansi.StringWidth(s)
+	}
+	name := muted.Render(lead+foldShut+" ") + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
+	top = fitStyled(name, width-waitW, bg) + wait
+	indent := edgeCols + numW + 2 + max(m.foldRoom(), 1) // under a tab's name, as its detail row is
+	return top, fitStyled(muted.Render(strings.Repeat(" ", indent)+plural(count, "tab")), width, bg)
 }
 
 // foldArrowCol is the column of bar tab i's fold arrow inside the bar's
@@ -448,7 +480,8 @@ func (m *Model) barSelection() int {
 	return m.shownTab(m.focusedIndex())
 }
 
-// scrollBar moves the bar's first visible tab so the selection is in view.
+// scrollBar moves the bar's first visible entry (barEntries) so the
+// selection is in view.
 func (m *Model) scrollBar() {
 	if m.drag != nil {
 		return // the drag scrolls the bar itself, past its edges
@@ -458,24 +491,20 @@ func (m *Model) scrollBar() {
 		return
 	}
 	fits := max((m.barRows()-m.headingRows())/2, 1)
-	list := m.shownList()
-	sel := slices.Index(list, m.shownTab(m.barSelection()))
-	if sel < 0 || len(list) == 0 {
+	entries := m.barEntries()
+	sel := m.entryAt(entries)
+	if sel < 0 {
 		m.barTop = 0
 		return
 	}
-	top := slices.IndexFunc(list, func(i int) bool { return i >= m.barTop })
-	if top < 0 {
-		top = len(list) - 1
-	}
+	top := min(max(m.barTop, 0), len(entries)-1)
 	if sel < top {
 		top = sel
 	}
 	if sel >= top+fits {
 		top = sel - fits + 1
 	}
-	top = max(min(top, len(list)-fits), 0)
-	m.barTop = list[top]
+	m.barTop = max(min(top, len(entries)-fits), 0)
 }
 
 // folder is cwd as the bar shows it: ~ for home, and shortened from the

@@ -43,7 +43,7 @@ Moving in and out only changes the list while the tab bar is open (d76):
 - Enter on "Back to top level" shows the top level again.
 - Enter on a tab goes to it, as today. Going to a tab in another project switches the window into that project, which the server already does.
 - Leaving the tab bar without picking a tab puts the list back on the project of the tab you're on.
-- Next/previous tab and tab numbers keep meaning the window's real project the whole time.
+- Next/previous tab keeps meaning the window's real project the whole time. While browsing, a number key goes to the tab showing that number in the list, since that's the number A can see.
 - `j`/`k` move through every row, project rows and the Back row included.
 
 ## Things that move the list, and things that don't

@@ -29,27 +29,31 @@ type barDrag struct {
 type barLineKind int
 
 const (
-	rowName    barLineKind = iota // a tab's first row (its only row in the rail)
-	rowDetail                     // a tab's second row in the full bar
-	rowRule                       // the rail's rule before a new repo's first tab
-	rowDrop                       // where the dragged tab will land
-	rowHeading                    // the heading: the project's name, or "Top level"
-	rowBack                       // "Back to top level", above a project's heading
+	rowName          barLineKind = iota // a tab's first row (its only row in the rail)
+	rowDetail                           // a tab's second row in the full bar
+	rowRule                             // the rail's rule before a new repo's first tab
+	rowDrop                             // where the dragged tab will land
+	rowHeading                          // the heading: the project's name, or "Top level"
+	rowBack                             // "Back to top level", above a project's heading
+	rowProject                          // a project's first row at the top level (its only row in the rail)
+	rowProjectDetail                    // a project's second row in the full bar: its tab count
 )
 
-// barLine is one row inside the bar's border: what it shows, and for a
-// tab's rows and a rule, which tab (-1 for the heading and the Back row).
+// barLine is one row inside the bar's border: what it shows, for a tab's
+// rows and a rule which tab (-1 for the heading, the Back row and a
+// project's rows), and for a project's rows which project.
 type barLine struct {
-	tab  int
-	kind barLineKind
+	tab     int
+	kind    barLineKind
+	project string
 }
 
 // barLayout is the bar's rows, rows high: inside a project the Back row,
-// the heading with the project's name, then from its first visible tab
-// the full bar's two rows a tab, or the rail's one with rules between
-// repos, and the drop line while a tab is dragged onto another. Tabs under
-// a folded tab are left out. Drawing and the mouse both go by it, so a
-// click lands on the tab drawn there.
+// the heading with the project's name, then from its first visible entry
+// (barEntries) the full bar's two rows a tab or project, or the rail's one
+// with rules between repos, and the drop line while a tab is dragged onto
+// another. Tabs under a folded tab are left out. Drawing and the mouse
+// both go by it, so a click lands on the row drawn there.
 func (m *Model) barLayout(rows int, rail bool) []barLine {
 	from, over, dropping := m.dropAt()
 	per := 2
@@ -64,19 +68,28 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 		out = append(out, r)
 		return true
 	}
-	if m.backShown() && !add(barLine{-1, rowBack}) {
+	if m.backShown() && !add(barLine{tab: -1, kind: rowBack}) {
 		return out
 	}
-	if m.headingRows() > 0 && !add(barLine{-1, rowHeading}) {
+	if m.headingRows() > 0 && !add(barLine{tab: -1, kind: rowHeading}) {
 		return out
 	}
-	shown := m.barShown()
-	prev := -1 // the tab drawn last
-	for i := m.barTop; i < len(m.tabs); i++ {
-		if !shown[i] {
+	entries := m.barEntries()
+	prev := -1 // the tab drawn last, -1 after a project's row
+	for _, e := range entries[min(max(m.barTop, 0), len(entries)):] {
+		if e.project != "" {
+			prev = -1
+			if len(out)+per > rows {
+				break
+			}
+			out = append(out, barLine{tab: -1, kind: rowProject, project: e.project})
+			if !rail {
+				out = append(out, barLine{tab: -1, kind: rowProjectDetail, project: e.project})
+			}
 			continue
 		}
-		if rail && prev >= 0 && m.tabs[i].Repo != m.tabs[prev].Repo && !add(barLine{i, rowRule}) {
+		i := e.tab
+		if rail && prev >= 0 && m.tabs[i].Repo != m.tabs[prev].Repo && !add(barLine{tab: i, kind: rowRule}) {
 			break
 		}
 		prev = i
@@ -84,16 +97,16 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 			if len(out)+1+per > rows {
 				break
 			}
-			out = append(out, barLine{i, rowDrop})
+			out = append(out, barLine{tab: i, kind: rowDrop})
 		}
 		if len(out)+per > rows {
 			break
 		}
-		out = append(out, barLine{i, rowName})
+		out = append(out, barLine{tab: i, kind: rowName})
 		if !rail {
-			out = append(out, barLine{i, rowDetail})
+			out = append(out, barLine{tab: i, kind: rowDetail})
 		}
-		if dropping && i == over && over > from && !add(barLine{i, rowDrop}) {
+		if dropping && i == over && over > from && !add(barLine{tab: i, kind: rowDrop}) {
 			break
 		}
 	}
@@ -129,15 +142,25 @@ func (m *Model) tabIndex(id string) int {
 }
 
 // barTabAt is the tab drawn on window row y of the bar, or -1 for the
-// heading, the Back row, a rule, the drop line, the border or the room
-// below the last tab.
+// heading, the Back row, a project's row, a rule, the drop line, the
+// border or the room below the last tab.
 func (m *Model) barTabAt(y int) int {
 	rows := m.barLayout(m.barRows(), m.railShown())
 	r := y - 1 // the bar's top border
-	if r < 0 || r >= len(rows) || rows[r].kind == rowRule || rows[r].kind == rowDrop || rows[r].kind == rowHeading || rows[r].kind == rowBack {
+	if r < 0 || r >= len(rows) || rows[r].kind != rowName && rows[r].kind != rowDetail {
 		return -1
 	}
 	return rows[r].tab
+}
+
+// barProjectAt is the project whose row is drawn on window row y of the
+// bar, "" for any other row.
+func (m *Model) barProjectAt(y int) string {
+	rows := m.barLayout(m.barRows(), m.railShown())
+	if r := y - 1; r >= 0 && r < len(rows) { // the bar's top border
+		return rows[r].project
+	}
+	return ""
 }
 
 // barBackAt reports whether window row y of the bar is the Back row.
@@ -334,8 +357,8 @@ func (m *Model) dragKept() bool {
 }
 
 // barPress is a press at x, y: on a tab in the bar it starts what is a
-// click or a drag once it is let go, and on the Back row it shows the top
-// level. It reports whether the press was the bar's (on the bar, or
+// click or a drag once it is let go, on the Back row it shows the top
+// level, and on a project's row that project's tabs. It reports whether the press was the bar's (on the bar, or
 // ignored while the bar slides).
 func (m *Model) barPress(x, y int) bool {
 	if m.slide != nil {
@@ -350,7 +373,11 @@ func (m *Model) barPress(x, y int) bool {
 		return true // a question or a rename in the strip waits for its keys
 	}
 	if m.barBackAt(y) {
-		m.clickBack()
+		m.clickBrowse("")
+		return true
+	}
+	if p := m.barProjectAt(y); p != "" {
+		m.clickBrowse(p)
 		return true
 	}
 	if i := m.barTabAt(y); i >= 0 {
@@ -403,50 +430,57 @@ func (m *Model) dragMouse(msg tea.MouseMsg) {
 }
 
 // dragOver follows the pointer at x, y: past the bar's top or bottom edge
-// the bar scrolls a tab, and the tab under it is where the drag lands.
+// the bar scrolls a row, and the tab under it is where the drag lands. A
+// project's row is never where it lands: the drag stays on the tab it
+// was last over.
 func (m *Model) dragOver(x, y int) {
 	if x < 0 || x >= m.barWidth() {
 		return // outside the bar: letting go here cancels
 	}
 	inner := m.barRows()
-	list := m.shownList() // the bar scrolls by the tabs it draws
-	top := slices.IndexFunc(list, func(i int) bool { return i >= m.barTop })
 	switch {
-	case y <= 0 && top > 0:
-		m.barTop = list[top-1]
-	case y >= inner+1 && m.barScrollsDown() && top >= 0 && top+1 < len(list):
-		m.barTop = list[top+1]
+	case y <= 0 && m.barTop > 0:
+		m.barTop--
+	case y >= inner+1 && m.barScrollsDown():
+		m.barTop++
 	}
 	y = max(min(y, inner), 1+m.headingRows())
 	if i := m.barTabAt(y); i >= 0 {
 		m.drag.over = i
-	} else if rows := m.barLayout(inner, m.railShown()); y > len(rows) && len(rows) > 0 {
-		m.drag.over = rows[len(rows)-1].tab // below the last tab: to the end of those shown
-	}
-}
-
-// barScrollsDown reports whether tabs are hidden below the bar's last row.
-func (m *Model) barScrollsDown() bool {
-	last := -1
-	for _, r := range m.barLayout(m.barRows(), m.railShown()) {
-		if r.kind == rowName {
-			last = r.tab
+	} else if rows := m.barLayout(inner, m.railShown()); y > len(rows) {
+		// Below the last row: to the end of the tabs shown.
+		for r := len(rows) - 1; r >= 0; r-- {
+			if rows[r].kind == rowName {
+				m.drag.over = rows[r].tab
+				break
+			}
 		}
 	}
-	list := m.shownList()
-	return len(list) > 0 && last < list[len(list)-1]
 }
 
-// clickBack is a click on the Back row: as enter on it, the bar shows the
-// top level and keeps the keys, and the screen stays on the tab.
-func (m *Model) clickBack() {
+// barScrollsDown reports whether rows are hidden below the bar's last
+// one: entries (tabs or projects) after the last drawn.
+func (m *Model) barScrollsDown() bool {
+	drawn := 0
+	for _, r := range m.barLayout(m.barRows(), m.railShown()) {
+		if r.kind == rowName || r.kind == rowProject {
+			drawn++
+		}
+	}
+	return max(m.barTop, 0)+drawn < len(m.barEntries())
+}
+
+// clickBrowse is a click on the Back row (project "") or a project's row:
+// as enter on it, the bar shows that project's tabs, or the top level, and
+// keeps the keys, and the screen stays on the tab.
+func (m *Model) clickBrowse(project string) {
 	if m.mode != modeTabBar {
 		m.leaveCopy()
 		m.popupShown = false
 		m.setPanelFocus(false)
 		m.enterTabBar()
 	}
-	m.browseTo("")
+	m.browseTo(project)
 }
 
 // clickTab goes to tab i, as A's own input in this window: tab bar mode,

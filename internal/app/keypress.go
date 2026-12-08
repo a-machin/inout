@@ -562,7 +562,7 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		return nil
 	}
 	page := max(m.barRows()/4, 1)
-	all := len(m.tabs) // more than the tabs shown: a step to either end
+	all := len(m.tabs) + len(m.projects) + 1 // more than the rows: a step to either end
 	switch move {
 	case keys.Up:
 		m.barStep(-count)
@@ -577,8 +577,8 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	case keys.Bottom:
 		m.barStep(all)
 	case keys.Accept:
-		if m.barPick.back {
-			m.browseTo("") // the screen stays on the tab
+		if !m.barOnTab() {
+			m.browseTo(m.barPick.project) // the screen stays on the tab; "" for Back
 			return nil
 		}
 		m.mode = modeTab

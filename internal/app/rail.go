@@ -2,7 +2,6 @@ package app
 
 import (
 	"image/color"
-	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -52,12 +51,14 @@ const (
 	railBack     = "‹"
 )
 
-// railSpan is the rows the shown tabs from..to (places in list) take in
-// the rail, rules included.
-func (m *Model) railSpan(list []int, from, to int) int {
+// railSpan is the rows the entries from..to take in the rail, rules
+// included: one between two tabs of different repos, none beside a
+// project's row.
+func (m *Model) railSpan(entries []barEntry, from, to int) int {
 	rows := to - from + 1
 	for k := from + 1; k <= to; k++ {
-		if m.tabs[list[k]].Repo != m.tabs[list[k-1]].Repo {
+		a, b := entries[k-1], entries[k]
+		if a.project == "" && b.project == "" && m.tabs[a.tab].Repo != m.tabs[b.tab].Repo {
 			rows++
 		}
 	}
@@ -66,7 +67,7 @@ func (m *Model) railSpan(list []int, from, to int) int {
 
 // rail draws the tab bar as a rail, bodyH rows with its border: inside a
 // project the Back row's ‹, the heading's symbol, then a symbol per tab
-// the full bar draws, in the same tree order, the selected one marked with
+// the full bar draws (▸ for a project's row), in the same tree order, the selected one marked with
 // its repo's colour, a folded one with ▸, and a rule in the next repo's
 // colour between repos.
 func (m *Model) rail(bodyH int) string {
@@ -90,6 +91,13 @@ func (m *Model) rail(bodyH int) string {
 				sym = railTopLevel
 			}
 			out = append(out, base.Render(" ")+base.Foreground(t.Accent).Bold(true).Render(fit(sym, railInner-1)))
+			continue
+		case rowProject:
+			bg := base
+			if m.projectPicked(r.project) {
+				bg = base.Background(t.Selected)
+			}
+			out = append(out, bg.Render(" ")+bg.Foreground(t.Text).Render(fit(foldShut, railInner-1)))
 			continue
 		case rowRule:
 			out = append(out, base.Foreground(m.repoColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))
@@ -142,28 +150,26 @@ func (m *Model) rail(bodyH int) string {
 	return m.barFrame(out)
 }
 
-// scrollRail moves the first tab the rail shows so the selection is in view
-// and no room is left empty below the last tab while earlier ones are hidden.
+// scrollRail moves the first entry the rail shows so the selection is in
+// view and no room is left empty below the last entry while earlier ones
+// are hidden.
 func (m *Model) scrollRail(rows int) {
 	rows -= m.headingRows()
-	list := m.shownList()
-	sel := slices.Index(list, m.shownTab(m.barSelection()))
-	if sel < 0 || len(list) == 0 {
+	entries := m.barEntries()
+	sel := m.entryAt(entries)
+	if sel < 0 {
 		m.barTop = 0
 		return
 	}
-	top := slices.IndexFunc(list, func(i int) bool { return i >= m.barTop })
-	if top < 0 {
-		top = len(list) - 1
-	}
+	top := min(max(m.barTop, 0), len(entries)-1)
 	if sel < top {
 		top = sel
 	}
-	for top < sel && m.railSpan(list, top, sel) > rows {
+	for top < sel && m.railSpan(entries, top, sel) > rows {
 		top++
 	}
-	for top > 0 && m.railSpan(list, top-1, len(list)-1) <= rows {
+	for top > 0 && m.railSpan(entries, top-1, len(entries)-1) <= rows {
 		top--
 	}
-	m.barTop = list[top]
+	m.barTop = top
 }

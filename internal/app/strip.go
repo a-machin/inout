@@ -77,6 +77,10 @@ func (m *Model) strip() string {
 			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
 			{moveTab, "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"q/esc", "back"},
 		}
+		if !m.barOnTab() {
+			// The Back row or a project's row: only these act on it.
+			return mode.Render("Tab bar") + "  " + hints([][2]string{{move, "move"}, {"enter", "show"}, {"1-9", "open"}, {"q/esc", "back"}})
+		}
 		if m.foldRoom() > 0 {
 			fold := "-/+"
 			if m.set.Vim {

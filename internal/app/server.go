@@ -68,13 +68,14 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
-		if m.browsing && msg.Project != m.project {
-			// The window moved project (a goto from elsewhere): the
-			// list follows it, as it does when A isn't browsing.
-			m.browsing, m.browse, m.barPick = false, "", barPick{}
-		}
+		moved := m.browsing && msg.Project != m.project
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs)
+		if moved {
+			// The window moved project (a goto from elsewhere): the
+			// list follows it, as it does when A isn't browsing.
+			m.endBrowse()
+		}
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
 		s := m.screens[msg.Tab]
@@ -213,6 +214,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 		}
 	}
 	m.barSel = m.shownTab(max(min(m.barSel, len(m.tabs)-1), 0))
+	m.pickGone()
 	if m.mode == modeRename && !has(m.tabs, m.renaming) {
 		m.mode, m.input = m.back, nil
 	}
