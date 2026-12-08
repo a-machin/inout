@@ -498,3 +498,44 @@ func TestInfoAfterFailedSend(t *testing.T) {
 		t.Fatalf("five Info() calls on a closed connection took %v, want under 100ms", took)
 	}
 }
+
+// With every key reported as an escape code, kitty terminals add caps lock
+// and num lock to each key's modifiers. They must not stop the key reaching
+// the program: ctrl+c, enter and backspace still arrive as themselves.
+func TestLockModifiersDoNotLoseKeys(t *testing.T) {
+	for _, lock := range []struct {
+		name string
+		mod  uv.KeyMod
+	}{{"caps lock", uv.ModCapsLock}, {"num lock", uv.ModNumLock}} {
+		for _, c := range []struct {
+			name string
+			key  uv.Key
+			want string
+		}{
+			{"ctrl+c", uv.Key{Code: 'c', Mod: uv.ModCtrl}, "^C"},
+			{"enter", uv.Key{Code: uv.KeyEnter}, "^M"},
+			{"backspace", uv.Key{Code: uv.KeyBackspace}, "^?"},
+			{"upper-case letter", uv.Key{Code: 'a', ShiftedCode: 'A', Text: "A"}, "A"},
+		} {
+			t.Run(lock.name+" "+c.name, func(t *testing.T) {
+				sock := startHolder(t, 80, 24, "sh", "-c", `stty raw -echo; printf 'ready\n'; exec cat -v`)
+				tm, _ := attach(t, sock, 80, 24, store.Modes{})
+				waitFor(t, tm, 2*time.Second, "the shell to be ready", screenHas(tm, "ready"))
+				k := c.key
+				k.Mod |= lock.mod
+				tm.SendKey(k)
+				waitFor(t, tm, 2*time.Second, c.name+" as "+c.want, screenHas(tm, c.want))
+			})
+		}
+	}
+}
+
+// A kitty-mode tab gets the key without the lock bits, so ctrl+c is not
+// reported as ctrl+caps_lock+c.
+func TestLockModifiersDroppedForKittyTabs(t *testing.T) {
+	sock := startHolder(t, 80, 24, "sh", "-c", `stty raw -echo; printf '\033[>1u'; exec cat -v`)
+	tm, _ := attach(t, sock, 80, 24, store.Modes{})
+	waitFor(t, tm, 2*time.Second, "the pushed flags", func() bool { return len(tm.Modes().Kitty) == 1 })
+	tm.SendKey(uv.Key{Code: uv.KeyEnter, Mod: uv.ModShift | uv.ModCapsLock | uv.ModNumLock})
+	waitFor(t, tm, 2*time.Second, "Shift+Enter as CSI u without lock bits", screenHas(tm, "^[[13;2u"))
+}
