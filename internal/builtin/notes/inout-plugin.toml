@@ -108,6 +108,7 @@ group = "View"
 [[commands]]
 id = "notes.refresh"
 title = "Refresh Claude's record"
+when = "tab.claude"
 
 [[commands]]
 id = "notes.ask"

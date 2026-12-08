@@ -431,11 +431,14 @@ func TestRefreshRunsNow(t *testing.T) {
 		t.Fatalf("label %q", text)
 	}
 
-	// A tab with no Claude has nothing to refresh, and says nothing.
+	// A tab with no Claude session has nothing to refresh, and says so,
+	// as InOut's own actions say why when they can't act.
 	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t2", "window": "w1"})
-	time.Sleep(100 * time.Millisecond)
+	h.wait("the strip to say why", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "t2" && p["text"] == "No Claude session to read here yet"
+	})
 	if h.count("tab/decorate", func(p map[string]any) bool { return p["tab"] == "t2" && p["slot"] == "strip" }) != 0 {
-		t.Fatal("a tab without a Claude showed the strip")
+		t.Fatal("a tab without a Claude showed the refreshing line")
 	}
 }
 

@@ -94,7 +94,7 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 
 // refreshRecord runs an update of the tab's record now, showing so in the
 // strip until it's done. A tab whose Claude's transcript can't be found has
-// nothing to update it from.
+// nothing to update it from, and the strip says so.
 func (p *plugin) refreshRecord(id string) {
 	p.recMu.Lock()
 	s, ok := p.sessions[id]
@@ -107,7 +107,7 @@ func (p *plugin) refreshRecord(id string) {
 		s = session{transcriptOf(t.Session), t.Cwd}
 	}
 	if s.transcript == "" {
-		p.log.Printf("no transcript to refresh tab %s's record from", id)
+		p.say(id, "No Claude session to read here yet")
 		return
 	}
 	j, ok := p.job(id, s.transcript, s.cwd)
