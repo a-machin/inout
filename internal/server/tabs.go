@@ -814,8 +814,9 @@ func family(records []store.TabRecord, id string) map[string]bool {
 }
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree
-// order: a project's forum pinned first at the root, then the tabs opened
-// to be first (First, an Ask) at the root in Order, then the roots (the
+// order: a project's forum (at the top level the harness) pinned first at
+// the root, then the tabs opened to be first (First, an Ask) at the root in
+// Order, then the roots (the
 // main agent, whose Key is "main", or at the top level the harness, first,
 // then tabs with no parent in Order, then
 // orphans whose parent is closed or in another project), each followed by
@@ -836,9 +837,11 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 		switch {
 		case project != "" && r.Kind == "forum" && len(forum) == 0:
 			forum = append(forum, r) // pinned first, before the main agent
+		case project == "" && r.Role == roles.Harness:
+			forum = append([]store.TabRecord{r}, forum...) // pinned first at the top level
 		case r.First:
 			first = append(first, r)
-		case r.Key == "main", project == "" && r.Role == roles.Harness:
+		case r.Key == "main":
 			roots = append([]store.TabRecord{r}, roots...)
 		case r.Parent == "":
 			roots = append(roots, r)

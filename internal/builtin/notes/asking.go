@@ -222,13 +222,22 @@ func (p *plugin) openAskTab(from tab, question string, params map[string]any) (t
 	}
 	if err := p.c.call("tab/open", params, &out); err != nil {
 		p.log.Printf("opening an Ask: %v", err)
+		p.say(from.ID, couldntOpen)
 		return tab{}, false
 	}
 	if err := p.c.call("tab/update", map[string]any{"tab": out.Tab, "position": 1}, nil); err != nil {
 		p.log.Printf("putting the Ask in tab %s first: %v", out.Tab, err)
 	}
-	return p.tab(out.Tab)
+	if t, ok := p.tab(out.Tab); ok {
+		return t, true
+	}
+	// Open but not read: kept without its session, which its first turn
+	// gives it.
+	return tab{ID: out.Tab}, true
 }
+
+// couldntOpen is the strip's line when an Ask's tab couldn't be opened.
+const couldntOpen = "Couldn't open the Ask"
 
 // goTo takes the window to tab id.
 func (p *plugin) goTo(id string) {

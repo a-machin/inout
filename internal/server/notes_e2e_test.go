@@ -182,6 +182,9 @@ func TestNotesE2ERecordAfterStop(t *testing.T) {
 // field, opens a Claude tab (a fake claude) with the question and the Ask's
 // system prompt, in the asking tab's project and first among its tabs,
 // labelled Asks, and the window goes there. The Ask is kept in asks.json.
+// It's asked from a float over the tab (its ✎ Notes or ✳ Claude tab, say),
+// and the Asks list is used from one too: x closes the Ask, and Enter on it
+// then reopens it in the tab's project.
 func TestNotesE2EAsk(t *testing.T) {
 	dir := setup(t)
 	exactClaude(t, dir)
@@ -205,10 +208,11 @@ func TestNotesE2EAsk(t *testing.T) {
 	add(store.TabRecord{})
 	main := add(store.TabRecord{ProjectID: "p", Key: "main"})
 	asker := add(store.TabRecord{ProjectID: "p", Parent: main})
+	float := add(store.TabRecord{FloatOf: asker})
 	w := windowOn(t, srv, asker)
 	typedIn(t, srv, w, asker)
 
-	w.send(protocol.Message{Type: protocol.TypeCommand, Name: "notes.ask", Tab: asker})
+	w.send(protocol.Message{Type: protocol.TypeCommand, Name: "notes.ask", Tab: float})
 	in := w.next("the text field", isType(protocol.TypeInput))
 	if in.Title != "Ask a question" || in.Text != "" {
 		t.Fatalf("the text field %+v", in)
@@ -243,5 +247,34 @@ func TestNotesE2EAsk(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(paths.PluginData("notes"), "asks.json"))
 	if err != nil || !strings.Contains(string(b), `"tab":"`+ask+`"`) || !strings.Contains(string(b), question) {
 		t.Fatalf("asks.json %s (%v)", b, err)
+	}
+
+	// From the float, x in the Asks list closes it, and Enter on it, now an
+	// earlier Ask, opens it again, resuming its session.
+	session := ts.Get(ask).Record.ClaudeSession
+	w.send(protocol.Message{Type: protocol.TypeListChosen, List: "notes.asks", Row: "open/" + ask, ListKey: "x", Tab: float})
+	eventually(t, 10*time.Second, "the Ask to close", func() bool { return ts.Get(ask) == nil })
+	eventually(t, 10*time.Second, "its earlier row", func() bool {
+		srv.plugMu.Lock()
+		defer srv.plugMu.Unlock()
+		l := srv.lists["notes.asks"]
+		return l != nil && slices.ContainsFunc(l.rows, func(r protocol.ListRow) bool { return r.ID == "earlier/"+session })
+	})
+	w.send(protocol.Message{Type: protocol.TypeListChosen, List: "notes.asks", Row: "earlier/" + session, ListKey: "enter", Tab: float})
+	var again string
+	eventually(t, 10*time.Second, "the Ask to open again", func() bool {
+		for _, tab := range ts.List() {
+			if tab.Record.Group == "Asks" {
+				again = tab.Record.ID
+				return true
+			}
+		}
+		return false
+	})
+	if got := recordIDs(treeOrder(tabRecords(ts.List()), "p")); got[0] != again {
+		t.Fatalf("project p's tabs %v: the reopened Ask isn't first", got)
+	}
+	if args := pluginClaudeArgs(t, dir, again); len(args) < 2 || !slices.Equal(args[:2], []string{"--resume", session}) {
+		t.Fatalf("claude got %q", args)
 	}
 }

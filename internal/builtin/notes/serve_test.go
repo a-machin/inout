@@ -55,6 +55,7 @@ type fakeHost struct {
 	data  string          // the data folder Main was given
 
 	sendFails bool     // tab/send answers with an error
+	openFails bool     // tab/open answers with an error
 	inputs    []string // the text fields' ids, in order
 
 	shutdown func() // shuts Main down, once
@@ -221,6 +222,9 @@ func (h *fakeHost) answer(method string, params map[string]any) (any, string) {
 		}
 		return nil, ""
 	case "tab/open":
+		if h.openFails {
+			return nil, "can't start claude"
+		}
 		h.next++
 		id := fmt.Sprintf("new%d", h.next)
 		after, _ := params["after"].(string)

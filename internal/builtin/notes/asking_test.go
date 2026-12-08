@@ -291,10 +291,12 @@ func TestAsksListRows(t *testing.T) {
 		got = append(got, r{s("id"), s("text"), s("detail"), s("style"), row["when"].(float64)})
 	}
 	want := []r{
-		{"open/a1", "● Did it merge?", "Yes: it merged · closes in 3h 50m", "accent", 0},
-		{"open/a2", "Kept one", "kept", "", 0},
-		{"earlier/s4", "Newer", "", "", 15},
-		{"earlier/s3", "Older", "", "", 10},
+		// Unread in the text colour, the rest muted, as InOut's
+		// notifications list draws new and seen entries.
+		{"open/a1", "Did it merge?", "Yes: it merged · closes in 3h 50m", "", 0},
+		{"open/a2", "Kept one", "kept", "muted", 0},
+		{"earlier/s4", "Newer", "", "muted", 15},
+		{"earlier/s3", "Older", "", "muted", 10},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows\n%+v\nwant\n%+v", got, want)
@@ -459,5 +461,20 @@ func TestAsksImportedFromFloatterm(t *testing.T) {
 	})
 	if b, _ := os.ReadFile(src); !strings.Contains(string(b), "From nvim") {
 		t.Fatal("the floatterm's file changed")
+	}
+}
+
+// A tab that can't be opened says so in the strip, rather than nothing
+// happening after A typed the question.
+func TestAskThatCantOpenSaysSo(t *testing.T) {
+	h := startHost(t, fakeTab{ID: "t1", Name: "here", Cwd: t.TempDir(), Kind: "shell"})
+	h.wait("the rows", "list/set", nil)
+	h.mu.Lock()
+	h.openFails = true
+	h.mu.Unlock()
+	h.ask("t1", "Where is it?")
+	h.wait("the strip", "strip/say", func(p map[string]any) bool { return p["tab"] == "t1" && p["text"] == "Couldn't open the Ask" })
+	if h.count("tab/goto", nil) != 0 {
+		t.Fatal("went to an Ask that didn't open")
 	}
 }

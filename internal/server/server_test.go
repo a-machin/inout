@@ -1342,3 +1342,31 @@ func TestClosingTheDroppedDownHarnessStaysInProject(t *testing.T) {
 	c.send(protocol.Message{Type: protocol.TypeNext})
 	c.focusedOn(ids["main"]) // still in sd-616
 }
+
+// A tab opened to be first (an Ask) is first among its project's tabs, but
+// switching to the project still lands on the project's own first tab, and
+// at the top level the harness stays ahead of it. Only a project with
+// nothing else lands on it.
+func TestProjectSwitchSkipsFirstTabs(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	for _, id := range []string{ids["b2"], ids["top"]} {
+		ts.update(id, func(r *store.TabRecord) bool { r.First = true; return true })
+	}
+	if got := recordIDs(treeOrder(tabRecords(ts.List()), "sd-700")); !slices.Equal(got, []string{ids["b2"], ids["b1"]}) {
+		t.Fatalf("sd-700 = %v", got)
+	}
+	if got := recordIDs(treeOrder(tabRecords(ts.List()), "")); !slices.Equal(got, []string{ids["harness"], ids["top"]}) {
+		t.Fatalf("the top level = %v", got)
+	}
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.inProjectNow("sd-616")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
+	c.movedTo(ids["b1"], "sd-700")
+	c.send(protocol.Message{Type: protocol.TypeProject})
+	c.movedTo(ids["harness"], "")
+
+	// With only the first tab left, the switch lands on it.
+	ts.update(ids["b1"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
+	c.movedTo(ids["b2"], "sd-700")
+}

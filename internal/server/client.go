@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -590,7 +591,8 @@ func (c *client) bar() []string {
 
 // switchProject is A switching the window to project m.Project ("" the top
 // level): unless it is on one of the project's tabs already, it moves to
-// the first in tree order.
+// the first in tree order that wasn't opened to be first (an Ask), or to
+// the first when there's nothing else.
 func (c *client) switchProject(m protocol.Message) {
 	if m.Project != "" {
 		if _, err := c.srv.project(m.Project); err != nil {
@@ -599,10 +601,15 @@ func (c *client) switchProject(m protocol.Message) {
 		}
 	}
 	c.setProject(m.Project)
-	bar := c.bar()
-	if len(bar) > 0 && !slices.Contains(bar, c.srv.lookTab(c.focusedNow())) {
-		c.goTo(bar[0])
+	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
+	if len(order) == 0 || slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.srv.lookTab(c.focusedNow()) }) {
+		return
 	}
+	land := order[0]
+	if i := slices.IndexFunc(order, func(r store.TabRecord) bool { return !r.First }); i >= 0 {
+		land = order[i]
+	}
+	c.goTo(land.ID)
 }
 
 // step moves the window delta (1 or -1) tabs along its project's tabs in
