@@ -296,6 +296,9 @@ func (p *plugin) promptTabs(tabs []tab) []asks.Tab {
 // replied takes a turn of an Ask's Claude ending: it has answered now, and
 // it's unread unless a window is on it.
 func (p *plugin) replied(id, session string) {
+	if _, ok := p.askOf(id); !ok {
+		return // not an Ask: nothing to ask InOut about
+	}
 	t, ok := p.tab(id)
 	if !ok {
 		return

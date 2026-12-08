@@ -516,10 +516,15 @@ func TestRecordOffStillAnswersAsks(t *testing.T) {
 		fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project})
 	h.wait("the picker's rows", "list/set", nil)
 
+	n := h.count("tab/get", nil)
 	h.stop("t1", project, "")
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(logs, "argv")); err == nil {
 		t.Fatal("claude ran for an ordinary tab with the record off")
+	}
+	// Nor is InOut asked about a tab that isn't an Ask.
+	if got := h.count("tab/get", nil); got != n {
+		t.Fatalf("an ordinary tab's turn made %d tab/get calls", got-n)
 	}
 
 	h.stop("a1", project, "")
