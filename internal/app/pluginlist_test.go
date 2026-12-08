@@ -323,3 +323,26 @@ func TestPluginListDrawsWhen(t *testing.T) {
 		t.Fatalf("row in\n%s", p)
 	}
 }
+
+// A list's note goes after its title as the notifications list's "· N new"
+// does, and a list without one has just its title.
+func TestPluginListTitleNote(t *testing.T) {
+	h := listHarness(t, pickerRows(2))
+	openPicker(t, h)
+	box, _, _ := h.m.pluginListBox()
+	if top := ansi.Strip(strings.Split(box, "\n")[0]); !strings.Contains(top, " Notes ") || strings.Contains(top, "·") {
+		t.Fatalf("title without a note %q", top)
+	}
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.picker", ListRows: pickerRows(2), ListNote: "2 new"})
+	box, _, _ = h.m.pluginListBox()
+	// The same title string as the notifications list's " Notifications · 3 new ",
+	// through the same box.
+	if top := ansi.Strip(strings.Split(box, "\n")[0]); !strings.Contains(top, " Notes · 2 new ") {
+		t.Fatalf("title with a note %q", top)
+	}
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.picker", ListRows: pickerRows(2)})
+	box, _, _ = h.m.pluginListBox()
+	if top := ansi.Strip(strings.Split(box, "\n")[0]); strings.Contains(top, "·") {
+		t.Fatalf("the note stayed %q", top)
+	}
+}

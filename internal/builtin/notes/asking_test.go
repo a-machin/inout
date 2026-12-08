@@ -74,6 +74,18 @@ func (h *fakeHost) ask(tab, question string) {
 	h.notify("input/answered", map[string]any{"input": h.lastInput(), "text": question, "cancelled": false, "tab": tab})
 }
 
+// lastAskList is the params of the latest list/set of the Asks list.
+func (h *fakeHost) lastAskList() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.calls) - 1; i >= 0; i-- {
+		if c := h.calls[i]; c.Method == "list/set" && c.Params["list"] == "notes.asks" {
+			return c.Params
+		}
+	}
+	return nil
+}
+
 // lastCall is the params of the latest call of method.
 func (h *fakeHost) lastCall(method string) map[string]any {
 	h.mu.Lock()
@@ -168,8 +180,12 @@ func TestAskUnreadBadge(t *testing.T) {
 	if text, _, _ := h.decorated("a1", "tab.badge"); text != "●" {
 		t.Fatal("the badge went when the window went elsewhere")
 	}
+	if note := h.lastAskList()["note"]; note != "1 new" {
+		t.Fatalf("the Asks list's note %q", note)
+	}
 	h.notify("window/focus", map[string]any{"window": "w1", "tab": "a1"})
 	eventually(t, "the badge to clear", func() bool { text, _, ok := h.decorated("a1", "tab.badge"); return ok && text == "" })
+	eventually(t, "the note to clear", func() bool { return h.lastAskList()["note"] == "" })
 	if a, _ := stored(t, data, "a1"); a.SeenAt != testNow.Unix() {
 		t.Fatalf("stored %+v", a)
 	}
@@ -300,6 +316,9 @@ func TestAsksListRows(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows\n%+v\nwant\n%+v", got, want)
+	}
+	if note := h.lastAskList()["note"]; note != "1 new" {
+		t.Fatalf("the title's note %q", note)
 	}
 	// The strip on the Ask shows its answer.
 	text, style, _ := h.decorated("a1", "strip")

@@ -2,6 +2,7 @@ package notes
 
 import (
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
@@ -73,21 +74,26 @@ func (p *plugin) reopen(session, on string) {
 // askRows are the Asks list's rows: the open Asks, newest first, each with
 // its answer and when it closes; then the earlier ones, newest first. As in
 // InOut's notifications list, an Ask with an answer not yet read is in the
-// text colour and the rest are muted.
-func (p *plugin) askRows(tabs []tab) []row {
+// text colour and the rest are muted. note is what goes after the list's
+// title, "2 new" while two Asks are unread, as the notifications list's
+// title says.
+func (p *plugin) askRows(tabs []tab) (rows []row, note string) {
 	st := p.store()
 	if st == nil {
-		return nil
+		return nil, ""
 	}
+	unread := 0
 	state := map[string]string{}
 	for _, t := range tabs {
 		state[t.ID] = t.State
 	}
 	hours, now := p.options().AskHours, clock()
-	rows := []row{}
+	rows = []row{}
 	for _, a := range st.Open() {
 		r := row{ID: "open/" + a.Tab, Text: oneLine(a.Question)}
-		if !a.Unread() {
+		if a.Unread() {
+			unread++
+		} else {
 			r.Style = "muted"
 		}
 		var detail []string
@@ -107,7 +113,10 @@ func (p *plugin) askRows(tabs []tab) []row {
 			rows = append(rows, row{ID: "earlier/" + a.Session, Text: oneLine(a.Question), When: a.AskedAt, Style: "muted"})
 		}
 	}
-	return rows[:min(len(rows), maxRows)]
+	if unread > 0 {
+		note = strconv.Itoa(unread) + " new"
+	}
+	return rows[:min(len(rows), maxRows)], note
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(notesfile.Clean(s)), " ") }

@@ -211,6 +211,7 @@ type Model struct {
 	tabHist      *dropList                     // the tab history, while it shows
 	plist        *pluginList                   // a plugin's list, while it shows
 	listRows     map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
+	listNotes    map[string]string             // each plugin list's note after its title
 	picker       *projectPicker                // the project picker, while it shows
 	settingsPage *settingsPage                 // the settings page, while it shows
 	homePage     *homePage                     // the home page, once it has shown

@@ -77,6 +77,7 @@ type plugin struct {
 	refreshMu sync.Mutex
 	rows      []row             // the picker's rows as last sent
 	askRowsAt []row             // the Asks list's rows as last sent
+	askNoteAt string            // and the note after its title
 	picks     map[string]pick   // each row's note, by row id
 	badged    map[string]string // the badge each tab shows (✎, or ● for an unread Ask)
 
@@ -652,11 +653,11 @@ func (p *plugin) refresh() {
 		}
 	}
 
-	if askRows := p.askRows(tabs); askRows != nil && (p.askRowsAt == nil || !slices.Equal(askRows, p.askRowsAt)) {
-		if err := p.c.call("list/set", map[string]any{"list": askList, "rows": askRows}, nil); err != nil {
+	if askRows, note := p.askRows(tabs); askRows != nil && (p.askRowsAt == nil || !slices.Equal(askRows, p.askRowsAt) || note != p.askNoteAt) {
+		if err := p.c.call("list/set", map[string]any{"list": askList, "rows": askRows, "note": note}, nil); err != nil {
 			p.log.Printf("setting the Asks list's rows: %v", err)
 		} else {
-			p.askRowsAt = askRows
+			p.askRowsAt, p.askNoteAt = askRows, note
 		}
 	}
 

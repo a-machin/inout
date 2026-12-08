@@ -78,6 +78,12 @@ func (m *Model) visibleRows(id string) []protocol.ListRow {
 func (m *Model) listRowsArrived(msg protocol.Message) {
 	if m.listRows == nil {
 		m.listRows = map[string][]protocol.ListRow{}
+		m.listNotes = map[string]string{}
+	}
+	if msg.ListNote == "" {
+		delete(m.listNotes, msg.List)
+	} else {
+		m.listNotes[msg.List] = msg.ListNote
 	}
 	if len(msg.ListRows) == 0 {
 		delete(m.listRows, msg.List)
@@ -243,5 +249,9 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		footer += k.Key + " " + cleanLine(k.Label) + "   "
 	}
 	footer += m.dropMoves() + " move   esc close "
-	return m.dropBox(" "+cleanLine(def.Title)+" ", footer, " enter open   esc close ", inner, rows)
+	title := " " + cleanLine(def.Title)
+	if note := cleanLine(m.listNotes[l.id]); note != "" {
+		title += " · " + note // as the notifications list's "· 3 new"
+	}
+	return m.dropBox(title+" ", footer, " enter open   esc close ", inner, rows)
 }

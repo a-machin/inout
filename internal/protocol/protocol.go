@@ -309,8 +309,11 @@ type Message struct {
 	// the row picked with which key.
 	List     string    `json:"list,omitempty"`
 	ListRows []ListRow `json:"listRows,omitempty"`
-	Row      string    `json:"row,omitempty"`
-	ListKey  string    `json:"listKey,omitempty"`
+	// ListNote goes after a list's title, as the notifications list's
+	// "· 3 new" does ("" for nothing).
+	ListNote string `json:"listNote,omitempty"`
+	Row      string `json:"row,omitempty"`
+	ListKey  string `json:"listKey,omitempty"`
 
 	// input, input-answer: the input's title, and whether A cancelled it.
 	Title     string `json:"title,omitempty"`

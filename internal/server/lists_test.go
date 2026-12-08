@@ -205,3 +205,32 @@ func TestListSetRefusesUnknownList(t *testing.T) {
 	_, err = callAs(t, srv, "other", "list/close", map[string]any{"list": "fake.picker"})
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
 }
+
+// list/set's note goes to the windows cleaned and cut, and to a window that
+// connects later; rows without one clear it.
+func TestListSetNote(t *testing.T) {
+	setup(t)
+	srv, _, _ := listServer(t, map[string]any{})
+	c := pipeClient(t, srv)
+	c.hello()
+	c.next("no rows yet", isRows("fake.picker"))
+	rows := []map[string]any{{"id": "n1", "text": "one"}}
+	if _, err := callAs(t, srv, "fake", "list/set", map[string]any{"list": "fake.picker", "rows": rows, "note": "2\x1b[31m new\n" + strings.Repeat("x", 40)}); err != nil {
+		t.Fatal(err)
+	}
+	want := "2 new " + strings.Repeat("x", 24)
+	if got := c.next("the rows", isRows("fake.picker")); got.ListNote != want {
+		t.Fatalf("note %q, want %q", got.ListNote, want)
+	}
+	later := pipeClient(t, srv)
+	later.hello()
+	if got := later.next("the rows on hello", isRows("fake.picker")); got.ListNote != want {
+		t.Fatalf("a new window's note %q", got.ListNote)
+	}
+	if err := setRows(t, srv, rows); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.next("the rows again", isRows("fake.picker")); got.ListNote != "" {
+		t.Fatalf("the note stayed: %q", got.ListNote)
+	}
+}

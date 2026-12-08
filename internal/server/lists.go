@@ -22,11 +22,15 @@ const listRowsMax = 500
 type listRows struct {
 	plugin string
 	rows   []protocol.ListRow
+	note   string // after the list's title
 }
 
+// listNoteMax is the most characters of a list's note.
+const listNoteMax = 30
+
 // rowsMessage is the list-rows message for list id.
-func rowsMessage(id string, rows []protocol.ListRow) protocol.Message {
-	return protocol.Message{Type: protocol.TypeListRows, List: id, ListRows: slices.Clone(rows)}
+func rowsMessage(id string, rows []protocol.ListRow, note string) protocol.Message {
+	return protocol.Message{Type: protocol.TypeListRows, List: id, ListRows: slices.Clone(rows), ListNote: note}
 }
 
 // ownList checks that list id is one plugin c declares.
@@ -70,6 +74,7 @@ func (s *Server) registerListMethods() {
 		var p struct {
 			List string             `json:"list"`
 			Rows []protocol.ListRow `json:"rows"`
+			Note string             `json:"note"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
@@ -87,8 +92,12 @@ func (s *Server) registerListMethods() {
 		if !s.running(c.Plugin) {
 			return nil, notRunning(c.Plugin)
 		}
-		s.lists[p.List] = &listRows{plugin: c.Plugin, rows: rows}
-		msg := rowsMessage(p.List, rows)
+		note := pluginText(p.Note)
+		if r := []rune(note); len(r) > listNoteMax {
+			note = string(r[:listNoteMax])
+		}
+		s.lists[p.List] = &listRows{plugin: c.Plugin, rows: rows, note: note}
+		msg := rowsMessage(p.List, rows, note)
 		for _, w := range s.windows() {
 			w.send(msg)
 		}
@@ -125,10 +134,11 @@ func (s *Server) sendListsTo(c *client) {
 	for _, p := range s.host.Catalogue().Plugins {
 		for _, l := range p.Lists {
 			var rows []protocol.ListRow
+			note := ""
 			if kept := s.lists[l.ID]; kept != nil {
-				rows = kept.rows
+				rows, note = kept.rows, kept.note
 			}
-			c.send(rowsMessage(l.ID, rows))
+			c.send(rowsMessage(l.ID, rows, note))
 		}
 	}
 }
@@ -144,7 +154,7 @@ func (s *Server) listsGone(id string) {
 		}
 		delete(s.lists, list)
 		for _, w := range s.windows() {
-			w.send(rowsMessage(list, nil))
+			w.send(rowsMessage(list, nil, ""))
 		}
 	}
 }
