@@ -85,15 +85,25 @@ func (s *Server) notesPath(id string) (string, error) {
 	return path, nil
 }
 
-// attachNote gives tab id the note noteID, taking it off any other tab that
-// has it, or with "" leaves the tab with no note (its next notes are a new
-// one). It's all done under one hold of the tabs, so two at once can't
-// leave two tabs with one note.
+// attachNote gives tab id the note noteID, taking it off any other tab in
+// the same repo that has it, or with "" leaves the tab with no note (its
+// next notes are a new one). Ids are only unique within one repo's notes
+// folder, so a tab in another repo keeps its own note of the same id; one
+// whose repo isn't known yet loses it, so two tabs never write one note.
+// It's all done under one hold of the tabs, so two at once can't leave two
+// tabs with one note.
 func (ts *Tabs) attachNote(id, noteID string) {
+	repo := ""
+	if t := ts.Get(id); t != nil {
+		repo = ts.repoOf(t.Record) // may ask git, so not under ts.mu
+	}
 	var changed []string
 	ts.mu.Lock()
 	if e := ts.tabs[id]; e != nil {
 		for other, o := range ts.tabs {
+			if r := o.tab.Record.Repo; r != "" && repo != "" && r != repo {
+				continue
+			}
 			if other != id && noteID != "" && o.tab.Record.NoteID == noteID {
 				o.tab.Record.NoteID = ""
 				changed = append(changed, other)

@@ -2740,6 +2740,22 @@ func TestTabUpdateNoteMovesIt(t *testing.T) {
 	if holders != 1 {
 		t.Fatalf("%d tabs have the note", holders)
 	}
+
+	// Ids are only unique within one repo's notes folder: a tab in another
+	// repo with the same id keeps its own note.
+	elsewhere := t.TempDir()
+	c, err := ts.New("shell", elsewhere, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(c.Record.ID, func(r *store.TabRecord) bool { r.Repo, r.NoteID = elsewhere, "20261205-same"; return true })
+	ts.update(a, func(r *store.TabRecord) bool { r.Repo = dir; return true })
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": a, "note": "20261205-same"}); err != nil {
+		t.Fatal(err)
+	}
+	if note(a) != "20261205-same" || note(c.Record.ID) != "20261205-same" {
+		t.Fatalf("a note in another repo was taken: a %q, c %q", note(a), note(c.Record.ID))
+	}
 }
 
 // tab/open with resume and prompt resumes the session and gives it the
