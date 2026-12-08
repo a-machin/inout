@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,11 @@ func testDirs(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	t.Setenv("INOUT_SOCKET", "")
 	t.Setenv("INOUT_TAB_ID", "")
+	// ~/.claude/projects and ~/.claude/decisions are looked up from here:
+	// a temp folder, unless the test has given one already.
+	if !strings.HasPrefix(os.Getenv("HOME"), os.TempDir()) {
+		t.Setenv("HOME", t.TempDir())
+	}
 }
 
 func TestManifestParses(t *testing.T) {
@@ -289,8 +295,8 @@ func TestOptionsFromInitializeAndChanges(t *testing.T) {
 	if s := p.options(); s != defaultOptions() {
 		t.Fatalf("before initialize: %+v", s)
 	}
-	p.setOptions(json.RawMessage(`{"model":"sonnet","askHours":12,"record":false,"claude":"/x/fake-claude"}`))
-	want := options{Record: false, Model: "sonnet", AskHours: 12, Claude: "/x/fake-claude"}
+	p.setOptions(json.RawMessage(`{"model":"sonnet","askHours":12,"record":false,"claude":"/x/fake-claude","floattermAsks":"/x/asks.json"}`))
+	want := options{Record: false, Model: "sonnet", AskHours: 12, Claude: "/x/fake-claude", FloattermAsks: "/x/asks.json"}
 	if s := p.options(); s != want {
 		t.Fatalf("got %+v, want %+v", s, want)
 	}

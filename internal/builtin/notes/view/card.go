@@ -8,8 +8,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +18,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
@@ -80,24 +79,11 @@ func readAsk(data, tab, state string, hours int, now time.Time) askInfo {
 		info := askInfo{question: notesfile.Clean(a.Question), kept: a.Kept}
 		if !a.Kept && state == "done" && a.AnsweredAt > 0 {
 			left := time.Unix(a.AnsweredAt, 0).Add(time.Duration(hours) * time.Hour).Sub(now)
-			info.closesIn = formatLeft(max(left, 0))
+			info.closesIn = asks.FormatLeft(max(left, 0))
 		}
 		return info
 	}
 	return askInfo{}
-}
-
-// formatLeft is d as "1h 10m", "45m" or "under a minute", rounded up so it
-// never says less than is left.
-func formatLeft(d time.Duration) string {
-	if d < time.Minute {
-		return "under a minute"
-	}
-	minutes := int(math.Ceil(d.Minutes()))
-	if minutes < 60 {
-		return fmt.Sprintf("%dm", minutes)
-	}
-	return fmt.Sprintf("%dh %dm", minutes/60, minutes%60)
 }
 
 // verdict is the word an answer starts with: Yes, No or Here.

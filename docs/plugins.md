@@ -406,7 +406,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tabs/list` | none | tab records, in bar order | `tabs.read` |
 | `tab/get` | `tab` | a tab record | `tabs.read` |
 | `tab/read` | `tab`, `lines` (50 unless given, at most 500) | `text` | `tabs.read-screen` |
-| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`, then `-- <prompt>` when `prompt` is given too), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt=<s> --add-dir <d>... --model <m> -- <prompt>`, and gets them again whenever its Claude is resumed after a reload or a restart), `group`, `after` (a tab id) | `tab` (its id) | `tabs.write` |
+| `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`, then `-- <prompt>` when `prompt` is given too), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt=<s> --add-dir <d>... --model <m> -- <prompt>`, and gets them again whenever its Claude is resumed after a reload or a restart), `group`, `after` (a tab id: the new tab goes right after it, in its project), `first` (`true` keeps the tab first among its project's tabs, at the root, after the project's forum; several such tabs go by their places in the bar, so `tab/update` `position` 1 puts one first of them) | `tab` (its id) | `tabs.write` |
 | `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar), `note` (a note id, `YYYYMMDD-xxxx`, which another tab with it loses, or `""` for none) | `null` | `tabs.write` |
 | `tab/goto` | `tab` | `null` | `tabs.write` |
 | `tab/notes` | `tab` | `path` (its notes file, made if it isn't there, as `notes_path` does) | `tabs.read` |
@@ -436,9 +436,11 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. `tab/notes` takes a float's id to mean its tab.
 
-A tab record, in the events and methods above, is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `spaces`.
+A tab record, in the events and methods above, is `id`, `number` (its place in the bar, or 0), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `shown` and `spaces`.
 
 The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
+
+`shown` is an addition at API level 1 too: `true` while a window is on the tab (or one of its floats), in `tabs/list`, `tab/get` and the tab events.
 
 `spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.notes"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
 

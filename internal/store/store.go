@@ -69,6 +69,9 @@ type TabRecord struct {
 	Pin           string          `json:"pin,omitempty"`
 	Space         string          `json:"space,omitempty"`
 	ClaudeArgs    []string        `json:"claudeArgs,omitempty"`
+	// First puts the tab first among its project's tabs, at the root,
+	// after the project's forum (a plugin's tab/open with first: an Ask).
+	First bool `json:"first,omitempty"`
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`

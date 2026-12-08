@@ -143,9 +143,14 @@ func (p *plugin) job(id, transcript, cwd string) (record.Job, bool) {
 		Cwd: cwd, Model: o.Model, Claude: o.Claude}, true
 }
 
-// kindOf is which record the tab's runs write. Every tab's is a dossier for
-// now; an Ask's tab gets its answer card (record.KindAsk) once Asks are in.
-func (p *plugin) kindOf(string) record.Kind { return record.KindDossier }
+// kindOf is which record the tab's runs write: an Ask's answer card, or a
+// tab's dossier.
+func (p *plugin) kindOf(id string) record.Kind {
+	if _, ok := p.askOf(id); ok {
+		return record.KindAsk
+	}
+	return record.KindDossier
+}
 
 // update is one run of the record, on the scheduler's goroutine: written,
 // the tab's label, its flag and the picker follow it. A failure is only
@@ -201,7 +206,8 @@ func (p *plugin) doneRefreshing(id string) {
 	}
 	p.recMu.Unlock()
 	if done {
-		p.decorate(id, "strip", "", "")
+		a := p.stripOf(id) // an Ask's answer comes back
+		p.decorate(id, "strip", a.text, a.style)
 	}
 }
 
@@ -215,6 +221,7 @@ func (p *plugin) after(id string, v any) {
 		mark, forYou = r.Mark, r.ForYou
 	case *record.AskCard:
 		mark, forYou = r.Mark, r.ForYou
+		p.showAnswer(id, r.Answer)
 	}
 	p.label(id, mark)
 	p.flag(id, forYou)

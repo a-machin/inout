@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // Importing notes registers it, which would start it in every test here
@@ -32,7 +33,8 @@ func notesServer(t *testing.T, fakeClaude string) (*Server, *Tabs) {
 	if fakeClaude == "" {
 		fakeClaude = filepath.Join(t.TempDir(), "no-claude")
 	}
-	notes, err := json.Marshal(map[string]string{"claude": fakeClaude})
+	// The floatterm's Asks are read from a file that isn't there: never A's.
+	notes, err := json.Marshal(map[string]string{"claude": fakeClaude, "floattermAsks": filepath.Join(t.TempDir(), "no-asks.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,5 +175,73 @@ func TestNotesE2ERecordAfterStop(t *testing.T) {
 	}
 	if b, err := os.ReadFile(base + ".claude.md"); err != nil || !strings.HasPrefix(string(b), "Fix the deploy\nDeploys fail\n") {
 		t.Fatalf(".claude.md holds %q (%v)", b, err)
+	}
+}
+
+// TestNotesE2EAsk: the prefix then a, and a question typed in InOut's text
+// field, opens a Claude tab (a fake claude) with the question and the Ask's
+// system prompt, in the asking tab's project and first among its tabs,
+// labelled Asks, and the window goes there. The Ask is kept in asks.json.
+func TestNotesE2EAsk(t *testing.T) {
+	dir := setup(t)
+	exactClaude(t, dir)
+	t.Setenv("HOME", filepath.Join(dir, "home"))
+	srv, ts := notesServer(t, "")
+	t.Cleanup(func() {
+		if t.Failed() {
+			b, _ := os.ReadFile(paths.PluginLog("notes"))
+			t.Logf("the notes log:\n%s", b)
+		}
+	})
+	add := func(r store.TabRecord) string {
+		t.Helper()
+		r.ID, r.Kind, r.Cwd, r.Argv = newID(), "shell", dir, ts.shellArgv()
+		tab, err := ts.add(r, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tab.Record.ID
+	}
+	add(store.TabRecord{})
+	main := add(store.TabRecord{ProjectID: "p", Key: "main"})
+	asker := add(store.TabRecord{ProjectID: "p", Parent: main})
+	w := windowOn(t, srv, asker)
+	typedIn(t, srv, w, asker)
+
+	w.send(protocol.Message{Type: protocol.TypeCommand, Name: "notes.ask", Tab: asker})
+	in := w.next("the text field", isType(protocol.TypeInput))
+	if in.Title != "Ask a question" || in.Text != "" {
+		t.Fatalf("the text field %+v", in)
+	}
+	question := "Which PR fixed the sign-in redirect?"
+	w.send(protocol.Message{Type: protocol.TypeInputAnswer, ID: in.ID, Text: question})
+
+	var ask string
+	eventually(t, 10*time.Second, "the Ask's tab", func() bool {
+		for _, tab := range ts.List() {
+			if tab.Record.Group == "Asks" {
+				ask = tab.Record.ID
+				return true
+			}
+		}
+		return false
+	})
+	rec := ts.Get(ask).Record
+	if rec.Kind != "claude" || rec.ProjectID != "p" || rec.Name != "Which PR fixed the sign-in red" || rec.Cwd != dir {
+		t.Fatalf("the Ask's tab %+v", rec)
+	}
+	if got := recordIDs(treeOrder(tabRecords(ts.List()), "p")); len(got) != 3 || got[0] != ask {
+		t.Fatalf("project p's tabs %v: the Ask isn't first", got)
+	}
+	args := pluginClaudeArgs(t, dir, ask)
+	if len(args) < 4 || !strings.HasPrefix(args[2], "--append-system-prompt=You're running in a tab of InOut") ||
+		!slices.Equal(args[len(args)-2:], []string{"--", question}) ||
+		!slices.Contains(args, filepath.Join(dir, "home", ".claude", "projects")) {
+		t.Fatalf("claude got %q", args)
+	}
+	eventually(t, 5*time.Second, "the window to go to the Ask", func() bool { return len(srv.windowsOn(ask)) == 1 })
+	b, err := os.ReadFile(filepath.Join(paths.PluginData("notes"), "asks.json"))
+	if err != nil || !strings.Contains(string(b), `"tab":"`+ask+`"`) || !strings.Contains(string(b), question) {
+		t.Fatalf("asks.json %s (%v)", b, err)
 	}
 }

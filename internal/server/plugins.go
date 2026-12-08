@@ -61,6 +61,7 @@ type pluginTab struct {
 	Role        string `json:"role"`
 	Key         string `json:"key"`
 
+	Shown  bool     `json:"shown"`
 	Spaces []string `json:"spaces"`
 }
 
@@ -71,7 +72,8 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 	t := pluginTab{ID: r.ID, Number: number, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
 		Note: r.NoteID, Mine: plugin != "" && r.OpenedBy != nil && r.OpenedBy.Plugin == plugin,
-		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{}}
+		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
+		Shown: len(s.windowsOn(r.ID)) > 0}
 	for _, tab := range list {
 		if tab.Record.FloatOf != r.ID {
 			continue
@@ -469,6 +471,7 @@ func (s *Server) registerPluginMethods() {
 			Resume string         `json:"resume"`
 			Group  string         `json:"group"`
 			After  string         `json:"after"`
+			First  bool           `json:"first"`
 			Claude *claudeOptions `json:"claude"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
@@ -499,7 +502,7 @@ func (s *Server) registerPluginMethods() {
 			p.Prompt = ""
 		}
 		tab, err := s.tabs.OpenFor(c.Plugin, p.After, Opening{Kind: p.Kind, Cwd: p.Cwd, Name: claude.OneLine(p.Name),
-			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs})
+			Prompt: p.Prompt, Resume: p.Resume, Argv: p.Argv, Group: claude.OneLine(p.Group), ClaudeArgs: claudeArgs, First: p.First})
 		if err != nil {
 			return nil, err
 		}

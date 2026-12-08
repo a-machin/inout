@@ -27,6 +27,12 @@ type fakeTab struct {
 	Note    string   `json:"note"`
 	Look    string   `json:"look"`
 	Spaces  []string `json:"spaces"`
+	Kind    string   `json:"kind"`
+	Number  int      `json:"number"`
+	State   string   `json:"state"`
+	Group   string   `json:"group"`
+	Shown   bool     `json:"shown"`
+	Mine    bool     `json:"mine"`
 }
 
 // fakeCall is a request Main made of the host.
@@ -46,6 +52,10 @@ type fakeHost struct {
 	calls []fakeCall
 	next  int
 	logs  strings.Builder // what Main logged
+	data  string          // the data folder Main was given
+
+	sendFails bool     // tab/send answers with an error
+	inputs    []string // the text fields' ids, in order
 
 	shutdown func() // shuts Main down, once
 }
@@ -72,13 +82,36 @@ func startHost(t *testing.T, tabs ...fakeTab) *fakeHost {
 	return startHostWith(t, map[string]any{}, tabs...)
 }
 
-// startHostWith starts Main with tabs, and initializes it with settings.
-// Without a claude setting, Claude's record runs a program that isn't
-// there: never the real claude.
+// startHostWith starts Main with tabs, and initializes it with settings
+// and a data folder of its own.
 func startHostWith(t *testing.T, settings map[string]any, tabs ...fakeTab) *fakeHost {
+	t.Helper()
+	return startHostIn(t, dataDir(t), settings, tabs...)
+}
+
+// dataDir is a data folder for Main, short enough for the Ask's socket
+// (macOS keeps a socket's path under 104 bytes).
+func dataDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "nd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// startHostIn starts Main with tabs, and initializes it with settings and
+// the data folder data. Without a claude setting, Claude's record runs a
+// program that isn't there: never the real claude. Without floattermAsks,
+// the floatterm's Asks are read from a file that isn't there: never A's.
+func startHostIn(t *testing.T, data string, settings map[string]any, tabs ...fakeTab) *fakeHost {
 	t.Helper()
 	if _, ok := settings["claude"]; !ok {
 		settings["claude"] = filepath.Join(t.TempDir(), "no-claude")
+	}
+	if _, ok := settings["floattermAsks"]; !ok {
+		settings["floattermAsks"] = filepath.Join(t.TempDir(), "no-asks.json")
 	}
 	testDirs(t)
 	old := clock
@@ -86,7 +119,7 @@ func startHostWith(t *testing.T, settings map[string]any, tabs ...fakeTab) *fake
 	t.Cleanup(func() { clock = old })
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	h := &fakeHost{t: t, in: inW, tabs: tabs}
+	h := &fakeHost{t: t, in: inW, tabs: tabs, data: data}
 	done := make(chan struct{})
 	go func() {
 		Main(inR, outW, logWriter{h})
@@ -103,7 +136,7 @@ func startHostWith(t *testing.T, settings map[string]any, tabs ...fakeTab) *fake
 		})
 	}
 	t.Cleanup(h.shutdown)
-	h.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"api": 1, "plugin": "notes", "settings": settings}})
+	h.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"api": 1, "plugin": "notes", "settings": settings, "dataDir": data}})
 	return h
 }
 
@@ -154,7 +187,7 @@ func (h *fakeHost) answer(method string, params map[string]any) (any, string) {
 	}
 	switch method {
 	case "tabs/list":
-		return h.tabs, ""
+		return slices.Clone(h.tabs), "" // encoded after the lock is let go
 	case "tab/get":
 		if i := find(); i >= 0 {
 			return h.tabs[i], ""
@@ -187,10 +220,44 @@ func (h *fakeHost) answer(method string, params map[string]any) (any, string) {
 			}
 		}
 		return nil, ""
+	case "tab/open":
+		h.next++
+		id := fmt.Sprintf("new%d", h.next)
+		after, _ := params["after"].(string)
+		nt := fakeTab{ID: id, Kind: "claude", Mine: true, Session: fmt.Sprintf("session-%d", h.next)}
+		nt.Name, _ = params["name"].(string)
+		nt.Cwd, _ = params["cwd"].(string)
+		nt.Group, _ = params["group"].(string)
+		if resume, ok := params["resume"].(string); ok {
+			nt.Session = resume
+		}
+		at := len(h.tabs)
+		if i := slices.IndexFunc(h.tabs, func(x fakeTab) bool { return x.ID == after }); i >= 0 {
+			nt.Project, at = h.tabs[i].Project, i+1
+		}
+		h.tabs = slices.Insert(h.tabs, at, nt)
+		return map[string]string{"tab": id}, ""
+	case "tab/close":
+		i := find()
+		if i < 0 {
+			return nil, "no tab " + tab
+		}
+		h.tabs = slices.Delete(h.tabs, i, i+1)
+		go h.notify("tab/closed", map[string]any{"id": tab})
+		return nil, ""
+	case "tab/send":
+		if h.sendFails {
+			return nil, "not taking input"
+		}
+		return nil, ""
 	case "input/show", "popup/show":
 		h.next++
 		key := strings.TrimSuffix(method, "/show")
-		return map[string]string{key: fmt.Sprintf("%s%d", key, h.next)}, ""
+		id := fmt.Sprintf("%s%d", key, h.next)
+		if key == "input" {
+			h.inputs = append(h.inputs, id)
+		}
+		return map[string]string{key: id}, ""
 	}
 	return nil, ""
 }

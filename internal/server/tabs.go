@@ -292,6 +292,8 @@ type Opening struct {
 	// ClaudeArgs go on a Claude tab's command line after its session and
 	// before its prompt (a plugin's appendSystemPrompt, addDirs and model).
 	ClaudeArgs []string
+	// First puts the tab first among its project's tabs (OpenFor only).
+	First bool
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -381,6 +383,7 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 		}
 	}
 	rec.Group = o.Group
+	rec.First = o.First
 	rec.OpenedBy = &store.Opener{Plugin: plugin}
 	return ts.add(rec, after, false)
 }
@@ -811,7 +814,8 @@ func family(records []store.TabRecord, id string) map[string]bool {
 }
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree
-// order: a project's forum pinned first at the root, then the roots (the
+// order: a project's forum pinned first at the root, then the tabs opened
+// to be first (First, an Ask) at the root in Order, then the roots (the
 // main agent, whose Key is "main", or at the top level the harness, first,
 // then tabs with no parent in Order, then
 // orphans whose parent is closed or in another project), each followed by
@@ -827,11 +831,13 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	}
 	slices.SortFunc(in, byOrder)
 	children := map[string][]store.TabRecord{}
-	var roots, orphans, forum []store.TabRecord
+	var roots, orphans, forum, first []store.TabRecord
 	for _, r := range in {
 		switch {
 		case project != "" && r.Kind == "forum" && len(forum) == 0:
 			forum = append(forum, r) // pinned first, before the main agent
+		case r.First:
+			first = append(first, r)
 		case r.Key == "main", project == "" && r.Role == roles.Harness:
 			roots = append([]store.TabRecord{r}, roots...)
 		case r.Parent == "":
@@ -855,7 +861,7 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 			walk(c)
 		}
 	}
-	for _, r := range slices.Concat(forum, roots, orphans) {
+	for _, r := range slices.Concat(forum, first, roots, orphans) {
 		walk(r)
 	}
 	// Tabs that are each other's parents are reached from no root.
@@ -872,7 +878,7 @@ func treeDepths(order []store.TabRecord) map[string]int {
 	depth := map[string]int{}
 	for _, r := range order {
 		d := 0
-		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" {
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && !r.First {
 			d = pd + 1
 		}
 		depth[r.ID] = d

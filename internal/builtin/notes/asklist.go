@@ -1,0 +1,112 @@
+package notes
+
+import (
+	"os"
+	"strings"
+
+	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
+	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
+)
+
+// askChosen takes a key on one of the Asks list's rows: Enter goes to an
+// open Ask or reopens an earlier one, p keeps or lets go of an open one, x
+// closes it.
+func (p *plugin) askChosen(rowID, key, on string) {
+	if id, ok := strings.CutPrefix(rowID, "open/"); ok {
+		if _, open := p.askOf(id); !open {
+			return
+		}
+		switch key {
+		case "enter":
+			p.goTo(id)
+		case "p":
+			p.toggleKeep(id)
+		case "x":
+			if err := p.c.call("tab/close", map[string]string{"tab": id}, nil); err != nil {
+				p.log.Printf("closing the Ask in tab %s: %v", id, err)
+			}
+		}
+		return
+	}
+	if session, ok := strings.CutPrefix(rowID, "earlier/"); ok && key == "enter" {
+		p.reopen(session, on)
+	}
+}
+
+// reopen opens the earlier Ask with session as an Ask again, resuming its
+// conversation, in the project of tab on.
+func (p *plugin) reopen(session, on string) {
+	st := p.store()
+	if st == nil {
+		return
+	}
+	var a asks.Ask
+	found := false
+	for _, e := range st.Earlier() {
+		if e.Session == session {
+			a, found = e, true
+			break
+		}
+	}
+	from, ok := p.tab(on)
+	if !found || !ok {
+		return
+	}
+	cwd := a.Cwd
+	if info, err := os.Stat(cwd); cwd == "" || err != nil || !info.IsDir() {
+		cwd = from.Cwd
+	}
+	t, ok := p.openAskTab(from, a.Question, map[string]any{"cwd": cwd, "resume": session})
+	if !ok {
+		return
+	}
+	now := clock().Unix()
+	if _, err := st.UpdateSession(session, func(a *asks.Ask) {
+		a.Tab, a.Open, a.Kept, a.AnsweredAt = t.ID, true, false, now
+	}); err != nil {
+		p.log.Printf("keeping the Ask in tab %s: %v", t.ID, err)
+	}
+	p.goTo(t.ID)
+	p.refresh()
+}
+
+// askRows are the Asks list's rows: the open Asks, newest first, each with
+// ● when unread, its answer and when it closes; then the earlier ones,
+// newest first.
+func (p *plugin) askRows(tabs []tab) []row {
+	st := p.store()
+	if st == nil {
+		return nil
+	}
+	state := map[string]string{}
+	for _, t := range tabs {
+		state[t.ID] = t.State
+	}
+	hours, now := p.options().AskHours, clock()
+	rows := []row{}
+	for _, a := range st.Open() {
+		r := row{ID: "open/" + a.Tab, Text: oneLine(a.Question)}
+		if a.Unread() {
+			r.Text, r.Style = "● "+r.Text, "accent"
+		}
+		var detail []string
+		if ans := p.stripOf(a.Tab); ans.text != "" {
+			detail = append(detail, ans.text)
+		}
+		if a.Kept {
+			detail = append(detail, "kept")
+		} else if left, ok := asks.TimeLeft(a, !busy(state[a.Tab]), hours, now); ok {
+			detail = append(detail, "closes in "+asks.FormatLeft(max(left, 0)))
+		}
+		r.Detail = strings.Join(detail, " · ")
+		rows = append(rows, r)
+	}
+	for _, a := range st.Earlier() {
+		if a.Session != "" {
+			rows = append(rows, row{ID: "earlier/" + a.Session, Text: oneLine(a.Question), When: a.AskedAt})
+		}
+	}
+	return rows[:min(len(rows), maxRows)]
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(notesfile.Clean(s)), " ") }

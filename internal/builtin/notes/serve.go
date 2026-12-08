@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
@@ -20,7 +22,7 @@ import (
 const apiLevel = 1
 
 // subscriptions are the events the built-in asks for in initialize.
-var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed", "claude/sessionStart", "claude/stop"}
+var subscriptions = []string{"tab/opened", "tab/changed", "tab/closed", "window/focus", "claude/sessionStart", "claude/stop"}
 
 // clock is the time lines and blocks are stamped with. Swapped by tests.
 var clock = time.Now
@@ -44,16 +46,20 @@ const openRefusal = "Close the Notes tab first (prefix x)"
 
 // options are the built-in's settings, from plugins.notes in settings.json.
 // Claude is the claude program the small Claude runs (tests point it at a
-// fake one); it has no row on the settings page.
+// fake one), and FloattermAsks the floatterm's remembered Asks, read once;
+// neither has a row on the settings page.
 type options struct {
-	Record   bool
-	Model    string
-	AskHours int
-	Claude   string
+	Record        bool
+	Model         string
+	AskHours      int
+	Claude        string
+	FloattermAsks string
 }
 
 func defaultOptions() options {
-	return options{Record: true, Model: "haiku", AskHours: 4, Claude: "claude"}
+	home, _ := os.UserHomeDir()
+	return options{Record: true, Model: "haiku", AskHours: 4, Claude: "claude",
+		FloattermAsks: filepath.Join(home, ".local", "share", "nvim", "floatterm-asks.json")}
 }
 
 // plugin is the built-in's main process, `inout builtin notes`.
@@ -64,19 +70,23 @@ type plugin struct {
 	mu      sync.Mutex
 	opts    options
 	optsSet bool
+	dataDir string // the built-in's data folder, from initialize
 
 	// Held while the picker and badges are read and sent, and guarding
 	// the fields after it.
 	refreshMu sync.Mutex
-	rows      []row           // the picker's rows as last sent
-	picks     map[string]pick // each row's note, by row id
-	badged    map[string]bool // tabs showing ✎
+	rows      []row             // the picker's rows as last sent
+	askRowsAt []row             // the Asks list's rows as last sent
+	picks     map[string]pick   // each row's note, by row id
+	badged    map[string]string // the badge each tab shows (✎, or ● for an unread Ask)
 
 	// Guarding the fields after it.
-	waitMu  sync.Mutex
-	soon    *time.Timer     // a refresh waiting, or nil
-	lines   map[string]bool // text fields open for a line, by id
-	deletes map[string]pick // delete questions open, by popup id
+	waitMu    sync.Mutex
+	soon      *time.Timer     // a refresh waiting, or nil
+	gone      bool            // InOut has gone: no refresh waits
+	lines     map[string]bool // text fields open for a line, by id
+	questions map[string]bool // text fields open for an Ask's question, by id
+	deletes   map[string]pick // delete questions open, by popup id
 
 	// Claude's record: runs end when ctx does, at shutdown.
 	ctx   context.Context
@@ -91,6 +101,12 @@ type plugin struct {
 	running    int                // runs going now
 	ending     bool               // InOut is stopping: no run starts
 	ended      chan struct{}      // closed when the last run going ends
+
+	// Asks. Guarding the fields after it.
+	askMu     sync.Mutex
+	asks      *asks.Store       // nil until the built-in has started
+	lastFocus string            // the tab a window last went to
+	answers   map[string]answer // each open Ask's answer, as its strip shows it
 }
 
 // Main is `inout builtin notes`: it speaks the plugin API over stdin and
@@ -104,11 +120,28 @@ func Main(stdin io.Reader, stdout, stderr io.Writer) int {
 	// claude doesn't outlive the built-in.
 	defer p.endRecords()
 	p.c = newClient(stdout, p.handle, p.answer)
+	// A refresh waiting doesn't start once InOut has gone, and one going is
+	// waited for.
+	defer p.endRefreshes()
 	if err := p.c.read(stdin); err != nil {
 		p.log.Printf("reading from InOut: %v", err)
 		return 1
 	}
 	return 0
+}
+
+// endRefreshes stops a refresh waiting from starting, and waits for one
+// going to end.
+func (p *plugin) endRefreshes() {
+	p.waitMu.Lock()
+	p.gone = true
+	if p.soon != nil {
+		p.soon.Stop()
+		p.soon = nil
+	}
+	p.waitMu.Unlock()
+	p.refreshMu.Lock()
+	p.refreshMu.Unlock()
 }
 
 // answer answers a request of InOut's. It runs on the reading loop, so it
@@ -118,9 +151,13 @@ func (p *plugin) answer(method string, params json.RawMessage) (any, error) {
 	case "initialize":
 		var in struct {
 			Settings json.RawMessage `json:"settings"`
+			DataDir  string          `json:"dataDir"`
 		}
 		json.Unmarshal(params, &in)
 		p.setOptions(in.Settings)
+		p.mu.Lock()
+		p.dataDir = in.DataDir
+		p.mu.Unlock()
 		return map[string]any{"api": apiLevel, "subscribe": subscriptions}, nil
 	case "shutdown":
 		p.stop() // a run going now is killed, not waited for
@@ -134,10 +171,22 @@ func (p *plugin) answer(method string, params json.RawMessage) (any, error) {
 func (p *plugin) handle(method string, params json.RawMessage) {
 	switch method {
 	case initialized:
-		if tabs, ok := p.tabs(); ok {
+		tabs, ok := p.tabs()
+		p.startAsks(tabs, ok)
+		if ok {
 			p.putLabelsBack(tabs)
+			p.putAnswersBack(tabs)
 		}
 		p.refresh()
+	case askTicked:
+		p.closeDue()
+		p.refresh()
+	case "window/focus":
+		var in struct {
+			Tab string `json:"tab"`
+		}
+		json.Unmarshal(params, &in)
+		p.focused(in.Tab)
 	case "tab/opened", "tab/changed":
 		p.refreshSoon()
 	case "tab/closed":
@@ -146,15 +195,20 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 		}
 		json.Unmarshal(params, &in)
 		p.forgetTab(in.ID)
+		p.closed(in.ID)
 		p.refreshSoon()
 	case "claude/sessionStart", "claude/stop":
 		var in struct {
 			Tab        string `json:"tab"`
+			Session    string `json:"session"`
 			Cwd        string `json:"cwd"`
 			Transcript string `json:"transcriptPath"`
 			Float      string `json:"float"`
 		}
 		json.Unmarshal(params, &in)
+		if method == "claude/stop" && in.Float == "" {
+			p.replied(in.Tab, in.Session)
+		}
 		p.heard(in.Tab, in.Transcript, in.Cwd, in.Float, method == "claude/stop")
 	case "input/answered":
 		var in struct {
@@ -173,8 +227,11 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 			Tab  string `json:"tab"`
 		}
 		json.Unmarshal(params, &in)
-		if in.List == pickerList {
+		switch in.List {
+		case pickerList:
 			p.picked(in.Row, in.Key, in.Tab)
+		case askList:
+			p.askChosen(in.Row, in.Key, in.Tab)
 		}
 	case "popup/answered":
 		var in struct {
@@ -214,8 +271,10 @@ func (p *plugin) command(id, tab, text, source string) {
 		p.addSelection(tab, text, source)
 	case "notes.refresh":
 		p.refreshRecord(tab)
-	default:
-		// notes.ask and notes.keep come with the parts they belong to.
+	case "notes.ask":
+		p.askQuestion(tab)
+	case "notes.keep":
+		p.toggleKeep(tab)
 	}
 }
 
@@ -229,6 +288,7 @@ func (p *plugin) setOptions(raw json.RawMessage) {
 	setIf(in["model"], &o.Model)
 	setIf(in["askHours"], &o.AskHours)
 	setIf(in["claude"], &o.Claude)
+	setIf(in["floattermAsks"], &o.FloattermAsks)
 	p.mu.Lock()
 	p.opts, p.optsSet = o, true
 	p.mu.Unlock()
@@ -257,6 +317,10 @@ func (p *plugin) options() options {
 // Project is the tab's git root, where its notes are.
 type tab struct {
 	ID      string   `json:"id"`
+	Number  int      `json:"number"`
+	Kind    string   `json:"kind"`
+	State   string   `json:"state"`
+	Shown   bool     `json:"shown"`
 	Name    string   `json:"name"`
 	Cwd     string   `json:"cwd"`
 	Project string   `json:"project"`
@@ -358,8 +422,12 @@ func (p *plugin) askLine(id string) {
 	p.waitMu.Unlock()
 }
 
-// answered takes a text field's answer: a line for the tab's notes.
+// answered takes a text field's answer: an Ask's question, or a line for
+// the tab's notes.
 func (p *plugin) answered(input, id, text string, cancelled bool) {
+	if p.questionAnswered(input, id, text, cancelled) {
+		return
+	}
 	p.waitMu.Lock()
 	line := p.lines[input]
 	delete(p.lines, input)
@@ -504,7 +572,7 @@ func (p *plugin) popupAnswered(popup, choice, on string) {
 func (p *plugin) refreshSoon() {
 	p.waitMu.Lock()
 	defer p.waitMu.Unlock()
-	if p.soon != nil {
+	if p.soon != nil || p.gone {
 		return
 	}
 	p.soon = time.AfterFunc(refreshAfter, func() {
@@ -584,22 +652,38 @@ func (p *plugin) refresh() {
 		}
 	}
 
-	if p.badged == nil {
-		p.badged = map[string]bool{}
-	}
-	want := map[string]bool{}
-	for _, t := range tabs {
-		if t.Project != "" && t.Note != "" && notesfile.HasContent(filepath.Join(notesDir(t.Project), t.Note+".md")) {
-			want[t.ID] = true
+	if askRows := p.askRows(tabs); askRows != nil && (p.askRowsAt == nil || !slices.Equal(askRows, p.askRowsAt)) {
+		if err := p.c.call("list/set", map[string]any{"list": askList, "rows": askRows}, nil); err != nil {
+			p.log.Printf("setting the Asks list's rows: %v", err)
+		} else {
+			p.askRowsAt = askRows
 		}
 	}
-	for id := range want {
-		if !p.badged[id] && p.decorate(id, "tab.badge", "✎", "muted") {
-			p.badged[id] = true
+
+	// An unread Ask's ● takes the badge's place over ✎.
+	if p.badged == nil {
+		p.badged = map[string]string{}
+	}
+	want := map[string]string{}
+	for _, t := range tabs {
+		switch {
+		case p.unread(t.ID):
+			want[t.ID] = "●"
+		case t.Project != "" && t.Note != "" && notesfile.HasContent(filepath.Join(notesDir(t.Project), t.Note+".md")):
+			want[t.ID] = "✎"
+		}
+	}
+	for id, text := range want {
+		style := "muted"
+		if text == "●" {
+			style = "accent"
+		}
+		if p.badged[id] != text && p.decorate(id, "tab.badge", text, style) {
+			p.badged[id] = text
 		}
 	}
 	for id := range p.badged {
-		if want[id] {
+		if want[id] != "" {
 			continue
 		}
 		if !slices.ContainsFunc(tabs, func(t tab) bool { return t.ID == id }) || p.decorate(id, "tab.badge", "", "") {

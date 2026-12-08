@@ -2900,3 +2900,68 @@ func TestClaudeEventFromFloatHasFloat(t *testing.T) {
 		}
 	}
 }
+
+// tab/open with first puts the tab first among its project's tabs (after
+// the project's forum, which InOut pins first), whichever tab it was opened
+// after, and it stays there; the newest such tab, moved to position 1,
+// comes first of them. A window on a tab sees it as shown.
+func TestTabOpenFirstInItsProject(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"tabs.read", "tabs.write"}, []string{"startup"}, nil, sidePanel)
+	srv, ts := pluginServer(t)
+	add := func(r store.TabRecord) string {
+		t.Helper()
+		r.ID, r.Cwd, r.Argv = newID(), dir, ts.shellArgv()
+		if r.Kind == "" {
+			r.Kind = "shell"
+		}
+		tab, err := ts.add(r, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tab.Record.ID
+	}
+	other := add(store.TabRecord{})
+	main := add(store.TabRecord{ProjectID: "p", Key: "main"})
+	child := add(store.TabRecord{ProjectID: "p", Parent: main})
+	forum := add(store.TabRecord{ProjectID: "p", Kind: "forum"})
+
+	first := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "cwd": dir, "group": "Asks", "after": child, "first": true}))
+	if r := ts.Get(first).Record; r.ProjectID != "p" || !r.First || r.Parent != "" {
+		t.Fatalf("the tab %+v", r)
+	}
+	if got, want := recordIDs(treeOrder(tabRecords(ts.List()), "p")), []string{forum, first, main, child}; !slices.Equal(got, want) {
+		t.Fatalf("project p = %v, want %v", got, want)
+	}
+	second := openedTab(t)(callMethod(t, srv, "tab/open", map[string]any{"kind": "shell", "cwd": dir, "after": main, "first": true}))
+	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": second, "position": 1}); err != nil {
+		t.Fatal(err)
+	}
+	order := treeOrder(tabRecords(ts.List()), "p")
+	if got, want := recordIDs(order), []string{forum, second, first, main, child}; !slices.Equal(got, want) {
+		t.Fatalf("project p = %v, want %v", got, want)
+	}
+	if d := treeDepths(order); d[second] != 0 || d[first] != 0 || d[child] != 1 {
+		t.Fatalf("depths %v", d)
+	}
+	if got := recordIDs(treeOrder(tabRecords(ts.List()), "")); !slices.Equal(got, []string{other}) {
+		t.Fatalf("the top level %v", got)
+	}
+
+	windowOn(t, srv, child)
+	out, err := callMethod(t, srv, "tabs/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []pluginTab
+	json.Unmarshal(out, &list)
+	for _, tab := range list {
+		if tab.Shown != (tab.ID == child) {
+			t.Errorf("tab %s shown %v", tab.ID, tab.Shown)
+		}
+	}
+	out, _ = callMethod(t, srv, "tab/get", map[string]any{"tab": child})
+	if !strings.Contains(string(out), `"shown":true`) {
+		t.Fatalf("tab/get %s", out)
+	}
+}
