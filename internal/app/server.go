@@ -68,6 +68,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
+		if m.browsing && msg.Project != m.project {
+			// The window moved project (a goto from elsewhere): the
+			// list follows it, as it does when A isn't browsing.
+			m.browsing, m.browse, m.barPick = false, "", barPick{}
+		}
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs)
 		m.pluginListFollow() // the focused tab's project may have changed
@@ -155,13 +160,16 @@ func (m *Model) fromServer(msg protocol.Message) {
 }
 
 // applyTabs takes the server's tab list, floats apart, the bar being the
-// tabs of the window's project. A tab this window asked for takes focus
-// when it comes; when the focused tab has gone, the next one in the bar
-// takes it, else the previous, else the first of any project's. When the
-// space tab that shows has gone, the next in its space shows, or the space
-// hides when it has none left.
+// tabs of the project it shows: the window's, or the one A is browsing
+// (the top level once that one is archived or gone). A tab this window
+// asked for takes focus when it comes; when the focused tab has gone, the
+// next one in the window's project takes it, else the previous, else the
+// first of any project's. When the space tab that shows has gone, the next
+// in its space shows, or the space hides when it has none left.
 func (m *Model) applyTabs(list []protocol.TabInfo) {
-	old, oldFloats, shownFloat := m.tabs, m.floats, m.shownFloat()
+	// The focused tab's neighbours are the window's project's, whatever
+	// project the bar is browsing.
+	old, oldFloats, shownFloat := barTabs(m.allTabs, m.project), m.floats, m.shownFloat()
 	oldGens := gens(m.allTabs, m.floats)
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
 	// The list comes in tree order (see protocol.Message.Tabs), which the
@@ -176,7 +184,10 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
-	m.tabs = barTabs(m.allTabs, m.project)
+	if m.browseGone() {
+		m.browseTo("") // the browsed project was archived or deleted
+	}
+	m.tabs = barTabs(m.allTabs, m.barProject())
 	m.reattached(oldGens)
 	has := func(tabs []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
@@ -234,11 +245,12 @@ func (m *Model) applyTabs(list []protocol.TabInfo) {
 	m.sendHeld()
 }
 
-// neighbour is the tab to focus after the focused one went from old: the
-// next in the bar that's still here, else the previous, else the first,
-// else the first of any project's.
+// neighbour is the tab to focus after the focused one went from old, the
+// window's project's tabs before: the next of the project's that's still
+// here, else the previous, else the first, else the first of any project's.
 func (m *Model) neighbour(old []protocol.TabInfo) string {
-	if len(m.tabs) == 0 {
+	now := barTabs(m.allTabs, m.project)
+	if len(now) == 0 {
 		if len(m.allTabs) > 0 {
 			return m.allTabs[0].ID
 		}
@@ -246,10 +258,10 @@ func (m *Model) neighbour(old []protocol.TabInfo) string {
 	}
 	at := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 	if at < 0 {
-		return m.tabs[0].ID
+		return now[0].ID
 	}
 	still := func(id string) bool {
-		return slices.ContainsFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })
+		return slices.ContainsFunc(now, func(t protocol.TabInfo) bool { return t.ID == id })
 	}
 	for _, t := range old[at+1:] {
 		if still(t.ID) {
@@ -261,5 +273,5 @@ func (m *Model) neighbour(old []protocol.TabInfo) string {
 			return old[i].ID
 		}
 	}
-	return m.tabs[0].ID
+	return now[0].ID
 }

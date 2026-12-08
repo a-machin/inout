@@ -34,20 +34,22 @@ const (
 	rowRule                       // the rail's rule before a new repo's first tab
 	rowDrop                       // where the dragged tab will land
 	rowHeading                    // the heading: the project's name, or "Top level"
+	rowBack                       // "Back to top level", above a project's heading
 )
 
 // barLine is one row inside the bar's border: what it shows, and for a
-// tab's rows and a rule, which tab (-1 for the heading).
+// tab's rows and a rule, which tab (-1 for the heading and the Back row).
 type barLine struct {
 	tab  int
 	kind barLineKind
 }
 
-// barLayout is the bar's rows, rows high: the heading with the project's
-// name, then from its first visible tab the full bar's two rows a tab, or
-// the rail's one with rules between repos, and the drop line while a tab
-// is dragged onto another. Tabs under a folded tab are left out. Drawing
-// and the mouse both go by it, so a click lands on the tab drawn there.
+// barLayout is the bar's rows, rows high: inside a project the Back row,
+// the heading with the project's name, then from its first visible tab
+// the full bar's two rows a tab, or the rail's one with rules between
+// repos, and the drop line while a tab is dragged onto another. Tabs under
+// a folded tab are left out. Drawing and the mouse both go by it, so a
+// click lands on the tab drawn there.
 func (m *Model) barLayout(rows int, rail bool) []barLine {
 	from, over, dropping := m.dropAt()
 	per := 2
@@ -61,6 +63,9 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 		}
 		out = append(out, r)
 		return true
+	}
+	if m.backShown() && !add(barLine{-1, rowBack}) {
+		return out
 	}
 	if m.headingRows() > 0 && !add(barLine{-1, rowHeading}) {
 		return out
@@ -124,14 +129,22 @@ func (m *Model) tabIndex(id string) int {
 }
 
 // barTabAt is the tab drawn on window row y of the bar, or -1 for the
-// heading, a rule, the drop line, the border or the room below the last tab.
+// heading, the Back row, a rule, the drop line, the border or the room
+// below the last tab.
 func (m *Model) barTabAt(y int) int {
 	rows := m.barLayout(m.barRows(), m.railShown())
 	r := y - 1 // the bar's top border
-	if r < 0 || r >= len(rows) || rows[r].kind == rowRule || rows[r].kind == rowDrop || rows[r].kind == rowHeading {
+	if r < 0 || r >= len(rows) || rows[r].kind == rowRule || rows[r].kind == rowDrop || rows[r].kind == rowHeading || rows[r].kind == rowBack {
 		return -1
 	}
 	return rows[r].tab
+}
+
+// barBackAt reports whether window row y of the bar is the Back row.
+func (m *Model) barBackAt(y int) bool {
+	rows := m.barLayout(m.barRows(), m.railShown())
+	r := y - 1 // the bar's top border
+	return r >= 0 && r < len(rows) && rows[r].kind == rowBack
 }
 
 // inBar reports whether window cell x, y is on the bar, border included.
@@ -321,8 +334,9 @@ func (m *Model) dragKept() bool {
 }
 
 // barPress is a press at x, y: on a tab in the bar it starts what is a
-// click or a drag once it is let go. It reports whether the press was the
-// bar's (on the bar, or ignored while the bar slides).
+// click or a drag once it is let go, and on the Back row it shows the top
+// level. It reports whether the press was the bar's (on the bar, or
+// ignored while the bar slides).
 func (m *Model) barPress(x, y int) bool {
 	if m.slide != nil {
 		return x < max(m.slide.from, m.slide.to) && y < m.bodyRows()
@@ -334,6 +348,10 @@ func (m *Model) barPress(x, y int) bool {
 	case modeTab, modeTabBar, modePrefix, modeCopy, modeHelp:
 	default:
 		return true // a question or a rename in the strip waits for its keys
+	}
+	if m.barBackAt(y) {
+		m.clickBack()
+		return true
 	}
 	if i := m.barTabAt(y); i >= 0 {
 		if m.onFoldArrow(i, x, y) {
@@ -417,6 +435,18 @@ func (m *Model) barScrollsDown() bool {
 	}
 	list := m.shownList()
 	return len(list) > 0 && last < list[len(list)-1]
+}
+
+// clickBack is a click on the Back row: as enter on it, the bar shows the
+// top level and keeps the keys, and the screen stays on the tab.
+func (m *Model) clickBack() {
+	if m.mode != modeTabBar {
+		m.leaveCopy()
+		m.popupShown = false
+		m.setPanelFocus(false)
+		m.enterTabBar()
+	}
+	m.browseTo("")
 }
 
 // clickTab goes to tab i, as A's own input in this window: tab bar mode,

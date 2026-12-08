@@ -45,10 +45,11 @@ func (m *Model) railSymbol(tab protocol.TabInfo) (string, color.Color) {
 }
 
 // railProject and railTopLevel are the rail's heading: ◆ in a project, ⌂ at
-// the top level.
+// the top level. railBack is the Back row above a project's.
 const (
 	railProject  = "◆"
 	railTopLevel = "⌂"
+	railBack     = "‹"
 )
 
 // railSpan is the rows the shown tabs from..to (places in list) take in
@@ -63,10 +64,11 @@ func (m *Model) railSpan(list []int, from, to int) int {
 	return rows
 }
 
-// rail draws the tab bar as a rail, bodyH rows with its border: the
-// heading's symbol, then a symbol per tab the full bar draws, in the same
-// tree order, the selected one marked with its repo's colour, a folded one
-// with ▸, and a rule in the next repo's colour between repos.
+// rail draws the tab bar as a rail, bodyH rows with its border: inside a
+// project the Back row's ‹, the heading's symbol, then a symbol per tab
+// the full bar draws, in the same tree order, the selected one marked with
+// its repo's colour, a folded one with ▸, and a rule in the next repo's
+// colour between repos.
 func (m *Model) rail(bodyH int) string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Surface)
@@ -75,9 +77,16 @@ func (m *Model) rail(bodyH int) string {
 	var out []string
 	for _, r := range m.barLayout(rows, true) {
 		switch r.kind {
+		case rowBack:
+			bg := base
+			if m.backPicked() {
+				bg = base.Background(t.Selected)
+			}
+			out = append(out, bg.Render(" ")+bg.Foreground(t.Text).Render(fit(railBack, railInner-1)))
+			continue
 		case rowHeading:
 			sym := railProject
-			if m.project == "" {
+			if m.barProject() == "" {
 				sym = railTopLevel
 			}
 			out = append(out, base.Render(" ")+base.Foreground(t.Accent).Bold(true).Render(fit(sym, railInner-1)))

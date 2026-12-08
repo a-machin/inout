@@ -147,14 +147,22 @@ type Model struct {
 	escAt      time.Time
 
 	mode       mode
-	prefixSeq  int  // which prefix press a popup timer belongs to
-	popupShown bool // the key popup is up
-	barSel     int  // the selected tab in tab bar mode
-	barTop     int  // the first tab the bar shows
+	prefixSeq  int     // which prefix press a popup timer belongs to
+	popupShown bool    // the key popup is up
+	barSel     int     // the selected tab in tab bar mode
+	barTop     int     // the first tab the bar shows
+	barPick    barPick // a row selected in tab bar mode that isn't a tab
 	confirm    *confirmation
 	input      *Input // the rename field
 	renaming   string // the tab being renamed
 	back       mode   // where confirm and rename return to
+
+	// browsing is set once A moves in or out of a project in the tab bar:
+	// it shows browse's tabs ("" the top level) whatever the window's
+	// project, so A can look round without leaving the tab. Only picking
+	// a tab moves the window.
+	browsing bool
+	browse   string
 
 	pendingNew int // new tabs asked for and not yet seen, which take focus when they come
 	newSeq     int
@@ -318,6 +326,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
 	m.syncCovered()
+	m.syncBrowse()
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()

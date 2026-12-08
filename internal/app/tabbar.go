@@ -55,6 +55,12 @@ func (m *Model) tabBar(barW, bodyH int) string {
 	var top, detail string
 	for _, r := range m.barLayout(m.barRowsIn(bodyH), false) {
 		switch r.kind {
+		case rowBack:
+			bg := base
+			if m.backPicked() {
+				bg = base.Background(t.Selected)
+			}
+			out = append(out, fitStyled(bg.Render(" ")+bg.Foreground(t.Text).Render(backLabel), inner, bg))
 		case rowHeading:
 			out = append(out, fitStyled(base.Render(" ")+base.Foreground(t.Text).Bold(true).Render(m.heading()), inner, base))
 		case rowName:
@@ -430,9 +436,13 @@ func (m *Model) barRowsIn(bodyH int) int { return max(bodyH-2, 0) }
 func (m *Model) barRows() int { return m.barRowsIn(m.bodyRows()) }
 
 // barSelection is the tab the bar highlights: the selection in tab bar
-// mode, otherwise the focused tab, or the folded tab it is under.
+// mode (-1 while that is a row that isn't a tab), otherwise the focused
+// tab, or the folded tab it is under.
 func (m *Model) barSelection() int {
 	if m.mode == modeTabBar {
+		if !m.barOnTab() {
+			return -1
+		}
 		return m.barSel
 	}
 	return m.shownTab(m.focusedIndex())

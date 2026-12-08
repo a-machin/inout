@@ -51,26 +51,120 @@ func (m *Model) treeShown() bool {
 	return slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.Role != "" })
 }
 
-// heading is the text of the bar's heading row: the project's name, or
-// "Top level".
-func (m *Model) heading() string {
-	if m.project == "" {
+// backLabel is the bar's first row inside a project, which shows the top
+// level.
+const backLabel = "‹ Back to top level"
+
+// heading is the text of the bar's heading row: the name of the project
+// the bar shows, or "Top level".
+func (m *Model) heading() string { return m.projectName(m.barProject()) }
+
+// projectName is project's name, or "Top level" for "".
+func (m *Model) projectName(project string) string {
+	if project == "" {
 		return topLevelHeading
 	}
 	for _, p := range m.projects {
-		if p.ID == m.project {
+		if p.ID == project {
 			return cleanLine(p.Name)
 		}
+	}
+	return project
+}
+
+// headingRows is how many rows the heading takes at the top of the bar:
+// inside a project the Back row and then the project's name.
+func (m *Model) headingRows() int {
+	switch {
+	case !m.treeShown():
+		return 0
+	case m.backShown():
+		return 2
+	}
+	return 1
+}
+
+// backShown reports whether the bar starts with the Back row: whenever it
+// shows a project's tabs.
+func (m *Model) backShown() bool { return m.treeShown() && m.barProject() != "" }
+
+// barPick is the row selected in tab bar mode when it isn't a tab. The
+// zero value means the selection is the tab barSel.
+type barPick struct {
+	back    bool   // the Back row
+	project string // a project's row at the top level
+}
+
+// barOnTab reports whether the tab bar's selection is a tab, barSel.
+func (m *Model) barOnTab() bool { return m.barPick == barPick{} }
+
+// backPicked reports whether the bar highlights the Back row: it is the
+// selection in tab bar mode.
+func (m *Model) backPicked() bool { return m.mode == modeTabBar && m.barPick.back }
+
+// barProject is the project whose tabs the bar shows: the one A is
+// browsing while the tab bar is open, otherwise the window's.
+func (m *Model) barProject() string {
+	if m.browsing {
+		return m.browse
 	}
 	return m.project
 }
 
-// headingRows is how many rows the heading takes at the top of the bar.
-func (m *Model) headingRows() int {
-	if m.treeShown() {
-		return 1
+// browseTo shows project's tabs in the bar ("" the top level) without
+// moving the window, the selection on its first row: the Back row inside
+// a project, the first tab at the top level.
+func (m *Model) browseTo(project string) {
+	m.browsing, m.browse = true, project
+	m.tabs = barTabs(m.allTabs, project)
+	m.barTop, m.barSel, m.barPick = 0, 0, barPick{}
+	if m.backShown() {
+		m.barPick.back = true
+	} else if list := m.shownList(); len(list) > 0 {
+		m.barSel = list[0]
 	}
-	return 0
+}
+
+// endBrowse puts the bar back on the window's project, the selection on
+// the focused tab.
+func (m *Model) endBrowse() {
+	m.browsing, m.browse = false, ""
+	m.tabs = barTabs(m.allTabs, m.project)
+	m.barSel, m.barPick = m.shownTab(m.focusedIndex()), barPick{}
+}
+
+// barKept reports whether the window's mode leaves the tab bar's
+// selection and browsing as they are: the tab bar, or something opened
+// from it that goes back to it.
+func (m *Model) barKept() bool {
+	switch m.mode {
+	case modeTabBar, modeFound, modeCommand:
+		return true
+	case modeConfirm, modeRename:
+		return m.back == modeTabBar
+	case modeProjectPicker:
+		return m.picker != nil && m.picker.back == modeTabBar
+	case modeOffer:
+		return m.offer != nil && m.offer.asked
+	}
+	return false
+}
+
+// syncBrowse ends browsing, and a selection that isn't a tab, once the
+// window has left the tab bar.
+func (m *Model) syncBrowse() {
+	if !m.barKept() && (m.browsing || !m.barOnTab()) {
+		m.endBrowse()
+	}
+}
+
+// browseGone reports whether the project being browsed has gone or been
+// archived, leaving nothing to show.
+func (m *Model) browseGone() bool {
+	if !m.browsing || m.browse == "" {
+		return false
+	}
+	return !slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.browse && !p.Archived })
 }
 
 // treeHasChildren reports whether row i of a tree has rows under it. A
@@ -205,17 +299,28 @@ func (m *Model) foldedIDs() []string {
 	return out
 }
 
-// barStep moves the tab bar's selection count tabs down (up when
-// negative) through the tabs the bar draws, stopping at the ends.
+// barStep moves the tab bar's selection count rows down (up when
+// negative) through the rows it can select, stopping at the ends: the Back
+// row when it shows, then the tabs the bar draws.
 func (m *Model) barStep(count int) {
 	list := m.shownList()
-	if len(list) == 0 {
-		m.barSel = 0
+	first := 0 // the first tab's place among the rows
+	if m.backShown() {
+		first = 1
+	}
+	if first+len(list) == 0 {
+		m.barSel, m.barPick = 0, barPick{}
 		return
 	}
-	at := slices.Index(list, m.shownTab(m.barSel))
-	at = max(min(max(at, 0)+count, len(list)-1), 0)
-	m.barSel = list[at]
+	at := 0 // the Back row
+	if !m.barPick.back {
+		at = first + max(slices.Index(list, m.shownTab(m.barSel)), 0)
+	}
+	at = max(min(at+count, first+len(list)-1), 0)
+	m.barPick = barPick{back: at < first}
+	if at >= first {
+		m.barSel = list[at-first]
+	}
 }
 
 // moveAmongSiblings moves bar tab at before the tab before it with the
@@ -248,7 +353,7 @@ func (m *Model) moveAmongSiblings(at int, later bool) {
 // project's forum and main agent, and the harness at the top level.
 func (m *Model) pinned(i int) bool {
 	t := m.tabs[i]
-	return t.Kind == "forum" || t.Key == "main" || m.project == "" && t.Role == "harness"
+	return t.Kind == "forum" || t.Key == "main" || m.barProject() == "" && t.Role == "harness"
 }
 
 // parentOf is the bar tab that bar tab i is under, -1 at the root.

@@ -289,12 +289,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ReloadAllTabs:
 		m.reloadAll(modeTab)
 	case keys.TabBar:
-		if m.zoomed {
-			m.zoomed = false // there's no bar to move through while zoomed
-			m.syncShow()
-		}
-		m.mode, m.barSel, m.foldKey = modeTabBar, m.shownTab(max(at, 0)), false
-		m.nav.Reset()
+		m.enterTabBar()
 	case keys.Detach:
 		return tea.Quit
 	case keys.QuitAll:
@@ -468,12 +463,27 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 	return nil
 }
 
+// enterTabBar gives the tab bar the keys, the selection on the focused tab
+// (or the folded tab it is under).
+func (m *Model) enterTabBar() {
+	if m.zoomed {
+		m.zoomed = false // there's no bar to move through while zoomed
+		m.syncShow()
+	}
+	m.mode, m.barSel, m.barPick, m.foldKey = modeTabBar, m.shownTab(max(m.focusedIndex(), 0)), barPick{}, false
+	m.nav.Reset()
+}
+
+// tabOnlyBarKeys is the tab bar's keys that act on the selected tab, which
+// do nothing while the selection is a row that isn't one.
+var tabOnlyBarKeys = []string{"x", "r", "m", "f", "c", "K", "J", "H", "L", "-", "+"}
+
 // tabBarKey handles a key in tab bar mode.
 func (m *Model) tabBarKey(k string) tea.Cmd {
 	if fold := m.foldKey; fold || k == "z" && m.set.Vim {
 		// z waits for the a of za, which folds or unfolds the highlighted tab.
 		m.foldKey = !fold
-		if fold && k == "a" && m.barSel < len(m.tabs) {
+		if fold && k == "a" && m.barOnTab() && m.barSel < len(m.tabs) {
 			m.setFold(m.barSel, !m.folded[m.tabs[m.barSel].ID])
 		}
 		if fold && k != "a" {
@@ -483,11 +493,24 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	}
 	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
 		m.mode = modeTab
-		return m.do(keys.GoToTab(int(k[0] - '0')))
+		n := int(k[0] - '0')
+		if m.browsing {
+			// The server numbers the window's project's tabs, not these.
+			if n <= len(m.tabs) {
+				m.focusAsInput(m.tabs[n-1].ID)
+			}
+			return nil
+		}
+		return m.do(keys.GoToTab(n))
 	}
 	if a, ok := m.keymap.Direct(k); ok && a == keys.TabBar {
 		m.mode = modeTab
 		return nil
+	}
+	if !m.barOnTab() {
+		if _, ok := m.keymap.Bar(k); ok || slices.Contains(tabOnlyBarKeys, k) {
+			return nil // they act on a tab, and the selection isn't one
+		}
 	}
 	if m.barPluginKey(k) {
 		return nil
@@ -554,6 +577,10 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	case keys.Bottom:
 		m.barStep(all)
 	case keys.Accept:
+		if m.barPick.back {
+			m.browseTo("") // the screen stays on the tab
+			return nil
+		}
 		m.mode = modeTab
 		if m.barSel < len(m.tabs) {
 			m.focusAsInput(m.tabs[m.barSel].ID)

@@ -204,11 +204,12 @@ func spelledOut(d time.Duration) string {
 
 // tabPopup draws the popup for the highlighted tab, and where its top left
 // goes: right of the bar, its first line level with the tab's first row, pushed up so it
-// never reaches the strip. It is "" outside tab bar mode, while the bar
-// slides, and when there are fewer than tabPopupRoom columns beside the bar.
+// never reaches the strip. It is "" outside tab bar mode, while the
+// highlight is a row that isn't a tab, while the bar slides, and when
+// there are fewer than tabPopupRoom columns beside the bar.
 func (m *Model) tabPopup() (box string, x, y int) {
 	barW := m.barWidth()
-	if m.mode != modeTabBar || m.slide != nil || barW == 0 || m.barSel < 0 || m.barSel >= len(m.tabs) {
+	if m.mode != modeTabBar || !m.barOnTab() || m.slide != nil || barW == 0 || m.barSel < 0 || m.barSel >= len(m.tabs) {
 		return "", 0, 0
 	}
 	room := m.w - barW - m.panelWidth()
