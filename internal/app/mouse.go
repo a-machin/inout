@@ -37,22 +37,60 @@ const (
 	rowBack                             // "Back to top level", above a project's heading
 	rowProject                          // a project's first row at the top level (its only row in the rail)
 	rowProjectDetail                    // a project's second row in the full bar: its tab count
+	rowSection                          // a section's heading, PROJECT or TABS, inside a project (full bar only)
+	rowBreak                            // the empty row ending the Project section
 )
 
 // barLine is one row inside the bar's border: what it shows, for a tab's
-// rows and a rule which tab (-1 for the heading, the Back row and a
-// project's rows), and for a project's rows which project.
+// rows and a rule which tab (-1 for the heading, the Back row, a
+// project's rows, a section's heading and the break), for a project's rows
+// which project, and for a section's heading its words.
 type barLine struct {
 	tab     int
 	kind    barLineKind
 	project string
+	section string
+}
+
+// The section headings inside a project: the forum and main agent under
+// headingProject, everything else under headingTabs.
+const (
+	headingProject = "PROJECT"
+	headingTabs    = "TABS"
+)
+
+// sectionLines is the rows drawn before entries[k] when the bar shows a
+// project in sections (barOwn above 0) and top is the first entry shown:
+// PROJECT before the first tab, and before the first tab under Tabs the
+// break, then TABS. The break is left out when that tab is the first shown,
+// and the rail, with no room for words, has the break alone.
+func (m *Model) sectionLines(entries []barEntry, k, top int, rail bool) []barLine {
+	if m.barOwn <= 0 || entries[k].project != "" {
+		return nil
+	}
+	i := entries[k].tab
+	var out []barLine
+	switch {
+	case i < m.barOwn:
+		if k == 0 && !rail {
+			out = append(out, barLine{tab: -1, kind: rowSection, section: headingProject})
+		}
+	case k == 0 || entries[k-1].project != "" || entries[k-1].tab < m.barOwn:
+		if k > top {
+			out = append(out, barLine{tab: -1, kind: rowBreak})
+		}
+		if !rail {
+			out = append(out, barLine{tab: -1, kind: rowSection, section: headingTabs})
+		}
+	}
+	return out
 }
 
 // barLayout is the bar's rows, rows high: inside a project the Back row,
 // the heading with the project's name, then from its first visible entry
 // (barEntries) the full bar's two rows a tab or project, or the rail's one
-// with rules between repos, and the drop line while a tab is dragged onto
-// another. Tabs under a folded tab are left out. Drawing and the mouse
+// with rules between repos, the sections' headings and break
+// (sectionLines), and the drop line while a tab is dragged onto another. Tabs under a folded tab are left out. Drawing and the mouse
 // both go by it, so a click lands on the row drawn there.
 func (m *Model) barLayout(rows int, rail bool) []barLine {
 	from, over, dropping := m.dropAt()
@@ -75,8 +113,21 @@ func (m *Model) barLayout(rows int, rail bool) []barLine {
 		return out
 	}
 	entries := m.barEntries()
+	top := min(max(m.barTop, 0), len(entries))
 	prev := -1 // the tab drawn last, -1 after a project's row
-	for _, e := range entries[min(max(m.barTop, 0), len(entries)):] {
+	for k := top; k < len(entries); k++ {
+		e := entries[k]
+		// A section's heading and the break go with the entry after them:
+		// both are drawn, or neither.
+		if sec := m.sectionLines(entries, k, top, rail); len(sec) > 0 {
+			if len(out)+len(sec)+per > rows {
+				break
+			}
+			out = append(out, sec...)
+			if rail {
+				prev = -1 // the break stands in for the rule between repos
+			}
+		}
 		if e.project != "" {
 			prev = -1
 			if len(out)+per > rows {
@@ -142,8 +193,8 @@ func (m *Model) tabIndex(id string) int {
 }
 
 // barTabAt is the tab drawn on window row y of the bar, or -1 for the
-// heading, the Back row, a project's row, a rule, the drop line, the
-// border or the room below the last tab.
+// heading, the Back row, a project's row, a section's heading, the break,
+// a rule, the drop line, the border or the room below the last tab.
 func (m *Model) barTabAt(y int) int {
 	rows := m.barLayout(m.barRows(), m.railShown())
 	r := y - 1 // the bar's top border
@@ -164,7 +215,8 @@ func (m *Model) barProjectAt(y int) string {
 }
 
 // barRowIsntTab reports whether window row y of the bar is the heading, the
-// Back row or a project's row (or its count): rows a tab isn't dropped on.
+// Back row, a project's row (or its count), a section's heading or the
+// break: rows a tab isn't dropped on.
 func (m *Model) barRowIsntTab(y int) bool {
 	rows := m.barLayout(m.barRows(), m.railShown())
 	r := y - 1 // the bar's top border
@@ -172,7 +224,7 @@ func (m *Model) barRowIsntTab(y int) bool {
 		return false
 	}
 	switch rows[r].kind {
-	case rowBack, rowHeading, rowProject, rowProjectDetail:
+	case rowBack, rowHeading, rowProject, rowProjectDetail, rowSection, rowBreak:
 		return true
 	}
 	return false

@@ -51,14 +51,24 @@ const (
 	railBack     = "‹"
 )
 
-// railSpan is the rows the entries from..to take in the rail, rules
-// included: one between two tabs of different repos, none beside a
-// project's row.
-func (m *Model) railSpan(entries []barEntry, from, to int) int {
-	rows := to - from + 1
-	for k := from + 1; k <= to; k++ {
-		a, b := entries[k-1], entries[k]
-		if a.project == "" && b.project == "" && m.tabs[a.tab].Repo != m.tabs[b.tab].Repo {
+// barSpan is the rows the entries from..to take with from the first shown:
+// two a tab or project in the full bar, one in the rail, the sections'
+// headings and break before them (sectionLines), and in the rail a rule
+// between two tabs of different repos, none beside a project's row or the
+// break.
+func (m *Model) barSpan(entries []barEntry, from, to int, rail bool) int {
+	per := 2
+	if rail {
+		per = 1
+	}
+	rows := 0
+	for k := from; k <= to; k++ {
+		sec := m.sectionLines(entries, k, from, rail)
+		rows += len(sec) + per
+		if !rail || k == from || len(sec) > 0 {
+			continue
+		}
+		if a, b := entries[k-1], entries[k]; a.project == "" && b.project == "" && m.tabs[a.tab].Repo != m.tabs[b.tab].Repo {
 			rows++
 		}
 	}
@@ -110,6 +120,9 @@ func (m *Model) rail(bodyH int) string {
 		case rowRule:
 			out = append(out, base.Foreground(m.repoColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))
 			continue
+		case rowBreak, rowSection: // the layout gives the rail no headings
+			out = append(out, base.Render(strings.Repeat(" ", railInner)))
+			continue
 		case rowDrop:
 			out = append(out, base.Foreground(t.Accent).Render(strings.Repeat(dropGlyph, railInner)))
 			continue
@@ -156,28 +169,4 @@ func (m *Model) rail(bodyH int) string {
 		out = append(out, base.Render(strings.Repeat(" ", railInner)))
 	}
 	return m.barFrame(out)
-}
-
-// scrollRail moves the first entry the rail shows so the selection is in
-// view and no room is left empty below the last entry while earlier ones
-// are hidden.
-func (m *Model) scrollRail(rows int) {
-	rows -= m.headingRows()
-	entries := m.barEntries()
-	sel := m.entryAt(entries)
-	if sel < 0 {
-		m.barTop = 0
-		return
-	}
-	top := min(max(m.barTop, 0), len(entries)-1)
-	if sel < top {
-		top = sel
-	}
-	for top < sel && m.railSpan(entries, top, sel) > rows {
-		top++
-	}
-	for top > 0 && m.railSpan(entries, top-1, len(entries)-1) <= rows {
-		top--
-	}
-	m.barTop = top
 }

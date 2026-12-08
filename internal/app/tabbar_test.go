@@ -173,8 +173,11 @@ func TestTabBarProjectTree(t *testing.T) {
 	want := []string{
 		" ‹ Back to top level",
 		" SD-616",
+		" PROJECT",
 		"▎ 1   main SD-616               Planner",
 		"▎     ✓ done",
+		"",
+		" TABS",
 		"▎ 2 ▾ 1B1 Expired sign-in       Builder",
 		"▎     ◌ working",
 		"▎ 3     zsh",
@@ -266,7 +269,7 @@ func TestTabBarFolded(t *testing.T) {
 	h.press("-")
 	golden(t, h, "tree-folded")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[4], "▎ 2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[6], "▎ 4   1C1") {
+	if !strings.HasPrefix(bar[7], "▎ 2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 4   1C1") {
 		t.Fatalf("1B1 folded:\n%s", strings.Join(bar, "\n"))
 	}
 	// Moving down skips the shell under 1B1.
@@ -279,7 +282,7 @@ func TestTabBarFolded(t *testing.T) {
 		t.Fatalf("app.json folds %v", saved.Folded)
 	}
 	h2 := treeWindow(t, Options{AppState: state}, "sd-616", "main", treeTabs)
-	if bar := barText(h2); !strings.Contains(bar[4], "▸ 1B1") {
+	if bar := barText(h2); !strings.Contains(bar[7], "▸ 1B1") {
 		t.Fatalf("a new window doesn't start folded:\n%s", strings.Join(bar, "\n"))
 	}
 	// On the shell under the fold, the bar highlights 1B1.
@@ -290,15 +293,15 @@ func TestTabBarFolded(t *testing.T) {
 
 	// + unfolds, and za folds and unfolds again with vim.
 	h.press("k", "+")
-	if strings.Contains(barText(h)[4], foldShut) {
+	if strings.Contains(barText(h)[7], foldShut) {
 		t.Fatal("+ didn't unfold")
 	}
 	h.press("z", "a")
-	if !strings.Contains(barText(h)[4], foldShut) {
+	if !strings.Contains(barText(h)[7], foldShut) {
 		t.Fatal("za didn't fold")
 	}
 	h.press("z", "a")
-	if strings.Contains(barText(h)[4], foldShut) {
+	if strings.Contains(barText(h)[7], foldShut) {
 		t.Fatal("za didn't unfold")
 	}
 	// A tab with nothing under it doesn't fold.
@@ -310,14 +313,15 @@ func TestTabBarFolded(t *testing.T) {
 	// A click on the arrow folds; on the name it goes to the tab.
 	h.press("esc")
 	x := 1 + h.m.foldArrowCol(1)
-	if got := ansi.Cut(strings.Split(h.plain(), "\n")[barRowY(1)+2], x, x+1); got != foldOpen {
+	y := barRowY(1) + 5 // under the Back row, the heading, PROJECT, the break and TABS
+	if got := ansi.Cut(strings.Split(h.plain(), "\n")[y], x, x+1); got != foldOpen {
 		t.Fatalf("no arrow at %d: %q", x, got)
 	}
-	h.clicked(x, barRowY(1)+2) // under the Back row and the heading
+	h.clicked(x, y)
 	if !h.m.folded["1b1"] || h.m.focused != "1c1" {
 		t.Fatalf("click on the arrow: folded %v, on %q", h.m.folded, h.m.focused)
 	}
-	h.clicked(x, barRowY(1)+2)
+	h.clicked(x, y)
 	if h.m.folded["1b1"] {
 		t.Fatal("a second click didn't unfold")
 	}
@@ -333,14 +337,14 @@ func TestTabBarOrphanAtRoot(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "orphan", tabs)
 	golden(t, h, "tree-orphan")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[10], "▎ 5   1D1 Left behind") {
+	if !strings.HasPrefix(bar[13], "▎ 5   1D1 Left behind") {
 		t.Fatalf("the orphan isn't at the root after the tree:\n%s", strings.Join(bar, "\n"))
 	}
 	// Folding 1B1 (the main agent shows alone, so it has nothing to fold)
 	// leaves the orphan showing.
 	h.press("ctrl+shift+b", "home", "j", "j", "-")
 	bar = barText(h)
-	if !strings.HasPrefix(bar[8], "▎ 5   1D1 Left behind") {
+	if !strings.HasPrefix(bar[11], "▎ 5   1D1 Left behind") {
 		t.Fatalf("folding 1B1 hid the orphan:\n%s", strings.Join(bar, "\n"))
 	}
 }
@@ -349,20 +353,21 @@ func TestRailShowsTree(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
 	h.press("ctrl+b", "R")
 	golden(t, h, "tree-rail")
-	want := []string{" ‹", " ◆", " ✓", "▎◌", " ›", " ●", ""}
-	if rows := barText(h); !slices.Equal(rows[:7], want) {
-		t.Fatalf("rail rows %q, want %q", rows[:7], want)
+	// The break between the main agent and the Tabs section is an empty row.
+	want := []string{" ‹", " ◆", " ✓", "", "▎◌", " ›", " ●", ""}
+	if rows := barText(h); !slices.Equal(rows[:8], want) {
+		t.Fatalf("rail rows %q, want %q", rows[:8], want)
 	}
 	// Folded and highlighted, 1B1 keeps the highlight's mark; the shell
 	// under it goes.
 	h.press("ctrl+shift+b", "home", "j", "j", "-", "esc")
-	if rows := barText(h); !slices.Equal(rows[:6], []string{" ‹", " ◆", " ✓", "▎◌", " ●", ""}) {
-		t.Fatalf("rail rows %q with 1B1 folded", rows[:6])
+	if rows := barText(h); !slices.Equal(rows[:7], []string{" ‹", " ◆", " ✓", "", "▎◌", " ●", ""}) {
+		t.Fatalf("rail rows %q with 1B1 folded", rows[:7])
 	}
 	// Folded and not highlighted, it has ▸.
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "main", Focused: "main"})
-	if rows := barText(h); !slices.Equal(rows[:5], []string{" ‹", " ◆", "▎✓", "▸◌", " ●"}) {
-		t.Fatalf("rail rows %q on main with 1B1 folded", rows[:5])
+	if rows := barText(h); !slices.Equal(rows[:6], []string{" ‹", " ◆", "▎✓", "", "▸◌", " ●"}) {
+		t.Fatalf("rail rows %q on main with 1B1 folded", rows[:6])
 	}
 }
 
@@ -373,10 +378,10 @@ func TestTabBarForumPinnedFirst(t *testing.T) {
 	tabs := slices.Concat(treeTabs[:2], []protocol.TabInfo{forum}, treeTabs[2:])
 	h := treeWindow(t, Options{}, "sd-616", "main", tabs)
 	bar := barText(h)
-	if !strings.HasPrefix(bar[2], "▎ 1  ") || !strings.Contains(bar[2], "Forum") || strings.Contains(bar[2], "▾") {
+	if !strings.HasPrefix(bar[3], "▎ 1  ") || !strings.Contains(bar[3], "Forum") || strings.Contains(bar[3], "▾") {
 		t.Fatalf("the forum isn't first at the root:\n%s", strings.Join(bar, "\n"))
 	}
-	if !strings.Contains(bar[4], "main SD-616") {
+	if !strings.Contains(bar[5], "main SD-616") {
 		t.Fatalf("main isn't after the forum:\n%s", strings.Join(bar, "\n"))
 	}
 	// Neither moves, nor takes another's place.
@@ -441,12 +446,15 @@ func TestTabBarDropsOnlyAmongSiblings(t *testing.T) {
 		onto int // the bar tab dropped on
 		want string
 	}{{2, ""}, {0, ""}, {1, "1b1"}} {
-		h.update(click(8, barRowY(3)+2)) // 1C1, under the Back row and the heading
-		h.update(drag(8, barRowY(tc.onto)+2))
+		// Under the Back row and the heading, PROJECT, and from tab 1 the
+		// break and TABS.
+		y := func(i int) int { return barRowY(i) + 3 + 2*min(i, 1) }
+		h.update(click(8, y(3))) // 1C1
+		h.update(drag(8, y(tc.onto)))
 		if _, _, dropping := h.m.dropAt(); dropping != (tc.want != "") {
 			t.Errorf("onto %d: drop line shown %v", tc.onto, dropping)
 		}
-		h.update(release(8, barRowY(tc.onto)+2))
+		h.update(release(8, y(tc.onto)))
 		if tc.want == "" {
 			h.srv.none(t, protocol.TypeMove)
 			continue
@@ -564,7 +572,7 @@ func TestTabBarDrawsLabelBeforeBadges(t *testing.T) {
 func TestTabBarBackRowInProject(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	bar := barText(h)
-	if bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" || !strings.HasPrefix(bar[2], "▎ 1 ") {
+	if bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" || bar[2] != " PROJECT" || !strings.HasPrefix(bar[3], "▎ 1 ") {
 		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
 	}
 	golden(t, h, "tree-back")
@@ -996,5 +1004,186 @@ func TestTabBarHintsOnRowsThatArentTabs(t *testing.T) {
 		if !strings.Contains(s, "enter") || !strings.Contains(s, "esc") {
 			t.Errorf("the strip is %q", s)
 		}
+	}
+}
+
+// plannedTabs is a planned project, InOut, in the server's tree order: its
+// forum, a loose ask, the main agent "planner" with the sessions it started
+// (1B1 with a shell under it, and 2A1), and a zsh. The bar shows the forum
+// and planner under PROJECT, the rest under TABS.
+func plannedTabs(extra int) []protocol.TabInfo {
+	tabs := []protocol.TabInfo{
+		{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "p1", Order: 0},
+		{ID: "ask", Name: "ask", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Order: 1},
+		{ID: "main", Name: "planner", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Role: "planner", RoleLabel: "Planner", Key: "main", Order: 2},
+		{ID: "1b1", Name: "1B1 Expired sign-in", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Key: "1B1", Parent: "main", Depth: 1, Order: 3},
+		{ID: "1b1x", Name: "claude", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Parent: "1b1", Depth: 2, Order: 4},
+		{ID: "2a1", Name: "2A1 Bar sections", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Key: "2A1", Parent: "main", Depth: 1, Order: 5},
+		{ID: "zsh", Name: "zsh", Kind: "shell", Cwd: "/home/me", ProjectID: "p1", Order: 6},
+	}
+	for i := range extra {
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("x%d", i), Name: fmt.Sprintf("extra %d", i), Kind: "shell", Cwd: "/home/me", ProjectID: "p1", Order: 7 + i})
+	}
+	return tabs
+}
+
+// plannedWindow is treeWindow on plannedTabs, in project InOut.
+func plannedWindow(t *testing.T, on string, extra int, tabs ...protocol.TabInfo) *harness {
+	t.Helper()
+	if tabs == nil {
+		tabs = plannedTabs(extra)
+	}
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
+	h.m.openOn = on
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Project: "p1",
+		Projects: []protocol.ProjectInfo{{ID: "p1", Name: "InOut", Main: "main"}}})
+	if h.m.focused != on {
+		t.Fatalf("on %q, want %q", h.m.focused, on)
+	}
+	return h
+}
+
+// rowIndex is the first of rows whose words, fold arrows left out, start
+// with words, -1 for none.
+func rowIndex(rows []string, words ...string) int {
+	for i, r := range rows {
+		f := slices.DeleteFunc(strings.Fields(strings.TrimLeft(r, "▎")), func(w string) bool { return w == "▾" || w == "▸" })
+		if len(f) >= len(words) && slices.Equal(f[:len(words)], words) {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestBarSectionsDrawn(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	bar := barText(h)
+	// Each row after the one before it, the break right after planner's two.
+	want := [][]string{{"‹", "Back", "to", "top", "level"}, {"InOut"}, {"PROJECT"}, {"1", "Forum"}, {"2", "planner"}}
+	at := -1
+	for _, w := range want {
+		i := rowIndex(bar[at+1:], w...)
+		if i < 0 {
+			t.Fatalf("no %q after row %d:\n%s", w, at, strings.Join(bar, "\n"))
+		}
+		at += 1 + i
+	}
+	if bar[at+2] != "" || rowIndex(bar[at+3:at+4], "TABS") != 0 || rowIndex(bar[at+4:at+5], "3", "1B1") != 0 {
+		t.Fatalf("after planner, want the break, TABS and 3 1B1:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+func TestBarSectionsKeys(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	h.press("ctrl+shift+b")
+	if h.m.mode != modeTabBar || h.m.tabs[h.m.barSel].ID != "main" {
+		t.Fatalf("mode %v, selection %d", h.m.mode, h.m.barSel)
+	}
+	h.press("j")
+	if got := h.m.tabs[h.m.barSel].ID; got != "1b1" || !h.m.barOnTab() {
+		t.Fatalf("j from planner: on %q, want 1b1", got)
+	}
+	h.press("k")
+	if got := h.m.tabs[h.m.barSel].ID; got != "main" {
+		t.Fatalf("k back: on %q, want main", got)
+	}
+	h.press("G")
+	if got := h.m.tabs[h.m.barSel].ID; got != "zsh" {
+		t.Fatalf("G: on %q, want zsh", got)
+	}
+	h.press("g", "g")
+	if !h.m.barPick.back {
+		t.Fatalf("gg: on %+v %d, want the Back row", h.m.barPick, h.m.barSel)
+	}
+	h.press("j")
+	if got := h.m.tabs[h.m.barSel].ID; got != "forum" || !h.m.barOnTab() {
+		t.Fatalf("j from Back: on %q, want forum", got)
+	}
+}
+
+func TestBarSectionHeadingClickDoesNothing(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	bar := barText(h)
+	tabs := rowIndex(bar, "TABS")
+	if tabs < 1 || bar[tabs-1] != "" {
+		t.Fatalf("no TABS after an empty row:\n%s", strings.Join(bar, "\n"))
+	}
+	project := rowIndex(bar, "PROJECT")
+	h.srv.take()
+	for _, r := range []int{project, tabs - 1, tabs} {
+		y := r + 1 // the bar's top border
+		h.update(click(3, y))
+		if h.m.drag != nil {
+			t.Fatalf("a press on bar row %d %q starts a drag", r, bar[r])
+		}
+		h.update(release(3, y))
+	}
+	h.srv.none(t, protocol.TypeShow)
+	if h.m.focused != "main" || h.m.mode != modeTab {
+		t.Fatalf("on %q in mode %v after the clicks", h.m.focused, h.m.mode)
+	}
+}
+
+func TestBarNoSectionsWhenOneEmpty(t *testing.T) {
+	h := plannedWindow(t, "main", 0, plannedTabs(0)[0], plannedTabs(0)[2])
+	text := strings.Join(barText(h), "\n")
+	if strings.Contains(text, "PROJECT") || strings.Contains(text, "TABS") {
+		t.Fatalf("sections with only the forum and main agent:\n%s", text)
+	}
+}
+
+func TestBarSectionsScroll(t *testing.T) {
+	h := plannedWindow(t, "main", 12)
+	h.press("ctrl+shift+b", "G")
+	if got := h.m.tabs[h.m.barSel].ID; got != "x11" {
+		t.Fatalf("G: on %q, want x11", got)
+	}
+	bar := barText(h)
+	if rowIndex(bar, fmt.Sprint(len(h.m.tabs)), "extra", "11") < 0 {
+		t.Fatalf("the last tab isn't drawn:\n%s", strings.Join(bar, "\n"))
+	}
+	// Stepping down one at a time from the top, with the headings in view,
+	// the selection is always drawn: the scroll counts their rows.
+	h.press("g", "g")
+	for range len(h.m.tabs) {
+		h.press("j")
+		bar := barText(h)
+		if rowIndex(bar, fmt.Sprint(h.m.barSel+1)) < 0 {
+			t.Fatalf("on tab %d, not drawn:\n%s", h.m.barSel+1, strings.Join(bar, "\n"))
+		}
+	}
+	// And back to the top: the headings come back with the first tabs.
+	h.press("g", "g", "j")
+	bar = barText(h)
+	if rowIndex(bar, "PROJECT") != 2 || rowIndex(bar, "1", "Forum") != 3 {
+		t.Fatalf("at the top:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+func TestRailSectionsBreakOnly(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	h.m.railChosen = true
+	h.m.syncShow()
+	if !h.m.railShown() {
+		t.Fatal("no rail")
+	}
+	text := h.plain()
+	if strings.Contains(text, "PROJECT") || strings.Contains(text, "TABS") {
+		t.Fatal("heading words in the rail")
+	}
+	// ‹, ◆, the forum, planner, the break, 1B1.
+	var kinds []barLineKind
+	for _, r := range h.m.barLayout(h.m.barRows(), true)[:6] {
+		kinds = append(kinds, r.kind)
+	}
+	if want := []barLineKind{rowBack, rowHeading, rowName, rowName, rowBreak, rowName}; !slices.Equal(kinds, want) {
+		t.Fatalf("rail rows %v, want %v", kinds, want)
+	}
+	bar := barText(h)
+	if bar[3] == "" || bar[4] != "" || bar[5] == "" {
+		t.Fatalf("want an empty row between planner and 1B1:\n%q", bar[:6])
+	}
+	if h.m.barTabAt(5) != -1 {
+		t.Fatal("the break is a tab's row")
 	}
 }
