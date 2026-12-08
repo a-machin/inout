@@ -214,7 +214,9 @@ func (m *Model) barProjectRows(id string, width int) (top, detail string) {
 		s := " ● " + strconv.Itoa(waiting)
 		wait, waitW = bg.Foreground(t.NeedsYou).Render(s), ansi.StringWidth(s)
 	}
-	name := muted.Render(lead+foldShut+" ") + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
+	// The ▸ takes the fold arrows' columns, or the one before a tab's name
+	// when there are none, so the name starts where a tab's does.
+	name := muted.Render(lead+fit(foldShut, max(m.foldRoom(), 1))) + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
 	top = fitStyled(name, width-waitW, bg) + wait
 	indent := edgeCols + numW + 2 + max(m.foldRoom(), 1) // under a tab's name, as its detail row is
 	return top, fitStyled(muted.Render(strings.Repeat(" ", indent)+plural(count, "tab")), width, bg)

@@ -211,14 +211,23 @@ func TestTabBarTopLevel(t *testing.T) {
 	}
 	// Each project is one row after the harness, with no number, its tab
 	// count under it, and what waits on A at the right.
-	before, _, found := strings.Cut(bar[3], "▸ SD-616")
+	before, _, found := strings.Cut(bar[3], "▸SD-616")
 	if !found || strings.ContainsAny(before, "0123456789") || !strings.HasSuffix(bar[3], "● 1") {
 		t.Errorf("the SD-616 row is %q", bar[3])
 	}
 	if !strings.Contains(bar[4], "4 tabs") {
 		t.Errorf("the SD-616 row's detail is %q", bar[4])
 	}
-	if !strings.Contains(bar[5], "▸ SD-700") || strings.Contains(bar[5], "●") || !strings.Contains(bar[6], "1 tab") {
+	// A project's name starts in the column a tab's does, and its count
+	// under it.
+	col := func(row, text string) int { return len([]rune(row[:strings.Index(row, text)])) }
+	if a, b := col(bar[3], "SD-616"), col(bar[1], "harness"); a != b {
+		t.Errorf("SD-616 starts in column %d, harness in %d", a, b)
+	}
+	if a, b := col(bar[4], "4 tabs"), col(bar[3], "SD-616"); a != b {
+		t.Errorf("4 tabs starts in column %d, SD-616 in %d", a, b)
+	}
+	if !strings.Contains(bar[5], "▸SD-700") || strings.Contains(bar[5], "●") || !strings.Contains(bar[6], "1 tab") {
 		t.Errorf("the SD-700 rows are %q, %q", bar[5], bar[6])
 	}
 	if !strings.HasPrefix(bar[7], "▎ 2  zsh") {
@@ -226,6 +235,25 @@ func TestTabBarTopLevel(t *testing.T) {
 	}
 	if bar[9] != "" {
 		t.Errorf("a third tab at the top level: %q", bar[9])
+	}
+}
+
+// With fold arrows in the bar (a top-level tab has tabs under it) a
+// project's name still starts where a tab's does.
+func TestTabBarProjectNameLinesUpWithFoldArrows(t *testing.T) {
+	tabs := slices.Clone(treeTabs)
+	tabs = append(tabs, protocol.TabInfo{ID: "child", Name: "child", Kind: "shell", Cwd: "/home/me", Parent: "loose", Depth: 1, Order: 7})
+	h := treeWindow(t, Options{}, "", "loose", tabs)
+	if h.m.foldRoom() == 0 {
+		t.Fatal("no fold arrows in the bar")
+	}
+	bar := barText(h)
+	col := func(row, text string) int { return len([]rune(row[:strings.Index(row, text)])) }
+	if a, b := col(bar[3], "SD-616"), col(bar[1], "harness"); a != b {
+		t.Errorf("SD-616 starts in column %d, harness in %d:\n%s", a, b, strings.Join(bar, "\n"))
+	}
+	if a, b := col(bar[4], "4 tabs"), col(bar[3], "SD-616"); a != b {
+		t.Errorf("4 tabs starts in column %d, SD-616 in %d", a, b)
 	}
 }
 
@@ -705,14 +733,14 @@ func TestTabBarProjectRowPurple(t *testing.T) {
 	tabs[4].Look = "question" // sh, in SD-616
 	h := treeWindow(t, Options{}, "", "loose", tabs)
 	bar := barText(h)
-	if !strings.Contains(bar[3], "▸ SD-616") || !strings.HasSuffix(bar[3], "● 2") {
+	if !strings.Contains(bar[3], "▸SD-616") || !strings.HasSuffix(bar[3], "● 2") {
 		t.Fatalf("the SD-616 row is %q; want needs you and purple counted, ● 2", bar[3])
 	}
 	th := theme.Default()
 	buf := screenOfView(h)
-	x, y := at(t, h, "▸ SD-616")
+	x, y := at(t, h, "▸SD-616")
 	wantCell(t, buf, "the purple project's name", x+2, y, nil, th.LookBackground)
-	x, y = at(t, h, "▸ SD-700")
+	x, y = at(t, h, "▸SD-700")
 	wantCell(t, buf, "a project with nothing purple", x+2, y, nil, th.Surface)
 }
 
@@ -726,7 +754,7 @@ func TestTabBarSelectedRowsUseTheSelectedColour(t *testing.T) {
 	if h.m.barPick.project != "sd-616" {
 		t.Fatalf("picked %+v, want the SD-616 row", h.m.barPick)
 	}
-	x, y = at(t, h, "▸ SD-616")
+	x, y = at(t, h, "▸SD-616")
 	wantCell(t, screenOfView(h), "the picked project row", x+2, y, nil, th.Selected)
 }
 
@@ -771,7 +799,7 @@ func TestTabBarStepCrossesProjectRows(t *testing.T) {
 func TestTabBarNoProjectRowsInsideProject(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	for _, l := range barText(h) {
-		if strings.Contains(l, "▸ SD-700") {
+		if strings.Contains(l, "▸SD-700") {
 			t.Fatalf("a project row inside SD-616: %q", l)
 		}
 	}
@@ -836,7 +864,7 @@ func TestTabBarScrollsToProjectRow(t *testing.T) {
 	if h.m.barPick.project != "p7" {
 		t.Fatalf("picked %+v, want the last project's row", h.m.barPick)
 	}
-	if bar := strings.Join(barText(h), "\n"); !strings.Contains(bar, "▸ Extra 7") {
+	if bar := strings.Join(barText(h), "\n"); !strings.Contains(bar, "▸Extra 7") {
 		t.Fatalf("the picked row is out of view:\n%s", bar)
 	}
 	h.press("j")
@@ -877,7 +905,7 @@ func TestTabBarArchivedProjectNoRow(t *testing.T) {
 	archived := slices.Clone(treeProjects)
 	archived[1].Archived = true
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: archived, Project: ""})
-	if bar := strings.Join(barText(h), "\n"); strings.Contains(bar, "SD-700") || !strings.Contains(bar, "▸ SD-616") {
+	if bar := strings.Join(barText(h), "\n"); strings.Contains(bar, "SD-700") || !strings.Contains(bar, "▸SD-616") {
 		t.Fatalf("bar with SD-700 archived:\n%s", bar)
 	}
 }
