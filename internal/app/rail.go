@@ -93,11 +93,19 @@ func (m *Model) rail(bodyH int) string {
 			out = append(out, base.Render(" ")+base.Foreground(t.Accent).Bold(true).Render(fit(sym, railInner-1)))
 			continue
 		case rowProject:
+			waiting, _, look := projectWaiting(m.allTabs, r.project)
 			bg := base
-			if m.projectPicked(r.project) {
+			switch {
+			case m.projectPicked(r.project):
 				bg = base.Background(t.Selected)
+			case look:
+				bg = base.Background(t.LookBackground)
 			}
-			out = append(out, bg.Render(" ")+bg.Foreground(t.Text).Render(fit(foldShut, railInner-1)))
+			fg := t.Text
+			if waiting > 0 {
+				fg = t.NeedsYou
+			}
+			out = append(out, bg.Render(" ")+bg.Foreground(fg).Render(fit(foldShut, railInner-1)))
 			continue
 		case rowRule:
 			out = append(out, base.Foreground(m.repoColour(m.tabs[r.tab])).Render(strings.Repeat("─", railInner)))

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // barColumns is the first n columns of each row of the plain view.
@@ -285,5 +287,66 @@ func TestTabBarWidthSetting(t *testing.T) {
 	h = start(t, s, 140, 30, threeTabs)
 	if got := h.m.barWidth(); got != 28 {
 		t.Errorf("unset width gave %d, want 28", got)
+	}
+}
+
+// At the top level the rail has one row per project, after the harness's.
+func TestRailProjectRows(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	h.press("ctrl+b", "R")
+	want := []string{" ⌂", " ✳", " ▸", " ▸", "▎›"}
+	if rows := barText(h); !slices.Equal(rows[:5], want) {
+		t.Fatalf("rail rows %q, want %q", rows[:5], want)
+	}
+}
+
+// Inside a project the Back row is above the heading's symbol.
+func TestRailBackRow(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
+	h.press("ctrl+b", "R")
+	if rows := barText(h); rows[0] != " ‹" || rows[1] != " ◆" {
+		t.Fatalf("rail rows %q, want the Back row then the heading", rows[:2])
+	}
+}
+
+// A project's symbol is in the needs-you colour while something in it
+// waits on A, its row on the purple background when a tab in it is purple,
+// and on the selected one when picked.
+func TestRailProjectRowColours(t *testing.T) {
+	th := theme.Default()
+	tabs := slices.Clone(treeTabs)
+	tabs[6].Look = "question" // other, in SD-700
+	h := treeWindow(t, Options{}, "", "loose", tabs)
+	h.press("ctrl+b", "R")
+	buf := screenOfView(h)
+	wantCell(t, buf, "SD-616 (a tab needs A)", 2, 3, th.NeedsYou, th.Surface)
+	wantCell(t, buf, "SD-700 (a purple tab)", 1, 4, nil, th.LookBackground)
+	h.press("ctrl+shift+b", "home", "j")
+	wantCell(t, screenOfView(h), "the picked project", 2, 3, nil, th.Selected)
+}
+
+// The rail scrolls to the project row picked, as it does to a tab.
+func TestRailScrollsToProjectRow(t *testing.T) {
+	projects := slices.Clone(treeProjects)
+	for i := 3; i <= 7; i++ {
+		projects = append(projects, protocol.ProjectInfo{ID: fmt.Sprintf("p%d", i), Name: fmt.Sprintf("Extra %d", i)})
+	}
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 8, nil)
+	h.m.openOn = "loose"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: projects, Project: ""})
+	h.press("ctrl+b", "R", "ctrl+shift+b", "home", "j", "j", "j", "j", "j", "j", "j")
+	if h.m.barPick.project != "p7" {
+		t.Fatalf("picked %+v, want the last project's row", h.m.barPick)
+	}
+	th := theme.Default()
+	buf := screenOfView(h)
+	found := false
+	for y := range 8 {
+		if c := buf.CellAt(2, y); c != nil && c.Content == "▸" && sameColour(c.Style.Bg, th.Selected) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the picked project's row isn't in view:\n%s", strings.Join(barText(h), "\n"))
 	}
 }
