@@ -28,10 +28,17 @@ var execProgram = func(argv []string) error {
 // editProgram is `inout builtin notes edit`, the ✎ Notes tab's program: it
 // asks InOut for its tab's notes file, as `inout notes-path` does, and
 // becomes the edit program on it, so the tab is nvim and closes when nvim
-// quits. The edit setting gives the program; left empty, $EDITOR, then vi.
+// quits. It runs in the folder of the tab the notes belong to. The edit
+// setting gives the program; left empty, $EDITOR, then vi.
 func editProgram(_ []string, stdin io.Reader, stdout, _ io.Writer) int {
 	path, err := notesFile()
 	if err == nil {
+		// In the tab's folder, as its floating terminal is, rather than
+		// InOut's folder for the built-in. A folder that's gone leaves it
+		// where it is.
+		if dir := os.Getenv("INOUT_SPACE_DIR"); dir != "" {
+			_ = os.Chdir(dir)
+		}
 		err = execProgram(append(editor(), path))
 	}
 	if err != nil {

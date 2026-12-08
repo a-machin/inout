@@ -177,3 +177,38 @@ func TestEditProgramAsksAgainWhileTabStarts(t *testing.T) {
 		t.Fatalf("ran %q after %d calls", *got, len(calls))
 	}
 }
+
+// The editor runs in the folder of the tab the notes belong to, as that
+// tab's floating terminal does, not in InOut's folder for the built-in, so
+// gf and :! work on the project. A folder that's gone leaves it where it is.
+func TestEditProgramRunsInTheTabsFolder(t *testing.T) {
+	testDirs(t)
+	writeSettings(t, `{"edit": ["fake-edit"]}`)
+	t.Setenv("INOUT_TAB_ID", "f1")
+	fakeInOut(t, "/n.md")
+	start, _ := os.Getwd()
+	t.Chdir(start) // put back after the test
+	var ranIn string
+	old := execProgram
+	execProgram = func([]string) error { ranIn, _ = os.Getwd(); return nil }
+	t.Cleanup(func() { execProgram = old })
+
+	project := t.TempDir()
+	t.Setenv("INOUT_SPACE_DIR", project)
+	var out bytes.Buffer
+	if code := editProgram(nil, strings.NewReader(""), &out, &out); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if real, _ := filepath.EvalSymlinks(project); ranIn != real && ranIn != project {
+		t.Fatalf("ran in %s, want %s", ranIn, project)
+	}
+
+	os.Chdir(start)
+	t.Setenv("INOUT_SPACE_DIR", filepath.Join(project, "gone"))
+	if code := editProgram(nil, strings.NewReader(""), &out, &out); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if ranIn != start {
+		t.Fatalf("with the folder gone it ran in %s, want %s", ranIn, start)
+	}
+}

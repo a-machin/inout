@@ -446,6 +446,12 @@ func (c *client) tabCwd(id string) string {
 	if tab == nil {
 		return ""
 	}
+	return liveCwd(tab)
+}
+
+// liveCwd is the folder of tab's program now, or the folder last recorded
+// for it when it doesn't answer.
+func liveCwd(tab *Tab) string {
 	got := make(chan string, 1)
 	go func() { _, _, cwd := tab.Term.Info(); got <- cwd }()
 	select {

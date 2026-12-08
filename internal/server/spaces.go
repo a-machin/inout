@@ -22,7 +22,8 @@ func spaceOf(pluginID, space string) string { return pluginID + "/" + space }
 // OpenSpace returns owner's space tab of plugin pluginID's space sp,
 // starting one when there is none: a float of owner, named sp.Title,
 // running sp.Command in dir (the plugin's folder) with env added to its
-// environment, and INOUT_SPACE_OWNER and INOUT_SPACE_ID after it. Asks for
+// environment, and INOUT_SPACE_OWNER, INOUT_SPACE_ID and INOUT_SPACE_DIR
+// (owner's folder now, where its floating terminal starts) after it. Asks for
 // one owner are taken one at a time with NewFloat's and OpenPin's, so two
 // asks make one space tab.
 func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []string) (*Tab, error) {
@@ -38,6 +39,7 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 		ts.mu.Unlock()
 		return nil, errors.New("no such tab for a floating terminal")
 	}
+	ownerTab := o.tab
 	for _, e := range ts.tabs {
 		if e.tab.Record.FloatOf == owner && e.tab.Record.Space == space {
 			tab := e.tab
@@ -58,7 +60,8 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 		}
 	}
 	ts.mu.Unlock()
-	env = append(slices.Clone(env), "INOUT_SPACE_OWNER="+owner, "INOUT_SPACE_ID="+sp.ID)
+	env = append(slices.Clone(env), "INOUT_SPACE_OWNER="+owner, "INOUT_SPACE_ID="+sp.ID,
+		"INOUT_SPACE_DIR="+liveCwd(&ownerTab))
 	rec := store.TabRecord{ID: newID(), Kind: "command", Cwd: usableDir(dir), Name: sp.Title, Renamed: true,
 		Argv: slices.Clone(sp.Command), Env: env, FloatOf: owner, Space: space}
 	tab, err := ts.add(rec, "", false)

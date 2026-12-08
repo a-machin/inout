@@ -64,6 +64,11 @@ func TestOpenSpaceStartsOnce(t *testing.T) {
 			t.Errorf("its environment lacks %s:\n%s", want, env)
 		}
 	}
+	// INOUT_SPACE_DIR is the folder of the tab it belongs to, where that
+	// tab's floating terminal would start.
+	if !strings.Contains(env, "INOUT_SPACE_DIR="+dir+"\n") && !strings.Contains(env, "INOUT_SPACE_DIR="+realPath(t, dir)+"\n") {
+		t.Errorf("its environment's INOUT_SPACE_DIR isn't %s:\n%s", dir, env)
+	}
 	if pwd := strings.TrimSpace(readSoon(t, filepath.Join(data, "pwd-fake.notes"))); pwd != realPath(t, data) {
 		t.Errorf("it runs in %s, want the plugin's folder %s", pwd, data)
 	}
