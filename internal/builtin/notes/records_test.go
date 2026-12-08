@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/asks"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
 
@@ -499,5 +500,39 @@ func TestRefreshLineClearsWhenTurnEndsMeanwhile(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if text, _, _ := h.decorated("t1", "strip"); text != "" {
 		t.Fatalf("the strip still says %q", text)
+	}
+}
+
+// Asks keep their answer card with the record off: the setting covers
+// ordinary Claude tabs only.
+func TestRecordOffStillAnswersAsks(t *testing.T) {
+	project := t.TempDir()
+	settings, logs := fakeClaude(t, dossier(t, map[string]any{"title": "Sign-in spec", "question": "Q", "answer": "Yes: it merged", "mark": "done"}))
+	settings["record"] = false
+	data := dataDir(t)
+	storeIn(t, data, asks.Ask{Tab: "a1", Session: "s1", Question: "Q", AskedAt: 1, Open: true})
+	h := startHostIn(t, data, settings,
+		fakeTab{ID: "a1", Name: "Q", Cwd: project, Project: project, Kind: "claude", Mine: true, State: "done"},
+		fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+
+	h.stop("t1", project, "")
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(logs, "argv")); err == nil {
+		t.Fatal("claude ran for an ordinary tab with the record off")
+	}
+
+	h.stop("a1", project, "")
+	eventually(t, "the Ask's answer in the strip", func() bool {
+		text, _, _ := h.decorated("a1", "strip")
+		return text == "Yes: it merged"
+	})
+	argv, _ := os.ReadFile(filepath.Join(logs, "argv"))
+	if !strings.Contains(string(argv), `"answer"`) {
+		t.Errorf("claude wasn't given the Ask's schema: %q", argv)
+	}
+	b, err := os.ReadFile(filepath.Join(notesDir(project), noteOf(h, 0)+".claude.json"))
+	if err != nil || !strings.Contains(string(b), "Yes: it merged") {
+		t.Fatalf("the answer card %s (%v)", b, err)
 	}
 }

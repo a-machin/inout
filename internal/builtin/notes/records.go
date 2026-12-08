@@ -68,7 +68,8 @@ func (p *plugin) endRecords() {
 }
 
 // heard takes a hook of a tab's Claude: where its transcript is, and after
-// a turn (stop) an update of its record when the record is on. A Claude in
+// a turn (stop) an update of its record when the record is on, or its
+// answer card when it's an Ask. A Claude in
 // the tab's floating terminal is left out, so a quick question there never
 // rewrites the tab's record.
 func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
@@ -81,7 +82,9 @@ func (p *plugin) heard(tab, transcript, cwd, float string, stop bool) {
 	}
 	p.sessions[tab] = session{transcript, cwd}
 	p.recMu.Unlock()
-	if !stop || !p.options().Record {
+	// The setting covers ordinary tabs' records; an Ask always gets its
+	// answer card.
+	if !stop || (!p.options().Record && p.kindOf(tab) != record.KindAsk) {
 		return
 	}
 	if j, ok := p.job(tab, transcript, cwd); ok {

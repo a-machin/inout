@@ -141,9 +141,9 @@ func TestManifestParses(t *testing.T) {
 	}
 
 	want := []pluginapi.Setting{
-		{Key: "record", Title: "Claude's record", About: "A small Claude writes a record of each Claude tab's session after each turn.", Type: "bool", Default: true},
-		{Key: "model", Title: "Claude's record model", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
-		{Key: "askHours", Title: "Asks close after (hours)", Type: "number", Min: 1, Max: 48, Default: int64(4)},
+		{Key: "record", Title: "Claude's record", About: "A small Claude writes a record of each Claude tab's session after each turn. Asks still get their answer when it's off.", Type: "bool", Default: true},
+		{Key: "model", Title: "Claude's record model", About: "Which model writes Claude's record and Asks' answers, haiku or sonnet.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+		{Key: "askHours", Title: "Asks close after (hours)", About: "How long after its last answer an Ask closes itself, 1 to 48 hours.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
 	}
 	if len(m.Settings) != len(want) {
 		t.Fatalf("settings %+v", m.Settings)

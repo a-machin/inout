@@ -151,13 +151,14 @@ label = "add to notes"
 [[settings]]
 key = "record"
 title = "Claude's record"
-about = "A small Claude writes a record of each Claude tab's session after each turn."
+about = "A small Claude writes a record of each Claude tab's session after each turn. Asks still get their answer when it's off."
 type = "bool"
 default = true
 
 [[settings]]
 key = "model"
 title = "Claude's record model"
+about = "Which model writes Claude's record and Asks' answers, haiku or sonnet."
 type = "choice"
 choices = ["haiku", "sonnet"]
 default = "haiku"
@@ -165,6 +166,7 @@ default = "haiku"
 [[settings]]
 key = "askHours"
 title = "Asks close after (hours)"
+about = "How long after its last answer an Ask closes itself, 1 to 48 hours."
 type = "number"
 min = 1
 max = 48
