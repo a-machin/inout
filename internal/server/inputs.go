@@ -25,34 +25,43 @@ const (
 	inputTextLength  = 2000
 )
 
-// pluginInput is a plugin's input waiting for A's answer.
+// pluginInput is a plugin's input waiting for A's answer. command is the
+// plugin's command that asked for it ("" for none): the window closes the
+// input when that command's key comes again.
 type pluginInput struct {
 	id, plugin, tab string
 	title, text     string
+	command         string
 }
 
 // message is the input message that shows in.
 func (in *pluginInput) message() protocol.Message {
-	return protocol.Message{Type: protocol.TypeInput, ID: in.id, Tab: in.tab, Title: in.title, Text: in.text}
+	return protocol.Message{Type: protocol.TypeInput, ID: in.id, Tab: in.tab, Title: in.title, Text: in.text, Name: in.command}
 }
 
 // registerInputMethods adds input/show.
 func (s *Server) registerInputMethods() {
 	s.pluginMethods["input/show"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
-			Tab   string `json:"tab"`
-			Title string `json:"title"`
-			Text  string `json:"text"`
+			Tab     string `json:"tab"`
+			Title   string `json:"title"`
+			Text    string `json:"text"`
+			Command string `json:"command"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
+		}
+		if p.Command != "" {
+			if owner, _, ok := s.host.Catalogue().Command(p.Command); !ok || owner.Manifest.ID != c.Plugin {
+				return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("the plugin has no command %q", p.Command)}
+			}
 		}
 		text := claude.OneLineWhole(ansi.Strip(p.Text))
 		if utf8.RuneCountInString(text) > inputTextLength {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("an input's text has at most %d characters", inputTextLength)}
 		}
 		in := &pluginInput{id: newID(), plugin: c.Plugin, tab: p.Tab,
-			title: claude.Shorten(pluginText(p.Title), inputTitleLength), text: text}
+			title: claude.Shorten(pluginText(p.Title), inputTitleLength), text: text, command: p.Command}
 		if _, _, err := s.barTab(p.Tab); err != nil {
 			return nil, err
 		}

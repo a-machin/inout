@@ -150,3 +150,65 @@ func TestPluginInputBlankIsCancelled(t *testing.T) {
 		t.Fatalf("answers %+v", got)
 	}
 }
+
+// lineInfo is a plugin x whose command x.line, on prefix E, asks for a
+// line, and x.other, on prefix W, does something else.
+var lineInfo = &protocol.PluginsInfo{
+	Commands: []protocol.PluginCommand{
+		{ID: "x.line", Title: "Add a line to this tab's notes", Plugin: "x", PluginName: "X"},
+		{ID: "x.other", Title: "Something else", Plugin: "x", PluginName: "X"}},
+	Keys: []protocol.PluginKey{{Key: "prefix E", Command: "x.line"}, {Key: "prefix W", Command: "x.other"}},
+}
+
+// commandsRun is every command the window sent since the last take.
+func commandsRun(msgs []protocol.Message) []string {
+	var out []string
+	for _, m := range msgs {
+		if m.Type == protocol.TypeCommand {
+			out = append(out, m.Name)
+		}
+	}
+	return out
+}
+
+// The prefix then the key that opened the box closes it, as the prefix
+// then a list's key closes the list: answered cancelled, the command not
+// run again, and what was typed gone with it.
+func TestPluginInputSameKeyCloses(t *testing.T) {
+	h := startTally(t, lineInfo)
+	h.focusTab("a")
+	h.srv.take()
+	msg := inputMessage("a", "i1", "")
+	msg.Name = "x.line"
+	h.server(msg)
+	typeIn(h, "half")
+	h.press("ctrl+b", "E")
+	if h.m.mode != modeTab || h.m.plugInput != nil || len(h.m.plugInputs) != 0 {
+		t.Fatalf("prefix E left mode %v", h.m.mode)
+	}
+	sent := h.srv.take()
+	if run := commandsRun(sent); len(run) != 0 {
+		t.Fatalf("prefix E ran %v", run)
+	}
+	var answers []protocol.Message
+	for _, m := range sent {
+		if m.Type == protocol.TypeInputAnswer {
+			answers = append(answers, m)
+		}
+	}
+	if len(answers) != 1 || answers[0].ID != "i1" || !answers[0].Cancelled || answers[0].Text != "" {
+		t.Fatalf("answers %+v", answers)
+	}
+
+	// Another command's key leaves it waiting, text kept, and runs.
+	msg.ID = "i2"
+	h.server(msg)
+	typeIn(h, "kept")
+	h.press("ctrl+b", "W")
+	if run := commandsRun(h.srv.take()); len(run) != 1 || run[0] != "x.other" {
+		t.Fatalf("prefix W ran %v", run)
+	}
+	if h.m.plugInput == nil || h.m.plugInput.input.Value() != "kept" {
+		t.Fatalf("the box after another key %+v", h.m.plugInput)
+	}
+}

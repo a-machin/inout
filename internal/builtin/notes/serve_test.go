@@ -552,7 +552,7 @@ func TestBadgeWhenContent(t *testing.T) {
 	// gets the badge.
 	h.notify("command/run", map[string]any{"command": "notes.line", "tab": "t3", "window": "w1"})
 	in := h.wait("the text field", "input/show", nil)
-	if in["tab"] != "t3" || in["title"] != "Note for none" || in["text"] != "" {
+	if in["tab"] != "t3" || in["title"] != "Note for none" || in["text"] != "" || in["command"] != "notes.line" {
 		t.Fatalf("input %v", in)
 	}
 	// Cancelled, nothing is written.

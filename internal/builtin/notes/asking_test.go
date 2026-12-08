@@ -68,7 +68,7 @@ func (h *fakeHost) ask(tab, question string) {
 	h.notify("command/run", map[string]any{"command": "notes.ask", "tab": tab, "window": "w1"})
 	eventually(h.t, "the text field", func() bool { return h.count("input/show", nil) > n })
 	in := h.lastCall("input/show")
-	if in["title"] != "Ask a question" || in["text"] != "" || in["tab"] != tab {
+	if in["title"] != "Ask a question" || in["text"] != "" || in["tab"] != tab || in["command"] != "notes.ask" {
 		h.t.Fatalf("the text field %v", in)
 	}
 	h.notify("input/answered", map[string]any{"input": h.lastInput(), "text": question, "cancelled": false, "tab": tab})

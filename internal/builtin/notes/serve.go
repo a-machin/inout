@@ -412,7 +412,7 @@ func (p *plugin) askLine(id string) {
 	var out struct {
 		Input string `json:"input"`
 	}
-	if err := p.c.call("input/show", map[string]string{"tab": id, "title": "Note for " + t.Name, "text": ""}, &out); err != nil {
+	if err := p.c.call("input/show", map[string]string{"tab": id, "title": "Note for " + t.Name, "text": "", "command": "notes.line"}, &out); err != nil {
 		p.log.Printf("asking for a line for tab %s: %v", id, err)
 		return
 	}

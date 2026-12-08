@@ -316,6 +316,7 @@ type Message struct {
 	ListKey  string `json:"listKey,omitempty"`
 
 	// input, input-answer: the input's title, and whether A cancelled it.
+	// An input's Name is the plugin command that asked for it, if any.
 	Title     string `json:"title,omitempty"`
 	Cancelled bool   `json:"cancelled,omitempty"`
 

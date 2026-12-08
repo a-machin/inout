@@ -158,8 +158,9 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 }
 
 // runPlugin runs command id: a panel's or space tab's is shown or hidden
-// here, a list's dropped or taken down from the rows already here, and any
-// other is sent to the server, which tells the plugin. Nothing waits for
+// here, a list's dropped or taken down from the rows already here, a text
+// box it opened closed, and any other is sent to the server, which tells
+// the plugin. Nothing waits for
 // the answer.
 func (m *Model) runPlugin(id string) {
 	c, ok := m.pluginCommand(id)
@@ -176,6 +177,9 @@ func (m *Model) runPlugin(id string) {
 	}
 	if c.List != "" {
 		m.togglePluginList(c)
+		return
+	}
+	if m.closeInputOf(id) {
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused})

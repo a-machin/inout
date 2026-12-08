@@ -143,7 +143,7 @@ func (p *plugin) askQuestion(id string) {
 	var out struct {
 		Input string `json:"input"`
 	}
-	if err := p.c.call("input/show", map[string]string{"tab": id, "title": "Ask a question", "text": ""}, &out); err != nil {
+	if err := p.c.call("input/show", map[string]string{"tab": id, "title": "Ask a question", "text": "", "command": "notes.ask"}, &out); err != nil {
 		p.log.Printf("asking for a question on tab %s: %v", id, err)
 		return
 	}

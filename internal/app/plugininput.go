@@ -18,10 +18,11 @@ import (
 )
 
 // pluginInput is a plugin's input, showing or waiting: the field keeps
-// what A typed while it waits.
+// what A typed while it waits. command is the plugin command that asked
+// for it, whose key after the prefix closes it ("" for none).
 type pluginInput struct {
-	id, tab, title string
-	input          *Input
+	id, tab, title, command string
+	input                   *Input
 }
 
 // inputArrived takes a plugin's input from the server, to show when the
@@ -35,7 +36,7 @@ func (m *Model) inputArrived(msg protocol.Message) {
 		return
 	}
 	m.plugInputs = append(m.plugInputs, &pluginInput{id: msg.ID, tab: msg.Tab, title: cleanLine(msg.Title),
-		input: NewInput(cleanLine(msg.Text), m.set.Vim)})
+		command: msg.Name, input: NewInput(cleanLine(msg.Text), m.set.Vim)})
 }
 
 // inputCloseArrived drops input id, showing or waiting: it was answered in
@@ -97,6 +98,22 @@ func (m *Model) pluginInputKey(k, text string) tea.Cmd {
 		m.answerInput("", true)
 	}
 	return nil
+}
+
+// closeInputOf answers cancelled the input waiting on the focused tab that
+// command asked for, as Esc would, reporting whether there was one. The
+// prefix puts a showing input back to waiting, so this is the prefix then
+// the key that opened the box: it closes it, as the same key closes a
+// list, rather than running the command again.
+func (m *Model) closeInputOf(command string) bool {
+	i := slices.IndexFunc(m.plugInputs, func(p *pluginInput) bool { return p.command == command && p.tab == m.focused })
+	if command == "" || i < 0 {
+		return false
+	}
+	p := m.plugInputs[i]
+	m.plugInputs = slices.Delete(m.plugInputs, i, i+1)
+	m.send(protocol.Message{Type: protocol.TypeInputAnswer, ID: p.id, Tab: p.tab, Cancelled: true})
+	return true
 }
 
 // answerInput sends the answer and takes the input down.

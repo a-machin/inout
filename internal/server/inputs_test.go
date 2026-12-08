@@ -198,3 +198,35 @@ func TestInputWaitsForWindowOnTab(t *testing.T) {
 		t.Fatalf("a stopped plugin's input was answered: %v", got)
 	}
 }
+
+// An input can name the command that asked for it, one of the plugin's
+// own, and the window is told, so the same key closes it.
+func TestInputShowCommand(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{},
+		"\n[[commands]]\nid = \"fake.line\"\ntitle = \"Add a line\"\n")
+	installFakeWith(t, "other", []string{"ui.popup"}, []string{"startup"}, map[string]any{},
+		"\n[[commands]]\nid = \"other.line\"\ntitle = \"Add a line\"\n")
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	one := windowOn(t, srv, x)
+	typedIn(t, srv, one, x)
+
+	out, err := callAs(t, srv, "fake", "input/show", map[string]any{"tab": x, "title": "Add a line", "command": "fake.line"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Input string `json:"input"`
+	}
+	json.Unmarshal(out, &p)
+	if m := one.next("the input", isInput(p.Input)); m.Name != "fake.line" {
+		t.Fatalf("the input's command %q", m.Name)
+	}
+	// Only a command of its own.
+	for _, cmd := range []string{"other.line", "fake.nothing"} {
+		_, err = callAs(t, srv, "fake", "input/show", map[string]any{"tab": x, "title": "t", "command": cmd})
+		wantCode(t, err, plugin.CodeBadParams, "")
+	}
+}
