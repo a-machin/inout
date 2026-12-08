@@ -177,7 +177,7 @@ How the plugins get the look of InOut's own lists:
 - One plugin, `notes`, for notes, the record and Asks (two would race on an Ask's record).
 - A Claude in a floating terminal doesn't update its tab's record.
 - Attaching a note moves it off any other tab, and the picker won't swap or delete a note that's open in a Notes tab.
-- The keys (d71): `ctrl+shift+e` and prefix `e` notes, `ctrl+shift+o` and prefix `o` the record, prefix `O` the picker, prefix `E` a line, `Y` in copy mode, prefix `a` ask, prefix `A` the Asks list, `p` in the bar keeps an Ask.
+- The keys (d71): `ctrl+shift+e` and prefix `e` notes, `ctrl+shift+o` and prefix `C` the record (prefix `o` already switches project), prefix `O` the picker, prefix `E` a line, `Y` in copy mode, prefix `a` ask, prefix `A` the Asks list, `p` in the bar keeps an Ask.
 - The tab label gets a new `tab.label` slot rather than the badge, whose 6 columns can't hold `✎ blocked` (d70). Stage 3's marks can take it over.
 - `tabs.type` lets a plugin type into tabs it opened itself (d69).
 - Notes stay in the floatterm's folder and format, as InOut's design already says.
