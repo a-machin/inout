@@ -46,6 +46,18 @@ func (m *Model) shownHarness() string {
 	return m.harnessTab
 }
 
+// mainAgentID is the window's project's main agent tab, "" outside a project
+// or when the project has none.
+func (m *Model) mainAgentID() string {
+	if m.project == "" {
+		return ""
+	}
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != "" && t.ProjectID == m.project && t.Key == "main" }); i >= 0 {
+		return m.allTabs[i].ID
+	}
+	return ""
+}
+
 // toggleHarness drops down the harness for where A is, or with top the
 // top-level harness, or puts it away. Where A is, in a project with a main
 // agent, is that main agent: the window's project (m.project), not one the
@@ -55,10 +67,8 @@ func (m *Model) shownHarness() string {
 // to show. Asking for the one that isn't down swaps to it.
 func (m *Model) toggleHarness(top bool) {
 	mainID := ""
-	if !top && m.project != "" {
-		if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != "" && t.ProjectID == m.project && t.Key == "main" }); i >= 0 {
-			mainID = m.allTabs[i].ID
-		}
+	if !top {
+		mainID = m.mainAgentID()
 	}
 	isHarness := mainID == ""
 	hid := false

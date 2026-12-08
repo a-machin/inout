@@ -271,7 +271,7 @@ New and changed tools. The server checks each call against the caller's tab: its
 | `internal/roles` (new) | Reading role files, building the `claude` command line, shipping the built-in roles |
 | `internal/protocol` | Projects and each tab's project, role, key and title in the tab list; home page and move messages |
 | `internal/app` | The frame line, the home page, the scoped and nested tab bar, the project picker, the harness drop-down, the forum tab, folding |
-| `internal/keys` | `home` (prefix `h`), `harness` (prefix `space`), `project-picker` (prefix `o`), `forum` (prefix `f`), `move-tab` (`m` in the bar), folding. My calls, checked against the plugins branch's keys before building |
+| `internal/keys` | `home` (prefix `h`), `harness` (prefix `space`), `top-harness` (prefix `S` or `shift+space`; direct `ctrl+shift+h` for the harness and `ctrl+alt+shift+h` for the top-level one), `project-picker` (prefix `o`), `forum` (prefix `f`), `move-tab` (`m` in the bar), folding. My calls, checked against the plugins branch's keys before building |
 | `internal/mcp` | The tools above, and instructions telling every Claude about projects, the forum and `start_session` |
 | `internal/cli` | `inout hook` delivering forum posts on `UserPromptSubmit` and `PostToolUse` |
 | Plugin API | `project` (and `role`, `key`) on the tab record plugins get, as an addition at API level 1 |

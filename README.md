@@ -78,7 +78,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `c` | New Claude tab |
 | `g` | Go to what needs me |
 | `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous tab |
+| `n` / `p` | Next / previous tab (in the bar's order) |
 | `1`-`9` | Go to that tab (by its place in the bar) |
 | `<` / `>` | Move tab up / down |
 | `x` | Close tab |
