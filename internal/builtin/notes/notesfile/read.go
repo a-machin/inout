@@ -2,6 +2,10 @@ package notesfile
 
 import (
 	"encoding/json"
+	"strings"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
@@ -55,11 +59,24 @@ func ReadRecord(notePath string) (Record, bool) {
 	return Record{Dossier: d}, some
 }
 
-// str is raw as a string, or "" when it's something else.
+// str is raw as a string, cleaned, or "" when it's something else.
 func str(raw json.RawMessage) string {
 	var s string
 	json.Unmarshal(raw, &s)
-	return s
+	return Clean(s)
+}
+
+// Clean is s with escape sequences and control characters taken out, so
+// text from a record (written from a transcript, which can hold anything)
+// can be drawn on a terminal: tabs become spaces, and line breaks stay.
+func Clean(s string) string {
+	s = strings.ReplaceAll(ansi.Strip(s), "\t", " ")
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // strs is raw's strings when it's a list, leaving out items of other types.
@@ -70,7 +87,7 @@ func strs(raw json.RawMessage) []string {
 	for _, item := range list {
 		var s string
 		if json.Unmarshal(item, &s) == nil {
-			out = append(out, s)
+			out = append(out, Clean(s))
 		}
 	}
 	return out

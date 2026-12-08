@@ -533,3 +533,88 @@ func TestErrorsShowInFooter(t *testing.T) {
 		t.Fatalf("footer %q", f)
 	}
 }
+
+// TestMain keeps every test away from A's InOut: its folders are temp
+// ones, and there's no socket or tab to reach.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "inout-view")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("INOUT_CONFIG_DIR", filepath.Join(dir, "config"))
+	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
+	os.Setenv("INOUT_SOCKET", "")
+	os.Setenv("INOUT_TAB_ID", "")
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// When the tab's note changes (the notes picker attached another, or moved
+// this one off), the view follows it at the next check: the new note's
+// record, with nothing picked.
+func TestNoteFollowsTab(t *testing.T) {
+	first := noteIn(t, "20261208-frst")
+	writeJSON(t, notesfile.ClaudeJSON(first), map[string]any{"title": "First note", "links": []map[string]string{{"title": "A link", "url": "https://a.example"}}})
+	second := noteIn(t, "20261208-scnd")
+	writeJSON(t, notesfile.ClaudeJSON(second), map[string]any{"title": "Second note"})
+	src := &fakeSource{path: first, tabs: []Tab{{ID: "tab-1", Notes: first}}}
+	m := open(t, src, 80, 10, Options{})
+	press(m, "tab")
+	if !strings.Contains(plain(m), "First note") || m.sel != 0 {
+		t.Fatalf("before the move:\n%s", plain(m))
+	}
+	src.mu.Lock()
+	src.tabs = []Tab{{ID: "tab-1", Notes: second}}
+	src.mu.Unlock()
+	reload(m)
+	if got := plain(m); !strings.Contains(got, "Second note") || strings.Contains(got, "First note") || m.sel != -1 {
+		t.Fatalf("after the tab's note changed (sel %d):\n%s", m.sel, got)
+	}
+	press(m, "y")
+	if m.snap.path != second {
+		t.Fatalf("still on %s", m.snap.path)
+	}
+
+	// Moved off with no note left: InOut gives it a new one.
+	third := noteIn(t, "20261208-thrd")
+	src.mu.Lock()
+	src.tabs, src.path = []Tab{{ID: "tab-1"}}, third
+	src.mu.Unlock()
+	reload(m)
+	if got := plain(m); m.snap.path != third || !strings.Contains(got, "appears after its next turn") {
+		t.Fatalf("after the note was moved off (path %s):\n%s", m.snap.path, got)
+	}
+}
+
+// Escape sequences and control characters in what Claude wrote, or in what
+// a tab asked, never reach the terminal.
+func TestControlSequencesRemoved(t *testing.T) {
+	path := noteIn(t, "20261208-escs")
+	writeJSON(t, notesfile.ClaudeJSON(path), map[string]any{
+		"title": "Safe \x1b]52;c;aGk=\x07title\x1b[31m",
+		"links": []map[string]string{{"title": "Li\x1b[2Jnk\x07", "url": "https://x.example/\x1b[0m", "note": "ok\x1b]0;t\x07"}},
+	})
+	src := &fakeSource{path: path, tabs: []Tab{{ID: "tab-1", State: "needs_you", NeedsYou: "Which\x1b]52;c;eA==\x07 one?"}}}
+	m := open(t, src, 80, 14, Options{})
+	content := m.View().Content
+	for _, bad := range []string{"]52;", "[2J", "]0;", "\x07"} {
+		if strings.Contains(content, bad) {
+			t.Fatalf("%q reached the screen:\n%q", bad, content)
+		}
+	}
+	if got := plain(m); !strings.Contains(got, "Safe title") || !strings.Contains(got, "Link") || !strings.Contains(got, "Which one?") {
+		t.Fatalf("the text itself is lost:\n%s", got)
+	}
+}
+
+// A blocked plan draws its bar in the red InOut gives a space tab.
+func TestBlockedBarIsRed(t *testing.T) {
+	path := noteIn(t, "20261208-redd")
+	writeJSON(t, notesfile.ClaudeJSON(path), map[string]any{"title": "Blocked",
+		"tasks": []map[string]string{{"name": "a", "state": "done"}, {"name": "b", "state": "blocked"}}})
+	m := open(t, &fakeSource{path: path}, 80, 10, Options{})
+	if !strings.Contains(m.View().Content, "38;2;247;118;142m█") {
+		t.Fatalf("the bar isn't red:\n%q", m.View().Content)
+	}
+}

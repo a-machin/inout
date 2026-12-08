@@ -31,6 +31,9 @@ type Theme struct {
 	// stuck on you: its row in the tab bar, and the note's body.
 	LookBackground color.Color
 	LookText       color.Color
+	// Red is something gone wrong or stuck: a blocked plan in Claude's
+	// record.
+	Red color.Color
 	// Symbols are the 8 colours of the tab symbols under tabIcons "symbols".
 	Symbols [8]color.Color
 	Edge    lipgloss.Border
@@ -57,6 +60,7 @@ func Default() Theme {
 		Look:           lipgloss.Color("#a98bff"),
 		LookBackground: lipgloss.Color("#2c2250"),
 		LookText:       lipgloss.Color("#d6c8ff"),
+		Red:            lipgloss.Color("#f7768e"),
 		Symbols: [8]color.Color{
 			lipgloss.Color("#a98bff"), lipgloss.Color("#e0af68"), lipgloss.Color("#ff9e64"), lipgloss.Color("#7aa2f7"),
 			lipgloss.Color("#9ece6a"), lipgloss.Color("#f7768e"), lipgloss.Color("#7dcfff"), lipgloss.Color("#ff7eb6"),
@@ -87,7 +91,7 @@ func named(t Theme) []struct {
 		{"background", t.Background}, {"surface", t.Surface}, {"raised", t.Raised}, {"border", t.Border},
 		{"muted", t.Muted}, {"text", t.Text}, {"accent", t.Accent}, {"selected", t.Selected},
 		{"highlight", t.Highlight}, {"running", t.Running}, {"needs_you", t.NeedsYou}, {"working", t.Working},
-		{"done", t.Done}, {"look", t.Look},
+		{"done", t.Done}, {"look", t.Look}, {"red", t.Red},
 	}
 }
 

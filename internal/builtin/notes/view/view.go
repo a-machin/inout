@@ -27,7 +27,7 @@ type Colours map[string]string
 
 // colourNames are the colours the view draws with.
 var colourNames = []string{"background", "border", "muted", "text", "accent", "selected", "highlight",
-	"running", "needs_you", "working", "done"}
+	"running", "needs_you", "working", "done", "red"}
 
 // ColoursFrom reads the colours InOut gives a space tab, as it gives a
 // panel: INOUT_COLOUR_<NAME>.
@@ -119,6 +119,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.snap, m.loaded = snapshot(msg), true
 		if m.snap.path == "" {
 			m.snap.path = path
+		}
+		if path != "" && m.snap.path != path {
+			// Another note: nothing of the old one stays picked.
+			m.sel, m.top = -1, 0
 		}
 		m.sel = min(m.sel, len(m.targets())-1)
 		return m, tea.Tick(checkEvery, func(time.Time) tea.Msg { return tickMsg{} })

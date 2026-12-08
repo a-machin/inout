@@ -20,6 +20,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
 
@@ -57,8 +58,11 @@ type storedAsk struct {
 // last answer. An Ask it doesn't have, or a file it can't read, gives
 // nothing.
 func readAsk(data, tab, state string, hours int, now time.Time) askInfo {
+	if data == "" {
+		return askInfo{}
+	}
 	b, err := os.ReadFile(filepath.Join(data, "asks.json"))
-	if err != nil || data == "" {
+	if err != nil {
 		return askInfo{}
 	}
 	var list []json.RawMessage
@@ -73,7 +77,7 @@ func readAsk(data, tab, state string, hours int, now time.Time) askInfo {
 		if json.Unmarshal(raw, &a) != nil || a.Tab != tab {
 			continue
 		}
-		info := askInfo{question: a.Question, kept: a.Kept}
+		info := askInfo{question: notesfile.Clean(a.Question), kept: a.Kept}
 		if !a.Kept && state == "done" && a.AnsweredAt > 0 {
 			left := time.Unix(a.AnsweredAt, 0).Add(time.Duration(hours) * time.Hour).Sub(now)
 			info.closesIn = formatLeft(max(left, 0))

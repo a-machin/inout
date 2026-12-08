@@ -41,7 +41,20 @@ type snapshot struct {
 // known), its record, which folds are open, and the tabs.
 func read(src Source, o Options, path string) snapshot {
 	s := snapshot{path: path}
-	if s.path == "" {
+	tabs, listErr := src.Tabs()
+	for i := range tabs {
+		t := &tabs[i]
+		t.Name, t.NeedsYou = notesfile.Clean(t.Name), notesfile.Clean(t.NeedsYou)
+		if t.ID == o.Owner {
+			s.self = *t
+		}
+	}
+	// The tab's note can change while this runs (the notes picker attaches
+	// another, or moves this one off), so the list's is taken each time.
+	// A tab with no note is given one by InOut.
+	if s.self.Notes != "" {
+		s.path = s.self.Notes
+	} else if s.path == "" || (listErr == nil && s.self.ID != "") {
 		if s.path, s.err = src.NotesPath(); s.err != nil {
 			return s
 		}
@@ -54,14 +67,8 @@ func read(src Source, o Options, path string) snapshot {
 		s.kind, s.text = kindText, strings.TrimRight(string(b), "\n")
 	}
 	s.folds = readFolds(notesfile.Folds(s.path))
-	tabs, err := src.Tabs()
-	if err != nil {
+	if listErr != nil {
 		return s
-	}
-	for _, t := range tabs {
-		if t.ID == o.Owner {
-			s.self = t
-		}
 	}
 	for _, t := range tabs {
 		if s.self.Parent != "" && t.ID == s.self.Parent {

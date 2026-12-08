@@ -13,16 +13,12 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 )
 
-// red is InOut's red (its tab symbols' and repo colours'), for a blocked
-// plan: the colours a space tab is given have no red of their own.
-const red = "#f7768e"
-
 // palette is InOut's colours by name (text, muted, accent, needs_you and
-// the rest, and red). One missing is drawn in the terminal's own colour.
+// the rest). One missing is drawn in the terminal's own colour.
 type palette map[string]color.Color
 
 func paletteOf(c Colours) palette {
-	p := palette{"red": lipgloss.Color(red)}
+	p := palette{}
 	for name, hex := range c {
 		p[name] = lipgloss.Color(hex)
 	}
