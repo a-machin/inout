@@ -3084,7 +3084,9 @@ func TestTypingPopupEnds(t *testing.T) {
 		t.Fatalf("the other plugin's popup lost its tab: %q", on)
 	}
 
-	_, err := callAs(t, srv, "other", "popup/show", map[string]any{"tab": a, "title": "Asks wants to type here",
-		"choices": []map[string]string{{"key": "y", "label": "Type it"}}})
-	wantCode(t, err, plugin.CodeBadParams, "")
+	for _, title := range []string{"Asks wants to type here", "Asks Wants\u00a0to  type here", "Asks wants to\u200b type"} {
+		_, err := callAs(t, srv, "other", "popup/show", map[string]any{"tab": a, "title": title,
+			"choices": []map[string]string{{"key": "y", "label": "Type it"}}})
+		wantCode(t, err, plugin.CodeBadParams, "")
+	}
 }

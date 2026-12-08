@@ -5,6 +5,7 @@ package app
 // the tab's Found list, which f in the tab bar brings back.
 
 import (
+	"image/color"
 	"strconv"
 	"strings"
 	"time"
@@ -247,9 +248,14 @@ func (m *Model) foundBox() string {
 // top edge and footer (when not "") on its bottom one, no wider than the
 // tab area: a row too long is cut, keeping its end (a path's file name).
 func (m *Model) raisedBox(title, footer string, rows []string) string {
+	return m.raisedBoxIn(m.theme.Accent, title, footer, rows)
+}
+
+// raisedBoxIn is raisedBox with its edge, title and footer in colour.
+func (m *Model) raisedBoxIn(colour color.Color, title, footer string, rows []string) string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
-	edge := base.Foreground(t.Accent)
+	edge := base.Foreground(colour)
 	tabW, _ := m.tabArea()
 	limit := max(tabW-4, 1)
 	inner := max(ansi.StringWidth(title), ansi.StringWidth(footer))

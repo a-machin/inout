@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -277,7 +278,7 @@ func (s *Server) registerDecorationMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		if strings.Contains(strings.ToLower(p.Title), "wants to type") {
+		if looksLikeTyping(p.Title) {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a popup's title can't look like InOut asking about typing"}
 		}
 		if len(p.Choices) > popupChoices {
@@ -545,4 +546,22 @@ func (c *client) popupFor(id string) {
 	for _, a := range s.typingOn(id) {
 		c.send(a.message(true))
 	}
+}
+
+// looksLikeTyping says whether a popup's title reads like InOut asking
+// about a plugin typing, with spaces of every kind made one. It's a first
+// check only: what marks a typing popup is its edge and footer, which a
+// plugin's popup can't have.
+func looksLikeTyping(title string) bool {
+	var b strings.Builder
+	for _, r := range strings.ToLower(title) {
+		switch {
+		case unicode.IsSpace(r) || unicode.Is(unicode.Zs, r):
+			b.WriteRune(' ')
+		case unicode.Is(unicode.Cf, r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.Contains(strings.Join(strings.Fields(b.String()), " "), "wants to type")
 }

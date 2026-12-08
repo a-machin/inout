@@ -6,6 +6,7 @@ package app
 // InOut's own y/n questions can use it too.
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +34,10 @@ type pluginPopup struct {
 
 // typingTooBig is the yes row of a typing popup whose body doesn't fit.
 const typingTooBig = "Make the window bigger to see all of it"
+
+// typingFooter is on a typing popup's bottom edge, which, with its colour,
+// a plugin's own popup can't have.
+const typingFooter = " InOut asks first "
 
 // message is the popup message that shows p again.
 func (p *pluginPopup) message() protocol.Message {
@@ -168,15 +173,25 @@ func (m *Model) pluginPopupBox() string {
 			}
 		}
 	}
+	if p.typing {
+		return m.choiceBoxIn(m.theme.NeedsYou, typingFooter, p.title, p.body, choices, p.sel)
+	}
 	return m.choiceBox(p.title, p.body, choices, p.sel)
 }
 
 // typingFits says whether the showing typing popup's body fits whole, as
-// choiceBox wraps it.
+// choiceBox wraps it, and its yes row isn't cut (it says whether Enter
+// follows).
 func (m *Model) typingFits() bool {
 	p := m.pluginPop
 	tabW, tabH := m.tabArea()
-	wrap := min(popupBodyWidth, max(tabW-4, 1))
+	limit := max(tabW-4, 1)
+	for _, c := range p.choices {
+		if c.Key == "y" && ansi.StringWidth(cleanLine(c.Key))+2+ansi.StringWidth(cleanLine(c.Label)) > limit {
+			return false
+		}
+	}
+	wrap := min(popupBodyWidth, limit)
 	return strings.Count(ansi.Wrap(p.body, wrap, ""), "\n")+1 <= tabH-3-len(p.choices)
 }
 
@@ -190,6 +205,12 @@ func (m *Model) typingHidden(choice string) bool {
 // a row per choice (`y  Yes`), the one at sel highlighted, no wider than the
 // tab area. It knows nothing of plugins.
 func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int) string {
+	return m.choiceBoxIn(m.theme.Accent, "", title, body, choices, sel)
+}
+
+// choiceBoxIn is choiceBox with its edge in colour and footer on its
+// bottom edge.
+func (m *Model) choiceBoxIn(colour color.Color, footer, title, body string, choices []protocol.Choice, sel int) string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
 	text, keyStyle := base.Foreground(t.Text), base.Foreground(t.Accent).Bold(true)
@@ -218,7 +239,7 @@ func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int
 		row := hi.Foreground(t.Accent).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(labels[i])
 		rows[first+i] = fitStyled(row, inner, hi)
 	}
-	return m.raisedBox(" "+title+" ", "", rows)
+	return m.raisedBoxIn(colour, " "+title+" ", footer, rows)
 }
 
 // bodyRows is body wrapped to wrap columns in style text, then a blank row,

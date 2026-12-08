@@ -958,6 +958,9 @@ func TestTypingPopupShowsAllOrRefusesYes(t *testing.T) {
 	if !strings.Contains(strings.ReplaceAll(strings.ReplaceAll(h.plain(), "│", ""), "\n", ""), "tail-of-it") {
 		t.Fatalf("the end of a long line was cut:\n%s", h.plain())
 	}
+	if !strings.Contains(h.plain(), typingFooter) {
+		t.Fatalf("no footer a plugin's popup can't have:\n%s", h.plain())
+	}
 	// No is highlighted first: Enter says no.
 	*now = now.Add(time.Second)
 	h.press("enter")
@@ -978,5 +981,18 @@ func TestTypingPopupShowsAllOrRefusesYes(t *testing.T) {
 	h.press("n")
 	if got := answers(h); len(got) != 1 || got[0].Choice != "n" {
 		t.Fatalf("answers %+v", got)
+	}
+
+	// Too narrow to say Enter follows in full: yes does nothing, even for
+	// a short body.
+	h.update(tea.WindowSizeMsg{Width: 30, Height: 30})
+	h.server(typingPopup("t3", "ls"))
+	*now = now.Add(time.Second)
+	if tabW, _ := h.m.tabArea(); tabW-4 >= len("y  Type it, then press Enter") {
+		t.Fatalf("tab area %d isn't narrow enough for the test", tabW)
+	}
+	h.press("y")
+	if got := answers(h); len(got) != 0 {
+		t.Fatalf("yes answered with its Enter warning cut: %+v", got)
 	}
 }
