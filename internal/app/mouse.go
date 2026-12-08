@@ -163,6 +163,21 @@ func (m *Model) barProjectAt(y int) string {
 	return ""
 }
 
+// barRowIsntTab reports whether window row y of the bar is the heading, the
+// Back row or a project's row (or its count): rows a tab isn't dropped on.
+func (m *Model) barRowIsntTab(y int) bool {
+	rows := m.barLayout(m.barRows(), m.railShown())
+	r := y - 1 // the bar's top border
+	if r < 0 || r >= len(rows) {
+		return false
+	}
+	switch rows[r].kind {
+	case rowBack, rowHeading, rowProject, rowProjectDetail:
+		return true
+	}
+	return false
+}
+
 // barBackAt reports whether window row y of the bar is the Back row.
 func (m *Model) barBackAt(y int) bool {
 	rows := m.barLayout(m.barRows(), m.railShown())
@@ -404,7 +419,8 @@ func (m *Model) onFoldArrow(i, x, y int) bool {
 // dragMouse is the pointer moving or let go while a tab is pressed: the
 // drop line follows it, the bar scrolls past its top and bottom edges, and
 // letting go moves the tab (or goes to it, let go on itself). Letting go
-// outside the bar cancels.
+// outside the bar, or on the heading, the Back row or a project's row,
+// cancels.
 func (m *Model) dragMouse(msg tea.MouseMsg) {
 	d := m.drag
 	e := msg.Mouse()
@@ -418,6 +434,9 @@ func (m *Model) dragMouse(msg tea.MouseMsg) {
 		}
 		m.dragOver(e.X, e.Y)
 		m.drag = nil
+		if m.barRowIsntTab(e.Y) {
+			return
+		}
 		from := m.tabIndex(d.id)
 		switch {
 		case from < 0:

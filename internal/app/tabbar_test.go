@@ -852,6 +852,33 @@ func TestTabBarProjectRowCantBeDragged(t *testing.T) {
 	}
 }
 
+// Letting go of a dragged tab on a row that isn't a tab (a project's, the
+// Back row, the heading) cancels the drag: nothing moves, and the mode and
+// the focused tab stay as they were.
+func TestTabBarDragReleasedOnProjectRowCancels(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		y    int
+	}{{"the SD-616 row", 4}, {"the heading", 1}} {
+		h := treeWindow(t, Options{}, "", "loose", treeTabs)
+		h.press("ctrl+shift+b")
+		h.srv.take()
+		h.update(click(4, 8)) // loose, after the two projects
+		if h.m.drag == nil {
+			t.Fatalf("%s: no drag started on loose", tc.name)
+		}
+		h.update(drag(4, tc.y))
+		h.update(release(4, tc.y))
+		h.srv.none(t, protocol.TypeMove)
+		if h.m.mode != modeTabBar || h.m.focused != "loose" || h.m.drag != nil {
+			t.Errorf("%s: mode %v, focused %q, drag %v; want the tab bar, loose, no drag", tc.name, h.m.mode, h.m.focused, h.m.drag)
+		}
+		for _, s := range sentShows(t, h) {
+			t.Errorf("%s: a show was sent: %+v", tc.name, s)
+		}
+	}
+}
+
 func TestTabBarScrollsToProjectRow(t *testing.T) {
 	projects := slices.Clone(treeProjects)
 	for i := 3; i <= 7; i++ {
