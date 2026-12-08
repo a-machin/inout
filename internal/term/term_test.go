@@ -499,9 +499,10 @@ func TestInfoAfterFailedSend(t *testing.T) {
 	}
 }
 
-// With every key reported as an escape code, kitty terminals add caps lock
-// and num lock to each key's modifiers. They must not stop the key reaching
-// the program: ctrl+c, enter and backspace still arrive as themselves.
+// Kitty terminals add caps lock and num lock to the modifiers of keys they
+// send as escape codes (ctrl+c under the disambiguate flag the window always
+// asks for). They must not stop the key reaching the program: ctrl+c, enter
+// and backspace still arrive as themselves.
 func TestLockModifiersDoNotLoseKeys(t *testing.T) {
 	for _, lock := range []struct {
 		name string

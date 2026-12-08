@@ -476,8 +476,8 @@ func TestHarnessDirectKeysDropDown(t *testing.T) {
 		t.Fatalf("ctrl+alt+shift+h asked for project %q", ask.Project)
 	}
 	h = mainWindow(t, "sd-616")
-	if ask := askedHarness(t, h, "ctrl+b", "shift+space"); ask.Project != "" {
-		t.Fatalf("prefix shift+space asked for project %q", ask.Project)
+	if ask := askedHarness(t, h, "ctrl+b", "S"); ask.Project != "" {
+		t.Fatalf("prefix S asked for project %q", ask.Project)
 	}
 }
 

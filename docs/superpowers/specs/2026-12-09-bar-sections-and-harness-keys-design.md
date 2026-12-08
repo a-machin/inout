@@ -40,9 +40,9 @@ The harness key (prefix then space) always drops down the top-level harness, whe
 | Key | At the top level | Inside a project |
 | --- | --- | --- |
 | prefix then space | drops down the top-level harness, as today | drops down the project's main agent |
-| prefix then shift+space | drops down the top-level harness | drops down the top-level harness |
+| prefix then S | drops down the top-level harness | drops down the top-level harness |
 | ctrl+shift+h (no prefix, d88) | same as prefix then space | same as prefix then space |
-| ctrl+shift+alt+h (no prefix, d96) | same as prefix then shift+space | same as prefix then shift+space |
+| ctrl+shift+alt+h (no prefix, d96) | same as prefix then S | same as prefix then S |
 
 The direct keys sit alongside the prefix keys, not instead of them. Both are direct keys, so A can override them in settings like InOut's other direct keys.
 
@@ -52,11 +52,11 @@ The direct keys sit alongside the prefix keys, not instead of them. Both are dir
 - "Inside a project" means the project the window is in, not one A is browsing in the bar with tab 2's rows.
 - The server's harness request gains an optional project. With one, the server drops down that project's main agent and skips the harness's fresh-start rules, which are only for the harness.
 
-### Seeing shift+space
+### Why not shift+space
 
-InOut asks the terminal for basic key reporting only, at which shift+space arrives as a plain space. Seeing the shift needs InOut to ask for every key as an escape code, plus alternate keys so shifted symbols (shift+1 as "!") and other layouts still type correctly. Keys are already re-encoded for each tab from the parsed key, so typing in tabs should be unchanged, but this touches every key.
+InOut asks the terminal for basic key reporting only, at which shift+space arrives as a plain space. Seeing the shift needs InOut to ask for every key as an escape code, plus alternate keys so shifted symbols (shift+1 as "!") and other layouts still type correctly.
 
-So it's a spike first (d86): turn it on, then A types in Claude, vim and a shell, pastes, and uses shifted symbols. If anything breaks, the top-level harness goes on prefix then `S` instead and the key reporting stays as it is. In a terminal that can't report every key, shift+space will still look like space; prefix then `S` is the fallback there too, so I'd bind both either way (my call).
+That was tried as a spike (d86). With full key reporting on, option+right and cmd+arrows stopped working in tabs, so it was taken out and the top-level harness is prefix then `S` (d86, d101). Key reporting stays as it was.
 
 ## Approaches
 
@@ -65,7 +65,7 @@ So it's a spike first (d86): turn it on, then A types in Claude, vim and a shell
 | Window reorders (picked, d93) | The window builds the sectioned list from the server's tree | |
 | Server sends sections | The server's tree order changes for every window | Changes the home page too, and more overlap with tab 2's server work |
 
-For the shift+space key: fuller key reporting (picked, d86, spike first), space pressed twice, or another letter (the fallback).
+For the top-level harness key: prefix then shift+space with full key reporting (tried in a spike and dropped, it broke option+right and cmd+arrows; d86, d101), space pressed twice, or another letter (picked: `S`).
 
 ## Left to the builder
 

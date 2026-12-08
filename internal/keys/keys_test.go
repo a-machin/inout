@@ -189,7 +189,7 @@ func TestHarnessDirectKeys(t *testing.T) {
 
 func TestTopHarnessPrefixKeys(t *testing.T) {
 	km := Resolve(defaults(t))
-	for _, key := range []string{"S", "shift+space"} {
+	for _, key := range []string{"S"} {
 		if got, _ := km.AfterPrefix(key); got != TopHarness {
 			t.Errorf("prefix %s is %q, want %q", key, got, TopHarness)
 		}

@@ -238,7 +238,7 @@ var afterPrefix = []struct {
 		{"m", []string{"m"}, MoveTab},
 		{"f", []string{"f"}, Forum},
 		{"space", []string{"space"}, Harness},
-		{"S", []string{"S", "shift+space"}, TopHarness},
+		{"S", []string{"S"}, TopHarness},
 	}},
 	{"Claude", []prefixItem{
 		{"c", []string{"c"}, NewClaudeTab},

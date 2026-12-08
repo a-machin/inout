@@ -242,8 +242,9 @@ func (t *Term) SendKey(k uv.Key) {
 }
 
 func (t *Term) sendKey(k uv.Key) {
-	// With every key reported as an escape code, kitty terminals add the lock
-	// states to each key's modifiers. The encoders match exact modifiers, so
+	// Kitty terminals add caps lock and num lock to the modifiers of any key
+	// they send as an escape code, and the disambiguate flag the window always
+	// asks for sends ctrl+c that way. The encoders match exact modifiers, so
 	// ctrl+c with caps lock on would send nothing. Text still carries the case.
 	k.Mod &^= uv.ModCapsLock | uv.ModNumLock
 	if seq, ok := kitty.Encode(k, t.modes.kitty.Current()); ok {
