@@ -582,7 +582,7 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 			return nil
 		}
 		m.mode = modeTab
-		if m.barSel < len(m.tabs) {
+		if m.barSel >= 0 && m.barSel < len(m.tabs) {
 			m.focusAsInput(m.tabs[m.barSel].ID)
 		}
 	case keys.Cancel:

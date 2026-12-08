@@ -68,9 +68,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
-		moved := m.browsing && msg.Project != m.project
+		was := m.project
+		moved := m.browsing && msg.Project != was
 		m.project, m.projects = msg.Project, msg.Projects
-		m.applyTabs(msg.Tabs)
+		m.applyTabs(msg.Tabs, was)
 		if moved {
 			// The window moved project (a goto from elsewhere): the
 			// list follows it, as it does when A isn't browsing.
@@ -90,6 +91,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window says which float it shows, and a floating space that
 			// shows hides, as when A changes tab.
 			m.setFocus(msg.Focused)
+			if m.browsing {
+				// The list goes to the tab's project, the window's, as
+				// for a goto that moves the window's project.
+				m.endBrowse()
+			}
 			if m.revealLanding {
 				m.revealTab(msg.Focused)
 			}
@@ -166,11 +172,12 @@ func (m *Model) fromServer(msg protocol.Message) {
 // asked for takes focus when it comes; when the focused tab has gone, the
 // next one in the window's project takes it, else the previous, else the
 // first of any project's. When the space tab that shows has gone, the next
-// in its space shows, or the space hides when it has none left.
-func (m *Model) applyTabs(list []protocol.TabInfo) {
-	// The focused tab's neighbours are the window's project's, whatever
-	// project the bar is browsing.
-	old, oldFloats, shownFloat := barTabs(m.allTabs, m.project), m.floats, m.shownFloat()
+// in its space shows, or the space hides when it has none left. was is
+// the window's project before this message, which may have moved it.
+func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
+	// The focused tab's neighbours are the window's project's as it was,
+	// whatever project the bar is browsing.
+	old, oldFloats, shownFloat := barTabs(m.allTabs, was), m.floats, m.shownFloat()
 	oldGens := gens(m.allTabs, m.floats)
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
 	// The list comes in tree order (see protocol.Message.Tabs), which the

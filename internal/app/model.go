@@ -150,7 +150,7 @@ type Model struct {
 	prefixSeq  int     // which prefix press a popup timer belongs to
 	popupShown bool    // the key popup is up
 	barSel     int     // the selected tab in tab bar mode
-	barTop     int     // the first tab the bar shows
+	barTop     int     // the first row the bar shows, an index into barEntries()
 	barPick    barPick // a row selected in tab bar mode that isn't a tab
 	confirm    *confirmation
 	input      *Input // the rename field

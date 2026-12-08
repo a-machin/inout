@@ -126,11 +126,11 @@ func (m *Model) browseTo(project string) {
 }
 
 // endBrowse puts the bar back on the window's project, the selection on
-// the focused tab.
+// the focused tab (its first when the focused tab isn't in it).
 func (m *Model) endBrowse() {
 	m.browsing, m.browse = false, ""
 	m.tabs = barTabs(m.allTabs, m.project)
-	m.barSel, m.barPick = m.shownTab(m.focusedIndex()), barPick{}
+	m.barSel, m.barPick = m.shownTab(max(m.focusedIndex(), 0)), barPick{}
 }
 
 // barKept reports whether the window's mode leaves the tab bar's
