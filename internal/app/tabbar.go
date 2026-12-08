@@ -193,7 +193,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 }
 
 // barProjectRows is project id's two rows in the full bar, width columns
-// wide, laid out as a tab's: no number, ▸ where a fold arrow goes, its
+// wide, laid out as a tab's: ▸ where its number goes, its
 // name and what waits on A at the right, then how many tabs it has. It
 // is purple while any of its tabs flagged A.
 func (m *Model) barProjectRows(id string, width int) (top, detail string) {
@@ -208,15 +208,15 @@ func (m *Model) barProjectRows(id string, width int) (top, detail string) {
 	}
 	muted := bg.Foreground(t.Muted)
 	numW := len(strconv.Itoa(len(m.tabs)))
-	lead := strings.Repeat(" ", edgeCols+1+numW+1) // the edge, the number and the spaces round it
+	// The edge, then the ▸ right-aligned where a tab's number goes, then the
+	// gap and room for fold arrows a tab's row has, so the name starts where a tab's does.
+	lead := strings.Repeat(" ", edgeCols+1+numW-1) + foldShut + " " + strings.Repeat(" ", max(m.foldRoom(), 1))
 	wait, waitW := "", 0
 	if waiting > 0 {
 		s := " ● " + strconv.Itoa(waiting)
 		wait, waitW = bg.Foreground(t.NeedsYou).Render(s), ansi.StringWidth(s)
 	}
-	// The ▸ takes the fold arrows' columns, or the one before a tab's name
-	// when there are none, so the name starts where a tab's does.
-	name := muted.Render(lead+fit(foldShut, max(m.foldRoom(), 1))) + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
+	name := muted.Render(lead) + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
 	top = fitStyled(name, width-waitW, bg) + wait
 	indent := edgeCols + numW + 2 + max(m.foldRoom(), 1) // under a tab's name, as its detail row is
 	return top, fitStyled(muted.Render(strings.Repeat(" ", indent)+plural(count, "tab")), width, bg)
