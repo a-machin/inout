@@ -1020,7 +1020,7 @@ func inTreeOrder(list []*Tab, projects []work.Project) ([]*Tab, map[string]int) 
 
 // projectInfos is projects as a tabs message gives them, with each one's
 // main agent (as mainOf finds it, list being by Order) and how many of its
-// tabs in list have a Claude needing A.
+// tabs in list have a Claude needing A or lit up purple (flagged A).
 func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
@@ -1031,7 +1031,7 @@ func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 			if r.ProjectID != p.ID {
 				continue
 			}
-			if r.InBar() && r.Claude != nil && r.Claude.State == claude.NeedsYou {
+			if r.InBar() && r.Claude != nil && (r.Claude.State == claude.NeedsYou || r.Claude.Look != "") {
 				info.Waiting++
 			}
 		}

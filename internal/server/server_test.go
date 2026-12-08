@@ -26,6 +26,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -1369,4 +1370,26 @@ func TestProjectSwitchSkipsFirstTabs(t *testing.T) {
 	ts.update(ids["b1"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
 	c.movedTo(ids["b2"], "sd-700")
+}
+
+// A project's waiting count is the tabs in the bar whose Claude needs A or
+// has flagged A (is purple), and a tab that is both counts once.
+func TestProjectWaitingCountsLook(t *testing.T) {
+	tab := func(id string, state claude.State, look string) *Tab {
+		return &Tab{Record: store.TabRecord{ID: id, ProjectID: "p",
+			Claude: &claude.Session{State: state, Look: look}}}
+	}
+	list := []*Tab{
+		tab("1", claude.NeedsYou, ""),
+		tab("2", claude.Done, "flagged"),
+		tab("3", claude.Working, ""),
+	}
+	projects := []work.Project{{ID: "p", Name: "P"}}
+	if got := projectInfos(projects, list)[0].Waiting; got != 2 {
+		t.Fatalf("waiting = %d, want 2 (needs you, and done but flagged)", got)
+	}
+	list = append(list, tab("4", claude.NeedsYou, "flagged"))
+	if got := projectInfos(projects, list)[0].Waiting; got != 3 {
+		t.Fatalf("waiting = %d, want 3 (a tab both needing A and flagged counts once)", got)
+	}
 }

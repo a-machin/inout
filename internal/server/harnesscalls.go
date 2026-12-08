@@ -104,7 +104,8 @@ const (
 // project's main agent or its one session) may use.
 func (s *Server) registerHarnessCalls() {
 	s.calls["projects-list"] = func(caller string, _ json.RawMessage) (any, error) {
-		if _, err := s.harnessCaller("projects-list", caller, "list projects"); err != nil {
+		// Any session may list projects; it only reads.
+		if _, err := s.callerRecord("projects-list", caller); err != nil {
 			return nil, err
 		}
 		return s.projectsList(), nil

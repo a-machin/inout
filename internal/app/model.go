@@ -147,14 +147,22 @@ type Model struct {
 	escAt      time.Time
 
 	mode       mode
-	prefixSeq  int  // which prefix press a popup timer belongs to
-	popupShown bool // the key popup is up
-	barSel     int  // the selected tab in tab bar mode
-	barTop     int  // the first tab the bar shows
+	prefixSeq  int     // which prefix press a popup timer belongs to
+	popupShown bool    // the key popup is up
+	barSel     int     // the selected tab in tab bar mode
+	barTop     int     // the first row the bar shows, an index into barEntries()
+	barPick    barPick // a row selected in tab bar mode that isn't a tab
 	confirm    *confirmation
 	input      *Input // the rename field
 	renaming   string // the tab being renamed
 	back       mode   // where confirm and rename return to
+
+	// browsing is set once A moves in or out of a project in the tab bar:
+	// it shows browse's tabs ("" the top level) whatever the window's
+	// project, so A can look round without leaving the tab. Only picking
+	// a tab moves the window.
+	browsing bool
+	browse   string
 
 	pendingNew int // new tabs asked for and not yet seen, which take focus when they come
 	newSeq     int
@@ -318,6 +326,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
 	m.syncCovered()
+	m.syncBrowse()
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
@@ -651,7 +660,25 @@ func (m *Model) focusAsInput(id string) {
 }
 
 // focusedIndex is the focused tab's place in the bar, or -1 when it isn't
-// in it (none, or the harness dropped down over another project).
+// in it (none, the harness dropped down over another project, or the bar
+// browsing another project). The chrome round the screen uses focusedTab.
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+}
+
+// focusedTab is the focused tab and its place among the window's
+// project's tabs, whatever project the bar is browsing: what the screen
+// and the chrome round it are about. It is the zero tab and -1 when there
+// is none (none focused, or the harness dropped down over another
+// project).
+func (m *Model) focusedTab() (protocol.TabInfo, int) {
+	own := m.tabs // the window's project's, unless the bar is browsing
+	if m.browsing {
+		own = barTabs(m.allTabs, m.project)
+	}
+	i := slices.IndexFunc(own, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+	if i < 0 {
+		return protocol.TabInfo{}, -1
+	}
+	return own[i], i
 }

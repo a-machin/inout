@@ -41,6 +41,12 @@ func fakeWorktrees(t *testing.T) {
 // tabs worked out.
 func homeWindow(t *testing.T, on string) *harness {
 	t.Helper()
+	return homeWindowWith(t, on, homeTabs)
+}
+
+// homeWindowWith is homeWindow with tabs in place of homeTabs.
+func homeWindowWith(t *testing.T, on string, homeTabs []protocol.TabInfo) *harness {
+	t.Helper()
 	s := testSettings(t)
 	s.KeyPopup.DelayMs = 0
 	fakeWorktrees(t)
@@ -420,5 +426,17 @@ func TestHomeForumRowShowsLatestPosts(t *testing.T) {
 	got := ansi.Strip(strings.Join(h.m.homeDetails(row, 60), "\n"))
 	if !strings.Contains(got, "Latest posts") || strings.Contains(got, "Its latest") || !strings.Contains(got, "Which way round?") {
 		t.Fatalf("the forum's row:\n%s", got)
+	}
+}
+
+// The top level's details count a tab that flagged A as waiting, as the
+// strip does, not only one whose Claude needs A.
+func TestHomeTopLevelCountsPurple(t *testing.T) {
+	tabs := slices.Clone(homeTabs)
+	tabs[1].Look = "question" // loose, at the top level
+	h := homeWindowWith(t, "loose", tabs)
+	h.press("k", "k")
+	if !strings.Contains(h.plain(), "1 waiting on you") {
+		t.Fatalf("the top level's details don't count the purple tab:\n%s", h.plain())
 	}
 }

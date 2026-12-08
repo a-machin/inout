@@ -967,7 +967,7 @@ func TestStartSessionRefuses(t *testing.T) {
 	if r := ts.Get(f.Record.ID).Record; r.Role != "" || r.ProjectID != "" {
 		t.Fatalf("a float over the harness has Role %q and project %q", r.Role, r.ProjectID)
 	}
-	// What it can list is the top level, not every tab.
+	// It lists every tab, like any caller.
 	inProject(ts, caller, "", roles.Harness, "", "")
 	other, err := ts.New("command", dir, "other", []string{"sleep", "60"})
 	if err != nil {
@@ -976,8 +976,8 @@ func TestStartSessionRefuses(t *testing.T) {
 	inProject(ts, other.Record.ID, "p", "", "", "")
 	var list []listedTab
 	opAnswer(t, srv, "list", f.Record.ID, nil, &list)
-	if len(list) != 1 || list[0].ID != caller {
-		t.Fatalf("a float over the harness lists %+v, want only the harness", list)
+	if len(list) != 2 || list[0].ID != caller || list[1].ID != other.Record.ID {
+		t.Fatalf("a float over the harness lists %+v, want the harness and the other tab", list)
 	}
 }
 
@@ -1206,9 +1206,9 @@ func TestWhoamiHasProjectAndRole(t *testing.T) {
 	}
 }
 
-// list gives the caller's project, or the top level; the harness gets
-// every tab. Numbers stay the bar's.
-func TestListTabsScopedToProject(t *testing.T) {
+// list gives every caller every tab, in every project and the top level,
+// each with its project. Numbers stay the bar's.
+func TestListTabsListsEveryProject(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "a", "loose", "b", "harness")
 	inProject(ts, ids["a"], "p", "", "main", "")
 	inProject(ts, ids["b"], "p", "builder", "1A1", "")
@@ -1224,13 +1224,10 @@ func TestListTabsScopedToProject(t *testing.T) {
 		return got
 	}
 	line := func(n int, name, project string) string { return fmt.Sprintf("%d %s %s", n, ids[name], project) }
-	if got, want := listOf(ids["b"]), []string{line(1, "a", "p"), line(3, "b", "p")}; !slices.Equal(got, want) {
-		t.Errorf("b lists %q, want %q", got, want)
-	}
-	if got, want := listOf(ids["loose"]), []string{line(2, "loose", ""), line(4, "harness", "")}; !slices.Equal(got, want) {
-		t.Errorf("loose lists %q, want %q", got, want)
-	}
-	if got := listOf(ids["harness"]); len(got) != 4 {
-		t.Errorf("the harness lists %q, want every tab", got)
+	want := []string{line(1, "a", "p"), line(2, "loose", ""), line(3, "b", "p"), line(4, "harness", "")}
+	for _, caller := range []string{"b", "loose", "harness"} {
+		if got := listOf(ids[caller]); !slices.Equal(got, want) {
+			t.Errorf("%s lists %q, want %q", caller, got, want)
+		}
 	}
 }

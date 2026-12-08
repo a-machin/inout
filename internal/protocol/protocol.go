@@ -482,7 +482,7 @@ type TabInfo struct {
 
 // ProjectInfo is one project in a tabs message: Main is its main agent's
 // tab ("" when it has none), and Waiting how many of its tabs have a
-// Claude that needs A.
+// Claude that needs A or has flagged A (purple).
 type ProjectInfo struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

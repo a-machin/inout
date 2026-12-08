@@ -108,12 +108,13 @@ func (m *Model) keyEntryHolds(tab protocol.TabInfo, c protocol.PluginCommand, en
 
 // contextTab is the tab the tab contexts are about: the one highlighted in
 // the tab bar while it has the keys, else the focused one. It is the zero
-// tab when there is none.
+// tab when there is none, as while the bar highlights its Back row.
 func (m *Model) contextTab() protocol.TabInfo {
-	i := m.focusedIndex()
-	if m.mode == modeTabBar {
-		i = m.barSel
+	if m.mode != modeTabBar {
+		tab, _ := m.focusedTab()
+		return tab
 	}
+	i := m.barSelection()
 	if i < 0 || i >= len(m.tabs) {
 		return protocol.TabInfo{}
 	}

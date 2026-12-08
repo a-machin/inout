@@ -34,11 +34,10 @@ func (m *Model) frameTitle(width int) string {
 	if m.homeShown() && width >= 6 {
 		return " Home "
 	}
-	i := m.focusedIndex()
+	tab, i := m.focusedTab()
 	if i < 0 || width < 3 {
 		return ""
 	}
-	tab := m.tabs[i]
 	title := strconv.Itoa(i+1) + " · " + tab.Name
 	if tab.Cwd != "" {
 		// The folder gets what is left, shortened from the left like the bar's.
@@ -55,8 +54,8 @@ func (m *Model) frameColour() color.Color {
 	if m.homeShown() {
 		return m.theme.Border // the home page isn't the tab's
 	}
-	if i := m.focusedIndex(); i >= 0 {
-		return m.repoColour(m.tabs[i])
+	if tab, i := m.focusedTab(); i >= 0 {
+		return m.repoColour(tab)
 	}
 	return m.theme.Border
 }

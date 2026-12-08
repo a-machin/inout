@@ -41,7 +41,7 @@ func withState(ts *Tabs, id, session string, state claude.State) {
 	})
 }
 
-// projects-list gives every project with its main agent, how many sessions
+// projects-list gives any caller every project with its main agent, how many sessions
 // it has, how many wait on A, and whether it's archived.
 func TestProjectsList(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "main", "worker", "shell", "old")
@@ -72,6 +72,12 @@ func TestProjectsList(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("projects-list gave %+v\nwant %+v", got, want)
+	}
+	// Any session can list them, not only the harness.
+	var fromWorker []projectSummary
+	opAnswer(t, srv, "projects-list", ids["worker"], nil, &fromWorker)
+	if !slices.Equal(fromWorker, want) {
+		t.Fatalf("projects-list from a worker gave %+v\nwant %+v", fromWorker, want)
 	}
 }
 
@@ -530,7 +536,7 @@ func TestHarnessHistory(t *testing.T) {
 	}
 }
 
-// Only the harness makes projects, lists them, moves tabs, lists and
+// Only the harness makes projects, moves tabs, lists and
 // writes roles and searches its history; a main agent reads only its own
 // project's status; only a one-session project's session grows it.
 func TestHarnessToolsRefusedForOthers(t *testing.T) {
@@ -558,7 +564,6 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 		{"project-create", ids["builder"], map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
 		{"project-create", ids["main"], map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
 		{"project-create", float.Record.ID, map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
-		{"projects-list", ids["main"], nil, "only the harness can list projects"},
 		{"move-tab", ids["main"], map[string]any{"id": ids["builder"], "project": ""}, "only the harness can move a tab"},
 		{"roles-list", ids["builder"], nil, "only the harness can list roles"},
 		{"role-write", ids["main"], map[string]any{"name": "x", "content": "x"}, "only the harness can write a role"},

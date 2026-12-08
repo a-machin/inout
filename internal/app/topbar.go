@@ -133,13 +133,14 @@ func (m *Model) harnessKeyName() string {
 	return strings.TrimSpace(prefix + " " + shortKey(key))
 }
 
-// crumb is where A is, drawn on base: the project (or "Top level") then the
-// tab, "" when the bar has no tree to place A in.
+// crumb is where A is, drawn on base: the window's project (or "Top
+// level", whatever the bar is browsing) then the tab, "" when the bar has
+// no tree to place A in.
 func (m *Model) crumb(base lipgloss.Style) string {
 	if !m.treeShown() {
 		return ""
 	}
-	out := base.Foreground(m.theme.Accent).Render("◆ ") + base.Foreground(m.theme.Text).Render(m.heading())
+	out := base.Foreground(m.theme.Accent).Render("◆ ") + base.Foreground(m.theme.Text).Render(m.projectName(m.project))
 	for _, t := range m.allTabs {
 		if t.ID == m.focused {
 			if name := cleanLine(t.Name); name != "" {
