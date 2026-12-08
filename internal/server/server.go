@@ -313,6 +313,7 @@ type Server struct {
 	decorations map[string]map[string]map[string]protocol.Decoration
 	popups      map[string]*popup
 	popupOn     map[string]string
+	typingSeq   uint64 // the last typing popup's place in the order they were asked
 	lists       map[string]*listRows
 	plugInputs  map[string]*pluginInput
 

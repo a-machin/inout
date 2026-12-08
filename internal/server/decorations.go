@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
@@ -42,6 +43,7 @@ func (p *popup) message(open bool) protocol.Message {
 	m := protocol.Message{Type: protocol.TypePopup, ID: p.id, Tab: p.tab}
 	if open {
 		m.Name, m.Text, m.Choices, m.Open = p.title, p.body, slices.Clone(p.choices), true
+		m.Typing = p.typing != nil
 	}
 	return m
 }
@@ -275,6 +277,9 @@ func (s *Server) registerDecorationMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		if strings.Contains(strings.ToLower(p.Title), "wants to type") {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "a popup's title can't look like InOut asking about typing"}
+		}
 		if len(p.Choices) > popupChoices {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("a popup has at most %d choices", popupChoices)}
 		}
@@ -438,7 +443,9 @@ func (s *Server) pluginGone(id string) {
 	for pid, pop := range s.popups {
 		if pop.plugin == id {
 			delete(s.popups, pid)
-			delete(s.popupOn, pop.tab)
+			if s.popupOn[pop.tab] == pid {
+				delete(s.popupOn, pop.tab)
+			}
 			s.closePopup(pop, nil)
 		}
 	}

@@ -299,6 +299,9 @@ type Message struct {
 	// popup: its choices; whether it opens or closes (also panel).
 	Choices []Choice `json:"choices,omitempty"`
 	Open    bool     `json:"open,omitempty"`
+	// Typing marks a popup asking whether a plugin may type its body into
+	// the tab: the window shows the body whole or not at all, never cut.
+	Typing bool `json:"typing,omitempty"`
 	// panel: whether the panel has the keys.
 	Focus bool `json:"focus,omitempty"`
 

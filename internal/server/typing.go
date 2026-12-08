@@ -5,10 +5,13 @@ package server
 // popup showing exactly what would be typed. Only a yes types it.
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -19,19 +22,31 @@ import (
 type typing struct {
 	text  string
 	enter bool
+	seq   uint64 // the order it was asked in, among typing popups
 }
 
 const (
 	// typingLength is the most text a plugin may ask to type, in
 	// characters: as much as a popup's body holds.
 	typingLength = popupBodyLength
-	// typingAsLength is the longest name a built-in may ask under.
+	// typingAsLength is the longest name a popup shows for who's asking.
 	typingAsLength = 30
 )
 
-// The typing popup's choices: No first, so it starts highlighted and a stray
-// Enter says no.
-var typingChoices = []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: "Type it"}}
+// typingWait is how long a typing popup waits for A before it's answered
+// "" for them, so a plugin isn't left unable to ask again.
+var typingWait = 10 * time.Minute
+
+// typingChoices are the typing popup's choices: No first, so it starts
+// highlighted and a stray Enter says no. Yes says whether Enter follows,
+// where it can't be cut off as the body's last line could.
+func typingChoices(enter bool) []protocol.Choice {
+	yes := "Type it"
+	if enter {
+		yes = "Type it, then press Enter"
+	}
+	return []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: yes}}
+}
 
 // askToType takes the window A last used to tab id and asks there whether
 // plugin caller may type text into it (then Enter, with enter). It answers
@@ -54,12 +69,11 @@ func (s *Server) askToType(caller, as, id, text string, enter bool) (any, error)
 	if err := s.allowNotice(caller); err != nil {
 		return nil, err
 	}
-	w := s.lastUsed()
-	if w == nil {
+	if s.lastUsed() == nil {
 		return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "no InOut window is open to ask in"}
 	}
 	pop := &popup{id: newID(), plugin: caller, tab: id, title: s.typingTitle(caller, as),
-		body: typingBody(text, enter), choices: slices.Clone(typingChoices), typing: &typing{text: text, enter: enter}}
+		body: typingBody(text), choices: typingChoices(enter), typing: &typing{text: text, enter: enter}}
 	s.plugMu.Lock()
 	switch {
 	case !s.running(caller):
@@ -72,13 +86,16 @@ func (s *Server) askToType(caller, as, id, text string, enter bool) (any, error)
 		s.plugMu.Unlock()
 		return nil, &plugin.Error{Code: plugin.CodeRefused, Message: "already waiting on an answer about typing"}
 	}
+	s.typingSeq++
+	pop.typing.seq = s.typingSeq
 	s.popups[pop.id] = pop
-	s.plugMu.Unlock()
 	// Every window keeps it until A answers, showing it whenever it's on
-	// the tab; the one A last used goes there now.
+	// the tab. Sent under the lock, so a close can't overtake it.
 	for _, c := range s.windows() {
 		c.send(pop.message(true))
 	}
+	s.plugMu.Unlock()
+	time.AfterFunc(typingWait, func() { s.typingTimedOut(pop.id) })
 	// The popup waits whether or not the window gets there: A can go to
 	// the tab later.
 	if err := s.goTo(id); err != nil {
@@ -87,31 +104,52 @@ func (s *Server) askToType(caller, as, id, text string, enter bool) (any, error)
 	return map[string]string{"popup": pop.id}, nil
 }
 
-// typingTitle is the typing popup's title: "<name> wants to type here".
+// typingTimedOut answers typing popup id "" if A still hasn't.
+func (s *Server) typingTimedOut(id string) {
+	s.plugMu.Lock()
+	pop := s.popups[id]
+	if pop == nil {
+		s.plugMu.Unlock()
+		return
+	}
+	delete(s.popups, id)
+	s.closePopup(pop, nil)
+	s.plugMu.Unlock()
+	s.popupAnswered(pop, "")
+}
+
+// typingTitle is the typing popup's title: "<name> wants to type here". A
+// plugin that isn't built in is called a plugin, so it can't pass for one
+// of InOut's own.
 func (s *Server) typingTitle(caller, as string) string {
 	name := pluginText(as)
 	if name == "" {
 		name = caller
 		if cp := s.host.Catalogue().Find(caller); cp != nil && cp.Manifest.Name != "" {
-			name = cp.Manifest.Name
+			name = pluginText(cp.Manifest.Name)
 		}
 	}
 	name = strings.TrimSpace(name)
 	if utf8.RuneCountInString(name) > typingAsLength {
 		name = string([]rune(name)[:typingAsLength]) + "…"
 	}
+	if !plugin.IsBuiltin(caller) {
+		name = "The " + name + " plugin"
+	}
 	return name + " wants to type here"
 }
 
-// typingBody is text as A should read it before saying yes: its line breaks
-// kept and every other control character shown as its symbol (␛ for ESC,
-// ⇥ for a tab), then a line saying Enter follows, with enter.
-func typingBody(text string, enter bool) string {
+// typingBody is text as A should read it before saying yes: each line break
+// shown as ⏎ at the end of its line (pasted where a program doesn't take
+// pastes, a line break acts as Enter), every other control character as
+// its symbol (␛ for ESC, ⇥ for a tab), and characters that hide or turn
+// the text around them as �.
+func typingBody(text string) string {
 	var b strings.Builder
-	for _, r := range strings.ReplaceAll(text, "\r\n", "\n") {
+	for _, r := range text {
 		switch {
 		case r == '\n':
-			b.WriteRune(r)
+			b.WriteString("⏎\n")
 		case r == '\t':
 			b.WriteRune('⇥')
 		case r < 0x20:
@@ -124,21 +162,15 @@ func typingBody(text string, enter bool) string {
 			b.WriteRune(r)
 		}
 	}
-	if enter {
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString("Then presses Enter.")
-	}
 	return b.String()
 }
 
 // hidden says whether r changes how the text around it reads without
-// showing itself: the marks that turn text right to left, and the
-// zero-width ones that aren't part of an emoji.
+// showing itself: formatting characters (the marks that turn text right to
+// left, zero-width ones, tags) bar the joiner emoji are built with, and the
+// Unicode line and paragraph separators.
 func hidden(r rune) bool {
-	return r == 0x200b || r == 0x200e || r == 0x200f || r == 0x2060 || r == 0xfeff ||
-		(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
+	return (unicode.Is(unicode.Cf, r) && r != 0x200d) || r == 0x2028 || r == 0x2029
 }
 
 // typingBy says whether plugin id has a typing popup waiting. plugMu is
@@ -152,8 +184,8 @@ func (s *Server) typingBy(id string) bool {
 	return false
 }
 
-// typingOn is the typing popups waiting on tab id, oldest id first. plugMu
-// is held.
+// typingOn is the typing popups waiting on tab id, oldest first. plugMu is
+// held.
 func (s *Server) typingOn(id string) []*popup {
 	var on []*popup
 	for _, p := range s.popups {
@@ -161,6 +193,6 @@ func (s *Server) typingOn(id string) []*popup {
 			on = append(on, p)
 		}
 	}
-	slices.SortFunc(on, func(a, b *popup) int { return strings.Compare(a.id, b.id) })
+	slices.SortFunc(on, func(a, b *popup) int { return cmp.Compare(a.typing.seq, b.typing.seq) })
 	return on
 }

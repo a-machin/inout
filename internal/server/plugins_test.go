@@ -2806,9 +2806,9 @@ func TestTabSendAsksFirst(t *testing.T) {
 		return p.Popup
 	}
 	pop := popupOf(callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": id, "text": "said-yes\x1b[2J", "enter": true}))
-	want := protocol.Message{Type: protocol.TypePopup, ID: pop, Tab: id, Name: "Fake wants to type here",
-		Text: "said-yes\u241b[2J\n\nThen presses Enter.", Open: true,
-		Choices: []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: "Type it"}}}
+	want := protocol.Message{Type: protocol.TypePopup, ID: pop, Tab: id, Name: "The Fake plugin wants to type here",
+		Text: "said-yes\u241b[2J", Open: true, Typing: true,
+		Choices: []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: "Type it, then press Enter"}}}
 	if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
 		t.Fatalf("got %+v, want %+v", m, want)
 	}
@@ -2889,18 +2889,17 @@ func TestTabSendAskRefusals(t *testing.T) {
 
 func TestTypingBody(t *testing.T) {
 	for _, c := range []struct {
-		text  string
-		enter bool
-		want  string
+		text string
+		want string
 	}{
-		{"ls -la", false, "ls -la"},
-		{"a\tb\r\nc\x1b[31m\x7f", false, "a\u21e5b\nc\u241b[31m\u2421"},
-		{"safe\u202eexe.txt", false, "safe\ufffdexe.txt"},
-		{"", true, "Then presses Enter."},
-		{"go", true, "go\n\nThen presses Enter."},
+		{"ls -la", "ls -la"},
+		{"ls\n", "ls\u23ce\n"},
+		{"a\tb\r\nc\x1b[31m\x7f", "a\u21e5b\u240d\u23ce\nc\u241b[31m\u2421"},
+		{"safe\u202eexe.txt\u061c\u200b\U000e0041\u2028", "safe\ufffdexe.txt\ufffd\ufffd\ufffd\ufffd"},
+		{"\U0001F469\u200d\U0001F4BB", "\U0001F469\u200d\U0001F4BB"},
 	} {
-		if got := typingBody(c.text, c.enter); got != c.want {
-			t.Errorf("typingBody(%q, %v) = %q, want %q", c.text, c.enter, got, c.want)
+		if got := typingBody(c.text); got != c.want {
+			t.Errorf("typingBody(%q) = %q, want %q", c.text, got, c.want)
 		}
 	}
 }
@@ -3046,4 +3045,46 @@ func TestTabOpenFirstInItsProject(t *testing.T) {
 	if !strings.Contains(string(out), `"shown":true`) {
 		t.Fatalf("tab/get %s", out)
 	}
+}
+
+// A typing popup nobody answers is answered "" after typingWait, so the
+// plugin can ask again; another plugin's popup on the tab outlives the
+// typing plugin stopping; and popup/show can't pass for a typing popup.
+func TestTypingPopupEnds(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"tabs.type"}, []string{"startup"}, map[string]any{})
+	installFake(t, "other", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	waitPlugin(t, srv, "other", plugin.StateRunning)
+	a, _, _ := threeTabs(t, ts, dir)
+	windowOn(t, srv, a)
+	typer := []string{"tabs.type"}
+	old := typingWait
+	typingWait = 300 * time.Millisecond
+	t.Cleanup(func() { typingWait = old })
+	if _, err := callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": a, "text": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the unanswered popup answered", func() bool { return len(heard(msgs, "popup/answered")) == 1 })
+	if got := heard(msgs, "popup/answered")[0]; got["choice"] != "" {
+		t.Fatalf("popup/answered %v", got)
+	}
+	typingWait = old
+
+	theirs := showPopup(t, srv, "other", a)
+	if _, err := callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": a, "text": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	srv.pluginGone("fake")
+	srv.plugMu.Lock()
+	on := srv.popupOn[a]
+	srv.plugMu.Unlock()
+	if on != theirs {
+		t.Fatalf("the other plugin's popup lost its tab: %q", on)
+	}
+
+	_, err := callAs(t, srv, "other", "popup/show", map[string]any{"tab": a, "title": "Asks wants to type here",
+		"choices": []map[string]string{{"key": "y", "label": "Type it"}}})
+	wantCode(t, err, plugin.CodeBadParams, "")
 }

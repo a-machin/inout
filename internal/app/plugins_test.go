@@ -944,3 +944,39 @@ func TestHelpListsGroupedPluginKeys(t *testing.T) {
 		t.Error("help has a Plugins group")
 	}
 }
+
+// A typing popup shows its text whole, long lines included, and its yes
+// does nothing while the window is too small to show all of it.
+func TestTypingPopupShowsAllOrRefusesYes(t *testing.T) {
+	h, now := popupHarness(t)
+	long := strings.Repeat("a", 230) + "; tail-of-it"
+	typingPopup := func(id, body string) protocol.Message {
+		return protocol.Message{Type: protocol.TypePopup, Tab: "d", ID: id, Open: true, Typing: true, Name: "Asks wants to type here",
+			Text: body, Choices: []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: "Type it, then press Enter"}}}
+	}
+	h.server(typingPopup("t1", long))
+	if !strings.Contains(strings.ReplaceAll(strings.ReplaceAll(h.plain(), "│", ""), "\n", ""), "tail-of-it") {
+		t.Fatalf("the end of a long line was cut:\n%s", h.plain())
+	}
+	// No is highlighted first: Enter says no.
+	*now = now.Add(time.Second)
+	h.press("enter")
+	if got := answers(h); len(got) != 1 || got[0].Choice != "n" {
+		t.Fatalf("answers %+v", got)
+	}
+
+	h.server(typingPopup("t2", strings.Repeat("line⏎\n", 40)+"last"))
+	if !strings.Contains(h.plain(), typingTooBig) {
+		t.Fatalf("a cut body didn't say so:\n%s", h.plain())
+	}
+	*now = now.Add(time.Second)
+	h.press("y")
+	h.press("down", "enter")
+	if got := answers(h); len(got) != 0 {
+		t.Fatalf("yes answered a cut body: %+v", got)
+	}
+	h.press("n")
+	if got := answers(h); len(got) != 1 || got[0].Choice != "n" {
+		t.Fatalf("answers %+v", got)
+	}
+}

@@ -26,11 +26,17 @@ type pluginPopup struct {
 	choices              []protocol.Choice
 	sel                  int       // the highlighted row
 	shown                time.Time // when it showed, for the dead time on its keys
+	// typing marks InOut asking whether a plugin may type the body into
+	// the tab: the body is shown whole, and y does nothing while it can't be.
+	typing bool
 }
+
+// typingTooBig is the yes row of a typing popup whose body doesn't fit.
+const typingTooBig = "Make the window bigger to see all of it"
 
 // message is the popup message that shows p again.
 func (p *pluginPopup) message() protocol.Message {
-	return protocol.Message{Type: protocol.TypePopup, Tab: p.tab, ID: p.id, Name: p.title, Text: p.body, Choices: p.choices, Open: true}
+	return protocol.Message{Type: protocol.TypePopup, Tab: p.tab, ID: p.id, Name: p.title, Text: p.body, Choices: p.choices, Open: true, Typing: p.typing}
 }
 
 // popupArrived takes a plugin's popup message: open adds it to those waiting
@@ -77,8 +83,13 @@ func (m *Model) syncPluginPopup() {
 	p := m.pluginPops[i]
 	m.pluginPops = slices.Delete(m.pluginPops, i, i+1)
 	m.mode = modePluginPopup
-	m.pluginPop = &pluginPopup{tab: p.Tab, id: p.ID, title: cleanLine(p.Name), body: cleanBody(p.Text),
-		choices: p.Choices, shown: m.now()}
+	body := cleanBody(p.Text)
+	if p.Typing {
+		// Every character counts: nothing is cut or trimmed.
+		body = ansi.Strip(p.Text)
+	}
+	m.pluginPop = &pluginPopup{tab: p.Tab, id: p.ID, title: cleanLine(p.Name), body: body,
+		choices: p.Choices, shown: m.now(), typing: p.Typing}
 	m.startEaseIn()
 }
 
@@ -116,6 +127,9 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 	}
 	// A choice's own key comes first, so a choice keyed j or k answers.
 	if i := slices.IndexFunc(p.choices, func(c protocol.Choice) bool { return c.Key == k }); i >= 0 && k != "esc" && k != "enter" {
+		if m.typingHidden(p.choices[i].Key) {
+			return nil
+		}
 		m.answerPopup(p.choices[i].Key)
 		return nil
 	}
@@ -123,7 +137,7 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 	case "esc":
 		m.answerPopup("")
 	case "enter":
-		if p.sel < len(p.choices) {
+		if p.sel < len(p.choices) && !m.typingHidden(p.choices[p.sel].Key) {
 			m.answerPopup(p.choices[p.sel].Key)
 		}
 	case "up", "k":
@@ -141,10 +155,35 @@ func (m *Model) answerPopup(choice string) {
 	m.closePluginPopup()
 }
 
-// pluginPopupBox draws the showing popup.
+// pluginPopupBox draws the showing popup. A typing popup whose body is cut
+// says so on its yes row.
 func (m *Model) pluginPopupBox() string {
 	p := m.pluginPop
-	return m.choiceBox(p.title, p.body, p.choices, p.sel)
+	choices := p.choices
+	if p.typing && !m.typingFits() {
+		choices = slices.Clone(choices)
+		for i, c := range choices {
+			if c.Key == "y" {
+				choices[i].Label = typingTooBig
+			}
+		}
+	}
+	return m.choiceBox(p.title, p.body, choices, p.sel)
+}
+
+// typingFits says whether the showing typing popup's body fits whole, as
+// choiceBox wraps it.
+func (m *Model) typingFits() bool {
+	p := m.pluginPop
+	tabW, tabH := m.tabArea()
+	wrap := min(popupBodyWidth, max(tabW-4, 1))
+	return strings.Count(ansi.Wrap(p.body, wrap, ""), "\n")+1 <= tabH-3-len(p.choices)
+}
+
+// typingHidden says whether choice is the yes of a typing popup that can't
+// show all of what it would type, which does nothing.
+func (m *Model) typingHidden(choice string) bool {
+	return m.pluginPop.typing && choice == "y" && !m.typingFits()
 }
 
 // choiceBox is a box with title on its top edge, body wrapped below it and
