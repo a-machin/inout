@@ -60,8 +60,8 @@ func (m *Model) closePluginList() {
 // no project, and those whose project is its repo (git root).
 func (m *Model) visibleRows(id string) []protocol.ListRow {
 	project := ""
-	if i := m.focusedIndex(); i >= 0 {
-		project = m.tabs[i].Repo
+	if tab, i := m.focusedTab(); i >= 0 {
+		project = tab.Repo
 	}
 	var out []protocol.ListRow
 	for _, r := range m.listRows[id] {

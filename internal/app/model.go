@@ -660,7 +660,25 @@ func (m *Model) focusAsInput(id string) {
 }
 
 // focusedIndex is the focused tab's place in the bar, or -1 when it isn't
-// in it (none, or the harness dropped down over another project).
+// in it (none, the harness dropped down over another project, or the bar
+// browsing another project). The chrome round the screen uses focusedTab.
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+}
+
+// focusedTab is the focused tab and its place among the window's
+// project's tabs, whatever project the bar is browsing: what the screen
+// and the chrome round it are about. It is the zero tab and -1 when there
+// is none (none focused, or the harness dropped down over another
+// project).
+func (m *Model) focusedTab() (protocol.TabInfo, int) {
+	own := m.tabs // the window's project's, unless the bar is browsing
+	if m.browsing {
+		own = barTabs(m.allTabs, m.project)
+	}
+	i := slices.IndexFunc(own, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+	if i < 0 {
+		return protocol.TabInfo{}, -1
+	}
+	return own[i], i
 }

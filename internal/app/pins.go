@@ -4,7 +4,6 @@ package app
 // copy, kept on the server with the tab, and the list of a tab's pins.
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -101,8 +100,8 @@ func (m *Model) pinRows() []pinRow {
 	if c := m.lastCopy; c != nil && c.tab == m.focused {
 		rows = append(rows, pinRow{copied: true})
 	}
-	if i := slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused }); i >= 0 {
-		pins := m.tabs[i].Pins
+	if tab, i := m.focusedTab(); i >= 0 {
+		pins := tab.Pins
 		for j := len(pins) - 1; j >= 0; j-- {
 			if m.pins == nil || !m.pins.gone[pins[j].ID] {
 				rows = append(rows, pinRow{pin: pins[j]})

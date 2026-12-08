@@ -508,8 +508,8 @@ func (m *Model) floatBox() string {
 	inner := max(w-2, 1)
 	_, rows := m.floatInner()
 	border := m.theme.Muted
-	if i := m.focusedIndex(); i >= 0 {
-		border = m.repoColour(m.tabs[i])
+	if tab, i := m.focusedTab(); i >= 0 {
+		border = m.repoColour(tab)
 	}
 	var out []string
 	out = append(out, m.floatTabsRow(inner))
@@ -541,8 +541,9 @@ func (m *Model) floatTabsRow(width int) string {
 	t := m.theme
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
 	colour := t.Muted
-	if at := m.focusedIndex(); at >= 0 {
-		colour = m.repoColour(m.tabs[at])
+	under, at := m.focusedTab()
+	if at >= 0 {
+		colour = m.repoColour(under)
 	}
 	var parts []string
 	shown := m.shownFloat()
@@ -552,8 +553,8 @@ func (m *Model) floatTabsRow(width int) string {
 		if tab.ID == shown {
 			parts = append(parts, lipgloss.NewStyle().Foreground(colour).Bold(true).Background(t.Selected).Render(label))
 			folderOf = tab.Cwd
-			if i := m.focusedIndex(); tab.Space != "" && i >= 0 {
-				folderOf = m.tabs[i].Cwd // a plugin's space tab runs in its plugin's folder
+			if tab.Space != "" && at >= 0 {
+				folderOf = under.Cwd // a plugin's space tab runs in its plugin's folder
 			}
 		} else {
 			parts = append(parts, muted.Render(label))
