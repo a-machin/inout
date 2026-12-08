@@ -821,3 +821,14 @@ func TestPasteLeavesModesCleanly(t *testing.T) {
 	h.press("y")
 	h.srv.none(t, protocol.TypeClose)
 }
+
+func TestViewAsksForAllKeys(t *testing.T) {
+	h := start(t, settings.Settings{}, 100, 30, nil)
+	ke := h.m.View().KeyboardEnhancements
+	if !ke.ReportAllKeysAsEscapeCodes || !ke.ReportAlternateKeys {
+		t.Fatalf("keyboard enhancements %+v: want all keys as escape codes and alternate keys", ke)
+	}
+	if ke.ReportEventTypes {
+		t.Fatalf("keyboard enhancements %+v: release and repeat events were asked for", ke)
+	}
+}
