@@ -111,15 +111,25 @@ func (p *plugin) refreshRecord(id string) {
 	if !ok {
 		return
 	}
+	// The line goes on first, then the run is queued and marked as the
+	// refresh's under one hold of recMu, so a run ending meanwhile can't
+	// clear the line ahead of it (doneRefreshing reads Pending under it).
+	p.decorate(id, "strip", refreshing, "muted")
+	if beforeRefresh != nil {
+		beforeRefresh()
+	}
 	p.recMu.Lock()
 	if p.refreshing == nil {
 		p.refreshing = map[string]bool{}
 	}
 	p.refreshing[id] = true
-	p.recMu.Unlock()
-	p.decorate(id, "strip", refreshing, "muted")
 	p.sched.Now(j)
+	p.recMu.Unlock()
 }
+
+// beforeRefresh, when set, runs between a refresh showing its line and its
+// run being queued. Set by tests to put a turn's run ending in that gap.
+var beforeRefresh func()
 
 // job is an update of the tab's record, giving the tab a note if it has
 // none.

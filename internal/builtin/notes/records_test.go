@@ -468,3 +468,36 @@ func TestShutdownDuringRun(t *testing.T) {
 		t.Fatal("claude went on running after shutdown")
 	}
 }
+
+// A turn's run ending just as a refresh is asked for doesn't leave the
+// refresh's line in the strip once the refresh is done.
+func TestRefreshLineClearsWhenTurnEndsMeanwhile(t *testing.T) {
+	project := t.TempDir()
+	settings, logs := fakeClaude(t, dossier(t, map[string]any{"title": "Turn", "mark": "done"}))
+	t.Setenv("FAKE_SLEEP", "0.3")
+	h := startHostWith(t, settings, fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project})
+	h.wait("the picker's rows", "list/set", nil)
+
+	h.stop("t1", project, "")
+	eventually(t, "the turn's run to start", func() bool { _, err := os.Stat(filepath.Join(logs, "env")); return err == nil })
+	t.Setenv("FAKE_SLEEP", "")
+	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": "Refreshed", "mark": "review"}))
+	// The turn's run ends, and is done with, after the line is shown and
+	// before the refresh's run is queued.
+	beforeRefresh = func() {
+		h.rowDetail("the turn's record", "Turn")
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Cleanup(func() { beforeRefresh = nil })
+	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
+
+	h.rowDetail("the refresh's record", "Refreshed")
+	eventually(t, "the line to clear", func() bool {
+		text, _, ok := h.decorated("t1", "strip")
+		return ok && text == ""
+	})
+	time.Sleep(100 * time.Millisecond)
+	if text, _, _ := h.decorated("t1", "strip"); text != "" {
+		t.Fatalf("the strip still says %q", text)
+	}
+}
