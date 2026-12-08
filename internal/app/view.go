@@ -12,11 +12,6 @@ func (m *Model) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.ReportFocus = true // so a drag whose release went to another app ends
-	// Every key as an escape code, so shift+space arrives as itself and not
-	// as a plain space. Alternate keys keep shifted symbols and other layouts
-	// typing the right character. Release and repeat events stay off.
-	v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
-	v.KeyboardEnhancements.ReportAlternateKeys = true
 	if m.w <= 0 || m.h <= 0 {
 		return v
 	}
