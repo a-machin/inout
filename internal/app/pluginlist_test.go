@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -344,5 +345,29 @@ func TestPluginListTitleNote(t *testing.T) {
 	box, _, _ = h.m.pluginListBox()
 	if top := ansi.Strip(strings.Split(box, "\n")[0]); strings.Contains(top, "·") {
 		t.Fatalf("the note stayed %q", top)
+	}
+}
+
+// A row marked new is drawn whole in the text colour, time, text and
+// detail, as the notifications list draws a new entry; a read row given the
+// muted style is muted whole, as a read entry is.
+func TestPluginListDrawsNewRows(t *testing.T) {
+	h := listHarness(t, []protocol.ListRow{
+		{ID: "r1", Text: "fresh", Detail: "its answer", When: 1733400000 * 1000, New: true},
+		{ID: "r2", Text: "older", Detail: "read answer", When: 1733400000 * 1000, Style: "muted"},
+		{ID: "r3", Text: "plain", Detail: "plain answer"},
+	})
+	openPicker(t, h)
+	h.press("j") // the selection off the new row, so its colours are its own
+	buf := screenOfView(h)
+	th := h.m.theme
+	for _, c := range []struct {
+		text string
+		fg   any
+	}{{"05 Dec", th.Text}, {"fresh", th.Text}, {"its answer", th.Text},
+		{"older", th.Muted}, {"read answer", th.Muted},
+		{"plain", th.Text}, {"plain answer", th.Muted}} {
+		x, y := at(t, h, c.text)
+		wantCell(t, buf, c.text, x, y, c.fg.(color.Color), nil)
 	}
 }

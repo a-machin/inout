@@ -60,14 +60,14 @@ func TestListSetSendsRows(t *testing.T) {
 
 	long := strings.Repeat("x", 300)
 	if err := setRows(t, srv, []map[string]any{
-		{"id": "n1", "text": "inout\x1b[31m red\nnotes", "detail": "~/inout", "when": 1733400000, "style": "accent", "project": "/home/me/inout"},
+		{"id": "n1", "text": "inout\x1b[31m red\nnotes", "detail": "~/inout", "when": 1733400000, "style": "accent", "project": "/home/me/inout", "new": true},
 		{"id": "n2", "text": long},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	got := c.next("the rows", isRows("fake.picker"))
 	want := []protocol.ListRow{
-		{ID: "n1", Text: "inout red notes", Detail: "~/inout", When: 1733400000000, Style: "accent", Project: "/home/me/inout"},
+		{ID: "n1", Text: "inout red notes", Detail: "~/inout", When: 1733400000000, Style: "accent", Project: "/home/me/inout", New: true},
 		{ID: "n2", Text: pluginText(long)},
 	}
 	if !reflect.DeepEqual(got.ListRows, want) {

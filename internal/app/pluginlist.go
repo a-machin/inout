@@ -223,6 +223,12 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		if r.Style != "" {
 			st = bg.Foreground(m.decorationColour(r.Style))
 		}
+		// The time and detail are muted, but a new row is in the text
+		// colour whole, as the notifications list's new entries are.
+		quiet := bg.Foreground(t.Muted)
+		if r.New {
+			quiet = bg.Foreground(t.Text)
+		}
 		lead := ""
 		if timed {
 			when := ""
@@ -235,9 +241,9 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		if detailed {
 			text := ansi.Truncate(cleanLine(r.Text), textW, "…")
 			text += strings.Repeat(" ", textW-ansi.StringWidth(text))
-			row = bg.Foreground(t.Muted).Render(lead) + st.Render(text+"  ") + bg.Foreground(t.Muted).Render(cleanLine(r.Detail))
+			row = quiet.Render(lead) + st.Render(text+"  ") + quiet.Render(cleanLine(r.Detail))
 		} else {
-			row = bg.Foreground(t.Muted).Render(lead) + st.Render(cleanLine(r.Text))
+			row = quiet.Render(lead) + st.Render(cleanLine(r.Text))
 		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}

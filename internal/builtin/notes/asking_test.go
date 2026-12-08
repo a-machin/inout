@@ -300,19 +300,22 @@ func TestAsksListRows(t *testing.T) {
 	type r struct {
 		ID, Text, Detail, Style string
 		When                    float64
+		New                     bool
 	}
 	var got []r
 	for _, row := range h.askRows() {
 		s := func(k string) string { v, _ := row[k].(string); return v }
-		got = append(got, r{s("id"), s("text"), s("detail"), s("style"), row["when"].(float64)})
+		isNew, _ := row["new"].(bool)
+		got = append(got, r{s("id"), s("text"), s("detail"), s("style"), row["when"].(float64), isNew})
 	}
 	want := []r{
-		// Unread in the text colour, the rest muted, as InOut's
-		// notifications list draws new and seen entries.
-		{"open/a1", "Did it merge?", "Yes: it merged · closes in 3h 50m", "", 0},
-		{"open/a2", "Kept one", "kept", "muted", 0},
-		{"earlier/s4", "Newer", "", "muted", 15},
-		{"earlier/s3", "Older", "", "muted", 10},
+		// Unread new, so the whole row is in the text colour, and the
+		// rest muted, as InOut's notifications list draws new and seen
+		// entries.
+		{"open/a1", "Did it merge?", "Yes: it merged · closes in 3h 50m", "", 0, true},
+		{"open/a2", "Kept one", "kept", "muted", 0, false},
+		{"earlier/s4", "Newer", "", "muted", 15, false},
+		{"earlier/s3", "Older", "", "muted", 10, false},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows\n%+v\nwant\n%+v", got, want)

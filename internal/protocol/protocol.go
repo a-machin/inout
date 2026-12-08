@@ -624,6 +624,9 @@ type ListRow struct {
 	When    int64  `json:"when,omitempty"`
 	Style   string `json:"style,omitempty"`
 	Project string `json:"project,omitempty"`
+	// New draws the whole row, time, text and detail, in the text colour,
+	// as the notifications list draws an entry not yet seen.
+	New bool `json:"new,omitempty"`
 }
 
 // PluginListKey is a key in a plugin's list. Stay keeps the list open.

@@ -62,7 +62,7 @@ func cleanRows(rows []protocol.ListRow) ([]protocol.ListRow, error) {
 			when = 0
 		}
 		out = append(out, protocol.ListRow{ID: r.ID, Text: pluginText(r.Text), Detail: pluginText(r.Detail),
-			When: when * 1000, Style: r.Style, Project: r.Project})
+			When: when * 1000, Style: r.Style, Project: r.Project, New: r.New})
 	}
 	return out, nil
 }

@@ -73,10 +73,10 @@ func (p *plugin) reopen(session, on string) {
 
 // askRows are the Asks list's rows: the open Asks, newest first, each with
 // its answer and when it closes; then the earlier ones, newest first. As in
-// InOut's notifications list, an Ask with an answer not yet read is in the
-// text colour and the rest are muted. note is what goes after the list's
-// title, "2 new" while two Asks are unread, as the notifications list's
-// title says.
+// InOut's notifications list, an Ask with an answer not yet read is new, so
+// its whole row is in the text colour, and the rest are muted. note is what
+// goes after the list's title, "2 new" while two Asks are unread, as the
+// notifications list's title says.
 func (p *plugin) askRows(tabs []tab) (rows []row, note string) {
 	st := p.store()
 	if st == nil {
@@ -93,6 +93,7 @@ func (p *plugin) askRows(tabs []tab) (rows []row, note string) {
 		r := row{ID: "open/" + a.Tab, Text: oneLine(a.Question)}
 		if a.Unread() {
 			unread++
+			r.New = true
 		} else {
 			r.Style = "muted"
 		}

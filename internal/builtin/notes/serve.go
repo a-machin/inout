@@ -346,6 +346,7 @@ type row struct {
 	When    int64  `json:"when"`
 	Style   string `json:"style"`
 	Project string `json:"project"`
+	New     bool   `json:"new,omitempty"`
 }
 
 // pick is the note a picker row or a question is about.
