@@ -197,39 +197,13 @@ InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hoo
 
 ## Notes, Claude's record and Asks
 
-Each tab has notes, a record of what its Claude has been doing, and Asks are questions you put to a Claude of their own without leaving what you're doing. The notes are the floatterm's files (`<project>/.nvim/fterm/notes/`), read and written the same way, so the floatterm and InOut can both use them while you have both.
-
-`ctrl+shift+e` (or the prefix then `e`) opens the tab's floating space on its `✎ Notes` tab, starting the space if it has none. The tab is your notes file open in `edit` (nvim), so editing and saving work as they do anywhere. A new note is headed with the tab's name, as `inout notes-path` makes it. Pressed again while Notes shows, it hides the space. The tab's row in the bar shows `✎` once its notes have more than their heading. A line or block is only ever added to the end of the file, so nvim picks it up and nothing you've saved is lost.
-
-| Key | Does |
-| --- | --- |
-| the prefix then `E` | Asks "Note for <tab name>" in a box dropped from the top centre, and adds `- 14:05 <text>` under the notes. A run of lines forms one list |
-| `Y` in copy mode | Adds the selection as a block under `### 14:05 · <where it came from>`, fenced so its own backticks don't end it. Wrapped lines are joined, as copying does |
-| the prefix then `O` | The notes picker: every note in the project that has something in it, newest first, with its title, when it changed, Claude's title for it, and `●` with the tab's name when a tab has it now. Enter attaches it to the tab you're on and takes it off any other tab, so two Claudes never write one record. `d` deletes one, asking first |
-
-Neither the picker's Enter nor `d` touches a note that's open in a Notes tab, since nvim could have unsaved changes in it. The strip says "Close the Notes tab first (prefix x)".
-
-`ctrl+shift+o` (or the prefix then `C`) opens the `✳ Claude` tab: Claude's record of the session. After each turn of the tab's own Claude (not one in its floating terminal), a small Claude reads the turn and updates the record, as the floatterm did: a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. A tab with tabs under it also gets a Workstreams section, drawn from those tabs as they are. In the tab, `j`/`k` and the other moves scroll, `d` and `t` fold Decisions and Details, `tab` and `shift+tab` move between links and workstreams, Enter opens a link or goes to a workstream's tab, and `y` copies the whole record. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are. With no record yet it says "Claude's record appears after its next turn".
-
-The record also puts a label at the right of the tab's row in the bar after a turn (`done`, `review`, `blocked` or `parked`), and lights the tab purple with a line for you when Claude was stuck on you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was and nothing shows. The small Claude's run never appears as a tab, a session to resume or a toast.
-
-The prefix then `a` asks "Ask a question". Enter starts a Claude in a new tab, in the folder of the tab you asked from, in the same InOut project and first among its tabs, grouped as "Asks", and takes you to it. It's told what tabs are open and where closed sessions and decisions are kept, so it can answer about your own work and take you to a tab with `goto_tab`. Its `✳ Claude` tab is an answer card: your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ..."), up to two follow-ups and when it closes. `tab` to a follow-up and Enter types it into the Ask as your next question, once it has finished answering. The strip shows an Ask's answer, and an Ask that has answered since you last looked has `●` on its row until you go to it.
-
-An Ask closes itself 4 hours after its last answer, unless its Claude is working or waiting on you, you're on it, or you kept it. `p` on it in the tab bar keeps it, and `p` again lets it close from then.
-
-The prefix then `A` drops the Asks list from the top centre: open Asks first, each with its question, its answer and when it closes, then earlier ones, newest first. The title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one, resuming its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read once into the earlier ones, and that file is only ever read.
-
-The notes picker and the Asks list move, click and close like the notification list, and the key popup, the strip and help list these keys in their own groups (View and Claude). They can be rebound in `keys` like any action. Their settings are rows on the settings page, applying straight away: "Claude's record" (on by default), "Claude's record model" (`haiku` or `sonnet`, `haiku` by default) and "Asks close after (hours)" (1 to 48, 4 by default), kept under `plugins.notes` in `settings.json` as `record`, `model` and `askHours`.
-
-## Notes, Claude's record and Asks
-
 Each tab has notes and a record of what its Claude has been doing, and an Ask is a question you put to a Claude of its own without leaving what you're doing. The notes are the floatterm's files (`<project>/.nvim/fterm/notes/`), read and written the same way, so the floatterm and InOut can both use them while you have both.
 
 `ctrl+shift+e` (or the prefix then `e`) opens the tab's floating space on its `✎ Notes` tab, starting the space if it has none. That tab is your notes file open in `edit` (nvim), so editing and saving work as they do anywhere. A new note is headed with the tab's name, as `inout notes-path` makes it. Pressed again while Notes shows, it hides the space. The tab's row in the bar shows `✎` once its notes have more than their heading. A line or block is only ever added to the end of the file, so nvim picks it up and nothing you've saved is lost.
 
 | Key | Does |
 | --- | --- |
-| the prefix then `E` | Asks "Note for <tab name>" in a box dropped from the top centre, and adds `- 14:05 <text>` to the notes. A run of lines forms one list |
+| the prefix then `E` | Asks "Note for <tab name>" in a box dropped from the top centre, and adds `- 14:05 <text>` to the notes. A run of lines forms one list. The prefix then `E` again closes the box |
 | `Y` in copy mode | Adds the selection as a block under `### 14:05 · <where it came from>`, fenced so its own backticks don't end it. Wrapped lines are joined, as copying does |
 | the prefix then `O` | The notes picker: every note in the project that has something in it, newest first, with its title, when it changed, Claude's title for it, and `●` with the tab's name when a tab has it now. Enter attaches it to the tab you're on and takes it off any other tab, so two Claudes never write one record. `d` deletes one, asking first |
 
@@ -239,13 +213,13 @@ Neither Enter nor `d` in the picker touches a note that's open in a Notes tab, s
 
 After a turn the record also puts a label at the right of the tab's row in the bar (`done`, `review`, `blocked` or `parked`), and lights the tab purple with a line for you when Claude was stuck on you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was and nothing shows. The small Claude's run never appears as a tab, a session to resume or a toast.
 
-The prefix then `a` asks "Ask a question". Enter starts a Claude in a new tab, in the folder of the tab you asked from and in the same InOut project, first among its tabs and grouped as "Asks", and takes you to it. (Switching project still lands on the main agent, not on an Ask.) It's told which tabs are open and where closed sessions and decisions are kept, so it can answer about your own work and take you to a tab. Its `✳ Claude` tab is an answer card: your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ..."), up to two follow-ups and when it closes. `tab` to a follow-up and Enter types it into the Ask as your next question, once it has finished answering. The strip shows an Ask's answer, and an Ask that has answered since you last looked has `●` on its row until you go to it.
+The prefix then `a` asks "Ask a question" (the prefix then `a` again closes the box). Enter starts a Claude in a new tab, in the folder of the tab you asked from and in the same InOut project, first among its tabs and grouped as "Asks", and takes you to it. (Switching project still lands on the main agent, not on an Ask.) It's told which tabs are open and where closed sessions and decisions are kept, so it can answer about your own work and take you to a tab. Its `✳ Claude` tab is an answer card: your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ..."), up to two follow-ups and when it closes. `tab` to a follow-up and Enter types it into the Ask as your next question, once it has finished answering. The strip shows an Ask's answer, and an Ask that has answered since you last looked has `●` on its row until you go to it.
 
 An Ask closes itself 4 hours after its last answer, unless its Claude is working or waiting on you, you're on it, or you kept it. `p` on it in the tab bar keeps it, and `p` again lets it close from then.
 
 The prefix then `A` drops the Asks list from the top centre: open Asks first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
 
-The picker and the Asks list move, click and close like the notification list. These keys sit in the key popup's and strip's View and Claude groups, show in help, and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Claude's record" (on by default), "Claude's record model" (`haiku` or `sonnet`, `haiku` by default) and "Asks close after (hours)" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
+The picker and the Asks list move, click and close like the notification list. These keys sit in the key popup's and strip's View and Claude groups, show in help, and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Claude's record" (on by default; Asks still get their answer when it's off), "Claude's record model" (`haiku` or `sonnet`, `haiku` by default) and "Asks close after (hours)" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
 
 ## Projects
 

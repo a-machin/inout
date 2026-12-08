@@ -127,14 +127,13 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 
 ## Stage 4: Notes and Asks
 
-Done on 8 December. Spec: `docs/superpowers/specs/2026-12-05-notes-and-asks-design.md`. Plan: `docs/superpowers/plans/2026-12-05-notes-and-asks.md`. The README's Notes, Claude's record and Asks sections say how to use it.
+Done on 8 December. Spec: `docs/superpowers/specs/2026-12-05-notes-and-asks-design.md`. Plan: `docs/superpowers/plans/2026-12-05-notes-and-asks.md`. The README's Notes, Claude's record and Asks section says how to use it.
 
 - Built as one plugin that comes with InOut (A, 4 December), so the plugin interface grew until it could look and behave like InOut's own features: space tabs, dropped lists, a text box, a key in copy mode, key groups, a tab label, settings rows and a few more, all at API level 1 (`docs/plugins.md`).
 - The notes per tab, as a tab in that tab's floating space, in the floatterm's files. Adding a line, adding a selection from copy mode, and the notes picker.
 - Claude's record of each session, written by a small Claude after each turn, in its own tab in the floating space with the Workstreams section, and a label on the tab (done, review, blocked, parked).
 - Asks with their answer cards, follow-ups and closing after a set time. An Ask opens in the same project as the tab it was asked from, first among its tabs. The Asks list counts new answers in its title, and the floatterm's earlier Asks are read in once.
 - The record follows the tab's current note, and floatterm records are read as they are.
-- The summary plugin doesn't collect links any more; the stage 3 links plugin does that.
 
 Not in this stage:
 
