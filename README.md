@@ -57,6 +57,8 @@ Four keys are translated on their way to a tab, as the old floating terminal did
 | `ctrl+t` | New tab (after this one) |
 | `ctrl+shift+t` | Reopen the tab that closed last |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab (`ctrl+shift+\` also goes to the next) |
+| `ctrl+shift+h` | The harness for where you are (the project's main agent inside a project that has one, otherwise the top-level harness), dropped down over the tab; again to put it away |
+| `ctrl+alt+shift+h` | The top-level harness, inside a project too |
 | `ctrl+shift+k` / `ctrl+alt+↑` / `ctrl+alt+←` | Move tab up |
 | `ctrl+shift+j` / `ctrl+alt+↓` / `ctrl+alt+→` | Move tab down |
 | `ctrl+x` | Copy mode |
@@ -77,7 +79,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `g` | Go to what needs me |
 | `N` | Notifications: the list of past toasts and notes |
 | `n` / `p` | Next / previous tab |
-| `1`-`9` | Go to that tab |
+| `1`-`9` | Go to that tab (by its place in the bar) |
 | `<` / `>` | Move tab up / down |
 | `x` | Close tab |
 | `r` | Rename tab |
@@ -87,7 +89,8 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `o` | Switch project |
 | `m` | Move the tab (and the tabs under it) to another project |
 | `f` | The project's forum |
-| `space` | The harness, dropped down over the tab (again to put it away) |
+| `space` | The harness for where you are, dropped down over the tab (again to put it away) |
+| `shift+space` or `S` | The top-level harness, inside a project too. `shift+space` needs the terminal to report every key and is provisional until it's been checked by hand, so `S` is the fallback |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
 | `e` | Notes for this tab |
@@ -225,7 +228,7 @@ The picker and the Asks list move, click and close like the notification list. T
 
 A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
-The tab bar shows only where you are: the project's name as a heading, then its tabs, each under the session that started it, as deep as it goes. At the top level the harness comes first. The left of the top bar says where you are (`SD-616 › 1B1 Expired sign-in`), or the start of the strip with `topBar` off. Next and previous tab stay within the project, `ctrl+shift+g` goes to what needs you in any project and switches project to get there, and the rail shows the same tree as symbols.
+The tab bar shows only where you are: the project's name as a heading, then its tabs, each under the session that started it, as deep as it goes. At the top level the harness comes first. Inside a project the bar has two sections split by an empty row: PROJECT (the forum and the main agent) and TABS (everything else, with the main agent's sessions at the top of TABS, one level up). There are no sections at the top level, or when either would be empty, and the rail shows only the empty row. The left of the top bar says where you are (`SD-616 › 1B1 Expired sign-in`), or the start of the strip with `topBar` off. Next and previous tab, the tab numbers and dragging follow the bar's order (dragging only moves a tab among those with the same parent), and next and previous stay within the project, `ctrl+shift+g` goes to what needs you in any project and switches project to get there, and the rail shows the same tree as symbols.
 
 A new tab joins the project of the tab it was opened from, whether you or Claude opened it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` in the tab bar or on the home page, or the prefix then `m`, drops the same list to move the tab there, with every tab under it. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
 
@@ -249,7 +252,7 @@ The prefix then `h` shows every project and the top level as one tree, with the 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. The prefix then `space` drops it down over whatever tab you're on, and the prefix then `space` again puts it away, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). It's also the first tab at the top level.
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. The prefix then `space` drops it down over whatever tab you're on, and the prefix then `space` again puts it away, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). It's also the first tab at the top level. That key is for the harness where you are: inside a project with a main agent it drops down that main agent instead, and `shift+space` after the prefix (or `S`) still gets the top-level harness. `ctrl+shift+h` and `ctrl+alt+shift+h` do the same two things without the prefix. Pressing the key for the one that's down puts it away, and pressing the other swaps to it.
 
 Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
