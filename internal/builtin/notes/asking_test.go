@@ -422,6 +422,10 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 	if got := followUp(t, data, "a1", "And the tests?"); got["error"] != notYet {
 		t.Fatalf("answer %v", got)
 	}
+	// Only A can type into Asks through it.
+	if info, err := os.Stat(filepath.Join(data, "ask.sock")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the socket's mode %v (%v)", info.Mode(), err)
+	}
 	h.wait("the strip", "strip/say", func(p map[string]any) bool { return p["tab"] == "a1" && p["text"] == notYet })
 	if h.count("tab/send", nil) != 0 {
 		t.Fatal("typed into a working Ask")

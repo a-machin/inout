@@ -33,6 +33,12 @@ func (p *plugin) listenAsks(data string) {
 		p.log.Printf("taking follow-ups: %v", err)
 		return
 	}
+	// Only A can type into Asks, whatever the umask.
+	if err := os.Chmod(path, 0o600); err != nil {
+		p.log.Printf("taking follow-ups: %v", err)
+		ln.Close()
+		return
+	}
 	go func() {
 		<-p.ctx.Done()
 		ln.Close()
