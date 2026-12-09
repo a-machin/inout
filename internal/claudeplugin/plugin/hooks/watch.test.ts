@@ -19,7 +19,7 @@ type Child = {
 
 type Submit = { text: string; resolve: (value: unknown) => void; reject: (err: Error) => void }
 
-type Seen = { children: Child[]; submits: Submit[]; runs: string[][] }
+type Seen = { children: Child[]; submits: Submit[]; runs: string[][]; heldAcks: (() => void)[] }
 
 /**
  * A running `inout deliveries watch`: the test writes its lines and exits it; `return()` (the mod
@@ -83,8 +83,8 @@ function fakeChild(
  * Answers process.spawn with children the test drives, process.run (the ack) by recording it, and
  * prompt.submit with a promise the test settles.
  */
-function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: number | null; failingAcks?: number; spawnFails?: number } = {}): Seen {
-  const seen: Seen = { children: [], submits: [], runs: [] }
+function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: number | null; failingAcks?: number; spawnFails?: number; holdAcks?: boolean } = {}): Seen {
+  const seen: Seen = { children: [], submits: [], runs: [], heldAcks: [] }
   ;(on as any)('process.spawn', async function* (_$: any, e: any, next: any) {
     if ((options.spawnFails ?? 0) > 0) {
       options.spawnFails!--
@@ -110,8 +110,11 @@ function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: nu
       void stream.return()
     }
   })
-  on('process.run', (_: any, e: any) => {
+  on('process.run', async (_: any, e: any) => {
     seen.runs.push([...(e.argv ?? e)])
+    if (options.holdAcks) {
+      await new Promise<void>(resolve => seen.heldAcks.push(resolve))
+    }
     if ((options.failingAcks ?? 0) > 0) {
       options.failingAcks!--
       return { value: { exitCode: 1, stdout: '', stderr: 'cannot connect', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -455,6 +458,46 @@ test('a watcher that throws as it starts is retried with the same waits', async 
   await start($)
   await clock.advance(2000 + 4000)
   expect(gaps(seen.children)).toEqual([2000, 4000])
+  await end($)
+  await clock.settle()
+})
+
+test('a dropped answer sent again while its back ack is still running is submitted again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { holdAcks: true })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ drop: 'stop' })
+  await clock.settle()
+  expect(seen.runs).toEqual([ack('back', 'a')])
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'one'])
+  // The first back ack finishing must not clear the key the second submit, still pending, holds.
+  seen.heldAcks.forEach(release => release())
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'one'])
+  await end($)
+  await clock.settle()
+})
+
+test('a line sent again while its went ack is still running is not submitted twice', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { holdAcks: true })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+  seen.heldAcks.forEach(release => release())
   await end($)
   await clock.settle()
 })

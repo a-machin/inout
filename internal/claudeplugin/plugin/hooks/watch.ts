@@ -45,9 +45,10 @@ function parse(line: string): Delivery | undefined {
 /**
  * Puts the delivery into the session as a prompt, then tells InOut whether it went. The ack waits
  * for the submit to settle (d150): mid-turn that is when the running turn ends. A draft in the
- * prompt box is no reason to hold off (d151). A drop or a refusal hands it back.
+ * prompt box is no reason to hold off (d151). A drop or a refusal hands it back. `settled` hears
+ * the outcome as soon as the submit settles, before the ack.
  */
-export async function deliver($: Engine, d: Delivery): Promise<'went' | 'back'> {
+export async function deliver($: Engine, d: Delivery, settled?: (outcome: 'went' | 'back') => void): Promise<'went' | 'back'> {
   let outcome: 'went' | 'back'
   try {
     const result = await $.prompt.submit({ text: d.text })
@@ -55,6 +56,7 @@ export async function deliver($: Engine, d: Delivery): Promise<'went' | 'back'> 
   } catch {
     outcome = 'back'
   }
+  settled?.(outcome)
   await ack($, d, outcome)
   return outcome
 }
@@ -131,9 +133,6 @@ async function runOnce($: Engine, session: string, signal: AbortSignal, inFlight
   const aborted = new Promise<'aborted'>(resolve => {
     stop = () => resolve('aborted')
     signal.addEventListener('abort', stop, { once: true })
-    if (signal.aborted) {
-      stop()
-    }
   })
   try {
     const stream = $.process.spawn({ argv: ['inout', 'deliveries', 'watch', '--session', session] })
@@ -163,7 +162,21 @@ async function runOnce($: Engine, session: string, signal: AbortSignal, inFlight
           continue
         }
         inFlight.add(key)
-        void deliver($, d).finally(() => inFlight.delete(key))
+        // A dropped answer can be sent again at once, so its key goes as soon as the submit settles.
+        // One that went keeps its key until the ack is done: a watcher restarting in between would
+        // otherwise be handed it again and submit it twice. If all three went-ack tries fail, the
+        // next watcher is handed it again and it goes in twice; that is accepted.
+        // A back key is gone before its ack, and may by then belong to a re-sent submit: only a
+        // went clears it after the ack. deliver never rejects.
+        void deliver($, d, outcome => {
+          if (outcome === 'back') {
+            inFlight.delete(key)
+          }
+        }).then(outcome => {
+          if (outcome === 'went') {
+            inFlight.delete(key)
+          }
+        })
       }
     }
   } catch {
