@@ -211,6 +211,30 @@ func harnessFolder() (string, error) {
 	return dir, f.Close()
 }
 
+// mainID is the id of project's main agent (the tab with the key "main"),
+// whether listed, waiting to be brought back, or held aside, or "" when
+// there is none.
+func (ts *Tabs) mainID(project string) string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	is := func(r store.TabRecord) bool {
+		return r.ProjectID == project && r.Key == "main" && r.InBar()
+	}
+	for id, e := range ts.tabs {
+		if is(e.tab.Record) {
+			return id
+		}
+	}
+	for _, m := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
+		for id, r := range m {
+			if is(r) {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
 // harnessID is the harness tab's id (listed, waiting to be brought back,
 // or held aside), or "" when there is none.
 func (ts *Tabs) harnessID() string {
