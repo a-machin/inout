@@ -20,15 +20,32 @@ type Harness struct {
 	FreshAfterMinutes int `json:"freshAfterMinutes"`
 }
 
+// StandingProject is a project InOut makes sure exists, with a main agent,
+// every time it launches.
+type StandingProject struct {
+	// Name is the project's name. A project with this name, ignoring case, is
+	// reused if it exists, and created if not.
+	Name string `json:"name"`
+	// Role is the role the main agent starts with. Empty means no role.
+	Role string `json:"role,omitempty"`
+	// Cwd is the folder the main agent starts in. Empty means the default.
+	Cwd string `json:"cwd,omitempty"`
+	// Prompt is the first message the main agent is given. Empty means none.
+	Prompt string `json:"prompt,omitempty"`
+}
+
 type Settings struct {
-	Prefix     string            `json:"prefix"`
-	Shell      string            `json:"shell"`
-	Scrollback int               `json:"scrollback"`
-	View       []string          `json:"view"`
-	Edit       []string          `json:"edit"`
-	Keys       map[string]string `json:"keys"`
-	Vim        bool              `json:"vim"`
-	KeyPopup   KeyPopup          `json:"keyPopup"`
+	// StandingProjects are the projects InOut makes sure exist, each with a
+	// main agent, every launch. Never nil after Load.
+	StandingProjects []StandingProject `json:"standingProjects"`
+	Prefix           string            `json:"prefix"`
+	Shell            string            `json:"shell"`
+	Scrollback       int               `json:"scrollback"`
+	View             []string          `json:"view"`
+	Edit             []string          `json:"edit"`
+	Keys             map[string]string `json:"keys"`
+	Vim              bool              `json:"vim"`
+	KeyPopup         KeyPopup          `json:"keyPopup"`
 	// LineNumbers is when the gutter of relative line numbers shows beside a
 	// tab's rows: "copy" (in copy mode and while scrolled back), "always" or "off".
 	LineNumbers string `json:"lineNumbers"`
@@ -117,8 +134,9 @@ func defaults() Settings {
 		TabBarWidth: DefaultTabBarWidth,
 		ReopenTabs:  true,
 
-		ContextWindows: map[string]int{},
-		Plugins:        map[string]json.RawMessage{},
+		ContextWindows:   map[string]int{},
+		Plugins:          map[string]json.RawMessage{},
+		StandingProjects: []StandingProject{},
 	}
 }
 
@@ -145,6 +163,9 @@ func Load(path string) (Settings, error) {
 	}
 	if s.Plugins == nil {
 		s.Plugins = map[string]json.RawMessage{}
+	}
+	if s.StandingProjects == nil {
+		s.StandingProjects = []StandingProject{}
 	}
 	if !corners[s.KeyPopup.Corner] {
 		s.KeyPopup.Corner = def.KeyPopup.Corner
