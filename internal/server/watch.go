@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,16 @@ import (
 const (
 	typeWatching = "watching"
 	typeDelivery = "delivery"
+)
+
+// What a watcher is told, in an error message's Text, just before it is
+// closed for good: watchReplaced when a newer watcher for its tab took
+// over, and text starting watchNotCurrent when its session isn't (or is
+// no longer) the one running in its tab, or the tab closed. Neither should
+// reconnect. A connection that ends without one is InOut going away.
+const (
+	watchReplaced   = "replaced by a newer watcher"
+	watchNotCurrent = "not current: "
 )
 
 // watchers are the Claude sessions holding a deliveries-watch connection
@@ -77,9 +88,10 @@ func (c *client) watch(m protocol.Message) bool {
 		return refuse(err.Error())
 	}
 	// A session that hasn't been recorded yet may watch: the record
-	// catches up once its first hook runs.
+	// catches up once its first hook runs, and feed closes the watcher if
+	// it names another session.
 	if cur := claudeSession(rec); cur != "" && cur != a.Session {
-		return refuse(fmt.Sprintf("session %s isn't the one running in %s", a.Session, m.Caller))
+		return refuse(notCurrent(a.Session, m.Caller))
 	}
 	tab := m.Caller
 	if rec.FloatOf != "" {
@@ -91,6 +103,8 @@ func (c *client) watch(m protocol.Message) bool {
 	c.mu.Unlock()
 	c.send(protocol.Message{Type: typeWatching})
 
+	// What the old watcher hadn't acked goes back in the queue, and what is
+	// queued for this one comes to it.
 	s.watchers.mu.Lock()
 	if s.watchers.byTab == nil {
 		s.watchers.byTab = map[string]*watcher{}
@@ -98,21 +112,43 @@ func (c *client) watch(m protocol.Message) bool {
 	}
 	old := s.watchers.byTab[tab]
 	s.watchers.byTab[tab] = w
-	back := s.watchers.sent[tab]
-	delete(s.watchers.sent, tab)
+	s.takeBackLocked(tab)
 	s.watchers.mu.Unlock()
 	if old != nil {
-		old.c.drop()
+		old.c.closeWith(protocol.Message{Type: protocol.TypeError, Text: watchReplaced})
 	}
-	// What the old watcher hadn't acked goes back in the queue, and what is
-	// queued for this one comes to it.
-	s.putBack(tab, back)
+	s.backAfterClose(tab)
 	s.feed(tab)
 	go func() {
 		<-c.done
 		s.unwatch(tab, w)
 	}()
 	return true
+}
+
+func notCurrent(session, tab string) string {
+	return fmt.Sprintf("%ssession %s isn't the one running in %s", watchNotCurrent, session, tab)
+}
+
+// takeBackLocked puts what tab's watcher was sent and hasn't acked back at
+// the front of tab's queue, marked as put back. watchers.mu is held, so an
+// ack finds each item either still sent or back in the queue, never
+// neither.
+func (s *Server) takeBackLocked(tab string) {
+	back := s.watchers.sent[tab]
+	delete(s.watchers.sent, tab)
+	for i := range back {
+		back[i].PutBack = true
+	}
+	s.deliveries.putBack(tab, back)
+}
+
+// backAfterClose hands back tab's queue if the tab has closed, for what was
+// put back after its queue was dropped.
+func (s *Server) backAfterClose(tab string) {
+	if _, _, err := s.barTab(tab); err != nil {
+		s.undeliver(tab, s.deliveries.drop(tab), "closed")
+	}
 }
 
 // unwatch forgets w, gone, if it is still tab's watcher, and puts back what
@@ -124,13 +160,12 @@ func (s *Server) unwatch(tab string, w *watcher) {
 		return
 	}
 	delete(s.watchers.byTab, tab)
-	back := s.watchers.sent[tab]
-	delete(s.watchers.sent, tab)
+	s.takeBackLocked(tab)
 	s.watchers.mu.Unlock()
-	s.putBack(tab, back)
+	s.backAfterClose(tab)
 }
 
-// unwatchClosed drops the watcher of tab, which has closed, and returns
+// unwatchClosed closes the watcher of tab, which has closed, and returns
 // what it had been sent and not acked.
 func (s *Server) unwatchClosed(tab string) []delivery {
 	s.watchers.mu.Lock()
@@ -140,26 +175,14 @@ func (s *Server) unwatchClosed(tab string) []delivery {
 	delete(s.watchers.sent, tab)
 	s.watchers.mu.Unlock()
 	if w != nil {
-		w.c.drop()
+		w.c.closeWith(protocol.Message{Type: protocol.TypeError, Text: watchNotCurrent + "tab " + tab + " closed"})
 	}
 	return back
 }
 
-// putBack queues list for tab again. If the tab has closed meanwhile, its
-// queue is handed back as closed instead.
-func (s *Server) putBack(tab string, list []delivery) {
-	if len(list) == 0 {
-		return
-	}
-	s.deliveries.putBack(tab, list)
-	if _, _, err := s.barTab(tab); err != nil {
-		s.undeliver(tab, s.deliveries.drop(tab), "closed")
-	}
-}
-
 // feed sends tab's watcher what is queued for it, and returns what it sent.
-// A watcher whose session is no longer the one running in its tab is sent
-// nothing, so it waits for a hook.
+// A watcher whose session is no longer the one running in its tab is told
+// so and closed, and what it held waits for a hook.
 func (s *Server) feed(tab string) []delivery {
 	s.watchers.mu.Lock()
 	w := s.watchers.byTab[tab]
@@ -168,23 +191,42 @@ func (s *Server) feed(tab string) []delivery {
 		return nil
 	}
 	// The tab is looked at without watchers.mu held.
-	if t := s.tabs.Get(w.caller); t == nil {
-		return nil
-	} else if cur := claudeSession(t.Record); cur != "" && cur != w.session {
-		return nil
+	stale := true
+	if t := s.tabs.Get(w.caller); t != nil {
+		cur := claudeSession(t.Record)
+		stale = cur != "" && cur != w.session
 	}
 	s.watchers.mu.Lock()
-	defer s.watchers.mu.Unlock()
 	if s.watchers.byTab[tab] != w {
+		s.watchers.mu.Unlock()
 		return nil
 	}
+	if stale {
+		delete(s.watchers.byTab, tab)
+		s.takeBackLocked(tab)
+		s.watchers.mu.Unlock()
+		w.c.closeWith(protocol.Message{Type: protocol.TypeError, Text: notCurrent(w.session, w.caller)})
+		s.backAfterClose(tab)
+		return nil
+	}
+	defer s.watchers.mu.Unlock()
 	list := s.deliveries.takeVisible(tab, w.session)
-	for _, x := range list {
+	for i, x := range list {
+		list[i].PutBack, list[i].SentTo = false, w.session
 		data, _ := json.Marshal(map[string]string{"id": x.ID, "plugin": x.Plugin, "text": x.Text})
 		w.c.send(protocol.Message{Type: typeDelivery, Data: data})
 	}
 	s.watchers.sent[tab] = append(s.watchers.sent[tab], list...)
 	return list
+}
+
+// holds says x is with tab's watcher, sent and not yet acked.
+func (w *watchers) holds(tab string, x delivery) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.ContainsFunc(w.sent[tab], func(o delivery) bool {
+		return o.Plugin == x.Plugin && o.ID == x.ID && o.At.Equal(x.At)
+	})
 }
 
 // deliveriesAck is the deliveries-ack call: a watcher saying whether a
@@ -210,29 +252,29 @@ func (s *Server) deliveriesAck(caller string, raw json.RawMessage) (any, error) 
 	if rec.FloatOf != "" {
 		tab = rec.FloatOf
 	}
-	session := claudeSession(rec)
 	s.watchers.mu.Lock()
-	x, found := delivery{}, false
-	for i, o := range s.watchers.sent[tab] {
-		if o.Plugin == a.Plugin && o.ID == a.ID {
-			x, found = o, true
-			s.watchers.sent[tab] = append(s.watchers.sent[tab][:i:i], s.watchers.sent[tab][i+1:]...)
-			break
-		}
-	}
-	if w := s.watchers.byTab[tab]; w != nil {
-		session = w.session
-	}
-	s.watchers.mu.Unlock()
-	if !found {
+	sent := s.watchers.sent[tab]
+	i := slices.IndexFunc(sent, func(o delivery) bool { return o.Plugin == a.Plugin && o.ID == a.ID })
+	var x delivery
+	found := i >= 0
+	if found {
+		x = sent[i]
+		s.watchers.sent[tab] = slices.Delete(slices.Clone(sent), i, i+1)
+	} else {
 		// Its watcher went before the ack came, so it was put back in the
 		// queue: take it out, so no hook hands it over a second time.
-		x, found = s.deliveries.remove(tab, a.Plugin, a.ID)
+		x, found = s.deliveries.removePutBack(tab, a.Plugin, a.ID)
 	}
+	s.watchers.mu.Unlock()
 	if !found {
 		return nil, fmt.Errorf("no delivery %s from %s is waiting for %s", a.ID, a.Plugin, tab)
 	}
 	if a.Went {
+		// The session it was for, else the one it was sent to.
+		session := x.Session
+		if session == "" {
+			session = x.SentTo
+		}
 		_ = s.host.Send(x.Plugin, "claude/delivered", map[string]any{"tab": tab, "session": session, "ids": []string{x.ID}, "event": "prompt"})
 	} else {
 		s.undeliver(tab, []delivery{x}, "dropped")

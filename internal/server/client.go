@@ -55,6 +55,9 @@ type client struct {
 	// watching is a deliveries-watch connection (see watch.go): nothing
 	// more is read from it but its end.
 	watching bool
+	// closing is set by closeWith: the client is dropped once its queue
+	// is written.
+	closing bool
 }
 
 // view is one tab a client shows. Its goroutine sends the client the tab's
@@ -856,6 +859,20 @@ func (c *client) send(m protocol.Message) {
 	c.poke()
 }
 
+// closeWith queues m as the last message, then drops the client once what
+// is queued has been written.
+func (c *client) closeWith(m protocol.Message) {
+	c.mu.Lock()
+	if c.closed || c.closing {
+		c.mu.Unlock()
+		return
+	}
+	c.queue = append(c.queue, m)
+	c.closing = true
+	c.mu.Unlock()
+	c.poke()
+}
+
 // sendTabs queues a tabs message once the client has said hello, replacing
 // one still waiting: only the newest list matters.
 func (c *client) sendTabs(m protocol.Message) { c.sendReplacing(m) }
@@ -899,6 +916,10 @@ func (c *client) write() {
 		case len(c.screens) > 0:
 			q, c.screens = c.screens[0], c.screens[1:]
 			m = q.msg
+		case c.closing:
+			c.mu.Unlock()
+			c.drop()
+			return
 		default:
 			c.mu.Unlock()
 			select {

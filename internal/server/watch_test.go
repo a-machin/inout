@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -101,11 +103,28 @@ func closedBy(t *testing.T, c *testClient) {
 
 func ack(t *testing.T, srv *Server, tab, id string, went bool) {
 	t.Helper()
+	if err := tryAck(srv, tab, id, went); err != "" {
+		t.Fatalf("deliveries-ack: %s", err)
+	}
+}
+
+// tryAck is ack's error, "" when it answered {}.
+func tryAck(srv *Server, tab, id string, went bool) string {
 	args, _ := json.Marshal(map[string]any{"id": id, "plugin": "fake", "went": went})
 	reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "deliveries-ack", Caller: tab, Args: args})
 	if reply.Error != "" || string(reply.Data) != "{}" {
-		t.Fatalf("deliveries-ack: %s %s", reply.Data, reply.Error)
+		return fmt.Sprintf("%s %s", reply.Data, reply.Error)
 	}
+	return ""
+}
+
+// toldWhy waits for the error a watcher is sent before it is closed, and
+// for the close.
+func toldWhy(t *testing.T, c *testClient) string {
+	t.Helper()
+	m := c.next("the error", isType(protocol.TypeError))
+	closedBy(t, c)
+	return m.Text
 }
 
 // hookGets checks a PostToolUse hook for session hands over want.
@@ -216,7 +235,7 @@ func TestWatcherForAnOldSessionGetsNothing(t *testing.T) {
 	id := tab.Record.ID
 	c := watchFrom(t, srv, id, "s1")
 	m := c.next("the refusal", func(protocol.Message) bool { return true })
-	if m.Type != protocol.TypeError {
+	if m.Type != protocol.TypeError || !strings.HasPrefix(m.Text, watchNotCurrent) {
 		t.Fatalf("the old session's watcher was sent %+v", m)
 	}
 	closedBy(t, c)
@@ -231,7 +250,9 @@ func TestNewWatcherReplacesTheOld(t *testing.T) {
 	id := tab.Record.ID
 	first := watching(t, srv, id, "s1")
 	second := watching(t, srv, id, "s1")
-	closedBy(t, first)
+	if why := toldWhy(t, first); why != watchReplaced {
+		t.Fatalf("the old watcher was told %q", why)
+	}
 	deliver(t, srv, id, "a", "x", "s1", true)
 	if d := deliveryTo(t, second); d["id"] != "a" {
 		t.Fatalf("the new watcher got %v", d)
@@ -268,4 +289,113 @@ func TestDeliveryToAFloatGoesToItsOwnersWatcher(t *testing.T) {
 	if d := deliveryTo(t, c); d["id"] != "a" {
 		t.Fatalf("the watcher got %v", d)
 	}
+}
+
+func TestLateAckAfterTheWatcherWent(t *testing.T) {
+	srv, tab, msgs, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	c := watching(t, srv, id, "s1")
+	deliver(t, srv, id, "a", "x", "s1", true)
+	deliveryTo(t, c)
+	c.conn.Close()
+	eventually(t, 5*time.Second, "the watcher to go", func() bool { return !srv.watchers.has(id) })
+	ack(t, srv, id, "a", true)
+	eventually(t, 5*time.Second, "claude/delivered", func() bool { return len(heard(msgs, "claude/delivered")) == 1 })
+	if got := heard(msgs, "claude/delivered")[0]; got["event"] != "prompt" || got["session"] != "s1" {
+		t.Fatalf("claude/delivered %v", got)
+	}
+	hookGets(t, srv, tab, "s1", "")
+}
+
+// An ack only takes back what a watcher had: not a hidden delivery, nor a
+// new one reusing the id.
+func TestAckLeavesWhatNoWatcherHad(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	deliver(t, srv, id, "a", "x", "s1", false)
+	if err := tryAck(srv, id, "a", true); err == "" {
+		t.Fatal("an ack took a hidden delivery")
+	}
+	hookGets(t, srv, tab, "s1", "x")
+
+	c := watching(t, srv, id, "s1")
+	deliver(t, srv, id, "b", "y", "s1", true)
+	deliveryTo(t, c)
+	c.conn.Close()
+	eventually(t, 5*time.Second, "the watcher to go", func() bool { return !srv.watchers.has(id) })
+	deliver(t, srv, id, "b", "fresh", "s1", true) // replaces the one put back
+	if err := tryAck(srv, id, "b", true); err == "" {
+		t.Fatal("an ack took a fresh delivery")
+	}
+	hookGets(t, srv, tab, "s1", "fresh")
+}
+
+func TestReplacementIsSentWhatTheOldHadNotAcked(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	first := watching(t, srv, id, "s1")
+	deliver(t, srv, id, "a", "x", "s1", true)
+	deliveryTo(t, first)
+	second := watching(t, srv, id, "s1")
+	if d := deliveryTo(t, second); d["id"] != "a" {
+		t.Fatalf("the new watcher got %v", d)
+	}
+	quiet(t, second)
+	ack(t, srv, id, "a", true)
+	hookGets(t, srv, tab, "s1", "")
+}
+
+func TestTabClosingWithUnackedDeliveries(t *testing.T) {
+	srv, tab, msgs, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	c := watching(t, srv, id, "s1")
+	deliver(t, srv, id, "a", "x", "s1", true)
+	deliveryTo(t, c)
+	srv.tabs.Close(id)
+	if why := toldWhy(t, c); !strings.HasPrefix(why, watchNotCurrent) {
+		t.Fatalf("the watcher was told %q", why)
+	}
+	eventually(t, 5*time.Second, "claude/undelivered", func() bool { return len(heard(msgs, "claude/undelivered")) == 1 })
+	if got := heard(msgs, "claude/undelivered")[0]; got["reason"] != "closed" || fmt.Sprint(got["ids"]) != "[a]" {
+		t.Fatalf("claude/undelivered %v", got)
+	}
+}
+
+func TestWatcherBeforeAnySessionGoesWhenAnotherIsRecorded(t *testing.T) {
+	srv, tab, _, _ := watchTab(t, "")
+	id := tab.Record.ID
+	c := watching(t, srv, id, "s1")
+	srv.tabs.update(id, func(rec *store.TabRecord) bool { rec.ClaudeSession = "s2"; return true })
+	if got := deliver(t, srv, id, "a", "x", "", true); got != `{"queued":true,"watching":false}` {
+		t.Fatalf("the reply was %s", got)
+	}
+	if why := toldWhy(t, c); !strings.HasPrefix(why, watchNotCurrent) {
+		t.Fatalf("the watcher was told %q", why)
+	}
+	hookGets(t, srv, tab, "s2", "x")
+}
+
+// An ack racing the watcher's going: either way the plugin hears once and
+// no hook hands the text over again.
+func TestAckRacingTheWatcherGoing(t *testing.T) {
+	srv, tab, msgs, _ := watchTab(t, "s1")
+	id := tab.Record.ID
+	const rounds = 20
+	for i := range rounds {
+		c := watching(t, srv, id, "s1")
+		deliver(t, srv, id, "a", "x", "s1", true)
+		deliveryTo(t, c)
+		var wg sync.WaitGroup
+		var err string
+		wg.Add(2)
+		go func() { defer wg.Done(); c.conn.Close() }()
+		go func() { defer wg.Done(); err = tryAck(srv, id, "a", true) }()
+		wg.Wait()
+		if err != "" {
+			t.Fatalf("round %d: the ack failed: %s", i, err)
+		}
+		eventually(t, 5*time.Second, "the watcher to go", func() bool { return !srv.watchers.has(id) })
+		hookGets(t, srv, tab, "s1", "")
+	}
+	eventually(t, 5*time.Second, "every claude/delivered", func() bool { return len(heard(msgs, "claude/delivered")) == rounds })
 }

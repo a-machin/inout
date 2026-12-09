@@ -22,10 +22,13 @@ const (
 // delivery is text a plugin has left for a tab's Claude. Session, when set,
 // says it is for that Claude session and no other. Visible is text meant to
 // reach Claude as a prompt A can see, through the session's watcher, rather
-// than by the next hook.
+// than by the next hook. SentTo is the session of the watcher it was last
+// sent to, and PutBack says that watcher went before acking it, so it was
+// queued again.
 type delivery struct {
 	Plugin, ID, Text, Session string
-	Visible                   bool
+	Visible, PutBack          bool
+	SentTo                    string
 	At                        time.Time
 }
 
@@ -116,12 +119,13 @@ func (d *deliveries) putBack(tab string, list []delivery) {
 	d.byTab[tab] = append(back, waiting...)
 }
 
-// remove takes plugin's delivery id out of tab's queue, if it is there.
-func (d *deliveries) remove(tab, plugin, id string) (delivery, bool) {
+// removePutBack takes plugin's delivery id out of tab's queue, if it is
+// there because a watcher went before acking it.
+func (d *deliveries) removePutBack(tab, plugin, id string) (delivery, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	list := d.byTab[tab]
-	i := slices.IndexFunc(list, func(o delivery) bool { return o.Plugin == plugin && o.ID == id })
+	i := slices.IndexFunc(list, func(o delivery) bool { return o.Plugin == plugin && o.ID == id && o.Visible && o.PutBack })
 	if i < 0 {
 		return delivery{}, false
 	}
@@ -207,7 +211,9 @@ func (s *Server) registerDeliverMethods() {
 		// otherwise it waits for a hook like the rest.
 		watching := false
 		if p.Visible {
-			watching = slices.ContainsFunc(s.feed(tab), func(o delivery) bool { return o.Plugin == x.Plugin && o.ID == x.ID })
+			// Another feed may have taken it first, so look at where it is.
+			s.feed(tab)
+			watching = s.watchers.holds(tab, x)
 		}
 		return map[string]bool{"queued": true, "watching": watching}, nil
 	}
