@@ -37,8 +37,11 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 	if sp.Popover() {
 		// A popover always opens fresh: close the one this owner has, as
 		// space/close does, and start a new one below.
-		if old := ts.spaceTab(owner, space); old != nil {
-			ts.Close(old.Record.ID)
+		// Every match, as an earlier close may still be going.
+		for _, old := range ts.List() {
+			if old.Record.FloatOf == owner && old.Record.Space == space {
+				ts.Close(old.Record.ID)
+			}
 		}
 	}
 	ts.mu.Lock()

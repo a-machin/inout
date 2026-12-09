@@ -69,3 +69,25 @@ func TestPopoverOpensFresh(t *testing.T) {
 		t.Fatalf("a plain space opened again gave %v, %v; want the same tab", b, err)
 	}
 }
+
+// Opening a popover three times in a row, without waiting for the closes,
+// leaves one popover running.
+func TestPopoverOpenedRepeatedlyLeavesOne(t *testing.T) {
+	dir := setup(t)
+	data := t.TempDir()
+	ts := newTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	pop := notesSpace
+	pop.ID, pop.Kind, pop.Width, pop.Height = "fake.pop", plugin.SpaceKindPopover, 40, 8
+	var last *Tab
+	for range 3 {
+		var err error
+		if last, err = ts.OpenSpace(owner.Record.ID, "fake", data, pop, spaceEnv(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, 5*time.Second, "one popover left", func() bool { return len(floatsOf(ts)) == 1 })
+	if f := floatsOf(ts); f[0].Record.ID != last.Record.ID {
+		t.Fatalf("the popover left is %s, want the last opened %s", f[0].Record.ID, last.Record.ID)
+	}
+}
