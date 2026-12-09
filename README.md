@@ -258,6 +258,28 @@ Tell it what you want to work on ("I want to do SD-901") and it sizes the work, 
 
 It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It adds to that file after each turn, and can search its earlier conversations when the memory doesn't have the detail.
 
+### Standing projects
+
+`standingProjects` in `settings.json` lists projects that should always be there, each with a main agent. At every launch InOut makes any that are missing: a project with that name if there is none, and a main agent in it if it has none. It only runs at launch, not when settings change. The default is an empty list.
+
+```json
+"standingProjects": [
+  {"name": "InOut", "cwd": "~/inout",
+   "prompt": "This is the InOut project, for anything about InOut itself (the app in ~/inout). Read notes.md in this folder if it's there, then wait for A."},
+  {"name": "General",
+   "prompt": "This is General, for things that don't belong to any piece of work. Read notes.md in this folder if it's there, then wait for A."}
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The project's name. Required. |
+| `role` | The main agent's role. Optional, `standing` if left out. |
+| `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. |
+| `prompt` | The main agent's first prompt. Optional. |
+
+If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
+
 ### Roles
 
 A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`mcp` for the MCP servers it may use, `plugins` for the Claude Code plugins left on, `label` for the tab, and `skills: false` for none). InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
@@ -269,6 +291,7 @@ A role is what a session is started as: a Claude Code agent file (Markdown with 
 | `builder` | Building one piece of work end to end |
 | `reviewer` | Reviewing a change read-only and reporting findings |
 | `scout` | Answering one narrow question quickly, read-only |
+| `standing` | The main agent of a standing project: does small requests itself and starts sessions under it for bigger ones |
 | `writer` | Drafting messages and documents in your voice, never sending them |
 
 The role shows on the tab's row and the tab popup spells it out, and restoring or reloading a tab starts it as the same role. A role limits what Claude Code loads, not what the session can do on the machine, and it can't pick skills one by one: a role has all of them or, with `skills: false`, none. None of the shipped roles can push.
