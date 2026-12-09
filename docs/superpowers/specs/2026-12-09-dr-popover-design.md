@@ -1,0 +1,145 @@
+# Popover float (decisions revamp, 1C)
+
+This document sets out how InOut gets a popover: a kind of float any plugin can declare, drawn near the top centre of the window over whatever tab A is in, sized to what the plugin asks for, with no space-tab row and no keys row. The decisions overlay (2D) and floating panel (3G) run in one. The approved design (`2026-12-09-decisions-revamp-design.md`, part 3, "Where it sits") decides that InOut gets one; this covers what it left to the builder.
+
+## Why
+
+ctrl+shift+d has to show the decisions overlay from any tab without it feeling like leaving the tab. Today's space floats fill a fixed box 8% in from the sides with a row of space tabs and a row of keys, which reads as a full page. The popover should read as a notification drop-down: small, at the top, the tab still visible around it, none of InOut's own furniture.
+
+Not in scope: clicking outside to close (the mouse code is outside what 1C may change), a plugin choosing its width at run time, more than one popover open at once.
+
+## What was decided, and by whom
+
+All five are my calls under A's "go with recommended approaches" (p8), in the decisions pane, A can overrule any of them.
+
+| | Decision | Pane |
+|---|---|---|
+| Manifest | A popover is a `[[spaces]]` block with `kind = "popover"`, `width` and `height`. Commands, keys, `space/open`, `space/close`, permissions and the server's tab record (one per tab it's opened over) all work as for spaces. | d143 |
+| Closing | InOut closes it when the key or command that opened it runs again, when A switches tab, and when its program exits. esc goes to the program: the decisions overlay exits on esc, the panel uses esc to go back. | d144 |
+| Lifetime | Every close ends the program; the next open starts it fresh. Keys typed while it starts are held and passed on, as floats do today. | d145 |
+| Small windows | The popover is capped to the window. Only below 20 columns by 3 rows of content does it refuse to open (or hide), with the notice floats use today. | d146 (waiting on A) |
+| Size | `width` and `height` are maximums. The program's terminal is that size, capped to the window. The box is drawn at that width and only as tall as the last row the program has written on, never under 3 rows. | d147 |
+
+## Approaches
+
+For the manifest, a new `[[popovers]]` section was the alternative. It would copy the space path (checks, catalogue, protocol, server ops, client code) for nothing the overlay needs, so a kind on `[[spaces]]` won.
+
+For size, three were considered:
+- Fixed width, height follows what's drawn (chosen). Gives the drop-down look and keeps the box from jumping sideways as rows of different width scroll past. Cost: a trailing row that is only background colour with no text is cut off, because the window only sees the drawn text, not cell colours.
+- Fixed size. Simplest, but two decisions in a 24-row box looks like a page.
+- The program asks for a size through a new op. Exact, but needs the server's connection code, which 1A owns in phase 1, and resizing a terminal makes the program redraw, which can loop.
+
+For esc, InOut always closing on it, or a manifest flag for it, were set aside: the floating panel needs esc to go back inside the same popover, so only the program can decide.
+
+## The manifest
+
+```toml
+[[spaces]]
+id = "decisions.overlay"
+title = "Decisions"
+kind = "popover"        # "" or "space" (today's float) or "popover"
+width = 100             # columns of content, 20 to 200
+height = 24             # rows of content, 3 to 60
+command = ["bin/decisions", "overlay"]
+```
+
+- `kind` is optional; empty means today's space. Anything other than `space` or `popover` is refused.
+- `width` and `height` are required for a popover and refused on a space.
+- `icon` stays required on a space and becomes optional on a popover (there's no tab row to show it in).
+- Opened the same way as a space: a `[[commands]]` entry with `space = "decisions.overlay"` and a key (ctrl+shift+d works as a direct key), or `space/open` from the plugin's run process.
+
+Errors follow the manifest's style: `space "decisions.overlay": kind "drawer" must be "space" or "popover"`, `space "x": width 300: must be 20 to 200`, `space "x": width and height are only for a popover`, `space "x": a popover needs width and height`.
+
+## How it gets to the window
+
+- `protocol.PluginSpace` gains `Kind`, `Width`, `Height` (`omitempty`), filled where the server builds `PluginsInfo`.
+- The app looks a space's kind and size up by its bare id (unique, because a space id must start with its plugin's id), from the plugin info it already keeps. A float whose `TabInfo.Space` names a popover is drawn as one.
+- A popover's tab record is a space's tab record. One change in `spaces.go`: opening a popover when a record for it already exists over that tab (left from a server restart, say) closes the old one and starts a new one, so it always opens fresh.
+
+## Popovers and the tab's other floats
+
+A tab can already have space floats (a shell float, a plugin's space). A popover is kept apart from them:
+
+- It never appears in the space-tab row, and next/previous space never lands on it.
+- Opening a popover while a space float shows: the popover shows instead. Closing the popover goes back to the tab, not to the space float (the space float is still there, hidden, as when A hides it today).
+- Opening popover B while popover A shows: A is closed, then B opens.
+- Until the popover's program arrives, nothing else is drawn and keys are held, even if the tab has other floats (today they'd go to the tab's first float).
+- A popover float this window didn't ask for, or one that arrives after A has moved to another tab, is closed when the window sees it.
+
+## Where it sits
+
+Given the tab area (`tabArea()`), at origin `tx, ty` and size `tw x th`:
+
+- Content width `cw = min(width, tw - 4)`; terminal rows `ch = min(height, th - 3)`. (A border on each side, a column of margin each side, one row of margin above.)
+- If `cw < 20` or `ch < 3` it doesn't fit (d146).
+- The program's terminal is `cw x ch` (what `shown()` sends the server).
+- Drawn rows `dh` = the last row of the program's screen with any non-space text, plus one, clamped to `3..ch`.
+- The box is `cw + 2` wide and `dh + 2` tall, at `x = tx + (tw - cw - 2) / 2`, `y = ty + 1`.
+- The terminal starts at `x + 1, y + 1`: no tab row. No keys row.
+- Border colour as floats today (the focused tab's repo colour).
+
+At a few sizes, for a popover asking 100 x 24 with 6 rows drawn:
+
+| Tab area | Box | Terminal |
+|---|---|---|
+| 200 x 50 | 102 x 8 at column 49, row 1 | 100 x 24 |
+| 90 x 29 | 88 x 8 at column 1, row 1 | 86 x 24 |
+| 40 x 10 | 38 x 8 at column 1, row 1 | 36 x 7 |
+| 22 x 10 | doesn't fit, notice | |
+
+(Columns and rows relative to the tab area.)
+
+## Keys
+
+Opening takes the keys exactly as a float does now: keys go to the popover's terminal while it shows, the prefix and direct keys still work. Pressing the opening key again runs the same command, which toggles it closed.
+
+While a float shows, `do()` (`keypress.go`) sends prefix next/previous/new/close tab to `switchSpace`, `newSpaceTab` and `closeFloat` in `float.go`. For a popover those three close it first and then, for next/previous/new, call `do()` again with the same action now that no float shows, so it moves or opens a tab as normal. Prefix close tab closes only the popover, never the tab underneath. The space-tab confirm ("Close ...? Its program stops.") is skipped for a popover. This keeps the change inside `float.go`.
+
+## Closing
+
+Every route ends in the same place: the popover's tab is closed on the server (its program stops), the float is hidden and keys go back to the tab underneath.
+
+| Route | What happens |
+|---|---|
+| The opening key or command again | `toggleSpace` closes the popover's tab instead of hiding it. |
+| A switches tab (any way) | `hideFloat`, called from `setFocus`, closes a popover's tab instead of just hiding it. |
+| The program exits (esc in the overlay) | The server drops the tab; `floatsChanged` hides the float and gives the keys back, rather than moving to the tab's next space float as it does for spaces. |
+| `space/close` from the plugin | As today. |
+| The window shrinks below the floor | Closed, with the notice. |
+
+All of this lives in `float.go`: `hideFloat`, `toggleSpace`, `switchSpace`, `closeFloat` and `newSpaceTab` look at whether the shown float is a popover.
+
+## Tally's test popover
+
+`plugins/tally` declares a popover so the tests and a throwaway InOut can open one:
+
+```toml
+[[spaces]]
+id = "tally.peek"
+title = "Tally"
+kind = "popover"
+width = 40
+height = 8
+command = ["bin/tally", "peek"]
+
+[[commands]]
+id = "tally.peek"
+title = "Peek at turn counts"
+space = "tally.peek"
+```
+
+and a `[[keys]]` entry binding `ctrl+shift+o` to it (free in InOut's defaults and tally's own; ctrl+shift+u is avoided because IBus takes it on Linux). `tally peek` prints the counts it can read and a line saying "esc closes", and exits on esc or q.
+
+## Tests
+
+- Manifest: a popover passes; refused for a bad kind, width or height out of range, width or height on a space, a popover missing either.
+- Geometry: the table above, plus the drawn height following the program's last written row.
+- Keys: while open they reach the popover's terminal (the show message focuses it); after closing they go to the tab.
+- Closing: by the opening command again, by switching tab, by the program exiting, by shrinking the window; each closes the tab on the server (a `close` message), not just a hide.
+- Drawing: no tab row and no keys row; the tab underneath shows around the box.
+
+## What's left to the builder
+
+Exact names of the new fields and helpers, how the drawn-height trim reads the screen lines (`ansi.Strip` then trim), and which `termArea()` callers (copy mode, search, gutter) need the drawn height rather than the terminal's; the default is to leave them on the terminal's size. My calls: the cursor isn't drawn when it's below the drawn box; with line numbers on, the gutter comes out of the terminal's width as for floats; the 20 x 3 floor is rechecked where floats recheck theirs today (window resize, settings), not on zoom or the rail.
+
+If any of this turns out to need a change outside the files the brief lists (most likely `app/model.go` for a field, or `app/keypress.go`), I ask A first rather than making it.
