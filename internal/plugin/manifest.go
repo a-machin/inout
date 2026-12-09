@@ -125,12 +125,31 @@ var KeyGroups = []string{"Tabs", "Claude", "View"}
 
 // Space is a kind of space tab: its program runs as a float of a tab.
 // Title is its name in the space's row, Icon one character before it.
+// Kind is "" or "space" for a space tab, or SpaceKindPopover for a popover
+// float, which is Width columns by Height rows and has no icon.
 type Space struct {
 	ID      string   `toml:"id"`
 	Title   string   `toml:"title"`
+	Kind    string   `toml:"kind"`
+	Width   int      `toml:"width"`
+	Height  int      `toml:"height"`
 	Icon    string   `toml:"icon"`
 	Command []string `toml:"command"`
 }
+
+// SpaceKindPopover is the kind of a space that floats as a popover.
+const SpaceKindPopover = "popover"
+
+// Popover reports whether the space is a popover rather than a space tab.
+func (s Space) Popover() bool { return s.Kind == SpaceKindPopover }
+
+// Limits on a popover's size, in columns and rows.
+const (
+	minPopoverWidth  = 20
+	maxPopoverWidth  = 200
+	minPopoverHeight = 3
+	maxPopoverHeight = 60
+)
 
 // List is a list the window drops, with rows the plugin sets. Empty is what
 // it says with no rows, and Keys are its keys besides Enter.
@@ -534,8 +553,26 @@ func (m *Manifest) checkSpaces() error {
 		if utf8.RuneCountInString(s.Title) > maxSpaceTitle {
 			return fmt.Errorf("space %q: title %q: at most %d characters", s.ID, s.Title, maxSpaceTitle)
 		}
-		if !oneSymbol(s.Icon) {
-			return fmt.Errorf("space %q: icon %q must be one printable character, one or two columns wide", s.ID, s.Icon)
+		if s.Kind != "" && s.Kind != "space" && !s.Popover() {
+			return fmt.Errorf("space %q: kind %q must be \"space\" or \"popover\"", s.ID, s.Kind)
+		}
+		if s.Popover() {
+			if s.Width == 0 || s.Height == 0 {
+				return fmt.Errorf("space %q: a popover needs width and height", s.ID)
+			}
+			if s.Width < minPopoverWidth || s.Width > maxPopoverWidth {
+				return fmt.Errorf("space %q: width %d: must be %d to %d", s.ID, s.Width, minPopoverWidth, maxPopoverWidth)
+			}
+			if s.Height < minPopoverHeight || s.Height > maxPopoverHeight {
+				return fmt.Errorf("space %q: height %d: must be %d to %d", s.ID, s.Height, minPopoverHeight, maxPopoverHeight)
+			}
+		} else {
+			if s.Width != 0 || s.Height != 0 {
+				return fmt.Errorf("space %q: width and height are only for a popover", s.ID)
+			}
+			if !oneSymbol(s.Icon) {
+				return fmt.Errorf("space %q: icon %q must be one printable character, one or two columns wide", s.ID, s.Icon)
+			}
 		}
 		if len(s.Command) == 0 {
 			return fmt.Errorf("space %q: command is missing", s.ID)
