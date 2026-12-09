@@ -43,8 +43,8 @@ The InOut entry's prompt says "the app in ~/inout" while its `cwd` is `~/inout`.
 
 Straight after the harness check in `run` (`internal/server/server.go`), for each entry in order:
 
-1. Find the project whose name matches, ignoring case, archived ones included. If two match, use the oldest.
-2. If it's archived, skip it.
+1. Find the project whose name matches, ignoring case. If several match, use the oldest one that isn't archived; an archived one counts only when it's the only match (or every match is archived).
+2. If the one found is archived, skip it.
 3. If there's none, create it (`work.Create`) and open its main agent.
 4. If there is one but no tab in it has key `main`, open a main agent. Tabs still being restored, or held aside, count as being there, the same way `harnessID` counts them for the harness, so a restore that hasn't finished doesn't lead to a duplicate.
 

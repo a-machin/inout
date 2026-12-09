@@ -278,7 +278,7 @@ It works in the `harness/` folder in the state folder. When you open it after it
 | `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. |
 | `prompt` | The main agent's first prompt. Optional. |
 
-If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
+If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. If several match, the oldest one that isn't archived wins, and an archived one counts only when it's the only match. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
 
 ### Roles
 
