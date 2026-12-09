@@ -179,9 +179,11 @@ func (m *Model) alongTheLine(name string, pk protocol.Key) protocol.Key {
 		return protocol.Key{Code: r, Mod: int(mod)}
 	}
 	switch name {
-	case "super+left":
+	// Terminals that send Cmd+Left as ESC [1;9D (kitty flag 1) arrive as meta,
+	// not super: ultraviolet reads modifier 9 on an arrow as meta.
+	case "super+left", "meta+left":
 		return emacs('a', uv.ModCtrl)
-	case "super+right":
+	case "super+right", "meta+right":
 		return emacs('e', uv.ModCtrl)
 	case "alt+left":
 		return emacs('b', uv.ModAlt)

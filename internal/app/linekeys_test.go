@@ -1,9 +1,11 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -82,5 +84,35 @@ func TestUserBindingBeatsTheTranslation(t *testing.T) {
 	}
 	if len(sent) == 0 || sent[len(sent)-1].Type != protocol.TypeNew {
 		t.Fatalf("sent %+v, want a new tab", sent)
+	}
+}
+
+// Terminals that report Cmd as kitty's flag 1 send Cmd+Left as ESC [1;9D, and
+// the decoder Bubble Tea uses reads modifier 9 on an arrow as meta, not super.
+func TestCmdArrowsSentAsMetaMoveAlongTheLine(t *testing.T) {
+	cases := []struct {
+		raw  string
+		code rune
+	}{
+		{"\x1b[1;9D", 'a'},
+		{"\x1b[1;9C", 'e'},
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%q", c.raw), func(t *testing.T) {
+			var dec uv.EventDecoder
+			n, ev := dec.Decode([]byte(c.raw))
+			press, ok := ev.(uv.KeyPressEvent)
+			if n != len(c.raw) || !ok {
+				t.Fatalf("decoded %d bytes as %#v, want one key press", n, ev)
+			}
+			h := start(t, testSettings(t), 120, 32, lineKeyTabs)
+			h.m.focused = "idle"
+			h.srv.take()
+			h.update(tea.KeyPressMsg(press))
+			code, mod, tab := sentKey(t, h)
+			if tab != "idle" || code != c.code || mod != tea.ModCtrl {
+				t.Fatalf("%s (%q) sent code %q mod %v to %s, want ctrl+%c to idle", press, c.raw, code, mod, tab, c.code)
+			}
+		})
 	}
 }
