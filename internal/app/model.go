@@ -113,6 +113,7 @@ type Model struct {
 	// projects is every project, as the server last listed them.
 	allTabs  []protocol.TabInfo
 	tabs     []protocol.TabInfo
+	barOwn   int // how many of tabs lead it as the Project section; 0 means none
 	project  string
 	projects []protocol.ProjectInfo
 	// folded is the tabs folded in the bar, their tabs under them hidden;
@@ -140,7 +141,10 @@ type Model struct {
 	// has said it is ready (until then "Starting the harness" shows), and
 	// harnessAsk the harness message waiting on that answer. escAt is when
 	// esc last went to the harness, for esc esc to put it away.
+	// harnessTop is that the one down is the top-level harness, not a
+	// project's main agent.
 	harnessUp  bool
+	harnessTop bool
 	harnessTab string
 	harnessAsk string
 	harnessSeq int

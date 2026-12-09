@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +21,12 @@ func harnessWindow(t *testing.T) (*harness, *time.Time) {
 	return h, &now
 }
 
-// dropHarness presses the prefix then space and has the server answer
-// that the harness is tab h.
+// dropHarness presses the prefix then S, which drops the top-level harness
+// down in a project too, and has the server answer that it is tab h.
 func dropHarness(t *testing.T, h *harness) {
 	t.Helper()
 	h.srv.take()
-	h.press("ctrl+b", "space")
+	h.press("ctrl+b", "S")
 	ask := h.srv.last(t, protocol.TypeHarness)
 	if ask.ID == "" {
 		t.Fatalf("the harness message has no id: %+v", ask)
@@ -67,7 +68,7 @@ func TestHarnessDropsDown(t *testing.T) {
 	h.server(screenOf("h", boxH-3, map[int]string{0: "harness-first"}))
 	rows := strings.Split(h.plain(), "\n")
 	// The title row: the harness's name and the keys that put it away.
-	if title := rows[y+1]; !strings.Contains(title, "Harness") || !strings.Contains(title, "^b ␣ hide") || !strings.Contains(title, "esc esc hide") {
+	if title := rows[y+1]; !strings.Contains(title, "Harness") || !strings.Contains(title, "^b S hide") || !strings.Contains(title, "esc esc hide") {
 		t.Fatalf("title row %q", title)
 	}
 	if !strings.Contains(rows[y+2], "harness-first") {
@@ -263,7 +264,7 @@ func TestEscEscWhileTheHarnessWorksGoesToClaude(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: workingHarness(), Projects: treeProjects, Project: "sd-616"})
 	h.server(screenOf("h", 10, nil))
 	_, y, _, _ := h.m.harnessRect()
-	if title := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(title, "^b ␣ hide") || strings.Contains(title, "esc esc") {
+	if title := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(title, "^b S hide") || strings.Contains(title, "esc esc") {
 		t.Fatalf("title row while working %q", title)
 	}
 	h.srv.take()
@@ -282,10 +283,10 @@ func TestEscEscWhileTheHarnessWorksGoesToClaude(t *testing.T) {
 	if escs != 2 {
 		t.Fatalf("%d escs went to the working harness, want both", escs)
 	}
-	// Prefix then space still puts it away.
-	h.press("ctrl+b", "space")
+	// Prefix then S still puts it away.
+	h.press("ctrl+b", "S")
 	if h.m.harnessUp {
-		t.Fatal("prefix then space left it up")
+		t.Fatal("prefix then S left it up")
 	}
 	// Once it's done, esc esc puts it away again.
 	dropHarness(t, h)
@@ -404,10 +405,148 @@ func TestNewTabUnderTheHarnessNamesTheTabUnderIt(t *testing.T) {
 	if got := h.srv.last(t, protocol.TypeNew); got.Kind != "shell" || got.Tab != "1b1" {
 		t.Fatalf("new tab with the harness down sent %+v, want tab 1b1", got)
 	}
-	h.press("ctrl+b", "space")
+	h.press("ctrl+b", "S")
 	h.srv.take()
 	h.press("ctrl+b", "t")
 	if got := h.srv.last(t, protocol.TypeNew); got.Tab != "" {
 		t.Fatalf("new tab with the harness away sent %+v", got)
+	}
+}
+
+// mainWindow is a window in SD-616 on the shell sh, whose main agent
+// (tab main) is named planner.
+func mainWindow(t *testing.T, project string) *harness {
+	t.Helper()
+	tabs := slices.Clone(treeTabs)
+	for i := range tabs {
+		if tabs[i].ID == "main" {
+			tabs[i].Name = "planner"
+		}
+	}
+	return treeWindow(t, Options{}, project, "sh", tabs)
+}
+
+// askedHarness presses keys and gives the harness message they sent.
+func askedHarness(t *testing.T, h *harness, keys ...string) protocol.Message {
+	t.Helper()
+	h.srv.take()
+	h.press(keys...)
+	return h.srv.last(t, protocol.TypeHarness)
+}
+
+func titleRow(h *harness) string {
+	_, y, _, _ := h.m.harnessRect()
+	return strings.Split(h.plain(), "\n")[y+1]
+}
+
+func TestHarnessKeyInProjectAsksForMain(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	ask := askedHarness(t, h, "ctrl+b", "space")
+	if ask.Project != "sd-616" {
+		t.Fatalf("asked for project %q, want sd-616", ask.Project)
+	}
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "main"})
+	if title := titleRow(h); !strings.Contains(title, "planner") || strings.Contains(title, "Harness") {
+		t.Fatalf("title row %q", title)
+	}
+	if h.m.termID() != "main" {
+		t.Fatalf("keys go to %q, want main", h.m.termID())
+	}
+}
+
+func TestTopHarnessKeyInProject(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	ask := askedHarness(t, h, "ctrl+b", "S")
+	if ask.Project != "" {
+		t.Fatalf("asked for project %q, want none", ask.Project)
+	}
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	if title := titleRow(h); !strings.Contains(title, "Harness") {
+		t.Fatalf("title row %q", title)
+	}
+}
+
+func TestHarnessDirectKeysDropDown(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	if ask := askedHarness(t, h, "ctrl+shift+h"); ask.Project != "sd-616" {
+		t.Fatalf("ctrl+shift+h asked for project %q", ask.Project)
+	}
+	h = mainWindow(t, "sd-616")
+	if ask := askedHarness(t, h, "ctrl+alt+shift+h"); ask.Project != "" {
+		t.Fatalf("ctrl+alt+shift+h asked for project %q", ask.Project)
+	}
+	h = mainWindow(t, "sd-616")
+	if ask := askedHarness(t, h, "ctrl+b", "S"); ask.Project != "" {
+		t.Fatalf("prefix S asked for project %q", ask.Project)
+	}
+}
+
+func TestHarnessKeyAtTopLevelAsksForHarness(t *testing.T) {
+	h := mainWindow(t, "")
+	h.m.focused = "loose"
+	if ask := askedHarness(t, h, "ctrl+b", "space"); ask.Project != "" {
+		t.Fatalf("asked for project %q, want none", ask.Project)
+	}
+}
+
+func TestHarnessKeyInProjectWithoutMain(t *testing.T) {
+	tabs := slices.DeleteFunc(slices.Clone(treeTabs), func(t protocol.TabInfo) bool { return t.ID == "main" })
+	h := treeWindow(t, Options{}, "sd-616", "1b1", tabs)
+	ask := askedHarness(t, h, "ctrl+b", "space")
+	if ask.Project != "" {
+		t.Fatalf("asked for project %q, want the top-level harness", ask.Project)
+	}
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	if title := titleRow(h); !strings.Contains(title, "Harness") {
+		t.Fatalf("title row %q", title)
+	}
+}
+
+func TestHarnessSwapAndHide(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	ask := askedHarness(t, h, "ctrl+b", "space")
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "main"})
+	// The top-level harness is asked for while the main agent is down: a swap.
+	ask = askedHarness(t, h, "ctrl+b", "S")
+	if ask.Project != "" || !h.m.harnessUp {
+		t.Fatalf("swap: asked for %q, up %v", ask.Project, h.m.harnessUp)
+	}
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	if h.m.shownHarness() != "h" {
+		t.Fatalf("down is %q, want h", h.m.shownHarness())
+	}
+	h.srv.take()
+	h.press("ctrl+b", "S")
+	h.srv.none(t, protocol.TypeHarness)
+	if h.m.harnessUp {
+		t.Fatal("the same key didn't hide it")
+	}
+	// And the other way: the harness down, then the key for where A is.
+	ask = askedHarness(t, h, "ctrl+b", "S")
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "h"})
+	if ask = askedHarness(t, h, "ctrl+b", "space"); ask.Project != "sd-616" {
+		t.Fatalf("swap back: asked for %q", ask.Project)
+	}
+}
+
+func TestHarnessKeyOnMainSaysSo(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	h.m.focused = "main"
+	h.srv.take()
+	h.press("ctrl+b", "space")
+	h.srv.none(t, protocol.TypeHarness)
+	if h.m.harnessUp || !strings.Contains(h.plain(), "You're on planner") {
+		t.Fatalf("up %v:\n%s", h.m.harnessUp, h.plain())
+	}
+}
+
+func TestMainDropDownGoesWhenItCloses(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	ask := askedHarness(t, h, "ctrl+b", "space")
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "main"})
+	tabs := slices.DeleteFunc(slices.Clone(h.m.allTabs), func(t protocol.TabInfo) bool { return t.ID == "main" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: treeProjects, Project: "sd-616"})
+	if h.m.harnessUp || h.m.termID() != "sh" {
+		t.Fatalf("up %v, keys to %q", h.m.harnessUp, h.m.termID())
 	}
 }

@@ -127,7 +127,10 @@ const (
 	// says which was opened; an error (ID pairs it) says why none was.
 	TypeOpenPR = "open-pr"
 	// TypeHarness, from a window, opens the harness for its drop-down,
-	// starting it fresh when it has been idle (ID pairs the reply). The
+	// starting it fresh when it has been idle (ID pairs the reply). With
+	// Project set it opens that project's main agent instead, with none of
+	// the harness's fresh-start rules (a project with no main agent gets
+	// the harness). The
 	// reply has the same type, with Tab the harness's id, and only comes
 	// once the harness is ready to show; an error says why there is none.
 	TypeHarness = "harness"

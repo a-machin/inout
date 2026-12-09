@@ -157,8 +157,8 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[0]), []string{"t", "", "n", "p", "1-9", "<", ">", "x", "r", "L", "H"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Tabs %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[1]), []string{"h", "o", "m", "f", "space"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != Home || groups[1].Items[1].Action != ProjectPicker || groups[1].Items[2].Action != MoveTab || groups[1].Items[3].Action != Forum || groups[1].Items[4].Action != Harness {
-		t.Errorf("Projects %v, want %v for home, the project picker, move tab, the forum and the harness", got, want)
+	if got, want := keysOf(groups[1]), []string{"h", "o", "m", "f", "space", "S"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != Home || groups[1].Items[1].Action != ProjectPicker || groups[1].Items[2].Action != MoveTab || groups[1].Items[3].Action != Forum || groups[1].Items[4].Action != Harness || groups[1].Items[5].Action != TopHarness {
+		t.Errorf("Projects %v, want %v for home, the project picker, move tab, the forum, the harness and the top-level harness", got, want)
 	}
 	if got, want := keysOf(groups[2]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
@@ -175,6 +175,27 @@ func TestPopupGroups(t *testing.T) {
 				t.Errorf("%s has no label", it.Key)
 			}
 		}
+	}
+}
+
+func TestHarnessDirectKeys(t *testing.T) {
+	km := Resolve(defaults(t))
+	for key, want := range map[string]Action{"ctrl+shift+h": Harness, "ctrl+alt+shift+h": TopHarness} {
+		if got, _ := km.Direct(key); got != want {
+			t.Errorf("%s is %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestTopHarnessPrefixKeys(t *testing.T) {
+	km := Resolve(defaults(t))
+	for _, key := range []string{"S"} {
+		if got, _ := km.AfterPrefix(key); got != TopHarness {
+			t.Errorf("prefix %s is %q, want %q", key, got, TopHarness)
+		}
+	}
+	if got, _ := km.AfterPrefix("space"); got != Harness {
+		t.Errorf("prefix space is %q, want %q", got, Harness)
 	}
 }
 

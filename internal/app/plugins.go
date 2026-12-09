@@ -287,7 +287,7 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 		if c.Stopped {
 			right = "stopped"
 		}
-		out = append(out, palItem{section: sectionActions, tab: -1, action: keys.Action(c.ID), label: c.Title, right: right, score: s})
+		out = append(out, palItem{section: paletteActions, tab: -1, action: keys.Action(c.ID), label: c.Title, right: right, score: s})
 	}
 	return out
 }

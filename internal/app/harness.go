@@ -46,24 +46,65 @@ func (m *Model) shownHarness() string {
 	return m.harnessTab
 }
 
-// toggleHarness drops the harness down over the focused tab, or puts it
-// away. Dropping it asks the server for it: the server may start it fresh
-// first, and only says which tab it is once it is ready to show.
-func (m *Model) toggleHarness() {
+// mainAgentID is the window's project's main agent tab, "" outside a project
+// or when the project has none.
+func (m *Model) mainAgentID() string {
+	if m.project == "" {
+		return ""
+	}
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != "" && t.ProjectID == m.project && t.Key == "main" }); i >= 0 {
+		return m.allTabs[i].ID
+	}
+	return ""
+}
+
+// toggleHarness drops down the harness for where A is, or with top the
+// top-level harness, or puts it away. Where A is, in a project with a main
+// agent, is that main agent: the window's project (m.project), not one the
+// bar is browsing. With no main agent, or at the top level, it is the
+// harness. Dropping one down asks the server for it: the server may start
+// the harness fresh first, and only says which tab it is once it is ready
+// to show. Asking for the one that isn't down swaps to it.
+func (m *Model) toggleHarness(top bool) {
+	mainID := ""
+	if !top {
+		mainID = m.mainAgentID()
+	}
+	isHarness := mainID == ""
+	hid := false
 	if m.harnessUp {
+		wasHarness := m.harnessTop
 		m.hideHarness()
-		m.syncShow()
-		return
+		if wasHarness == isHarness {
+			m.syncShow()
+			return
+		}
+		hid = true // the swap's ask follows, or a notice says why not
+	}
+	done := func() {
+		if hid {
+			m.syncShow()
+		}
 	}
 	if m.focused == "" {
+		done()
 		return
 	}
-	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.focused }); i >= 0 && m.allTabs[i].Role == "harness" {
-		m.notice = "You're on the harness"
-		return
+	name := "the harness"
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.focused }); i >= 0 {
+		t := m.allTabs[i]
+		if isHarness && t.Role == "harness" || !isHarness && t.ID == mainID {
+			if !isHarness {
+				name = t.Name
+			}
+			m.notice = "You're on " + name
+			done()
+			return
+		}
 	}
 	if !m.harnessFits() {
 		m.notice = harnessTooSmall
+		done()
 		return
 	}
 	if m.floatShown {
@@ -71,10 +112,14 @@ func (m *Model) toggleHarness() {
 	}
 	m.leaveCopy()
 	m.setPanelFocus(false) // the keys are the harness's
-	m.harnessUp, m.harnessTab, m.escAt = true, "", time.Time{}
+	m.harnessUp, m.harnessTop, m.harnessTab, m.escAt = true, isHarness, "", time.Time{}
 	m.harnessSeq++
 	m.harnessAsk = "harness-" + strconv.Itoa(m.harnessSeq)
-	m.send(protocol.Message{Type: protocol.TypeHarness, ID: m.harnessAsk})
+	ask := protocol.Message{Type: protocol.TypeHarness, ID: m.harnessAsk}
+	if !isHarness {
+		ask.Project = m.project
+	}
+	m.send(ask)
 	m.syncShow()
 }
 
@@ -97,6 +142,9 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 		return
 	}
 	m.harnessTab = msg.Tab
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == msg.Tab }); i >= 0 {
+		m.harnessTop = m.allTabs[i].Role == "harness" // what came is what is down
+	}
 	m.syncShow()
 	m.sendHeld()
 }
@@ -118,7 +166,7 @@ func (m *Model) hideHarness() {
 		return
 	}
 	m.leaveCopy()
-	m.harnessUp, m.harnessTab, m.harnessAsk, m.escAt = false, "", "", time.Time{}
+	m.harnessUp, m.harnessTop, m.harnessTab, m.harnessAsk, m.escAt = false, false, "", "", time.Time{}
 	m.dropHeld()
 }
 
@@ -224,13 +272,24 @@ func (m *Model) harnessBox() string {
 	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(m.theme.Accent).Render(strings.Join(out, "\n"))
 }
 
-// harnessTitleRow is the box's top row: "Harness" on the left and the keys
+// harnessTitle is the box's title: "Harness", or the main agent's name.
+func (m *Model) harnessTitle() string {
+	if m.harnessTop {
+		return "Harness"
+	}
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.harnessTab }); i >= 0 {
+		return m.allTabs[i].Name
+	}
+	return "Harness" // before the server says which tab it is
+}
+
+// harnessTitleRow is the box's top row: its title on the left and the keys
 // that put it away on the right, esc esc only while its Claude isn't busy
 // (then esc is Claude's).
 func (m *Model) harnessTitleRow(width int) string {
 	accent := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	left := " " + accent.Bold(true).Render("Harness")
+	left := " " + accent.Bold(true).Render(m.harnessTitle())
 	right := accent.Render(m.harnessKeyName()) + " " + muted.Render("hide")
 	if !m.harnessBusy() {
 		right += "  " + accent.Render("esc esc") + " " + muted.Render("hide")

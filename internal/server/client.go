@@ -665,9 +665,17 @@ func (c *client) newProject(m protocol.Message) {
 
 // harness opens the harness for the window's drop-down (see openHarness)
 // and only then tells the window which tab it is, so the window never
-// shows it before it is ready.
+// shows it before it is ready. With m.Project set it is that project's
+// main agent instead, already running, so none of the harness's
+// fresh-start rules apply; a project with no main agent gets the harness.
 func (c *client) harness(m protocol.Message) {
-	id := c.srv.openHarness(c.name, c.srv.clock())
+	id := ""
+	if m.Project != "" {
+		id = c.srv.mainOf(m.Project)
+	}
+	if id == "" {
+		id = c.srv.openHarness(c.name, c.srv.clock())
+	}
 	switch {
 	case id == "":
 		c.fail(m.ID, "the harness couldn't be opened")

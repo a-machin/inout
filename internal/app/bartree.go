@@ -30,15 +30,73 @@ const topLevelHeading = "Top level"
 
 // barTabs is the tabs of project ("" the top level) out of all, in the
 // order they came: the server's tree order, with a project's forum pinned
-// first.
+// first. Inside a project they are sectioned (see sectionTabs).
 func barTabs(all []protocol.TabInfo, project string) []protocol.TabInfo {
+	out, _ := barTabsOwn(all, project)
+	return out
+}
+
+// barTabsOwn is barTabs and how many tabs lead it as the Project section
+// (0 when there are no sections).
+func barTabsOwn(all []protocol.TabInfo, project string) ([]protocol.TabInfo, int) {
 	var out []protocol.TabInfo
 	for _, t := range all {
 		if t.ProjectID == project {
 			out = append(out, t)
 		}
 	}
-	return out
+	if project == "" {
+		return out, 0
+	}
+	return sectionTabs(out)
+}
+
+// setBarTabs sets m.tabs to the tabs of project and m.barOwn to how many
+// lead them as the Project section.
+func (m *Model) setBarTabs(project string) {
+	m.tabs, m.barOwn = barTabsOwn(m.allTabs, project)
+}
+
+// sectionTabs reorders one project's tabs (in server tree order) for the
+// bar: the forum and then the main agent lead, the sessions the main agent
+// started follow one level shallower, then everything else in the server's
+// order. own is how many tabs lead out as the Project section; 0 means no
+// sections, when there is no forum and no main agent, or nothing for the
+// Tabs section. tabs is not changed.
+func sectionTabs(tabs []protocol.TabInfo) (out []protocol.TabInfo, own int) {
+	forum := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind == "forum" })
+	main := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Key == "main" })
+	if forum < 0 && main < 0 {
+		return tabs, 0
+	}
+	taken := make([]bool, len(tabs))
+	var lead, sessions []protocol.TabInfo
+	if forum >= 0 {
+		lead = append(lead, tabs[forum])
+		taken[forum] = true
+	}
+	if main >= 0 {
+		lead = append(lead, tabs[main])
+		taken[main] = true
+		for i := main + 1; i < len(tabs) && tabs[i].Depth > tabs[main].Depth; i++ {
+			t := tabs[i]
+			t.Depth -= tabs[main].Depth + 1
+			sessions = append(sessions, t)
+			taken[i] = true
+		}
+	}
+	out = append(lead, sessions...)
+	rest := 0
+	for i, t := range tabs {
+		if !taken[i] {
+			out = append(out, t)
+			rest++
+		}
+	}
+	if rest+len(sessions) == 0 {
+		return tabs, 0
+	}
+	return out, len(lead)
 }
 
 // treeShown reports whether the bar draws the tree's heading: once there
@@ -116,7 +174,7 @@ func (m *Model) barProject() string {
 // a project, the harness (or whatever comes first) at the top level.
 func (m *Model) browseTo(project string) {
 	m.browsing, m.browse = true, project
-	m.tabs = barTabs(m.allTabs, project)
+	m.setBarTabs(project)
 	m.barTop, m.barSel, m.barPick = 0, 0, barPick{}
 	if m.backShown() {
 		m.barPick.back = true
@@ -129,7 +187,7 @@ func (m *Model) browseTo(project string) {
 // the focused tab (its first when the focused tab isn't in it).
 func (m *Model) endBrowse() {
 	m.browsing, m.browse = false, ""
-	m.tabs = barTabs(m.allTabs, m.project)
+	m.setBarTabs(m.project)
 	m.barSel, m.barPick = m.shownTab(max(m.focusedIndex(), 0)), barPick{}
 }
 
@@ -460,14 +518,16 @@ func (m *Model) parentOf(i int) int {
 }
 
 // dropsOnto reports whether bar tab from can take tab onto's place: they
-// are different tabs under the same parent, neither of them pinned. A move
+// are different tabs under the same parent in the bar and the same real
+// parent (a session the main agent started isn't dropped among loose
+// shells: the server would put it back), neither of them pinned. A move
 // only changes the order, so any other place would not be where it lands.
 func (m *Model) dropsOnto(from, onto int) bool {
 	if from < 0 || onto < 0 || from >= len(m.tabs) || onto >= len(m.tabs) || from == onto {
 		return false
 	}
 	return m.tabs[from].Depth == m.tabs[onto].Depth && m.parentOf(from) == m.parentOf(onto) &&
-		!m.pinned(from) && !m.pinned(onto)
+		m.tabs[from].Parent == m.tabs[onto].Parent && !m.pinned(from) && !m.pinned(onto)
 }
 
 // revealTab unfolds every tab bar tab with id is under, so the bar draws

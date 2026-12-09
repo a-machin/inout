@@ -67,6 +67,10 @@ func (m *Model) tabBar(barW, bodyH int) string {
 			out = append(out, top)
 		case rowProjectDetail:
 			out = append(out, detail)
+		case rowSection:
+			out = append(out, fitStyled(base.Render(" ")+base.Foreground(t.Muted).Render(r.section), inner, base))
+		case rowBreak:
+			out = append(out, base.Render(strings.Repeat(" ", max(inner, 0))))
 		case rowName:
 			top, detail = m.barTabRows(r.tab, inner-edgeCols)
 			if m.dragging(r.tab) {
@@ -483,16 +487,15 @@ func (m *Model) barSelection() int {
 }
 
 // scrollBar moves the bar's first visible entry (barEntries) so the
-// selection is in view.
+// selection is in view and no room is left empty below the last entry
+// while earlier ones are hidden. It counts rows as barLayout draws them
+// (barSpan), the sections' headings and the rail's rules included.
 func (m *Model) scrollBar() {
 	if m.drag != nil {
 		return // the drag scrolls the bar itself, past its edges
 	}
-	if m.railShown() {
-		m.scrollRail(m.barRows())
-		return
-	}
-	fits := max((m.barRows()-m.headingRows())/2, 1)
+	rail := m.railShown()
+	rows := m.barRows() - m.headingRows()
 	entries := m.barEntries()
 	sel := m.entryAt(entries)
 	if sel < 0 {
@@ -503,10 +506,13 @@ func (m *Model) scrollBar() {
 	if sel < top {
 		top = sel
 	}
-	if sel >= top+fits {
-		top = sel - fits + 1
+	for top < sel && m.barSpan(entries, top, sel, rail) > rows {
+		top++
 	}
-	m.barTop = max(min(top, len(entries)-fits), 0)
+	for top > 0 && m.barSpan(entries, top-1, len(entries)-1, rail) <= rows {
+		top--
+	}
+	m.barTop = top
 }
 
 // folder is cwd as the bar shows it: ~ for home, and shortened from the

@@ -195,7 +195,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	if m.browseGone() {
 		m.browseTo("") // the browsed project was archived or deleted
 	}
-	m.tabs = barTabs(m.allTabs, m.barProject())
+	m.setBarTabs(m.barProject())
 	m.reattached(oldGens)
 	has := func(tabs []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })

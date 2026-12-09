@@ -2,6 +2,7 @@ package app
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,7 +269,7 @@ func TestTopBarBreadcrumb(t *testing.T) {
 		t.Errorf("left of the top bar: %q", row)
 	}
 	// The right keeps its counts, then the harness's key: the real prefix, then space.
-	i, j := strings.Index(row, "● "), strings.Index(row, "^b ␣ harness")
+	i, j := strings.Index(row, "● "), strings.Index(row, "^b ␣ main agent")
 	if i < 0 || j < i {
 		t.Errorf("right of the top bar: %q", row)
 	}
@@ -291,7 +292,7 @@ func TestTopBarNarrowCutsBreadcrumbFirst(t *testing.T) {
 	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
 	h.update(tea.WindowSizeMsg{Width: 40, Height: 30})
 	row := strings.TrimRight(strings.Split(h.plain(), "\n")[0], " ")
-	if !strings.Contains(row, "^b ␣ harness") || !strings.Contains(row, "● 1") {
+	if !strings.Contains(row, "^b ␣ main agent") || !strings.Contains(row, "● 1") {
 		t.Errorf("a narrow bar lost its right side: %q", row)
 	}
 	if !strings.Contains(row, "…") || !strings.HasPrefix(strings.TrimLeft(row, " "), "◆ SD-616") {
@@ -316,5 +317,29 @@ func TestBreadcrumbInStripWhenTopBarOff(t *testing.T) {
 	lines = strings.Split(on.plain(), "\n")
 	if strings.Contains(lines[len(lines)-1], "◆") {
 		t.Errorf("strip repeats the breadcrumb with the top bar on: %q", lines[len(lines)-1])
+	}
+}
+
+// Inside a project the harness key opens the project's main agent, so the
+// hint says so; at the top level, or in a project with no main agent, it
+// still says harness.
+func TestTopBarHintNamesMainAgent(t *testing.T) {
+	s := testSettings(t)
+	s.TopBar = true
+	hint := func(h *harness) string {
+		return strings.Split(h.plain(), "\n")[0]
+	}
+	in := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
+	if row := hint(in); !strings.Contains(row, "^b ␣ main agent") {
+		t.Errorf("in a project: %q", row)
+	}
+	top := treeWindow(t, Options{Settings: s}, "", "loose", treeTabs)
+	if row := hint(top); !strings.Contains(row, "^b ␣ harness") || strings.Contains(row, "main agent") {
+		t.Errorf("at the top level: %q", row)
+	}
+	noMain := slices.DeleteFunc(slices.Clone(treeTabs), func(t protocol.TabInfo) bool { return t.ID == "main" })
+	bare := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", noMain)
+	if row := hint(bare); !strings.Contains(row, "^b ␣ harness") || strings.Contains(row, "main agent") {
+		t.Errorf("in a project with no main agent: %q", row)
 	}
 }
