@@ -234,11 +234,36 @@ func TestProgramEnvironment(t *testing.T) {
 }
 
 func TestProgramEnvironmentRules(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", state)
 	got := programEnv([]string{"TERM=dumb", "NVIM=/tmp/n", "INOUT_SOCKET=/old.sock", "FLOATTERM_TAB_ID=3",
 		"COLORTERM=no", "KEEP=1", "INOUT_TAB_ID=parent"}, "t2", "/s/inout.sock")
-	want := []string{"KEEP=1", "TERM=xterm-256color", "COLORTERM=truecolor", "INOUT_TAB_ID=t2", "INOUT_SOCKET=/s/inout.sock"}
+	want := []string{"KEEP=1", "TERM=xterm-256color", "COLORTERM=truecolor", "INOUT_TAB_ID=t2", "INOUT_SOCKET=/s/inout.sock",
+		"CLAUDE_CODE_PLUGIN_DIRS=" + filepath.Join(state, "claude-plugin")}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "claude-plugin")
+	t.Setenv("INOUT_STATE_DIR", filepath.Dir(dir))
+	find := func(env []string) []string {
+		var out []string
+		for _, kv := range env {
+			if strings.HasPrefix(kv, "CLAUDE_CODE_PLUGIN_DIRS=") {
+				out = append(out, kv)
+			}
+		}
+		return out
+	}
+	got := find(programEnv([]string{"CLAUDE_CODE_PLUGIN_DIRS=/a"}, "t1", "/s"))
+	if len(got) != 1 || got[0] != "CLAUDE_CODE_PLUGIN_DIRS=/a:"+dir {
+		t.Fatalf("got %v", got)
+	}
+	got = find(programEnv([]string{"CLAUDE_CODE_PLUGIN_DIRS=/a:" + dir}, "t1", "/s"))
+	if len(got) != 1 || got[0] != "CLAUDE_CODE_PLUGIN_DIRS=/a:"+dir {
+		t.Fatalf("already there: got %v", got)
 	}
 }
 

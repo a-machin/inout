@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -59,6 +60,9 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Before restore, which may start a tab as one of them.
 	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
 		log.Printf("server: couldn't copy InOut's roles into %s: %v", paths.Roles(), err)
+	}
+	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
+		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
 	}
 	ws, records, err := loadState(time.Now())
 	if err != nil {
