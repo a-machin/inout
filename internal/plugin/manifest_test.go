@@ -904,3 +904,34 @@ func TestPopoverPasses(t *testing.T) {
 		t.Fatalf("tally.peek not in %+v", m.Spaces)
 	}
 }
+
+// TestTallyManifestParses: the real plugins/tally manifest is valid and
+// declares the test popover, opened by ctrl+shift+o.
+func TestTallyManifestParses(t *testing.T) {
+	m, err := Read(filepath.Join("..", "..", "plugins", "tally"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, s := range m.Spaces {
+		if s.ID != "tally.peek" {
+			continue
+		}
+		found = true
+		if !s.Popover() || s.Width != 40 || s.Height != 8 {
+			t.Errorf("tally.peek = %+v, want a 40 x 8 popover", s)
+		}
+	}
+	if !found {
+		t.Fatalf("tally.peek not in %+v", m.Spaces)
+	}
+	var keyed bool
+	for _, k := range m.Keys {
+		if k.Key == "ctrl+shift+o" && k.Command == "tally.peek" {
+			keyed = true
+		}
+	}
+	if !keyed {
+		t.Errorf("no ctrl+shift+o key for tally.peek in %+v", m.Keys)
+	}
+}
