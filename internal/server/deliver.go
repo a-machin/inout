@@ -20,9 +20,12 @@ const (
 )
 
 // delivery is text a plugin has left for a tab's Claude. Session, when set,
-// says it is for that Claude session and no other.
+// says it is for that Claude session and no other. Visible is text meant to
+// reach Claude as a prompt A can see, through the session's watcher, rather
+// than by the next hook.
 type delivery struct {
 	Plugin, ID, Text, Session string
+	Visible                   bool
 	At                        time.Time
 }
 
@@ -73,6 +76,63 @@ func (d *deliveries) take(tab, session string) (now, back []delivery) {
 	return now, back
 }
 
+// takeVisible takes what is queued for tab to go to session's watcher: the
+// visible deliveries for session or for any session, oldest first.
+func (d *deliveries) takeVisible(tab, session string) []delivery {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var took, kept []delivery
+	for _, x := range d.byTab[tab] {
+		if x.Visible && (x.Session == "" || x.Session == session) {
+			took = append(took, x)
+		} else {
+			kept = append(kept, x)
+		}
+	}
+	if len(kept) == 0 {
+		delete(d.byTab, tab)
+	} else if len(took) > 0 {
+		d.byTab[tab] = kept
+	}
+	return took
+}
+
+// putBack queues list ahead of what is waiting for tab, as it was older. A
+// delivery the plugin has since replaced stays replaced. It ignores the
+// caps: what comes back was within them when it was queued.
+func (d *deliveries) putBack(tab string, list []delivery) {
+	if len(list) == 0 {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	waiting := d.byTab[tab]
+	back := slices.DeleteFunc(slices.Clone(list), func(x delivery) bool {
+		return slices.ContainsFunc(waiting, func(o delivery) bool { return o.Plugin == x.Plugin && o.ID == x.ID })
+	})
+	if d.byTab == nil {
+		d.byTab = map[string][]delivery{}
+	}
+	d.byTab[tab] = append(back, waiting...)
+}
+
+// remove takes plugin's delivery id out of tab's queue, if it is there.
+func (d *deliveries) remove(tab, plugin, id string) (delivery, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	list := d.byTab[tab]
+	i := slices.IndexFunc(list, func(o delivery) bool { return o.Plugin == plugin && o.ID == id })
+	if i < 0 {
+		return delivery{}, false
+	}
+	x := list[i]
+	d.byTab[tab] = slices.Delete(slices.Clone(list), i, i+1)
+	if len(d.byTab[tab]) == 0 {
+		delete(d.byTab, tab)
+	}
+	return x, true
+}
+
 // drop is everything waiting for a tab that has closed.
 func (d *deliveries) drop(tab string) []delivery {
 	d.mu.Lock()
@@ -83,7 +143,7 @@ func (d *deliveries) drop(tab string) []delivery {
 }
 
 // undeliver tells each plugin which of its deliveries for tab came to
-// nothing, and why ("closed" or "session").
+// nothing, and why ("closed", "session" or "dropped").
 func (s *Server) undeliver(tab string, list []delivery, reason string) {
 	var order []string
 	ids := map[string][]string{}
@@ -99,7 +159,8 @@ func (s *Server) undeliver(tab string, list []delivery, reason string) {
 	}
 }
 
-// registerDeliverMethods adds claude/deliver.
+// registerDeliverMethods adds claude/deliver, and the deliveries-ack call
+// a watcher makes (see watch.go).
 func (s *Server) registerDeliverMethods() {
 	s.pluginMethods["claude/deliver"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
@@ -107,6 +168,7 @@ func (s *Server) registerDeliverMethods() {
 			ID      string `json:"id"`
 			Text    string `json:"text"`
 			Session string `json:"session"`
+			Visible bool   `json:"visible"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
@@ -125,7 +187,7 @@ func (s *Server) registerDeliverMethods() {
 		if _, _, err := s.barTab(tab); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
 		}
-		x := delivery{Plugin: c.Plugin, ID: p.ID, Text: p.Text, Session: p.Session, At: time.Now()}
+		x := delivery{Plugin: c.Plugin, ID: p.ID, Text: p.Text, Session: p.Session, Visible: p.Visible, At: time.Now()}
 		if err := s.deliveries.add(tab, x); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
@@ -141,8 +203,15 @@ func (s *Server) registerDeliverMethods() {
 			s.undeliver(tab, rest, "closed")
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
 		}
-		return map[string]bool{"queued": true}, nil
+		// Visible text goes straight to the session's watcher when it has one;
+		// otherwise it waits for a hook like the rest.
+		watching := false
+		if p.Visible {
+			watching = slices.ContainsFunc(s.feed(tab), func(o delivery) bool { return o.Plugin == x.Plugin && o.ID == x.ID })
+		}
+		return map[string]bool{"queued": true, "watching": watching}, nil
 	}
+	s.calls["deliveries-ack"] = s.deliveriesAck
 }
 
 // handOver takes what is queued for the tab that ran hook e, for the hooks

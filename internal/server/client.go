@@ -52,6 +52,9 @@ type client struct {
 	// covered is the window's last show saying a page of its own covers
 	// what it shows: no tab counts as shown in it (see shownInWindow).
 	covered bool
+	// watching is a deliveries-watch connection (see watch.go): nothing
+	// more is read from it but its end.
+	watching bool
 }
 
 // view is one tab a client shows. Its goroutine sends the client the tab's
@@ -120,12 +123,20 @@ func (c *client) answer(m protocol.Message) {
 // handle acts on one message. It reports false when the client should be dropped.
 func (c *client) handle(m protocol.Message) bool {
 	c.mu.Lock()
-	greeted := c.greeted
+	greeted, watching := c.greeted, c.watching
 	c.mu.Unlock()
+	if watching {
+		return false // a watcher only listens
+	}
 	if m.Type == protocol.TypeCall {
 		if greeted {
 			c.fail(m.ID, "a call has to be the first message on its own connection")
 			return true
+		}
+		// A watcher holds its connection open to be sent deliveries; every
+		// other call is answered once.
+		if m.Op == "deliveries-watch" {
+			return c.watch(m)
 		}
 		c.answer(m)
 		return false

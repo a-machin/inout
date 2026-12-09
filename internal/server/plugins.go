@@ -161,7 +161,7 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged stri
 		s.tabEvent(Event{EventChanged, ownerChanged}, list, false, "")
 	}
 	if e.Kind == EventRemoved {
-		s.undeliver(e.Tab, s.deliveries.drop(e.Tab), "closed")
+		s.undeliver(e.Tab, append(s.unwatchClosed(e.Tab), s.deliveries.drop(e.Tab)...), "closed")
 		if wasInBar {
 			s.host.Event("tab/closed", map[string]any{"id": e.Tab})
 		}

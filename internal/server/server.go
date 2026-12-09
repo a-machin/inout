@@ -311,6 +311,7 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	watchers     watchers           // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
 	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
 

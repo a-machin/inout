@@ -118,7 +118,7 @@ func TestDeliverMethod(t *testing.T) {
 		return json.Marshal(out)
 	}
 	out, err := call(map[string]any{"tab": tab.Record.ID, "id": "d1", "text": "hello"})
-	if err != nil || string(out) != `{"queued":true}` {
+	if err != nil || string(out) != `{"queued":true,"watching":false}` {
 		t.Fatalf("got %s, %v", out, err)
 	}
 	// A float counts as its tab.
