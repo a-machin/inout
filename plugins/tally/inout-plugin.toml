@@ -48,7 +48,7 @@ key = "ctrl+shift+y"
 command = "tally.panel"
 
 [[keys]]
-key = "ctrl+shift+o"
+key = "ctrl+shift+l"
 command = "tally.peek"
 
 [[panels]]

@@ -906,7 +906,7 @@ func TestPopoverPasses(t *testing.T) {
 }
 
 // TestTallyManifestParses: the real plugins/tally manifest is valid and
-// declares the test popover, opened by ctrl+shift+o.
+// declares the test popover, opened by ctrl+shift+l.
 func TestTallyManifestParses(t *testing.T) {
 	m, err := Read(filepath.Join("..", "..", "plugins", "tally"))
 	if err != nil {
@@ -927,11 +927,11 @@ func TestTallyManifestParses(t *testing.T) {
 	}
 	var keyed bool
 	for _, k := range m.Keys {
-		if k.Key == "ctrl+shift+o" && k.Command == "tally.peek" {
+		if k.Key == "ctrl+shift+l" && k.Command == "tally.peek" {
 			keyed = true
 		}
 	}
 	if !keyed {
-		t.Errorf("no ctrl+shift+o key for tally.peek in %+v", m.Keys)
+		t.Errorf("no ctrl+shift+l key for tally.peek in %+v", m.Keys)
 	}
 }

@@ -128,15 +128,15 @@
 - Consumes: the manifest shape (Task 1).
 - Produces: `tally peek`, a program that draws the turn counts it can read (or "No turns counted yet") and the line "esc closes", and exits 0 on esc or q.
 
-- [ ] **Step 1: Failing tests.** In `peek_test.go`: the peek model's view contains "esc closes"; sending esc returns `tea.Quit`; q likewise. In `internal/plugin/manifest_test.go`, `TestTallyManifestParses` (if not already present) parses `plugins/tally/inout-plugin.toml` and finds `tally.peek` as a popover 40 x 8 with key `ctrl+shift+o`.
+- [ ] **Step 1: Failing tests.** In `peek_test.go`: the peek model's view contains "esc closes"; sending esc returns `tea.Quit`; q likewise. In `internal/plugin/manifest_test.go`, `TestTallyManifestParses` (if not already present) parses `plugins/tally/inout-plugin.toml` and finds `tally.peek` as a popover 40 x 8 with key `ctrl+shift+l`.
 - [ ] **Step 2:** `cd plugins/tally && go test ./...` and `go test ./internal/plugin/`, expect FAIL.
-- [ ] **Step 3:** Add the `[[spaces]]` block from the spec, a `[[commands]]` `tally.peek` with `space = "tally.peek"`, and a `[[keys]]` entry `ctrl+shift+o` for it (same form as tally's existing `[[keys]]`); add the `peek` subcommand.
+- [ ] **Step 3:** Add the `[[spaces]]` block from the spec, a `[[commands]]` `tally.peek` with `space = "tally.peek"`, and a `[[keys]]` entry `ctrl+shift+l` for it (same form as tally's existing `[[keys]]`); add the `peek` subcommand.
 - [ ] **Step 4:** Run, expect PASS; `make test`, `make lint`.
 - [ ] **Step 5:** Commit `feat(tally): a popover to prove popovers work`.
 
 ### Task 6: See it in a throwaway InOut (done by the main session, not a subagent)
 
-- [ ] Build to a temp folder, set fresh `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR` (short path), unset `INOUT_SOCKET` and `INOUT_TAB_ID`, `inout plugin install <copy of plugins/tally> --yes`, start InOut in a shell tab of my own, press ctrl+shift+o: a small box at the top centre with the tab visible around it, no tab or keys row. esc closes it; ctrl+shift+o twice opens and closes; a tab switch closes it. Capture with `inout tab read` on that throwaway server for the status post.
+- [ ] Build to a temp folder, set fresh `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR` (short path), unset `INOUT_SOCKET` and `INOUT_TAB_ID`, `inout plugin install <copy of plugins/tally> --yes`, start InOut in a shell tab of my own, press ctrl+shift+l: a small box at the top centre with the tab visible around it, no tab or keys row. esc closes it; ctrl+shift+l twice opens and closes; a tab switch closes it. Capture with `inout tab read` on that throwaway server for the status post.
 
 ## Order
 

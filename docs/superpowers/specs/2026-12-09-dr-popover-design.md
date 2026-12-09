@@ -128,7 +128,7 @@ title = "Peek at turn counts"
 space = "tally.peek"
 ```
 
-and a `[[keys]]` entry binding `ctrl+shift+o` to it (free in InOut's defaults and tally's own; ctrl+shift+u is avoided because IBus takes it on Linux). `tally peek` prints the counts it can read and a line saying "esc closes", and exits on esc or q.
+and a `[[keys]]` entry binding `ctrl+shift+l` to it (free in InOut's defaults and the built-in plugins; ctrl+shift+u is avoided because IBus takes it on Linux). `tally peek` prints the counts it can read and a line saying "esc closes", and exits on esc or q.
 
 ## Tests
 
