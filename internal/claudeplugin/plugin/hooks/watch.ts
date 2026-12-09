@@ -13,6 +13,10 @@ export const LONGEST_WAIT_MS = 30_000
 /** A watcher that ran this long was fine, so the wait after it starts again from the first. */
 export const RAN_A_WHILE_MS = 30_000
 
+/** How many times an ack is tried, and the wait between tries. */
+const ACK_TRIES = 3
+const ACK_RETRY_MS = 500
+
 /** `inout deliveries watch` exits 3 when a newer watcher took over this session: that one carries on. */
 const EXIT_REPLACED = 3
 
@@ -51,12 +55,33 @@ export async function deliver($: Engine, d: Delivery): Promise<'went' | 'back'> 
   } catch {
     outcome = 'back'
   }
-  try {
-    await $.process.run(['inout', 'deliveries', 'ack', '--plugin', d.plugin, `--${outcome}`, d.id])
-  } catch {
-    // InOut is gone or the ack failed: it times the delivery out and hands it back itself.
-  }
+  await ack($, d, outcome)
   return outcome
+}
+
+/**
+ * Tells InOut how a delivery went, trying up to three times half a second apart. Nothing on
+ * InOut's side times an unacked delivery out: one never acked waits until its watcher closes and
+ * then goes to the next watcher.
+ */
+async function ack($: Engine, d: Delivery, outcome: 'went' | 'back'): Promise<void> {
+  for (let attempt = 1; attempt <= ACK_TRIES; attempt++) {
+    try {
+      const { exitCode } = await $.process.run(['inout', 'deliveries', 'ack', '--plugin', d.plugin, `--${outcome}`, d.id])
+      if (exitCode === 0) {
+        return
+      }
+    } catch {
+      // could not run inout: tried again below
+    }
+    if (attempt < ACK_TRIES) {
+      try {
+        await $.clock.sleep(ACK_RETRY_MS)
+      } catch {
+        return
+      }
+    }
+  }
 }
 
 /**
@@ -70,10 +95,14 @@ export async function deliver($: Engine, d: Delivery): Promise<'went' | 'back'> 
  */
 export async function watchLoop($: Engine, session: string, signal: AbortSignal): Promise<void> {
   let wait = FIRST_WAIT_MS
+  // `plugin/id` of each delivery whose submit hasn't settled yet, kept across runs: when a watcher
+  // closes, the server gives its unacked deliveries to the next one, and mid-turn a submit settles
+  // only when the turn ends, so the next watcher can print a line that is already going in.
+  const inFlight = new Set<string>()
   try {
     while (!signal.aborted) {
       const startedAt = await $.clock.now()
-      const { code, delivered } = await runOnce($, session, signal)
+      const { code, delivered } = await runOnce($, session, signal, inFlight)
       if (signal.aborted || code === EXIT_REPLACED) {
         return
       }
@@ -88,17 +117,26 @@ export async function watchLoop($: Engine, session: string, signal: AbortSignal)
   }
 }
 
-/** One run of the watcher, to its end or to `signal`. `code` is null when it could not start or was ended. */
-async function runOnce($: Engine, session: string, signal: AbortSignal): Promise<{ code: number | null; delivered: boolean }> {
-  const stream = $.process.spawn({ argv: ['inout', 'deliveries', 'watch', '--session', session] })
+/**
+ * One run of the watcher, to its end or to `signal`. `code` is null when it could not start or was
+ * ended. Nothing is spawned when `signal` has already aborted.
+ */
+async function runOnce($: Engine, session: string, signal: AbortSignal, inFlight: Set<string>): Promise<{ code: number | null; delivered: boolean }> {
   let delivered = false
+  if (signal.aborted) {
+    return { code: null, delivered }
+  }
   let buf = ''
   let stop!: () => void
   const aborted = new Promise<'aborted'>(resolve => {
     stop = () => resolve('aborted')
     signal.addEventListener('abort', stop, { once: true })
+    if (signal.aborted) {
+      stop()
+    }
   })
   try {
+    const stream = $.process.spawn({ argv: ['inout', 'deliveries', 'watch', '--session', session] })
     for (;;) {
       const step = await Promise.race([stream.next(), aborted])
       if (step === 'aborted') {
@@ -116,10 +154,16 @@ async function runOnce($: Engine, session: string, signal: AbortSignal): Promise
       buf = rest
       for (const line of lines) {
         const d = parse(line)
-        if (d) {
-          delivered = true
-          void deliver($, d)
+        if (!d) {
+          continue
         }
+        delivered = true
+        const key = `${d.plugin}/${d.id}`
+        if (inFlight.has(key)) {
+          continue
+        }
+        inFlight.add(key)
+        void deliver($, d).finally(() => inFlight.delete(key))
       }
     }
   } catch {

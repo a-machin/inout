@@ -83,9 +83,14 @@ function fakeChild(
  * Answers process.spawn with children the test drives, process.run (the ack) by recording it, and
  * prompt.submit with a promise the test settles.
  */
-function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: number | null } = {}): Seen {
+function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: number | null; failingAcks?: number; spawnFails?: number } = {}): Seen {
   const seen: Seen = { children: [], submits: [], runs: [] }
   ;(on as any)('process.spawn', async function* (_$: any, e: any, next: any) {
+    if ((options.spawnFails ?? 0) > 0) {
+      options.spawnFails!--
+      seen.children.push({ ...fakeChild(e.argv, clock.now()).child, killed: false })
+      throw new Error('cannot start inout')
+    }
     const { child, stream } = fakeChild(e.argv, clock.now())
     seen.children.push(child)
     if (options.exitAtOnce !== undefined) {
@@ -107,6 +112,10 @@ function engine(on: On, clock: { now: () => number }, options: { exitAtOnce?: nu
   })
   on('process.run', (_: any, e: any) => {
     seen.runs.push([...(e.argv ?? e)])
+    if ((options.failingAcks ?? 0) > 0) {
+      options.failingAcks!--
+      return { value: { exitCode: 1, stdout: '', stderr: 'cannot connect', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('prompt.submit', (_: any, e: any) => {
@@ -353,4 +362,99 @@ test('an abort during the wait never re-spawns', async ($, on) => {
   await end($)
   await clock.advance(120_000)
   expect(seen.children).toHaveLength(1)
+})
+
+test('a line sent again by the next watcher while its submit is still pending is not submitted twice', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  // Mid-turn: the submit settles only at the turn's end. InOut reloads, so the watcher exits and the
+  // server hands the unacked delivery to the next watcher.
+  seen.children[0]!.exit(0)
+  await clock.advance(2000)
+  expect(seen.children).toHaveLength(2)
+  seen.children[1]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one'])
+
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.settle()
+  expect(seen.runs).toEqual([ack('went', 'a')])
+  await end($)
+  await clock.settle()
+})
+
+test('the same id from another plugin is a different delivery', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one') + line('a', 'two', 'other'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'two'])
+  await end($)
+  await clock.settle()
+})
+
+test('a delivery sent again after its submit settled is submitted again', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock)
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ drop: 'stop' })
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  expect(seen.submits.map(s => s.text)).toEqual(['one', 'one'])
+  await end($)
+  await clock.settle()
+})
+
+test('a failed ack is tried again after a short wait', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 2 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.settle()
+  expect(seen.runs).toEqual([ack('went', 'a')])
+  await clock.advance(500)
+  expect(seen.runs).toEqual([ack('went', 'a'), ack('went', 'a')])
+  await clock.advance(500)
+  expect(seen.runs).toEqual([ack('went', 'a'), ack('went', 'a'), ack('went', 'a')])
+  await clock.advance(5000)
+  expect(seen.runs).toHaveLength(3)
+  await end($)
+  await clock.settle()
+})
+
+test('an ack that keeps failing is given up after three tries', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { failingAcks: 99 })
+  await start($)
+  await clock.settle()
+  seen.children[0]!.write(line('a', 'one'))
+  await clock.settle()
+  seen.submits[0]!.resolve({ text: 'one' })
+  await clock.advance(10_000)
+  expect(seen.runs).toHaveLength(3)
+  await end($)
+  await clock.settle()
+})
+
+test('a watcher that throws as it starts is retried with the same waits', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = engine(on, clock, { spawnFails: 2 })
+  await start($)
+  await clock.advance(2000 + 4000)
+  expect(gaps(seen.children)).toEqual([2000, 4000])
+  await end($)
+  await clock.settle()
 })

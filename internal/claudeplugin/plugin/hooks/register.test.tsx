@@ -4,11 +4,11 @@ type On = (event: string, hook: (...args: any[]) => any) => unknown
 
 type Child = { argv: string[]; write: (text: string) => void; killed: boolean }
 
-type Seen = { children: Child[]; submitted: string[]; runs: string[][]; session: string }
+type Seen = { children: Child[]; submitted: string[]; runs: string[][]; session: string; ids: string[] }
 
 /** Children that run until the mod ends them, a session id, and submits and acks that go through at once. */
 function engine(on: On): Seen {
-  const seen: Seen = { children: [], submitted: [], runs: [], session: 's1' }
+  const seen: Seen = { children: [], submitted: [], runs: [], session: 's1', ids: [] }
   ;(on as any)('process.spawn', async function* (_$: any, e: any, next: any) {
     const queue: string[] = []
     let wake: ((ended: boolean) => void) | undefined
@@ -43,7 +43,7 @@ function engine(on: On): Seen {
     seen.submitted.push(e.text)
     return { text: e.text }
   })
-  on('session.id', () => ({ value: seen.session }))
+  on('session.id', () => ({ value: seen.ids.shift() ?? seen.session }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.end', () => ({ sessionId: seen.session }))
   return seen
@@ -105,6 +105,23 @@ test('a new session ends the old watcher for good and watches the new one', asyn
   expect(seen.children.map(c => c.argv)).toEqual([WATCH('s1'), WATCH('s2')])
   await $.session.end({ reason: 'prompt_input_exit' } as any)
   await clock.settle()
+})
+
+test('a second start before the first watcher spawned leaves one live watcher', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { INOUT_TAB_ID: '7' })
+  const seen = engine(on)
+  // Two starts at once: the second aborts the first loop while it is still on its way to spawning.
+  seen.ids.push('s1', 's2')
+  seen.session = 's2'
+  await Promise.all([$.session.start(START), $.session.start(START)])
+  await clock.settle()
+  expect(seen.children.filter(c => !c.killed).map(c => c.argv)).toEqual([WATCH('s2')])
+  await clock.advance(120_000)
+  expect(seen.children.filter(c => !c.killed).map(c => c.argv)).toEqual([WATCH('s2')])
+  await $.session.end({ reason: 'prompt_input_exit' } as any)
+  await clock.settle()
+  expect(seen.children.filter(c => !c.killed)).toEqual([])
 })
 
 test('a load that was refused leaves the watcher alone', async ($, on) => {
