@@ -90,9 +90,14 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// After the upgrade and the built-in roles, and once every saved record
 	// is in pending, so a harness being brought back isn't opened twice.
 	// Away from the start: reading the role can mean asking claude.
-	if harnessAtStart {
-		go srv.ensureHarness()
-	}
+	go func() {
+		if harnessAtStart {
+			srv.ensureHarness()
+		}
+		if standingAtStart {
+			srv.ensureStanding(tabs.cfg().StandingProjects)
+		}
+	}()
 	go srv.readEvents()
 	if srv.upd != nil {
 		go srv.runUpdater()
@@ -140,6 +145,10 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 // harnessAtStart is whether a starting server opens the harness. Tests
 // that aren't about the harness turn it off, so they see only their tabs.
 var harnessAtStart = true
+
+// standingAtStart is whether a starting server makes sure the standing
+// projects exist, after the harness. Tests turn it off for the same reason.
+var standingAtStart = true
 
 // lockWait is how long a starting server waits for the lock: the time an
 // old server may take to detach its tabs and save them.

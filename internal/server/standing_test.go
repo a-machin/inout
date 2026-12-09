@@ -2,13 +2,18 @@ package server
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -199,5 +204,98 @@ func TestExpandHome(t *testing.T) {
 		if got := expandHome(in); got != want {
 			t.Errorf("expandHome(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// startStandingServer sets up a server that opens the harness and a standing
+// General project, with the fake claude on PATH.
+func startStandingServer(t *testing.T) (string, settings.Settings) {
+	t.Helper()
+	dir := setup(t)
+	harnessAtStart, standingAtStart = true, true
+	t.Cleanup(func() { harnessAtStart, standingAtStart = false, false })
+	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := testprocs.FakeClaude(filepath.Join(dir, "fakebin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	s := testSettings
+	s.StandingProjects = []settings.StandingProject{{Name: "General"}}
+	return dir, s
+}
+
+// generalMains is the main tabs in tabs, with the harness left out.
+func generalMains(tabs []protocol.TabInfo) []string {
+	var out []string
+	for _, tab := range tabs {
+		if tab.Key == "main" && tab.ProjectID != "" {
+			out = append(out, tab.ID)
+		}
+	}
+	return out
+}
+
+// waitGeneralMain waits for a tab list with the harness and one main.
+func waitGeneralMain(c *testClient, tabs []protocol.TabInfo) []protocol.TabInfo {
+	ok := func(tabs []protocol.TabInfo) bool { return len(tabs) == 2 && len(generalMains(tabs)) == 1 }
+	if ok(tabs) {
+		return tabs
+	}
+	return c.next("the harness and General's main", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && ok(m.Tabs)
+	}).Tabs
+}
+
+func TestRunStandingNoDuplicateAfterRestart(t *testing.T) {
+	dir, s := startStandingServer(t)
+	srv := runServerWith(t, dir, s)
+	c := dial(t)
+	tabs := waitGeneralMain(c, c.hello())
+	want := tabIDs(tabs)
+	c.send(protocol.Message{Type: protocol.TypeRestart})
+	waitRun(t, srv)
+
+	runServerWith(t, dir, s)
+	dial(t).helloRestored(want...)
+	time.Sleep(time.Second) // time for a second main to open, if one would
+	tabs = dial(t).hello()
+	if len(tabs) != 2 || len(generalMains(tabs)) != 1 {
+		t.Fatalf("after the restart the tabs are %+v, want the harness and one main", tabs)
+	}
+	w, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.List()); n != 1 {
+		t.Fatalf("%d projects after the restart, want 1: %+v", n, w.List())
+	}
+}
+
+func TestRunStandingReopensClosedMain(t *testing.T) {
+	dir, s := startStandingServer(t)
+	srv := runServerWith(t, dir, s)
+	c := dial(t)
+	first := generalMains(waitGeneralMain(c, c.hello()))[0]
+	c.send(protocol.Message{Type: protocol.TypeClose, Tab: first})
+	c.next("the main to go", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && !slices.Contains(tabIDs(m.Tabs), first)
+	})
+	c.send(protocol.Message{Type: protocol.TypeRestart})
+	waitRun(t, srv)
+
+	runServerWith(t, dir, s)
+	c = dial(t)
+	tabs := c.hello()
+	if g := generalMains(tabs); len(g) != 1 || g[0] == first {
+		tabs = c.next("a new General main", func(m protocol.Message) bool {
+			g := generalMains(m.Tabs)
+			return m.Type == protocol.TypeTabs && len(g) == 1 && g[0] != first
+		}).Tabs
+	}
+	if g := generalMains(tabs); len(g) != 1 || g[0] == first {
+		t.Fatalf("mains after the restart %v, want one other than %s", g, first)
 	}
 }

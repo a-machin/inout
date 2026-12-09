@@ -70,7 +70,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("PATH", quiet+":"+os.Getenv("PATH"))
 	emojiSeed = func() int64 { return 1 }
-	harnessAtStart = false // TestRunOpensTheHarness turns it on
+	harnessAtStart = false  // TestRunOpensTheHarness turns it on
+	standingAtStart = false // the TestRunStanding tests turn it on
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
