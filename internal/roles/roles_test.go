@@ -168,8 +168,8 @@ func TestArgvForAgent(t *testing.T) {
 	if got := stringList(w["tools"]); !slices.Equal(got, wantTools) {
 		t.Fatalf("tools %q, want %q", got, wantTools)
 	}
-	if got := stringList(w["disallowedTools"]); !slices.Equal(got, []string{"Bash(git push:*)"}) {
-		t.Fatalf("disallowedTools %q", got)
+	if d, ok := w["disallowedTools"]; ok {
+		t.Fatalf("disallowedTools %v: Bash(git push:*) belongs in the deny rules", d)
 	}
 	if !slices.Equal(argv[3:5], []string{"--agent", "writer"}) {
 		t.Fatalf("argv %q: want --agent writer after the JSON", argv)
@@ -179,9 +179,15 @@ func TestArgvForAgent(t *testing.T) {
 	}
 	var settings struct {
 		EnabledPlugins map[string]bool `json:"enabledPlugins"`
+		Permissions    struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
 	}
 	if err := json.Unmarshal([]byte(argv[6]), &settings); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(settings.Permissions.Deny, []string{"Bash(git push:*)"}) {
+		t.Fatalf("deny rules %q, want Bash(git push:*)", settings.Permissions.Deny)
 	}
 	want := map[string]bool{"postman@claude-plugins-official": false,
 		"superpowers@claude-plugins-official": false, "superpowers@synced": false}
@@ -228,6 +234,80 @@ func TestArgvPluginsUnlistedOrEmpty(t *testing.T) {
 	argv := bare.Argv("")
 	if i := slices.Index(argv, "--settings"); i < 0 || argv[i+1] != `{"enabledPlugins":{"postman@claude-plugins-official":false}}` {
 		t.Fatalf("argv %q: want postman turned off", argv)
+	}
+}
+
+// settingsJSON decodes the --settings value of argv, or fails when there is
+// none.
+func settingsJSON(t *testing.T, argv []string) map[string]any {
+	t.Helper()
+	i := slices.Index(argv, "--settings")
+	if i < 0 || i+1 >= len(argv) {
+		t.Fatalf("argv %q has no --settings", argv)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal([]byte(argv[i+1]), &settings); err != nil {
+		t.Fatalf("--settings isn't JSON: %v", err)
+	}
+	return settings
+}
+
+// denyRules is permissions.deny in a --settings value.
+func denyRules(t *testing.T, settings map[string]any) []string {
+	t.Helper()
+	perms, ok := settings["permissions"].(map[string]any)
+	if !ok {
+		t.Fatalf("settings %v has no permissions", settings)
+	}
+	return stringList(perms["deny"])
+}
+
+// A rule for one command, such as Bash(git push:*), in an agent's
+// disallowedTools takes the whole tool away (Claude Code's agent files work
+// that way), so it goes to Claude as a permission deny rule instead: the
+// role keeps Bash and only git push is refused. A bare tool name still takes
+// the tool away.
+func TestArgvCommandRuleBlocksOnlyThatCommand(t *testing.T) {
+	fixedPlugins(t)
+	dir := t.TempDir()
+	writeFile(t, dir, "builder.md", "---\nname: builder\ndescription: Builds.\ndisallowedTools: Edit, Bash(git push:*)\n---\nYou build.\n")
+	r, err := Load(dir, "builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := r.Argv("")
+	w := agentJSON(t, argv)["builder"]
+	if got := stringList(w["disallowedTools"]); !slices.Equal(got, []string{"Edit"}) {
+		t.Fatalf("agent disallowedTools %q, want only Edit: a rule there takes all of Bash away", got)
+	}
+	settings := settingsJSON(t, argv)
+	if got := denyRules(t, settings); !slices.Equal(got, []string{"Bash(git push:*)"}) {
+		t.Fatalf("deny rules %q, want Bash(git push:*)", got)
+	}
+	if _, ok := settings["enabledPlugins"]; ok {
+		t.Fatalf("settings %v: a role without plugins turned some off", settings)
+	}
+}
+
+// The builder and harness InOut ships both block git push and nothing else.
+func TestBuiltinBuilderAndHarnessKeepBash(t *testing.T) {
+	fixedPlugins(t)
+	dir := t.TempDir()
+	if err := InstallBuiltins(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"builder", Harness} {
+		r, err := Load(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		argv := r.Argv("")
+		if d, ok := agentJSON(t, argv)[name]["disallowedTools"]; ok {
+			t.Errorf("%s: agent disallowedTools %v takes tools away", name, d)
+		}
+		if got := denyRules(t, settingsJSON(t, argv)); !slices.Contains(got, "Bash(git push:*)") {
+			t.Errorf("%s: deny rules %q don't block git push", name, got)
+		}
 	}
 }
 

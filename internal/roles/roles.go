@@ -400,11 +400,35 @@ func marshal(v any) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
+// isRule reports whether a tools entry is a rule for some uses of a tool,
+// such as `Bash(git push:*)`, rather than a tool's name.
+func isRule(entry string) bool { return strings.Contains(entry, "(") }
+
+// splitDisallowed splits disallowedTools into the tools taken away whole
+// (`Edit`) and the rules for some uses of a tool (`Bash(git push:*)`).
+func (r Role) splitDisallowed() (tools, rules []string) {
+	for _, e := range r.DisallowedTools {
+		if isRule(e) {
+			rules = append(rules, e)
+		} else {
+			tools = append(tools, e)
+		}
+	}
+	return tools, rules
+}
+
 // Argv is the command that starts a Claude as this role, resuming session
 // resume when it isn't "": `claude --agents <this role as JSON> --agent
-// <name>`, then `--settings` turning off every plugin the role doesn't keep
-// (when it lists plugins), then `--resume <id>`. Claude Code keeps none of
-// these across a resume, so every start passes them all.
+// <name>`, then `--settings` with the role's deny rules and turning off
+// every plugin the role doesn't keep (when it lists plugins), then `--resume
+// <id>`. Claude Code keeps none of these across a resume, so every start
+// passes them all.
+//
+// A disallowedTools rule such as `Bash(git push:*)` goes in the settings as
+// a permission deny rule, not in the agent: in an agent's disallowedTools
+// Claude Code takes the whole tool away for a rule, so the role would have
+// no Bash at all. A deny rule refuses only the matching commands, for the
+// session and its subagents.
 func (r Role) Argv(resume string) []string {
 	type agent struct {
 		Description     string   `json:"description"`
@@ -413,8 +437,13 @@ func (r Role) Argv(resume string) []string {
 		Tools           []string `json:"tools,omitempty"`
 		DisallowedTools []string `json:"disallowedTools,omitempty"`
 	}
-	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, r.Model, r.agentTools(), r.DisallowedTools}})
+	disallowed, deny := r.splitDisallowed()
+	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, r.Model, r.agentTools(), disallowed}})
 	argv := []string{"claude", "--agents", agents, "--agent", r.Name}
+	settings := map[string]any{}
+	if len(deny) > 0 {
+		settings["permissions"] = map[string]any{"deny": deny}
+	}
 	if r.Plugins != nil {
 		off := map[string]bool{}
 		for _, id := range InstalledPlugins() {
@@ -423,8 +452,11 @@ func (r Role) Argv(resume string) []string {
 			}
 		}
 		if len(off) > 0 {
-			argv = append(argv, "--settings", marshal(map[string]any{"enabledPlugins": off}))
+			settings["enabledPlugins"] = off
 		}
+	}
+	if len(settings) > 0 {
+		argv = append(argv, "--settings", marshal(settings))
 	}
 	if resume != "" {
 		argv = append(argv, "--resume", resume)
