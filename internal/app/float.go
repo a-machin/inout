@@ -35,18 +35,59 @@ const floatTooSmall = "The window is too small for the floating space"
 const floatMinRows = 5
 
 // spaceAsk is a new space tab asked for (by the new message's id) for
-// owner, that hasn't come yet.
-type spaceAsk struct{ id, owner string }
+// owner, of space (a plugin's, else ""), that hasn't come yet. A popover's
+// (pop) stays once it has come, as tab, for as long as it shows; one let go
+// of before it came (gone) is closed when it comes.
+type spaceAsk struct {
+	id, owner, space string
+	pop, gone        bool
+	tab              string
+}
 
-// floatFor is the id of owner's first float, or "" when it has none.
+// floatFor is the id of owner's first float, or "" when it has none. A
+// popover isn't one of its floats: it shows only when asked for.
 func (m *Model) floatFor(owner string) string {
-	if owner == "" {
-		return ""
-	}
-	if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.FloatOf == owner }); i >= 0 {
-		return m.floats[i].ID
+	if space := m.spaceTabs(owner); len(space) > 0 {
+		return space[0].ID
 	}
 	return ""
+}
+
+// popoverAsk is where the focused tab's popover, asked for and not let go
+// of, is in spaceAsks, or -1 when it has none.
+func (m *Model) popoverAsk() int {
+	if m.focused == "" {
+		return -1
+	}
+	return slices.IndexFunc(m.spaceAsks, func(a spaceAsk) bool { return a.pop && !a.gone && a.owner == m.focused })
+}
+
+// popoverUp reports whether a popover shows, or is being made to show.
+func (m *Model) popoverUp() bool { return m.floatShown && m.popoverAsk() >= 0 }
+
+// closePopover closes the popover that shows, or is being made: its program
+// stops, the float hides and the keys go back to the tab.
+func (m *Model) closePopover() {
+	m.hideFloat()
+	m.syncShow()
+}
+
+// letGoOfPopover closes the focused tab's popover on the server, or when
+// it hasn't come yet, has it closed when it comes.
+func (m *Model) letGoOfPopover() {
+	i := m.popoverAsk()
+	if i < 0 {
+		return
+	}
+	tab := m.spaceAsks[i].tab
+	if tab == "" {
+		m.spaceAsks[i].gone = true
+		return
+	}
+	m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
+	if slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == tab }) {
+		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab})
+	}
 }
 
 // spaceTabs is owner's floats, its space tabs, in the order they were made.
@@ -62,11 +103,14 @@ func (m *Model) spaceTabs(owner string) []protocol.TabInfo {
 }
 
 // shownFloat is the space tab on screen, while the space shows: the
-// focused tab's that showed last when it's still there, else its first. It
-// is "" until the server has made one.
+// focused tab's popover asked for, else its space tab that showed last when
+// it's still there, else its first. It is "" until the server has made one.
 func (m *Model) shownFloat() string {
 	if !m.floatShown {
 		return ""
+	}
+	if i := m.popoverAsk(); i >= 0 {
+		return m.spaceAsks[i].tab // "" while it's made: nothing else shows
 	}
 	if cur := m.floatCur[m.focused]; cur != "" && slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool {
 		return t.ID == cur && t.FloatOf == m.focused
@@ -85,8 +129,18 @@ func (m *Model) showSpaceTab(owner, id string) {
 }
 
 // switchSpace moves the space to its next space tab (step 1) or the one
-// before (step -1), going round at the ends. The main tab stays.
+// before (step -1), going round at the ends. The main tab stays. A popover
+// isn't a space: it closes, and the main tab moves as it would without it.
 func (m *Model) switchSpace(step int) {
+	if m.popoverUp() {
+		m.closePopover()
+		if step > 0 {
+			m.do(keys.NextTab)
+		} else {
+			m.do(keys.PrevTab)
+		}
+		return
+	}
 	space := m.spaceTabs(m.focused)
 	at := slices.IndexFunc(space, func(t protocol.TabInfo) bool { return t.ID == m.shownFloat() })
 	if at < 0 || len(space) < 2 {
@@ -109,12 +163,31 @@ func (m *Model) pickSpaceTab(id string) {
 // space: a terminal in the tab's folder, or with pin set, a tab showing that
 // pin, or with space set, a plugin's space tab of that space (one already
 // open just shows). The space shows, and the new one shows once it comes.
+// A popover's space opens a new one every time, over the space, closing a
+// popover that shows first. With a popover showing, a new terminal (no pin
+// or space) is a new tab, as without it.
 func (m *Model) newSpaceTab(pin, space string) {
 	if m.focused == "" {
 		return
 	}
+	if m.popoverUp() {
+		m.closePopover()
+		if pin == "" && space == "" {
+			m.do(keys.NewTab)
+			return
+		}
+	}
+	pw, ph, pop := m.popoverSpace(space)
+	if pop {
+		tw, th := m.tabArea()
+		if _, _, _, _, _, ok := popoverRect(tw, th, pw, ph, 0); !ok {
+			m.notice = floatTooSmall
+			return
+		}
+		m.leaveCopy() // it covers whatever float shows
+	}
 	if !m.floatShown {
-		if !m.floatFits() {
+		if !pop && !m.floatFits() {
 			m.notice = floatTooSmall
 			return
 		}
@@ -122,7 +195,7 @@ func (m *Model) newSpaceTab(pin, space string) {
 		m.leaveCopy()
 		m.floatShown = true
 	}
-	if pin != "" || space != "" {
+	if pin != "" || space != "" && !pop {
 		if i := slices.IndexFunc(m.spaceTabs(m.focused), func(t protocol.TabInfo) bool {
 			return pin != "" && t.Pin == pin || space != "" && spaceID(t) == space
 		}); i >= 0 {
@@ -133,7 +206,7 @@ func (m *Model) newSpaceTab(pin, space string) {
 	}
 	m.floatSeq++
 	id := "float-" + strconv.Itoa(m.floatSeq)
-	m.spaceAsks = append(m.spaceAsks, spaceAsk{id, m.focused})
+	m.spaceAsks = append(m.spaceAsks, spaceAsk{id: id, owner: m.focused, space: space, pop: pop})
 	ask := protocol.Message{Type: protocol.TypeNew, ID: id, Kind: "shell", FloatOf: m.focused, Another: true, Pin: pin}
 	if space != "" {
 		ask = protocol.Message{Type: protocol.TypeNew, ID: id, FloatOf: m.focused, Space: space}
@@ -144,8 +217,13 @@ func (m *Model) newSpaceTab(pin, space string) {
 
 // toggleSpace runs a plugin's command that opens space: the space hides
 // when it shows the focused tab's space tab of that space, and otherwise
-// shows on it, asking the server for one when the tab has none.
+// shows on it, asking the server for one when the tab has none. A popover
+// of space showing, or being made, closes.
 func (m *Model) toggleSpace(space string) {
+	if i := m.popoverAsk(); m.floatShown && i >= 0 && m.spaceAsks[i].space == space {
+		m.closePopover()
+		return
+	}
 	if id := m.shownFloat(); id != "" {
 		if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 && spaceID(m.floats[i]) == space {
 			m.hideFloat()
@@ -157,9 +235,29 @@ func (m *Model) toggleSpace(space string) {
 }
 
 // spaceFromServer shows the floating space on space tab id, which a plugin
-// opened, when it belongs to the focused tab.
+// opened, when it belongs to the focused tab. A popover shows over the
+// space, closing one that shows.
 func (m *Model) spaceFromServer(id string) {
-	if m.focused == "" || !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id && t.FloatOf == m.focused }) {
+	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id && t.FloatOf == m.focused })
+	if m.focused == "" || i < 0 {
+		return
+	}
+	if pw, ph, pop := m.popoverSize(m.floats[i]); pop {
+		tw, th := m.tabArea()
+		if _, _, _, _, _, ok := popoverRect(tw, th, pw, ph, 0); !ok {
+			m.notice = floatTooSmall
+			return
+		}
+		if m.shownFloat() != id {
+			if m.popoverUp() {
+				m.hideFloat()
+			}
+			m.hideHarness()
+			m.leaveCopy()
+			m.spaceAsks = append(m.spaceAsks, spaceAsk{owner: m.focused, space: spaceID(m.floats[i]), pop: true, tab: id})
+			m.floatShown = true
+		}
+		m.syncShow()
 		return
 	}
 	if !m.floatShown {
@@ -253,10 +351,13 @@ func (m *Model) floatInner() (w, h int) {
 }
 
 // floatFits reports whether the tab area has room for the box: for a
-// popover showing, room for its smallest size (see popoverRect).
+// popover showing or being made, room for its smallest size (see
+// popoverRect).
 func (m *Model) floatFits() bool {
-	if m.shownPopover() {
-		_, _, _, _, _, ok := m.shownPopoverRect()
+	if i := m.popoverAsk(); m.floatShown && i >= 0 {
+		pw, ph, _ := m.popoverSpace(m.spaceAsks[i].space)
+		tw, th := m.tabArea()
+		_, _, _, _, _, ok := popoverRect(tw, th, pw, ph, 0)
 		return ok
 	}
 	_, tabH := m.tabArea()
@@ -303,8 +404,13 @@ func (m *Model) toggleFloat() {
 
 // closeFloat closes the space tab that shows, asking first when something
 // runs in it (never for a pin's, which only shows the pin). The next one shows, or the one before when it was the last;
-// closing the only one hides the space. The tab under it stays.
+// closing the only one hides the space. The tab under it stays. A popover
+// closes without asking, back to the tab.
 func (m *Model) closeFloat() {
+	if m.popoverUp() {
+		m.closePopover()
+		return
+	}
 	id, owner := m.shownFloat(), m.focused
 	space := m.spaceTabs(owner)
 	at := slices.IndexFunc(space, func(t protocol.TabInfo) bool { return t.ID == id })
@@ -370,9 +476,11 @@ func (m *Model) spaceLabel(t protocol.TabInfo, at int) string {
 	return mark + " " + strconv.Itoa(at+1) + " " + t.Name
 }
 
-// hideFloat hides the float and lets go of anything typed for it. Callers
-// send the show.
+// hideFloat hides the float and lets go of anything typed for it. A
+// popover showing, or being made, closes: its program stops. Callers send
+// the show.
 func (m *Model) hideFloat() {
+	m.letGoOfPopover()
 	m.leaveCopy()
 	m.floatShown = false
 	m.dropHeld()
@@ -397,7 +505,7 @@ func (m *Model) toTerm(msg protocol.Message) {
 	}
 	starting := "The harness"
 	if !m.harnessUp {
-		if !m.floatShown || m.floatAsked == "" {
+		if !m.floatShown || m.floatAsked == "" && m.popoverAsk() < 0 {
 			return
 		}
 		starting = "The floating terminal"
@@ -451,6 +559,14 @@ func (m *Model) askFloat() {
 // hides. A refusal of an earlier first float's ask changes nothing.
 func (m *Model) floatRefused(id string) {
 	n := len(m.spaceAsks)
+	pop := m.popoverAsk()
+	if pop >= 0 && m.spaceAsks[pop].id == id && m.floatShown {
+		// The popover asked for won't come: back to the tab.
+		m.spaceAsks = slices.Delete(m.spaceAsks, pop, pop+1)
+		m.hideFloat()
+		m.syncShow()
+		return
+	}
 	m.spaceAsks = slices.DeleteFunc(m.spaceAsks, func(a spaceAsk) bool { return a.id == id })
 	first := id == m.floatAskID && m.floatAsked != ""
 	if !first && len(m.spaceAsks) == n {
@@ -459,7 +575,9 @@ func (m *Model) floatRefused(id string) {
 	if first {
 		m.floatAsked = ""
 	}
-	waiting := m.floatAsked == m.focused || slices.ContainsFunc(m.spaceAsks, func(a spaceAsk) bool { return a.owner == m.focused })
+	waiting := m.floatAsked == m.focused || slices.ContainsFunc(m.spaceAsks, func(a spaceAsk) bool {
+		return a.owner == m.focused && !a.gone && a.tab == ""
+	})
 	if m.floatShown && m.shownFloat() == "" && !waiting {
 		m.hideFloat()
 		m.syncShow()
@@ -468,13 +586,19 @@ func (m *Model) floatRefused(id string) {
 
 // floatsChanged follows a new list of floats (old is the one before). When
 // the space tab that showed (before) has gone, the next one in its space
-// shows, or the space hides when none is left. A space tab asked for that
-// has come shows, and the asks of tabs that have gone are forgotten.
+// shows, or the space hides when none is left; when a popover that showed
+// has gone, the float hides. A space tab or popover asked for that has come
+// shows, and the asks of tabs that have gone are forgotten. A popover of
+// the focused tab not asked for, or let go of before it came, is closed.
 func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 	has := func(list []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(list, func(t protocol.TabInfo) bool { return t.ID == id })
 	}
-	if before != "" && !has(m.floats, before) {
+	if i := m.popoverAsk(); before != "" && !has(m.floats, before) && i >= 0 && m.spaceAsks[i].tab == before {
+		// Its program ended: back to the tab, never the tab's space.
+		m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
+		m.hideFloat()
+	} else if before != "" && !has(m.floats, before) {
 		var space []protocol.TabInfo
 		owner := ""
 		for _, t := range old {
@@ -483,7 +607,7 @@ func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 			}
 		}
 		for _, t := range old {
-			if owner != "" && t.FloatOf == owner {
+			if _, _, pop := m.popoverSize(t); owner != "" && t.FloatOf == owner && !pop {
 				space = append(space, t)
 			}
 		}
@@ -503,12 +627,26 @@ func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 		if has(old, t.ID) {
 			continue
 		}
-		if i := slices.IndexFunc(m.spaceAsks, func(a spaceAsk) bool { return a.owner == t.FloatOf }); i >= 0 {
+		_, _, pop := m.popoverSize(t)
+		i := slices.IndexFunc(m.spaceAsks, func(a spaceAsk) bool {
+			return a.owner == t.FloatOf && a.pop == pop && a.tab == "" && (!pop || a.space == spaceID(t))
+		})
+		switch {
+		case i >= 0 && pop && m.spaceAsks[i].gone, i < 0 && pop && t.FloatOf == m.focused:
+			if i >= 0 {
+				m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
+			}
+			m.send(protocol.Message{Type: protocol.TypeClose, Tab: t.ID})
+		case i >= 0 && pop:
+			m.spaceAsks[i].tab = t.ID
+		case i >= 0:
 			m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
 			m.showSpaceTab(t.FloatOf, t.ID)
 		}
 	}
-	m.spaceAsks = slices.DeleteFunc(m.spaceAsks, func(a spaceAsk) bool { return !m.isTab(a.owner) })
+	m.spaceAsks = slices.DeleteFunc(m.spaceAsks, func(a spaceAsk) bool {
+		return !m.isTab(a.owner) || a.tab != "" && !has(m.floats, a.tab)
+	})
 	for owner, cur := range m.floatCur {
 		if !has(m.floats, cur) {
 			delete(m.floatCur, owner)
@@ -593,7 +731,12 @@ func drawnRows(lines []string, most int) int {
 // plugin's popover; ok is false for any other float. Space ids start with
 // their plugin's id, so the bare id finds it.
 func (m *Model) popoverSize(t protocol.TabInfo) (width, height int, ok bool) {
-	id := spaceID(t)
+	return m.popoverSpace(spaceID(t))
+}
+
+// popoverSpace is the width and height a plugin's space id asks for when it
+// is a popover; ok is false for any other space, or "".
+func (m *Model) popoverSpace(id string) (width, height int, ok bool) {
 	if id == "" {
 		return 0, 0, false
 	}
