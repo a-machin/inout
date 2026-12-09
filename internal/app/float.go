@@ -50,10 +50,11 @@ func (m *Model) floatFor(owner string) string {
 }
 
 // spaceTabs is owner's floats, its space tabs, in the order they were made.
+// Popovers aren't space tabs: they have no place in the space's row.
 func (m *Model) spaceTabs(owner string) []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, t := range m.floats {
-		if owner != "" && t.FloatOf == owner {
+		if _, _, pop := m.popoverSize(t); owner != "" && t.FloatOf == owner && !pop {
 			out = append(out, t)
 		}
 	}
@@ -212,6 +213,9 @@ func (m *Model) termOrigin() (x, y int) {
 	}
 	if m.shownFloat() != "" {
 		bx, by, _, _ := m.floatRect()
+		if m.shownPopover() {
+			return bx + 1, by + 1 // inside the border: a popover has no row of space tabs
+		}
 		return bx + 1, by + 2 // inside the border and below the row of space tabs
 	}
 	return m.tabOrigin()
@@ -219,8 +223,14 @@ func (m *Model) termOrigin() (x, y int) {
 
 // floatRect is the box in the window: inset from the tab area's sides, top
 // and bottom, but never fewer than floatMinRows rows when the area has them.
+// A popover's box is at the top centre instead, as tall as its program has
+// drawn (see popoverRect).
 func (m *Model) floatRect() (x, y, w, h int) {
 	tabW, tabH := m.tabArea()
+	if px, py, pw, ph, _, ok := m.shownPopoverRect(); ok {
+		ox, oy := m.tabOrigin()
+		return ox + px, oy + py, pw, ph
+	}
 	side, top, bottom := tabW*floatSidePct/100, tabH*floatTopPct/100, tabH*floatBottomPct/100
 	w, h = tabW-2*side, tabH-top-bottom
 	if h < floatMinRows {
@@ -232,14 +242,23 @@ func (m *Model) floatRect() (x, y, w, h int) {
 }
 
 // floatInner is the float's terminal size inside the box: less the border,
-// the row of space tabs and the row of keys.
+// the row of space tabs and the row of keys. A popover's is its width and
+// height as far as the tab area allows, however few rows it has drawn.
 func (m *Model) floatInner() (w, h int) {
+	if _, _, pw, _, rows, ok := m.shownPopoverRect(); ok {
+		return pw - 2, rows
+	}
 	_, _, bw, bh := m.floatRect()
 	return max(bw-2, 1), max(bh-4, 1)
 }
 
-// floatFits reports whether the tab area has room for the box.
+// floatFits reports whether the tab area has room for the box: for a
+// popover showing, room for its smallest size (see popoverRect).
 func (m *Model) floatFits() bool {
+	if m.shownPopover() {
+		_, _, _, _, _, ok := m.shownPopoverRect()
+		return ok
+	}
 	_, tabH := m.tabArea()
 	return tabH >= floatMinRows
 }
@@ -502,17 +521,24 @@ func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 
 // floatBox draws the box: its border in the tab's repo colour, a row
 // listing the space's own tabs with the one showing highlighted, the space
-// tab's terminal, and a row of keys.
+// tab's terminal, and a row of keys. A popover's has only its border and the
+// rows its program has drawn.
 func (m *Model) floatBox() string {
-	_, _, w, _ := m.floatRect()
+	_, _, w, h := m.floatRect()
 	inner := max(w-2, 1)
 	_, rows := m.floatInner()
+	pop := m.shownPopover()
+	if pop {
+		rows = max(h-2, 1)
+	}
 	border := m.theme.Muted
 	if tab, i := m.focusedTab(); i >= 0 {
 		border = m.repoColour(tab)
 	}
 	var out []string
-	out = append(out, m.floatTabsRow(inner))
+	if !pop {
+		out = append(out, m.floatTabsRow(inner))
+	}
 	tabRows := m.tabRows(rows)
 	gutter := ""
 	if m.gutter > 0 {
@@ -529,8 +555,92 @@ func (m *Model) floatBox() string {
 		}
 		out = append(out, cut(row, inner))
 	}
-	out = append(out, m.floatKeysRow(inner))
+	if !pop {
+		out = append(out, m.floatKeysRow(inner))
+	}
 	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(border).Render(strings.Join(out, "\n"))
+}
+
+// popoverRect is where a popover asking for width by height cells sits in a
+// tab area tw by th, relative to the area's top left, when its program has
+// drawn drawn rows. Its terminal is cw = min(width, tw-4) wide and termRows =
+// min(height, th-3) tall; it doesn't fit (ok false) below 20 by 3. The box,
+// w by h, is the terminal's width and the rows drawn (3 at least, termRows at
+// most) with a border round them, centred one row down from the top.
+func popoverRect(tw, th, width, height, drawn int) (x, y, w, h, termRows int, ok bool) {
+	cw, ch := min(width, tw-4), min(height, th-3)
+	if cw < 20 || ch < 3 {
+		return 0, 0, 0, 0, 0, false
+	}
+	dh := min(max(drawn, 3), ch)
+	return (tw - cw - 2) / 2, 1, cw + 2, dh + 2, ch, true
+}
+
+// drawnRows is how many of lines a program has drawn: up to the last with
+// anything but spaces in it, colours aside, and never fewer than 3 nor more
+// than most.
+func drawnRows(lines []string, most int) int {
+	n := 0
+	for i, l := range lines {
+		if strings.TrimSpace(ansi.Strip(l)) != "" {
+			n = i + 1
+		}
+	}
+	return min(max(n, 3), most)
+}
+
+// popoverSize is the width and height float t asks for when it is a
+// plugin's popover; ok is false for any other float. Space ids start with
+// their plugin's id, so the bare id finds it.
+func (m *Model) popoverSize(t protocol.TabInfo) (width, height int, ok bool) {
+	id := spaceID(t)
+	if id == "" {
+		return 0, 0, false
+	}
+	i := slices.IndexFunc(m.plugins.Spaces, func(sp protocol.PluginSpace) bool { return sp.ID == id })
+	if i < 0 || m.plugins.Spaces[i].Kind != "popover" {
+		return 0, 0, false
+	}
+	return m.plugins.Spaces[i].Width, m.plugins.Spaces[i].Height, true
+}
+
+// popoverOf is the width and height float floatID asks for when it is a
+// plugin's popover.
+func (m *Model) popoverOf(floatID string) (width, height int, ok bool) {
+	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == floatID })
+	if i < 0 {
+		return 0, 0, false
+	}
+	return m.popoverSize(m.floats[i])
+}
+
+// shownPopover reports whether the float showing is a popover.
+func (m *Model) shownPopover() bool {
+	id := m.shownFloat()
+	if id == "" {
+		return false
+	}
+	_, _, ok := m.popoverOf(id)
+	return ok
+}
+
+// shownPopoverRect is popoverRect for the popover showing, in the tab
+// area, as tall as its program has drawn; ok is false when no popover shows
+// or it doesn't fit. Scrolled back or in copy mode it takes all its rows.
+func (m *Model) shownPopoverRect() (x, y, w, h, termRows int, ok bool) {
+	id := m.shownFloat()
+	width, height, pop := m.popoverOf(id)
+	if !pop {
+		return 0, 0, 0, 0, 0, false
+	}
+	drawn := height
+	if s := m.screens[id]; s != nil && !m.offLive() {
+		drawn = drawnRows(s.lines, height)
+	} else if s == nil {
+		drawn = 0
+	}
+	tw, th := m.tabArea()
+	return popoverRect(tw, th, width, height, drawn)
 }
 
 // floatTabsRow is the box's top row: "⌗ <n> <name>" for each of the
@@ -573,7 +683,7 @@ func (m *Model) floatTabsRow(width int) string {
 // spaceTabAt is the space tab drawn at window cell x, y in the box's top
 // row, or "" when there is none there.
 func (m *Model) spaceTabAt(x, y int) string {
-	if m.shownFloat() == "" {
+	if m.shownFloat() == "" || m.shownPopover() {
 		return ""
 	}
 	bx, by, w, _ := m.floatRect()
