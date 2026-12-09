@@ -588,8 +588,9 @@ func (m *Model) floatRefused(id string) {
 // the space tab that showed (before) has gone, the next one in its space
 // shows, or the space hides when none is left; when a popover that showed
 // has gone, the float hides. A space tab or popover asked for that has come
-// shows, and the asks of tabs that have gone are forgotten. A popover of
-// the focused tab not asked for, or let go of before it came, is closed.
+// shows, and the asks of tabs that have gone are forgotten. A popover this
+// window let go of before it came is closed; one it didn't ask for (a
+// plugin's space/open, another window's) is left alone.
 func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 	has := func(list []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(list, func(t protocol.TabInfo) bool { return t.ID == id })
@@ -632,10 +633,8 @@ func (m *Model) floatsChanged(before string, old []protocol.TabInfo) {
 			return a.owner == t.FloatOf && a.pop == pop && a.tab == "" && (!pop || a.space == spaceID(t))
 		})
 		switch {
-		case i >= 0 && pop && m.spaceAsks[i].gone, i < 0 && pop && t.FloatOf == m.focused:
-			if i >= 0 {
-				m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
-			}
+		case i >= 0 && pop && m.spaceAsks[i].gone:
+			m.spaceAsks = slices.Delete(m.spaceAsks, i, i+1)
 			m.send(protocol.Message{Type: protocol.TypeClose, Tab: t.ID})
 		case i >= 0 && pop:
 			m.spaceAsks[i].tab = t.ID

@@ -64,7 +64,7 @@ A tab can already have space floats (a shell float, a plugin's space). A popover
 - Opening a popover while a space float shows: the popover shows instead. Closing the popover goes back to the tab, not to the space float (the space float is still there, hidden, as when A hides it today).
 - Opening popover B while popover A shows: A is closed, then B opens.
 - Until the popover's program arrives, nothing else is drawn and keys are held, even if the tab has other floats (today they'd go to the tab's first float).
-- A popover float this window didn't ask for, or one that arrives after A has moved to another tab, is closed when the window sees it.
+- A popover this window asked for but let go of before it arrived (A switched tab or closed it while it was starting) is closed when it arrives. A popover the plugin opened with `space/open`, or one another window opened, is left alone. (Changed while building: closing every popover a window didn't ask for also closed the plugin's own `space/open` ones. Leftovers from a server restart are handled by the server starting fresh on the next open.)
 
 ## Where it sits
 

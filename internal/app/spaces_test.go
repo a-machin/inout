@@ -350,20 +350,10 @@ func TestPopoverClosesWhenTooSmall(t *testing.T) {
 	}
 }
 
-func TestStrayPopoverClosed(t *testing.T) {
-	// One this window didn't ask for.
+// A popover this window let go of before it came is closed when it comes.
+func TestPopoverLetGoOfClosedWhenItComes(t *testing.T) {
+	// It comes after A moved to another tab.
 	h := startTally(t, popInfo)
-	h.focusTab("a")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p9", "a", "x.pop", 3))})
-	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "p9" {
-		t.Fatalf("closed %q, want p9", c.Tab)
-	}
-	if h.m.floatShown {
-		t.Fatal("a float shows")
-	}
-
-	// One asked for that comes after A moved to another tab.
-	h = startTally(t, popInfo)
 	h.focusTab("a")
 	h.m.runPlugin("x.pop.open")
 	h.focusTab("b")
@@ -375,7 +365,7 @@ func TestStrayPopoverClosed(t *testing.T) {
 		t.Fatalf("shown %v, focused %q", h.m.floatShown, h.m.focused)
 	}
 
-	// The command pressed twice before it comes: it is closed when it does.
+	// The command pressed twice before it comes.
 	h = startTally(t, popInfo)
 	h.focusTab("a")
 	h.m.runPlugin("x.pop.open")
@@ -390,5 +380,29 @@ func TestStrayPopoverClosed(t *testing.T) {
 	}
 	if h.m.floatShown {
 		t.Fatal("a float shows")
+	}
+}
+
+// A popover this window didn't ask for (a plugin's space/open, another
+// window's) is left alone: shown when the server says so, never closed.
+func TestUnaskedPopoverLeftAlone(t *testing.T) {
+	h := startTally(t, popInfo)
+	h.focusTab("a")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p9", "a", "x.pop", 3))})
+	h.srv.none(t, protocol.TypeClose)
+	if h.m.floatShown {
+		t.Fatal("a popover nobody here asked for showed")
+	}
+
+	// space/open: the server then says to show it.
+	h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "p9"})
+	sent := h.srv.take()
+	for _, m := range sent {
+		if m.Type == protocol.TypeClose {
+			t.Fatalf("closed %q", m.Tab)
+		}
+	}
+	if show := lastOf(t, sent, protocol.TypeShow); show.Focused != "p9" || h.m.shownFloat() != "p9" {
+		t.Fatalf("show %+v, want p9", show)
 	}
 }
