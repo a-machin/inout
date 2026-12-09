@@ -26,26 +26,26 @@ type StandingProject struct {
 	// Name is the project's name. A project with this name, ignoring case, is
 	// reused if it exists, and created if not.
 	Name string `json:"name"`
-	// Role is the role the main agent starts with. Empty means no role.
+	// Role is the role the main agent starts with. Empty means the "standing"
+	// role.
 	Role string `json:"role,omitempty"`
-	// Cwd is the folder the main agent starts in. Empty means the default.
+	// Cwd is the folder the main agent starts in, with a leading ~ expanded to
+	// the home folder. Empty means the project's own folder.
 	Cwd string `json:"cwd,omitempty"`
-	// Prompt is the first message the main agent is given. Empty means none.
+	// Prompt is the first message the main agent is given. Empty means no
+	// first prompt.
 	Prompt string `json:"prompt,omitempty"`
 }
 
 type Settings struct {
-	// StandingProjects are the projects InOut makes sure exist, each with a
-	// main agent, every launch. Never nil after Load.
-	StandingProjects []StandingProject `json:"standingProjects"`
-	Prefix           string            `json:"prefix"`
-	Shell            string            `json:"shell"`
-	Scrollback       int               `json:"scrollback"`
-	View             []string          `json:"view"`
-	Edit             []string          `json:"edit"`
-	Keys             map[string]string `json:"keys"`
-	Vim              bool              `json:"vim"`
-	KeyPopup         KeyPopup          `json:"keyPopup"`
+	Prefix     string            `json:"prefix"`
+	Shell      string            `json:"shell"`
+	Scrollback int               `json:"scrollback"`
+	View       []string          `json:"view"`
+	Edit       []string          `json:"edit"`
+	Keys       map[string]string `json:"keys"`
+	Vim        bool              `json:"vim"`
+	KeyPopup   KeyPopup          `json:"keyPopup"`
 	// LineNumbers is when the gutter of relative line numbers shows beside a
 	// tab's rows: "copy" (in copy mode and while scrolled back), "always" or "off".
 	LineNumbers string `json:"lineNumbers"`
@@ -81,6 +81,9 @@ type Settings struct {
 	ReopenTabs bool `json:"reopenTabs"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`
+	// StandingProjects are the projects InOut makes sure exist, each with a
+	// main agent, every launch. Never nil after Load.
+	StandingProjects []StandingProject `json:"standingProjects"`
 }
 
 // The narrowest, widest and usual width of the full tab bar, in columns.
