@@ -735,7 +735,8 @@ func (s *Server) pluginsMessage() protocol.Message {
 				Plugin: id, PluginName: name, Tab: panelTab[panelOf(id, pn.ID, "")]})
 		}
 		for _, sp := range p.Spaces {
-			info.Spaces = append(info.Spaces, protocol.PluginSpace{ID: sp.ID, Title: pluginText(sp.Title), Icon: sp.Icon})
+			info.Spaces = append(info.Spaces, protocol.PluginSpace{ID: sp.ID, Title: pluginText(sp.Title), Icon: sp.Icon,
+				Kind: sp.Kind, Width: sp.Width, Height: sp.Height})
 		}
 		for _, l := range p.Lists {
 			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty)}
