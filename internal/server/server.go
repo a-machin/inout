@@ -372,9 +372,10 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
-	// mainMu is held by project-grow and move-tab from checking who is a
-	// project's main agent until they have changed it, so two calls at
-	// once can't both act on what the first changes. Never held with
+	// mainMu is held by project-grow, move-tab and ensureMain (which also
+	// opens a session while holding it) from checking who is a project's
+	// main agent until they have changed it, so two calls at once can't
+	// both act on what the first changes. Never held with
 	// another server lock, but for forumTabMu, which project-grow takes
 	// inside it to open the forum tab (never the other way round).
 	mainMu sync.Mutex

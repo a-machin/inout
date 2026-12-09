@@ -47,6 +47,7 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 		}
 		p, ok := s.work.FindByName(name)
 		if ok && p.Archived {
+			log.Printf("server: standing project %q: archived, skipped", name)
 			continue
 		}
 		if !ok {

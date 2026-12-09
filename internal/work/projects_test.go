@@ -150,3 +150,37 @@ func TestOpenRejectsBadFile(t *testing.T) {
 		t.Fatal("a colours file is not a projects store")
 	}
 }
+
+func TestFindByNamePrefersLive(t *testing.T) {
+	s, _ := newStore(t)
+	old, err := s.Create("General", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.Create("general", "", t0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := s.FindByName("General")
+	if !ok || got.ID != live.ID || got.Archived {
+		t.Fatalf("got %+v, %v, want the live %s", got, ok, live.ID)
+	}
+}
+
+func TestFindByNameOnlyArchivedMatches(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := s.Create("General", "", t0)
+	b, _ := s.Create("general", "", t0.Add(time.Hour))
+	for _, id := range []string{a.ID, b.ID} {
+		if err := s.Archive(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok := s.FindByName("General")
+	if !ok || got.ID != a.ID || !got.Archived {
+		t.Fatalf("got %+v, %v, want the oldest, archived", got, ok)
+	}
+}

@@ -299,3 +299,71 @@ func TestRunStandingReopensClosedMain(t *testing.T) {
 		t.Fatalf("mains after the restart %v, want one other than %s", g, first)
 	}
 }
+
+func TestEnsureStandingEmptyListDoesNothing(t *testing.T) {
+	for name, list := range map[string][]settings.StandingProject{
+		"nil":   nil,
+		"empty": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, _ := standingServer(t)
+			srv.ensureStanding(list)
+			if n := len(srv.work.List()); n != 0 {
+				t.Fatalf("projects = %d", n)
+			}
+			if n := len(ts.List()); n != 0 {
+				t.Fatalf("tabs = %d", n)
+			}
+		})
+	}
+}
+
+// A closed main brought back from tab history is the project's main only
+// when the project has none; otherwise it is an ordinary session.
+func TestReopenClosedMainWhenProjectHasAnother(t *testing.T) {
+	srv, ts, _ := standingServer(t)
+	p, _ := srv.work.Create("General", "", time.Now())
+	e := settings.StandingProject{Name: "General"}
+	first, err := srv.ensureMain(p, e)
+	if err != nil || first == "" {
+		t.Fatalf("first main %q, %v", first, err)
+	}
+	closeAndWait(t, ts, first)
+	second, err := srv.ensureMain(p, e)
+	if err != nil || second == "" {
+		t.Fatalf("second main %q, %v", second, err)
+	}
+	got, err := ts.Reopen(first, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tab.Record.Key != "" {
+		t.Fatalf("reopened key %q, want none", got.Tab.Record.Key)
+	}
+	if got.Tab.Record.ProjectID != p.ID {
+		t.Fatalf("reopened project %q, want %q", got.Tab.Record.ProjectID, p.ID)
+	}
+	if mains := mainTabs(ts, p.ID); len(mains) != 1 || mains[0].Record.ID != second {
+		t.Fatalf("main tabs = %+v, want only %s", mains, second)
+	}
+}
+
+func TestReopenClosedMainWhenProjectHasNone(t *testing.T) {
+	srv, ts, _ := standingServer(t)
+	p, _ := srv.work.Create("General", "", time.Now())
+	first, err := srv.ensureMain(p, settings.StandingProject{Name: "General"})
+	if err != nil || first == "" {
+		t.Fatalf("main %q, %v", first, err)
+	}
+	closeAndWait(t, ts, first)
+	got, err := ts.Reopen(first, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tab.Record.Key != "main" {
+		t.Fatalf("reopened key %q, want main", got.Tab.Record.Key)
+	}
+	if n := len(mainTabs(ts, p.ID)); n != 1 {
+		t.Fatalf("main tabs = %d", n)
+	}
+}
