@@ -2,6 +2,7 @@ package roles
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -205,8 +206,12 @@ func TestBuiltinRolesRestrictNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 6 {
-		t.Fatalf("%d builtin roles, want 6", len(list))
+	files, err := fs.Glob(builtins, "builtin/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != len(files) {
+		t.Fatalf("%d builtin roles, want %d", len(list), len(files))
 	}
 	for _, r := range list {
 		argv := r.Argv("")
