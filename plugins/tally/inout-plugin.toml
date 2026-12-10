@@ -34,6 +34,11 @@ id = "tally.panel"
 title = "Tally: show panel"
 panel = "tally"
 
+[[commands]]
+id = "tally.peek"
+title = "Peek at turn counts"
+space = "tally.peek"
+
 [[keys]]
 key = "prefix T"
 command = "tally.reset"
@@ -42,10 +47,22 @@ command = "tally.reset"
 key = "ctrl+shift+y"
 command = "tally.panel"
 
+[[keys]]
+key = "ctrl+shift+l"
+command = "tally.peek"
+
 [[panels]]
 id = "tally"
 title = "Tally"
 command = ["bin/tally", "pane"]
+
+[[spaces]]
+id = "tally.peek"
+title = "Tally"
+kind = "popover"
+width = 40
+height = 8
+command = ["bin/tally", "peek"]
 
 [[decorations]]
 slot = "tab.badge"

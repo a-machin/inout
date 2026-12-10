@@ -184,6 +184,10 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	ox, oy := m.termOrigin()
 	termW, termH := m.termArea()
+	if m.shownHarness() == "" && m.shownPopover() {
+		_, _, _, bh := m.floatRect()
+		termH = bh - 2 // only the rows the popover has drawn show
+	}
 	x0 := ox + m.gutter
 	if c := m.copy; c != nil {
 		if c.search != nil {

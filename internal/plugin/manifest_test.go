@@ -344,6 +344,36 @@ func TestParseRefuses(t *testing.T) {
 		{"panel context for bad id", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `when = "panel.Bad.open"`, 1)
 		}, []string{"panel.Bad.open"}},
+		{"space kind unknown", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"drawer\"\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`space "tally.peek"`, `kind "drawer" must be "space" or "popover"`}},
+		{"popover width high", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 300\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`space "tally.peek"`, `width 300: must be 20 to 200`}},
+		{"popover width low", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 19\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`width 19: must be 20 to 200`}},
+		{"popover height low", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 40\nheight = 2\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`height 2: must be 3 to 60`}},
+		{"popover height high", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 40\nheight = 61\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`height 61: must be 3 to 60`}},
+		{"popover without height", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 40\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`a popover needs width and height`}},
+		{"popover without width", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`a popover needs width and height`}},
+		{"space with width", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nicon = \"t\"\nwidth = 40\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`space "tally.peek"`, `width and height are only for a popover`}},
+		{"explicit space with height", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"space\"\nicon = \"t\"\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`width and height are only for a popover`}},
+		{"plain space without icon", func(s string) string {
+			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\ncommand = [\"bin/tally\", \"peek\"]\n"
+		}, []string{`space "tally.peek"`, `icon`, `one printable character`}},
 		{"space icon two wide", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally\"\ntitle = \"T\"\nicon = \"ab\"\ncommand = [\"bin/tally\"]\n"
 		}, []string{"space \"tally\"", "icon \"ab\"", "one printable character"}},
@@ -850,5 +880,58 @@ func TestSpaceIconsPass(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestPopoverPasses: a popover has a width and height instead of an icon.
+func TestPopoverPasses(t *testing.T) {
+	body := tallyManifest + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 40\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
+	m, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, s := range m.Spaces {
+		if s.ID != "tally.peek" {
+			continue
+		}
+		found = true
+		if s.Kind != "popover" || s.Width != 40 || s.Height != 8 || !s.Popover() {
+			t.Errorf("space = %+v, Popover() = %v", s, s.Popover())
+		}
+	}
+	if !found {
+		t.Fatalf("tally.peek not in %+v", m.Spaces)
+	}
+}
+
+// TestTallyManifestParses: the real plugins/tally manifest is valid and
+// declares the test popover, opened by ctrl+shift+l.
+func TestTallyManifestParses(t *testing.T) {
+	m, err := Read(filepath.Join("..", "..", "plugins", "tally"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, s := range m.Spaces {
+		if s.ID != "tally.peek" {
+			continue
+		}
+		found = true
+		if !s.Popover() || s.Width != 40 || s.Height != 8 {
+			t.Errorf("tally.peek = %+v, want a 40 x 8 popover", s)
+		}
+	}
+	if !found {
+		t.Fatalf("tally.peek not in %+v", m.Spaces)
+	}
+	var keyed bool
+	for _, k := range m.Keys {
+		if k.Key == "ctrl+shift+l" && k.Command == "tally.peek" {
+			keyed = true
+		}
+	}
+	if !keyed {
+		t.Errorf("no ctrl+shift+l key for tally.peek in %+v", m.Keys)
 	}
 }

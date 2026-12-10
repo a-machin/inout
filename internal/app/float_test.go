@@ -636,3 +636,161 @@ func TestSpaceClosePinAsksNothing(t *testing.T) {
 		t.Fatalf("closing a pin asked or left the space showing (shown %v):\n%s", h.m.floatShown, h.plain())
 	}
 }
+
+// peekInfo is a plugin tally with the popover tally.peek, 40 by 20.
+var peekInfo = &protocol.PluginsInfo{
+	Spaces: []protocol.PluginSpace{{ID: "tally.peek", Title: "Tally", Kind: "popover", Width: 40, Height: 20}},
+}
+
+// peekOf is owner's popover tab of tally.peek.
+func peekOf(id, owner string, order int) protocol.TabInfo {
+	return protocol.TabInfo{ID: id, Name: "Tally", Kind: "command", Cwd: "/plugins/tally", FloatOf: owner, Order: order,
+		Running: true, Space: "tally/tally.peek"}
+}
+
+// showPeek starts a 120x32 window with tab a's popover pp showing.
+func showPeek(t *testing.T) *harness {
+	t.Helper()
+	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: peekInfo})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(peekOf("pp", "a", 3))})
+	h.m.spaceFromServer("pp")
+	if !h.m.shownPopover() {
+		t.Fatal("the popover isn't showing")
+	}
+	return h
+}
+
+// cell is the plain text of view row y from column x, n cells wide.
+func cell(h *harness, x, y, n int) string {
+	return ansi.Strip(ansi.Cut(h.view()[y], x, x+n))
+}
+
+func TestPopoverRect(t *testing.T) {
+	for _, c := range []struct {
+		tw, th           int
+		x, y, w, h, rows int
+		ok               bool
+	}{
+		{200, 50, 49, 1, 102, 8, 24, true},
+		{90, 29, 1, 1, 88, 8, 24, true},
+		{40, 10, 1, 1, 38, 8, 7, true},
+		{22, 10, 0, 0, 0, 0, 0, false},
+	} {
+		x, y, w, h, rows, ok := popoverRect(c.tw, c.th, 100, 24, 6)
+		if ok != c.ok || ok && (x != c.x || y != c.y || w != c.w || h != c.h || rows != c.rows) {
+			t.Errorf("%dx%d: got %d,%d %dx%d rows %d ok %v, want %d,%d %dx%d rows %d ok %v",
+				c.tw, c.th, x, y, w, h, rows, ok, c.x, c.y, c.w, c.h, c.rows, c.ok)
+		}
+	}
+}
+
+func TestDrawnRows(t *testing.T) {
+	blank := make([]string, 24)
+	if n := drawnRows(blank, 24); n != 3 {
+		t.Errorf("all blank: %d, want 3", n)
+	}
+	five := make([]string, 24)
+	five[4] = "hello"
+	if n := drawnRows(five, 24); n != 5 {
+		t.Errorf("text on row 5: %d, want 5", n)
+	}
+	last := make([]string, 24)
+	last[23] = "end"
+	if n := drawnRows(last, 24); n != 24 {
+		t.Errorf("text on the last row: %d, want 24", n)
+	}
+	coloured := make([]string, 24)
+	coloured[0] = "x"
+	coloured[10] = "\x1b[41m      \x1b[m"
+	if n := drawnRows(coloured, 24); n != 3 {
+		t.Errorf("a coloured row of spaces: %d, want 3", n)
+	}
+}
+
+func TestPopoverDrawsWithoutTabsOrKeysRow(t *testing.T) {
+	h := showPeek(t)
+	// Tab area 90x29 at 29,1: the popover is 40 wide and 20 rows, so the box
+	// is 42 wide, centred at 24 in, one row down.
+	tw, th := h.m.tabArea()
+	_, _, bw, _, ch, ok := popoverRect(tw, th, 40, 20, 3)
+	if !ok {
+		t.Fatal("doesn't fit")
+	}
+	show := h.srv.last(t, protocol.TypeShow)
+	if show.Focused != "pp" || len(show.Shown) != 2 || show.Shown[1] != (protocol.ShownTab{Tab: "pp", Cols: bw - 2, Rows: ch}) {
+		t.Fatalf("show %+v, want pp at %dx%d", show, bw-2, ch)
+	}
+	h.server(screenOf("a", 29, map[int]string{1: "under-left"}))
+	h.server(screenOf("pp", ch, map[int]string{0: "pop-first"}))
+	bx, by, _, _ := h.m.floatRect()
+	if bx != 29+24 || by != 1+1 {
+		t.Fatalf("box at %d,%d, want 53,2", bx, by)
+	}
+	rows := strings.Split(h.plain(), "\n")
+	edge := h.m.theme.Edge
+	if got := cell(h, bx, by, 1); got != edge.TopLeft {
+		t.Fatalf("row %d at %d is %q, want the top border:\n%s", by, bx, got, strings.Join(rows, "\n"))
+	}
+	if !strings.Contains(rows[by+1], "pop-first") || strings.Contains(rows[by+1], "Tally") {
+		t.Fatalf("row under the border %q, want the program's first line", rows[by+1])
+	}
+	keysRow := strings.TrimSpace(ansi.Strip(h.m.floatKeysRow(80)))
+	for i, r := range rows {
+		if strings.Contains(r, keysRow) {
+			t.Fatalf("row %d has the keys row: %q", i, r)
+		}
+	}
+	if !strings.Contains(rows[2], "under-left") {
+		t.Fatalf("the tab doesn't show beside the box: %q", rows[2])
+	}
+}
+
+func TestPopoverHeightFollowsContent(t *testing.T) {
+	h := showPeek(t)
+	h.server(screenOf("pp", 20, map[int]string{0: "one", 1: "two"}))
+	bx, by, _, bh := h.m.floatRect()
+	if bh != 5 {
+		t.Fatalf("box %d rows, want 5", bh)
+	}
+	if got := cell(h, bx, by+4, 1); got != h.m.theme.Edge.BottomLeft {
+		t.Fatalf("row %d at %d is %q, want the bottom border", by+4, bx, got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "pp", Rows: 20, Lines: map[int]string{9: "ten"}})
+	if _, _, _, bh = h.m.floatRect(); bh != 12 {
+		t.Fatalf("box %d rows, want 12", bh)
+	}
+	if got := cell(h, bx, by+11, 1); got != h.m.theme.Edge.BottomLeft {
+		t.Fatalf("row %d at %d is %q, want the bottom border", by+11, bx, got)
+	}
+	// The terminal's size doesn't follow: it stays 40x20.
+	if w, th := h.m.floatInner(); w != 40 || th != 20 {
+		t.Fatalf("terminal %dx%d, want 40x20", w, th)
+	}
+}
+
+func TestPopoverNotInSpaceTabs(t *testing.T) {
+	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: peekInfo})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), peekOf("pp", "a", 4))})
+	space := h.m.spaceTabs("a")
+	if len(space) != 1 || space[0].ID != "fa" {
+		t.Fatalf("space tabs %+v, want only fa", space)
+	}
+}
+
+func TestPopoverCursorHiddenBelowBox(t *testing.T) {
+	h := showPeek(t)
+	msg := screenOf("pp", 20, map[int]string{0: "one", 1: "two"})
+	msg.Cursor = &protocol.Cursor{X: 0, Y: 10}
+	h.server(msg)
+	if c := h.m.View().Cursor; c != nil {
+		t.Fatalf("cursor %+v, want none below the box", c)
+	}
+	msg.Cursor = &protocol.Cursor{X: 3, Y: 1}
+	h.server(msg)
+	bx, by, _, _ := h.m.floatRect()
+	if c := h.m.View().Cursor; c == nil || c.X != bx+1+3 || c.Y != by+1+1 {
+		t.Fatalf("cursor %+v, want %d,%d", c, bx+4, by+2)
+	}
+}

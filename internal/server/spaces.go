@@ -25,7 +25,8 @@ func spaceOf(pluginID, space string) string { return pluginID + "/" + space }
 // environment, and INOUT_SPACE_OWNER, INOUT_SPACE_ID and INOUT_SPACE_DIR
 // (owner's folder now, where its floating terminal starts) after it. Asks for
 // one owner are taken one at a time with NewFloat's and OpenPin's, so two
-// asks make one space tab.
+// asks make one space tab. A popover is a space here too: one per owner and
+// space, kept running while the window hides it.
 func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []string) (*Tab, error) {
 	if len(sp.Command) == 0 {
 		return nil, errors.New("a space tab needs a program to run")

@@ -603,11 +603,15 @@ type PluginKey struct {
 }
 
 // PluginSpace is a kind of space tab a plugin has: its name in the space's
-// row and the one-character icon before it.
+// row and the one-character icon before it. A popover (Kind "popover") is
+// drawn at the top centre, Width columns by Height rows.
 type PluginSpace struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Icon  string `json:"icon"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Icon   string `json:"icon"`
+	Kind   string `json:"kind,omitempty"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 }
 
 // PluginList is a list a plugin's command drops: Empty is what it says
