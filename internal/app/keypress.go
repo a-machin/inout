@@ -624,14 +624,6 @@ func (m *Model) goToForum() {
 	m.send(protocol.Message{Type: protocol.TypeForum, Project: m.project})
 }
 
-// sectionsApply reports whether the bar shows the window's own project in
-// sections, so its order is not the server's tree order and next, previous
-// and the tab numbers have to follow it here. A bar browsing another
-// project doesn't count: those keys are about where A is.
-func (m *Model) sectionsApply() bool {
-	return !m.browsing && m.barOwn > 0
-}
-
 // goToRow goes to row r of a list: its tab, or into its project.
 func (m *Model) goToRow(r barorder.Row) {
 	if r.Project != "" {
@@ -662,16 +654,6 @@ func (m *Model) landProject(id string) {
 	m.mode, m.popupShown = modeTab, false
 	m.setPanelFocus(false)
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
-}
-
-// goToBarTab goes to bar tab i as a click on it does, unfolding what hides
-// it as the server's move does.
-func (m *Model) goToBarTab(i int) {
-	if i < 0 || i >= len(m.tabs) {
-		return
-	}
-	m.clickTab(i)
-	m.revealTab(m.tabs[i].ID)
 }
 
 // walk goes delta (1 or -1) stops along the loop through every tab and

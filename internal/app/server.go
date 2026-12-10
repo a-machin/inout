@@ -101,12 +101,6 @@ func (m *Model) fromServer(msg protocol.Message) {
 				// for a goto that moves the window's project.
 				m.endBrowse()
 			}
-			if m.revealLanding {
-				m.revealTab(msg.Focused)
-			}
-		}
-		if msg.Focused != "" {
-			m.revealLanding = false
 		}
 		if msg.Tab == m.termID() {
 			m.screenChanged()
