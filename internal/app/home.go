@@ -6,6 +6,8 @@ package app
 // came from, which esc goes back to.
 
 import (
+	"fmt"
+	"github.com/AaronMachin/inout/internal/barorder"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,6 +96,9 @@ type homePage struct {
 	// dragging is the session row being dragged, from its press until it
 	// is let go: onto a project's row it moves the session there.
 	dragging string
+	// pressed is the id of the row the mouse went down on, "" for none: a
+	// release on the same row is a click.
+	pressed string
 }
 
 // homeFoldersMsg brings worktree folders worked out off the UI loop.
@@ -420,6 +425,13 @@ func (m *Model) homeKey(k, text string) tea.Cmd {
 	case k == m.keymap.Prefix():
 		p.prefixed = true
 		return nil
+	case len(k) == 1 && k[0] >= '1' && k[0] <= '9':
+		// The number on a row goes there, as in the tab bar.
+		if rows := barorder.Rows(m.allTabs, m.projects, ""); int(k[0]-'0') <= len(rows) {
+			m.closeHome()
+			m.goToRow(rows[k[0]-'1'])
+		}
+		return nil
 	case m.walkKey(k):
 		// Next and previous walk on from here, as from a tab.
 		a, _ := m.keymap.Direct(k)
@@ -586,28 +598,39 @@ func (m *Model) homeRowAt(x, y int) int {
 	return list[j]
 }
 
-// homeMouse is the mouse while the home page shows, which is moved
-// through with keys except for dragging a session onto a project: pressing
-// a session's row picks it up, and letting go on a project's row (or the
-// top level's) moves the session there, with the tabs under it. Letting go
-// anywhere else puts it down.
+// homeMouse is the mouse while the home page shows. A click (a press and
+// a release on the same row) goes there as Enter does, or on a fold arrow
+// folds or unfolds. Pressing a session's row picks it up, and letting go
+// on a project's row (or the top level's) moves the session there, with
+// the tabs under it.
 func (m *Model) homeMouse(msg tea.MouseMsg) {
 	p := m.homePage
 	e := msg.Mouse()
 	switch msg.(type) {
 	case tea.MouseClickMsg:
-		p.dragging = ""
+		p.dragging, p.pressed = "", ""
 		if e.Button != tea.MouseLeft {
 			return
 		}
-		if i := m.homeRowAt(e.X, e.Y); i >= 0 && p.rows[i].kind == homeTabRow {
+		i := m.homeRowAt(e.X, e.Y)
+		if i >= 0 {
+			p.pressed = p.rows[i].id()
+		}
+		if i >= 0 && p.rows[i].kind == homeTabRow {
 			p.dragging = p.rows[i].tab.ID
 		}
 	case tea.MouseReleaseMsg:
-		id := p.dragging
-		p.dragging = ""
+		id, pressed := p.dragging, p.pressed
+		p.dragging, p.pressed = "", ""
 		i := m.homeRowAt(e.X, e.Y)
-		if id == "" || i < 0 {
+		if i < 0 {
+			return
+		}
+		if pressed != "" && p.rows[i].id() == pressed {
+			m.homeClick(i, e.X)
+			return
+		}
+		if id == "" {
 			return
 		}
 		r := p.rows[i]
@@ -618,6 +641,24 @@ func (m *Model) homeMouse(msg tea.MouseMsg) {
 			m.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: id, Project: r.project})
 		}
 	}
+}
+
+// homeClick is a click on row i at window column x: on its fold arrow it
+// folds or unfolds the row, anywhere else it goes there as Enter does.
+func (m *Model) homeClick(i, x int) {
+	p := m.homePage
+	ox, _ := m.tabOrigin()
+	p.sel, p.selID = i, p.rows[i].id()
+	if x-ox == m.homeArrowCol(p.rows[i]) && treeHasChildren(m.homeDepths(), i) {
+		if p.folded[p.selID] {
+			m.homeFold(false)
+		} else {
+			m.homeFold(true)
+		}
+		m.homeSync()
+		return
+	}
+	m.homeEnter(p.rows[i])
 }
 
 // homeView is the home page, w by h cells: the tree, a line, and the
@@ -656,6 +697,29 @@ func (m *Model) homeView(w, h int) string {
 	return strings.Join(out, "\n")
 }
 
+// homeNumber is row r's number in the top level's list, as the bar shows
+// it there: a project that isn't archived, or a tab at the top level. 0
+// for any other row.
+func (m *Model) homeNumber(r homeRow) int {
+	var want barorder.Row
+	switch {
+	case r.kind == homeProjectRow && !r.archived:
+		want.Project = r.project
+	case r.kind == homeTabRow && r.tab.ProjectID == "":
+		want.Tab = r.tab.ID
+	default:
+		return 0
+	}
+	return slices.Index(barorder.Rows(m.allTabs, m.projects, ""), want) + 1
+}
+
+// homeArrowCol is the column of row r's fold arrow in its tree row: past
+// the number and its spaces, and the row's indent.
+func (m *Model) homeArrowCol(r homeRow) int {
+	numW := len(strconv.Itoa(len(barorder.Rows(m.allTabs, m.projects, ""))))
+	return 1 + numW + 1 + depthCols*r.depth
+}
+
 // homeTreeRow is row r (row i) of the tree, w cells wide: indented by its
 // depth, its fold arrow, then for a project its name and what's waiting,
 // and for a tab its state, name and worktree folder.
@@ -673,7 +737,12 @@ func (m *Model) homeTreeRow(r homeRow, i, w int) string {
 			arrow = foldShut
 		}
 	}
-	s := bg.Render(" "+strings.Repeat(" ", depthCols*r.depth)) + muted.Render(arrow) + bg.Render(" ")
+	num := ""
+	if n := m.homeNumber(r); n > 0 {
+		num = strconv.Itoa(n)
+	}
+	numW := len(strconv.Itoa(len(barorder.Rows(m.allTabs, m.projects, ""))))
+	s := muted.Render(fmt.Sprintf(" %*s ", numW, num)) + bg.Render(strings.Repeat(" ", depthCols*r.depth)) + muted.Render(arrow) + bg.Render(" ")
 	switch r.kind {
 	case homeTopRow:
 		s += text.Bold(true).Render(r.label())

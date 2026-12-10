@@ -370,7 +370,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+			return nil
+		}
+		if m.mode == modeHome {
+			// The wheel moves the highlight a row a notch, which scrolls
+			// the tree with it.
+			step := 1
+			if msg.Button == tea.MouseWheelUp {
+				step = -1
+			}
+			m.homeStep(step)
+			m.homeSync()
 			return nil
 		}
 		if m.mode == modePalette {

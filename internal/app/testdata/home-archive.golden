@@ -1,15 +1,15 @@
 ╭──────────────────────────╮╭─ Home ───────────────────────────────────────────────────────────────────────────────────╮
-│ ‹ Back to top level      ││ ▾ Top level                         │ SD-616                                             │
-│ SD-616                   ││     · harness  me                   │ 1 waiting on you                                   │
-│ PROJECT                  ││     · zsh  me                       │                                                    │
-│▎ 1   main SD-616         ││ ▾ SD-616 ● 1                        │ Reading the main agent and the forum…              │
-│▎     ✓ done              ││   ▾ ✓ main SD-616  inout            │                                                    │
-│                          ││     ▾ ◌ 1B1 Expired sign-in  inout… │                                                    │
-│ TABS                     ││         · zsh  inout-1b             │                                                    │
-│▎ 2 ▾ 1B1 Expired sign-in ││       ● 1C1 Session policy  inout-… │                                                    │
-│▎     ◌ working           ││ ▾ SD-700                            │                                                    │
-│▎ 3     zsh               ││     · SD-700 main  me               │                                                    │
-│▎       idle · ~/inout-1b ││ ▸ Archived (1)╭ Archive SD-616? ────────────────────────────────────────╮                │
+│ ‹ Back to top level      ││   ▾ Top level                       │ SD-616                                             │
+│ SD-616                   ││ 1     · harness  me                 │ 1 waiting on you                                   │
+│ PROJECT                  ││ 4     · zsh  me                     │                                                    │
+│▎ 1   main SD-616         ││ 2 ▾ SD-616 ● 1                      │ Reading the main agent and the forum…              │
+│▎     ✓ done              ││     ▾ ✓ main SD-616  inout          │                                                    │
+│                          ││       ▾ ◌ 1B1 Expired sign-in  ino… │                                                    │
+│ TABS                     ││           · zsh  inout-1b           │                                                    │
+│▎ 2 ▾ 1B1 Expired sign-in ││         ● 1C1 Session policy  inou… │                                                    │
+│▎     ◌ working           ││ 3 ▾ SD-700                          │                                                    │
+│▎ 3     zsh               ││       · SD-700 main  me             │                                                    │
+│▎       idle · ~/inout-1b ││   ▸ Archived (╭ Archive SD-616? ────────────────────────────────────────╮                │
 │▎ 4   1C1 Session policy  ││               │ Its 4 tabs close, stopping the 3 programs running in    │                │
 │▎     ● needs you         ││               │ them. It moves to Archived, and its Claude sessions can │                │
 │                          ││               │ be resumed later.                                       │                │

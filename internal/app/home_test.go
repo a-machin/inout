@@ -440,3 +440,104 @@ func TestHomeTopLevelCountsPurple(t *testing.T) {
 		t.Fatalf("the top level's details don't count the purple tab:\n%s", h.plain())
 	}
 }
+
+// homeCell is a cell on the home page's row id, col cells into its tree
+// row, in window cells.
+func homeCell(t *testing.T, h *harness, id string, col int) (int, int) {
+	t.Helper()
+	ox, oy := h.m.tabOrigin()
+	list := h.m.homeShownRows()
+	j := slices.IndexFunc(list, func(i int) bool { return h.m.homePage.rows[i].id() == id })
+	if j < 0 {
+		t.Fatalf("no home row %q", id)
+	}
+	return ox + col, oy + j - h.m.homePage.top
+}
+
+// homeLine is the home page's tree row id as plain text.
+func homeLine(t *testing.T, h *harness, id string) string {
+	t.Helper()
+	i := slices.IndexFunc(h.m.homePage.rows, func(r homeRow) bool { return r.id() == id })
+	if i < 0 {
+		t.Fatalf("no home row %q", id)
+	}
+	return ansi.Strip(h.m.homeTreeRow(h.m.homePage.rows[i], i, 60))
+}
+
+func TestHomeNumbers(t *testing.T) {
+	h := homeWindow(t, "loose")
+	for id, want := range map[string]string{"h": "1", "project:sd-616": "2", "project:sd-700": "3", "loose": "4"} {
+		if f := strings.Fields(homeLine(t, h, id)); len(f) == 0 || f[0] != want {
+			t.Errorf("row %s is %q, want it numbered %s", id, homeLine(t, h, id), want)
+		}
+	}
+	for _, id := range []string{"main", "1b1", "top"} {
+		if f := strings.Fields(homeLine(t, h, id)); len(f) > 0 && strings.Trim(f[0], "0123456789") == "" {
+			t.Errorf("row %s is %q, want no number", id, homeLine(t, h, id))
+		}
+	}
+}
+
+func TestHomeDigitGoes(t *testing.T) {
+	h := homeWindow(t, "loose")
+	h.press("2")
+	if h.m.homeShown() {
+		t.Fatal("home still open after 2")
+	}
+	wantWindowSide(t, h, "main")
+	h.runAll(h.press("ctrl+b", "h"))
+	h.press("4")
+	wantWindowSide(t, h, "loose")
+}
+
+func TestHomeClickTabGoes(t *testing.T) {
+	h := homeWindow(t, "loose")
+	h.clicked(homeCell(t, h, "1b1", 12))
+	if h.m.homeShown() {
+		t.Fatal("home still open after a click on 1B1")
+	}
+	wantWindowSide(t, h, "1b1")
+}
+
+func TestHomeClickProjectGoesIn(t *testing.T) {
+	h := homeWindow(t, "loose")
+	h.clicked(homeCell(t, h, "project:sd-700", 12))
+	if h.m.homeShown() {
+		t.Fatal("home still open after a click on SD-700")
+	}
+	if last := h.srv.last(t, protocol.TypeProject); last.Project != "sd-700" {
+		t.Fatalf("switched to %q, want sd-700", last.Project)
+	}
+}
+
+func TestHomeClickFoldArrow(t *testing.T) {
+	h := homeWindow(t, "loose")
+	i := slices.IndexFunc(h.m.homePage.rows, func(r homeRow) bool { return r.id() == "project:sd-616" })
+	h.clicked(homeCell(t, h, "project:sd-616", h.m.homeArrowCol(h.m.homePage.rows[i])))
+	if !h.m.homeShown() || !h.m.homePage.folded["project:sd-616"] {
+		t.Fatalf("home %v, folded %v; want SD-616 folded and home open", h.m.homeShown(), h.m.homePage.folded)
+	}
+}
+
+func TestHomeDragStillMoves(t *testing.T) {
+	h := homeWindow(t, "loose")
+	h.update(click(homeCell(t, h, "1b1", 12)))
+	h.update(drag(homeCell(t, h, "project:sd-700", 12)))
+	h.update(release(homeCell(t, h, "project:sd-700", 12)))
+	if mv := h.srv.last(t, protocol.TypeMoveTab); mv.Tab != "1b1" || mv.Project != "sd-700" {
+		t.Fatalf("moved %+v, want 1b1 to sd-700", mv)
+	}
+	if !h.m.homeShown() {
+		t.Fatal("a drag closed home")
+	}
+}
+
+func TestHomeWheel(t *testing.T) {
+	h := homeWindow(t, "loose")
+	before := h.m.homePage.sel
+	x, y := homeCell(t, h, "top", 4)
+	h.update(wheel(false, x, y))
+	if h.m.homePage.sel == before {
+		t.Fatal("the wheel didn't move the highlight")
+	}
+}
