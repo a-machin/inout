@@ -168,6 +168,12 @@ type Model struct {
 	browsing bool
 	browse   string
 
+	// walkBack is the project next or previous last left by its Back stop:
+	// the window went out to the top level with that project's row
+	// highlighted (on Home, or in the tab bar). The walk carries on from
+	// there. Any other move clears it.
+	walkBack string
+
 	pendingNew int // new tabs asked for and not yet seen, which take focus when they come
 	newSeq     int
 	notice     string

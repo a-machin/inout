@@ -116,9 +116,8 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	if tab.ID == m.focused || (tab.Look != "" && i == sel) {
 		name = name.Bold(true)
 	}
-	// Numbers are right-aligned in the width of the highest, so names line up.
-	numW := len(strconv.Itoa(len(m.tabs)))
-	num := fmt.Sprintf("%*d", numW, i+1)
+	numW := m.numCols()
+	num := fmt.Sprintf("%*d", numW, m.barNumber(i, ""))
 	label := tab.Name
 	switch {
 	case tab.Offering:
@@ -197,7 +196,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 }
 
 // barProjectRows is project id's two rows in the full bar, width columns
-// wide, laid out as a tab's: ▸ where its number goes, its
+// wide, laid out as a tab's: its number, ▸ where a fold arrow goes, its
 // name and what waits on A at the right, then how many tabs it has. It
 // is purple while any of its tabs flagged A.
 func (m *Model) barProjectRows(id string, width int) (top, detail string) {
@@ -211,10 +210,10 @@ func (m *Model) barProjectRows(id string, width int) (top, detail string) {
 		bg = bg.Background(t.LookBackground)
 	}
 	muted := bg.Foreground(t.Muted)
-	numW := len(strconv.Itoa(len(m.tabs)))
-	// The edge, then the ▸ right-aligned where a tab's number goes, then the
-	// gap and room for fold arrows a tab's row has, so the name starts where a tab's does.
-	lead := strings.Repeat(" ", edgeCols+1+numW-1) + foldShut + " " + strings.Repeat(" ", max(m.foldRoom(), 1))
+	numW := m.numCols()
+	// The edge, then its number where a tab's goes, then ▸ where a tab's
+	// fold arrow goes, so the name starts where a tab's does.
+	lead := strings.Repeat(" ", edgeCols) + fmt.Sprintf(" %*d ", numW, m.barNumber(-1, id)) + fit(foldShut, max(m.foldRoom(), 1))
 	wait, waitW := "", 0
 	if waiting > 0 {
 		s := " ● " + strconv.Itoa(waiting)
@@ -229,7 +228,7 @@ func (m *Model) barProjectRows(id string, width int) (top, detail string) {
 // foldArrowCol is the column of bar tab i's fold arrow inside the bar's
 // border: past its edge, its number and a space, and its depth.
 func (m *Model) foldArrowCol(i int) int {
-	numW := len(strconv.Itoa(len(m.tabs)))
+	numW := m.numCols()
 	return edgeCols + 1 + numW + 1 + depthCols*m.drawnDepth(i)
 }
 

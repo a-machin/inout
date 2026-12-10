@@ -38,7 +38,7 @@ func (m *Model) frameTitle(width int) string {
 	if i < 0 || width < 3 {
 		return ""
 	}
-	title := strconv.Itoa(i+1) + " · " + tab.Name
+	title := strconv.Itoa(m.tabNumber(tab.ID)) + " · " + tab.Name
 	if tab.Cwd != "" {
 		// The folder gets what is left, shortened from the left like the bar's.
 		if room := width - 2 - ansi.StringWidth(title) - 3; room >= 4 {

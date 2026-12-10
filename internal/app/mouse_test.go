@@ -436,24 +436,19 @@ func TestOfferMidPressEndsTheDrag(t *testing.T) {
 }
 
 // Tab bar Enter is A's input, even onto the tab already shown. Going to a
-// tab by its number (the prefix and 2), next and previous ask the server,
-// which moves the window and counts it as the one A used.
+// tab by its number (the prefix and 2), next and previous go to the tab as
+// input, so the server counts this window as the one A used.
 func TestKeyGoToSendsInput(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.srv.take()
-	for _, tc := range []struct {
-		keys []string
-		want protocol.Message
-	}{
-		{[]string{"ctrl+b", "2"}, protocol.Message{Type: protocol.TypeGoToNumber, Index: 2}},
-		{[]string{"ctrl+shift+n"}, protocol.Message{Type: protocol.TypeNext}},
-		{[]string{"ctrl+shift+p"}, protocol.Message{Type: protocol.TypePrevious}},
-	} {
-		h.press(tc.keys...)
-		if got := h.srv.last(t, tc.want.Type); got.Index != tc.want.Index {
-			t.Errorf("%v sent %+v, want %+v", tc.keys, got, tc.want)
-		}
-	}
+	// A number goes to the tab itself, as a click does.
+	h.press("ctrl+b", "2")
+	wantFocusShow(t, h, lookTabs[1].ID)
+	// Next and previous too.
+	h.press("ctrl+shift+n")
+	wantFocusShow(t, h, "c")
+	h.press("ctrl+shift+p")
+	wantFocusShow(t, h, "b")
 	h.press("ctrl+b", "b", "j", "enter")
 	wantFocusShow(t, h, "c")
 	h.press("ctrl+b", "b", "enter")

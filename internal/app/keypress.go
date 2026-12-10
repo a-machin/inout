@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/AaronMachin/inout/internal/barorder"
 	"slices"
 	"strconv"
 	"strings"
@@ -218,17 +219,11 @@ func (m *Model) atPromptOrClaude(id string) bool {
 func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
-		if m.sectionsApply() {
-			// The bar's order is not the server's tree order: number as it does.
-			if n <= len(m.tabs) {
-				m.goToBarTab(n - 1)
-			}
-			return nil
+		// The window numbers as its list does, project rows included at
+		// the top level (barorder.Rows).
+		if rows := barorder.Rows(m.allTabs, m.projects, m.project); n <= len(rows) {
+			m.goToRow(rows[n-1])
 		}
-		// The server moves the window: it knows the project's tabs in
-		// tree order, as the bar numbers them.
-		m.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: n})
-		m.revealLanding = true
 		return nil
 	}
 	if _, ok := m.pluginCommand(string(a)); ok {
@@ -275,17 +270,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			msg.Tab = m.focused
 		}
 		m.send(msg)
-	case keys.NextTab, keys.PrevTab:
-		delta, msg := 1, protocol.TypeNext
-		if a == keys.PrevTab {
-			delta, msg = -1, protocol.TypePrevious
-		}
-		if m.sectionsApply() {
-			m.stepBarTab(delta)
-			return nil
-		}
-		m.send(protocol.Message{Type: msg})
-		m.revealLanding = true
+	case keys.NextTab:
+		return m.walk(1)
+	case keys.PrevTab:
+		return m.walk(-1)
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
 	case keys.ProjectPicker:
@@ -394,7 +382,7 @@ func (m *Model) reloadTab(at int, back mode) {
 	if at < 0 || at >= len(m.tabs) {
 		return
 	}
-	tab, n := m.tabs[at], strconv.Itoa(at+1)
+	tab, n := m.tabs[at], strconv.Itoa(m.tabNumber(m.tabs[at].ID))
 	body := "It moves onto the newer InOut build and keeps running."
 	if tab.OldHolder {
 		body = "Its program is from an older InOut and has to restart."
@@ -496,6 +484,12 @@ var tabOnlyBarKeys = []string{"x", "r", "m", "f", "c", "K", "J", "H", "L", "-", 
 
 // tabBarKey handles a key in tab bar mode.
 func (m *Model) tabBarKey(k string) tea.Cmd {
+	if m.walkKey(k) {
+		// Next and previous walk as outside the tab bar, which stays open.
+		a, _ := m.keymap.Direct(k)
+		m.foldKey = false
+		return m.do(a)
+	}
 	if fold := m.foldKey; fold || k == "z" && m.set.Vim {
 		// z waits for the a of za, which folds or unfolds the highlighted tab.
 		m.foldKey = !fold
@@ -510,14 +504,11 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
 		m.mode = modeTab
 		n := int(k[0] - '0')
-		if m.browsing {
-			// The server numbers the window's project's tabs, not these.
-			if n <= len(m.tabs) {
-				m.focusAsInput(m.tabs[n-1].ID)
-			}
-			return nil
+		// The number A can see: the browsed list's while browsing.
+		if rows := m.numberedRows(); n <= len(rows) {
+			m.goToRow(rows[n-1])
 		}
-		return m.do(keys.GoToTab(n))
+		return nil
 	}
 	if a, ok := m.keymap.Direct(k); ok && a == keys.TabBar {
 		m.mode = modeTab
@@ -641,6 +632,38 @@ func (m *Model) sectionsApply() bool {
 	return !m.browsing && m.barOwn > 0
 }
 
+// goToRow goes to row r of a list: its tab, or into its project.
+func (m *Model) goToRow(r barorder.Row) {
+	if r.Project != "" {
+		m.landProject(r.Project)
+		return
+	}
+	m.goToTab(r.Tab)
+}
+
+// goToTab goes to tab id as a click on it does, from anywhere (the server
+// moves the window into the tab's project), unfolding what hides it.
+func (m *Model) goToTab(id string) {
+	m.leaveCopy()
+	m.mode, m.popupShown = modeTab, false
+	m.setPanelFocus(false)
+	m.focusAsInput(id)
+	m.revealTab(id)
+}
+
+// landProject goes into project id, onto its first tab in the bar's
+// order; a project with no tabs has the server switch the window to it.
+func (m *Model) landProject(id string) {
+	if tabs, _ := barorder.Tabs(m.allTabs, id); len(tabs) > 0 {
+		m.goToTab(tabs[0].ID)
+		return
+	}
+	m.leaveCopy()
+	m.mode, m.popupShown = modeTab, false
+	m.setPanelFocus(false)
+	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
+}
+
 // goToBarTab goes to bar tab i as a click on it does, unfolding what hides
 // it as the server's move does.
 func (m *Model) goToBarTab(i int) {
@@ -651,23 +674,106 @@ func (m *Model) goToBarTab(i int) {
 	m.revealTab(m.tabs[i].ID)
 }
 
-// stepBarTab goes delta (1 or -1) tabs along the bar, going round at the
-// ends. Like the server's walk it doesn't skip tabs under a fold. From a tab
-// that isn't in the bar next goes to the first and previous to the last.
-func (m *Model) stepBarTab(delta int) {
-	if len(m.tabs) == 0 {
-		return
+// walk goes delta (1 or -1) stops along the loop through every tab and
+// project (barorder.Walk), going round at the ends. It goes on from the
+// Back stop it last landed on while that still shows, otherwise from the
+// focused tab (the project's own stop in a project with no tabs); from
+// anywhere else next goes to the first stop and
+// previous to the last.
+func (m *Model) walk(delta int) tea.Cmd {
+	stops := barorder.Walk(m.allTabs, m.projects)
+	if len(stops) == 0 {
+		return nil
 	}
-	_, at := m.focusedTab()
+	at := -1
+	if m.walkBackShown() {
+		at = slices.Index(stops, barorder.Stop{Project: m.walkBack, Back: true})
+	} else if tabs, _ := barorder.Tabs(m.allTabs, m.project); m.project != "" && len(tabs) == 0 {
+		// In a project with no tabs: from the project's own stop.
+		at = slices.IndexFunc(stops, func(s barorder.Stop) bool { return !s.Back && s.Project == m.project })
+	} else if m.focused != "" {
+		// By id, not by the bar: the server may not have said yet that
+		// the window moved into the tab's project.
+		at = slices.IndexFunc(stops, func(s barorder.Stop) bool { return !s.Back && s.Tab == m.focused })
+	}
 	switch {
 	case at >= 0:
-		at = (at + delta + len(m.tabs)) % len(m.tabs)
+		at = (at + delta + len(stops)) % len(stops)
 	case delta > 0:
 		at = 0
 	default:
-		at = len(m.tabs) - 1
+		at = len(stops) - 1
 	}
-	if m.tabs[at].ID != m.focused {
-		m.goToBarTab(at)
+	return m.landStop(stops[at])
+}
+
+// walkKey reports whether k is next or previous tab, which walk from
+// Home and the tab bar as they do from a tab.
+func (m *Model) walkKey(k string) bool {
+	a, ok := m.keymap.Direct(k)
+	return ok && (a == keys.NextTab || a == keys.PrevTab)
+}
+
+// walkBackShown reports whether the window still shows the Back stop the
+// walk last landed on: at the top level with Home or the tab bar open.
+func (m *Model) walkBackShown() bool {
+	return m.walkBack != "" && (m.homeShown() || m.mode == modeTabBar)
+}
+
+// landStop moves the window to stop s of the walk. With the tab bar open
+// it stays open, its list and highlight on where the window landed.
+func (m *Model) landStop(s barorder.Stop) tea.Cmd {
+	m.walkBack = ""
+	if m.mode == modeTabBar {
+		m.landInBar(s)
+		return nil
 	}
+	if s.Back {
+		return m.landBack(s.Project)
+	}
+	if m.homeShown() {
+		m.closeHome()
+	}
+	if s.Tab == "" {
+		m.landProject(s.Project)
+		return nil
+	}
+	m.goToTab(s.Tab)
+	return nil
+}
+
+// landInBar is landStop with the tab bar open. The bar shows the list of
+// the project the window is going to (held as browsing until the server
+// says the window is there), with the highlight on the tab it landed on,
+// or at a Back stop on the project's row at the top level.
+func (m *Model) landInBar(s barorder.Stop) {
+	switch {
+	case s.Back:
+		m.send(protocol.Message{Type: protocol.TypeProject, Project: ""})
+		m.browseTo("")
+		m.barPick = barPick{project: s.Project}
+		m.walkBack = s.Project
+	case s.Tab == "":
+		m.send(protocol.Message{Type: protocol.TypeProject, Project: s.Project})
+		m.browseTo(s.Project)
+	default:
+		m.focusAsInput(s.Tab)
+		m.revealTab(s.Tab)
+		m.browseTo(m.projectOf(s.Tab))
+		if i := m.tabIndex(s.Tab); i >= 0 {
+			m.barSel, m.barPick = i, barPick{}
+		}
+	}
+}
+
+// landBack is the Back stop leaving project: the window goes out to the
+// top level and Home opens with the project's row highlighted, so the
+// walk can carry on from it.
+func (m *Model) landBack(project string) tea.Cmd {
+	m.send(protocol.Message{Type: protocol.TypeProject, Project: ""})
+	m.openHome()
+	m.homeSelect("project:" + project)
+	m.homeSync()
+	m.walkBack = project
+	return m.homeFolders()
 }

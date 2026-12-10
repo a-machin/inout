@@ -420,6 +420,10 @@ func (m *Model) homeKey(k, text string) tea.Cmd {
 	case k == m.keymap.Prefix():
 		p.prefixed = true
 		return nil
+	case m.walkKey(k):
+		// Next and previous walk on from here, as from a tab.
+		a, _ := m.keymap.Direct(k)
+		return m.do(a)
 	}
 	r := p.rows[p.sel]
 	switch k {

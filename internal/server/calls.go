@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"io/fs"
 	"os/exec"
 	"path/filepath"
@@ -559,16 +561,35 @@ func mainIn(list []*Tab, project string) string {
 	return ""
 }
 
-// numberOf is tab id's number in the bar (a float's is its tab's), or its
-// id when it isn't in the bar.
+// numberOf is tab id's number in its list on screen (a float's is its
+// tab's), or its id when it isn't in one.
 func (s *Server) numberOf(id string) string {
 	id = s.lookTab(id)
-	for i, tab := range barTabs(s.tabs.List()) {
-		if tab.Record.ID == id {
-			return fmt.Sprint(i + 1)
-		}
+	if n := s.numbering()(id); n > 0 {
+		return fmt.Sprint(n)
 	}
 	return id
+}
+
+// numbering is a tab's number as the window's list shows it: its place in
+// its own project's list, the top level's counting a row for each project
+// (barorder.Number), 0 for a tab not in the bar.
+func (s *Server) numbering() func(id string) int {
+	var projects []work.Project
+	if s.work != nil {
+		projects = s.work.List()
+	}
+	list, depth := inTreeOrder(barTabs(s.tabs.List()), projects)
+	tabs := make([]protocol.TabInfo, len(list))
+	for i, tab := range list {
+		r := tab.Record
+		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
+	}
+	infos := make([]protocol.ProjectInfo, len(projects))
+	for i, p := range projects {
+		infos[i] = protocol.ProjectInfo{ID: p.ID, Archived: p.Archived}
+	}
+	return func(id string) int { return barorder.Number(tabs, infos, id) }
 }
 
 // barTabs is the tabs the bar shows, in its order: every listed tab but
@@ -578,15 +599,16 @@ func barTabs(list []*Tab) []*Tab {
 }
 
 // listed is the tabs in the bar as caller sees them at now: every tab, in
-// every project and the top level, each with its project. Numbers are
-// places in the whole bar.
+// every project and the top level, each with its project. Numbers are as
+// the window's list shows them (see numbering).
 func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	list := s.tabs.List()
 	mains := map[string]string{} // project id to its main agent's tab, from mainOf
+	number := s.numbering()
 	var out []listedTab
-	for i, tab := range barTabs(list) {
+	for _, tab := range barTabs(list) {
 		r := tab.Record
-		l := listedTab{ID: r.ID, Number: i + 1, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
+		l := listedTab{ID: r.ID, Number: number(r.ID), Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
 			Role: r.Role, Key: r.Key, Title: r.Title,
 			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
 			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
