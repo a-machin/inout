@@ -67,9 +67,6 @@ func TestLoadRole(t *testing.T) {
 		{"Name", r.Name, "writer"},
 		{"Description", r.Description, "Drafts messages and documents in A's voice. No code changes."},
 		{"Model", r.Model, "opus"},
-		{"Tools", r.Tools, []string{"Read", "Grep", "Glob", "WebFetch", "Write"}},
-		{"DisallowedTools", r.DisallowedTools, []string{"Bash(git push:*)"}},
-		{"MCP", r.MCP, []string{"claude_ai_Slack", "claude_ai_Jira"}},
 		{"Plugins", r.Plugins, []string{"decisions", "workstream-planning"}},
 		{"Label", r.Label, "Writer"},
 		{"Prompt", r.Prompt, "You draft messages, replies and documents for A.\n\nKeep A's voice."},
@@ -81,30 +78,6 @@ func TestLoadRole(t *testing.T) {
 		if string(g) != string(w) {
 			t.Errorf("%s = %s, want %s", c.field, g, w)
 		}
-	}
-}
-
-func TestLoadToolsAsAList(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ntools:\n  - Read\n  - Bash(ls -a, -l)\n---\nYou read.\n")
-	r, err := Load(dir, "scout")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(r.Tools, []string{"Read", "Bash(ls -a, -l)"}) {
-		t.Fatalf("tools %q", r.Tools)
-	}
-}
-
-func TestToolsLineKeepsCommasInsideBrackets(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ntools: Read, Bash(ls -a, -l), Grep\n---\nYou read.\n")
-	r, err := Load(dir, "scout")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(r.Tools, []string{"Read", "Bash(ls -a, -l)", "Grep"}) {
-		t.Fatalf("tools %q", r.Tools)
 	}
 }
 
@@ -143,14 +116,6 @@ func agentJSON(t *testing.T, argv []string) map[string]map[string]any {
 	return agents
 }
 
-func stringList(v any) []string {
-	var out []string
-	for _, x := range v.([]any) {
-		out = append(out, x.(string))
-	}
-	return out
-}
-
 func TestArgvForAgent(t *testing.T) {
 	fixedPlugins(t, "decisions@claude-decisions", "postman@claude-plugins-official",
 		"superpowers@claude-plugins-official", "superpowers@synced", "workstream-planning@claude-skills")
@@ -164,12 +129,8 @@ func TestArgvForAgent(t *testing.T) {
 	if w["prompt"] != r.Prompt || w["description"] != r.Description || w["model"] != "opus" {
 		t.Fatalf("agent %v", w)
 	}
-	wantTools := []string{"Read", "Grep", "Glob", "WebFetch", "Write", "mcp__claude_ai_Slack", "mcp__claude_ai_Jira", "Skill"}
-	if got := stringList(w["tools"]); !slices.Equal(got, wantTools) {
-		t.Fatalf("tools %q, want %q", got, wantTools)
-	}
-	if d, ok := w["disallowedTools"]; ok {
-		t.Fatalf("disallowedTools %v: Bash(git push:*) belongs in the deny rules", d)
+	if len(w) != 3 {
+		t.Fatalf("agent %v: want only description, prompt and model", w)
 	}
 	if !slices.Equal(argv[3:5], []string{"--agent", "writer"}) {
 		t.Fatalf("argv %q: want --agent writer after the JSON", argv)
@@ -177,26 +138,21 @@ func TestArgvForAgent(t *testing.T) {
 	if len(argv) != 7 || argv[5] != "--settings" {
 		t.Fatalf("argv %q: want --settings and nothing more", argv)
 	}
-	var settings struct {
-		EnabledPlugins map[string]bool `json:"enabledPlugins"`
-		Permissions    struct {
-			Deny []string `json:"deny"`
-		} `json:"permissions"`
-	}
+	var settings map[string]map[string]bool
 	if err := json.Unmarshal([]byte(argv[6]), &settings); err != nil {
-		t.Fatal(err)
+		t.Fatalf("--settings %s: want only enabledPlugins: %v", argv[6], err)
 	}
-	if !slices.Equal(settings.Permissions.Deny, []string{"Bash(git push:*)"}) {
-		t.Fatalf("deny rules %q, want Bash(git push:*)", settings.Permissions.Deny)
+	if len(settings) != 1 {
+		t.Fatalf("settings %v: want only enabledPlugins", settings)
 	}
 	want := map[string]bool{"postman@claude-plugins-official": false,
 		"superpowers@claude-plugins-official": false, "superpowers@synced": false}
-	if len(settings.EnabledPlugins) != len(want) {
-		t.Fatalf("enabledPlugins %v, want %v", settings.EnabledPlugins, want)
+	if len(settings["enabledPlugins"]) != len(want) {
+		t.Fatalf("enabledPlugins %v, want %v", settings["enabledPlugins"], want)
 	}
 	for id := range want {
-		if on, ok := settings.EnabledPlugins[id]; !ok || on {
-			t.Fatalf("enabledPlugins %v, want %v", settings.EnabledPlugins, want)
+		if on, ok := settings["enabledPlugins"][id]; !ok || on {
+			t.Fatalf("enabledPlugins %v, want %v", settings["enabledPlugins"], want)
 		}
 	}
 }
@@ -237,81 +193,58 @@ func TestArgvPluginsUnlistedOrEmpty(t *testing.T) {
 	}
 }
 
-// settingsJSON decodes the --settings value of argv, or fails when there is
-// none.
-func settingsJSON(t *testing.T, argv []string) map[string]any {
-	t.Helper()
-	i := slices.Index(argv, "--settings")
-	if i < 0 || i+1 >= len(argv) {
-		t.Fatalf("argv %q has no --settings", argv)
-	}
-	var settings map[string]any
-	if err := json.Unmarshal([]byte(argv[i+1]), &settings); err != nil {
-		t.Fatalf("--settings isn't JSON: %v", err)
-	}
-	return settings
-}
-
-// denyRules is permissions.deny in a --settings value.
-func denyRules(t *testing.T, settings map[string]any) []string {
-	t.Helper()
-	perms, ok := settings["permissions"].(map[string]any)
-	if !ok {
-		t.Fatalf("settings %v has no permissions", settings)
-	}
-	return stringList(perms["deny"])
-}
-
-// A rule for one command, such as Bash(git push:*), in an agent's
-// disallowedTools takes the whole tool away (Claude Code's agent files work
-// that way), so it goes to Claude as a permission deny rule instead: the
-// role keeps Bash and only git push is refused. A bare tool name still takes
-// the tool away.
-func TestArgvCommandRuleBlocksOnlyThatCommand(t *testing.T) {
-	fixedPlugins(t)
-	dir := t.TempDir()
-	writeFile(t, dir, "builder.md", "---\nname: builder\ndescription: Builds.\ndisallowedTools: Edit, Bash(git push:*)\n---\nYou build.\n")
-	r, err := Load(dir, "builder")
-	if err != nil {
-		t.Fatal(err)
-	}
-	argv := r.Argv("")
-	w := agentJSON(t, argv)["builder"]
-	if got := stringList(w["disallowedTools"]); !slices.Equal(got, []string{"Edit"}) {
-		t.Fatalf("agent disallowedTools %q, want only Edit: a rule there takes all of Bash away", got)
-	}
-	settings := settingsJSON(t, argv)
-	if got := denyRules(t, settings); !slices.Equal(got, []string{"Bash(git push:*)"}) {
-		t.Fatalf("deny rules %q, want Bash(git push:*)", got)
-	}
-	if _, ok := settings["enabledPlugins"]; ok {
-		t.Fatalf("settings %v: a role without plugins turned some off", settings)
-	}
-}
-
-// The builder and harness InOut ships are a normal Claude session: no tools
-// taken away and no deny rules on top of what Claude Code already gives.
-func TestBuiltinBuilderAndHarnessRestrictNothing(t *testing.T) {
+// Every role InOut ships is a full agent: no tools taken away and no
+// settings on top of what Claude Code already gives.
+func TestBuiltinRolesRestrictNothing(t *testing.T) {
 	fixedPlugins(t)
 	dir := t.TempDir()
 	if err := InstallBuiltins(dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"builder", Harness} {
-		r, err := Load(dir, name)
-		if err != nil {
-			t.Fatal(err)
-		}
+	list, err := List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 6 {
+		t.Fatalf("%d builtin roles, want 6", len(list))
+	}
+	for _, r := range list {
 		argv := r.Argv("")
-		w := agentJSON(t, argv)[name]
+		w := agentJSON(t, argv)[r.Name]
 		for _, field := range []string{"tools", "disallowedTools"} {
 			if v, ok := w[field]; ok {
-				t.Errorf("%s: agent %s %v limits its tools", name, field, v)
+				t.Errorf("%s: agent %s %v limits its tools", r.Name, field, v)
 			}
 		}
 		if slices.Contains(argv, "--settings") {
-			t.Errorf("%s: argv %q adds settings on top of A's", name, argv)
+			t.Errorf("%s: argv %q adds settings on top of A's", r.Name, argv)
 		}
+	}
+}
+
+// A role file that still limits tools, as A's own older ones do, loads, and
+// the limits do nothing: every role is a full agent.
+func TestToolLimitFieldsAreIgnored(t *testing.T) {
+	fixedPlugins(t, "postman@claude-plugins-official")
+	dir := t.TempDir()
+	writeFile(t, dir, "old.md", "---\nname: old\ndescription: Older role.\ntools: Read\n"+
+		"disallowedTools: Edit, Bash(git push:*)\ninout:\n  mcp: [x]\n  skills: false\n---\nYou read.\n")
+	r, err := Load(dir, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := r.Argv("")
+	w := agentJSON(t, argv)["old"]
+	for _, field := range []string{"tools", "disallowedTools"} {
+		if v, ok := w[field]; ok {
+			t.Errorf("agent %s %v: the field should be ignored", field, v)
+		}
+	}
+	if slices.Contains(argv, "--settings") {
+		t.Errorf("argv %q: no plugins listed, so no settings", argv)
+	}
+	if got := r.Describe(); got != "old: all tools" {
+		t.Errorf("Describe() = %q, want %q", got, "old: all tools")
 	}
 }
 
@@ -334,7 +267,7 @@ func TestArgvNoToolsLeavesThemOut(t *testing.T) {
 
 func TestDescribe(t *testing.T) {
 	r := loadWriter(t)
-	want := "Writer: Opus, tools Read Grep Glob WebFetch Write, MCP: Slack, Jira, plugins: decisions, workstream-planning (and A's own skills)"
+	want := "Writer: Opus, all tools, plugins: decisions, workstream-planning (and A's own skills)"
 	if got := r.Describe(); got != want {
 		t.Fatalf("Describe() = %q\nwant         %q", got, want)
 	}
@@ -361,19 +294,15 @@ func TestWriteSavesAndLoads(t *testing.T) {
 
 func TestWriteRefusesBadFrontmatter(t *testing.T) {
 	cases := map[string]string{
-		"no frontmatter":          "You draft.\n",
-		"unclosed":                "---\nname: writer\ndescription: x\nYou draft.\n",
-		"not YAML":                "---\nname: [writer\n---\nYou draft.\n",
-		"no description":          "---\nname: writer\n---\nYou draft.\n",
-		"another name":            "---\nname: reader\ndescription: x\n---\nYou draft.\n",
-		"unknown field":           "---\nname: writer\ndescription: x\ncolour: blue\n---\nYou draft.\n",
-		"skills off, no tools":    "---\nname: writer\ndescription: x\ninout:\n  skills: false\n---\nYou draft.\n",
-		"skills off with Skill":   "---\nname: writer\ndescription: x\ntools: Read, Skill\ninout:\n  skills: false\n---\nYou draft.\n",
-		"frontmatter a list":      "---\n- name\n---\nYou draft.\n",
-		"unknown inout field":     "---\nname: writer\ndescription: x\ninout:\n  skills: [a]\n---\nYou draft.\n",
-		"MCP without tools":       "---\nname: writer\ndescription: x\ninout:\n  mcp: [inout]\n---\nYou draft.\n",
-		"no prompt":               "---\nname: writer\ndescription: x\n---\n\n",
-		"tools of the wrong type": "---\nname: writer\ndescription: x\ntools: {a: b}\n---\nYou draft.\n",
+		"no frontmatter":      "You draft.\n",
+		"unclosed":            "---\nname: writer\ndescription: x\nYou draft.\n",
+		"not YAML":            "---\nname: [writer\n---\nYou draft.\n",
+		"no description":      "---\nname: writer\n---\nYou draft.\n",
+		"another name":        "---\nname: reader\ndescription: x\n---\nYou draft.\n",
+		"unknown field":       "---\nname: writer\ndescription: x\ncolour: blue\n---\nYou draft.\n",
+		"frontmatter a list":  "---\n- name\n---\nYou draft.\n",
+		"unknown inout field": "---\nname: writer\ndescription: x\ninout:\n  colour: blue\n---\nYou draft.\n",
+		"no prompt":           "---\nname: writer\ndescription: x\n---\n\n",
 	}
 	for what, content := range cases {
 		dir := t.TempDir()
@@ -457,40 +386,6 @@ func TestInstallBuiltinsNeverOverwrites(t *testing.T) {
 	}
 	if _, err := Load(dir, "scout"); err != nil {
 		t.Fatalf("a builtin that had gone wasn't put back: %v", err)
-	}
-}
-
-// A role with no skills leaves Skill out of its tools and says so.
-func TestArgvNoSkills(t *testing.T) {
-	fixedPlugins(t)
-	dir := t.TempDir()
-	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ntools: Read, Grep\ninout:\n  skills: false\n---\nYou read.\n")
-	r, err := Load(dir, "scout")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !r.NoSkills {
-		t.Fatal("NoSkills not set")
-	}
-	if got := stringList(agentJSON(t, r.Argv(""))["scout"]["tools"]); !slices.Equal(got, []string{"Read", "Grep"}) {
-		t.Fatalf("tools %q, want no Skill", got)
-	}
-	if got := r.Describe(); got != "scout: tools Read Grep, no skills" {
-		t.Fatalf("Describe() = %q", got)
-	}
-}
-
-// A role that lists Skill itself doesn't get it twice.
-func TestArgvSkillListedOnce(t *testing.T) {
-	fixedPlugins(t)
-	dir := t.TempDir()
-	writeFile(t, dir, "scout.md", "---\nname: scout\ndescription: Reads code.\ntools: Read, Skill\n---\nYou read.\n")
-	r, err := Load(dir, "scout")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := stringList(agentJSON(t, r.Argv(""))["scout"]["tools"]); !slices.Equal(got, []string{"Read", "Skill"}) {
-		t.Fatalf("tools %q", got)
 	}
 }
 

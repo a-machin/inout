@@ -260,7 +260,7 @@ It works in the `harness/` folder in the state folder. When you open it after it
 
 ### Roles
 
-A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`mcp` for the MCP servers it may use, `plugins` for the Claude Code plugins left on, `label` for the tab, and `skills: false` for none). InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
+A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`plugins` for the Claude Code plugins left on, `label` for the tab). Every role is a full agent: InOut doesn't take tools away, so a role's prompt says what it must not do. `tools`, `disallowedTools`, `inout.mcp` and `inout.skills` are accepted in older role files and ignored. InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
 
 | Role | For |
 | --- | --- |
@@ -271,7 +271,7 @@ A role is what a session is started as: a Claude Code agent file (Markdown with 
 | `scout` | Answering one narrow question quickly, read-only |
 | `writer` | Drafting messages and documents in your voice, never sending them |
 
-The role shows on the tab's row and the tab popup spells it out, and restoring or reloading a tab starts it as the same role. A role limits what Claude Code loads, not what the session can do on the machine, and it can't pick skills one by one: a role has all of them or, with `skills: false`, none. None of the shipped roles can push.
+The role shows on the tab's row and the tab popup spells it out, and restoring or reloading a tab starts it as the same role. A role that lists plugins limits which plugins Claude Code loads, not what the session can do on the machine. The shipped roles' prompts tell them to leave pushing and anything else that leaves the machine to you, and Claude Code's own permission check still asks as it does in any session.
 
 ### The forum
 

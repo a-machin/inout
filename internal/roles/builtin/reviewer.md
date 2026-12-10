@@ -1,7 +1,6 @@
 ---
 name: reviewer
 description: Reviews a change read-only against its plan, spec or brief, and reports findings. Never edits, commits or pushes.
-disallowedTools: Edit, Write, NotebookEdit, Bash(git push:*), Bash(git commit:*)
 inout:
   label: Reviewer
 ---
