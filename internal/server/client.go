@@ -384,6 +384,11 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 	c.dropping = ""
 	c.covered = covered
 	c.mu.Unlock()
+	if covered {
+		c.srv.moveFocus(c, "")
+	} else {
+		c.srv.moveFocus(c, focused)
+	}
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
 	c.follow(focused)
@@ -994,6 +999,7 @@ func (c *client) drop() {
 	c.mu.Unlock()
 	close(c.done)
 	c.conn.Close()
+	c.srv.moveFocus(c, "")
 	c.srv.remove(c)
 	c.srv.stoppedShowing(left)
 }
