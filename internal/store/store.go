@@ -18,6 +18,9 @@ type Modes struct {
 	Mouse     []int `json:"mouse"`
 	// BracketedPaste is DECSET 2004, which Claude Code sets once at start.
 	BracketedPaste bool `json:"bracketedPaste,omitempty"`
+	// FocusEvents is DECSET 1004, which a popover sets once at start to be
+	// told when it is shown and hidden.
+	FocusEvents bool `json:"focusEvents,omitempty"`
 }
 
 // TabRecord is one saved tab. Repo is the git root of Cwd (the main

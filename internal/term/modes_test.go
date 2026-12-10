@@ -149,6 +149,27 @@ func TestBracketedPasteSurvivesRestart(t *testing.T) {
 	}
 }
 
+// A popover turns on focus events once, at start. After a server restart
+// whose replay no longer holds that, the saved mode has to bring it back, or
+// it is never told it was shown again.
+func TestFocusEventsSurviveRestart(t *testing.T) {
+	tm, _ := detached(t, 80, 24, store.Modes{})
+	tm.output([]byte("\x1b[?1004h"))
+	saved := tm.Modes()
+	if !saved.FocusEvents {
+		t.Fatalf("Modes() = %+v, want focus events on", saved)
+	}
+
+	tm2, r := detached(t, 80, 24, saved)
+	tm2.Focus(true)
+	r.waitFor(t, "\x1b[I")
+
+	tm2.output([]byte("\x1b[?1004l"))
+	if tm2.Modes().FocusEvents {
+		t.Fatal("focus events still on after the program turned them off")
+	}
+}
+
 // Ctrl+V reaches a program that pushed no kitty flags (Claude Code pushes
 // none) as the 0x16 byte, which is what Claude Code reads an image on.
 func TestCtrlVIsTheControlByte(t *testing.T) {

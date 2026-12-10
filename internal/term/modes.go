@@ -17,12 +17,14 @@ var (
 	mouseModes    = []int{1000, 1002, 1003, 1006}
 	altModes      = []int{1049, 1047, 47}
 	bracketed     = 2004
+	focusEvents   = 1004
 )
 
 // modeState is what a program has asked of its terminal that x/vt either
 // doesn't handle (the kitty keyboard flags) or that the server needs to know
-// (mouse tracking, the alternate screen, and bracketed paste, which a restart
-// whose replay has lost the program's request must put back). It is guarded
+// (mouse tracking, the alternate screen, and bracketed paste and focus
+// events, which a restart whose replay has lost the program's request must
+// put back). It is guarded
 // by Term.mu; the handlers run inside emu.Write, which is only called with
 // Term.mu held.
 type modeState struct {
@@ -30,6 +32,7 @@ type modeState struct {
 	mouse     map[int]bool
 	alt       bool
 	bracketed bool
+	focus     bool // focus events (1004)
 }
 
 // registerModeHandlers adds the kitty keyboard handlers and the DECSET
@@ -74,6 +77,8 @@ func registerModeHandlers(emu *vt.Emulator, s *modeState) {
 					s.alt = set
 				case mode == bracketed:
 					s.bracketed = set
+				case mode == focusEvents:
+					s.focus = set
 				}
 			})
 			return false
@@ -84,8 +89,8 @@ func registerModeHandlers(emu *vt.Emulator, s *modeState) {
 }
 
 // restore puts saved modes back: the kitty stack directly, the alternate
-// screen, mouse modes and bracketed paste as the DECSET sequences the program
-// sent, so x/vt's own state matches ours.
+// screen, mouse modes, bracketed paste and focus events as the DECSET
+// sequences the program sent, so x/vt's own state matches ours.
 func (s *modeState) restore(emu *vt.Emulator, m store.Modes) {
 	s.restoreKitty(m.Kitty)
 	if m.AltScreen {
@@ -98,6 +103,9 @@ func (s *modeState) restore(emu *vt.Emulator, m store.Modes) {
 	}
 	if m.BracketedPaste {
 		emu.WriteString(fmt.Sprintf("\x1b[?%dh", bracketed))
+	}
+	if m.FocusEvents {
+		emu.WriteString(fmt.Sprintf("\x1b[?%dh", focusEvents))
 	}
 }
 
@@ -112,7 +120,7 @@ func (s *modeState) restoreKitty(saved []int) {
 
 // snapshot is the modes to save with the tab's record.
 func (s *modeState) snapshot() store.Modes {
-	m := store.Modes{AltScreen: s.alt, BracketedPaste: s.bracketed}
+	m := store.Modes{AltScreen: s.alt, BracketedPaste: s.bracketed, FocusEvents: s.focus}
 	for _, f := range s.kitty.Snapshot() {
 		m.Kitty = append(m.Kitty, int(f))
 	}
