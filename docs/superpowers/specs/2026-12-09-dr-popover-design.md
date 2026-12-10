@@ -110,7 +110,7 @@ Every route ends with the float hidden and keys back on the tab underneath. Most
 
 All of this lives in `float.go`: `hideFloat`, `toggleSpace`, `switchSpace`, `closeFloat` and `newSpaceTab` look at whether the shown float is a popover. Opening looks for the tab's popover of that space in the floats the window knows and shows it, sending `new` only when there is none.
 
-A program that wants to know it has been shown again (the decisions overlay refreshing its list, say) gets no signal from InOut today: no focus in/out (`ESC [ I` / `ESC [ O`) and no resize, as the size doesn't change. Delivering focus events needs a change in `internal/term` and `internal/server/client.go`, outside this work.
+A program that wants to know it has been shown again (the decisions overlay refreshing its list, say) turns on focus events (`ESC [ ? 1004 h`): it then gets `ESC [ O` when hidden and `ESC [ I` when shown again. There's no resize, as the size doesn't change. See 2026-12-11-dr-popover-focus-design.md for exactly what is sent and when.
 
 ## Tally's test popover
 
