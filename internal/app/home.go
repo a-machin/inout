@@ -726,8 +726,9 @@ func (m *Model) homeArrowCol(r homeRow) int {
 func (m *Model) homeTreeRow(r homeRow, i, w int) string {
 	p, t := m.homePage, m.theme
 	bg := lipgloss.NewStyle()
+	mark := " "
 	if i == p.sel {
-		bg = bg.Background(t.Highlight)
+		bg, mark = bg.Background(t.Selected), selectedMark
 	}
 	text, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
 	arrow := " "
@@ -742,7 +743,7 @@ func (m *Model) homeTreeRow(r homeRow, i, w int) string {
 		num = strconv.Itoa(n)
 	}
 	numW := len(strconv.Itoa(len(barorder.Rows(m.allTabs, m.projects, ""))))
-	s := muted.Render(fmt.Sprintf(" %*s ", numW, num)) + bg.Render(strings.Repeat(" ", depthCols*r.depth)) + muted.Render(arrow) + bg.Render(" ")
+	s := bg.Foreground(t.Text).Render(mark) + muted.Render(fmt.Sprintf("%*s ", numW, num)) + bg.Render(strings.Repeat(" ", depthCols*r.depth)) + muted.Render(arrow) + bg.Render(" ")
 	switch r.kind {
 	case homeTopRow:
 		s += text.Bold(true).Render(r.label())

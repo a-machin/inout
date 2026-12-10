@@ -50,7 +50,7 @@ func Default() Theme {
 		Muted:          lipgloss.Color("#8b90a8"),
 		Text:           lipgloss.Color("#d7d9e6"),
 		Accent:         lipgloss.Color("#a98bff"),
-		Selected:       lipgloss.Color("#1f2030"),
+		Selected:       lipgloss.Color("#363a52"),
 		Highlight:      lipgloss.Color("#2c2250"),
 		CopyBadge:      lipgloss.Color("#e0af68"),
 		Running:        lipgloss.Color("#e0af68"),

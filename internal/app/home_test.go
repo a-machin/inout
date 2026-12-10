@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // homeTabs is treeTabs with their Claudes running, as they are once started.
@@ -467,7 +468,7 @@ func homeLine(t *testing.T, h *harness, id string) string {
 func TestHomeNumbers(t *testing.T) {
 	h := homeWindow(t, "loose")
 	for id, want := range map[string]string{"h": "1", "project:sd-616": "2", "project:sd-700": "3", "loose": "4"} {
-		if f := strings.Fields(homeLine(t, h, id)); len(f) == 0 || f[0] != want {
+		if f := strings.Fields(strings.TrimPrefix(homeLine(t, h, id), "▶")); len(f) == 0 || f[0] != want {
 			t.Errorf("row %s is %q, want it numbered %s", id, homeLine(t, h, id), want)
 		}
 	}
@@ -540,4 +541,16 @@ func TestHomeWheel(t *testing.T) {
 	if h.m.homePage.sel == before {
 		t.Fatal("the wheel didn't move the highlight")
 	}
+}
+
+func TestHomeSelectedNotPurple(t *testing.T) {
+	h := homeWindow(t, "loose")
+	i := h.m.homePage.sel
+	line := ansi.Strip(h.m.homeTreeRow(h.m.homePage.rows[i], i, 60))
+	if !strings.HasPrefix(line, "▶") {
+		t.Errorf("the selected row is %q, want it marked ▶", line)
+	}
+	th := theme.Default()
+	x, y := homeCell(t, h, h.m.homePage.rows[i].id(), 8)
+	wantCell(t, screenOfView(h), "Home's selected row", x, y, nil, th.Selected)
 }

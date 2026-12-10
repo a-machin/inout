@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
@@ -264,7 +265,7 @@ func TestTabBarFolded(t *testing.T) {
 	h.press("-")
 	golden(t, h, "tree-folded")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[7], "▎ 2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 4   1C1") {
+	if !strings.HasPrefix(bar[7], "▎▶2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 4   1C1") {
 		t.Fatalf("1B1 folded:\n%s", strings.Join(bar, "\n"))
 	}
 	// Moving down skips the shell under 1B1.
@@ -593,7 +594,7 @@ func TestTabBarBackGoesToTopLevelWithoutMoving(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	h.srv.take()
 	h.press("ctrl+shift+b", "home", "enter")
-	if bar := barText(h); bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎ 1   harness") {
+	if bar := barText(h); bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎▶1   harness") {
 		t.Fatalf("bar after Back:\n%s", strings.Join(bar, "\n"))
 	}
 	if h.m.focused != "main" || h.m.mode != modeTabBar {
@@ -753,7 +754,7 @@ func TestTabBarEnterProjectRow(t *testing.T) {
 	h.srv.take()
 	h.press("ctrl+shift+b", "home", "j", "enter")
 	bar := barText(h)
-	if bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" {
+	if bar[0] != "▶‹ Back to top level" || bar[1] != " SD-616" {
 		t.Fatalf("bar after enter on SD-616:\n%s", strings.Join(bar, "\n"))
 	}
 	if h.m.focused != "loose" || h.m.mode != modeTabBar {
@@ -1008,7 +1009,7 @@ func plannedWindow(t *testing.T, on string, extra int, tabs ...protocol.TabInfo)
 // with words, -1 for none.
 func rowIndex(rows []string, words ...string) int {
 	for i, r := range rows {
-		f := slices.DeleteFunc(strings.Fields(strings.TrimLeft(r, "▎")), func(w string) bool { return w == "▾" || w == "▸" })
+		f := slices.DeleteFunc(strings.Fields(strings.TrimLeft(r, "▎▶")), func(w string) bool { return w == "▾" || w == "▸" })
 		if len(f) >= len(words) && slices.Equal(f[:len(words)], words) {
 			return i
 		}
@@ -1303,5 +1304,48 @@ func TestClickProjectRowGoesIn(t *testing.T) {
 	wantWindowSide(t, h, "main")
 	if h.m.mode == modeTabBar {
 		t.Fatal("the click left the tab bar open")
+	}
+}
+
+func TestSelectedRowMarker(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	if strings.Contains(strings.Join(barText(h), "\n"), "▶") {
+		t.Errorf("a row is marked outside the tab bar")
+	}
+	h.press("ctrl+shift+b")
+	marked := 0
+	for _, r := range barText(h) {
+		if strings.Contains(r, "▶") {
+			marked++
+			if !strings.Contains(r, "1B1") {
+				t.Errorf("the marked row is %q, want 1B1's", r)
+			}
+		}
+	}
+	if marked != 1 {
+		t.Fatalf("%d rows marked ▶, want 1:\n%s", marked, strings.Join(barText(h), "\n"))
+	}
+	if th := theme.Default(); !sameColour(th.Selected, lipgloss.Color("#363a52")) {
+		t.Errorf("selected colour %v, want #363a52", th.Selected)
+	}
+}
+
+func TestTabBarBoldFollowsHighlight(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+shift+b", "j") // from 1B1 down to zsh
+	buf := screenOfView(h)
+	x, y := at(t, h, "1C1 Session")
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
+		t.Errorf("1C1 is bold while the highlight isn't on it")
+	}
+	h.press("j")
+	buf = screenOfView(h)
+	x, y = at(t, h, "1C1 Session")
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold == 0 {
+		t.Errorf("the highlighted 1C1 isn't bold")
+	}
+	x, y = at(t, h, "1B1 Expired")
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
+		t.Errorf("1B1, the tab on screen, is bold though the highlight moved off it")
 	}
 }

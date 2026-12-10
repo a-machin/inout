@@ -37,6 +37,11 @@ const (
 // which reloading the tab would move onto this one.
 const staleMark = "↻"
 
+// selectedMark is in front of the number on the row the tab bar's
+// highlight is on while it has the keys, and on Home's highlighted row,
+// so the selection shows even where its background doesn't.
+const selectedMark = "▶"
+
 // tabBar draws the tab bar, barW columns by bodyH rows, border included: the
 // full bar, or a rail when barW is that narrow. Under the heading with the
 // project's name, each tab takes two rows: its number, fold arrow, emoji
@@ -55,11 +60,11 @@ func (m *Model) tabBar(barW, bodyH int) string {
 	for _, r := range m.barLayout(m.barRowsIn(bodyH), false) {
 		switch r.kind {
 		case rowBack:
-			bg := base
+			bg, mark := base, " "
 			if m.backPicked() {
-				bg = base.Background(t.Selected)
+				bg, mark = base.Background(t.Selected), selectedMark
 			}
-			out = append(out, fitStyled(bg.Render(" ")+bg.Foreground(t.Text).Render(backLabel), inner, bg))
+			out = append(out, fitStyled(bg.Foreground(t.Text).Render(mark+backLabel), inner, bg))
 		case rowHeading:
 			out = append(out, fitStyled(base.Render(" ")+base.Foreground(t.Text).Bold(true).Render(m.heading()), inner, base))
 		case rowProject:
@@ -113,7 +118,9 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		}
 	}
 	name, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
-	if tab.ID == m.focused || (tab.Look != "" && i == sel) {
+	// The name is bold on the row the tab bar's highlight is on, and
+	// outside the tab bar on the tab on screen.
+	if m.mode == modeTabBar && i == sel || m.mode != modeTabBar && tab.ID == m.focused || tab.Look != "" && i == sel {
 		name = name.Bold(true)
 	}
 	numW := m.numCols()
@@ -128,7 +135,10 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	// A tab whose holder runs another build has ↻ in the cell before its
 	// number, so the numbers stay right-aligned.
 	pad := " " + num
-	if tab.Stale {
+	marked := i == sel && m.mode == modeTabBar // the highlight A moves
+	if marked {
+		pad = selectedMark + num // the mark shows where a stale ↻ would
+	} else if tab.Stale {
 		digits := strings.TrimLeft(pad, " ")
 		pad = pad[:len(pad)-len(digits)-1] + staleMark + digits
 	}
@@ -146,6 +156,10 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	if icon := m.tabIcon(tab); icon != "" {
 		lead = pad + " " + tree + icon + " "
 		leadStyled = muted.Render(pad+" "+tree) + m.iconRender(tab, bg) + muted.Render(" ")
+	}
+	if marked {
+		// The mark is white, not muted like the number after it.
+		leadStyled = bg.Foreground(t.Text).Render(selectedMark) + strings.Replace(leadStyled, selectedMark, "", 1)
 	}
 	top = leadStyled + name.Render(label)
 	// A plugin's label and then the badges take the right end of the row;
@@ -213,13 +227,17 @@ func (m *Model) barProjectRows(id string, width int) (top, detail string) {
 	numW := m.numCols()
 	// The edge, then its number where a tab's goes, then ▸ where a tab's
 	// fold arrow goes, so the name starts where a tab's does.
-	lead := strings.Repeat(" ", edgeCols) + fmt.Sprintf(" %*d ", numW, m.barNumber(-1, id)) + fit(foldShut, max(m.foldRoom(), 1))
+	mark := " "
+	if m.projectPicked(id) {
+		mark = selectedMark
+	}
+	lead := strings.Repeat(" ", edgeCols) + mark + fmt.Sprintf("%*d ", numW, m.barNumber(-1, id)) + fit(foldShut, max(m.foldRoom(), 1))
 	wait, waitW := "", 0
 	if waiting > 0 {
 		s := " ● " + strconv.Itoa(waiting)
 		wait, waitW = bg.Foreground(t.NeedsYou).Render(s), ansi.StringWidth(s)
 	}
-	name := muted.Render(lead) + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
+	name := muted.Render(strings.Repeat(" ", edgeCols)) + bg.Foreground(t.Text).Render(mark) + muted.Render(strings.TrimPrefix(lead, strings.Repeat(" ", edgeCols)+mark)) + bg.Foreground(t.Text).Bold(true).Render(m.projectName(id))
 	top = fitStyled(name, width-waitW, bg) + wait
 	indent := edgeCols + numW + 2 + max(m.foldRoom(), 1) // under a tab's name, as its detail row is
 	return top, fitStyled(muted.Render(strings.Repeat(" ", indent)+plural(count, "tab")), width, bg)
