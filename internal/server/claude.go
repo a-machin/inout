@@ -479,27 +479,26 @@ func hasShell(argv []string) bool {
 // handled it: a SIGCONT before that is lost and the tab is left echoing
 // input. Only that group: a job some inner shell stopped (poetry shell,
 // nix-shell) is in its own group and stays stopped. Continuing a program
-// that is running does nothing. It stops early if the tab closes or its
-// program changes.
+// that is running does nothing. The program is the one running when the key
+// arrives, and it stops early if the tab closes or its program changes.
 func (s *Server) carryOn(id string, tell func(string)) {
 	tab := s.tabs.Get(id)
 	if tab == nil || hasShell(tab.Record.Argv) {
 		return
 	}
+	program := tab.Term.ProgramPID()
+	if program <= 0 {
+		return
+	}
 	at := slices.Clone(carryOnAt)
 	go func() {
-		start, program := time.Now(), 0
+		start := time.Now()
 		for i, d := range at {
 			time.Sleep(time.Until(start.Add(d)))
 			tab := s.tabs.Get(id)
-			if tab == nil {
+			if tab == nil || tab.Term.ProgramPID() != program {
 				return
 			}
-			now := tab.Term.ProgramPID()
-			if now <= 0 || (program != 0 && now != program) {
-				return
-			}
-			program = now
 			syscall.Kill(-program, syscall.SIGCONT)
 			if i == 0 {
 				tell(carriedOn)

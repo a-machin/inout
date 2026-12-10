@@ -405,19 +405,18 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 
 // A busy Claude can handle Ctrl+Z after the first SIGCONT has gone, and only
 // listens for one once it has: the server sends it again, so the program
-// still comes back.
-func TestCtrlZCarriesOnAProgramThatListensLate(t *testing.T) {
+// still comes back. The program here counts every SIGCONT it gets, so the
+// test only passes if more than one is sent.
+func TestCtrlZCarriesOnMoreThanOnce(t *testing.T) {
 	was := carryOnAt
-	carryOnAt = []time.Duration{200 * time.Millisecond, 1500 * time.Millisecond}
+	carryOnAt = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond}
 	t.Cleanup(func() { carryOnAt = was })
 	dir := setup(t)
 	ts := newTabs(t)
 	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
 	go srv.readEvents()
-	// It starts listening 700 ms after it is ready: after the first SIGCONT,
-	// before the second.
-	prog := pidScript(t, dir, "late", `echo ready; sleep 0.7; trap 'echo woke up' CONT; while :; do sleep 0.1; done`)
+	prog := pidScript(t, dir, "counts", `n=0; trap 'n=$((n+1)); echo continued $n' CONT; echo ready; while :; do sleep 0.1; done`)
 	tab, err := ts.New("command", dir, "", []string{"sh", prog})
 	if err != nil {
 		t.Fatal(err)
@@ -432,7 +431,7 @@ func TestCtrlZCarriesOnAProgramThatListensLate(t *testing.T) {
 	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
 		t.Fatalf("notice %q", m.Text)
 	}
-	c.waitScreen(id, "the program continued", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "woke up") })
+	c.waitScreen(id, "the program continued twice", func(rows []string) bool { return hasRow(rows, "continued 2") })
 }
 
 // A command tab whose program starts an interactive shell underneath (poetry
