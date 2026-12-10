@@ -150,26 +150,51 @@ func openPop(t *testing.T, h *harness, space string, floats ...protocol.TabInfo)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floats...)})
 }
 
-// popClosed checks sent closes the popover id and nothing else, and that
-// its last show focuses tab with no float over it.
-func popClosed(t *testing.T, sent []protocol.Message, id, tab string) {
+// popHidden checks sent closes nothing (the popover's program keeps
+// running) and that its last show focuses tab with no float over it.
+func popHidden(t *testing.T, sent []protocol.Message, tab string) {
 	t.Helper()
-	var closed []string
 	var show *protocol.Message
 	for i, m := range sent {
 		switch m.Type {
 		case protocol.TypeClose:
-			closed = append(closed, m.Tab)
+			t.Fatalf("closed %q, want the popover only hidden; sent %+v", m.Tab, sent)
 		case protocol.TypeShow:
 			show = &sent[i]
 		}
 	}
-	if len(closed) != 1 || closed[0] != id {
-		t.Fatalf("closed %q, want only %s; sent %+v", closed, id, sent)
-	}
 	if show == nil || show.Focused != tab || len(show.Shown) != 1 {
 		t.Fatalf("show %+v, want %s with nothing over it", show, tab)
 	}
+}
+
+// popReshown runs space's command on tab a and checks the popover id that
+// is already there shows again: no new one is asked for, nothing closes.
+func popReshown(t *testing.T, h *harness, space, id string) {
+	t.Helper()
+	h.srv.take()
+	h.m.runPlugin(space + ".open")
+	sent := h.srv.take()
+	for _, m := range sent {
+		if m.Type == protocol.TypeNew || m.Type == protocol.TypeClose {
+			t.Fatalf("sent %+v, want %s shown again", m, id)
+		}
+	}
+	if show := lastOf(t, sent, protocol.TypeShow); show.Focused != id || h.m.shownFloat() != id {
+		t.Fatalf("show %+v, showing %q; want %s", show, h.m.shownFloat(), id)
+	}
+}
+
+// newIn is the last new message in sent.
+func newIn(t *testing.T, sent []protocol.Message) protocol.Message {
+	t.Helper()
+	for i := len(sent) - 1; i >= 0; i-- {
+		if sent[i].Type == protocol.TypeNew {
+			return sent[i]
+		}
+	}
+	t.Fatalf("no new message sent; sent %+v", sent)
+	return protocol.Message{}
 }
 
 // keyTo is the tab the last key sent went to.
@@ -180,7 +205,7 @@ func keyTo(t *testing.T, h *harness) string {
 	return h.srv.last(t, protocol.TypeKey).Tab
 }
 
-func TestPopoverCommandOpensAndCloses(t *testing.T) {
+func TestPopoverCommandOpensAndHides(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
 	h.m.runPlugin("x.pop.open")
@@ -190,14 +215,19 @@ func TestPopoverCommandOpensAndCloses(t *testing.T) {
 	// Typed before it comes: held, then sent to it.
 	h.press("l", "s")
 	h.srv.none(t, protocol.TypeKey)
+	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p1", "a", "x.pop", 3))})
 	var got []string
 	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeKey {
+		switch m.Type {
+		case protocol.TypeKey:
 			if m.Tab != "p1" {
 				t.Fatalf("held key went to %q", m.Tab)
 			}
 			got = append(got, m.Key.Text)
+		case protocol.TypeNew:
+			// Nothing else is asked for: no shell float under the popover.
+			t.Fatalf("the popover arriving sent %+v", m)
 		}
 	}
 	if strings.Join(got, "") != "ls" {
@@ -206,12 +236,14 @@ func TestPopoverCommandOpensAndCloses(t *testing.T) {
 	if h.m.shownFloat() != "p1" {
 		t.Fatalf("showing %q, want p1", h.m.shownFloat())
 	}
-	// The command again closes it: its program stops.
+	// The command again hides it: its program keeps running.
 	h.m.runPlugin("x.pop.open")
-	popClosed(t, h.srv.take(), "p1", "a")
+	popHidden(t, h.srv.take(), "a")
 	if h.m.floatShown {
 		t.Fatal("still shown")
 	}
+	// Once more shows the same program again.
+	popReshown(t, h, "x.pop", "p1")
 }
 
 func TestPopoverKeysGoToIt(t *testing.T) {
@@ -226,33 +258,104 @@ func TestPopoverKeysGoToIt(t *testing.T) {
 	}
 	h.srv.take()
 	h.m.runPlugin("x.pop.open")
-	popClosed(t, h.srv.take(), "p1", "a")
+	popHidden(t, h.srv.take(), "a")
 	if to := keyTo(t, h); to != "a" {
-		t.Fatalf("after closing, a key went to %q, want a", to)
+		t.Fatalf("after hiding, a key went to %q, want a", to)
 	}
 }
 
-func TestPopoverClosesOnTabSwitch(t *testing.T) {
+func TestPopoverHidesOnTabSwitch(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
 	openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 3))
 	h.srv.take()
 	h.press("ctrl+shift+n")
-	popClosed(t, h.srv.take(), "p1", "b")
+	popHidden(t, h.srv.take(), "b")
 	if h.m.floatShown || h.m.focused != "b" {
 		t.Fatalf("shown %v, focused %q; want b with nothing over it", h.m.floatShown, h.m.focused)
 	}
+	// Back on a, the command shows the same program.
+	h.focusTab("a")
+	if h.m.floatShown {
+		t.Fatal("the popover showed again by itself")
+	}
+	popReshown(t, h, "x.pop", "p1")
 }
 
-func TestPopoverPrefixCloseTabClosesOnlyIt(t *testing.T) {
+// Prefix next, previous and new tab with a popover showing hide it and then
+// do what they would without it, in one press.
+func TestPopoverPrefixTabKeysHideIt(t *testing.T) {
+	for _, c := range []struct {
+		key     string
+		focused string
+	}{{"n", "b"}, {"p", "c"}} {
+		h := startTally(t, popInfo)
+		h.focusTab("a")
+		openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 3))
+		h.srv.take()
+		h.press("ctrl+b", c.key)
+		popHidden(t, h.srv.take(), c.focused)
+		if h.m.floatShown {
+			t.Fatalf("ctrl+b %s left a float showing", c.key)
+		}
+	}
+
+	h := startTally(t, popInfo)
+	h.focusTab("a")
+	openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 3))
+	h.srv.take()
+	h.press("ctrl+b", "t")
+	sent := h.srv.take()
+	for _, m := range sent {
+		if m.Type == protocol.TypeClose {
+			t.Fatalf("ctrl+b t closed %q", m.Tab)
+		}
+	}
+	if n := newIn(t, sent); n.FloatOf != "" {
+		t.Fatalf("new %+v, want a new tab", n)
+	}
+	if h.m.floatShown {
+		t.Fatal("a float still shows")
+	}
+}
+
+// Prefix close tab with a popover showing asks first, as for a space float,
+// then ends the popover's program; the tab under it stays.
+func TestPopoverPrefixCloseTabAsksThenEndsIt(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
 	openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 3))
 	h.srv.take()
 	h.press("ctrl+b", "x")
-	popClosed(t, h.srv.take(), "p1", "a")
-	if strings.Contains(h.plain(), "Its program stops") || h.m.floatShown || h.m.focused != "a" {
-		t.Fatalf("shown %v, focused %q:\n%s", h.m.floatShown, h.m.focused, h.plain())
+	h.srv.none(t, protocol.TypeClose)
+	if !strings.Contains(h.plain(), "Close Peek?") || !strings.Contains(boxText(h), "Its program stops.") {
+		t.Fatalf("no question:\n%s", h.plain())
+	}
+	h.arm()
+	h.press("n")
+	h.srv.none(t, protocol.TypeClose)
+	if h.m.shownFloat() != "p1" {
+		t.Fatalf("n: showing %q, want p1", h.m.shownFloat())
+	}
+
+	h.press("ctrl+b", "x")
+	h.arm()
+	h.press("y")
+	sent := h.srv.take()
+	var closed []string
+	for _, m := range sent {
+		if m.Type == protocol.TypeClose {
+			closed = append(closed, m.Tab)
+		}
+	}
+	if len(closed) != 1 || closed[0] != "p1" {
+		t.Fatalf("closed %q, want only p1", closed)
+	}
+	if show := lastOf(t, sent, protocol.TypeShow); show.Focused != "a" || len(show.Shown) != 1 {
+		t.Fatalf("show %+v, want a with nothing over it", show)
+	}
+	if h.m.floatShown || h.m.focused != "a" {
+		t.Fatalf("shown %v, focused %q", h.m.floatShown, h.m.focused)
 	}
 }
 
@@ -297,11 +400,11 @@ func TestPopoverCoversSpaceFloat(t *testing.T) {
 		t.Fatalf("held key went to %q", k.Tab)
 	}
 	h.m.runPlugin("x.pop.open")
-	popClosed(t, h.srv.take(), "p1", "a")
+	popHidden(t, h.srv.take(), "a")
 	if h.m.floatShown {
 		t.Fatal("a float still shows")
 	}
-	// The space is as it was: it opens again on fa2.
+	// The space is as it was: it opens again on fa2, not the popover.
 	h.press(`ctrl+\`)
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fa2" {
 		t.Fatalf("the space opened on %+v, want fa2", show)
@@ -315,55 +418,50 @@ func TestPopoverReplacesPopover(t *testing.T) {
 	h.srv.take()
 	h.m.runPlugin("x.pop2.open")
 	sent := h.srv.take()
-	closeAt, newAt := -1, -1
-	for i, m := range sent {
-		switch {
-		case m.Type == protocol.TypeClose && m.Tab == "p1":
-			closeAt = i
-		case m.Type == protocol.TypeNew && m.Space == "x.pop2" && m.FloatOf == "a":
-			newAt = i
+	for _, m := range sent {
+		if m.Type == protocol.TypeClose {
+			t.Fatalf("closed %q, want p1 only hidden", m.Tab)
 		}
 	}
-	if closeAt < 0 || newAt < closeAt {
-		t.Fatalf("sent %+v, want p1 closed then a new x.pop2", sent)
+	if n := newIn(t, sent); n.Space != "x.pop2" || n.FloatOf != "a" {
+		t.Fatalf("new %+v, want a new x.pop2", n)
 	}
-	// p1 still listed for a moment, hung up: the one asked for shows.
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p1", "a", "x.pop", 3), popOf("p2", "a", "x.pop2", 4))})
 	if f := h.m.shownFloat(); f != "p2" {
 		t.Fatalf("showing %q, want p2", f)
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p2", "a", "x.pop2", 4))})
-	if f := h.m.shownFloat(); f != "p2" {
-		t.Fatalf("once p1 went, showing %q, want p2", f)
-	}
+	// The first is still there, hidden: its command shows it again.
+	popReshown(t, h, "x.pop", "p1")
 }
 
-func TestPopoverClosesWhenTooSmall(t *testing.T) {
+func TestPopoverHidesWhenTooSmall(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
 	openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 3))
 	h.srv.take()
 	h.update(tea.WindowSizeMsg{Width: 22, Height: 10})
-	popClosed(t, h.srv.take(), "p1", "a")
+	popHidden(t, h.srv.take(), "a")
 	if h.m.floatShown || h.m.notice != floatTooSmall {
 		t.Fatalf("shown %v, notice %q", h.m.floatShown, h.m.notice)
 	}
 }
 
-// A popover this window let go of before it came is closed when it comes.
-func TestPopoverLetGoOfClosedWhenItComes(t *testing.T) {
+// A popover this window let go of before it came stays hidden when it
+// comes, running, and its command shows it.
+func TestPopoverLetGoOfStaysHiddenWhenItComes(t *testing.T) {
 	// It comes after A moved to another tab.
 	h := startTally(t, popInfo)
 	h.focusTab("a")
 	h.m.runPlugin("x.pop.open")
 	h.focusTab("b")
+	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p1", "a", "x.pop", 3))})
-	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "p1" {
-		t.Fatalf("closed %q, want p1", c.Tab)
-	}
+	h.srv.none(t, protocol.TypeClose)
 	if h.m.floatShown || h.m.focused != "b" {
 		t.Fatalf("shown %v, focused %q", h.m.floatShown, h.m.focused)
 	}
+	h.focusTab("a")
+	popReshown(t, h, "x.pop", "p1")
 
 	// The command pressed twice before it comes.
 	h = startTally(t, popInfo)
@@ -371,15 +469,28 @@ func TestPopoverLetGoOfClosedWhenItComes(t *testing.T) {
 	h.m.runPlugin("x.pop.open")
 	h.m.runPlugin("x.pop.open")
 	if h.m.floatShown {
-		t.Fatal("the second press didn't close it")
+		t.Fatal("the second press didn't hide it")
 	}
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p1", "a", "x.pop", 3))})
-	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "p1" {
-		t.Fatalf("closed %q, want p1", c.Tab)
-	}
+	h.srv.none(t, protocol.TypeClose)
 	if h.m.floatShown {
 		t.Fatal("a float shows")
+	}
+	popReshown(t, h, "x.pop", "p1")
+
+	// Three times before it comes: the third ask gets the one tab the
+	// server has, and it shows.
+	h = startTally(t, popInfo)
+	h.focusTab("a")
+	for range 3 {
+		h.m.runPlugin("x.pop.open")
+	}
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(popOf("p1", "a", "x.pop", 3))})
+	h.srv.none(t, protocol.TypeClose)
+	if f := h.m.shownFloat(); f != "p1" {
+		t.Fatalf("showing %q, want p1", f)
 	}
 }
 
