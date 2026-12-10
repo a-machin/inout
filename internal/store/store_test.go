@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -116,5 +117,20 @@ func TestLoadOldTabsKeepsRepo(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"project": "/x/repo"`) && !strings.Contains(string(data), `"project":"/x/repo"`) {
 		t.Fatalf("saved tabs lost the project key: %s", data)
+	}
+}
+
+// Modes saved before focus events were kept still load, with them off.
+func TestModesWithoutFocusEventsLoad(t *testing.T) {
+	var m Modes
+	if err := json.Unmarshal([]byte(`{"kitty":[1],"altScreen":true,"mouse":[1006],"bracketedPaste":true}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.FocusEvents || !m.BracketedPaste || !m.AltScreen {
+		t.Fatalf("Modes %+v", m)
+	}
+	b, _ := json.Marshal(Modes{FocusEvents: true})
+	if !strings.Contains(string(b), `"focusEvents":true`) {
+		t.Fatalf("saved %s", b)
 	}
 }

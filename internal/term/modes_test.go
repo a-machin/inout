@@ -149,10 +149,62 @@ func TestBracketedPasteSurvivesRestart(t *testing.T) {
 	}
 }
 
+// A popover turns on focus events once, at start. After a server restart
+// whose replay no longer holds that, the saved mode has to bring it back, or
+// it is never told it was shown again.
+func TestFocusEventsSurviveRestart(t *testing.T) {
+	tm, _ := detached(t, 80, 24, store.Modes{})
+	tm.output([]byte("\x1b[?1004h"))
+	saved := tm.Modes()
+	if !saved.FocusEvents {
+		t.Fatalf("Modes() = %+v, want focus events on", saved)
+	}
+
+	tm2, r := detached(t, 80, 24, saved)
+	tm2.Focus(true)
+	r.waitFor(t, "\x1b[I")
+
+	tm2.output([]byte("\x1b[?1004l"))
+	if tm2.Modes().FocusEvents {
+		t.Fatal("focus events still on after the program turned them off")
+	}
+}
+
 // Ctrl+V reaches a program that pushed no kitty flags (Claude Code pushes
 // none) as the 0x16 byte, which is what Claude Code reads an image on.
 func TestCtrlVIsTheControlByte(t *testing.T) {
 	tm, r := detached(t, 80, 24, store.Modes{})
 	tm.SendKey(uv.Key{Code: 'v', Mod: uv.ModCtrl})
 	r.waitFor(t, "\x16")
+}
+
+func TestFocusReportsOnlyWhenAskedFor(t *testing.T) {
+	tm, r := detached(t, 80, 24, store.Modes{})
+	tm.Focus(true)
+	tm.Focus(false)
+	tm.SendKey(uv.Key{Code: 'x', Text: "x"})
+	r.waitFor(t, "x")
+	r.mu.Lock()
+	got := string(r.got)
+	r.mu.Unlock()
+	if got != "x" {
+		t.Fatalf("program that didn't ask for focus events got %q, want only the x", got)
+	}
+
+	tm.output([]byte("\x1b[?1004h"))
+	tm.Focus(true)
+	r.waitFor(t, "x\x1b[I")
+	tm.Focus(false)
+	r.waitFor(t, "x\x1b[I\x1b[O")
+
+	tm.output([]byte("\x1b[?1004l"))
+	tm.Focus(true)
+	tm.SendKey(uv.Key{Code: 'y', Text: "y"})
+	r.waitFor(t, "y")
+	r.mu.Lock()
+	got = string(r.got)
+	r.mu.Unlock()
+	if got != "x\x1b[I\x1b[Oy" {
+		t.Fatalf("after turning focus events off the program got %q, want no more focus reports", got)
+	}
 }

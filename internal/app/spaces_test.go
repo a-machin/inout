@@ -359,6 +359,21 @@ func TestPopoverPrefixCloseTabAsksThenEndsIt(t *testing.T) {
 	}
 }
 
+// The question names the popover by its title in the plugin's manifest,
+// even when its tab's name has changed since.
+func TestPopoverCloseAsksByManifestTitle(t *testing.T) {
+	h := startTally(t, popInfo)
+	h.focusTab("a")
+	renamed := popOf("p1", "a", "x.pop", 3)
+	renamed.Name = "something else"
+	openPop(t, h, "x.pop", renamed)
+	h.srv.take()
+	h.press("ctrl+b", "x")
+	if p := h.plain(); !strings.Contains(p, "Close Peek?") || strings.Contains(p, "something else") {
+		t.Fatalf("question doesn't use the manifest's title:\n%s", p)
+	}
+}
+
 func TestPopoverProgramExitGivesKeysBack(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")

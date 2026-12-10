@@ -277,6 +277,7 @@ type Server struct {
 	stopping     chan int      // a client asked to restart or shut down
 	done         chan struct{} // closed when the server stops serving
 	wg           sync.WaitGroup
+	focus        focusState // which tab each window has focused
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool

@@ -117,7 +117,8 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 	if e.Button != tea.MouseLeft && !(m.copy != nil && m.copy.dragging) {
 		return
 	}
-	tabW, tabH := m.termArea()
+	tabW, _ := m.termArea()
+	tabH := m.termShownRows()
 	ox, oy := m.termOrigin()
 	x, y := e.X-ox-m.gutter, e.Y-oy
 	at := func(c *copyMode) pos {
