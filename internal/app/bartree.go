@@ -5,6 +5,7 @@ package app
 // under whoever started it, and the folds that hide the tabs under one.
 
 import (
+	"github.com/AaronMachin/inout/internal/barorder"
 	"maps"
 	"slices"
 	"strconv"
@@ -30,7 +31,7 @@ const topLevelHeading = "Top level"
 
 // barTabs is the tabs of project ("" the top level) out of all, in the
 // order they came: the server's tree order, with a project's forum pinned
-// first. Inside a project they are sectioned (see sectionTabs).
+// first. Inside a project they are sectioned (see barorder.Section).
 func barTabs(all []protocol.TabInfo, project string) []protocol.TabInfo {
 	out, _ := barTabsOwn(all, project)
 	return out
@@ -39,64 +40,13 @@ func barTabs(all []protocol.TabInfo, project string) []protocol.TabInfo {
 // barTabsOwn is barTabs and how many tabs lead it as the Project section
 // (0 when there are no sections).
 func barTabsOwn(all []protocol.TabInfo, project string) ([]protocol.TabInfo, int) {
-	var out []protocol.TabInfo
-	for _, t := range all {
-		if t.ProjectID == project {
-			out = append(out, t)
-		}
-	}
-	if project == "" {
-		return out, 0
-	}
-	return sectionTabs(out)
+	return barorder.Tabs(all, project)
 }
 
 // setBarTabs sets m.tabs to the tabs of project and m.barOwn to how many
 // lead them as the Project section.
 func (m *Model) setBarTabs(project string) {
 	m.tabs, m.barOwn = barTabsOwn(m.allTabs, project)
-}
-
-// sectionTabs reorders one project's tabs (in server tree order) for the
-// bar: the forum and then the main agent lead, the sessions the main agent
-// started follow one level shallower, then everything else in the server's
-// order. own is how many tabs lead out as the Project section; 0 means no
-// sections, when there is no forum and no main agent, or nothing for the
-// Tabs section. tabs is not changed.
-func sectionTabs(tabs []protocol.TabInfo) (out []protocol.TabInfo, own int) {
-	forum := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind == "forum" })
-	main := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Key == "main" })
-	if forum < 0 && main < 0 {
-		return tabs, 0
-	}
-	taken := make([]bool, len(tabs))
-	var lead, sessions []protocol.TabInfo
-	if forum >= 0 {
-		lead = append(lead, tabs[forum])
-		taken[forum] = true
-	}
-	if main >= 0 {
-		lead = append(lead, tabs[main])
-		taken[main] = true
-		for i := main + 1; i < len(tabs) && tabs[i].Depth > tabs[main].Depth; i++ {
-			t := tabs[i]
-			t.Depth -= tabs[main].Depth + 1
-			sessions = append(sessions, t)
-			taken[i] = true
-		}
-	}
-	out = append(lead, sessions...)
-	rest := 0
-	for i, t := range tabs {
-		if !taken[i] {
-			out = append(out, t)
-			rest++
-		}
-	}
-	if rest+len(sessions) == 0 {
-		return tabs, 0
-	}
-	return out, len(lead)
 }
 
 // treeShown reports whether the bar draws the tree's heading: once there
