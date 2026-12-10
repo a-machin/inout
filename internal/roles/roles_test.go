@@ -289,8 +289,9 @@ func TestArgvCommandRuleBlocksOnlyThatCommand(t *testing.T) {
 	}
 }
 
-// The builder and harness InOut ships both block git push and nothing else.
-func TestBuiltinBuilderAndHarnessKeepBash(t *testing.T) {
+// The builder and harness InOut ships are a normal Claude session: no tools
+// taken away and no deny rules on top of what Claude Code already gives.
+func TestBuiltinBuilderAndHarnessRestrictNothing(t *testing.T) {
 	fixedPlugins(t)
 	dir := t.TempDir()
 	if err := InstallBuiltins(dir); err != nil {
@@ -302,11 +303,14 @@ func TestBuiltinBuilderAndHarnessKeepBash(t *testing.T) {
 			t.Fatal(err)
 		}
 		argv := r.Argv("")
-		if d, ok := agentJSON(t, argv)[name]["disallowedTools"]; ok {
-			t.Errorf("%s: agent disallowedTools %v takes tools away", name, d)
+		w := agentJSON(t, argv)[name]
+		for _, field := range []string{"tools", "disallowedTools"} {
+			if v, ok := w[field]; ok {
+				t.Errorf("%s: agent %s %v limits its tools", name, field, v)
+			}
 		}
-		if got := denyRules(t, settingsJSON(t, argv)); !slices.Contains(got, "Bash(git push:*)") {
-			t.Errorf("%s: deny rules %q don't block git push", name, got)
+		if slices.Contains(argv, "--settings") {
+			t.Errorf("%s: argv %q adds settings on top of A's", name, argv)
 		}
 	}
 }

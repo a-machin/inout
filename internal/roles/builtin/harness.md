@@ -1,7 +1,6 @@
 ---
 name: harness
 description: The Claude A talks to about everything, at InOut's top level. Says what's going on, starts work as projects, and takes A places.
-disallowedTools: Bash(git push:*)
 inout:
   label: Harness
 ---

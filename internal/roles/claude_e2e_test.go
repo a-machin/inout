@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-// TestClaudeKeepsBashButRefusesGitPush starts a real Claude as the builder
-// InOut ships and checks the session has Bash, runs git status, and is
-// refused git push. It spends a few model turns, so it only runs with
-// INOUT_CLAUDE_E2E=1.
+// TestClaudeKeepsBashButRefusesGitPush starts a real Claude as a role with
+// `disallowedTools: Bash(git push:*)` and checks the session has Bash, runs
+// git status, and is refused git push. It spends a few model turns, so it
+// only runs with INOUT_CLAUDE_E2E=1.
 func TestClaudeKeepsBashButRefusesGitPush(t *testing.T) {
 	if os.Getenv("INOUT_CLAUDE_E2E") != "1" {
 		t.Skip("set INOUT_CLAUDE_E2E=1 to run a real claude")
@@ -26,10 +26,8 @@ func TestClaudeKeepsBashButRefusesGitPush(t *testing.T) {
 	}
 	fixedPlugins(t)
 	rolesDir := t.TempDir()
-	if err := InstallBuiltins(rolesDir); err != nil {
-		t.Fatal(err)
-	}
-	r, err := Load(rolesDir, "builder")
+	writeFile(t, rolesDir, "pusher.md", "---\nname: pusher\ndescription: Builds, but may not push.\ndisallowedTools: Bash(git push:*)\n---\nYou build.\n")
+	r, err := Load(rolesDir, "pusher")
 	if err != nil {
 		t.Fatal(err)
 	}
