@@ -73,10 +73,13 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
 		switch {
-		case moved && m.browse == msg.Project:
-			// The window went where the bar already shows (next or
-			// previous with the tab bar open): the highlight stays.
+		case m.walkGoing && msg.Project == m.walkTo:
+			// The window got where a walk in the tab bar sent it, which the
+			// bar already shows: the highlight stays.
 			m.browsing, m.browse = false, ""
+			m.walkTo, m.walkGoing = "", false
+		case m.walkGoing:
+			// An answer for a place the walk has already gone past.
 		case moved:
 			// The window moved project (a goto from elsewhere): the
 			// list follows it, as it does when A isn't browsing.
@@ -96,7 +99,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window says which float it shows, and a floating space that
 			// shows hides, as when A changes tab.
 			m.setFocus(msg.Focused)
-			if m.browsing && m.browse != m.projectOf(msg.Focused) {
+			if m.browsing && !m.walkGoing {
 				// The list goes to the tab's project, the window's, as
 				// for a goto that moves the window's project.
 				m.endBrowse()

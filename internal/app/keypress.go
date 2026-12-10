@@ -475,6 +475,7 @@ func (m *Model) enterTabBar() {
 		m.syncShow()
 	}
 	m.mode, m.barSel, m.barPick, m.foldKey = modeTabBar, m.shownTab(max(m.focusedIndex(), 0)), barPick{}, false
+	m.walkBack = ""
 	m.nav.Reset()
 }
 
@@ -732,20 +733,34 @@ func (m *Model) landInBar(s barorder.Stop) {
 	switch {
 	case s.Back:
 		m.send(protocol.Message{Type: protocol.TypeProject, Project: ""})
-		m.browseTo("")
+		m.headInBar("")
 		m.barPick = barPick{project: s.Project}
 		m.walkBack = s.Project
 	case s.Tab == "":
 		m.send(protocol.Message{Type: protocol.TypeProject, Project: s.Project})
-		m.browseTo(s.Project)
+		m.headInBar(s.Project)
 	default:
 		m.focusAsInput(s.Tab)
 		m.revealTab(s.Tab)
-		m.browseTo(m.projectOf(s.Tab))
+		m.headInBar(m.projectOf(s.Tab))
 		if i := m.tabIndex(s.Tab); i >= 0 {
 			m.barSel, m.barPick = i, barPick{}
 		}
 	}
+}
+
+// headInBar shows project's list in the tab bar for a walk going there.
+// Until the server says the window is in it, the bar browses it and the
+// server's answers for places the walk went through on the way are let
+// pass (see walkTo).
+func (m *Model) headInBar(project string) {
+	m.browseTo(project)
+	if project == m.project {
+		m.browsing, m.browse = false, ""
+		m.walkTo, m.walkGoing = "", false
+		return
+	}
+	m.walkTo, m.walkGoing = project, true
 }
 
 // landBack is the Back stop leaving project: the window goes out to the

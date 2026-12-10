@@ -114,6 +114,7 @@ func (m *Model) homeShown() bool {
 // highlighted. The float and the harness go, as they do when A changes tab.
 // The caller runs homeFolders for the rows' folders.
 func (m *Model) openHome() {
+	m.walkBack = "" // a Back stop's Home is opened by landBack, which sets it again
 	if m.homePage == nil {
 		m.homePage = &homePage{folded: map[string]bool{"archived": true}, details: map[string]protocol.Message{}, folders: map[string]string{}}
 	}
@@ -135,6 +136,7 @@ func (m *Model) openHome() {
 
 // closeHome takes the home page down, back to the tab under it.
 func (m *Model) closeHome() {
+	m.walkBack = ""
 	if m.mode == modeHome {
 		m.mode = modeTab
 	}

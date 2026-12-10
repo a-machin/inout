@@ -248,3 +248,68 @@ func TestTabBarJKStillOnlyHighlight(t *testing.T) {
 		t.Fatalf("on %q", h.m.focused)
 	}
 }
+
+// walkTabsDeep is walkTabs with 1A2 under 1A1.
+func walkTabsDeep() []protocol.TabInfo {
+	tabs := slices.Clone(walkTabs)
+	return slices.Insert(tabs, 6, protocol.TabInfo{ID: "1a2", Name: "1A2", Kind: "shell", Cwd: "/home/me", ProjectID: "in", Parent: "1a1", Depth: 2, Order: 9})
+}
+
+// Landing on a tab in another project unfolds what hides it there.
+func TestWalkIntoProjectUnfolds(t *testing.T) {
+	tabs := walkTabsDeep()
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
+	h.m.openOn = "sdf"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: walkProjects, Project: "sd"})
+	h.m.folded["1a1"] = true
+	h.press("ctrl+shift+p", "ctrl+shift+p") // Back(InOut), then 1A2
+	if h.m.focused != "1a2" {
+		t.Fatalf("on %q, want 1a2", h.m.focused)
+	}
+	if h.m.folded["1a1"] {
+		t.Fatal("1A1 is still folded over the tab the walk landed on")
+	}
+}
+
+// A Back stop the window has since left isn't carried on from.
+func TestWalkBackForgottenAfterMovingOn(t *testing.T) {
+	h := walkWindow(t, "1a1")
+	h.press("ctrl+shift+n") // Back(InOut), Home open
+	follow(h)
+	h.press("esc")
+	h.press("ctrl+b", "4") // the loose scratch... by number at the top level
+	h.runAll(h.press("ctrl+b", "h"))
+	on := h.m.focused
+	h.press("ctrl+shift+n")
+	if h.m.focused == "sdf" && on != "1a1" && on != "sdf" {
+		t.Fatalf("from %q the walk went on from the old Back stop to sdf", on)
+	}
+}
+
+// Presses quicker than the server's answers, with the tab bar open, leave
+// the highlight on the tab the window is on once the answers arrive.
+func TestTabBarWalkAheadOfTheServer(t *testing.T) {
+	h := walkWindow(t, "1a1")
+	h.press("ctrl+shift+b", "ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n") // Back, SD forum, SD main
+	if h.m.focused != "sdm" {
+		t.Fatalf("on %q, want sdm", h.m.focused)
+	}
+	// The server answers each press in turn: the top level, then SD-616.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: ""})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "sd"})
+	if h.m.barProject() != "sd" || !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "sdm" {
+		t.Fatalf("bar shows %q, highlight %+v on %d; want SD-616 with sdm highlighted", h.m.barProject(), h.m.barPick, h.m.barSel)
+	}
+}
+
+// Browsing a project, then a goto from elsewhere into it, ends browsing
+// with the highlight back on a tab, as before the walk.
+func TestBrowseThenGotoFromElsewhere(t *testing.T) {
+	h := walkWindow(t, "h")
+	h.press("ctrl+shift+b")
+	h.m.browseTo("sd")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "sd", Focused: "sdm"})
+	if h.m.browsing || !h.m.barOnTab() {
+		t.Fatalf("browsing %v, highlight %+v; want browsing over and the highlight on a tab, not left on Back", h.m.browsing, h.m.barPick)
+	}
+}

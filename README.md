@@ -119,9 +119,9 @@ The popup waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup
 
 ## Moving around
 
-Every list and mode (tab bar, palette, copy mode, popups) takes arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up. Vim mode is on by default and adds `hjkl`, `gg` and `G`, `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j`, `/` with `n` and `N`, and `:` for the palette as a command line. Set `"vim": false` to turn it off and leave those letters for typing.
+Every list and mode (tab bar, palette, copy mode, popups) takes arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up. Vim mode is on by default and adds `hjkl`, `gg` and `G`, `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j` (not in the tab bar or on the home page, where `1`-`9` go to that number), `/` with `n` and `N`, and `:` for the palette as a command line. Set `"vim": false` to turn it off and leave those letters for typing.
 
-The mouse works outside the terminal too: click a tab in the bar to go to it, drag a tab up or down the bar to move it, click a row in the palette or an offer's pop-up to pick it, and the wheel scrolls lists and help.
+The mouse works outside the terminal too: click a tab, a project or Back in the bar, or a row on the home page, to go there, drag a tab up or down the bar to move it, click a row in the palette or an offer's pop-up to pick it, and the wheel scrolls lists and help.
 
 Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
 

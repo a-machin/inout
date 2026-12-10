@@ -137,6 +137,7 @@ func (m *Model) browseTo(project string) {
 // the focused tab (its first when the focused tab isn't in it).
 func (m *Model) endBrowse() {
 	m.browsing, m.browse = false, ""
+	m.walkTo, m.walkGoing = "", false
 	m.setBarTabs(m.project)
 	m.barSel, m.barPick = m.shownTab(max(m.focusedIndex(), 0)), barPick{}
 }
@@ -517,17 +518,20 @@ func (m *Model) dropsOnto(from, onto int) bool {
 		m.tabs[from].Parent == m.tabs[onto].Parent && !m.pinned(from) && !m.pinned(onto)
 }
 
-// revealTab unfolds every tab bar tab with id is under, so the bar draws
-// it, and remembers the folds when that changed any.
+// revealTab unfolds every tab tab id is under in its own project's list,
+// so the bar draws it there (whichever project the bar shows now), and
+// remembers the folds when that changed any.
 func (m *Model) revealTab(id string) {
-	i := m.tabIndex(id)
-	if i < 0 {
-		return
-	}
+	project := m.projectOf(id)
 	changed := false
-	for p := m.parentOf(i); p >= 0; p = m.parentOf(p) {
-		if m.folded[m.tabs[p].ID] {
-			delete(m.folded, m.tabs[p].ID)
+	for at := m.allTabIndex(id); at >= 0; {
+		parent := m.allTabs[at].Parent
+		at = m.allTabIndex(parent)
+		if at < 0 || m.allTabs[at].ProjectID != project {
+			break
+		}
+		if m.folded[parent] {
+			delete(m.folded, parent)
 			changed = true
 		}
 	}
