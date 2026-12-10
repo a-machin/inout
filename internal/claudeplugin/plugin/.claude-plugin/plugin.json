@@ -1,0 +1,5 @@
+{
+  "name": "inout",
+  "version": "0.1.0",
+  "description": "Puts what InOut sends to this tab into the session as a prompt."
+}

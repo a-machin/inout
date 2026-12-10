@@ -52,6 +52,12 @@ type client struct {
 	// covered is the window's last show saying a page of its own covers
 	// what it shows: no tab counts as shown in it (see shownInWindow).
 	covered bool
+	// watching is a deliveries-watch connection (see watch.go): nothing
+	// more is read from it but its end.
+	watching bool
+	// closing is set by closeWith: the client is dropped once its queue
+	// is written.
+	closing bool
 }
 
 // view is one tab a client shows. Its goroutine sends the client the tab's
@@ -120,12 +126,20 @@ func (c *client) answer(m protocol.Message) {
 // handle acts on one message. It reports false when the client should be dropped.
 func (c *client) handle(m protocol.Message) bool {
 	c.mu.Lock()
-	greeted := c.greeted
+	greeted, watching := c.greeted, c.watching
 	c.mu.Unlock()
+	if watching {
+		return false // a watcher only listens
+	}
 	if m.Type == protocol.TypeCall {
 		if greeted {
 			c.fail(m.ID, "a call has to be the first message on its own connection")
 			return true
+		}
+		// A watcher holds its connection open to be sent deliveries; every
+		// other call is answered once.
+		if m.Op == "deliveries-watch" {
+			return c.watch(m)
 		}
 		c.answer(m)
 		return false
@@ -845,6 +859,20 @@ func (c *client) send(m protocol.Message) {
 	c.poke()
 }
 
+// closeWith queues m as the last message, then drops the client once what
+// is queued has been written.
+func (c *client) closeWith(m protocol.Message) {
+	c.mu.Lock()
+	if c.closed || c.closing {
+		c.mu.Unlock()
+		return
+	}
+	c.queue = append(c.queue, m)
+	c.closing = true
+	c.mu.Unlock()
+	c.poke()
+}
+
 // sendTabs queues a tabs message once the client has said hello, replacing
 // one still waiting: only the newest list matters.
 func (c *client) sendTabs(m protocol.Message) { c.sendReplacing(m) }
@@ -888,6 +916,10 @@ func (c *client) write() {
 		case len(c.screens) > 0:
 			q, c.screens = c.screens[0], c.screens[1:]
 			m = q.msg
+		case c.closing:
+			c.mu.Unlock()
+			c.drop()
+			return
 		default:
 			c.mu.Unlock()
 			select {

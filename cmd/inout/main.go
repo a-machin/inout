@@ -83,6 +83,8 @@ func main() {
 		os.Exit(cli.Goto(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "notes-path":
 		os.Exit(cli.NotesPath(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "deliveries":
+		os.Exit(cli.Deliveries(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "mcp":
 		err = serveMCP()
 	case "forum":

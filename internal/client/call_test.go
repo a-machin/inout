@@ -115,3 +115,69 @@ func TestCallGivesUpWithTheContext(t *testing.T) {
 		t.Fatalf("Call took %v", d)
 	}
 }
+
+func TestWatchReadsUntilClosed(t *testing.T) {
+	dir := setup(t)
+	socket := filepath.Join(dir, "other.sock")
+	t.Setenv("INOUT_SOCKET", socket)
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	got := make(chan protocol.Message, 1)
+	go func() {
+		nc, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer nc.Close()
+		m, err := protocol.NewDecoder(nc).Next()
+		if err != nil {
+			return
+		}
+		got <- m
+		enc := protocol.NewEncoder(nc)
+		enc.Send(protocol.Message{Type: "watching"})
+		enc.Send(protocol.Message{Type: "delivery", Data: json.RawMessage(`{"id":"a"}`)})
+		enc.Send(protocol.Message{Type: "delivery", Data: json.RawMessage(`{"id":"b"}`)})
+	}()
+	var seen []string
+	err = Watch(ctx(t), "7", "deliveries-watch", map[string]string{"session": "s"}, func(m protocol.Message) error {
+		seen = append(seen, m.Type+" "+string(m.Data))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Watch = %v", err)
+	}
+	want := []string{`watching `, `delivery {"id":"a"}`, `delivery {"id":"b"}`}
+	if strings.Join(seen, "|") != strings.Join(want, "|") {
+		t.Fatalf("each saw %q", seen)
+	}
+	m := <-got
+	if m.Type != protocol.TypeCall || m.Op != "deliveries-watch" || m.Caller != "7" || string(m.Args) != `{"session":"s"}` {
+		t.Fatalf("sent %+v", m)
+	}
+}
+
+// An error message from the server ends the watch with its text.
+func TestWatchReturnsTheServersError(t *testing.T) {
+	dir := setup(t)
+	socket := filepath.Join(dir, "other.sock")
+	t.Setenv("INOUT_SOCKET", socket)
+	fakeServer(t, socket, protocol.Message{Type: protocol.TypeError, Text: "replaced by a newer watcher"})
+	err := Watch(ctx(t), "7", "deliveries-watch", nil, func(protocol.Message) error { return nil })
+	var we *WatchError
+	if !errors.As(err, &we) || we.Text != "replaced by a newer watcher" {
+		t.Fatalf("Watch = %v", err)
+	}
+}
+
+func TestWatchNoServer(t *testing.T) {
+	setup(t)
+	t.Setenv("INOUT_SOCKET", "")
+	err := Watch(ctx(t), "1", "deliveries-watch", nil, func(protocol.Message) error { return nil })
+	if !errors.Is(err, ErrNoServer) {
+		t.Fatalf("Watch = %v", err)
+	}
+}

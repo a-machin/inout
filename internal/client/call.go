@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"time"
@@ -78,4 +79,62 @@ func Call(ctx context.Context, op, caller string, args, out any) error {
 		}
 	}
 	return nil
+}
+
+// WatchError is the server ending a Watch with an error message: Text is
+// what it said, such as why it is closing the connection.
+type WatchError struct{ Text string }
+
+func (e *WatchError) Error() string { return e.Text }
+
+// Watch makes the call op for the tab caller, with args, and keeps the
+// connection open, passing each message the server sends to each (what the
+// call answers with, then whatever it sends later) until the server closes
+// it. It returns nil when the server closes the connection without a word
+// (InOut going away), a *WatchError when it sends an error message, each's
+// error if each fails, or ctx's error if ctx ends first. Like Call it never
+// starts a server: with none answering it returns ErrNoServer.
+func Watch(ctx context.Context, caller, op string, args any, each func(protocol.Message) error) error {
+	m := protocol.Message{Type: protocol.TypeCall, Op: op, Caller: caller}
+	if args != nil {
+		b, err := json.Marshal(args)
+		if err != nil {
+			return err
+		}
+		m.Args = b
+	}
+	d := net.Dialer{Timeout: callDialWait}
+	nc, err := d.DialContext(ctx, "unix", socket())
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w (%v)", ErrNoServer, err)
+	}
+	defer nc.Close()
+	stop := context.AfterFunc(ctx, func() { nc.SetDeadline(time.Now()) })
+	defer stop()
+	if err := protocol.NewEncoder(nc).Send(m); err != nil {
+		return fmt.Errorf("sending %s to the server: %w", op, err)
+	}
+	dec := protocol.NewDecoder(nc)
+	for {
+		reply, err := dec.Next()
+		switch {
+		case errors.Is(err, io.EOF):
+			return nil
+		case err != nil:
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("reading from the server for %s: %w", op, err)
+		case reply.Type == protocol.TypeError:
+			return &WatchError{Text: reply.Text}
+		case reply.Type == protocol.TypeReply && reply.Error != "":
+			return errors.New(reply.Error)
+		}
+		if err := each(reply); err != nil {
+			return err
+		}
+	}
 }

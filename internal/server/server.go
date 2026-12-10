@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -59,6 +60,9 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Before restore, which may start a tab as one of them.
 	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
 		log.Printf("server: couldn't copy InOut's roles into %s: %v", paths.Roles(), err)
+	}
+	if err := claudeplugin.Install(claudeplugin.Dir()); err != nil {
+		log.Printf("server: couldn't write InOut's Claude mod to %s: %v", claudeplugin.Dir(), err)
 	}
 	ws, records, err := loadState(time.Now())
 	if err != nil {
@@ -311,6 +315,7 @@ type Server struct {
 	pluginMethods map[string]plugin.Method
 	// deliveries are the text plugins have left for each tab's Claude.
 	deliveries   deliveries
+	watchers     watchers           // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
 	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
 

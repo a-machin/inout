@@ -1,2 +1,3 @@
 bin/
 .superpowers/
+internal/claudeplugin/plugin/.claude-plugin/types/

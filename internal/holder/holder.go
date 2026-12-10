@@ -8,6 +8,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
+	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -93,16 +96,26 @@ func (c *client) write(t byte, p []byte) error {
 // programEnv drops what the program must not inherit, then sets the terminal
 // type and which tab and server the program belongs to.
 func programEnv(base []string, id, serverSocket string) []string {
-	out := make([]string, 0, len(base)+4)
+	out := make([]string, 0, len(base)+5)
+	pluginDirs := claudeplugin.Dir()
 	for _, kv := range base {
-		switch k, _, _ := strings.Cut(kv, "="); k {
+		switch k, v, _ := strings.Cut(kv, "="); k {
+		case "CLAUDE_CODE_PLUGIN_DIRS":
+			// Kept, with InOut's mod added once at the end.
+			if v != "" && slices.Contains(filepath.SplitList(v), pluginDirs) {
+				pluginDirs = v
+			} else if v != "" {
+				pluginDirs = v + string(os.PathListSeparator) + pluginDirs
+			}
+			continue
 		case "TERM", "COLORTERM", "FLOATTERM_TAB_ID", "NVIM", "INOUT_TAB_ID", "INOUT_SOCKET":
 			continue
 		}
 		out = append(out, kv)
 	}
 	return append(out, "TERM=xterm-256color", "COLORTERM=truecolor",
-		"INOUT_TAB_ID="+id, "INOUT_SOCKET="+serverSocket)
+		"INOUT_TAB_ID="+id, "INOUT_SOCKET="+serverSocket,
+		"CLAUDE_CODE_PLUGIN_DIRS="+pluginDirs)
 }
 
 // Run starts the program in a pty, serves it on o.Socket and returns once the

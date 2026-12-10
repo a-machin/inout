@@ -156,6 +156,7 @@ var internalCommands = []command{
 	{"mcp", "The MCP server Claude Code starts"},
 	{"forum", "A project's forum, where you read and post (the server starts it in the forum tab)"},
 	{"builtin", "Runs a plugin built into InOut"},
+	{"deliveries", "Hands deliveries to the Claude session in a tab (run by the mod in each tab)"},
 }
 
 // helpList is what inout help prints.
@@ -184,26 +185,29 @@ func writeCommands(b *strings.Builder, list []command) {
 // usages is the usage of each command that takes arguments, by the words
 // that name it. Each lives beside the code that parses its arguments.
 var usages = map[string]usage{
-	"tab":            tabUsage,
-	"tab new":        tabNewUsage,
-	"tab closed":     tabClosedUsage,
-	"tab reopen":     tabReopenUsage,
-	"look":           lookUsage,
-	"offer":          offerUsage,
-	"goto":           gotoUsage,
-	"notes-path":     notesPathUsage,
-	"plugin":         pluginUsage,
-	"plugin install": pluginInstallUsage,
-	"plugin list":    pluginListUsage,
-	"plugin remove":  pluginRemoveUsage,
-	"plugin doctor":  pluginDoctorUsage,
-	"install-claude": setupUsage,
-	"setup":          setupUsage,
-	"update":         updateUsage,
-	"restart":        restartUsage,
-	"keys":           keysUsage,
-	"version":        versionUsage,
-	"help":           helpUsage,
+	"tab":              tabUsage,
+	"tab new":          tabNewUsage,
+	"tab closed":       tabClosedUsage,
+	"tab reopen":       tabReopenUsage,
+	"look":             lookUsage,
+	"deliveries":       deliveriesUsage,
+	"deliveries watch": deliveriesWatchUsage,
+	"deliveries ack":   deliveriesAckUsage,
+	"offer":            offerUsage,
+	"goto":             gotoUsage,
+	"notes-path":       notesPathUsage,
+	"plugin":           pluginUsage,
+	"plugin install":   pluginInstallUsage,
+	"plugin list":      pluginListUsage,
+	"plugin remove":    pluginRemoveUsage,
+	"plugin doctor":    pluginDoctorUsage,
+	"install-claude":   setupUsage,
+	"setup":            setupUsage,
+	"update":           updateUsage,
+	"restart":          restartUsage,
+	"keys":             keysUsage,
+	"version":          versionUsage,
+	"help":             helpUsage,
 }
 
 var (
