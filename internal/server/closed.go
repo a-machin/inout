@@ -202,6 +202,12 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	if topLevel {
 		rec.ProjectID, rec.Key, rec.Parent = "", "", ""
 	}
+	// A project has one main agent: if it has another since this one was
+	// closed (the standing check opens a fresh one), this comes back as an
+	// ordinary session.
+	if rec.Key == "main" && rec.ProjectID != "" && ts.mainID(rec.ProjectID) != "" {
+		rec.Key = ""
+	}
 	ts.mu.Lock()
 	inBar := func(id string) bool { e := ts.tabs[id]; return id != "" && e != nil && e.tab.Record.InBar() }
 	if rec.Parent != "" && !inBar(rec.Parent) {

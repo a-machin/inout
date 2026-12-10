@@ -42,9 +42,15 @@ type running struct {
 // is stopped and every holder it started is killed.
 func runServer(t *testing.T, dir string) *running {
 	t.Helper()
+	return runServerWith(t, dir, testSettings)
+}
+
+// runServerWith is runServer with the given settings.
+func runServerWith(t *testing.T, dir string, s settings.Settings) *running {
+	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	r := &running{done: make(chan struct{})}
-	go func() { r.err = Run(ctx, paths.Socket(), testSettings, "test"); close(r.done) }()
+	go func() { r.err = Run(ctx, paths.Socket(), s, "test"); close(r.done) }()
 	t.Cleanup(func() {
 		stop()
 		select {

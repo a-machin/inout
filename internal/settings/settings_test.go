@@ -28,7 +28,7 @@ func TestLoadDefaults(t *testing.T) {
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", TopBar: true, KeyHints: true, TabBarWidth: 28, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
-		Harness: Harness{FreshAfterMinutes: 30},
+		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -39,6 +39,36 @@ func TestLoadNotifyOff(t *testing.T) {
 	s, err := Load(write(t, `{"notify": false}`))
 	if err != nil || s.Notify {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestLoadStandingProjects(t *testing.T) {
+	s, err := Load(write(t, `{"standingProjects":[{"name":"InOut","cwd":"~/inout","prompt":"p"},{"name":"General"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []StandingProject{{Name: "InOut", Cwd: "~/inout", Prompt: "p"}, {Name: "General"}}
+	if !reflect.DeepEqual(s.StandingProjects, want) {
+		t.Fatalf("got %+v, want %+v", s.StandingProjects, want)
+	}
+	if s.StandingProjects[0].Role != "" {
+		t.Fatalf("role = %q, want empty", s.StandingProjects[0].Role)
+	}
+}
+
+func TestLoadStandingProjectsDefault(t *testing.T) {
+	missing, err := Load(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	null, err := Load(write(t, `{"standingProjects":null}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string]Settings{"missing file": missing, "null": null} {
+		if s.StandingProjects == nil || len(s.StandingProjects) != 0 {
+			t.Errorf("%s: got %#v, want a non-nil empty slice", name, s.StandingProjects)
+		}
 	}
 }
 

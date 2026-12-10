@@ -103,6 +103,40 @@ func (s *Store) Get(id string) (Project, bool) {
 	return Project{}, false
 }
 
+// FindByName is the project called name, ignoring case and spaces at either
+// end. If several match, it is the oldest one that isn't archived (for the
+// same creation time, the earlier in the store). An archived one is
+// returned only when every match is archived, and then the oldest of them.
+func (s *Store) FindByName(name string) (Project, bool) {
+	want := strings.TrimSpace(name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	best := -1
+	for i, p := range s.list {
+		if !strings.EqualFold(strings.TrimSpace(p.Name), want) {
+			continue
+		}
+		if best < 0 {
+			best = i
+			continue
+		}
+		b := s.list[best]
+		if p.Archived != b.Archived {
+			if !p.Archived {
+				best = i
+			}
+			continue
+		}
+		if p.Created < b.Created {
+			best = i
+		}
+	}
+	if best < 0 {
+		return Project{}, false
+	}
+	return s.list[best], true
+}
+
 // List is every project in creation order, archived ones last.
 func (s *Store) List() []Project {
 	s.mu.Lock()
