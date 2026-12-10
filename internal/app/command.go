@@ -67,7 +67,7 @@ func (m *Model) commandBox() string {
 	wrap := min(popupBodyWidth, max(tabW-4, 1))
 	title := " Command "
 	if i := m.tabIndex(m.commandTab); i >= 0 {
-		title = " " + strconv.Itoa(i+1) + " " + cleanLine(m.tabs[i].Name) + " "
+		title = " " + strconv.Itoa(m.tabNumber(m.tabs[i].ID)) + " " + cleanLine(m.tabs[i].Name) + " "
 	}
 	command := m.shownCommand()
 	var rows []string

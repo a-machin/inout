@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/barorder"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1207,7 +1208,7 @@ func TestWhoamiHasProjectAndRole(t *testing.T) {
 }
 
 // list gives every caller every tab, in every project and the top level,
-// each with its project. Numbers stay the bar's.
+// each with its project. Numbers are as each one's list shows them.
 func TestListTabsListsEveryProject(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "a", "loose", "b", "harness")
 	inProject(ts, ids["a"], "p", "", "main", "")
@@ -1224,10 +1225,41 @@ func TestListTabsListsEveryProject(t *testing.T) {
 		return got
 	}
 	line := func(n int, name, project string) string { return fmt.Sprintf("%d %s %s", n, ids[name], project) }
-	want := []string{line(1, "a", "p"), line(2, "loose", ""), line(3, "b", "p"), line(4, "harness", "")}
+	// Each numbered in its own list as the window shows it: p's main 1 and
+	// 1A1 2; the top level's harness 1, loose 2.
+	want := []string{line(1, "a", "p"), line(2, "loose", ""), line(2, "b", "p"), line(1, "harness", "")}
 	for _, caller := range []string{"b", "loose", "harness"} {
 		if got := listOf(ids[caller]); !slices.Equal(got, want) {
 			t.Errorf("%s lists %q, want %q", caller, got, want)
 		}
+	}
+}
+
+// list numbers each tab as the window's list shows it: its place in its own
+// project's list, the top level's counting a row for each project.
+func TestListTabsNumbersMatchScreen(t *testing.T) {
+	srv, _, ids, _ := projectWindow(t)
+	var list []listedTab
+	opAnswer(t, srv, "list", ids["top"], nil, &list)
+	msg := srv.tabsMessage(srv.tabs.List())
+	var all []protocol.TabInfo
+	for _, tab := range msg.Tabs {
+		if tab.FloatOf == "" && tab.PanelOf == "" {
+			all = append(all, tab)
+		}
+	}
+	got := map[string]int{}
+	for _, l := range list {
+		got[l.ID] = l.Number
+		if want := barorder.Number(all, msg.Projects, l.ID); l.Number != want {
+			t.Errorf("%s is %d in list, %d on screen", l.ID, l.Number, want)
+		}
+	}
+	// harness 1, SD-616 2, SD-700 3, then the loose tab.
+	if got[ids["top"]] != 4 {
+		t.Errorf("the top-level tab after two projects is %d, want 4", got[ids["top"]])
+	}
+	if got[ids["b2"]] != 2 {
+		t.Errorf("SD-700's second tab is %d, want 2", got[ids["b2"]])
 	}
 }

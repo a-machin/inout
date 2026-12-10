@@ -120,11 +120,8 @@ type Model struct {
 	// foldKey is a z waiting for the a of za (vim).
 	folded  map[string]bool
 	foldKey bool
-	// revealLanding is a next, previous or go-to-number waiting for the
-	// server to move the window: the tab it lands on is unfolded into view.
-	revealLanding bool
-	focused       string // the tab: the float, when it shows, sits over it
-	screens       map[string]*screen
+	focused string // the tab: the float, when it shows, sits over it
+	screens map[string]*screen
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatShown bool               // the focused tab's float shows over it
@@ -167,6 +164,18 @@ type Model struct {
 	// a tab moves the window.
 	browsing bool
 	browse   string
+
+	// walkBack is the project next or previous last left by its Back stop:
+	// the window went out to the top level with that project's row
+	// highlighted (on Home, or in the tab bar). The walk carries on from
+	// there. Opening or closing Home, the tab bar, or going to a tab
+	// clears it.
+	walkBack string
+	// walkTo is the project a walk with the tab bar open has sent the
+	// window to (walkGoing set) and the server hasn't yet said it's in:
+	// the bar keeps showing it, with its highlight, until then.
+	walkTo    string
+	walkGoing bool
 
 	pendingNew int // new tabs asked for and not yet seen, which take focus when they come
 	newSeq     int
@@ -364,7 +373,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.Y -= m.topRows(); msg.Y < 0 {
 			return nil // on the top bar
 		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeHome || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+			return nil
+		}
+		if m.mode == modeHome {
+			// The wheel moves the highlight a row a notch, which scrolls
+			// the tree with it.
+			step := 1
+			if msg.Button == tea.MouseWheelUp {
+				step = -1
+			}
+			m.homeStep(step)
+			m.homeSync()
 			return nil
 		}
 		if m.mode == modePalette {
@@ -656,6 +676,7 @@ func (m *Model) setFocus(id string) {
 // a palette pick): the show says so, even when the window was already on
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
+	m.walkBack = ""
 	m.inputShow = true
 	m.setFocus(id)
 	if m.inputShow {

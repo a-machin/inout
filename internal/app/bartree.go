@@ -5,6 +5,7 @@ package app
 // under whoever started it, and the folds that hide the tabs under one.
 
 import (
+	"github.com/AaronMachin/inout/internal/barorder"
 	"maps"
 	"slices"
 	"strconv"
@@ -30,7 +31,7 @@ const topLevelHeading = "Top level"
 
 // barTabs is the tabs of project ("" the top level) out of all, in the
 // order they came: the server's tree order, with a project's forum pinned
-// first. Inside a project they are sectioned (see sectionTabs).
+// first. Inside a project they are sectioned (see barorder.Section).
 func barTabs(all []protocol.TabInfo, project string) []protocol.TabInfo {
 	out, _ := barTabsOwn(all, project)
 	return out
@@ -39,64 +40,13 @@ func barTabs(all []protocol.TabInfo, project string) []protocol.TabInfo {
 // barTabsOwn is barTabs and how many tabs lead it as the Project section
 // (0 when there are no sections).
 func barTabsOwn(all []protocol.TabInfo, project string) ([]protocol.TabInfo, int) {
-	var out []protocol.TabInfo
-	for _, t := range all {
-		if t.ProjectID == project {
-			out = append(out, t)
-		}
-	}
-	if project == "" {
-		return out, 0
-	}
-	return sectionTabs(out)
+	return barorder.Tabs(all, project)
 }
 
 // setBarTabs sets m.tabs to the tabs of project and m.barOwn to how many
 // lead them as the Project section.
 func (m *Model) setBarTabs(project string) {
 	m.tabs, m.barOwn = barTabsOwn(m.allTabs, project)
-}
-
-// sectionTabs reorders one project's tabs (in server tree order) for the
-// bar: the forum and then the main agent lead, the sessions the main agent
-// started follow one level shallower, then everything else in the server's
-// order. own is how many tabs lead out as the Project section; 0 means no
-// sections, when there is no forum and no main agent, or nothing for the
-// Tabs section. tabs is not changed.
-func sectionTabs(tabs []protocol.TabInfo) (out []protocol.TabInfo, own int) {
-	forum := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind == "forum" })
-	main := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Key == "main" })
-	if forum < 0 && main < 0 {
-		return tabs, 0
-	}
-	taken := make([]bool, len(tabs))
-	var lead, sessions []protocol.TabInfo
-	if forum >= 0 {
-		lead = append(lead, tabs[forum])
-		taken[forum] = true
-	}
-	if main >= 0 {
-		lead = append(lead, tabs[main])
-		taken[main] = true
-		for i := main + 1; i < len(tabs) && tabs[i].Depth > tabs[main].Depth; i++ {
-			t := tabs[i]
-			t.Depth -= tabs[main].Depth + 1
-			sessions = append(sessions, t)
-			taken[i] = true
-		}
-	}
-	out = append(lead, sessions...)
-	rest := 0
-	for i, t := range tabs {
-		if !taken[i] {
-			out = append(out, t)
-			rest++
-		}
-	}
-	if rest+len(sessions) == 0 {
-		return tabs, 0
-	}
-	return out, len(lead)
 }
 
 // treeShown reports whether the bar draws the tree's heading: once there
@@ -187,6 +137,7 @@ func (m *Model) browseTo(project string) {
 // the focused tab (its first when the focused tab isn't in it).
 func (m *Model) endBrowse() {
 	m.browsing, m.browse = false, ""
+	m.walkTo, m.walkGoing = "", false
 	m.setBarTabs(m.project)
 	m.barSel, m.barPick = m.shownTab(max(m.focusedIndex(), 0)), barPick{}
 }
@@ -263,8 +214,12 @@ func (m *Model) barDepths() []int {
 func (m *Model) hasChildren(i int) bool { return treeHasChildren(m.barDepths(), i) }
 
 // foldRoom is the columns the fold arrows take in the full bar: foldCols
-// while some tab has tabs under it, otherwise none.
+// while some tab has tabs under it or the bar has a project's row,
+// otherwise none.
 func (m *Model) foldRoom() int {
+	if m.barProject() == "" && slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return !p.Archived }) {
+		return foldCols // a project's row has its ▸ where a fold arrow goes
+	}
 	for i := range m.tabs {
 		if m.hasChildren(i) {
 			return foldCols
@@ -368,23 +323,56 @@ type barEntry struct {
 // it draws and, at the top level, a row for each project that isn't
 // archived, after the harness and before the loose tabs.
 func (m *Model) barEntries() []barEntry {
-	list := m.shownList()
-	out := make([]barEntry, 0, len(list)+len(m.projects))
-	var projects []barEntry
-	if m.barProject() == "" {
-		for _, p := range m.projects {
-			if !p.Archived {
-				projects = append(projects, barEntry{tab: -1, project: p.ID})
-			}
+	shown := map[string]int{}
+	for _, i := range m.shownList() {
+		shown[m.tabs[i].ID] = i
+	}
+	rows := m.numberedRows()
+	out := make([]barEntry, 0, len(rows))
+	for _, r := range rows {
+		if r.Project != "" {
+			out = append(out, barEntry{tab: -1, project: r.Project})
+		} else if i, ok := shown[r.Tab]; ok {
+			out = append(out, barEntry{tab: i})
 		}
 	}
-	for _, i := range list {
-		if projects != nil && m.tabs[i].Depth == 0 && m.tabs[i].Role != "harness" {
-			out, projects = append(out, projects...), nil
-		}
-		out = append(out, barEntry{tab: i})
+	return out
+}
+
+// numberedRows is the numbered rows of the list the bar shows, a row's number
+// its place from 1 (see barorder.Rows).
+func (m *Model) numberedRows() []barorder.Row {
+	return barorder.Rows(m.allTabs, m.projects, m.barProject())
+}
+
+// projectOf is tab id's project, "" for the top level or a tab the window
+// doesn't know.
+func (m *Model) projectOf(id string) string {
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 {
+		return m.allTabs[i].ProjectID
 	}
-	return append(out, projects...)
+	return ""
+}
+
+// tabNumber is tab id's number in its own project's list, as the bar
+// shows it there (barorder.Number); 0 for a tab in no list.
+func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.projects, id) }
+
+// numCols is the width of the bar's highest number: numbers are
+// right-aligned in it, so names line up.
+func (m *Model) numCols() int { return len(strconv.Itoa(len(m.numberedRows()))) }
+
+// barNumber is the number bar tab i, or project's row when project isn't
+// "", has in the list the bar shows; 0 when it isn't there.
+func (m *Model) barNumber(i int, project string) int {
+	want := barorder.Row{Project: project}
+	if project == "" {
+		if i < 0 || i >= len(m.tabs) {
+			return 0
+		}
+		want.Tab = m.tabs[i].ID
+	}
+	return slices.Index(m.numberedRows(), want) + 1
 }
 
 // entryAt is the place in barEntries of the row the tab bar's selection
@@ -530,17 +518,20 @@ func (m *Model) dropsOnto(from, onto int) bool {
 		m.tabs[from].Parent == m.tabs[onto].Parent && !m.pinned(from) && !m.pinned(onto)
 }
 
-// revealTab unfolds every tab bar tab with id is under, so the bar draws
-// it, and remembers the folds when that changed any.
+// revealTab unfolds every tab tab id is under in its own project's list,
+// so the bar draws it there (whichever project the bar shows now), and
+// remembers the folds when that changed any.
 func (m *Model) revealTab(id string) {
-	i := m.tabIndex(id)
-	if i < 0 {
-		return
-	}
+	project := m.projectOf(id)
 	changed := false
-	for p := m.parentOf(i); p >= 0; p = m.parentOf(p) {
-		if m.folded[m.tabs[p].ID] {
-			delete(m.folded, m.tabs[p].ID)
+	for at := m.allTabIndex(id); at >= 0; {
+		parent := m.allTabs[at].Parent
+		at = m.allTabIndex(parent)
+		if at < 0 || m.allTabs[at].ProjectID != project {
+			break
+		}
+		if m.folded[parent] {
+			delete(m.folded, parent)
 			changed = true
 		}
 	}
@@ -553,7 +544,7 @@ func (m *Model) revealTab(id string) {
 // when the bar is too narrow for its name to keep minIndentNameRoom cells.
 func (m *Model) drawnDepth(i int) int {
 	textW := m.barWidth() - 2 - edgeCols
-	numW := len(strconv.Itoa(len(m.tabs)))
+	numW := m.numCols()
 	room := textW - (numW + 2) - max(m.foldRoom(), 1) - 3 - minIndentNameRoom // 3: an icon and its space
 	return max(min(m.tabs[i].Depth, room/depthCols), 0)
 }

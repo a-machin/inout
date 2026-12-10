@@ -6,6 +6,7 @@ package app
 // key would. The terminal's own clicks are copy mode's (selection.go).
 
 import (
+	"github.com/AaronMachin/inout/internal/barorder"
 	"image/color"
 	"slices"
 
@@ -440,11 +441,18 @@ func (m *Model) barPress(x, y int) bool {
 		return true // a question or a rename in the strip waits for its keys
 	}
 	if m.barBackAt(y) {
-		m.clickBrowse("")
+		// Out to the top level, as next and previous at a Back stop.
+		m.leaveCopy()
+		m.popupShown = false
+		m.setPanelFocus(false)
+		if m.mode != modeTabBar {
+			m.mode = modeTab
+		}
+		m.landStop(barorder.Stop{Project: m.barProject(), Back: true})
 		return true
 	}
 	if p := m.barProjectAt(y); p != "" {
-		m.clickBrowse(p)
+		m.landProject(p)
 		return true
 	}
 	if i := m.barTabAt(y); i >= 0 {
@@ -539,19 +547,6 @@ func (m *Model) barScrollsDown() bool {
 		}
 	}
 	return max(m.barTop, 0)+drawn < len(m.barEntries())
-}
-
-// clickBrowse is a click on the Back row (project "") or a project's row:
-// as enter on it, the bar shows that project's tabs, or the top level, and
-// keeps the keys, and the screen stays on the tab.
-func (m *Model) clickBrowse(project string) {
-	if m.mode != modeTabBar {
-		m.leaveCopy()
-		m.popupShown = false
-		m.setPanelFocus(false)
-		m.enterTabBar()
-	}
-	m.browseTo(project)
 }
 
 // clickTab goes to tab i, as A's own input in this window: tab bar mode,

@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -35,33 +34,6 @@ func shapeOf(tabs []protocol.TabInfo) string {
 		w = append(w, fmt.Sprintf("%s:%d", t.ID, t.Depth))
 	}
 	return strings.Join(w, " ")
-}
-
-func TestSectionTabs(t *testing.T) {
-	cases := []struct {
-		name, in, out string
-		own           int
-	}{
-		{"planned project", "forum:0 ask:0 main:0 1B1:1 1B1x:2 2A1:1 zsh:0", "forum:0 main:0 1B1:0 1B1x:1 2A1:0 ask:0 zsh:0", 2},
-		{"no forum", "main:0 a:1 zsh:0", "main:0 a:0 zsh:0", 1},
-		{"no main", "forum:0 zsh:0", "forum:0 zsh:0", 1},
-		{"only main and forum", "forum:0 main:0", "forum:0 main:0", 0},
-		{"neither", "zsh:0 c:1", "zsh:0 c:1", 0},
-		{"only main", "main:0", "main:0", 0},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			in := shape(c.in)
-			before := slices.Clone(in)
-			out, own := sectionTabs(in)
-			if got := shapeOf(out); got != c.out || own != c.own {
-				t.Errorf("sectionTabs(%q) = %q, %d; want %q, %d", c.in, got, own, c.out, c.own)
-			}
-			if shapeOf(in) != shapeOf(before) {
-				t.Errorf("input changed: %q", shapeOf(in))
-			}
-		})
-	}
 }
 
 func TestBarOwnFollowsTheBarsTabs(t *testing.T) {

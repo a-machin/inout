@@ -108,16 +108,16 @@ func (m *Model) paletteResults() []palItem {
 	var tabs, actions []palItem
 	// A query that is a tab's number (as the tab bar shows it) puts that tab first.
 	number := -1
-	if n, err := strconv.Atoi(q); err == nil && n >= 1 && n <= len(m.tabs) && strings.Trim(q, "0123456789") == "" {
-		number = n - 1
+	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
+		number = n
 	}
 	for i, t := range m.tabs {
 		s := fuzzy(q, t.Name)
-		if i == number {
+		if m.tabNumber(t.ID) == number {
 			s = max(s, tabNumberScore)
 		}
 		if s >= 0 {
-			tabs = append(tabs, palItem{section: paletteTabs, tab: i, label: strconv.Itoa(i+1) + "  " + t.Name,
+			tabs = append(tabs, palItem{section: paletteTabs, tab: i, label: strconv.Itoa(m.tabNumber(t.ID)) + "  " + t.Name,
 				right: repoName(t), score: s})
 		}
 	}

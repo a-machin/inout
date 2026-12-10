@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
@@ -205,13 +206,12 @@ func TestTabBarTopLevel(t *testing.T) {
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	golden(t, h, "tree-top-level")
 	bar := barText(h)
-	if bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎ 1  harness") || !strings.HasSuffix(bar[1], "Harness") {
+	if bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎ 1   harness") || !strings.HasSuffix(bar[1], "Harness") {
 		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
 	}
-	// Each project is one row after the harness, with no number, its tab
+	// Each project is one row after the harness, numbered in turn, its tab
 	// count under it, and what waits on A at the right.
-	before, _, found := strings.Cut(bar[3], "▸  SD-616")
-	if !found || strings.ContainsAny(before, "0123456789") || !strings.HasSuffix(bar[3], "● 1") {
+	if !strings.HasPrefix(bar[3], "  2 ▸ SD-616") || !strings.HasSuffix(bar[3], "● 1") {
 		t.Errorf("the SD-616 row is %q", bar[3])
 	}
 	if !strings.Contains(bar[4], "4 tabs") {
@@ -226,10 +226,10 @@ func TestTabBarTopLevel(t *testing.T) {
 	if a, b := col(bar[4], "4 tabs"), col(bar[3], "SD-616"); a != b {
 		t.Errorf("4 tabs starts in column %d, SD-616 in %d", a, b)
 	}
-	if !strings.Contains(bar[5], "▸  SD-700") || strings.Contains(bar[5], "●") || !strings.Contains(bar[6], "1 tab") {
+	if !strings.Contains(bar[5], "▸ SD-700") || strings.Contains(bar[5], "●") || !strings.Contains(bar[6], "1 tab") {
 		t.Errorf("the SD-700 rows are %q, %q", bar[5], bar[6])
 	}
-	if !strings.HasPrefix(bar[7], "▎ 2  zsh") {
+	if !strings.HasPrefix(bar[7], "▎ 4   zsh") {
 		t.Errorf("the loose tab after the projects is %q", bar[7])
 	}
 	if bar[9] != "" {
@@ -265,7 +265,7 @@ func TestTabBarFolded(t *testing.T) {
 	h.press("-")
 	golden(t, h, "tree-folded")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[7], "▎ 2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 4   1C1") {
+	if !strings.HasPrefix(bar[7], "▎▶2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 4   1C1") {
 		t.Fatalf("1B1 folded:\n%s", strings.Join(bar, "\n"))
 	}
 	// Moving down skips the shell under 1B1.
@@ -594,7 +594,7 @@ func TestTabBarBackGoesToTopLevelWithoutMoving(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	h.srv.take()
 	h.press("ctrl+shift+b", "home", "enter")
-	if bar := barText(h); bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎ 1  harness") {
+	if bar := barText(h); bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎▶1   harness") {
 		t.Fatalf("bar after Back:\n%s", strings.Join(bar, "\n"))
 	}
 	if h.m.focused != "main" || h.m.mode != modeTabBar {
@@ -719,33 +719,19 @@ func TestTabBarBackRowIgnoresTabKeys(t *testing.T) {
 	}
 }
 
-func TestTabBarClickBackRow(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
-	h.srv.take()
-	h.clicked(2, 1) // the bar's first row inside its border
-	if bar := barText(h); bar[0] != " Top level" || h.m.mode != modeTabBar || h.m.focused != "main" {
-		t.Fatalf("mode %v on %q, bar:\n%s", h.m.mode, h.m.focused, strings.Join(bar, "\n"))
-	}
-	for _, s := range sentShows(t, h) {
-		if s.Focused != "main" {
-			t.Fatalf("a show for another tab was sent: %+v", s)
-		}
-	}
-}
-
 func TestTabBarProjectRowPurple(t *testing.T) {
 	tabs := slices.Clone(treeTabs)
 	tabs[4].Look = "question" // sh, in SD-616
 	h := treeWindow(t, Options{}, "", "loose", tabs)
 	bar := barText(h)
-	if !strings.Contains(bar[3], "▸  SD-616") || !strings.HasSuffix(bar[3], "● 2") {
+	if !strings.Contains(bar[3], "▸ SD-616") || !strings.HasSuffix(bar[3], "● 2") {
 		t.Fatalf("the SD-616 row is %q; want needs you and purple counted, ● 2", bar[3])
 	}
 	th := theme.Default()
 	buf := screenOfView(h)
-	x, y := at(t, h, "▸  SD-616")
+	x, y := at(t, h, "▸ SD-616")
 	wantCell(t, buf, "the purple project's name", x+2, y, nil, th.LookBackground)
-	x, y = at(t, h, "▸  SD-700")
+	x, y = at(t, h, "▸ SD-700")
 	wantCell(t, buf, "a project with nothing purple", x+2, y, nil, th.Surface)
 }
 
@@ -759,7 +745,7 @@ func TestTabBarSelectedRowsUseTheSelectedColour(t *testing.T) {
 	if h.m.barPick.project != "sd-616" {
 		t.Fatalf("picked %+v, want the SD-616 row", h.m.barPick)
 	}
-	x, y = at(t, h, "▸  SD-616")
+	x, y = at(t, h, "▸ SD-616")
 	wantCell(t, screenOfView(h), "the picked project row", x+2, y, nil, th.Selected)
 }
 
@@ -768,7 +754,7 @@ func TestTabBarEnterProjectRow(t *testing.T) {
 	h.srv.take()
 	h.press("ctrl+shift+b", "home", "j", "enter")
 	bar := barText(h)
-	if bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" {
+	if bar[0] != "▶‹ Back to top level" || bar[1] != " SD-616" {
 		t.Fatalf("bar after enter on SD-616:\n%s", strings.Join(bar, "\n"))
 	}
 	if h.m.focused != "loose" || h.m.mode != modeTabBar {
@@ -804,7 +790,7 @@ func TestTabBarStepCrossesProjectRows(t *testing.T) {
 func TestTabBarNoProjectRowsInsideProject(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	for _, l := range barText(h) {
-		if strings.Contains(l, "▸  SD-700") {
+		if strings.Contains(l, "▸ SD-700") {
 			t.Fatalf("a project row inside SD-616: %q", l)
 		}
 	}
@@ -821,26 +807,6 @@ func TestTabBarProjectRowIgnoresTabKeys(t *testing.T) {
 		if h.m.mode != modeTabBar || h.m.confirm != nil || h.m.picker != nil || h.m.barPick.project != "sd-616" {
 			t.Fatalf("%s on a project row: mode %v, picked %+v", k, h.m.mode, h.m.barPick)
 		}
-	}
-}
-
-func TestTabBarClickProjectRow(t *testing.T) {
-	h := treeWindow(t, Options{}, "", "loose", treeTabs)
-	h.srv.take()
-	h.clicked(4, 4) // the SD-616 row: below the border, the heading and the harness's two rows
-	if bar := barText(h); bar[1] != " SD-616" || h.m.mode != modeTabBar || h.m.focused != "loose" {
-		t.Fatalf("mode %v on %q, bar:\n%s", h.m.mode, h.m.focused, strings.Join(bar, "\n"))
-	}
-	for _, s := range sentShows(t, h) {
-		if s.Focused != "loose" {
-			t.Fatalf("a show for another tab was sent: %+v", s)
-		}
-	}
-	// In tab bar mode a click on a project row browses too.
-	h.press("home", "enter") // back to the top level
-	h.clicked(4, 6)          // the SD-700 row
-	if bar := barText(h); bar[1] != " SD-700" {
-		t.Fatalf("bar after clicking SD-700:\n%s", strings.Join(bar, "\n"))
 	}
 }
 
@@ -896,7 +862,7 @@ func TestTabBarScrollsToProjectRow(t *testing.T) {
 	if h.m.barPick.project != "p7" {
 		t.Fatalf("picked %+v, want the last project's row", h.m.barPick)
 	}
-	if bar := strings.Join(barText(h), "\n"); !strings.Contains(bar, "▸  Extra 7") {
+	if bar := strings.Join(barText(h), "\n"); !strings.Contains(bar, "▸ Extra 7") {
 		t.Fatalf("the picked row is out of view:\n%s", bar)
 	}
 	h.press("j")
@@ -937,7 +903,7 @@ func TestTabBarArchivedProjectNoRow(t *testing.T) {
 	archived := slices.Clone(treeProjects)
 	archived[1].Archived = true
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: archived, Project: ""})
-	if bar := strings.Join(barText(h), "\n"); strings.Contains(bar, "SD-700") || !strings.Contains(bar, "▸  SD-616") {
+	if bar := strings.Join(barText(h), "\n"); strings.Contains(bar, "SD-700") || !strings.Contains(bar, "▸ SD-616") {
 		t.Fatalf("bar with SD-700 archived:\n%s", bar)
 	}
 }
@@ -1043,7 +1009,7 @@ func plannedWindow(t *testing.T, on string, extra int, tabs ...protocol.TabInfo)
 // with words, -1 for none.
 func rowIndex(rows []string, words ...string) int {
 	for i, r := range rows {
-		f := slices.DeleteFunc(strings.Fields(strings.TrimLeft(r, "▎")), func(w string) bool { return w == "▾" || w == "▸" })
+		f := slices.DeleteFunc(strings.Fields(strings.TrimLeft(r, "▎▶")), func(w string) bool { return w == "▾" || w == "▸" })
 		if len(f) >= len(words) && slices.Equal(f[:len(words)], words) {
 			return i
 		}
@@ -1210,11 +1176,18 @@ func TestNextTabFollowsSections(t *testing.T) {
 	wantWindowSide(t, h, "1b1") // the server's own order would go to ask
 }
 
-func TestPrevTabWraps(t *testing.T) {
+// Previous from a project's first tab leaves the project, and next comes
+// back to it: the walk goes on through the rest of the list.
+func TestPrevTabLeavesTheProject(t *testing.T) {
 	h := plannedWindow(t, "forum", 0)
 	h.srv.take()
+	// With nothing else in the list, previous goes round to the
+	// project's Back stop: out to the top level, on Home.
 	h.press("ctrl+shift+p")
-	wantWindowSide(t, h, "zsh")
+	if !h.m.homeShown() || h.m.walkBack != "p1" {
+		t.Fatalf("home %v, walkBack %q; want the Back stop", h.m.homeShown(), h.m.walkBack)
+	}
+	h.srv.take()
 	h.press("ctrl+shift+n")
 	wantWindowSide(t, h, "forum")
 }
@@ -1244,12 +1217,135 @@ func TestDragNotAcrossRealParent(t *testing.T) {
 	}
 }
 
-func TestNextTabOutsideSectionsAsksServer(t *testing.T) {
-	h := plannedWindow(t, "main", 0, plannedTabs(0)[0], plannedTabs(0)[2])
-	if h.m.barOwn != 0 {
-		t.Fatalf("barOwn %d, want 0", h.m.barOwn)
+func TestTopLevelProjectRowsNumbered(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	bar := barText(h)
+	if !strings.HasPrefix(bar[1], "▎ 1   harness") {
+		t.Errorf("harness row %q", bar[1])
 	}
+	if !strings.HasPrefix(bar[3], "  2 ▸ SD-616") {
+		t.Errorf("SD-616 row %q", bar[3])
+	}
+	if !strings.HasPrefix(bar[5], "  3 ▸ SD-700") {
+		t.Errorf("SD-700 row %q", bar[5])
+	}
+	if !strings.HasPrefix(bar[7], "▎ 4   zsh") {
+		t.Errorf("loose row %q", bar[7])
+	}
+}
+
+func TestNumberKeyIntoProject(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	h.srv.take()
-	h.press("ctrl+shift+n")
-	h.srv.last(t, protocol.TypeNext)
+	h.press("ctrl+b", "2")
+	wantWindowSide(t, h, "main")
+}
+
+func TestNumberKeyLooseTabAfterProjects(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "h", treeTabs)
+	h.srv.take()
+	h.press("ctrl+b", "4")
+	wantWindowSide(t, h, "loose")
+}
+
+func TestTabBarDigitOnProjectRow(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	h.press("ctrl+shift+b")
+	h.srv.take()
+	h.press("3")
+	wantWindowSide(t, h, "other")
+}
+
+func TestEmptyProjectNumberSwitchesProject(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
+	h.m.openOn = "h"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs[:2], Projects: []protocol.ProjectInfo{{ID: "e", Name: "Empty"}}})
+	h.srv.take()
+	h.press("ctrl+b", "2")
+	sent := h.srv.take()
+	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "e" }) {
+		t.Fatalf("sent %+v; want a switch to project e", sent)
+	}
+}
+
+// A click on Back goes out to the top level, Home open on the project's
+// row, as next and previous do at a Back stop.
+func TestClickBackGoesOut(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.srv.take()
+	h.clicked(2, 1) // the bar's first row inside its border
+	sent := h.srv.take()
+	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "" }) {
+		t.Fatalf("sent %+v; want a switch to the top level", sent)
+	}
+	if !h.m.homeShown() || h.m.homePage.rows[h.m.homePage.sel].id() != "project:sd-616" {
+		t.Fatalf("home %v; want it open on SD-616", h.m.homeShown())
+	}
+}
+
+func TestClickBackInTabBar(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+shift+b")
+	h.srv.take()
+	h.clicked(2, 1)
+	if h.m.homeShown() || h.m.mode != modeTabBar || h.m.barPick.project != "sd-616" {
+		t.Fatalf("home %v mode %v picked %+v; want the tab bar on SD-616's row", h.m.homeShown(), h.m.mode, h.m.barPick)
+	}
+	if bar := barText(h); bar[0] != " Top level" {
+		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+// A click on a project's row goes into it, onto its first tab.
+func TestClickProjectRowGoesIn(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	h.srv.take()
+	h.clicked(4, 4) // the SD-616 row: below the border, the heading and the harness's two rows
+	wantWindowSide(t, h, "main")
+	if h.m.mode == modeTabBar {
+		t.Fatal("the click left the tab bar open")
+	}
+}
+
+func TestSelectedRowMarker(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	if strings.Contains(strings.Join(barText(h), "\n"), "▶") {
+		t.Errorf("a row is marked outside the tab bar")
+	}
+	h.press("ctrl+shift+b")
+	marked := 0
+	for _, r := range barText(h) {
+		if strings.Contains(r, "▶") {
+			marked++
+			if !strings.Contains(r, "1B1") {
+				t.Errorf("the marked row is %q, want 1B1's", r)
+			}
+		}
+	}
+	if marked != 1 {
+		t.Fatalf("%d rows marked ▶, want 1:\n%s", marked, strings.Join(barText(h), "\n"))
+	}
+	if th := theme.Default(); !sameColour(th.Selected, lipgloss.Color("#363a52")) {
+		t.Errorf("selected colour %v, want #363a52", th.Selected)
+	}
+}
+
+func TestTabBarBoldFollowsHighlight(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+shift+b", "j") // from 1B1 down to zsh
+	buf := screenOfView(h)
+	x, y := at(t, h, "1C1 Session")
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
+		t.Errorf("1C1 is bold while the highlight isn't on it")
+	}
+	h.press("j")
+	buf = screenOfView(h)
+	x, y = at(t, h, "1C1 Session")
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold == 0 {
+		t.Errorf("the highlighted 1C1 isn't bold")
+	}
+	x, y = at(t, h, "1B1 Expired")
+	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
+		t.Errorf("1B1, the tab on screen, is bold though the highlight moved off it")
+	}
 }
