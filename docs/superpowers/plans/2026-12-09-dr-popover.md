@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Any InOut plugin can declare a `[[spaces]]` block with `kind = "popover"`, which opens as a float at the top centre of the tab area, sized to the plugin's maximum and drawn only as tall as the program's content, with no tab row or keys row, closing (and ending its program) on the opening key again, a tab switch, or the program exiting.
+**Goal:** Any InOut plugin can declare a `[[spaces]]` block with `kind = "popover"`, which opens as a float at the top centre of the tab area, sized to the plugin's maximum and drawn only as tall as the program's content, with no tab row or keys row. The opening key again or a tab switch hide it and its program keeps running; it ends when the program exits, through `space/close`, or through prefix close tab after a confirm.
 
-**Architecture:** A popover is a space with a kind and a size. The manifest, catalogue and protocol carry the three new fields; the server treats a popover as a space except that opening one always starts fresh. All drawing and behaviour changes live in `internal/app/float.go` (and the cursor in `view.go`), switching on "is the shown float a popover".
+**Architecture:** A popover is a space with a kind and a size. The manifest, catalogue and protocol carry the three new fields; the server treats a popover exactly as a space (one per owner tab and space, reused on the next open). All drawing and behaviour changes live in `internal/app/float.go` (and the cursor in `view.go`), switching on "is the shown float a popover".
 
 **Tech Stack:** Go, Bubble Tea, lipgloss, `charmbracelet/x/ansi`. Tests with `go test -race`.
 
@@ -24,9 +24,10 @@
 
 - A tab with a space float open when the popover opens: the popover shows, and closing it returns to the tab, not the space float. Test in Task 4.
 - The popover's program exits while other space floats exist on that tab: keys go back to the tab, no space float pops up. Test in Task 4.
-- A window resize while open, from large to below the 20 x 3 floor: the popover closes with the notice. Test in Task 4.
+- A window resize while open, from large to below the 20 x 3 floor: the popover hides with the notice. Test in Task 4.
 - The program has drawn nothing yet (all rows blank): the box is 3 rows tall, not 0. Test in Task 3.
-- A popover tab left over from a server restart: opening starts a fresh program, not the stale one. Test in Task 2.
+- Opening a popover asks the server for nothing else: no hidden shell float under it. Test in Task 4.
+- Reopening a hidden popover on the same tab shows the same program, with no `new` and no `close`. Test in Task 4.
 
 ---
 
@@ -51,7 +52,7 @@
 - [ ] **Step 4:** Same command, expect PASS. Then `make test` and `make lint`.
 - [ ] **Step 5:** Commit `feat(plugin): spaces can be popovers with a width and height`.
 
-### Task 2: Protocol, plugin info and fresh opens on the server
+### Task 2: Protocol, plugin info and popovers on the server
 
 **Files:**
 - Modify: `internal/protocol/protocol.go` (`PluginSpace` ~:606), `internal/server/plugins.go` (where `PluginsInfo.Spaces` is built ~:738), `internal/server/spaces.go` (`Tabs.OpenSpace` ~:29, `Server.openSpace` ~:88)
@@ -61,11 +62,13 @@
 - Consumes: `plugin.Space.Kind/Width/Height`, `Space.Popover()` (Task 1).
 - Produces: `protocol.PluginSpace` gains `Kind string \`json:"kind,omitempty"\``, `Width int \`json:"width,omitempty"\``, `Height int \`json:"height,omitempty"\``.
 
-- [ ] **Step 1: Failing tests.** `TestPluginsInfoCarriesPopover`: a plugin declaring the Task 1 popover shows up in the plugins message with `Kind "popover", Width 40, Height 8`. `TestPopoverOpensFresh`: open the popover over tab A (the existing space test helpers in `internal/server` show how), note its tab id, open it again over A without closing: the first tab is closed and a new tab id comes back. Same steps for a plain space return the same id (today's behaviour, pinned).
+- [ ] **Step 1: Failing tests.** `TestPluginsInfoCarriesPopover`: a plugin declaring the Task 1 popover shows up in the plugins message with `Kind "popover", Width 40, Height 8`. `TestPopoverOpenedAgainGivesSameTab`: open the popover over tab A (the existing space test helpers in `internal/server` show how), note its tab id, open it again over A twice without closing: the same tab id comes back each time and it is still running.
 - [ ] **Step 2:** Run them, expect FAIL.
-- [ ] **Step 3:** Add the fields; fill them where `PluginSpace` is built; in `OpenSpace`, when the space is a popover and a record for this owner and space exists, close it (as `space/close` does) and create a new one.
+- [ ] **Step 3:** Add the fields; fill them where `PluginSpace` is built. `OpenSpace` needs no popover case: it returns the existing record for this owner and space, as for any space.
 - [ ] **Step 4:** Run, expect PASS; `make test`, `make lint`.
-- [ ] **Step 5:** Commit `feat(server): popovers reach the window and always open fresh`.
+- [ ] **Step 5:** Commit `feat(server): popovers reach the window`.
+
+(Built first as "always opens fresh", closing the old tab on every open; replaced when A changed the lifetime so the program keeps running.)
 
 ### Task 3: Where a popover sits and how it is drawn
 
@@ -101,22 +104,24 @@
 
 **Interfaces:**
 - Consumes: `shownPopover`, `popoverOf` (Task 3).
-- Produces: `func (m *Model) closePopover()`: sends `TypeClose` for the shown popover's tab, hides the float, `syncShow()`. Every close route calls it.
+- Produces: `func (m *Model) hidePopover()`: forgets the focused tab's popover ask, hides the float, `syncShow()`. Every hiding route calls it; nothing in it sends `close`. `func (m *Model) popoverTab(owner, space string) string`: the tab's running popover of that space, from `m.floats`.
 
-- [ ] **Step 1: Failing tests** (each asserts both a `close` message for the popover's tab id and that the next show message focuses the tab underneath):
-  - `TestPopoverCommandOpensAndCloses`: running the popover command sends `new` with `FloatOf` and `Space`; keys pressed before it arrives are held and reach it once it's there; running the command again closes it.
-  - `TestPopoverKeysGoToIt`: while shown, a typed key is sent to the popover's tab; after closing, to the tab.
-  - `TestPopoverClosesOnTabSwitch`: prefix next tab closes it and focuses the next tab (one press, not two).
-  - `TestPopoverPrefixCloseTabClosesOnlyIt`: prefix close tab sends `close` for the popover only, no confirm, and the tab underneath stays.
+- [ ] **Step 1: Failing tests** (each hiding test asserts no `close` is sent and that the next show message focuses the tab underneath):
+  - `TestPopoverCommandOpensAndHides`: running the popover command sends `new` with `FloatOf` and `Space`; keys pressed before it arrives are held and reach it once it's there, and nothing else (no shell float `new`) is sent; running the command again hides it; once more shows the same tab with no `new`.
+  - `TestPopoverKeysGoToIt`: while shown, a typed key is sent to the popover's tab; after hiding, to the tab.
+  - `TestPopoverHidesOnTabSwitch`: next tab hides it and focuses the next tab (one press, not two); back on the first tab the command shows the same program.
+  - `TestPopoverPrefixTabKeysHideIt`: prefix next, previous and new tab hide it and then do what they would without it.
+  - `TestPopoverPrefixCloseTabAsksThenEndsIt`: prefix close tab asks "Close <title>? Its program stops."; no keeps it; yes sends `close` for the popover only and the tab underneath stays.
   - `TestPopoverProgramExitGivesKeysBack`: the tab has a space float too; the popover's tab disappears from Tabs; `floatShown` is false and keys go to the tab, not the space float.
-  - `TestPopoverCoversSpaceFloat`: a space float shows, opening the popover shows the popover; closing it leaves no float shown.
-  - `TestPopoverReplacesPopover`: popover A shows, running popover B's command closes A then opens B.
-  - `TestPopoverClosesWhenTooSmall`: resize to 22x10 closes it with the existing too-small notice.
-  - `TestStrayPopoverClosed`: a popover float for this tab arrives that this window didn't ask for (or arrives after a tab switch): the window sends `close` for it and nothing shows.
+  - `TestPopoverCoversSpaceFloat`: a space float shows, opening the popover shows the popover; hiding it leaves no float shown.
+  - `TestPopoverReplacesPopover`: popover A shows, running popover B's command hides A (no `close`) then opens B; A's command then shows A again.
+  - `TestPopoverHidesWhenTooSmall`: resize to 22x10 hides it with the existing too-small notice.
+  - `TestPopoverLetGoOfStaysHiddenWhenItComes`: a popover let go of while starting (tab switch, or the key pressed twice) arrives and stays hidden, with no `close`; the command shows it. Pressed three times, the waiting ask gets the one tab and it shows.
+  - `TestUnaskedPopoverLeftAlone`: a popover this window didn't ask for stays hidden until the server says to show it.
 - [ ] **Step 2:** `go test ./internal/app/ -run Popover`, expect FAIL.
-- [ ] **Step 3:** Implement per the spec's Keys and Closing sections. `switchSpace` and `newSpaceTab` on a popover call `closePopover()` then `m.do(<the same action>)` so `do()` (`keypress.go`) takes the normal path now that no float shows. Capture the shown id in `hideFloat` before clearing `floatShown`. Exclude popovers from `shownFloat`'s fallbacks so held keys wait for the popover.
+- [ ] **Step 3:** Implement per the spec's Keys and Closing sections. `switchSpace` and `newSpaceTab` on a popover call `hidePopover()` then `m.do(<the same action>)` so `do()` (`keypress.go`) takes the normal path now that no float shows. `newSpaceTab` for a popover shows `popoverTab` when there is one and sends `new` only when there isn't. `closeFloat` on a popover uses the space float's confirm and close. `askFloat` asks for nothing while a popover shows or is being made. Exclude popovers from `shownFloat`'s fallbacks so held keys wait for the popover.
 - [ ] **Step 4:** Run, expect PASS; `make test`, `make lint`.
-- [ ] **Step 5:** Commit `feat(app): popovers take the keys and every close ends them`.
+- [ ] **Step 5:** Commit `feat(app): popovers take the keys and hide, keeping their program`.
 
 ### Task 5: Tally's test popover
 
@@ -136,7 +141,7 @@
 
 ### Task 6: See it in a throwaway InOut (done by the main session, not a subagent)
 
-- [ ] Build to a temp folder, set fresh `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR` (short path), unset `INOUT_SOCKET` and `INOUT_TAB_ID`, `inout plugin install <copy of plugins/tally> --yes`, start InOut in a shell tab of my own, press ctrl+shift+l: a small box at the top centre with the tab visible around it, no tab or keys row. esc closes it; ctrl+shift+l twice opens and closes; a tab switch closes it. Capture with `inout tab read` on that throwaway server for the status post.
+- [ ] Build to a temp folder, set fresh `INOUT_STATE_DIR` and `INOUT_CONFIG_DIR` (short path), unset `INOUT_SOCKET` and `INOUT_TAB_ID`, `inout plugin install <copy of plugins/tally> --yes`, start InOut in a shell tab of my own, press ctrl+shift+l: a small box at the top centre with the tab visible around it, no tab or keys row. esc ends it; ctrl+shift+l twice opens and hides, a third time shows the same program; a tab switch hides it; prefix close tab asks, then ends it. Capture with `inout tab read` on that throwaway server for the status post.
 
 ## Order
 

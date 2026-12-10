@@ -15,8 +15,8 @@ All five are my calls under A's "go with recommended approaches" (p8), in the de
 | | Decision | Pane |
 |---|---|---|
 | Manifest | A popover is a `[[spaces]]` block with `kind = "popover"`, `width` and `height`. Commands, keys, `space/open`, `space/close`, permissions and the server's tab record (one per tab it's opened over) all work as for spaces. | d143 |
-| Closing | InOut closes it when the key or command that opened it runs again, when A switches tab, and when its program exits. esc goes to the program: the decisions overlay exits on esc, the panel uses esc to go back. | d144 |
-| Lifetime | Every close ends the program; the next open starts it fresh. Keys typed while it starts are held and passed on, as floats do today. | d145 |
+| Closing | InOut hides it when the key or command that opened it runs again and when A switches tab; it goes when its program exits. esc goes to the program: the decisions overlay exits on esc, the panel uses esc to go back. | d144 |
+| Lifetime | Changed by A after the first build: hiding a popover leaves its program running, as for a space float, and opening it again on the same tab shows the same program. The program ends only when it exits, through `space/close`, or through prefix close tab (which asks first, d158). Keys typed while it starts are held and passed on, as floats do today. | d145, d158 |
 | Small windows | The popover is capped to the window. Only below 20 columns by 3 rows of content does it refuse to open (or hide), with the notice floats use today. | d146 (waiting on A) |
 | Size | `width` and `height` are maximums. The program's terminal is that size, capped to the window. The box is drawn at that width and only as tall as the last row the program has written on, never under 3 rows. | d147 |
 
@@ -54,17 +54,17 @@ Errors follow the manifest's style: `space "decisions.overlay": kind "drawer" mu
 
 - `protocol.PluginSpace` gains `Kind`, `Width`, `Height` (`omitempty`), filled where the server builds `PluginsInfo`.
 - The app looks a space's kind and size up by its bare id (unique, because a space id must start with its plugin's id), from the plugin info it already keeps. A float whose `TabInfo.Space` names a popover is drawn as one.
-- A popover's tab record is a space's tab record. One change in `spaces.go`: opening a popover when a record for it already exists over that tab (left from a server restart, say) closes the old one and starts a new one, so it always opens fresh.
+- A popover's tab record is a space's tab record, one per owner tab and space. `spaces.go` treats it exactly as a space: opening it when a record for it already exists over that tab returns that tab. (The first build started a fresh one every time; that went with the change to keep the program running.)
 
 ## Popovers and the tab's other floats
 
 A tab can already have space floats (a shell float, a plugin's space). A popover is kept apart from them:
 
 - It never appears in the space-tab row, and next/previous space never lands on it.
-- Opening a popover while a space float shows: the popover shows instead. Closing the popover goes back to the tab, not to the space float (the space float is still there, hidden, as when A hides it today).
-- Opening popover B while popover A shows: A is closed, then B opens.
-- Until the popover's program arrives, nothing else is drawn and keys are held, even if the tab has other floats (today they'd go to the tab's first float).
-- A popover this window asked for but let go of before it arrived (A switched tab or closed it while it was starting) is closed when it arrives. A popover the plugin opened with `space/open`, or one another window opened, is left alone. (Changed while building: closing every popover a window didn't ask for also closed the plugin's own `space/open` ones. Leftovers from a server restart are handled by the server starting fresh on the next open.)
+- Opening a popover while a space float shows: the popover shows instead. Hiding the popover goes back to the tab, not to the space float (the space float is still there, hidden, as when A hides it today).
+- Opening popover B while popover A shows: A is hidden, then B shows (started if the tab doesn't have one yet).
+- Until the popover's program arrives, nothing else is drawn and keys are held, even if the tab has other floats (today they'd go to the tab's first float). Nothing else is asked for either: the tab's first shell float is only asked for when the floating space itself opens.
+- A popover nobody in this window is waiting for when it arrives stays hidden and keeps running: one A let go of while it was starting (switched tab, or pressed the key again), one the plugin opened with `space/open` before the server says to show it, one another window opened. The next open on that tab shows it.
 
 ## Where it sits
 
@@ -91,23 +91,26 @@ At a few sizes, for a popover asking 100 x 24 with 6 rows drawn:
 
 ## Keys
 
-Opening takes the keys exactly as a float does now: keys go to the popover's terminal while it shows, the prefix and direct keys still work. Pressing the opening key again runs the same command, which toggles it closed.
+Opening takes the keys exactly as a float does now: keys go to the popover's terminal while it shows, the prefix and direct keys still work. Pressing the opening key again runs the same command, which hides it.
 
-While a float shows, `do()` (`keypress.go`) sends prefix next/previous/new/close tab to `switchSpace`, `newSpaceTab` and `closeFloat` in `float.go`. For a popover those three close it first and then, for next/previous/new, call `do()` again with the same action now that no float shows, so it moves or opens a tab as normal. Prefix close tab closes only the popover, never the tab underneath. The space-tab confirm ("Close ...? Its program stops.") is skipped for a popover. This keeps the change inside `float.go`.
+While a float shows, `do()` (`keypress.go`) sends prefix next/previous/new/close tab to `switchSpace`, `newSpaceTab` and `closeFloat` in `float.go`. For a popover, next/previous/new hide it and then call `do()` again with the same action now that no float shows, so it moves or opens a tab as normal. Prefix close tab behaves as it does for a space float (d158): it asks "Close <popover title>? Its program stops.", and on yes ends the popover's program and goes back to the tab. It never closes the tab underneath. A popover still starting has nothing to close yet, so prefix close tab only hides it. This keeps the change inside `float.go`.
 
 ## Closing
 
-Every route ends in the same place: the popover's tab is closed on the server (its program stops), the float is hidden and keys go back to the tab underneath.
+Every route ends with the float hidden and keys back on the tab underneath. Most only hide: the popover's program keeps running and the next open on that tab shows it again, as it left it. Three end the program.
 
-| Route | What happens |
+| Route | What happens to the program |
 |---|---|
-| The opening key or command again | `toggleSpace` closes the popover's tab instead of hiding it. |
-| A switches tab (any way) | `hideFloat`, called from `setFocus`, closes a popover's tab instead of just hiding it. |
-| The program exits (esc in the overlay) | The server drops the tab; `floatsChanged` hides the float and gives the keys back, rather than moving to the tab's next space float as it does for spaces. |
-| `space/close` from the plugin | As today. |
-| The window shrinks below the floor | Closed, with the notice. |
+| The opening key or command again | Keeps running, hidden (`toggleSpace`). |
+| A switches tab (any way), or prefix next/previous/new tab | Keeps running, hidden (`hideFloat`, called from `setFocus`). |
+| The window shrinks below the floor | Keeps running, hidden, with the notice. |
+| The program exits (esc in the overlay) | Ended by itself. The server drops the tab; `floatsChanged` hides the float and gives the keys back, rather than moving to the tab's next space float as it does for spaces. |
+| `space/close` from the plugin | Ended, as today. |
+| Prefix close tab | Ended after the confirm, as for a space float (d158). |
 
-All of this lives in `float.go`: `hideFloat`, `toggleSpace`, `switchSpace`, `closeFloat` and `newSpaceTab` look at whether the shown float is a popover.
+All of this lives in `float.go`: `hideFloat`, `toggleSpace`, `switchSpace`, `closeFloat` and `newSpaceTab` look at whether the shown float is a popover. Opening looks for the tab's popover of that space in the floats the window knows and shows it, sending `new` only when there is none.
+
+A program that wants to know it has been shown again (the decisions overlay refreshing its list, say) gets no signal from InOut today: no focus in/out (`ESC [ I` / `ESC [ O`) and no resize, as the size doesn't change. Delivering focus events needs a change in `internal/term` and `internal/server/client.go`, outside this work.
 
 ## Tally's test popover
 
@@ -135,7 +138,9 @@ and a `[[keys]]` entry binding `ctrl+shift+l` to it (free in InOut's defaults an
 - Manifest: a popover passes; refused for a bad kind, width or height out of range, width or height on a space, a popover missing either.
 - Geometry: the table above, plus the drawn height following the program's last written row.
 - Keys: while open they reach the popover's terminal (the show message focuses it); after closing they go to the tab.
-- Closing: by the opening command again, by switching tab, by the program exiting, by shrinking the window; each closes the tab on the server (a `close` message), not just a hide.
+- Hiding: by the opening command again, by switching tab, by prefix next/previous/new tab, by shrinking the window; none sends `close`, and opening again shows the same tab with no `new`.
+- Ending: by the program exiting (back to the tab), and by prefix close tab (asks, then a `close` for the popover only).
+- Opening a popover asks for nothing else (no shell float under it).
 - Drawing: no tab row and no keys row; the tab underneath shows around the box.
 
 ## What's left to the builder
