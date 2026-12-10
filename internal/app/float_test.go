@@ -794,3 +794,49 @@ func TestPopoverCursorHiddenBelowBox(t *testing.T) {
 		t.Fatalf("cursor %+v, want %d,%d", c, bx+4, by+2)
 	}
 }
+
+// A popover's box is only as tall as its program has drawn, so the mouse
+// below it isn't on the popover: a click or the wheel there does nothing,
+// as beside any float, while inside the box both reach it.
+func TestPopoverMouseOnlyInsideTheBox(t *testing.T) {
+	h := showPeek(t)
+	msg := screenOf("pp", 20, map[int]string{0: "one", 1: "two"})
+	msg.WantsWheel = true
+	h.server(msg)
+	under := screenOf("a", 29, map[int]string{0: "vim"})
+	under.WantsWheel = true
+	h.server(under)
+	bx, by, _, bh := h.m.floatRect()
+	if bh != 5 {
+		t.Fatalf("box %d rows, want 5", bh)
+	}
+	h.srv.take()
+
+	below := by + bh + 1
+	h.update(wheel(true, bx+3, below))
+	h.srv.none(t, protocol.TypeWheel)
+	if h.m.scroll.on {
+		t.Fatal("the wheel below the box scrolled the popover")
+	}
+	h.update(click(bx+3, below))
+	if h.m.copy != nil {
+		t.Fatal("a press below the box started a selection in the popover")
+	}
+	h.update(release(bx+3, below))
+
+	h.update(wheel(true, bx+3, by+2))
+	if w := h.srv.last(t, protocol.TypeWheel); w.Tab != "pp" || w.Y != 1 {
+		t.Fatalf("wheel %+v, want pp row 1", w)
+	}
+	h.update(click(bx+3, by+1))
+	if h.m.copy == nil || !h.m.copy.dragging {
+		t.Fatal("a press inside the box didn't start a selection")
+	}
+	// Selecting, the box takes all its rows; a drag that goes below it
+	// stops at its last row.
+	_, _, _, bh = h.m.floatRect()
+	h.update(drag(bx+3, by+bh+3))
+	if r := h.m.copy.cur.row - h.m.scroll.top; r != bh-3 {
+		t.Fatalf("drag below the box is at row %d, want %d", r, bh-3)
+	}
+}

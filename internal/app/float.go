@@ -311,6 +311,19 @@ func (m *Model) termArea() (w, h int) {
 	return m.tabArea()
 }
 
+// termShownRows is how many of the focused terminal's rows show in the
+// window, from its top: all of them, but for a popover only those its box
+// has drawn (see shownPopoverRect), so the mouse below the box isn't on it.
+func (m *Model) termShownRows() int {
+	if m.shownHarness() == "" {
+		if _, _, _, h, _, ok := m.shownPopoverRect(); ok {
+			return h - 2
+		}
+	}
+	_, h := m.termArea()
+	return h
+}
+
 // termOrigin is where the focused terminal's top left cell is in the window.
 func (m *Model) termOrigin() (x, y int) {
 	if m.shownHarness() != "" {
