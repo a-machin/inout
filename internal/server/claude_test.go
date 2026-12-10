@@ -403,6 +403,37 @@ func TestCtrlZWithNoShellCarriesOn(t *testing.T) {
 	c.waitScreen(id, "the program continued", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "woke up") })
 }
 
+// A busy Claude can handle Ctrl+Z after the first SIGCONT has gone, and only
+// listens for one once it has: the server sends it again, so the program
+// still comes back. The program here counts every SIGCONT it gets, so the
+// test only passes if more than one is sent.
+func TestCtrlZCarriesOnMoreThanOnce(t *testing.T) {
+	was := carryOnAt
+	carryOnAt = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond}
+	t.Cleanup(func() { carryOnAt = was })
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	prog := pidScript(t, dir, "counts", `n=0; trap 'n=$((n+1)); echo continued $n' CONT; echo ready; while :; do sleep 0.1; done`)
+	tab, err := ts.New("command", dir, "", []string{"sh", prog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.waitScreen(id, "the program ready", func(rows []string) bool { return hasRow(rows, "ready") })
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlZ})
+	m := c.next("the notice", isType(protocol.TypeInfo))
+	if m.Text != "Ctrl+Z suspends with no shell to resume it - carried on" {
+		t.Fatalf("notice %q", m.Text)
+	}
+	c.waitScreen(id, "the program continued twice", func(rows []string) bool { return hasRow(rows, "continued 2") })
+}
+
 // A command tab whose program starts an interactive shell underneath (poetry
 // shell, nix-shell): Ctrl+Z stops a job in that inner shell, and continuing
 // the program's own group leaves the job stopped.
@@ -437,7 +468,7 @@ func TestCtrlZLeavesJobInInnerShellStopped(t *testing.T) {
 	c.waitScreen(id, "the inner shell to stop the job", func(rows []string) bool {
 		return strings.Contains(strings.Join(rows, "\n"), "Stopped")
 	})
-	time.Sleep(500 * time.Millisecond) // the SIGCONT goes 200 ms after the key
+	time.Sleep(carryOnAt[0] + 300*time.Millisecond) // the first SIGCONT has gone
 	if rows := c.screenText(id); strings.Contains(strings.Join(rows, "\n"), "woke up") {
 		t.Fatalf("the job stopped in the inner shell was continued: %q", rows)
 	}

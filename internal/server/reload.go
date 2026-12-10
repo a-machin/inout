@@ -134,6 +134,12 @@ func (ts *Tabs) Reload(id string) (string, error) {
 				log.Printf("server: tab %s's holder didn't come back from its swap; its program was started again", id)
 				return Restarted, nil
 			}
+			// A swap keeps the program, which may be a Claude left waiting
+			// for a SIGCONT after Ctrl+Z (see carryOn): continue it, so a
+			// reload brings it back. A shell's stopped jobs are its own.
+			if program > 0 && !hasShell(now.Record.Argv) {
+				syscall.Kill(-program, syscall.SIGCONT)
+			}
 			return Swapped, nil
 		}
 		if time.Now().After(deadline) {

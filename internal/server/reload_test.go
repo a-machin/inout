@@ -45,6 +45,31 @@ func oldHolderBin(t *testing.T) {
 	t.Setenv("INOUT_BIN", oldHolder.bin)
 }
 
+// A Claude left waiting for a SIGCONT after Ctrl+Z (the one sent then was
+// lost) comes back when its tab is reloaded, though a swap keeps the program.
+func TestReloadContinuesASwappedProgram(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	prog := pidScript(t, dir, "waits", `trap 'echo woke up' CONT; echo ready; while :; do sleep 0.1; done`)
+	tab, err := ts.New("command", dir, "", []string{"sh", prog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 5*time.Second, "the program ready", func() bool {
+		lines, _, _ := ts.Get(id).Term.Screen()
+		return strings.Contains(strings.Join(lines, "\n"), "ready")
+	})
+	got, err := ts.Reload(id)
+	if err != nil || got != Swapped {
+		t.Fatalf("Reload = %q, %v; want swapped", got, err)
+	}
+	eventually(t, 5*time.Second, "the program continued", func() bool {
+		lines, _, _ := ts.Get(id).Term.Screen()
+		return strings.Contains(strings.Join(lines, "\n"), "woke up")
+	})
+}
+
 // oldHolder is the binary oldHolderBin builds, once.
 var oldHolder struct {
 	once sync.Once
