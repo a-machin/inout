@@ -1,7 +1,6 @@
 ---
 name: planner
 description: A planned project's main agent. Splits the work into workstreams with A, writes the plan and a brief for each, then starts and coordinates the sessions that work them.
-disallowedTools: Bash(git push:*)
 inout:
   label: Planner
 ---

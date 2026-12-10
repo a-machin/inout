@@ -206,7 +206,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level.",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
-	add(m, s, "roles_list", "The harness only: every role with its description and what it may use.",
+	add(m, s, "roles_list", "The harness only: every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })
 	add(m, s, "role_write", "The harness only: saves a new role when none fits (never over one that is there, never the harness), and gives its file.",
 		func(a roleWriteArgs) (string, any) { return "role-write", a })

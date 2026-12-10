@@ -29,11 +29,8 @@ import (
 // Role is one role file.
 type Role struct {
 	Name, Description, Model string
-	Tools, DisallowedTools   []string
-	MCP                      []string // inout.mcp: MCP servers the role may call
 	Plugins                  []string // inout.plugins: plugins left on; nil leaves every plugin as it is
 	Label                    string   // inout.label: the name shown on the tab
-	NoSkills                 bool     // inout.skills: false - no Skill tool, so no skills at all
 	Prompt                   string   // the body
 	Path                     string
 }
@@ -49,78 +46,32 @@ func checkName(name string) error {
 	return nil
 }
 
-// toolList is a tools field, written either as one line (`Read, Grep`, as
-// Claude Code's agent files have it) or as a YAML list.
-type toolList []string
-
-func (l *toolList) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		*l = splitTools(n.Value)
-		return nil
-	case yaml.SequenceNode:
-		var list []string
-		if err := n.Decode(&list); err != nil {
-			return err
-		}
-		*l = list
-		return nil
-	}
-	return fmt.Errorf("line %d: tools must be a line like \"Read, Grep\" or a list", n.Line)
-}
-
-// splitTools splits a tools line at its commas, except those inside
-// brackets, which belong to a rule such as `Bash(ls -a, -l)`.
-func splitTools(line string) []string {
-	var tools []string
-	depth, start := 0, 0
-	add := func(s string) {
-		if s = strings.TrimSpace(s); s != "" {
-			tools = append(tools, s)
-		}
-	}
-	for i, c := range line {
-		switch c {
-		case '(':
-			depth++
-		case ')':
-			depth = max(depth-1, 0)
-		case ',':
-			if depth == 0 {
-				add(line[start:i])
-				start = i + 1
-			}
-		}
-	}
-	add(line[start:])
-	return tools
-}
-
 type frontmatter struct {
-	Name            string   `yaml:"name"`
-	Description     string   `yaml:"description"`
-	Model           string   `yaml:"model"`
-	Tools           toolList `yaml:"tools"`
-	DisallowedTools toolList `yaml:"disallowedTools"`
-	InOut           struct {
-		MCP     []string `yaml:"mcp"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Model       string `yaml:"model"`
+	InOut       struct {
 		Plugins []string `yaml:"plugins"`
 		Label   string   `yaml:"label"`
-		Skills  *bool    `yaml:"skills"`
 	} `yaml:"inout"`
 }
 
-// fields is every frontmatter field a role may have: InOut's own, then the
-// other fields of a Claude Code agent file. Those others are accepted, so an
-// agent file can be used as a role as it is, but they stay in the file only:
-// the command is built from InOut's fields alone, and a role written by
-// Claude can't give itself hooks or a permission mode that way.
-var fields = []string{"name", "description", "model", "tools", "disallowedTools", "inout",
-	"color", "permissionMode", "maxTurns", "skills", "mcpServers", "hooks", "memory",
-	"background", "effort", "isolation", "initialPrompt"}
+// fields is every frontmatter field a role may have: the ones InOut uses
+// (name, description, model, inout), then the other fields of a Claude Code
+// agent file. Those others are accepted, so an agent file can be used as a
+// role as it is, but they stay in the file only: the command is built from
+// InOut's fields alone, and a role written by Claude can't give itself
+// hooks or a permission mode that way. tools and disallowedTools are
+// ignored the same way: every role is a full agent, and its prompt says
+// what it mustn't do.
+var fields = []string{"name", "description", "model", "inout",
+	"tools", "disallowedTools", "color", "permissionMode", "maxTurns", "skills", "mcpServers",
+	"hooks", "memory", "background", "effort", "isolation", "initialPrompt"}
 
-// inoutFields is every field under `inout:`.
-var inoutFields = []string{"mcp", "plugins", "label", "skills"}
+// inoutFields is every field under `inout:`. mcp and skills used to limit a
+// role's tools; they're still accepted, so older role files load, and
+// ignored like tools and disallowedTools.
+var inoutFields = []string{"plugins", "label", "mcp", "skills"}
 
 // checkFields refuses a field a role can't have, at the top level or under
 // `inout:`, so a misspelt field isn't skipped without a word.
@@ -178,10 +129,8 @@ func parse(content string) (Role, error) {
 	}
 	r := Role{
 		Name: fm.Name, Description: strings.TrimSpace(fm.Description), Model: fm.Model,
-		Tools: fm.Tools, DisallowedTools: fm.DisallowedTools,
-		MCP: fm.InOut.MCP, Plugins: fm.InOut.Plugins, Label: fm.InOut.Label,
-		Prompt:   strings.TrimSpace(body),
-		NoSkills: fm.InOut.Skills != nil && !*fm.InOut.Skills,
+		Plugins: fm.InOut.Plugins, Label: fm.InOut.Label,
+		Prompt: strings.TrimSpace(body),
 	}
 	switch {
 	case r.Name == "":
@@ -190,14 +139,6 @@ func parse(content string) (Role, error) {
 		return Role{}, errors.New("the frontmatter has no description")
 	case r.Prompt == "":
 		return Role{}, errors.New("the role has no prompt after its frontmatter")
-	case len(r.MCP) > 0 && len(r.Tools) == 0:
-		// With no tools listed the role has every tool, MCP ones included,
-		// and an MCP server can only be chosen by listing tools.
-		return Role{}, errors.New("inout.mcp only limits MCP servers when tools are listed too")
-	case r.NoSkills && len(r.Tools) == 0:
-		return Role{}, errors.New("inout.skills: false only takes skills away when tools are listed too")
-	case r.NoSkills && slices.Contains(r.Tools, "Skill"):
-		return Role{}, errors.New("inout.skills is false but tools has Skill")
 	}
 	if err := checkName(r.Name); err != nil {
 		return Role{}, err
@@ -370,24 +311,6 @@ func (r Role) keeps(id string) bool {
 	return slices.Contains(r.Plugins, id) || slices.Contains(r.Plugins, name)
 }
 
-// agentTools is the agent's tools: none when the role lists none (it has
-// every tool), otherwise the role's, then each MCP server as
-// `mcp__<server>` (every tool on it), then Skill unless the role has no
-// skills. Without Skill a session has no skills at all.
-func (r Role) agentTools() []string {
-	if len(r.Tools) == 0 {
-		return nil
-	}
-	tools := slices.Clone(r.Tools)
-	for _, s := range r.MCP {
-		tools = append(tools, "mcp__"+s)
-	}
-	if !r.NoSkills && !slices.Contains(tools, "Skill") {
-		tools = append(tools, "Skill")
-	}
-	return tools
-}
-
 // marshal is v as JSON without HTML escaping, so a prompt's < and & stay
 // readable in the saved command.
 func marshal(v any) string {
@@ -402,19 +325,21 @@ func marshal(v any) string {
 
 // Argv is the command that starts a Claude as this role, resuming session
 // resume when it isn't "": `claude --agents <this role as JSON> --agent
-// <name>`, then `--settings` turning off every plugin the role doesn't keep
-// (when it lists plugins), then `--resume <id>`. Claude Code keeps none of
+// <name>`, then, when the role lists plugins, `--settings` turning off every
+// plugin it doesn't keep, then `--resume <id>`. Claude Code keeps none of
 // these across a resume, so every start passes them all.
+//
+// The agent is the role's description, prompt and model only: every role is
+// a full agent, with no tools taken away on top of what Claude Code gives.
 func (r Role) Argv(resume string) []string {
 	type agent struct {
-		Description     string   `json:"description"`
-		Prompt          string   `json:"prompt"`
-		Model           string   `json:"model,omitempty"`
-		Tools           []string `json:"tools,omitempty"`
-		DisallowedTools []string `json:"disallowedTools,omitempty"`
+		Description string `json:"description"`
+		Prompt      string `json:"prompt"`
+		Model       string `json:"model,omitempty"`
 	}
-	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, r.Model, r.agentTools(), r.DisallowedTools}})
+	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, r.Model}})
 	argv := []string{"claude", "--agents", agents, "--agent", r.Name}
+	settings := map[string]any{}
 	if r.Plugins != nil {
 		off := map[string]bool{}
 		for _, id := range InstalledPlugins() {
@@ -423,8 +348,11 @@ func (r Role) Argv(resume string) []string {
 			}
 		}
 		if len(off) > 0 {
-			argv = append(argv, "--settings", marshal(map[string]any{"enabledPlugins": off}))
+			settings["enabledPlugins"] = off
 		}
+	}
+	if len(settings) > 0 {
+		argv = append(argv, "--settings", marshal(settings))
 	}
 	if resume != "" {
 		argv = append(argv, "--resume", resume)
@@ -432,10 +360,10 @@ func (r Role) Argv(resume string) []string {
 	return argv
 }
 
-// Describe is the role in a line, for the tab popup: "Writer: Opus, tools
-// Read Grep, MCP: Slack, Jira". Plugins only limit plugin skills, so a role
-// that lists them says A's own skills are there too; a role with no skills
-// says so.
+// Describe is the role in a line, for the tab popup: "Writer: Opus, all
+// tools, plugins: decisions (and A's own skills)". Every role has every tool;
+// plugins only limit plugin skills, so a role that lists them says A's own
+// skills are there too.
 func (r Role) Describe() string {
 	label := r.Label
 	if label == "" {
@@ -445,22 +373,8 @@ func (r Role) Describe() string {
 	if r.Model != "" {
 		parts = append(parts, upperFirst(r.Model))
 	}
-	if len(r.Tools) == 0 {
-		parts = append(parts, "all tools")
-	} else {
-		parts = append(parts, "tools "+strings.Join(r.Tools, " "))
-	}
-	if len(r.MCP) > 0 {
-		var names []string
-		for _, s := range r.MCP {
-			names = append(names, strings.ReplaceAll(strings.TrimPrefix(s, "claude_ai_"), "_", " "))
-		}
-		parts = append(parts, "MCP: "+strings.Join(names, ", "))
-	}
-	switch {
-	case r.NoSkills:
-		parts = append(parts, "no skills")
-	case len(r.Plugins) > 0:
+	parts = append(parts, "all tools")
+	if len(r.Plugins) > 0 {
 		parts = append(parts, "plugins: "+strings.Join(r.Plugins, ", ")+" (and A's own skills)")
 	}
 	return label + ": " + strings.Join(parts, ", ")

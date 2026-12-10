@@ -1,7 +1,6 @@
 ---
 name: builder
 description: Builds one piece of work end to end - spec, plan, tests, code - as a workstream or a one-session project.
-disallowedTools: Bash(git push:*)
 inout:
   label: Builder
 ---

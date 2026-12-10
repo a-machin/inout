@@ -1,7 +1,6 @@
 ---
 name: standing
 description: The main agent of a standing project, one InOut keeps on every launch. Takes whatever A brings that belongs here, does small things itself and starts sessions under it for bigger ones.
-disallowedTools: Bash(git push:*)
 inout:
   label: Standing
 ---
