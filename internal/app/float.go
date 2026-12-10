@@ -464,7 +464,12 @@ func (m *Model) closeFloat() {
 	}
 	label := m.spaceLabel(space[at], at)
 	if m.popoverUp() {
-		label = space[at].Name // a popover has no place in the space's row
+		// A popover has no place in the space's row: its title in the
+		// plugin's manifest, or its tab's name if its plugin has gone.
+		label = space[at].Name
+		if title := m.spaceTitle(spaceID(space[at])); title != "" {
+			label = title
+		}
 	}
 	m.ask("Close "+label+"?", "Its program stops.", "close", "keep it", modeTab, close)
 }
@@ -773,6 +778,15 @@ func (m *Model) popoverSpace(id string) (width, height int, ok bool) {
 		return 0, 0, false
 	}
 	return m.plugins.Spaces[i].Width, m.plugins.Spaces[i].Height, true
+}
+
+// spaceTitle is the title of a plugin's space id in its manifest, or "".
+func (m *Model) spaceTitle(id string) string {
+	i := slices.IndexFunc(m.plugins.Spaces, func(sp protocol.PluginSpace) bool { return sp.ID == id })
+	if id == "" || i < 0 {
+		return ""
+	}
+	return m.plugins.Spaces[i].Title
 }
 
 // popoverOf is the width and height float floatID asks for when it is a
