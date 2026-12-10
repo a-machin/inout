@@ -47,6 +47,16 @@ func waitReports(t *testing.T, ts *Tabs, id, want string) {
 	}
 }
 
+// newEcho starts a command tab running argv and gives its id.
+func newEcho(t *testing.T, ts *Tabs, dir string, argv []string) string {
+	t.Helper()
+	tab, err := ts.New("command", dir, "", argv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tab.Record.ID
+}
+
 // waitAsked waits until tab id's program is ready: it has turned on focus
 // events if it asks for them.
 func waitAsked(t *testing.T, ts *Tabs, id string) {
@@ -96,9 +106,7 @@ func TestPopoverReshownGetsFocusIn(t *testing.T) {
 func TestTabSwitchSendsFocus(t *testing.T) {
 	dir := setup(t)
 	srv, ts := pluginServer(t)
-	a, _ := ts.New("command", dir, "", focusEcho)
-	b, _ := ts.New("command", dir, "", focusEcho)
-	x, y := a.Record.ID, b.Record.ID
+	x, y := newEcho(t, ts, dir, focusEcho), newEcho(t, ts, dir, focusEcho)
 	waitAsked(t, ts, x)
 	waitAsked(t, ts, y)
 
@@ -120,9 +128,7 @@ func TestTabSwitchSendsFocus(t *testing.T) {
 func TestFocusAcrossWindows(t *testing.T) {
 	dir := setup(t)
 	srv, ts := pluginServer(t)
-	a, _ := ts.New("command", dir, "", focusEcho)
-	b, _ := ts.New("command", dir, "", plainEcho)
-	x, y := a.Record.ID, b.Record.ID
+	x, y := newEcho(t, ts, dir, focusEcho), newEcho(t, ts, dir, plainEcho)
 	waitAsked(t, ts, x)
 
 	one := pipeClient(t, srv)
@@ -137,4 +143,37 @@ func TestFocusAcrossWindows(t *testing.T) {
 	waitReports(t, ts, x, "^[[I")
 	two.conn.Close()
 	waitReports(t, ts, x, "^[[I^[[O")
+}
+
+// A focused float that closes leaves its window on the tab under it, which
+// is told it was shown again; the report for the float, now gone, goes
+// nowhere.
+func TestClosedFloatGivesFocusBack(t *testing.T) {
+	dir := setup(t)
+	data := t.TempDir()
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	id := newEcho(t, ts, dir, focusEcho)
+	sp := notesSpace
+	sp.Command = focusEcho
+	f, err := ts.OpenSpace(id, "fake", data, sp, spaceEnv(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fid := f.Record.ID
+	waitAsked(t, ts, id)
+	waitAsked(t, ts, fid)
+
+	w := pipeClient(t, srv)
+	w.hello()
+	w.show(id, 80, 24, id)
+	waitReports(t, ts, id, "^[[I")
+	w.show(fid, 60, 16, id, fid)
+	waitReports(t, ts, id, "^[[I^[[O")
+	waitReports(t, ts, fid, "^[[I")
+	ts.Close(fid)
+	eventually(t, 5*time.Second, "the float to go", func() bool { return ts.Get(fid) == nil })
+	w.show(id, 80, 24, id)
+	waitReports(t, ts, id, "^[[I^[[O^[[I")
 }
