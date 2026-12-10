@@ -78,8 +78,8 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `c` | New Claude tab |
 | `g` | Go to what needs me |
 | `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous tab (in the bar's order) |
-| `1`-`9` | Go to that tab (by its place in the bar) |
+| `n` / `p` | Next / previous tab (through every project, see Projects) |
+| `1`-`9` | Go to that tab or into that project (by its number in the bar) |
 | `<` / `>` | Move tab up / down |
 | `x` | Close tab |
 | `r` | Rename tab |
@@ -228,7 +228,9 @@ The picker and the Asks list move, click and close like the notification list. T
 
 A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
-The tab bar shows only where you are: the project's name as a heading, then its tabs, each under the session that started it, as deep as it goes. At the top level the harness comes first. Inside a project the bar has two sections split by an empty row: PROJECT (the forum and the main agent) and TABS (everything else, with the main agent's sessions at the top of TABS, one level up). There are no sections at the top level, or when either would be empty, and the rail shows only the empty row. The left of the top bar says where you are (`SD-616 › 1B1 Expired sign-in`), or the start of the strip with `topBar` off. Next and previous tab, the tab numbers and dragging follow the bar's order (dragging only moves a tab among those with the same parent), and next and previous stay within the project, `ctrl+shift+g` goes to what needs you in any project and switches project to get there, and the rail shows the same tree as symbols.
+The tab bar shows only where you are: the project's name as a heading, then its tabs, each under the session that started it, as deep as it goes. At the top level the harness comes first. Inside a project the bar has two sections split by an empty row: PROJECT (the forum and the main agent) and TABS (everything else, with the main agent's sessions at the top of TABS, one level up). There are no sections at the top level, or when either would be empty, and the rail shows only the empty row. The left of the top bar says where you are (`SD-616 › 1B1 Expired sign-in`), or the start of the strip with `topBar` off. At the top level each project is a row of its own after the harness, numbered with the tabs (1 harness, 2 and 3 the projects, then the loose tabs), and inside a project "‹ Back to top level" is the first row. Clicking a project's row, or its number, goes into it onto its first tab, and clicking Back goes out to the top level with the home page open on that project. The tab numbers and dragging follow the bar's order (dragging only moves a tab among those with the same parent), `ctrl+shift+g` goes to what needs you in any project and switches project to get there, and the rail shows the same tree as symbols. `list_tabs` and `whoami` give each tab the number its own list shows, with its project.
+
+Next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) walk one loop through everything in the top level's order, projects included, the same in the tab bar (which stays open, its highlight following). A project's row goes into the project onto its first tab, and after the project's last tab comes a Back stop: the window goes out to the top level with the home page open on that project's row. With the harness, InOut (forum, main, 1A1), SD-616 (forum, main) and two loose tabs, next goes harness, InOut forum, main, 1A1, Back, SD-616 forum, main, Back, the two loose tabs, and round to the harness. Previous is the same backwards.
 
 A new tab joins the project of the tab it was opened from, whether you or Claude opened it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` in the tab bar or on the home page, or the prefix then `m`, drops the same list to move the tab there, with every tab under it. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
 
@@ -241,7 +243,8 @@ The prefix then `h` shows every project and the top level as one tree, with the 
 | Key | Action |
 | --- | --- |
 | `j` / `k`, arrows | Move |
-| `enter` | Go to the tab, or into the project |
+| `enter`, a click | Go to the tab, or into the project (a click on a fold arrow folds it) |
+| `1`-`9` | Go to the project or top-level tab with that number, as in the bar |
 | `l` / `h`, `→` / `←` | Unfold / fold |
 | `n` | New project: asks for a name and starts it with a main agent in the planner role |
 | `m` | Move the tab to another project (dragging a session onto a project does the same) |
