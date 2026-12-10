@@ -583,6 +583,7 @@ type PluginCommand struct {
 	Panel      string   `json:"panel,omitempty"`
 	Space      string   `json:"space,omitempty"`
 	List       string   `json:"list,omitempty"`
+	Typed      string   `json:"typed,omitempty"`
 	Plugin     string   `json:"plugin"`
 	PluginName string   `json:"pluginName"`
 	Builtin    bool     `json:"builtin,omitempty"`

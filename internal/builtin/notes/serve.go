@@ -273,6 +273,12 @@ func (p *plugin) command(id, tab, text, source string) {
 	case "notes.refresh":
 		p.refreshRecord(tab)
 	case "notes.ask":
+		// From the palette's typed row the question comes as text, so
+		// the Ask opens without asking for it again.
+		if q := strings.TrimSpace(text); q != "" {
+			p.openAsk(tab, q)
+			return
+		}
 		p.askQuestion(tab)
 	case "notes.keep":
 		p.toggleKeep(tab)

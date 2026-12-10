@@ -381,6 +381,16 @@ func TestParseRefuses(t *testing.T) {
 			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"`+"\nspace = \"tally.s\"", 1) +
 				"\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n\n[[spaces]]\nid = \"tally.s\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
 		}, []string{"command \"tally.reset\"", "one of panel, space and list"}},
+		{"typed on a panel command", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"`+"\ntyped = \"Ask\"", 1) +
+				"\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n"
+		}, []string{"command \"tally.reset\"", "typed", "panel, space or list"}},
+		{"typed long", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `typed = "`+strings.Repeat("a", 31)+`"`, 1)
+		}, []string{"command \"tally.reset\"", "typed", "30 characters"}},
+		{"typed two lines", func(s string) string {
+			return strings.Replace(s, `when = "tab.claude"`, `typed = "a\nb"`, 1)
+		}, []string{"command \"tally.reset\"", "typed", "one line"}},
 		{"command names another space", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `space = "nope"`, 1)
 		}, []string{"command \"tally.reset\"", "space nope"}},

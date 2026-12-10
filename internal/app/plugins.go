@@ -292,6 +292,40 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 	return out
 }
 
+// typedPaletteItems are the typed rows for query q: each command with a
+// typed title whose contexts hold, as "✳ Ask Claude: “q”", once something
+// is typed. The first has typedKey beside it.
+func (m *Model) typedPaletteItems(q string) []palItem {
+	if q == "" {
+		return nil
+	}
+	var out []palItem
+	for _, c := range m.plugins.Commands {
+		if c.Typed == "" || m.isSelectionCommand(c.ID) || !m.holds(c.Plugin, c.When) {
+			continue
+		}
+		right := ""
+		if len(out) == 0 {
+			right = typedKey
+		}
+		if c.Stopped {
+			right = "stopped"
+		}
+		out = append(out, palItem{section: paletteActions, tab: -1, action: keys.Action(c.ID),
+			label: c.Typed + ": “" + q + "”", right: right, arg: q, score: -1, typed: true})
+	}
+	return out
+}
+
+// runPluginTyped runs command id from its typed row, with text, what was
+// typed in the palette, for the focused tab.
+func (m *Model) runPluginTyped(id, text string) {
+	if _, ok := m.pluginCommand(id); !ok {
+		return
+	}
+	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused, Text: text})
+}
+
 // manifestKey turns a key as the palette shows it ("ctrl+b T") back into the
 // manifest's form ("prefix T").
 func (m *Model) manifestKey(shown string) string {

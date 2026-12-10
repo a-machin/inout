@@ -718,7 +718,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 		for _, c := range p.Commands {
 			when[c.ID] = c.When
 			info.Commands = append(info.Commands, protocol.PluginCommand{ID: c.ID, Title: pluginText(c.Title),
-				When: slices.Clone([]string(c.When)), Panel: c.Panel, Space: c.Space, List: c.List, Plugin: id, PluginName: name,
+				When: slices.Clone([]string(c.When)), Panel: c.Panel, Space: c.Space, List: c.List, Typed: pluginText(c.Typed), Plugin: id, PluginName: name,
 				Builtin: p.Builtin, Stopped: st == plugin.StateStopped})
 		}
 		for _, k := range p.Keys {

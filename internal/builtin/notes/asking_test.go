@@ -157,6 +157,24 @@ func TestAskOpensClaudeTab(t *testing.T) {
 	}
 }
 
+// The palette's typed row sends the question with notes.ask, so the Ask
+// opens without the text field.
+func TestAskFromThePalette(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	project := t.TempDir()
+	h := startHost(t, fakeTab{ID: "t1", Number: 1, Name: "deploy", Cwd: project, Project: project, Kind: "shell"})
+	h.wait("the picker's rows", "list/set", nil)
+
+	h.notify("command/run", map[string]any{"command": "notes.ask", "tab": "t1", "window": "w1", "text": "  where is the sign-in spec?  "})
+	open := h.wait("the Ask's tab", "tab/open", nil)
+	if open["prompt"] != "where is the sign-in spec?" || open["cwd"] != project {
+		t.Fatalf("tab/open %v", open)
+	}
+	if n := h.count("input/show", nil); n != 0 {
+		t.Fatalf("asked for the question again (%d text fields)", n)
+	}
+}
+
 func TestAskUnreadBadge(t *testing.T) {
 	data := dataDir(t)
 	project := t.TempDir()

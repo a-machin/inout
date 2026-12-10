@@ -996,3 +996,47 @@ func TestTypingPopupShowsAllOrRefusesYes(t *testing.T) {
 		t.Fatalf("yes answered with its Enter warning cut: %+v", got)
 	}
 }
+
+// A command with a typed title is the palette's last row once something is
+// typed, sending what was typed; ctrl+s runs it from anywhere in the list.
+func TestPaletteTypedRow(t *testing.T) {
+	info := &protocol.PluginsInfo{Commands: []protocol.PluginCommand{
+		{ID: "notes.ask", Title: "Ask a question", Typed: "✳ Ask Claude", Plugin: "notes", PluginName: "Notes", Builtin: true},
+	}}
+	h := startTally(t, info)
+	h.focusTab("a")
+
+	h.press("ctrl+b", "/")
+	if strings.Contains(h.plain(), "Ask Claude") {
+		t.Fatalf("a typed row with nothing typed:\n%s", h.plain())
+	}
+	for _, k := range strings.Split("why zq", "") {
+		h.press(k)
+	}
+	screen := h.plain()
+	if !strings.Contains(screen, "✳ Ask Claude: “why zq”") || !strings.Contains(screen, "ctrl+s") || strings.Contains(screen, "No matches") {
+		t.Fatalf("no typed row:\n%s", screen)
+	}
+	h.press("enter")
+	got := commands(h)
+	if len(got) != 1 || got[0].Name != "notes.ask" || got[0].Tab != "a" || got[0].Text != "why zq" {
+		t.Fatalf("enter on the only row sent %+v", got)
+	}
+
+	// With a tab matching, that tab is highlighted and the typed row is
+	// last; ctrl+s still asks.
+	h.press("ctrl+b", "/")
+	h.press("b")
+	res := h.m.paletteResults()
+	if len(res) < 2 || !res[len(res)-1].typed || res[h.m.palette.sel].typed {
+		t.Fatalf("rows %+v, highlighted %d", res, h.m.palette.sel)
+	}
+	h.press("ctrl+s")
+	got = commands(h)
+	if len(got) != 1 || got[0].Name != "notes.ask" || got[0].Text != "b" {
+		t.Fatalf("ctrl+s sent %+v", got)
+	}
+	if h.m.palette != nil {
+		t.Fatal("the palette stayed open")
+	}
+}

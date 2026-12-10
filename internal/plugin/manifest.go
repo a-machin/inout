@@ -84,7 +84,14 @@ type Command struct {
 	Panel string `toml:"panel"`
 	Space string `toml:"space"`
 	List  string `toml:"list"`
+	// Typed offers the command as the palette's last row once something is
+	// typed there ("✳ Ask Claude: “what you typed”"), and command/run then
+	// has what was typed as text.
+	Typed string `toml:"typed"`
 }
+
+// MaxTyped is how many characters a command's typed row title may have.
+const MaxTyped = 30
 
 // Key binds a key to one of the plugin's commands. Group is which of
 // InOut's own groups it shows in (KeyGroups), "" for "Plugins".
@@ -651,6 +658,17 @@ func (m *Manifest) checkCommands() error {
 		}
 		if (c.Panel != "" && c.Space != "") || (c.Panel != "" && c.List != "") || (c.Space != "" && c.List != "") {
 			return fmt.Errorf("command %q: give it one of panel, space and list, not more", c.ID)
+		}
+		if c.Typed != "" {
+			if c.Panel != "" || c.Space != "" || c.List != "" {
+				return fmt.Errorf("command %q: typed is for a command the plugin runs itself, not one with panel, space or list", c.ID)
+			}
+			if strings.ContainsFunc(c.Typed, unicode.IsControl) {
+				return fmt.Errorf("command %q: typed %q: give it one line", c.ID, c.Typed)
+			}
+			if utf8.RuneCountInString(c.Typed) > MaxTyped {
+				return fmt.Errorf("command %q: typed %q: at most %d characters", c.ID, c.Typed, MaxTyped)
+			}
 		}
 	}
 	return nil
