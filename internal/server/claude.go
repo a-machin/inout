@@ -27,9 +27,9 @@ const claudeCheckEvery = 5 * time.Second
 // for the context figure after PostToolUse events (a Stop always reads).
 const contextEvery = 5 * time.Second
 
-// carryOnAfter is how long after a Ctrl+Z in a tab with no shell the server
-// continues the tab's program.
-const carryOnAfter = 200 * time.Millisecond
+// carryOnAt is when, after a Ctrl+Z in a tab with no shell, the server
+// continues the tab's program. A var so tests can shorten it.
+var carryOnAt = []time.Duration{200 * time.Millisecond, time.Second, 3 * time.Second, 8 * time.Second}
 
 // carriedOn is what the strip says when it has.
 const carriedOn = "Ctrl+Z suspends with no shell to resume it - carried on"
@@ -472,27 +472,40 @@ func hasShell(argv []string) bool {
 // carryOn follows a Ctrl+Z sent to tab id. A tab with no shell runs its
 // program as the session leader, whose process group the kernel won't stop
 // (it is orphaned), but a program that stops itself on Ctrl+Z (Claude Code
-// does) then waits to be continued, so the tab looks frozen. A moment later
-// the program's own group is sent SIGCONT, and tell says so. Only that group:
-// a job some inner shell stopped (poetry shell, nix-shell) is in its own
-// group and stays stopped. Continuing a program that is running does nothing.
+// does) then waits to be continued, so the tab looks frozen. The program's
+// own group is sent SIGCONT at each of carryOnAt, and tell says so after the
+// first. It is sent more than once because a busy Claude can handle the key
+// after the first SIGCONT has gone, and it only listens for one once it has
+// handled it: a SIGCONT before that is lost and the tab is left echoing
+// input. Only that group: a job some inner shell stopped (poetry shell,
+// nix-shell) is in its own group and stays stopped. Continuing a program
+// that is running does nothing. It stops early if the tab closes or its
+// program changes.
 func (s *Server) carryOn(id string, tell func(string)) {
 	tab := s.tabs.Get(id)
 	if tab == nil || hasShell(tab.Record.Argv) {
 		return
 	}
-	time.AfterFunc(carryOnAfter, func() {
-		tab := s.tabs.Get(id)
-		if tab == nil {
-			return
+	at := slices.Clone(carryOnAt)
+	go func() {
+		start, program := time.Now(), 0
+		for i, d := range at {
+			time.Sleep(time.Until(start.Add(d)))
+			tab := s.tabs.Get(id)
+			if tab == nil {
+				return
+			}
+			now := tab.Term.ProgramPID()
+			if now <= 0 || (program != 0 && now != program) {
+				return
+			}
+			program = now
+			syscall.Kill(-program, syscall.SIGCONT)
+			if i == 0 {
+				tell(carriedOn)
+			}
 		}
-		program := tab.Term.ProgramPID()
-		if program <= 0 {
-			return
-		}
-		syscall.Kill(-program, syscall.SIGCONT)
-		tell(carriedOn)
-	})
+	}()
 }
 
 // lookArgs is what inout look sends with the look op.
