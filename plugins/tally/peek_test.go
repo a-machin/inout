@@ -27,6 +27,22 @@ func TestPeekShowsCounts(t *testing.T) {
 	}
 }
 
+func TestPeekCountsSingularAndPlural(t *testing.T) {
+	for _, c := range []struct {
+		counts map[string]int
+		want   string
+	}{
+		{map[string]int{"aaaa": 1}, "1 turn on 1 tab"},
+		{map[string]int{"aaaa": 2}, "2 turns on 1 tab"},
+		{map[string]int{"aaaa": 1, "bbbb": 0}, "1 turn on 2 tabs"},
+		{map[string]int{"aaaa": 3, "bbbb": 4}, "7 turns on 2 tabs"},
+	} {
+		if v := newPeek(c.counts).View(); !strings.Contains(v.Content, c.want+"\n") {
+			t.Errorf("view = %q, want %q", v.Content, c.want)
+		}
+	}
+}
+
 func TestPeekQuitsOnEscAndQ(t *testing.T) {
 	for name, msg := range map[string]tea.KeyPressMsg{
 		"esc": {Code: tea.KeyEscape},

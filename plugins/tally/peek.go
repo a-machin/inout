@@ -36,12 +36,20 @@ func (m peekModel) View() tea.View {
 		for _, n := range m.counts {
 			total += n
 		}
-		lines = append(lines, fmt.Sprintf("%d turns on %d tabs", total, len(m.counts)))
+		lines = append(lines, plural(total, "turn")+" on "+plural(len(m.counts), "tab"))
 	}
 	lines = append(lines, "", "esc closes")
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v
+}
+
+// plural is n and word, with an s unless n is 1: "1 turn", "2 turns".
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
 
 // readPeekCounts reads the counts serve keeps in the plugin's data folder.
