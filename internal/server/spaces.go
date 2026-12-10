@@ -25,8 +25,8 @@ func spaceOf(pluginID, space string) string { return pluginID + "/" + space }
 // environment, and INOUT_SPACE_OWNER, INOUT_SPACE_ID and INOUT_SPACE_DIR
 // (owner's folder now, where its floating terminal starts) after it. Asks for
 // one owner are taken one at a time with NewFloat's and OpenPin's, so two
-// asks make one space tab. A popover (sp.Popover) is not reused: an open one
-// is closed and a new tab returned.
+// asks make one space tab. A popover is a space here too: one per owner and
+// space, kept running while the window hides it.
 func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []string) (*Tab, error) {
 	if len(sp.Command) == 0 {
 		return nil, errors.New("a space tab needs a program to run")
@@ -34,16 +34,6 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 	space := spaceOf(pluginID, sp.ID)
 	unlock := ts.lockFloat(owner)
 	defer unlock()
-	if sp.Popover() {
-		// A popover always opens fresh: close the one this owner has, as
-		// space/close does, and start a new one below.
-		// Every match, as an earlier close may still be going.
-		for _, old := range ts.List() {
-			if old.Record.FloatOf == owner && old.Record.Space == space {
-				ts.Close(old.Record.ID)
-			}
-		}
-	}
 	ts.mu.Lock()
 	o := ts.tabs[owner]
 	if o == nil || o.tab.Record.FloatOf != "" {
@@ -52,8 +42,7 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 	}
 	ownerTab := o.tab
 	for _, e := range ts.tabs {
-		// A popover's old tab is closing (Close lets it go when its program exits).
-		if !sp.Popover() && e.tab.Record.FloatOf == owner && e.tab.Record.Space == space {
+		if e.tab.Record.FloatOf == owner && e.tab.Record.Space == space {
 			tab := e.tab
 			ts.mu.Unlock()
 			return &tab, nil
