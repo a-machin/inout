@@ -261,6 +261,19 @@ func (t *Term) Paste(text string) {
 	t.emu.Paste(text)
 }
 
+// Focus tells the program it was shown (in) or hidden (out): ESC [ I or
+// ESC [ O, and only when it turned on focus events (DECSET 1004). x/vt checks
+// the mode, so a program that didn't ask gets nothing.
+func (t *Term) Focus(in bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if in {
+		t.emu.Focus()
+	} else {
+		t.emu.Blur()
+	}
+}
+
 // Resize resizes the emulator and the program's pty.
 func (t *Term) Resize(cols, rows int) {
 	t.mu.Lock()

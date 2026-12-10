@@ -156,3 +156,34 @@ func TestCtrlVIsTheControlByte(t *testing.T) {
 	tm.SendKey(uv.Key{Code: 'v', Mod: uv.ModCtrl})
 	r.waitFor(t, "\x16")
 }
+
+func TestFocusReportsOnlyWhenAskedFor(t *testing.T) {
+	tm, r := detached(t, 80, 24, store.Modes{})
+	tm.Focus(true)
+	tm.Focus(false)
+	tm.SendKey(uv.Key{Code: 'x', Text: "x"})
+	r.waitFor(t, "x")
+	r.mu.Lock()
+	got := string(r.got)
+	r.mu.Unlock()
+	if got != "x" {
+		t.Fatalf("program that didn't ask for focus events got %q, want only the x", got)
+	}
+
+	tm.output([]byte("\x1b[?1004h"))
+	tm.Focus(true)
+	r.waitFor(t, "x\x1b[I")
+	tm.Focus(false)
+	r.waitFor(t, "x\x1b[I\x1b[O")
+
+	tm.output([]byte("\x1b[?1004l"))
+	tm.Focus(true)
+	tm.SendKey(uv.Key{Code: 'y', Text: "y"})
+	r.waitFor(t, "y")
+	r.mu.Lock()
+	got = string(r.got)
+	r.mu.Unlock()
+	if got != "x\x1b[I\x1b[Oy" {
+		t.Fatalf("after turning focus events off the program got %q, want no more focus reports", got)
+	}
+}
