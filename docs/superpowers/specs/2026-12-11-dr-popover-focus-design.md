@@ -31,13 +31,13 @@ Conditions:
 - Only while the program has DECSET 1004 on. Before `ESC [ ? 1004 h` and after `ESC [ ? 1004 l` it gets neither.
 - Reports alternate: never two `ESC [ I` in a row from one change of focus. Do not rely on getting an `ESC [ O` before the server restarts or the program's tab is moved to a new build: after either, the next show can send `ESC [ I` again.
 - A popover hidden and shown again over the same tab gets `ESC [ O` then `ESC [ I`. That's the shown-again signal.
-- 1004 isn't kept in the tab's saved modes. After the server restarts, a program whose output has since gone past the holder's replay buffer has to turn it on again to keep getting reports. (The alternate screen, mouse and bracketed paste are kept; focus events could be added the same way if a program needs it.)
+- 1004 is kept with the tab's saved modes (`FocusEvents`), as bracketed paste is, so it stays on after the server restarts or the tab moves to a new build, even when the program's request has gone from the holder's replay.
 
 ## Mouse below a short popover
 
 A popover's box is only as tall as its program has drawn, but its terminal is as tall as the popover asks for. Clicks and the wheel worked out the row from the terminal's full height, so a click just below the box started a selection in the popover, and the wheel there sent a mouse report for a row A couldn't see.
 
-Both now stop at the box's last drawn row (`termShownRows()` in `float.go`). Below the box is treated as beside any float: a click does nothing, and so does the wheel. Sending them to the tab underneath was the other option, but keys go to the popover while it shows, so a wheel that scrolled the tab under it would be the only thing that did. While A selects text the box takes all its rows, as it did already, so a drag can still reach them.
+Both now stop at the box's last drawn row (`termShownRows()` in `float.go`). Below the box a click does nothing, as beside any float, and the wheel does nothing either. (Beside a float the wheel still reaches the float; that hasn't changed.) Sending them to the tab underneath was the other option, but keys go to the popover while it shows, so a wheel that scrolled the tab under it would be the only thing that did. While A selects text the box takes all its rows, as it did already, so a drag can still reach them.
 
 ## Close question
 

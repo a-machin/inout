@@ -796,8 +796,9 @@ func TestPopoverCursorHiddenBelowBox(t *testing.T) {
 }
 
 // A popover's box is only as tall as its program has drawn, so the mouse
-// below it isn't on the popover: a click or the wheel there does nothing,
-// as beside any float, while inside the box both reach it.
+// below it isn't on the popover: a click there does nothing, as beside any
+// float, and the wheel does nothing either, while inside the box both reach
+// it.
 func TestPopoverMouseOnlyInsideTheBox(t *testing.T) {
 	h := showPeek(t)
 	msg := screenOf("pp", 20, map[int]string{0: "one", 1: "two"})
