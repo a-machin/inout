@@ -718,20 +718,6 @@ func TestTabBarBackRowIgnoresTabKeys(t *testing.T) {
 	}
 }
 
-func TestTabBarClickBackRow(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
-	h.srv.take()
-	h.clicked(2, 1) // the bar's first row inside its border
-	if bar := barText(h); bar[0] != " Top level" || h.m.mode != modeTabBar || h.m.focused != "main" {
-		t.Fatalf("mode %v on %q, bar:\n%s", h.m.mode, h.m.focused, strings.Join(bar, "\n"))
-	}
-	for _, s := range sentShows(t, h) {
-		if s.Focused != "main" {
-			t.Fatalf("a show for another tab was sent: %+v", s)
-		}
-	}
-}
-
 func TestTabBarProjectRowPurple(t *testing.T) {
 	tabs := slices.Clone(treeTabs)
 	tabs[4].Look = "question" // sh, in SD-616
@@ -820,26 +806,6 @@ func TestTabBarProjectRowIgnoresTabKeys(t *testing.T) {
 		if h.m.mode != modeTabBar || h.m.confirm != nil || h.m.picker != nil || h.m.barPick.project != "sd-616" {
 			t.Fatalf("%s on a project row: mode %v, picked %+v", k, h.m.mode, h.m.barPick)
 		}
-	}
-}
-
-func TestTabBarClickProjectRow(t *testing.T) {
-	h := treeWindow(t, Options{}, "", "loose", treeTabs)
-	h.srv.take()
-	h.clicked(4, 4) // the SD-616 row: below the border, the heading and the harness's two rows
-	if bar := barText(h); bar[1] != " SD-616" || h.m.mode != modeTabBar || h.m.focused != "loose" {
-		t.Fatalf("mode %v on %q, bar:\n%s", h.m.mode, h.m.focused, strings.Join(bar, "\n"))
-	}
-	for _, s := range sentShows(t, h) {
-		if s.Focused != "loose" {
-			t.Fatalf("a show for another tab was sent: %+v", s)
-		}
-	}
-	// In tab bar mode a click on a project row browses too.
-	h.press("home", "enter") // back to the top level
-	h.clicked(4, 6)          // the SD-700 row
-	if bar := barText(h); bar[1] != " SD-700" {
-		t.Fatalf("bar after clicking SD-700:\n%s", strings.Join(bar, "\n"))
 	}
 }
 
@@ -1298,5 +1264,44 @@ func TestEmptyProjectNumberSwitchesProject(t *testing.T) {
 	sent := h.srv.take()
 	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "e" }) {
 		t.Fatalf("sent %+v; want a switch to project e", sent)
+	}
+}
+
+// A click on Back goes out to the top level, Home open on the project's
+// row, as next and previous do at a Back stop.
+func TestClickBackGoesOut(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.srv.take()
+	h.clicked(2, 1) // the bar's first row inside its border
+	sent := h.srv.take()
+	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "" }) {
+		t.Fatalf("sent %+v; want a switch to the top level", sent)
+	}
+	if !h.m.homeShown() || h.m.homePage.rows[h.m.homePage.sel].id() != "project:sd-616" {
+		t.Fatalf("home %v; want it open on SD-616", h.m.homeShown())
+	}
+}
+
+func TestClickBackInTabBar(t *testing.T) {
+	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+	h.press("ctrl+shift+b")
+	h.srv.take()
+	h.clicked(2, 1)
+	if h.m.homeShown() || h.m.mode != modeTabBar || h.m.barPick.project != "sd-616" {
+		t.Fatalf("home %v mode %v picked %+v; want the tab bar on SD-616's row", h.m.homeShown(), h.m.mode, h.m.barPick)
+	}
+	if bar := barText(h); bar[0] != " Top level" {
+		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
+	}
+}
+
+// A click on a project's row goes into it, onto its first tab.
+func TestClickProjectRowGoesIn(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	h.srv.take()
+	h.clicked(4, 4) // the SD-616 row: below the border, the heading and the harness's two rows
+	wantWindowSide(t, h, "main")
+	if h.m.mode == modeTabBar {
+		t.Fatal("the click left the tab bar open")
 	}
 }
