@@ -61,6 +61,40 @@ func TestCreateSameNameGetsSuffix(t *testing.T) {
 	}
 }
 
+func TestFindByNameIgnoresCase(t *testing.T) {
+	s, _ := newStore(t)
+	first, err := s.Create("General", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Create("general", "", t0.Add(time.Hour))
+	if err != nil || second.ID != "general-2" {
+		t.Fatalf("got %+v, %v", second, err)
+	}
+	got, ok := s.FindByName("  GENERAL ")
+	if !ok || got.ID != first.ID {
+		t.Fatalf("got %+v, %v, want %s", got, ok, first.ID)
+	}
+	if _, ok := s.FindByName("nope"); ok {
+		t.Fatal("found a project that does not exist")
+	}
+}
+
+func TestFindByNameIncludesArchived(t *testing.T) {
+	s, _ := newStore(t)
+	p, err := s.Create("InOut", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := s.FindByName("inout")
+	if !ok || !got.Archived {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
 func TestStoreSurvivesReopen(t *testing.T) {
 	s, path := newStore(t)
 	s.Create("One", "T-1", t0)
@@ -114,5 +148,39 @@ func TestOpenRejectsBadFile(t *testing.T) {
 	os.WriteFile(path, []byte(`{"/x": "#fff"}`), 0o600)
 	if _, err := Open(path); err == nil {
 		t.Fatal("a colours file is not a projects store")
+	}
+}
+
+func TestFindByNamePrefersLive(t *testing.T) {
+	s, _ := newStore(t)
+	old, err := s.Create("General", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.Create("general", "", t0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := s.FindByName("General")
+	if !ok || got.ID != live.ID || got.Archived {
+		t.Fatalf("got %+v, %v, want the live %s", got, ok, live.ID)
+	}
+}
+
+func TestFindByNameOnlyArchivedMatches(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := s.Create("General", "", t0)
+	b, _ := s.Create("general", "", t0.Add(time.Hour))
+	for _, id := range []string{a.ID, b.ID} {
+		if err := s.Archive(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok := s.FindByName("General")
+	if !ok || got.ID != a.ID || !got.Archived {
+		t.Fatalf("got %+v, %v, want the oldest, archived", got, ok)
 	}
 }

@@ -20,6 +20,23 @@ type Harness struct {
 	FreshAfterMinutes int `json:"freshAfterMinutes"`
 }
 
+// StandingProject is a project InOut makes sure exists, with a main agent,
+// every time it launches.
+type StandingProject struct {
+	// Name is the project's name. A project with this name, ignoring case, is
+	// reused if it exists, and created if not.
+	Name string `json:"name"`
+	// Role is the role the main agent starts with. Empty means the "standing"
+	// role.
+	Role string `json:"role,omitempty"`
+	// Cwd is the folder the main agent starts in, with a leading ~ expanded to
+	// the home folder. Empty means the project's own folder.
+	Cwd string `json:"cwd,omitempty"`
+	// Prompt is the first message the main agent is given. Empty means no
+	// first prompt.
+	Prompt string `json:"prompt,omitempty"`
+}
+
 type Settings struct {
 	Prefix     string            `json:"prefix"`
 	Shell      string            `json:"shell"`
@@ -64,6 +81,9 @@ type Settings struct {
 	ReopenTabs bool `json:"reopenTabs"`
 	// Plugins is each plugin's own settings, by plugin id, kept as written.
 	Plugins map[string]json.RawMessage `json:"plugins"`
+	// StandingProjects are the projects InOut makes sure exist, each with a
+	// main agent, every launch. Never nil after Load.
+	StandingProjects []StandingProject `json:"standingProjects"`
 }
 
 // The narrowest, widest and usual width of the full tab bar, in columns.
@@ -117,8 +137,9 @@ func defaults() Settings {
 		TabBarWidth: DefaultTabBarWidth,
 		ReopenTabs:  true,
 
-		ContextWindows: map[string]int{},
-		Plugins:        map[string]json.RawMessage{},
+		ContextWindows:   map[string]int{},
+		Plugins:          map[string]json.RawMessage{},
+		StandingProjects: []StandingProject{},
 	}
 }
 
@@ -145,6 +166,9 @@ func Load(path string) (Settings, error) {
 	}
 	if s.Plugins == nil {
 		s.Plugins = map[string]json.RawMessage{}
+	}
+	if s.StandingProjects == nil {
+		s.StandingProjects = []StandingProject{}
 	}
 	if !corners[s.KeyPopup.Corner] {
 		s.KeyPopup.Corner = def.KeyPopup.Corner

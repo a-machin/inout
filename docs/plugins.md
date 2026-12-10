@@ -108,6 +108,7 @@ inputSchema = "schemas/tally_send.json"
 | `commands.panel` | string | no | One of its panel ids. Running the command shows or hides that panel without the plugin being asked |
 | `commands.space` | string | no | One of its space ids. Running the command opens that space tab on the focused tab, or hides it if it's showing, without the plugin being asked |
 | `commands.list` | string | no | One of its list ids. Running the command drops that list straight away, from rows the window already has. A command has at most one of `panel`, `space` and `list` |
+| `commands.typed` | string | no | Offers the command as the palette's last row once something is typed there, as `<typed>: “what you typed”` (`"✳ Ask Claude"`). Enter on that row, or `ctrl+s` anywhere in the palette for the first such row, runs it with what was typed as `text` in `command/run`. One line, at most 30 characters. Not with `panel`, `space` or `list` |
 | `[[keys]]` | array | no | Keys for its commands |
 | `keys.key` | string | yes | A direct key in the `keys` setting's names (`ctrl+shift+y`), `prefix ` and a key for after the prefix (`prefix T`), or `bar ` and a key for the tab bar (`bar p`), which runs the command for the highlighted tab. A direct key needs ctrl, alt or cmd (`super`), and can't be `ctrl+c`, so a plugin never takes ordinary typing from a tab. A tab bar key is one character the tab bar doesn't use itself: not `x`, `r`, `f`, `c`, `q`, `K`, `J`, `H`, `L`, `h`, `l`, `j`, `k`, `g`, `G`, a digit, or another of the vim moves (`w`, `b`, `$`, `/`, `n`, `N`, `:`) |
 | `keys.command` | string | yes | One of its own command ids |
@@ -380,7 +381,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 
 | Method | Params | Needs |
 | --- | --- | --- |
-| `command/run` | `command`, `tab` (the tab the person was on, or the tab highlighted for a tab bar key), `window`, and from a selection key `text` (the selection) and `source` (where it came from) | none |
+| `command/run` | `command`, `tab` (the tab the person was on, or the tab highlighted for a tab bar key), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) | none |
 | `panel/opened` | `panel`, `tab` (their tab in that window), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |

@@ -365,7 +365,7 @@ func TestInstallBuiltinsNeverOverwrites(t *testing.T) {
 	if err := InstallBuiltins(dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"harness", "planner", "builder", "reviewer", "scout", "writer"} {
+	for _, name := range []string{"harness", "planner", "builder", "reviewer", "scout", "writer", "standing"} {
 		if _, err := Load(dir, name); err != nil {
 			t.Errorf("builtin %s: %v", name, err)
 		}

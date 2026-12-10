@@ -55,9 +55,13 @@ type palItem struct {
 	action  keys.Action
 	label   string
 	right   string // the repo for a tab, the key for an action
-	arg     string // what was typed after the action's name
+	arg     string // what was typed after the action's name, or a typed row's whole query
 	score   int
+	typed   bool // a plugin command offered with what was typed (its typed row)
 }
+
+// typedKey runs the first typed row from anywhere in the palette.
+const typedKey = "ctrl+s"
 
 // takesArgument is the actions that use the text after their name.
 var takesArgument = map[keys.Action]bool{keys.RenameTab: true}
@@ -135,7 +139,8 @@ func (m *Model) paletteResults() []palItem {
 	actions = append(actions, m.pluginPaletteItems(q)...)
 	sortByScore(tabs)
 	sortByScore(actions)
-	return append(tabs, actions...)
+	// The typed rows come last whatever else matches, as a button would.
+	return append(append(tabs, actions...), m.typedPaletteItems(q)...)
 }
 
 func sortByScore(items []palItem) {
@@ -206,6 +211,11 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.paletteMove(res, keys.Down)
 	case k == "ctrl+k":
 		m.paletteMove(res, keys.Up)
+	case k == typedKey:
+		if at := slices.IndexFunc(res, func(it palItem) bool { return it.typed }); at >= 0 {
+			p.sel = at
+			return m.paletteAccept(res)
+		}
 	default:
 		if move, handled := m.paletteNav(k); handled {
 			if move != 0 {
@@ -308,6 +318,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		if it.tab < len(m.tabs) {
 			m.focusAsInput(m.tabs[it.tab].ID)
 		}
+	case it.typed:
+		m.runPluginTyped(string(it.action), it.arg)
 	case it.arg != "" && it.action == keys.RenameTab:
 		if m.focused != "" {
 			m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})

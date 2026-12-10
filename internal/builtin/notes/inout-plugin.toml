@@ -113,6 +113,7 @@ when = "tab.claude"
 [[commands]]
 id = "notes.ask"
 title = "Ask a question"
+typed = "✳ Ask Claude"
 
 [[keys]]
 key = "prefix a"

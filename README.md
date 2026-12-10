@@ -216,7 +216,7 @@ Neither Enter nor `d` in the picker touches a note that's open in a Notes tab, s
 
 After a turn the record also puts a label at the right of the tab's row in the bar (`done`, `review`, `blocked` or `parked`), and lights the tab purple with a line for you when Claude was stuck on you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was and nothing shows. The small Claude's run never appears as a tab, a session to resume or a toast.
 
-The prefix then `a` asks "Ask a question" (the prefix then `a` again closes the box). Enter starts a Claude in a new tab, in the folder of the tab you asked from and in the same InOut project, first among its tabs and grouped as "Asks", and takes you to it. (Switching project still lands on the main agent, not on an Ask.) It's told which tabs are open and where closed sessions and decisions are kept, so it can answer about your own work and take you to a tab. Its `✳ Claude` tab is an answer card: your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ..."), up to two follow-ups and when it closes. `tab` to a follow-up and Enter asks, in the Ask's tab, whether to type it in as your next question (`y` types it, and No is highlighted first), once it has finished answering. Anything else that wants to type into a tab on its own asks the same way. The strip shows an Ask's answer, and an Ask that has answered since you last looked has `●` on its row until you go to it.
+The prefix then `a` asks "Ask a question" (the prefix then `a` again closes the box). Or type the question straight into the palette: once something is typed, its last row is "✳ Ask Claude: “what you typed”", and Enter on it or `ctrl+s` anywhere in the palette asks it without the box. Enter starts a Claude in a new tab, in the folder of the tab you asked from and in the same InOut project, first among its tabs and grouped as "Asks", and takes you to it. (Switching project still lands on the main agent, not on an Ask.) It's told which tabs are open and where closed sessions and decisions are kept, so it can answer about your own work and take you to a tab. Its `✳ Claude` tab is an answer card: your latest question, a one-line answer ("Yes: ...", "No: ...", "Here: ..."), up to two follow-ups and when it closes. `tab` to a follow-up and Enter asks, in the Ask's tab, whether to type it in as your next question (`y` types it, and No is highlighted first), once it has finished answering. Anything else that wants to type into a tab on its own asks the same way. The strip shows an Ask's answer, and an Ask that has answered since you last looked has `●` on its row until you go to it.
 
 An Ask closes itself 4 hours after its last answer, unless its Claude is working or waiting on you, you're on it, or you kept it. `p` on it in the tab bar keeps it, and `p` again lets it close from then.
 
@@ -258,6 +258,28 @@ Tell it what you want to work on ("I want to do SD-901") and it sizes the work, 
 
 It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It adds to that file after each turn, and can search its earlier conversations when the memory doesn't have the detail.
 
+### Standing projects
+
+`standingProjects` in `settings.json` lists projects that should always be there, each with a main agent. At every launch InOut makes any that are missing: a project with that name if there is none, and a main agent in it if it has none. It only runs at launch, not when settings change. The default is an empty list.
+
+```json
+"standingProjects": [
+  {"name": "InOut", "cwd": "~/inout",
+   "prompt": "This is the InOut project, for anything about InOut itself (the app in ~/inout). Read notes.md in this folder if it's there, then wait for A."},
+  {"name": "General",
+   "prompt": "This is General, for things that don't belong to any piece of work. Read notes.md in this folder if it's there, then wait for A."}
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The project's name. Required. |
+| `role` | The main agent's role. Optional, `standing` if left out. |
+| `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. |
+| `prompt` | The main agent's first prompt. Optional. |
+
+If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. If several match, the oldest one that isn't archived wins, and an archived one counts only when it's the only match. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
+
 ### Roles
 
 A role is what a session is started as: a Claude Code agent file (Markdown with frontmatter, as in `~/.claude/agents/`) in `~/.config/inout/roles/<name>.md`, with InOut's own fields under `inout:` (`plugins` for the Claude Code plugins left on, `label` for the tab). Every role is a full agent: InOut doesn't take tools away, so a role's prompt says what it must not do. `tools`, `disallowedTools`, `inout.mcp` and `inout.skills` are accepted in older role files and ignored. InOut copies the roles it ships into that folder when no file of the same name is there and never overwrites them, so edit or add roles like any file. A change applies to sessions started after it. The harness writes a new role when none fits.
@@ -269,6 +291,7 @@ A role is what a session is started as: a Claude Code agent file (Markdown with 
 | `builder` | Building one piece of work end to end |
 | `reviewer` | Reviewing a change read-only and reporting findings |
 | `scout` | Answering one narrow question quickly, read-only |
+| `standing` | The main agent of a standing project: does small requests itself and starts sessions under it for bigger ones |
 | `writer` | Drafting messages and documents in your voice, never sending them |
 
 The role shows on the tab's row and the tab popup spells it out, and restoring or reloading a tab starts it as the same role. A role that lists plugins limits which plugins Claude Code loads, not what the session can do on the machine. The shipped roles' prompts tell them to leave pushing and anything else that leaves the machine to you, and Claude Code's own permission check still asks as it does in any session.
@@ -374,6 +397,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `contextWindows` | `{}` |
 | `keys` | `{}` |
 | `plugins` | `{}` |
+| `standingProjects` | none (see Standing projects) |
 
 `topBar` is whether the thin bar across the top of the window shows (see "The top bar"). `keyHints` is whether the strip along the bottom lists the keys for the tab (the prefix and the groups of direct keys, and the key beside the waiting count); off, it keeps the waiting count, notices, plugins' strip text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys). `tabBarWidth` is how many columns the full tab bar takes, from 16 to 60 (a value outside that is brought to the nearest end). `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a floating-space tab whose program was lost isn't started again either. A tab whose floating-space tab still runs is started again anyway, so that program isn't stopped. `tabIcons` is `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (the rail sliding, pop-ups easing in, a finished tab's row flashing): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
