@@ -403,12 +403,17 @@ func projectWaiting(tabs []protocol.TabInfo, id string) (waiting, count int, loo
 			continue
 		}
 		count++
-		if t.State == "needs_you" || t.Look != "" {
+		if tabWaiting(t) {
 			waiting++
 		}
 		look = look || t.Look != ""
 	}
 	return waiting, count, look
+}
+
+// tabWaiting reports whether tab t needs A or flagged A.
+func tabWaiting(t protocol.TabInfo) bool {
+	return t.State == "needs_you" || t.Look != ""
 }
 
 // pickGone drops a selection the bar no longer draws: the Back row once

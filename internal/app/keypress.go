@@ -717,7 +717,7 @@ func (m *Model) goBack(project string) tea.Cmd {
 		return nil
 	}
 	m.openHome()
-	m.homeSelect("project:" + project)
+	m.homeSelectProject(project)
 	m.homeSync()
 	return m.homeFolders()
 }

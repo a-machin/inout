@@ -554,3 +554,487 @@ func TestHomeSelectedNotPurple(t *testing.T) {
 	x, y := homeCell(t, h, h.m.homePage.rows[i].id(), 8)
 	wantCell(t, screenOfView(h), "Home's selected row", x, y, nil, th.Selected)
 }
+
+// fakeGitRepos makes any folder under /r/ a git repo, without looking on
+// disk.
+func fakeGitRepos(t *testing.T) {
+	t.Helper()
+	old := repoIsGit
+	repoIsGit = func(dir string) bool { return strings.HasPrefix(dir, "/r/") }
+	t.Cleanup(func() { repoIsGit = old })
+}
+
+// byRepoWindow is homeWindowWith tabs, with the tree by repo.
+func byRepoWindow(t *testing.T, tabs []protocol.TabInfo) *harness {
+	t.Helper()
+	fakeGitRepos(t)
+	h := homeWindowWith(t, tabs[0].ID, tabs)
+	h.m.homePage.byRepo = true
+	h.m.homeRebuild()
+	return h
+}
+
+// homeTreeText is the home page's tree as plain rows, without the
+// highlight's mark.
+func homeTreeText(h *harness) []string {
+	var out []string
+	for _, l := range homeRowsText(h) {
+		out = append(out, l[2:])
+	}
+	return out
+}
+
+// homeRowByID is the home page's row with id, failing the test without
+// one.
+func homeRowByID(t *testing.T, h *harness, id string) homeRow {
+	t.Helper()
+	at := slices.IndexFunc(h.m.homePage.rows, func(r homeRow) bool { return r.id() == id })
+	if at < 0 {
+		var ids []string
+		for _, r := range h.m.homePage.rows {
+			ids = append(ids, r.id())
+		}
+		t.Fatalf("no row %q in %q", id, ids)
+	}
+	return h.m.homePage.rows[at]
+}
+
+func wantTree(t *testing.T, h *harness, want []string) {
+	t.Helper()
+	if got := homeTreeText(h); !slices.Equal(got, want) {
+		t.Fatalf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// By repo, the tree is each repo, then the projects with tabs in it, then
+// the loose tabs under Top level; tabs outside a git repo are under Not in
+// a repo, last.
+func TestHomeByRepoTree(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "a1", Name: "Session policy", Kind: "claude", Cwd: "/r/control-plane", Repo: "/r/control-plane", ProjectID: "sd-616"},
+		{ID: "b1", Name: "Sending", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700", State: "needs_you"},
+		{ID: "c1", Name: "cp zsh", Kind: "shell", Cwd: "/r/control-plane", Repo: "/r/control-plane"},
+		{ID: "h1", Name: "home zsh", Kind: "shell", Cwd: "/home/me", Repo: "/home/me"},
+	})
+	wantTree(t, h, []string{
+		"control-plane",
+		"  SD-616",
+		"    Session policy",
+		"  Top level",
+		"    cp zsh",
+		"inout",
+		"  SD-700",
+		"    Sending",
+		"Not in a repo",
+		"  Top level",
+		"    home zsh",
+	})
+	cp := homeRowByID(t, h, "repo:/r/control-plane")
+	if cp.kind != homeRepoRow || cp.repo != "/r/control-plane" || cp.waiting != 0 {
+		t.Fatalf("control-plane row %+v", cp)
+	}
+	if r := homeRowByID(t, h, "repo:/r/inout"); r.waiting != 1 {
+		t.Fatalf("inout waiting %d, want 1", r.waiting)
+	}
+	// SD-616's server count says 1 waiting, but none of its tabs here are.
+	if r := homeRowByID(t, h, "/r/control-plane|project:sd-616"); r.kind != homeProjectRow || r.waiting != 0 || r.repo != "/r/control-plane" {
+		t.Fatalf("SD-616 row %+v", r)
+	}
+	if r := homeRowByID(t, h, "/r/inout|project:sd-700"); r.waiting != 1 {
+		t.Fatalf("SD-700 waiting %d, want 1", r.waiting)
+	}
+	if r := homeRowByID(t, h, "/r/control-plane|c1"); r.kind != homeTabRow || r.project != "" {
+		t.Fatalf("loose tab row %+v", r)
+	}
+	if r := homeRowByID(t, h, "repo:"); r.label() != "Not in a repo" || r.repo != "" {
+		t.Fatalf("not in a repo row %+v", r)
+	}
+	homeRowByID(t, h, "|top")
+	homeRowByID(t, h, "|h1")
+
+	// Back by project, the ids are the project view's again.
+	h.m.homePage.byRepo = false
+	h.m.homeRebuild()
+	if r := homeRowByID(t, h, "a1"); r.repo != "" {
+		t.Fatalf("project view row %+v", r)
+	}
+}
+
+// A project with tabs in two repos shows under both, each with that
+// repo's tabs, and folding it under one leaves the other.
+func TestHomeByRepoProjectInTwoRepos(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "a1", Name: "cp work", Kind: "claude", Cwd: "/r/control-plane", Repo: "/r/control-plane", ProjectID: "sd-616"},
+		{ID: "a2", Name: "inout work", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616"},
+	})
+	wantTree(t, h, []string{
+		"control-plane",
+		"  SD-616",
+		"    cp work",
+		"inout",
+		"  SD-616",
+		"    inout work",
+	})
+	h.m.homePage.folded["/r/control-plane|project:sd-616"] = true
+	wantTree(t, h, []string{
+		"control-plane",
+		"  SD-616",
+		"inout",
+		"  SD-616",
+		"    inout work",
+	})
+}
+
+// A tab whose repo the server hasn't worked out yet is under Not in a
+// repo, and an archived project's tabs show under their repo, muted, with
+// no Archived heading.
+func TestHomeByRepoUnknownRepo(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "u1", Name: "starting", Kind: "shell", Cwd: "/r/inout"},
+		{ID: "o1", Name: "old work", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "old"},
+		{ID: "b1", Name: "Sending", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700"},
+	})
+	wantTree(t, h, []string{
+		"inout",
+		"  SD-700",
+		"    Sending",
+		"  SD-500 Old work",
+		"    old work",
+		"Not in a repo",
+		"  Top level",
+		"    starting",
+	})
+	if r := homeRowByID(t, h, "/r/inout|project:old"); !r.archived {
+		t.Fatalf("archived project row %+v", r)
+	}
+
+	// The server works the repo out: the tab moves to its repo once it's
+	// known to be git.
+	tabs := slices.Clone(h.m.allTabs)
+	tabs[0].Repo = "/r/new"
+	h.runAll(h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: homeProjects}}))
+	wantTree(t, h, []string{
+		"inout",
+		"  SD-700",
+		"    Sending",
+		"  SD-500 Old work",
+		"    old work",
+		"new",
+		"  Top level",
+		"    starting",
+	})
+}
+
+// A sub-session keeps its nesting under a parent in the same repo and
+// project, and sits directly under its project otherwise.
+func TestHomeByRepoSubSession(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "p", Name: "parent", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616"},
+		{ID: "c", Name: "child", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616", Parent: "p", Depth: 1},
+		{ID: "g", Name: "grandchild", Kind: "shell", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616", Parent: "c", Depth: 2},
+		{ID: "x", Name: "elsewhere", Kind: "claude", Cwd: "/r/control-plane", Repo: "/r/control-plane", ProjectID: "sd-616", Parent: "p", Depth: 1},
+		{ID: "y", Name: "other project", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700", Parent: "p", Depth: 1},
+	})
+	wantTree(t, h, []string{
+		"control-plane",
+		"  SD-616",
+		"    elsewhere",
+		"inout",
+		"  SD-616",
+		"    parent",
+		"      child",
+		"        grandchild",
+		"  SD-700",
+		"    other project",
+	})
+}
+
+// Two repos whose folders share a name stay two, in path order.
+func TestHomeByRepoSameBaseName(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "b", Name: "in b", Kind: "shell", Cwd: "/r/b/inout", Repo: "/r/b/inout"},
+		{ID: "a", Name: "in a", Kind: "shell", Cwd: "/r/a/inout", Repo: "/r/a/inout"},
+	})
+	wantTree(t, h, []string{
+		"inout",
+		"  Top level",
+		"    in a",
+		"inout",
+		"  Top level",
+		"    in b",
+	})
+	if r := h.m.homePage.rows[0]; r.repo != "/r/a/inout" {
+		t.Fatalf("first repo %q, want /r/a/inout", r.repo)
+	}
+	for _, repo := range []string{"/r/a/inout", "/r/b/inout"} {
+		h.m.homeSelect("repo:" + repo)
+		if s := h.plain(); !strings.Contains(s, repo) {
+			t.Fatalf("details of %s lack its full path:\n%s", repo, s)
+		}
+	}
+}
+
+// A highlighted tab stays highlighted when the git check moves it from Not
+// in a repo under its repo, and its details are asked for.
+func TestHomeByRepoHighlightFollowsTab(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "x", Name: "late", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700"},
+		{ID: "y", Name: "other", Kind: "shell", Cwd: "/r/zed", Repo: "/r/zed"},
+	})
+	p := h.m.homePage
+	delete(p.gitRepos, "/r/inout")
+	h.m.homeRebuild()
+	if !h.m.homeSelectTab("x") || p.rows[p.sel].repo != "" {
+		t.Fatalf("setup: highlight %+v", p.rows[p.sel])
+	}
+	p.asked = ""
+	h.update(homeFoldersMsg{repos: map[string]bool{"/r/inout": true}})
+	if r := p.rows[p.sel]; r.kind != homeTabRow || r.tab.ID != "x" || r.repo != "/r/inout" {
+		t.Fatalf("highlight is %+v, want tab x under /r/inout", r)
+	}
+	if p.asked != "tab:x" {
+		t.Fatalf("details asked %q, want tab:x", p.asked)
+	}
+}
+
+// Top level under a repo counts only that repo's top-level tabs.
+func TestHomeByRepoTopLevelDetails(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "a", Name: "in a", Kind: "shell", Cwd: "/r/a", Repo: "/r/a"},
+		{ID: "b", Name: "in b", Kind: "claude", Cwd: "/r/b", Repo: "/r/b", State: "needs_you"},
+		{ID: "c", Name: "in b too", Kind: "shell", Cwd: "/r/b", Repo: "/r/b"},
+	})
+	h.m.homeSelect("/r/a|top")
+	if s := h.plain(); !strings.Contains(s, "1 tab outside any project") || strings.Contains(s, "waiting on you") {
+		t.Fatalf("Top level under a:\n%s", s)
+	}
+	h.m.homeSelect("/r/b|top")
+	if s := h.plain(); !strings.Contains(s, "2 tabs outside any project") || !strings.Contains(s, "1 waiting on you") {
+		t.Fatalf("Top level under b:\n%s", s)
+	}
+}
+
+// byRepoTabs is the TestHomeByRepoTree fixture.
+var byRepoTabs = []protocol.TabInfo{
+	{ID: "a1", Name: "Session policy", Kind: "claude", Cwd: "/r/control-plane", Repo: "/r/control-plane", ProjectID: "sd-616"},
+	{ID: "b1", Name: "Sending", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700", State: "needs_you"},
+	{ID: "c1", Name: "cp zsh", Kind: "shell", Cwd: "/r/control-plane", Repo: "/r/control-plane"},
+	{ID: "h1", Name: "home zsh", Kind: "shell", Cwd: "/home/me", Repo: "/home/me"},
+}
+
+// byProjectWindow is homeWindowWith tabs, by project, with folders under
+// /r/ taken as git repos.
+func byProjectWindow(t *testing.T, tabs []protocol.TabInfo) *harness {
+	t.Helper()
+	fakeGitRepos(t)
+	return homeWindowWith(t, tabs[0].ID, tabs)
+}
+
+func TestHomeRToggles(t *testing.T) {
+	h := byProjectWindow(t, byRepoTabs)
+	before := homeTreeText(h)
+	h.press("r")
+	if got := homeTreeText(h); len(got) == 0 || got[0] != "control-plane" {
+		t.Fatalf("after r: %q", got)
+	}
+	h.press("r")
+	if got := homeTreeText(h); !slices.Equal(got, before) {
+		t.Fatalf("after r r\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(before, "\n"))
+	}
+}
+
+func TestHomeRKeepsTab(t *testing.T) {
+	h := byProjectWindow(t, byRepoTabs)
+	h.m.homeSelect("b1")
+	h.press("r")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.tab.ID != "b1" {
+		t.Fatalf("after r highlighted %q, want b1", r.id())
+	}
+	h.press("r")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.id() != "b1" {
+		t.Fatalf("after r r highlighted %q, want b1", r.id())
+	}
+
+	// Folded under its project in the project view, it still lands on the
+	// tab after r then r.
+	h.m.homeSelect("project:sd-700")
+	h.press("h")
+	if !h.m.homePage.folded["project:sd-700"] {
+		t.Fatal("SD-700 didn't fold")
+	}
+	h.m.homePage.byRepo = true
+	h.m.homeRebuild()
+	h.m.homeSelectTab("b1")
+	h.press("r")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.id() != "b1" {
+		t.Fatalf("back by project highlighted %q, want b1", r.id())
+	}
+	if h.m.homePage.folded["project:sd-700"] {
+		t.Fatal("SD-700 still folded over the highlighted tab")
+	}
+
+	// A project highlighted stays highlighted, at its first row.
+	h.m.homeSelect("project:sd-616")
+	h.press("r")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.id() != "/r/control-plane|project:sd-616" {
+		t.Fatalf("by repo highlighted %q, want SD-616", r.id())
+	}
+	// A repo row has no row by project: the first row is highlighted.
+	h.m.homeSelect("repo:/r/inout")
+	h.press("r")
+	if h.m.homePage.sel != 0 {
+		t.Fatalf("by project highlighted %q, want the first row", h.m.homePage.rows[h.m.homePage.sel].id())
+	}
+}
+
+func TestHomeOpenSelectsFocusedByRepo(t *testing.T) {
+	h := byProjectWindow(t, byRepoTabs)
+	h.press("r", "esc")
+	h.m.focused = "c1"
+	h.m.openHome()
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.id() != "/r/control-plane|c1" {
+		t.Fatalf("open by repo highlighted %q, want c1", r.id())
+	}
+}
+
+// Back (clicked, or Enter on it in the tab bar) opens Home with the
+// project's row highlighted, which by repo is its first row under a repo.
+func TestHomeGoBackByRepo(t *testing.T) {
+	h := byProjectWindow(t, byRepoTabs)
+	h.press("r", "esc")
+	h.m.goBack("sd-700")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.id() != "/r/inout|project:sd-700" {
+		t.Fatalf("back highlighted %q, want SD-700", r.id())
+	}
+}
+
+func TestHomeByRepoNumbers(t *testing.T) {
+	tabs := append(slices.Clone(byRepoTabs),
+		protocol.TabInfo{ID: "a2", Name: "inout work", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616"})
+	h := byProjectWindow(t, tabs)
+	num := func(id string) string {
+		f := strings.Fields(strings.TrimPrefix(homeLine(t, h, id), "▶"))
+		if len(f) == 0 {
+			return ""
+		}
+		return f[0]
+	}
+	want := map[string]string{"project:sd-616": num("project:sd-616"), "project:sd-700": num("project:sd-700"), "c1": num("c1")}
+	h.press("r")
+	for id, n := range map[string]string{
+		"/r/control-plane|project:sd-616": want["project:sd-616"],
+		"/r/inout|project:sd-616":         want["project:sd-616"],
+		"/r/inout|project:sd-700":         want["project:sd-700"],
+		"/r/control-plane|c1":             want["c1"],
+	} {
+		if got := num(id); n == "" || got != n {
+			t.Errorf("row %s is %q, want it numbered %q", id, homeLine(t, h, id), n)
+		}
+	}
+	if got := num("repo:/r/inout"); strings.Trim(got, "0123456789") == "" {
+		t.Errorf("repo row is %q, want no number", homeLine(t, h, "repo:/r/inout"))
+	}
+}
+
+func TestHomeByRepoEnterRepoFolds(t *testing.T) {
+	h := byRepoWindow(t, byRepoTabs)
+	h.m.homeSelect("repo:/r/inout")
+	h.press("enter")
+	if !h.m.homeShown() || !h.m.homePage.folded["repo:/r/inout"] {
+		t.Fatalf("home %v, folded %v; want inout folded and home open", h.m.homeShown(), h.m.homePage.folded)
+	}
+	h.press("enter")
+	if h.m.homePage.folded["repo:/r/inout"] {
+		t.Fatal("enter again didn't unfold inout")
+	}
+	// A click on it does the same.
+	h.clicked(homeCell(t, h, "repo:/r/inout", 12))
+	if !h.m.homeShown() || !h.m.homePage.folded["repo:/r/inout"] {
+		t.Fatalf("click: home %v, folded %v", h.m.homeShown(), h.m.homePage.folded)
+	}
+}
+
+func TestHomeByRepoDragOntoProject(t *testing.T) {
+	h := byRepoWindow(t, byRepoTabs)
+	h.update(click(homeCell(t, h, "/r/control-plane|a1", 12)))
+	h.update(drag(homeCell(t, h, "/r/inout|project:sd-700", 12)))
+	h.update(release(homeCell(t, h, "/r/inout|project:sd-700", 12)))
+	if mv := h.srv.last(t, protocol.TypeMoveTab); mv.Tab != "a1" || mv.Project != "sd-700" {
+		t.Fatalf("moved %+v, want a1 to sd-700", mv)
+	}
+}
+
+func TestHomeByRepoFolderLabel(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "m", Name: "main checkout", Kind: "shell", Cwd: "/r/inout", Repo: "/r/inout"},
+		{ID: "w", Name: "worktree", Kind: "shell", Cwd: "/r/inout-x", Repo: "/r/inout"},
+	})
+	if line := homeLine(t, h, "/r/inout|m"); strings.Contains(line, "  inout") {
+		t.Errorf("main checkout row %q repeats the repo's name", line)
+	}
+	if line := homeLine(t, h, "/r/inout|w"); !strings.Contains(line, "inout-x") {
+		t.Errorf("worktree row %q doesn't show inout-x", line)
+	}
+	// By project, the folder still shows.
+	h.press("r")
+	if line := homeLine(t, h, "m"); !strings.Contains(line, "  inout") {
+		t.Errorf("by project, row %q doesn't show inout", line)
+	}
+}
+
+func TestHomeByRepoStrip(t *testing.T) {
+	h := byProjectWindow(t, byRepoTabs)
+	if !strings.Contains(h.plain(), "r by repo") {
+		t.Fatalf("strip doesn't offer by repo:\n%s", h.plain())
+	}
+	h.press("r")
+	if !strings.Contains(h.plain(), "r by project") {
+		t.Fatalf("strip doesn't offer by project:\n%s", h.plain())
+	}
+}
+
+// By repo with no tabs, there are no rows, and nothing breaks.
+func TestHomeByRepoNoTabs(t *testing.T) {
+	h := byProjectWindow(t, byRepoTabs)
+	h.press("r")
+	h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Projects: homeProjects}})
+	if len(h.m.homePage.rows) != 0 {
+		t.Fatalf("rows %q, want none", homeTreeText(h))
+	}
+	h.press("j", "k", "G", "enter", "l", "h", "m", "a", "ctrl+o")
+	_ = h.plain()
+	h.press("r")
+	if got := homeTreeText(h); len(got) == 0 || got[0] != topLevelHeading {
+		t.Fatalf("back by project: %q", got)
+	}
+}
+
+// A repo row's details are its full path, its tabs and projects, and
+// what's waiting on A.
+func TestHomeByRepoGolden(t *testing.T) {
+	h := byRepoWindow(t, byRepoTabs)
+	h.m.homeSelect("repo:/r/inout")
+	h.m.homeSync()
+	golden(t, h, "home-by-repo")
+	h.m.homeSelect("repo:/r/control-plane")
+	if s := h.plain(); !strings.Contains(s, "2 tabs in 1 project") {
+		t.Fatalf("control-plane details:\n%s", s)
+	}
+	h.m.homeSelect("repo:")
+	if s := h.plain(); !strings.Contains(s, "1 tab in 0 projects") || strings.Contains(s, "/home/me") {
+		t.Fatalf("Not in a repo details:\n%s", s)
+	}
+}
+
+// On a tab row at 120 columns, the strip still says how to leave: what's
+// cut at narrow widths is the tab-only keys at its end.
+func TestHomeStripKeepsEsc(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.kind != homeTabRow {
+		t.Fatalf("highlighted %q, want a tab row", r.id())
+	}
+	lines := strings.Split(h.plain(), "\n")
+	if strip := lines[len(lines)-1]; !strings.Contains(strip, "esc back") {
+		t.Fatalf("strip %q, want esc back in it", strip)
+	}
+}
