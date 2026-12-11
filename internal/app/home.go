@@ -166,7 +166,7 @@ func (m *Model) openHome() {
 	m.mode, m.popupShown = modeHome, false
 	m.homeRebuild()
 	if m.focused != "" {
-		m.homeSelect(m.focused)
+		m.homeSelectTab(m.focused)
 	}
 	m.homeSync()
 }
@@ -268,13 +268,9 @@ func (m *Model) homeProjectRows() []homeRow {
 // that repo. A tab keeps its nesting under a parent in the same repo and
 // project, else sits directly under its project.
 func (m *Model) homeRepoRows() []homeRow {
-	p := m.homePage
 	byRepo := map[string][]protocol.TabInfo{}
 	for _, t := range m.allTabs {
-		repo := ""
-		if t.Repo != "" && p.gitRepos[t.Repo] {
-			repo = t.Repo
-		}
+		repo := m.homeRepoOf(t)
 		byRepo[repo] = append(byRepo[repo], t)
 	}
 	repos := slices.SortedFunc(maps.Keys(byRepo), func(a, b string) int {
@@ -326,6 +322,15 @@ func (m *Model) homeRepoRows() []homeRow {
 	return rows
 }
 
+// homeRepoOf is the repo tab is under in the by-repo view: its Repo once
+// that is known to be a git repo, else "" for Not in a repo.
+func (m *Model) homeRepoOf(t protocol.TabInfo) string {
+	if t.Repo != "" && m.homePage.gitRepos[t.Repo] {
+		return t.Repo
+	}
+	return ""
+}
+
 // homeDepths is the home page's tree: its rows' depths in order.
 func (m *Model) homeDepths() []int {
 	out := make([]int, len(m.homePage.rows))
@@ -372,15 +377,54 @@ func (m *Model) homeParent(i int) int {
 
 // homeSelect highlights the row with id, unfolding the rows it is under.
 func (m *Model) homeSelect(id string) {
+	m.homeSelectFirst(func(r homeRow) bool { return r.id() == id })
+}
+
+// homeSelectTab highlights the first row of the tab with tabID, unfolding
+// the rows it is under, in either view.
+func (m *Model) homeSelectTab(tabID string) bool {
+	return m.homeSelectFirst(func(r homeRow) bool { return r.kind == homeTabRow && r.tab.ID == tabID })
+}
+
+// homeSelectProject highlights the first row of project, unfolding the
+// rows it is under, in either view.
+func (m *Model) homeSelectProject(project string) bool {
+	return m.homeSelectFirst(func(r homeRow) bool { return r.kind == homeProjectRow && r.project == project })
+}
+
+// homeSelectFirst highlights the first row that is, unfolding the rows it
+// is under, and reports whether there was one.
+func (m *Model) homeSelectFirst(is func(homeRow) bool) bool {
 	p := m.homePage
-	at := slices.IndexFunc(p.rows, func(r homeRow) bool { return r.id() == id })
+	at := slices.IndexFunc(p.rows, is)
 	if at < 0 {
-		return
+		return false
 	}
 	for q := m.homeParent(at); q >= 0; q = m.homeParent(q) {
 		delete(p.folded, p.rows[q].id())
 	}
-	p.sel, p.selID = at, id
+	p.sel, p.selID = at, p.rows[at].id()
+	return true
+}
+
+// homeToggleView switches the tree between by project and by repo,
+// keeping the same tab or project highlighted, else the first row.
+func (m *Model) homeToggleView() {
+	p := m.homePage
+	var was homeRow
+	if len(p.rows) > 0 {
+		was = p.rows[p.sel]
+	}
+	p.byRepo = !p.byRepo
+	p.sel, p.selID = 0, ""
+	m.homeRebuild()
+	switch {
+	case len(p.rows) == 0:
+	case was.kind == homeTabRow && m.homeSelectTab(was.tab.ID):
+	case was.kind == homeProjectRow && m.homeSelectProject(was.project):
+	default:
+		p.sel, p.selID = 0, p.rows[0].id()
+	}
 }
 
 // homeStep moves the highlight count rows down (up when negative) through
@@ -388,6 +432,9 @@ func (m *Model) homeSelect(id string) {
 func (m *Model) homeStep(count int) {
 	p := m.homePage
 	list := m.homeShownRows()
+	if len(list) == 0 {
+		return
+	}
 	at := max(slices.Index(list, p.sel), 0)
 	p.sel = list[max(min(at+count, len(list)-1), 0)]
 	p.selID = p.rows[p.sel].id()
@@ -397,6 +444,9 @@ func (m *Model) homeStep(count int) {
 // it, moves to the row it is under; homeUnfold unfolds it.
 func (m *Model) homeFold(fold bool) {
 	p := m.homePage
+	if len(p.rows) == 0 {
+		return
+	}
 	id := p.rows[p.sel].id()
 	has := treeHasChildren(m.homeDepths(), p.sel)
 	switch {
@@ -594,13 +644,18 @@ func (m *Model) homeKey(k, text string) tea.Cmd {
 		a, _ := m.keymap.Direct(k)
 		return m.do(a)
 	}
-	r := p.rows[p.sel]
+	var r homeRow // by repo with no tabs there are no rows
+	if len(p.rows) > 0 {
+		r = p.rows[p.sel]
+	}
 	switch k {
 	case "esc", "q":
 		m.closeHome()
 		return nil
 	case "enter":
-		m.homeEnter(r)
+		if len(p.rows) > 0 {
+			m.homeEnter(r)
+		}
 		return nil
 	case "l", "right":
 		m.homeFold(false)
@@ -617,6 +672,8 @@ func (m *Model) homeKey(k, text string) tea.Cmd {
 	case "a":
 		m.homeArchive(r)
 		return nil
+	case "r":
+		m.homeToggleView()
 	case "/":
 		p.search, p.before = NewInput("", m.set.Vim), p.selID
 		return nil
@@ -684,14 +741,14 @@ func (m *Model) homeFind(q string) {
 }
 
 // homeEnter goes where row r is: a tab, switching project if need be, or
-// a project, or the top level. On the archived heading it folds or
-// unfolds it; an archived project has nowhere to go.
+// a project, or the top level. On the archived heading or a repo it folds
+// or unfolds it; an archived project has nowhere to go.
 func (m *Model) homeEnter(r homeRow) {
 	switch {
 	case r.kind == homeTabRow:
 		m.closeHome()
 		m.focusAsInput(r.tab.ID)
-	case r.kind == homeArchivedRow:
+	case r.kind == homeArchivedRow || r.kind == homeRepoRow:
 		m.homeFold(!m.homePage.folded[r.id()])
 		m.homeSync()
 	case r.archived:
@@ -831,7 +888,7 @@ func (m *Model) homeView(w, h int) string {
 	}
 	var details []string
 	detailW := w - treeW - 3
-	if detailW > 0 {
+	if detailW > 0 && len(p.rows) > 0 {
 		details = m.homeDetails(p.rows[p.sel], detailW)
 	}
 	plain := lipgloss.NewStyle()
@@ -904,6 +961,11 @@ func (m *Model) homeTreeRow(r homeRow, i, w int) string {
 	switch r.kind {
 	case homeTopRow:
 		s += text.Bold(true).Render(r.label())
+	case homeRepoRow:
+		s += text.Bold(true).Render(r.label())
+		if r.waiting > 0 {
+			s += bg.Foreground(t.NeedsYou).Render(" ● " + strconv.Itoa(r.waiting))
+		}
 	case homeProjectRow:
 		if r.archived {
 			s += muted.Render(r.label())
@@ -926,7 +988,8 @@ func (m *Model) homeTreeRow(r homeRow, i, w int) string {
 			glyph, colour = "✓", t.Done
 		}
 		s += bg.Foreground(colour).Render(glyph) + bg.Render(" ") + text.Render(r.label())
-		if f := p.folders[r.tab.Cwd]; f != "" {
+		// By repo, the folder only shows when it isn't the repo's own.
+		if f := p.folders[r.tab.Cwd]; f != "" && (!r.inRepo || f != filepath.Base(r.repo)) {
 			s += muted.Render("  " + f)
 		}
 	}
@@ -957,6 +1020,23 @@ func (m *Model) homeDetails(r homeRow, w int) []string {
 		say(text, plural(n, "tab")+" outside any project")
 		if waiting > 0 {
 			say(lipgloss.NewStyle().Foreground(t.NeedsYou), strconv.Itoa(waiting)+" waiting on you")
+		}
+	case homeRepoRow:
+		if r.repo != "" {
+			say(muted, folder(r.repo, m.home, 1<<16))
+		}
+		tabs, projects := 0, map[string]bool{}
+		for _, tab := range m.allTabs {
+			if m.homeRepoOf(tab) == r.repo {
+				tabs++
+				if tab.ProjectID != "" {
+					projects[tab.ProjectID] = true
+				}
+			}
+		}
+		say(text, plural(tabs, "tab")+" in "+plural(len(projects), "project"))
+		if r.waiting > 0 {
+			say(lipgloss.NewStyle().Foreground(t.NeedsYou), strconv.Itoa(r.waiting)+" waiting on you")
 		}
 	case homeProjectRow:
 		m.homeProjectDetails(r, say, gap, text, muted)
@@ -1092,8 +1172,12 @@ func (m *Model) homeStrip(mode, muted, text lipgloss.Style, hints func([][2]stri
 	if m.set.Vim {
 		move = "j/k"
 	}
-	pairs := [][2]string{{move, "move"}, {"enter", "go"}, {"l/h", "unfold/fold"}, {"n", "new project"}, {"a", "archive"}, {"/", "search"}}
-	if p.rows[p.sel].kind == homeTabRow {
+	view := "by repo"
+	if p.byRepo {
+		view = "by project"
+	}
+	pairs := [][2]string{{move, "move"}, {"enter", "go"}, {"l/h", "unfold/fold"}, {"n", "new project"}, {"a", "archive"}, {"/", "search"}, {"r", view}}
+	if len(p.rows) > 0 && p.rows[p.sel].kind == homeTabRow {
 		pairs = append(pairs, [2]string{"m", "move"}, [2]string{"ctrl+o", "open PR"})
 	}
 	s := mode.Render("Home") + "  " + hints(append(pairs, [2]string{"esc", "back"}))

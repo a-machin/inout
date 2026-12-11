@@ -769,7 +769,7 @@ func (m *Model) headInBar(project string) {
 func (m *Model) landBack(project string) tea.Cmd {
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: ""})
 	m.openHome()
-	m.homeSelect("project:" + project)
+	m.homeSelectProject(project)
 	m.homeSync()
 	m.walkBack = project
 	return m.homeFolders()
