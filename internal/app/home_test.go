@@ -766,6 +766,52 @@ func TestHomeByRepoSameBaseName(t *testing.T) {
 	if r := h.m.homePage.rows[0]; r.repo != "/r/a/inout" {
 		t.Fatalf("first repo %q, want /r/a/inout", r.repo)
 	}
+	for _, repo := range []string{"/r/a/inout", "/r/b/inout"} {
+		h.m.homeSelect("repo:" + repo)
+		if s := h.plain(); !strings.Contains(s, repo) {
+			t.Fatalf("details of %s lack its full path:\n%s", repo, s)
+		}
+	}
+}
+
+// A highlighted tab stays highlighted when the git check moves it from Not
+// in a repo under its repo, and its details are asked for.
+func TestHomeByRepoHighlightFollowsTab(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "x", Name: "late", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700"},
+		{ID: "y", Name: "other", Kind: "shell", Cwd: "/r/zed", Repo: "/r/zed"},
+	})
+	p := h.m.homePage
+	delete(p.gitRepos, "/r/inout")
+	h.m.homeRebuild()
+	if !h.m.homeSelectTab("x") || p.rows[p.sel].repo != "" {
+		t.Fatalf("setup: highlight %+v", p.rows[p.sel])
+	}
+	p.asked = ""
+	h.update(homeFoldersMsg{repos: map[string]bool{"/r/inout": true}})
+	if r := p.rows[p.sel]; r.kind != homeTabRow || r.tab.ID != "x" || r.repo != "/r/inout" {
+		t.Fatalf("highlight is %+v, want tab x under /r/inout", r)
+	}
+	if p.asked != "tab:x" {
+		t.Fatalf("details asked %q, want tab:x", p.asked)
+	}
+}
+
+// Top level under a repo counts only that repo's top-level tabs.
+func TestHomeByRepoTopLevelDetails(t *testing.T) {
+	h := byRepoWindow(t, []protocol.TabInfo{
+		{ID: "a", Name: "in a", Kind: "shell", Cwd: "/r/a", Repo: "/r/a"},
+		{ID: "b", Name: "in b", Kind: "claude", Cwd: "/r/b", Repo: "/r/b", State: "needs_you"},
+		{ID: "c", Name: "in b too", Kind: "shell", Cwd: "/r/b", Repo: "/r/b"},
+	})
+	h.m.homeSelect("/r/a|top")
+	if s := h.plain(); !strings.Contains(s, "1 tab outside any project") || strings.Contains(s, "waiting on you") {
+		t.Fatalf("Top level under a:\n%s", s)
+	}
+	h.m.homeSelect("/r/b|top")
+	if s := h.plain(); !strings.Contains(s, "2 tabs outside any project") || !strings.Contains(s, "1 waiting on you") {
+		t.Fatalf("Top level under b:\n%s", s)
+	}
 }
 
 // byRepoTabs is the TestHomeByRepoTree fixture.

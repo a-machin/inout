@@ -192,6 +192,10 @@ func (m *Model) homeRebuild() {
 	} else {
 		rows = m.homeProjectRows()
 	}
+	was := homeRow{kind: homeArchivedRow}
+	if p.sel >= 0 && p.sel < len(p.rows) {
+		was = p.rows[p.sel]
+	}
 	p.rows = rows
 	if len(rows) == 0 {
 		p.sel, p.selID = 0, ""
@@ -199,6 +203,14 @@ func (m *Model) homeRebuild() {
 	}
 	if at := slices.IndexFunc(rows, func(r homeRow) bool { return r.id() == p.selID }); at >= 0 {
 		p.sel = at
+	} else if p.selID == was.id() {
+		// A tab or project that moved under another repo keeps the highlight.
+		switch was.kind {
+		case homeTabRow:
+			m.homeSelectTab(was.tab.ID)
+		case homeProjectRow:
+			m.homeSelectProject(was.project)
+		}
 	}
 	p.sel = max(min(p.sel, len(rows)-1), 0)
 	p.sel = m.homeShownRow(p.sel)
@@ -554,6 +566,7 @@ func (m *Model) homeFoldersCame(msg homeFoldersMsg) {
 	}
 	if p.byRepo && len(msg.repos) > 0 {
 		m.homeRebuild()
+		m.homeSync()
 	}
 }
 
@@ -1012,11 +1025,15 @@ func (m *Model) homeDetails(r homeRow, w int) []string {
 	say(title, r.label())
 	switch r.kind {
 	case homeTopRow, homeArchivedRow:
-		waiting, n, _ := projectWaiting(m.allTabs, "")
 		if r.kind == homeArchivedRow {
 			say(text, plural(r.count, "archived project"))
 			break
 		}
+		tabs := m.allTabs
+		if r.inRepo {
+			tabs = slices.DeleteFunc(slices.Clone(tabs), func(tab protocol.TabInfo) bool { return m.homeRepoOf(tab) != r.repo })
+		}
+		waiting, n, _ := projectWaiting(tabs, "")
 		say(text, plural(n, "tab")+" outside any project")
 		if waiting > 0 {
 			say(lipgloss.NewStyle().Foreground(t.NeedsYou), strconv.Itoa(waiting)+" waiting on you")
