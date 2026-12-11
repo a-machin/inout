@@ -6,7 +6,6 @@ package app
 // key would. The terminal's own clicks are copy mode's (selection.go).
 
 import (
-	"github.com/AaronMachin/inout/internal/barorder"
 	"image/color"
 	"slices"
 
@@ -441,14 +440,14 @@ func (m *Model) barPress(x, y int) bool {
 		return true // a question or a rename in the strip waits for its keys
 	}
 	if m.barBackAt(y) {
-		// Out to the top level, as next and previous at a Back stop.
+		// Out to the top level.
 		m.leaveCopy()
 		m.popupShown = false
 		m.setPanelFocus(false)
 		if m.mode != modeTabBar {
 			m.mode = modeTab
 		}
-		m.landStop(barorder.Stop{Project: m.barProject(), Back: true})
+		m.goBack(m.barProject())
 		return true
 	}
 	if p := m.barProjectAt(y); p != "" {
