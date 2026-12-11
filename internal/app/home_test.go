@@ -897,10 +897,12 @@ func TestHomeOpenSelectsFocusedByRepo(t *testing.T) {
 	}
 }
 
-func TestHomeLandBackByRepo(t *testing.T) {
+// Back (clicked, or Enter on it in the tab bar) opens Home with the
+// project's row highlighted, which by repo is its first row under a repo.
+func TestHomeGoBackByRepo(t *testing.T) {
 	h := byProjectWindow(t, byRepoTabs)
 	h.press("r", "esc")
-	h.m.landBack("sd-700")
+	h.m.goBack("sd-700")
 	if r := h.m.homePage.rows[h.m.homePage.sel]; r.id() != "/r/inout|project:sd-700" {
 		t.Fatalf("back highlighted %q, want SD-700", r.id())
 	}

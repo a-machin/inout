@@ -1,6 +1,6 @@
 // Package barorder is the order and the numbers of the tab list: what the
-// window's bar shows, what Home and the tools number, and the walk next and
-// previous take through every tab and project. The window and the server
+// window's bar shows, and what Home, next and previous, and the tools
+// number. The window and the server
 // both use it, so a number means the same everywhere.
 package barorder
 
@@ -63,40 +63,6 @@ func Number(all []protocol.TabInfo, projects []protocol.ProjectInfo, tab string)
 		return 0
 	}
 	return slices.Index(Rows(all, projects, all[i].ProjectID), Row{Tab: tab}) + 1
-}
-
-// Stop is one place next and previous land on. A tab stop has only Tab. A
-// project stop has Project and Tab, the project's first tab, which it
-// lands on ("" for a project with no tabs). A Back stop (Back set) leaves
-// Project for the top level.
-type Stop struct {
-	Tab     string
-	Project string
-	Back    bool
-}
-
-// Walk is the loop next takes (previous takes it backwards): the top
-// level's rows in order, each project's row followed by the rest of its
-// tabs and then a Back stop.
-func Walk(all []protocol.TabInfo, projects []protocol.ProjectInfo) []Stop {
-	var stops []Stop
-	for _, r := range Rows(all, projects, "") {
-		if r.Project == "" {
-			stops = append(stops, Stop{Tab: r.Tab})
-			continue
-		}
-		tabs, _ := Tabs(all, r.Project)
-		first := ""
-		if len(tabs) > 0 {
-			first = tabs[0].ID
-		}
-		stops = append(stops, Stop{Project: r.Project, Tab: first})
-		for _, t := range tabs[min(1, len(tabs)):] {
-			stops = append(stops, Stop{Tab: t.ID})
-		}
-		stops = append(stops, Stop{Project: r.Project, Back: true})
-	}
-	return stops
 }
 
 // Section reorders one project's tabs (in server tree order) for the

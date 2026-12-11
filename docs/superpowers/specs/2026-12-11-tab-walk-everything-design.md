@@ -79,3 +79,22 @@ The Home by repo work (branch home-by-repo) keeps `project` and `tab` row kinds 
 
 - Where the shared numbering lives so the server and the window both use it.
 - Whether the server's own next/previous and go-to-number stay for anything else that sends them.
+
+## Addendum (11 Dec): Back only in the tab bar
+
+A, after using it: "when you go there it just shows the home page which I don't like as it mucks up switching in a project. Also, the homepage should be ctrl+n/p navigatable in there, too". This replaces "The walk, worked through" and "In the tab bar" above. Numbers, clicks, list_tabs numbering and the selected look stay as they are.
+
+Outside the tab bar and Home, ctrl+shift+n/p go round the list the window is in, wrapping at the ends, with no Back stop and no Home:
+
+| Where the window is | ctrl+shift+n from the last row | What a stop does |
+| --- | --- | --- |
+| Inside InOut (Forum, main, 1A1) | 1A1 → Forum | goes to the tab |
+| Top level (harness, InOut, SD-616, scratch, notes) | notes → harness | a tab row goes to it; a project row goes into the project onto its forum, and from there ctrl+shift+n/p stay in InOut |
+
+The order is the list's numbered rows (barorder.Rows), so it matches the numbers. A project with no tabs has nothing to go round, so they do nothing there. barorder.Walk and its Stop go.
+
+In the tab bar, ctrl+shift+n/p move the highlight the same as ctrl+n/p, j/k and the arrows, stopping on "Back to top level" and the project rows; the window doesn't move until Enter. Enter on Back does what clicking it does (out to the top level, the bar's highlight on the project you left). Enter on a project row still shows its tabs (the peek).
+
+On Home, ctrl+n/p and ctrl+shift+n/p move the highlight down and up like j/k. ctrl+n/p already did; ctrl+shift+n/p used to walk out of Home.
+
+Clicking Back with the tab bar closed still opens Home on the project you left, as before. That's a click on Back, not switching tabs.

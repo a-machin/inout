@@ -151,7 +151,6 @@ func (m *Model) homeShown() bool {
 // highlighted. The float and the harness go, as they do when A changes tab.
 // The caller runs homeFolders for the rows' folders.
 func (m *Model) openHome() {
-	m.walkBack = "" // a Back stop's Home is opened by landBack, which sets it again
 	if m.homePage == nil {
 		m.homePage = &homePage{folded: map[string]bool{"archived": true}, details: map[string]protocol.Message{}, folders: map[string]string{}, gitRepos: map[string]bool{}}
 	}
@@ -173,7 +172,6 @@ func (m *Model) openHome() {
 
 // closeHome takes the home page down, back to the tab under it.
 func (m *Model) closeHome() {
-	m.walkBack = ""
 	if m.mode == modeHome {
 		m.mode = modeTab
 	}
@@ -652,10 +650,11 @@ func (m *Model) homeKey(k, text string) tea.Cmd {
 			m.goToRow(rows[k[0]-'1'])
 		}
 		return nil
-	case m.walkKey(k):
-		// Next and previous walk on from here, as from a tab.
-		a, _ := m.keymap.Direct(k)
-		return m.do(a)
+	case m.walkStep(k) != 0:
+		// Next and previous move the highlight, as ctrl+n/p do.
+		m.homeStep(m.walkStep(k))
+		m.homeSync()
+		return nil
 	}
 	var r homeRow // by repo with no tabs there are no rows
 	if len(p.rows) > 0 {

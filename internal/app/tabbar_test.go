@@ -590,34 +590,38 @@ func sentShows(t *testing.T, h *harness) []protocol.Message {
 	return out
 }
 
-func TestTabBarBackGoesToTopLevelWithoutMoving(t *testing.T) {
+// Enter on Back goes out to the top level, as clicking it does: the bar
+// stays open on the top level with the project left highlighted.
+func TestTabBarEnterOnBackGoesOut(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	h.srv.take()
 	h.press("ctrl+shift+b", "home", "enter")
-	if bar := barText(h); bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎▶1   harness") {
-		t.Fatalf("bar after Back:\n%s", strings.Join(bar, "\n"))
+	if p := h.srv.last(t, protocol.TypeProject); p.Project != "" {
+		t.Fatalf("enter on Back sent %+v; want the top level", p)
 	}
-	if h.m.focused != "main" || h.m.mode != modeTabBar {
-		t.Fatalf("on %q in mode %v; want main, still in the bar", h.m.focused, h.m.mode)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: h.m.projects, Project: "", Focused: "h"})
+	if bar := barText(h); bar[0] != " Top level" || h.m.barPick.project != "sd-616" {
+		t.Fatalf("picked %+v, bar after Back:\n%s", h.m.barPick, strings.Join(bar, "\n"))
 	}
-	if crumb := ansi.Strip(h.m.crumb(lipgloss.NewStyle())); !strings.HasPrefix(crumb, "◆ SD-616 › main SD-616") {
-		t.Fatalf("the crumb says %q; want where A is, SD-616", crumb)
-	}
-	for _, s := range sentShows(t, h) {
-		if s.Focused != "main" {
-			t.Fatalf("a show for another tab was sent: %+v", s)
-		}
+	if h.m.mode != modeTabBar || h.m.homeShown() {
+		t.Fatalf("mode %v, home %v; want still in the bar, Home shut", h.m.mode, h.m.homeShown())
 	}
 }
 
+// Esc after peeking into a project ends the peek: the bar is back on the
+// window's own list.
 func TestTabBarEscEndsBrowse(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
-	h.press("ctrl+shift+b", "home", "enter", "esc")
-	if bar := barText(h); bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" {
+	h := treeWindow(t, Options{}, "", "loose", treeTabs)
+	h.press("ctrl+shift+b", "home", "j", "enter")
+	if !h.m.browsing {
+		t.Fatal("enter on SD-616 didn't peek into it")
+	}
+	h.press("esc", "ctrl+shift+b")
+	if bar := barText(h); bar[0] != " Top level" {
 		t.Fatalf("bar after esc:\n%s", strings.Join(bar, "\n"))
 	}
-	if h.m.browsing || h.m.focused != "main" {
-		t.Fatalf("browsing %v on %q; want not browsing, on main", h.m.browsing, h.m.focused)
+	if h.m.browsing || h.m.focused != "loose" {
+		t.Fatalf("browsing %v on %q; want not browsing, on loose", h.m.browsing, h.m.focused)
 	}
 }
 
@@ -741,7 +745,8 @@ func TestTabBarSelectedRowsUseTheSelectedColour(t *testing.T) {
 	h.press("ctrl+shift+b", "home")
 	x, y := at(t, h, "Back to top level")
 	wantCell(t, screenOfView(h), "the picked Back row", x, y, nil, th.Selected)
-	h.press("enter", "j")
+	h.press("enter")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: h.m.projects, Project: "", Focused: "h"})
 	if h.m.barPick.project != "sd-616" {
 		t.Fatalf("picked %+v, want the SD-616 row", h.m.barPick)
 	}
@@ -1176,18 +1181,17 @@ func TestNextTabFollowsSections(t *testing.T) {
 	wantWindowSide(t, h, "1b1") // the server's own order would go to ask
 }
 
-// Previous from a project's first tab leaves the project, and next comes
-// back to it: the walk goes on through the rest of the list.
-func TestPrevTabLeavesTheProject(t *testing.T) {
+// Previous from a project's first tab goes round to its last, staying in
+// the project, and next comes back.
+func TestPrevTabWrapsInTheProject(t *testing.T) {
 	h := plannedWindow(t, "forum", 0)
+	last := h.m.tabs[len(h.m.tabs)-1].ID
 	h.srv.take()
-	// With nothing else in the list, previous goes round to the
-	// project's Back stop: out to the top level, on Home.
 	h.press("ctrl+shift+p")
-	if !h.m.homeShown() || h.m.walkBack != "p1" {
-		t.Fatalf("home %v, walkBack %q; want the Back stop", h.m.homeShown(), h.m.walkBack)
+	if h.m.homeShown() {
+		t.Fatal("previous from the forum opened Home")
 	}
-	h.srv.take()
+	wantWindowSide(t, h, last)
 	h.press("ctrl+shift+n")
 	wantWindowSide(t, h, "forum")
 }
@@ -1269,7 +1273,7 @@ func TestEmptyProjectNumberSwitchesProject(t *testing.T) {
 }
 
 // A click on Back goes out to the top level, Home open on the project's
-// row, as next and previous do at a Back stop.
+// row.
 func TestClickBackGoesOut(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
 	h.srv.take()

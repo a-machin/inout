@@ -72,14 +72,18 @@ func (m *Model) fromServer(msg protocol.Message) {
 		moved := m.browsing && msg.Project != was
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
+		if msg.Project == m.walkInto {
+			m.walkInto = ""
+		}
 		switch {
 		case m.walkGoing && msg.Project == m.walkTo:
-			// The window got where a walk in the tab bar sent it, which the
+			// The window got where Back in the tab bar sent it, which the
 			// bar already shows: the highlight stays.
 			m.browsing, m.browse = false, ""
 			m.walkTo, m.walkGoing = "", false
 		case m.walkGoing:
-			// An answer for a place the walk has already gone past.
+			// An answer sent before the server had moved the window for
+			// Back: the bar stays on the top level until it has.
 		case moved:
 			// The window moved project (a goto from elsewhere): the
 			// list follows it, as it does when A isn't browsing.
