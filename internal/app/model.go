@@ -165,13 +165,7 @@ type Model struct {
 	browsing bool
 	browse   string
 
-	// walkBack is the project next or previous last left by its Back stop:
-	// the window went out to the top level with that project's row
-	// highlighted (on Home, or in the tab bar). The walk carries on from
-	// there. Opening or closing Home, the tab bar, or going to a tab
-	// clears it.
-	walkBack string
-	// walkTo is the project a walk with the tab bar open has sent the
+	// walkTo is the project Back with the tab bar open has sent the
 	// window to (walkGoing set) and the server hasn't yet said it's in:
 	// the bar keeps showing it, with its highlight, until then.
 	walkTo    string
@@ -676,7 +670,6 @@ func (m *Model) setFocus(id string) {
 // a palette pick): the show says so, even when the window was already on
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
-	m.walkBack = ""
 	m.inputShow = true
 	m.setFocus(id)
 	if m.inputShow {

@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -63,64 +62,66 @@ func follow(h *harness) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: project})
 }
 
-// where is where the window is for the walk: a tab, or back:<project> on
-// a Back stop (Home open on that project's row at the top level).
-func where(h *harness) string {
-	if h.m.homeShown() {
-		p := h.m.homePage
-		if r := p.rows[p.sel]; r.kind == homeProjectRow && h.m.walkBack == r.project {
-			return "back:" + r.project
+// walkSeq presses key n times, the server answering each, and gives the
+// tab the window is on after each press ("home" while Home shows).
+func walkSeq(h *harness, key string, n int) []string {
+	h.t.Helper()
+	var got []string
+	for range n {
+		h.press(key)
+		follow(h)
+		if h.m.homeShown() {
+			got = append(got, "home")
+			continue
 		}
-		return "home?"
+		got = append(got, h.m.focused)
 	}
-	return h.m.focused
+	return got
 }
 
-func TestWalkForwardWorkedExample(t *testing.T) {
-	h := walkWindow(t, "h")
-	want := []string{"inf", "inm", "1a1", "back:in", "sdf", "sdm", "back:sd", "scratch", "notes", "h"}
-	var got []string
-	for range want {
-		h.press("ctrl+shift+n")
-		follow(h)
-		got = append(got, where(h))
+// Inside a project next goes round its tabs and nothing else: no Back,
+// no Home, no other project.
+func TestWalkInProjectGoesRound(t *testing.T) {
+	h := walkWindow(t, "inm")
+	if got, want := walkSeq(h, "ctrl+shift+n", 4), []string{"1a1", "inf", "inm", "1a1"}; !slices.Equal(got, want) {
+		t.Fatalf("next\n got %q\nwant %q", got, want)
 	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("walk\n got %q\nwant %q", got, want)
+	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"inm", "inf", "1a1", "inm"}; !slices.Equal(got, want) {
+		t.Fatalf("previous\n got %q\nwant %q", got, want)
 	}
-}
-
-func TestWalkBackwardIsReverse(t *testing.T) {
-	h := walkWindow(t, "h")
-	want := []string{"notes", "scratch", "back:sd", "sdm", "sdf", "back:in", "1a1", "inm", "inf", "h"}
-	var got []string
-	for range want {
-		h.press("ctrl+shift+p")
-		follow(h)
-		got = append(got, where(h))
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("walk\n got %q\nwant %q", got, want)
+	if h.m.project != "in" {
+		t.Fatalf("window in %q, want InOut", h.m.project)
 	}
 }
 
-func TestWalkBackSurvivesServerReply(t *testing.T) {
+// Off a project's last tab, next never goes out to the top level.
+func TestWalkNeverLeavesTheProject(t *testing.T) {
 	h := walkWindow(t, "1a1")
 	h.press("ctrl+shift+n")
-	sent := h.srv.take()
-	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "" }) {
-		t.Fatalf("sent %+v; want a switch to the top level", sent)
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeProject {
+			t.Fatalf("next from the last tab switched project: %+v", m)
+		}
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "", Focused: "h"})
-	if got := where(h); got != "back:in" {
-		t.Fatalf("after the server's reply: %q, want back:in", got)
+	if h.m.homeShown() || h.m.focused != "inf" {
+		t.Fatalf("home %v, on %q; want the forum, Home shut", h.m.homeShown(), h.m.focused)
 	}
-	if h.m.project != "" {
-		t.Fatalf("window in %q, want the top level", h.m.project)
+}
+
+// At the top level next goes round the top level's rows; a project row
+// goes into the project onto its forum, and from there next stays in it.
+func TestWalkTopLevel(t *testing.T) {
+	h := walkWindow(t, "h")
+	if got, want := walkSeq(h, "ctrl+shift+n", 2), []string{"inf", "inm"}; !slices.Equal(got, want) {
+		t.Fatalf("next\n got %q\nwant %q", got, want)
 	}
-	h.press("ctrl+shift+n")
-	if got := where(h); got != "sdf" {
-		t.Fatalf("next from Back: %q, want sdf", got)
+	h = walkWindow(t, "h")
+	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"notes", "scratch", "sdf", "sdm"}; !slices.Equal(got, want) {
+		t.Fatalf("previous\n got %q\nwant %q", got, want)
+	}
+	h = walkWindow(t, "notes")
+	if got := walkSeq(h, "ctrl+shift+n", 1); got[0] != "h" {
+		t.Fatalf("next from the last top-level row: %q, want the harness", got)
 	}
 }
 
@@ -137,33 +138,40 @@ func TestWalkHarnessDroppedDown(t *testing.T) {
 	}
 }
 
+// A project with no tabs has nothing to go round.
 func TestWalkEmptyProject(t *testing.T) {
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
 	h.m.openOn = "h"
 	projects := []protocol.ProjectInfo{{ID: "e", Name: "Empty"}}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs[:3], Projects: projects})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs[:3], Projects: projects, Project: "e"})
 	h.srv.take()
 	h.press("ctrl+shift+n")
-	sent := h.srv.take()
-	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "e" }) {
-		t.Fatalf("sent %+v; want a switch to project e", sent)
-	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs[:3], Projects: projects, Project: "e"})
-	h.press("ctrl+shift+n")
-	if got := where(h); got != "back:e" {
-		t.Fatalf("after the empty project: %q, want back:e", got)
+	if sent := h.srv.take(); len(sent) > 0 {
+		t.Fatalf("next in an empty project sent %+v", sent)
 	}
 }
 
-func TestWalkFromHome(t *testing.T) {
+// On Home next and previous move the highlight, as j/k and ctrl+n/p do.
+func TestHomeWalkKeysMoveHighlight(t *testing.T) {
 	h := walkWindow(t, "inm")
 	h.press("ctrl+b", "h")
 	if !h.m.homeShown() {
 		t.Fatal("home didn't open")
 	}
-	h.press("ctrl+shift+n")
-	if h.m.homeShown() || h.m.focused != "1a1" {
-		t.Fatalf("home %v, on %q; want home closed, on 1a1", h.m.homeShown(), h.m.focused)
+	h.srv.take()
+	sel := h.m.homePage.sel
+	for _, k := range []struct {
+		key  string
+		step int
+	}{{"ctrl+shift+n", 1}, {"ctrl+shift+p", -1}, {"ctrl+n", 1}, {"ctrl+p", -1}} {
+		h.press(k.key)
+		if !h.m.homeShown() || h.m.homePage.sel != sel+k.step {
+			t.Fatalf("%s: home %v, highlight %d; want home open, highlight %d", k.key, h.m.homeShown(), h.m.homePage.sel, sel+k.step)
+		}
+		h.press(map[int]string{1: "k", -1: "j"}[k.step])
+	}
+	if h.m.focused != "inm" {
+		t.Fatalf("on %q, want inm", h.m.focused)
 	}
 }
 
@@ -175,13 +183,13 @@ func TestWalkSendsNoServerSteps(t *testing.T) {
 			t.Fatalf("the server was asked to step: %+v", m)
 		}
 	}
-	if !strings.HasPrefix(h.m.focused, "in") {
-		t.Fatalf("on %q", h.m.focused)
+	if h.m.focused != "inf" {
+		t.Fatalf("on %q, want inf", h.m.focused)
 	}
 }
 
-// Presses quicker than the server's answers still walk on from the tab
-// the window went to.
+// Presses quicker than the server's answers still go on from the tab the
+// window went to, in that tab's project.
 func TestWalkAheadOfTheServer(t *testing.T) {
 	h := walkWindow(t, "h")
 	h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
@@ -190,47 +198,65 @@ func TestWalkAheadOfTheServer(t *testing.T) {
 	}
 }
 
-func TestTabBarWalkKeepsBarOpen(t *testing.T) {
-	h := walkWindow(t, "inm")
-	h.press("ctrl+shift+b", "ctrl+shift+n")
-	if h.m.focused != "1a1" || h.m.mode != modeTabBar {
-		t.Fatalf("on %q in mode %v; want 1a1 with the tab bar open", h.m.focused, h.m.mode)
-	}
-	if !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "1a1" {
-		t.Fatalf("highlight %+v on %d; want 1a1", h.m.barPick, h.m.barSel)
-	}
-}
-
-func TestTabBarWalkBackHighlightsProject(t *testing.T) {
-	h := walkWindow(t, "1a1")
-	h.press("ctrl+shift+b", "ctrl+shift+n")
-	follow(h)
-	if h.m.project != "" || h.m.homeShown() || h.m.mode != modeTabBar {
-		t.Fatalf("project %q home %v mode %v; want the top level in the tab bar", h.m.project, h.m.homeShown(), h.m.mode)
-	}
-	if bar := barText(h); bar[0] != " Top level" || h.m.barPick.project != "in" {
-		t.Fatalf("picked %+v, bar:\n%s", h.m.barPick, strings.Join(bar, "\n"))
-	}
-	h.press("ctrl+shift+n")
-	if h.m.focused != "sdf" || h.m.mode != modeTabBar {
-		t.Fatalf("on %q in mode %v; want sdf with the tab bar open", h.m.focused, h.m.mode)
-	}
-	follow(h)
-	if !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "sdf" {
-		t.Fatalf("highlight %+v on %d; want sdf", h.m.barPick, h.m.barSel)
-	}
-}
-
-func TestTabBarWalkFromBrowse(t *testing.T) {
+// In the tab bar next and previous only move the highlight, stopping on
+// Back and on project rows; the window stays where it is.
+func TestTabBarWalkKeysMoveHighlight(t *testing.T) {
 	h := walkWindow(t, "inm")
 	h.press("ctrl+shift+b")
-	h.m.browseTo("sd")
-	h.press("ctrl+shift+n")
-	if h.m.focused != "1a1" {
-		t.Fatalf("on %q, want 1a1 (from the window's tab, not the browsed list)", h.m.focused)
+	h.srv.take()
+	h.press("ctrl+shift+p")
+	if !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "inf" {
+		t.Fatalf("highlight %+v on %d; want the forum", h.m.barPick, h.m.barSel)
 	}
-	if h.m.barProject() != "in" {
-		t.Fatalf("the bar shows %q, want InOut", h.m.barProject())
+	h.press("ctrl+shift+p")
+	if !h.m.barPick.back {
+		t.Fatalf("highlight %+v; want Back", h.m.barPick)
+	}
+	h.press("ctrl+shift+n")
+	if !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "inf" {
+		t.Fatalf("highlight %+v on %d; want the forum again", h.m.barPick, h.m.barSel)
+	}
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeShow || m.Type == protocol.TypeProject {
+			t.Fatalf("the window moved: %+v", m)
+		}
+	}
+	if h.m.focused != "inm" || h.m.mode != modeTabBar {
+		t.Fatalf("on %q in mode %v; want inm with the tab bar open", h.m.focused, h.m.mode)
+	}
+}
+
+// At the top level in the tab bar, project rows are highlight stops too,
+// for ctrl+shift+n and ctrl+n alike.
+func TestTabBarProjectRowsAreStops(t *testing.T) {
+	for _, k := range []string{"ctrl+shift+n", "ctrl+n", "down"} {
+		h := walkWindow(t, "h")
+		h.press("ctrl+shift+b", k)
+		if h.m.barPick.project != "in" {
+			t.Fatalf("%s from the harness: highlight %+v, want the InOut row", k, h.m.barPick)
+		}
+		if h.m.project != "" || h.m.focused != "h" {
+			t.Fatalf("%s moved the window to %q in %q", k, h.m.focused, h.m.project)
+		}
+	}
+}
+
+// Enter on Back goes out to the top level as clicking it does: the bar
+// stays open with the project left highlighted.
+func TestTabBarEnterOnBack(t *testing.T) {
+	h := walkWindow(t, "inf")
+	h.press("ctrl+shift+b", "up")
+	if !h.m.barPick.back {
+		t.Fatalf("highlight %+v; want Back", h.m.barPick)
+	}
+	h.press("enter")
+	sent := h.srv.take()
+	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "" }) {
+		t.Fatalf("enter on Back sent %+v; want a switch to the top level", sent)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "", Focused: "h"})
+	if h.m.mode != modeTabBar || h.m.homeShown() || h.m.barPick.project != "in" {
+		t.Fatalf("mode %v home %v highlight %+v; want the tab bar on the InOut row", h.m.mode, h.m.homeShown(), h.m.barPick)
 	}
 }
 
@@ -255,50 +281,19 @@ func walkTabsDeep() []protocol.TabInfo {
 	return slices.Insert(tabs, 6, protocol.TabInfo{ID: "1a2", Name: "1A2", Kind: "shell", Cwd: "/home/me", ProjectID: "in", Parent: "1a1", Depth: 2, Order: 9})
 }
 
-// Landing on a tab in another project unfolds what hides it there.
-func TestWalkIntoProjectUnfolds(t *testing.T) {
+// Landing on a tab under a fold unfolds what hides it.
+func TestWalkUnfolds(t *testing.T) {
 	tabs := walkTabsDeep()
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
-	h.m.openOn = "sdf"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: walkProjects, Project: "sd"})
+	h.m.openOn = "1a1"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: walkProjects, Project: "in"})
 	h.m.folded["1a1"] = true
-	h.press("ctrl+shift+p", "ctrl+shift+p") // Back(InOut), then 1A2
+	h.press("ctrl+shift+n")
 	if h.m.focused != "1a2" {
 		t.Fatalf("on %q, want 1a2", h.m.focused)
 	}
 	if h.m.folded["1a1"] {
-		t.Fatal("1A1 is still folded over the tab the walk landed on")
-	}
-}
-
-// A Back stop the window has since left isn't carried on from.
-func TestWalkBackForgottenAfterMovingOn(t *testing.T) {
-	h := walkWindow(t, "1a1")
-	h.press("ctrl+shift+n") // Back(InOut), Home open
-	follow(h)
-	h.press("esc")
-	h.press("ctrl+b", "4") // the loose scratch... by number at the top level
-	h.runAll(h.press("ctrl+b", "h"))
-	on := h.m.focused
-	h.press("ctrl+shift+n")
-	if h.m.focused == "sdf" && on != "1a1" && on != "sdf" {
-		t.Fatalf("from %q the walk went on from the old Back stop to sdf", on)
-	}
-}
-
-// Presses quicker than the server's answers, with the tab bar open, leave
-// the highlight on the tab the window is on once the answers arrive.
-func TestTabBarWalkAheadOfTheServer(t *testing.T) {
-	h := walkWindow(t, "1a1")
-	h.press("ctrl+shift+b", "ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n") // Back, SD forum, SD main
-	if h.m.focused != "sdm" {
-		t.Fatalf("on %q, want sdm", h.m.focused)
-	}
-	// The server answers each press in turn: the top level, then SD-616.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: ""})
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "sd"})
-	if h.m.barProject() != "sd" || !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "sdm" {
-		t.Fatalf("bar shows %q, highlight %+v on %d; want SD-616 with sdm highlighted", h.m.barProject(), h.m.barPick, h.m.barSel)
+		t.Fatal("1A1 is still folded over the tab next landed on")
 	}
 }
 
