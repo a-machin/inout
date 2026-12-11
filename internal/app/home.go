@@ -1176,11 +1176,13 @@ func (m *Model) homeStrip(mode, muted, text lipgloss.Style, hints func([][2]stri
 	if p.byRepo {
 		view = "by project"
 	}
-	pairs := [][2]string{{move, "move"}, {"enter", "go"}, {"l/h", "unfold/fold"}, {"n", "new project"}, {"a", "archive"}, {"/", "search"}, {"r", view}}
+	// esc comes before the tab-only keys, so a narrow strip cuts those, not
+	// the way out.
+	pairs := [][2]string{{move, "move"}, {"enter", "go"}, {"l/h", "unfold/fold"}, {"n", "new project"}, {"a", "archive"}, {"/", "search"}, {"esc", "back"}, {"r", view}}
 	if len(p.rows) > 0 && p.rows[p.sel].kind == homeTabRow {
 		pairs = append(pairs, [2]string{"m", "move"}, [2]string{"ctrl+o", "open PR"})
 	}
-	s := mode.Render("Home") + "  " + hints(append(pairs, [2]string{"esc", "back"}))
+	s := mode.Render("Home") + "  " + hints(pairs)
 	if m.notice != "" {
 		s = text.Render(m.notice) + "  " + s
 	}

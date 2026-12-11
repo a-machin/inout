@@ -977,3 +977,16 @@ func TestHomeByRepoGolden(t *testing.T) {
 		t.Fatalf("Not in a repo details:\n%s", s)
 	}
 }
+
+// On a tab row at 120 columns, the strip still says how to leave: what's
+// cut at narrow widths is the tab-only keys at its end.
+func TestHomeStripKeepsEsc(t *testing.T) {
+	h := homeWindow(t, "1b1")
+	if r := h.m.homePage.rows[h.m.homePage.sel]; r.kind != homeTabRow {
+		t.Fatalf("highlighted %q, want a tab row", r.id())
+	}
+	lines := strings.Split(h.plain(), "\n")
+	if strip := lines[len(lines)-1]; !strings.Contains(strip, "esc back") {
+		t.Fatalf("strip %q, want esc back in it", strip)
+	}
+}
