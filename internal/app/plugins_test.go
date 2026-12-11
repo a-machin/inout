@@ -1040,3 +1040,41 @@ func TestPaletteTypedRow(t *testing.T) {
 		t.Fatal("the palette stayed open")
 	}
 }
+
+// A plugin's direct key, such as the decisions overlay's ctrl+shift+d,
+// works while the tab bar has the keys: it leaves the tab bar and runs for
+// the focused tab, as it would from the tab.
+func TestPluginDirectKeyWorksFromTheTabBar(t *testing.T) {
+	info := &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{
+			{ID: "tally.open", Title: "Tally: open", Plugin: "tally", PluginName: "Tally"},
+		},
+		Keys: []protocol.PluginKey{{Key: "ctrl+shift+u", Command: "tally.open"}},
+	}
+	h := startTally(t, info)
+	h.focusTab("a")
+	h.press("ctrl+shift+b", "down", "ctrl+shift+u")
+	got := commands(h)
+	if len(got) != 1 || got[0].Name != "tally.open" || got[0].Tab != "a" {
+		t.Fatalf("ctrl+shift+u in the tab bar sent %+v, want tally.open for the focused tab a", got)
+	}
+	if h.m.mode != modeTab {
+		t.Errorf("mode %v after a plugin's direct key in the tab bar, want back on the tab", h.m.mode)
+	}
+}
+
+// A plugin's direct key whose contexts don't hold on the focused tab does
+// nothing in the tab bar, rather than reaching the tab behind it.
+func TestPluginDirectKeyInTheTabBarKeepsItsWhen(t *testing.T) {
+	h := startTally(t, tallyCommands)
+	h.focusTab("a")
+	h.press("ctrl+shift+b", "ctrl+shift+y")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeCommand || m.Type == protocol.TypeKey {
+			t.Fatalf("ctrl+shift+y whose when fails sent %+v from the tab bar", m)
+		}
+	}
+	if h.m.mode != modeTabBar {
+		t.Errorf("mode %v, want the tab bar still", h.m.mode)
+	}
+}
