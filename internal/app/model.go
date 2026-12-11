@@ -165,6 +165,10 @@ type Model struct {
 	browsing bool
 	browse   string
 
+	// walkInto is the project next or previous sent the window into from
+	// the top level, until the server says it's there: presses before
+	// then go round its tabs.
+	walkInto string
 	// walkTo is the project Back with the tab bar open has sent the
 	// window to (walkGoing set) and the server hasn't yet said it's in:
 	// the bar keeps showing it, with its highlight, until then.

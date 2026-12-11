@@ -308,3 +308,18 @@ func TestBrowseThenGotoFromElsewhere(t *testing.T) {
 		t.Fatalf("browsing %v, highlight %+v; want browsing over and the highlight on a tab, not left on Back", h.m.browsing, h.m.barPick)
 	}
 }
+
+// A focused tab moved into another project (move_tab) doesn't take next
+// with it: the window is still at the top level, so next goes round
+// the top level's rows.
+func TestWalkStaysInTheWindowsListWhenTheTabMoves(t *testing.T) {
+	h := walkWindow(t, "scratch")
+	tabs := slices.Clone(walkTabs)
+	tabs[1].ProjectID = "in" // scratch, moved into InOut
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: walkProjects, Project: ""})
+	h.srv.take()
+	h.press("ctrl+shift+n")
+	if h.m.focused != "h" {
+		t.Fatalf("on %q, want the first top-level row, the harness", h.m.focused)
+	}
+}

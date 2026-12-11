@@ -662,14 +662,16 @@ func (m *Model) landProject(id string) {
 // walk goes delta (1 or -1) rows round the list the window is in
 // (barorder.Rows), wrapping at the ends: a project's tabs, or at the top
 // level the harness, the project rows and the loose tabs, where a project
-// row goes into the project. It goes on from the focused tab, in that
-// tab's project, so presses quicker than the server's answers follow the
-// window; from no row of the list next goes to the first and previous to
-// the last. A project with no tabs has nothing to go round.
+// row goes into the project. It goes on from the focused tab. Until the
+// server says the window is in a project a press went into (walkInto),
+// presses quicker than its answer go round that project's list; a tab
+// moved to another project some other way doesn't take them with it.
+// From no row of the list next goes to the first and previous to the
+// last. A project with no tabs has nothing to go round.
 func (m *Model) walk(delta int) tea.Cmd {
 	project := m.project
-	if m.focused != "" && (m.project == "" || slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ProjectID == m.project })) {
-		project = m.projectOf(m.focused)
+	if m.walkInto != "" && m.projectOf(m.focused) == m.walkInto {
+		project = m.walkInto
 	}
 	rows := barorder.Rows(m.allTabs, m.projects, project)
 	if len(rows) == 0 {
@@ -684,7 +686,11 @@ func (m *Model) walk(delta int) tea.Cmd {
 	default:
 		at = len(rows) - 1
 	}
-	m.goToRow(rows[at])
+	r := rows[at]
+	m.goToRow(r)
+	if r.Project != "" {
+		m.walkInto = r.Project
+	}
 	return nil
 }
 
