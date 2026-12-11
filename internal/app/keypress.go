@@ -514,15 +514,15 @@ func (m *Model) tabBarKey(k string) tea.Cmd {
 		m.mode = modeTab
 		return nil
 	}
-	if a, ok := m.keymap.Direct(k); ok && m.keymap.IsPlugin(a) {
+	if a, ok := m.keymap.Direct(k); ok && m.keymap.IsPlugin(a) && !keys.IsNavKey(k, false) {
 		// A plugin's direct key (the decisions overlay's ctrl+shift+d)
 		// leaves the tab bar and runs for the focused tab, as from the tab.
-		tab, _ := m.focusedTab()
-		if !m.pluginKeyHolds(tab, string(a), k) {
-			return nil
+		// The tab bar's own movement keys (ctrl+n/p) stay its own, and a
+		// key whose contexts don't hold falls through to the tab bar.
+		if tab, _ := m.focusedTab(); m.pluginKeyHolds(tab, string(a), k) {
+			m.mode = modeTab
+			return m.do(a)
 		}
-		m.mode = modeTab
-		return m.do(a)
 	}
 	if !m.barOnTab() {
 		if _, ok := m.keymap.Bar(k); ok || slices.Contains(tabOnlyBarKeys, k) {
