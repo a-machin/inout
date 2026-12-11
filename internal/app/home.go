@@ -6,8 +6,10 @@ package app
 // came from, which esc goes back to.
 
 import (
+	"cmp"
 	"fmt"
 	"github.com/AaronMachin/inout/internal/barorder"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,13 +33,22 @@ const (
 	homeProjectRow                     // a project
 	homeArchivedRow                    // the heading over the archived projects
 	homeTabRow                         // a tab, under its project or the top level
+	homeRepoRow                        // a repo, in the by-repo view
 )
 
+// notInRepoHeading is the by-repo view's heading over tabs outside a git
+// repo.
+const notInRepoHeading = "Not in a repo"
+
 // homeRow is one row of the home page's tree. project is the row's
-// project ("" the top level), a tab row's being its tab's.
+// project ("" the top level), a tab row's being its tab's. In the by-repo
+// view inRepo is set on every row and repo is the repo the row is under
+// ("" for Not in a repo).
 type homeRow struct {
 	kind     homeRowKind
 	project  string
+	repo     string
+	inRepo   bool
 	name     string // a project's name
 	ticket   string
 	waiting  int // a project's tabs that need A or flagged A
@@ -47,8 +58,20 @@ type homeRow struct {
 	depth    int
 }
 
-// id is what the row's fold and highlight are kept by.
+// id is what the row's fold and highlight are kept by. In the by-repo
+// view it starts with the repo, as a project can show under two.
 func (r homeRow) id() string {
+	if !r.inRepo {
+		return r.viewID()
+	}
+	if r.kind == homeRepoRow {
+		return "repo:" + r.repo
+	}
+	return r.repo + "|" + r.viewID()
+}
+
+// viewID is the row's id in the project view.
+func (r homeRow) viewID() string {
 	switch r.kind {
 	case homeTopRow:
 		return "top"
@@ -69,6 +92,11 @@ func (r homeRow) label() string {
 		return cleanLine(r.name)
 	case homeArchivedRow:
 		return "Archived"
+	case homeRepoRow:
+		if r.repo == "" {
+			return notInRepoHeading
+		}
+		return filepath.Base(r.repo)
 	}
 	return cleanLine(r.tab.Name)
 }
@@ -93,6 +121,11 @@ type homePage struct {
 	// folders is the worktree folder of each tab folder worked out so far
 	// ("" while it is being worked out).
 	folders map[string]string
+	// byRepo is set while the tree is by repo, not by project.
+	byRepo bool
+	// gitRepos is, for each tab's Repo, whether it is a git repo (false
+	// while it is being worked out too).
+	gitRepos map[string]bool
 	// dragging is the session row being dragged, from its press until it
 	// is let go: onto a project's row it moves the session there.
 	dragging string
@@ -101,8 +134,12 @@ type homePage struct {
 	pressed string
 }
 
-// homeFoldersMsg brings worktree folders worked out off the UI loop.
-type homeFoldersMsg struct{ folders map[string]string }
+// homeFoldersMsg brings worktree folders, and whether tabs' repos are git
+// repos, worked out off the UI loop.
+type homeFoldersMsg struct {
+	folders map[string]string
+	repos   map[string]bool
+}
 
 // homeShown reports whether the home page shows: open, or under a
 // question it asked.
@@ -116,7 +153,7 @@ func (m *Model) homeShown() bool {
 func (m *Model) openHome() {
 	m.walkBack = "" // a Back stop's Home is opened by landBack, which sets it again
 	if m.homePage == nil {
-		m.homePage = &homePage{folded: map[string]bool{"archived": true}, details: map[string]protocol.Message{}, folders: map[string]string{}}
+		m.homePage = &homePage{folded: map[string]bool{"archived": true}, details: map[string]protocol.Message{}, folders: map[string]string{}, gitRepos: map[string]bool{}}
 	}
 	p := m.homePage
 	p.nav, p.prefixed, p.search, p.naming, p.asked = keys.NewNav(m.set.Vim), false, nil, nil, ""
@@ -149,15 +186,58 @@ func (m *Model) closeHome() {
 // last sent, keeping the highlight on the same row while it is there.
 func (m *Model) homeRebuild() {
 	p := m.homePage
-	byProject := map[string][]protocol.TabInfo{}
-	var unlisted []string
+	var rows []homeRow
+	if p.byRepo {
+		rows = m.homeRepoRows()
+	} else {
+		rows = m.homeProjectRows()
+	}
+	p.rows = rows
+	if len(rows) == 0 {
+		p.sel, p.selID = 0, ""
+		return
+	}
+	if at := slices.IndexFunc(rows, func(r homeRow) bool { return r.id() == p.selID }); at >= 0 {
+		p.sel = at
+	}
+	p.sel = max(min(p.sel, len(rows)-1), 0)
+	p.sel = m.homeShownRow(p.sel)
+	p.selID = rows[p.sel].id()
+}
+
+// homeProjectHeads is a row for each project, in the order the tree shows
+// them: live ones as the server lists them, then ones only tabs name, then
+// archived ones.
+func (m *Model) homeProjectHeads() []homeRow {
+	var live, archived []homeRow
+	for _, pi := range m.projects {
+		r := homeRow{kind: homeProjectRow, project: pi.ID, name: pi.Name, ticket: pi.Ticket}
+		if pi.Archived {
+			r.archived = true
+			archived = append(archived, r)
+			continue
+		}
+		r.waiting = pi.Waiting
+		live = append(live, r)
+	}
 	listed := func(id string) bool {
 		return slices.ContainsFunc(m.projects, func(pi protocol.ProjectInfo) bool { return pi.ID == id })
 	}
+	var unlisted []string
 	for _, t := range m.allTabs {
 		if t.ProjectID != "" && !listed(t.ProjectID) && !slices.Contains(unlisted, t.ProjectID) {
 			unlisted = append(unlisted, t.ProjectID)
+			live = append(live, homeRow{kind: homeProjectRow, project: t.ProjectID, name: t.ProjectID})
 		}
+	}
+	return append(live, archived...)
+}
+
+// homeProjectRows is the tree by project: the top level, the live
+// projects, then the archived ones under their heading.
+func (m *Model) homeProjectRows() []homeRow {
+	byProject := map[string][]protocol.TabInfo{}
+	for _, t := range m.allTabs {
 		byProject[t.ProjectID] = append(byProject[t.ProjectID], t)
 	}
 	var rows []homeRow
@@ -168,30 +248,82 @@ func (m *Model) homeRebuild() {
 		}
 	}
 	add(homeRow{kind: homeTopRow})
-	var archived []protocol.ProjectInfo
-	for _, pi := range m.projects {
-		if pi.Archived {
-			archived = append(archived, pi)
-			continue
+	heads := m.homeProjectHeads()
+	for i, head := range heads {
+		if head.archived {
+			if i == 0 || !heads[i-1].archived {
+				n := len(heads) - i // the archived ones are last
+				rows = append(rows, homeRow{kind: homeArchivedRow, count: n})
+			}
+			head.depth = 1
 		}
-		add(homeRow{kind: homeProjectRow, project: pi.ID, name: pi.Name, ticket: pi.Ticket, waiting: pi.Waiting})
+		add(head)
 	}
-	for _, id := range unlisted {
-		add(homeRow{kind: homeProjectRow, project: id, name: id})
+	return rows
+}
+
+// homeRepoRows is the tree by repo: each repo with a tab in it, by name
+// then path, then Not in a repo; under each, the projects with tabs in it
+// in the project view's order, then Top level; under those, their tabs in
+// that repo. A tab keeps its nesting under a parent in the same repo and
+// project, else sits directly under its project.
+func (m *Model) homeRepoRows() []homeRow {
+	p := m.homePage
+	byRepo := map[string][]protocol.TabInfo{}
+	for _, t := range m.allTabs {
+		repo := ""
+		if t.Repo != "" && p.gitRepos[t.Repo] {
+			repo = t.Repo
+		}
+		byRepo[repo] = append(byRepo[repo], t)
 	}
-	if len(archived) > 0 {
-		rows = append(rows, homeRow{kind: homeArchivedRow, count: len(archived)})
-		for _, pi := range archived {
-			add(homeRow{kind: homeProjectRow, project: pi.ID, name: pi.Name, ticket: pi.Ticket, archived: true, depth: 1})
+	repos := slices.SortedFunc(maps.Keys(byRepo), func(a, b string) int {
+		if (a == "") != (b == "") {
+			if a == "" {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(cmp.Compare(filepath.Base(a), filepath.Base(b)), cmp.Compare(a, b))
+	})
+	waiting := func(tabs []protocol.TabInfo) int {
+		n := 0
+		for _, t := range tabs {
+			if tabWaiting(t) {
+				n++
+			}
+		}
+		return n
+	}
+	heads := append(m.homeProjectHeads(), homeRow{kind: homeTopRow})
+	var rows []homeRow
+	for _, repo := range repos {
+		tabs := byRepo[repo]
+		rows = append(rows, homeRow{kind: homeRepoRow, repo: repo, inRepo: true, waiting: waiting(tabs)})
+		for _, head := range heads {
+			var in []protocol.TabInfo
+			for _, t := range tabs {
+				if t.ProjectID == head.project {
+					in = append(in, t)
+				}
+			}
+			if len(in) == 0 {
+				continue
+			}
+			head.repo, head.inRepo, head.depth, head.waiting = repo, true, 1, waiting(in)
+			rows = append(rows, head)
+			depths := map[string]int{}
+			for _, t := range in {
+				d := 2
+				if up, ok := depths[t.Parent]; ok && t.Parent != "" {
+					d = up + 1
+				}
+				depths[t.ID] = d
+				rows = append(rows, homeRow{kind: homeTabRow, project: t.ProjectID, repo: repo, inRepo: true, tab: t, depth: d})
+			}
 		}
 	}
-	p.rows = rows
-	if at := slices.IndexFunc(rows, func(r homeRow) bool { return r.id() == p.selID }); at >= 0 {
-		p.sel = at
-	}
-	p.sel = max(min(p.sel, len(rows)-1), 0)
-	p.sel = m.homeShownRow(p.sel)
-	p.selID = rows[p.sel].id()
+	return rows
 }
 
 // homeDepths is the home page's tree: its rows' depths in order.
@@ -331,36 +463,59 @@ func (m *Model) homeFolders() tea.Cmd {
 	if p == nil {
 		return nil
 	}
-	var dirs []string
+	var dirs, repos []string
 	for _, t := range m.allTabs {
 		if _, ok := p.folders[t.Cwd]; !ok && t.Cwd != "" {
 			p.folders[t.Cwd] = ""
 			dirs = append(dirs, t.Cwd)
 		}
+		if _, ok := p.gitRepos[t.Repo]; !ok && t.Repo != "" {
+			p.gitRepos[t.Repo] = false
+			repos = append(repos, t.Repo)
+		}
 	}
-	if len(dirs) == 0 {
+	if len(dirs) == 0 && len(repos) == 0 {
 		return nil
 	}
 	return func() tea.Msg {
-		out := map[string]string{}
+		msg := homeFoldersMsg{folders: map[string]string{}, repos: map[string]bool{}}
 		for _, d := range dirs {
-			out[d] = worktreeOf(d)
+			msg.folders[d] = worktreeOf(d)
 		}
-		return homeFoldersMsg{out}
+		for _, r := range repos {
+			msg.repos[r] = repoIsGit(r)
+		}
+		return msg
 	}
 }
 
-// homeFoldersCame keeps worktree folders worked out.
+// homeFoldersCame keeps worktree folders and git repos worked out, the
+// by-repo tree moving tabs to their repos.
 func (m *Model) homeFoldersCame(msg homeFoldersMsg) {
-	if m.homePage != nil {
-		for d, f := range msg.folders {
-			m.homePage.folders[d] = f
-		}
+	p := m.homePage
+	if p == nil {
+		return
+	}
+	for d, f := range msg.folders {
+		p.folders[d] = f
+	}
+	for r, git := range msg.repos {
+		p.gitRepos[r] = git
+	}
+	if p.byRepo && len(msg.repos) > 0 {
+		m.homeRebuild()
 	}
 }
 
 // worktreeOf is worktreeFolder, swapped by tests whose folders aren't real.
 var worktreeOf = worktreeFolder
+
+// repoIsGit reports whether dir has a .git in it, swapped by tests whose
+// folders aren't real.
+var repoIsGit = func(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
 
 // worktreeFolder is the name of the checkout dir is in, as the floatterm's
 // overview named it: the worktree's folder when it is in one, else the
