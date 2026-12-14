@@ -723,7 +723,7 @@ func (s *Server) handle(e Event) {
 		}
 		return
 	}
-	list := s.tabs.List()
+	list, projects := s.tabs.List(), s.projects()
 	// The order is of tabs in the bar: a float or a panel is never moved to
 	// when another tab goes. A float that goes hands focus back to its owner.
 	var ids []string
@@ -788,7 +788,7 @@ func (s *Server) handle(e Event) {
 	clients := s.clientList()
 	s.mu.Unlock()
 
-	s.tabEvent(e, list, slices.Contains(before, e.Tab), ownerChanged)
+	s.tabEvent(e, list, projects, slices.Contains(before, e.Tab), ownerChanged)
 	s.panelEvent(e, list)
 	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" }) {
 		s.closeStraySpaces() // brought back after its plugin went

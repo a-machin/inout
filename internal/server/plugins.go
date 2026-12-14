@@ -23,14 +23,18 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // pluginTab is a tab as plugins are told it: listedTab's fields with what a
-// plugin needs added. Number is its place in the bar from 1, or 0 when it
-// isn't in the bar; State is its Claude's (working, needs_you, done), or
-// empty; Since is when its Claude went into that state, in unix seconds.
-// Note is its note's id, Look the text its purple flag shows, and Mine says
-// the plugin told of it opened it.
+// plugin needs added. Number is the number the window shows for it
+// (numbering, as list_tabs gives it), or 0 when it isn't in the bar; as
+// each project's list starts at 1 it repeats across projects. Order is its
+// place among all the bar's tabs from 1, unique, for sorting by; State
+// is its Claude's (working, needs_you, done), or empty; Since is when its
+// Claude went into that state, in unix seconds. Note is its note's id,
+// Look the text its purple flag shows, and Mine says the plugin told of it
+// opened it.
 //
 // Repo (sent as "project", as it always was: plugins already read it) is the
 // tab's git root. ProjectID, ProjectName, GitRoot, Role and Key are the
@@ -40,6 +44,7 @@ import (
 type pluginTab struct {
 	ID      string `json:"id"`
 	Number  int    `json:"number"`
+	Order   int    `json:"order"`
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Cwd     string `json:"cwd"`
@@ -65,7 +70,7 @@ type pluginTab struct {
 	Spaces []string `json:"spaces"`
 }
 
-// pluginRecord is r as plugin is told it, at number in the bar. A tab
+// pluginRecord is r as plugin is told it, numbered number. A tab
 // with no Claude of its own takes its float's, if that has one (list is the
 // tabs, floats included), as plugins never see the float.
 func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin string) pluginTab {
@@ -73,7 +78,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		Group: r.Group, Parent: r.Parent, Session: r.ClaudeSession, FloatOf: r.FloatOf, PanelOf: r.PanelOf,
 		Note: r.NoteID, Mine: plugin != "" && r.OpenedBy != nil && r.OpenedBy.Plugin == plugin,
 		ProjectID: r.ProjectID, GitRoot: r.Repo, Role: r.Role, Key: r.Key, Spaces: []string{},
-		Shown: len(s.windowsOn(r.ID)) > 0}
+		Shown: len(s.windowsOn(r.ID)) > 0, Order: barOrder(list, r.ID)}
 	for _, tab := range list {
 		if tab.Record.FloatOf != r.ID {
 			continue
@@ -85,11 +90,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 	if r.Claude != nil {
 		t.Look = r.Claude.Look // a flag is always on the tab, never its float
 	}
-	if r.ProjectID != "" && s.work != nil {
-		if p, ok := s.work.Get(r.ProjectID); ok {
-			t.ProjectName = p.Name
-		}
-	}
+	t.ProjectName = s.projectName(r.ProjectID)
 	c := r.Claude
 	if c == nil {
 		c = floatClaude(list, r.ID)
@@ -156,9 +157,9 @@ func (s *Server) say(text string) {
 // in the bar before (the only way to know for one that has gone). Floats
 // and panels are never told of; ownerChanged, when not "", is a tab whose
 // record changed because its float's Claude did, which gets tab/changed.
-func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged string) {
+func (s *Server) tabEvent(e Event, list []*Tab, projects []work.Project, wasInBar bool, ownerChanged string) {
 	if ownerChanged != "" {
-		s.tabEvent(Event{EventChanged, ownerChanged}, list, false, "")
+		s.tabEvent(Event{EventChanged, ownerChanged}, list, projects, false, "")
 	}
 	if e.Kind == EventRemoved {
 		s.undeliver(e.Tab, append(s.unwatchClosed(e.Tab), s.deliveries.drop(e.Tab)...), "closed")
@@ -167,15 +168,11 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged stri
 		}
 		return
 	}
-	n := 0
 	for _, tab := range list {
-		if !tab.Record.InBar() {
+		if !tab.Record.InBar() || tab.Record.ID != e.Tab {
 			continue
 		}
-		n++
-		if tab.Record.ID != e.Tab {
-			continue
-		}
+		n := numberingOf(list, projects)(e.Tab)
 		name := "tab/changed"
 		if e.Kind == EventAdded {
 			name = "tab/opened"
@@ -397,13 +394,29 @@ func pluginParams(raw json.RawMessage, v any) error {
 	return nil
 }
 
-// barTab is tab id and its number in the bar, or -32002 when it isn't a
-// tab in the bar.
+// barOrder is tab id's place among the bar's tabs in list from 1, 0 when
+// it isn't one.
+func barOrder(list []*Tab, id string) int {
+	n := 0
+	for _, tab := range list {
+		if tab.Record.InBar() {
+			n++
+			if tab.Record.ID == id {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+// barTab is tab id and the number the window shows for it, or -32002
+// when it isn't a tab in the bar.
 func (s *Server) barTab(id string) (*Tab, int, error) {
 	if id != "" {
-		for i, tab := range barTabs(s.tabs.List()) {
+		list := s.tabs.List()
+		for _, tab := range barTabs(slices.Clone(list)) {
 			if tab.Record.ID == id {
-				return tab, i + 1, nil
+				return tab, numberingOf(list, s.projects())(id), nil
 			}
 		}
 	}
@@ -427,8 +440,9 @@ func (s *Server) registerPluginMethods() {
 	m["tabs/list"] = func(c plugin.Caller, _ json.RawMessage) (any, error) {
 		out := []pluginTab{}
 		list := s.tabs.List()
-		for i, tab := range barTabs(slices.Clone(list)) {
-			out = append(out, s.pluginRecord(tab.Record, i+1, list, c.Plugin))
+		number := numberingOf(list, s.projects())
+		for _, tab := range barTabs(slices.Clone(list)) {
+			out = append(out, s.pluginRecord(tab.Record, number(tab.Record.ID), list, c.Plugin))
 		}
 		return out, nil
 	}
@@ -615,7 +629,11 @@ func (s *Server) registerPluginMethods() {
 			return nil, err
 		}
 		if o := tab.Record.OpenedBy; o == nil || o.Plugin != c.Plugin {
-			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %d wasn't opened by this plugin", n)}
+			where := fmt.Sprint(n)
+			if name := s.projectName(tab.Record.ProjectID); name != "" {
+				where += " in " + name
+			}
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", where)}
 		}
 		s.tabs.Close(p.Tab)
 		return nil, nil

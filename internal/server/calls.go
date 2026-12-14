@@ -574,12 +574,31 @@ func (s *Server) numberOf(id string) string {
 // numbering is a tab's number as the window's list shows it: its place in
 // its own project's list, the top level's counting a row for each project
 // (barorder.Number), 0 for a tab not in the bar.
-func (s *Server) numbering() func(id string) int {
-	var projects []work.Project
-	if s.work != nil {
-		projects = s.work.List()
+func (s *Server) numbering() func(id string) int { return numberingOf(s.tabs.List(), s.projects()) }
+
+// projects is the InOut projects, none when there is no store.
+func (s *Server) projects() []work.Project {
+	if s.work == nil {
+		return nil
 	}
-	list, depth := inTreeOrder(barTabs(s.tabs.List()), projects)
+	return s.work.List()
+}
+
+// projectName is project id's name, "" for the top level or one gone.
+func (s *Server) projectName(id string) string {
+	if id != "" && s.work != nil {
+		if p, ok := s.work.Get(id); ok {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// numberingOf is numbering for the tabs in all (floats and panels are left
+// out) and those projects, so an event numbers tabs as they were when it
+// happened.
+func numberingOf(all []*Tab, projects []work.Project) func(id string) int {
+	list, depth := inTreeOrder(barTabs(slices.Clone(all)), projects)
 	tabs := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
