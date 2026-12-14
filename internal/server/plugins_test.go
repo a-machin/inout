@@ -3090,3 +3090,66 @@ func TestTypingPopupEnds(t *testing.T) {
 		wantCode(t, err, plugin.CodeBadParams, "")
 	}
 }
+
+// Plugins number each tab as the window and list_tabs do: its place in its
+// own project's list, the top level's counting a row for each project, not
+// its place among all the tabs in the bar.
+func TestPluginTabNumbersMatchList(t *testing.T) {
+	srv, ts, ids, _ := projectWindow(t)
+	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"tab/changed"}})
+	srv.loadPlugins()
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+
+	var listed []listedTab
+	opAnswer(t, srv, "list", ids["top"], nil, &listed)
+	want := map[string]int{}
+	for _, l := range listed {
+		want[l.ID] = l.Number
+	}
+	// Bar order is harness, main, a2, top, b1, b2; the window shows top as
+	// 4 (after the two project rows) and b2 as SD-700's 2.
+	if want[ids["top"]] != 4 || want[ids["b2"]] != 2 {
+		t.Fatalf("list numbers %v", want)
+	}
+
+	out, err := callMethod(t, srv, "tabs/list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []pluginTab
+	if err := json.Unmarshal(out, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range list {
+		if p.Number != want[p.ID] {
+			t.Errorf("tabs/list numbers %s %d, list_tabs %d", p.ID, p.Number, want[p.ID])
+		}
+		out, err := callMethod(t, srv, "tab/get", map[string]string{"tab": p.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got pluginTab
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Number != want[p.ID] {
+			t.Errorf("tab/get numbers %s %d, list_tabs %d", p.ID, got.Number, want[p.ID])
+		}
+	}
+
+	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.Name = "renamed"; return true })
+	var changed map[string]any
+	eventually(t, 5*time.Second, "tab/changed for b2", func() bool {
+		for _, p := range heard(msgs, "tab/changed") {
+			if r, _ := p["tab"].(map[string]any); r["id"] == ids["b2"] && r["name"] == "renamed" {
+				changed = r
+				return true
+			}
+		}
+		return false
+	})
+	if changed["number"] != float64(want[ids["b2"]]) {
+		t.Errorf("tab/changed numbers b2 %v, list_tabs %d", changed["number"], want[ids["b2"]])
+	}
+}

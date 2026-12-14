@@ -26,11 +26,12 @@ import (
 )
 
 // pluginTab is a tab as plugins are told it: listedTab's fields with what a
-// plugin needs added. Number is its place in the bar from 1, or 0 when it
-// isn't in the bar; State is its Claude's (working, needs_you, done), or
-// empty; Since is when its Claude went into that state, in unix seconds.
-// Note is its note's id, Look the text its purple flag shows, and Mine says
-// the plugin told of it opened it.
+// plugin needs added. Number is the number the window shows for it
+// (numbering, as list_tabs gives it), or 0 when it isn't in the bar; State
+// is its Claude's (working, needs_you, done), or empty; Since is when its
+// Claude went into that state, in unix seconds. Note is its note's id,
+// Look the text its purple flag shows, and Mine says the plugin told of it
+// opened it.
 //
 // Repo (sent as "project", as it always was: plugins already read it) is the
 // tab's git root. ProjectID, ProjectName, GitRoot, Role and Key are the
@@ -65,7 +66,7 @@ type pluginTab struct {
 	Spaces []string `json:"spaces"`
 }
 
-// pluginRecord is r as plugin is told it, at number in the bar. A tab
+// pluginRecord is r as plugin is told it, numbered number. A tab
 // with no Claude of its own takes its float's, if that has one (list is the
 // tabs, floats included), as plugins never see the float.
 func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin string) pluginTab {
@@ -167,15 +168,11 @@ func (s *Server) tabEvent(e Event, list []*Tab, wasInBar bool, ownerChanged stri
 		}
 		return
 	}
-	n := 0
 	for _, tab := range list {
-		if !tab.Record.InBar() {
+		if !tab.Record.InBar() || tab.Record.ID != e.Tab {
 			continue
 		}
-		n++
-		if tab.Record.ID != e.Tab {
-			continue
-		}
+		n := s.numberingOf(list)(e.Tab)
 		name := "tab/changed"
 		if e.Kind == EventAdded {
 			name = "tab/opened"
@@ -397,13 +394,14 @@ func pluginParams(raw json.RawMessage, v any) error {
 	return nil
 }
 
-// barTab is tab id and its number in the bar, or -32002 when it isn't a
-// tab in the bar.
+// barTab is tab id and the number the window shows for it, or -32002
+// when it isn't a tab in the bar.
 func (s *Server) barTab(id string) (*Tab, int, error) {
 	if id != "" {
-		for i, tab := range barTabs(s.tabs.List()) {
+		list := s.tabs.List()
+		for _, tab := range barTabs(slices.Clone(list)) {
 			if tab.Record.ID == id {
-				return tab, i + 1, nil
+				return tab, s.numberingOf(list)(id), nil
 			}
 		}
 	}
@@ -427,8 +425,9 @@ func (s *Server) registerPluginMethods() {
 	m["tabs/list"] = func(c plugin.Caller, _ json.RawMessage) (any, error) {
 		out := []pluginTab{}
 		list := s.tabs.List()
-		for i, tab := range barTabs(slices.Clone(list)) {
-			out = append(out, s.pluginRecord(tab.Record, i+1, list, c.Plugin))
+		number := s.numberingOf(list)
+		for _, tab := range barTabs(slices.Clone(list)) {
+			out = append(out, s.pluginRecord(tab.Record, number(tab.Record.ID), list, c.Plugin))
 		}
 		return out, nil
 	}
