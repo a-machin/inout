@@ -3121,9 +3121,19 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	if err := json.Unmarshal(out, &list); err != nil {
 		t.Fatal(err)
 	}
+	// order is the tab's place among all the bar's tabs, unique, for
+	// sorting; projectName the project the window shows it in.
+	order := map[string]int{}
+	for i, tab := range barTabs(srv.tabs.List()) {
+		order[tab.Record.ID] = i + 1
+	}
+	wantProject := map[string]string{ids["main"]: "SD-616", ids["a2"]: "SD-616", ids["b1"]: "SD-700", ids["b2"]: "SD-700"}
 	for _, p := range list {
 		if p.Number != want[p.ID] {
 			t.Errorf("tabs/list numbers %s %d, list_tabs %d", p.ID, p.Number, want[p.ID])
+		}
+		if p.Order != order[p.ID] || p.ProjectName != wantProject[p.ID] {
+			t.Errorf("tabs/list gives %s order %d project %q, want %d %q", p.ID, p.Order, p.ProjectName, order[p.ID], wantProject[p.ID])
 		}
 		out, err := callMethod(t, srv, "tab/get", map[string]string{"tab": p.ID})
 		if err != nil {
@@ -3135,6 +3145,19 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		}
 		if got.Number != want[p.ID] {
 			t.Errorf("tab/get numbers %s %d, list_tabs %d", p.ID, got.Number, want[p.ID])
+		}
+		if got.Order != order[p.ID] || got.ProjectName != wantProject[p.ID] {
+			t.Errorf("tab/get gives %s order %d project %q, want %d %q", p.ID, got.Order, got.ProjectName, order[p.ID], wantProject[p.ID])
+		}
+	}
+
+	// tab/close's refusal names the tab as the window does.
+	for name, msg := range map[string]string{
+		"b2":  "tab 2 in SD-700 wasn't opened by this plugin",
+		"top": "tab 4 wasn't opened by this plugin",
+	} {
+		if _, err := callMethod(t, srv, "tab/close", map[string]string{"tab": ids[name]}); err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("closing %s: %v, want %q", name, err, msg)
 		}
 	}
 
@@ -3149,6 +3172,9 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		}
 		return false
 	})
+	if changed["order"] != float64(order[ids["b2"]]) || changed["projectName"] != "SD-700" {
+		t.Errorf("tab/changed gives b2 order %v project %v, want %d SD-700", changed["order"], changed["projectName"], order[ids["b2"]])
+	}
 	if changed["number"] != float64(want[ids["b2"]]) {
 		t.Errorf("tab/changed numbers b2 %v, list_tabs %d", changed["number"], want[ids["b2"]])
 	}
