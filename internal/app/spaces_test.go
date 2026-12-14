@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -389,6 +390,36 @@ func TestPopoverProgramExitGivesKeysBack(t *testing.T) {
 	}
 	if to := keyTo(t, h); to != "a" {
 		t.Fatalf("a key went to %q, want a", to)
+	}
+}
+
+func TestPopoverHiddenByPluginGivesKeysBack(t *testing.T) {
+	h := startTally(t, popInfo)
+	h.focusTab("a")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
+	openPop(t, h, "x.pop", floatOf("fa", "a", 3), popOf("p1", "a", "x.pop", 4))
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "p1"})
+	if h.m.popoverUp() || h.m.floatShown {
+		t.Fatal("the popover still shows")
+	}
+	popHidden(t, h.srv.take(), "a")
+	if !slices.ContainsFunc(h.m.floats, func(t protocol.TabInfo) bool { return t.ID == "p1" }) {
+		t.Fatal("the popover's tab is gone from the floats")
+	}
+	if to := keyTo(t, h); to != "a" {
+		t.Fatalf("a key went to %q, want a", to)
+	}
+}
+
+func TestPopoverHideForAnotherLeavesItShowing(t *testing.T) {
+	h := startTally(t, popInfo)
+	h.focusTab("a")
+	openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 4))
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "p2"})
+	if !h.m.popoverUp() {
+		t.Fatal("a hide for another popover hid this one")
 	}
 }
 

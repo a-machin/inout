@@ -117,13 +117,13 @@ func (s *Server) closeStraySpaces() {
 	}
 }
 
-// spaceParams are space/open's and space/close's params.
+// spaceParams are the params of space/open, space/close and space/hide.
 type spaceParams struct {
 	Tab   string `json:"tab"`
 	Space string `json:"space"`
 }
 
-// registerSpaceMethods adds space/open and space/close. The host has
+// registerSpaceMethods adds space/open, space/close and space/hide. The host has
 // already checked the space is the caller's own.
 func (s *Server) registerSpaceMethods() {
 	m := s.pluginMethods
@@ -161,6 +161,29 @@ func (s *Server) registerSpaceMethods() {
 		}
 		if tab := s.tabs.spaceTab(owner.Record.ID, spaceOf(c.Plugin, p.Space)); tab != nil {
 			s.tabs.Close(tab.Record.ID)
+		}
+		return nil, nil
+	}
+	m["space/hide"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p spaceParams
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		owner, _, err := s.barTab(p.Tab)
+		if err != nil {
+			return nil, err
+		}
+		noSpace := &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no popover %q open", p.Space)}
+		pl, sp, ok := s.host.Catalogue().Space(p.Space)
+		if !ok || pl.Manifest.ID != c.Plugin || sp.Kind != plugin.SpaceKindPopover {
+			return nil, noSpace
+		}
+		tab := s.tabs.spaceTab(owner.Record.ID, spaceOf(c.Plugin, p.Space))
+		if tab == nil {
+			return nil, noSpace
+		}
+		for _, w := range s.windows() {
+			w.send(protocol.Message{Type: protocol.TypeSpaceHide, Tab: tab.Record.ID})
 		}
 		return nil, nil
 	}

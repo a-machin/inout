@@ -242,6 +242,14 @@ func (m *Model) toggleSpace(space string) {
 	m.newSpaceTab("", space)
 }
 
+// spaceHideFromServer hides the popover on space tab id, which a plugin
+// asked for, when it is the one that shows.
+func (m *Model) spaceHideFromServer(id string) {
+	if m.popoverUp() && m.spaceAsks[m.popoverAsk()].tab == id {
+		m.hidePopover()
+	}
+}
+
 // spaceFromServer shows the floating space on space tab id, which a plugin
 // opened, when it belongs to the focused tab. A popover shows over the
 // space, hiding one that shows.

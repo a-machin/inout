@@ -425,6 +425,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
 | `space/open` | `tab`, `space` | `null` | none (its own) |
 | `space/close` | `tab`, `space` | `null` | none (its own) |
+| `space/hide` | `tab`, `space` | `null` | none (its own) |
 | `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`), `note` (optional: shown after the list's title) | `null` | none (its own) |
 | `list/close` | `list` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
@@ -432,6 +433,8 @@ Events come in the order they happen for each tab, with no promise of order betw
 `list/set` and `list/close` fail with `-32002` for a list that isn't the plugin's.
 
 `space/open` and `space/close` take a tab in the bar, not a float. `space/open` fails with `-32002` for a tab that isn't in the bar or a space that isn't the plugin's, and `-32003` when its program can't be started.
+
+`space/hide` hides a popover that shows and gives the keys back to the tab it was opened over. Its program keeps running, and gets a focus-out. It fails with `-32002` for a space that isn't the plugin's own popover, or a popover that isn't open on that tab.
 
 `claude/deliver` takes a float's id to mean its tab. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
@@ -510,6 +513,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/focus` | method | none |
 | `space/open` | method | none |
 | `space/close` | method | none |
+| `space/hide` | method | none |
 | `list/set` | method | none |
 | `list/close` | method | none |
 | `log` | method | none |
