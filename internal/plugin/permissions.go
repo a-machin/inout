@@ -27,6 +27,7 @@ var MethodPermission = map[string]string{
 	"panel/focus":    "",
 	"space/open":     "",
 	"space/close":    "",
+	"space/hide":     "",
 	"list/set":       "",
 	"list/close":     "",
 	"log":            "",
@@ -53,7 +54,7 @@ var panelMethods = []string{"panel/show", "panel/hide", "panel/focus"}
 
 // spaceMethods are the methods whose space param must be one of the
 // caller's own.
-var spaceMethods = []string{"space/open", "space/close"}
+var spaceMethods = []string{"space/open", "space/close", "space/hide"}
 
 // listMethods are the methods whose list param must be one of the
 // caller's own.

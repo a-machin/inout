@@ -175,6 +175,10 @@ const (
 	// floating space on Tab: a plugin opened that space tab with
 	// space/open.
 	TypeSpace = "space"
+	// TypeSpaceHide asks every window to hide the popover on space tab Tab,
+	// if it shows: a plugin asked with space/hide. Its program keeps
+	// running.
+	TypeSpaceHide = "space-hide"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).

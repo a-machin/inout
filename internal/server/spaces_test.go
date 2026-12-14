@@ -331,6 +331,76 @@ func TestSpaceOpenMethod(t *testing.T) {
 	}
 }
 
+// popoverManifest declares fake's popover fake.pop beside its plain space fake.notes.
+const popoverManifest = spacesManifest + `
+[[spaces]]
+id = "fake.pop"
+title = "Peek"
+kind = "popover"
+width = 40
+height = 8
+command = ["sh", "-c", "exec sleep 60"]
+`
+
+func TestSpaceHideMethod(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, popoverManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	onX := windowOn(t, srv, x)
+	onY := windowOn(t, srv, y)
+
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.pop"}); err != nil {
+		t.Fatal(err)
+	}
+	f := spaceTabOf(ts, x, "fake/fake.pop")
+	if f == nil {
+		t.Fatal("no popover tab was opened")
+	}
+	res, err := callAs(t, srv, "fake", "space/hide", map[string]any{"tab": x, "space": "fake.pop"})
+	if err != nil || string(res) != "null" {
+		t.Fatalf("space/hide gave %s, %v, want null", res, err)
+	}
+	for name, w := range map[string]*testClient{"x's window": onX, "y's window": onY} {
+		w.next(name+" to be told to hide the popover", func(m protocol.Message) bool {
+			return m.Type == protocol.TypeSpaceHide && m.Tab == f.Record.ID
+		})
+	}
+	// Hiding is not closing: its program keeps running.
+	time.Sleep(100 * time.Millisecond)
+	if ts.Get(f.Record.ID) == nil || spaceTabOf(ts, x, "fake/fake.pop") == nil {
+		t.Fatal("space/hide closed the popover's tab")
+	}
+}
+
+func TestSpaceHideNotOpen(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, popoverManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	var perr *plugin.Error
+	if _, err := callAs(t, srv, "fake", "space/hide", map[string]any{"tab": x, "space": "fake.pop"}); !errors.As(err, &perr) || perr.Code != plugin.CodeNoSuchThing {
+		t.Fatalf("space/hide of a popover never opened: %v", err)
+	}
+}
+
+func TestSpaceHideNotAPopover(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, popoverManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	if _, err := callAs(t, srv, "fake", "space/open", map[string]any{"tab": x, "space": "fake.notes"}); err != nil {
+		t.Fatal(err)
+	}
+	var perr *plugin.Error
+	if _, err := callAs(t, srv, "fake", "space/hide", map[string]any{"tab": x, "space": "fake.notes"}); !errors.As(err, &perr) || perr.Code != plugin.CodeNoSuchThing {
+		t.Fatalf("space/hide of a plain space: %v", err)
+	}
+}
+
 func TestSpaceCloseMethod(t *testing.T) {
 	dir := setup(t)
 	installFakeWith(t, "fake", nil, []string{"startup"}, map[string]any{}, spacesManifest)
