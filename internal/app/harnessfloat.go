@@ -191,6 +191,10 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 		s.harnessCame(m, msg.Tab)
 		return
 	}
+	if m.notesHarnessCame(msg.ID, msg.Tab) {
+		m.sendShow() // the server counts the harness as shown from its answer
+		return
+	}
 	f := m.harnessAsked(msg.ID)
 	if f == nil {
 		// The server counts it as shown from its answer: say it isn't.
@@ -206,10 +210,11 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 }
 
 // harnessRefused closes the harness asked for with id, which the server
-// couldn't open (the bottom bar says why), or the floating space waiting
-// on it.
+// couldn't open (the bottom bar says why), or the floating space or the
+// notes waiting on it.
 func (m *Model) harnessRefused(id string) {
 	m.floatSpaceRefused(id)
+	m.notesHarnessRefused(id)
 	if asked := m.harnessAsked(id); asked != nil {
 		m.takeDownHarness(func(f *harnessFloat) bool { return f == asked })
 	}

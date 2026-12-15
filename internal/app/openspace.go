@@ -12,7 +12,7 @@ func (m *Model) openSpaceFromServer(tab, id string) {
 	if tab == "" || m.Selection().Tab != tab || m.spaceTitle(id) == "" {
 		return
 	}
-	if f := m.openSpaceFloat(); f != nil && f.owner == tab && f.space == id {
+	if f := m.openSpaceFloat(); f != nil && f.space == id && (f.owner == tab || id == notesSpace) {
 		return
 	}
 	if m.typing() {

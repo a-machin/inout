@@ -809,16 +809,15 @@ func TestTallyPeekMoved(t *testing.T) {
 	}
 }
 
-// record-float and notes hold the notes plugin's keys and run its
-// commands; the manifest still names those keys, and setting its entries
-// aside says nothing, as nothing changed for A.
+// record-float and notes are the window's own keys: a plugin asking for one,
+// whatever its command, doesn't get it, and the log says so.
 func TestNotesKeysHeldByWindowActions(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
-		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab"},
-		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab"},
+		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes"},
+		{Key: "prefix e", Command: "notes.open", Label: "Notes"},
 	})
 	for k, want := range map[string]Action{"ctrl+shift+e": Notes, "ctrl+shift+o": RecordFloat} {
 		if a, _ := km.Direct(k); a != want {
@@ -828,11 +827,10 @@ func TestNotesKeysHeldByWindowActions(t *testing.T) {
 	if a, _ := km.AfterPrefix("e"); a != Notes {
 		t.Errorf("AfterPrefix(e) = %q, want notes", a)
 	}
-	if RecordFloat.Forward() != "" || Notes.Forward() != "notes.open" || NewTab.Forward() != "" {
-		t.Error("forwards")
-	}
-	if logged.Len() > 0 {
-		t.Errorf("logged %q", logged.String())
+	for _, want := range []string{`notes.open can't have "ctrl+shift+e": notes has it`, `notes.open can't have "e" after the prefix`} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("logged %q, want %q in it", logged.String(), want)
+		}
 	}
 }
 

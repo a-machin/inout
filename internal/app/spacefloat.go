@@ -27,6 +27,7 @@ const (
 	spacePopover spaceKind = iota
 	spacePlain
 	spacePanel
+	spaceNotes // the notes (notesfloat.go)
 )
 
 // spaceStarting is the line the float shows until the server has made its
@@ -50,6 +51,7 @@ type spaceFloat struct {
 	panel    string // a panel's id, "" for a space
 	owner    string // the tab it belongs to
 	ask      string // the id of the new message that asked for it, "" when it was there
+	harness  string // the id of the harness message its tab waits on, "" for none
 	kind     spaceKind
 	title    string
 	closeKey string    // its command's key as the bottom bar writes keys, "" for none
@@ -73,6 +75,9 @@ func newSpaceFloat(m *Model, t protocol.TabInfo, kind spaceKind) *spaceFloat {
 		f.title = cleanLine(t.Name)
 	}
 	_, f.closeKey = m.spaceCommand(f.space)
+	if kind == spaceNotes {
+		f.title, f.closeKey = m.notesTitle(f.owner), m.notesKey()
+	}
 	if w, h, pop := m.popoverSpace(f.space); pop {
 		f.size = Rect{W: w, H: h}
 	}
@@ -80,21 +85,14 @@ func newSpaceFloat(m *Model, t protocol.TabInfo, kind spaceKind) *spaceFloat {
 }
 
 // spaceCommand is the command that opens space and its key as the bottom
-// bar writes keys. A window action standing in for the command
-// (keys.Action.Forward) holds its key.
+// bar writes keys.
 func (m *Model) spaceCommand(space string) (id, key string) {
 	i := slices.IndexFunc(m.plugins.Commands, func(c protocol.PluginCommand) bool { return c.Space == space })
 	if i < 0 {
 		return "", ""
 	}
 	id = m.plugins.Commands[i].ID
-	key = m.keymap.KeyFor(keys.Action(id))
-	for _, a := range []keys.Action{keys.Notes, keys.RecordFloat} {
-		if key == "" && a.Forward() == id {
-			key = m.keymap.KeyFor(a)
-		}
-	}
-	return id, shortPrefixKey(key)
+	return id, shortPrefixKey(m.keymap.KeyFor(keys.Action(id)))
 }
 
 // newPanelFloat is the float for plugin panel p, whose tab is "" while the
@@ -111,8 +109,11 @@ func (f *spaceFloat) Dims() bool   { return true }
 
 // Closed tells the server a panel is shut here, whichever way it closed.
 // A space's tab just stops being listed by the show that follows, which
-// hides it.
+// hides it. Notes keep what was typed before their tab came.
 func (f *spaceFloat) Closed(m *Model) {
+	if f.kind == spaceNotes {
+		m.keepTyped(f)
+	}
 	if _, ok := m.panelInfo(f.panel); f.kind == spacePanel && ok {
 		m.sendPanel(f.panel, false, false) // none for a panel no plugin has: the server has no such panel
 	}
@@ -195,7 +196,7 @@ func (f *spaceFloat) View(m *Model, w, h int) string {
 // prefix and the direct keys that work here. The keys that move focus
 // between blocks are the program's, as there are no blocks to move to. Esc
 // is the program's too, and the window hides the space if it's still up
-// spaceEscAfter later.
+// spaceEscAfter later. The notes' esc is the window's, and closes them.
 func (f *spaceFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	name := k.String()
 	if m.windowKey(name) {
@@ -204,6 +205,9 @@ func (f *spaceFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		default:
 			return false, nil
 		}
+	}
+	if name == "esc" && f.kind == spaceNotes {
+		return false, nil
 	}
 	m.sendKey(k)
 	if name != "esc" {
@@ -237,8 +241,11 @@ func (f *spaceFloat) Hints(m *Model) []Hint {
 		return hints
 	}
 	id, _ := m.spaceCommand(f.space)
-	if f.kind == spacePanel {
+	switch f.kind {
+	case spacePanel:
 		id, _ = m.panelCommand(f.panel)
+	case spaceNotes:
+		id = string(keys.Notes)
 	}
 	return append([]Hint{{Key: f.closeKey, Label: "close", Action: keys.Action(id)}}, hints...)
 }
@@ -265,6 +272,10 @@ func (m *Model) spaceOwner() string {
 // toggleSpace runs a plugin's command that opens space: it closes when
 // it's the open float, and otherwise opens for spaceOwner's tab.
 func (m *Model) toggleSpace(space string) {
+	if space == notesSpace {
+		m.toggleNotes()
+		return
+	}
 	if f := m.openSpaceFloat(); f != nil && f.space == space {
 		m.CloseFloat()
 		return
@@ -277,9 +288,19 @@ func (m *Model) toggleSpace(space string) {
 	m.openSpaceFor(owner, space)
 }
 
-// openSpaceFor opens plugin space space for tab owner, asking the server for
-// its tab when there's none.
+// openSpaceFor opens plugin space space for tab owner. The notes are the
+// project's, not owner's.
 func (m *Model) openSpaceFor(owner, space string) {
+	if space == notesSpace {
+		m.openNotes()
+		return
+	}
+	m.openSpaceOf(owner, space)
+}
+
+// openSpaceOf opens plugin space space of tab owner, asking the server for
+// its tab when there's none. With no owner yet only the float opens.
+func (m *Model) openSpaceOf(owner, space string) {
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.FloatOf == owner && spaceID(t) == space })
 	if i >= 0 {
 		m.showSpace(m.floats[i])
@@ -288,12 +309,16 @@ func (m *Model) openSpaceFor(owner, space string) {
 	// Up at once, before the server has made its tab. A tab's Space is
 	// "<plugin>/<space>", and only the space is read here.
 	f := m.showSpace(protocol.TabInfo{FloatOf: owner, Space: "/" + space})
-	if f == nil {
-		return
+	if f != nil && owner != "" {
+		m.askSpace(f)
 	}
+}
+
+// askSpace asks the server for space float f's tab.
+func (m *Model) askSpace(f *spaceFloat) {
 	m.floatSeq++
 	f.ask = "float-" + strconv.Itoa(m.floatSeq)
-	m.send(protocol.Message{Type: protocol.TypeNew, ID: f.ask, FloatOf: owner, Space: space})
+	m.send(protocol.Message{Type: protocol.TypeNew, ID: f.ask, FloatOf: f.owner, Space: f.space})
 }
 
 // showSpace opens the float for space tab t, over the open float when
@@ -305,6 +330,8 @@ func (m *Model) showSpace(t protocol.TabInfo) *spaceFloat {
 	kind := spacePlain
 	if _, _, pop := m.popoverSpace(spaceID(t)); pop {
 		kind = spacePopover
+	} else if spaceID(t) == notesSpace {
+		kind = spaceNotes
 	}
 	f := newSpaceFloat(m, t, kind)
 	if !f.fits(m) {
@@ -395,6 +422,9 @@ func (m *Model) followSpaces() {
 		}
 		if s.kind == spacePanel {
 			return m.panelGone(s)
+		}
+		if s.harness != "" {
+			return false // its owner is still to come
 		}
 		if s.tab != "" {
 			return s.owner != "" && !m.isTab(s.owner) || !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == s.tab })

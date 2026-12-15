@@ -338,11 +338,9 @@ func TestReservedForHoldsInOutsOwn(t *testing.T) {
 	}
 }
 
-// The window's notes action holds ctrl+shift+e and prefix e while running
-// the notes plugin's command: the notes manifest giving that command those
-// keys doesn't clash, and another command on them still does, as one does
-// on ctrl+shift+o, which runs no plugin command.
-func TestForwardedKeysDontClash(t *testing.T) {
+// InOut's own keys for the notes and Claude's record clash with a plugin's
+// on them, the notes plugin's included: its command has none.
+func TestNotesAndRecordKeysClash(t *testing.T) {
 	command := func(id string, keys ...string) string {
 		out := fmt.Sprintf("\n[[commands]]\nid = %q\ntitle = \"T\"\n", id)
 		for _, k := range keys {
@@ -350,11 +348,10 @@ func TestForwardedKeysDontClash(t *testing.T) {
 		}
 		return out
 	}
-	m := manifestFor(t, "notes", 1, command("notes.open", "ctrl+shift+e", "prefix e"))
-	if got := Clashes(m, Catalogue{}, testReserved(t)); len(got) != 0 {
-		t.Errorf("the notes manifest clashes: %q", got)
+	if got := Clashes(manifestFor(t, "notes", 1, command("notes.open")), Catalogue{}, testReserved(t)); len(got) != 0 {
+		t.Errorf("the notes command clashes with no key: %q", got)
 	}
-	for _, k := range []string{"ctrl+shift+e", "ctrl+shift+o"} {
+	for _, k := range []string{"ctrl+shift+e", "prefix e", "ctrl+shift+o"} {
 		other := manifestFor(t, "other", 1, command("other.go", k))
 		if got := Clashes(other, Catalogue{}, testReserved(t)); len(got) != 1 || got[0] != k+" is already InOut's" {
 			t.Errorf("another command on %s: %q", k, got)

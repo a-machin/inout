@@ -56,19 +56,8 @@ keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close"
 
 [[commands]]
 id = "notes.open"
-title = "Notes for this tab"
+title = "Notes for this project"
 space = "notes.notes"
-
-[[keys]]
-key = "ctrl+shift+e"
-command = "notes.open"
-group = "View"
-label = "notes"
-
-[[keys]]
-key = "prefix e"
-command = "notes.open"
-group = "View"
 
 [[commands]]
 id = "notes.record"

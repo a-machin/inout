@@ -85,6 +85,15 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	if !slices.Equal(f.Record.Argv, want) || f.Record.Name != "Notes" {
 		t.Fatalf("the space tab runs %q, named %q; want %q", f.Record.Argv, f.Record.Name, want)
 	}
+	// The window tells the notes from an old notes tab, which runs nvim, by
+	// this.
+	eventually(t, 10*time.Second, "the window to hear what the tab runs", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return slices.ContainsFunc(w.tabs, func(i protocol.TabInfo) bool {
+			return i.ID == f.Record.ID && strings.HasSuffix(i.Command, " notes notebook")
+		})
+	})
 	screen := func() string { return lastLines(f.Term, 24) }
 	t.Cleanup(func() {
 		if t.Failed() {

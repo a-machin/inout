@@ -128,6 +128,7 @@ type Model struct {
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
+	notesTyped []typedNotes       // what A typed in notes closed before their tab came
 	spaceLast  string             // the floating space's tab that showed last
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it

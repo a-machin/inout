@@ -127,7 +127,7 @@ The prefix then `c` opens a new Claude session, and the prefix then `D` shows th
 | `ctrl+shift+?` / `ctrl+?` / `ctrl+shift+/` | Help (terminals name the same key differently) |
 | `ctrl+\` | Floating space |
 | `ctrl+x` | Copy mode |
-| `ctrl+shift+e` | Notes for this tab |
+| `ctrl+shift+e` | Notes for this project |
 | `ctrl+shift+o` | Claude's record of this session |
 | `ctrl+shift+,` / `ctrl+<` | Settings |
 
@@ -157,7 +157,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `b` | Focus column 2 |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
-| `e` | Notes for this tab |
+| `e` | Notes for this project |
 | `E` | Add a line to this tab's notes |
 | `O` | Notes picker: every note in the project |
 | `C` | Claude's record for this tab |
@@ -305,17 +305,19 @@ InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hoo
 
 ## Notes, Claude's record and Asks
 
-Each tab has notes and a record of what its Claude has been doing, and an Ask is a question you put to a Claude of its own without leaving what you're doing. The notes are the floatterm's files (`<project>/.nvim/fterm/notes/`), read and written the same way, so the floatterm and InOut can both use them while you have both.
+Each project has notes, each tab has a note of its own and a record of what its Claude has been doing, and an Ask is a question you put to a Claude of its own without leaving what you're doing.
 
-`ctrl+shift+e` (or the prefix then `e`) opens the tab's floating space on its `✎ Notes` tab, starting the space if it has none. That tab is your notes file open in `edit` (nvim), so editing and saving work as they do anywhere. A new note is headed with the tab's name, as `inout notes-path` makes it. Pressed again while Notes shows, it hides the space. The tab's row in the bar shows `✎` once its notes have more than their heading. A line or block is only ever added to the end of the file, so nvim picks it up and nothing you've saved is lost.
+`ctrl+shift+e` (or the prefix then `e`) opens the project's notes over the terminal, the same ones wherever you are in the project. There are two, and `tab` switches between them: `project` is `notes.md` in the project's folder, which its Claudes can read, and `mine` is yours alone. The top level has its own pair, which a project with no sessions yet shows too. It's a small editor of InOut's own that saves as you type, so there's nothing to save by hand. `esc`, the same key or a click outside closes it, and nothing you've typed is lost.
+
+A tab's note is the floatterm's file (`<repo>/.nvim/fterm/notes/`), read and written the same way, so the floatterm and InOut can both use it while you have both. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in the bar shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
 
 | Key | Does |
 | --- | --- |
-| the prefix then `E` | Asks "Note for <tab name>" in a box dropped from the top centre, and adds `- 14:05 <text>` to the notes. A run of lines forms one list. The prefix then `E` again closes the box |
+| the prefix then `E` | Asks "Note for <tab name>" in a box dropped from the top centre, and adds `- 14:05 <text>` to the note. A run of lines forms one list. The prefix then `E` again closes the box |
 | `Y` in copy mode | Adds the selection as a block under `### 14:05 · <where it came from>`, fenced so its own backticks don't end it. Wrapped lines are joined, as copying does |
 | the prefix then `O` | The notes picker: every note in the project that has something in it, newest first, with its title, when it changed, Claude's title for it, and `●` with the tab's name when a tab has it now. Enter attaches it to the tab you're on and takes it off any other tab, so two Claudes never write one record. `d` deletes one, asking first |
 
-Neither Enter nor `d` in the picker touches a note that's open in a Notes tab, since nvim could have unsaved changes in it. The strip says "Close the Notes tab first (prefix x)".
+Neither Enter nor `d` in the picker touches the note of a tab that has a Notes tab of its own, as one from before notes were the project's has it open in nvim, perhaps with unsaved changes. The strip says "Close the Notes tab first (prefix x)".
 
 `ctrl+shift+o` opens Claude's own record of the session over the terminal: what it's for, what it's doing, each step of its plan, its open decisions and its links. `tab` picks a link, Enter opens it, `d` opens the decisions and `esc` closes it. For a session that keeps no record it opens the notes plugin's account instead, which the prefix then `C` always opens.
 
