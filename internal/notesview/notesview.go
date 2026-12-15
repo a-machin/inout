@@ -108,8 +108,8 @@ func (n *note) text() string {
 }
 
 func (n *note) set(text string) {
-	if n.onUnder() {
-		defer n.toEnd() // A is to type at the end of this too
+	if n.placed && n.place().AtEnd {
+		defer n.toEnd() // A goes on at the end of this too, joining no line of it
 	}
 	n.under = false
 	n.lines = nil
@@ -388,6 +388,13 @@ func (m *Model) reloadNote(n *note) {
 func (m *Model) FlushNow() error {
 	err := m.save()
 	defer m.keepPlaces()
+	if other := 1 - m.cur; !m.chose && len(m.tabs[m.cur].held) > 0 {
+		// What A typed is put by for the note they were in. Only the other's
+		// place matters, and asking for one can take a while.
+		var places [2]*Place
+		places[other] = m.files.Place(m.tabs[other].name)
+		m.showLast(places)
+	}
 	for _, n := range m.tabs {
 		if n.loaded && !n.dirty {
 			m.reloadNote(n)

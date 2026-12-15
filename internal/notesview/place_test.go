@@ -190,6 +190,24 @@ func TestNotesOwnNotesUnreadAtFirst(t *testing.T) {
 	}
 }
 
+// Neither note is found until the editor is ending: what A typed is put by
+// for their own notes, where they were, and not beside the project's.
+func TestNotesFoundAsTheEditorEnds(t *testing.T) {
+	f, dir := diskNotes(t, "one\n", "a\n")
+	m := startOn(f)
+	press(m, "tab")
+	m.FlushNow()
+	u := &unreadFiles{diskFiles: f, lost: true}
+	m = startOn(u)
+	press(m, "Z")
+	m.Update(pollMsg{})
+	u.lost = false
+	m.FlushNow()
+	if got := folder(t, dir); got["notes.md.unsaved"] != "" || got["mine.md.unsaved"] != "Z" {
+		t.Fatalf("the folder has %q", got)
+	}
+}
+
 // A goes to the project's notes while their own can't be read: they stay
 // there, in the next editor too.
 func TestNotesLeftUnreadOwnNotes(t *testing.T) {
