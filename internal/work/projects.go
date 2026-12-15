@@ -180,8 +180,28 @@ func (s *Store) Archive(id string) error {
 }
 
 // Restore clears the project's archived mark. Its sessions aren't reopened.
+// It is refused while another project that isn't archived has its name
+// (compared as Rename does), so no two live projects share one.
 func (s *Store) Restore(id string) error {
-	return s.change(id, func(p *Project) { p.Archived = false })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	name := strings.TrimSpace(s.list[i].Name)
+	for _, p := range s.list {
+		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			return fmt.Errorf("can't restore %q: another project is called %q; rename one of them first", s.list[i].Name, p.Name)
+		}
+	}
+	old := s.list[i]
+	s.list[i].Archived = false
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return err
+	}
+	return nil
 }
 
 // Rename gives the project a new name (its id stays). The name is made one

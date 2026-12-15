@@ -3,6 +3,7 @@ package work
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -250,6 +251,36 @@ func TestRestoreClearsArchived(t *testing.T) {
 	}
 	if p, _ := s2.Get("one"); p.Archived {
 		t.Fatalf("archived again after reopen: %+v", p)
+	}
+}
+
+// Restoring an archived project while a live one has its name would make
+// two live projects with one name, so it is refused, naming the clash.
+func TestRestoreRefusesANameInUse(t *testing.T) {
+	s, _ := newStore(t)
+	old, err := s.Create("Foo", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.Create("foo ", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Restore(old.ID)
+	if err == nil || !strings.Contains(err.Error(), `"Foo"`) || !strings.Contains(err.Error(), "foo") {
+		t.Fatalf("Restore = %v, want a refusal naming the clash", err)
+	}
+	if p, _ := s.Get(old.ID); !p.Archived {
+		t.Fatalf("restored anyway: %+v", p)
+	}
+	if err := s.Archive(live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore(old.ID); err != nil {
+		t.Fatalf("Restore once the other is archived: %v", err)
 	}
 }
 
