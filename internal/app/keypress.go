@@ -253,6 +253,9 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
+	if movesWindow(a) {
+		m.dropFloats()
+	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).

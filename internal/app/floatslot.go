@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -31,6 +32,26 @@ type Float interface {
 	Hints(m *Model) []Hint
 	Dims() bool      // dim what's under it
 	Closed(m *Model) // told it's gone, whichever way
+}
+
+// FloatCursor is a float that has a cursor to show: x, y inside its rect.
+// The top float's shows when ok; otherwise no cursor shows under a float.
+type FloatCursor interface {
+	Cursor(m *Model) (x, y int, ok bool)
+}
+
+// floatCursor is where the cursor goes with float f up, nil for none.
+func (m *Model) floatCursor(f Float) *tea.Cursor {
+	fc, is := f.(FloatCursor)
+	if !is {
+		return nil
+	}
+	x, y, ok := fc.Cursor(m)
+	r := m.slotRect(f)
+	if !ok || x < 0 || y < 0 || x >= r.W || y >= r.H {
+		return nil
+	}
+	return tea.NewCursor(r.X+x, r.Y+y)
 }
 
 // TabFloat is a float showing a tab's terminal: the window tells the
@@ -130,6 +151,29 @@ func (m *Model) closeFloats() {
 	m.closeEveryFloat()
 	m.restoreFocus()
 	m.syncShow()
+}
+
+// dropFloats closes every float, telling each, because the window is
+// moving to another tab or project: focus goes to the terminal on the new
+// tab, not back where the first float was opened.
+func (m *Model) dropFloats() {
+	if m.shell.float == nil {
+		return
+	}
+	m.closeEveryFloat()
+	m.shell.back, m.shell.backTab = BlockNone, ""
+	m.Focus(BlockTerminal)
+	m.syncShow()
+}
+
+// movesWindow reports whether action a moves the window to another tab or
+// project, which drops any float first.
+func movesWindow(a keys.Action) bool {
+	switch a {
+	case keys.GoToNeedsYou, keys.NextTab, keys.PrevTab, keys.Forum:
+		return true
+	}
+	return a.TabNumber() > 0
 }
 
 // popUnder takes the float under the open one off the stack, nil for none.

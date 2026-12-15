@@ -121,20 +121,71 @@ func TestOpenFloatOverReturns(t *testing.T) {
 }
 
 // Closing a float goes back to the exact tab it was opened over, when
-// something moved the window to another meanwhile.
+// something other than a window action (here the window itself, as a
+// server message would) moved it to another meanwhile.
 func TestCloseFloatReturnsToExactTab(t *testing.T) {
 	h := listWindow(t, "a1")
-	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+shift+g": true, "esc": true}}
+	f := &testFloat{name: "f", pass: map[string]bool{"esc": true}}
 	h.m.OpenFloat(f)
-	h.press("ctrl+shift+g") // to beta three, which needs A
+	h.m.focusAsInput("b3")
 	h.follow(listTabs)
-	if h.m.focused != "b3" {
-		t.Fatalf("ctrl+shift+g under the float went to %q, want b3", h.m.focused)
+	if h.m.focused != "b3" || h.m.OpenFloatNow() != f {
+		t.Fatalf("on %q with float %v, want b3 with the float still up", h.m.focused, h.m.OpenFloatNow())
 	}
 	h.press("esc")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a1", "closing the float")
 	wantFocus(t, h, BlockTerminal, "closing the float")
+}
+
+// A window action that moves the window closes every float, without going
+// back: ctrl+shift+g lands on the session waiting on A, with the terminal
+// focused.
+func TestGoToNeedsYouUnderFloatClosesWithoutReturning(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.press("ctrl+shift+h")
+	wantFocus(t, h, BlockList, "ctrl+shift+h")
+	under := &testFloat{name: "under"}
+	over := &testFloat{name: "over", pass: map[string]bool{"ctrl+shift+g": true}}
+	h.m.OpenFloat(under)
+	h.m.OpenFloatOver(over)
+	h.press("ctrl+shift+g")
+	h.follow(listTabs)
+	if h.m.OpenFloatNow() != nil || under.closed != 1 || over.closed != 1 {
+		t.Fatalf("open %v, closed under %d over %d; want none open, each closed once", h.m.OpenFloatNow(), under.closed, over.closed)
+	}
+	wantOn(t, h, "pb", "b3", "ctrl+shift+g under a float")
+	wantFocus(t, h, BlockTerminal, "ctrl+shift+g under a float")
+}
+
+// cursorFloat is a float with its cursor at x, y inside it.
+type cursorFloat struct {
+	testFloat
+	x, y int
+	ok   bool
+}
+
+func (f *cursorFloat) Cursor(m *Model) (int, int, bool) { return f.x, f.y, f.ok }
+
+// The top float's cursor shows where it says, inside its rect; a float
+// without one shows none.
+func TestFloatCursorShows(t *testing.T) {
+	h := shellHarness(t)
+	f := &cursorFloat{testFloat: testFloat{name: "c"}, x: 4, y: 2, ok: true}
+	h.m.OpenFloat(f)
+	r := FloatMedium(termRect(h))
+	c := h.m.View().Cursor
+	if c == nil || c.X != r.X+4 || c.Y != r.Y+2 {
+		t.Fatalf("cursor %+v, want at %d,%d", c, r.X+4, r.Y+2)
+	}
+	f.ok = false
+	if c := h.m.View().Cursor; c != nil {
+		t.Fatalf("cursor %+v with the float saying none", c)
+	}
+	h.m.OpenFloat(&testFloat{name: "plain"})
+	if c := h.m.View().Cursor; c != nil {
+		t.Fatalf("cursor %+v under a float without one", c)
+	}
 }
 
 func TestEscClosesFloat(t *testing.T) {

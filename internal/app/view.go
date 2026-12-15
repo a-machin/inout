@@ -169,8 +169,8 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.panelKeys() {
 		return m.panelCursor()
 	}
-	if m.shell.float != nil {
-		return nil // the terminal's cursor is under it
+	if f := m.shell.float; f != nil {
+		return m.floatCursor(f) // the terminal's cursor is under it
 	}
 	if m.nothingOpenTerm() {
 		return nil

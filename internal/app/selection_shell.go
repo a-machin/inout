@@ -24,6 +24,7 @@ func (m *Model) Selection() Selection {
 // project with only those, or none: the server switches the window).
 // Column 2 goes back to listing a project.
 func (m *Model) SelectProject(id string) tea.Cmd {
+	m.dropFloats()
 	m.shell.scope = ScopeProject
 	if t := m.shell.lastTab[id]; t != "" && m.isTab(t) && m.projectOf(t) == id {
 		m.goToTab(t)
@@ -53,6 +54,7 @@ func (m *Model) SelectTab(id string) tea.Cmd {
 	if id == "" {
 		return nil
 	}
+	m.dropFloats()
 	m.goToTab(id)
 	m.refocus()
 	m.selectionMoved()
