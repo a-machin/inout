@@ -40,6 +40,16 @@ func (r *noteReads) visit(tab string, at int64) {
 	}
 }
 
+// loadReads takes what another window has saved since this one last looked
+// into m.reads, keeping the later of each time.
+func (m *Model) loadReads() {
+	if m.appStatePath == "" {
+		return
+	}
+	disk := loadAppState(m.appStatePath)
+	m.reads = mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, m.reads)
+}
+
 // mergeReads keeps the later of each time, so two windows saving don't lose
 // each other's visits.
 func mergeReads(a, b noteReads) noteReads {

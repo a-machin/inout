@@ -62,12 +62,6 @@ func (m *Model) View() tea.View {
 	}
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
-	if m.mode == modeNotifications {
-		// Over the tab and any toast; nothing is dimmed.
-		if box, x, y := m.notesBox(); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
-		}
-	}
 	if m.mode == modeProjectPicker {
 		// As the tab history: over the tab, or the home page.
 		if box, x, y := m.pickerBox(); box != "" {
@@ -157,7 +151,7 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.mode == modeHome {
 		return m.homeCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if m.panelKeys() {

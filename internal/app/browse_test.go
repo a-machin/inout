@@ -168,8 +168,8 @@ func TestTabBarTopBarClickEndsBrowse(t *testing.T) {
 			t.Fatalf("the bell on row %d", y)
 		}
 		h.clicked(x, 0)
-		if h.m.browsing || h.m.mode != modeNotifications {
-			t.Fatalf("browsing %v, mode %v; want the notifications, not browsing", h.m.browsing, h.m.mode)
+		if h.m.browsing || !h.m.notesShowing() {
+			t.Fatalf("browsing %v, list showing %v; want the notifications, not browsing", h.m.browsing, h.m.notesShowing())
 		}
 	})
 	t.Run("needs you", func(t *testing.T) {

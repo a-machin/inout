@@ -134,10 +134,6 @@ func (m *Model) overToast(x, y int) bool {
 	return false
 }
 
-// notesShowing reports whether the notification list is up, which has the
-// toast's corner.
-func (m *Model) notesShowing() bool { return m.mode == modeNotifications }
-
 // toastTick is the message that takes a toast down after d.
 func toastTick(seq int, d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return toastGoneMsg{seq: seq} })
@@ -267,13 +263,24 @@ func (m *Model) shownToast() *toast {
 	return t
 }
 
-// goToNeedsYou goes to the toast's tab while one shows, else to the tab
-// waiting longest on A other than the one the window is on. With neither
-// it does nothing.
+// goToNeedsYou goes to the toast's tab while one is drawn, else (with the
+// list showing, which hides the toast) to the top unread row of its NEEDS
+// YOU, else to the tab waiting longest on A other than the one the window is
+// on. With none of them it does nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
-	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != m.focused && t.kind != toastNote {
+	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != m.focused && t.kind != toastNote {
 		m.clearToast()
 		return m.goTo(t.tab)
+	}
+	if m.notesShowing() {
+		for _, r := range m.notesRowsNow() {
+			if r.Heading == "SINCE YOU LOOKED" {
+				break
+			}
+			if r.Heading == "" && r.Unread && r.Tab != "" && r.Tab != m.focused {
+				return m.goToNote(r)
+			}
+		}
 	}
 	for _, id := range m.waitingOrder() {
 		if id != m.focused {

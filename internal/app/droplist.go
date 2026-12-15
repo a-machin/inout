@@ -1,7 +1,7 @@
 package app
 
 // This file is what the lists dropped from the top centre of the tab area
-// share (the notification list and the tab history): how many rows show,
+// share (the tab history and the plugin lists): how many rows show,
 // moving through them, their keys, clicks, and the box they are drawn in.
 // Each list keeps its own rows and says what Enter does with one.
 

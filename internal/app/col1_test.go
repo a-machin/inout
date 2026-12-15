@@ -573,8 +573,8 @@ func TestEverythingEnterOnDecisionsAndNotes(t *testing.T) {
 		t.Errorf("enter on ◆ ran %q", c.Name)
 	}
 	h.press("G", "enter")
-	if h.m.mode != modeNotifications {
-		t.Errorf("enter on 🔔: mode %v, want the notifications", h.m.mode)
+	if !h.m.notesShowing() {
+		t.Errorf("enter on 🔔: the list isn't showing")
 	}
 }
 

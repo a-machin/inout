@@ -102,7 +102,7 @@ func TestClosingNoLongerMovesSeen(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, waitTabs())
 	h.m.reads.Seen = 1234
 	h.press("ctrl+b", "N")
-	h.press("esc")
+	h.press("ctrl+b", "N")
 	if h.m.reads.Seen != 1234 {
 		t.Fatalf("closing moved the floor to %d", h.m.reads.Seen)
 	}

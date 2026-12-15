@@ -163,13 +163,13 @@ func TestTopBarClicks(t *testing.T) {
 		t.Fatalf("notifications on row %d", y)
 	}
 	h.clicked(x, 0)
-	if h.m.mode != modeNotifications {
-		t.Fatalf("clicking notifications left mode %v", h.m.mode)
+	if !h.m.notesShowing() {
+		t.Fatal("clicking notifications didn't show the list")
 	}
 	h.srv.last(t, protocol.TypeNotifications)
 	h.clicked(x, 0) // again closes it
-	if h.m.mode != modeTab {
-		t.Fatalf("a second click left mode %v", h.m.mode)
+	if h.m.notesShowing() {
+		t.Fatal("a second click left the list up")
 	}
 
 	// Needs you goes to the tab waiting longest, as ctrl+shift+g does.
@@ -244,10 +244,10 @@ func TestTopBarCountsNotificationsFromBeforeTheWindowStarted(t *testing.T) {
 	h.m.reads.Seen = noteAt(2, 20, 0)
 	before := h.m.reads.Seen
 	h.server(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk, Notifications: noteList()})
-	if h.m.mode != modeTab || h.m.notes != nil || h.m.reads.Seen != before {
-		t.Fatalf("the reply opened the list or moved the last look: mode %v", h.m.mode)
+	if h.m.notesShowing() || h.m.reads.Seen != before {
+		t.Fatal("the reply opened the list or moved the last look")
 	}
-	if n := h.m.notesUnseenCount(); n != 3 {
+	if n := h.m.notesUnread(); n != 3 {
 		t.Fatalf("unseen %d, want 3", n)
 	}
 	if row := strings.Split(h.plain(), "\n")[0]; !strings.Contains(row, "🔔 3") {

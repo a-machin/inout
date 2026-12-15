@@ -52,7 +52,7 @@ func change(h *harness, tabs []protocol.TabInfo, id string, f func(*protocol.Tab
 	return tabs
 }
 
-// toastRect is where the toast overlay is drawn now, empty when it isn't.
+// toastAt is where the toast overlay is drawn now, empty when it isn't.
 func toastAt(h *harness) Rect { return h.m.overlayRect(toastOverlay{}) }
 
 // toastShows reports whether a toast is drawn: it has room and its glyph is
@@ -487,11 +487,11 @@ func TestForumAndStartedDontToast(t *testing.T) {
 func TestToastHiddenWhileTheListShows(t *testing.T) {
 	h, _ := toastHarness(t)
 	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
-	h.m.mode = modeNotifications
-	if toastAt(h).W != 0 {
+	h.press("ctrl+b", "N")
+	if toastAt(h).W != 0 || toastShows(h) {
 		t.Fatal("the toast is drawn while the list shows")
 	}
-	h.m.mode = modeTab
+	h.press("ctrl+b", "N")
 	if !toastShows(h) {
 		t.Fatal("the toast didn't come back")
 	}
@@ -536,5 +536,73 @@ func TestPluginToastGlyphMatchesTheList(t *testing.T) {
 		buf := screenOfView(h)
 		wantCell(t, buf, c.name+" bar", x, y+1, c.bar, th.Raised)
 		wantCell(t, buf, c.name+" glyph", x+2, y+1, c.glyphFg, th.Raised)
+	}
+}
+
+func TestClickToastWithAFloatOpenGoesAndClosesTheFloat(t *testing.T) {
+	h, _ := toastHarness(t)
+	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return FloatLarge(term) }}
+	h.m.OpenFloat(f)
+	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
+	r := toastAt(h)
+	if r.W == 0 {
+		t.Fatal("no toast over the float")
+	}
+	h.clicked(r.X+3, r.Y+1)
+	if got := h.m.Selection().Tab; got != "b" {
+		t.Fatalf("the click went to %q, want b", got)
+	}
+	if h.m.OpenFloatNow() != nil || f.closed != 1 {
+		t.Fatalf("the float is still open (closed %d times)", f.closed)
+	}
+	if h.m.FocusedBlock() != BlockTerminal || h.m.toast != nil {
+		t.Fatalf("focus %v, toast %v", h.m.FocusedBlock(), h.m.toast)
+	}
+}
+
+func TestATerminalTooNarrowForTheToastDrawsNone(t *testing.T) {
+	h := start(t, testSettings(t), 17, 20, waitTabs())
+	h.m.now = func() time.Time { return claudeNow }
+	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
+	if h.m.toast == nil {
+		t.Fatal("the toast was never started")
+	}
+	if h.m.shownToast() != nil || toastAt(h).W != 0 {
+		t.Fatalf("a toast is drawn in a terminal %d wide", h.m.shellLayout().Term.W)
+	}
+	if strings.Contains(h.plain(), edgeGlyph) {
+		t.Fatalf("the toast's bar is in\n%s", h.plain())
+	}
+}
+
+func TestToastWhoseSessionClosesMidFadeIsNotDrawnAndIsClearedAtTheEnd(t *testing.T) {
+	h, now := motionToastHarness(t)
+	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
+	*now = now.Add(toastFor)
+	h.update(goneMsg(h))
+	if h.m.toast == nil || h.m.toast.phase != 1 || !toastShows(h) {
+		t.Fatalf("the toast isn't fading: %+v", h.m.toast)
+	}
+	// b closes while it fades.
+	var rest []protocol.TabInfo
+	for _, tab := range waitTabs() {
+		if tab.ID != "b" {
+			rest = append(rest, tab)
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: rest})
+	if h.m.shownToast() != nil || toastAt(h).W != 0 || toastShows(h) {
+		t.Fatal("a toast about a closed session is still drawn")
+	}
+	seq := h.m.toastSeq
+	h.update(toastFadeMsg{seq: seq})
+	h.update(toastFadeMsg{seq: seq})
+	if h.m.toast != nil {
+		t.Fatalf("the toast is still held at the end of the fade: %+v", h.m.toast)
+	}
+	for _, o := range h.m.shell.overlays {
+		if o.Name() == "toast" {
+			t.Fatal("the toast's overlay is still up")
+		}
 	}
 }

@@ -54,6 +54,21 @@ func noteGlyph(n protocol.Notification) string {
 	return "·"
 }
 
+// tabWho is who a session is in the list: its key and name, the key not
+// said twice when the name already starts with it.
+func tabWho(t protocol.TabInfo) string {
+	key, name := cleanLine(t.Key), cleanLine(t.Name)
+	switch {
+	case key == "":
+		return name
+	case name == "":
+		return key
+	case strings.HasPrefix(strings.ToLower(name), strings.ToLower(key)):
+		return name
+	}
+	return key + " " + name
+}
+
 // noteRows builds the list: tabs waiting on A pinned oldest first, then
 // today's entries newest first.
 func noteRows(in noteInput) []noteRow {
@@ -123,7 +138,7 @@ func noteRows(in noteInput) []noteRow {
 				t = f
 			}
 		}
-		row := noteRow{Who: byID[id].Name, Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabWho(byID[id]), Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {
@@ -168,8 +183,15 @@ func noteRows(in noteInput) []noteRow {
 			f.read = append(f.read, n) // split below, newest first
 			continue
 		}
+		who := n.Name
+		if who == "" {
+			who = n.Plugin
+		}
+		if t, ok := byID[tab]; ok {
+			who = tabWho(t)
+		}
 		body = append(body, noteRow{
-			Glyph: noteGlyph(n), Kind: n.Kind, Who: n.Name, What: n.Text,
+			Glyph: noteGlyph(n), Kind: n.Kind, Who: who, What: n.Text,
 			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
 			Unread: !reads.read(n, tab),
 		})
