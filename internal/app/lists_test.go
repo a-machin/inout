@@ -127,9 +127,9 @@ func TestJKInProjectsSwitchesScreen(t *testing.T) {
 	}
 	wantOn(t, h, "pb", "b3", "j onto Beta")
 	wantFocus(t, h, BlockProjects, "j onto Beta")
-	h.press("k", "k")
+	h.press("k", "k", "k") // Alpha, their heading, ⌂ Top level
 	sent = h.follow(listTabs)
-	wantOn(t, h, "", "l1", "k k onto the top level")
+	wantOn(t, h, "", "l1", "k k k onto the top level")
 	h.press("k")
 	if s := h.follow(listTabs); shown(s) != "" {
 		t.Fatalf("k onto ✳ Harness showed %q, want nothing", shown(s))
@@ -208,7 +208,8 @@ func TestEverythingPicksEverythingView(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.press("ctrl+shift+h", "ctrl+shift+h", "ctrl+shift+k")
 	wantFocus(t, h, BlockEverything, "ctrl+shift+k")
-	h.press("enter")
+	h.press("g", "g", "enter")
+	wantFocus(t, h, BlockList, "enter on All projects")
 	if s := h.m.Selection(); s.Scope != ScopeEverything {
 		t.Fatalf("enter on All projects: scope %v", s.Scope)
 	}
@@ -234,8 +235,6 @@ func TestEverythingPicksEverythingView(t *testing.T) {
 	}
 	// A session picked from Everything's lists keeps column 2 on them.
 	// FINISHED is in the server's order: ... a1, b1, b2.
-	h.press("ctrl+shift+l")
-	wantFocus(t, h, BlockList, "ctrl+shift+l")
 	h.press("j")
 	h.follow(listTabs)
 	if s := h.m.Selection(); s.Scope != ScopeEverything || s.Tab != "b1" || s.Project != "pb" {
