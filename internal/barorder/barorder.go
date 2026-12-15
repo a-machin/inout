@@ -58,14 +58,25 @@ func Rows(all []protocol.TabInfo, projects []protocol.ProjectInfo, project strin
 	return append(first, rest...)
 }
 
-// ProjectRows is the ids of the projects that aren't archived, in order:
-// column 1 numbers them from 2, after the harness as 1.
+// ProjectRows is the ids of the projects that aren't archived, as column 1
+// lists them: grouped by repo, the repos in the order their first project
+// comes in projects, those in no repo last, and the projects of a repo in
+// the order they came. Column 1 numbers them from 2, after the harness as 1.
 func ProjectRows(projects []protocol.ProjectInfo) []string {
-	var ids []string
+	byRepo := map[string][]string{}
+	var repos []string
 	for _, p := range projects {
-		if !p.Archived {
-			ids = append(ids, p.ID)
+		if p.Archived {
+			continue
 		}
+		if _, ok := byRepo[p.Repo]; !ok && p.Repo != "" {
+			repos = append(repos, p.Repo)
+		}
+		byRepo[p.Repo] = append(byRepo[p.Repo], p.ID)
+	}
+	var ids []string
+	for _, r := range append(repos, "") {
+		ids = append(ids, byRepo[r]...)
 	}
 	return ids
 }

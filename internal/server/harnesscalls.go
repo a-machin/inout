@@ -617,10 +617,17 @@ func (s *Server) moveTab(id, project string) (any, error) {
 }
 
 // archiveProject archives project id and closes its tabs (the window
-// asked A first about the running ones). Its folder stays.
+// asked A first about the running ones). Its folder stays, and so does the
+// repo its tabs were in, for when it is restored without them.
 func (s *Server) archiveProject(id string) error {
-	if _, err := s.project(id); err != nil {
+	p, err := s.project(id)
+	if err != nil {
 		return err
+	}
+	if repo, _, _ := projectRepo(p, s.tabs.List()); p.Repo == "" && repo != p.LastRepo {
+		if err := s.work.SetLastRepo(id, repo); err != nil {
+			return err
+		}
 	}
 	if err := s.work.Archive(id); err != nil {
 		return err

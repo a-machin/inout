@@ -264,10 +264,6 @@ func TestStubActionShowsNotice(t *testing.T) {
 	if view := h.plain(); !strings.Contains(view, "Search isn't built yet (1H)") {
 		t.Fatalf("/ in column 1 shows no stub notice:\n%s", view)
 	}
-	h.press("n")
-	if view := h.plain(); !strings.Contains(view, "New project isn't built yet (1C)") {
-		t.Fatalf("n in column 1 shows no stub notice:\n%s", view)
-	}
 	// New project is column 1's: n in column 2 says nothing.
 	h.press("l", "n")
 	if h.m.notice != "" {
@@ -338,7 +334,7 @@ var builtinNotes = &protocol.PluginsInfo{
 	Keys: []protocol.PluginKey{
 		{Key: "ctrl+shift+e", Command: "notes.open", Group: "View", Label: "notes"},
 		{Key: "prefix e", Command: "notes.open", Group: "View"},
-		{Key: "ctrl+shift+o", Command: "notes.record", Group: "Claude", Label: "record"},
+		{Key: "prefix C", Command: "notes.record", Group: "Claude"},
 	},
 }
 
@@ -350,6 +346,7 @@ func askedSpace(t *testing.T, h *harness, keys ...string) string {
 	return h.srv.last(t, protocol.TypeNew).Space
 }
 
+// The open tab keeps no record, so the notes plugin's account of it opens.
 func TestCtrlShiftORunsNotesRecord(t *testing.T) {
 	h := startTally(t, builtinNotes)
 	h.focusTab("a")

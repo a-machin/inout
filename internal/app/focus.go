@@ -43,6 +43,11 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 		}
 		to = neighbours[to][d]
 	}
+	// Left of column 2 is the row of column 1 the screen is on, which is in
+	// the Everything block while Everything is picked.
+	if d == dirLeft && to == BlockProjects && m.shell.scope == ScopeEverything && m.focusable(BlockEverything) {
+		to = BlockEverything
+	}
 	if to != BlockNone && m.focusable(to) {
 		m.Focus(to)
 	}
@@ -155,11 +160,24 @@ func (m *Model) listAction(blk Block, a keys.Action, n int) tea.Cmd {
 	case keys.ListDown:
 		return m.moveFocus(dirDown)
 	case keys.ListUp:
-		return m.moveFocus(dirUp)
+		cmd := m.moveFocus(dirUp)
+		if at == BlockProjects && m.shell.focus == BlockEverything {
+			// k walked onto the row, so the screen follows it as within a
+			// block; ctrl+shift+k only moves focus.
+			return tea.Batch(cmd, m.shell.everything.land(m))
+		}
+		return cmd
 	case keys.ListBack:
 		m.Focus(BlockTerminal)
 		return nil
 	case keys.ListTop, keys.ListBottom, keys.ListOpen:
+		return nil
+	case keys.Archive:
+		// From column 2 it's the project column 2 shows; the question is
+		// asked on its row in column 1, and focus comes back after it.
+		if at == BlockList {
+			return m.shell.projects.archiveFrom(m, at)
+		}
 		return nil
 	}
 	if s, ok := listStubs[a]; ok {
@@ -181,11 +199,10 @@ type listStub struct {
 
 var listStubs = map[keys.Action]listStub{
 	keys.Search:     {"Search", map[BlockID]string{BlockEverything: "1H", BlockProjects: "1H", BlockList: "1H"}},
-	keys.NewProject: {"New project", map[BlockID]string{BlockEverything: "1C", BlockProjects: "1C"}},
-	keys.Archive:    {"Archive", map[BlockID]string{BlockEverything: "1C", BlockProjects: "1C", BlockList: "1C"}},
-	keys.Restore:    {"Restore", map[BlockID]string{BlockEverything: "1C", BlockProjects: "1C", BlockList: "1C"}},
+	keys.NewProject: {},
+	keys.Restore:    {},
 	keys.Record:     {"Claude's record", map[BlockID]string{BlockList: "1E", BlockSession: "1E"}},
 	keys.NextLink:   {"Links", map[BlockID]string{BlockSession: "1E"}},
 	keys.PrevLink:   {"Links", map[BlockID]string{BlockSession: "1E"}},
-	keys.ListFold:   {"Folding", map[BlockID]string{BlockEverything: "1C", BlockProjects: "1C", BlockList: "1D"}},
+	keys.ListFold:   {"Folding", map[BlockID]string{BlockList: "1D"}},
 }

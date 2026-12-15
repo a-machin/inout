@@ -44,7 +44,8 @@ type Block interface {
 	// Title is the left and right text on the top border ("PROJECTS", "n new").
 	Title(m *Model) (left, right string)
 	// Rows is how tall the block wants to be, border included, in a
-	// column w wide with avail rows free; 0 takes what's left.
+	// column w wide with avail rows free; 0 takes what's left, and less
+	// than 0 means the block doesn't show.
 	Rows(m *Model, w, avail int) int
 	// View draws the inside, w×h cells.
 	View(m *Model, w, h int, focused bool) string
@@ -99,6 +100,13 @@ type Drag struct {
 // DropTarget is a block something dragged from another block can be let go on.
 type DropTarget interface {
 	Drop(m *Model, d Drag, x, y int) tea.Cmd
+}
+
+// Paster is a block that can have a text box open: while the block has
+// focus a paste goes to it first. false means no box is up, and the paste
+// goes where it would have.
+type Paster interface {
+	Paste(m *Model, text string) bool
 }
 
 // Hint is one bottom bar button: it shows Key and Label and runs Action,
@@ -218,9 +226,9 @@ func (m *Model) SetColumn1(b Block) {
 // column is the blocks stacked in a column, top first.
 type column []BlockID
 
-// columnRects stacks the blocks of col down r: each block whose Rows isn't
-// 0 gets what it asks for (never more than is left), and the one asking 0
-// takes what remains.
+// columnRects stacks the blocks of col down r: each block whose Rows is
+// more than 0 gets what it asks for (never more than is left), the one
+// asking 0 takes what remains, and one asking less than 0 gets no rows.
 func (m *Model) columnRects(r Rect, col column) []Rect {
 	want := make([]int, len(col))
 	fixed, rest := 0, -1
@@ -228,7 +236,7 @@ func (m *Model) columnRects(r Rect, col column) []Rect {
 		if n := m.blockAt(id).Rows(m, r.W, r.H-fixed); n > 0 {
 			want[i] = min(n, r.H-fixed)
 			fixed += want[i]
-		} else {
+		} else if n == 0 {
 			rest = i
 		}
 	}
