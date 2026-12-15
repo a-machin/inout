@@ -428,22 +428,43 @@ func TestNotesThatWaitedOpenOnce(t *testing.T) {
 	}
 }
 
-// A session moves to another project with the notes open in its tab. The
-// editor found its file when it started, so it still writes the old
-// project's, and the window now takes it for the new one's.
-func TestNotesAfterTheirOwnerMovesProject(t *testing.T) {
-	t.Skip("the server has to start the notes tab again, or give it to another tab, when its owner moves; that change is asked for")
-	h := notesWindow(t, "b1")
-	bring(h, notesTabOf("nt", "b1"))
-	tabs := slices.Clone(listTabs)
-	for i := range tabs {
-		if tabs[i].ID == "b1" {
-			tabs[i].ProjectID = "pa"
+// The prefix then a and E, over the notes, ask for a box of the notes
+// plugin's: A wants that now, so the notes close for it. The same box that
+// the plugin opens by itself waits for A to close them.
+func TestNotesCloseForACommandRunFromThem(t *testing.T) {
+	info := *builtinNotes
+	info.Commands = append(slices.Clone(info.Commands),
+		protocol.PluginCommand{ID: "notes.ask", Title: "Ask a question", Plugin: "notes", PluginName: "Notes", Builtin: true},
+		protocol.PluginCommand{ID: "notes.line", Title: "Add a line to this tab's notes", Plugin: "notes", PluginName: "Notes", Builtin: true})
+	info.Keys = append(slices.Clone(info.Keys), protocol.PluginKey{Key: "prefix a", Command: "notes.ask"}, protocol.PluginKey{Key: "prefix E", Command: "notes.line"})
+	for key, command := range map[string]string{"a": "notes.ask", "E": "notes.line"} {
+		for _, by := range []string{"A", "the plugin"} {
+			t.Run("prefix "+key+" by "+by, func(t *testing.T) {
+				h := notesWindow(t, "a1")
+				h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+				openNotesFloat(t, h, "am")
+				box := protocol.Message{Type: protocol.TypeInput, Tab: "a1", ID: "i1", Title: "Note"}
+				if by == "the plugin" {
+					h.server(box)
+					if h.m.mode != modeTab || h.m.OpenFloatNow() == nil {
+						t.Fatalf("mode %v, float %v, want the box to wait", h.m.mode, h.m.OpenFloatNow())
+					}
+					h.press("esc")
+				} else {
+					h.press("ctrl+b", key)
+					if c := h.srv.last(t, protocol.TypeCommand); c.Name != command || c.Tab != "a1" {
+						t.Fatalf("sent %+v, want %s on a1", c, command)
+					}
+					if f := h.m.OpenFloatNow(); f != nil {
+						t.Fatalf("%s is still up", f.Name())
+					}
+					h.server(box)
+				}
+				if h.m.mode != modePluginInput {
+					t.Fatalf("mode %v, want the box", h.m.mode)
+				}
+			})
 		}
-	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, notesTabOf("nt", "b1")), Projects: listProjects, Project: "pa"})
-	if of := askedNotes(t, h); of != "am" {
-		t.Fatalf("asked for notes of %q, want am's: nt still writes Beta's file", of)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // Importing notes registers it, which would start it in every test here
@@ -186,6 +187,64 @@ func TestNotesE2ETypedAsTheyOpen(t *testing.T) {
 		}
 		return got == want
 	})
+}
+
+// TestNotesE2EOwnerMovesProject: b1 moves from Beta to Alpha with Beta's
+// notes open in it. What was typed is in Beta's file, and Alpha's notes,
+// opened from b1 after that, are Alpha's file.
+func TestNotesE2EOwnerMovesProject(t *testing.T) {
+	t.Skip("the notes tab keeps writing the old project's file when its session moves: the server has to change that, which is asked for")
+	dir := setup(t)
+	srv, ts := notesServer(t, "")
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	for _, name := range []string{"Alpha", "Beta"} {
+		if _, err := ws.Create(name, "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tab, err := ts.New("shell", dir, "b1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1 := tab.Record.ID
+	inProject(ts, b1, "beta", "", "", "")
+	w := windowOn(t, srv, b1)
+	saved := func(project, want string) {
+		t.Helper()
+		path, got := filepath.Join(paths.ProjectDir(project), "notes.md"), ""
+		eventually(t, 10*time.Second, project+"'s notes to be "+want, func() bool {
+			b, _ := os.ReadFile(path)
+			got = string(b)
+			return got == want
+		})
+	}
+
+	f, screen := openNotes(t, ts, w, b1)
+	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
+	typeKeys(w, f.Record.ID, "milk") // and move before it's saved
+	w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
+	eventually(t, 5*time.Second, "b1 to move", func() bool { return ts.Get(b1).Record.ProjectID == "alpha" })
+	saved("beta", "milk")
+
+	// However the server does it, the notes of b1 are soon an editor with
+	// Alpha's, which are empty, in it.
+	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: b1, Space: "notes.project"})
+	var alpha *Tab
+	eventually(t, 10*time.Second, "Alpha's notes to open", func() bool {
+		alpha = spaceTabOf(ts, b1, "notes/notes.project")
+		if alpha == nil {
+			return false
+		}
+		shows := lastLines(alpha.Term, 24)
+		return strings.Contains(shows, "saved") && !strings.Contains(shows, "milk")
+	})
+	typeKeys(w, alpha.Record.ID, "eggs")
+	saved("alpha", "eggs")
+	saved("beta", "milk")
 }
 
 // TestNotesE2ERecordAfterStop: a turn of a tab's Claude ends (its Stop
