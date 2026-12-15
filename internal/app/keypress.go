@@ -248,6 +248,22 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if m.shell.float == nil && aboutOpenTab(a) && m.forTab() {
 		return nil // A has asked for another session since
 	}
+	if f := m.shell.float; f != nil && aboutOpenTab(a) {
+		// What's in front is the float, never the session behind it. Copy
+		// mode works in a float, and the move picker's key puts it away.
+		_, picker := f.(*movePicker)
+		space := m.openSpaceFloat()
+		switch {
+		case a == keys.CloseTab && space != nil:
+			m.closeSpaceTab(space)
+			return nil
+		case a == keys.CloseTab:
+			return m.CloseFloat()
+		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		default:
+			return nil
+		}
+	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
@@ -265,10 +281,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	}
 	if a == keys.Notes {
 		return m.toggleNotes()
-	}
-	if f := m.openSpaceFloat(); f != nil && a == keys.CloseTab {
-		m.closeSpaceTab(f) // the space's, never the tab under it
-		return nil
 	}
 	if a == keys.NewTab || a == keys.NewClaudeTab {
 		// A new tab takes the window. The show this sends first puts it
