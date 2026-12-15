@@ -92,7 +92,7 @@ func (m *Model) OpenHarness(project string) tea.Cmd {
 		return nil
 	}
 	if !m.harnessFits() {
-		m.notice = harnessTooSmall
+		m.notice = tooSmallFor(theHarness)
 		return nil
 	}
 	of := m.harnessOf(project)

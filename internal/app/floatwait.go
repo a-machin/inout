@@ -1,8 +1,9 @@
 package app
 
-// This file is a space or panel its plugin opens by itself while A is typing
-// in InOut (typing). A float takes every key, so it waits until that's done,
-// as plugins' pop-ups and inputs and the files Claude offers do. One A opens,
+// This file is a space or panel its plugin opens by itself while A is typing,
+// in InOut (typing) or in a float's program within the last few seconds
+// (midTyping). A float takes every key, so it waits until that's done,
+// as plugins' pop-ups and inputs and the files Claude offers do in InOut. One A opens,
 // by its key or from the palette, never waits, and one that waits leaves a
 // float A goes to from the palette alone until that closes too. Nor does one
 // open while the server has yet to take the window where A asked to go: it
@@ -53,6 +54,9 @@ func (m *Model) typing() bool {
 // for syncPluginFloat to open, last in line.
 func (m *Model) floatWaits(msg protocol.Message) {
 	m.dropWaiting(msg.Type, msg.Tab, msg.Name)
+	if !m.typing() {
+		m.pausedFor = m.shell.float // it takes this one's place, once A stops typing in it
+	}
 	m.pluginFloats = append(m.pluginFloats, msg)
 }
 
@@ -65,15 +69,17 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 }
 
 // onTheWay reports whether A has asked for a project with no tabs, a new
-// project, a new tab or a forum or board, and the window isn't there yet. A
-// new project that isn't made, or a forum or board whose tab doesn't answer,
-// is given up on.
+// project, a new tab, a closed one again or a forum or board, and the window isn't there yet. A
+// new project that isn't made, or a closed tab, forum or board that doesn't
+// come, is given up on.
 func (m *Model) onTheWay() bool {
-	return m.madeComing() || m.picked || len(m.newAsks) > 0 || m.forumAsked != "" && !m.forumTaken && m.now().Sub(m.forumAt) < awaitFor
+	reopening := m.reopenAsked != "" && m.now().Sub(m.reopenAt) < awaitFor
+	return m.madeComing() || m.picked || len(m.newAsks) > 0 || reopening || m.forumAsked != "" && !m.forumTaken && m.now().Sub(m.forumAt) < awaitFor
 }
 
 // syncPluginFloat opens the space or panel that waits, after every update,
-// once nothing else is up. Of several the last asked for opens and the rest
+// once nothing else is up, or A has stopped typing in the float that was up
+// as it asked, whose place it takes. Of several the last asked for opens and the rest
 // are let go, as each takes the last one's place when none waits. A space
 // waits for the window to be on its tab. One that A has opened meanwhile, or
 // that has gone with its tab or its plugin, waits no more.
@@ -90,7 +96,11 @@ func (m *Model) syncPluginFloat() {
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])
 	})
-	if len(m.pluginFloats) == 0 || m.shell.float != nil || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
+	if len(m.pluginFloats) == 0 {
+		m.pausedFor = nil
+		return
+	}
+	if f := m.shell.float; f != nil && (f != m.pausedFor || m.midTyping()) || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
 		return
 	}
 	owner := m.spaceOwner()

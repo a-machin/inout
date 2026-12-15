@@ -419,7 +419,7 @@ func TestHarnessInATooSmallWindow(t *testing.T) {
 	h.srv.take()
 	h.update(tea.WindowSizeMsg{Width: 120, Height: 6})
 	wantHarness(t, h, "at 6 rows", "")
-	if h.m.notice != harnessTooSmall {
+	if h.m.notice != tooSmallFor(theHarness) {
 		t.Fatalf("notice %q", h.m.notice)
 	}
 	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "a1" || len(show.Shown) != 1 {
@@ -427,7 +427,7 @@ func TestHarnessInATooSmallWindow(t *testing.T) {
 	}
 	h.press("ctrl+space")
 	h.srv.none(t, protocol.TypeHarness)
-	if harnessUp(h) != nil || h.m.notice != harnessTooSmall {
+	if harnessUp(h) != nil || h.m.notice != tooSmallFor(theHarness) {
 		t.Fatalf("opened %v, notice %q", harnessUp(h), h.m.notice)
 	}
 }
@@ -601,7 +601,7 @@ func TestFloatTooSmallLeavesTheHarness(t *testing.T) {
 	h.srv.take()
 	h.press(`ctrl+\`)
 	wantHarness(t, h, `ctrl+\`, "harness:main")
-	if h.m.notice != floatTooSmall {
+	if h.m.notice != "The window is too small for the floating space" {
 		t.Errorf("notice %q", h.m.notice)
 	}
 	h.srv.none(t, protocol.TypeShow)

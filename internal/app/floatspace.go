@@ -316,7 +316,7 @@ func (m *Model) toggleFloatSpace() tea.Cmd {
 // nil, with a notice, when the terminal area is too small for it.
 func (m *Model) showFloatSpace(id string) *floatSpace {
 	if !m.floatSpaceFits() {
-		m.notice = floatTooSmall
+		m.notice = tooSmallFor(theFloatSpace)
 		return nil
 	}
 	f := &floatSpace{shown: id}

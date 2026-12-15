@@ -91,7 +91,7 @@ func (m *Model) openPanel(id, tab string) *spaceFloat {
 	}
 	f := newPanelFloat(m, p, tab)
 	if !f.fits(m) {
-		m.notice = floatTooSmall
+		m.notice = tooSmallFor(f.called())
 		m.sendPanel(id, false, false) // the server may have asked for it
 		return nil
 	}
@@ -102,8 +102,8 @@ func (m *Model) openPanel(id, tab string) *spaceFloat {
 
 // panelFromServer is a panel message from the server. Open with Focus opens
 // the panel's float (closing any other), or leaves it if it's up, and the
-// window answers with its state; while A is typing in InOut it waits for that
-// to be done first, and either of the other two messages meanwhile takes it
+// window answers with its state; while A is typing or on the way somewhere it
+// waits for that to be done first (pluginFloatWaits), and either of the other two messages meanwhile takes it
 // away. Open without Focus is a plugin giving the
 // keys back (panel/focus with focused false): an open panel closes, and one
 // that's shut stays shut, as a float would take A's keys mid-typing, so
@@ -141,7 +141,7 @@ func (m *Model) panelFromServer(msg protocol.Message) {
 		m.syncShow()
 		m.sendHeld()
 		m.sendPanel(id, true, true)
-	case m.typing():
+	case m.pluginFloatWaits(protocol.Message{Type: protocol.TypePanel, Name: id}):
 		m.floatWaits(protocol.Message{Type: protocol.TypePanel, Name: id})
 	default:
 		m.openPanel(id, msg.Tab)

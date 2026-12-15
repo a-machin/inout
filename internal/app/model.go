@@ -265,6 +265,10 @@ type Model struct {
 	plugInput  *pluginInput       // a plugin's input, while it shows
 
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
+	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
+
+	lastTyped     lastTyped // A's last key when it was typing (typing.go)
+	typingTicking bool      // typingTick's message is on its way
 
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
@@ -370,6 +374,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
 	}
+	if click, ok := msg.(tea.MouseClickMsg); ok {
+		m.clickEndsTyping(click)
+	}
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
@@ -380,6 +387,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
+	typed := m.typingTick()
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
@@ -389,7 +397,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, typed, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -472,6 +480,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
 			if m.floatPaste(msg.Content) {
+				m.nowTyping("")
 				break // the float's tab's, or nowhere under a float
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
@@ -481,6 +490,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				break
 			}
 			m.toLive()
+			m.nowTyping("")
 			if !m.nothingOpenTerm() { // nothing open: never another project's session
 				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 			}
@@ -547,7 +557,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
-		m.pluginFloats = nil // their plugins start afresh, and ask again
+		m.pluginFloats, m.pausedFor = nil, nil // their plugins start afresh, and ask again
 		m.forumAsked = ""
 		m.plugInputs = nil // the server sends them again on the tab
 		m.screens = map[string]*screen{}
@@ -595,6 +605,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.awaitOver(msg)
 	case tabLateMsg:
 		m.lateTicking = false // giveUpLate does the rest, after every message
+	case typingOverMsg:
+		m.typingTicking = false // syncPluginFloat does the rest, after every message
 	case searchFollowMsg:
 		return m.searchFollow(msg)
 	case popupMsg:

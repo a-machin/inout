@@ -24,6 +24,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	m.typedAway() // until the key turns out to be typing
 	if m.drag != nil && k == "esc" {
 		m.drag = nil // the dragged tab stays where it was
 		return nil
@@ -137,6 +138,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if blk != nil {
 		return m.listKey(blk, msg)
 	}
+	m.nowTyping(k)
 	m.sendKey(msg)
 	return nil
 }

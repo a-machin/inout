@@ -179,7 +179,7 @@ func TestTopBarOnHidesAFloatThatNoLongerFits(t *testing.T) {
 	if spaceShown(h) {
 		t.Fatalf("still shown with %d rows under the top bar", h.m.h)
 	}
-	if h.m.notice != floatTooSmall || !strings.Contains(h.plain(), "too small") {
+	if h.m.notice != "The window is too small for the floating space" || !strings.Contains(h.plain(), "too small") {
 		t.Errorf("no notice:\n%s", h.plain())
 	}
 }

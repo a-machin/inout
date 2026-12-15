@@ -467,9 +467,11 @@ func (m *Model) floatPaste(text string) bool {
 // float's Key first, then esc closes it, then the prefix and the window's
 // direct keys. Anything else is dropped: never a block's or the program's.
 func (m *Model) floatKey(f Float, msg tea.KeyPressMsg) tea.Cmd {
+	m.nowTyping(msg.String())
 	if took, cmd := f.Key(m, msg); took {
 		return cmd
 	}
+	m.typedAway()
 	k := msg.String()
 	if k == "esc" {
 		return m.CloseFloat()

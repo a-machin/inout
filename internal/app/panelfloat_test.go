@@ -487,7 +487,7 @@ func TestPanelInATooSmallWindow(t *testing.T) {
 	if f := h.m.OpenFloatNow(); f != nil {
 		t.Fatalf("%s opened in a window too small for it", f.Name())
 	}
-	if h.m.notice != floatTooSmall {
+	if h.m.notice != "The window is too small for Tally" {
 		t.Fatalf("notice %q", h.m.notice)
 	}
 	if p := panelSent(h.srv.take(), "tally"); len(p) != 1 || p[0].Open {

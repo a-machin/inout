@@ -660,7 +660,7 @@ func TestFloatSpaceGoToAWaitingShellTooSmall(t *testing.T) {
 	h.m.toast = nil
 	h.update(tea.WindowSizeMsg{Width: 20, Height: 5})
 	h.m.goToNeedsYou()
-	if h.m.OpenFloatNow() != nil || h.m.focused != "a1" || h.m.notice != floatTooSmall {
+	if h.m.OpenFloatNow() != nil || h.m.focused != "a1" || h.m.notice != "The window is too small for the floating space" {
 		t.Fatalf("%v open over %q, notice %q", h.m.OpenFloatNow(), h.m.focused, h.m.notice)
 	}
 }

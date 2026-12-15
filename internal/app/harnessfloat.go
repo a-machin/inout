@@ -19,9 +19,6 @@ import (
 // escEscWithin is how close together two escs are to close a harness.
 const escEscWithin = 400 * time.Millisecond
 
-// harnessTooSmall is the notice when the window can't fit a harness.
-const harnessTooSmall = "The window is too small for the harness"
-
 // harnessStarting is the line the float shows until the server says the
 // harness is ready, which can take a few seconds when it starts fresh.
 const harnessStarting = "Starting the harness…"
@@ -157,7 +154,7 @@ func (m *Model) hideHarnessIfTooSmall() {
 		return
 	}
 	m.takeDownHarness(func(*harnessFloat) bool {
-		m.notice = harnessTooSmall
+		m.notice = tooSmallFor(theHarness)
 		return true
 	})
 }

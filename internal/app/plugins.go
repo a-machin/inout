@@ -169,6 +169,7 @@ func (m *Model) runPlugin(id string) {
 	if !ok {
 		return
 	}
+	m.typedAway() // what it opens is what A asked for
 	if c.Panel != "" {
 		m.togglePanel(c.Panel)
 		return

@@ -7,7 +7,8 @@ import "github.com/AaronMachin/inout/internal/protocol"
 // here. It does nothing when the window isn't on that tab or no plugin has
 // the space. A space that already shows stays: unlike the command's key,
 // this never hides it. Another float goes, as only one is up at a time, but
-// while A is typing in InOut the space waits for that to be done.
+// while A is typing or on the way somewhere the space waits for that to be
+// done (pluginFloatWaits).
 func (m *Model) openSpaceFromServer(tab, id string) {
 	if tab == "" || m.Selection().Tab != tab || m.spaceTitle(id) == "" {
 		return
@@ -15,8 +16,8 @@ func (m *Model) openSpaceFromServer(tab, id string) {
 	if f := m.openSpaceFloat(); f != nil && f.space == id && (f.owner == tab || id == notesSpace) {
 		return
 	}
-	if m.typing() {
-		m.floatWaits(protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: id})
+	if msg := (protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: id}); m.pluginFloatWaits(msg) {
+		m.floatWaits(msg)
 		return
 	}
 	m.openSpaceFor(tab, id)

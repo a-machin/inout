@@ -534,3 +534,110 @@ func TestPluginFloatWaitsForTheProjectBeingMade(t *testing.T) {
 	h.update(nil)
 	wantFloat(t, h, "given up on", pluginOpens["panel"].float)
 }
+
+// floatsTypedIn are the floats with a program A may be typing in, and the
+// tab each has.
+var floatsTypedIn = map[string]struct {
+	open func(h *harness)
+	tab  string
+}{
+	"the harness": {func(h *harness) {
+		h.press("ctrl+space")
+		answerHarness(h, h.srv.last(h.t, protocol.TypeHarness), "hm")
+	}, "hm"},
+	"the floating space": {func(h *harness) {
+		bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "hm"})
+		h.press(`ctrl+\`)
+	}, "fs"},
+}
+
+// clock has the window take the time from a clock that only step moves.
+func (h *harness) clock() (step func(time.Duration)) {
+	at := time.Now()
+	h.m.now = func() time.Time { return at }
+	return func(d time.Duration) { at = at.Add(d) }
+}
+
+// A plugin's float doesn't take the place of one A is typing in until
+// they've stopped for typingFor, and then something wakes the window.
+func TestPluginFloatWaitsWhileATypesInAFloat(t *testing.T) {
+	for in, f := range floatsTypedIn {
+		for kind, p := range pluginOpens {
+			t.Run(in+"/"+kind, func(t *testing.T) {
+				h := waitWindow(t)
+				step := h.clock()
+				f.open(h)
+				up := h.m.OpenFloatNow().Name()
+				h.srv.take()
+				typeText(h, "al")
+				step(typingFor - time.Second)
+				h.server(p.open)
+				typeText(h, "pha")
+				if to := typedFor(h.srv.take()); len(to) != 1 || to[f.tab] != "alpha" {
+					t.Fatalf("what was typed went to %v, want alpha to %s", to, f.tab)
+				}
+				if !h.m.typingTicking {
+					t.Fatal("nothing will wake the window")
+				}
+				step(typingFor - time.Second)
+				h.update(typingOverMsg{})
+				wantFloat(t, h, "a moment after the last key", up)
+				if !h.m.typingTicking {
+					t.Fatal("nothing will wake the window again")
+				}
+				step(2 * time.Second)
+				h.update(typingOverMsg{})
+				wantFloat(t, h, "once A has stopped", p.float)
+			})
+		}
+	}
+}
+
+// With A not typing in the float that's up, or having run a command from it,
+// a plugin's takes its place at once.
+func TestPluginFloatTakesAFloatsPlace(t *testing.T) {
+	for name, then := range map[string]func(h *harness, step func(time.Duration)){
+		"not typing":    func(h *harness, step func(time.Duration)) { typeText(h, "al"); step(typingFor) },
+		"run a command": func(h *harness, step func(time.Duration)) { typeText(h, "al"); h.m.runPlugin("decisions.go") },
+	} {
+		for kind, p := range pluginOpens {
+			h := waitWindow(t)
+			info := panelsInfo()
+			info.Commands = append(info.Commands, protocol.PluginCommand{ID: "decisions.go", Title: "Go", Plugin: "decisions"})
+			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+			step := h.clock()
+			floatsTypedIn["the harness"].open(h)
+			then(h, step)
+			h.server(p.open)
+			wantFloat(t, h, name+", "+kind, p.float)
+		}
+	}
+}
+
+// A key in a plugin's own float may be what has it open another.
+func TestAPluginsFloatOpensAnotherOfItsOwn(t *testing.T) {
+	h := waitWindow(t)
+	info := panelsInfo()
+	info.Panels = append(info.Panels, protocol.PluginPanel{ID: "other", Title: "Other", Plugin: "tally"})
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	h.server(pluginOpens["panel"].open)
+	h.press("p")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "other", Open: true, Focus: true, Tab: "po"})
+	wantFloat(t, h, "after p in the plugin's own", "space:tally/other")
+}
+
+// One that comes while a closed tab A asked for is still opening waits for
+// it, as for a new tab.
+func TestPluginFloatWaitsForTheTabAskedFor(t *testing.T) {
+	for _, ask := range []string{"ctrl+t", "ctrl+shift+t"} {
+		for kind, p := range pluginOpens {
+			h := waitWindow(t)
+			h.srv.silent = true
+			h.press(ask)
+			h.server(p.open)
+			if f := h.m.OpenFloatNow(); f != nil {
+				t.Errorf("%s, %s: %s opened before the tab came", ask, kind, f.Name())
+			}
+		}
+	}
+}

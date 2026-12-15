@@ -479,7 +479,7 @@ func TestPopoverHidesWhenTooSmall(t *testing.T) {
 	h.srv.take()
 	h.update(tea.WindowSizeMsg{Width: 22, Height: 10})
 	popHidden(t, h.srv.take(), "a")
-	if h.m.OpenFloatNow() != nil || h.m.notice != floatTooSmall {
+	if h.m.OpenFloatNow() != nil || h.m.notice != "The window is too small for Peek" {
 		t.Fatalf("shown %v, notice %q", h.m.OpenFloatNow() != nil, h.m.notice)
 	}
 }

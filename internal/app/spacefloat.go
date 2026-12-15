@@ -106,6 +106,14 @@ func newPanelFloat(m *Model, p protocol.PluginPanel, tab string) *spaceFloat {
 	return f
 }
 
+// called is what a notice calls it: its title, or "the notes".
+func (f *spaceFloat) called() string {
+	if f.kind == spaceNotes {
+		return theNotes
+	}
+	return f.title
+}
+
 func (f *spaceFloat) Name() string { return "space:" + f.space }
 func (f *spaceFloat) Tab() string  { return f.tab }
 func (f *spaceFloat) Dims() bool   { return true }
@@ -338,7 +346,7 @@ func (m *Model) showSpace(t protocol.TabInfo) *spaceFloat {
 	}
 	f := newSpaceFloat(m, t, kind)
 	if !f.fits(m) {
-		m.notice = floatTooSmall
+		m.notice = tooSmallFor(f.called())
 		return nil
 	}
 	if over {
@@ -387,7 +395,7 @@ func (m *Model) spaceOverDone(msg spaceOverMsg) {
 
 // spaceFromServer opens space tab id, which its plugin asked for, when it
 // belongs to the tab a space opened here would. It waits while A is typing
-// in InOut.
+// or on the way somewhere (pluginFloatWaits).
 func (m *Model) spaceFromServer(id string) {
 	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		f.escAt = time.Time{} // opened again: an esc before this no longer hides it
@@ -398,8 +406,8 @@ func (m *Model) spaceFromServer(id string) {
 	if i < 0 {
 		return
 	}
-	if m.typing() {
-		m.floatWaits(protocol.Message{Type: protocol.TypeSpace, Tab: id})
+	if msg := (protocol.Message{Type: protocol.TypeSpace, Tab: id}); m.pluginFloatWaits(msg) {
+		m.floatWaits(msg)
 		return
 	}
 	m.showSpace(m.floats[i])

@@ -18,9 +18,16 @@ import (
 // heldMax is the most bytes of keys and pastes held for a float being made.
 const heldMax = 4 << 10
 
-// floatTooSmall is the notice when the terminal area can't fit the floating
-// space, or a plugin's.
-const floatTooSmall = "The window is too small for the floating space"
+// tooSmallFor is the notice when the window can't fit a float, which name
+// says ("the floating space").
+func tooSmallFor(name string) string { return "The window is too small for " + name }
+
+// What the floats of InOut's own are called in a notice.
+const (
+	theFloatSpace = "the floating space"
+	theHarness    = "the harness"
+	theNotes      = "the notes"
+)
 
 // termID is the focused terminal: the open float's tab when it shows one,
 // otherwise the focused tab. It is "" while the float's is still being made.
@@ -67,11 +74,11 @@ func (m *Model) termOrigin() (x, y int) {
 func (m *Model) hideFloatIfTooSmall() {
 	if f := m.openSpaceFloat(); f != nil && !f.fits(m) {
 		m.CloseFloat()
-		m.notice = floatTooSmall
+		m.notice = tooSmallFor(f.called())
 	}
 	if f := m.floatSpaceUp(); f != nil && !m.floatSpaceFits() {
 		f.takeDown(m)
-		m.notice = floatTooSmall
+		m.notice = tooSmallFor(theFloatSpace)
 	}
 }
 
