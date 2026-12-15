@@ -237,7 +237,6 @@ type Model struct {
 	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	notesAll     []protocol.Notification       // every entry this window knows, newest first
 	reads        noteReads                     // what counts as read, saved per window
-	notesSeen    int64                         // the floor: entries up to this are read (unix ms)
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -295,7 +294,7 @@ func New(srv Server, o Options) *Model {
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
-		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
+		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, homeFirst: true,
 	}
 	m.applySettings(o.Settings)
@@ -305,9 +304,9 @@ func New(srv Server, o Options) *Model {
 		m.folded[id] = true
 	}
 	if saved.NotesSeen > 0 {
-		m.notesSeen = saved.NotesSeen
+		m.reads.Seen = saved.NotesSeen
 	}
-	m.reads = noteReads{Seen: m.notesSeen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
+	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.reads.prune(m.now())
 	if saved.HelpDocked {
 		m.help, m.dock = newHelpPage(m.set.Vim), dockHelp

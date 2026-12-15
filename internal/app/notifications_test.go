@@ -37,7 +37,7 @@ func noteList() []protocol.Notification {
 func notesHarness(t *testing.T) *harness {
 	t.Helper()
 	h, _ := toastHarness(t)
-	h.m.notesSeen = noteAt(2, 20, 0)
+	h.m.reads.Seen = noteAt(2, 20, 0)
 	h.press("ctrl+b", "N")
 	if h.m.mode != modeNotifications {
 		t.Fatalf("prefix N left the window in mode %v", h.m.mode)
@@ -63,7 +63,7 @@ func noteBox(t *testing.T, h *harness) (x, y int, rows []string) {
 func TestNotificationsOpenWithPrefixNAskTheServerAndCountNewOnes(t *testing.T) {
 	h, _ := toastHarness(t)
 	h.srv.take()
-	h.m.notesSeen = noteAt(2, 20, 0)
+	h.m.reads.Seen = noteAt(2, 20, 0)
 	h.press("ctrl+b", "N")
 	ask := h.srv.last(t, protocol.TypeNotifications)
 	if ask.ID == "" {
@@ -148,7 +148,7 @@ func TestNotificationsCloseWithEscAndPrefixNAndSeenOnesMute(t *testing.T) {
 	}
 	// Closing no longer marks entries seen (visiting their session will),
 	// so move the floor by hand.
-	h.m.notesSeen = h.m.now().UnixMilli()
+	h.m.reads.Seen = h.m.now().UnixMilli()
 	h.press("ctrl+b", "N")
 	_, _, rows := noteBox(t, h)
 	if strings.Contains(rows[0], "new") {
@@ -197,7 +197,7 @@ func TestNotificationArrivingWhileOpenIsAtTheTop(t *testing.T) {
 
 func TestNotificationsHeardWhileClosedCountAsNew(t *testing.T) {
 	h, _ := toastHarness(t)
-	h.m.notesSeen = noteAt(3, 9, 0)
+	h.m.reads.Seen = noteAt(3, 9, 0)
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: noteList()[2:3]})
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: noteList()[1:2]})
 	h.press("ctrl+b", "N")
@@ -248,7 +248,7 @@ func TestNotificationsClicks(t *testing.T) {
 
 func TestNotificationsScrollWhenThereAreMoreRowsThanFit(t *testing.T) {
 	h, _ := toastHarness(t)
-	h.m.notesSeen = 0
+	h.m.reads.Seen = 0
 	var many []protocol.Notification
 	for i := range 40 {
 		many = append(many, protocol.Notification{At: noteAt(3, 9, 0) - int64(i)*60000, Tab: "a", Name: "n", Kind: protocol.NotifyLook,
@@ -286,7 +286,7 @@ func TestNotificationsScrollWhenThereAreMoreRowsThanFit(t *testing.T) {
 func TestNotificationsFitAnyScreen(t *testing.T) {
 	for _, size := range [][2]int{{40, 12}, {24, 10}, {16, 8}} {
 		h := start(t, testSettings(t), size[0], size[1], waitTabs())
-		h.m.notesSeen = 0
+		h.m.reads.Seen = 0
 		h.press("ctrl+b", "N")
 		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteList()})
 		for i, l := range strings.Split(h.plain(), "\n") {
@@ -332,7 +332,7 @@ func TestNotificationsIgnoreIconsWhenOff(t *testing.T) {
 	s := testSettings(t)
 	s.TabIcons = "off"
 	h := start(t, s, 120, 30, waitTabs())
-	h.m.notesSeen = 0
+	h.m.reads.Seen = 0
 	h.press("ctrl+b", "N")
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteList()})
 	if strings.Contains(h.plain(), "🔧") {
@@ -359,12 +359,12 @@ func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
 	h := startWith(t, o, 120, 30, waitTabs())
 	now := time.Now().Add(time.Hour).UnixMilli() // the floor only moves forward
-	h.m.notesSeen = now
+	h.m.reads.Seen = now
 	h.m.rememberDock()
 	// A second window starting later counts from that floor.
 	h2 := startWith(t, o, 120, 30, waitTabs())
-	if h2.m.notesSeen != now {
-		t.Fatalf("a new window counts from %d, want %d", h2.m.notesSeen, now)
+	if h2.m.reads.Seen != now {
+		t.Fatalf("a new window counts from %d, want %d", h2.m.reads.Seen, now)
 	}
 	// Closing the list doesn't lose the dock.
 	if st := loadAppState(paths.AppState()); st.NotesSeen != now {

@@ -24,7 +24,7 @@ func topBarHarness(t *testing.T, w, h int) *harness {
 	hh.m.now = func() time.Time { return claudeNow }
 	hh.press("ctrl+b", "4")
 	hh.srv.take()
-	hh.m.notesSeen = noteAt(2, 20, 0)
+	hh.m.reads.Seen = noteAt(2, 20, 0)
 	for _, n := range noteList()[:3] {
 		hh.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{n}})
 	}
@@ -60,7 +60,7 @@ func TestTopBarShowsNothingAtZero(t *testing.T) {
 		t.Errorf("order is plugin items, notifications, needs you: %q", row)
 	}
 	// Seeing the notifications and answering the tabs takes them away.
-	h2.m.notesSeen = noteAt(4, 0, 0)
+	h2.m.reads.Seen = noteAt(4, 0, 0)
 	tabs := waitTabs()
 	tabs[0].State, tabs[2].Look = "working", ""
 	h2.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Topbar: []protocol.Decoration{{Plugin: "decisions", Slot: "topbar", Text: "◆ 4", Style: "accent"}}})
@@ -234,10 +234,10 @@ func TestTopBarCountsNotificationsFromBeforeTheWindowStarted(t *testing.T) {
 	if ask.ID != notesAsk {
 		t.Fatalf("asked with id %q", ask.ID)
 	}
-	h.m.notesSeen = noteAt(2, 20, 0)
-	before := h.m.notesSeen
+	h.m.reads.Seen = noteAt(2, 20, 0)
+	before := h.m.reads.Seen
 	h.server(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk, Notifications: noteList()})
-	if h.m.mode != modeTab || h.m.notes != nil || h.m.notesSeen != before {
+	if h.m.mode != modeTab || h.m.notes != nil || h.m.reads.Seen != before {
 		t.Fatalf("the reply opened the list or moved the last look: mode %v", h.m.mode)
 	}
 	if n := h.m.notesUnseenCount(); n != 3 {

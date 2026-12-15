@@ -68,7 +68,7 @@ const (
 // notesUnseenCount is how many notifications arrived since the list was
 // last closed: the number the list's header gives.
 func (m *Model) notesUnseenCount() int {
-	seen := m.notesSeen
+	seen := m.reads.Seen
 	if m.notes != nil {
 		seen = m.notes.seen
 	}

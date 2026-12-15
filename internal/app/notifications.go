@@ -36,7 +36,7 @@ const notesAsk = "notifications"
 // openNotifications drops the list, asking the server for the history. What
 // the window has heard since it started shows until the reply comes.
 func (m *Model) openNotifications() {
-	m.notes = &notifyList{dropList: newDropList(m.set.Vim), seen: m.notesSeen}
+	m.notes = &notifyList{dropList: newDropList(m.set.Vim), seen: m.reads.Seen}
 	m.mode, m.popupShown = modeNotifications, false
 	m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 }

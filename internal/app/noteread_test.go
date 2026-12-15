@@ -100,10 +100,10 @@ func TestSavingKeepsAnotherWindowsVisit(t *testing.T) {
 
 func TestClosingNoLongerMovesSeen(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, waitTabs())
-	h.m.reads.Seen, h.m.notesSeen = 1234, 1234
+	h.m.reads.Seen = 1234
 	h.press("ctrl+b", "N")
 	h.press("esc")
-	if h.m.reads.Seen != 1234 || h.m.notesSeen != 1234 {
-		t.Fatalf("closing moved the floor to %d / %d", h.m.reads.Seen, h.m.notesSeen)
+	if h.m.reads.Seen != 1234 {
+		t.Fatalf("closing moved the floor to %d", h.m.reads.Seen)
 	}
 }

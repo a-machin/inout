@@ -145,7 +145,7 @@ func TestTabBarTopBarClickEndsBrowse(t *testing.T) {
 	s.TopBar = true
 	start := func(t *testing.T) *harness {
 		h := treeWindow(t, Options{Settings: s}, "", "loose", treeTabs)
-		h.m.notesSeen = noteAt(2, 20, 0)
+		h.m.reads.Seen = noteAt(2, 20, 0)
 		for _, n := range noteList()[:3] {
 			h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{n}})
 		}

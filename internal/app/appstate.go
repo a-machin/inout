@@ -83,7 +83,6 @@ func (m *Model) rememberDock() {
 	// overwrite, so neither loses a visit.
 	disk := loadAppState(m.appStatePath)
 	mine := m.reads
-	mine.Seen = m.notesSeen
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
 	reads.prune(m.now())
 	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: reads.Seen,
