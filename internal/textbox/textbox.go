@@ -25,14 +25,14 @@ import (
 )
 
 // defaultMaxLines is how tall a multi-line box grows when MaxLines is not set.
-const defaultMaxLines = 8
+const defaultMaxLines = 5
 
 // Opts is how a box is made.
 type Opts struct {
 	SingleLine  bool   // one row: no new lines, and the keys a list uses are the caller's
 	Prompt      string // drawn before the first row
 	Placeholder string // shown while the box is empty
-	MaxLines    int    // the most rows the box grows to; 0 means 8 (1 for SingleLine)
+	MaxLines    int    // the most rows the box grows to; 0 means 5 (1 for SingleLine)
 	ImageDir    string // where pasted image files are copied; "" pastes the path as text
 }
 
@@ -258,7 +258,7 @@ func (b *Box) size(w int) {
 		}
 		return strings.Repeat(" ", pw)
 	})
-	b.ta.SetWidth(w)
+	b.ta.SetWidth(max(w-1, 1)) // a column is left for the cursor
 	b.ta, _ = b.ta.Update(nil)
 	b.width = w
 }
@@ -267,40 +267,32 @@ func (b *Box) size(w int) {
 // MaxLines.
 func (b *Box) Lines(w int) int {
 	b.size(w)
-	return min(max(b.ta.Height(), 1), b.opts.MaxLines)
+	return b.rows()
 }
 
+func (b *Box) rows() int { return min(max(b.ta.Height(), 1), b.opts.MaxLines) }
+
 // View draws the box w columns across: the prompt before the first row,
-// later rows indented under it, and the cursor shown in reverse over the
-// character it is on while the box is focused and has text.
+// later rows indented under it, and the cursor as ▏ at its place while the
+// box is focused, empty or not.
 func (b *Box) View(w int) string {
 	b.size(w)
 	rows := strings.Split(b.ta.View(), "\n")
-	rows = rows[:min(len(rows), b.Lines(w))]
+	rows = rows[:min(len(rows), b.rows())]
 	cx, cy := -1, -1
-	if c := b.ta.Cursor(); c != nil && b.ta.Focused() && b.ta.Value() != "" {
+	if c := b.ta.Cursor(); c != nil && b.ta.Focused() {
 		cx, cy = c.Position.X, c.Position.Y
 	}
 	for y, row := range rows {
-		row = strings.TrimRight(ansi.Strip(row), " ")
-		if row == "" || y != cy {
-			rows[y] = row
-			continue
+		if y == cy {
+			row = drawCursor(row, cx)
 		}
-		rows[y] = drawCursor(row, cx)
+		rows[y] = row
 	}
 	return strings.Join(rows, "\n")
 }
 
-// drawCursor shows the character at column x of row in reverse, or a
-// reversed space after its end.
+// drawCursor puts ▏ in row at column x, ahead of the character there.
 func drawCursor(row string, x int) string {
-	before := ansi.Cut(row, 0, x)
-	after := ansi.Cut(row, x, ansi.StringWidth(row)+1)
-	if after == "" {
-		return before + strings.Repeat(" ", max(0, x-ansi.StringWidth(before))) + "\x1b[7m \x1b[27m"
-	}
-	under := ansi.Cut(after, 0, 1)
-	rest := ansi.Cut(after, ansi.StringWidth(under), ansi.StringWidth(after)+1)
-	return before + "\x1b[7m" + under + "\x1b[27m" + rest
+	return ansi.Cut(row, 0, x) + "▏" + ansi.Cut(row, x, ansi.StringWidth(row)+1)
 }

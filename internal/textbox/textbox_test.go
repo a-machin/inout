@@ -181,3 +181,31 @@ func TestResetAndSetValue(t *testing.T) {
 		t.Fatalf("not reset: %q", b.Value())
 	}
 }
+
+func TestDefaultMaxLinesIsFive(t *testing.T) {
+	b := New(Opts{})
+	typeText(b, "1")
+	for _, s := range []string{"2", "3", "4", "5", "6", "7"} {
+		b.Update(press("shift+enter"))
+		typeText(b, s)
+	}
+	if got := b.Lines(20); got != 5 {
+		t.Fatalf("Lines %d, want 5", got)
+	}
+}
+
+func TestCursorShowsWhenEmptyAndFocused(t *testing.T) {
+	b := New(Opts{Prompt: "/ ", Placeholder: "filter"})
+	if v := ansi.Strip(b.View(20)); !strings.Contains(v, "/ ▏") || !strings.Contains(v, "filter") {
+		t.Fatalf("focused empty view %q", v)
+	}
+	b.Blur()
+	if v := b.View(20); strings.Contains(v, "▏") {
+		t.Fatalf("blurred view has a cursor: %q", v)
+	}
+	b.Focus()
+	typeText(b, "ab")
+	if v := ansi.Strip(b.View(20)); !strings.Contains(v, "/ ab▏") {
+		t.Fatalf("typed view %q", v)
+	}
+}
