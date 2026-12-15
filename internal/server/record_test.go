@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,6 +220,64 @@ func TestForcedFactsRefreshIsNotDropped(t *testing.T) {
 	ts.refreshFacts(id, false) // ends, then runs the remembered one
 	if s := ts.Get(id).Session; s == nil || s.Now != "on it" {
 		t.Fatalf("record %+v", s)
+	}
+}
+
+// A tab closed while its facts are being read doesn't crash the refresh,
+// and the refresh puts nothing back for it.
+func TestFactsRefreshSurvivesTheTabClosing(t *testing.T) {
+	setup(t)
+	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	ts := newTabs(t)
+	tab, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	entered, release := make(chan struct{}), make(chan struct{})
+	// The first read of the branch (the only tab's) is held.
+	var held atomic.Bool
+	factsBranch = func(cwd string) string {
+		if held.CompareAndSwap(false, true) {
+			close(entered)
+			<-release
+		}
+		return branchOf(cwd)
+	}
+	t.Cleanup(func() { factsBranch = branchOf })
+
+	done := make(chan any, 1)
+	go func() {
+		defer func() { done <- recover() }()
+		ts.refreshFacts(id, true)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh never read the branch")
+	}
+	ts.Close(id)
+	gone := func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.tabs[id] == nil
+	}
+	eventually(t, 5*time.Second, "the tab to close", gone)
+	close(release)
+	select {
+	case p := <-done:
+		if p != nil {
+			// It may have panicked holding ts.mu, which cleaning up
+			// takes: leave it unlocked either way.
+			ts.mu.TryLock()
+			ts.mu.Unlock()
+			t.Fatalf("the refresh panicked when its tab closed: %v", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh never finished")
+	}
+	if !gone() || ts.Get(id) != nil {
+		t.Fatal("the closed tab is back")
 	}
 }
 

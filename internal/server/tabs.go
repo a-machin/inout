@@ -1185,6 +1185,10 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	go ts.refreshFacts(id, false)
 }
 
+// factsBranch is how refreshFacts reads a folder's branch: branchOf, unless
+// a test holds the refresh there.
+var factsBranch = branchOf
+
 // recordLookEvery is how often a tab with no record file found yet has the
 // decisions folder searched for one.
 const recordLookEvery = 10 * time.Second
@@ -1230,7 +1234,7 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 		}
 	}()
 
-	branch := branchOf(cwd)
+	branch := factsBranch(cwd)
 	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {
 		path, mod = "", time.Time{} // another session's file, or none
 	}
