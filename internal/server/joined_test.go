@@ -65,6 +65,9 @@ func (c *joinedConn) Send(m protocol.Message) error {
 	return c.enc.Send(m)
 }
 
+// AnswersNew is the two being of one build.
+func (c *joinedConn) AnswersNew() bool { return true }
+
 func (c *joinedConn) Messages() <-chan protocol.Message { return c.in }
 
 // connect makes a new connection, once the server has let go of any before.

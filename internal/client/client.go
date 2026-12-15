@@ -55,6 +55,10 @@ func (c *Conn) NeedsYou() string { return c.needsYou }
 // TakesActive says the server understands active messages.
 func (c *Conn) TakesActive() bool { return c.active }
 
+// AnswersNew says the server answers a new message with the tab it made:
+// one of this build does, and there's no telling with another.
+func (c *Conn) AnswersNew() bool { return c.build == version.Version }
+
 // Send sends a message to the server.
 func (c *Conn) Send(m protocol.Message) error { return c.enc.Send(m) }
 

@@ -45,7 +45,10 @@ type floatSpace struct {
 
 // spaceAsk is a tab asked for with new message id: a shell of owner, or the
 // tab of owner's pin.
-type spaceAsk struct{ id, owner, pin string }
+type spaceAsk struct {
+	id, owner, pin string
+	at             time.Time
+}
 
 func (f *floatSpace) Name() string { return "floating-space" }
 func (f *floatSpace) Tab() string  { return f.shown }
@@ -386,7 +389,7 @@ func (f *floatSpace) newShell(m *Model, another bool) {
 // send asks the server for a, and waits for it.
 func (f *floatSpace) send(m *Model, a spaceAsk, another bool) {
 	m.floatSeq++
-	a.id = "float-" + strconv.Itoa(m.floatSeq)
+	a.id, a.at = "float-"+strconv.Itoa(m.floatSeq), m.now()
 	f.asks = append(f.asks, a)
 	msg := protocol.Message{Type: protocol.TypeNew, ID: a.id, Kind: "shell", FloatOf: a.owner, Pin: a.pin, Another: another}
 	if t, ok := m.openTab(); ok && a.pin == "" {
@@ -492,6 +495,28 @@ func (m *Model) floatSpaceRefused(id string) {
 	m.syncShow()
 }
 
+// floatSpaceAnswered is the server saying that the tab the space asked for
+// with message ask is tab id. One not in the list has ended already.
+func (m *Model) floatSpaceAnswered(ask, id string) {
+	f := m.floatSpaceUp()
+	if f == nil {
+		return
+	}
+	i := slices.IndexFunc(f.asks, func(a spaceAsk) bool { return a.id == ask })
+	if i < 0 {
+		return
+	}
+	if tabIndex(m.openSpaceTabs(), id) < 0 {
+		m.floatSpaceRefused(ask)
+		m.notice = newTabEnded
+		return
+	}
+	f.asks = slices.Delete(f.asks, i, i+1)
+	f.set(m, id)
+	m.syncShow()
+	m.sendHeld()
+}
+
 // followFloatSpace follows a new list of tabs, old being the floats before
 // it. When the tab showing has gone, the next one shows, else the one
 // before. A tab asked for shows as it comes. With nothing left the space
@@ -512,10 +537,15 @@ func (m *Model) followFloatSpace(old []protocol.TabInfo) {
 		f.back = nextTo(spaceTabsIn(old), now, f.back)
 	}
 	for _, t := range now {
-		// A new shell answers the oldest ask for one of its owner's. A pin
-		// has one tab, so any of it is the answer.
+		// A pin has one tab, so any of it is the answer. For a shell the
+		// server says which (floatSpaceAnswered). With one that doesn't, a
+		// new one of the owner's is taken to be it, but not typed in, as
+		// another window may have asked for it.
 		i := slices.IndexFunc(f.asks, func(a spaceAsk) bool { return a.owner == t.FloatOf && a.pin == t.Pin })
-		if i >= 0 && (t.Pin != "" || tabIndex(old, t.ID) < 0) {
+		if i >= 0 && (t.Pin != "" || tabIndex(old, t.ID) < 0 && !m.answersNew()) {
+			if t.Pin == "" {
+				m.dropHeld()
+			}
 			f.asks = slices.Delete(f.asks, i, i+1)
 			f.set(m, t.ID)
 		}

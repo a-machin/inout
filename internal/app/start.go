@@ -28,7 +28,7 @@ func (m *Model) startTab() string {
 			on = waiting[0]
 		}
 	}
-	asked := m.pendingNew > 0 // for a new tab, which nothing opens over
+	asked := len(m.newAsks) > 0 // for a new tab, which nothing opens over
 	switch {
 	case tabIndex(m.FloatingSpaceTabs(), on) >= 0:
 		if !asked {

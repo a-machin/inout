@@ -182,18 +182,22 @@ type Model struct {
 	walkTo    string
 	walkGoing bool
 
-	// reopenAsked is the message asking for a closed tab again, "" once it's
-	// answered, and reopenAt when it went. tabTyped is what A has typed for
-	// the tab they asked for, and tabHere that it has come (tabcoming.go).
-	reopenAsked   string
-	reopenAt      time.Time
-	tabTyped      []tea.Msg
-	tabTypedBytes int
-	tabHere       bool
-	tabLeft       bool // A has gone elsewhere since asking
-	pendingNew    int  // new tabs asked for and not yet seen, which take focus when they come
-	newSeq        int
-	notice        string
+	// The tabs A has asked for and isn't on yet (tabcoming.go). newAsks are
+	// the new ones. reopenAsked is the message asking for a closed tab
+	// again, "" once it's there, and reopenAt when it went. asked is
+	// every such message still waited on, in order, cameAsk the one whose
+	// tab has just come, and tabTyped what A has typed for them.
+	newAsks     []tabAsk
+	reopenAsked string
+	reopenAt    time.Time
+	asked       []string
+	cameAsk     string
+	tabTyped    []typedForTab
+	tabLeft     bool // A has gone elsewhere since asking
+	answered    bool // the server has said which tab an ask got
+	lateTicking bool
+	newSeq      int
+	notice      string
 
 	scroll      scrollback // how far the focused tab is scrolled back
 	copy        *copyMode  // copy mode, while it's on
@@ -365,6 +369,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
 	m.syncTabTyped()
+	late := m.lateTick()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -378,7 +383,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -513,7 +518,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.srv, m.link = msg.srv, linkUp
 		m.activeSent = time.Time{}
 		m.gen++
-		m.pendingNew, m.notesAsked = 0, false
+		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
 		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
@@ -582,6 +587,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.spaceOverDone(msg)
 	case awaitOverMsg:
 		m.awaitOver(msg)
+	case tabLateMsg:
+		m.lateTicking = false // giveUpLate does the rest, after every message
 	case searchFollowMsg:
 		return m.searchFollow(msg)
 	case popupMsg:

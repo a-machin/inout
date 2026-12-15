@@ -23,13 +23,20 @@ var ErrTooLong = errors.New("protocol: message longer than MaxLine")
 
 // Message types, client to server.
 const (
-	TypeHello    = "hello"
-	TypeShow     = "show"
-	TypeKey      = "key"
-	TypePaste    = "paste"
-	TypeWheel    = "wheel"
-	TypeMouse    = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
-	TypeHistory  = "history" // also server to client
+	TypeHello   = "hello"
+	TypeShow    = "show"
+	TypeKey     = "key"
+	TypePaste   = "paste"
+	TypeWheel   = "wheel"
+	TypeMouse   = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
+	TypeHistory = "history" // also server to client
+	// TypeNew asks for a new tab, with ID naming the ask. The server answers
+	// the window that asked, and no other, with {Type: new, ID: the ask's,
+	// Tab: the new tab's id}, after the list that has the tab. A tab that
+	// ended at once may be in no list. It answers a new-project in the
+	// same way, with the main agent's tab, before it moves the window
+	// there. One it can't do is answered with an error with that ID.
+	// A server from before this never answers.
 	TypeNew      = "new"
 	TypeClose    = "close"
 	TypeRename   = "rename"

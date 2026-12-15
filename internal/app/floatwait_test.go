@@ -290,7 +290,7 @@ var onTheWay = map[string]struct {
 	},
 	"a new tab from the palette": {
 		func(h *harness) { h.press("ctrl+alt+p"); typeText(h, "new tab"); h.waitOpen(); h.press("enter") },
-		func(m *Model) bool { return m.pendingNew > 0 },
+		func(m *Model) bool { return len(m.newAsks) > 0 },
 		func(h *harness) {
 			bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "n1", Name: "zsh", Kind: "shell", ProjectID: "pa"})
 		},

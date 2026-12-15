@@ -36,8 +36,8 @@ func TestFloatEscAfterServerGoto(t *testing.T) {
 func TestFloatEscAfterNewTabArrives(t *testing.T) {
 	h := start(t, noVim(t), 200, 50, threeTabs)
 	h.press("ctrl+t", "ctrl+alt+p")
-	if !h.m.paletteUp() || h.m.pendingNew != 1 {
-		t.Fatalf("palette up %v, pending %d", h.m.paletteUp(), h.m.pendingNew)
+	if !h.m.paletteUp() || len(h.m.newAsks) != 1 {
+		t.Fatalf("palette up %v, pending %d", h.m.paletteUp(), len(h.m.newAsks))
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(append([]protocol.TabInfo(nil), threeTabs...),
 		protocol.TabInfo{ID: "n", Name: "new", Kind: "shell", Order: 3})})

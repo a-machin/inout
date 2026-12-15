@@ -39,9 +39,10 @@ type rowEdit struct {
 
 // pendingMade is a project asked for with message id: its name, the
 // projects there were, so the new one is known when it comes, and the block
-// the keys went back to.
+// the keys went back to. tab is its main agent, once the server has said.
 type pendingMade struct {
 	id, name string
+	tab      string
 	known    map[string]bool
 	at       time.Time
 	from     BlockID
@@ -182,8 +183,8 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 		known[p.ID] = true
 	}
 	m.askSeq++
-	m.tabLeft = false
 	b.made = &pendingMade{id: "made-" + strconv.Itoa(m.askSeq), name: name, known: known, at: m.now(), from: e.back}
+	m.tabAsked(b.made.id)
 	m.send(protocol.Message{Type: protocol.TypeNewProject, ID: b.made.id, Name: name})
 }
 
@@ -198,9 +199,21 @@ func (m *Model) projectMade() tea.Cmd {
 		b.made = nil
 		return nil
 	}
+	if b.made.tab != "" && !m.isTab(b.made.tab) {
+		b.made, m.notice = nil, newTabEnded
+		return nil
+	}
 	for _, p := range m.projects {
-		if b.made.known[p.ID] || p.Name != b.made.name || p.Main == "" || m.focused != p.Main {
+		if p.Main == "" || m.focused != p.Main {
 			continue
+		}
+		if m.answersNew() {
+			if p.Main != b.made.tab {
+				continue
+			}
+			m.cameAsk = b.made.id
+		} else if b.made.known[p.ID] || p.Name != b.made.name {
+			continue // and what was typed for it is dropped: the name is a guess
 		}
 		b.made = nil
 		if b.edit != nil || m.searching() != nil {
@@ -211,7 +224,6 @@ func (m *Model) projectMade() tea.Cmd {
 		}
 		m.shell.scope = ScopeProject
 		b.list.find(cursorRows(m.col1Shown()), projectRow(p.ID))
-		m.tabCame()
 		return m.openHarness(p.ID)
 	}
 	return nil

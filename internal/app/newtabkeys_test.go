@@ -273,3 +273,196 @@ func TestASessionGoneToWhileATabIsComingHasTheKeys(t *testing.T) {
 		t.Errorf("what was typed went to %v, want b2", to)
 	}
 }
+
+// agentsTab is a list with another tab, agent, that someone else has opened
+// since the one before: one that could be A's by its record.
+func agentsTab(h *harness, more ...protocol.TabInfo) protocol.Message {
+	tabs := append(finished(), protocol.TabInfo{ID: "agent", Name: "zsh", Kind: "shell", ProjectID: "pb"})
+	return protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb", Tabs: append(tabs, more...)}
+}
+
+// A tab someone else opens while A waits for theirs takes neither the window
+// nor what was typed.
+func TestANewTabIsTheOneAsked(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		h := columnWindow(t, BlockTerminal)
+		h.srv.silent = true
+		h.press("ctrl+t")
+		ask := h.srv.last(t, protocol.TypeNew).ID
+		typeText(h, "ls")
+		mine := protocol.TabInfo{ID: "mine", Name: "zsh", Kind: "shell", ProjectID: "pb"}
+		if first {
+			h.server(agentsTab(h))
+			typeText(h, " -l")
+			if h.m.focused != "b1" {
+				t.Fatalf("the window went to %s", h.m.focused)
+			}
+		}
+		h.server(agentsTab(h, mine))
+		h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "mine"})
+		want := "ls"
+		if first {
+			want = "ls -l"
+		}
+		if to := typedFor(h.srv.take()); len(to) != 1 || to["mine"] != want || h.m.focused != "mine" {
+			t.Errorf("on %s, what was typed went to %v, want %s to mine", h.m.focused, to, want)
+		}
+	}
+}
+
+// What's typed after each of two asks goes to that one's tab.
+func TestTwoNewTabsEachGetTheirOwn(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.press("ctrl+t")
+	typeText(h, "one")
+	h.press("ctrl+t")
+	typeText(h, "two")
+	newTabCame(h)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb",
+		Tabs: append(finished(), protocol.TabInfo{ID: "new", Kind: "shell", ProjectID: "pb"}, protocol.TabInfo{ID: "new2", Kind: "shell", ProjectID: "pb"})})
+	if to := typedFor(h.srv.take()); len(to) != 2 || to["new"] != "one" || to["new2"] != "two" {
+		t.Errorf("what was typed went to %v", to)
+	}
+}
+
+// With a server that never says, the window goes to a tab that could be A's
+// and types nothing it isn't sure of.
+func TestANewTabWithAnOlderServer(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.srv.old = true
+	h.press("ctrl+t")
+	typeText(h, "ls")
+	for _, not := range []protocol.TabInfo{
+		{ID: "new", Kind: "claude", ProjectID: "pb"},
+		{ID: "new", Kind: "shell", ProjectID: "pa"},
+		{ID: "new", Kind: "shell", ProjectID: "pb", Parent: "b2"},
+		{ID: "new", Kind: "shell", ProjectID: "pb", OpenedBy: "tally"},
+	} {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb", Tabs: append(finished(), not)})
+		if h.m.focused != "b1" {
+			t.Fatalf("the window went to %+v", not)
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb", Tabs: finished()})
+	}
+	newTabCame(h)
+	typeText(h, "pwd")
+	if to := typedFor(h.srv.take()); len(to) != 1 || to["new"] != "pwd" {
+		t.Errorf("what was typed went to %v, want only pwd, to new", to)
+	}
+}
+
+// A tab that ended before any list had it leaves the keys working, and the
+// next tab someone else opens alone.
+func TestANewTabThatEndsAtOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		end  func(h *harness, ask string)
+		says string
+	}{
+		"answered": {func(h *harness, ask string) {
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "gone"})
+		}, newTabEnded},
+		"never answered": {func(h *harness, _ string) {
+			if h.m.lateTicking == false {
+				h.t.Error("nothing will wake the window")
+			}
+			h.m.now = func() time.Time { return time.Now().Add(awaitFor + time.Second) }
+			h.update(tabLateMsg{})
+		}, newTabLate},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := columnWindow(t, BlockTerminal)
+			h.srv.silent = true
+			h.press("ctrl+t")
+			ask := h.srv.last(t, protocol.TypeNew).ID
+			typeText(h, "lost")
+			c.end(h, ask)
+			if h.m.notice != c.says {
+				t.Errorf("it says %q, want %q", h.m.notice, c.says)
+			}
+			h.server(agentsTab(h))
+			typeText(h, "kept")
+			if to := typedFor(h.srv.take()); len(to) != 1 || to["b1"] != "kept" || h.m.focused != "b1" {
+				t.Errorf("on %s, what was typed went to %v, want only kept, to b1", h.m.focused, to)
+			}
+			h.press("ctrl+b", "r")
+			if h.m.mode != modeRename {
+				t.Error("the session can't be renamed")
+			}
+		})
+	}
+}
+
+// The answer never comes, but a tab that could be A's did: the window goes
+// there, and types nothing.
+func TestANewTabNeverAnsweredGoesToOneThatFits(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.srv.silent = true
+	h.press("ctrl+t")
+	typeText(h, "ls")
+	newTabCame(h)
+	h.m.now = func() time.Time { return time.Now().Add(awaitFor + time.Second) }
+	h.update(tabLateMsg{})
+	if to := typedFor(h.srv.take()); h.m.focused != "new" || len(to) != 0 {
+		t.Errorf("on %s with %v typed, want new with nothing", h.m.focused, to)
+	}
+}
+
+// A project someone else makes with the name A gave theirs isn't A's.
+func TestANewProjectIsTheOneAsked(t *testing.T) {
+	h := s01Window(t, "5j1")
+	h.srv.silent = true
+	h.m.Focus(BlockProjects)
+	h.press("n")
+	h.typed("Billing")
+	h.press("enter")
+	ask := h.srv.last(t, protocol.TypeNewProject)
+	h.typed("xa")
+	projects := append(s01Projects(), protocol.ProjectInfo{ID: "other", Name: ask.Name, Main: "om"})
+	tabs := append(s01Tabs(), protocol.TabInfo{ID: "om", Key: "main", Kind: "claude", ProjectID: "other"})
+	h.tabs(projects, tabs, "om")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "om", Focused: "om"})
+	h.srv.none(t, protocol.TypeHarness)
+	projects = append(projects, protocol.ProjectInfo{ID: "bx", Name: ask.Name, Main: "bm"})
+	tabs = append(tabs, protocol.TabInfo{ID: "bm", Key: "main", Kind: "claude", ProjectID: "bx"})
+	h.tabs(projects, tabs, "bm")
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "bm"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "bm", Focused: "bm"})
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "bm")
+	if to := typedFor(h.srv.take()); len(to) != 1 || to["bm"] != "xa" {
+		t.Errorf("what was typed went to %v, want xa to bm", to)
+	}
+}
+
+// The floating space shows the shell A asked for, not one another window did.
+func TestAFloatingShellIsTheOneAsked(t *testing.T) {
+	shell := func(id string) protocol.TabInfo {
+		return protocol.TabInfo{ID: id, Name: "zsh", Kind: "shell", FloatOf: "h", Running: true}
+	}
+	for _, old := range []bool{false, true} {
+		h := listWindow(t, "b1")
+		h.srv.silent, h.srv.old = true, old
+		h.press("ctrl+\\")
+		ask := h.srv.last(t, protocol.TypeNew).ID
+		typeText(h, "ls")
+		bring(h, shell("other"))
+		if to := typedFor(h.srv.take()); len(to) != 0 {
+			t.Fatalf("with a shell of someone else's, %v was sent", to)
+		}
+		if old {
+			continue
+		}
+		bring(h, shell("other"), shell("mine"))
+		h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "mine"})
+		if to := typedFor(h.srv.take()); len(to) != 1 || to["mine"] != "ls" {
+			t.Errorf("what was typed went to %v, want ls to mine", to)
+		}
+	}
+	// One that ends at once closes the space, and says so.
+	h := listWindow(t, "b1")
+	h.srv.silent = true
+	h.press("ctrl+\\")
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: h.srv.last(t, protocol.TypeNew).ID, Tab: "gone"})
+	if h.m.shell.float != nil || h.m.notice != newTabEnded {
+		t.Errorf("float %v, saying %q", h.m.shell.float, h.m.notice)
+	}
+}

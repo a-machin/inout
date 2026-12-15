@@ -4,10 +4,13 @@ package app
 // again, a new project, a forum) and the window being on it. What they type
 // then is for that tab: it's kept here and sent once the tab is there, and
 // dropped if it never comes. It's never the session's or the row's they
-// asked from.
+// asked from. The server says which tab each ask got (see protocol.TypeNew),
+// as another may be opened meanwhile by someone else.
 
 import (
+	"slices"
 	"strconv"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,23 +18,55 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
+const (
+	newTabLate  = "The new tab didn't open"
+	newTabEnded = "The new tab didn't stay open: its program ended at once"
+)
+
+// tabAsk is a new tab asked for with message id. The rest is what its record
+// will say, for a server that doesn't answer: its kind, its project, and the
+// tab it was asked from, which it may be under. maybe is the last to come
+// that fits.
+type tabAsk struct {
+	id, kind, project, from string
+	at                      time.Time
+	maybe                   string
+}
+
+// typedForTab is a key or a paste, n bytes long, for the tab ask is for.
+type typedForTab struct {
+	ask string
+	msg tea.Msg
+	n   int
+}
+
+// tabLateMsg is an ask having gone unanswered for as long as it may.
+type tabLateMsg struct{}
+
 // askNewTab asks the server for a new tab, which takes the window and the
 // keys when it comes.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.newSeq++
-	m.pendingNew++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
+	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, at: m.now()})
 	m.send(msg)
-	m.keysToTab()
+	m.keysToTab(msg.ID)
 }
 
-// keysToTab has the keys go to the tab just asked for. In search they stay
-// there, as A is still looking.
-func (m *Model) keysToTab() {
-	m.tabLeft = false
+// keysToTab has the keys go to the tab just asked for with message ask. In
+// search they stay there, as A is still looking.
+func (m *Model) keysToTab(ask string) {
+	m.tabAsked(ask)
 	if !m.typing() {
 		m.Focus(BlockTerminal)
 	}
+}
+
+// tabAsked notes that A has asked for a tab with message ask: what they type
+// from now is for that one.
+func (m *Model) tabAsked(ask string) {
+	m.tabLeft = false
+	m.asked = append(m.asked, ask)
 }
 
 // askReopen asks the server to open closed tab id again, "" for the last
@@ -40,20 +75,38 @@ func (m *Model) askReopen(id string) {
 	m.askSeq++
 	m.reopenAsked, m.reopenAt = "reopen-"+strconv.Itoa(m.askSeq), m.now()
 	m.send(protocol.Message{Type: protocol.TypeReopen, ID: m.reopenAsked, Tab: id})
-	m.keysToTab()
+	m.keysToTab(m.reopenAsked)
 }
 
-// tabComing reports whether A has asked for a tab that isn't here yet. A
-// forum or board counts only with the keys in the terminal, as moving along
-// column 2 asks for them too.
-func (m *Model) tabComing() bool {
-	if m.pendingNew > 0 || m.madeComing() {
-		return true
+// answersNew reports whether the server says which tab an ask got. One from
+// another build may not.
+func (m *Model) answersNew() bool {
+	s, ok := m.srv.(interface{ AnswersNew() bool })
+	return m.answered || ok && s.AnswersNew()
+}
+
+// comingAsk is the last ask whose tab isn't here yet, "" for none. A forum or
+// board counts only with the keys in the terminal, as moving along column 2
+// asks for them too.
+func (m *Model) comingAsk() string {
+	for _, id := range slices.Backward(m.asked) {
+		if m.isComing(id) {
+			return id
+		}
 	}
-	if m.reopenAsked != "" && m.now().Sub(m.reopenAt) < awaitFor {
+	return ""
+}
+
+func (m *Model) isComing(ask string) bool {
+	switch {
+	case slices.ContainsFunc(m.newAsks, func(a tabAsk) bool { return a.id == ask }):
 		return true
+	case ask == m.reopenAsked:
+		return m.now().Sub(m.reopenAt) < awaitFor
+	case ask == m.forumAsked:
+		return m.shell.focus == BlockTerminal && m.now().Sub(m.forumAt) < awaitFor
 	}
-	return m.shell.focus == BlockTerminal && m.forumAsked != "" && m.now().Sub(m.forumAt) < awaitFor
+	return m.madeComing() && ask == m.shell.projects.made.id
 }
 
 // madeComing reports whether a project A has just named is still being made.
@@ -66,7 +119,7 @@ func (m *Model) madeComing() bool {
 // they're typing in InOut, or have gone to a column, another session or
 // another project since.
 func (m *Model) forTab() bool {
-	if !m.tabComing() || m.typing() || m.tabLeft {
+	if m.comingAsk() == "" || m.typing() || m.tabLeft {
 		return false
 	}
 	f := m.shell.focus
@@ -88,38 +141,146 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 	if p, ok := msg.(tea.PasteMsg); ok {
 		n += len(p.Content)
 	}
-	if m.tabTypedBytes+n > heldMax {
+	held := n
+	for _, t := range m.tabTyped {
+		held += t.n
+	}
+	if held > heldMax {
 		m.notice = "The tab is still starting, so typing past 4 KB was dropped"
 		return true
 	}
-	m.tabTyped = append(m.tabTyped, msg)
-	m.tabTypedBytes += n
+	m.tabTyped = append(m.tabTyped, typedForTab{m.comingAsk(), msg, n})
 	return true
 }
 
-// tabCame is the tab A asked for being the one open now, or its float being
-// on its way up: after this message what they typed goes to it.
-func (m *Model) tabCame() { m.tabHere = true }
+// tabAnswered is the server saying that the tab message ask asked for is tab
+// id. One not in the list has ended already.
+func (m *Model) tabAnswered(ask, id string) {
+	m.answered = true
+	if i := slices.IndexFunc(m.newAsks, func(a tabAsk) bool { return a.id == ask }); i >= 0 {
+		m.newAsks = slices.Delete(m.newAsks, i, i+1)
+		if !m.isTab(id) {
+			m.notice = newTabEnded
+			return
+		}
+		m.goToNew(id)
+		m.cameAsk = ask
+		return
+	}
+	if made := m.shell.projects.made; made != nil && ask == made.id {
+		made.tab = id // the server takes the window there
+		return
+	}
+	m.floatSpaceAnswered(ask, id)
+}
 
-// syncTabTyped follows every message: once nothing is coming any more, what
-// was typed for the tab is sent to it, or dropped when it never came.
+// goToNew puts the window on new tab id.
+func (m *Model) goToNew(id string) {
+	m.setFocus(id)
+	m.wentTo(id)
+	m.syncShow()
+}
+
+// newTabsListed looks for the tabs A asked for among added, those new in a
+// list, when the server doesn't say which they are. The window goes to one
+// that could be A's by its record, as nothing better will come, but what was
+// typed for it is dropped: it may be someone else's. It gives the tab gone
+// to, "" for none.
+func (m *Model) newTabsListed(added []string) string {
+	on := ""
+	for _, id := range added {
+		t, _ := m.tabInfo(id)
+		i := slices.IndexFunc(m.newAsks, func(a tabAsk) bool {
+			return t.Kind == a.kind && t.ProjectID == a.project && (t.Parent == "" || t.Parent == a.from) &&
+				t.OpenedBy == "" && t.Role == "" && t.Key == ""
+		})
+		switch {
+		case i < 0:
+		case m.answersNew():
+			m.newAsks[i].maybe = id // should the answer never come
+		default:
+			m.newAsks = slices.Delete(m.newAsks, i, i+1)
+			on = id
+		}
+	}
+	return on
+}
+
+// syncTabTyped follows every message: what was typed for a tab is sent to it
+// once it's there, and dropped when it isn't coming.
 func (m *Model) syncTabTyped() {
-	if m.tabComing() {
-		return
-	}
-	typed, here := m.tabTyped, m.tabHere
-	m.tabTyped, m.tabTypedBytes, m.tabHere = nil, 0, false
-	if !here {
-		return
-	}
-	for _, msg := range typed {
-		switch msg := msg.(type) {
+	m.giveUpLate()
+	came := m.cameAsk
+	m.cameAsk = ""
+	m.asked = slices.DeleteFunc(m.asked, func(id string) bool { return !m.isComing(id) })
+	typed := m.tabTyped
+	m.tabTyped = nil
+	for _, t := range typed {
+		if t.ask != came {
+			if m.isComing(t.ask) {
+				m.tabTyped = append(m.tabTyped, t)
+			}
+			continue
+		}
+		switch msg := t.msg.(type) {
 		case tea.KeyPressMsg:
 			m.sendKey(msg)
 		case tea.PasteMsg:
 			m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 		}
 	}
+}
+
+// giveUpLate ends the wait for the tabs asked for too long ago, so the keys
+// work again, and says so. A new one's that may have come after all is gone
+// to (see newTabsListed).
+func (m *Model) giveUpLate() {
+	late := func(at time.Time) bool { return m.now().Sub(at) >= awaitFor }
+	m.newAsks = slices.DeleteFunc(m.newAsks, func(a tabAsk) bool {
+		switch {
+		case !late(a.at):
+			return false
+		case m.isTab(a.maybe):
+			m.goToNew(a.maybe)
+		default:
+			m.notice = newTabLate
+		}
+		return true
+	})
+	if m.reopenAsked != "" && late(m.reopenAt) {
+		m.reopenAsked = ""
+	}
+	if f := m.floatSpaceUp(); f != nil {
+		for _, a := range slices.Clone(f.asks) {
+			if late(a.at) {
+				m.floatSpaceRefused(a.id)
+				m.notice = newTabLate
+			}
+		}
+	}
+}
+
+// lateTick wakes the window when the first of the tabs it waits for is late,
+// nil with none or with that on its way already.
+func (m *Model) lateTick() tea.Cmd {
+	var ats []time.Time
+	for _, a := range m.newAsks {
+		ats = append(ats, a.at)
+	}
+	if m.reopenAsked != "" {
+		ats = append(ats, m.reopenAt)
+	}
+	if f := m.floatSpaceUp(); f != nil {
+		for _, a := range f.asks {
+			ats = append(ats, a.at)
+		}
+	}
+	if len(ats) == 0 || m.lateTicking {
+		return nil
+	}
+	m.lateTicking = true
+	first := slices.MinFunc(ats, time.Time.Compare)
+	return tea.Tick(max(first.Add(awaitFor).Sub(m.now()), 0)+time.Millisecond, func(time.Time) tea.Msg { return tabLateMsg{} })
 }
 
 // aboutOpenTab reports whether action a is about the session that's open.

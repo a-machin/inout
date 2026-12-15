@@ -255,9 +255,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.FloatOf != "" && m.Pin != "" {
-			if _, err := c.srv.tabs.OpenPin(m.FloatOf, m.Pin); err != nil {
-				c.fail(m.ID, err.Error())
-			}
+			c.opened(m.ID)(c.srv.tabs.OpenPin(m.FloatOf, m.Pin))
 			return true
 		}
 		if m.FloatOf != "" {
@@ -266,9 +264,7 @@ func (c *client) handle(m protocol.Message) bool {
 			if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
 				from = m.Tab
 			}
-			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(from), m.Another); err != nil {
-				c.fail(m.ID, err.Error())
-			}
+			c.opened(m.ID)(c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(from), m.Another))
 			return true
 		}
 		// From the tab the window named (the one under the harness's
@@ -285,9 +281,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
-		if _, err := c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv); err != nil {
-			c.fail(m.ID, err.Error())
-		}
+		c.opened(m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
 	case protocol.TypePin:
 		if err := c.srv.tabs.AddPin(m.Tab, m.Text); err != nil {
 			c.fail(m.ID, err.Error())
@@ -684,8 +678,27 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
 	}
 	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
-	if _, err := c.srv.tabs.Open("", o); err != nil {
-		c.fail(m.ID, err.Error())
+	c.opened(m.ID)(c.srv.tabs.Open("", o))
+}
+
+// opened answers the window's ask for a new tab with the one made for it, or
+// why there's none.
+func (c *client) opened(ask string) func(*Tab, error) {
+	return func(tab *Tab, err error) {
+		if err != nil {
+			c.fail(ask, err.Error())
+			return
+		}
+		c.srv.sendTabsTo([]*client{c})
+		c.answerNew(ask, tab.Record.ID)
+	}
+}
+
+// answerNew tells the window which tab its ask named ask is (see
+// protocol.TypeNew), once it has been sent a list with the tab.
+func (c *client) answerNew(ask, tab string) {
+	if ask != "" {
+		c.send(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: tab})
 	}
 }
 
@@ -1108,6 +1121,7 @@ func (c *client) newProject(m protocol.Message) {
 	}
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
+	c.answerNew(m.ID, made.Tab)
 	c.goTo(made.Tab)
 }
 

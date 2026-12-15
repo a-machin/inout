@@ -118,11 +118,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			}
 		}
 		if msg.Focused != "" && (m.reopenAsked != "" || m.forumAsked != "") {
-			m.reopenAsked = ""
-			m.tabCame()
-		}
-		if msg.Focused != "" {
-			m.forumAsked = "" // the window is there, or has been taken elsewhere
+			// The window is there, or has been taken elsewhere.
+			m.cameAsk = cmp.Or(m.reopenAsked, m.forumAsked)
+			m.reopenAsked, m.forumAsked = "", ""
 		}
 		if msg.Focused != "" && msg.Focused == m.focused {
 			// After a project A picked, or going back on it: either way the
@@ -178,6 +176,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeNew:
+		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
 	case protocol.TypeProjectDetails:
@@ -189,9 +189,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.historyFailed(msg.ID)
 		m.shell.list.projectRefused(msg.ID)
 		m.notice = msg.Text
-		if strings.HasPrefix(msg.ID, "new-") && m.pendingNew > 0 {
-			m.pendingNew--
-		}
+		m.newAsks = slices.DeleteFunc(m.newAsks, func(a tabAsk) bool { return a.id == msg.ID })
 		if msg.ID != "" && msg.ID == m.reopenAsked {
 			m.reopenAsked = ""
 		}
@@ -262,13 +260,12 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.mode, m.input = m.back, nil
 	}
 	start, on := m.startTab(), m.focused
+	made := m.newTabsListed(added)
 	fell := false // to another tab, with nobody asking
 	switch {
-	case m.pendingNew > 0 && len(added) > 0:
-		m.pendingNew--
-		m.setFocus(added[len(added)-1])
-		m.wentTo(added[len(added)-1])
-		m.tabCame()
+	case made != "":
+		m.setFocus(made)
+		m.wentTo(made)
 	case start != "":
 		m.fallTo(start) // under a float A has opened already
 		m.wentTo(start)
