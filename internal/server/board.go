@@ -32,6 +32,7 @@ var errOnlyBoardDeletes = errors.New("Only A can delete cards, from the board.")
 // only when either changes.
 type boardState struct {
 	todo, doing int
+	none        bool // no cards at all, done ones included
 	mod         time.Time
 	size        int64
 }
@@ -71,26 +72,31 @@ func (s *Server) boardFacts(project string) (todo, doing int) {
 
 // refreshBoardFacts reads project's board again when its file's time or
 // size has changed (a card from another process, say), or when force is
-// set, and reports whether its counts are now different.
+// set, and reports whether its counts are now different. A file that can't be
+// read counts as no cards.
 func (s *Server) refreshBoardFacts(project string, force bool) bool {
 	b, err := s.boardFor(project)
 	if err != nil {
 		return false
 	}
 	var next boardState
-	switch fi, err := os.Stat(boardFile(project)); {
-	case err == nil:
+	if fi, err := os.Stat(boardFile(project)); err == nil {
 		next.mod, next.size = fi.ModTime(), fi.Size()
-	case !os.IsNotExist(err):
-		return false
 	}
 	s.factsMu.Lock()
 	old, known := s.boardState[project]
 	s.factsMu.Unlock()
+	// No cards in a file that has something in it may be one that couldn't be
+	// read, and letting InOut read it again changes neither time nor size.
+	if old.none && next.size > 0 {
+		force = true
+	}
 	if !force && known && old.mod.Equal(next.mod) && old.size == next.size {
 		return false
 	}
-	next.todo, next.doing, _ = b.Counts()
+	var done int
+	next.todo, next.doing, done = b.Counts()
+	next.none = next.todo+next.doing+done == 0
 	s.factsMu.Lock()
 	s.boardState[project] = next
 	s.factsMu.Unlock()

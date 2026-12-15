@@ -36,6 +36,7 @@ type fakeServer struct {
 	// "Update(id, column=.. title=.. notes=.. take=..)" with only what was
 	// passed, "Delete(id)" and "Send(id)".
 	calls   []string
+	listErr error
 	sendErr error
 	working bool // the main agent is, so a card sent waits
 }
@@ -44,6 +45,9 @@ func (f *fakeServer) List() ([]board.Card, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lists++
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	return slices.Clone(f.cards), nil
 }
 
@@ -771,6 +775,37 @@ func TestGoldenSearch(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
 	press(m, "/", "s", "o", "c", "k", "enter")
 	golden(t, m, "search")
+}
+
+// A board that can't be read says so until it can be, keys or not, and
+// isn't called empty.
+func TestUnreadableBoard(t *testing.T) {
+	const fail = "The board's file can't be read: /p/board.json"
+	srv := &fakeServer{listErr: errors.New(fail)}
+	m := view(t, srv, 120, 30)
+	press(m, "j")
+	if got := bottomLine(m); got != fail {
+		t.Fatalf("status %q", got)
+	}
+	if strings.Contains(plain(m), "no cards yet") {
+		t.Fatalf("it says there are no cards:\n%s", plain(m))
+	}
+	press(m, "a")
+	if !strings.Contains(plain(m), fail) {
+		t.Fatalf("not said over the box:\n%s", plain(m))
+	}
+	press(m, "esc")
+	srv.listErr, srv.cards = nil, sample()
+	run(m, m.read())
+	if got := bottomLine(m); got != hints || !strings.Contains(plain(m), "Retry on socket close") {
+		t.Fatalf("the board isn't back:\n%s", plain(m))
+	}
+	// Any other failure says what couldn't be done.
+	srv.listErr = errors.New("no server")
+	run(m, m.read())
+	if got := bottomLine(m); got != "Can't read the board: no server" {
+		t.Fatalf("status %q", got)
+	}
 }
 
 // A read after a change doesn't start another poll tick.

@@ -78,6 +78,7 @@ type Model struct {
 	cols   [3][]board.Card // the cards of all that match the filter
 	loaded bool            // the first read has answered
 	status string          // what A needs to know, in place of the hints
+	failed string          // why the last read failed, shown until one works
 
 	col, row int    // the selected card; row is 0 in an empty column
 	top      [3]int // the first line of each column drawn, for scrolling
@@ -192,17 +193,28 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// took puts the cards a read gave in their columns. The cursor stays on the
+// note is the status line: what A needs to know, else why the board can't be
+// read.
+func (m *Model) note() string {
+	if m.status != "" {
+		return m.status
+	}
+	return m.failed
+}
+
+// took puts the cards a read gave in their columns; one that failed leaves
+// those there are. The cursor stays on the
 // same card if it is still on the board, even in another column, otherwise
 // on the card now at its place, or the last one.
 func (m *Model) took(msg readMsg) {
 	m.loaded = true
+	m.failed = ""
 	if msg.err != nil {
-		m.status = "Can't read the board: " + msg.err.Error()
+		m.failed = msg.err.Error()
+		if !strings.HasPrefix(m.failed, board.Unreadable) {
+			m.failed = "Can't read the board: " + m.failed
+		}
 		return
-	}
-	if strings.HasPrefix(m.status, "Can't read") {
-		m.status = ""
 	}
 	m.all = [3][]board.Card{}
 	for _, c := range msg.cards {

@@ -33,6 +33,10 @@ var Columns = []string{Todo, Doing, Done}
 // ErrNoCard is what Update and Delete give for an id that isn't on the board.
 var ErrNoCard = errors.New("no such card")
 
+// Unreadable is how the error starts when the board's file is there but can't
+// be read. Nothing is written over such a file: the cards may still be in it.
+const Unreadable = "The board's file can't be read"
+
 // From says who added a card, in the same shape as the forum's. A's own
 // cards have Key "A" and no Tab.
 type From struct {
@@ -86,8 +90,9 @@ type Change struct {
 // Board is a project's cards. It is safe for concurrent use, but only one
 // process should write the file.
 type Board struct {
-	path string
-	mu   sync.Mutex
+	path   string
+	mu     sync.Mutex
+	logged string // the failed read last logged, until a read works
 }
 
 // file is board.json: the next id to give out, so a deleted card's id is
@@ -120,7 +125,10 @@ func (b *Board) Add(c Card, now time.Time) (Card, error) {
 	c.Waiting = false // the server's to say, never kept
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f := b.read()
+	f, err := b.readToChange()
+	if err != nil {
+		return Card{}, err
+	}
 	c.ID = "b" + strconv.Itoa(f.Next)
 	c.Added, c.Moved, c.Edited = now.Unix(), now.Unix(), 0
 	f.Next++
@@ -139,7 +147,10 @@ func (b *Board) Add(c Card, now time.Time) (Card, error) {
 func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f := b.read()
+	f, err := b.readToChange()
+	if err != nil {
+		return Card{}, err
+	}
 	i := indexOf(f.Cards, id)
 	if i < 0 {
 		return Card{}, ErrNoCard
@@ -185,7 +196,10 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 func (b *Board) Delete(id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f := b.read()
+	f, err := b.readToChange()
+	if err != nil {
+		return err
+	}
 	i := indexOf(f.Cards, id)
 	if i < 0 {
 		return ErrNoCard
@@ -199,8 +213,11 @@ func (b *Board) Delete(id string) error {
 // and doing are oldest added first, done newest moved first.
 func (b *Board) List(search, column string) ([]Card, error) {
 	b.mu.Lock()
-	f := b.read()
+	f, err := b.read()
 	b.mu.Unlock()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s", Unreadable, b.path)
+	}
 	var out []Card
 	for _, col := range Columns {
 		if column != "" && column != col {
@@ -223,10 +240,11 @@ func (b *Board) List(search, column string) ([]Card, error) {
 	return out, nil
 }
 
-// Counts is how many cards are in each column.
+// Counts is how many cards are in each column: none while the file can't be
+// read.
 func (b *Board) Counts() (todo, doing, done int) {
 	b.mu.Lock()
-	f := b.read()
+	f, _ := b.read()
 	b.mu.Unlock()
 	for _, c := range f.Cards {
 		switch c.Column {
@@ -257,22 +275,35 @@ func Matches(c Card, search string) bool {
 	return true
 }
 
-// read gives the board as the file has it. A missing file is an empty board;
-// an unreadable one is logged and read as empty, and left as it is until the
-// next write replaces it. The caller holds the lock.
-func (b *Board) read() file {
+// readToChange is read for a change to the board, with the error a change is
+// refused with. The caller holds the lock.
+func (b *Board) readToChange() (file, error) {
+	f, err := b.read()
+	if err != nil {
+		return f, fmt.Errorf("%s, so nothing was changed: %s", Unreadable, b.path)
+	}
+	return f, nil
+}
+
+// read gives the board as the file has it. A missing or empty file is an
+// empty board. Any other that can't be read is an error, with the cause
+// logged once for each change of the file, as the board is read every
+// second. The caller holds the lock.
+func (b *Board) read() (file, error) {
 	f := file{Next: 1}
 	data, err := os.ReadFile(b.path)
+	if os.IsNotExist(err) {
+		b.logged = ""
+		return f, nil
+	}
+	if err == nil && len(data) > 0 {
+		err = json.Unmarshal(data, &f)
+	}
 	if err != nil {
-		if !os.IsNotExist(err) {
-			log.Printf("board: reading %s: %v", b.path, err)
-		}
-		return f
+		b.logOnce(err)
+		return file{}, err
 	}
-	if err := json.Unmarshal(data, &f); err != nil {
-		log.Printf("board: unreadable %s: %v", b.path, err)
-		return file{Next: 1}
-	}
+	b.logged = ""
 	// Ids stay ahead of every card, even if the file's counter is behind.
 	for i, c := range f.Cards {
 		f.Cards[i].Waiting = false // never the file's to say
@@ -283,7 +314,20 @@ func (b *Board) read() file {
 	if f.Next < 1 {
 		f.Next = 1
 	}
-	return f
+	return f, nil
+}
+
+// logOnce logs why the file can't be read, unless it has for the file as it
+// is now. The caller holds the lock.
+func (b *Board) logOnce(cause error) {
+	now := cause.Error()
+	if fi, err := os.Stat(b.path); err == nil {
+		now += fmt.Sprint(fi.ModTime().UnixNano(), fi.Size())
+	}
+	if now != b.logged {
+		b.logged = now
+		log.Printf("board: can't read %s: %v", b.path, cause)
+	}
 }
 
 func (b *Board) write(f file) error {

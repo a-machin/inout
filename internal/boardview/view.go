@@ -37,14 +37,14 @@ func (m *Model) bottom() []string {
 	var lines []string
 	switch {
 	case m.box != nil:
-		if m.status != "" {
-			lines = append(lines, text.Render(m.status))
+		if m.note() != "" {
+			lines = append(lines, text.Render(m.note()))
 		}
 		lines = append(lines, strings.Split(m.box.View(max(m.w, 1)), "\n")...)
 	case m.confirm != "":
 		lines = append(lines, text.Render("delete "+clean(m.confirm)+"? y/n"))
-	case m.status != "":
-		lines = append(lines, text.Render(m.status))
+	case m.note() != "":
+		lines = append(lines, text.Render(m.note()))
 	case m.filter != "":
 		lines = append(lines, muted.Render("/ "+clean(m.filter)+" · esc clears"))
 	default:
@@ -213,7 +213,7 @@ func (m *Model) View() tea.View {
 	cw, rows := m.colWidth(), m.bodyRows()
 
 	var blocks [3][]string
-	empty := m.loaded
+	empty := m.loaded && m.failed == ""
 	for i := range m.cols {
 		sel := -1
 		if i == m.col {
@@ -284,7 +284,7 @@ func (m *Model) record(bottomAt int, bottom []string, rows int) {
 			}
 		}
 	}
-	if m.box == nil && m.confirm == "" && m.status == "" && m.filter == "" && len(bottom) == 1 {
+	if m.box == nil && m.confirm == "" && m.note() == "" && m.filter == "" && len(bottom) == 1 {
 		l.hintY = bottomAt
 		l.hints = hintsAt(m.w)
 	}

@@ -218,6 +218,34 @@ func TestBoardCountsInProjectInfos(t *testing.T) {
 	}
 }
 
+// A project whose board can't be read has counts of 0, and its own back once
+// the file can be read again, though its time and size haven't changed.
+func TestBoardCountsWhileUnreadable(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	tab, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	if fail := boardCall(t, srv, "board-add", tab, map[string]any{"title": "one"}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	path := boardFile(forumProject)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if fail := boardCall(t, srv, "board-list", tab, map[string]any{}, nil); fail != "The board's file can't be read: "+path {
+		t.Fatalf("the list gave %q", fail)
+	}
+	srv.refreshBoardFacts(forumProject, true)
+	if todo, _ := srv.boardFacts(forumProject); todo != 0 {
+		t.Fatalf("%d to do while it can't be read", todo)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv.refreshBoardFacts(forumProject, false)
+	if todo, _ := srv.boardFacts(forumProject); todo != 1 {
+		t.Fatalf("%d to do once it can, want 1", todo)
+	}
+}
+
 // A card in todo can be taken, and stays in todo with that session on it.
 func TestBoardTakeOnTodoCard(t *testing.T) {
 	srv, ts, dir := forumServer(t)

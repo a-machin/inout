@@ -1,7 +1,9 @@
 package board
 
 import (
+	"bytes"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -315,25 +317,76 @@ func TestConcurrentAddsKeepEveryCard(t *testing.T) {
 	}
 }
 
+// A file that can't be read is an error, not an empty board, and no change
+// writes over it. Mending or removing it brings the board back.
 func TestUnreadableFile(t *testing.T) {
-	dir := t.TempDir()
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	b, dir := open(t)
 	path := filepath.Join(dir, "board.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b, err := Open(dir)
+	add(t, b, Card{Title: "kept"}, t0)
+	good, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cards, err := b.List("", "")
-	if err != nil || len(cards) != 0 {
-		t.Fatalf("List = %v, %v", cards, err)
+	title := "new"
+	refused := func(what string) {
+		t.Helper()
+		before, _ := os.ReadFile(path)
+		if cards, err := b.List("", ""); err == nil || err.Error() != "The board's file can't be read: "+path || cards != nil {
+			t.Errorf("%s: List = %v, %v", what, cards, err)
+		}
+		_, addErr := b.Add(Card{Title: "fresh"}, t0)
+		_, updateErr := b.Update("b1", Change{Title: &title}, t0)
+		for op, err := range map[string]error{"Add": addErr, "Update": updateErr, "Delete": b.Delete("b1")} {
+			if err == nil || err.Error() != "The board's file can't be read, so nothing was changed: "+path {
+				t.Errorf("%s: %s gave %v", what, op, err)
+			}
+		}
+		if td, dg, dn := b.Counts(); td != 0 || dg != 0 || dn != 0 {
+			t.Errorf("%s: counts %d, %d, %d", what, td, dg, dn)
+		}
+		if got, _ := os.ReadFile(path); !bytes.Equal(got, before) {
+			t.Errorf("%s: the file changed to %q", what, got)
+		}
 	}
-	if got, _ := os.ReadFile(path); string(got) != "{" {
-		t.Fatalf("file changed to %q", got)
+	write := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	write("{")
+	refused("cut short")
+	refused("cut short, asked again")
+	if n := strings.Count(logs.String(), "\n"); n != 1 || !strings.Contains(logs.String(), path) {
+		t.Errorf("want the cause logged once, got %q", logs.String())
+	}
+	write(`{"next": "two"}`)
+	refused("the wrong shape")
+	if n := strings.Count(logs.String(), "\n"); n != 2 {
+		t.Errorf("want the new cause logged, got %q", logs.String())
+	}
+
+	write(string(good))
+	if cards, err := b.List("", ""); err != nil || len(cards) != 1 || cards[0].Title != "kept" {
+		t.Fatalf("mended: %v, %v", cards, err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	refused("not allowed")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if cards, err := b.List("", ""); err != nil || len(cards) != 0 {
+		t.Fatalf("removed: %v, %v", cards, err)
+	}
+	write("")
 	if c := add(t, b, Card{Title: "fresh"}, t0); c.ID != "b1" {
-		t.Fatalf("id after unreadable file = %q", c.ID)
+		t.Fatalf("id in an empty file = %q", c.ID)
 	}
 }
 
