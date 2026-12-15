@@ -28,6 +28,9 @@ type listBlock struct {
 	// pressed is the session whose row the mouse is held down on, "" for
 	// none: moving it drags the session.
 	pressed string
+	// forumAsked is the forum count the window last told the server it had
+	// seen (forumseen.go).
+	forumAsked forumAsk
 }
 
 func newListBlock() *listBlock { return &listBlock{} }
@@ -208,6 +211,22 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 	b.home(m, b.rows(m))
 }
 
+// Highlighted is the tab of the row the cursor is on, and whether that row
+// is a harness's. tab is "" for a heading or a row with no tab. It moves
+// nothing and stores nothing: when the rows have changed since the last
+// draw it answers for the row the cursor would be put on. It works with or
+// without focus.
+func (b *listBlock) Highlighted(m *Model) (tab string, harness bool) {
+	rows := b.rows(m)
+	c := *b // sync puts the cursor on a row; on a copy, so the real one stays
+	c.sync(m, rows)
+	r, ok := c.row(rows)
+	if !ok {
+		return "", false
+	}
+	return r.Tab, r.Kind == lrHarness
+}
+
 // listBlockHints are the bottom bar's buttons while column 2 has focus.
 // j/k is two keys, so a click on it does nothing.
 var listBlockHints = []Hint{
@@ -220,8 +239,10 @@ func (*listBlock) Hints(m *Model) []Hint { return listBlockHints }
 
 // Do moves the cursor, opening the session, forum or board it lands on
 // (land); enter opens its row (open); space folds the heading it's on; a
-// number opens that session. Close, rename and move are left to the shell,
-// which does them to the open session, so only while the cursor is on it.
+// number opens that session. x closes the session the cursor is on and o
+// opens its record. Rename and move are left to the shell, which does them
+// to the open session, so only while the cursor is on it. Search and
+// archive are the window's own, so they're left too.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	rows := b.rows(m)
 	b.sync(m, rows)

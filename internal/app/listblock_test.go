@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -713,5 +714,109 @@ func TestFinishedErrsTowardsShowing(t *testing.T) {
 	h.m.everythingSeen = 0
 	if got := finishedTabs(h); fmt.Sprint(got) != "[same before none]" {
 		t.Errorf("never looked: %v", got)
+	}
+}
+
+// forumSeens is the TypeForumSeen messages sent since the last take.
+func forumSeens(h *harness) []protocol.Message {
+	var out []protocol.Message
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeForumSeen {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// withForumNew is planned's project p with n new forum posts.
+func withForumNew(h *harness, n int) {
+	tabs, projects := planned()
+	projects[0].ForumNew = n
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "p"})
+}
+
+func TestForumSeenSent(t *testing.T) {
+	tabs, projects := planned()
+	projects[0].ForumNew = 3
+	h := colWindow(t, tabs, projects, "p")
+	h.m.SelectTab("b")
+	if got := forumSeens(h); len(got) != 0 {
+		t.Fatalf("showing a session sent %+v", got)
+	}
+	h.m.SelectTab("f")
+	if got := forumSeens(h); len(got) != 1 || got[0].Project != "p" {
+		t.Fatalf("showing the forum sent %+v, want one for p", got)
+	}
+	// The same news, while the server hasn't answered, isn't sent again.
+	withForumNew(h, 3)
+	if got := forumSeens(h); len(got) != 0 {
+		t.Fatalf("the same 3 new sent %+v again", got)
+	}
+	// The server's answer.
+	withForumNew(h, 0)
+	if got := forumSeens(h); len(got) != 0 {
+		t.Fatalf("ForumNew 0 sent %+v", got)
+	}
+	// Posts arriving while it's shown.
+	withForumNew(h, 2)
+	if got := forumSeens(h); len(got) != 1 || got[0].Project != "p" {
+		t.Fatalf("2 new while shown sent %+v, want one", got)
+	}
+	withForumNew(h, 2)
+	if got := forumSeens(h); len(got) != 0 {
+		t.Fatalf("the same 2 new sent %+v again", got)
+	}
+	// Away from the forum, news waits for it to be shown.
+	h.m.SelectTab("b")
+	withForumNew(h, 4)
+	if got := forumSeens(h); len(got) != 0 {
+		t.Fatalf("news while a session shows sent %+v", got)
+	}
+	h.m.SelectTab("f")
+	if got := forumSeens(h); len(got) != 1 {
+		t.Fatalf("showing the forum again sent %+v, want one", got)
+	}
+}
+
+func TestHighlighted(t *testing.T) {
+	h := keysWindow(t, "b")
+	l := h.m.shell.list
+	at := func(want string, harness bool, why string) {
+		t.Helper()
+		before, was := l.cursor, l.on
+		if tab, hn := l.Highlighted(h.m); tab != want || hn != harness {
+			t.Errorf("%s: Highlighted is %q, %v, want %q, %v", why, tab, hn, want, harness)
+		}
+		if l.cursor != before || l.on != was {
+			t.Errorf("%s: Highlighted moved the cursor", why)
+		}
+	}
+	h.plain()
+	at("b", false, "on a session")
+	cursorTo(t, h, "Harness")
+	at("m", true, "on the Harness row")
+	cursorTo(t, h, "# Forum")
+	at("f", false, "on the Forum row")
+	cursorTo(t, h, "SESSIONS")
+	at("", false, "on a heading")
+	// The cursor's row has gone: it would be put on the nearest, c, and the
+	// stored cursor stays where it was.
+	cursorTo(t, h, "1C1")
+	tabs, projects := planned()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: slices.DeleteFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "c" }), Projects: projects, Project: "p"})
+	if tab, _ := l.Highlighted(h.m); tab == "c" || tab == "" {
+		t.Errorf("after the row went: Highlighted is %q", tab)
+	}
+	// Without focus it follows the open session.
+	h.m.Focus(BlockTerminal)
+	at("b", false, "without focus")
+
+	// A waiting harness row, with Everything picked.
+	htabs, hprojects := harnessTabs()
+	h = colWindow(t, htabs, hprojects, "p1")
+	h.m.SelectEverything()
+	cursorTo(t, h, "Harness · Three")
+	if tab, hn := h.m.shell.list.Highlighted(h.m); tab != "mn" || !hn {
+		t.Errorf("a waiting harness row: Highlighted is %q, %v, want mn, true", tab, hn)
 	}
 }

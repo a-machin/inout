@@ -326,6 +326,7 @@ func New(srv Server, o Options) *Model {
 		if prev.Scope == ScopeEverything && now.Scope != ScopeEverything {
 			m.shell.list.leftEverything(m)
 		}
+		m.shell.list.forumSelected(m, prev, now)
 	})
 	// Help and plugin panels docked when the window last ran aren't docked
 	// again: nothing docks in the redesign (help is its pop-up, a panel
@@ -471,6 +472,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case protocol.TypeSettingsChanged:
 			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:
+			m.shell.list.forumTabs(m)
 			if m.homeShown() {
 				cmds = append(cmds, m.homeFolders())
 			}
