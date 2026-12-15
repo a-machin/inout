@@ -207,7 +207,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-create", a
 		})
-	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level.",
+	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
 	add(m, s, "roles_list", "The harness only: every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })

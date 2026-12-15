@@ -257,6 +257,82 @@ func TestMoveTabLeavesOtherProjects(t *testing.T) {
 	}
 }
 
+// A main agent moved into a project that has one joins it as an ordinary
+// session under that project's main agent, with its own sessions still
+// under it. The project it left, now empty, is archived.
+func TestMoveMainIntoProjectWithMain(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "a1", "b")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	q, _ := srv.work.Create("SD-700", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["a1"], p.ID, "builder", "1", "one")
+	inProject(ts, ids["b"], q.ID, "planner", "main", "SD-700")
+	ts.update(ids["a1"], func(r *store.TabRecord) bool { r.Parent = ids["a"]; return true })
+	srv.work.SetMain(p.ID, ids["a"])
+	srv.work.SetMain(q.ID, ids["b"])
+	if got, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": q.ID}); fail != "" || got != "moved 2 tabs" {
+		t.Fatalf("move-tab gave %q, %q", got, fail)
+	}
+	a := ts.Get(ids["a"]).Record
+	if a.Key != "" || a.Parent != ids["b"] || a.ProjectID != q.ID {
+		t.Fatalf("the main agent moved in is %+v", a)
+	}
+	if a.OpenedBy == nil || a.OpenedBy.Tab != ids["b"] {
+		t.Fatalf("the main agent moved in was opened by %+v, want the project's main agent", a.OpenedBy)
+	}
+	if c := ts.Get(ids["a1"]).Record; c.Parent != ids["a"] || c.ProjectID != q.ID {
+		t.Fatalf("its session is %+v", c)
+	}
+	if srv.mainOf(q.ID) != ids["b"] {
+		t.Fatalf("SD-700's main agent is %q", srv.mainOf(q.ID))
+	}
+	if got, _ := srv.work.Get(q.ID); got.Main != ids["b"] {
+		t.Fatalf("SD-700 names %q as its main agent", got.Main)
+	}
+	if got, _ := srv.work.Get(p.ID); !got.Archived || got.Main != "" {
+		t.Fatalf("SD-616, left with no tabs, is %+v", got)
+	}
+	if ts.Get(ids["a"]) == nil {
+		t.Fatal("the tab was closed")
+	}
+}
+
+// A project moved into while archived is brought back first.
+func TestMoveIntoArchivedProjectRestoresIt(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "b")
+	q, _ := srv.work.Create("SD-700", "", time.Now())
+	inProject(ts, ids["b"], q.ID, "planner", "main", "SD-700")
+	srv.work.SetMain(q.ID, ids["b"])
+	if err := srv.work.Archive(q.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": q.ID}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, _ := srv.work.Get(q.ID); got.Archived {
+		t.Fatal("SD-700 is still archived")
+	}
+	if ts.Get(ids["a"]).Record.ProjectID != q.ID {
+		t.Fatal("the tab didn't move")
+	}
+}
+
+// Moving a session out of a project that still has its main agent leaves
+// that project active.
+func TestMoveLeavesNonEmptyProjectAlone(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "pmain", "s")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["s"], p.ID, "builder", "1", "one")
+	srv.work.SetMain(p.ID, ids["pmain"])
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["s"], "project": ""}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, _ := srv.work.Get(p.ID); got.Archived {
+		t.Fatal("SD-616 was archived with its main agent still in it")
+	}
+}
+
 // move-tab moves a tab and the tabs under it to a project or the top
 // level.
 func TestMoveTab(t *testing.T) {
@@ -278,8 +354,8 @@ func TestMoveTab(t *testing.T) {
 	if ts.Get(ids["child"]).Record.ProjectID != "" {
 		t.Fatal("the child didn't move to the top level")
 	}
-	// Main agents: one moves only to a project with none, and Project.Main
-	// follows; at the top level it loses key main.
+	// Main agents: one moves into a project with none and becomes its main
+	// agent, Project.Main following; at the top level it loses key main.
 	q, err := srv.work.Create("SD-700", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -288,12 +364,6 @@ func TestMoveTab(t *testing.T) {
 	inProject(ts, ids["qmain"], q.ID, "planner", "main", "SD-700")
 	srv.work.SetMain(p.ID, ids["pmain"])
 	srv.work.SetMain(q.ID, ids["qmain"])
-	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["pmain"], "project": q.ID}); fail != "project sd-700 already has a main agent" {
-		t.Fatalf("moving a main agent onto another failed with %q", fail)
-	}
-	if ts.Get(ids["pmain"]).Record.ProjectID != p.ID {
-		t.Fatal("a refused move moved the main agent")
-	}
 	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["qmain"], "project": ""}); fail != "" {
 		t.Fatal(fail)
 	}
@@ -314,7 +384,8 @@ func TestMoveTab(t *testing.T) {
 	}
 	var list []projectSummary
 	opAnswer(t, srv, "projects-list", ids["harness"], nil, &list)
-	if list[0].Main != "" || list[1].Main != ids["pmain"] {
+	// SD-616, left with no tabs, is archived and so listed last.
+	if len(list) != 2 || list[0].ID != q.ID || list[0].Main != ids["pmain"] || list[1].Main != "" || !list[1].Archived {
 		t.Fatalf("projects-list gave %+v", list)
 	}
 

@@ -471,9 +471,12 @@ func (s *Server) setKey(id, key string) {
 }
 
 // moveTab is move-tab: tab id and the tabs under it go to project ("" is
-// the top level). A project's main agent moves only to a project with
-// none, where it becomes the main agent; moved to the top level it is no
-// one's main agent and loses key main. Project.Main follows on both sides.
+// the top level). A project's main agent moved to a project with none
+// becomes its main agent; moved to one that has one it joins as an
+// ordinary session under that main agent, its own sessions staying under
+// it. Moved to the top level it is no one's main agent and loses key main.
+// Project.Main follows on both sides. A target that is archived comes
+// back first, and a project left with no tabs is archived.
 func (s *Server) moveTab(id, project string) (any, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
@@ -497,18 +500,30 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	list := s.tabs.List()
 	moving := family(tabRecords(list), id)
 	var mains []store.TabRecord
+	left := map[string]bool{}
 	for _, t := range list {
-		if r := t.Record; moving[r.ID] && r.Key == "main" && r.ProjectID != project {
+		r := t.Record
+		if !moving[r.ID] || r.ProjectID == project {
+			continue
+		}
+		if r.ProjectID != "" {
+			left[r.ProjectID] = true
+		}
+		if r.Key == "main" {
 			mains = append(mains, r)
 		}
 	}
+	if project != "" && len(mains) > 1 {
+		return nil, errors.New("those tabs hold more than one main agent")
+	}
+	if project != "" {
+		if err := s.restoreProject(project); err != nil {
+			return nil, err
+		}
+	}
+	target := ""
 	if project != "" && len(mains) > 0 {
-		if len(mains) > 1 {
-			return nil, errors.New("those tabs hold more than one main agent")
-		}
-		if other := s.mainOf(project); other != "" {
-			return nil, fmt.Errorf("project %s already has a main agent", project)
-		}
+		target = s.mainOf(project)
 	}
 	moved := s.tabs.MoveToProject(id, project)
 	for _, m := range mains {
@@ -517,13 +532,55 @@ func (s *Server) moveTab(id, project string) (any, error) {
 				log.Printf("server: clearing project %s's main agent: %v", m.ProjectID, err)
 			}
 		}
-		if project == "" {
+		switch {
+		case project == "":
 			s.setKey(m.ID, "")
-		} else if err := s.work.SetMain(project, m.ID); err != nil {
-			return nil, err
+		case target != "":
+			// It joins as an ordinary session under the project's main
+			// agent, which becomes the one that opened it.
+			s.setKey(m.ID, "")
+			opener := &store.Opener{Tab: target}
+			if t := s.tabs.Get(target); t != nil {
+				opener.Session = t.Record.ClaudeSession
+			}
+			s.tabs.update(m.ID, func(rec *store.TabRecord) bool {
+				rec.Parent = target
+				rec.OpenedBy = opener
+				return true
+			})
+		default:
+			if err := s.work.SetMain(project, m.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
+	// A project the tabs left with no tab but its forum goes to the archive.
+	archived := false
+	for pid := range left {
+		if p, err := s.project(pid); err != nil || p.Archived || s.hasSessions(pid) {
+			continue
+		}
+		if err := s.work.ArchiveAt(pid, s.now()); err != nil {
+			log.Printf("server: archiving project %s: %v", pid, err)
+			continue
+		}
+		archived = true
+	}
+	if archived {
+		s.resendTabs()
+	}
 	return fmt.Sprintf("moved %d tabs", len(moved)), nil
+}
+
+// hasSessions is whether project has a tab in the bar other than its
+// forum tab.
+func (s *Server) hasSessions(project string) bool {
+	for _, t := range s.tabs.List() {
+		if r := t.Record; r.ProjectID == project && r.InBar() && r.Kind != "forum" {
+			return true
+		}
+	}
+	return false
 }
 
 // archiveProject archives project id and closes its tabs (the window
