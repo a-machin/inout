@@ -165,7 +165,7 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if want := "│ Tab bar width           ‹ 28 ›"; !strings.HasPrefix(lines[3], want) {
 		t.Errorf("selected row %q, want it to start %q", lines[3], want)
 	}
-	if want := "╰ h/l change   enter edit   e settings.json   esc close ─"; !strings.HasPrefix(lines[len(lines)-1], want) {
+	if want := "╰ h/l change   enter edit   e settings.json   j/k move   esc close ─"; !strings.HasPrefix(lines[len(lines)-1], want) {
 		t.Errorf("footer %q, want it to start %q", lines[len(lines)-1], want)
 	}
 	if testing.Verbose() {

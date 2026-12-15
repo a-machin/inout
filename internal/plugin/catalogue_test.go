@@ -325,15 +325,37 @@ func TestCheckRefusesWhatBuildRefuses(t *testing.T) {
 
 func TestReservedForHoldsInOutsOwn(t *testing.T) {
 	res := testReserved(t)
-	for _, c := range []string{"new-tab", "focus-panel", "palette"} {
+	for _, c := range []string{"new-tab", "focus-left", "palette"} {
 		if !res.Commands[c] {
 			t.Errorf("commands lack %s", c)
 		}
 	}
-	if !res.Direct["ctrl+t"] || !res.AfterPrefix["tab"] || !res.AfterPrefix["ctrl+b"] || !res.Tools["whoami"] {
+	if !res.Direct["ctrl+t"] || !res.AfterPrefix["space"] || !res.AfterPrefix["ctrl+b"] || !res.Tools["whoami"] {
 		t.Errorf("%+v", res)
 	}
-	if keys.FocusPanel != "focus-panel" {
+	if keys.FocusLeft != "focus-left" {
 		t.Error("name")
+	}
+}
+
+// The window's notes and record-float actions hold ctrl+shift+e, prefix e
+// and ctrl+shift+o while running the notes plugin's commands: the notes
+// manifest giving those commands those keys doesn't clash, and another
+// command on them still does.
+func TestForwardedKeysDontClash(t *testing.T) {
+	command := func(id string, keys ...string) string {
+		out := fmt.Sprintf("\n[[commands]]\nid = %q\ntitle = \"T\"\n", id)
+		for _, k := range keys {
+			out += fmt.Sprintf("\n[[keys]]\nkey = %q\ncommand = %q\n", k, id)
+		}
+		return out
+	}
+	m := manifestFor(t, "notes", 1, command("notes.open", "ctrl+shift+e", "prefix e")+command("notes.record", "ctrl+shift+o"))
+	if got := Clashes(m, Catalogue{}, testReserved(t)); len(got) != 0 {
+		t.Errorf("the notes manifest clashes: %q", got)
+	}
+	other := manifestFor(t, "other", 1, command("other.go", "ctrl+shift+o"))
+	if got := Clashes(other, Catalogue{}, testReserved(t)); len(got) != 1 || got[0] != "ctrl+shift+o is already InOut's" {
+		t.Errorf("another command on ctrl+shift+o: %q", got)
 	}
 }

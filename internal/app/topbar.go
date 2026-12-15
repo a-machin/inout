@@ -39,14 +39,9 @@ const (
 	topBarEdge = 1
 )
 
-// topRows is the rows the top bar takes: 1, or 0 when the setting is off or
-// the window is too short.
-func (m *Model) topRows() int {
-	if m.set.TopBar && m.winH >= minTopBarWindow {
-		return 1
-	}
-	return 0
-}
+// topRows is the rows the top bar takes: none, as the redesign has no top
+// bar (its code stays until 3J deletes it).
+func (m *Model) topRows() int { return 0 }
 
 // topBarItem is one item as drawn: its text, colour, and what a click does.
 type topBarItem struct {

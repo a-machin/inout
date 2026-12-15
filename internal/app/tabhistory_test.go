@@ -208,6 +208,7 @@ func TestReopenIsInHelpNotThePopup(t *testing.T) {
 // While the tab history shows, the top bar still works: the bell closes it
 // and opens the notification list, and needs you closes it and goes.
 func TestTabHistoryAndTheTopBar(t *testing.T) {
+	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)
 	h.press("ctrl+b", "H")
 	x, _ := at(t, h, "🔔 3")

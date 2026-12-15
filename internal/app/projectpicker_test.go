@@ -23,8 +23,7 @@ func pickerText(t *testing.T, h *harness) []string {
 }
 
 func TestPickerListsProjectsAndTopLevel(t *testing.T) {
-	h := homeWindow(t, "1b1")
-	h.press("esc")
+	h := pickerWindow(t, "1b1")
 	h.press("ctrl+b", "o")
 	if h.m.mode != modeProjectPicker {
 		t.Fatalf("prefix then o left the window in mode %v", h.m.mode)
@@ -50,8 +49,7 @@ func TestPickerListsProjectsAndTopLevel(t *testing.T) {
 }
 
 func TestPickerSwitches(t *testing.T) {
-	h := homeWindow(t, "1b1")
-	h.press("esc")
+	h := pickerWindow(t, "1b1")
 	h.srv.take()
 	h.press("ctrl+b", "o", "j", "enter") // SD-616 -> SD-700
 	if p := h.srv.last(t, protocol.TypeProject); p.Project != "sd-700" {
@@ -79,6 +77,7 @@ func TestPickerSwitches(t *testing.T) {
 // The prefix then o from the home page leaves it, as every action after
 // the prefix does, and drops the picker over the tab.
 func TestPickerSwitchesFromHome(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.press("ctrl+b", "o")
 	if h.m.mode != modeProjectPicker || h.m.homeShown() {
@@ -94,6 +93,7 @@ func TestPickerSwitchesFromHome(t *testing.T) {
 }
 
 func TestMoveTabSendsMoveMessage(t *testing.T) {
+	offScreen(t, "the tab bar")
 	// From the tab bar: 1b1 has a tab under it (sh), which the server
 	// moves with it, so the window asks for 1b1 only.
 	h := treeWindow(t, Options{}, "sd-616", "1b1", homeTabs)
@@ -130,6 +130,7 @@ func TestMoveTabSendsMoveMessage(t *testing.T) {
 }
 
 func TestMoveTabOnHome(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1") // the highlight starts on 1b1's row
 	h.srv.take()
 	h.press("m")
@@ -164,6 +165,7 @@ func homeRowXY(t *testing.T, h *harness, id string) (x, y int) {
 }
 
 func TestDragTabOntoProjectOnHome(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.srv.take()
 	fx, fy := homeRowXY(t, h, "1c1")
@@ -195,4 +197,16 @@ func TestDragTabOntoProjectOnHome(t *testing.T) {
 	h.update(click(tx, ty))
 	h.update(release(x0, y0))
 	h.srv.none(t, protocol.TypeMoveTab)
+}
+
+// pickerWindow is a 120×30 window on tab on with homeTabs and homeProjects.
+func pickerWindow(t *testing.T, on string) *harness {
+	t.Helper()
+	s := testSettings(t)
+	s.KeyPopup.DelayMs = 0
+	h := startWith(t, Options{Settings: s}, 120, 30, nil)
+	h.m.openOn = on // as the window opening on a tab that needs A does
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: homeTabs, Projects: homeProjects, Project: projectOf(on)})
+	h.srv.take()
+	return h
 }
