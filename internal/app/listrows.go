@@ -326,14 +326,26 @@ func sessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow {
 
 // tabLabel is "<key> <title>" for a tab, its name when it has neither.
 func tabLabel(t protocol.TabInfo) string {
-	title := cleanLine(t.Title)
-	if title == "" {
-		title = cleanLine(t.Name)
+	return strings.TrimSpace(cleanLine(t.Key) + " " + tabTitle(t))
+}
+
+// tabTitle is tab t's title without its key: the one its session started
+// with, or its name once it has been renamed, which changes only the name.
+// A session starts named "<key> <title>", or after its role when it has no
+// key (openSession in the server), so any other name is a rename.
+func tabTitle(t protocol.TabInfo) string {
+	key, title, name := cleanLine(t.Key), cleanLine(t.Title), cleanLine(t.Name)
+	given := strings.TrimSpace(key + " " + title)
+	if key == "" {
+		given = cleanLine(t.RoleLabel)
 	}
-	if t.Key == "" {
+	if title != "" && (name == "" || name == given) {
 		return title
 	}
-	return strings.TrimSpace(cleanLine(t.Key) + " " + title)
+	if rest, ok := strings.CutPrefix(name, key+" "); ok && key != "" {
+		return rest
+	}
+	return name
 }
 
 // sessionRight is what is at the right of a session row: the plugins'

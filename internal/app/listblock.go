@@ -7,11 +7,13 @@ package app
 
 import (
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/textbox"
 )
 
 // listBlock is column 2's list.
@@ -28,6 +30,10 @@ type listBlock struct {
 	// pressed is the session whose row the mouse is held down on, "" for
 	// none: moving it drags the session.
 	pressed string
+	// editing is the session being renamed in its row, "" for none, and
+	// edit the box its new title is typed in.
+	editing string
+	edit    *textbox.Box
 	// forumAsked is the forum count the window last told the server it had
 	// seen (forumseen.go).
 	forumAsked forumAsk
@@ -207,6 +213,7 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 	if now := listing(m); now != b.listed {
 		b.listed, b.top = now, 0
 	}
+	b.stopRename() // focus was elsewhere since
 	b.wheeled = false
 	b.home(m, b.rows(m))
 }
@@ -245,15 +252,102 @@ var listBlockHints = []Hint{
 	{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
 }
 
-func (*listBlock) Hints(m *Model) []Hint { return listBlockHints }
+// renameHints are the bottom bar's buttons while a session is renamed.
+var renameHints = []Hint{
+	{Key: "⏎", Label: "save", Action: keys.ListOpen}, {Key: "esc", Label: "cancel", Action: keys.ListBack},
+}
+
+func (b *listBlock) Hints(m *Model) []Hint {
+	if b.renaming(m) {
+		return renameHints
+	}
+	return listBlockHints
+}
+
+// startRename turns session tab's row into a field holding its title. The
+// key isn't part of it, as the key can't be changed.
+func (b *listBlock) startRename(m *Model, tab string) {
+	t, ok := m.tabInfo(tab)
+	if !ok {
+		return
+	}
+	b.editing, b.edit = tab, textbox.New(textbox.Opts{SingleLine: true})
+	b.edit.SetValue(tabTitle(t))
+}
+
+// stopRename puts the row being renamed back to what it was.
+func (b *listBlock) stopRename() { b.editing, b.edit = "", nil }
+
+// renaming reports whether a session is being renamed, ending the rename
+// first when its row has gone: the session closed, or column 2 lists
+// something else now.
+func (b *listBlock) renaming(m *Model) bool {
+	if b.edit == nil {
+		return false
+	}
+	if listing(m) != b.listed || !slices.ContainsFunc(b.rows(m), func(r listRow) bool { return r.Kind == lrSession && r.Tab == b.editing }) {
+		b.stopRename()
+	}
+	return b.edit != nil
+}
+
+// saveRename ends the rename, asking the server for the name typed. An
+// empty one, or the one it has, asks for nothing.
+func (b *listBlock) saveRename(m *Model) {
+	tab, name := b.editing, strings.TrimSpace(cleanLine(b.edit.Value()))
+	b.stopRename()
+	if t, ok := m.tabInfo(tab); ok && name != "" && name != tabTitle(t) {
+		m.send(protocol.Message{Type: protocol.TypeRename, Tab: tab, Name: name})
+	}
+}
+
+// Key has every key while a session is being renamed, and none otherwise.
+func (b *listBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	if b.edit == nil {
+		return false, nil
+	}
+	if !b.renaming(m) {
+		return true, nil // typed for a row that has just gone
+	}
+	switch k.String() {
+	case "enter", "ctrl+m":
+		b.saveRename(m)
+		return true, nil
+	case "esc":
+		b.stopRename()
+		return true, nil
+	}
+	_, cmd := b.edit.Update(k)
+	return true, cmd
+}
+
+// Paste puts text in the title being typed.
+func (b *listBlock) Paste(m *Model, text string) bool {
+	if !b.renaming(m) {
+		return false
+	}
+	b.edit.Update(tea.PasteMsg{Content: text})
+	return true
+}
 
 // Do moves the cursor, opening the session, forum or board it lands on
 // (land); enter opens its row (open); space folds the heading it's on; a
 // number opens that session. x closes the session the cursor is on and o
-// opens its record. Rename and move are left to the shell, which does them
-// to the open session, so only while the cursor is on it. Search and
-// archive are the window's own, so they're left too.
+// opens its record; r renames it in its row. Move is left to the shell,
+// which does it to the open session, so only while the cursor is on it.
+// Search and archive are the window's own, so they're left too.
+//
+// During a rename the keys are Key's, so what comes here is a hint clicked.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
+	if b.renaming(m) {
+		switch a {
+		case keys.ListOpen:
+			b.saveRename(m)
+		case keys.ListBack:
+			b.stopRename()
+		}
+		return true, nil
+	}
 	rows := b.rows(m)
 	b.sync(m, rows)
 	r, ok := b.row(rows)
@@ -288,7 +382,13 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			return true, open(r.Tab)
 		}
 		return true, nil
-	case keys.RenameTab, keys.MoveTab:
+	case keys.RenameTab:
+		if ok && r.Kind == lrSession {
+			b.reveal(m, rows)
+			b.startRename(m, r.Tab)
+		}
+		return true, nil
+	case keys.MoveTab:
 		return !ok || r.Kind != lrSession || r.Tab != m.Selection().Tab, nil
 	}
 	if num := a.TabNumber(); num > 0 {
@@ -400,7 +500,8 @@ func openFloatingSpace(m *Model) tea.Cmd {
 }
 
 // Mouse is a press on a row, which does what enter does there, and a
-// session dragged from its row, for column 1 to take (1C).
+// session dragged from its row, for column 1 to take (1C). A press in the
+// row being renamed leaves it as it is, and one anywhere else ends that.
 func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	switch e.Kind {
 	case MouseMotion:
@@ -415,6 +516,12 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	b.pressed = ""
 	rows := b.rows(m)
 	i := b.top + e.Y
+	if b.renaming(m) {
+		if e.Y >= 0 && i < len(rows) && rows[i].Tab == b.editing {
+			return nil
+		}
+		b.stopRename()
+	}
 	if e.Button != tea.MouseLeft || e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
 		return nil
 	}
@@ -425,8 +532,12 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	return b.open(m, rows)
 }
 
-// Wheel scrolls the list, the cursor staying where it is.
+// Wheel scrolls the list, the cursor staying where it is. It does nothing
+// during a rename, whose row has to stay in sight.
 func (b *listBlock) Wheel(m *Model, delta int) {
+	if b.renaming(m) {
+		return
+	}
 	rows := b.rows(m)
 	b.sync(m, rows)
 	h, _ := b.height(m)

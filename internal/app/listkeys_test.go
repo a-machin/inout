@@ -174,14 +174,14 @@ func TestEnter(t *testing.T) {
 	h := keysWindow(t, "b")
 	cursorTo(t, h, "SESSIONS")
 	h.press("enter")
-	if text := col2Text(h); !strings.Contains(text, "▸ SESSIONS 3") || strings.Contains(text, "1B1") {
+	if text := col2Text(h); !strings.Contains(text, "▸ SESSIONS 3") || strings.Contains(text, "1 1B1") {
 		t.Fatalf("enter on SESSIONS didn't fold it:\n%s", text)
 	}
 	if r := onRow(t, h); r.Kind != lrHeading {
 		t.Fatalf("folding moved the cursor to %+v", r)
 	}
 	h.press("enter")
-	if text := col2Text(h); strings.Contains(text, "▸") || !strings.Contains(text, "1B1") {
+	if text := col2Text(h); strings.Contains(text, "▸") || !strings.Contains(text, "1 1B1") {
 		t.Fatalf("enter again didn't unfold it:\n%s", text)
 	}
 	wantFocus(t, h, BlockList, "enter on a heading")
@@ -501,16 +501,11 @@ func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	if sent := h.srv.take(); h.m.mode != modeTab || len(sent) != 0 {
 		t.Errorf("x r m on Floating space: mode %v, sent %+v", h.m.mode, sent)
 	}
-	// On the open session they do what they did.
+	// On a session x asks or closes; r and m are TestListRename and TestMovePicker.
 	h = keysWindow(t, "b")
 	h.press("x")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "b" {
 		t.Errorf("x on b closed %+v", c)
-	}
-	h = keysWindow(t, "b")
-	h.press("r")
-	if h.m.mode != modeRename {
-		t.Errorf("r on b: mode %v", h.m.mode)
 	}
 }
 
@@ -705,7 +700,7 @@ func TestXOnSessionRow(t *testing.T) {
 		h := win("b")
 		cursorTo(t, h, row.prefix)
 		h.press("x")
-		if h.m.mode != modeConfirm || h.m.confirm == nil || !strings.Contains(h.m.confirm.title, row.tab) {
+		if h.m.mode != modeConfirm || h.m.confirm == nil || !strings.Contains(h.m.confirm.title, row.prefix) {
 			t.Fatalf("x on %q: mode %v, confirm %+v", row.prefix, h.m.mode, h.m.confirm)
 		}
 		h.srv.none(t, protocol.TypeClose)
@@ -844,5 +839,267 @@ func TestXScrollsRowIntoView(t *testing.T) {
 	h.plain()
 	if row < l.top || row >= l.top+36 {
 		t.Errorf("after x the cursor's row %d is off screen (top %d)", row, l.top)
+	}
+}
+
+// typedRow is the row of column 2 with a text box's cursor in it, "" when
+// none has one.
+func typedRow(h *harness) string {
+	for _, l := range strings.Split(col2Text(h), "\n") {
+		if strings.Contains(l, "▏") {
+			return l
+		}
+	}
+	return ""
+}
+
+// wantTyped fails unless a row is being typed in, and reads want.
+func wantTyped(t *testing.T, h *harness, after, want string) {
+	t.Helper()
+	if got := typedRow(h); !strings.Contains(got, want) {
+		t.Fatalf("after %s the row typed in is %q, want %q in it:\n%s", after, got, want, col2Text(h))
+	}
+}
+
+// wantNotTyped fails if a row is still being typed in.
+func wantNotTyped(t *testing.T, h *harness, after string) {
+	t.Helper()
+	if got := typedRow(h); got != "" {
+		t.Fatalf("after %s a row is still typed in: %q", after, got)
+	}
+}
+
+func TestListRename(t *testing.T) {
+	// On the row the cursor is on, with another session open.
+	h := keysWindow(t, "b")
+	cursorTo(t, h, "1C1")
+	h.press("r")
+	wantTyped(t, h, "r", "1C1 Needs me▏")
+	if h.m.mode != modeTab {
+		t.Fatalf("r went to mode %v", h.m.mode)
+	}
+	if got := fmt.Sprint(h.m.barHints()); got != fmt.Sprint([]Hint{{"⏎", "save", keys.ListOpen}, {"esc", "cancel", keys.ListBack}}) {
+		t.Errorf("hints %s", got)
+	}
+	// Every key types, the list's own ones too.
+	h.press(" ", "j", "x", "m", "q", "/", "3", "z", "a", "G", "backspace")
+	wantTyped(t, h, "typing", "1C1 Needs me jxmq/3za▏")
+	h.press("up", "down", "tab", "ctrl+j", "ctrl+k")
+	wantTyped(t, h, "keys a box has no use for", "1C1 Needs me jxmq/3za▏")
+	if sent := h.srv.take(); len(sent) != 0 || h.m.Selection().Tab != "b" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("typing sent %+v with %q open", sent, h.m.Selection().Tab)
+	}
+	h.press("enter")
+	if got := h.srv.take(); len(got) != 1 || got[0].Type != protocol.TypeRename || got[0].Tab != "c" || got[0].Name != "Needs me jxmq/3za" {
+		t.Fatalf("enter sent %+v", got)
+	}
+	wantNotTyped(t, h, "enter")
+	wantFocus(t, h, BlockList, "enter in a rename")
+
+	// Esc puts the title back; so does enter on an empty or unchanged one.
+	for _, ks := range [][]string{{"z", "esc"}, {"enter"}, {" ", "enter"}, {"ctrl+u", "enter"}} {
+		h := keysWindow(t, "b")
+		h.press("r")
+		h.press(ks...)
+		h.srv.none(t, protocol.TypeRename)
+		wantNotTyped(t, h, fmt.Sprint(ks))
+		if !strings.Contains(col2Text(h), "1B1 Working one") {
+			t.Errorf("%v: the title isn't back:\n%s", ks, col2Text(h))
+		}
+		wantFocus(t, h, BlockList, fmt.Sprint(ks))
+	}
+
+	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+		h := keysWindow(t, "b")
+		cursorTo(t, h, row)
+		h.press("r")
+		wantNotTyped(t, h, "r on "+row)
+	}
+}
+
+// With Everything picked r renames a session of any project, and the
+// project's name isn't in the field.
+func TestRenameInEverything(t *testing.T) {
+	tabs, projects := everyTabs()
+	h := colWindow(t, tabs, projects, "p1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	cursorTo(t, h, "5K1")
+	was := onRow(t, h)
+	info, _ := h.m.tabInfo(was.Tab)
+	h.srv.take()
+	h.press("r", "!")
+	wantTyped(t, h, "r", "5K1 "+info.Title+"!▏")
+	h.press("enter")
+	if r := h.srv.last(t, protocol.TypeRename); r.Tab != was.Tab || r.Name != info.Title+"!" {
+		t.Fatalf("enter sent %+v", r)
+	}
+	// A waiting harness's row isn't a session's.
+	htabs, hprojects := harnessTabs()
+	h = colWindow(t, htabs, hprojects, "p1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	cursorTo(t, h, "Harness · ")
+	h.press("r")
+	wantNotTyped(t, h, "r on a waiting harness")
+}
+
+// tabsWithout is planned's tabs message, less the tab id.
+func tabsWithout(id string) protocol.Message {
+	tabs, projects := planned()
+	tabs = slices.DeleteFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "p"}
+}
+
+func TestRenameSurvivesTabs(t *testing.T) {
+	h := keysWindow(t, "b")
+	cursorTo(t, h, "1C1")
+	h.press("r", "!", "?")
+	msg := tabsWithout("a")
+	// c finishes, so it's listed elsewhere, and a session comes above it.
+	msg.Tabs[3].State, msg.Tabs[3].NeedsYou = "done", ""
+	msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "n", Key: "1N1", Title: "New", Kind: "claude", ProjectID: "p", State: "working"})
+	h.server(msg)
+	wantTyped(t, h, "a tabs message", "1C1 Needs me!?▏")
+	h.press("enter")
+	if r := h.srv.last(t, protocol.TypeRename); r.Tab != "c" || r.Name != "Needs me!?" {
+		t.Fatalf("enter sent %+v", r)
+	}
+}
+
+// The session closing, or focus going elsewhere, ends a rename with
+// nothing sent, and the keys are the list's again.
+func TestRenameEnds(t *testing.T) {
+	h := keysWindow(t, "b")
+	cursorTo(t, h, "1C1")
+	h.press("r", "!")
+	h.server(tabsWithout("c"))
+	if got := fmt.Sprint(h.m.barHints()); !strings.Contains(got, "rename") {
+		t.Errorf("with the session closed the hints are %s", got)
+	}
+	wantNotTyped(t, h, "its session closed")
+	if h.m.notice != "" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+	h.srv.none(t, protocol.TypeRename)
+
+	for _, away := range []string{"ctrl+shift+h", "ctrl+shift+l", "ctrl+shift+j"} {
+		h := keysWindow(t, "b")
+		h.press("r", "!", away)
+		if h.m.FocusedBlock() == BlockList {
+			t.Fatalf("%s left focus in column 2", away)
+		}
+		// Nothing is drawn before focus is back.
+		h.m.Focus(BlockList)
+		wantNotTyped(t, h, away)
+		h.srv.none(t, protocol.TypeRename)
+	}
+
+	// The window moving to another project too.
+	h = keysWindow(t, "b")
+	h.press("r", "!")
+	h.m.SelectEverything()
+	wantNotTyped(t, h, "Everything picked")
+}
+
+func TestRenameWindowKeysWork(t *testing.T) {
+	h := keysWindow(t, "b")
+	h.press("r", "ctrl+t")
+	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "shell" {
+		t.Fatalf("ctrl+t sent %+v", n)
+	}
+	h.press("ctrl+b")
+	if h.m.mode != modePrefix {
+		t.Fatalf("the prefix went to mode %v", h.m.mode)
+	}
+}
+
+func TestRenamePaste(t *testing.T) {
+	h := keysWindow(t, "b")
+	h.press("r")
+	h.update(tea.PasteMsg{Content: " and\nmore"})
+	wantTyped(t, h, "a paste", "1B1 Working one and more▏")
+	h.srv.none(t, protocol.TypePaste)
+	h.press("esc")
+	if p, ok := Block(h.m.shell.list).(Paster); !ok || p.Paste(h.m, "x") {
+		t.Fatal("a paste was taken with no box up")
+	}
+}
+
+// A name longer than the row scrolls in it: its end shows while typing
+// there, and its start after home.
+func TestRenameLongName(t *testing.T) {
+	h := keysWindow(t, "b")
+	h.press("r")
+	h.update(tea.PasteMsg{Content: " that goes on for much longer than the row is wide END"})
+	wantTyped(t, h, "a long paste", "END▏")
+	h.press("home")
+	wantTyped(t, h, "home", "▏Working one")
+	h.press("enter")
+	if r := h.srv.last(t, protocol.TypeRename); r.Name != "Working one that goes on for much longer than the row is wide END" {
+		t.Fatalf("enter sent %+v", r)
+	}
+}
+
+func TestRenameMouse(t *testing.T) {
+	h := keysWindow(t, "b")
+	h.press("r", "!")
+	h.clicked(50, rowY(t, h, "1B1"))
+	wantTyped(t, h, "a click in the row", "Working one!▏")
+	wantFocus(t, h, BlockList, "a click in the row")
+	h.clicked(barX(t, h, "save"), h.m.shellLayout().Bar.Y)
+	if r := h.srv.last(t, protocol.TypeRename); r.Name != "Working one!" {
+		t.Fatalf("clicking save sent %+v", r)
+	}
+	h.press("r", "!")
+	h.clicked(barX(t, h, "cancel"), h.m.shellLayout().Bar.Y)
+	wantNotTyped(t, h, "clicking cancel")
+	h.press("r", "!")
+	h.clicked(50, rowY(t, h, "1C1"))
+	wantNotTyped(t, h, "a click on another row")
+	if s := h.m.Selection(); s.Tab != "c" {
+		t.Fatalf("a click on 1C1 opened %q", s.Tab)
+	}
+	h.srv.none(t, protocol.TypeRename)
+}
+
+// After the wheel scrolls the cursor's row off screen, r shows it again,
+// and the wheel leaves it there.
+func TestRenameScrollsRowIntoView(t *testing.T) {
+	h := decisionsWindow(t, busySessions(), "1A1")
+	h.m.Focus(BlockList)
+	h.press("G")
+	h.plain()
+	for range 6 {
+		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelUp})
+		h.plain()
+	}
+	h.press("r")
+	wantTyped(t, h, "r", "6L22 Follow-up 22▏")
+	for range 6 {
+		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelUp})
+		h.plain()
+	}
+	wantTyped(t, h, "the wheel", "6L22 Follow-up 22▏")
+}
+
+// The server keeps the title a session started with and changes only its
+// name, so a row shows the name once it isn't the one it was given.
+func TestRenamedSessionShowsItsName(t *testing.T) {
+	for _, c := range []struct {
+		tab  protocol.TabInfo
+		want string
+	}{
+		{protocol.TabInfo{Key: "1A1", Title: "Sending", Name: "1A1 Sending"}, "1A1 Sending"},
+		{protocol.TabInfo{Key: "1A1", Title: "Sending", Name: "Sent"}, "1A1 Sent"},
+		{protocol.TabInfo{Key: "1A1", Title: "Sending", Name: "1A1 Sent"}, "1A1 Sent"},
+		{protocol.TabInfo{Key: "1A1", Title: "Sending"}, "1A1 Sending"},
+		{protocol.TabInfo{Title: "Notes", Name: "Writer", Role: "writer", RoleLabel: "Writer"}, "Notes"},
+		{protocol.TabInfo{Title: "Notes", Name: "Docs", Role: "writer", RoleLabel: "Writer"}, "Docs"},
+		{protocol.TabInfo{Name: "zsh"}, "zsh"},
+	} {
+		if got := tabLabel(c.tab); got != c.want {
+			t.Errorf("%+v is %q, want %q", c.tab, got, c.want)
+		}
 	}
 }

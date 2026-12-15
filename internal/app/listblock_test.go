@@ -59,9 +59,9 @@ func planned() ([]protocol.TabInfo, []protocol.ProjectInfo) {
 		{ID: "f", Kind: "forum", ProjectID: "p"},
 		{ID: "m", Key: "main", ProjectID: "p", Kind: "claude", State: "working", Since: sec(colNow.Add(-4 * time.Minute)),
 			Record: &protocol.SessionRecord{Now: "fixing x"}},
-		{ID: "a", Key: "1A1", Name: "a", Title: "Sending", ProjectID: "p", Kind: "claude", State: "done", Since: sec(colNow.Add(-time.Hour))},
-		{ID: "b", Key: "1B1", Name: "b", Title: "Working one", ProjectID: "p", Kind: "claude", State: "working", Since: sec(colNow.Add(-7 * time.Minute)), ContextUsed: 41, ContextWindow: 100},
-		{ID: "c", Key: "1C1", Name: "c", Title: "Needs me", ProjectID: "p", Kind: "claude", State: "needs_you", NeedsYou: "ok?"},
+		{ID: "a", Key: "1A1", Name: "1A1 Sending", Title: "Sending", ProjectID: "p", Kind: "claude", State: "done", Since: sec(colNow.Add(-time.Hour))},
+		{ID: "b", Key: "1B1", Name: "1B1 Working one", Title: "Working one", ProjectID: "p", Kind: "claude", State: "working", Since: sec(colNow.Add(-7 * time.Minute)), ContextUsed: 41, ContextWindow: 100},
+		{ID: "c", Key: "1C1", Name: "1C1 Needs me", Title: "Needs me", ProjectID: "p", Kind: "claude", State: "needs_you", NeedsYou: "ok?"},
 	}
 	projects := []protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp", Main: "m", Working: 1, NeedsYou: 1, Done: 1}}
 	return tabs, projects

@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/textbox"
 )
 
 // listRightMin is how much of a row its left text keeps when what's at the
@@ -26,6 +27,10 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 	if w <= 0 || h <= 0 {
 		return ""
 	}
+	if !focused {
+		b.stopRename() // focus went elsewhere: the row goes back to what it was
+	}
+	renaming := b.renaming(m)
 	rows := b.rows(m)
 	b.sync(m, rows)
 	b.scroll(rows, h)
@@ -40,7 +45,13 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 	var out []string
 	for i := b.top; i < len(rows) && i < b.top+h; i++ {
 		r := rows[i]
-		line := m.drawListRow(r, rowW, numbered, open != "" && r.Tab == open, focused && i == b.cursor && r.Selectable)
+		isOpen := open != "" && r.Tab == open
+		line := ""
+		if renaming && r.Kind == lrSession && r.Tab == b.editing {
+			line = m.drawRenameRow(r, b.edit, rowW, numbered, isOpen)
+		} else {
+			line = m.drawListRow(r, rowW, numbered, isOpen, focused && i == b.cursor && r.Selectable)
+		}
 		if bar != nil {
 			line += bar[i-b.top]
 		}
@@ -94,25 +105,8 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 		base = base.Background(m.theme.Selected)
 	}
 	muted := base.Foreground(m.theme.Muted)
-	mark := base.Render(" ")
-	if open {
-		colour := m.theme.Muted
-		if t, ok := m.tabInfo(r.Tab); ok {
-			colour = m.repoColour(t)
-		}
-		mark = base.Foreground(colour).Render("▎")
-	}
-
-	left, right := "", m.listRight(r, base)
-	// The Floating space row is one of the numbered list's, with no number.
-	if numbered && (r.Kind == lrSession || r.Kind == lrText && r.Selectable) {
-		num := " "
-		if r.Num > 0 {
-			num = strconv.Itoa(r.Num)
-		}
-		left = muted.Render(num + " ")
-	}
-	left += base.Render(strings.Repeat("  ", r.Depth))
+	mark, left := m.listLead(r, numbered, open, base)
+	right := m.listRight(r, base)
 	switch {
 	case r.Symbol == "" || r.Kind == lrSession && r.Group == "sessions":
 		// A session in a project or the top level has its state at the right.
@@ -132,6 +126,50 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 		right = base.Render(" ") + right
 	}
 	return mark + fitStyled(left, room, base) + right
+}
+
+// listLead is what row r starts with: the open session's mark (a blank
+// cell on the others), then its number when the list has them and its
+// indent.
+func (m *Model) listLead(r listRow, numbered, open bool, base lipgloss.Style) (mark, left string) {
+	mark = base.Render(" ")
+	if open {
+		colour := m.theme.Muted
+		if t, ok := m.tabInfo(r.Tab); ok {
+			colour = m.repoColour(t)
+		}
+		mark = base.Foreground(colour).Render("▎")
+	}
+	// The Floating space row is one of the numbered list's, with no number.
+	if numbered && (r.Kind == lrSession || r.Kind == lrText && r.Selectable) {
+		num := " "
+		if r.Num > 0 {
+			num = strconv.Itoa(r.Num)
+		}
+		left = base.Foreground(m.theme.Muted).Render(num + " ")
+	}
+	return mark, left + base.Render(strings.Repeat("  ", r.Depth))
+}
+
+// drawRenameRow is session row r, w cells wide, while its title is typed in
+// box: its key, then the field in reverse up to the edge. What's usually at
+// the right goes, and so does what's before the field when that would leave
+// it too narrow to type in.
+func (m *Model) drawRenameRow(r listRow, box *textbox.Box, w int, numbered, open bool) string {
+	base := lipgloss.NewStyle().Background(m.theme.Selected)
+	mark, left := m.listLead(r, numbered, open, base)
+	if r.Group != "sessions" && r.Symbol != "" {
+		left += base.Foreground(m.symbolColour(r.Symbol, m.theme.Text)).Render(r.Symbol) + base.Render(" ")
+	}
+	if t, ok := m.tabInfo(r.Tab); ok && cleanLine(t.Key) != "" {
+		left += base.Foreground(m.theme.Text).Render(cleanLine(t.Key) + " ")
+	}
+	room := w - 1 - ansi.StringWidth(left)
+	if room < listRightMin {
+		left, room = "", w-1
+	}
+	field := lipgloss.NewStyle().Reverse(true)
+	return mark + left + fitStyled(field.Render(ansi.Strip(box.View(room))), room, field)
 }
 
 // listText is row r's text in its colour.

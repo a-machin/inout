@@ -67,7 +67,7 @@ func busySessions() []protocol.TabInfo {
 	tabs := boardSessions()
 	for i := range 22 {
 		id := fmt.Sprintf("6L%d", i+1)
-		tabs = append(tabs, protocol.TabInfo{ID: id, Key: id, Name: id, Title: "Follow-up " + fmt.Sprint(i+1), Kind: "claude",
+		tabs = append(tabs, protocol.TabInfo{ID: id, Key: id, Name: id + " Follow-up " + fmt.Sprint(i+1), Title: "Follow-up " + fmt.Sprint(i+1), Kind: "claude",
 			ProjectID: "dr", Repo: "/r/inout", Colour: "#7dcfff", State: "done"})
 	}
 	return tabs
@@ -160,6 +160,13 @@ func TestLookColumn2(t *testing.T) {
 		h := colWindow(t, []protocol.TabInfo{{ID: "th", Role: "harness", Name: "harness", Kind: "claude", State: "done"}}, nil, "")
 		h.m.SelectEverything()
 		golden(t, h, "col2-S13-no-projects")
+	})
+	t.Run("W3 rename", func(t *testing.T) {
+		h := decisionsWindow(t, boardSessions(), "5K1")
+		h.m.Focus(BlockList)
+		cursorTo(t, h, "5J1")
+		h.press("r")
+		golden(t, h, "col2-W3-rename")
 	})
 	t.Run("top level", func(t *testing.T) {
 		h := colWindow(t, topTabs(), []protocol.ProjectInfo{{ID: "p", Name: "InOut"}}, "")
@@ -348,6 +355,7 @@ func TestFoldedRows(t *testing.T) {
 func TestLongTitleCut(t *testing.T) {
 	tabs, projects := planned()
 	tabs[3].Title = strings.Repeat("long ", 20)
+	tabs[3].Name = "1B1 " + tabs[3].Title
 	h := colWindow(t, tabs, projects, "p")
 	row := ""
 	for _, r := range columnText(h, 33, 35) {
