@@ -124,6 +124,16 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 	return strings.Join(text, "\n"), res.IsError
 }
 
+// boardListSays is board_list's description, the one that takes two
+// sentences: a big board is too long to read whole.
+const boardListSays = "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word."
+
+// boardParagraph is what the instructions say of the board.
+const boardParagraph = "\nIn a project, the board (board_add, board_list, board_update) holds cards in todo, doing and done. " +
+	"Add a card for an idea or task you found but aren't doing now, or something the user wants later. " +
+	"When you start one, move it to doing; when it's finished and checked, move it to done. " +
+	"Never move a card the user added (its \"by\" key is A) to done unless you did the work.\n"
+
 func TestToolsAndInstructions(t *testing.T) {
 	cs := connect(t, "tab1")
 	res, err := cs.ListTools(context.Background(), nil)
@@ -133,8 +143,23 @@ func TestToolsAndInstructions(t *testing.T) {
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if d := tool.Description; d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
+		if d := tool.Description; tool.Name == "board_list" {
+			if d != boardListSays {
+				t.Errorf("board_list's description is %q", d)
+			}
+		} else if d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
 			t.Errorf("%s's description %q isn't one sentence", tool.Name, d)
+		}
+		if tool.Name == "board_update" {
+			schema, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, says := range []string{`"a new title"`, `"new notes, in place of the old ones: include what should stay"`} {
+				if !strings.Contains(string(schema), `"description":`+says) {
+					t.Errorf("board_update's arguments don't say %s: %s", says, schema)
+				}
+			}
 		}
 	}
 	slices.Sort(names)
@@ -150,7 +175,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
 		!strings.HasSuffix(Instructions, `"inout help" lists the other commands.`) ||
 		!strings.Contains(Instructions, "use new_tab") || !strings.Contains(Instructions, "inout tab new --under --claude") ||
-		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, "board_add") || !strings.Contains(Instructions, `post status with affects ["main"]`) {
+		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, boardParagraph) || !strings.Contains(Instructions, `post status with affects ["main"]`) {
 		t.Fatalf("instructions aren't the brief's: %q", Instructions)
 	}
 }

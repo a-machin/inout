@@ -124,8 +124,8 @@ type (
 	boardUpdateArgs struct {
 		ID     string `json:"id" jsonschema:"the card's id, such as b12"`
 		Column string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
-		Title  string `json:"title,omitempty"`
-		Notes  string `json:"notes,omitempty"`
+		Title  string `json:"title,omitempty" jsonschema:"a new title"`
+		Notes  string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
 		Take   bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
 	}
 	projectStatusArgs struct {
@@ -216,7 +216,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
 	add(m, s, "board_add", "Adds a card to this project's board, for an idea or task that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })
-	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column.",
+	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word.",
 		func(a boardListArgs) (string, any) { return "board-list", a })
 	add(m, s, "board_update", "Moves, edits or takes a card on this project's board.",
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
