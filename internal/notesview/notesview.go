@@ -44,6 +44,10 @@ type Files interface {
 	Leave(name, text string, read time.Time) (string, error)
 	Left(name string) []Unsaved
 	Drop(path string) error
+	// SetPlace keeps where the cursor is in name's, for the next editor, and
+	// Place gives it, nil when none is kept.
+	SetPlace(name string, p Place) error
+	Place(name string) *Place
 }
 
 // Messages the model's timers and reads give back.
@@ -52,6 +56,7 @@ type (
 		texts  [2]string
 		mtimes [2]time.Time
 		left   [2][]Unsaved
+		places [2]*Place
 		errs   [2]error
 	}
 	saveMsg struct{ gen int }
@@ -85,6 +90,8 @@ type note struct {
 	left   []string  // paths of unsaved text taken up, to go once it's saved
 	said   string    // where a version was kept, for the footer
 	saidAt time.Time
+	placed bool  // the cursor has been put where it belongs, so it's worth keeping
+	kept   Place // where the cursor was last kept as being
 }
 
 func (n *note) text() string {
@@ -115,6 +122,7 @@ type Model struct {
 	now   func() time.Time
 	hung  time.Time // when the tab began to close, zero while it's open
 	typed time.Time // when a key or a paste last came
+	chose bool      // A has gone to a tab
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -147,6 +155,7 @@ func (m *Model) read() tea.Cmd {
 		for i, n := range m.tabs {
 			r.texts[i], r.mtimes[i], r.errs[i] = m.files.Read(n.name)
 			r.left[i] = m.files.Left(n.name)
+			r.places[i] = m.files.Place(n.name)
 		}
 		return r
 	}
@@ -172,6 +181,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.takeLeft(n, msg.left[i])
 			}
 		}
+		m.goToPlaces(msg.places)
 		cmd = m.typeHeld()
 	case tea.InterruptMsg:
 		m.save()
@@ -180,11 +190,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.asked { // until then the first read is still on its way
 			m.retry()
 			m.reload()
+			m.keepPlaces()
 		}
 		cmd = tea.Batch(m.typeHeld(), m.pollTick())
 	case saveMsg:
 		if msg.gen == m.gen {
 			m.save()
+			m.keepPlaces()
 		}
 	case hangUpMsg:
 		if m.hung.IsZero() {
@@ -229,7 +241,7 @@ func (m *Model) click(x, y int) {
 		for i, t := range m.tabs {
 			w := ansi.StringWidth(tabLabel(t))
 			if x >= 0 && x < w {
-				m.cur = i
+				m.cur, m.chose = i, true
 			}
 			x -= w + len(tabBetween)
 		}
@@ -339,7 +351,8 @@ func (m *Model) reloadNote(n *note) {
 		return
 	}
 	var left []Unsaved // taken up as the notes open, so only at the first read
-	if !n.loaded {
+	first := !n.loaded
+	if first {
 		left = m.files.Left(n.name)
 	}
 	err = m.takeIn(n, text, mt)
@@ -349,6 +362,9 @@ func (m *Model) reloadNote(n *note) {
 		return // it's only here now: tried again at the next check
 	}
 	m.takeLeft(n, left)
+	if first {
+		n.goTo(m.files.Place(n.name))
+	}
 }
 
 // FlushNow writes each tab that has unsaved changes and was read, and gives
@@ -358,6 +374,7 @@ func (m *Model) reloadNote(n *note) {
 // Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
 	err := m.save()
+	defer m.keepPlaces()
 	for _, n := range m.tabs {
 		if n.loaded && !n.dirty {
 			m.reloadNote(n)
@@ -411,7 +428,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case "ctrl+c":
 			return tea.Quit
 		case "tab":
-			m.cur = 1 - m.cur
+			m.cur, m.chose = 1-m.cur, true
 		default:
 			n.held = append(n.held, msg)
 		}
@@ -422,7 +439,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.save()
 		return tea.Quit
 	case "tab":
-		m.cur = 1 - m.cur
+		m.cur, m.chose = 1-m.cur, true
 	case "left":
 		if n.col > 0 {
 			n.col, _ = glyphAt(line, n.col-1)

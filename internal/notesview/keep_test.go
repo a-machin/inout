@@ -28,6 +28,16 @@ func (s *stuckFiles) Write(name, text string) (time.Time, error) {
 	return s.diskFiles.Write(name, text)
 }
 
+// Place is the start of the notes unless one was kept, as these tests are
+// about the text and type before it.
+func (s *stuckFiles) Place(name string) *Place {
+	if p := s.diskFiles.Place(name); p != nil {
+		return p
+	}
+	text, _, _ := s.Read(name)
+	return startOf(text)
+}
+
 // onDisk is an editor of notes.md, with text in it, and mine.md in a folder.
 func onDisk(t *testing.T, text string) (m *Model, f *stuckFiles, dir string) {
 	t.Helper()
@@ -130,15 +140,15 @@ func TestUnsavedTextIsKeptForTheNextOpen(t *testing.T) {
 	if got := folder(t, dir); got["notes.md.unsaved"] != "!old" {
 		t.Fatalf("the folder has %q", got)
 	}
-	press(m, "?")
+	press(m, "?") // the cursor is where it was left, after the !
 	m.FlushNow()
-	if names, texts := besides(t, dir); len(names) != 1 || texts[names[0]] != "?!old" {
+	if names, texts := besides(t, dir); len(names) != 1 || texts[names[0]] != "!?old" {
 		t.Fatalf("beside the notes %q, want one file with all of it", texts)
 	}
 
 	f.writeErr = nil
 	opened(f)
-	wantOnly(t, dir, "?!old")
+	wantOnly(t, dir, "!?old")
 }
 
 // The same for notes that had no file yet.

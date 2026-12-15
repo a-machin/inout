@@ -16,12 +16,19 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 )
 
+// startOf is the cursor at the start of text.
+func startOf(text string) *Place {
+	line, _, _ := strings.Cut(plainBreaks(text), "\n")
+	return &Place{Line: line}
+}
+
 // fakeFiles is two notes held in memory, as Files.
 type fakeFiles struct {
 	mu     sync.Mutex
 	text   map[string]string
 	mtime  map[string]time.Time
 	writes []string // "name=text", in order
+	places map[string]*Place
 }
 
 func newFakeFiles() *fakeFiles {
@@ -53,6 +60,23 @@ func (f *fakeFiles) Leave(string, string, time.Time) (string, error) {
 }
 func (f *fakeFiles) Left(string) []Unsaved { return nil }
 func (f *fakeFiles) Drop(string) error     { return nil }
+
+// Place is the start of the notes unless one was kept, as most tests here
+// are about something else than where the cursor starts.
+func (f *fakeFiles) Place(name string) *Place {
+	if p, ok := f.places[name]; ok {
+		return p
+	}
+	return startOf(f.text[name])
+}
+
+func (f *fakeFiles) SetPlace(name string, p Place) error {
+	if f.places == nil {
+		f.places = map[string]*Place{}
+	}
+	f.places[name] = &p
+	return nil
+}
 
 // failingRead is files whose reads fail.
 type failingRead struct{ *fakeFiles }
