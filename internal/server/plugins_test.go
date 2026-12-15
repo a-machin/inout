@@ -3293,3 +3293,41 @@ func TestTabLinksPlaceHyperlinkTargetsByRow(t *testing.T) {
 		t.Fatalf("early.example's row is %d, want 3 (the later, hyperlink appearance)", got[2].Row)
 	}
 }
+
+func TestHyperlinkTargetKinds(t *testing.T) {
+	for _, c := range []struct {
+		url, text, kind string
+		ok              bool
+	}{
+		{"https://example.com/a", "https://example.com/a", "web", true},
+		{"http://example.com/a", "http://example.com/a", "web", true},
+		{"https://github.com/o/r/pull/7", "https://github.com/o/r/pull/7", "pull request", true},
+		{"file:///Users/me/notes%20one.md", "/Users/me/notes one.md", "file", true},
+		{"file://localhost/tmp/a.go", "/tmp/a.go", "file", true},
+		{"file://otherhost/tmp/a.go", "", "", false},
+		{"file:///", "/", "file", true},
+		{"mailto:me@example.com", "", "", false},
+		{"ssh://host/x", "", "", false},
+		{"%zz", "", "", false},
+	} {
+		text, kind, ok := hyperlinkTarget(c.url)
+		if text != c.text || kind != c.kind || ok != c.ok {
+			t.Errorf("hyperlinkTarget(%q) = %q, %q, %v; want %q, %q, %v", c.url, text, kind, ok, c.text, c.kind, c.ok)
+		}
+	}
+}
+
+func TestTabLinksFileHyperlinks(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	osc := func(u, label string) string { return `\033]8;;` + u + `\033\\` + label + `\033]8;;\033\\` }
+	script := `printf '` + osc("file:///tmp/some%%20dir/a.go", "a.go") + `\n` + osc("mailto:me@example.com", "me") + `\n` + osc("https://last.example/b", "b") + `\n'; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 && l[len(l)-1].Row == 2 })
+	if len(got) != 2 || got[0].Text != "/tmp/some dir/a.go" || got[0].Kind != "file" || got[1].Text != "https://last.example/b" || got[1].Kind != "web" {
+		t.Fatalf("got %+v, want the file path as file and the web link, no mailto", got)
+	}
+}

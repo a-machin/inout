@@ -1,7 +1,9 @@
 package server
 
 import (
+	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/AaronMachin/inout/internal/linkscan"
 	"github.com/AaronMachin/inout/internal/term"
@@ -19,7 +21,8 @@ type tabLink struct {
 
 // tabLinks is every link in tm's scrollback and screen, oldest first. Rows
 // that wrap are joined (see joinRows), so a long URL comes back whole. The
-// OSC 8 link targets are placed by the row they were last seen on. A link seen
+// OSC 8 link targets are placed by the row they were last seen on (see
+// hyperlinkTarget for which of them count). A link seen
 // more than once (same text and line) appears once, where it last appeared.
 func tabLinks(tm *term.Term) []tabLink {
 	// Read the rows and targets once each, then scan with the term's lock
@@ -39,7 +42,9 @@ func tabLinks(tm *term.Term) []tabLink {
 		if tg.Row >= 0 && tg.Row < len(rowLine) {
 			row = rowLine[tg.Row] // the two reads can differ a little if output arrived between
 		}
-		all = append(all, tabLink{tg.URL, string(linkscan.Classify(tg.URL)), 0, row})
+		if text, kind, ok := hyperlinkTarget(tg.URL); ok {
+			all = append(all, tabLink{text, kind, 0, row})
+		}
 	}
 	// Stable, so on one row the links found in text keep their place and a
 	// target found on it follows them.
@@ -60,4 +65,26 @@ func tabLinks(tm *term.Term) []tabLink {
 		}
 	}
 	return out
+}
+
+// hyperlinkTarget is an OSC 8 target as a link: http and https as they are,
+// classified as text links are; a file:// URL on this machine (no host, or
+// localhost) as its path, decoded, so it is a file link like a path on
+// screen (ls --hyperlink, eza, rg and delta print these). Any other target
+// isn't one the plugin can open, so ok is false.
+func hyperlinkTarget(raw string) (text, kind string, ok bool) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", "", false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		return raw, string(linkscan.Classify(raw)), true
+	case "file":
+		if (u.Host != "" && u.Host != "localhost") || u.Path == "" {
+			return "", "", false
+		}
+		return u.Path, string(linkscan.File), true
+	}
+	return "", "", false
 }
