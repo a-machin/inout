@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/AaronMachin/inout/internal/version"
@@ -390,28 +391,29 @@ func TestRestartWithAWindowThatReconnectsAtOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			reconnected := make(chan *Conn, 1)
+			// The window's Connect is reported here, by the test itself: it
+			// may still be going when Restart fails the test.
+			type result struct {
+				c   *Conn
+				err error
+			}
+			reconnected := make(chan result, 1)
+			again := ctx(t)
 			go func() {
 				for range window.Messages() {
 				}
-				c, err := Connect(ctx(t)) // no pause
-				if err != nil {
-					t.Error(err)
-				}
-				reconnected <- c
+				c, err := Connect(again) // no pause
+				reconnected <- result{c, err}
 			}()
 			running, err := Restart(ctx(t))
 			if err != nil || !running {
 				t.Fatalf("Restart = %v, %v; want true, nil", running, err)
 			}
-			select {
-			case c := <-reconnected:
-				if c != nil {
-					c.Close()
-				}
-			case <-time.After(15 * time.Second):
-				t.Fatal("the window never reconnected")
+			r := <-reconnected // Connect gives up by itself, when again ends
+			if r.err != nil {
+				t.Fatalf("the window didn't reconnect: %v", r.err)
 			}
+			r.c.Close()
 		})
 	}
 }
@@ -420,5 +422,15 @@ func TestRestartWithAWindowThatReconnectsAtOnce(t *testing.T) {
 func TestServerStartLimitIsTenSeconds(t *testing.T) {
 	if startWait != 10*time.Second {
 		t.Fatalf("a started server has %v to answer, want 10s", startWait)
+	}
+}
+
+// A restarting server first gives its plugins ShutdownWait to go by
+// themselves and as long again after SIGTERM, and only then lets go of its
+// tabs and closes its connections. Giving up before that calls a restart that
+// is going to plan a failure, and stops a window opening after an install.
+func TestARestartingServerHasTimeToStopItsPlugins(t *testing.T) {
+	if least := 2*plugin.ShutdownWait + 5*time.Second; goneWait < least {
+		t.Fatalf("a restarting server has %v to stop, want at least %v: its plugins alone may take %v", goneWait, least, 2*plugin.ShutdownWait)
 	}
 }

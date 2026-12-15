@@ -131,7 +131,9 @@ func runApp() error {
 		}
 		return c, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// After an install, Connect waits for the old server to stop (up to 10 s)
+	// and then for the new one to answer (up to 10 s).
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	conn, err := connect(ctx)
 	cancel()
 	if err != nil {
