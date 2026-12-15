@@ -1,0 +1,304 @@
+package board
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var t0 = time.Unix(1_700_000_000, 0)
+
+func open(t *testing.T) (*Board, string) {
+	t.Helper()
+	dir := t.TempDir()
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, dir
+}
+
+func add(t *testing.T, b *Board, c Card, now time.Time) Card {
+	t.Helper()
+	got, err := b.Add(c, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestAddGivesIDsAndTimes(t *testing.T) {
+	b, _ := open(t)
+	c1 := add(t, b, Card{Title: "one"}, t0)
+	c2 := add(t, b, Card{Title: "two"}, t0.Add(time.Minute))
+	if c1.ID != "b1" || c2.ID != "b2" {
+		t.Fatalf("ids = %q, %q", c1.ID, c2.ID)
+	}
+	if c1.Column != Todo {
+		t.Fatalf("column = %q, want todo", c1.Column)
+	}
+	if c1.Added != t0.Unix() || c1.Moved != t0.Unix() {
+		t.Fatalf("added %d moved %d, want %d", c1.Added, c1.Moved, t0.Unix())
+	}
+}
+
+func TestIDsNeverReused(t *testing.T) {
+	b, dir := open(t)
+	add(t, b, Card{Title: "one"}, t0)
+	c2 := add(t, b, Card{Title: "two"}, t0)
+	if err := b.Delete(c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := add(t, b, Card{Title: "three"}, t0); c.ID != "b3" {
+		t.Fatalf("id = %q, want b3", c.ID)
+	}
+	if err := b.Delete("b99"); !errors.Is(err, ErrNoCard) {
+		t.Fatalf("delete unknown = %v, want ErrNoCard", err)
+	}
+}
+
+func TestAddRefuses(t *testing.T) {
+	b, dir := open(t)
+	if _, err := b.Add(Card{Title: "  "}, t0); err == nil {
+		t.Fatal("empty title accepted")
+	}
+	if _, err := b.Add(Card{Title: "x", Column: "later"}, t0); err == nil {
+		t.Fatal("column later accepted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "board.json")); !os.IsNotExist(err) {
+		t.Fatalf("a refused add wrote a file: %v", err)
+	}
+	if cards, _ := b.List("", ""); len(cards) != 0 {
+		t.Fatalf("%d cards after refused adds", len(cards))
+	}
+}
+
+func TestTitleIsOneLine(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{
+		Title: "a\nb",
+		Notes: strings.Repeat("n", 3000),
+	}, t0)
+	if c.Title != "a b" {
+		t.Fatalf("title = %q", c.Title)
+	}
+	if len([]rune(c.Notes)) != 2000 {
+		t.Fatalf("notes = %d runes, want 2000", len([]rune(c.Notes)))
+	}
+	long := add(t, b, Card{Title: strings.Repeat("é", 300)}, t0)
+	if len([]rune(long.Title)) != 200 {
+		t.Fatalf("title = %d runes, want 200", len([]rune(long.Title)))
+	}
+	ch := strings.Repeat("x", 300)
+	u, err := b.Update(c.ID, Change{Title: &ch}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(u.Title)) != 200 {
+		t.Fatalf("updated title = %d runes, want 200", len([]rune(u.Title)))
+	}
+}
+
+func str(s string) *string { return &s }
+
+func TestUpdateMoves(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: "one"}, t0)
+	t1 := t0.Add(time.Hour)
+	u, err := b.Update(c.ID, Change{Column: str(Doing), On: str("1C1")}, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Column != Doing || u.Moved != t1.Unix() || u.On != "1C1" || u.Added != t0.Unix() {
+		t.Fatalf("after move to doing: %+v", u)
+	}
+	t2 := t1.Add(time.Hour)
+	u, err = b.Update(c.ID, Change{Title: str("renamed")}, t2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Title != "renamed" || u.Edited != t2.Unix() || u.Moved != t1.Unix() {
+		t.Fatalf("after title change: %+v", u)
+	}
+	t3 := t2.Add(time.Hour)
+	u, err = b.Update(c.ID, Change{Column: str(Todo)}, t3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Column != Todo || u.On != "" || u.Moved != t3.Unix() {
+		t.Fatalf("after move to todo: %+v", u)
+	}
+	if _, err := b.Update(c.ID, Change{Column: str("later")}, t3); err == nil {
+		t.Fatal("column later accepted")
+	}
+	if _, err := b.Update(c.ID, Change{Title: str(" ")}, t3); err == nil {
+		t.Fatal("empty title accepted")
+	}
+	if _, err := b.Update("b99", Change{Title: str("x")}, t3); !errors.Is(err, ErrNoCard) {
+		t.Fatalf("unknown id = %v, want ErrNoCard", err)
+	}
+}
+
+func TestListOrder(t *testing.T) {
+	b, _ := open(t)
+	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	d1 := add(t, b, Card{Title: "d1"}, at(1))
+	t1 := add(t, b, Card{Title: "t1"}, at(2))
+	g1 := add(t, b, Card{Title: "g1"}, at(3))
+	d2 := add(t, b, Card{Title: "d2"}, at(4))
+	t2 := add(t, b, Card{Title: "t2"}, at(5))
+	g2 := add(t, b, Card{Title: "g2"}, at(6))
+	mv := func(id, col string, n int) {
+		if _, err := b.Update(id, Change{Column: str(col)}, at(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mv(d1.ID, Done, 20)
+	mv(d2.ID, Done, 10)
+	mv(g1.ID, Doing, 30)
+	mv(g2.ID, Doing, 31)
+	cards, err := b.List("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range cards {
+		got = append(got, c.Title)
+	}
+	want := []string{"t1", "t2", "g1", "g2", "d1", "d2"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	only, _ := b.List("", Done)
+	if len(only) != 2 || only[0].ID != d1.ID {
+		t.Fatalf("done column = %+v", only)
+	}
+	_, _ = t1, t2
+}
+
+func TestSearch(t *testing.T) {
+	b, _ := open(t)
+	for i := 0; i < 11; i++ {
+		add(t, b, Card{Title: "filler"}, t0)
+	}
+	c12 := add(t, b, Card{
+		Title: "Retry on socket close",
+		Notes: "back off with jitter",
+		By:    From{Key: "1C2", Title: "wire"},
+	}, t0)
+	if _, err := b.Update(c12.ID, Change{Column: str(Doing), On: str("main")}, t0); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		search string
+		want   int
+	}{
+		{"socket RETRY", 1},
+		{"b12", 1},
+		{"jitter", 1},
+		{"1c2", 1},
+		{"MAIN", 1},
+		{"socket nothere", 0},
+		{"", 12},
+		{"  ", 12},
+	}
+	for _, tc := range cases {
+		got, err := b.List(tc.search, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != tc.want {
+			t.Errorf("List(%q) = %d cards, want %d", tc.search, len(got), tc.want)
+		}
+	}
+	if !Matches(c12, "socket") || Matches(c12, "zzz") {
+		t.Error("Matches disagrees with List")
+	}
+}
+
+func TestCounts(t *testing.T) {
+	b, _ := open(t)
+	cols := []string{Todo, Todo, Todo, Doing, Done, Done}
+	for _, col := range cols {
+		add(t, b, Card{Title: "x", Column: col}, t0)
+	}
+	if td, dg, dn := b.Counts(); td != 3 || dg != 1 || dn != 2 {
+		t.Fatalf("counts = %d %d %d", td, dg, dn)
+	}
+}
+
+func TestConcurrentAddsKeepEveryCard(t *testing.T) {
+	b, dir := open(t)
+	var wg sync.WaitGroup
+	for g := 0; g < 2; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				if _, err := b.Add(Card{Title: "x"}, t0); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, _ := b.List("", "")
+	ids := map[string]bool{}
+	for _, c := range cards {
+		ids[c.ID] = true
+	}
+	if len(cards) != 100 || len(ids) != 100 {
+		t.Fatalf("%d cards, %d distinct ids", len(cards), len(ids))
+	}
+}
+
+func TestUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "board.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := b.List("", "")
+	if err != nil || len(cards) != 0 {
+		t.Fatalf("List = %v, %v", cards, err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "{" {
+		t.Fatalf("file changed to %q", got)
+	}
+	if c := add(t, b, Card{Title: "fresh"}, t0); c.ID != "b1" {
+		t.Fatalf("id after unreadable file = %q", c.ID)
+	}
+}
+
+func TestFromName(t *testing.T) {
+	cases := []struct {
+		f    From
+		want string
+	}{
+		{From{Key: "A"}, "A"},
+		{From{Tab: "t1", Key: "A"}, "session A"},
+		{From{Key: "1C1", Title: "wire"}, "1C1 wire"},
+		{From{}, "someone"},
+	}
+	for _, tc := range cases {
+		if got := tc.f.Name(); got != tc.want {
+			t.Errorf("%+v.Name() = %q, want %q", tc.f, got, tc.want)
+		}
+	}
+}
