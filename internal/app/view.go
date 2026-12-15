@@ -60,6 +60,8 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
 	}
+	// The open float over the columns and the terminal, then the overlays.
+	layers = m.floatLayers(layers)
 	if t := m.shownToast(); t != nil {
 		// Over the tab; nothing is dimmed, and keys still go to the tab.
 		if box, x, y := m.toastBox(t); box != "" {
@@ -166,6 +168,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.panelKeys() {
 		return m.panelCursor()
+	}
+	if m.shell.float != nil {
+		return nil // the terminal's cursor is under it
 	}
 	if m.nothingOpenTerm() {
 		return nil

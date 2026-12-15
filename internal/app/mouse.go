@@ -265,9 +265,26 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
-	if press {
-		if cmd, handled := m.shellPress(c); handled {
+	var closed tea.Cmd
+	if cmd, handled := m.overlayMouse(msg); handled {
+		return cmd // an overlay's own, and the float under it stays
+	}
+	if m.shell.float != nil {
+		cmd, handled := m.floatMouse(msg)
+		if handled {
 			return cmd
+		}
+		closed = cmd // a press outside closed it: on as if it weren't up
+	}
+	if press {
+		if id, _, _ := m.BlockAt(c.X, c.Y); m.harnessUp && (id == BlockList || id == BlockSession) {
+			// A click in column 2 puts the harness drop-down away and goes
+			// to the row, as a press outside any float does (decided.md, Floats).
+			m.hideHarness()
+			m.syncShow()
+		}
+		if cmd, handled := m.shellPress(c); handled {
+			return tea.Batch(closed, cmd)
 		}
 	}
 	if press && c.Button == tea.MouseLeft {
@@ -279,7 +296,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.setPanelFocus(false) // a click on the tab takes the keys back
 	}
 	m.termMouse(msg)
-	return nil
+	return closed
 }
 
 // popupClick is a click while a pop-up or the docked help panel shows:

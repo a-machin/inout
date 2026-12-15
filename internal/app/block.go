@@ -123,9 +123,7 @@ type Selection struct {
 }
 
 // shellState is everything the shell keeps for its blocks. Each phase 1
-// workstream adds fields to its own block's struct, never here. The open
-// float, the floats under it (float, under) and the overlays come with the
-// float types in Task 6.
+// workstream adds fields to its own block's struct, never here.
 type shellState struct {
 	focus      BlockID
 	everything *everythingBlock  // everything.go   -> 1C
@@ -133,7 +131,11 @@ type shellState struct {
 	list       *listBlock        // listblock.go    -> 1D
 	session    *sessionBlock     // sessionblock.go -> 1E
 	col1       Block             // column 1's swapped content, nil for Everything + Projects (1H search, 2I strip)
+	float      Float             // the open float, nil for none (floatslot.go)
+	under      []Float           // the floats OpenFloatOver put it over, the last one under it
 	back       BlockID           // where focus goes when the last float closes
+	backTab    string            // and the tab the terminal showed then, to go back to
+	overlays   []Overlay         // over everything, drawn in order; never take keys
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release

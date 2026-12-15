@@ -389,6 +389,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeHelp {
 			return nil
 		}
+		if m.tabFloatWheel(msg) {
+			return nil // a float's, or nowhere under it
+		}
 		if m.blockWheel(msg) {
 			return nil // a column block scrolls; focus stays
 		}
@@ -427,6 +430,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.mode, m.confirm = modeTab, nil
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
+			if m.floatPaste(msg.Content) {
+				break // the float's tab's, or nowhere under a float
+			}
 			m.toLive()
 			if !m.nothingOpenTerm() { // nothing open: never another project's session
 				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
@@ -626,7 +632,8 @@ func (m *Model) syncCovered() {
 
 // shown is what the window shows and which has focus: the focused tab at
 // the tab area's size, and while it shows, its float at the size inside the
-// box, with focus. Each is less the gutter with lineNumbers "always".
+// box, with focus. Each is less the gutter with lineNumbers "always". An
+// open float showing a tab adds that tab at the float's inside size.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
 	if m.focused == "" {
 		return nil, ""
@@ -636,6 +643,13 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
 		pw, ph := m.panelInner()
 		shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
+	}
+	if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
+		// Sized to the float's inside. The focused tab stays the one under
+		// it: the server moves the window to the project of the tab a show
+		// focuses, which a float over this one mustn't do.
+		in := tf.Inner(m)
+		shown = append(shown, protocol.ShownTab{Tab: tf.Tab(), Cols: in.W, Rows: in.H})
 	}
 	if id := m.shownHarness(); id != "" {
 		w, h = m.harnessInner()

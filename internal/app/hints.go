@@ -16,9 +16,12 @@ import (
 // hintSep goes between two hints in the bottom bar.
 const hintSep = " · "
 
-// barHints are the bottom bar's buttons in its usual state: the focused
-// block's, or the terminal's while it has focus.
+// barHints are the bottom bar's buttons in its usual state: the open
+// float's, else the focused block's, or the terminal's while it has focus.
 func (m *Model) barHints() []Hint {
+	if f := m.shell.float; f != nil {
+		return f.Hints(m)
+	}
 	if b := m.blockAt(m.shell.focus); b != nil {
 		return b.Hints(m)
 	}
@@ -78,10 +81,14 @@ func (m *Model) hintAt(x int) (Hint, bool) {
 // runHint runs hint h's action, as its key would: through the focused
 // block's Do first, then the shell's and the window's actions. A hint with
 // no action (j/k move: two keys) does nothing. The click itself never
-// moves focus; the action may (esc back goes to the terminal).
+// moves focus; the action may (esc back goes to the terminal). A float's
+// hints are the window's actions: the block under it isn't asked.
 func (m *Model) runHint(h Hint) tea.Cmd {
 	if h.Action == "" {
 		return nil
+	}
+	if m.shell.float != nil {
+		return m.do(h.Action)
 	}
 	if b := m.blockAt(m.shell.focus); b != nil {
 		return m.listAction(b, h.Action, 1)

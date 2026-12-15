@@ -36,7 +36,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// there, except copy mode's keys: copy mode starts where you are.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && (k == "[" || k == "]") {
+	if m.scrolledBack() && m.mode == modeTab && m.shell.float == nil && (k == "[" || k == "]") {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
@@ -98,6 +98,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a == keys.SendToTab {
+			if f := m.shell.float; f != nil {
+				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
+				return cmd
+			}
 			m.sendKey(msg)
 			return nil
 		}
@@ -110,6 +114,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.do(a)
 	case modeTabBar:
 		return m.tabBarKey(k)
+	}
+	if f := m.shell.float; f != nil {
+		return m.floatKey(f, msg)
 	}
 	if m.harnessUp && m.harnessKey(k) {
 		return nil // esc esc put it away
@@ -183,18 +190,28 @@ func (m *Model) sendKey(msg tea.KeyPressMsg) {
 	}
 	pk := protocol.KeyFrom(uv.Key(msg))
 	if !m.panelKeys() {
-		pk = m.alongTheLine(msg.String(), pk)
+		pk = m.alongTheLine(m.termID(), msg.String(), pk)
 	}
 	m.toTerm(protocol.Message{Type: protocol.TypeKey, Key: &pk})
+}
+
+// sendKeyTo sends a key to tab's program, as sendKey does to the focused
+// terminal's: a float showing a tab sends its keys with it.
+func (m *Model) sendKeyTo(tab string, msg tea.KeyPressMsg) {
+	if tab == "" {
+		return
+	}
+	pk := m.alongTheLine(tab, msg.String(), protocol.KeyFrom(uv.Key(msg)))
+	m.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &pk})
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both
 // zsh and Claude Code read, as the floating terminal did: Cmd+Left and
 // Cmd+Right are Ctrl+A and Ctrl+E, Option+Left and Option+Right are Esc b and
-// Esc f. Home and End are Ctrl+A and Ctrl+E at a shell prompt or in a Claude,
-// and go to a running program (less, vim) as they are. Any other key is
-// returned as it came.
-func (m *Model) alongTheLine(name string, pk protocol.Key) protocol.Key {
+// Esc f. Home and End are Ctrl+A and Ctrl+E at a shell prompt or in a Claude
+// (tab id's), and go to a running program (less, vim) as they are. Any other
+// key is returned as it came.
+func (m *Model) alongTheLine(id, name string, pk protocol.Key) protocol.Key {
 	emacs := func(r rune, mod uv.KeyMod) protocol.Key {
 		return protocol.Key{Code: r, Mod: int(mod)}
 	}
@@ -210,7 +227,7 @@ func (m *Model) alongTheLine(name string, pk protocol.Key) protocol.Key {
 	case "alt+right":
 		return emacs('f', uv.ModAlt)
 	case "home", "end":
-		if !m.atPromptOrClaude(m.termID()) {
+		if !m.atPromptOrClaude(id) {
 			return pk
 		}
 		if name == "home" {
@@ -280,6 +297,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.syncShow()
 	}
 	switch a {
+	case keys.Float, keys.Harness, keys.TopHarness:
+		// They're boxes over the tab too: one at a time.
+		m.closeFloats()
+	}
+	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
 		kind := "shell"
 		if a == keys.NewClaudeTab {
@@ -315,6 +337,14 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ReloadAllTabs:
 		m.reloadAll(modeTab)
 	case keys.FocusLeft:
+		if m.harnessUp {
+			// Left from the harness drop-down puts it away and lands on
+			// column 2, as a harness float's does (decided.md, Floats).
+			m.hideHarness()
+			m.syncShow()
+			m.Focus(BlockList)
+			return nil
+		}
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
 		return m.moveFocus(dirDown)

@@ -1,0 +1,362 @@
+package app
+
+// This file is the float slot: the one float over the screen that takes
+// every key while it's up (a harness, the decisions big picture, notes, a
+// plugin panel, Claude's record), the float it was opened over when it was
+// opened with OpenFloatOver, and the overlays (the toast, the notifications
+// list) that sit over everything and never take keys. float.go is the
+// older floating space, which keeps its own state until 1F moves it here.
+
+import (
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// Float is something over the screen that takes every key while it's up:
+// harnesses, the decisions big picture, notes, plugin panels, the record.
+type Float interface {
+	Name() string
+	// Rect is where it goes, given the window and the terminal area.
+	Rect(m *Model, window, term Rect) Rect
+	View(m *Model, w, h int) string
+	// Key gets every key; false lets the window's direct keys and the
+	// prefix run (so a float's own key closes it), and esc closes it.
+	Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd)
+	Mouse(m *Model, e BlockMouse) tea.Cmd
+	Hints(m *Model) []Hint
+	Dims() bool      // dim what's under it
+	Closed(m *Model) // told it's gone, whichever way
+}
+
+// TabFloat is a float showing a tab's terminal: the window tells the
+// server to size that tab to Inner, and sends pastes and the wheel to it.
+type TabFloat interface {
+	Float
+	Tab() string
+	Inner(m *Model) Rect // the terminal's cells inside the float
+}
+
+// Overlay is something over the terminal area that never takes keys and
+// doesn't close a float: the toast and the notifications list.
+type Overlay interface {
+	Name() string
+	Rect(m *Model, window, term Rect) Rect
+	View(m *Model, w, h int) string
+	Mouse(m *Model, e BlockMouse) tea.Cmd // a click on it; keys never come
+}
+
+// OpenFloat closes the open float (and any it was over) and puts f up,
+// remembering the focused block to go back to.
+func (m *Model) OpenFloat(f Float) tea.Cmd {
+	if m.shell.float == nil {
+		m.rememberFocus()
+	} else {
+		m.closeEveryFloat()
+	}
+	m.shell.float = f
+	m.syncShow()
+	return nil
+}
+
+// OpenFloatOver puts f over the open float; closing f goes back to it.
+// The one use: d in Claude's record opens the decisions overlay. With no
+// float open it's OpenFloat.
+func (m *Model) OpenFloatOver(f Float) tea.Cmd {
+	if m.shell.float == nil {
+		return m.OpenFloat(f)
+	}
+	m.shell.under = append(m.shell.under, m.shell.float)
+	m.shell.float = f
+	m.syncShow()
+	return nil
+}
+
+// CloseFloat closes the top float: back to the one under it, else focus
+// goes back where it was.
+func (m *Model) CloseFloat() tea.Cmd {
+	f := m.shell.float
+	if f == nil {
+		return nil
+	}
+	m.shell.float = nil
+	f.Closed(m)
+	if n := len(m.shell.under); n > 0 {
+		m.shell.float, m.shell.under = m.shell.under[n-1], m.shell.under[:n-1]
+		m.syncShow()
+		return nil
+	}
+	m.restoreFocus()
+	m.syncShow()
+	return nil
+}
+
+// OpenFloatNow is the open float, nil when none.
+func (m *Model) OpenFloatNow() Float { return m.shell.float }
+
+// rememberFocus keeps where focus is as a float opens over it: the block,
+// and the tab the terminal shows, so closing the last float goes back to
+// both (decided.md, From Decisions revamp). The harness drop-down and the
+// floating space are boxes over the tab too, so they go: one at a time.
+func (m *Model) rememberFocus() {
+	m.shell.back, m.shell.backTab = m.shell.focus, m.focused
+	if m.harnessUp {
+		m.hideHarness()
+	}
+	if m.floatShown {
+		m.hideFloat()
+	}
+}
+
+// closeEveryFloat closes the open float and every one under it, top first,
+// telling each, without moving focus.
+func (m *Model) closeEveryFloat() {
+	for f := m.shell.float; f != nil; f = m.popUnder() {
+		m.shell.float = nil
+		f.Closed(m)
+	}
+}
+
+// closeFloats closes every float, as CloseFloat closing the last one does:
+// focus goes back where it was.
+func (m *Model) closeFloats() {
+	if m.shell.float == nil {
+		return
+	}
+	m.closeEveryFloat()
+	m.restoreFocus()
+	m.syncShow()
+}
+
+// popUnder takes the float under the open one off the stack, nil for none.
+func (m *Model) popUnder() Float {
+	n := len(m.shell.under)
+	if n == 0 {
+		return nil
+	}
+	f := m.shell.under[n-1]
+	m.shell.under = m.shell.under[:n-1]
+	return f
+}
+
+// restoreFocus puts focus back where it was when the first float opened:
+// the tab the terminal showed, when the window has since moved off it and
+// it's still there, then the block.
+func (m *Model) restoreFocus() {
+	back, tab := m.shell.back, m.shell.backTab
+	m.shell.back, m.shell.backTab = BlockNone, ""
+	if tab != "" && tab != m.focused && slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == tab }) {
+		m.focusAsInput(tab)
+	}
+	if back != BlockNone {
+		m.Focus(back)
+	}
+}
+
+// ShowOverlay puts o up over the terminal area and any float, in place of
+// one with the same Name.
+func (m *Model) ShowOverlay(o Overlay) {
+	if i := slices.IndexFunc(m.shell.overlays, func(x Overlay) bool { return x.Name() == o.Name() }); i >= 0 {
+		m.shell.overlays[i] = o
+		return
+	}
+	m.shell.overlays = append(m.shell.overlays, o)
+}
+
+// HideOverlay takes the overlay called name down, if it's up.
+func (m *Model) HideOverlay(name string) {
+	m.shell.overlays = slices.DeleteFunc(m.shell.overlays, func(o Overlay) bool { return o.Name() == name })
+}
+
+// FloatMedium is about 100x30, centred in term and capped to it.
+func FloatMedium(term Rect) Rect {
+	w, h := min(100, term.W), min(30, term.H)
+	return Rect{X: term.X + (term.W-w)/2, Y: term.Y + (term.H-h)/2, W: w, H: h}
+}
+
+// FloatLarge is term less 2 columns and 1 row each side.
+func FloatLarge(term Rect) Rect { return inset(term) }
+
+// FloatHarness is the window less 2 columns and 1 row each side, over the
+// columns, so their edges show round it.
+func FloatHarness(window Rect) Rect { return inset(window) }
+
+// inset is r less 2 columns and 1 row each side.
+func inset(r Rect) Rect {
+	return Rect{X: r.X + 2, Y: r.Y + 1, W: max(r.W-4, 0), H: max(r.H-2, 0)}
+}
+
+// floatAreas are the rectangles floats and overlays are placed by: the
+// whole window, and the terminal's inside.
+func (m *Model) floatAreas() (window, term Rect) {
+	x, y := m.tabOrigin()
+	w, h := m.tabArea()
+	return Rect{W: m.w, H: m.h}, Rect{X: x, Y: y, W: w, H: h}
+}
+
+// slotRect is where float f goes now, kept inside the window.
+func (m *Model) slotRect(f Float) Rect {
+	window, term := m.floatAreas()
+	return clip(f.Rect(m, window, term), window)
+}
+
+// overlayRect is where overlay o goes now, kept inside the window.
+func (m *Model) overlayRect(o Overlay) Rect {
+	window, term := m.floatAreas()
+	return clip(o.Rect(m, window, term), window)
+}
+
+// clip is the part of r inside within.
+func clip(r, within Rect) Rect {
+	x0, y0 := max(r.X, within.X), max(r.Y, within.Y)
+	x1, y1 := min(r.X+r.W, within.X+within.W), min(r.Y+r.H, within.Y+within.H)
+	return Rect{X: x0, Y: y0, W: max(x1-x0, 0), H: max(y1-y0, 0)}
+}
+
+// boxed is view made exactly w×h cells: rows cut or padded, and missing
+// rows blank, so nothing under it shows through.
+func boxed(view string, w, h int) string {
+	rows := strings.Split(view, "\n")
+	out := make([]string, h)
+	for i := range h {
+		row := ""
+		if i < len(rows) {
+			row = rows[i]
+		}
+		out[i] = cut(row, w)
+	}
+	return strings.Join(out, "\n")
+}
+
+// floatLayers is layers with the open float drawn over them, what's under
+// dimmed when it asks, then the overlays over that.
+func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
+	if f := m.shell.float; f != nil {
+		if f.Dims() {
+			under := lipgloss.NewCanvas(m.w, m.h)
+			under.Compose(lipgloss.NewCompositor(layers...))
+			layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
+		}
+		if r := m.slotRect(f); r.W > 0 && r.H > 0 {
+			layers = append(layers, lipgloss.NewLayer(boxed(f.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(1))
+		}
+	}
+	for _, o := range m.shell.overlays {
+		if r := m.overlayRect(o); r.W > 0 && r.H > 0 {
+			layers = append(layers, lipgloss.NewLayer(boxed(o.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(2))
+		}
+	}
+	return layers
+}
+
+// slotMouse is mouse event msg in r's coordinates, from its top left.
+func slotMouse(r Rect, msg tea.MouseMsg, kind BlockMouseKind) BlockMouse {
+	e := msg.Mouse()
+	return BlockMouse{X: e.X - r.X, Y: e.Y - r.Y, WinX: e.X, WinY: e.Y, Kind: kind, Button: e.Button, Mod: e.Mod}
+}
+
+// overlayMouse gives a press on an overlay to it, the top one first. With
+// a float up, motion and a release over one go nowhere (the float under it
+// never gets them); with none they carry on, so a drag in the terminal
+// that ends under the toast still ends. handled is false when the mouse is
+// on none, or carries on.
+func (m *Model) overlayMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
+	e := msg.Mouse()
+	for i := len(m.shell.overlays) - 1; i >= 0; i-- {
+		o := m.shell.overlays[i]
+		if r := m.overlayRect(o); within(r, e.X, e.Y) {
+			if _, press := msg.(tea.MouseClickMsg); !press {
+				return nil, m.shell.float != nil
+			}
+			return o.Mouse(m, slotMouse(r, msg, MousePress)), true
+		}
+	}
+	return nil, false
+}
+
+// floatMouse is mouse event msg with a float up: inside its rect it's the
+// float's. A press outside closes it and handled is false, so the press
+// goes on as if no float were up; motion and a release outside go nowhere.
+func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
+	f := m.shell.float
+	r := m.slotRect(f)
+	e := msg.Mouse()
+	kind := MousePress
+	switch msg.(type) {
+	case tea.MouseMotionMsg:
+		kind = MouseMotion
+	case tea.MouseReleaseMsg:
+		kind = MouseRelease
+	}
+	if within(r, e.X, e.Y) {
+		return f.Mouse(m, slotMouse(r, msg, kind)), true
+	}
+	if kind != MousePress {
+		return nil, true
+	}
+	return m.CloseFloat(), false
+}
+
+// openTabFloat is the open float when it shows a tab, else nil.
+func (m *Model) openTabFloat() TabFloat {
+	tf, _ := m.shell.float.(TabFloat)
+	return tf
+}
+
+// tabFloatWheel sends a wheel notch over the open tab float's terminal to
+// its tab, from the terminal's top left. It reports whether a float is up,
+// as the wheel then goes nowhere under it.
+func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
+	if m.shell.float == nil {
+		return false
+	}
+	tf := m.openTabFloat()
+	up := msg.Button == tea.MouseWheelUp
+	if tf == nil || !up && msg.Button != tea.MouseWheelDown {
+		return true
+	}
+	if in := tf.Inner(m); within(in, msg.X, msg.Y) && tf.Tab() != "" {
+		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: tf.Tab(), Up: up, X: msg.X - in.X, Y: msg.Y - in.Y, Mod: int(msg.Mod)})
+	}
+	return true
+}
+
+// floatPaste sends a paste to the open tab float's tab. It reports whether
+// a float is up: a float that shows no tab has nowhere for it, and it
+// never reaches the terminal under the float.
+func (m *Model) floatPaste(text string) bool {
+	if m.shell.float == nil {
+		return false
+	}
+	if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
+		m.send(protocol.Message{Type: protocol.TypePaste, Tab: tf.Tab(), Text: text})
+	}
+	return true
+}
+
+// floatKey is key msg with a float up, after the window's modes: the
+// float's Key first, then esc closes it, then the prefix and the window's
+// direct keys. Anything else is dropped: never a block's or the program's.
+func (m *Model) floatKey(f Float, msg tea.KeyPressMsg) tea.Cmd {
+	if took, cmd := f.Key(m, msg); took {
+		return cmd
+	}
+	k := msg.String()
+	if k == "esc" {
+		return m.CloseFloat()
+	}
+	if k == m.keymap.Prefix() {
+		return m.startPrefix()
+	}
+	if a, ok := m.keymap.Direct(k); ok {
+		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(m.contextTab(), string(a), k) {
+			return nil
+		}
+		return m.do(a)
+	}
+	return nil
+}
