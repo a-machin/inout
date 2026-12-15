@@ -25,7 +25,7 @@ type listRowKind int
 // The kinds of row. (They carry an lr prefix: rowText and rowHeading are
 // already the settings page's and the old tab bar's.)
 const (
-	lrText    listRowKind = iota // plain text, never selected
+	lrText    listRowKind = iota // plain text; selected only when Selectable (the Floating space row)
 	lrHarness                    // ✳ Harness
 	lrForum                      // # Forum
 	lrBoard                      // ☐ Board
@@ -446,33 +446,49 @@ func (b *listBlock) everythingRows(m *Model) []listRow {
 	}
 	rows = append(rows, wrapRows(lrText, line, w, 2, false)...)
 
+	// Harness tabs (a top harness, or a project's main agent) get a row only
+	// when waiting: column 1 counts them as waiting, and Everything is
+	// where A goes to see all of them.
+	mains := map[string]bool{}
+	for _, p := range m.projects {
+		if p.Main != "" {
+			mains[p.Main] = true
+		}
+	}
 	var waiting, working, finished, all []protocol.TabInfo
 	seen := m.everythingSeen
 	for _, t := range m.allTabs {
-		if t.Kind == "forum" || t.Kind == "board" || t.Role == "harness" {
+		if t.Kind == "forum" || t.Kind == "board" {
 			continue
 		}
 		all = append(all, t)
+		isHarness := t.Role == "harness" || t.Key == "main" || mains[t.ID]
 		switch {
 		case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
 			waiting = append(waiting, t)
+		case isHarness:
 		case t.State == "working":
 			working = append(working, t)
-		case t.State == "done" && t.Since*1000 > seen:
+		// Since is whole seconds, so a tab finishing in the second A left
+		// still shows: err towards showing.
+		case t.State == "done" && (seen == 0 || (t.Since+1)*1000 > seen):
 			finished = append(finished, t)
 		}
 	}
+	// The counts are the server's: by state, and a flagged tab counts as
+	// flagged whatever its state (projectInfos in the server).
 	var nw, nn, nf, nd int
 	for _, t := range all {
-		switch {
-		case t.State == "needs_you" || t.NeedsYou != "":
-			nn++
-		case t.State == "working":
+		switch t.State {
+		case "working":
 			nw++
-		case t.Look != "":
-			nf++
-		case t.State == "done":
+		case "needs_you":
+			nn++
+		case "done":
 			nd++
+		}
+		if t.Look != "" {
+			nf++
 		}
 	}
 	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {
@@ -493,6 +509,9 @@ func (b *listBlock) everythingRows(m *Model) []listRow {
 				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦"}
 			if t.ProjectID == "" {
 				r.Left = tabLabel(t)
+			}
+			if t.Role == "harness" || t.Key == "main" || mains[t.ID] {
+				r.Kind, r.Left = lrHarness, "Harness · "+m.projectName(t.ProjectID)
 			}
 			switch {
 			case g.id == "finished":

@@ -80,7 +80,7 @@ Title `EVERYTHING` / `⏎ open`. Rows: `Everything` bold; `13 projects in 4 repo
 - `WORKING`: `State=="working"`.
 - `FINISHED SINCE YOU LOOKED`: `State=="done"` and `Since` later than the last time this list was shown.
 
-Each row `<symbol> <key> <title> · <project name>` with time on the right (minutes/hours for waiting and working, `HH:MM` for finished). Order within a group: `Created` (started order). The forum and harness tabs are left out. Headings with no rows are left out. No numbers (1-9 do nothing here, as there's no numbering contract for Everything).
+Each row `<symbol> <key> <title> · <project name>` with time on the right (minutes/hours for waiting and working, `HH:MM` for finished). Order within a group: `Created` (started order). Forum and board tabs are left out. A harness (the top one or a project's main agent) has a row only while it's waiting on A, under WAITING ON YOU as `● Harness · <project name>`; enter on it opens that harness's float. Column 1 counts waiting harnesses and its `+ 4 more` row sends A here to see them all, so leaving them out would hide some. The counts cover every tab, harnesses included, as column 1's do. Headings with no rows are left out. No numbers (1-9 do nothing here, as there's no numbering contract for Everything).
 
 "Since you looked": the window keeps `everythingSeen` (unix ms) in `appState` next to `notesSeen`, saved the same way. It's set to now when the Everything view stops being shown (scope moves to a project, or the window quits while it shows), so while you're looking nothing vanishes. First launch counts as never looked (0).
 

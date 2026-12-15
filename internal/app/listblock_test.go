@@ -495,10 +495,9 @@ func TestEverythingRows(t *testing.T) {
 	if d := rowWith(t, rows, "5K2 Finished · NoRepo"); d.Right != "10:05" || !d.Dim || d.Symbol != "✓" {
 		t.Errorf("finished %+v", d)
 	}
-	// Created order inside a group (h1 and loose have none, so lead,
-	// in tab order); the forum and both harnesses are left out, and the
+	// Created order inside a group (loose has none, so leads); the forum and both harnesses are left out, and the
 	// flagged tab waits on you although it's done.
-	if fmt.Sprint(seq) != "[#waiting w1 w2 wk #working h1 loose g1 #finished d1]" {
+	if fmt.Sprint(seq) != "[#waiting w1 w2 wk #working loose g1 #finished d1]" {
 		t.Errorf("order %v", seq)
 	}
 }
@@ -642,5 +641,77 @@ func TestTopLevelRows(t *testing.T) {
 	rows = colRows(h)
 	if last := rows[len(rows)-1]; last.Left != `\ Floating space` || last.Symbol != "" {
 		t.Errorf("idle floating space row %+v", last)
+	}
+}
+
+// harnessTabs are main agents working, finished and waiting in three
+// projects, and the top harness waiting.
+func harnessTabs() ([]protocol.TabInfo, []protocol.ProjectInfo) {
+	at := func(m int) int64 { return sec(colNow.Add(time.Duration(m) * time.Minute)) }
+	tabs := []protocol.TabInfo{
+		{ID: "th", Role: "harness", Kind: "claude", State: "needs_you", Since: at(-2), Created: 1},
+		{ID: "mw", Key: "main", ProjectID: "p1", State: "working", Since: at(-3)},
+		{ID: "md", Key: "main", ProjectID: "p2", State: "done", Since: at(-4)},
+		{ID: "mn", Key: "main", ProjectID: "p3", State: "needs_you", Since: at(-5), Created: 2, Look: "see"},
+		{ID: "s1", Key: "1A1", Title: "Session", ProjectID: "p1", State: "working", Since: at(-6)},
+		{ID: "f", Kind: "forum", ProjectID: "p1", State: "working"},
+	}
+	// p1's main agent is named by ProjectInfo.Main only, not by Key.
+	tabs[1].Key = ""
+	projects := []protocol.ProjectInfo{
+		{ID: "p1", Name: "One", Main: "mw"}, {ID: "p2", Name: "Two", Main: "md"}, {ID: "p3", Name: "Three", Main: "mn"},
+	}
+	return tabs, projects
+}
+
+func TestEverythingHarnesses(t *testing.T) {
+	tabs, projects := harnessTabs()
+	h := colWindow(t, tabs, projects, "p1")
+	h.m.SelectEverything()
+	rows := colRows(h)
+	var seq []string
+	for _, r := range rows {
+		switch r.Kind {
+		case lrHeading:
+			seq = append(seq, "#"+r.Group)
+		case lrSession, lrHarness:
+			seq = append(seq, r.Tab)
+		}
+	}
+	// Only the waiting harnesses have rows, sorted by Created with the rest.
+	if fmt.Sprint(seq) != "[#waiting th mn #working s1]" {
+		t.Fatalf("rows %v (%q)", seq, colLefts(rows))
+	}
+	top := rowWith(t, rows, "Harness · Top level")
+	if top.Kind != lrHarness || top.Tab != "th" || top.Group != "waiting" || top.Symbol != "●" || !top.Purple || !top.Selectable || top.Right != "2m" {
+		t.Errorf("top harness row %+v", top)
+	}
+	if mn := rowWith(t, rows, "Harness · Three"); mn.Kind != lrHarness || mn.Tab != "mn" || mn.Group != "waiting" {
+		t.Errorf("main agent row %+v", mn)
+	}
+	// Counts cover every tab but the forum, as column 1 does: working mw
+	// and s1, waiting th and mn, done md, flagged mn.
+	if got := rows[3].Left; got != "◌2 ●2 ✦1" {
+		t.Errorf("counts %q (%q)", got, colLefts(rows))
+	}
+}
+
+func TestFinishedErrsTowardsShowing(t *testing.T) {
+	S := colNow.Add(-30 * time.Minute).Unix()
+	tabs := []protocol.TabInfo{
+		{ID: "same", Key: "1A1", ProjectID: "p", State: "done", Since: S},
+		{ID: "before", Key: "1A2", ProjectID: "p", State: "done", Since: S - 1},
+		{ID: "none", Key: "1A3", ProjectID: "p", State: "done"},
+	}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "p")
+	h.m.SelectEverything()
+	h.m.everythingSeen = S*1000 + 500
+	if got := finishedTabs(h); fmt.Sprint(got) != "[same]" {
+		t.Errorf("seen mid-second: %v", got)
+	}
+	// Never looked: every done tab, even one with no Since.
+	h.m.everythingSeen = 0
+	if got := finishedTabs(h); fmt.Sprint(got) != "[same before none]" {
+		t.Errorf("never looked: %v", got)
 	}
 }
