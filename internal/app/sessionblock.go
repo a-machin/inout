@@ -62,9 +62,10 @@ func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 func (*sessionBlock) Title(m *Model) (left, right string) { return "SESSION", "" }
 
 // Rows is nine lines inside the border, and the block doesn't show with
-// Everything picked: column 2 is all lists then.
-func (*sessionBlock) Rows(m *Model, w, avail int) int {
-	if m.shell.scope == ScopeEverything {
+// Everything picked, as column 2 is all lists then, nor in a window too
+// narrow for both columns whole.
+func (b *sessionBlock) Rows(m *Model, w, avail int) int {
+	if !b.shows(m) {
 		return -1
 	}
 	return sessionRows

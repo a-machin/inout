@@ -77,6 +77,9 @@ func (r evRow) key() string {
 }
 
 func (*everythingBlock) Title(m *Model) (left, right string) {
+	if m.col1Strip() {
+		return "", ""
+	}
 	key := shortKey(m.keymap.KeyFor(keys.GoToNeedsYou))
 	if key == "" {
 		return "EVERYTHING", "what needs you"
@@ -87,6 +90,9 @@ func (*everythingBlock) Title(m *Model) (left, right string) {
 // Rows is the block's rows and its border: it grows with what waits, up to
 // maxWaiting sessions, fewer when Projects would be left too short.
 func (b *everythingBlock) Rows(m *Model, w, avail int) int {
+	if m.col1Strip() {
+		return 3
+	}
 	b.fits = maxWaiting
 	for b.fits > 1 && len(b.rows(m))+2 > avail-projectsKeep {
 		b.fits--
@@ -97,6 +103,9 @@ func (b *everythingBlock) Rows(m *Model, w, avail int) int {
 // rows is the block's rows, with room for b.fits waiting ones: past that
 // the last of them says how many more there are.
 func (b *everythingBlock) rows(m *Model) []evRow {
+	if m.col1Strip() {
+		return m.everythingStrip()
+	}
 	t := m.theme
 	working, needsYou, flagged, decisions := m.everythingCounts()
 	all := evRow{kind: evAll, name: seg{text: "All projects", fg: t.Text}, right: m.countSegs(col1Counts{Working: working, NeedsYou: needsYou, Flagged: flagged})}
@@ -377,6 +386,6 @@ func (b *everythingBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 func (*everythingBlock) Hints(m *Model) []Hint {
 	return []Hint{
 		{Key: m.dropMoves(), Label: "move"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
-		{Key: "esc", Label: "back to terminal", Action: keys.ListBack},
+		m.backHint(),
 	}
 }

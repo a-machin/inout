@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -154,6 +155,10 @@ func startWith(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harn
 		return nil
 	}
 	h0.m = New(h0.srv, o)
+	// Most tests here are about the terminal and what's over it, and were
+	// written when a window this narrow had no columns. Zoomed, it still
+	// hasn't. narrow_test.go has the strip and the rail.
+	h0.m.zoomed = w < layout.FullFrom
 	h0.update(tea.WindowSizeMsg{Width: w, Height: h})
 	h0.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	return h0

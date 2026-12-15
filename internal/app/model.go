@@ -362,6 +362,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
+	m.columnMoved()
 	m.syncCovered()
 	m.syncBrowse()
 	m.scrollBar()
@@ -373,7 +374,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		plugin := m.pluginPanelShown()
+		plugin, had := m.pluginPanelShown(), m.shellLayout().Columns()
 		m.w, m.winH = msg.Width, msg.Height
 		m.h = m.winH
 		if plugin && !m.pluginPanelShown() {
@@ -385,7 +386,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
-		m.refocus() // the columns may have gone, or the Session block with them
+		if had && !m.shellLayout().Columns() {
+			m.Focus(BlockTerminal) // the columns went, and the one with focus doesn't slide out unasked
+			if m.shell.back != BlockNone {
+				m.shell.back = BlockTerminal // nor when the float open now closes
+			}
+		}
+		m.refocus() // the Session block may have gone
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.BlurMsg:

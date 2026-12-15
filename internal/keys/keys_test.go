@@ -41,7 +41,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 	after := map[string]Action{
 		"t": NewTab, "c": NewClaudeTab, "n": NextTab, "p": PrevTab, "1": GoToTab(1), "9": GoToTab(9),
 		"<": MoveTabEarlier, ">": MoveTabLater, "x": CloseTab, "r": RenameTab, "[": CopyMode,
-		":": Palette, "/": Palette, "R": Rail, "z": Zoom, "d": Detach, "Q": QuitAll,
+		":": Palette, "/": Palette, "z": Zoom, "d": Detach, "Q": QuitAll,
 	}
 	for k, want := range after {
 		if got, ok := km.AfterPrefix(k); !ok || got != want {
@@ -894,7 +894,7 @@ func TestKeysPageMap(t *testing.T) {
 		want Action
 	}{
 		{"space", Harness}, {"S", TopHarness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
-		{"o", ProjectPicker}, {":", Palette}, {"/", Palette}, {"?", Help}, {"R", Rail}, {`\`, Float},
+		{"o", ProjectPicker}, {":", Palette}, {"/", Palette}, {"?", Help}, {`\`, Float},
 		{"b", FocusList}, {"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
 		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)},
 	}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -365,7 +366,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.moveFocus(dirRight)
 	case keys.FocusList:
 		m.dropFloats()
-		m.Focus(BlockList)
+		m.focusList()
 	case keys.Detach:
 		m.shell.list.quit(m)
 		return tea.Quit
@@ -380,8 +381,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.startCopy()
 	case keys.Palette:
 		return m.openPalette(false)
-	case keys.Rail:
-		m.stub("The rail", "2I")
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
@@ -526,10 +525,8 @@ func (m *Model) ask(title, body, yesLabel, noLabel string, back mode, yes func()
 
 // upperFirst is s with its first letter a capital.
 func upperFirst(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	_, n := utf8.DecodeRuneInString(s)
+	return strings.ToUpper(s[:n]) + s[n:]
 }
 
 // confirmKey is a key while a y/n question shows: dead for offerArm so a key

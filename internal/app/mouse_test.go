@@ -100,24 +100,6 @@ func TestClickTabGoesToItInTheRail(t *testing.T) {
 	}
 }
 
-// While the bar slides between full and rail, clicks on it are ignored.
-func TestClickDuringTheSlideIsIgnored(t *testing.T) {
-	offScreen(t, "the rail")
-	s := testSettings(t)
-	s.Motion = "on"
-	h := start(t, s, 120, 30, lookTabs)
-	h.press("ctrl+b", "R")
-	if h.m.slide == nil {
-		t.Fatal("ctrl+b R doesn't slide to the rail")
-	}
-	h.srv.take()
-	h.clicked(1, 2)
-	h.srv.none(t, protocol.TypeShow)
-	if h.m.focused != "a" {
-		t.Fatalf("a click mid-slide went to %q", h.m.focused)
-	}
-}
-
 func TestDragTabReorders(t *testing.T) {
 	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, fiveTabs)

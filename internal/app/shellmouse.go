@@ -11,20 +11,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/layout"
 )
 
 // blockRect is where column block id is drawn, border included, and
 // whether it shows now.
 func (m *Model) blockRect(id BlockID) (Rect, bool) {
 	sh := m.shellLayout()
-	if sh.Mode != layout.ShellFull {
-		return Rect{}, false
-	}
 	for _, c := range []struct {
 		r   Rect
 		col column
 	}{{sh.Col1, column1}, {sh.Col2, column2}} {
+		if c.r.W == 0 {
+			continue
+		}
 		for i, r := range m.columnRects(c.r, c.col) {
 			if c.col[i] == id {
 				return r, r.W > 0 && r.H > 0
@@ -83,7 +82,7 @@ func (m *Model) blockMouse(id BlockID, msg tea.MouseMsg, kind BlockMouseKind) Bl
 // focuses the block and, inside its border, gives the press to it (a
 // press on its border or title only focuses); on a bottom bar hint it runs
 // the hint; on the foot's help it opens help; in the terminal it focuses
-// the terminal and leaves the rest to the terminal's own handling, which
+// the terminal (putting away a column that had slid out) and leaves the rest to the terminal's own handling, which
 // handled false says.
 func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 	id, ix, iy := m.BlockAt(c.X, c.Y)
@@ -92,6 +91,9 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		m.Focus(BlockTerminal)
 		return nil, false
 	case BlockNone:
+		if cmd, ok := m.railPress(c); ok {
+			return cmd, true
+		}
 		return m.bottomPress(c), true
 	}
 	switch m.mode {

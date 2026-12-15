@@ -31,7 +31,12 @@ type projectsBlock struct {
 
 func newProjectsBlock() *projectsBlock { return &projectsBlock{} }
 
-func (*projectsBlock) Title(m *Model) (left, right string) { return "PROJECTS", "n new" }
+func (*projectsBlock) Title(m *Model) (left, right string) {
+	if m.col1Strip() {
+		return "", ""
+	}
+	return "PROJECTS", "n new"
+}
 
 // Rows is 0: Projects takes what Everything and the foot leave.
 func (*projectsBlock) Rows(m *Model, w, avail int) int { return 0 }
@@ -133,10 +138,13 @@ func (b *projectsBlock) View(m *Model, w, h int, focused bool) string {
 	if !focused && b.edit != nil {
 		b.edit = nil // focus went elsewhere: the row goes back to what it was
 	}
-	rows := m.col1Rows()
+	rows := m.col1Shown()
 	b.sync(m, rows, focused)
 	if b.edit != nil && !b.list.find(cursorRows(rows), b.edit.row) {
 		b.edit = nil // its project went, or its repo's heading folded
+	}
+	if m.col1Strip() {
+		return b.viewStrip(m, rows, w, h, focused)
 	}
 	var out []string
 	for _, r := range b.scroll(rows, h) {
@@ -200,7 +208,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 // Focused puts the cursor on the window's project (⌂ Top level at the top
 // level), or on the first row when j carried on from Everything.
 func (b *projectsBlock) Focused(m *Model, from BlockID) {
-	rows := m.col1Rows()
+	rows := m.col1Shown()
 	b.lost = false
 	if from == BlockEverything || !b.home(m, rows) {
 		b.list.at(cursorRows(rows), 0)
@@ -227,7 +235,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if b.edit != nil {
 		return true, b.editDo(m, a)
 	}
-	rows := m.col1Rows()
+	rows := m.col1Shown()
 	b.sync(m, rows, true)
 	b.lost = false
 	r, ok := b.cursor(rows)
@@ -254,12 +262,14 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			m.notice = "Only a project can be archived"
 			return true, nil
 		}
+		m.unfoldFor(r)
 		return true, b.startArchive(m, r, BlockProjects)
 	case keys.RenameTab:
 		if !ok || r.Kind != col1Project {
 			m.notice = "r renames a project"
 			return true, nil
 		}
+		m.unfoldFor(r)
 		return true, b.startRename(r)
 	case keys.Restore:
 		if !ok || r.Kind != col1ArchivedProject {
@@ -322,10 +332,10 @@ func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 	if i < 0 {
 		return nil
 	}
-	if m.col1Folded[repoRow(all[i].Repo)] {
-		m.col1Fold(repoRow(all[i].Repo))
+	if !m.col1Strip() {
+		m.unfoldFor(all[i]) // the strip has every row
 	}
-	rows := m.col1Rows()
+	rows := m.col1Shown()
 	b.list.find(cursorRows(rows), all[i].key())
 	return b.land(m, rows)
 }
@@ -398,7 +408,11 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
-	rows := m.col1Rows()
+	rows := m.col1Shown()
+	if way := b.arrowAt(m, rows, e.Y); way != 0 {
+		b.Wheel(m, way*max(b.list.h-2, 1))
+		return nil
+	}
 	i := b.rowAt(m, rows, e.Y)
 	if b.edit != nil {
 		if i >= 0 && rows[i].key() == b.edit.row {
@@ -411,7 +425,7 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			key = rows[i].key()
 		}
 		b.edit = nil
-		rows = m.col1Rows()
+		rows = m.col1Shown()
 		i = slices.IndexFunc(rows, func(r col1Row) bool { return key != "" && r.key() == key })
 	}
 	m.notice = ""
@@ -434,14 +448,17 @@ func (b *projectsBlock) Wheel(m *Model, delta int) {
 	if b.edit != nil {
 		return
 	}
-	b.list.top = max(min(b.list.top+delta, len(m.col1Rows())-b.list.h), 0)
+	b.list.top = max(min(b.list.top+delta, len(m.col1Shown())-b.list.h), 0)
 }
 
 // Drop moves a session dragged here onto the project it's let go on, or to
 // the top level.
 func (b *projectsBlock) Drop(m *Model, d Drag, x, y int) tea.Cmd {
-	rows := m.col1Rows()
+	rows := m.col1Shown()
 	i := b.rowAt(m, rows, y)
+	if b.arrowAt(m, rows, y) != 0 {
+		return nil // an arrow stands for several, none of them in sight
+	}
 	if i < 0 || d.Tab == "" || !m.isTab(d.Tab) {
 		return nil
 	}
@@ -458,8 +475,8 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	if b.edit != nil {
 		return b.edit.hints()
 	}
-	back := Hint{Key: "esc", Label: "back to terminal", Action: keys.ListBack}
-	r, _ := b.cursor(m.col1Rows())
+	back := m.backHint()
+	r, _ := b.cursor(m.col1Shown())
 	switch r.Kind {
 	case col1Harness:
 		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}, back}

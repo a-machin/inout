@@ -100,9 +100,7 @@ func (b *projectsBlock) archiveFrom(m *Model, back BlockID) tea.Cmd {
 		if r.Kind != col1Project || r.ID != m.project {
 			continue
 		}
-		if m.col1Folded[repoRow(r.Repo)] {
-			m.col1Fold(repoRow(r.Repo))
-		}
+		m.unfoldFor(r)
 		m.Focus(BlockProjects)
 		return b.startArchive(m, r, back)
 	}
@@ -156,7 +154,7 @@ func (b *projectsBlock) editDo(m *Model, a keys.Action) tea.Cmd {
 	}
 	b.edit = nil
 	if e.kind == editNew {
-		b.home(m, m.col1Rows()) // the row it was on has gone
+		b.home(m, m.col1Shown()) // the row it was on has gone
 	}
 	m.Focus(e.back)
 	return nil
@@ -207,7 +205,7 @@ func (m *Model) projectMade() tea.Cmd {
 			m.col1Fold(repoRow(p.Repo))
 		}
 		m.shell.scope = ScopeProject
-		b.list.find(cursorRows(m.col1Rows()), projectRow(p.ID))
+		b.list.find(cursorRows(m.col1Shown()), projectRow(p.ID))
 		return m.openHarness(p.ID)
 	}
 	return nil

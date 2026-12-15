@@ -21,8 +21,8 @@ const (
 )
 
 // neighbours is the block each way from each block (left, down, up,
-// right), BlockNone where there's nothing that way. It's a table so 2I can
-// change it.
+// right), BlockNone where there's nothing that way. It's the same at every
+// width: where the columns have no place, the one focus lands in slides out.
 var neighbours = map[BlockID][4]BlockID{
 	BlockEverything: {BlockNone, BlockProjects, BlockNone, BlockList},
 	BlockProjects:   {BlockNone, BlockNone, BlockEverything, BlockList},
