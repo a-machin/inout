@@ -6,10 +6,12 @@ package notes
 
 import (
 	_ "embed"
+	"fmt"
 	"io"
 	"os"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/view"
+	"github.com/AaronMachin/inout/internal/notesview"
 
 	pluginapi "github.com/AaronMachin/inout/internal/plugin"
 )
@@ -25,6 +27,13 @@ func Builtin() pluginapi.Builtin {
 		Main:     Main,
 		Programs: map[string]func(args []string, stdin io.Reader, stdout, stderr io.Writer) int{
 			"edit": editProgram,
+			"notebook": func(args []string, _ io.Reader, _, stderr io.Writer) int {
+				if err := notesview.Run(args, os.Getenv); err != nil {
+					fmt.Fprintln(stderr, "inout notebook:", err)
+					return 1
+				}
+				return 0
+			},
 			"record": func([]string, io.Reader, io.Writer, io.Writer) int {
 				return view.Run(os.Getenv)
 			},

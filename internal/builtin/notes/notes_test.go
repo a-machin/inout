@@ -32,7 +32,7 @@ func TestManifestParses(t *testing.T) {
 	testDirs(t)
 	t.Setenv("INOUT_BIN", "/opt/inout")
 	b, ok := pluginapi.FindBuiltin("notes")
-	if !ok || b.Main == nil || b.Programs["edit"] == nil || b.Programs["record"] == nil {
+	if !ok || b.Main == nil || b.Programs["edit"] == nil || b.Programs["notebook"] == nil || b.Programs["record"] == nil {
 		t.Fatalf("notes isn't registered with its main, edit and record programs: %+v", b)
 	}
 	m, err := pluginapi.BuiltinManifest(b)
@@ -59,7 +59,7 @@ func TestManifestParses(t *testing.T) {
 		t.Errorf("run %v", m.Run.Command)
 	}
 	wantSpaces := []pluginapi.Space{
-		{ID: "notes.notes", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "edit")},
+		{ID: "notes.notes", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
 		{ID: "notes.record", Title: "Claude", Icon: "✳", Command: append(slices.Clone(run), "record")},
 	}
 	if len(m.Spaces) != len(wantSpaces) {

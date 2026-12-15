@@ -1,0 +1,366 @@
+// Package notesview is the notes editor: the program in the notes float,
+// two notes as tabs ("project", shared with whoever works on the project,
+// and "mine"), saved as A types. It is a small editor of its own so that
+// esc is left to the window to close the float and nothing needs saving
+// by hand.
+package notesview
+
+import (
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+const (
+	// saveAfter is how long after the last change the notes are written.
+	saveAfter = 300 * time.Millisecond
+	// pollEvery is how often the files are looked at for changes made
+	// elsewhere (Claude editing the project's notes, say).
+	pollEvery = 2 * time.Second
+)
+
+// Files is where the notes live. A name is "project" or "mine". Read gives
+// the text and when the file last changed (an empty text and the zero time
+// for a file that isn't there yet); Write replaces the text, making the
+// file's folder if it needs to.
+type Files interface {
+	Read(name string) (string, time.Time, error)
+	Write(name, text string) error
+}
+
+// Messages the model's timers and reads give back.
+type (
+	readMsg struct {
+		texts  [2]string
+		mtimes [2]time.Time
+	}
+	saveMsg struct{ gen int }
+	pollMsg struct{}
+)
+
+// note is one tab's text and cursor.
+type note struct {
+	name  string
+	lines [][]rune
+	row   int // the cursor's line
+	col   int // the cursor's place in that line
+	top   int // the first row (as wrapped) shown
+	dirty bool
+	mtime time.Time // when the file was last read or written
+}
+
+func (n *note) text() string {
+	parts := make([]string, len(n.lines))
+	for i, l := range n.lines {
+		parts[i] = string(l)
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (n *note) set(text string) {
+	n.lines = nil
+	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		n.lines = append(n.lines, []rune(l))
+	}
+	n.row = min(n.row, len(n.lines)-1)
+	n.col = min(n.col, len(n.lines[n.row]))
+}
+
+// Model is the notes editor.
+type Model struct {
+	files Files
+	tabs  [2]*note
+	cur   int // the tab shown
+	w, h  int
+	gen   int    // the last change's number; a save tick for an older one is stale
+	err   string // why a file couldn't be read or written
+}
+
+// New is an editor of the project's notes and A's own, read through f.
+// project and mine are the names f knows them by.
+func New(f Files, project, mine string) *Model {
+	m := &Model{files: f, w: 80, h: 24}
+	for i, name := range []string{project, mine} {
+		m.tabs[i] = &note{name: name}
+		m.tabs[i].set("")
+	}
+	return m
+}
+
+func (m *Model) Init() tea.Cmd {
+	return tea.Batch(m.read(), m.pollTick())
+}
+
+// read gives both files as they are on disk.
+func (m *Model) read() tea.Cmd {
+	return func() tea.Msg {
+		var r readMsg
+		for i, n := range m.tabs {
+			text, mt, err := m.files.Read(n.name)
+			if err != nil {
+				return errMsg{err}
+			}
+			r.texts[i], r.mtimes[i] = text, mt
+		}
+		return r
+	}
+}
+
+type errMsg struct{ err error }
+
+func (m *Model) pollTick() tea.Cmd {
+	return tea.Tick(pollEvery, func(time.Time) tea.Msg { return pollMsg{} })
+}
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = msg.Width, msg.Height
+	case readMsg:
+		for i, n := range m.tabs {
+			if !n.dirty {
+				n.set(msg.texts[i])
+				n.mtime = msg.mtimes[i]
+			}
+		}
+	case errMsg:
+		m.err = "can't read the notes: " + msg.err.Error()
+	case pollMsg:
+		m.reload()
+		cmd = m.pollTick()
+	case saveMsg:
+		if msg.gen == m.gen {
+			m.save()
+		}
+	case tea.PasteMsg:
+		m.insert(msg.Content)
+		cmd = m.changed()
+	case tea.KeyPressMsg:
+		cmd = m.key(msg)
+	}
+	m.follow()
+	return m, cmd
+}
+
+// reload takes in a file that changed on disk, for each tab that has no
+// unsaved typing (typing wins: it is saved over the change).
+func (m *Model) reload() {
+	for _, n := range m.tabs {
+		if n.dirty {
+			continue
+		}
+		text, mt, err := m.files.Read(n.name)
+		if err != nil {
+			m.err = "can't read the notes: " + err.Error()
+			continue
+		}
+		if mt.After(n.mtime) {
+			n.set(text)
+			n.mtime = mt
+		}
+	}
+}
+
+// save writes each tab that has changes.
+func (m *Model) save() {
+	for _, n := range m.tabs {
+		if !n.dirty {
+			continue
+		}
+		if err := m.files.Write(n.name, n.text()); err != nil {
+			m.err = "can't save the notes: " + err.Error()
+			continue
+		}
+		m.err = ""
+		n.dirty = false
+		n.mtime = time.Now()
+	}
+}
+
+// changed marks the current tab as having unsaved changes and starts the
+// wait to save them.
+func (m *Model) changed() tea.Cmd {
+	m.tabs[m.cur].dirty = true
+	m.gen++
+	gen := m.gen
+	return tea.Tick(saveAfter, func(time.Time) tea.Msg { return saveMsg{gen} })
+}
+
+func (m *Model) bodyRows() int { return max(m.h-2, 1) }
+
+func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	n := m.tabs[m.cur]
+	line := n.lines[n.row]
+	switch msg.String() {
+	case "ctrl+c":
+		m.save()
+		return tea.Quit
+	case "tab":
+		m.cur = 1 - m.cur
+	case "left":
+		if n.col > 0 {
+			n.col--
+		} else if n.row > 0 {
+			n.row--
+			n.col = len(n.lines[n.row])
+		}
+	case "right":
+		if n.col < len(line) {
+			n.col++
+		} else if n.row < len(n.lines)-1 {
+			n.row++
+			n.col = 0
+		}
+	case "up":
+		m.moveRows(-1)
+	case "down":
+		m.moveRows(1)
+	case "pgup":
+		m.moveRows(-m.bodyRows())
+	case "pgdown":
+		m.moveRows(m.bodyRows())
+	case "home":
+		n.col = 0
+	case "end":
+		n.col = len(line)
+	case "enter":
+		rest := append([]rune(nil), line[n.col:]...)
+		n.lines[n.row] = line[:n.col:n.col]
+		n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)
+		n.row++
+		n.col = 0
+		return m.changed()
+	case "backspace":
+		switch {
+		case n.col > 0:
+			n.lines[n.row] = append(line[:n.col-1:n.col-1], line[n.col:]...)
+			n.col--
+		case n.row > 0:
+			prev := n.lines[n.row-1]
+			n.col = len(prev)
+			n.lines[n.row-1] = append(prev[:len(prev):len(prev)], line...)
+			n.lines = append(n.lines[:n.row], n.lines[n.row+1:]...)
+			n.row--
+		default:
+			return nil
+		}
+		return m.changed()
+	case "delete":
+		switch {
+		case n.col < len(line):
+			n.lines[n.row] = append(line[:n.col:n.col], line[n.col+1:]...)
+		case n.row < len(n.lines)-1:
+			n.lines[n.row] = append(line[:len(line):len(line)], n.lines[n.row+1]...)
+			n.lines = append(n.lines[:n.row+1], n.lines[n.row+2:]...)
+		default:
+			return nil
+		}
+		return m.changed()
+	default:
+		if msg.Text == "" {
+			return nil
+		}
+		m.insert(msg.Text)
+		return m.changed()
+	}
+	return nil
+}
+
+// moveRows moves the cursor d lines, keeping its place in the line where
+// the line is long enough.
+func (m *Model) moveRows(d int) {
+	n := m.tabs[m.cur]
+	n.row = max(0, min(n.row+d, len(n.lines)-1))
+	n.col = min(n.col, len(n.lines[n.row]))
+}
+
+// insert puts text (which may have line breaks) at the cursor.
+func (m *Model) insert(text string) {
+	n := m.tabs[m.cur]
+	for _, r := range strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n") {
+		line := n.lines[n.row]
+		if r == '\n' {
+			rest := append([]rune(nil), line[n.col:]...)
+			n.lines[n.row] = line[:n.col:n.col]
+			n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)
+			n.row++
+			n.col = 0
+			continue
+		}
+		n.lines[n.row] = append(line[:n.col:n.col], append([]rune{r}, line[n.col:]...)...)
+		n.col++
+	}
+}
+
+// wrapped is the screen rows n's lines take at width w, as the text of
+// each, and the screen row and column of the cursor.
+func (n *note) wrapped(w int) (rows []string, cy, cx int) {
+	w = max(w, 1)
+	for i, l := range n.lines {
+		count := max((len(l)+w-1)/w, 1)
+		if i == n.row {
+			cy, cx = len(rows)+n.col/w, n.col%w
+			// A cursor after the last character of a full row needs a row.
+			count = max(count, n.col/w+1)
+		}
+		for k := range count {
+			rows = append(rows, string(l[min(k*w, len(l)):min((k+1)*w, len(l))]))
+		}
+	}
+	return rows, cy, cx
+}
+
+// follow scrolls the current tab so its cursor shows.
+func (m *Model) follow() {
+	n := m.tabs[m.cur]
+	_, cy, _ := n.wrapped(m.w)
+	h := m.bodyRows()
+	n.top = max(0, min(n.top, cy))
+	if cy >= n.top+h {
+		n.top = cy - h + 1
+	}
+}
+
+func (m *Model) View() tea.View {
+	n := m.tabs[m.cur]
+	active := lipgloss.NewStyle().Reverse(true)
+	var tabs strings.Builder
+	for i, t := range m.tabs {
+		label := " " + t.name + " "
+		if i == m.cur {
+			label = active.Render(label)
+		}
+		if i > 0 {
+			tabs.WriteString("|")
+		}
+		tabs.WriteString(label)
+	}
+	// The names the files go by, "project" and "mine", are the tab labels.
+	rows, cy, cx := n.wrapped(m.w)
+	h := m.bodyRows()
+	body := make([]string, 0, h)
+	for i := n.top; i < n.top+h; i++ {
+		if i < len(rows) {
+			body = append(body, rows[i])
+		} else {
+			body = append(body, "")
+		}
+	}
+	state := "saved"
+	for _, t := range m.tabs {
+		if t.dirty {
+			state = "saving"
+		}
+	}
+	foot := state + " · ^⇧e or esc close"
+	if m.err != "" {
+		foot = m.err + " · " + foot
+	}
+	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
+	v.AltScreen = true
+	v.Cursor = tea.NewCursor(min(cx, max(m.w-1, 0)), cy-n.top+1)
+	return v
+}

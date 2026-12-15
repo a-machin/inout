@@ -30,7 +30,7 @@ slot = "strip"
 id = "notes.notes"
 title = "Notes"
 icon = "✎"
-command = ["edit"]
+command = ["notebook"]
 
 [[spaces]]
 id = "notes.record"

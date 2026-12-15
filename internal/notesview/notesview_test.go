@@ -1,0 +1,318 @@
+package notesview
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/paths"
+)
+
+// fakeFiles is two notes held in memory, as Files.
+type fakeFiles struct {
+	text   map[string]string
+	mtime  map[string]time.Time
+	writes []string // "name=text", in order
+}
+
+func newFakeFiles() *fakeFiles {
+	return &fakeFiles{text: map[string]string{}, mtime: map[string]time.Time{}}
+}
+
+func (f *fakeFiles) Read(name string) (string, time.Time, error) {
+	return f.text[name], f.mtime[name], nil
+}
+
+func (f *fakeFiles) Write(name, text string) error {
+	f.text[name] = text
+	f.writes = append(f.writes, name+"="+text)
+	return nil
+}
+
+// editor is a notes editor on f, w by h, that has read its files.
+func editor(t *testing.T, f *fakeFiles, w, h int) *Model {
+	t.Helper()
+	m := New(f, "project", "mine")
+	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m.Update(m.read()())
+	return m
+}
+
+var named = map[string]tea.KeyPressMsg{
+	"enter":     {Code: tea.KeyEnter},
+	"tab":       {Code: tea.KeyTab},
+	"backspace": {Code: tea.KeyBackspace},
+	"delete":    {Code: tea.KeyDelete},
+	"left":      {Code: tea.KeyLeft},
+	"right":     {Code: tea.KeyRight},
+	"up":        {Code: tea.KeyUp},
+	"down":      {Code: tea.KeyDown},
+	"home":      {Code: tea.KeyHome},
+	"end":       {Code: tea.KeyEnd},
+	"pgup":      {Code: tea.KeyPgUp},
+	"pgdown":    {Code: tea.KeyPgDown},
+	"ctrl+c":    {Code: 'c', Mod: tea.ModCtrl},
+}
+
+// press sends keys: a name from named, or else the text typed.
+func press(m *Model, keys ...string) tea.Cmd {
+	var last tea.Cmd
+	for _, k := range keys {
+		if msg, ok := named[k]; ok {
+			_, last = m.Update(msg)
+			continue
+		}
+		for _, r := range k {
+			_, last = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		}
+	}
+	return last
+}
+
+func plain(m *Model) string { return ansi.Strip(m.View().Content) }
+
+func rows(m *Model) []string { return strings.Split(plain(m), "\n") }
+
+func footer(m *Model) string {
+	r := rows(m)
+	return strings.TrimSpace(r[len(r)-1])
+}
+
+func TestNotesTypesAndSaves(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	press(m, "h", "i", "enter", "t", "h", "e", "r", "e")
+	if got := footer(m); got != "saving · ^⇧e or esc close" {
+		t.Fatalf("footer before the tick = %q", got)
+	}
+	if len(f.writes) != 0 {
+		t.Fatalf("wrote before the tick: %v", f.writes)
+	}
+	m.Update(saveMsg{gen: m.gen})
+	if len(f.writes) != 1 || f.writes[0] != "project=hi\nthere" {
+		t.Fatalf("writes = %q", f.writes)
+	}
+	if got := footer(m); got != "saved · ^⇧e or esc close" {
+		t.Fatalf("footer after the tick = %q", got)
+	}
+}
+
+func TestNotesStaleSaveTickIsIgnored(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	press(m, "a")
+	old := m.gen
+	press(m, "b")
+	m.Update(saveMsg{gen: old})
+	if len(f.writes) != 0 {
+		t.Fatalf("a tick from before the last change saved: %v", f.writes)
+	}
+}
+
+func TestNotesTabSwitches(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	press(m, "a")
+	press(m, "tab")
+	press(m, "b")
+	if top := rows(m)[0]; !strings.HasPrefix(top, " project | mine ") {
+		t.Fatalf("tab row = %q", top)
+	}
+	// Mine is the highlighted one: reverse video on its label.
+	if !strings.Contains(m.View().Content, "\x1b[7m mine \x1b[m") && !strings.Contains(m.View().Content, "\x1b[7m mine ") {
+		t.Fatalf("mine isn't highlighted: %q", strings.Split(m.View().Content, "\n")[0])
+	}
+	m.Update(saveMsg{gen: m.gen})
+	if f.text["project"] != "a" || f.text["mine"] != "b" {
+		t.Fatalf("project=%q mine=%q", f.text["project"], f.text["mine"])
+	}
+	press(m, "tab")
+	if !strings.Contains(plain(m), "a") {
+		t.Fatalf("project text not back: %q", plain(m))
+	}
+}
+
+func TestNotesEditing(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	text := func() string { return m.tabs[0].text() }
+
+	press(m, "a", "b", "c", "backspace")
+	if text() != "ab" {
+		t.Fatalf("backspace: %q", text())
+	}
+	press(m, "left", "left", "delete")
+	if text() != "b" {
+		t.Fatalf("delete: %q", text())
+	}
+	press(m, "home", "x", "end", "y")
+	if text() != "xby" {
+		t.Fatalf("home/end: %q", text())
+	}
+	press(m, "left", "enter")
+	if text() != "xb\ny" {
+		t.Fatalf("enter splits: %q", text())
+	}
+	press(m, "up", "right", "right", "right")
+	// right at a line's end goes to the next line's start.
+	press(m, "z")
+	if text() != "xb\nzy" {
+		t.Fatalf("right across lines: %q", text())
+	}
+	press(m, "left", "backspace")
+	if text() != "xbzy" {
+		t.Fatalf("backspace joins lines: %q", text())
+	}
+
+	// Page up and down on 100 lines, 10 high (8 body rows).
+	m = editor(t, newFakeFiles(), 80, 10)
+	for i := 0; i < 100; i++ {
+		press(m, "enter")
+	}
+	if m.tabs[0].row != 100 {
+		t.Fatalf("row = %d", m.tabs[0].row)
+	}
+	press(m, "pgup")
+	if m.tabs[0].row != 92 {
+		t.Fatalf("pgup row = %d", m.tabs[0].row)
+	}
+	press(m, "pgdown", "pgdown")
+	if m.tabs[0].row != 100 {
+		t.Fatalf("pgdown row = %d", m.tabs[0].row)
+	}
+	press(m, "up", "up")
+	if r := rows(m); len(r) != 10 {
+		t.Fatalf("view has %d rows", len(r))
+	}
+}
+
+func TestNotesWraps(t *testing.T) {
+	f := newFakeFiles()
+	f.text["project"] = strings.Repeat("x", 300)
+	m := editor(t, f, 80, 12)
+	n := 0
+	for _, r := range rows(m)[1 : len(rows(m))-1] {
+		if strings.Contains(r, "x") {
+			n++
+		}
+	}
+	if n != 4 {
+		t.Fatalf("300 chars at width 80 show on %d rows:\n%s", n, plain(m))
+	}
+}
+
+func TestNotesReloadsWhenClean(t *testing.T) {
+	f := newFakeFiles()
+	t0 := time.Now()
+	f.text["project"], f.mtime["project"] = "old", t0
+	m := editor(t, f, 80, 10)
+	f.text["project"], f.mtime["project"] = "new from disk", t0.Add(time.Minute)
+	m.Update(pollMsg{})
+	if !strings.Contains(plain(m), "new from disk") {
+		t.Fatalf("not reloaded:\n%s", plain(m))
+	}
+}
+
+func TestNotesDoesNotReloadUnchangedDisk(t *testing.T) {
+	f := newFakeFiles()
+	t0 := time.Now()
+	f.text["project"], f.mtime["project"] = "old", t0
+	m := editor(t, f, 80, 10)
+	f.text["project"] = "same mtime, other text"
+	m.Update(pollMsg{})
+	if m.tabs[0].text() != "old" {
+		t.Fatalf("reloaded without a newer mtime: %q", m.tabs[0].text())
+	}
+}
+
+func TestNotesKeepsTypingOverDiskChange(t *testing.T) {
+	f := newFakeFiles()
+	t0 := time.Now()
+	f.text["project"], f.mtime["project"] = "old", t0
+	m := editor(t, f, 80, 10)
+	press(m, "!")
+	f.text["project"], f.mtime["project"] = "disk change", t0.Add(time.Minute)
+	m.Update(pollMsg{})
+	if m.tabs[0].text() != "!old" {
+		t.Fatalf("typing lost: %q", m.tabs[0].text())
+	}
+	m.Update(saveMsg{gen: m.gen})
+	if f.text["project"] != "!old" {
+		t.Fatalf("saved %q over the disk change", f.text["project"])
+	}
+}
+
+func TestNotesSavesOnQuit(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	press(m, "h", "i")
+	cmd := press(m, "ctrl+c")
+	if f.text["project"] != "hi" {
+		t.Fatalf("not saved on quit: %q", f.text["project"])
+	}
+	if cmd == nil {
+		t.Fatal("no quit command")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("ctrl+c didn't quit")
+	}
+}
+
+func TestRunFindsProjectDir(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", "/state")
+	var gotOp, gotCaller string
+	call := func(op, caller string) (string, error) {
+		gotOp, gotCaller = op, caller
+		return "/state/projects/p7", nil
+	}
+	project, mine, err := locate("tab9", call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotOp != "project-path" || gotCaller != "tab9" {
+		t.Fatalf("called %q as %q", gotOp, gotCaller)
+	}
+	if project != "/state/projects/p7/notes.md" || mine != filepath.Join("/state", "notes", "p7.md") {
+		t.Fatalf("project %q mine %q", project, mine)
+	}
+}
+
+func TestRunTopLevel(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", "/state")
+	call := func(string, string) (string, error) { return "", errors.New("this tab isn't in a project") }
+	project, mine, err := locate("tab9", call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project != filepath.Join(paths.Harness(), "notes.md") || mine != filepath.Join("/state", "notes", "top.md") {
+		t.Fatalf("project %q mine %q", project, mine)
+	}
+}
+
+func TestRunOtherFailureIsAnError(t *testing.T) {
+	call := func(string, string) (string, error) { return "", errors.New("no InOut server is running") }
+	if _, _, err := locate("tab9", call); err == nil {
+		t.Fatal("a failed call was taken as top level")
+	}
+}
+
+func TestFilesReadWrite(t *testing.T) {
+	dir := t.TempDir()
+	fs := diskFiles{"project": filepath.Join(dir, "a", "b", "notes.md")}
+	text, mt, err := fs.Read("project")
+	if err != nil || text != "" || !mt.IsZero() {
+		t.Fatalf("missing file: %q %v %v", text, mt, err)
+	}
+	if err := fs.Write("project", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	text, mt, err = fs.Read("project")
+	if err != nil || text != "hello" || mt.IsZero() {
+		t.Fatalf("after write: %q %v %v", text, mt, err)
+	}
+}
