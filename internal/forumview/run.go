@@ -5,9 +5,8 @@ import (
 	"errors"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -25,7 +24,7 @@ func Run(args []string, getenv func(string) string) error {
 	if tab == "" {
 		return errors.New("inout forum runs in a project's forum tab, which InOut opens")
 	}
-	_, err := tea.NewProgram(New(socketServer{tab: tab}, ColoursFrom(getenv))).Run()
+	_, err := tabprog.New(New(socketServer{tab: tab}, ColoursFrom(getenv))).Run()
 	return err
 }
 
