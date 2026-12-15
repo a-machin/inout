@@ -17,6 +17,9 @@ func (m *Model) openSpaceFromServer(tab, id string) {
 		return
 	}
 	m.closeFloats()
+	if m.focused != tab {
+		return // the float was opened over another tab, and went back to it
+	}
 	defer m.focusBox()
 	if i := m.popoverAsk(); m.floatShown && i >= 0 && m.spaceAsks[i].space == id {
 		return

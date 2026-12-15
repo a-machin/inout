@@ -163,6 +163,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeError:
 		log.Printf("app: the server says: %s", msg.Text)
 		m.historyFailed(msg.ID)
+		m.shell.list.projectRefused(msg.ID)
 		m.notice = msg.Text
 		if strings.HasPrefix(msg.ID, "new-") && m.pendingNew > 0 {
 			m.pendingNew--

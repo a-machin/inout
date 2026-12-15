@@ -54,8 +54,9 @@ func (b *listBlock) tellForumSeen(m *Model, project string) {
 }
 
 // reconnected is the window having a new server connection: what was asked
-// on the old one may never have got there, so it's asked again.
-func (b *listBlock) reconnected() { b.forumAsked = forumAsk{} }
+// on the old one may never have got there, so it's asked again, and no
+// session waits for a project asked for on it.
+func (b *listBlock) reconnected() { b.forumAsked, b.pendingMove = forumAsk{}, nil }
 
 // forumSelected is the selection moving: when it lands on a forum tab,
 // that forum is seen.

@@ -563,3 +563,24 @@ func TestMovePickerTwoToOneNewProject(t *testing.T) {
 		t.Fatalf("sent %+v", n)
 	}
 }
+
+// A new project the server refuses is asked for again on the next try, by
+// the same session or another, and so is one whose ask went with a lost
+// server.
+func TestMovePickerRefusedNewProject(t *testing.T) {
+	h := moveWindow(t, "5K1")
+	ask := func(row string) protocol.Message {
+		t.Helper()
+		h.srv.take()
+		cursorTo(t, h, row)
+		h.press("m", "q", "q", "enter", "enter")
+		return h.srv.last(t, protocol.TypeNewProject)
+	}
+	first := ask("5J1")
+	h.server(protocol.Message{Type: protocol.TypeError, ID: first.ID, Text: "no room for another project"})
+	second := ask("5J1")
+	h.server(protocol.Message{Type: protocol.TypeError, ID: second.ID, Text: "no room for another project"})
+	ask("1C1")
+	h.m.shell.list.reconnected()
+	ask("5J1")
+}

@@ -8,6 +8,7 @@ package app
 // (projectpicker.go) is the older one, which still switches projects.
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,6 +80,20 @@ type pendingMove struct {
 	name  string
 	known map[string]bool
 	at    time.Time
+}
+
+// projectAsk starts the id of an ask for a new project to move to; its name
+// follows.
+const projectAsk = "project-"
+
+// projectRefused is the server refusing ask id: no session waits for that
+// project any more, so the next try asks again.
+func (b *listBlock) projectRefused(id string) {
+	name, ok := strings.CutPrefix(id, projectAsk)
+	if !ok {
+		return
+	}
+	maps.DeleteFunc(b.pendingMove, func(_ string, w pendingMove) bool { return w.name == name })
 }
 
 // OpenMovePicker opens the move picker on session tab, beside window row y.
@@ -483,7 +498,7 @@ func (p *movePicker) create(m *Model) tea.Cmd {
 		}
 		b.pendingMove[p.tab] = pendingMove{name: name, known: known, at: m.now()}
 		if !asked {
-			m.send(protocol.Message{Type: protocol.TypeNewProject, Name: name})
+			m.send(protocol.Message{Type: protocol.TypeNewProject, ID: projectAsk + name, Name: name})
 		}
 	}
 	return m.CloseFloat()
