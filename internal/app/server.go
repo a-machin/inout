@@ -201,6 +201,9 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	if m.project != was {
+		m.projectMoved()
+	}
 	if m.browseGone() {
 		m.browseTo("") // the browsed project was archived or deleted
 	}

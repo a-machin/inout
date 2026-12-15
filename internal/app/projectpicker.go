@@ -135,6 +135,7 @@ func (m *Model) pickProject(i int) {
 	if back == modeHome {
 		m.closeHome()
 	}
+	m.dropFloats() // the window is leaving the tab under them
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: row.project})
 }
 

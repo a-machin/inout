@@ -46,7 +46,8 @@ func (m *Model) SelectProject(id string) tea.Cmd {
 // window stays where it is; there's no Session block while it's picked.
 func (m *Model) SelectEverything() tea.Cmd {
 	m.shell.scope = ScopeEverything
-	m.refocus() // the Session block goes
+	m.refocus()  // the Session block goes
+	m.syncShow() // a tab an empty project left out shows again
 	m.selectionMoved()
 	return nil
 }

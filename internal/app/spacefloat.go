@@ -299,11 +299,17 @@ func (m *Model) showSpace(t protocol.TabInfo) *spaceFloat {
 // opens goes over the open float, which comes back when the space closes
 // (d in Claude's record opens the decisions overlay).
 func (m *Model) RunCommandOver(plugin, command string) tea.Cmd {
-	if c, ok := m.pluginCommand(command); !ok || c.Plugin != plugin {
+	c, ok := m.pluginCommand(command)
+	if !ok || c.Plugin != plugin {
 		return nil
 	}
 	m.spaceOver = m.shell.float
-	m.runPlugin(command)
+	if c.Space == "" {
+		m.runPlugin(command) // its plugin may open the space itself
+		return nil
+	}
+	m.toggleSpace(c.Space)
+	m.spaceOver = nil // whether or not it opened
 	return nil
 }
 
@@ -330,7 +336,8 @@ func (m *Model) spaceHideFromServer(id string) {
 }
 
 // followSpaces follows a new list of tabs: a space waiting for its tab
-// takes it once it's there, and one whose tab has gone closes.
+// takes it once it's there, and one whose tab has gone, or whose owner went
+// before its tab came, closes.
 func (m *Model) followSpaces() {
 	m.takeDownFloats(func(f Float) bool {
 		s, is := f.(*spaceFloat)
@@ -342,8 +349,9 @@ func (m *Model) followSpaces() {
 		}
 		if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.FloatOf == s.owner && spaceID(t) == s.space }); i >= 0 {
 			s.tab = m.floats[i].ID
+			return false
 		}
-		return false
+		return !m.isTab(s.owner)
 	})
 }
 

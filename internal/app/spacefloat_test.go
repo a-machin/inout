@@ -625,3 +625,146 @@ func TestTabFloatOnTheTabLeftBehindGetsKeys(t *testing.T) {
 		t.Fatalf("a key went to %q, want b1", to)
 	}
 }
+
+// moveTo has the server say the window is in project.
+func moveTo(h *harness, project string, extra ...protocol.TabInfo) {
+	h.t.Helper()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(listTabs), extra...), Projects: listProjects, Project: project})
+}
+
+// wantNotPulledTo checks no show among sent focuses a tab, which would take
+// the window to that tab's project.
+func wantNotPulledTo(t *testing.T, sent []protocol.Message) {
+	t.Helper()
+	for _, m := range sent {
+		if m.Type == protocol.TypeShow && m.Focused != "" {
+			t.Fatalf("show %+v would move the window back", m)
+		}
+	}
+}
+
+// Picking a project with no tabs from over a popover closes it first, and
+// the window stays in the project picked.
+func TestPickingAnEmptyProjectDropsAFloat(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openOverlay(t, h)
+	h.press("ctrl+b", "o")
+	i := slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == "pc" })
+	h.m.pickProject(i)
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s is still open", f.Name())
+	}
+	sent := h.srv.take()
+	if last := sent[len(sent)-1]; last.Type != protocol.TypeProject || last.Project != "pc" {
+		t.Fatalf("sent %+v, want the project last", sent)
+	}
+	moveTo(h, "pc", overlayOf("ov", "a1"))
+	wantNotPulledTo(t, h.srv.take())
+}
+
+// The same when the server moves the window itself, to a project with tabs
+// (it names the one to land on next) or without.
+func TestServerMovingProjectDropsAFloat(t *testing.T) {
+	for _, project := range []string{"pc", "pb"} {
+		h := spaceWindow(t, "a1")
+		openOverlay(t, h)
+		moveTo(h, project, overlayOf("ov", "a1"))
+		if f := h.m.OpenFloatNow(); f != nil {
+			t.Fatalf("to %s: %s is still open", project, f.Name())
+		}
+		wantNotPulledTo(t, h.srv.take())
+	}
+}
+
+// From a float over an empty project, going to the tab focus was left on
+// closes the float and shows the tab, though focus doesn't change.
+func TestGoingToTheTabLeftBehindDropsAFloat(t *testing.T) {
+	over := func() *harness {
+		h := spaceWindow(t, "b1")
+		moveTo(h, "pc")
+		h.press("ctrl+shift+d")
+		bring(h, overlayOf("ov", "h"))
+		if spaceUp(h) != "ov" {
+			t.Fatal("the overlay isn't open")
+		}
+		h.srv.take()
+		return h
+	}
+	h := over()
+	h.m.focusAsInput("b1")
+	wantNoFloat(t, h, h.srv.take(), "ov", "b1")
+
+	h = over()
+	moveTo(h, "pb", overlayOf("ov", "h")) // the server moves it there
+	wantNoFloat(t, h, h.srv.take(), "ov", "b1")
+}
+
+// A float that itself takes the window into its tab's project (another
+// project's harness, say) stays up as the window arrives.
+func TestFloatStaysWhenTheWindowFollowsIt(t *testing.T) {
+	h := spaceWindow(t, "b1")
+	f := &testTabFloat{testFloat: testFloat{name: "harness:pa"}, tab: "am", inner: Rect{X: 80, Y: 5, W: 50, H: 20}}
+	h.m.OpenFloat(f)
+	moveTo(h, "pa")
+	if h.m.OpenFloatNow() != f || f.closed != 0 {
+		t.Fatalf("open %v, closed %d times; want the harness still up", h.m.OpenFloatNow(), f.closed)
+	}
+	// And a space of a tab there, still being made.
+	h = spaceWindow(t, "b1")
+	h.m.focusAsInput("a1")
+	h.press("ctrl+shift+d")
+	moveTo(h, "pa")
+	if h.m.OpenFloatNow() == nil {
+		t.Fatal("a space opened just before the server moved the window closed")
+	}
+}
+
+// With Everything picked the terminal shows the tab left behind again, so
+// the server is told.
+func TestEverythingShowsTheTabLeftBehind(t *testing.T) {
+	h := spaceWindow(t, "b1")
+	moveTo(h, "pc")
+	h.press("ctrl+shift+d")
+	bring(h, overlayOf("ov", "h"))
+	h.press("ctrl+shift+d")
+	h.srv.take()
+	h.m.SelectEverything()
+	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "b1" {
+		t.Fatalf("show %+v, want b1", show)
+	}
+}
+
+// RunCommandOver counts for its own command only.
+func TestRunCommandOverEndsWithItsCommand(t *testing.T) {
+	info := *overlayInfo
+	info.Commands = append(slices.Clone(info.Commands), protocol.PluginCommand{ID: "decisions.go", Title: "Go", Plugin: "decisions"})
+	h := spaceWindow(t, "a1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+	record := &testFloat{name: "record", pass: map[string]bool{"ctrl+shift+d": true}}
+	h.m.OpenFloat(record)
+	h.m.RunCommandOver("decisions", "decisions.go") // opens nothing
+	h.press("ctrl+shift+d")
+	if record.closed != 1 || h.m.openSpaceFloat() == nil {
+		t.Fatalf("record closed %d times; want the overlay in its place", record.closed)
+	}
+
+	h = start(t, testSettings(t), 120, 30, nil) // no tab to own a space
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: overlayInfo})
+	h.m.OpenFloat(&testFloat{name: "record"})
+	h.m.RunCommandOver("decisions", "decisions.overlay")
+	if h.m.notice != spaceNowhere || h.m.spaceOver != nil {
+		t.Fatalf("notice %q, over %v; want it forgotten", h.m.notice, h.m.spaceOver)
+	}
+}
+
+// A space still being made closes when the tab it's for goes.
+func TestSpaceFloatClosesWhenItsOwnerGoes(t *testing.T) {
+	h := spaceWindow(t, "b1")
+	moveTo(h, "pc")
+	h.press("ctrl+shift+d") // the harness's, as nothing is open
+	without := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "h" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: without, Projects: listProjects, Project: "pc"})
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s still waits for a tab that can't come", f.Name())
+	}
+}

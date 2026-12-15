@@ -173,6 +173,7 @@ func (m *Model) runPlugin(id string) {
 		return
 	}
 	if c.Space != "" {
+		m.spaceOver = nil // its own key or command: RunCommandOver's is done with
 		m.toggleSpace(c.Space)
 		return
 	}

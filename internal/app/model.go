@@ -133,7 +133,7 @@ type Model struct {
 	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
 	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
-	leftTab    string             // the tab a float over an empty project left out of the show (see shown)
+	leftTab    string             // a tab of another project, kept out of the show once a float over it goes (see shown)
 	heldBytes  int
 
 	// harnessUp is the harness dropped down over the focused tab, which
@@ -650,15 +650,16 @@ func (m *Model) syncCovered() {
 // focus. Each is less the gutter with lineNumbers "always". The server
 // takes the first as the window's own tab, so a float with no session open
 // under it has an empty one before it. In an empty project that goes for
-// the tab focus was left on too, and it stays out once the float has gone:
-// showing it again would take the window to that tab's project.
+// the tab focus was left on too, and it stays out once the float has gone
+// (leftTab): showing it again would take the window to that tab's project.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
 	over := ""
 	if m.openTabFloat() != nil || m.harnessUp || m.floatShown {
 		over = m.termID()
 	}
 	base := m.focused
-	if m.nothingOpen() && !m.inputShow && (over != "" || m.leftTab == m.focused) {
+	left := m.leftTab == m.focused && m.shell.scope == ScopeProject && m.projectOf(m.focused) != m.project
+	if !m.inputShow && (left || over != "" && m.nothingOpen()) {
 		base = ""
 	}
 	var shown []protocol.ShownTab
@@ -704,6 +705,7 @@ func (m *Model) setFocus(id string) {
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
+	m.leaveFloats() // even those over this very tab, which setFocus leaves
 	m.setFocus(id)
 	if m.inputShow {
 		m.sendShow()

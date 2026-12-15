@@ -61,7 +61,7 @@ func (f *testTabFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if f.pass[k.String()] {
 		return false, nil
 	}
-	m.sendKeyTo(f.tab, k)
+	m.sendKey(k)
 	return true, nil
 }
 

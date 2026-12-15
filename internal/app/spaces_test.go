@@ -312,7 +312,8 @@ func TestPopoverPrefixTabKeysHideIt(t *testing.T) {
 	}
 }
 
-// Prefix close tab with a popover showing asks first, then ends the popover's program; the tab under it stays.
+// Prefix close tab with a popover showing asks first, then ends the
+// popover's program; the tab under it stays.
 func TestPopoverPrefixCloseTabAsksThenEndsIt(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")

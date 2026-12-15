@@ -195,16 +195,6 @@ func (m *Model) sendKey(msg tea.KeyPressMsg) {
 	m.toTerm(protocol.Message{Type: protocol.TypeKey, Key: &pk})
 }
 
-// sendKeyTo sends a key to tab's program, as sendKey does to the focused
-// terminal's: a float showing a tab sends its keys with it.
-func (m *Model) sendKeyTo(tab string, msg tea.KeyPressMsg) {
-	if tab == "" {
-		return
-	}
-	pk := m.alongTheLine(tab, msg.String(), protocol.KeyFrom(uv.Key(msg)))
-	m.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &pk})
-}
-
 // alongTheLine turns the keys that move along a line into the Emacs keys both
 // zsh and Claude Code read, as the floating terminal did: Cmd+Left and
 // Cmd+Right are Ctrl+A and Ctrl+E, Option+Left and Option+Right are Esc b and
