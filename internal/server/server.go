@@ -731,7 +731,7 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventAdded {
 		// A Claude session opening goes in the history only, not as a toast.
-		if tab := s.tabs.Get(e.Tab); tab != nil && tab.Record.Kind == "claude" {
+		if tab := s.tabs.Get(e.Tab); tab != nil && isNewSession(tab.Record) {
 			s.record(protocol.NotifyStarted, e.Tab, tab.Record.Name, "")
 		}
 	}
@@ -942,6 +942,14 @@ func (s *Server) sendTabsTo(clients []*client) {
 // it replaced.
 func (s *Server) resendTabs() {
 	s.sendTabsTo(s.clientsNow())
+}
+
+// isNewSession says r is a Claude session just started in the bar: not a
+// float or panel, and not one brought back with --resume (a restart, or a
+// closed tab reopened), which would put a "started" in the history for
+// every session each time the server starts.
+func isNewSession(r store.TabRecord) bool {
+	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
 }
 
 // tabsMessage is the tab list for a window, in tree order (see
