@@ -663,9 +663,13 @@ func TestDelete(t *testing.T) {
 	if got := bottomLine(m); got != "delete b14? y/n" {
 		t.Fatalf("question %q", got)
 	}
-	press(m, "j", "n")
-	if len(srv.calls) != 0 || strings.Contains(plain(m), "delete b14?") {
-		t.Fatalf("n didn't cancel: %v", srv.calls)
+	press(m, "n")
+	// Any key but y cancels, and does nothing else.
+	for _, k := range []string{"n", "j", "Y", "a", "enter", "esc"} {
+		press(m, "d", k)
+		if len(srv.calls) != 0 || m.confirm != "" || m.row != 0 || m.box != nil {
+			t.Fatalf("%s didn't just cancel: %v", k, srv.calls)
+		}
 	}
 	press(m, "d", "y")
 	if got := srv.last(); got != "Delete(b14)" {
@@ -753,7 +757,7 @@ func TestKeysInBoxDontMove(t *testing.T) {
 	if m.col != 0 || m.row != 0 {
 		t.Fatalf("cursor moved to %d,%d", m.col, m.row)
 	}
-	press(m, "d", "j", "l", "L")
+	press(m, "d", "j", "d", "l", "d", "L")
 	if m.col != 0 || m.row != 0 {
 		t.Fatalf("cursor moved to %d,%d with the question up", m.col, m.row)
 	}
@@ -823,16 +827,114 @@ func TestChangeDoesNotDoubleTheTicks(t *testing.T) {
 	}
 }
 
-// A key during a call waits, and the call isn't on the update loop.
-func TestKeyDuringCallIsIgnored(t *testing.T) {
-	m := view(t, &fakeServer{cards: sample()}, 120, 30)
-	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
+// held sends keys to m while the call from the first is out, and gives what
+// finishes that call, its reload and whatever the keys then call.
+func held(t *testing.T, m *Model, first string, keys ...string) (finish func()) {
+	t.Helper()
+	_, cmd := m.Update(tea.KeyPressMsg{Code: rune(first[0]), Text: first})
 	if cmd == nil || !m.busy {
-		t.Fatal("t didn't leave a call to run")
+		t.Fatalf("%s didn't leave a call to run", first)
 	}
-	press(m, "j")
-	if m.row != 0 {
-		t.Fatal("a key moved the cursor during the call")
+	press(m, keys...)
+	return func() { run(m, cmd) }
+}
+
+// Keys during a call wait, and run in order once it and its reload are done,
+// one that makes a call of its own holding up those after it.
+func TestKeysDuringCallWait(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	finish := held(t, m, "t", "j", "t", "a", "H", "i", "enter", "k")
+	m.Update(tea.PasteMsg{Content: "nothing to paste into"})
+	if m.row != 0 || m.box != nil || len(srv.calls) != 0 {
+		t.Fatal("a key ran during the call")
+	}
+	finish()
+	want := []string{"Update(b14 take=true)", "Update(b15 take=true)", "Add(Hi||todo)"}
+	if !slices.Equal(srv.calls, want) {
+		t.Fatalf("calls %v, want %v", srv.calls, want)
+	}
+	if c, _ := m.selected(); c.ID != "b15" || m.busy { // one up from the new card
+		t.Fatalf("on %s, busy %v", c.ID, m.busy)
+	}
+}
+
+// They wait for the reload too: before it the board isn't as it will be.
+func TestKeysWaitForTheReload(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'L', Text: "L"})
+	_, cmd = m.Update(cmd())
+	press(m, "L")
+	if len(srv.calls) != 1 {
+		t.Fatalf("a key ran before the reload: %v", srv.calls)
+	}
+	run(m, cmd)
+	if want := []string{"Update(b14 column=doing)", "Update(b14 column=done)"}; !slices.Equal(srv.calls, want) {
+		t.Fatalf("calls %v, want %v", srv.calls, want)
+	}
+}
+
+// What is pasted while a call is out keeps its place among the keys.
+func TestPasteDuringCallWaits(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	finish := held(t, m, "t", "a")
+	m.Update(tea.PasteMsg{Content: "pasted"})
+	press(m, "!", "enter")
+	finish()
+	if got := srv.last(); got != "Add(pasted!||todo)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// After a call or a reload that failed the keys are dropped: the board isn't
+// as A thought.
+func TestKeysDroppedWhenTheCallFails(t *testing.T) {
+	for _, reload := range []bool{false, true} {
+		srv := &fakeServer{cards: sample()}
+		m := view(t, srv, 120, 30)
+		finish := held(t, m, "s", "d", "y")
+		want := "no"
+		if reload {
+			srv.listErr = errors.New("no")
+			want = "Sent b14 to the main agent."
+		} else {
+			srv.sendErr = errors.New("no")
+		}
+		finish()
+		if len(srv.calls) != 1 || m.confirm != "" || m.busy || bottomLine(m) != want {
+			t.Fatalf("reload %v: calls %v, busy %v, status %q", reload, srv.calls, m.busy, bottomLine(m))
+		}
+		press(m, "j")
+		if m.row != 1 {
+			t.Fatalf("reload %v: the next key doesn't work", reload)
+		}
+	}
+}
+
+// No more than 64 keys are kept.
+func TestKeysKeptDuringCall(t *testing.T) {
+	m := view(t, &fakeServer{cards: manyCards(100)}, 60, 12)
+	finish := held(t, m, "t", strings.Repeat("j", 70))
+	finish()
+	if m.row != 64 {
+		t.Fatalf("row %d after the keys, want 64", m.row)
+	}
+}
+
+// A card added while a search that doesn't match it is on isn't shown, so
+// the status says it was added.
+func TestAddUnderASearch(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "/", "sock", "enter", "a", "Other", "enter")
+	if got := bottomLine(m); got != "Added b6, hidden by the search." {
+		t.Fatalf("status %q", got)
+	}
+	press(m, "a", "Socket", "enter")
+	if got := bottomLine(m); got != "/ sock · esc clears" {
+		t.Fatalf("status %q for one that shows", got)
 	}
 }
 

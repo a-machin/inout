@@ -20,6 +20,10 @@ import (
 // pollEvery is how often the board is read for changes.
 const pollEvery = time.Second
 
+// queueMost is how many keys and pastes wait for a call to the server; any
+// more are dropped.
+const queueMost = 64
+
 // Server is how the view reaches the board. Send gives the card as it then
 // is, Waiting when it goes once the main agent stops; its error text is
 // shown on the status line as it is.
@@ -96,7 +100,8 @@ type Model struct {
 	filter  string       // the words the cards shown must have, or ""
 	confirm string       // the card the delete question is about, or ""
 	focus   string       // the card the cursor goes to at the next read
-	busy    bool         // a call to the server is out, and keys wait
+	busy    bool         // a call to the server, or the read after it, is out
+	queue   []tea.Msg    // the keys and pastes that wait for it, oldest first
 
 	lay      layout    // where the last View drew things
 	pressID  string    // the card the left button went down on, until it comes up
@@ -162,10 +167,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.read()
 	case reloadMsg:
 		m.took(readMsg(msg))
-	case doneMsg:
+		m.follow()
 		m.busy = false
-		m.confirm = ""
 		if msg.err != nil {
+			m.queue = nil
+		}
+		return m, m.runQueue()
+	case doneMsg:
+		if msg.err != nil {
+			// The board isn't as A thought, so what was typed next isn't run.
+			m.busy, m.queue = false, nil
 			m.status = msg.err.Error()
 			break
 		}
@@ -174,8 +185,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.focus = msg.id
 		m.follow()
 		return m, m.reread()
-	case tea.KeyPressMsg:
-		cmd := m.key(msg)
+	case tea.KeyPressMsg, tea.PasteMsg:
+		cmd := m.typed(msg)
 		m.follow()
 		return m, cmd
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
@@ -185,18 +196,53 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.follow()
 		return m, cmd
-	case tea.PasteMsg:
-		if m.box != nil && !m.busy {
-			m.status = ""
-			m.box.Update(msg)
-			if m.boxKind == boxSearch {
-				m.filter = strings.TrimSpace(m.box.Value())
-				m.show()
-			}
-		}
 	}
 	m.follow()
 	return m, nil
+}
+
+// typed does what a key or a paste does, or has it wait while a call is out.
+func (m *Model) typed(msg tea.Msg) tea.Cmd {
+	key, isKey := msg.(tea.KeyPressMsg)
+	if m.busy && !(isKey && key.String() == "ctrl+c") {
+		if len(m.queue) < queueMost {
+			m.queue = append(m.queue, msg)
+		}
+		return nil
+	}
+	if isKey {
+		return m.key(key)
+	}
+	m.paste(msg)
+	return nil
+}
+
+// runQueue runs what waited for a call, in order, until one makes a call of
+// its own: the rest then wait for that.
+func (m *Model) runQueue() tea.Cmd {
+	for len(m.queue) > 0 {
+		msg := m.queue[0]
+		m.queue = m.queue[1:]
+		cmd := m.typed(msg)
+		m.follow()
+		if cmd != nil {
+			return cmd
+		}
+	}
+	return nil
+}
+
+// paste puts what was pasted in the box, if one is up.
+func (m *Model) paste(msg tea.Msg) {
+	if m.box == nil {
+		return
+	}
+	m.status = ""
+	m.box.Update(msg)
+	if m.boxKind == boxSearch {
+		m.filter = strings.TrimSpace(m.box.Value())
+		m.show()
+	}
 }
 
 // note is the status line: what A needs to know, else why the board can't be
@@ -287,9 +333,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	if k == "ctrl+c" {
 		return tea.Quit
-	}
-	if m.busy {
-		return nil
 	}
 	m.status = ""
 	switch {
@@ -418,11 +461,16 @@ func (m *Model) submit() tea.Cmd {
 		return nil
 	}
 	if m.boxKind == boxAdd {
-		col := board.Columns[m.boxCol]
-		return m.call("", func() (string, error) {
+		col, filter := board.Columns[m.boxCol], m.filter
+		m.busy = true
+		return func() tea.Msg {
 			c, err := m.srv.Add(title, notes, col)
-			return c.ID, err
-		})
+			status := ""
+			if !board.Matches(c, filter) {
+				status = "Added " + c.ID + ", hidden by the search."
+			}
+			return doneMsg{err, status, c.ID}
+		}
 	}
 	// Only what A changed is sent, so what others changed meanwhile stays.
 	oldTitle, oldNotes := boxParts(m.boxText)
@@ -477,16 +525,15 @@ func (m *Model) card(id string) (board.Card, bool) {
 	return board.Card{}, false
 }
 
-// confirmKey answers the delete question.
+// confirmKey answers the delete question: y deletes, and any other key
+// cancels and does nothing else, so typing can't delete a card by accident.
 func (m *Model) confirmKey(k string) tea.Cmd {
-	switch k {
-	case "y":
-		id := m.confirm
-		return m.call("", func() (string, error) { return "", m.srv.Delete(id) })
-	case "n", "esc":
-		m.confirm = ""
+	id := m.confirm
+	m.confirm = ""
+	if k != "y" {
+		return nil
 	}
-	return nil
+	return m.call("", func() (string, error) { return "", m.srv.Delete(id) })
 }
 
 // move moves the selected card one column over, if there is one.
