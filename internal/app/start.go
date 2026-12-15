@@ -75,7 +75,7 @@ func (m *Model) startOnHarness() {
 		return
 	}
 	m.startHarness, m.startShell = false, ""
-	if m.shell.float != nil || m.mode != modeTab {
+	if m.shell.float != nil || m.mode != modeTab || m.searching() != nil {
 		return
 	}
 	if harness && m.harnessFits() {

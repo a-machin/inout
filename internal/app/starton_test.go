@@ -322,3 +322,20 @@ func TestGoToNeedsYouGoesRoundUnderAnotherFloat(t *testing.T) {
 		t.Fatalf("went to %q with %v open, want b1 and nothing", h.m.focused, h.m.OpenFloatNow())
 	}
 }
+
+// With search open before the tabs come, the harness doesn't open over it
+// and take what A is typing.
+func TestStartLeavesSearchOpen(t *testing.T) {
+	h := newWindow(t, "")
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	if h.m.searching() == nil {
+		t.Fatal("search didn't open")
+	}
+	h.first(quietTabs())
+	wantHarness(t, h, "with search open", "")
+	typeText(h, "alpha")
+	if b := h.m.searching(); b == nil || b.q.Value() != "alpha" {
+		t.Fatalf("search %+v, want alpha typed in it", b)
+	}
+}
