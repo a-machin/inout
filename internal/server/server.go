@@ -1049,7 +1049,7 @@ func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 			if r.ProjectID != p.ID || !r.InBar() {
 				continue
 			}
-			rts = append(rts, repoTab{Repo: r.Repo, Git: tab.RepoGit, Main: r.Key == "main"})
+			rts = append(rts, repoTab{Repo: r.Repo, Git: tab.RepoGit, Main: r.ID == info.Main})
 			if r.Claude == nil {
 				continue
 			}
