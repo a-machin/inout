@@ -184,3 +184,47 @@ func TestFindByNameOnlyArchivedMatches(t *testing.T) {
 		t.Fatalf("got %+v, %v, want the oldest, archived", got, ok)
 	}
 }
+
+func TestOpenReadsTodaysFile(t *testing.T) {
+	s, path := newStore(t)
+	old := `[{"id":"p1","name":"A","created":1,"main":"t1"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.Get("p1")
+	if !ok || p.ID != "p1" || p.Name != "A" || p.Main != "t1" {
+		t.Fatalf("got %+v, %v", p, ok)
+	}
+	if p.Repo != "" || p.ForumSeen != 0 || p.LastTab != "" {
+		t.Fatalf("new fields not zero: %+v", p)
+	}
+}
+
+func TestSettersSurviveReopen(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.SetRepo("one", "/r"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetForumSeen("one", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLastTab("one", "t2"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s2.Get("one")
+	if p.Repo != "/r" || p.ForumSeen != 3 || p.LastTab != "t2" {
+		t.Fatalf("reopened = %+v", p)
+	}
+	if s.SetRepo("nope", "x") == nil || s.SetForumSeen("nope", 1) == nil || s.SetLastTab("nope", "x") == nil {
+		t.Fatal("unknown id should error")
+	}
+}

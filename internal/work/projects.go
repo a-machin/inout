@@ -23,6 +23,13 @@ type Project struct {
 	Main     string `json:"main,omitempty"` // main agent's tab id
 	Ticket   string `json:"ticket,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
+	// Repo is the git root A chose for the project, "" until one is stored.
+	Repo string `json:"repo,omitempty"`
+	// ForumSeen is how many forum posts A had seen when a window last
+	// opened the project's forum.
+	ForumSeen int `json:"forumSeen,omitempty"`
+	// LastTab is the id of the project's tab A was last on.
+	LastTab string `json:"lastTab,omitempty"`
 }
 
 // Store is the projects saved at a path as a JSON list. It is safe for
@@ -149,6 +156,21 @@ func (s *Store) List() []Project {
 // SetMain records the tab id of the project's main agent.
 func (s *Store) SetMain(id, tab string) error {
 	return s.change(id, func(p *Project) { p.Main = tab })
+}
+
+// SetRepo records the git root chosen for the project.
+func (s *Store) SetRepo(id, repo string) error {
+	return s.change(id, func(p *Project) { p.Repo = repo })
+}
+
+// SetForumSeen records how many forum posts A has seen.
+func (s *Store) SetForumSeen(id string, n int) error {
+	return s.change(id, func(p *Project) { p.ForumSeen = n })
+}
+
+// SetLastTab records the project's tab A was last on.
+func (s *Store) SetLastTab(id, tab string) error {
+	return s.change(id, func(p *Project) { p.LastTab = tab })
 }
 
 // Archive marks the project archived. Its folder stays.

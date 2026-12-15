@@ -1157,7 +1157,7 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 		{ID: "sd-901-reply", Name: "SD-901 Reply", Ticket: "SD-901"},
 		{ID: "sd-700", Name: "SD-700", Archived: true},
 	}
-	if !slices.Equal(m.Projects, wantProjects) {
+	if !reflect.DeepEqual(m.Projects, wantProjects) {
 		t.Fatalf("projects\n%+v\nwant\n%+v", m.Projects, wantProjects)
 	}
 }

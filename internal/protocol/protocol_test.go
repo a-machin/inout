@@ -181,3 +181,17 @@ func TestRoundTripPluginMessages(t *testing.T) {
 		t.Errorf("a tab with no decorations sent them: %s", buf.String())
 	}
 }
+
+func TestFactsRoundTrip(t *testing.T) {
+	in := Message{Type: TypeTabs, Tabs: []TabInfo{{ID: "t1", Branch: "main", Tool: "claude", Created: 5,
+		Record: &SessionRecord{Title: "x", PlanDone: 1, PlanTotal: 3,
+			Links: []SessionLink{{URL: "https://e/1", Kind: "pr", State: "open"}}}}},
+		Projects: []ProjectInfo{{ID: "p", Repo: "/r", RepoSeen: []string{"/a", "/b"}, Working: 1,
+			ForumLatest: &ForumPost{ID: "f"}, ForumNew: 2, LastTab: "t1"}}}
+	if got := roundTrip(t, in); !reflect.DeepEqual(got, in) {
+		t.Fatalf("got %+v", got)
+	}
+	if roundTrip(t, Message{Type: TypeForumSeen, Project: "p"}).Type != TypeForumSeen {
+		t.Fatal("forum-seen lost")
+	}
+}
