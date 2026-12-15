@@ -218,7 +218,8 @@ func (m *Model) topHarnessCounts() (c col1Counts) {
 
 // topLevelCounts counts the tabs in no project, the harness apart, and the
 // floating space's shells, whichever tab each was opened over, as there's
-// one floating space: one with a program running is working.
+// one floating space: one with a program running is working, unless its
+// Claude needs A.
 func (m *Model) topLevelCounts() (c col1Counts) {
 	for _, t := range m.allTabs {
 		if t.ProjectID == "" && t.Role != "harness" {
@@ -226,8 +227,14 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 		}
 	}
 	for _, t := range m.FloatingSpaceTabs() {
-		if t.Running {
+		switch {
+		case t.State == "needs_you":
+			c.NeedsYou++
+		case t.Running:
 			c.Working++
+		}
+		if t.Look != "" {
+			c.Flagged++
 		}
 	}
 	return c
