@@ -102,6 +102,13 @@ type DropTarget interface {
 	Drop(m *Model, d Drag, x, y int) tea.Cmd
 }
 
+// Paster is a block that can have a text box open: while the block has
+// focus a paste goes to it first. false means no box is up, and the paste
+// goes where it would have.
+type Paster interface {
+	Paste(m *Model, text string) bool
+}
+
 // Hint is one bottom bar button: it shows Key and Label and runs Action,
 // through the focused block's Do first, then the window's actions.
 type Hint struct {

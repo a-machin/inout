@@ -22,7 +22,8 @@ func (m *Model) Selection() Selection {
 }
 
 // SelectProject switches the whole screen to project id ("" the top
-// level), landing on the session that project last had open, else the
+// level), landing on the session that project last had open (in this
+// window, else as the server remembers from before it started), else the
 // first column 2 lists (not the forum, the main agent or the top level's
 // harness, which have rows of their own), else as landProject does (a
 // project with only those, or none: the server switches the window).
@@ -32,6 +33,8 @@ func (m *Model) SelectProject(id string) tea.Cmd {
 	m.shell.scope = ScopeProject
 	if t := m.shell.lastTab[id]; t != "" && m.isTab(t) && m.projectOf(t) == id {
 		m.goToTab(t)
+	} else if t := m.serverLastTab(id); t != "" {
+		m.goToTab(t)
 	} else if rows := barorder.Rows(m.allTabs, m.projects, id); len(rows) > 0 {
 		m.goToTab(rows[0].Tab)
 	} else {
@@ -40,6 +43,17 @@ func (m *Model) SelectProject(id string) tea.Cmd {
 	m.refocus()
 	m.selectionMoved()
 	return nil
+}
+
+// serverLastTab is the tab of project id A was last on as the server has
+// it, "" when it has none or the tab has gone.
+func (m *Model) serverLastTab(id string) string {
+	for _, p := range m.projects {
+		if p.ID == id && p.LastTab != "" && m.isTab(p.LastTab) && m.projectOf(p.LastTab) == id {
+			return p.LastTab
+		}
+	}
+	return ""
 }
 
 // SelectEverything picks the Everything block's view for column 2. The
