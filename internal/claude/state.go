@@ -127,9 +127,13 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.NeedsYou = oneLine(e.Message)
 		effect.Became = NeedsYou
 	case "PreToolUse":
-		// Not a move to Working: a permission prompt comes after PreToolUse,
-		// so a Claude that needs A is still waiting.
 		s.Tool = toolLine(e)
+		// A tool starting means a finished Claude has carried on (a Stop hook
+		// can keep it going). One that needs A stays as it is: the permission
+		// prompt comes after PreToolUse.
+		if s.State == Done && e.AgentID == "" {
+			s = moveTo(s, Working, now)
+		}
 	case "PostToolUse":
 		// A tool only runs once the question was answered.
 		if s.State == NeedsYou {

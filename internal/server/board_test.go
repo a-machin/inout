@@ -1062,6 +1062,24 @@ func TestSendNotTypedUnderAPrompt(t *testing.T) {
 	stillTyped(t, srv, main, out, "")
 }
 
+// A delivery queued for main keeps it going after its Stop, so a permission
+// prompt can come up with no new prompt first. A card sent then is held.
+func TestSendHeldWhenAStopKeepsMainGoing(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	queue(t, srv, main, "d3", "go on", "")
+	if a := hookReply(t, srv, main, pidOf(ts, main), claude.Event{Name: "Stop", SessionID: "s-main"}); a.Block != "go on" {
+		t.Fatalf("the stop was answered %+v", a)
+	}
+	mainHook(t, srv, ts, main, claude.Event{Name: "PreToolUse", ToolName: "Bash"})
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	stillTyped(t, srv, main, out, "")
+	stop(t, srv, ts, main)
+	want := boardPrompt(card) + "\n"
+	eventually(t, 10*time.Second, "the card at the next stop", func() bool { return typed(out) == want })
+	stillTyped(t, srv, main, out, want)
+}
+
 // Two held cards go one to a stop, the one that has waited longest first,
 // and sending one again doesn't lose it its place.
 func TestHeldCardsGoInOrder(t *testing.T) {

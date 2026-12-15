@@ -373,6 +373,21 @@ func TestPreToolUseLeavesNeedsYouAlone(t *testing.T) {
 	}
 }
 
+// A Stop hook can keep Claude going after its Stop, and no prompt says so: a
+// tool starting does. A subagent's tool says nothing of the main Claude.
+func TestPreToolUseAfterAStop(t *testing.T) {
+	then := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	now := then.Add(time.Minute)
+	s, effect := Apply(Session{State: Done, Since: then}, Event{Name: "PreToolUse", ToolName: "Bash"}, now)
+	if s.State != Working || !s.Since.Equal(now) || s.Tool != "Bash" || effect != (Effect{}) {
+		t.Errorf("got %+v, %+v", s, effect)
+	}
+	s, _ = Apply(Session{State: Done, Since: then}, Event{Name: "PreToolUse", ToolName: "Bash", AgentID: "a1"}, now)
+	if s.State != Done || !s.Since.Equal(then) {
+		t.Errorf("after a subagent's tool: %+v", s)
+	}
+}
+
 func TestPreToolUseTakesTheSessionIDs(t *testing.T) {
 	s := applyAll(t, Event{Name: "PreToolUse", ToolName: "Bash", SessionID: "s1", TranscriptPath: "/s1.jsonl"})
 	if s.ID != "s1" || s.Transcript != "/s1.jsonl" {
