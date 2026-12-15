@@ -127,8 +127,9 @@ func (m *Model) shownToast() *toast {
 	}
 	switch {
 	case t.kind == toastNote:
-		// A note is about its tab: it shows only while the window is on it.
-		if t.tab != m.focused || !m.isTab(t.tab) {
+		// A note is about its tab: it shows only while the window is on it,
+		// or in it, for a scratch shell.
+		if t.tab != m.termID() && (t.tab != m.focused || !m.isTab(t.tab)) {
 			return nil
 		}
 	case t.kind == toastPlugin:

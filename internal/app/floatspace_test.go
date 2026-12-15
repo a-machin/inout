@@ -846,3 +846,47 @@ func TestAFlaggedShellIsNamedItself(t *testing.T) {
 	h.press("ctrl+shift+g")
 	wantSpace(t, h, "from a1", "s1")
 }
+
+// The line a scratch shell's Claude flagged it with shows while A looks at
+// that shell, whether A was there already or has just opened it. One for a
+// shell that isn't showing draws nothing.
+func TestAShellsLineShowsOverIt(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1, s2 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "b1", "scratch claude", 21)
+	note := func(tab, line string) {
+		h.server(protocol.Message{Type: protocol.TypeNote, Tab: tab, Text: line})
+	}
+	bringQuiet(h, s1, s2)
+	note("s2", "Too early")
+	if strings.Contains(h.plain(), "Too early") {
+		t.Fatal("a note for a shell shows with no shell open")
+	}
+
+	// Opening a flagged one: the server answers the show with its line.
+	lit := s2
+	lit.Look, lit.LookAt = "Run it?", 1
+	bringQuiet(h, s1, lit)
+	h.m.toast = nil
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "from a1", "s2")
+	bringQuiet(h, s1, s2)
+	note("s2", "Run it?")
+	if p := h.plain(); !strings.Contains(p, "Run it?") || !strings.Contains(p, "scratch claude  needs you") {
+		t.Fatalf("the line doesn't show over the shell opened:\n%s", p)
+	}
+
+	// Already there.
+	note("s2", "And this?")
+	if !strings.Contains(h.plain(), "And this?") {
+		t.Fatalf("the line doesn't show over the shell A is in:\n%s", h.plain())
+	}
+	// Another shell's doesn't, and the tab's under it does, as it did.
+	note("s1", "Elsewhere")
+	if strings.Contains(h.plain(), "Elsewhere") {
+		t.Fatal("a hidden shell's line shows over another shell")
+	}
+	note("a1", "Under it")
+	if !strings.Contains(h.plain(), "Under it") {
+		t.Fatal("the line of the tab under the shell doesn't show")
+	}
+}
