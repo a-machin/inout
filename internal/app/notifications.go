@@ -32,6 +32,10 @@ const notesWho = 22
 // that is too narrow for all of it.
 const minProject = 6
 
+// pinnedProject is the columns of its project a NEEDS YOU row keeps while
+// its question is cut, as its key alone can be the same in two projects.
+const pinnedProject = 10
+
 // notesBoxWidth is the widest the list gets, edge included.
 const notesBoxWidth = 56
 
@@ -111,8 +115,16 @@ func noteEntries(rows []noteRow) int {
 // no session or a closed one, so they count as read next time. They keep their bold
 // until the list hides.
 func (m *Model) notesMarkShown() {
+	if m.notesShownNow() {
+		m.saveReads()
+	}
+}
+
+// notesShownNow is notesMarkShown without the save: it reports whether there
+// is something to save.
+func (m *Model) notesShownNow() bool {
 	if m.notes == nil || m.overlayRect(m.notes).W == 0 {
-		return // nothing is drawn, so nothing was seen
+		return false // nothing is drawn, so nothing was seen
 	}
 	var newest int64
 	for _, r := range m.notesRowsNow() {
@@ -120,8 +132,19 @@ func (m *Model) notesMarkShown() {
 			newest = max(newest, r.At)
 		}
 	}
-	if newest > m.reads.Shown {
-		m.reads.Shown = newest
+	if newest <= m.reads.Shown {
+		return false
+	}
+	m.reads.Shown = newest
+	return true
+}
+
+// notesCame records what A has seen of the entries a message brought, list:
+// those of the session being watched, and those the list shows. It saves
+// once at most.
+func (m *Model) notesCame(list []protocol.Notification) {
+	watched, shown := m.notesWatched(list), m.notesShownNow()
+	if watched || shown {
 		m.saveReads()
 	}
 }
@@ -140,7 +163,7 @@ func (m *Model) notesHistory(msg protocol.Message) {
 		}
 	}
 	m.notesAll = append(newer, list...)
-	m.notesMarkShown()
+	m.notesCame(list)
 }
 
 // notified takes one new entry from the server. One already held (the reply
@@ -159,7 +182,7 @@ func (m *Model) notified(msg protocol.Message) {
 		}
 		m.notesAll = append([]protocol.Notification{n}, m.notesAll[:min(len(m.notesAll), notesKept-1)]...)
 	}
-	m.notesMarkShown()
+	m.notesCame(msg.Notifications)
 }
 
 // goToNote goes to what row r is about and hides the list: its session
@@ -345,8 +368,8 @@ func (m *Model) noteGlyphColour(r noteRow) color.Color {
 
 // noteLine draws row r inner columns wide: the glyph, then who and what,
 // then the project dim after " · ", the time at the right. Text is cut with
-// "…" first, so the time stays; a project that would take half the room
-// goes before the text is cut hard.
+// "…" first, so the time stays; a project with too little room goes before
+// the text is cut, except on a NEEDS YOU row, which keeps some of it.
 func (m *Model) noteLine(r noteRow, inner int) string {
 	th := m.theme
 	bg := lipgloss.NewStyle().Background(th.Raised)
@@ -365,7 +388,14 @@ func (m *Model) noteLine(r noteRow, inner int) string {
 		// Cut only what doesn't fit. A forum row's project is the only thing
 		// naming the forum, so it stays; on others it is cut first, and goes
 		// when under minProject columns of it would be left.
+		// A pinned row (the ones with a relative time) cuts its question
+		// to keep pinnedProject columns, unless that leaves no room for who
+		// is asking.
 		room := avail - ansi.StringWidth(text) - ansi.StringWidth(" · ")
+		keep := min(pinnedProject, ansi.StringWidth(project))
+		if r.Relative && avail-ansi.StringWidth(" · ")-keep >= minProject {
+			room = max(room, keep)
+		}
 		switch {
 		case room >= ansi.StringWidth(project):
 			suffix = " · " + project

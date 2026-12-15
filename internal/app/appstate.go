@@ -88,7 +88,7 @@ func (m *Model) rememberDock() {
 	disk := loadAppState(m.appStatePath)
 	mine := m.reads
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
-	reads.prune(m.now())
+	reads.prune(m.now(), m.allTabs)
 	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: reads.Seen,
 		NotesVisited: reads.Visited, NotesShown: reads.Shown, Folded: m.foldedIDs(),
 		Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}

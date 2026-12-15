@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -61,10 +62,18 @@ func TestPruneDropsBeforeYesterday(t *testing.T) {
 		"old":  yesterday - 1,
 		"edge": yesterday,
 		"new":  now.UnixMilli(),
+		"open": yesterday - 1,
 	}}
-	r.prune(now)
+	r.prune(now, nil)
+	if len(r.Visited) != 4 {
+		t.Errorf("with no tabs yet some went: %v", r.Visited)
+	}
+	r.prune(now, []protocol.TabInfo{{ID: "open"}})
 	if _, ok := r.Visited["old"]; ok {
-		t.Error("a visit from before yesterday should go")
+		t.Error("a closed session's visit from before yesterday should go")
+	}
+	if r.Visited["open"] != yesterday-1 {
+		t.Error("an open session's visit should stay, however old")
 	}
 	if r.Visited["edge"] != yesterday || r.Visited["new"] == 0 {
 		t.Errorf("visited %v", r.Visited)
@@ -212,5 +221,123 @@ func TestGoingSomewhereSavesTheVisit(t *testing.T) {
 	h.m.SelectTab("b")
 	if st := loadAppState(paths.AppState()); st.NotesVisited["b"] != claudeNow.UnixMilli() {
 		t.Fatalf("saved %+v", st.NotesVisited)
+	}
+}
+
+// secondWindow is another window on the same app.json, on tab on, with the
+// history the server has.
+func secondWindow(t *testing.T, o Options, on string, tabs []protocol.TabInfo, history []protocol.Notification) *harness {
+	t.Helper()
+	h := startWith(t, o, 120, 30, nil)
+	h.m.now = func() time.Time { return claudeNow }
+	h.m.openOn = on
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	if got := h.m.Selection().Tab; got != on {
+		t.Fatalf("the second window is on %q, want %s", got, on)
+	}
+	h.server(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk, Notifications: history})
+	return h
+}
+
+// unreadRow reports whether tab has an unread row.
+func unreadRow(h *harness, tab string) bool {
+	for _, r := range h.m.notesRowsNow() {
+		if r.Tab == tab && r.Unread {
+			return true
+		}
+	}
+	return false
+}
+
+// What arrives in the session A is watching is read in every window, and
+// after a restart.
+func TestWhatYouWatchedArriveStaysRead(t *testing.T) {
+	float := protocol.TabInfo{ID: "f1", Name: "space", Kind: "shell", FloatOf: "d"}
+	tabs := append(noteTabs(), float)
+	for _, c := range []struct {
+		name, tab, typ string
+		at             int64
+	}{
+		{"pushed", "d", protocol.TypeNotified, noteAt(3, 13, 59)},
+		{"pushed, the server's clock ahead", "d", protocol.TypeNotified, claudeNow.UnixMilli() + 5000},
+		{"pushed from its float", "f1", protocol.TypeNotified, noteAt(3, 13, 59)},
+		{"in a reply", "d", protocol.TypeNotifications, noteAt(3, 13, 59)},
+		{"in a reply from its float", "f1", protocol.TypeNotifications, noteAt(3, 13, 59)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("INOUT_STATE_DIR", t.TempDir())
+			o := Options{Settings: testSettings(t), AppState: paths.AppState()}
+			saveAppState(paths.AppState(), appState{NotesSeen: noteAt(3, 0, 0)}) // a window that started that day
+			h := noteStart(t, o, 120, 30, tabs)
+			history := []protocol.Notification{{At: c.at, Tab: c.tab, Name: "zsh", Kind: protocol.NotifyDone, Text: "Claude has finished"}}
+			h.server(protocol.Message{Type: c.typ, Notifications: history})
+			if unreadRow(secondWindow(t, o, "b", tabs, history), "d") {
+				t.Fatalf("unread in a second window; saved %v", loadAppState(paths.AppState()).NotesVisited)
+			}
+		})
+	}
+}
+
+// What arrives in another session is no visit, and saves nothing.
+func TestWhatArrivesElsewhereIsNoVisit(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
+	h := noteStart(t, o, 120, 30, noteTabs())
+	h.m.reads.Seen = noteAt(3, 10, 0)
+	before := loadAppState(paths.AppState()).NotesVisited
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: noteAt(3, 13, 59), Tab: "b", Name: "ring buffer", Kind: protocol.NotifyDone, Text: "Claude has finished"}}})
+	if after := loadAppState(paths.AppState()).NotesVisited; !maps.Equal(before, after) {
+		t.Fatalf("saved %v, was %v", after, before)
+	}
+	if !unreadRow(h, "b") {
+		t.Fatal("b's entry is read though A isn't on it")
+	}
+}
+
+// A question A looked at on Friday is still read on Monday, and one A never
+// looked at is still unread.
+func TestAQuestionLookedAtStaysReadOverAWeekend(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
+	asked := claudeNow.AddDate(0, 0, -3)
+	tabs := noteTabs()
+	tabs[0].Since, tabs[2].LookAt = asked.Unix(), asked.Unix() // a asked, c flagged
+	history := []protocol.Notification{
+		{At: asked.UnixMilli(), Tab: "a", Name: "access logs PR", Kind: protocol.NotifyNeedsYou, Text: "push the fix?"},
+		{At: asked.UnixMilli(), Tab: "c", Name: "README", Kind: protocol.NotifyLook, Text: "read the install steps"},
+	}
+	saveAppState(paths.AppState(), appState{NotesSeen: asked.Add(-time.Hour).UnixMilli(),
+		NotesVisited: map[string]int64{"a": asked.Add(time.Minute).UnixMilli(), "closed": asked.UnixMilli()}})
+	check := func(h *harness, when string) {
+		t.Helper()
+		if unreadRow(h, "a") {
+			t.Errorf("%s: the question A looked at is unread again", when)
+		}
+		if !unreadRow(h, "c") {
+			t.Errorf("%s: the one A never looked at is read", when)
+		}
+	}
+	h := secondWindow(t, o, "d", tabs, history)
+	check(h, "on Monday")
+	h.m.SelectTab("b") // saves
+	h.m.rememberDock() // and so does this
+	check(secondWindow(t, o, "d", tabs, history), "after a save")
+	if st := loadAppState(paths.AppState()); st.NotesVisited["closed"] != 0 {
+		t.Errorf("a closed session's old visit was kept: %v", st.NotesVisited)
+	}
+}
+
+// Saving before the tabs have come drops no visit.
+func TestSavingBeforeTheTabsComeKeepsVisits(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	old := claudeNow.AddDate(0, 0, -3).UnixMilli()
+	saveAppState(paths.AppState(), appState{NotesSeen: 1, NotesVisited: map[string]int64{"a": old}})
+	h := startWith(t, Options{Settings: testSettings(t), AppState: paths.AppState()}, 120, 30, nil)
+	h.m.now = func() time.Time { return claudeNow }
+	h.m.saveReads()
+	h.m.rememberDock()
+	if st := loadAppState(paths.AppState()); st.NotesVisited["a"] != old {
+		t.Fatalf("saved %v", st.NotesVisited)
 	}
 }

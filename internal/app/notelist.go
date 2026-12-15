@@ -160,12 +160,18 @@ func noteRows(in noteInput) []noteRow {
 		} else {
 			row.Glyph, row.Kind, row.What = "✦", protocol.NotifyLook, "flagged you: "+t.Look
 		}
-		// Bold if the newest entry for this session is unread.
-		for _, n := range in.History {
-			if session(n) == id {
-				row.Unread = !reads.read(n, id)
-				break
-			}
+		// Bold if the newest entry for this session is unread. A forum post
+		// carries its poster's tab but isn't the session asking again. A full
+		// history may have dropped the entry: then it goes by when the
+		// session started waiting.
+		i := slices.IndexFunc(in.History, func(n protocol.Notification) bool {
+			return n.Kind != protocol.NotifyForum && session(n) == id
+		})
+		switch {
+		case i >= 0:
+			row.Unread = !reads.read(in.History[i], id)
+		case len(in.History) >= notesKept:
+			row.Unread = !reads.read(protocol.Notification{At: row.At}, id)
 		}
 		rows = append(rows, row)
 	}

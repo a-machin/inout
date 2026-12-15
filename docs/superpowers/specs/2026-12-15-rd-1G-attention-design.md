@@ -42,7 +42,7 @@ Anti-goals: anything that takes keys from the terminal, dims, or moves the highl
 
 **Rows (W2 panel 2)**, each `<glyph> <session> <what> · <project>` with a time on the right:
 
-- `NEEDS YOU`: one row per waiting session in `waitingOrder` (oldest first): needs-you state or flagged. Text is the tab's `NeedsYou` text (`● 5J1 wants to run make test`), or for a flag `✦ R1 flagged you: <look>`. Time relative (`2m`, `1h`). Bold if its newest history entry is unread.
+- `NEEDS YOU`: one row per waiting session in `waitingOrder` (oldest first): needs-you state or flagged. Text is the tab's `NeedsYou` text (`● 5J1 wants to run make test`), or for a flag `✦ R1 flagged you: <look>`. Time relative (`2m`, `1h`). Bold if its newest history entry is unread, leaving out forum posts, which carry the poster's session but aren't it asking again. When the row is too narrow the question is cut so the project keeps at least 10 columns (all of it if shorter), as a key like `R1` repeats across projects.
 - `SINCE YOU LOOKED`: every history entry since local midnight, newest first, clock time (`10:58`), less the needs-you and flag entries of sessions pinned above.
 - Unread forum entries of one project fold into one row (`# 3 forum posts · Decisions revamp`) at the newest one's time; read ones fold the same way into a dim row.
 - Symbols (d236): ● needs_you, ✦ look, ✓ done, ◌ started, # forum, ◆ plugin entries from the decisions plugin; stopped, offer, InOut's own and other plugins get a neutral `·`. Purple only on ● ✦ ◆.
@@ -54,7 +54,7 @@ Anti-goals: anything that takes keys from the terminal, dims, or moves the highl
 - it's a forum entry and it isn't among the newest `ProjectInfo.ForumNew` forum entries of its project (0B keeps forum-seen per user);
 - it has no session, or its session (after mapping a float to its parent) has closed, and the list has been shown with it in it (`notesShown`); a closed session's entry stays bold for the showing it first appears in.
 
-`notesVisited` and `notesShown` are saved in app.json beside `notesSeen`; visited entries older than yesterday's midnight are dropped on save. app.json is shared between windows, so saving re-reads the file and keeps the later time for each session (and the later `notesShown`), and a window re-reads it when it shows the list. A session open in another window counts as visited through that window's save.
+`notesVisited` and `notesShown` are saved in app.json beside `notesSeen`; a visit older than yesterday's midnight is dropped on save once its session has closed, so a question you've looked at stays read for as long as it's waiting. An entry that arrives for the open session (or its float), pushed or in a history reply, records and saves a visit there and then, so it's read in other windows and after a restart too. app.json is shared between windows, so saving re-reads the file and keeps the later time for each session (and the later `notesShown`), and a window re-reads it when it shows the list. A session open in another window counts as visited through that window's save.
 
 Sessions and floats: as the toast does today, an entry whose tab is a float (`FloatOf`) is treated as its parent session, for reading, pinning and going. An entry from a harness tab goes by opening that harness's float (1F's open call) rather than `SelectTab`. The count (`m.notesUnread()`, used by the title and 1C's 🔔 row) is the number of unread rows the list would show.
 

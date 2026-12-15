@@ -307,6 +307,7 @@ func New(srv Server, o Options) *Model {
 	}
 	m.applySettings(o.Settings)
 	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	saved := loadAppState(o.AppState)
 	m.folded = map[string]bool{}
 	for _, id := range saved.Folded {
@@ -320,7 +321,6 @@ func New(srv Server, o Options) *Model {
 		m.reads.Seen = saved.NotesSeen
 	}
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
-	m.reads.prune(m.now())
 	// Help and plugin panels docked when the window last ran aren't docked
 	// again: nothing docks in the redesign (help is its pop-up, a panel
 	// a float with 1F).
@@ -695,9 +695,6 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
-	}
-	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
-		m.clearToast() // it was about here
 	}
 	if m.floatShown {
 		m.hideFloat() // the space belongs to the tab it opened on

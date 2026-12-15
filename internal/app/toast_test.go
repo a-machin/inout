@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"image/color"
 	"slices"
 	"strings"
@@ -605,5 +606,129 @@ func TestToastWhoseSessionClosesMidFadeIsNotDrawnAndIsClearedAtTheEnd(t *testing
 		if o.Name() == "toast" {
 			t.Fatal("the toast's overlay is still up")
 		}
+	}
+}
+
+// emptyProjectWindow is a window with Gamma, which has no sessions, picked:
+// the terminal has nothing open, and the server left focus on b1.
+func emptyProjectWindow(t *testing.T) *harness {
+	t.Helper()
+	h := listWindow(t, "b1")
+	h.m.SelectProject("pc")
+	h.follow(listTabs)
+	if h.m.focused != "b1" || h.m.Selection().Tab != "" {
+		t.Fatalf("focused %q, open %q: want b1 left under nothing open", h.m.focused, h.m.Selection().Tab)
+	}
+	return h
+}
+
+// asking is listTabs with b1 asking for permission, and nothing else
+// waiting.
+func asking() []protocol.TabInfo {
+	tabs := slices.Clone(listTabs)
+	for i := range tabs {
+		switch tabs[i].ID {
+		case "b1":
+			tabs[i].State, tabs[i].NeedsYou, tabs[i].Since = "needs_you", "Allow Bash(make test)?", claudeNow.Unix()
+		case "b3":
+			tabs[i].State = "working"
+		}
+	}
+	return tabs
+}
+
+// wantWentToB1 checks that the last press went to b1: the server is told,
+// and once it answers b1 is what the terminal shows, with focus.
+func wantWentToB1(t *testing.T, h *harness, tabs []protocol.TabInfo) {
+	t.Helper()
+	if got := shown(h.follow(tabs)); got != "b1" {
+		t.Fatalf("the window asked for %q, want b1", got)
+	}
+	wantOn(t, h, "pb", "b1", "ctrl+shift+g")
+	wantFocus(t, h, BlockTerminal, "ctrl+shift+g")
+	if p := h.plain(); strings.Contains(p, "Nothing open") || !strings.Contains(p, "╭ Beta › beta one") {
+		t.Fatalf("the terminal doesn't show b1:\n%s", p)
+	}
+}
+
+// With an empty project picked the session the window was on isn't on
+// screen, so A is told about it like any other.
+func TestNothingOpenStillToastsTheSessionLeft(t *testing.T) {
+	h := emptyProjectWindow(t)
+	tabs := asking()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
+	if _, _, rows := toastRows(t, h); !strings.Contains(rows[0], "beta one · needs you") {
+		t.Fatalf("toast %q", rows)
+	}
+	h.srv.take()
+	h.press("ctrl+shift+g")
+	wantWentToB1(t, h, tabs)
+	if toastShows(h) {
+		t.Fatal("the toast is still up")
+	}
+}
+
+func TestNothingOpenGoesToTheSessionLeft(t *testing.T) {
+	for _, list := range []bool{false, true} {
+		t.Run(fmt.Sprintf("list showing %v", list), func(t *testing.T) {
+			h := emptyProjectWindow(t)
+			tabs := asking()
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
+			h.m.clearToast() // its time is up
+			if list {
+				h.press("ctrl+b", "N")
+			}
+			h.srv.take()
+			h.press("ctrl+shift+g")
+			wantWentToB1(t, h, tabs)
+			if h.m.notesShowing() {
+				t.Fatal("the list is still up")
+			}
+		})
+	}
+}
+
+// The server still counts the window as on b1, so it sends b1's line as a
+// note rather than leaving the tab flagged: A has to be told here.
+func TestNothingOpenShowsTheSessionLeftsNote(t *testing.T) {
+	h := emptyProjectWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b1", Text: "Which region?"})
+	_, _, rows := toastRows(t, h)
+	if !strings.Contains(rows[0], "beta one · flagged") || !strings.Contains(rows[1], "Which region?") || !strings.HasSuffix(rows[1], toastHint) {
+		t.Fatalf("toast %q", rows)
+	}
+	h.srv.take()
+	h.press("ctrl+shift+g")
+	wantWentToB1(t, h, listTabs)
+}
+
+// A toast is cleared when its session comes on screen, not when the window
+// only focuses it under nothing open.
+func TestToastClearsWhenItsSessionIsOnScreen(t *testing.T) {
+	h := emptyProjectWindow(t)
+	tabs := asking()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
+	if h.m.toast == nil {
+		t.Fatal("no toast for b1")
+	}
+	h.m.SelectTab("b1") // as a click in column 2 does
+	h.follow(tabs)
+	if h.m.toast != nil {
+		t.Fatalf("on b1 its toast is still held: %+v", h.m.toast)
+	}
+
+	// b1 closes while nothing is open: focus falls to the first tab, h,
+	// which isn't on screen, so its toast stays.
+	h = emptyProjectWindow(t)
+	tabs = slices.Clone(listTabs)
+	tabs[0].State, tabs[0].NeedsYou = "needs_you", "Allow?"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
+	tabs = slices.DeleteFunc(slices.Clone(tabs), func(x protocol.TabInfo) bool { return x.ID == "b1" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
+	if h.m.focused != "h" || h.m.Selection().Tab != "" {
+		t.Fatalf("focused %q, open %q", h.m.focused, h.m.Selection().Tab)
+	}
+	if !toastShows(h) {
+		t.Fatal("h's toast went though h isn't on screen")
 	}
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // at is a time on the harness's day (3 December 2026), as a history entry's At.
@@ -954,5 +956,111 @@ func TestListClickAfterScrollingGoesToTheRowClicked(t *testing.T) {
 	h.clicked(r.X+8, y)
 	if got := h.m.Selection().Tab; got != "c" {
 		t.Fatalf("the click on line 21 went to %q, want c", got)
+	}
+}
+
+// asks is how many times the window has asked srv for the history since
+// the last look.
+func asks(srv *fakeServer) int {
+	n := 0
+	for _, m := range srv.take() {
+		if m.Type == protocol.TypeNotifications && m.ID == notesAsk {
+			n++
+		}
+	}
+	return n
+}
+
+// The window asks for the history as it connects, so the 🔔 row counts what
+// came before it without the list being opened.
+func TestHistoryIsAskedForOnEveryConnect(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, noteTabs())
+	if n := asks(h.srv); n != 1 {
+		t.Fatalf("the first tabs message asked %d times, want once", n)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: noteTabs()})
+	if n := asks(h.srv); n != 0 {
+		t.Fatalf("a later tabs message asked %d times more", n)
+	}
+	h.m.now = func() time.Time { return claudeNow }
+	h.m.reads = noteReads{Seen: noteAt(3, 10, 0)}
+	h.server(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk, Notifications: noteListHistory()})
+	if h.m.notesShowing() || h.m.reads.Seen != noteAt(3, 10, 0) {
+		t.Fatal("the reply opened the list or moved the floor")
+	}
+	if n := h.m.notesUnread(); n == 0 {
+		t.Fatal("nothing unread with the list closed")
+	}
+	h.srv = newFake()
+	h.update(reconnectedMsg{srv: h.srv})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: noteTabs()})
+	if n := asks(h.srv); n != 1 {
+		t.Fatalf("a reconnect asked %d times, want once", n)
+	}
+}
+
+// A long question on a waiting session's row is cut before its project goes:
+// the key alone can be the same in two projects.
+func TestPinnedRowKeepsItsProject(t *testing.T) {
+	h := noteListHarness(t)
+	row := noteRow{Glyph: "●", Kind: protocol.NotifyNeedsYou, Who: "R1", Project: "Cloud Console access control",
+		What: "Can I push the release branch to origin and open the pull request now?", At: noteAt(3, 13, 58), Relative: true}
+	line := ansi.Strip(h.m.noteLine(row, 52))
+	if !strings.Contains(line, "● R1 Can I push") || !strings.Contains(line, "… · Cloud Con…") ||
+		!strings.HasSuffix(line, " 2m") || ansi.StringWidth(line) != 52 {
+		t.Fatalf("a long project: %q", line)
+	}
+	// A project shorter than that is whole.
+	row.Project = "Beta"
+	if line = ansi.Strip(h.m.noteLine(row, 52)); !strings.Contains(line, "… · Beta ") || !strings.HasSuffix(line, " 2m") {
+		t.Fatalf("a short project: %q", line)
+	}
+	// With room for more of the project than that, it has it.
+	row.What, row.Project = "push it?", "Cloud Console access control"
+	if line = ansi.Strip(h.m.noteLine(row, 52)); !strings.Contains(line, "R1 push it? · Cloud Console access control") {
+		t.Fatalf("a short question: %q", line)
+	}
+	// In the narrowest list the session and the time are what's left.
+	if line = ansi.Strip(h.m.noteLine(row, toastMinWidth-4)); !strings.Contains(line, "R1") || !strings.HasSuffix(line, "2m") {
+		t.Fatalf("the narrowest list: %q", line)
+	}
+	// Other rows are as they were: the project goes first.
+	row.Relative, row.What = false, "Can I push the release branch to origin and open the pull request now?"
+	if line = ansi.Strip(h.m.noteLine(row, 52)); strings.Contains(line, " · ") {
+		t.Fatalf("a row that isn't pinned: %q", line)
+	}
+}
+
+// The goldens are plain text, so this is the list's colours and weight.
+func TestListColoursAndWeight(t *testing.T) {
+	h := noteListHarness(t)
+	h.m.reads.visit("c", noteAt(3, 13, 56)) // c's flag has been seen
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: noteAt(3, 13, 59), Tab: "b", Name: "ring buffer", Kind: protocol.NotifyPlugin, Plugin: "Decisions", Text: "added a decision"}}})
+	h.press("ctrl+b", "N")
+	th, buf, x := theme.Default(), screenOfView(h), noteListAt(h).X+2
+	for _, c := range []struct {
+		row, glyph string
+		fg         color.Color // of the glyph
+		unread     bool
+	}{
+		{"push the fix?", "●", th.NeedsYou, true},
+		{"read the install steps", "✦", th.NeedsYou, false},
+		{"added a decision", "◆", th.NeedsYou, true},
+		{"zsh started", "◌", th.Muted, false},
+	} {
+		y := noteListRowAt(t, h, c.row)
+		if g := buf.CellAt(x, y); g == nil || g.Content != c.glyph {
+			t.Fatalf("%q starts with %+v, want %s", c.row, g, c.glyph)
+		}
+		wantCell(t, buf, c.glyph, x, y, c.fg, th.Raised)
+		text := th.Muted
+		if c.unread {
+			text = th.Text
+		}
+		wantCell(t, buf, c.row, x+2, y, text, th.Raised)
+		if bold := buf.CellAt(x+2, y).Style.Attrs&uv.AttrBold != 0; bold != c.unread {
+			t.Errorf("%q bold: %v, want %v", c.row, bold, c.unread)
+		}
 	}
 }

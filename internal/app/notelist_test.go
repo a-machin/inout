@@ -244,3 +244,45 @@ func TestRowsFloatEntryUsesParentsProject(t *testing.T) {
 		t.Errorf("row %+v", rows[1])
 	}
 }
+
+// The server puts the poster's tab on a forum entry. A post by a session A
+// has looked at isn't a new question from it.
+func TestRowsForumPostDoesntMakeAPinnedRowUnread(t *testing.T) {
+	in := noteInput{
+		History: []protocol.Notification{
+			{At: rowAt(10, 30), Kind: protocol.NotifyForum, Tab: "t1", Project: "P"},
+			{At: rowAt(10, 0), Kind: protocol.NotifyNeedsYou, Tab: "t1", Project: "P"},
+		},
+		Tabs:     []protocol.TabInfo{{ID: "t1", ProjectID: "P", State: "needs_you", Since: rowAt(10, 0) / 1000}},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj", ForumNew: 1}},
+		Reads:    noteReads{Visited: map[string]int64{"t1": rowAt(10, 10)}},
+		Now:      noteNow,
+	}
+	if r := noteRows(in)[1]; r.Unread {
+		t.Fatalf("a forum post made the pinned row unread: %+v", r)
+	}
+	in.Reads = noteReads{}
+	if r := noteRows(in)[1]; !r.Unread {
+		t.Fatalf("never visited, the question should be unread: %+v", r)
+	}
+}
+
+// With a full history the oldest entries have been dropped, so a waiting
+// session with none goes by when it asked.
+func TestRowsPinnedWithItsEntryDroppedFromTheHistory(t *testing.T) {
+	asked := time.Date(2026, 12, 11, 10, 0, 0, 0, time.Local)
+	in := noteInput{
+		Tabs: []protocol.TabInfo{{ID: "t1", State: "needs_you", Since: asked.Unix()}, {ID: "t2"}},
+		Now:  noteNow,
+	}
+	for i := range notesKept {
+		in.History = append(in.History, protocol.Notification{At: rowAt(10, 0) - int64(i), Kind: protocol.NotifyDone, Tab: "t2"})
+	}
+	if r := noteRows(in)[1]; r.Tab != "t1" || !r.Unread {
+		t.Fatalf("never looked at: %+v", r)
+	}
+	in.Reads.visit("t1", asked.Add(time.Minute).UnixMilli())
+	if r := noteRows(in)[1]; r.Unread {
+		t.Fatalf("looked at since: %+v", r)
+	}
+}

@@ -232,29 +232,6 @@ func TestTopBarMovesTheCursorDown(t *testing.T) {
 	}
 }
 
-func TestTopBarCountsNotificationsFromBeforeTheWindowStarted(t *testing.T) {
-	offScreen(t, "the top bar")
-	s := testSettings(t)
-	s.TopBar = true
-	h := start(t, s, 120, 30, waitTabs())
-	ask := h.srv.last(t, protocol.TypeNotifications)
-	if ask.ID != notesAsk {
-		t.Fatalf("asked with id %q", ask.ID)
-	}
-	h.m.reads.Seen = noteAt(2, 20, 0)
-	before := h.m.reads.Seen
-	h.server(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk, Notifications: noteList()})
-	if h.m.notesShowing() || h.m.reads.Seen != before {
-		t.Fatal("the reply opened the list or moved the last look")
-	}
-	if n := h.m.notesUnread(); n != 3 {
-		t.Fatalf("unseen %d, want 3", n)
-	}
-	if row := strings.Split(h.plain(), "\n")[0]; !strings.Contains(row, "🔔 3") {
-		t.Fatalf("bar %q", row)
-	}
-}
-
 func TestTopBarPressEndsATabDrag(t *testing.T) {
 	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)

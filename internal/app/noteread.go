@@ -6,6 +6,7 @@ package app
 
 import (
 	"log"
+	"slices"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -60,7 +61,7 @@ func (m *Model) saveReads() {
 	}
 	st := loadAppState(m.appStatePath)
 	reads := mergeReads(noteReads{Seen: st.NotesSeen, Visited: st.NotesVisited, Shown: st.NotesShown}, m.reads)
-	reads.prune(m.now())
+	reads.prune(m.now(), m.allTabs)
 	st.NotesSeen, st.NotesVisited, st.NotesShown = reads.Seen, reads.Visited, reads.Shown
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
@@ -79,19 +80,52 @@ func mergeReads(a, b noteReads) noteReads {
 	return out
 }
 
-// prune drops visits from before yesterday's local midnight; an entry that
-// old no longer shows in the list as unread anyway.
-func (r *noteReads) prune(now time.Time) {
+// prune drops visits from before yesterday's local midnight to sessions that
+// have closed: the list shows nothing of theirs that old. A session that is
+// still open keeps its visit however old, as its NEEDS YOU row stays for as
+// long as it waits. With no tabs (the list hasn't arrived yet) nothing says
+// what has closed, so every visit is kept.
+func (r *noteReads) prune(now time.Time, tabs []protocol.TabInfo) {
+	if len(tabs) == 0 {
+		return
+	}
 	y := now.AddDate(0, 0, -1)
 	cut := time.Date(y.Year(), y.Month(), y.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
 	for tab, at := range r.Visited {
-		if at < cut {
+		open := slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == tab })
+		if at < cut && !open {
 			delete(r.Visited, tab)
 		}
 	}
 	if len(r.Visited) == 0 {
 		r.Visited = nil
 	}
+}
+
+// notesWatched records a visit to the open session when any of list is its
+// (or its float's), as A is watching it arrive. The visit is at the newest
+// of them when the server's clock is ahead of this one. It reports whether
+// there is a visit to save; the caller saves.
+func (m *Model) notesWatched(list []protocol.Notification) bool {
+	open := m.Selection().Tab
+	if open == "" {
+		return false
+	}
+	at := int64(0)
+	for _, n := range list {
+		tab := n.Tab
+		if i := slices.IndexFunc(m.floats, func(f protocol.TabInfo) bool { return f.ID == tab }); i >= 0 {
+			tab = m.floats[i].FloatOf
+		}
+		if tab == open {
+			at = max(at, n.At, m.now().UnixMilli())
+		}
+	}
+	if at <= m.reads.Visited[open] {
+		return false
+	}
+	m.reads.visit(open, at)
+	return true
 }
 
 // notesOnSelect is told whenever the selection changes. When the open

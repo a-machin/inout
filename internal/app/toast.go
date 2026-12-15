@@ -124,6 +124,17 @@ func (m *Model) clearToast() {
 	m.HideOverlay("toast")
 }
 
+// toastOnSelect is told whenever the selection changes: a toast about the
+// session that has just come on screen has done its job. A note is about
+// the open session, and a plugin's toast shows whatever is open.
+func (m *Model) toastOnSelect(prev, now Selection) {
+	t := m.toast
+	if t == nil || now.Tab == prev.Tab || t.tab != now.Tab || t.kind == toastNote || t.kind == toastPlugin {
+		return
+	}
+	m.clearToast()
+}
+
 // overToast reports whether the toast is drawn over cell x, y.
 func (m *Model) overToast(x, y int) bool {
 	for _, o := range m.shell.overlays {
@@ -144,8 +155,14 @@ const noteFor = 6 * time.Second
 
 // noteArrived shows the line Claude flagged the focused tab with (inout
 // look) as a toast, replacing any showing, and takes it down after noteFor.
+// With nothing open the focused tab isn't on screen, though the server
+// counts the window as on it: the line is then a flag from another tab.
 func (m *Model) noteArrived(msg protocol.Message) tea.Cmd {
-	m.startToast(&toast{tab: msg.Tab, kind: toastNote, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)})
+	kind := toastNote
+	if msg.Tab == m.focused && m.nothingOpen() {
+		kind = toastFlagged
+	}
+	m.startToast(&toast{tab: msg.Tab, kind: kind, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)})
 	return toastTick(m.toast.seq, noteFor)
 }
 
@@ -185,7 +202,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		if t.FloatOf != "" {
 			tab = t.FloatOf
 		}
-		if tab == m.focused {
+		if tab == m.Selection().Tab {
 			continue
 		}
 		line := claude.OneLine(t.Look)
@@ -243,10 +260,11 @@ func (m *Model) shownToast() *toast {
 	if t == nil || t.phase == 0 && !m.now().Before(t.until) {
 		return nil
 	}
+	open := m.Selection().Tab // not m.focused, which may not be on screen
 	switch {
 	case t.kind == toastNote:
 		// A note is about its tab: it shows only while the window is on it.
-		if t.tab != m.focused || !m.isTab(t.tab) {
+		if t.tab != open || !m.isTab(t.tab) {
 			return nil
 		}
 	case t.kind == toastPlugin:
@@ -254,7 +272,7 @@ func (m *Model) shownToast() *toast {
 		if t.tab != "" && !m.isTab(t.tab) {
 			return nil
 		}
-	case t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)):
+	case t.tab != "" && (t.tab == open || !m.isTab(t.tab)):
 		return nil
 	}
 	if _, term := m.floatAreas(); toastRect(term).W == 0 {
@@ -268,7 +286,8 @@ func (m *Model) shownToast() *toast {
 // YOU, else to the tab waiting longest on A other than the one the window is
 // on. With none of them it does nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
-	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != m.focused && t.kind != toastNote {
+	open := m.Selection().Tab
+	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != open && t.kind != toastNote {
 		m.clearToast()
 		return m.goTo(t.tab)
 	}
@@ -277,13 +296,13 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 			if r.Heading == "SINCE YOU LOOKED" {
 				break
 			}
-			if r.Heading == "" && r.Unread && r.Tab != "" && r.Tab != m.focused {
+			if r.Heading == "" && r.Unread && r.Tab != "" && r.Tab != open {
 				return m.goToNote(r)
 			}
 		}
 	}
 	for _, id := range m.waitingOrder() {
-		if id != m.focused {
+		if id != open {
 			return m.goTo(id)
 		}
 	}
