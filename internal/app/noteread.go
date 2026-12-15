@@ -5,6 +5,7 @@ package app
 // entries with no session, when the list last showed them.
 
 import (
+	"log"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -50,6 +51,22 @@ func (m *Model) loadReads() {
 	m.reads = mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, m.reads)
 }
 
+// saveReads saves the read state and nothing else: it loads app.json, merges
+// the three read fields into it and writes it back with everything else as
+// it was loaded, so it can't undo another window's folds or docked panel.
+func (m *Model) saveReads() {
+	if m.appStatePath == "" {
+		return
+	}
+	st := loadAppState(m.appStatePath)
+	reads := mergeReads(noteReads{Seen: st.NotesSeen, Visited: st.NotesVisited, Shown: st.NotesShown}, m.reads)
+	reads.prune(m.now())
+	st.NotesSeen, st.NotesVisited, st.NotesShown = reads.Seen, reads.Visited, reads.Shown
+	if err := saveAppState(m.appStatePath, st); err != nil {
+		log.Printf("app: saving %s: %v", m.appStatePath, err)
+	}
+}
+
 // mergeReads keeps the later of each time, so two windows saving don't lose
 // each other's visits.
 func mergeReads(a, b noteReads) noteReads {
@@ -92,6 +109,6 @@ func (m *Model) notesOnSelect(prev, now Selection) {
 			m.reads.visit(tab, at)
 		}
 	}
-	m.rememberDock()
+	m.saveReads()
 	m.hideNotifications()
 }

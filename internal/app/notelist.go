@@ -20,6 +20,7 @@ type noteRow struct {
 	Tab                             string // the session to go to (the parent of a float)
 	ForumProject                    string // set on a folded forum row
 	Count                           int    // entries a folded forum row stands for
+	Closed                          bool   // its session has closed
 }
 
 // noteInput is what the rows are built from.
@@ -107,6 +108,12 @@ func noteRows(in noteInput) []noteRow {
 		}
 		return byID[session(n)].ProjectID
 	}
+	// closed says an entry's session has gone. With no tabs at all (the list
+	// hasn't arrived yet) none is taken to have closed.
+	closed := func(tab string) bool {
+		_, open := byID[tab]
+		return tab != "" && len(in.Tabs) > 0 && !open
+	}
 	forumNew := func(id string) int {
 		for _, p := range in.Projects {
 			if p.ID == id {
@@ -190,11 +197,18 @@ func noteRows(in noteInput) []noteRow {
 		if t, ok := byID[tab]; ok {
 			who = tabWho(t)
 		}
-		body = append(body, noteRow{
+		row := noteRow{
 			Glyph: noteGlyph(n), Kind: n.Kind, Who: who, What: n.Text,
 			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
-			Unread: !reads.read(n, tab),
-		})
+		}
+		if closed(tab) {
+			// Nothing will visit it: it reads once shown, as one with no session.
+			row.Closed = true
+			row.Unread = !reads.read(n, "")
+		} else {
+			row.Unread = !reads.read(n, tab)
+		}
+		body = append(body, row)
 	}
 	for _, p := range forumOrder {
 		all := slices.Clone(forum[p].read)
@@ -248,4 +262,5 @@ func (m *Model) noteInput() noteInput {
 }
 
 // notesUnread is how many unread rows the list would show.
-func (m *Model) notesUnread() int { return noteUnread(noteRows(m.noteInput())) }
+// While the list is up it counts as the list's title does.
+func (m *Model) notesUnread() int { return noteUnread(m.notesRowsNow()) }

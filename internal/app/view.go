@@ -69,7 +69,7 @@ func (m *Model) View() tea.View {
 		}
 	}
 	if m.mode == modeTabHistory {
-		// As the notification list: over the tab and any toast.
+		// Over the tab and any toast.
 		if box, x, y := m.tabHistoryBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
@@ -93,7 +93,7 @@ func (m *Model) View() tea.View {
 		}
 	}
 	if m.mode == modePins {
-		// As the notification list: over the tab and any toast.
+		// Over the tab and any toast.
 		if box, x, y := m.pinsBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
@@ -124,6 +124,21 @@ func (m *Model) View() tea.View {
 // cursor is where the terminal's cursor goes: in the rename field or the
 // search, on copy mode's cursor, or where the focused terminal's program has it.
 func (m *Model) cursor() *tea.Cursor {
+	c := m.cursorAt()
+	if c == nil {
+		return nil
+	}
+	for _, o := range m.shell.overlays {
+		if within(m.overlayRect(o), c.X, c.Y) {
+			return nil // under the toast or the list
+		}
+	}
+	return c
+}
+
+// cursorAt is where the cursor goes before anything drawn over it is taken
+// into account.
+func (m *Model) cursorAt() *tea.Cursor {
 	if m.link != linkUp {
 		return nil
 	}

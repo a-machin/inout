@@ -82,7 +82,9 @@ func (m *Model) SelectTab(id string) tea.Cmd {
 // OnSelect registers f to be called whenever the selection changes, with
 // where it was and where it is now: after SelectTab, SelectProject and
 // SelectEverything, and when a server message moves the window to another
-// project or tab. Several may be registered; each is called in turn.
+// project or tab. They are also told at the end of every Update, whatever
+// the message was (a key, a click, the server). Several may be registered;
+// each is called in turn.
 func (m *Model) OnSelect(f func(prev, now Selection)) {
 	m.shell.onSelect = append(m.shell.onSelect, f)
 }

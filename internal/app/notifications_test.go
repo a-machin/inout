@@ -173,9 +173,12 @@ func TestListTitleCountsUnread(t *testing.T) {
 	if !strings.Contains(lines[len(lines)-1], "^⇧g go to top · ^b N hide") {
 		t.Fatalf("footer %q", lines[len(lines)-1])
 	}
+	if n := h.m.notesUnread(); n != 4 {
+		t.Fatalf("the bell counts %d while the list is up, want 4 as the title does", n)
+	}
+	h.press("ctrl+b", "N")
 	if n := h.m.notesUnread(); n != 3 {
-		// The plugin's row only reads once the list has shown it.
-		t.Fatalf("the bell counts %d after showing, want 3 (the plugin row is shown now)", n)
+		t.Fatalf("the bell counts %d once the list has hidden, want 3 (the plugin row was shown)", n)
 	}
 }
 
@@ -431,8 +434,8 @@ func TestListShowingMarksTablessShown(t *testing.T) {
 	if st := loadAppState(paths.AppState()); st.NotesShown != noteAt(3, 13, 30) {
 		t.Fatalf("saved %+v", st)
 	}
-	if n := h.m.notesUnread(); n != 3 {
-		t.Fatalf("%d unread once shown, want 3", n)
+	if n := h.m.notesUnread(); n != 4 {
+		t.Fatalf("%d unread while shown, want 4 (bold for this showing)", n)
 	}
 	// It stays bold for this showing, and the title still counts it.
 	buf := screenOfView(h)
@@ -613,7 +616,8 @@ func TestForumRowOpensThatForum(t *testing.T) {
 	h.srv.take()
 	h.clicked(r.X+8, noteListRowAt(t, h, "# 1 forum post"))
 	asks := 0
-	for _, m := range h.srv.take() {
+	sent := h.srv.take()
+	for _, m := range sent {
 		if m.Type == protocol.TypeForum {
 			asks++
 			if m.Project != "sd-616" {
@@ -629,6 +633,21 @@ func TestForumRowOpensThatForum(t *testing.T) {
 	}
 	if h.m.Selection().Scope != ScopeProject {
 		t.Fatalf("scope %v", h.m.Selection().Scope)
+	}
+	// It goes to the forum, not through one of the project's sessions: none
+	// is opened on the way, so none counts as visited.
+	if h.m.focused != "other" {
+		t.Fatalf("the window landed on %q on the way to the forum", h.m.focused)
+	}
+	for _, m := range sent {
+		if m.Type == protocol.TypeShow && m.Focused != "other" {
+			t.Fatalf("a session was opened on the way: %+v", m)
+		}
+	}
+	for _, id := range []string{"main", "1b1", "sh", "1c1"} {
+		if h.m.reads.Visited[id] != 0 {
+			t.Fatalf("%s counts as visited: %v", id, h.m.reads.Visited)
+		}
 	}
 }
 
@@ -696,5 +715,184 @@ func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 	// Closing the list doesn't lose the dock.
 	if st := loadAppState(paths.AppState()); st.NotesSeen != now {
 		t.Fatalf("saved %+v", st)
+	}
+}
+
+func TestForumRowKeepsItsProject(t *testing.T) {
+	h := noteListHarness(t)
+	row := noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 3, Project: "Cloud Console access control", At: noteAt(3, 13, 50), ForumProject: "p"}
+	line := ansi.Strip(h.m.noteLine(row, 52))
+	if !strings.Contains(line, "# 3 forum posts · Cloud Console access control") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
+		t.Fatalf("full width: %q", line)
+	}
+	row.Project = strings.Repeat("long project ", 8)
+	line = ansi.Strip(h.m.noteLine(row, 52))
+	if !strings.Contains(line, "# 3 forum posts · long project") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") || ansi.StringWidth(line) != 52 {
+		t.Fatalf("cut: %q", line)
+	}
+}
+
+func TestRowKeepsItsProjectWhenTheWholeRowFits(t *testing.T) {
+	h := noteListHarness(t)
+	row := noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J1", What: "Claude has finished", Project: "Cloud Console access control", At: noteAt(3, 13, 50)}
+	line := ansi.Strip(h.m.noteLine(row, 60))
+	if !strings.Contains(line, "✓ 5J1 finished · Cloud Console access control") || strings.Contains(line, "…") {
+		t.Fatalf("fits: %q", line)
+	}
+	// Not quite: the project is cut first, the text and time stay.
+	row.What = "wants to run make test"
+	row.Kind = protocol.NotifyNeedsYou
+	line = ansi.Strip(h.m.noteLine(row, 52))
+	if !strings.Contains(line, "5J1 wants to run make test · Cloud") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
+		t.Fatalf("project cut first: %q", line)
+	}
+	// With under 6 columns of it left it goes, and the text is cut instead.
+	line = ansi.Strip(h.m.noteLine(row, 32))
+	if strings.Contains(line, " · ") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
+		t.Fatalf("project dropped: %q", line)
+	}
+}
+
+func TestSelectingASessionKeepsWhatAnotherWindowSaved(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
+	h := noteStart(t, o, 120, 30, noteTabs())
+	// Another window saves its folds after this one started.
+	saveAppState(paths.AppState(), appState{Col1Folded: []string{"repo:x"}, ArchivedOpen: true, Folded: []string{"z"}})
+	h.m.SelectTab("b")
+	st := loadAppState(paths.AppState())
+	if len(st.Col1Folded) != 1 || st.Col1Folded[0] != "repo:x" || !st.ArchivedOpen || len(st.Folded) != 1 {
+		t.Fatalf("this window undid the other's state: %+v", st)
+	}
+	if st.NotesVisited["b"] == 0 {
+		t.Fatalf("the visit wasn't saved: %+v", st)
+	}
+	// Showing entries with no session saves only the read state too.
+	h.m.reads.Seen = noteAt(3, 10, 0)
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
+	saveAppState(paths.AppState(), appState{Col1Folded: []string{"repo:y"}, ArchivedOpen: true, NotesVisited: st.NotesVisited, NotesSeen: st.NotesSeen})
+	h.press("ctrl+b", "N")
+	st = loadAppState(paths.AppState())
+	if len(st.Col1Folded) != 1 || st.Col1Folded[0] != "repo:y" || st.NotesShown == 0 {
+		t.Fatalf("showing the list undid the other's state: %+v", st)
+	}
+}
+
+func TestEntriesOfAClosedSessionReadOnceShown(t *testing.T) {
+	h := noteListHarness(t)
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: noteAt(3, 13, 59), Tab: "gone", Name: "old one", Kind: protocol.NotifyDone, Text: "Claude has finished"}}})
+	before := h.m.notesUnread()
+	h.press("ctrl+b", "N")
+	if h.m.reads.Shown != noteAt(3, 13, 59) {
+		t.Fatalf("shown %d: the closed session's entry wasn't counted as shown", h.m.reads.Shown)
+	}
+	// Bold for this showing, and in the title.
+	buf := screenOfView(h)
+	r := noteListAt(h)
+	y := noteListRowAt(t, h, "old one finished")
+	if c := buf.CellAt(r.X+5, y); c == nil || c.Style.Attrs&uv.AttrBold == 0 {
+		t.Fatalf("the closed session's row isn't bold while the list is up: %+v", c)
+	}
+	h.press("ctrl+b", "N")
+	// Both the plugin row and the closed session's were shown.
+	if after := h.m.notesUnread(); after != before-2 {
+		t.Fatalf("the count is %d after showing, want %d", after, before-2)
+	}
+	h.press("ctrl+b", "N")
+	y = noteListRowAt(t, h, "old one finished")
+	buf = screenOfView(h)
+	if c := buf.CellAt(r.X+5, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
+		t.Fatalf("the closed session's row is still bold the second time: %+v", c)
+	}
+}
+
+func TestNoTabListYetDoesntMakeEverySessionLookClosed(t *testing.T) {
+	rows := noteRows(noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "t1"}},
+		Now:     noteNow,
+	})
+	if len(rows) != 2 || rows[1].Closed || !rows[1].Unread {
+		t.Fatalf("rows %+v", rows)
+	}
+	rows = noteRows(noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "t1"}, {At: rowAt(10, 1), Kind: protocol.NotifyDone, Tab: "t2"}},
+		Tabs:    []protocol.TabInfo{{ID: "t2"}},
+		Now:     noteNow,
+	})
+	var closed []string
+	for _, r := range rows {
+		if r.Closed {
+			closed = append(closed, r.Tab)
+		}
+	}
+	if len(closed) != 1 || closed[0] != "t1" {
+		t.Fatalf("closed %v, want just t1", closed)
+	}
+	// A float stands for its parent: its entries aren't closed while it's open.
+	rows = noteRows(noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1"}, {ID: "f1", FloatOf: "t1"}},
+		Now:     noteNow,
+	})
+	if rows[1].Closed || rows[1].Tab != "t1" {
+		t.Fatalf("float row %+v", rows[1])
+	}
+}
+
+func TestNothingIsShownInATerminalTooSmallForTheList(t *testing.T) {
+	h := noteStart(t, Options{Settings: testSettings(t)}, 16, 8, noteTabs())
+	h.m.reads.Seen = noteAt(3, 10, 0)
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
+	h.press("ctrl+b", "N")
+	if noteListAt(h).W != 0 {
+		t.Fatal("the list has room in a 16 column window")
+	}
+	if h.m.reads.Shown != 0 {
+		t.Fatalf("shown is %d: nothing was drawn, so nothing was seen", h.m.reads.Shown)
+	}
+}
+
+func TestListCoversTheTerminalCursor(t *testing.T) {
+	h := noteListHarness(t)
+	r := h.m.shellLayout().Term
+	ox, oy := h.m.termOrigin()
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "d", Rows: 26, Full: true,
+		Lines: map[int]string{0: "x"}, Cursor: &protocol.Cursor{X: 100 - ox - h.m.gutter, Y: 2}})
+	if c := h.m.View().Cursor; c == nil || c.X != 100 || c.Y != oy+2 {
+		t.Fatalf("cursor %+v without the list (term %+v)", c, r)
+	}
+	h.press("ctrl+b", "N")
+	if c := h.m.View().Cursor; c != nil {
+		t.Fatalf("a cursor shows under the list at %d,%d", c.X, c.Y)
+	}
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "d", Rows: 26, Full: true,
+		Lines: map[int]string{0: "x"}, Cursor: &protocol.Cursor{X: 3, Y: 2}})
+	if c := h.m.View().Cursor; c == nil {
+		t.Fatal("the cursor beside the list went too")
+	}
+}
+
+func TestListClickAfterScrollingGoesToTheRowClicked(t *testing.T) {
+	h := noteListHarness(t)
+	var many []protocol.Notification
+	for i := range 60 {
+		tab := "b"
+		if i%2 == 1 {
+			tab = "c"
+		}
+		many = append(many, protocol.Notification{At: noteAt(3, 13, 0) - int64(i)*1000, Tab: tab, Name: "x",
+			Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: fmt.Sprintf("line %02d", i)})
+	}
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: many})
+	h.press("ctrl+b", "N")
+	r := noteListAt(h)
+	for range 12 {
+		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
+	}
+	y := noteListRowAt(t, h, "line 21") // odd: c's
+	h.clicked(r.X+8, y)
+	if got := h.m.Selection().Tab; got != "c" {
+		t.Fatalf("the click on line 21 went to %q, want c", got)
 	}
 }

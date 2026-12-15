@@ -52,7 +52,7 @@ Anti-goals: anything that takes keys from the terminal, dims, or moves the highl
 - it's at or before `notesSeen`. This no longer moves when the list hides (today it does, and that would mark everything read): it's set once, on first launch to the start time as today, and an existing saved value is kept. Since rows stop at midnight, it only matters on the first day;
 - it has a session and you've been to that session since it arrived (the window keeps `notesVisited map[tab]int64`, set whenever the open session changes, and the open session always counts as visited now);
 - it's a forum entry and it isn't among the newest `ProjectInfo.ForumNew` forum entries of its project (0B keeps forum-seen per user);
-- it has no session and the list has been shown with it in it (`notesShown`).
+- it has no session, or its session (after mapping a float to its parent) has closed, and the list has been shown with it in it (`notesShown`); a closed session's entry stays bold for the showing it first appears in.
 
 `notesVisited` and `notesShown` are saved in app.json beside `notesSeen`; visited entries older than yesterday's midnight are dropped on save. app.json is shared between windows, so saving re-reads the file and keeps the later time for each session (and the later `notesShown`), and a window re-reads it when it shows the list. A session open in another window counts as visited through that window's save.
 

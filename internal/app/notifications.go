@@ -28,6 +28,10 @@ const notesAsk = "notifications"
 // notesWho is the widest the who column gets.
 const notesWho = 22
 
+// minProject is the fewest columns of a project name worth showing on a row
+// that is too narrow for all of it.
+const minProject = 6
+
 // notesBoxWidth is the widest the list gets, edge included.
 const notesBoxWidth = 56
 
@@ -103,22 +107,22 @@ func noteEntries(rows []noteRow) int {
 	return n
 }
 
-// notesMarkShown records that the list has shown the entries with no
-// session it holds, so they count as read next time. They keep their bold
+// notesMarkShown records that the list has shown the entries it holds with
+// no session or a closed one, so they count as read next time. They keep their bold
 // until the list hides.
 func (m *Model) notesMarkShown() {
-	if m.notes == nil {
-		return
+	if m.notes == nil || m.overlayRect(m.notes).W == 0 {
+		return // nothing is drawn, so nothing was seen
 	}
 	var newest int64
 	for _, r := range m.notesRowsNow() {
-		if r.Heading == "" && r.Tab == "" && r.ForumProject == "" {
+		if r.Heading == "" && (r.Tab == "" || r.Closed) && r.ForumProject == "" {
 			newest = max(newest, r.At)
 		}
 	}
 	if newest > m.reads.Shown {
 		m.reads.Shown = newest
-		m.rememberDock()
+		m.saveReads()
 	}
 }
 
@@ -165,13 +169,16 @@ func (m *Model) notified(msg protocol.Message) {
 func (m *Model) goToNote(r noteRow) tea.Cmd {
 	switch {
 	case r.ForumProject != "":
-		cmd := m.SelectProject(r.ForumProject)
-		// The window's own project only changes when the server answers, so
-		// ask for the row's forum, not goToForum's.
+		// Not SelectProject: that opens one of the project's sessions first,
+		// which would count as visited. The window's own project only
+		// changes when the server answers, so ask for the row's forum, not
+		// goToForum's.
+		m.dropFloats()
+		m.shell.scope = ScopeProject
 		m.openForum(r.ForumProject)
 		m.Focus(BlockTerminal)
 		m.hideNotifications()
-		return cmd
+		return nil
 	case r.Tab == "":
 		return nil
 	case !m.isTab(r.Tab):
@@ -357,9 +364,17 @@ func (m *Model) noteLine(r noteRow, inner int) string {
 	avail := inner - ansi.StringWidth(glyph+" ") - ansi.StringWidth(when) - 1
 	suffix := ""
 	if project != "" {
-		suffix = " · " + project
-		if ansi.StringWidth(suffix) > avail/2 {
-			suffix = ""
+		// Cut only what doesn't fit. A forum row's project is the only thing
+		// naming the forum, so it stays; on others it is cut first, and goes
+		// when under minProject columns of it would be left.
+		room := avail - ansi.StringWidth(text) - ansi.StringWidth(" · ")
+		switch {
+		case room >= ansi.StringWidth(project):
+			suffix = " · " + project
+		case r.Kind == protocol.NotifyForum && room >= 1:
+			suffix = " · " + ansi.Truncate(project, room, "…")
+		case r.Kind != protocol.NotifyForum && room >= minProject:
+			suffix = " · " + ansi.Truncate(project, room, "…")
 		}
 	}
 	text = ansi.Truncate(text, max(avail-ansi.StringWidth(suffix), 0), "…")
