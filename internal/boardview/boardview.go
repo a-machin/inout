@@ -52,6 +52,17 @@ type (
 		err   error
 	}
 	tickMsg struct{}
+
+	// doneMsg is what a call to the server came back with: the status to
+	// show if it worked, and the card the cursor goes to.
+	doneMsg struct {
+		err    error
+		status string
+		id     string
+	}
+	// reloadMsg is a read after a change. It is not the poll's, so it
+	// doesn't start another tick.
+	reloadMsg readMsg
 )
 
 // Model is the board tab's view.
@@ -77,6 +88,7 @@ type Model struct {
 	filter  string       // the words the cards shown must have, or ""
 	confirm string       // the card the delete question is about, or ""
 	focus   string       // the card the cursor goes to at the next read
+	busy    bool         // a call to the server is out, and keys wait
 }
 
 // boxKind is what the text box at the bottom is for.
@@ -103,6 +115,24 @@ func (m *Model) read() tea.Cmd {
 	}
 }
 
+// reread reads the board again after a change, so it shows at once.
+func (m *Model) reread() tea.Cmd {
+	return func() tea.Msg {
+		cards, err := m.srv.List()
+		return reloadMsg{cards, err}
+	}
+}
+
+// call runs f, a call to the server, off the update loop. f gives the id of
+// the card the cursor goes to.
+func (m *Model) call(status string, f func() (string, error)) tea.Cmd {
+	m.busy = true
+	return func() tea.Msg {
+		id, err := f()
+		return doneMsg{err, status, id}
+	}
+}
+
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -113,12 +143,27 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
 	case tickMsg:
 		return m, m.read()
+	case reloadMsg:
+		m.took(readMsg(msg))
+	case doneMsg:
+		m.busy = false
+		m.confirm = ""
+		if msg.err != nil {
+			m.status = msg.err.Error()
+			break
+		}
+		m.closeBox()
+		m.status = msg.status
+		m.focus = msg.id
+		m.follow()
+		return m, m.reread()
 	case tea.KeyPressMsg:
 		cmd := m.key(msg)
 		m.follow()
 		return m, cmd
 	case tea.PasteMsg:
-		if m.box != nil {
+		if m.box != nil && !m.busy {
+			m.status = ""
 			m.box.Update(msg)
 			if m.boxKind == boxSearch {
 				m.filter = strings.TrimSpace(m.box.Value())
@@ -184,12 +229,6 @@ func (m *Model) show() {
 	m.clamp()
 }
 
-// reload reads the board now, so a change shows at once.
-func (m *Model) reload() {
-	cards, err := m.srv.List()
-	m.took(readMsg{cards, err})
-}
-
 // clamp keeps the cursor on a card, or at row 0 of an empty column.
 func (m *Model) clamp() {
 	m.row = max(min(m.row, len(m.cols[m.col])-1), 0)
@@ -210,14 +249,15 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if k == "ctrl+c" {
 		return tea.Quit
 	}
+	if m.busy {
+		return nil
+	}
 	m.status = ""
 	switch {
 	case m.box != nil:
-		m.boxKey(msg)
-		return nil
+		return m.boxKey(msg)
 	case m.confirm != "":
-		m.confirmKey(k)
-		return nil
+		return m.confirmKey(k)
 	}
 	g := m.pendingG
 	m.pendingG = false
@@ -255,21 +295,19 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.boxID = c.ID
 		}
 	case "L":
-		m.move(1)
+		return m.move(1)
 	case "H":
-		m.move(-1)
+		return m.move(-1)
 	case "t":
 		if c, ok := m.selected(); ok {
 			take := c.On != "A"
-			m.change(c.ID, nil, nil, nil, &take)
+			return m.change(c.ID, nil, nil, nil, &take)
 		}
 	case "s":
 		if c, ok := m.selected(); ok {
-			if err := m.srv.Send(c.ID); err != nil {
-				m.status = err.Error()
-			} else {
-				m.status = "Sent " + c.ID + " to the main agent."
-			}
+			return m.call("Sent "+c.ID+" to the main agent.", func() (string, error) {
+				return c.ID, m.srv.Send(c.ID)
+			})
 		}
 	case "/":
 		m.open(boxSearch, m.filter)
@@ -310,7 +348,7 @@ func (m *Model) closeBox() {
 
 // boxKey sends a key to the box: enter and esc are the board's, the rest
 // edit the text. In the search box the filter follows the text.
-func (m *Model) boxKey(msg tea.KeyPressMsg) {
+func (m *Model) boxKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
 		if m.boxKind == boxSearch {
@@ -319,7 +357,7 @@ func (m *Model) boxKey(msg tea.KeyPressMsg) {
 		}
 		m.closeBox()
 	case "enter":
-		m.submit()
+		return m.submit()
 	default:
 		m.box.Update(msg)
 		if m.boxKind == boxSearch {
@@ -327,38 +365,37 @@ func (m *Model) boxKey(msg tea.KeyPressMsg) {
 			m.show()
 		}
 	}
+	return nil
 }
 
-// submit does what enter does in the box. A card with no title leaves the
-// box up with what was typed.
-func (m *Model) submit() {
+// submit does what enter does in the box. A card with no title, or one
+// that has gone from the board, leaves the box up with what was typed.
+func (m *Model) submit() tea.Cmd {
 	if m.boxKind == boxSearch {
 		m.closeBox()
-		return
+		return nil
 	}
 	first, rest, _ := strings.Cut(m.box.Value(), "\n")
 	title, notes := strings.TrimSpace(first), strings.TrimSpace(rest)
 	if title == "" {
 		m.status = "A card needs a title."
-		return
+		return nil
 	}
 	if m.boxKind == boxAdd {
-		c, err := m.srv.Add(title, notes, board.Columns[m.boxCol])
-		if err != nil {
-			m.status = err.Error()
-			return
-		}
-		m.closeBox()
-		m.focus = c.ID
-		m.reload()
-		return
+		col := board.Columns[m.boxCol]
+		return m.call("", func() (string, error) {
+			c, err := m.srv.Add(title, notes, col)
+			return c.ID, err
+		})
 	}
 	var t, n *string
+	found := false
 	for _, col := range m.all {
 		for _, c := range col {
 			if c.ID != m.boxID {
 				continue
 			}
+			found = true
 			if title != c.Title {
 				t = &title
 			}
@@ -367,47 +404,46 @@ func (m *Model) submit() {
 			}
 		}
 	}
-	m.closeBox()
-	if t != nil || n != nil {
-		m.change(m.boxID, nil, t, n, nil)
+	if !found {
+		m.status = m.boxID + " was deleted, so the edit wasn't saved."
+		return nil
 	}
+	if t == nil && n == nil {
+		m.closeBox()
+		return nil
+	}
+	return m.change(m.boxID, nil, t, n, nil)
 }
 
 // confirmKey answers the delete question.
-func (m *Model) confirmKey(k string) {
+func (m *Model) confirmKey(k string) tea.Cmd {
 	switch k {
 	case "y":
 		id := m.confirm
-		m.confirm = ""
-		if err := m.srv.Delete(id); err != nil {
-			m.status = err.Error()
-			return
-		}
-		m.reload()
+		return m.call("", func() (string, error) { return "", m.srv.Delete(id) })
 	case "n", "esc":
 		m.confirm = ""
 	}
+	return nil
 }
 
 // move moves the selected card one column over, if there is one.
-func (m *Model) move(by int) {
+func (m *Model) move(by int) tea.Cmd {
 	c, ok := m.selected()
 	if !ok || m.col+by < 0 || m.col+by >= len(board.Columns) {
-		return
+		return nil
 	}
 	col := board.Columns[m.col+by]
-	m.change(c.ID, &col, nil, nil, nil)
+	return m.change(c.ID, &col, nil, nil, nil)
 }
 
 // change updates card id with only what is given, then reads the board with
 // the cursor on the card.
-func (m *Model) change(id string, column, title, notes *string, take *bool) {
-	if _, err := m.srv.Update(id, column, title, notes, take); err != nil {
-		m.status = err.Error()
-		return
-	}
-	m.focus = id
-	m.reload()
+func (m *Model) change(id string, column, title, notes *string, take *bool) tea.Cmd {
+	return m.call("", func() (string, error) {
+		_, err := m.srv.Update(id, column, title, notes, take)
+		return id, err
+	})
 }
 
 // toColumn moves the cursor to column i, if there is one, keeping its row

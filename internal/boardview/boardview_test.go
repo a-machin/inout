@@ -139,13 +139,18 @@ func view(t *testing.T, srv *fakeServer, w, h int) *Model {
 	return m
 }
 
-// run runs cmd and feeds what it gives back to m, leaving timers alone.
+// run runs cmd and feeds what it gives back to m, and what that gives, as
+// the program would, leaving the poll's timer alone.
 func run(m *Model, cmd tea.Cmd) {
 	if cmd == nil {
 		return
 	}
-	if msg, ok := cmd().(readMsg); ok {
+	switch msg := cmd().(type) {
+	case readMsg:
 		m.Update(msg)
+	case doneMsg, reloadMsg:
+		_, next := m.Update(msg)
+		run(m, next)
 	}
 }
 
@@ -716,4 +721,59 @@ func TestGoldenSearch(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
 	press(m, "/", "s", "o", "c", "k", "enter")
 	golden(t, m, "search")
+}
+
+// A read after a change doesn't start another poll tick.
+func TestChangeDoesNotDoubleTheTicks(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
+	_, cmd = m.Update(cmd())
+	msg := cmd()
+	if _, ok := msg.(reloadMsg); !ok {
+		t.Fatalf("the read after a change is %T", msg)
+	}
+	if _, cmd = m.Update(msg); cmd != nil {
+		t.Fatal("the read after a change started a tick")
+	}
+}
+
+// A key during a call waits, and the call isn't on the update loop.
+func TestKeyDuringCallIsIgnored(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
+	if cmd == nil || !m.busy {
+		t.Fatal("t didn't leave a call to run")
+	}
+	press(m, "j")
+	if m.row != 0 {
+		t.Fatal("a key moved the cursor during the call")
+	}
+}
+
+// An edit for a card that went from the board is kept, with a status.
+func TestEditOfDeletedCard(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "e", "!")
+	srv.cards = srv.cards[1:]
+	run(m, m.read())
+	press(m, "enter")
+	out := plain(m)
+	if !strings.Contains(out, "b14 was deleted, so the edit wasn't saved.") || !strings.Contains(out, "Retry on socket close!") {
+		t.Fatalf("\n%s", out)
+	}
+	if len(srv.calls) != 0 {
+		t.Fatalf("called the server: %v", srv.calls)
+	}
+}
+
+func TestPasteClearsStatus(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	press(m, "s", "/")
+	m.status = "x"
+	m.Update(tea.PasteMsg{Content: "sock"})
+	if m.status != "" {
+		t.Fatalf("status %q", m.status)
+	}
 }
