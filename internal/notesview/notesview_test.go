@@ -42,6 +42,17 @@ func (f *fakeFiles) Write(name, text string) (time.Time, error) {
 	return f.mtime[name], nil
 }
 
+// The in-memory files are never left unsaved, and keep other versions in text.
+func (f *fakeFiles) Keep(name, kind, text string) (string, error) {
+	f.text[name+"."+kind] = text
+	return name + "." + kind, nil
+}
+func (f *fakeFiles) Leave(string, string, time.Time) (string, error) {
+	return "", errors.New("not here")
+}
+func (f *fakeFiles) Left(string) []Unsaved     { return nil }
+func (f *fakeFiles) Drop(string, string) error { return nil }
+
 // failingRead is files whose reads fail.
 type failingRead struct{ *fakeFiles }
 
@@ -258,7 +269,10 @@ func TestNotesKeepsTypingOverDiskChange(t *testing.T) {
 	}
 	m.Update(saveMsg{gen: m.gen})
 	if f.text["project"] != "!old" {
-		t.Fatalf("saved %q over the disk change", f.text["project"])
+		t.Fatalf("saved %q, want what was typed", f.text["project"])
+	}
+	if got := f.text["project.other-version"]; got != "disk change" {
+		t.Fatalf("the disk's version was kept as %q", got)
 	}
 }
 

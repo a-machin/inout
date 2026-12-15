@@ -145,6 +145,38 @@ func (f *foundFiles) Write(name, text string) (time.Time, error) {
 	return files.Write(name, text)
 }
 
+func (f *foundFiles) Keep(name, kind, text string) (string, error) {
+	files, err := f.found()
+	if err != nil {
+		return "", err
+	}
+	return files.Keep(name, kind, text)
+}
+
+func (f *foundFiles) Leave(name, text string, read time.Time) (string, error) {
+	files, err := f.found()
+	if err != nil {
+		return "", err
+	}
+	return files.Leave(name, text, read)
+}
+
+func (f *foundFiles) Left(name string) []Unsaved {
+	files, err := f.found()
+	if err != nil {
+		return nil
+	}
+	return files.Left(name)
+}
+
+func (f *foundFiles) Drop(name, file string) error {
+	files, err := f.found()
+	if err != nil {
+		return err
+	}
+	return files.Drop(name, file)
+}
+
 // diskFiles is Files as files at a path for each name.
 type diskFiles map[string]string
 

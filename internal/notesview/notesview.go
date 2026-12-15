@@ -6,6 +6,7 @@
 package notesview
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -28,6 +29,13 @@ const (
 type Files interface {
 	Read(name string) (string, time.Time, error)
 	Write(name, text string) (time.Time, error)
+	// Keep puts text in a new file beside name's whose name says which kind
+	// of version it is, and Leave text that couldn't be saved, which Left
+	// gives until it's dropped. Both give the file's name.
+	Keep(name, kind, text string) (string, error)
+	Leave(name, text string, read time.Time) (string, error)
+	Left(name string) []Unsaved
+	Drop(name, file string) error
 }
 
 // Messages the model's timers and reads give back.
@@ -35,6 +43,7 @@ type (
 	readMsg struct {
 		texts  [2]string
 		mtimes [2]time.Time
+		left   [2][]Unsaved
 		errs   [2]error
 	}
 	saveMsg struct{ gen int }
@@ -56,6 +65,11 @@ type note struct {
 	held   []tea.Msg
 	err    string    // why the tab's file couldn't be read or saved
 	mtime  time.Time // when the file was last read or written
+	base   string    // the file as it was then
+	failed bool      // the last save failed
+	left   []string  // files of unsaved text taken up, to go once it's saved
+	said   string    // where a version was kept, for the footer
+	saidAt time.Time
 }
 
 func (n *note) text() string {
@@ -83,12 +97,13 @@ type Model struct {
 	w, h  int
 	gen   int  // the last change's number; a save tick for an older one is stale
 	asked bool // the first read has come back
+	now   func() time.Time
 }
 
 // New is an editor of the project's notes and A's own, read through f.
 // project and mine are the names f knows them by.
 func New(f Files, project, mine string) *Model {
-	m := &Model{files: f, w: 80, h: 24}
+	m := &Model{files: f, w: 80, h: 24, now: time.Now}
 	for i, name := range []string{project, mine} {
 		m.tabs[i] = &note{name: name}
 		m.tabs[i].set("")
@@ -106,6 +121,7 @@ func (m *Model) read() tea.Cmd {
 		var r readMsg
 		for i, n := range m.tabs {
 			r.texts[i], r.mtimes[i], r.errs[i] = m.files.Read(n.name)
+			r.left[i] = m.files.Left(n.name)
 		}
 		return r
 	}
@@ -127,8 +143,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case msg.errs[i] != nil:
 				n.err = "can't read the notes: " + msg.errs[i].Error()
 			case !n.dirty:
-				n.set(msg.texts[i])
-				n.mtime, n.loaded, n.err = msg.mtimes[i], true, ""
+				n.onDisk(msg.texts[i], msg.mtimes[i])
+				m.takeLeft(n, msg.left[i])
 			}
 		}
 		cmd = m.typeHeld()
@@ -137,6 +153,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case pollMsg:
 		if m.asked { // until then the first read is still on its way
+			m.retry()
 			m.reload()
 		}
 		cmd = tea.Batch(m.typeHeld(), m.pollTick())
@@ -192,7 +209,8 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 }
 
 // reload takes in a file that changed on disk, for each tab that has no
-// unsaved typing (typing wins: it is saved over the change).
+// unsaved typing (saving that looks at the change), and reads one that
+// couldn't be read before.
 func (m *Model) reload() {
 	for _, n := range m.tabs {
 		if n.dirty {
@@ -205,16 +223,27 @@ func (m *Model) reload() {
 		}
 		n.err = ""
 		if !n.loaded || mt.After(n.mtime) {
-			n.set(text)
-			n.mtime, n.loaded = mt, true
+			var left []Unsaved // taken up as the notes open, so only at the first read
+			if !n.loaded {
+				left = m.files.Left(n.name)
+			}
+			n.onDisk(text, mt)
+			m.takeLeft(n, left)
 		}
 	}
 }
 
 // FlushNow writes each tab that has unsaved changes and was read, and gives
-// the first failure. Run calls it when the program ends, however it ends.
+// the first failure. What can't be written goes in a file beside the notes.
+// Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
-	return m.save()
+	err := m.save()
+	for _, n := range m.tabs {
+		if n.dirty && n.loaded {
+			err = errors.Join(err, m.leaveUnsaved(n))
+		}
+	}
+	return err
 }
 
 // save writes each tab that has changes.
@@ -223,17 +252,9 @@ func (m *Model) save() (first error) {
 		if !n.dirty || !n.loaded {
 			continue
 		}
-		mt, err := m.files.Write(n.name, n.text())
-		if err != nil {
-			n.err = "can't save the notes: " + err.Error()
-			if first == nil {
-				first = err
-			}
-			continue
+		if err := m.saveNote(n); first == nil {
+			first = err
 		}
-		n.err = ""
-		n.dirty = false
-		n.mtime = mt
 	}
 	return first
 }
@@ -250,6 +271,11 @@ func (m *Model) changed() tea.Cmd {
 func (m *Model) bodyRows() int { return max(m.h-2, 1) }
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	for _, n := range m.tabs {
+		if n.said != "" && m.now().Sub(n.saidAt) >= saidFor {
+			n.said = ""
+		}
+	}
 	n := m.tabs[m.cur]
 	line := n.lines[n.row]
 	if !n.loaded {
@@ -436,6 +462,11 @@ func (m *Model) View() tea.View {
 		if t.err != "" {
 			foot = t.err + " · " + foot
 			break
+		}
+	}
+	for _, t := range m.tabs {
+		if t.said != "" {
+			foot = t.said + " · " + foot
 		}
 	}
 	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
