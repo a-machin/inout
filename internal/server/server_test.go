@@ -1513,7 +1513,12 @@ func TestLastTabNeverTheHarness(t *testing.T) {
 	c.show(ids["main"], 80, 24, ids["main"])
 	c.show(ids["a2"], 80, 24, ids["a2"])
 	c.show(ids["main"], 80, 24, ids["main"])
-	time.Sleep(200 * time.Millisecond)
+	// The reader handles shows in order, so once b2's has moved the window
+	// to sd-700 the last show of main has been decided on; then wait for
+	// anything it queued to be saved.
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
 	if p, _ := srv.work.Get("sd-616"); p.LastTab != ids["a2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["a2"])
 	}
