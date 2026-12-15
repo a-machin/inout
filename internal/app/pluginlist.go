@@ -282,7 +282,8 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 			if r.MarkStyle != "" {
 				mark = bg.Foreground(m.decorationColour(r.MarkStyle))
 			}
-			row += bg.Render(" ") + mark.Render(r.Mark) + bg.Render(strings.Repeat(" ", max(markW-1-ansi.StringWidth(r.Mark), 0)))
+			glyph := ansi.Truncate(cleanLine(r.Mark), markW-1, "") // cleaned again, as text and detail are
+			row += bg.Render(" ") + mark.Render(glyph) + bg.Render(strings.Repeat(" ", max(markW-1-ansi.StringWidth(glyph), 0)))
 		}
 		rows = append(rows, row)
 	}
