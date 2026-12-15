@@ -75,9 +75,9 @@ type loan[T any] struct {
 }
 
 // lend takes the first entry match says yes to off the list, and returns it
-// with end, which is called once: end(true) puts it back where it was, as
-// long as there is room for it, and end(false) lets it go. Until then it
-// stays in the file, so a server that stops meanwhile doesn't lose it.
+// with end, which is called once: end(true) puts it back where it was, and
+// end(false) lets it go. Until then it stays in the file, so a server that
+// stops meanwhile doesn't lose it.
 func (l *keptList[T]) lend(match func(i int, e T) bool) (e T, end func(back bool), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -106,15 +106,13 @@ func (l *keptList[T]) lend(match func(i int, e T) bool) (e T, end func(back bool
 }
 
 // with is the entries with each of outs back at its index (or last, when the
-// list is shorter now), as long as there is room for it. l.mu must be held.
+// list is shorter now), dropping the oldest beyond kept. l.mu must be held.
 func (l *keptList[T]) with(outs ...*loan[T]) []T {
 	list := l.entries
 	for _, o := range slices.Backward(outs) { // each index is from after the earlier ones went
-		if len(list) < l.kept {
-			list = slices.Insert(slices.Clone(list), min(o.at, len(list)), o.e)
-		}
+		list = slices.Insert(slices.Clone(list), min(o.at, len(list)), o.e)
 	}
-	return list
+	return list[:min(len(list), l.kept)]
 }
 
 // list is a copy of the entries, newest first.

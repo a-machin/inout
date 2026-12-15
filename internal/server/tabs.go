@@ -603,7 +603,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		// its record in pending, which DetachAll saves for the next server.
 		ts.mu.Unlock()
 		tm.Detach()
-		return nil, errStopping
+		return nil, errLeftRunning
 	case ts.closed:
 		delete(ts.pending, rec.ID)
 		ts.mu.Unlock()
@@ -629,6 +629,10 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 }
 
 var errStopping = errors.New("the server is stopping")
+
+// errLeftRunning is the errStopping of a tab whose program did start, and
+// which the next server lists.
+var errLeftRunning = fmt.Errorf("%w", errStopping)
 
 // addLaunched lets tests hold add once its tab's program has started and
 // before it looks at whether the tabs closed meanwhile. Nil outside tests.

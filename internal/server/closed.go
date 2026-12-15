@@ -234,7 +234,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	ts.mu.Unlock()
 	tab, err := ts.add(rec, after, family)
 	if err != nil {
-		back = true
+		back = !errors.Is(err, errLeftRunning)
 		return Reopened{}, err
 	}
 	ts.adopt(c.Record.ID, rec.ID)
