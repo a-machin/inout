@@ -26,7 +26,8 @@ func spaceOf(pluginID, space string) string { return pluginID + "/" + space }
 // (owner's folder now, where its floating terminal starts) after it. Asks for
 // one owner are taken one at a time with NewFloat's and OpenPin's, so two
 // asks make one space tab. A popover is a space here too: one per owner and
-// space, kept running while the window hides it.
+// space, kept running while the window hides it. The project's notes are one
+// per project (notestab.go), so they may be another tab's.
 func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []string) (*Tab, error) {
 	if len(sp.Command) == 0 {
 		return nil, errors.New("a space tab needs a program to run")
@@ -34,6 +35,16 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 	space := spaceOf(pluginID, sp.ID)
 	unlock := ts.lockFloat(owner)
 	defer unlock()
+	if space == projectNotesSpace {
+		// One for the project, not one for each of its tabs.
+		ts.notesMu.Lock()
+		defer ts.notesMu.Unlock()
+		if o := ts.Get(owner); o != nil && o.Record.FloatOf == "" {
+			if tab, err := ts.projectNotes(o.Record.ProjectID); tab != nil || err != nil {
+				return tab, err
+			}
+		}
+	}
 	ts.mu.Lock()
 	o := ts.tabs[owner]
 	if o == nil || o.tab.Record.FloatOf != "" {

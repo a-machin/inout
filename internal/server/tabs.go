@@ -134,6 +134,7 @@ type Tabs struct {
 
 	startMu    sync.Mutex            // held while Start brings back one record
 	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
+	notesMu    sync.Mutex            // held while a project's notes are found or opened, and while tabs with notes move
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests

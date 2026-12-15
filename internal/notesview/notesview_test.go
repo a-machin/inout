@@ -323,6 +323,62 @@ func TestRunTopLevel(t *testing.T) {
 	}
 }
 
+// A project whose folder is called top has notes of A's own apart from the
+// top level's: in one file they'd have two editors.
+func TestRunProjectCalledTop(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", "/state")
+	_, project, err1 := locate("tab9", func(string, string) (string, error) { return "/state/projects/top", nil })
+	_, top, err2 := locate("tab9", func(string, string) (string, error) { return "", errors.New("this tab isn't in a project") })
+	if err1 != nil || err2 != nil || project == top {
+		t.Fatalf("project top's are %q and the top level's %q (%v, %v)", project, top, err1, err2)
+	}
+}
+
+// Asked to end, as its tab closes, the editor first takes in what has been
+// typed at it and is still coming, and the notes being read if they are.
+func TestHangUpWaitsForWhatWasTyped(t *testing.T) {
+	f := newFakeFiles()
+	m := New(f, "project", "mine")
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	ends := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, is := cmd().(tea.QuitMsg)
+		return is
+	}
+	_, cmd := m.Update(hangUpMsg{})
+	press(m, "h")
+	now = now.Add(200 * time.Millisecond)
+	if _, cmd = m.Update(endMsg{}); ends(cmd) {
+		t.Fatal("ended with text typed and the notes still being read")
+	}
+	m.Update(m.read()())
+	press(m, "i")
+	if _, cmd = m.Update(endMsg{}); ends(cmd) {
+		t.Fatal("ended as A typed")
+	}
+	now = now.Add(200 * time.Millisecond)
+	if _, cmd = m.Update(endMsg{}); !ends(cmd) {
+		t.Fatal("didn't end once A had stopped")
+	}
+	m.FlushNow()
+	if f.text["project"] != "hi" {
+		t.Fatalf("saved %q", f.text["project"])
+	}
+
+	// Never read, or typed at for ever, it ends all the same.
+	m = New(f, "project", "mine")
+	m.now = func() time.Time { return now }
+	m.Update(hangUpMsg{})
+	now = now.Add(hangUpMost)
+	press(m, "x")
+	if _, cmd = m.Update(endMsg{}); !ends(cmd) {
+		t.Fatal("didn't end in time for the tab")
+	}
+}
+
 // The server starts a tab's program before it lists the tab, so the editor
 // can ask about itself too soon.
 func TestRunAsksAgainUntilItsTabIsListed(t *testing.T) {

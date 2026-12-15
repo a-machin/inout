@@ -7,6 +7,7 @@ package notesview
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,12 @@ const (
 	// pollEvery is how often the files are looked at for changes made
 	// elsewhere (Claude editing the project's notes, say).
 	pollEvery = 2 * time.Second
+	// hangUpQuiet is how long nothing has been typed for when the editor ends
+	// as its tab closes: what was typed just before is still on its way.
+	// hangUpMost is the longest it takes, as the tab's program is killed 3
+	// seconds after it's told.
+	hangUpQuiet = 100 * time.Millisecond
+	hangUpMost  = 1500 * time.Millisecond
 )
 
 // Files is where the notes live. A name is "project" or "mine". Read gives
@@ -48,6 +55,10 @@ type (
 	}
 	saveMsg struct{ gen int }
 	pollMsg struct{}
+	// hangUpMsg is the tab closing, and endMsg a look at whether the editor
+	// can end for it yet.
+	hangUpMsg struct{}
+	endMsg    struct{}
 )
 
 // note is one tab's text and cursor.
@@ -99,6 +110,8 @@ type Model struct {
 	gen   int  // the last change's number; a save tick for an older one is stale
 	asked bool // the first read has come back
 	now   func() time.Time
+	hung  time.Time // when the tab began to close, zero while it's open
+	typed time.Time // when a key or a paste last came
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -162,13 +175,40 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen == m.gen {
 			m.save()
 		}
+	case hangUpMsg:
+		if m.hung.IsZero() {
+			m.hung = m.now()
+			m.typed = m.hung // what's on its way comes within hangUpQuiet
+			cmd = endTick()
+		}
+	case endMsg:
+		if m.canEnd() {
+			return m, tea.Quit // Run saves
+		}
+		cmd = endTick()
 	case tea.PasteMsg:
+		m.typed = m.now()
 		cmd = m.paste(msg)
 	case tea.KeyPressMsg:
+		m.typed = m.now()
 		cmd = m.key(msg)
 	}
 	m.follow()
 	return m, cmd
+}
+
+func endTick() tea.Cmd {
+	return tea.Tick(hangUpQuiet/4, func(time.Time) tea.Msg { return endMsg{} })
+}
+
+// canEnd reports whether the editor has all that was typed at it, or has no
+// more time to wait for it.
+func (m *Model) canEnd() bool {
+	if m.now().Sub(m.hung) >= hangUpMost {
+		return true
+	}
+	reading := slices.ContainsFunc(m.tabs[:], func(n *note) bool { return !n.loaded && n.err == "" })
+	return !reading && m.now().Sub(m.typed) >= hangUpQuiet
 }
 
 // typeHeld types what was held for each tab that has been read since.
