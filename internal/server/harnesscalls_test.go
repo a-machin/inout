@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/settings"
 	"os"
 	"path/filepath"
 	"slices"
@@ -658,5 +659,23 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 	}
 	if ts.Get(ids["builder"]).Record.ProjectID != p.ID {
 		t.Fatal("a refused move moved the tab")
+	}
+}
+
+// A standing project is never archived for being empty: its main agent
+// comes back on launch only while it is active.
+func TestMoveLeavesStandingProjectUnarchived(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "planner", "main", "SD-616")
+	srv.work.SetMain(p.ID, ids["a"])
+	set := srv.tabs.cfg()
+	set.StandingProjects = []settings.StandingProject{{Name: "SD-616"}}
+	srv.tabs.setSettings(set)
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": ""}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, _ := srv.work.Get(p.ID); got.Archived {
+		t.Fatal("the standing project was archived")
 	}
 }

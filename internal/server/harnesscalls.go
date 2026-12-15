@@ -557,7 +557,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	// A project the tabs left with no tab but its forum goes to the archive.
 	archived := false
 	for pid := range left {
-		if p, err := s.project(pid); err != nil || p.Archived || s.hasSessions(pid) {
+		if p, err := s.project(pid); err != nil || p.Archived || s.isStanding(p) || s.hasSessions(pid) {
 			continue
 		}
 		if err := s.work.ArchiveAt(pid, s.now()); err != nil {
