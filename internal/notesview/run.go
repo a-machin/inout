@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -16,9 +17,18 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 )
 
-// callWait is the longest Run waits for the server to say where the
+// callWait is the longest the editor waits for the server to say where the
 // project's folder is.
 const callWait = 5 * time.Second
+
+// askAgainAfter is how long after the server didn't know the tab it's asked
+// again.
+const askAgainAfter = 20 * time.Millisecond
+
+// notYetATab is the text of the server's answer about a tab it doesn't have.
+// It starts a tab's program before it lists the tab, so the editor can ask
+// first.
+const notYetATab = "no tab has the id"
 
 // notInProject is the text of the server's answer when the tab's owner
 // isn't in a project (the top level); client.Call gives the text of an
@@ -33,11 +43,12 @@ func Run(args []string, getenv func(string) string) error {
 	if tab == "" {
 		return errors.New("the notes editor runs in a notes tab, which InOut opens")
 	}
-	project, mine, err := locate(tab, socketPath)
-	if err != nil {
-		return err
-	}
-	files := diskFiles{"project": project, "mine": mine}
+	// The server is asked for the files once the editor is up, so it has the
+	// terminal, and all that's typed in it, from the start.
+	files := &foundFiles{find: func() (diskFiles, error) {
+		project, mine, err := locate(tab, socketPath)
+		return diskFiles{"project": project, "mine": mine}, err
+	}}
 	m := New(files, "project", "mine")
 	p := tea.NewProgram(m)
 	// The tab closing hangs the program up. Bubble Tea doesn't listen for
@@ -72,6 +83,10 @@ func runProgram(p *tea.Program) error {
 // level (no project) these are the harness's notes.md and notes/top.md.
 func locate(tab string, call func(op, caller string) (string, error)) (project, mine string, err error) {
 	dir, err := call("project-path", tab)
+	for until := time.Now().Add(callWait); err != nil && strings.Contains(err.Error(), notYetATab) && time.Now().Before(until); {
+		time.Sleep(askAgainAfter)
+		dir, err = call("project-path", tab)
+	}
 	switch {
 	case err == nil:
 		return filepath.Join(dir, "notes.md"),
@@ -90,6 +105,44 @@ func socketPath(op, caller string) (string, error) {
 	var dir string
 	err := client.Call(ctx, op, caller, nil, &dir)
 	return dir, err
+}
+
+// foundFiles is Files at the paths find gives, asked for when a file is
+// first read, and again at the next read if that fails.
+type foundFiles struct {
+	find func() (diskFiles, error)
+
+	mu    sync.Mutex
+	files diskFiles // nil until they're found
+}
+
+func (f *foundFiles) found() (diskFiles, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.files == nil {
+		files, err := f.find()
+		if err != nil {
+			return nil, err
+		}
+		f.files = files
+	}
+	return f.files, nil
+}
+
+func (f *foundFiles) Read(name string) (string, time.Time, error) {
+	files, err := f.found()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return files.Read(name)
+}
+
+func (f *foundFiles) Write(name, text string) (time.Time, error) {
+	files, err := f.found()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return files.Write(name, text)
 }
 
 // diskFiles is Files as files at a path for each name.

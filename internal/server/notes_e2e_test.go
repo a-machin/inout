@@ -100,6 +100,94 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	})
 }
 
+// openNotes has w open tab owner's notes, and gives their tab and what its
+// screen shows.
+func openNotes(t *testing.T, ts *Tabs, w *testClient, owner string) (*Tab, func() string) {
+	t.Helper()
+	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: owner, Space: "notes.notes"})
+	var f *Tab
+	eventually(t, 10*time.Second, "the Notes space tab", func() bool {
+		f = spaceTabOf(ts, owner, "notes/notes.notes")
+		return f != nil
+	})
+	screen := func() string { return lastLines(f.Term, 24) }
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the Notes tab shows %q", screen())
+		}
+	})
+	return f, screen
+}
+
+// typeKeys types text in tab as a window does, a key each, "\n" as Enter.
+func typeKeys(w *testClient, tab, text string) {
+	for _, r := range text {
+		k := protocol.Key{Code: r, Text: string(r)}
+		if r == '\n' {
+			k = protocol.Key{Code: '\r'}
+		}
+		w.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &k})
+	}
+}
+
+// TestNotesE2EOpenAgain: A types in the notes, closes them at once (the
+// window then shows only the tab under them) and opens them again: the text
+// is there, and in the file though nothing showed the editor as it saved.
+func TestNotesE2EOpenAgain(t *testing.T) {
+	dir := setup(t)
+	srv, ts := notesServer(t, "")
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := tab.Record.ID
+	w := windowOn(t, srv, x)
+	f, screen := openNotes(t, ts, w, x)
+	w.show(x, 80, 24, f.Record.ID)
+	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
+	typeKeys(w, f.Record.ID, "ring the bank")
+	w.show(x, 80, 24, x)
+	path := filepath.Join(paths.Harness(), "notes.md")
+	eventually(t, 10*time.Second, "the notes to be saved in "+path, func() bool {
+		b, err := os.ReadFile(path)
+		return err == nil && string(b) == "ring the bank"
+	})
+	again, screen := openNotes(t, ts, w, x)
+	if again.Record.ID != f.Record.ID {
+		t.Fatalf("opening them again made tab %s, want %s", again.Record.ID, f.Record.ID)
+	}
+	eventually(t, 5*time.Second, "the text to show", func() bool { return strings.Contains(screen(), "ring the bank") })
+}
+
+// TestNotesE2ETypedAsTheyOpen: what A types before the editor is up is all
+// there once it is: the window sends what it held as soon as the tab is
+// listed, when its program has only just started.
+func TestNotesE2ETypedAsTheyOpen(t *testing.T) {
+	dir := setup(t)
+	srv, ts := notesServer(t, "")
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := tab.Record.ID
+	w := windowOn(t, srv, x)
+	f, _ := openNotes(t, ts, w, x)
+	long := strings.Repeat("a long line pasted ", 150) // past a terminal's 1024 bytes for a line
+	typeKeys(w, f.Record.ID, "one\ntwo\n")
+	w.send(protocol.Message{Type: protocol.TypePaste, Tab: f.Record.ID, Text: long + "\nend"})
+	want := "one\ntwo\n" + long + "\nend"
+	path := filepath.Join(paths.Harness(), "notes.md")
+	var got string
+	eventually(t, 10*time.Second, "all that was typed to be saved", func() bool {
+		b, _ := os.ReadFile(path)
+		got = string(b)
+		if got != want && len(got) > 0 {
+			t.Logf("the file holds %d bytes: %.30q…%q", len(got), got, got[max(len(got)-30, 0):])
+		}
+		return got == want
+	})
+}
+
 // TestNotesE2ERecordAfterStop: a turn of a tab's Claude ends (its Stop
 // hook), the small Claude (a fake one, from the settings) runs, and its
 // record is written beside the tab's note, and the window sees the tab's

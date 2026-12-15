@@ -50,9 +50,10 @@ type note struct {
 	top   int // the first row (as wrapped) shown
 	dirty bool
 	// loaded is whether a read has worked (a file that isn't there counts);
-	// until then the tab can't be typed in or saved, so a file that
-	// couldn't be read is never written over.
+	// until then the tab can't be saved, so a file that couldn't be read is
+	// never written over, and what's typed or pasted waits in held.
 	loaded bool
+	held   []tea.Msg
 	err    string    // why the tab's file couldn't be read or saved
 	mtime  time.Time // when the file was last read or written
 }
@@ -80,7 +81,8 @@ type Model struct {
 	tabs  [2]*note
 	cur   int // the tab shown
 	w, h  int
-	gen   int // the last change's number; a save tick for an older one is stale
+	gen   int  // the last change's number; a save tick for an older one is stale
+	asked bool // the first read has come back
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -119,6 +121,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case readMsg:
+		m.asked = true
 		for i, n := range m.tabs {
 			switch {
 			case msg.errs[i] != nil:
@@ -128,26 +131,64 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				n.mtime, n.loaded, n.err = msg.mtimes[i], true, ""
 			}
 		}
+		cmd = m.typeHeld()
 	case tea.InterruptMsg:
 		m.save()
 		return m, tea.Quit
 	case pollMsg:
-		m.reload()
-		cmd = m.pollTick()
+		if m.asked { // until then the first read is still on its way
+			m.reload()
+		}
+		cmd = tea.Batch(m.typeHeld(), m.pollTick())
 	case saveMsg:
 		if msg.gen == m.gen {
 			m.save()
 		}
 	case tea.PasteMsg:
-		if m.tabs[m.cur].loaded {
-			m.insert(msg.Content)
-			cmd = m.changed()
-		}
+		cmd = m.paste(msg)
 	case tea.KeyPressMsg:
 		cmd = m.key(msg)
 	}
 	m.follow()
 	return m, cmd
+}
+
+// typeHeld types what was held for each tab that has been read since.
+func (m *Model) typeHeld() tea.Cmd {
+	cur := m.cur
+	defer func() { m.cur = cur }()
+	var cmd tea.Cmd // the last change's: one wait saves them all
+	for i, n := range m.tabs {
+		if !n.loaded {
+			continue
+		}
+		m.cur = i
+		held := n.held
+		n.held = nil
+		for _, msg := range held {
+			var c tea.Cmd
+			switch msg := msg.(type) {
+			case tea.KeyPressMsg:
+				c = m.key(msg)
+			case tea.PasteMsg:
+				c = m.paste(msg)
+			}
+			if c != nil {
+				cmd = c
+			}
+		}
+	}
+	return cmd
+}
+
+// paste puts pasted text at the cursor, once the tab has been read.
+func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
+	if n := m.tabs[m.cur]; !n.loaded {
+		n.held = append(n.held, msg)
+		return nil
+	}
+	m.insert(msg.Content)
+	return m.changed()
 }
 
 // reload takes in a file that changed on disk, for each tab that has no
@@ -212,12 +253,15 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	n := m.tabs[m.cur]
 	line := n.lines[n.row]
 	if !n.loaded {
-		// Nothing to edit until the file has been read.
+		// Nothing to edit until the file has been read. A types as soon as
+		// the notes open, so the keys wait for it.
 		switch msg.String() {
 		case "ctrl+c":
 			return tea.Quit
 		case "tab":
 			m.cur = 1 - m.cur
+		default:
+			n.held = append(n.held, msg)
 		}
 		return nil
 	}
@@ -253,7 +297,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		n.col = 0
 	case "end":
 		n.col = len(line)
-	case "enter":
+	case "enter", "ctrl+j":
+		// An Enter typed before the program has the terminal comes as ctrl+j,
+		// and so does a line break pasted then.
 		rest := append([]rune(nil), line[n.col:]...)
 		n.lines[n.row] = line[:n.col:n.col]
 		n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)

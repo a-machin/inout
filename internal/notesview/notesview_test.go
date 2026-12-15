@@ -309,6 +309,23 @@ func TestRunTopLevel(t *testing.T) {
 	}
 }
 
+// The server starts a tab's program before it lists the tab, so the editor
+// can ask about itself too soon.
+func TestRunAsksAgainUntilItsTabIsListed(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", "/state")
+	asked := 0
+	call := func(string, string) (string, error) {
+		if asked++; asked < 3 {
+			return "", errors.New("no tab has the id tab9")
+		}
+		return "/state/projects/p7", nil
+	}
+	project, _, err := locate("tab9", call)
+	if err != nil || project != "/state/projects/p7/notes.md" {
+		t.Fatalf("project %q (%v), want p7's notes", project, err)
+	}
+}
+
 func TestRunOtherFailureIsAnError(t *testing.T) {
 	call := func(string, string) (string, error) { return "", errors.New("no InOut server is running") }
 	if _, _, err := locate("tab9", call); err == nil {
@@ -348,6 +365,51 @@ func TestNotesNoSaveBeforeLoad(t *testing.T) {
 	m.FlushNow()
 	if len(f.writes) != 0 {
 		t.Fatalf("wrote a tab never read: %v", f.writes)
+	}
+}
+
+// What's typed and pasted before the files have been read goes in once they
+// have, each in the tab it was typed in, and is saved.
+func TestNotesTypedBeforeTheFirstReadIsKept(t *testing.T) {
+	f := newFakeFiles()
+	m := New(f, "project", "mine")
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+	press(m, "o", "n", "enter")
+	m.Update(tea.PasteMsg{Content: "two"})
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}) // Enter before the program had the terminal
+	press(m, "tab", "m", "e", "tab")
+	_, cmd := m.Update(m.read()())
+	if cmd == nil {
+		t.Fatal("nothing waits to save it")
+	}
+	press(m, "x")
+	m.FlushNow()
+	if p, a := f.text["project"], f.text["mine"]; p != "on\ntwo\nx" || a != "me" {
+		t.Fatalf("saved %q and %q, want all that was typed", p, a)
+	}
+}
+
+// Typed while the file can't be read, it's put in and saved once it can.
+func TestNotesTypedWhileTheFileCantBeRead(t *testing.T) {
+	broken := true
+	files := &foundFiles{find: func() (diskFiles, error) {
+		if broken {
+			return nil, errors.New("no InOut server is running")
+		}
+		dir := t.TempDir()
+		return diskFiles{"project": filepath.Join(dir, "notes.md"), "mine": filepath.Join(dir, "mine.md")}, nil
+	}}
+	m := New(files, "project", "mine")
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+	m.Update(m.read()())
+	press(m, "h", "i")
+	broken = false
+	m.Update(pollMsg{})
+	if err := m.FlushNow(); err != nil {
+		t.Fatal(err)
+	}
+	if text, _, err := files.Read("project"); err != nil || text != "hi" {
+		t.Fatalf("saved %q (%v), want hi", text, err)
 	}
 }
 
