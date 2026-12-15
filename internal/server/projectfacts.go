@@ -1,6 +1,10 @@
 package server
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/AaronMachin/inout/internal/work"
+)
 
 // repoTab is what one of a project's tabs says about its repo: the repo
 // it is in, whether that is a git repo (a harness folder is not), and
@@ -47,4 +51,22 @@ func guessRepo(stored string, tabs []repoTab) (repo string, unsure bool, seen []
 		}
 	}
 	return repo, len(seen) >= 2, seen
+}
+
+// projectRepo is project p's repo as guessRepo works it out from its tabs in
+// list (by Order), or the one kept from when it was last archived while
+// neither A nor a tab gives one.
+func projectRepo(p work.Project, list []*Tab) (repo string, unsure bool, seen []string) {
+	main := mainIn(list, p.ID)
+	var tabs []repoTab
+	for _, tab := range list {
+		if r := tab.Record; r.ProjectID == p.ID && r.InBar() {
+			tabs = append(tabs, repoTab{Repo: r.Repo, Git: tab.RepoGit, Main: r.ID == main})
+		}
+	}
+	repo, unsure, seen = guessRepo(p.Repo, tabs)
+	if repo == "" {
+		repo = p.LastRepo
+	}
+	return repo, unsure, seen
 }
