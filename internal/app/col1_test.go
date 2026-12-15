@@ -72,6 +72,7 @@ func col1Window(t *testing.T, projects []protocol.ProjectInfo, tabs []protocol.T
 	h.m.now = func() time.Time { return col1Now }
 	h.m.openOn = on
 	h.tabs(projects, tabs, on)
+	harnessAsTab(h, on)
 	h.srv.take()
 	return h
 }

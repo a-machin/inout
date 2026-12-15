@@ -152,6 +152,7 @@ func treeWindow(t *testing.T, o Options, project, on string, tabs []protocol.Tab
 	h := startWith(t, o, 120, 30, nil)
 	h.m.openOn = on // as the window opening on a tab that needs A does
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: treeProjects, Project: project})
+	harnessAsTab(h, on)
 	if h.m.focused != on {
 		t.Fatalf("on %q, want %q", h.m.focused, on)
 	}

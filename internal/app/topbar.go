@@ -266,7 +266,7 @@ func (m *Model) topBarMouse(msg tea.Msg) tea.Cmd {
 			if m.mode == modeNotifications {
 				m.closeNotifications()
 			}
-			m.goToNeedsYou()
+			return m.goToNeedsYou()
 		case topBarPlugin:
 			if it.cmd != "" {
 				m.runPlugin(it.cmd)

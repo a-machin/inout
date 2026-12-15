@@ -44,8 +44,8 @@ func TestStartsOnMainHarness(t *testing.T) {
 	if ask.Project != "" {
 		t.Fatalf("asked for %q, want the main harness", ask.Project)
 	}
-	if h.m.focused != "h" { // the top level's first tab, as without it
-		t.Fatalf("%q is under it, want h", h.m.focused)
+	if h.m.focused != "l1" { // the top level's first tab but the harness
+		t.Fatalf("%q is under it, want l1", h.m.focused)
 	}
 	answerHarness(h, ask, "h")
 	wantKeyTo(t, h, "once it's ready", "h")
@@ -159,5 +159,120 @@ func TestStartsInATooSmallWindow(t *testing.T) {
 	wantHarness(t, h, "at 6 rows", "")
 	if h.m.notice != "" {
 		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+// With no other tab at the top level, the one under the harness is its own.
+func TestStartsOnTheOnlyTopLevelTab(t *testing.T) {
+	h := newWindow(t, "")
+	h.first(slices.DeleteFunc(quietTabs(), func(t protocol.TabInfo) bool { return t.ID == "l1" || t.ID == "l2" }))
+	wantHarness(t, h, "with no loose tab", "harness:main")
+	if h.m.focused != "h" {
+		t.Fatalf("%q is under it, want h", h.m.focused)
+	}
+}
+
+// waiting is quietTabs with ids waiting on A, the first the longest.
+func waiting(ids ...string) []protocol.TabInfo {
+	tabs := quietTabs()
+	for i := range tabs {
+		if at := slices.Index(ids, tabs[i].ID); at >= 0 {
+			tabs[i].State, tabs[i].Since = "needs_you", int64(at+1)
+		}
+	}
+	return tabs
+}
+
+// A main harness that has waited longest, or is the tab asked for, opens as
+// its float. A project's main agent opens as a tab.
+func TestStartsOnAWaitingHarness(t *testing.T) {
+	for _, c := range []struct {
+		name, openOn string
+		tabs         []protocol.TabInfo
+		float, under string
+	}{
+		{"the main harness waits longest", "", waiting("h", "b3"), "harness:main", "l1"},
+		{"the main harness waits, not longest", "", waiting("b3", "h"), "", "b3"},
+		{"asked for the main harness", "h", waiting("b3"), "harness:main", "l1"},
+		{"a project's main agent waits", "", waiting("am"), "", "am"},
+	} {
+		h := newWindow(t, c.openOn)
+		h.first(c.tabs)
+		wantHarness(t, h, c.name, c.float)
+		if h.m.focused != c.under {
+			t.Errorf("%s: on %q, want %q", c.name, h.m.focused, c.under)
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: c.tabs, Projects: listProjects, Project: projectIn(c.under)})
+		wantHarness(t, h, c.name+": at a later list", c.float)
+	}
+}
+
+// ctrl+shift+g opens a waiting main harness as its float, and pressed again
+// goes on to the next session waiting.
+func TestGoToNeedsYouOpensTheHarness(t *testing.T) {
+	h := listWindow(t, "a1")
+	list := func(tabs []protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+		h.m.toast = nil // the toast for what changed
+		h.srv.take()
+	}
+	list(waiting("h", "am"))
+	ask := askedHarness(t, h, "ctrl+shift+g")
+	wantHarness(t, h, "ctrl+shift+g", "harness:main")
+	if h.m.focused != "a1" {
+		t.Fatalf("%q is under it, want a1", h.m.focused)
+	}
+	answerHarness(h, ask, "h")
+	h.press("ctrl+shift+g")
+	wantHarness(t, h, "again", "")
+	wantKeyTo(t, h, "again", "am") // a project's main agent is a tab
+	h.srv.take()
+	h.press("ctrl+shift+g")
+	wantHarness(t, h, "from am", "harness:main")
+
+	// The session under it is the next when it's the one that waits.
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
+	h.press("ctrl+shift+g")
+	wantHarness(t, h, "with am under it", "")
+	wantKeyTo(t, h, "with am under it", "am")
+
+	// Nothing else waiting: nothing happens, its own toast up or not.
+	list(waiting("h"))
+	f := openHarness(t, h, "h", "ctrl+shift+g")
+	for _, toasted := range []bool{false, true} {
+		if toasted {
+			h.m.toast = &toast{tab: "h", kind: toastNeedsYou, until: h.m.now().Add(toastFor)}
+		}
+		h.srv.take()
+		h.press("ctrl+shift+g")
+		if sent := h.srv.take(); h.m.OpenFloatNow() != f || len(sent) != 0 {
+			t.Fatalf("nothing else waiting (toast %v): %v open, sent %+v", toasted, h.m.OpenFloatNow(), sent)
+		}
+	}
+}
+
+// A toast about the main harness goes to its float, and one about a session
+// to its tab.
+func TestGoToNeedsYouHarnessToast(t *testing.T) {
+	h := listWindow(t, "a1")
+	for _, c := range []struct{ tab, float, on string }{{"h", "harness:main", "a1"}, {"b1", "", "b1"}} {
+		h.m.toast = &toast{tab: c.tab, kind: toastDone, until: h.m.now().Add(toastFor)}
+		h.press("ctrl+shift+g")
+		wantHarness(t, h, "toast about "+c.tab, c.float)
+		if h.m.focused != c.on || h.m.toast != nil {
+			t.Fatalf("toast about %s: on %q, toast %+v", c.tab, h.m.focused, h.m.toast)
+		}
+	}
+}
+
+// With nothing waiting ctrl+shift+g leaves any float up.
+func TestGoToNeedsYouLeavesAFloatWithNothingWaiting(t *testing.T) {
+	h := newWindow(t, "l1")
+	h.first(quietTabs())
+	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+shift+g": true}}
+	h.m.OpenFloat(f)
+	h.press("ctrl+shift+g")
+	if h.m.OpenFloatNow() != f || f.closed != 0 {
+		t.Fatalf("%v is open, want the float", h.m.OpenFloatNow())
 	}
 }

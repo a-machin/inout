@@ -358,7 +358,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Help:
 		m.openHelp()
 	case keys.GoToNeedsYou:
-		m.goToNeedsYou()
+		return m.goToNeedsYou()
 	case keys.Notifications:
 		m.openNotifications()
 	case keys.TabHistory:

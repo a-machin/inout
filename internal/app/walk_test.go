@@ -29,6 +29,7 @@ func walkWindow(t *testing.T, on string) *harness {
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
 	h.m.openOn = on
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: projectOfTab(on)})
+	harnessAsTab(h, on)
 	if h.m.focused != on {
 		t.Fatalf("on %q, want %q", h.m.focused, on)
 	}
@@ -142,6 +143,7 @@ func TestWalkEmptyProject(t *testing.T) {
 	h.m.openOn = "h"
 	projects := []protocol.ProjectInfo{{ID: "e", Name: "Empty"}}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs[:3], Projects: projects, Project: "e"})
+	harnessAsTab(h, "h")
 	h.srv.take()
 	h.press("ctrl+shift+n")
 	if sent := h.srv.take(); len(sent) > 0 {

@@ -201,10 +201,11 @@ func (m *Model) leaveFloats() {
 }
 
 // movesWindow reports whether action a moves the window to another tab or
-// project, which drops any float first.
+// project, which drops any float first. keys.GoToNeedsYou closes them
+// itself, as it may have nowhere to go.
 func movesWindow(a keys.Action) bool {
 	switch a {
-	case keys.GoToNeedsYou, keys.NextTab, keys.PrevTab, keys.Forum:
+	case keys.NextTab, keys.PrevTab, keys.Forum:
 		return true
 	}
 	return a.TabNumber() > 0

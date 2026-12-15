@@ -148,20 +148,35 @@ func (m *Model) shownToast() *toast {
 }
 
 // goToNeedsYou goes to the toast's tab while one shows, else to the tab
-// waiting longest on A other than the one the window is on. With neither
-// it does nothing.
-func (m *Model) goToNeedsYou() {
-	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != m.focused && t.kind != toastNote {
+// waiting longest on A, other than the one A is on: the main harness when
+// its float is up, none under any other float (going to the tab under it
+// closes the float), else the open tab. With neither it does nothing.
+func (m *Model) goToNeedsYou() tea.Cmd {
+	here := m.focused
+	if m.mainHarnessUp() {
+		here = m.topHarnessID()
+	} else if m.shell.float != nil {
+		here = ""
+	}
+	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.toast = nil
-		m.focusAsInput(t.tab)
-		return
+		return m.goToWaitingTab(t.tab)
 	}
 	for _, id := range m.waitingOrder() {
-		if id != m.focused {
-			m.focusAsInput(id)
-			return
+		if id != here {
+			return m.goToWaitingTab(id)
 		}
 	}
+	return nil
+}
+
+// goToWaitingTab goes to tab id, the main harness as its float.
+func (m *Model) goToWaitingTab(id string) tea.Cmd {
+	if id == m.topHarnessID() {
+		return m.OpenHarness("")
+	}
+	m.focusAsInput(id)
+	return nil
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having

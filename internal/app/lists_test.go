@@ -38,8 +38,17 @@ func listWindow(t *testing.T, on string) *harness {
 	h := start(t, s, 200, 50, nil)
 	h.m.openOn = on
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: projectIn(on)})
+	harnessAsTab(h, on)
 	h.srv.take()
 	return h
+}
+
+// harnessAsTab puts a window just opened on the main harness, which opens
+// as its float, on the harness's own tab instead, when on is that tab.
+func harnessAsTab(h *harness, on string) {
+	if on != "" && on == h.m.topHarnessID() {
+		h.m.focusAsInput(on)
+	}
 }
 
 // projectIn is tab id's project in listTabs.
