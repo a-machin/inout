@@ -20,7 +20,7 @@ Sources: the brief (`briefs/0A-shell.md`), `decided.md` (including "Settled afte
 │ ...                              │┌ SESSION ─────────────────────┐│                                                                  │
 └──────────────────────────────────┘│ 5K1 Text box · builder       ││                                                                  │
  ^⇧? help              InOut Term   └──────────────────────────────┘│                                                                  │
- j/k move · h/l block · ⏎ open · esc back       ◆3 ◇2               └──────────────────────────────────────────────────────────────────┘
+ j/k move · h/l block · ⏎ open · esc back       tally 3             └──────────────────────────────────────────────────────────────────┘
 ```
 
 - Column 1: the Everything block on top, the Projects block under it, a one-row foot (`^⇧? help` and the app's name).
@@ -80,8 +80,9 @@ type Block interface {
 	// false means "not mine here": for list-down/list-up at the end of the
 	// list, the shell moves focus to the block below/above.
 	Do(m *Model, a keys.Action, n int) (bool, tea.Cmd)
-	// Mouse gets a click, drag or release inside the block, x/y relative to
-	// its inside. The shell focuses the block on a press first.
+	// Mouse gets a press, motion or release inside the block, X/Y relative
+	// to its inside. The shell focuses the block on a press first, and
+	// sends motion and release to the block the press went to.
 	Mouse(m *Model, e BlockMouse) tea.Cmd
 	// Wheel scrolls by delta rows (+ down) without moving focus.
 	Wheel(m *Model, delta int)
@@ -95,11 +96,27 @@ type Block interface {
 }
 
 type BlockMouse struct {
-	X, Y    int              // inside the block, 0-based
-	Kind    BlockMouseKind   // MousePress, MouseMotion, MouseRelease
-	Button  tea.MouseButton
-	Mod     tea.KeyMod
+	X, Y       int            // inside the block, 0-based (may be outside it while dragging)
+	WinX, WinY int            // in the window
+	Kind       BlockMouseKind // MousePress, MouseMotion, MouseRelease
+	Button     tea.MouseButton
+	Mod        tea.KeyMod
 }
+
+// Dragging something from one block to another (a session onto a project,
+// 1C): the block that got the press calls m.StartDrag once the mouse moves;
+// on release over another block that implements DropTarget, the shell calls
+// its Drop with X/Y inside it. A release anywhere else drops nothing.
+type Drag struct {
+	From BlockID
+	Tab  string // the tab being dragged, "" for none
+}
+type DropTarget interface {
+	Drop(m *Model, d Drag, x, y int) tea.Cmd
+}
+func (m *Model) StartDrag(d Drag)
+// BlockAt is the block under window cell x, y and the cell inside it.
+func (m *Model) BlockAt(x, y int) (id BlockID, ix, iy int)
 
 // Hint is one bottom bar button: it shows Key and Label and runs Action,
 // through the focused block's Do first, then the window's actions.
@@ -163,9 +180,16 @@ func (m *Model) Focus(b BlockID)
 func (m *Model) FocusedBlock() BlockID
 ```
 
-Column 2's highlight is the open session (j/k switches it, `decided.md`), so the list block doesn't keep its own copy of "selected tab": it reads `Selection().Tab`. Column 1's cursor can sit on a repo heading, so the Projects block keeps its own cursor and calls `SelectProject` when it lands on a project row. The last open session per project is kept in the window (`lastTab`) until 0B's stored one lands; `SelectProject` reads 0B's when it exists. **Claude's call** (in memory now, 0B's later, one place to change).
+Both column blocks keep their own cursor, because a highlight can sit on a row that opens nothing (a repo heading, ✳ Harness, the SESSIONS heading, Everything's group headings: j/k never opens a float). When the cursor lands on a project row (column 1) or a session or forum row (column 2), the block calls `SelectProject` or `SelectTab`, so the screen follows like tabs. `Focused(m, from)` puts the cursor back on the current project or open session when focus arrives.
 
-Plugins' tab numbers: the server already numbers tabs per project from `barorder.Number` (internal/server/calls.go:600-611) and order from `barOrder` (internal/server/plugins.go:399), neither of which looks at the drawn bar. Column 2 numbers its rows with the same `barorder.Rows`/`Number`, so the numbers plugins get are the ones column 2 shows with no server change. 1D must keep using `barorder` for column 2's numbers (with its needs-you/working/done grouping on top, the numbers stay the bar order's).
+`SelectTab` from Everything's lists keeps `Scope` at `ScopeEverything` (the window moves into that tab's project, as the server already does, but column 2 stays on Everything's lists). Only `SelectProject` sets `ScopeProject`. Column 1 shows the Everything block as current while the scope is Everything. The last open session per project is kept in the window (`lastTab`) until 0B's stored one lands; `SelectProject` reads 0B's when it exists. **Claude's call** (in memory now, 0B's later, one place to change).
+
+Numbers. The window and the server both number tabs through `internal/barorder` (`Number`, used by the server at internal/server/calls.go:600-611), so changing `barorder` changes both with no server edit. Today `barorder.Rows` numbers the forum 1 and the main agent 2 in a project, and puts the projects among the top level's tabs. The boards number only column 2's session rows. **Claude's call:** `barorder.Rows` becomes column 2's rows:
+
+- in a project: its tabs without the forum and the main agent (they're the # Forum and ✳ Harness rows, unnumbered), needs-you and working first, then done, each group in the server's tree order (decided.md, S11);
+- at the top level: the loose tabs without the top-level harness (it's column 1's ✳ Harness row). No project rows.
+
+`ctrl+shift+n/p` walk the same rows, and ctrl+b 1-9 and column 2's 1-9 use the same numbers. Column 1's numbers (✳ Harness 1, then projects) are column 1's own, from a new `barorder.ProjectRows`. The order plugins get (`barOrder`, internal/server/plugins.go:399) is server code: 0A asks 0B to make it the place in `barorder.Rows` (forum post).
 
 ### Named actions
 
@@ -248,9 +272,40 @@ func FloatLarge(term Rect) Rect         // term less 2 columns and 1 row each si
 func FloatHarness(window Rect) Rect     // the window less a small margin, over the columns
 ```
 
+A float that holds a tab (the harnesses) also implements:
+
+```go
+// TabFloat is a float showing a tab's terminal: the window tells the
+// server to size that tab to Inner, and sends pastes and the wheel to it.
+type TabFloat interface {
+	Float
+	Tab() string
+	Inner(m *Model) Rect // the terminal's cells inside the float
+}
+```
+
+A mouse press outside an open float closes it, then is handled as if no float were up (so a click on a column 2 row with a harness up closes the harness and goes to that row, decided.md). **Claude's call**, for every float.
+
 One float at a time is enforced by there being one slot (`shell.float`) plus `under`, which only `OpenFloatOver` pushes onto. Today's harness drop-down, floating space, popovers, palette, help and the other modes keep working as they are; 1F, 1G and 1H move them onto `Float` as they rebuild them.
 
 Key order with a float up: float's `Key` -> esc closes it -> the window's direct keys and prefix (so ctrl+space closes the harness float) -> nothing else (keys never reach a block or the terminal under a float).
+
+### Overlays that never take keys
+
+The toast and the notifications list sit over the terminal area, never take keys and don't close a float (decided.md, Notifications). They get their own slot:
+
+```go
+type Overlay interface {
+	Name() string
+	Rect(m *Model, window, term Rect) Rect
+	View(m *Model, w, h int) string
+	Mouse(m *Model, e BlockMouse) tea.Cmd // a click on it; keys never come
+}
+func (m *Model) ShowOverlay(o Overlay) // replaces one with the same Name
+func (m *Model) HideOverlay(name string)
+```
+
+Overlays draw above floats. Today's toast and notifications keep drawing where they are until 1G moves them onto this.
 
 ### Column 1's content
 
@@ -299,9 +354,9 @@ type Shell struct {
 func ShellFor(cols, rows int, zoom bool) Shell
 ```
 
-Widths (**Claude's call**): the boards are 1240px wide with column 1 at 224px and column 2 at 256px, about 32 and 37 cells at the board's font. From 180 columns up: 32 and 37. Between, the two columns share `cols - 80` in the boards' proportion (224:256), so the terminal never drops below 80, with floors of 24 and 28. At 140 that's 28 and 32. Below that, until 2I: the same floors while the terminal gets at least 40; under that, no columns (`ShellTermOnly`), bottom bar full width. 2I replaces the under-140 part and adds its modes.
+Widths (**Claude's call**): the boards are 1240px wide with column 1 at 224px and column 2 at 256px, about 32 and 37 cells at the board's font. From 149 columns up (32+37+80) the terminal gets the rest: at 200 that's 131. Below that the two columns share `cols - 80` in the boards' proportion (224:256), with floors of 24 and 28, so the terminal never drops below 80 (decided.md): at 140, 28 and 32. Under 132 columns (24+28+80) there's no room for both columns, and until 2I builds the strip and the rail the window shows the terminal alone (`ShellTermOnly`), with the bottom bar full width under it. 2I replaces everything under 140.
 
-Heights: the terminal is full height. Column 1: Everything takes its `Rows`, the foot 1 row, Projects the rest. Column 2: Session takes its `Rows`, the list the rest. The bar is the last row under both columns.
+Heights: the terminal is full height (`bodyRows()` becomes the terminal block's height; nothing reserves a strip row under the terminal any more). Column 1: Everything takes its `Rows`, the foot 1 row, Projects the rest. Column 2: Session takes its `Rows`, the list the rest. The bar is the last row under both columns.
 
 `tabArea()`/`tabOrigin()` become the inside of the terminal block (inside its border), so everything placed against them today (harness, floats, popovers, popups, toasts, copy mode, selection; research list) lands over the terminal area with no change. Zoom (prefix z) hides the columns.
 
@@ -323,11 +378,12 @@ The docked plugin panel (prefix D, the decisions pane) can't dock any more. Unti
 |---|---|---|
 | ctrl+shift+h / j / k / l, ctrl+shift+arrows | harness / move tab down / up / tally peek | focus left / down / up / right |
 | ctrl+shift+b | tab bar | focus column 2 (list) |
-| ctrl+shift+s | - | this project's harness (today's drop-down until 1F) |
+| ctrl+shift+s | - | this project's harness (today's drop-down until 1F); at the top level, the project column 1's cursor is on, else the main harness |
 | ctrl+space | - | the main harness (today's drop-down until 1F) |
 | ctrl+alt+shift+h | top harness | dropped: the Keys page moves it to ctrl+space |
 | ctrl+alt+arrows, J/K in lists | move tab | unchanged |
 | prefix h (Home), prefix b (tab bar), prefix tab (focus panel) | Home / tab bar / panel | unbound: no prefix route for focus, no Home, no dock |
+| ctrl+shift+o | notes plugin's record | unchanged here; 1E rebinds it to the record float |
 | tally's ctrl+shift+l (peek) | tally | ctrl+alt+y (beside tally's ctrl+shift+y panel; not on the Keys page or in any manifest) |
 
 Focus neighbours (a table 2I can change):
@@ -358,7 +414,7 @@ A move to a block that isn't focusable goes to the next one that way, else does 
 
 ## Goldens and the real run
 
-- New goldens at 120x30 and 200x50: the frame with focus on each of the five blocks, and the bottom bar per block. Existing goldens are rewritten for the new frame (their content is unchanged; the bar is gone and the columns are there).
+- 120x30 is under 132 columns, so existing goldens show the terminal alone with the bar under it. New goldens at 200x50 (and 140x40 for the narrowest full layout): the frame with focus on each of the five blocks, and the bottom bar per block. Existing goldens are rewritten for the new frame (their content is unchanged; the bar is gone and the columns are there).
 - Real run through the runner at 200x50 with a fake claude, captures in `evidence/0A/`, as the brief lists.
 
 ## Constraints
