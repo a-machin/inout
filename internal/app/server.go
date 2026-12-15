@@ -118,11 +118,13 @@ func (m *Model) fromServer(msg protocol.Message) {
 			}
 		}
 		if msg.Focused != "" && m.reopenAsked != "" && !m.answersNew() && !m.reopenKnown[msg.Focused] {
-			m.cameAsk, m.reopenAsked = m.reopenAsked, ""
+			m.askCame(m.reopenAsked, msg.Focused)
+			m.reopenAsked = ""
 		}
 		if t, ok := m.tabInfo(msg.Focused); ok && m.forumAsked != "" {
 			if t.Kind == m.forumKind && t.ProjectID == m.forumOf {
-				m.cameAsk, m.forumAsked = m.forumAsked, ""
+				m.askCame(m.forumAsked, msg.Focused)
+				m.forumAsked = ""
 			}
 			m.forumTaken = true // else by something else: the tab it was on may have ended
 		}

@@ -49,6 +49,10 @@ func wantKeyTo(t *testing.T, h *harness, when, tab string) {
 	}
 }
 
+// stoppedTyping has A stop typing for long enough that a float they typed in closes
+// when the server moves the window.
+func (h *harness) stoppedTyping() { h.m.lastTyped.at = h.m.lastTyped.at.Add(-typingFor) }
+
 // land has the server send the screen that says the window is on tab now.
 func land(h *harness, tab string) {
 	h.t.Helper()
@@ -74,6 +78,7 @@ func TestFloatWaitsForTheTabTheServerGoesTo(t *testing.T) {
 		moveTo(h, "pb", overlayOf("ov", "a1")) // another list, for something else
 		h.m.sendShow()                         // as a resize does
 		wantShows(t, h, "while it waits")
+		h.stoppedTyping()
 		land(h, "b3")
 		wantShows(t, h, "at the screen", "b3:b3")
 		if f := h.m.OpenFloatNow(); f != nil {
@@ -363,6 +368,7 @@ func TestHarnessOpenedAsTheWindowMoves(t *testing.T) {
 		if !h.m.awaiting {
 			t.Fatal("the window didn't wait for the server's tab")
 		}
+		h.stoppedTyping()
 		land(h, "a2")
 		wantHarness(t, h, "at the server's tab", "")
 		wantShows(t, h, "at the server's tab", "a2:a2")
@@ -627,6 +633,7 @@ func TestFloatStaysOverTheServersNextTab(t *testing.T) {
 					listLess(h, c.in, c.on)
 				}
 				if order == "goto at once" {
+					h.stoppedTyping()
 					land(h, "a2")
 					wantHarness(t, h, when, "")
 					if h.m.focused != "a2" {
@@ -653,6 +660,7 @@ func TestFloatStaysOverTheServersNextTab(t *testing.T) {
 						t.Fatalf("%s: the held key went to %q, want h", when, got)
 					}
 				}
+				h.stoppedTyping()
 				land(h, "a2")
 				wantHarness(t, h, when+", a later goto", "")
 				wantKeyTo(t, h, when+", a later goto", "a2")

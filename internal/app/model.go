@@ -198,6 +198,7 @@ type Model struct {
 	reopenTab   string
 	asked       []string
 	cameAsk     string
+	cameTab     string // that tab, "" for whatever has the keys
 	tabTyped    []typedForTab
 	tabLeft     bool // A has gone elsewhere since asking
 	answered    bool // the server has said which tab an ask got
@@ -804,7 +805,9 @@ func (m *Model) setFocus(id string) {
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
 	m.pluginListFollow() // its project may show other rows
-	m.leaveCopy()
+	if m.openTabFloat() == nil {
+		m.leaveCopy() // one that stays up keeps its own
+	}
 	m.sendShow()
 }
 
@@ -844,6 +847,7 @@ func (m *Model) showUnder() {
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
+	m.typedAway()
 	m.settled()
 	m.movedUnder(id) // over this very tab too, which setFocus leaves as it is
 	m.setFocus(id)

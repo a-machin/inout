@@ -409,6 +409,7 @@ func TestPanelClosesWhenTheServerMovesTheWindow(t *testing.T) {
 	moveTo(h, "pb", tallyPanelTab)
 	wantShows(t, h, "at the list")
 	wantKeyTo(t, h, "at the list", "pt")
+	h.stoppedTyping()
 	land(h, "b3")
 	if f := h.m.OpenFloatNow(); f != nil {
 		t.Fatalf("%s is still open on b3", f.Name())

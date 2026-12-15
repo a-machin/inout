@@ -543,10 +543,10 @@ var floatsTypedIn = map[string]struct {
 }{
 	"the harness": {func(h *harness) {
 		h.press("ctrl+space")
-		answerHarness(h, h.srv.last(h.t, protocol.TypeHarness), "hm")
-	}, "hm"},
+		answerHarness(h, h.srv.last(h.t, protocol.TypeHarness), "h")
+	}, "h"},
 	"the floating space": {func(h *harness) {
-		bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "hm"})
+		bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"})
 		h.press(`ctrl+\`)
 	}, "fs"},
 }

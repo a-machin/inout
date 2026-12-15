@@ -211,14 +211,15 @@ func (m *Model) projectMade() tea.Cmd {
 			if p.Main != b.made.tab {
 				continue
 			}
-			m.cameAsk = b.made.id
+			m.askCame(b.made.id, p.Main)
 		} else if b.made.known[p.ID] || p.Name != b.made.name {
 			continue // and what was typed for it is dropped: the name is a guess
 		}
 		b.made = nil
-		if b.edit != nil || m.searching() != nil {
-			return nil // A is typing in another row, or in search: leave the keys there
+		if b.edit != nil || m.searching() != nil || m.shell.float != nil && m.midTyping() {
+			return nil // A is typing in another row, in search or in another float: leave the keys there
 		}
+		m.cameTab = "" // what was typed for it waits for the harness to be up
 		if m.col1Folded[repoRow(p.Repo)] {
 			m.col1Fold(repoRow(p.Repo))
 		}

@@ -174,7 +174,7 @@ func (m *Model) tabAnswered(ask, id string) {
 			return
 		}
 		m.goToNew(id)
-		m.cameAsk = ask
+		m.askCame(ask, id)
 		return
 	}
 	if ask == m.reopenAsked {
@@ -187,6 +187,10 @@ func (m *Model) tabAnswered(ask, id string) {
 	}
 	m.floatSpaceAnswered(ask, id)
 }
+
+// askCame notes that the tab asked for with message ask is here, as tab. It's
+// named as a float A has opened since may have the keys.
+func (m *Model) askCame(ask, tab string) { m.cameAsk, m.cameTab = ask, tab }
 
 // goToNew puts the window on new tab id.
 func (m *Model) goToNew(id string) {
@@ -228,7 +232,8 @@ func (m *Model) reopenHere() {
 	case !m.isTab(m.reopenTab):
 		m.reopenAsked, m.notice = "", reopenedEnded
 	case m.focused == m.reopenTab && !m.nothingOpen():
-		m.cameAsk, m.reopenAsked = m.reopenAsked, ""
+		m.askCame(m.reopenAsked, m.reopenTab)
+		m.reopenAsked = ""
 	}
 }
 
@@ -237,8 +242,8 @@ func (m *Model) reopenHere() {
 func (m *Model) syncTabTyped() {
 	m.giveUpLate()
 	m.reopenHere()
-	came := m.cameAsk
-	m.cameAsk = ""
+	came, tab := m.cameAsk, m.cameTab
+	m.cameAsk, m.cameTab = "", ""
 	m.asked = slices.DeleteFunc(m.asked, func(id string) bool { return !m.isComing(id) })
 	typed := m.tabTyped
 	m.tabTyped = nil
@@ -251,9 +256,9 @@ func (m *Model) syncTabTyped() {
 		}
 		switch msg := t.msg.(type) {
 		case tea.KeyPressMsg:
-			m.sendKey(msg)
+			m.sendKeyTo(tab, msg)
 		case tea.PasteMsg:
-			m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+			m.sendTo(tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 		}
 	}
 }
