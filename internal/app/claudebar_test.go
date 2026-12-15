@@ -119,7 +119,8 @@ func TestWorkingFor(t *testing.T) {
 	}
 }
 
-// The tick runs only while some tab is working, and stops when none is.
+// The tick runs only while some tab is working or waiting on A (how long
+// for shows), and stops when none is.
 func TestWorkingTickRunsOnlyWhileATabWorks(t *testing.T) {
 	h := claudeHarness(t, 120, 30)
 	if !h.m.ticking {
@@ -129,7 +130,9 @@ func TestWorkingTickRunsOnlyWhileATabWorks(t *testing.T) {
 		t.Error("the tick didn't go on while a tab works")
 	}
 	tabs := claudeTabs()
-	tabs[1].State, tabs[3].State = "done", "done"
+	for i := range tabs {
+		tabs[i].State, tabs[i].NeedsYou, tabs[i].Look = "done", "", ""
+	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	if cmd := h.update(workingTickMsg{}); cmd != nil || h.m.ticking {
 		t.Errorf("the tick went on with nothing working (cmd %v, ticking %v)", cmd != nil, h.m.ticking)

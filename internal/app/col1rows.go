@@ -1,0 +1,295 @@
+package app
+
+// This file is column 1's rows as data: what the Projects block lists, in
+// order, with each row's counts, and the counts the Everything block heads
+// itself with. The blocks draw from it, and so does the strip a narrow
+// window has in their place (2I).
+
+import (
+	"image/color"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// col1Kind is what a row of the Projects block is.
+type col1Kind int
+
+const (
+	col1Harness         col1Kind = iota // ✳ Harness, the main one
+	col1Top                             // ⌂ Top level
+	col1Repo                            // a repo's heading, or No repo's
+	col1Project                         // a project that isn't archived
+	col1Archived                        // the heading over the archived projects
+	col1ArchivedProject                 // a project in it
+	col1Edit                            // the new project being named
+	col1Empty                           // a line of what shows with no projects
+)
+
+// col1Counts are the sessions a row stands for, by what they're doing. A
+// flagged session counts in Flagged as well as in what it's doing.
+type col1Counts struct{ Working, NeedsYou, Flagged, Done int }
+
+// col1Row is one row of the Projects block.
+type col1Row struct {
+	Kind    col1Kind
+	ID      string      // project id, "repo:<path>" ("repo:" = No repo), "archived", "harness", "top"
+	Project string      // project id; "" for Top level and headings
+	Label   string      // project name, repo base name, "Harness", "Top level"
+	Num     int         // 1 Harness, 2-9 projects, 0 none
+	Repo    string      // repo root path, "" = No repo
+	Colour  color.Color // repo colour, nil when unknown
+	Indent  bool        // under a heading
+	Folded  bool        // headings
+	Unsure  bool        // trailing ?
+	Counts  col1Counts  // a row's own; a repo heading's NeedsYou and Flagged are its projects' (purple climbs)
+	Open    bool        // the project the window is in (Top level when ""; Harness when it's down)
+}
+
+// Row ids of the rows that aren't projects or repos.
+const (
+	harnessRow  = "harness"
+	topLevelRow = "top"
+	archivedRow = "archived"
+	newRow      = "new"
+)
+
+// repoRow is the id of the heading over repo's projects.
+func repoRow(repo string) string { return "repo:" + repo }
+
+// projectRow is the cursor key of project id's row, the top level's for "".
+func projectRow(id string) string {
+	if id == "" {
+		return topLevelRow
+	}
+	return "p:" + id
+}
+
+// key is what the cursor remembers the row by. A project's is marked as
+// one, as a project can be called harness or top.
+func (r col1Row) key() string {
+	switch r.Kind {
+	case col1Project:
+		return projectRow(r.ID)
+	case col1ArchivedProject:
+		return "archived:" + r.ID
+	}
+	return r.ID
+}
+
+// heading reports whether the row folds what's under it.
+func (r col1Row) heading() bool { return r.Kind == col1Repo || r.Kind == col1Archived }
+
+// col1Rows is the Projects block's rows, the projects under a folded
+// heading left out.
+func (m *Model) col1Rows() []col1Row { return m.col1Build(false) }
+
+// col1AllRows is the rows as if nothing were folded (a heading still says
+// it is): what a number jumps in.
+func (m *Model) col1AllRows() []col1Row { return m.col1Build(true) }
+
+func (m *Model) col1Build(all bool) []col1Row {
+	here := func(id string) bool { return m.shell.scope == ScopeProject && m.project == id }
+	rows := []col1Row{
+		{Kind: col1Harness, ID: harnessRow, Label: "Harness", Num: 1, Counts: m.topHarnessCounts(), Open: m.harnessUp && m.harnessTop},
+		{Kind: col1Top, ID: topLevelRow, Label: "Top level", Counts: m.topLevelCounts(), Open: here("")},
+	}
+	byID := map[string]protocol.ProjectInfo{}
+	var archived []protocol.ProjectInfo
+	for _, p := range m.projects {
+		byID[p.ID] = p
+		if p.Archived {
+			archived = append(archived, p)
+		}
+	}
+	colours := m.repoColours()
+	heading := -1 // the place of the heading being filled
+	addHeading := func(repo string) {
+		label := "No repo"
+		if repo != "" {
+			label = filepath.Base(repo)
+		}
+		heading = len(rows)
+		rows = append(rows, col1Row{Kind: col1Repo, ID: repoRow(repo), Label: label, Repo: repo, Colour: colours[repo], Folded: m.col1Folded[repoRow(repo)]})
+	}
+	for i, id := range barorder.ProjectRows(m.projects) {
+		p := byID[id]
+		if heading < 0 || rows[heading].Repo != p.Repo {
+			addHeading(p.Repo)
+		}
+		r := col1Row{
+			Kind: col1Project, ID: id, Project: id, Label: cleanLine(p.Name), Repo: p.Repo, Colour: colours[p.Repo],
+			Indent: true, Unsure: p.RepoUnsure, Open: here(id),
+			Counts: col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done},
+		}
+		if i < 8 {
+			r.Num = i + 2
+		}
+		rows[heading].Counts.NeedsYou += p.NeedsYou
+		rows[heading].Counts.Flagged += p.Flagged
+		if all || !rows[heading].Folded {
+			rows = append(rows, r)
+		}
+	}
+	// A project being named goes last under No repo, where it will land,
+	// which shows for it whether or not it's there or folded.
+	if e := m.shell.projects.edit; e != nil && e.kind == editNew {
+		if heading < 0 || rows[heading].Repo != "" {
+			addHeading("")
+		}
+		rows = append(rows, col1Row{Kind: col1Edit, ID: newRow, Indent: true})
+	} else if heading < 0 {
+		for _, line := range emptyColumn(m.shellLayout().Col1.W - 4) {
+			rows = append(rows, col1Row{Kind: col1Empty, ID: "empty", Label: line})
+		}
+	}
+	if len(archived) > 0 {
+		folded := !m.archivedOpen
+		rows = append(rows, col1Row{Kind: col1Archived, ID: archivedRow, Label: "Archived (" + strconv.Itoa(len(archived)) + ")", Folded: folded})
+		if all || !folded {
+			for _, p := range archived {
+				rows = append(rows, col1Row{Kind: col1ArchivedProject, ID: p.ID, Project: p.ID, Label: cleanLine(p.Name), Repo: p.Repo, Indent: true})
+			}
+		}
+	}
+	return rows
+}
+
+// emptyColumn is what stands where the projects would be when there are
+// none, wrapped to w.
+func emptyColumn(w int) []string {
+	out := []string{"No projects yet.", ""}
+	line := ""
+	// By words: wrapping at hyphens would split SD-901.
+	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do SD-901\") and it makes one, or press n here.") {
+		if line != "" && ansi.StringWidth(line+" "+word) > w {
+			out = append(out, line)
+			line = ""
+		}
+		line = strings.TrimSpace(line + " " + word)
+	}
+	return append(out, line)
+}
+
+// repoColours is each repo's colour, by its root, from the tabs in it.
+// Repos with no tab have none.
+func (m *Model) repoColours() map[string]color.Color {
+	out := map[string]color.Color{}
+	for _, t := range m.allTabs {
+		if t.Repo != "" && t.Colour != "" && out[t.Repo] == nil {
+			out[t.Repo] = m.repoColour(t)
+		}
+	}
+	return out
+}
+
+// countTab adds tab t to c.
+func (c *col1Counts) countTab(t protocol.TabInfo) {
+	switch t.State {
+	case "working":
+		c.Working++
+	case "needs_you":
+		c.NeedsYou++
+	case "done":
+		c.Done++
+	}
+	if t.Look != "" {
+		c.Flagged++
+	}
+}
+
+// topHarnessCounts is what the main harness is doing, as counts of one.
+func (m *Model) topHarnessCounts() (c col1Counts) {
+	for _, t := range m.allTabs {
+		if t.Role == "harness" && t.ProjectID == "" {
+			c.countTab(t)
+		}
+	}
+	return c
+}
+
+// topLevelCounts counts the tabs in no project, the harness apart, and the
+// floating space's shells, whichever tab each was opened over, as there's
+// one floating space: one with a program running is working.
+func (m *Model) topLevelCounts() (c col1Counts) {
+	for _, t := range m.allTabs {
+		if t.ProjectID == "" && t.Role != "harness" {
+			c.countTab(t)
+		}
+	}
+	for _, t := range m.floats {
+		if t.Space == "" && t.Running {
+			c.Working++
+		}
+	}
+	return c
+}
+
+// decisionsCount finds how many decisions wait on A in the decisions
+// plugin's topbar text ("◆3 ◇2").
+var decisionsCount = regexp.MustCompile(`◆\s*(\d+)`)
+
+// everythingCounts counts every session in every project and none: those
+// working, needing A and flagged, and the decisions waiting on A.
+func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
+	var c col1Counts
+	for _, t := range m.allTabs {
+		c.countTab(t)
+	}
+	for _, t := range m.floats {
+		// A float waiting on A is listed, as its tab, so it counts.
+		if t.State == "needs_you" || t.Look != "" {
+			c.countTab(t)
+		}
+	}
+	if found := decisionsCount.FindStringSubmatch(m.PluginTopbar(decisionsPlugin)); found != nil {
+		decisions, _ = strconv.Atoi(found[1])
+	}
+	return c.Working, c.NeedsYou, c.Flagged, decisions
+}
+
+// col1Fold folds or unfolds the heading whose row is id, and remembers it
+// for the next run.
+func (m *Model) col1Fold(id string) {
+	if id == archivedRow {
+		m.archivedOpen = !m.archivedOpen
+	} else if m.col1Folded[id] {
+		delete(m.col1Folded, id)
+	} else {
+		m.col1Folded[id] = true
+	}
+	m.rememberDock()
+}
+
+// col1FoldedIDs is the folded repo headings, in order, as app.json keeps
+// them. A repo with no projects now stays: it may have some again.
+func (m *Model) col1FoldedIDs() []string {
+	var ids []string
+	for id := range m.col1Folded {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// ageText is how long ago, in a couple of cells: 2m, 1h, 3d, and now for
+// under a minute.
+func ageText(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + "m"
+	case d < 24*time.Hour:
+		return strconv.Itoa(int(d/time.Hour)) + "h"
+	}
+	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
+}

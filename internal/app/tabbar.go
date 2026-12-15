@@ -450,10 +450,10 @@ func (m *Model) anyWorking() bool {
 	return false
 }
 
-// startTick starts the working tick when some tab is working and it isn't
-// already running.
+// startTick starts the working tick when some tab is working, or waiting on
+// A (column 1 says for how long), and it isn't already running.
 func (m *Model) startTick() tea.Cmd {
-	if m.ticking || !m.anyWorking() {
+	if m.ticking || !m.anyWorking() && len(m.waitingOrder()) == 0 {
 		return nil
 	}
 	m.ticking = true

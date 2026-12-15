@@ -23,7 +23,7 @@ type Theme struct {
 	Highlight  color.Color // the background of the palette's chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
 	Running    color.Color // a shell tab with a program running, and a Claude's context at 80% or more
-	NeedsYou   color.Color // a Claude waiting on you: its live row, its rail symbol, the strip's count
+	NeedsYou   color.Color // purple means you: ● a Claude waiting on you, ✦ a flagged tab, ◆ a decision. Nothing else uses it
 	Working    color.Color // a Claude working
 	Done       color.Color // a Claude finished its turn
 	Look       color.Color // the border and title of the note with Claude's look line, and a flagged tab's rail symbol
@@ -54,10 +54,10 @@ func Default() Theme {
 		Highlight:      lipgloss.Color("#2c2250"),
 		CopyBadge:      lipgloss.Color("#e0af68"),
 		Running:        lipgloss.Color("#e0af68"),
-		NeedsYou:       lipgloss.Color("#ff9e64"),
-		Working:        lipgloss.Color("#7aa2f7"),
+		NeedsYou:       lipgloss.Color("#c79bff"),
+		Working:        lipgloss.Color("#e5b567"),
 		Done:           lipgloss.Color("#9ece6a"),
-		Look:           lipgloss.Color("#a98bff"),
+		Look:           lipgloss.Color("#c79bff"),
 		LookBackground: lipgloss.Color("#2c2250"),
 		LookText:       lipgloss.Color("#d6c8ff"),
 		Red:            lipgloss.Color("#f7768e"),
@@ -70,10 +70,10 @@ func Default() Theme {
 }
 
 // RepoColours are the colours a repo can take, in the order they are
-// handed out: the mockup's four first. None is close to a colour a tab's
-// state will use (orange, blue, green, pale purple).
+// handed out. None is close to a colour a tab's state uses (purple, which
+// only ever means you, amber and green).
 var RepoColours = []string{
-	"#7dcfff", "#ff7eb6", "#d8c4a0", "#bb9af7",
+	"#7dcfff", "#ff7eb6", "#d8c4a0", "#e8955a",
 	"#73daca", "#f7768e", "#b4f9f8", "#c0caf5",
 }
 

@@ -1,16 +1,16 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ──────────────── ⏎ open ╮╭ Top level › zsh ──────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects                 ││›1 zsh                             ││                                                                                                                                 │
-│                              ││ 2 stage 1 plan                    ││                                                                                                                                 │
+│ Nothing waiting on you       ││ 2 stage 1 plan                    ││                                                                                                                                 │
 ╰──────────────────────────────╯│ 3 日本語のメモ                    ││                                                                                                                                 │
 ╭ PROJECTS ───────────── n new ╮│ 4 make test                       ││                                                                                                                                 │
-│ 1 ✳ Harness           ^space ││                                   ││                                                                                                                                 │
-│›  ⌂ Top level                ││                                   ││                                                                                                                                 │
+│ 1 ✳ Harness            ^space││                                   ││                                                                                                                                 │
+│▎⌂ Top level                  ││                                   ││                                                                                                                                 │
+│ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│                              ││                                   ││              │ HELP · every key                                                                  / search · esc │               │
-│                              ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
+│ Tell the harness what you're ││                                   ││                                                                                                                                 │
+│ working on ("I want to do    ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
+│ SD-901") and it makes one,   ││                                   ││              │ HELP · every key                                                                  / search · esc │               │
+│ or press n here.             ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │                              ││                                   ││              │ MOVING BETWEEN BLOCKS                                                                            │               │
 │                              ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
 │                              ││                                   ││              │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │               │
