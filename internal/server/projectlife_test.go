@@ -300,18 +300,22 @@ func TestAutoArchiveSkips(t *testing.T) {
 			srv.tabs.setSettings(set)
 		}},
 		{"shell output", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
-			// The shell's own output is stamped with the real time, so the
-			// clock is an hour on from that, and the project quiet for 25
-			// hours before it.
-			now := time.Now().Add(time.Hour)
-			srv.setClock(func() time.Time { return now })
-			if err := srv.work.Touch(p.ID, now.Add(-25*time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-			ts.mu.Lock()
-			e := ts.tabs[id]
-			ts.mu.Unlock()
-			ts.outputAt(e, now.Add(-time.Hour))
+			outputAgo(t, srv, ts, id, p, time.Hour)
+		}},
+		{"output after claude ended", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			ts.update(id, func(r *store.TabRecord) bool { r.Resume = "s1"; return true })
+			outputAgo(t, srv, ts, id, p, time.Hour)
+		}},
+		{"command output", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			ts.update(id, func(r *store.TabRecord) bool { r.Kind = "command"; return true })
+			outputAgo(t, srv, ts, id, p, time.Hour)
+		}},
+		{"forum on screen", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			ts.update(id, func(r *store.TabRecord) bool { r.Kind = "forum"; return true })
+			c := pipeClient(t, srv)
+			c.hello()
+			c.show(id, 80, 24, id)
+			eventually(t, 10*time.Second, "the window to show the forum", func() bool { return srv.shownInWindow(id) })
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -323,6 +327,63 @@ func TestAutoArchiveSkips(t *testing.T) {
 				t.Fatalf("archived %v", got)
 			}
 		})
+	}
+}
+
+// outputAgo has tab id's last output be ago before the clock, and project
+// p quiet for 25 hours. A tab's output is stamped with the real time, so the
+// clock is set an hour past ago from that: whatever the tab itself prints
+// is then earlier still.
+func outputAgo(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project, ago time.Duration) {
+	t.Helper()
+	now := time.Now().Add(ago + time.Hour)
+	srv.setClock(func() time.Time { return now })
+	if err := srv.work.Touch(p.ID, now.Add(-25*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	ts.mu.Unlock()
+	ts.outputAt(e, now.Add(-ago))
+}
+
+// A shell, a shell left after its Claude ended and a command tab don't
+// stop a project archiving once their output is a day old.
+func TestAutoArchiveOldOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(r *store.TabRecord)
+	}{
+		{"shell", func(r *store.TabRecord) {}},
+		{"claude ended", func(r *store.TabRecord) { r.Resume = "s1" }},
+		{"command", func(r *store.TabRecord) { r.Kind = "command" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ts, ids, _, _, p := lifeServer(t, "w")
+			inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+			ts.update(ids["w"], func(r *store.TabRecord) bool { tc.set(r); return true })
+			outputAgo(t, srv, ts, ids["w"], p, 25*time.Hour)
+			if got := srv.autoArchive(srv.now()); len(got) != 1 || got[0] != p.ID {
+				t.Fatalf("archived %v, want [%s]", got, p.ID)
+			}
+		})
+	}
+}
+
+// Activity between autoArchive reading a project and archiving it (a
+// session waking, say) stops the archive.
+func TestAutoArchiveLosesToActivity(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	quietFor(at, 25*time.Hour)
+	srv.beforeArchive = func(id string) {
+		if err := srv.work.Touch(id, srv.now()); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := srv.autoArchive(srv.now()); len(got) != 0 || storedProject(t, srv, p.ID).Archived {
+		t.Fatalf("archived %v despite activity", got)
 	}
 }
 

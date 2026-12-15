@@ -245,3 +245,27 @@ func (s *Store) save() error {
 	}
 	return nil
 }
+
+// ArchiveIfQuiet archives the project at now, as ArchiveAt does, but only
+// while its Active is still active and it isn't archived already. It says
+// whether it archived it. Activity recorded since the caller read Active
+// wins.
+func (s *Store) ArchiveIfQuiet(id string, active int64, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return false, fmt.Errorf("no project %q", id)
+	}
+	if s.list[i].Archived || s.list[i].Active != active {
+		return false, nil
+	}
+	old := s.list[i]
+	s.list[i].Archived = true
+	s.list[i].ArchivedAt = now.Unix()
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return false, err
+	}
+	return true, nil
+}

@@ -62,8 +62,9 @@ func (s *Server) seedSeen() {
 // its tabs. A tab opening, closing, moving between projects or its Claude
 // changing state is activity in the project it was in and the one it is
 // in, unless that project is archived. A session that starts working or
-// needing A, or a tab opened in it, brings its archived project back. Output isn't noted here, and a change to anything else (a
-// title, say) isn't activity.
+// needing A, or a tab opened in it, brings its archived project back.
+// Output isn't noted here, and a change to anything else (a title, say)
+// isn't activity.
 func (s *Server) noteActivity(e Event) {
 	if e.Kind == EventOutput || s.work == nil {
 		return
@@ -204,9 +205,11 @@ func (s *Server) runAutoArchive() {
 // autoArchive archives every project that is finished and has been quiet
 // for autoArchiveAfter at now, and returns their ids. Finished means it
 // isn't standing, every Claude session in it is done and not flagged, none
-// is still starting, and no window shows any of its tabs. Quiet means its
-// last activity and its plain shells' last output are that long ago. Its
-// tabs stay open, hidden with it. A forum tab counts for neither.
+// is still starting, and no window shows any of its tabs (its forum
+// included). Quiet means its last activity, and the last output of its
+// tabs with no Claude running (shells and commands), are that long ago.
+// Its tabs stay open, hidden with it. Activity recorded after the projects
+// are read stops a project archiving.
 func (s *Server) autoArchive(now time.Time) []string {
 	if s.work == nil {
 		return nil
@@ -230,14 +233,17 @@ func (s *Server) autoArchive(now time.Time) []string {
 	}
 	for _, tab := range s.tabs.List() {
 		r := tab.Record
-		if r.ProjectID == "" || r.Kind == "forum" || busy[r.ProjectID] {
+		if r.ProjectID == "" || busy[r.ProjectID] {
 			continue
 		}
 		if s.shownInWindow(r.ID) {
 			busy[r.ProjectID] = true
 			continue
 		}
-		if r.Kind == "shell" && r.Claude == nil && r.Resume == "" && tab.LastOutput.After(latest[r.ProjectID]) {
+		// A shell's output, or a command's, is activity; a Claude's isn't,
+		// nor a forum's.
+		quietKind := r.Kind == "shell" || r.Kind == "command"
+		if quietKind && r.Claude == nil && tab.LastOutput.After(latest[r.ProjectID]) {
 			latest[r.ProjectID] = tab.LastOutput
 		}
 	}
@@ -253,8 +259,17 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if now.Sub(last) < autoArchiveAfter {
 			continue
 		}
-		if err := s.work.ArchiveAt(p.ID, now); err != nil {
+		if s.beforeArchive != nil {
+			s.beforeArchive(p.ID)
+		}
+		// Only while Active is what was read: a session waking since then
+		// has touched it, and its restore found nothing to restore.
+		ok, err := s.work.ArchiveIfQuiet(p.ID, p.Active, now)
+		if err != nil {
 			log.Printf("server: can't archive quiet project %s: %v", p.ID, err)
+			continue
+		}
+		if !ok {
 			continue
 		}
 		log.Printf("server: archived %s, finished and quiet since %s", p.ID, last.Format(time.RFC3339))

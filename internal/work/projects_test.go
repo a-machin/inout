@@ -259,3 +259,43 @@ func TestArchiveAtAndRestore(t *testing.T) {
 		}
 	}
 }
+
+// ArchiveIfQuiet archives only while Active is still what the caller read
+// and the project isn't archived already.
+func TestArchiveIfQuiet(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Touch("one", t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	read := t0.Add(time.Hour).Unix()
+	if err := s.Touch("one", t0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	t1 := t0.Add(30 * time.Hour)
+	if ok, err := s.ArchiveIfQuiet("one", read, t1); ok || err != nil {
+		t.Fatalf("archived after a touch: %v, %v", ok, err)
+	}
+	if p, _ := s.Get("one"); p.Archived {
+		t.Fatal("archived after a touch")
+	}
+	if ok, err := s.ArchiveIfQuiet("one", t0.Add(2*time.Hour).Unix(), t1); !ok || err != nil {
+		t.Fatalf("not archived: %v, %v", ok, err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); !p.Archived || p.ArchivedAt != t1.Unix() {
+		t.Fatalf("reloaded %+v", p)
+	}
+	if ok, err := s.ArchiveIfQuiet("one", t0.Add(2*time.Hour).Unix(), t1.Add(time.Hour)); ok || err != nil {
+		t.Fatalf("archived again: %v, %v", ok, err)
+	}
+	if p, _ := s.Get("one"); p.ArchivedAt != t1.Unix() {
+		t.Fatalf("archiving again moved ArchivedAt: %+v", p)
+	}
+	if _, err := s.ArchiveIfQuiet("ghost", 0, t1); err == nil || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("unknown id: %v", err)
+	}
+}

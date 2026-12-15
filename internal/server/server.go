@@ -299,6 +299,9 @@ type Server struct {
 	// nil when this build doesn't update itself.
 	clock func() time.Time
 	upd   *updater
+	// beforeArchive, when a test sets it, runs between autoArchive reading
+	// a project and archiving it.
+	beforeArchive func(id string)
 	// updaterDone is closed when the updater goroutine returns; windowLeft is signalled when a window goes, so a swap
 	// waiting for no windows needn't wait for its next look.
 	updaterDone chan struct{}
