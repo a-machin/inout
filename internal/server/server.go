@@ -825,7 +825,7 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventRemoved {
 		s.tabGone(e.Tab)
-		s.setWakeFact(e.Tab, func(f *wakeFacts) { f.Cleared = clearedAt{} })
+		s.setWakeFact(e.Tab, func(f *wakeFacts) { f.Cleared, f.Background = clearedAt{}, 0 })
 	}
 	s.sendTabsTo(clients)
 	switch e.Kind {

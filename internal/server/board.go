@@ -289,8 +289,8 @@ var (
 // A var so tests can shorten it.
 var sendWait = 2 * time.Second
 
-// clearSettle is how long after A clears a main agent a card that waited is
-// sent: Claude may not be reading input yet when its hook comes. A var so
+// clearSettle is how long after A clears a main agent a card is first typed
+// into it: Claude may not be reading input yet when its hook comes. A var so
 // tests can change it.
 var clearSettle = time.Second
 
@@ -313,7 +313,7 @@ func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 		return errMainNeedsYou
 	case f.Draft:
 		return errMainDraft
-	case !finished(target, f) || f.Starting:
+	case !finished(target, f) || f.Starting || f.Cleared.settling():
 		return errMainWorking
 	}
 	return nil
@@ -344,20 +344,32 @@ func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
 
 // claudeCleared is told of every hook a tab's Claude sends, with the tab's
 // record after it. A SessionStart that says A cleared it is kept until the
-// next hook, but for a Notification that asks A nothing (Claude being idle).
-// What waited for the Claude to stop is sent once it has settled (stopped),
-// away from the hook's goroutine. A session that ends takes with it what was
-// typed to start it, so nothing is on its way any more.
+// next hook, but for the Notification that Claude is idle, which asks nothing.
+// It isn't kept while there may be work in the background from before the
+// clear: that can bring up a permission prompt with no hook before it. What
+// waited for the Claude to stop is sent once it has settled (stopped), away
+// from the hook's goroutine. A session that ends takes with it what was typed
+// to start it, so nothing is on its way any more.
 func (s *Server) claudeCleared(tab string, e claude.Event, r store.TabRecord) {
-	if e.Name == "Notification" && claudeState(r) != claude.NeedsYou {
-		return // one that asks has just made it need A
+	if e.Name == "Notification" && e.NotificationType == "idle_prompt" && e.AgentID == "" {
+		return
+	}
+	pid := 0
+	if r.Claude != nil {
+		pid = r.Claude.PID
 	}
 	var cleared clearedAt
-	if e.Name == "SessionStart" && e.Source == "clear" && r.Claude != nil {
-		now := time.Now()
-		cleared = clearedAt{r.Claude.PID, now, now.Add(clearSettle)}
-	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
+		switch {
+		case e.AgentID != "", e.Name == "Stop" && e.Running > 0:
+			f.Background = pid
+		case e.Name == "Stop":
+			f.Background = 0
+		}
+		if e.Name == "SessionStart" && e.Source == "clear" && pid != 0 && f.Background != pid {
+			now := time.Now()
+			cleared = clearedAt{pid, now, now.Add(clearSettle)}
+		}
 		f.Cleared = cleared
 		if e.Name == "SessionEnd" {
 			f.Starting = false
@@ -585,7 +597,7 @@ func (s *Server) holdCard(b *board.Board, project, main string, card board.Card)
 // one that can't be typed now keeps its place for the next stop.
 func (s *Server) sendHeld(tab string) {
 	t, facts := s.tabs.Get(tab), s.wakeFactsOf(tab)
-	if t == nil || !finished(t.Record, facts) || time.Now().Before(facts.Cleared.settled) {
+	if t == nil || !finished(t.Record, facts) || facts.Cleared.settling() {
 		return // one just cleared is sent it once it has settled (claudeCleared)
 	}
 	project := t.Record.ProjectID

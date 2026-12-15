@@ -921,8 +921,10 @@ func TestSendToAClearedMain(t *testing.T) {
 	clears(t, srv, ts, main)
 	first := addCard(t, srv, tab, map[string]any{"title": "First"})
 	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
-	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": first.ID}, nil); fail != "" {
-		t.Fatal(fail)
+	eventually(t, 10*time.Second, "the clear to settle", func() bool { return !srv.wakeFactsOf(main).Cleared.settling() })
+	var sent board.Card
+	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": first.ID}, &sent); fail != "" || sent.Waiting || sent.On != "main" {
+		t.Fatalf("the send answered %+v, %q", sent, fail)
 	}
 	want := boardPrompt(first) + "\n"
 	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
@@ -945,6 +947,87 @@ func TestSendToAClearedMainLeftIdle(t *testing.T) {
 		t.Fatal(fail)
 	}
 	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+}
+
+// A card sent in the second after /clear is held like one that waited, and
+// goes when the second is up.
+func TestSendAsAClearSettles(t *testing.T) {
+	was := clearSettle
+	clearSettle = 1500 * time.Millisecond
+	t.Cleanup(func() { clearSettle = was })
+	srv, ts, tab, main, out := heldServer(t)
+	clears(t, srv, ts, main)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	stillTyped(t, srv, main, out, "")
+	want := boardPrompt(card) + "\n"
+	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
+	stillTyped(t, srv, main, out, want)
+}
+
+// Work in the background from before a /clear goes on after it, and can ask
+// for permission at any moment, so main isn't sent a card: not one sent then,
+// nor one that waited. A stop with none left makes a clear count again, and
+// so does another Claude in the tab.
+func TestClearedMainWithBackgroundWork(t *testing.T) {
+	subagent := claude.Event{Name: "PostToolUse", ToolName: "Read", AgentID: "a1"}
+	for _, tc := range []struct {
+		name   string
+		before []claude.Event
+		after  func(srv *Server, main string)
+		goes   bool
+	}{
+		{"running at the stop", []claude.Event{{Name: "Stop", Running: 1}}, nil, false},
+		{"a subagent heard since the stop", []claude.Event{{Name: "Stop"}, subagent}, nil, false},
+		{"a subagent heard, then a stop", []claude.Event{subagent, {Name: "Stop"}}, nil, true},
+		{"finished by the last stop", []claude.Event{{Name: "Stop", Running: 1}, {Name: "Stop"}}, nil, true},
+		{"another Claude's", []claude.Event{{Name: "Stop", Running: 1}}, func(srv *Server, main string) {
+			srv.setWakeFact(main, func(f *wakeFacts) { f.Background++ })
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ts, tab, main, out := heldServer(t)
+			for _, e := range tc.before {
+				mainHook(t, srv, ts, main, e)
+			}
+			if tc.after != nil {
+				tc.after(srv, main)
+			}
+			waited, sent := addCard(t, srv, tab, map[string]any{"title": "Waited"}), addCard(t, srv, tab, map[string]any{"title": "Sent"})
+			b, err := srv.boardFor(forumProject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv.heldMu.Lock()
+			srv.held[forumProject] = &heldCards{cards: []heldCard{{waited.ID, waited.Column, waited.On}}}
+			srv.heldMu.Unlock()
+			clears(t, srv, ts, main)
+			if tc.goes {
+				eventually(t, 10*time.Second, "the card that waited", func() bool { return typed(out) == boardPrompt(waited)+"\n" })
+				return
+			}
+			fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": sent.ID}, nil)
+			if fail != sentNoPrompt {
+				t.Fatalf("the send gave %q", fail)
+			}
+			time.Sleep(clearSettle + 200*time.Millisecond)
+			stillTyped(t, srv, main, out, "")
+			if c, err := cardOn(b, waited.ID); err != nil || !srv.isHeld(forumProject, c) {
+				t.Fatalf("the card no longer waits: %+v, %v", c, err)
+			}
+		})
+	}
+}
+
+// What is known of a tab's background work goes with the tab.
+func TestBackgroundForgottenWithTheTab(t *testing.T) {
+	srv, ts, _, main, _ := heldServer(t)
+	mainHook(t, srv, ts, main, claude.Event{Name: "Stop", Running: 1})
+	if srv.wakeFactsOf(main).Background == 0 {
+		t.Fatal("the background work wasn't noted")
+	}
+	ts.Close(main)
+	eventually(t, 10*time.Second, "it to be forgotten", func() bool { return srv.wakeFactsOf(main).Background == 0 })
 }
 
 // A card that waited isn't typed the moment main is cleared, as Claude may
@@ -1013,6 +1096,10 @@ func TestSendRefusesAClaudeWithNoPromptYet(t *testing.T) {
 			f := srv.wakeFactsOf(main)
 			f.Cleared.pid++
 			srv.setWakeFact(main, func(now *wakeFacts) { *now = f })
+		}, sentNoPrompt},
+		{"cleared, then a notification of some other kind", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			mainHook(t, srv, ts, main, claude.Event{Name: "Notification", NotificationType: "something_new", Message: "Hello"})
 		}, sentNoPrompt},
 		{"cleared, then asking", func(t *testing.T, srv *Server, ts *Tabs, main string) {
 			clears(t, srv, ts, main)

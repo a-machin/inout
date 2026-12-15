@@ -107,6 +107,10 @@ type wakeFacts struct {
 	// Cleared is A having just cleared its Claude, with nothing heard from it
 	// since that says it is doing anything. Only a board card asks (see finished); a wake doesn't.
 	Cleared clearedAt
+	// Background is the process of its Claude while that has, or may have,
+	// work going on in the background: some was running at its last Stop, or a
+	// subagent has been heard from since. 0 for none. A /clear doesn't end it.
+	Background int
 }
 
 // clearedAt is which Claude A cleared with /clear, by its process, when, and
@@ -115,6 +119,9 @@ type clearedAt struct {
 	pid         int
 	at, settled time.Time
 }
+
+// settling reports whether it is too soon after the clear to type anything.
+func (c clearedAt) settling() bool { return time.Now().Before(c.settled) }
 
 // mayWake says whether the server may type a prompt into target to deliver
 // post, a post in project, and why not when it may not. Whether the post
