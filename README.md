@@ -51,7 +51,7 @@ Direct keys work on their own. Anything else you type goes to the tab's program,
 
 Four keys are translated on their way to a tab, as the old floating terminal did. `cmd+left` and `cmd+right` go to the program as `ctrl+a` and `ctrl+e` (start and end of the line), and `option+left` and `option+right` as `esc b` and `esc f` (back and forward a word). `home` and `end` do the same as `ctrl+a` and `ctrl+e` at a shell prompt or in Claude, and reach a running program such as less or vim as they are. A direct key you've set in `keys` wins over all of this.
 
-The tables are the keys as they come. One you've remapped in `keys` is shown under its new key in help, and one you've cleared isn't listed there.
+The tables are the keys as they come. A direct key you've remapped in `keys` is shown under its new key in help, and one you've cleared isn't listed there.
 
 ### Harnesses
 
@@ -80,9 +80,9 @@ Five blocks can have focus: Everything and Projects (column 1), column 2, the Se
 
 | Key | Action |
 | --- | --- |
-| `enter` | Open the highlighted project or session in the terminal (a click does the same) |
+| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
 | `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
-| `space` | Fold or unfold a group heading (also `za`; `enter` on a heading folds it, on a row it opens it) |
+| `space` | Fold or unfold a group heading (also `za`, with vim on) |
 | `/` | Search (see Moving around) |
 | `n` | New project (column 1) |
 | `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |
@@ -124,7 +124,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 
 | Key | Action |
 | --- | --- |
-| `t` | New tab (after this one) |
+| `t` | New shell in this project |
 | `c` | New Claude tab |
 | `g` | Go to what needs me |
 | `D` | Decisions, big picture, as a float |
@@ -162,9 +162,9 @@ The prefix is `ctrl+b`. Press it, then one of these:
 
 Any other direct key after the prefix is sent to the tab. While the floating space is showing, the prefix then `x` closes the space tab showing in it, not the tab under it.
 
-Wait after the prefix and a `PREFIX` pop-up lists the keys you'll want most: new Claude session, forum, the two harnesses, decisions, what needs me, `1`-`9` for a session, switch project, floating space and notifications, then a dim line of close, rename, reload and help. `esc` cancels it, and the bar says `prefix › waiting for a key` while it's up. The pop-up shows each key as you have it set; one you've cleared drops its row. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away. Every key, the pop-up's or not, is in help.
+Wait after the prefix and a `PREFIX` pop-up lists the keys you'll want most: new Claude session, forum, the two harnesses, decisions, what needs me, `1`-`9` for a session, switch project, floating space and notifications, then a dim line of close, rename, reload and help. `esc` cancels it, and the bar says `prefix › waiting for a key` while it's up. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away. Every key, the pop-up's or not, is in help.
 
-Plugins' direct keys and their keys after the prefix are listed in help under PLUGIN KEYS (see Plugins).
+Plugins' direct keys and their keys after the prefix are listed in help (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
 
 ### Mouse
 
@@ -178,7 +178,7 @@ Plugins' direct keys and their keys after the prefix are listed in help under PL
 
 ## Moving around
 
-Every list and mode (columns 1 and 2, the palette, copy mode, pop-ups) takes arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up. In the palette's query `home` and `end` move the cursor instead. Vim mode is on by default and adds `hjkl`, `gg` and `G`, `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j` (not in columns 1 and 2, where `1`-`9` go to that number), `/` with `n` and `N`, and `:` for the palette as a command line. Set `"vim": false` to turn it off and leave those letters for typing.
+The palette, copy mode and pop-ups take arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up (in the palette's query `home` and `end` move the cursor instead). Columns 1 and 2 take the arrows (up and down move rows, left and right go to the block beside), `ctrl+n` and `ctrl+p`, `home` and `end` for the first and last row, Enter and Esc. Vim mode is on by default and adds `hjkl`, `gg` and `G` to columns 1 and 2; to the palette, copy mode and pop-ups it adds `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j`, `/` with `n` and `N`, and `:` for the palette as a command line. In columns 1 and 2 `1`-`9` jump to that number, so there are no counts. Set `"vim": false` to turn it off and leave those letters for typing.
 
 The mouse works outside the terminal too: click a project or session in columns 1 and 2 to go there, click a row in the palette or an offer's pop-up to pick it, and the wheel scrolls lists and help (see Mouse under Keys).
 
@@ -187,7 +187,7 @@ Search. `/` in column 1 or 2 turns column 1 into a search. What you type is on i
 | Group | What it finds |
 | --- | --- |
 | PROJECTS | Projects whose name or ticket matches the letters you typed, in order but not necessarily together |
-| SESSIONS | Sessions by name, key or role, matched the same way |
+| SESSIONS | Sessions by name, title, key or role, matched the same way |
 | FORUM | Forum posts, from every project, with what you typed in the text or in the key of whoever posted it |
 | RECORDS | Lines of a session's Claude record (its title, summary, what it's doing now and its plan) with what you typed in them |
 
