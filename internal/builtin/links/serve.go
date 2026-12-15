@@ -210,9 +210,10 @@ const maxRemembered = 2000
 // the transcript says it later. A new link in the transcript is seen when
 // it was said, even when it's on screen too, so a pull request Claude
 // opened a minute ago sorts above older links still on screen. A new link
-// only in the scrollback is seen now, the ones before it a millisecond
-// apart so the scrollback's order holds. Links that went are remembered,
-// at most maxRemembered in all, the oldest dropped first.
+// only in the scrollback, or said on a transcript line with no time, is
+// seen now, the scrollback's a millisecond apart so its order holds.
+// Links that went are remembered, at most maxRemembered in all, the
+// oldest dropped first.
 func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time.Time) ([]entry, map[string]entry) {
 	known := make(map[string]entry, len(old)+len(found)+len(said))
 	for id, e := range old {
@@ -225,20 +226,28 @@ func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time
 			here[e.id()] = true
 			present = append(present, e.id())
 		}
+		if e.Seen.IsZero() {
+			continue // no time in the transcript: dated below
+		}
 		if was, ok := known[e.id()]; !ok || e.Seen.After(was.Seen) {
 			known[e.id()] = entry{Text: e.Text, Kind: e.Kind, Line: e.Line, Seen: e.Seen}
 		}
 	}
 	for i, l := range found {
 		e := entry{Text: l.Text, Kind: l.Kind, Line: l.Line}
-		if here[e.id()] {
-			continue
+		if !here[e.id()] {
+			here[e.id()] = true
+			present = append(present, e.id())
 		}
-		here[e.id()] = true
-		present = append(present, e.id())
 		if _, ok := known[e.id()]; !ok {
 			e.Seen = now.Add(-time.Duration(len(found)-1-i) * time.Millisecond)
 			known[e.id()] = e
+		}
+	}
+	// Said with no time and not known any other way: seen now.
+	for _, e := range said {
+		if _, ok := known[e.id()]; !ok {
+			known[e.id()] = entry{Text: e.Text, Kind: e.Kind, Line: e.Line, Seen: now}
 		}
 	}
 

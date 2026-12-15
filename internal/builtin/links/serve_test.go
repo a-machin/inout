@@ -521,6 +521,32 @@ func TestMissingLinkKeepsSeen(t *testing.T) {
 	}
 }
 
+func TestUndatedTranscriptLinkKeepsOtherTimes(t *testing.T) {
+	now := testNow.Add(time.Hour)
+	old := map[string]entry{"https://known.example/": {Text: "https://known.example/", Kind: "web", Seen: testNow}}
+	said := []entry{
+		{Text: "https://known.example/", Kind: "web"},
+		{Text: "https://screen.example/", Kind: "web"},
+		{Text: "https://only.example/", Kind: "web"},
+	}
+	found := []linkscan.Link{{Text: "https://screen.example/", Kind: "web"}, {Text: "https://other.example/", Kind: "web"}}
+	present, _ := seenNow(old, found, said, now)
+	want := map[string]time.Time{
+		"https://known.example/":  testNow,                    // known before: keeps its time
+		"https://screen.example/": now.Add(-time.Millisecond), // on screen: the scrollback's time
+		"https://other.example/":  now,
+		"https://only.example/":   now, // only in the transcript: seen now
+	}
+	if len(present) != len(want) {
+		t.Fatalf("present %+v", present)
+	}
+	for _, e := range present {
+		if !e.Seen.Equal(want[e.id()]) {
+			t.Errorf("%s seen %s, want %s", e.id(), e.Seen, want[e.id()])
+		}
+	}
+}
+
 func TestRememberedBounded(t *testing.T) {
 	old := map[string]entry{}
 	for i := range maxRemembered + 10 {

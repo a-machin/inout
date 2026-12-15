@@ -2,6 +2,7 @@ package links
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"maps"
@@ -115,54 +116,92 @@ func (tf *transcriptFile) read(path string) int64 {
 	return counted.n
 }
 
-// transcriptLine is the part of a transcript line read for links.
+// transcriptLine is the part of a transcript line read for links. The
+// content is decoded as any so each line, tool results and all, is
+// decoded in one go rather than once per level.
 type transcriptLine struct {
-	Type      string    `json:"type"`
-	Timestamp time.Time `json:"timestamp"`
+	Type      string          `json:"type"`
+	Timestamp json.RawMessage `json:"timestamp"`
 	Message   struct {
-		Content json.RawMessage `json:"content"`
+		Content any `json:"content"`
 	} `json:"message"`
-}
-
-// block is one block of a message's content.
-type block struct {
-	Type    string          `json:"type"`
-	Text    string          `json:"text"`
-	Input   json.RawMessage `json:"input"`   // tool_use
-	Content json.RawMessage `json:"content"` // tool_result: a string or blocks
 }
 
 // add takes the links in one line. What Claude and the user say is read
 // for files as well as URLs; tool input and output only for URLs, as a
-// grep's output is full of paths nobody asked for.
+// grep's output is full of paths nobody asked for. A line with a missing
+// or unreadable timestamp still counts, seen at the zero time.
 func (tf *transcriptFile) add(raw []byte) {
+	// Only a line with a URL or a / in it can have a link.
+	if !bytes.Contains(raw, []byte("http")) && !bytes.Contains(raw, []byte("/")) {
+		return
+	}
 	var l transcriptLine
 	if json.Unmarshal(raw, &l) != nil || (l.Type != "assistant" && l.Type != "user") {
 		return
 	}
-	var text string
-	if json.Unmarshal(l.Message.Content, &text) == nil {
-		tf.found(linkscan.Find(text), l.Timestamp)
-		return
+	var when time.Time
+	var ts string
+	if json.Unmarshal(l.Timestamp, &ts) == nil {
+		when, _ = time.Parse(time.RFC3339Nano, ts)
 	}
-	var blocks []block
-	if json.Unmarshal(l.Message.Content, &blocks) != nil {
-		return
-	}
-	for _, b := range blocks {
-		switch b.Type {
-		case "text":
-			tf.found(linkscan.Find(b.Text), l.Timestamp)
-		case "tool_use":
-			var input any
-			json.Unmarshal(b.Input, &input)
-			for _, s := range stringsIn(input) {
-				tf.found(linkscan.FindURLs(s), l.Timestamp)
+	switch content := l.Message.Content.(type) {
+	case string:
+		tf.found(findAll(content), when)
+	case []any:
+		for _, b := range content {
+			b, _ := b.(map[string]any)
+			switch b["type"] {
+			case "text":
+				text, _ := b["text"].(string)
+				tf.found(findAll(text), when)
+			case "tool_use":
+				for _, s := range stringsIn(b["input"]) {
+					tf.found(findURLs(s), when)
+				}
+			case "tool_result":
+				for _, s := range resultTexts(b["content"]) {
+					tf.found(findURLs(s), when)
+				}
 			}
-		case "tool_result":
-			tf.found(linkscan.FindURLs(resultText(b.Content)), l.Timestamp)
 		}
 	}
+}
+
+// findAll is linkscan.Find, skipping text that can't hold a link.
+func findAll(s string) []linkscan.Link {
+	if !strings.Contains(s, "/") {
+		return nil
+	}
+	return linkscan.Find(s)
+}
+
+// findURLs is linkscan.FindURLs, skipping text with no URL.
+func findURLs(s string) []linkscan.Link {
+	if !strings.Contains(s, "http") {
+		return nil
+	}
+	return linkscan.FindURLs(s)
+}
+
+// resultTexts is a tool result's text: the string itself, or the text of
+// each of its text blocks.
+func resultTexts(content any) []string {
+	switch content := content.(type) {
+	case string:
+		return []string{content}
+	case []any:
+		var out []string
+		for _, b := range content {
+			if b, ok := b.(map[string]any); ok && b["type"] == "text" {
+				if text, ok := b["text"].(string); ok {
+					out = append(out, text)
+				}
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 // found keeps links seen at when, the later time when one is seen again.
@@ -177,25 +216,6 @@ func (tf *transcriptFile) found(links []linkscan.Link, when time.Time) {
 		}
 		tf.links[e.id()] = e
 	}
-}
-
-// resultText is a tool result's text: the string itself, or its text
-// blocks one after another.
-func resultText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var blocks []block
-	json.Unmarshal(raw, &blocks)
-	var b strings.Builder
-	for _, x := range blocks {
-		if x.Type == "text" {
-			b.WriteString(x.Text)
-			b.WriteByte('\n')
-		}
-	}
-	return b.String()
 }
 
 // stringsIn is every string in a decoded JSON value.

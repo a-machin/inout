@@ -138,3 +138,19 @@ func TestTranscriptLongLine(t *testing.T) {
 		t.Fatalf("links %v", got)
 	}
 }
+
+func TestTranscriptLineWithoutTimestamp(t *testing.T) {
+	body := `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"https://none.example/a"}]}}` + "\n" +
+		`{"type":"assistant","timestamp":"yesterday","message":{"role":"assistant","content":[{"type":"text","text":"https://bad.example/b"}]}}` + "\n" +
+		`{"type":"assistant","timestamp":12,"message":{"role":"assistant","content":[{"type":"text","text":"https://number.example/c"}]}}` + "\n"
+	root, _ := writeTranscript(t, "s1", body)
+	got := (&transcripts{root: root}).links("s1")
+	if want := []string{"https://none.example/a", "https://bad.example/b", "https://number.example/c"}; !slices.Equal(ids(got), want) {
+		t.Fatalf("links %v, want %v", ids(got), want)
+	}
+	for _, e := range got {
+		if !e.Seen.IsZero() {
+			t.Errorf("%s seen at %s, want the zero time", e.Text, e.Seen)
+		}
+	}
+}
