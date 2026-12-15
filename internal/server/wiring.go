@@ -59,13 +59,22 @@ func (s *Server) toastWhenSeen(text string) {
 	}()
 }
 
+// skipClaudeRepair says a throwaway server (INOUT_STATE_DIR or
+// INOUT_CONFIG_DIR set) must not repair Claude's settings, unless it was
+// pointed at a settings file of its own with CLAUDE_SETTINGS_FILE.
+func skipClaudeRepair(getenv func(string) string) bool {
+	throwaway := getenv("INOUT_STATE_DIR") != "" || getenv("INOUT_CONFIG_DIR") != ""
+	return throwaway && getenv("CLAUDE_SETTINGS_FILE") == ""
+}
+
 // repairClaudeWiring points Claude Code's InOut hooks and MCP server at the
 // running inout when they point at one that has gone, and toasts that it
-// did. It does nothing when INOUT_CONFIG_DIR or INOUT_STATE_DIR is set, so
-// tests and trial runs never touch the real Claude settings. It returns at
+// did. It does nothing when INOUT_CONFIG_DIR or INOUT_STATE_DIR is set without
+// CLAUDE_SETTINGS_FILE (see skipClaudeRepair), so tests and trial runs never
+// touch the real Claude settings. It returns at
 // once; the work is done in the background.
 func (s *Server) repairClaudeWiring(repair repairFunc, exe string, getenv func(string) string) {
-	if getenv("INOUT_CONFIG_DIR") != "" || getenv("INOUT_STATE_DIR") != "" {
+	if skipClaudeRepair(getenv) {
 		return
 	}
 	home, err := os.UserHomeDir()
