@@ -14,7 +14,11 @@ import (
 
 // Selection is where the window is now.
 func (m *Model) Selection() Selection {
-	return Selection{Scope: m.shell.scope, Project: m.project, Tab: m.focused}
+	tab := m.focused
+	if m.nothingOpen() {
+		tab = ""
+	}
+	return Selection{Scope: m.shell.scope, Project: m.project, Tab: tab}
 }
 
 // SelectProject switches the whole screen to project id ("" the top

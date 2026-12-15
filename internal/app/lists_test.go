@@ -429,3 +429,22 @@ func TestEmptyProjectShowsNothingOpen(t *testing.T) {
 		t.Fatalf("with Everything picked the key went to %q, want b1", k.Tab)
 	}
 }
+
+// With an empty project picked nothing is open, so the selection's Tab is
+// empty, for the contract and for what OnSelect hooks receive.
+func TestSelectionTabEmptyWhenNothingOpen(t *testing.T) {
+	h := listWindow(t, "b1")
+	var got []Selection
+	h.m.OnSelect(func(prev, now Selection) { got = append(got, now) })
+	h.press("ctrl+shift+h", "ctrl+shift+h", "j")
+	h.follow(listTabs)
+	if !h.m.nothingOpen() {
+		t.Fatal("nothing should be open")
+	}
+	if s := h.m.Selection(); s.Tab != "" || s.Project != "pc" {
+		t.Fatalf("Selection %+v, want Tab empty in pc", s)
+	}
+	if len(got) == 0 || got[len(got)-1].Tab != "" {
+		t.Fatalf("OnSelect last told %+v, want Tab empty", got)
+	}
+}
