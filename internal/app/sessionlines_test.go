@@ -216,3 +216,25 @@ func TestLongLinkKeepsCount(t *testing.T) {
 		t.Errorf("the block says:\n%s", got)
 	}
 }
+
+// A rename changes a tab's name and leaves the title its session started
+// with, so the name counts once it isn't the one it was given.
+func TestSessionName(t *testing.T) {
+	for _, c := range []struct {
+		tab  protocol.TabInfo
+		want string
+	}{
+		{protocol.TabInfo{Key: "5K1", Title: "Text box", Name: "5K1 Text box"}, "5K1 Text box"},
+		{protocol.TabInfo{Key: "5K1", Title: "Text box"}, "5K1 Text box"},
+		{protocol.TabInfo{Key: "5K1", Title: "Text box", Name: "5K1 Answer box"}, "5K1 Answer box"},
+		{protocol.TabInfo{Key: "5K1", Title: "Text box", Name: "Answer box"}, "5K1 Answer box"},
+		{protocol.TabInfo{Title: "Home by repo", Name: "Builder", RoleLabel: "Builder"}, "Home by repo"},
+		{protocol.TabInfo{Title: "Home by repo", Name: "Home page", RoleLabel: "Builder"}, "Home page"},
+		{protocol.TabInfo{Key: "main", Title: "Planner", Name: "Decisions revamp"}, "Decisions revamp"},
+		{protocol.TabInfo{Name: "zsh"}, "zsh"},
+	} {
+		if got := sessionName(c.tab); got != c.want {
+			t.Errorf("%+v is called %q, want %q", []string{c.tab.Key, c.tab.Title, c.tab.Name}, got, c.want)
+		}
+	}
+}

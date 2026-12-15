@@ -150,12 +150,26 @@ func wrap2(s string, w int) []string {
 func wholeLine(s string) string { return claude.OneLineWhole(ansi.Strip(s)) }
 
 // sessionName is what a session is called: its key and title when it's a
-// workstream's ("5K1 Text box"), else its tab's name.
+// workstream's ("5K1 Text box"), else its title, or its tab's name when it
+// has none. A rename changes only the tab's name, so a name that isn't the
+// one it was given (its key and title, or its role with no key) is used
+// instead of the title, as column 2 does.
 func sessionName(t protocol.TabInfo) string {
-	if t.Key != "" && t.Key != "main" && t.Title != "" {
-		return wholeLine(t.Key + " " + t.Title)
+	key, title, name := wholeLine(t.Key), wholeLine(t.Title), wholeLine(t.Name)
+	if key == "main" {
+		return name
 	}
-	return wholeLine(t.Name)
+	given := wholeLine(t.RoleLabel)
+	if key != "" {
+		given = key + " " + title
+	}
+	switch {
+	case title != "" && (name == "" || name == given):
+		name = title
+	case key != "":
+		name = strings.TrimPrefix(name, key+" ")
+	}
+	return strings.TrimSpace(key + " " + name)
 }
 
 // sinceFor is how long t's Claude has been in its state ("2m"), "" when
