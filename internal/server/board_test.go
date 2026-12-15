@@ -934,6 +934,60 @@ func TestSendToAClearedMain(t *testing.T) {
 	eventually(t, 10*time.Second, "the second at the stop", func() bool { return typed(out) == want })
 }
 
+// A main agent left alone after /clear can still be sent a card: Claude saying
+// it is idle asks nothing.
+func TestSendToAClearedMainLeftIdle(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	clears(t, srv, ts, main)
+	mainHook(t, srv, ts, main, claude.Event{Name: "Notification", NotificationType: "idle_prompt", Message: "Claude is waiting for your input"})
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+}
+
+// A card that waited isn't typed the moment main is cleared, as Claude may
+// not be reading yet, and by the time it would be, all is checked again.
+// Sending another meanwhile doesn't hurry it.
+func TestHeldCardWaitsForAClearToSettle(t *testing.T) {
+	was := clearSettle
+	clearSettle = 1500 * time.Millisecond
+	t.Cleanup(func() { clearSettle = was })
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, srv *Server, ts *Tabs, tab, main string)
+		goes bool
+	}{
+		{"left alone", func(*testing.T, *Server, *Tabs, string, string) {}, true},
+		{"another sent", func(t *testing.T, srv *Server, _ *Tabs, tab, _ string) {
+			holdsCard(t, srv, tab, addCard(t, srv, tab, map[string]any{"title": "Another"}))
+		}, true},
+		{"A typing", func(_ *testing.T, srv *Server, _ *Tabs, _, main string) { srv.drafting(main, true) }, false},
+		{"a question", func(t *testing.T, srv *Server, ts *Tabs, _, main string) {
+			mainHook(t, srv, ts, main, claude.Event{Name: "Notification", NotificationType: "permission_prompt", Message: "Use Bash?"})
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ts, tab, main, out := heldServer(t)
+			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+			holdsCard(t, srv, tab, card)
+			cleared := time.Now()
+			clears(t, srv, ts, main)
+			tc.do(t, srv, ts, tab, main)
+			stillTyped(t, srv, main, out, "")
+			if !tc.goes {
+				time.Sleep(time.Until(cleared.Add(clearSettle + 300*time.Millisecond)))
+				stillTyped(t, srv, main, out, "")
+				return
+			}
+			want := boardPrompt(card) + "\n"
+			eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
+			stillTyped(t, srv, main, out, want)
+		})
+	}
+}
+
 // A Claude with no prompt yet that A hasn't just cleared could have a
 // startup question up, so nothing is typed into it. Nor is it into a cleared
 // one once anything has happened in it, or with A's words in it.

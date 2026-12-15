@@ -289,6 +289,11 @@ var (
 // A var so tests can shorten it.
 var sendWait = 2 * time.Second
 
+// clearSettle is how long after A clears a main agent a card that waited is
+// sent: Claude may not be reading input yet when its hook comes. A var so
+// tests can change it.
+var clearSettle = time.Second
+
 // maySend says whether a card may be typed into target, its project's main
 // agent, and why not when it may not. atPrompt is claudeAtPrompt of its tab.
 // Unlike a forum wake (mayWake), A asked for this, so a window showing the
@@ -339,13 +344,18 @@ func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
 
 // claudeCleared is told of every hook a tab's Claude sends, with the tab's
 // record after it. A SessionStart that says A cleared it is kept until the
-// next hook, and what waited for the Claude to stop is sent then (stopped),
+// next hook, but for a Notification that asks A nothing (Claude being idle).
+// What waited for the Claude to stop is sent once it has settled (stopped),
 // away from the hook's goroutine. A session that ends takes with it what was
 // typed to start it, so nothing is on its way any more.
 func (s *Server) claudeCleared(tab string, e claude.Event, r store.TabRecord) {
+	if e.Name == "Notification" && claudeState(r) != claude.NeedsYou {
+		return // one that asks has just made it need A
+	}
 	var cleared clearedAt
 	if e.Name == "SessionStart" && e.Source == "clear" && r.Claude != nil {
-		cleared = clearedAt{r.Claude.PID, time.Now()}
+		now := time.Now()
+		cleared = clearedAt{r.Claude.PID, now, now.Add(clearSettle)}
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
 		f.Cleared = cleared
@@ -353,9 +363,18 @@ func (s *Server) claudeCleared(tab string, e claude.Event, r store.TabRecord) {
 			f.Starting = false
 		}
 	})
-	if cleared.pid != 0 {
-		go s.stopped(tab)
+	if cleared.pid == 0 {
+		return
 	}
+	go func() {
+		select {
+		case <-time.After(time.Until(cleared.settled)):
+			if s.wakeFactsOf(tab).Cleared == cleared {
+				s.stopped(tab)
+			}
+		case <-s.done:
+		}
+	}()
 }
 
 // claudeAtPrompt reports whether what is typed into tab reaches the Claude
@@ -566,8 +585,8 @@ func (s *Server) holdCard(b *board.Board, project, main string, card board.Card)
 // one that can't be typed now keeps its place for the next stop.
 func (s *Server) sendHeld(tab string) {
 	t, facts := s.tabs.Get(tab), s.wakeFactsOf(tab)
-	if t == nil || !finished(t.Record, facts) {
-		return
+	if t == nil || !finished(t.Record, facts) || time.Now().Before(facts.Cleared.settled) {
+		return // one just cleared is sent it once it has settled (claudeCleared)
 	}
 	project := t.Record.ProjectID
 	if s.firstHeld(project) == "" || s.mainOf(project) != tab {

@@ -105,14 +105,15 @@ type wakeFacts struct {
 	Starting bool // it was woken or sent a card and its Claude hasn't started on it
 	Woken    bool // it was already woken for (or given) this post
 	// Cleared is A having just cleared its Claude, with nothing heard from it
-	// since. Only a board card asks (see finished); a wake doesn't.
+	// since that says it is doing anything. Only a board card asks (see finished); a wake doesn't.
 	Cleared clearedAt
 }
 
-// clearedAt is which Claude A cleared with /clear, by its process, and when.
+// clearedAt is which Claude A cleared with /clear, by its process, when, and
+// when a card that waited may be typed into it.
 type clearedAt struct {
-	pid int
-	at  time.Time
+	pid         int
+	at, settled time.Time
 }
 
 // mayWake says whether the server may type a prompt into target to deliver
