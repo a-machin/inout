@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -249,6 +250,9 @@ func (c *client) handle(m protocol.Message) bool {
 		from, on := c.focusedNow(), c.onNow()
 		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
 			from, on = m.Tab, c.srv.lookTab(m.Tab)
+		} else if p, ok := c.nothingOpenIn(on); ok {
+			c.newTabIn(p, m)
+			return true
 		}
 		cwd := m.Cwd
 		if cwd == "" {
@@ -573,6 +577,35 @@ func (c *client) shownSize(id string) (cols, rows int, ok bool) {
 		return v.cols, v.rows, true
 	}
 	return 0, 0, false
+}
+
+// nothingOpenIn is the project the window is in while the tab it's on, on,
+// isn't one of the project's: A picked one with no tabs. ok is false at the
+// top level, and with a tab of the project open.
+func (c *client) nothingOpenIn(on string) (p work.Project, ok bool) {
+	id := c.projectNow()
+	if id == "" {
+		return p, false
+	}
+	if tab := c.srv.tabs.Get(on); tab != nil && tab.Record.ProjectID == id {
+		return p, false
+	}
+	p, err := c.srv.project(id)
+	return p, err == nil && !p.Archived
+}
+
+// newTabIn opens the tab m asks for at the top of project p, in the folder
+// m names, else the project's, else the home folder: the folder of the tab
+// A left is another project's.
+func (c *client) newTabIn(p work.Project, m protocol.Message) {
+	cwd := m.Cwd
+	if cwd == "" {
+		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
+	}
+	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
+	if _, err := c.srv.tabs.Open("", o); err != nil {
+		c.fail(m.ID, err.Error())
+	}
 }
 
 // tabCwd is the folder of tab id's program now, the folder last recorded for

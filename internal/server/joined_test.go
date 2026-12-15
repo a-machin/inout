@@ -476,6 +476,18 @@ var joinedCases = []joinedCase{
 		// Which of the two the server took last is down to chance.
 		return []standing{{tab: j.ids["b1"], project: "pb"}, {project: "pc"}}
 	}},
+	{name: "an empty project picked, then a new tab", once: true, run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
+		time.Sleep(d)
+		return j.newTab()
+	}},
+	{name: "a float come and gone in an empty project, then a new tab", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.ctrl('\\')
+		j.opened()
+		j.do(func() tea.Cmd { return j.m.CloseFloat() })
+		time.Sleep(d)
+		return j.newTab()
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}
@@ -524,6 +536,26 @@ func (j *joined) forumIn() []standing {
 }
 
 // tidy closes the tabs a run opened, other than the harness.
+// newTab has A open a tab from a window in pc, and is where they then are.
+func (j *joined) newTab() []standing {
+	j.t.Helper()
+	before := map[string]bool{}
+	for _, tab := range j.ts.List() {
+		before[tab.Record.ID] = true
+	}
+	j.ctrl('t')
+	var id string
+	eventually(j.t, 5*time.Second, "the new tab", func() bool {
+		for _, tab := range j.ts.List() {
+			if !before[tab.Record.ID] && tab.Record.InBar() {
+				id = tab.Record.ID
+			}
+		}
+		return id != ""
+	})
+	return []standing{{tab: id, project: "pc"}}
+}
+
 func (j *joined) tidy() {
 	j.notePrograms()
 	j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
