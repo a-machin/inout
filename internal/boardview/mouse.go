@@ -189,5 +189,5 @@ func (m *Model) wheel(ms tea.Mouse) {
 	default:
 		return
 	}
-	m.top[col] = max(min(m.top[col]+by, len(m.block(col, -1))-m.bodyRows()), 0)
+	m.top[col] = max(min(m.top[col]+by, m.laidOut(col).height()-m.bodyRows()), 0)
 }

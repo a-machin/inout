@@ -6,6 +6,7 @@ package boardview
 import (
 	"errors"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,6 +77,8 @@ type Model struct {
 
 	all    [3][]board.Card // the cards in each column, as List gave them
 	cols   [3][]board.Card // the cards of all that match the filter
+	laid   [3]*laid        // cols as laid out, nil once they change (see laidOut)
+	idW    int             // the width of the longest id in all
 	loaded bool            // the first read has answered
 	status string          // what A needs to know, in place of the hints
 	failed string          // why the last read failed, shown until one works
@@ -101,6 +104,7 @@ type Model struct {
 	drag     int       // the column a dragged card is over, or -1
 	lastID   string    // the card the last press was on, for a double click
 	lastAt   time.Time // when
+	wraps    int       // how many titles have been wrapped, for the tests
 	followed cursorKey // where follow last took the cursor, so it only follows it when it moves
 }
 
@@ -226,6 +230,7 @@ func (m *Model) took(msg readMsg) {
 			}
 		}
 	}
+	m.idW = m.idWidth()
 	m.show()
 }
 
@@ -239,12 +244,15 @@ func (m *Model) show() {
 	if c, ok := m.selected(); ok && id == "" {
 		id = c.ID
 	}
-	m.cols = [3][]board.Card{}
 	for i := range m.all {
+		var in []board.Card
 		for _, c := range m.all[i] {
 			if board.Matches(c, m.filter) {
-				m.cols[i] = append(m.cols[i], c)
+				in = append(in, c)
 			}
+		}
+		if !slices.Equal(in, m.cols[i]) {
+			m.cols[i], m.laid[i] = in, nil
 		}
 	}
 	if id != "" {
