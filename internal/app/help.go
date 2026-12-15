@@ -1,12 +1,13 @@
 package app
 
-// This file is help: every action grouped as the key popup groups them,
-// with its keys as the keymap has them (so rebinds show), then the README's
-// sections on using InOut. It opens as a pop-up the size of the palette,
+// This file is help: every key grouped by block (S10), as the keymap has
+// them (so rebinds show), then the README's sections on using InOut. It opens as a pop-up the size of the palette,
 // and d docks it as a panel down the right of the window, where it stays as
 // you work. It scrolls like a list and searches with /.
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // helpSkips is the README sections the help page leaves out: building and
@@ -104,6 +106,254 @@ func (m *Model) helpRect() (x, y, w, h int) {
 	return m.paletteRect()
 }
 
+// helpRow is one line of the key list: a heading (its text in What), or the
+// keys that do something and what it is.
+type helpRow struct {
+	Heading    bool
+	Keys, What string
+}
+
+// helpKeyLines is help's key list, grouped by block (S10). Each key is read
+// from km, so a remapped key shows its new one and an unbound one drops its
+// row; the keys after the prefix are a fixed table, so those never change.
+// plugins are the plugin commands, for the decisions keys and PLUGIN KEYS.
+func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
+	var out []helpRow
+	shown := map[string]bool{} // the keys the groups before EVERYTHING ELSE show
+	direct := func(a keys.Action) string {
+		k := km.DirectKey(a)
+		shown[k] = true
+		return k
+	}
+	prefix := func(a keys.Action) string {
+		k := km.PrefixKeyFor(a)
+		shown[k] = true
+		return k
+	}
+	list := func(a keys.Action) string { return firstKey(km.ListKeys(a)) }
+	group := func(heading string, rows ...helpRow) {
+		var keep []helpRow
+		for _, r := range rows {
+			if r.Keys != "" {
+				keep = append(keep, r)
+			}
+		}
+		if len(keep) > 0 {
+			out = append(out, helpRow{Heading: true, What: heading})
+			out = append(out, keep...)
+		}
+	}
+	// pair is a's key and b's as one ("ctrl+shift+n / p") with their whats
+	// ("next / previous") and tail; a side with no key is left out.
+	pair := func(a, b keys.Action, whatA, whatB, tail string) helpRow {
+		var ks, ws []string
+		for _, e := range []struct {
+			a    keys.Action
+			what string
+		}{{a, whatA}, {b, whatB}} {
+			if k := direct(e.a); k != "" {
+				ks, ws = append(ks, k), append(ws, e.what)
+			}
+		}
+		return helpRow{Keys: joinKeys(" / ", ks...), What: strings.Join(ws, " / ") + tail}
+	}
+
+	// The four moves between blocks: the letter keys, then the arrow keys.
+	var letters, arrows []string
+	for _, a := range []keys.Action{keys.FocusLeft, keys.FocusDown, keys.FocusUp, keys.FocusRight} {
+		for _, k := range km.DirectKeysOf(a) {
+			shown[k] = true
+			if isArrowKey(k) {
+				arrows = append(arrows, k)
+			} else {
+				letters = append(letters, k)
+			}
+		}
+	}
+	between := joinKeys(" ", letters...)
+	if len(arrows) > 0 {
+		between = joinKeys(" / ", between, "arrows")
+	}
+	inList := ""
+	if between != "" {
+		inList = "h j k l / arrows (in a list)"
+	}
+	back := ""
+	if ks := km.ListKeys(keys.ListBack); len(ks) > 0 {
+		back = joinKeys(" / ", ks...) + " (in a list)"
+	}
+	group("MOVING BETWEEN BLOCKS",
+		helpRow{Keys: between, What: "the block in that direction"},
+		helpRow{Keys: inList, What: "the same, without ctrl+shift"},
+		helpRow{Keys: back, What: "back to the terminal"},
+		helpRow{Keys: direct(keys.FocusList), What: "focus column 2"})
+
+	group("HARNESSES",
+		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
+		helpRow{Keys: direct(keys.Harness), What: "this project's harness"},
+		helpRow{Keys: joinKeys(" / ", prefix(keys.Harness), prefix(keys.TopHarness)), What: "the same two"})
+
+	// The lists' keys are a fixed table (the moves are keys.Nav's), and 1-9
+	// are the numbered rows.
+	numbered := ""
+	if _, ok := km.List("1"); ok {
+		numbered = "1-9"
+	}
+	open := km.ListKeys(keys.ListOpen)
+	fold := append(append(slices.Clone(open), km.ListKeys(keys.ListFold)...), "za")
+	group("IN COLUMNS 1 AND 2",
+		helpRow{Keys: "j k / arrows", What: "move (into the next block at the end)"},
+		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
+		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a group"},
+		helpRow{Keys: numbered, What: "that project or session"},
+		helpRow{Keys: list(keys.Search), What: "search"},
+		helpRow{Keys: list(keys.NewProject), What: "new project"},
+		helpRow{Keys: joinKeys(" ", list(keys.MoveTab), list(keys.Archive), list(keys.CloseTab), list(keys.RenameTab)), What: "move, archive, close, rename"},
+		helpRow{Keys: list(keys.Restore), What: "restore (Archived)"},
+		helpRow{Keys: joinKeys(" ", list(keys.MoveTabLater), list(keys.MoveTabEarlier)), What: "move a session"},
+		helpRow{Keys: list(keys.Record), What: "Claude's record"},
+		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links in the Session block"})
+
+	var moves []string
+	for _, a := range []keys.Action{keys.MoveTabEarlier, keys.MoveTabLater} {
+		moves = append(moves, km.DirectKeysOf(a)...)
+	}
+	for _, k := range moves {
+		shown[k] = true
+	}
+	group("SESSIONS",
+		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in this project"),
+		helpRow{Keys: direct(keys.GoToNeedsYou), What: "what needs you"},
+		helpRow{Keys: direct(keys.NewTab), What: "new session (shell)"},
+		helpRow{Keys: prefix(keys.NewClaudeTab), What: "new Claude session"},
+		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed"},
+		helpRow{Keys: arrowsOf(moves), What: "move a session"})
+
+	// The decisions plugin's two keys: its overlay on a direct key, its big
+	// picture after the prefix.
+	var overlay, bigPicture string
+	for _, c := range plugins {
+		if c.Plugin != "decisions" {
+			continue
+		}
+		for _, k := range km.PluginKeys(keys.Action(c.ID)) {
+			shown[k] = true
+			if strings.HasPrefix(k, km.Prefix()+" ") {
+				bigPicture = cmp.Or(bigPicture, k)
+			} else {
+				overlay = cmp.Or(overlay, k)
+			}
+		}
+	}
+	group("FLOATS",
+		helpRow{Keys: overlay, What: "decisions overlay"},
+		helpRow{Keys: bigPicture, What: "decisions, big picture"},
+		helpRow{Keys: direct(keys.Float), What: "floating space"},
+		pair(keys.Notes, keys.RecordFloat, "notes", "Claude's record", ""),
+		helpRow{Keys: joinKeys(" / ", direct(keys.Palette), prefix(keys.Palette)), What: "palette"},
+		helpRow{Keys: joinKeys(" / ", direct(keys.Help), prefix(keys.Help)), What: "help"})
+
+	// Copy mode and the prefix, then every key not shown above (a direct key
+	// or one after the prefix) with its action's name.
+	var rest []helpRow
+	if k := direct(keys.CopyMode); k != "" {
+		rest = append(rest, helpRow{Keys: k, What: "copy mode"})
+	}
+	if p := km.Prefix(); p != "" {
+		shown[p] = true
+		rest = append(rest, helpRow{Keys: p, What: "prefix (" + p + " twice sends it)"})
+	}
+	for _, a := range keys.All() {
+		if a.TabNumber() > 0 {
+			continue
+		}
+		for _, k := range []string{km.DirectKey(a), km.PrefixKeyFor(a)} {
+			if k != "" && !shown[k] {
+				shown[k] = true
+				rest = append(rest, helpRow{Keys: k, What: a.Label()})
+			}
+		}
+	}
+	group("EVERYTHING ELSE", rest...)
+
+	var plug []helpRow
+	for _, c := range plugins {
+		if ks := km.PluginKeys(keys.Action(c.ID)); c.Plugin != "decisions" && len(ks) > 0 {
+			plug = append(plug, helpRow{Keys: joinKeys(" / ", ks...), What: pluginLabel(c)})
+		}
+	}
+	group("PLUGIN KEYS", plug...)
+	return out
+}
+
+// isArrowKey reports whether key k ends in an arrow's name.
+func isArrowKey(k string) bool {
+	_, name, _ := cutLastPlus(k)
+	return slices.Contains([]string{"up", "down", "left", "right"}, name)
+}
+
+// cutLastPlus splits k into its modifiers, with their last "+", and the key
+// name after them; ok is false when k has no modifier or the name is more
+// than one word.
+func cutLastPlus(k string) (mods, name string, ok bool) {
+	i := strings.LastIndex(k, "+")
+	if i <= 0 || i == len(k)-1 || strings.Contains(k[i+1:], " ") {
+		return "", k, false
+	}
+	return k[:i+1], k[i+1:], true
+}
+
+func firstKey(ks []string) string {
+	if len(ks) == 0 {
+		return ""
+	}
+	return ks[0]
+}
+
+// joinKeys joins the keys that aren't "" with sep, writing the modifiers
+// they share once: ctrl+shift+n and ctrl+shift+p with " / " are
+// "ctrl+shift+n / p".
+func joinKeys(sep string, ks ...string) string {
+	var out, lastMods string
+	for _, k := range ks {
+		if k == "" {
+			continue
+		}
+		mods, name, ok := cutLastPlus(k)
+		switch {
+		case out == "":
+			out = k
+		case ok && mods == lastMods:
+			out += sep + name
+		default:
+			out += sep + k
+		}
+		lastMods = ""
+		if ok {
+			lastMods = mods
+		}
+	}
+	return out
+}
+
+// arrowsOf writes the keys as "ctrl+alt+arrows" when they are the four arrow
+// keys under one modifier, else all of them joined.
+func arrowsOf(ks []string) string {
+	mods := ""
+	names := map[string]bool{}
+	for _, k := range ks {
+		m, name, ok := cutLastPlus(k)
+		if !ok || !isArrowKey(k) || (mods != "" && m != mods) {
+			return joinKeys(" / ", ks...)
+		}
+		mods, names[name] = m, true
+	}
+	if len(names) == 4 {
+		return mods + "arrows"
+	}
+	return joinKeys(" / ", ks...)
+}
+
 // helpLines builds the page's lines for the current width, once per width.
 func (m *Model) helpLines() *helpPage {
 	p := m.help
@@ -126,58 +376,37 @@ func (m *Model) helpLines() *helpPage {
 		}
 		out = append(out, strings.Split(lipgloss.NewStyle().Width(w).Render(s), "\n")...)
 	}
-	// Each action: its label, its key on its own, its key after the
-	// prefix, in columns when they fit the width; else the keys at the
-	// right of the label's line, or under it when they don't fit there.
-	groups := m.keymap.Popup()
-	type row struct{ label, direct, after string }
-	var lw, dw int
-	rows := make([][]row, len(groups))
-	for i, g := range groups {
-		for _, it := range g.Items {
-			r := row{label: it.Label}
-			if it.Title != "" {
-				r.label = it.Title // a plugin key's short label is for the popup
-			}
-			if it.Key != "" {
-				r.after = m.keymap.Prefix() + " " + it.Key
-			}
-			if it.Action != "" && it.Action != keys.SendToTab {
-				r.direct = m.keymap.DirectKey(it.Action)
-			}
-			rows[i] = append(rows[i], r)
-			lw, dw = max(lw, ansi.StringWidth(r.label)), max(dw, ansi.StringWidth(r.direct))
+	// Keys padded to a column, then what they do wrapped beside them.
+	rows := helpKeyLines(m.keymap, m.plugins.Commands)
+	kw := 0
+	for _, r := range rows {
+		if !r.Heading {
+			kw = max(kw, ansi.StringWidth(r.Keys))
 		}
 	}
-	aw := 0
-	for _, g := range rows {
-		for _, r := range g {
-			aw = max(aw, ansi.StringWidth(r.after))
+	kw = min(kw, max(w/2, 1))
+	for _, r := range rows {
+		switch {
+		case r.Heading:
+			if len(out) > 0 {
+				add("")
+			}
+			add(title.Render(r.What))
+		case ansi.StringWidth(r.Keys) > kw:
+			add(keyStyle.Render(r.Keys))
+			add("  " + text.Render(r.What))
+		default:
+			what := strings.Split(lipgloss.NewStyle().Width(max(w-kw-2, 1)).Render(r.What), "\n")
+			gap := strings.Repeat(" ", kw-ansi.StringWidth(r.Keys)+2)
+			add(keyStyle.Render(r.Keys) + gap + text.Render(what[0]))
+			for _, l := range what[1:] {
+				add(strings.Repeat(" ", kw+2) + text.Render(l))
+			}
 		}
 	}
-	columns := lw+2+dw+2+aw <= w
-	pad := func(s string, n int) string { return s + strings.Repeat(" ", max(n-ansi.StringWidth(s), 0)) }
-
-	add(heading.Render("Keys"))
 	add("")
-	add(title.Render("Each action's key on its own, then after " + m.keymap.Prefix() + "."))
-	for i, g := range groups {
-		add("")
-		add(title.Render(strings.ToUpper(g.Title)))
-		for _, r := range rows[i] {
-			if columns {
-				add(text.Render(pad(r.label, lw+2)) + keyStyle.Render(pad(r.direct, dw+2)) + keyStyle.Render(r.after))
-				continue
-			}
-			both := strings.TrimSpace(r.direct + "  " + r.after)
-			if gap := w - ansi.StringWidth(r.label) - ansi.StringWidth(both); gap >= 2 {
-				add(text.Render(r.label) + strings.Repeat(" ", gap) + keyStyle.Render(both))
-				continue
-			}
-			add(text.Render(r.label))
-			add("  " + keyStyle.Render(both))
-		}
-	}
+	add(title.Render("…then the README"))
+	add("")
 	for _, l := range readmeLines(inout.Readme, heading, keyStyle, text) {
 		add(l)
 	}
@@ -430,7 +659,7 @@ func (m *Model) helpBox() string {
 	w, h := m.helpInner()
 	t := m.theme
 	marker := lipgloss.NewStyle().Foreground(t.Accent).Render("›")
-	colour, footer := t.Accent, " d dock · / search · esc close "
+	colour, footer := t.Accent, " / search · esc "
 	switch {
 	case m.helpPanelShown() && m.mode == modeHelp:
 		footer = " d undock · / search · esc close "
@@ -477,15 +706,13 @@ func (m *Model) helpStrip(mode, muted, text lipgloss.Style, hints func([][2]stri
 	if m.set.Vim {
 		move = "j/k"
 	}
-	dock := "dock"
-	if m.helpPanelShown() {
-		dock = "undock"
-	}
 	_, h := m.helpInner()
 	where := muted.Render(strconv.Itoa(min(p.top+h, len(p.lines))) + "/" + strconv.Itoa(len(p.lines)))
-	s := mode.Render("Help") + "  " + hints([][2]string{
-		{move, "scroll"}, {"ctrl+d/u", "half page"}, {"/", "search"}, {"n/N", "next/previous"}, {"d", dock}, {"esc", "close"},
-	}) + "  " + where
+	bar := [][2]string{{move, "scroll"}, {"ctrl+d/u", "half page"}, {"/", "search"}, {"n/N", "next/previous"}, {"esc", "close"}}
+	if m.helpPanelShown() {
+		bar = slices.Insert(bar, 4, [2]string{"d", "undock"}) // nothing docks yet: only a panel that is shown can be undocked
+	}
+	s := mode.Render("Help") + "  " + hints(bar) + "  " + where
 	if m.notice != "" {
 		s = text.Render(m.notice) + "  " + s
 	}

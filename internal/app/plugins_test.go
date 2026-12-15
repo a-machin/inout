@@ -914,32 +914,19 @@ func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
 	}
 }
 
-func TestHelpListsGroupedPluginKeys(t *testing.T) {
+func TestHelpListsPluginKeys(t *testing.T) {
 	info := &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
-		Keys: []protocol.PluginKey{
-			{Key: "ctrl+shift+w", Command: "builtin-notes.open", Group: "View"},
-			{Key: "prefix w", Command: "builtin-notes.open", Group: "View"},
-		},
+		Commands: []protocol.PluginCommand{{ID: "tally.reset", Title: "Tally: reset the count", Plugin: "tally", PluginName: "Tally"}},
+		Keys:     []protocol.PluginKey{{Key: "ctrl+shift+w", Command: "tally.reset", Group: "View"}, {Key: "prefix w", Command: "tally.reset", Group: "View"}},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
 	h.m.openHelp()
 	lines := h.m.helpLines().plain
-	view, row := -1, -1
-	for i, l := range lines {
-		if strings.TrimSpace(l) == "VIEW" {
-			view = i
-		}
-		if strings.Contains(l, "Notes for this tab") {
-			row = i
-		}
-	}
-	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+w") || !strings.Contains(lines[row], "ctrl+b w") {
-		t.Fatalf("help doesn't list the notes keys under View:\n%s", strings.Join(lines, "\n"))
-	}
-	if slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGINS" }) {
-		t.Error("help has a Plugins group")
+	head := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGIN KEYS" })
+	row := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "reset the count") })
+	if head < 0 || row < head || !strings.Contains(lines[row], "ctrl+shift+w / ctrl+b w") {
+		t.Fatalf("help doesn't list the plugin's keys under PLUGIN KEYS:\n%s", strings.Join(lines, "\n"))
 	}
 }
 

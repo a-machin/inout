@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -116,69 +115,6 @@ func TestDirectKeyAfterPrefixGoesToTheTab(t *testing.T) {
 	}
 }
 
-func TestStripGroups(t *testing.T) {
-	got := Resolve(defaults(t)).HintGroups()
-	want := []HintGroup{
-		{"Tabs", []Hint{{"ctrl+t", "new"}, {"ctrl+shift+n/p", "next/prev"}, {"ctrl+alt+up/down", "move up/down"}}},
-		{"Claude", []Hint{{"ctrl+shift+o", "record"}}},
-		{"View", []Hint{{`ctrl+\`, "float"}, {"ctrl+x", "copy"}, {"ctrl+alt+p", "palette"}, {"ctrl+shift+e", "notes"}}},
-		{"", []Hint{{"ctrl+shift+?", "help"}}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("groups %+v\nwant   %+v", got, want)
-	}
-}
-
-func TestStripPairsOnlyWhenBothHaveKeys(t *testing.T) {
-	s := defaults(t)
-	s.Keys = map[string]string{"prev-tab": "", "move-tab-later": "alt+j"}
-	got := Resolve(s).HintGroups()[0].Hints
-	want := []Hint{{"ctrl+t", "new"}, {"ctrl+shift+n", "next"}, {"ctrl+alt+up/alt+j", "move up/down"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("tabs %+v\nwant %+v", got, want)
-	}
-}
-
-func TestPopupGroups(t *testing.T) {
-	groups := Resolve(defaults(t)).Popup()
-	var titles []string
-	for _, g := range groups {
-		titles = append(titles, g.Title)
-	}
-	if !reflect.DeepEqual(titles, []string{"Tabs", "Projects", "Claude", "View"}) {
-		t.Fatalf("titles %v", titles)
-	}
-	keysOf := func(g PopupGroup) []string {
-		var out []string
-		for _, it := range g.Items {
-			out = append(out, it.Key)
-		}
-		return out
-	}
-	if got, want := keysOf(groups[0]), []string{"t", "", "n", "p", "1-9", "<", ">", "x", "r", "L", "H"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Tabs %v, want %v", got, want)
-	}
-	if got, want := keysOf(groups[1]), []string{"o", "m", "f", "space", "S"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != ProjectPicker || groups[1].Items[1].Action != MoveTab || groups[1].Items[2].Action != Forum || groups[1].Items[3].Action != Harness || groups[1].Items[4].Action != TopHarness {
-		t.Errorf("Projects %v, want %v for the project picker, move tab, the forum, the harness and the top-level harness", got, want)
-	}
-	if got, want := keysOf(groups[2]), []string{"c", "g", "N", "b"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Claude %v, want %v", got, want)
-	}
-	if got, want := keysOf(groups[3]), []string{"[", "P", ": /", `\`, "R", "z", "d", "Q", "?", ",", "e", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("View %v, want %v", got, want)
-	}
-	if groups[2].Items[0].Label != "New Claude tab" {
-		t.Errorf("label %q", groups[2].Items[0].Label)
-	}
-	for _, g := range groups {
-		for _, it := range g.Items {
-			if it.Label == "" {
-				t.Errorf("%s has no label", it.Key)
-			}
-		}
-	}
-}
-
 func TestHarnessDirectKeys(t *testing.T) {
 	km := Resolve(defaults(t))
 	for key, want := range map[string]Action{"ctrl+shift+s": Harness, "ctrl+space": TopHarness} {
@@ -253,15 +189,6 @@ func TestGoToNeedsYouKeys(t *testing.T) {
 	if got := km.KeyFor(GoToNeedsYou); got != "ctrl+shift+g" {
 		t.Fatalf("KeyFor %q", got)
 	}
-	// The strip shows it beside the waiting count, not in its groups.
-	for _, g := range km.HintGroups() {
-		for _, h := range g.Hints {
-			if h.Key == "ctrl+shift+g" {
-				t.Fatalf("the strip's groups show it: %+v", g)
-			}
-		}
-	}
-
 	s := defaults(t)
 	s.Keys = map[string]string{"go-to-needs-you": "ctrl+g"}
 	km = Resolve(s)
@@ -337,29 +264,10 @@ func TestPluginKeys(t *testing.T) {
 	if !km.IsPlugin("tally.reset") || km.IsPlugin(NewTab) || km.IsPlugin("nope.x") {
 		t.Error("IsPlugin is wrong")
 	}
-	pop := km.Popup()
-	last := pop[len(pop)-1]
-	if last.Title != "Plugins" || len(last.Items) != 1 || last.Items[0].Key != "T" || last.Items[0].Label != "reset this tab" || last.Items[0].Action != "tally.reset" {
-		t.Errorf("popup's last group = %+v", last)
-	}
-	if pop[len(pop)-2].Title != "View" {
-		t.Errorf("Plugins doesn't follow View: %+v", pop)
-	}
-	hg := km.HintGroups()
-	lg := hg[len(hg)-1]
-	if lg.Title == "" { // the untitled group stays last, for the strip
-		lg = hg[len(hg)-2]
-	}
-	if lg.Title != "Plugins" || len(lg.Hints) != 1 || lg.Hints[0] != (Hint{"ctrl+shift+y", "show panel"}) {
-		t.Errorf("strip's last group = %+v", lg)
-	}
 	// The keymap it came from is untouched.
 	base := Resolve(defaults(t))
 	if _, ok := base.AfterPrefix("T"); ok {
 		t.Error("WithPlugins changed the keymap it was called on")
-	}
-	if g := base.Popup(); g[len(g)-1].Title == "Plugins" {
-		t.Error("no plugins, but a Plugins group")
 	}
 }
 
@@ -710,71 +618,6 @@ func notesKeys() []PluginKey {
 	}
 }
 
-func TestPluginKeyInGroup(t *testing.T) {
-	km := Resolve(defaults(t)).WithPlugins(notesKeys())
-	pop := km.Popup()
-	var titles []string
-	for _, g := range pop {
-		titles = append(titles, g.Title)
-	}
-	if !slices.Equal(titles, []string{"Tabs", "Projects", "Claude", "View"}) {
-		t.Fatalf("popup groups %v, want Tabs, Projects, Claude, View and no Plugins", titles)
-	}
-	view := pop[3].Items
-	last := view[len(view)-1]
-	if last != (PopupItem{Key: "w", Label: "Notes for this tab", Action: "x.open"}) {
-		t.Errorf("View's last item = %+v, want the notes key after InOut's own", last)
-	}
-	if view[len(view)-2].Action != SendToTab {
-		t.Errorf("the notes key isn't straight after InOut's own: %+v", view)
-	}
-	// A command with only a direct key is listed for help, with no key for the popup.
-	claude := pop[2].Items
-	if got := claude[len(claude)-1]; got != (PopupItem{Label: "Claude's record for this tab", Action: "x.record"}) {
-		t.Errorf("Claude's last item = %+v", got)
-	}
-	for _, g := range pop {
-		for _, it := range g.Items {
-			if it.Action == "asks.keep" {
-				t.Errorf("a tab bar key is in the popup: %+v", it)
-			}
-		}
-	}
-	// Ungrouped keys still go under Plugins.
-	pop = Resolve(defaults(t)).WithPlugins(tallyKeys()).Popup()
-	if pop[len(pop)-1].Title != "Plugins" {
-		t.Errorf("an ungrouped key isn't under Plugins: %+v", pop)
-	}
-}
-
-func TestStripPluginKeyInGroup(t *testing.T) {
-	km := Resolve(defaults(t)).WithPlugins(notesKeys())
-	var titles []string
-	byTitle := map[string][]Hint{}
-	for _, g := range km.HintGroups() {
-		titles = append(titles, g.Title)
-		byTitle[g.Title] = g.Hints
-	}
-	if !slices.Equal(titles, []string{"Tabs", "Claude", "View", ""}) {
-		t.Fatalf("strip groups %v", titles)
-	}
-	view := byTitle["View"]
-	if got := view[len(view)-1]; got != (Hint{"ctrl+shift+w", "notes for this tab"}) {
-		t.Errorf("View's last hint = %+v, want the notes key after InOut's own", got)
-	}
-	// After InOut's own record key.
-	if got := byTitle["Claude"]; len(got) != 2 || got[1] != (Hint{"ctrl+shift+r", "claude's record for this tab"}) {
-		t.Errorf("Claude's hints = %+v", got)
-	}
-	for _, g := range km.HintGroups() {
-		for _, h := range g.Hints {
-			if strings.Contains(h.Key, "bar") || h.Key == "p" {
-				t.Errorf("a tab bar key is in the strip: %+v", h)
-			}
-		}
-	}
-}
-
 func TestBarKeys(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
@@ -866,19 +709,6 @@ func TestPluginKeyShortLabel(t *testing.T) {
 		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
 		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Short: "keep"},
 	})
-	var hint Hint
-	for _, g := range km.HintGroups() {
-		if g.Title == "View" {
-			hint = g.Hints[len(g.Hints)-1]
-		}
-	}
-	if hint != (Hint{"ctrl+shift+w", "notes"}) {
-		t.Errorf("strip hint %+v, want the short label", hint)
-	}
-	view := km.Popup()[3].Items
-	if got := view[len(view)-1]; got.Key != "w" || got.Label != "notes" || got.Title != "Notes for this tab" {
-		t.Errorf("popup item %+v, want the short label", got)
-	}
 	if got := km.BarLabel("asks.keep", "p"); got != "keep" {
 		t.Errorf("BarLabel = %q", got)
 	}

@@ -320,7 +320,7 @@ func TestClickHelpRowDoesNothing(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.m.openHelp()
 	h.srv.take()
-	x, y := at(t, h, "Keys")
+	x, y := at(t, h, "MOVING BETWEEN BLOCKS")
 	h.clicked(x, y)
 	if h.m.mode != modeHelp || h.m.help == nil {
 		t.Fatal("a click closed help")
