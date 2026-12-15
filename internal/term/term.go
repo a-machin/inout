@@ -340,7 +340,10 @@ func (t *Term) Mouse(e protocol.MouseEvent) {
 	if !t.modes.tracksMouse() {
 		return
 	}
-	m := uv.Mouse{X: e.X, Y: e.Y, Button: uv.MouseButton(e.Button), Mod: uv.KeyMod(e.Mod)}
+	// A window sends cells on the screen, but one below 0 would be a control
+	// byte in the old encoding: typed, not clicked.
+	x, y := max(min(e.X, t.emu.Width()-1), 0), max(min(e.Y, t.emu.Height()-1), 0)
+	m := uv.Mouse{X: x, Y: y, Button: uv.MouseButton(e.Button), Mod: uv.KeyMod(e.Mod)}
 	var ev uv.MouseEvent
 	switch e.Kind {
 	case protocol.MousePress:

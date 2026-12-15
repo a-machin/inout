@@ -136,3 +136,44 @@ func TestMouseAfterRestore(t *testing.T) {
 	gesture(again)
 	r.wantSent(t, again, "a drag", "\x1b[<0;3;2M\x1b[<32;4;2M\x1b[<0;4;2m")
 }
+
+// A cell off the screen goes as the nearest one on it: below 0 it would be a
+// control byte in the old encoding (-30 is ctrl+c), and in SGR another cell.
+func TestMouseCellsStayOnTheScreen(t *testing.T) {
+	for _, c := range []struct{ modes, want string }{
+		{"1000", "\x1b[M !!\x1b[M#p8"},
+		{"1000;1006", "\x1b[<0;1;1M\x1b[<0;80;24m"},
+	} {
+		tm, r := detached(t, 80, 24, store.Modes{})
+		tm.output([]byte("\x1b[?" + c.modes + "h"))
+		tm.Mouse(mouseEvent(protocol.MousePress, -30, -30, uv.MouseLeft, 0))
+		tm.Mouse(mouseEvent(protocol.MouseRelease, 80, 500, uv.MouseLeft, 0))
+		r.wantSent(t, tm, "modes "+c.modes, c.want)
+	}
+}
+
+// A full reset turns off every mode x/vt turns off with it.
+func TestFullResetClearsTheModes(t *testing.T) {
+	tm, r := detached(t, 80, 24, store.Modes{})
+	tm.output([]byte("\x1b[?1049;1002;1006;2004;1004h"))
+	if m := tm.Modes(); !m.AltScreen || !m.BracketedPaste || !m.FocusEvents || !tm.WantsWheel() {
+		t.Fatalf("before the reset Modes() = %+v", m)
+	}
+	tm.output([]byte("\x1bc"))
+	// x/vt's own side of it.
+	tm.mu.Lock()
+	alt := tm.emu.IsAltScreen()
+	tm.mu.Unlock()
+	if alt {
+		t.Fatal("x/vt stayed on the alternate screen")
+	}
+	tm.Paste("p")
+	tm.Focus(true)
+	r.wantSent(t, tm, "a paste and focus after the reset", "p")
+	if m := tm.Modes(); m.AltScreen || m.BracketedPaste || m.FocusEvents || len(m.Mouse) != 0 {
+		t.Fatalf("after the reset Modes() = %+v", m)
+	}
+	if tm.WantsWheel() {
+		t.Fatal("WantsWheel() = true after a reset from the alternate screen")
+	}
+}

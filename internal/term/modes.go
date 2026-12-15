@@ -86,11 +86,12 @@ func registerModeHandlers(emu *vt.Emulator, s *modeState) {
 	}
 	emu.RegisterCsiHandler(ansi.Command('?', 0, 'h'), track(true))
 	emu.RegisterCsiHandler(ansi.Command('?', 0, 'l'), track(false))
-	// A full reset (ESC c, which `reset` sends) turns x/vt's mouse modes
-	// off. Ours must follow, or the window would go on giving presses to a
-	// program that gets nothing, rather than selecting.
+	// A full reset (ESC c, which `reset` sends) turns all of these
+	// off in x/vt. Ours must follow, or the window would go on giving presses
+	// and wheel notches to a program that asked for neither.
 	emu.RegisterEscHandler('c', func() bool {
 		clear(s.mouse)
+		s.alt, s.bracketed, s.focus = false, false, false
 		return false
 	})
 }
