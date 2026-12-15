@@ -238,15 +238,14 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	if m.mode == modeRename && !has(m.tabs, m.renaming) {
 		m.mode, m.input = m.back, nil
 	}
-	openOn, first := m.openOn, m.homeFirst
-	m.openOn, m.homeFirst = "", false // only the first tabs after the window connected
-	fell := false
+	start, fell := m.startTab(), false
 	switch {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
-	case openOn != "" && has(m.allTabs, openOn):
-		m.setFocus(openOn)
+	case start != "":
+		m.fallTo(start) // under a float A has opened already
+		fell = true
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
 	default:
@@ -256,12 +255,6 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	if m.homeShown() {
 		m.homeRebuild()
 		m.homeSync()
-	}
-	if first && m.mode == modeTab && !(openOn != "" && has(m.allTabs, openOn)) && m.treeShown() {
-		// A new window opens on home, unless on a tab that needs A.
-		// update works out its folders, as for any tabs message while
-		// home shows.
-		m.openHome()
 	}
 	m.toastChanges(oldAll)
 	m.flashDone(oldAll)
@@ -273,6 +266,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()
+	m.startOnHarness()
 }
 
 // neighbour is the tab to focus after the focused one went from old, the

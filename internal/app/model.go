@@ -245,9 +245,8 @@ type Model struct {
 	toast    *toast // what happened on another tab, shown for a moment
 	toastNew bool   // a toast came with the last message, and needs its timer
 
-	// homeFirst is set until the first tabs come: then the window opens on
-	// the home page unless it opens on a tab that needs A.
-	homeFirst bool
+	starting     bool // no tabs have come yet (start.go)
+	startHarness bool // the window opens on the main harness, once it has a size
 
 	readReduce    func() bool          // reads macOS Reduce motion
 	reduceRead    bool                 // Reduce motion has been read
@@ -296,7 +295,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
-		settingsFile: o.SettingsFile, homeFirst: true, shell: newShellState(),
+		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
 	saved := loadAppState(o.AppState)
@@ -363,6 +362,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.leaveCopy()
 		m.sendShow()
 		m.refocus() // the columns may have gone, or the Session block with them
+		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.BlurMsg:
