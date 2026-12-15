@@ -387,6 +387,13 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 		if !s.claimStart(main) {
 			return card, errMainWorking // a forum wake has this stop
 		}
+		// Main's next turn may have started since maySend looked, and its
+		// hook has already come and gone: a claim made now would never be
+		// cleared. Look again, and let go of it if main isn't done.
+		if again := s.tabs.Get(main); again == nil || claudeState(again.Record) != claude.Done {
+			s.setWakeFact(main, func(f *wakeFacts) { f.Starting = false })
+			return card, errMainWorking
+		}
 		s.dropHeld(project, id)
 		tab.Term.Paste(boardPrompt(card))
 		tab.Term.SendKey(uv.Key{Code: uv.KeyEnter})

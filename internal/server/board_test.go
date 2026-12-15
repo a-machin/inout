@@ -1115,6 +1115,36 @@ func TestHeldCardGoesWhenAWakeLetsGo(t *testing.T) {
 	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == boardPrompt(card)+"\n" })
 }
 
+// Main's next turn can start between a send seeing it done and claiming it.
+// The claim is let go then, so the card is held and goes at the next stop.
+// Holding the held-cards lock stops cardFirst, which runs between the two.
+func TestSendLetsGoOfItsClaimWhenMainStartsFirst(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	stop(t, srv, ts, main)
+	time.Sleep(100 * time.Millisecond) // the stop has been dealt with
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	srv.heldMu.Lock()
+	sent := make(chan string, 1)
+	var got board.Card
+	go func() { sent <- boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, &got) }()
+	time.Sleep(300 * time.Millisecond) // the send is at cardFirst
+	begin(t, srv, ts, main)
+	srv.heldMu.Unlock()
+	if fail := <-sent; fail != "" {
+		t.Fatal(fail)
+	}
+	if !got.Waiting {
+		t.Fatalf("the send answered %+v, want the card held", got)
+	}
+	if srv.wakeFactsOf(main).Starting {
+		t.Fatal("main is still marked as starting")
+	}
+	stillTyped(t, srv, main, out, "")
+	stop(t, srv, ts, main)
+	want := boardPrompt(card) + "\n"
+	eventually(t, 10*time.Second, "the card once main stopped", func() bool { return typed(out) == want })
+}
+
 // Main can stop between a send seeing it at work and the card being held:
 // the card goes then, not at the stop after.
 func TestCardHeldJustAfterTheStopIsSent(t *testing.T) {
