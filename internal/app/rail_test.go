@@ -209,7 +209,7 @@ func TestFullBarTabsHaveARepoColouredEdge(t *testing.T) {
 
 func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.m.Focus(BlockList) // while the terminal has focus its border is blue
+	h.m.shell.focus = BlockList // while the terminal has focus its border is blue; no key can move it here, terminal-only
 	fg := strings.Replace(colourSeq("#7dcfff"), "48;", "38;", 1)
 	if !strings.Contains(h.view()[0], fg) {
 		t.Errorf("the frame beside the terminal isn't in the focused tab's repo colour")

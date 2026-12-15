@@ -469,12 +469,12 @@ func TestTopHarnessKeyInProject(t *testing.T) {
 
 func TestHarnessDirectKeysDropDown(t *testing.T) {
 	h := mainWindow(t, "sd-616")
-	if ask := askedHarness(t, h, "ctrl+shift+h"); ask.Project != "sd-616" {
-		t.Fatalf("ctrl+shift+h asked for project %q", ask.Project)
+	if ask := askedHarness(t, h, "ctrl+shift+s"); ask.Project != "sd-616" {
+		t.Fatalf("ctrl+shift+s asked for project %q", ask.Project)
 	}
 	h = mainWindow(t, "sd-616")
-	if ask := askedHarness(t, h, "ctrl+alt+shift+h"); ask.Project != "" {
-		t.Fatalf("ctrl+alt+shift+h asked for project %q", ask.Project)
+	if ask := askedHarness(t, h, "ctrl+space"); ask.Project != "" {
+		t.Fatalf("ctrl+space asked for project %q", ask.Project)
 	}
 	h = mainWindow(t, "sd-616")
 	if ask := askedHarness(t, h, "ctrl+b", "S"); ask.Project != "" {

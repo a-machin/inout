@@ -137,6 +137,10 @@ type shellState struct {
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
+	fold       bool    // a z typed in a list block, waiting for the a of za
+	// stand is a Block standing in for a slot's own, by id: tests put one
+	// there for behaviour the slot's own block doesn't have yet.
+	stand map[BlockID]Block
 }
 
 // newShellState is the shell as a window starts: the four column blocks,
@@ -156,12 +160,11 @@ func newShellState() shellState {
 // while zoomed.
 func (m *Model) shellLayout() layout.Shell { return layout.ShellFor(m.w, m.h, m.zoomed) }
 
-// Focus moves focus to block b. Task 3 has it call the block's Focused and
-// skip a block that isn't focusable.
-func (m *Model) Focus(b BlockID) { m.shell.focus = b }
-
 // blockAt is the column block id names, nil for the terminal and none.
 func (m *Model) blockAt(id BlockID) Block {
+	if b, ok := m.shell.stand[id]; ok {
+		return b
+	}
 	switch id {
 	case BlockEverything:
 		return m.shell.everything
@@ -316,8 +319,9 @@ var listHints = []Hint{
 }
 
 // emptyBlock is a block with nothing inside that takes no keys, mouse or
-// actions. The column blocks start from it until their workstreams fill
-// them; each overrides what it needs.
+// actions, and can take focus whenever the columns show. The column blocks
+// start from it until their workstreams fill them; each overrides what it
+// needs.
 type emptyBlock struct{}
 
 func (emptyBlock) View(m *Model, w, h int, focused bool) string      { return "" }
@@ -326,7 +330,7 @@ func (emptyBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) { return fa
 func (emptyBlock) Mouse(m *Model, e BlockMouse) tea.Cmd              { return nil }
 func (emptyBlock) Wheel(m *Model, delta int)                         {}
 func (emptyBlock) Hints(m *Model) []Hint                             { return listHints }
-func (emptyBlock) Focusable(m *Model) bool                           { return true }
+func (emptyBlock) Focusable(m *Model) bool                           { return m.shellLayout().Mode == layout.ShellFull }
 func (emptyBlock) Focused(m *Model, from BlockID)                    {}
 
 // stubNotice is the bottom bar's note for something the redesign hasn't

@@ -309,7 +309,7 @@ func TestDirectKeys(t *testing.T) {
 		t.Fatalf("shift+enter: %+v", k.Key)
 	}
 
-	h.press("ctrl+shift+k")
+	h.press("ctrl+alt+up")
 	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "c" || mv.To != 1 {
 		t.Fatalf("move earlier: %+v", mv)
 	}

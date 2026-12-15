@@ -108,7 +108,7 @@ func TestStripGroupsAndShortKeys(t *testing.T) {
 	h.press("ctrl+b", "z", "ctrl+b")
 	plain := h.plain()
 	plain = plain[strings.LastIndex(plain, "\n")+1:]
-	for _, want := range []string{"ctrl+b  commands │ ^⇧? help │", " Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down", " View  ^\\ float"} {
+	for _, want := range []string{"ctrl+b  commands │ ^⇧? help │", " Tabs  ^t new  ^⇧n/p next/prev  ^⌥up/down move up/down", " View  ^\\ float"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("strip lacks %q: %q", want, plain)
 		}

@@ -901,15 +901,16 @@ func TestTabMineContext(t *testing.T) {
 }
 
 func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
+	// Free keys: the window's notes action holds the notes plugin's own.
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
-		Keys:     []protocol.PluginKey{{Key: "prefix e", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
+		Keys:     []protocol.PluginKey{{Key: "prefix w", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
 	h.press("ctrl+b")
 	h.m.popupShown = true
-	if p := h.plain(); !regexp.MustCompile(`\be +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
+	if p := h.plain(); !regexp.MustCompile(`\bw +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
 		t.Errorf("the key popup doesn't use the short label:\n%s", p)
 	}
 	h.press("esc")
@@ -924,8 +925,8 @@ func TestHelpListsGroupedPluginKeys(t *testing.T) {
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
 		Keys: []protocol.PluginKey{
-			{Key: "ctrl+shift+e", Command: "builtin-notes.open", Group: "View"},
-			{Key: "prefix e", Command: "builtin-notes.open", Group: "View"},
+			{Key: "ctrl+shift+w", Command: "builtin-notes.open", Group: "View"},
+			{Key: "prefix w", Command: "builtin-notes.open", Group: "View"},
 		},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
@@ -941,7 +942,7 @@ func TestHelpListsGroupedPluginKeys(t *testing.T) {
 			row = i
 		}
 	}
-	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+e") || !strings.Contains(lines[row], "ctrl+b e") {
+	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+w") || !strings.Contains(lines[row], "ctrl+b w") {
 		t.Fatalf("help doesn't list the notes keys under View:\n%s", strings.Join(lines, "\n"))
 	}
 	if slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGINS" }) {

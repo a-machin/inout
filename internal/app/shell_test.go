@@ -154,15 +154,16 @@ func TestRailIsAStub(t *testing.T) {
 }
 
 // Home and the tab bar's keys open nothing: neither is on screen.
+// ctrl+shift+b focuses column 2 now (focus_test.go).
 func TestHomeAndTabBarKeysOpenNothing(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+b", "h")
 	if h.m.mode != modeTab {
 		t.Errorf("prefix h: mode %v, want the tab", h.m.mode)
 	}
-	h.press("ctrl+shift+b")
+	h.press("ctrl+b", "b")
 	if h.m.mode != modeTab {
-		t.Errorf("ctrl+shift+b: mode %v, want the tab", h.m.mode)
+		t.Errorf("prefix b: mode %v, want the tab", h.m.mode)
 	}
 }
 

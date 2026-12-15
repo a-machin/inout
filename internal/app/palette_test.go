@@ -49,7 +49,7 @@ func indexOfRow(rows []string, sub string) int {
 }
 
 func TestPaletteListsTabsThenActions(t *testing.T) {
-	h := start(t, testSettings(t), 120, 64, threeTabs)
+	h := start(t, testSettings(t), 120, 70, threeTabs)
 	h.press("ctrl+alt+p")
 	if h.m.mode != modePalette {
 		t.Fatal("ctrl+alt+p should open the palette")

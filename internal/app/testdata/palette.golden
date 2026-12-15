@@ -15,11 +15,11 @@
 │         │ New Claude tab                                                                          ctrl+b c │         │
 │         │ Reopen closed tab                                                                   ctrl+shift+t │         │
 │         │ Go to what needs me                                                                 ctrl+shift+g │         │
-│         │ Home                                                                                    ctrl+b h │         │
 │         │ Switch project                                                                          ctrl+b o │         │
 │         │ Move tab to project                                                                     ctrl+b m │         │
 │         │ Forum                                                                                   ctrl+b f │         │
-│         │ Harness                                                                             ctrl+shift+h │         │
+│         │ Harness                                                                             ctrl+shift+s │         │
+│         │ Top-level harness                                                                     ctrl+space │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │                                                                                                                      │
 │                                                                                                                      │

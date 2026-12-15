@@ -121,12 +121,25 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.sendKey(msg) // every other key, Esc too, is the panel's
 		return nil
 	}
+	blk := m.blockAt(m.shell.focus)
+	if blk != nil && !blk.Focusable(m) {
+		// The columns went (zoom, or a window too narrow for them): keys
+		// go to the terminal, not to a block nobody can see.
+		m.Focus(BlockTerminal)
+		blk = nil
+	}
 	if a, ok := m.keymap.Direct(k); ok {
 		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(m.contextTab(), string(a), k) {
+			if blk != nil {
+				return m.listKey(blk, msg)
+			}
 			m.sendKey(msg) // not its place here: the tab gets it
 			return nil
 		}
 		return m.do(a)
+	}
+	if blk != nil {
+		return m.listKey(blk, msg)
 	}
 	m.sendKey(msg)
 	return nil
@@ -232,6 +245,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.runPlugin(string(a))
 		return nil
 	}
+	if f := a.Forward(); f != "" {
+		// Its own float isn't built yet: it runs the plugin command that
+		// had its key, so the key does what it did.
+		m.runPlugin(f)
+		return nil
+	}
 	if m.floatShown {
 		// The floating space shows (or its first terminal is being made):
 		// next, previous, new and close are its own.
@@ -292,9 +311,16 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.reloadTab(at, modeTab)
 	case keys.ReloadAllTabs:
 		m.reloadAll(modeTab)
-	case keys.TabBar:
-		// The tab bar is off the screen in the redesign; Task 3 has this
-		// key focus column 2.
+	case keys.FocusLeft:
+		return m.moveFocus(dirLeft)
+	case keys.FocusDown:
+		return m.moveFocus(dirDown)
+	case keys.FocusUp:
+		return m.moveFocus(dirUp)
+	case keys.FocusRight:
+		return m.moveFocus(dirRight)
+	case keys.FocusList:
+		m.Focus(BlockList)
 	case keys.Detach:
 		return tea.Quit
 	case keys.QuitAll:
@@ -308,7 +334,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Rail:
-		m.notice = stubNotice("The rail", "2I")
+		m.stub("The rail", "2I")
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
@@ -321,12 +347,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.toggleHarness(true)
 	case keys.Forum:
 		m.goToForum()
-	case keys.Home:
-		// The redesign has no Home; Task 3 unbinds this key.
 	case keys.Help:
 		m.openHelp()
-	case keys.FocusPanel:
-		m.focusPanel()
 	case keys.GoToNeedsYou:
 		m.goToNeedsYou()
 	case keys.Notifications:

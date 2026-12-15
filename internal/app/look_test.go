@@ -153,7 +153,7 @@ func TestLookMain(t *testing.T) {
 	wantCell(t, buf, "its label", x+len("^b "), y, th.Muted, nil)
 
 	// With focus elsewhere the frame takes the tab's repo colour.
-	h.m.Focus(BlockList)
+	h.m.shell.focus = BlockList // a terminal-only window, where no key can put it
 	buf = screenOfView(h)
 	wantCell(t, buf, "the unfocused frame's corner", 0, 0, pink, nil)
 	h.press("ctrl+b", "3")
@@ -162,7 +162,7 @@ func TestLookMain(t *testing.T) {
 
 func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	h := lookHarness(t)
-	h.m.Focus(BlockList)
+	h.m.shell.focus = BlockList // a terminal-only window, where no key can put it
 	h.press("ctrl+b", "3")
 	buf := screenOfView(h)
 	wantCell(t, buf, "the frame", 0, 0, lipgloss.Color("#7dcfff"), nil)

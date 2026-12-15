@@ -127,6 +127,7 @@ func TestDockUndocks(t *testing.T) {
 }
 
 func TestNoPanelDocked(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.press("ctrl+b", "tab")
 	if !strings.Contains(h.plain(), "No panel is docked") {

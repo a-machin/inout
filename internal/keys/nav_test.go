@@ -41,7 +41,7 @@ func TestNavVimKeys(t *testing.T) {
 		{"ctrl+d", HalfPageDown, 1, true}, {"ctrl+u", HalfPageUp, 1, true},
 		{"w", WordNext, 1, true}, {"b", WordPrev, 1, true},
 		{"0", LineStart, 1, true}, {"$", LineEnd, 1, true},
-		{"/", Search, 1, true}, {"n", SearchNext, 1, true}, {"N", SearchPrev, 1, true},
+		{"/", StartSearch, 1, true}, {"n", SearchNext, 1, true}, {"N", SearchPrev, 1, true},
 		{":", Command, 1, true},
 		// A key that isn't a move drops what was pending.
 		{"g", 0, 0, false}, {"q", 0, 0, false}, {"g", 0, 0, false}, {"g", Top, 1, true},
