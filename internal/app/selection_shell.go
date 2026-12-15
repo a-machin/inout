@@ -63,6 +63,9 @@ func (m *Model) SelectEverything() tea.Cmd {
 	m.refocus() // the Session block goes
 	if !m.awaiting {
 		m.leftTab = "" // a tab an empty project left out shows again
+		if m.focused != "" && !m.isTab(m.focused) {
+			m.setFocus(m.neighbour(nil)) // unless it has closed since
+		}
 	}
 	m.syncShow()
 	m.selectionMoved()
@@ -143,7 +146,7 @@ func (m *Model) nothingOpen() bool {
 }
 
 // nothingOpenTerm reports whether the focused terminal is the tab under
-// nothingOpen: not the harness or a float shown over it.
+// nothingOpen: not a float shown over it.
 func (m *Model) nothingOpenTerm() bool {
 	return m.openTabFloat() == nil && m.nothingOpen() && m.termID() == m.focused
 }

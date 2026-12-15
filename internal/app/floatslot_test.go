@@ -271,34 +271,6 @@ func TestFloatSizes(t *testing.T) {
 	}
 }
 
-// From the harness drop-down, ctrl+shift+h puts it away and focuses
-// column 2.
-func TestCtrlShiftHFromHarnessFocusesList(t *testing.T) {
-	h := listWindow(t, "a1")
-	dropHarness(t, h)
-	h.press("ctrl+shift+h")
-	if h.m.harnessUp {
-		t.Fatal("ctrl+shift+h left the harness down")
-	}
-	wantFocus(t, h, BlockList, "ctrl+shift+h from the harness")
-}
-
-// The same through the focus-left action's other key, and the server is
-// told the harness no longer shows.
-func TestFocusLeftFromHarnessDropDownFocusesList(t *testing.T) {
-	h := listWindow(t, "a1")
-	dropHarness(t, h)
-	h.srv.take()
-	h.press("ctrl+shift+left")
-	if h.m.harnessUp {
-		t.Fatal("ctrl+shift+left left the harness down")
-	}
-	wantFocus(t, h, BlockList, "ctrl+shift+left from the harness")
-	if show := h.srv.last(t, protocol.TypeShow); len(show.Shown) != 1 || show.Focused != "a1" {
-		t.Fatalf("show %+v, want a1 alone", show)
-	}
-}
-
 // A press outside the float closes it, then does what it does with no
 // float up; one inside goes to the float, from the float's top left.
 func TestClickOutsideFloatClosesAndActs(t *testing.T) {
@@ -327,18 +299,6 @@ func termRect(h *harness) Rect {
 	x, y := h.m.tabOrigin()
 	w, hh := h.m.tabArea()
 	return Rect{X: x, Y: y, W: w, H: hh}
-}
-
-// A click on a column 2 row with the harness down puts it away and goes to
-// the row, even the row of the tab already open.
-func TestClickColumnRowWithHarnessDownClosesAndGoes(t *testing.T) {
-	h := listWindow(t, "a1")
-	dropHarness(t, h)
-	h.clicked(40, 6) // a1, the tab under the harness
-	if h.m.harnessUp {
-		t.Fatal("a click on a column 2 row left the harness down")
-	}
-	wantOn(t, h, "pa", "a1", "a click on alpha one")
 }
 
 // A tab float's tab is shown at its inside's size; pastes and the wheel

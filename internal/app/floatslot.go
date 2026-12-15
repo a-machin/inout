@@ -133,13 +133,10 @@ func (m *Model) OpenFloatNow() Float { return m.shell.float }
 
 // rememberFocus keeps where focus is as a float opens over it: the block,
 // and the tab the terminal shows, so closing the last float goes back to
-// both (decided.md, From Decisions revamp). The harness drop-down and the
-// floating space are boxes over the tab too, so they go: one at a time.
+// both (decided.md, From Decisions revamp). The floating space is a box
+// over the tab too, so it goes: one at a time.
 func (m *Model) rememberFocus() {
 	m.shell.back, m.shell.backTab = m.shell.focus, m.focused
-	if m.harnessUp {
-		m.hideHarness()
-	}
 	if m.floatShown {
 		m.hideFloat()
 	}

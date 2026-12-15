@@ -108,11 +108,10 @@ func (m *Model) topBarItems() []topBarItem {
 
 // harnessHint is the harness's key as the key popup names keys: the prefix
 // then the key, with space as ␣, so "^b ␣ harness". Inside a project that key
-// opens the project's main agent, so the hint says "main agent" instead
-// (unless the top-level harness is up, whose own key is shown then).
+// opens the project's main agent, so the hint says "main agent" instead.
 func (m *Model) harnessHint() string {
 	what := "harness"
-	if m.mainAgentID() != "" && !(m.harnessUp && m.harnessTop) {
+	if m.mainAgentID() != "" {
 		what = "main agent"
 	}
 	return m.harnessKeyName() + " " + what
@@ -122,14 +121,10 @@ func (m *Model) harnessHint() string {
 func (m *Model) harnessKeyName() string {
 	prefix := shortKey(m.keymap.Prefix())
 	key := "space"
-	action := keys.Harness
-	if m.harnessUp && m.harnessTop && m.project != "" {
-		action = keys.TopHarness // in a project, the top-level harness has its own key
-	}
 	// The prefix key is the one named, as before the direct keys.
-	k := m.keymap.PrefixKeyFor(action)
+	k := m.keymap.PrefixKeyFor(keys.Harness)
 	if k == "" {
-		k = m.keymap.KeyFor(action)
+		k = m.keymap.KeyFor(keys.Harness)
 	}
 	if k != "" {
 		key = k

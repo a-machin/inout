@@ -282,12 +282,6 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		closed = cmd // a press outside closed it: on as if it weren't up
 	}
 	if press {
-		if id, _, _ := m.BlockAt(c.X, c.Y); m.harnessUp && (id == BlockList || id == BlockSession) {
-			// A click in column 2 puts the harness drop-down away and goes
-			// to the row, as a press outside any float does (decided.md, Floats).
-			m.hideHarness()
-			m.syncShow()
-		}
 		if cmd, handled := m.shellPress(c); handled {
 			return tea.Batch(closed, cmd)
 		}

@@ -9,6 +9,8 @@ package app
 // window back. So with a float up (or nothing open) the window stays as it
 // is at the list and sends no show until the screen comes. The server still
 // shows the old tabs until then, so what's drawn and where keys go agree.
+// No screen comes for a move the window asked for itself, with a show, so
+// it doesn't wait for one then (see showMoves).
 // A project with no tabs has no such screen: the floats close and the
 // terminal has nothing open (see leftBehind).
 
@@ -39,10 +41,17 @@ func (m *Model) projectMoved(was string) {
 		m.rejoining = m.project == "" && m.leftTab == "" && m.projectOf(m.focused) != ""
 		return
 	}
+	asked := m.showMoved && m.project != was && m.project == m.showTo
+	if asked {
+		m.showMoved = false
+	}
 	if m.project == was || m.shell.float == nil && m.leftTab == "" && !m.awaiting {
 		return
 	}
 	m.awaiting = false
+	if asked {
+		return // A went to a tab there, and may have opened a float since
+	}
 	if m.floatHere() {
 		return // opening it is what moved the window (another project's harness)
 	}
@@ -56,6 +65,25 @@ func (m *Model) projectMoved(was string) {
 	}
 	m.awaiting = true
 	m.awaitSeq++
+}
+
+// showMoves notes where the show about to be sent takes the window: the
+// project of the tab it focuses (a space's is its owner's), as the server's
+// follow has it. The main harness only moves the window when it's the
+// session open, and a panel never does. One sent before an earlier move's
+// list has come counts even when it goes back to the window's project.
+func (m *Model) showMoves() {
+	id := m.sentFocused
+	if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 {
+		id = m.floats[i].FloatOf
+	}
+	t, ok := m.tabInfo(id)
+	if !ok || t.Role == "harness" && m.sentShown[0].Tab != id {
+		return
+	}
+	if t.ProjectID != m.project || m.showMoved {
+		m.showMoved, m.showTo = true, t.ProjectID
+	}
 }
 
 // floatHere reports whether the open float shows a tab of the window's

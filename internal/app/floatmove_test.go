@@ -319,3 +319,79 @@ func TestWindowTakenBackStopsWaiting(t *testing.T) {
 	wantShows(t, h, "back in pa", "a1:a1")
 	wantKeyTo(t, h, "back in pa", "a1")
 }
+
+// The tab focus was left on can close while the window is in an empty
+// project: picking Everything then shows one that's still there.
+func TestEverythingAfterTheTabLeftBehindCloses(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openOverlay(t, h)
+	moveTo(h, "pc", overlayOf("ov", "a1"))
+	without := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "a1" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: without, Projects: listProjects, Project: "pc"})
+	h.srv.take()
+	h.m.SelectEverything()
+	wantShows(t, h, "picking Everything", "h:h") // Gamma has none, so the first of any project's
+	wantKeyTo(t, h, "picking Everything", "h")
+}
+
+// A goes to a tab in another project and opens the main harness before the
+// server's list says the window has moved. No screen comes for a move the
+// window asked for, so it doesn't wait for one, and the harness stays up.
+func TestHarnessOpenedAsTheWindowMoves(t *testing.T) {
+	for _, answered := range []bool{false, true} { // whether the harness came before the list
+		h := listWindow(t, "a1")
+		h.m.focusAsInput("b1")
+		ask := askedHarness(t, h, "ctrl+space")
+		if answered {
+			answerHarness(h, ask, "h")
+		}
+		moveTo(h, "pb")
+		if h.m.awaiting {
+			t.Fatal("the window waits for a screen that won't come")
+		}
+		if !answered {
+			answerHarness(h, ask, "h")
+		}
+		wantShows(t, h, "once both have come", "b1+h:h")
+		wantHarness(t, h, "once both have come", "harness:main")
+		wantKeyTo(t, h, "once both have come", "h")
+		// Only that move: the server's own next one is waited for.
+		moveTo(h, "pa")
+		if !h.m.awaiting {
+			t.Fatal("the window didn't wait for the server's tab")
+		}
+		land(h, "a2")
+		wantHarness(t, h, "at the server's tab", "")
+		wantShows(t, h, "at the server's tab", "a2:a2")
+	}
+}
+
+// The same on the way back from another project's harness, and with two
+// moves on their way.
+func TestHarnessOpenedAsTheWindowMovesBack(t *testing.T) {
+	h := listWindow(t, "b1")
+	h.m.OpenHarness("pa")
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "am")
+	moveTo(h, "pa")
+	h.press("ctrl+shift+s") // closed: the window asks for b1 again
+	ask := askedHarness(t, h, "ctrl+space")
+	moveTo(h, "pb")
+	if h.m.awaiting {
+		t.Fatal("the window waits for a screen that won't come")
+	}
+	answerHarness(h, ask, "h")
+	wantShows(t, h, "back in Beta", "b1+h:h")
+
+	h = listWindow(t, "a1")
+	h.m.focusAsInput("b1")
+	h.m.focusAsInput("a1")
+	ask = askedHarness(t, h, "ctrl+space")
+	moveTo(h, "pb")
+	moveTo(h, "pa")
+	if h.m.awaiting {
+		t.Fatal("two moves: the window waits for a screen that won't come")
+	}
+	answerHarness(h, ask, "h")
+	wantHarness(t, h, "two moves", "harness:main")
+	wantShows(t, h, "two moves", "a1+h:h")
+}

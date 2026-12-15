@@ -31,6 +31,12 @@ func (m *Model) frameBox(title, right string, w, h int, body string, focused boo
 	return strings.Join(rows, "\n")
 }
 
+// startingBody is text alone at the top of w×h cells: what's inside a float
+// until the server has made its tab.
+func (m *Model) startingBody(text string, w, h int) []string {
+	return strings.Split(boxed(" "+lipgloss.NewStyle().Foreground(m.theme.Muted).Render(text), w, h), "\n")
+}
+
 // termBody is the focused terminal drawn w×h cells, its gutter included:
 // live, scrolled back or in copy mode. It's what goes inside a float.
 func (m *Model) termBody(w, h int) []string {

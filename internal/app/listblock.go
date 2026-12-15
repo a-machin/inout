@@ -142,7 +142,7 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 
 // Do moves the cursor, opening the session or forum it lands on; enter on
 // a session or the forum goes there and into the terminal, and on ✳
-// Harness drops down this project's harness; a number opens that session.
+// Harness opens this project's harness; a number opens that session.
 // The rest (close, rename, move) act on the open session, which is the
 // highlighted one, as from the terminal.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
@@ -196,7 +196,7 @@ func (b *listBlock) land(m *Model, rows []row) tea.Cmd {
 }
 
 // Mouse opens the row clicked, as enter does: a session or the forum
-// opens in the terminal, which takes focus, and ✳ Harness drops down
+// opens in the terminal, which takes focus, and ✳ Harness opens
 // this project's harness. A heading opens nothing.
 func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	y := e.Y

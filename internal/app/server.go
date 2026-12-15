@@ -224,9 +224,6 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		// tab gets none.
 		m.hideFloat()
 	}
-	if m.harnessTab != "" && !m.isTab(m.harnessTab) {
-		m.hideHarness() // the harness closed
-	}
 	var added []string
 	for _, t := range m.allTabs {
 		if !has(oldAll, t.ID) {
@@ -264,6 +261,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.toastChanges(oldAll)
 	m.flashDone(oldAll)
 	m.followSpaces()
+	m.followHarness()
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()

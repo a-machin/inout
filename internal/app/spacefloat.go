@@ -170,10 +170,8 @@ func (f *spaceFloat) fits(m *Model) bool {
 
 func (f *spaceFloat) View(m *Model, w, h int) string {
 	inner, rows := max(w-2, 1), max(h-2, 1)
-	var body []string
-	if f.tab == "" {
-		body = strings.Split(boxed(" "+lipgloss.NewStyle().Foreground(m.theme.Muted).Render(spaceStarting), inner, rows), "\n")
-	} else {
+	body := m.startingBody(spaceStarting, inner, rows)
+	if f.tab != "" {
 		body = m.termBody(inner, rows)
 	}
 	text := strings.Join(body, "\n")
@@ -261,10 +259,7 @@ func (m *Model) spaceOwner() string {
 	if id := m.mainAgentID(); id != "" {
 		return id
 	}
-	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.Role == "harness" }); i >= 0 {
-		return m.allTabs[i].ID
-	}
-	return ""
+	return m.topHarnessID()
 }
 
 // toggleSpace runs a plugin's command that opens space: it closes when

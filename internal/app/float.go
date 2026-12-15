@@ -117,7 +117,6 @@ func (m *Model) newSpaceTab(pin string) {
 			m.notice = floatTooSmall
 			return
 		}
-		m.hideHarness()
 		m.leaveCopy()
 		m.floatShown = true
 	}
@@ -137,14 +136,11 @@ func (m *Model) newSpaceTab(pin string) {
 }
 
 // termID is the focused terminal: the open float's tab when it shows one,
-// the harness or the floating space while it shows, otherwise the focused
-// tab. It is "" while what shows is still being made.
+// the floating space while it shows, otherwise the focused tab. It is ""
+// while what shows is still being made.
 func (m *Model) termID() string {
 	if f := m.openTabFloat(); f != nil {
 		return f.Tab()
-	}
-	if m.harnessUp {
-		return m.harnessTab
 	}
 	if m.floatShown {
 		return m.shownFloat()
@@ -157,9 +153,6 @@ func (m *Model) termArea() (w, h int) {
 	if f := m.openTabFloat(); f != nil {
 		in := f.Inner(m)
 		return in.W, in.H
-	}
-	if m.shownHarness() != "" {
-		return m.harnessInner()
 	}
 	if m.shownFloat() != "" {
 		return m.floatInner()
@@ -184,10 +177,6 @@ func (m *Model) termOrigin() (x, y int) {
 	if f := m.openTabFloat(); f != nil {
 		in := f.Inner(m)
 		return in.X, in.Y
-	}
-	if m.shownHarness() != "" {
-		bx, by, _, _ := m.harnessRect()
-		return bx + 1, by + 2 // inside the border and below the title row
 	}
 	if m.shownFloat() != "" {
 		bx, by, _, _ := m.floatRect()
@@ -258,7 +247,7 @@ func (m *Model) toggleFloat() {
 		m.notice = floatTooSmall
 		return
 	}
-	m.hideHarness() // one box over the tab at a time: the show below says so
+	m.closeFloats() // one box over the tab at a time
 	m.leaveCopy()
 	m.floatShown = true
 	m.askFloat()
@@ -345,10 +334,10 @@ func (m *Model) toTerm(msg protocol.Message) {
 	}
 	starting := "The floating terminal"
 	switch {
+	case m.openHarnessFloat() != nil:
+		starting = "The harness"
 	case m.openTabFloat() != nil:
 		starting = "The float"
-	case m.harnessUp:
-		starting = "The harness"
 	case !m.floatShown || m.floatAsked == "":
 		return
 	}
@@ -364,7 +353,7 @@ func (m *Model) toTerm(msg protocol.Message) {
 	m.heldBytes += n
 }
 
-// sendHeld sends what was typed while the float or the harness was being
+// sendHeld sends what was typed while the float was being
 // made, in order, once it shows. Nothing is held once it has gone.
 func (m *Model) sendHeld() {
 	id := m.termID()

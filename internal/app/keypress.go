@@ -114,9 +114,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if f := m.shell.float; f != nil {
 		return m.floatKey(f, msg)
 	}
-	if m.harnessUp && m.harnessKey(k) {
-		return nil // esc esc put it away
-	}
 	if k == m.keymap.Prefix() {
 		return m.startPrefix()
 	}
@@ -276,17 +273,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.closeSpaceTab(f) // the space's, never the tab under it
 		return nil
 	}
-	if m.harnessUp && (a == keys.NextTab || a == keys.PrevTab) {
-		// The server steps from the window's focused tab, which is the
-		// harness while it shows: put it away first, so the step is from
-		// the tab under it.
-		m.hideHarness()
-		m.syncShow()
-	}
-	switch a {
-	case keys.Float, keys.Harness, keys.TopHarness, keys.NewTab, keys.NewClaudeTab:
-		// The first three are boxes over the tab too, one at a time, and a
-		// new tab takes the window.
+	if a == keys.NewTab || a == keys.NewClaudeTab {
+		// A new tab takes the window. The show this sends first puts it
+		// beside the tab under the float, in that tab's project.
 		m.closeFloats()
 	}
 	switch a {
@@ -297,13 +286,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		}
 		m.newSeq++
 		m.pendingNew++
-		msg := protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind}
-		if m.harnessUp {
-			// The server's focused tab is the harness: the new tab goes
-			// after the tab under it, in that tab's project.
-			msg.Tab = m.focused
-		}
-		m.send(msg)
+		m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind})
 	case keys.NextTab:
 		return m.walk(1)
 	case keys.PrevTab:
@@ -329,14 +312,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		// not go back to the earlier block), so the move isn't made
 		// underneath it and lost when it closes.
 		m.dropFloats()
-		if m.harnessUp {
-			// Left from the harness drop-down puts it away and lands on
-			// column 2, as a harness float's does (decided.md, Floats).
-			m.hideHarness()
-			m.syncShow()
-			m.Focus(BlockList)
-			return nil
-		}
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
 		m.dropFloats()
@@ -372,9 +347,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Float:
 		m.toggleFloat()
 	case keys.Harness:
-		m.toggleHarness(false)
+		return m.projectHarnessKey()
 	case keys.TopHarness:
-		m.toggleHarness(true)
+		return m.ToggleHarness("")
 	case keys.Forum:
 		m.goToForum()
 	case keys.Help:
@@ -674,16 +649,11 @@ func plural(n int, what string) string {
 const noForumHere = "The top level has no forum"
 
 // goToForum asks the server to move the window to its project's forum
-// tab, opening it when it isn't open. The harness, dropped down over the
-// tab, is put away first, as the window is leaving that tab.
+// tab, opening it when it isn't open.
 func (m *Model) goToForum() {
 	if m.project == "" {
 		m.notice = noForumHere
 		return
-	}
-	if m.harnessUp {
-		m.hideHarness()
-		m.syncShow()
 	}
 	m.send(protocol.Message{Type: protocol.TypeForum, Project: m.project})
 }

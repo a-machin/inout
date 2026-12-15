@@ -142,22 +142,12 @@ type Model struct {
 	awaiting   bool               // the server is about to name the tab it moves the window to; no show until then (floatmove.go)
 	awaitSeq   int                // the last such wait
 	awaitTimed int                // the last one with a timer
+	showMoved  bool               // the last show takes the window to project showTo, and no list has said so yet
+	showTo     string             // see showMoved
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
-	// harnessUp is the harness dropped down over the focused tab, which
-	// stays the tab under it. harnessTab is the harness's id once the server
-	// has said it is ready (until then "Starting the harness" shows), and
-	// harnessAsk the harness message waiting on that answer. escAt is when
-	// esc last went to the harness, for esc esc to put it away.
-	// harnessTop is that the one down is the top-level harness, not a
-	// project's main agent.
-	harnessUp  bool
-	harnessTop bool
-	harnessTab string
-	harnessAsk string
-	harnessSeq int
-	escAt      time.Time
+	harnessSeq int // numbers the harness messages
 
 	mode       mode
 	prefixSeq  int     // which prefix press a popup timer belongs to
@@ -481,10 +471,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
-		if m.harnessUp && m.harnessTab == "" {
-			m.hideHarness() // its ask went with the old server
-		}
-		m.takeDownFloats(func(f Float) bool { // the same for a float's tab
+		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
@@ -502,6 +489,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.screens = map[string]*screen{}
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
+		m.showMoved = false
 		m.sendShow()
 		m.rejoining = true
 		return m.listen()
@@ -645,6 +633,7 @@ func (m *Model) sendShow() {
 		}
 	}
 	m.sentCovered = m.covered()
+	m.showMoves()
 	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
 	m.inputShow = false
 }
@@ -664,7 +653,7 @@ func (m *Model) syncCovered() {
 
 // shown is what the window shows and which has focus: the focused tab at
 // the tab area's size, and after it what shows over it (the open float's
-// tab, the harness or the floating space) at the size inside its box, with
+// tab, or the floating space) at the size inside its box, with
 // focus. Each is less the gutter with lineNumbers "always". The server
 // takes the first as the window's own tab, so a float with no session open
 // under it has an empty one before it. In an empty project that goes for
@@ -672,7 +661,7 @@ func (m *Model) syncCovered() {
 // (leftTab): showing it again would take the window to that tab's project.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
 	over := ""
-	if m.openTabFloat() != nil || m.harnessUp || m.floatShown {
+	if m.openTabFloat() != nil || m.floatShown {
 		over = m.termID()
 	}
 	base := m.focused
@@ -704,7 +693,6 @@ func (m *Model) setFocus(id string) {
 	if m.floatShown {
 		m.hideFloat() // the space belongs to the tab it opened on
 	}
-	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
 	m.settled()
 	m.leaveFloats()      // without going back to the tab under them
@@ -727,7 +715,7 @@ func (m *Model) focusAsInput(id string) {
 }
 
 // focusedIndex is the focused tab's place in the bar, or -1 when it isn't
-// in it (none, the harness dropped down over another project, or the bar
+// in it (none, another project's harness open over it, or the bar
 // browsing another project). The chrome round the screen uses focusedTab.
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
@@ -736,8 +724,7 @@ func (m *Model) focusedIndex() int {
 // focusedTab is the focused tab and its place among the window's
 // project's tabs, whatever project the bar is browsing: what the screen
 // and the chrome round it are about. It is the zero tab and -1 when there
-// is none (none focused, or the harness dropped down over another
-// project).
+// is none (none focused, or another project's harness open over it).
 func (m *Model) focusedTab() (protocol.TabInfo, int) {
 	own := m.tabs // the window's project's, unless the bar is browsing
 	if m.browsing {
