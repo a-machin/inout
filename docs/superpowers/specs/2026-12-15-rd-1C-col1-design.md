@@ -104,7 +104,7 @@ Keys (block `Do`):
 |---|---|---|
 | ListDown / ListUp | any row | moves the highlight; on All projects calls `SelectEverything()` (the screen follows); other rows only highlight. At the last row, returns false so the shell moves to Projects. |
 | ListOpen (Enter), click | All projects | `SelectEverything()` and focus column 2 |
-| | a waiting row | `SelectTab(id)` (keeps Everything scope) |
+| | a waiting row | goes there: `SelectProject(<its project>)`, then `SelectTab(id)`, then `Focus(BlockTerminal)`. Column 2 shows that session's project with it highlighted (Claude's call: you're about to act on it, so you see its project around it; column 2's own Everything lists keep Everything scope, which is 1D's). |
 | | `+ n more` | `SelectEverything()` and focus column 2 |
 | | ◆ | runs the decoration's own `Command`, as clicking it in today's top bar does; this is how the plugin's ctrl+shift+d overlay opens |
 | | 🔔 | `m.do(keys.Notifications)` (1G's list) |
@@ -146,7 +146,7 @@ Keys (block `Key` first for the inline rows, then `Do`):
 | Archive `a` | live project | asks inline (below); elsewhere the bottom bar says "Only a project can be archived" |
 | Restore `u` | archived project | sends `TypeRestoreProject{Project}`; elsewhere "u restores a project in Archived" |
 | RenameTab `r` | live project | turns the row into an edit field (below) |
-| MoveTab `m` | | passes to the window's move action for the open session (the same picker column 2 opens). The S02 board says "Move a tab here"; with j/k the open session is already in the highlighted project, so a move "here" means nothing. |
+| MoveTab `m` | | `m.OpenMovePicker(<open session>, <row's screen y>)` (1D, p64), the same picker column 2 opens; with no open session, the bottom bar says so. The S02 board says "Move a tab here"; with j/k the open session is already in the highlighted project, so a move "here" means nothing. |
 | Search `/` | | false, so the shell runs 1H's search (a stub until 1H merges) |
 
 When a project with `RepoUnsure` is highlighted, the bottom bar says which folders it saw: `m.notice = "folders seen: inout, paas-code-dev"` (base names of `RepoSeen`), set on landing (W1 panel 3, d214).
@@ -157,7 +157,7 @@ When a project with `RepoUnsure` is highlighted, the bottom bar says which folde
 
 One edit row at a time; while it's up, the block's `Key` takes every key, and the bottom bar shows that row's own hints. The name field is 1D's shared text box, `textbox.New(textbox.Opts{SingleLine: true, Prompt: "New project: "})` from `internal/textbox` (1D, p54), so it edits like Claude's prompt; Enter submits, esc cancels (both come back with took=false).
 
-- **n, new project.** The edit row `New project: ▏` appears as the last row under No repo, indented (where it will land; No repo's heading is added if there isn't one), and the highlight moves onto it. Bottom bar: `⏎ create · esc cancel`. Enter with a name sends `TypeNewProject{Name}`. The server makes it, starts its harness and moves the window to that harness's tab (client.go:674), which puts the window in the new project. When the next `tabs` message carries a project whose `Main` is the tab the window is on and which wasn't there before, the block highlights it and calls `m.OpenHarness(id)` (1F, p47). Empty Enter or esc drops the row.
+- **n, new project.** The edit row `New project: ▏` appears as the last row under No repo, indented (where it will land; No repo's heading is added if there isn't one), and the highlight moves onto it. Bottom bar: `⏎ create · esc cancel`. Enter with a name sends `TypeNewProject{Name}`. The server makes it, starts its harness, broadcasts `tabs`, then moves the window to that harness's tab (client.go:674-683). The block keeps the typed name as pending. When the window lands on a tab that is the `Main` of a project that wasn't in the list before the create (matched by the pending name), the block highlights that project, calls `SelectProject(id)` (which lands on no session, since a new project's `LastTab` is empty and never the harness, so the terminal shows nothing) and `m.OpenHarness(id)` (1F, p47). That gives W1 panel 2 (the project open, its harness floating) with no server change. If nothing matches within 10 seconds, the pending name is dropped. Empty Enter or esc drops the row.
 - **a, archive.** The project's row becomes `Archive <name>? y / n`. When it has running sessions (tabs in it with `State == "working"` or needing you), the bottom bar names them: `stops 5J1, 1A1 · y archive · n keep`, otherwise `y archive · n keep`. y sends `TypeArchiveProject{Project}` (the server closes its tabs, as today). n, esc or any other key keeps it.
 - **r, rename.** The row becomes an edit field holding the name, cursor at the end. Enter sends `TypeRenameProject{Project, Name}` when it's changed and not empty; esc cancels. If the server refuses (name taken), its error arrives as today's `error` message in the bottom bar.
 
@@ -180,7 +180,8 @@ Folded repo ids and whether Archived is open are saved in `appState` (new fields
 | 0B | `ProjectInfo.Repo/RepoUnsure/RepoSeen/Working/NeedsYou/Done/Flagged`, `LastTab` | contract p7 |
 | 0B | `TypeRestoreProject`, `TypeRenameProject`, `Store.Restore`, `Store.Rename` | contract p23/p25; 0B or 1C adds them after rd-facts merges (p42) |
 | 1F | `OpenHarness(project)`, `FloatingSpaceTabs()` | contract p47; until 1F merges, today's `toggleHarness` and loose tabs only |
-| 1D | `internal/textbox` (SingleLine) | contract p54; built on rd-col2, so 1C's inline rows wait for it or merge rd-col2's textbox commit |
+| 1D | `internal/textbox` (SingleLine) | contract p54; main merges 1D's textbox commit into redesign early (p62), 1C merges redesign, then builds the inline rows |
+| 1D | `OpenMovePicker(tab, y)` | contract p64; until 1D merges, m shows 1D's stub notice |
 | 1G | `m.notesUnread()` | p29; `notesUnseenCount` until then |
 | 1C itself | theme.NeedsYou to #c79bff | main, p51 |
 
