@@ -206,12 +206,13 @@ const maxRemembered = 2000
 // or said this time, and what to remember for next time.
 //
 // A link already known keeps its time, so one that scrolls out or is
-// cleared and redrawn doesn't jump to the top when it shows again. A new
-// link in the scrollback is seen now, the ones before it a millisecond
-// apart so the scrollback's order holds. A link in the transcript is seen
-// when it was said, and the later time wins when it's known some other
-// way too. Links that went are remembered, at most maxRemembered in all,
-// the oldest dropped first.
+// cleared and redrawn doesn't jump to the top when it shows again, unless
+// the transcript says it later. A new link in the transcript is seen when
+// it was said, even when it's on screen too, so a pull request Claude
+// opened a minute ago sorts above older links still on screen. A new link
+// only in the scrollback is seen now, the ones before it a millisecond
+// apart so the scrollback's order holds. Links that went are remembered,
+// at most maxRemembered in all, the oldest dropped first.
 func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time.Time) ([]entry, map[string]entry) {
 	known := make(map[string]entry, len(old)+len(found)+len(said))
 	for id, e := range old {
@@ -219,6 +220,15 @@ func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time
 	}
 	var present []string
 	here := map[string]bool{}
+	for _, e := range said {
+		if !here[e.id()] {
+			here[e.id()] = true
+			present = append(present, e.id())
+		}
+		if was, ok := known[e.id()]; !ok || e.Seen.After(was.Seen) {
+			known[e.id()] = entry{Text: e.Text, Kind: e.Kind, Line: e.Line, Seen: e.Seen}
+		}
+	}
 	for i, l := range found {
 		e := entry{Text: l.Text, Kind: l.Kind, Line: l.Line}
 		if here[e.id()] {
@@ -229,15 +239,6 @@ func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time
 		if _, ok := known[e.id()]; !ok {
 			e.Seen = now.Add(-time.Duration(len(found)-1-i) * time.Millisecond)
 			known[e.id()] = e
-		}
-	}
-	for _, e := range said {
-		if !here[e.id()] {
-			here[e.id()] = true
-			present = append(present, e.id())
-		}
-		if was, ok := known[e.id()]; !ok || e.Seen.After(was.Seen) {
-			known[e.id()] = entry{Text: e.Text, Kind: e.Kind, Line: e.Line, Seen: e.Seen}
 		}
 	}
 

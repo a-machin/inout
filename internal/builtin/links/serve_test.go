@@ -460,21 +460,47 @@ func TestRefreshMergesTranscript(t *testing.T) {
 	h.transcript("s1", map[string]time.Time{
 		"https://old.example/a":   testNow.Add(-2 * time.Hour),
 		"https://newer.example/b": testNow.Add(-time.Hour),
-		// Seen just now in the scrollback, so its older time here loses.
+		// On screen too, but the transcript says when it was first seen.
 		"https://both.example/": testNow.Add(-3 * time.Hour),
 		// Said later than the scrollback's now, so this time wins.
 		"https://later.example/": testNow.Add(time.Hour),
 	})
 	rows := h.open("t1")
-	want := []string{"later.example", "both.example", "o/r #41", "newer.example/b", "old.example/a"}
+	want := []string{"later.example", "o/r #41", "newer.example/b", "old.example/a", "both.example"}
 	if got := texts(rows); !slices.Equal(got, want) {
 		t.Fatalf("rows %v, want %v", got, want)
 	}
-	if rows[0]["when"].(float64) != float64(testNow.Add(time.Hour).Unix()) || rows[3]["when"].(float64) != float64(testNow.Add(-time.Hour).Unix()) {
-		t.Errorf("when %v and %v", rows[0]["when"], rows[3]["when"])
+	if rows[0]["when"].(float64) != float64(testNow.Add(time.Hour).Unix()) || rows[2]["when"].(float64) != float64(testNow.Add(-time.Hour).Unix()) {
+		t.Errorf("when %v and %v", rows[0]["when"], rows[2]["when"])
 	}
-	if rows[3]["id"] != "t1 https://newer.example/b" || rows[3]["tab"] != "t1" {
-		t.Errorf("transcript row %v", rows[3])
+	if rows[2]["id"] != "t1 https://newer.example/b" || rows[2]["tab"] != "t1" {
+		t.Errorf("transcript row %v", rows[2])
+	}
+}
+
+func TestNewPRInToolResultAboveOlderScreenLinks(t *testing.T) {
+	// Older links are on screen and in the transcript; the pull request
+	// gh pr create printed a minute ago is only in a collapsed tool result.
+	links := map[string][]fakeLink{"t1": {
+		{Text: "https://docs.example/a", Kind: "web", Row: 1},
+		{Text: "https://docs.example/b", Kind: "web", Row: 2},
+	}}
+	h := startHost(t, t.TempDir(), links, fakeTab{ID: "t1", Session: "s1"})
+	dir := filepath.Join(h.claude, "-repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	at := func(d time.Duration) string { return testNow.Add(d).UTC().Format(time.RFC3339) }
+	body := `{"type":"assistant","timestamp":"` + at(-time.Hour) + `","message":{"role":"assistant","content":[{"type":"text","text":"See https://docs.example/a"}]}}` + "\n" +
+		`{"type":"assistant","timestamp":"` + at(-30*time.Minute) + `","message":{"role":"assistant","content":[{"type":"text","text":"and https://docs.example/b"}]}}` + "\n" +
+		`{"type":"assistant","timestamp":"` + at(-time.Minute-time.Second) + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"x","name":"Bash","input":{"command":"gh pr create --fill"}}]}}` + "\n" +
+		`{"type":"user","timestamp":"` + at(-time.Minute) + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"https://github.com/o/r/pull/7\n"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "s1.jsonl"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"o/r #7", "docs.example/b", "docs.example/a"}
+	if got := texts(h.open("t1")); !slices.Equal(got, want) {
+		t.Fatalf("rows on first open %v, want %v", got, want)
 	}
 }
 
