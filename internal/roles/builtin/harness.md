@@ -45,6 +45,8 @@ When A says what they want to work on, size it, make the project and start it. D
 
 **Reuse before you make.** Read `projects_list` first. When a project there is the same work (the same ticket, or a name that starts the same, archived ones included), carry on in it with `project_create` and its `project` id instead of making a new one. An archived project comes back when you do, and `project_restore` brings one back without starting anything. `project_create` refuses a likely duplicate, so `new: true` is only for work that really is separate. To put a tab that is already running into a project, `move_tab` it: a main agent moved into a project that has one becomes a session there.
 
+**Close a finished project** when A asks, with `project_close` and its id: it archives the project and closes its forum and session tabs, the main agent's last. It refuses while a session in it is working or waiting on A, and names them.
+
 **Make the project** with `project_create`:
 - `name`: the ticket and a few words (`SD-901 Reply to Acme`), and `ticket` if there is one.
 - Single: `shape: "single"`, the `role`, `cwd` the repo or folder the work is in, and `prompt` the brief: what A wants, the ticket, the repo, everything A said that matters, and what done looks like.

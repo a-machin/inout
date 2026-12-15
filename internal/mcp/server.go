@@ -136,6 +136,9 @@ type (
 	projectRestoreArgs struct {
 		Project string `json:"project" jsonschema:"the archived project's id, from projects_list"`
 	}
+	projectCloseArgs struct {
+		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (the harness only: a main agent closes its own)"`
+	}
 	historyArgs struct {
 		Query string `json:"query" jsonschema:"the words to look for, any case"`
 	}
@@ -219,6 +222,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
 	add(m, s, "project_restore", "The harness only: brings an archived project back into the project switcher.",
 		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
+	add(m, s, "project_close", "The harness (naming the project), or a project's main agent for its own: closes a finished project, archiving it and closing its forum and session tabs (your own last), and refuses while a session in it is working or waiting on the user.",
+		func(a projectCloseArgs) (string, any) { return "project-close", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},

@@ -335,6 +335,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `roles_list`, `role_write` | harness | Lists roles, writes a new one |
 | `harness_history` | harness | Searches its earlier conversations |
 | `project_restore` | harness | Brings an archived project back into the switcher |
+| `project_close` | harness, or a project's main agent for its own | Archives a finished project and closes its forum and session tabs, the main agent's last; refuses while a session in it is working or waiting on you |
 
 `inout install-claude` adds `inout hook` to Claude Code's user settings (`~/.claude/settings.json`) for the same events as the floatterm's hook, leaving that one where it is, and registers `inout mcp` as the `inout` MCP server. Run it again after moving `inout` and it replaces its own entries with the new path. `--uninstall` takes both out. It rewrites the settings file, so don't run it while Claude Code is changing its own settings.
 

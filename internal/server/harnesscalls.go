@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -165,6 +166,7 @@ func (s *Server) registerHarnessCalls() {
 	}
 	s.calls["project-grow"] = s.projectGrow
 	s.calls["project-restore"] = s.projectRestoreCall
+	s.calls["project-close"] = s.projectClose
 	s.calls["harness-history"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Query string `json:"query"`
@@ -681,13 +683,120 @@ func (s *Server) archiveProject(id string) error {
 	if err := s.work.Archive(id); err != nil {
 		return err
 	}
-	for _, tab := range s.tabs.List() {
-		if r := tab.Record; r.ProjectID == id && r.InBar() {
-			// Close writes to the holder, which a stuck tab may not read.
-			go s.tabs.Close(r.ID)
+	s.closeProjectTabs(id, "")
+	return nil
+}
+
+// errCloseRefused is project-close from a tab that may not close the
+// project.
+var errCloseRefused = errors.New("only the harness or the project's main agent can close a project")
+
+// projectClose is project-close: the harness closes project {project}, or
+// a project's main agent its own (project left out or its own id). It
+// refuses while any other tab in it has a Claude working or waiting on A.
+// Otherwise the project is archived and its tabs closed, the main agent's
+// last.
+func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Project string `json:"project"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
+	r, err := s.callerRecord("project-close", caller)
+	if err != nil {
+		return nil, err
+	}
+	id := a.Project
+	switch {
+	case r.Role == roles.Harness:
+		if id == "" {
+			return nil, errors.New("project-close needs a project")
+		}
+	case r.ProjectID == "" || s.mainOf(r.ProjectID) != r.ID || id != "" && id != r.ProjectID:
+		return nil, errCloseRefused
+	default:
+		id = r.ProjectID
+	}
+	p, err := s.project(id)
+	if err != nil {
+		return nil, err
+	}
+	var busy []string
+	for _, t := range s.tabs.List() {
+		t := t.Record
+		if t.ProjectID != id || t.ID == r.ID || t.Claude == nil {
+			continue
+		}
+		name := cmp.Or(t.Name, t.ID)
+		switch t.Claude.State {
+		case claude.Working:
+			busy = append(busy, name+" is working")
+		case claude.NeedsYou:
+			busy = append(busy, name+" is waiting on A")
+		}
+	}
+	if len(busy) > 0 {
+		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(busy, ", "))
+	}
+	if err := s.work.ArchiveAt(id, s.now()); err != nil {
+		return nil, err
+	}
+	n := s.closeProjectTabs(id, r.ID)
+	s.resendTabs()
+	answer := fmt.Sprintf("closed %s: %d tabs", id, n)
+	if s.isStanding(p) {
+		answer += " (a standing project, so it stays archived on the next launch)"
+	}
+	return answer, nil
+}
+
+// closeWait is how long closing a project waits for its other tabs to go
+// before closing its main agent's anyway; answerWait holds back closing
+// the tab that asked, so its answer reaches it first.
+const (
+	closeWait  = 5 * time.Second
+	answerWait = 500 * time.Millisecond
+)
+
+// closeProjectTabs closes project id's tabs in the bar, its main agent's
+// last: once the others have gone, or after closeWait. When the main agent
+// is asker, the tab that asked, its tab closes no sooner than answerWait
+// from now. It gives how many tabs it closes.
+func (s *Server) closeProjectTabs(id, asker string) int {
+	main := s.mainOf(id)
+	var first []string
+	n := 0
+	for _, t := range s.tabs.List() {
+		if r := t.Record; r.ProjectID == id && r.InBar() {
+			n++
+			if r.ID != main {
+				first = append(first, r.ID)
+			}
+		}
+	}
+	for _, t := range first {
+		// Close writes to the holder, which a stuck tab may not read.
+		go s.tabs.Close(t)
+	}
+	if main == "" {
+		return n
+	}
+	go func() {
+		start := time.Now()
+		for time.Since(start) < closeWait && slices.ContainsFunc(first, func(t string) bool { return s.tabs.Get(t) != nil }) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if main == asker {
+			time.Sleep(answerWait - time.Since(start))
+		}
+		s.tabs.Close(main)
+	}()
+	return n
 }
 
 // claudeTranscripts is the folder Claude Code keeps the transcripts of
