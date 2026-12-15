@@ -223,7 +223,7 @@ func (m *Model) panelBox() string {
 	colour := t.Border
 	footer := ""
 	if m.panelFocused {
-		colour = t.Accent
+		colour = focusBorder
 	} else if pk := m.keymap.Prefix(); pk != "" {
 		footer = " " + shortKey(pk) + " tab to use "
 	}

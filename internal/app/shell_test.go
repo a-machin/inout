@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // shellHarness is a 200×50 window, wide enough for both columns, on lookTabs.
@@ -88,14 +87,13 @@ func TestTabAreaIsTerminalInside(t *testing.T) {
 
 func TestTerminalBorderBlueWhenFocused(t *testing.T) {
 	h := shellHarness(t)
-	th := theme.Default()
-	wantCell(t, screenOfView(h), "the terminal's corner", 69, 0, th.Accent, nil)
+	wantCell(t, screenOfView(h), "the terminal's corner", 69, 0, focusBorder, nil)
 	h.m.Focus(BlockList)
 	buf := screenOfView(h)
-	if c := buf.CellAt(69, 0); sameColour(c.Style.Fg, th.Accent) {
+	if c := buf.CellAt(69, 0); sameColour(c.Style.Fg, focusBorder) {
 		t.Error("the terminal's border is still blue with the list focused")
 	}
-	wantCell(t, buf, "the list's corner", 32, 0, th.Accent, nil)
+	wantCell(t, buf, "the list's corner", 32, 0, focusBorder, nil)
 	if strings.Contains(h.plain(), "keys go to the program") {
 		t.Error("the terminal says keys go to it with the list focused")
 	}

@@ -139,8 +139,8 @@ func TestLookMain(t *testing.T) {
 	// 120 columns has no room for the columns: the terminal takes the
 	// window, its border blue while it has focus, with its title on the
 	// top edge.
-	wantCell(t, buf, "the frame's corner", 0, 0, th.Accent, nil)
-	wantCell(t, buf, "the frame's side", 119, 5, th.Accent, nil)
+	wantCell(t, buf, "the frame's corner", 0, 0, focusBorder, nil)
+	wantCell(t, buf, "the frame's side", 119, 5, focusBorder, nil)
 	x, y := at(t, h, "Top level › stage 1 plan")
 	if y != 0 {
 		t.Errorf("the frame's title is on row %d, want the top edge", y)
@@ -266,5 +266,5 @@ func TestLookHelpDocked(t *testing.T) {
 	wantCell(t, buf, "the resting panel's border", 80, 0, th.Border, nil)
 	wantCell(t, buf, "the frame beside the panel", 79, 0, lipgloss.Color("#ff7eb6"), nil)
 	h.press("ctrl+shift+?")
-	wantCell(t, screenOfView(h), "the panel's border while keys go to it", 80, 0, th.Accent, nil)
+	wantCell(t, screenOfView(h), "the panel's border while keys go to it", 80, 0, focusBorder, nil)
 }

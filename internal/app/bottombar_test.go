@@ -220,7 +220,7 @@ func TestSetColumn1SwapsProjectsKeepsEverything(t *testing.T) {
 	if !ok {
 		t.Fatal("the swapped block isn't drawn")
 	}
-	wantCell(t, screenOfView(h), "the swapped block's corner", r.X, r.Y, theme.Default().Accent, nil)
+	wantCell(t, screenOfView(h), "the swapped block's corner", r.X, r.Y, focusBorder, nil)
 
 	h.m.SetColumn1(nil)
 	view = h.plain()
@@ -260,7 +260,7 @@ func TestShellFocusGoldens(t *testing.T) {
 				if id != BlockTerminal {
 					r, _ = h.m.blockRect(id)
 				}
-				blue := sameColour(buf.CellAt(r.X, r.Y).Style.Fg, theme.Default().Accent)
+				blue := sameColour(buf.CellAt(r.X, r.Y).Style.Fg, focusBorder)
 				if blue != (id == c.focus) {
 					t.Errorf("block %d's border blue: %v, with focus on %d", id, blue, c.focus)
 				}

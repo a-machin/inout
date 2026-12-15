@@ -75,7 +75,7 @@ func (m *Model) frameTitle() string {
 // colour with nothing open.
 func (m *Model) frameColour() color.Color {
 	if m.shell.focus == BlockTerminal {
-		return m.theme.Accent
+		return focusBorder
 	}
 	if tab, ok := m.openTab(); ok {
 		return m.repoColour(tab)

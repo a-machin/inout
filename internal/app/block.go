@@ -19,6 +19,9 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
+// focusBorder is the canvas's focus blue; theme.Accent is purple, which means "you".
+var focusBorder = lipgloss.Color("#6cb6ff")
+
 // Rect is a rectangle of the window in cells, from its top-left corner.
 type Rect = layout.Rect
 
@@ -291,7 +294,7 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 	}
 	colour := m.theme.Border
 	if focused {
-		colour = m.theme.Accent
+		colour = focusBorder
 	}
 	line := lipgloss.NewStyle().Foreground(colour)
 	left, right := b.Title(m)
