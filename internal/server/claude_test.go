@@ -754,11 +754,11 @@ func TestLookOnATabWhoseFloatShows(t *testing.T) {
 	c.next("the note", func(m protocol.Message) bool { return m.Type == protocol.TypeNote && m.Tab == id })
 }
 
-// Claude in a float is in its tab: its look lights the tab up, shows to a
-// window on the tab or the float, and is put out by going there.
+// Claude in a plugin's space is in its tab: its look lights the tab up, shows to a
+// window on the tab or the space, and is put out by going there.
 func TestLookFromAFloat(t *testing.T) {
 	srv, ts, id, _, c := lookServer(t)
-	f, err := ts.NewFloat(id, os.TempDir(), false)
+	f, err := ts.OpenSpace(id, "fake", os.TempDir(), notesSpace, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -822,3 +822,27 @@ func TestFloatSpaceHoldsKeysForAPin(t *testing.T) {
 	bring(h, s1, pin)
 	wantSpace(t, h, "it comes", "p1")
 }
+
+// A shell its Claude flagged is named by the toast and by NEEDS YOU, and
+// ctrl+shift+g goes to it, not to the session that opened it.
+func TestAFlaggedShellIsNamedItself(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1 := shellOf("s1", "b1", "scratch claude", 20)
+	bringQuiet(h, s1)
+	lit := s1
+	lit.Look, lit.LookAt = "Run it?", 1
+	bringQuiet(h, lit)
+	if h.m.toast == nil || h.m.toast.tab != "s1" || h.m.shownToast() == nil {
+		t.Fatalf("toast %+v, want one about s1 showing", h.m.toast)
+	}
+	if s := h.plain(); !strings.Contains(s, "scratch claude") || !strings.Contains(s, "Run it?") {
+		t.Fatalf("the toast doesn't name the shell:\n%s", s)
+	}
+	w := h.m.waitingSessions()
+	if len(w) != 1 || w[0].tab.ID != "s1" || w[0].glyph != "✦" || h.m.waitingName(w[0].tab) != "scratch claude" {
+		t.Fatalf("NEEDS YOU lists %+v, want the shell alone, flagged", w)
+	}
+	h.m.toast = nil
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "from a1", "s1")
+}

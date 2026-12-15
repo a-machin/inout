@@ -291,3 +291,85 @@ func TestNoNotifyFromTheShellAIsLookingAt(t *testing.T) {
 		t.Errorf("the shell's owner notified %q, want once", got)
 	}
 }
+
+// Claude in a scratch shell flags the shell, not the session that opened
+// it. Showing the shell puts its flag out and leaves its owner's alone.
+func TestLookInAShellFlagsTheShell(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	b1 := ids["b1"]
+	shell := shellOf(t, ts, b1)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	for id, line := range map[string]string{b1: "Which region?", shell: "Run it?"} {
+		if got, fail := lookCall(t, srv, id, line); got != "flagged" || fail != "" {
+			t.Fatalf("look from %s answered %q, %q", id, got, fail)
+		}
+	}
+	want := func(when, owners, shells string) {
+		t.Helper()
+		if line, _ := look(ts, b1); line != owners {
+			t.Errorf("%s: b1's line is %q, want %q", when, line, owners)
+		}
+		if line, _ := look(ts, shell); line != shells {
+			t.Errorf("%s: the shell's line is %q, want %q", when, line, shells)
+		}
+	}
+	want("flagged", "Which region?", "Run it?")
+	tabs := c.next("tabs with the shell lit", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeTabs && slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.ID == shell && i.Look == "Run it?" })
+	}).Tabs
+	if i := slices.IndexFunc(tabs, func(i protocol.TabInfo) bool { return i.ID == shell }); tabs[i].LookAt == 0 {
+		t.Error("the window isn't told when the shell was flagged")
+	}
+
+	for _, base := range []string{ids["a2"], ""} { // "" with nothing open under it
+		ts.flagLook(shell, "Run it?")
+		c.over(srv, shell, base)
+		want("shown over "+base, "Which region?", "")
+		if got, _ := lookCall(t, srv, shell, "And this?"); got != "shown" {
+			t.Errorf("look from the shell A is in answered %q", got)
+		}
+		want("looked over "+base, "Which region?", "")
+		c.show(ids["a2"], 80, 24, ids["a2"])
+		eventually(t, 5*time.Second, "the shell to go from view", func() bool { return c.srvFocus(srv) == ids["a2"] })
+	}
+	// Nor over its owner, which A sees once the shell is closed.
+	ts.flagLook(shell, "Run it?")
+	c.over(srv, shell, b1)
+	want("shown over its owner", "Which region?", "")
+	c.show(b1, 80, 24, b1)
+	eventually(t, 5*time.Second, "b1's flag to go out", func() bool { line, _ := look(ts, b1); return line == "" })
+}
+
+// A shell over the tab A is on isn't A being in another shell of that tab's,
+// and a plugin's space still stands for its tab.
+func TestLookInAnotherShellOrASpace(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	b1 := ids["b1"]
+	one, two := shellOf(t, ts, b1), shellOf(t, ts, b1)
+	if one == two {
+		t.Fatal("the two shells are one")
+	}
+	c.over(srv, one, b1)
+	if got, _ := lookCall(t, srv, two, "Run it?"); got != "flagged" {
+		t.Errorf("look from the other shell answered %q", got)
+	}
+	if line, _ := look(ts, two); line != "Run it?" {
+		t.Errorf("the other shell's line is %q", line)
+	}
+	space, err := ts.OpenSpace(b1, "fake", t.TempDir(), notesSpace, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := lookCall(t, srv, space.Record.ID, "Notes"); got != "shown" {
+		t.Errorf("look from b1's space, with A on b1, answered %q", got)
+	}
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	if got, _ := lookCall(t, srv, space.Record.ID, "Notes"); got != "flagged" {
+		t.Errorf("look from b1's space answered %q", got)
+	}
+	if line, _ := look(ts, b1); line != "Notes" {
+		t.Errorf("b1's line is %q, want its space's", line)
+	}
+}

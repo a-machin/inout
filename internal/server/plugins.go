@@ -88,7 +88,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		}
 	}
 	if r.Claude != nil {
-		t.Look = r.Claude.Look // a flag is always on the tab, never its float
+		t.Look = r.Claude.Look // its own: a scratch shell's flag isn't the tab's
 	}
 	t.ProjectName = s.projectName(r.ProjectID)
 	c := r.Claude
