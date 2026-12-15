@@ -1,14 +1,15 @@
 package app
 
 // This file is the list block, column 2's top: the project the window is
-// in, the top level's loose tabs, or Everything's lists. 1D fills it;
-// until then it's a plain list.
+// in, the top level's loose tabs, or Everything's lists. Its rows are
+// built in listrows.go and drawn in listdraw.go; here are the cursor, the
+// keys and the mouse.
 
 import (
-	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
+	"slices"
 
-	"github.com/AaronMachin/inout/internal/barorder"
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -16,7 +17,12 @@ import (
 // listBlock is column 2's list.
 type listBlock struct {
 	emptyBlock
-	list rowList
+	cursor int             // the row the cursor is on, an index into rows; always a Selectable one
+	on     rowID           // what that row stands for, to find it again when rows come and go
+	listed string          // what column 2 listed when the cursor was put there (listing)
+	top    int             // the first row drawn
+	away   bool            // the wheel scrolled the cursor out of sight
+	folded map[string]bool // the folded headings, by foldKey
 }
 
 func newListBlock() *listBlock { return &listBlock{} }
@@ -35,54 +41,6 @@ func (*listBlock) Title(m *Model) (left, right string) {
 
 // Rows is 0: the list takes what the Session block leaves.
 func (*listBlock) Rows(m *Model, w, avail int) int { return 0 }
-
-// Row keys of the rows in a project that aren't sessions.
-const (
-	forumRow    = "forum"
-	sessionsRow = "h:sessions"
-)
-
-// tabRow is the key of tab id's row.
-func tabRow(id string) string { return "t:" + id }
-
-// plainRows is what column 2 lists now, as a plain list (Tasks 5 and 6 of
-// 1D draw rows from rows instead). With Everything picked: every tab under
-// WAITING, WORKING or FINISHED by what its Claude is doing. In a project:
-// ✳ Harness, # Forum (there even before the project has a forum tab:
-// enter opens it), SESSIONS, then its sessions in barorder.Rows' order,
-// numbered. At the top level: its loose tabs, numbered.
-func (*listBlock) plainRows(m *Model) []row {
-	if m.shell.scope == ScopeEverything {
-		var waiting, working, finished []row
-		for _, t := range m.allTabs {
-			r := row{key: tabRow(t.ID), text: cleanLine(t.Name), state: tabState(t)}
-			switch {
-			case t.State == "needs_you" || t.NeedsYou != "":
-				waiting = append(waiting, r)
-			case t.State == "working":
-				working = append(working, r)
-			default:
-				finished = append(finished, r)
-			}
-		}
-		rows := append([]row{{key: "h:waiting", text: "WAITING", heading: true}}, waiting...)
-		rows = append(append(rows, row{key: "h:working", text: "WORKING", heading: true}), working...)
-		return append(append(rows, row{key: "h:finished", text: "FINISHED", heading: true}), finished...)
-	}
-	var rows []row
-	if m.project != "" {
-		rows = []row{
-			{key: harnessRow, text: "✳ Harness", state: shortKey(m.keymap.KeyFor(keys.Harness))},
-			{key: forumRow, text: "# Forum"},
-			{key: sessionsRow, text: "SESSIONS", heading: true},
-		}
-	}
-	for _, r := range barorder.Rows(m.allTabs, m.projects, m.project) {
-		t, _ := m.tabInfo(r.Tab)
-		rows = append(rows, row{key: tabRow(r.Tab), text: cleanLine(t.Name), num: m.tabNumber(r.Tab), state: tabState(t)})
-	}
-	return rows
-}
 
 // tabInfo is tab id, and whether the window knows it.
 func (m *Model) tabInfo(id string) (protocol.TabInfo, bool) {
@@ -107,38 +65,135 @@ func (m *Model) forumTab() string {
 	return ""
 }
 
-// current is the key of the open session's row: # Forum for the forum.
-func (*listBlock) current(m *Model) string {
-	if m.focused == "" {
-		return ""
-	}
-	if m.shell.scope == ScopeProject && m.focused == m.forumTab() {
-		return forumRow
-	}
-	return tabRow(m.focused)
+// rowID is what a row stands for, whatever its place in the list.
+type rowID struct {
+	kind listRowKind
+	id   string
 }
 
-func (b *listBlock) View(m *Model, w, h int, focused bool) string {
-	rows := b.plainRows(m)
-	cur := b.current(m)
-	if focused {
-		b.list.sync(rows, cur)
-	} else {
-		// Without focus the highlight follows the open session.
-		b.list.sync(rows, "")
-		b.list.find(rows, cur)
+// idOf is row r's identity: a session's tab, a heading's group. The
+// project's Harness, Forum and Board rows are one of a kind and are there
+// before their tabs are, so they go by kind alone; Everything's harness
+// rows (which have a group) go by tab.
+func idOf(r listRow) rowID {
+	switch {
+	case r.Kind == lrSession || r.Kind == lrHarness && r.Group != "":
+		return rowID{r.Kind, r.Tab}
+	case r.Kind == lrHeading:
+		return rowID{r.Kind, r.Group}
 	}
-	if m.shell.scope == ScopeProject && m.project != "" {
-		// The project's name heads its list, above the rows.
-		name := " " + lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true).Render(m.projectName(m.project))
-		return name + "\n" + b.list.view(m, rows, w, h-1, focused, cur)
-	}
-	return b.list.view(m, rows, w, h, focused, cur)
+	return rowID{kind: r.Kind}
 }
 
-// Focused puts the cursor on the open session's row.
+// put puts the cursor on row i. The list scrolls to it when it's drawn.
+func (b *listBlock) put(rows []listRow, i int) {
+	if i < 0 || i >= len(rows) {
+		b.cursor, b.on = 0, rowID{}
+		return
+	}
+	if id := idOf(rows[i]); id != b.on {
+		b.on, b.away = id, false
+	}
+	b.cursor = i
+}
+
+// row is the row the cursor is on, and whether there is one: a list with
+// nothing to select has none.
+func (b *listBlock) row(rows []listRow) (listRow, bool) {
+	if b.cursor < 0 || b.cursor >= len(rows) || !rows[b.cursor].Selectable {
+		return listRow{}, false
+	}
+	return rows[b.cursor], true
+}
+
+// nearest is the Selectable row nearest place i, the one below when two
+// are as near, or -1 when there is none.
+func nearest(rows []listRow, i int) int {
+	i = max(min(i, len(rows)-1), 0)
+	for d := range len(rows) {
+		for _, at := range []int{i + d, i - d} {
+			if at >= 0 && at < len(rows) && rows[at].Selectable {
+				return at
+			}
+		}
+	}
+	return -1
+}
+
+// openRow is the place of the open session's row (the forum's and the
+// board's too), -1 for none.
+func openRow(m *Model, rows []listRow) int {
+	open := m.Selection().Tab
+	if open == "" {
+		return -1
+	}
+	return slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && r.Tab == open })
+}
+
+// home puts the cursor on the open session's row, else the first session,
+// else ✳ Harness, else the first row it can be on.
+func (b *listBlock) home(m *Model, rows []listRow) {
+	i := openRow(m, rows)
+	for _, kind := range []listRowKind{lrSession, lrHarness} {
+		if i < 0 {
+			i = slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == kind })
+		}
+	}
+	if i < 0 {
+		i = nearest(rows, 0)
+	}
+	b.put(rows, i)
+}
+
+// sync finds the cursor's row again in rows, which may have moved or gone
+// since: when it has gone the cursor goes to the nearest row at its place.
+// When column 2 lists something else the cursor starts again at home, and
+// without focus it follows the open session.
+func (b *listBlock) sync(m *Model, rows []listRow) {
+	if now := listing(m); now != b.listed {
+		b.listed, b.top, b.away = now, 0, false
+		b.home(m, rows)
+		return
+	}
+	if m.shell.focus != BlockList {
+		if i := openRow(m, rows); i >= 0 {
+			b.put(rows, i)
+			return
+		}
+	}
+	if i := slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && idOf(r) == b.on }); i >= 0 {
+		b.cursor = i // the same row: it stays scrolled out of sight if the wheel put it there
+		return
+	}
+	b.put(rows, nearest(rows, b.cursor))
+}
+
+// move moves the cursor n Selectable rows (+ down), stopping at the ends,
+// and reports whether it moved.
+func (b *listBlock) move(rows []listRow, n int) bool {
+	var stops []int
+	at := 0
+	for i, r := range rows {
+		if r.Selectable {
+			if i == b.cursor {
+				at = len(stops)
+			}
+			stops = append(stops, i)
+		}
+	}
+	if len(stops) == 0 {
+		return false
+	}
+	was := b.cursor
+	b.put(rows, stops[max(min(at+n, len(stops)-1), 0)])
+	b.away = false
+	return b.cursor != was
+}
+
+// Focused puts the cursor on the open session's row (see home).
 func (b *listBlock) Focused(m *Model, from BlockID) {
-	b.list.find(b.plainRows(m), b.current(m))
+	b.listed, b.away = listing(m), false
+	b.home(m, b.rows(m))
 }
 
 // Do moves the cursor, opening the session or forum it lands on; enter on
@@ -147,69 +202,71 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 // The rest (close, rename, move) act on the open session, which is the
 // highlighted one, as from the terminal.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
-	rows := b.plainRows(m)
-	b.list.sync(rows, b.current(m))
+	rows := b.rows(m)
+	b.sync(m, rows)
 	switch a {
 	case keys.ListDown, keys.ListUp, keys.ListTop, keys.ListBottom:
-		if !b.list.move(rows, listStep(a, n, len(rows))) {
+		if !b.move(rows, listStep(a, n, len(rows))) {
 			return false, nil // at the end: the shell moves focus on
 		}
 		return true, b.land(m, rows)
 	case keys.ListOpen:
-		r, ok := b.list.row(rows)
+		r, ok := b.row(rows)
 		switch {
-		case !ok || r.heading:
-		case r.key == harnessRow:
+		case !ok:
+		case r.Kind == lrHarness:
 			return true, m.do(keys.Harness)
-		case r.key == forumRow:
+		case r.Kind == lrForum:
 			m.goToForum()
 			m.Focus(BlockTerminal)
-		default:
-			cmd := m.SelectTab(r.key[len("t:"):])
+		case r.Kind == lrSession:
+			cmd := m.SelectTab(r.Tab)
 			m.Focus(BlockTerminal)
 			return true, cmd
 		}
 		return true, nil
 	}
 	if num := a.TabNumber(); num > 0 && m.shell.scope == ScopeProject {
-		list := barorder.Rows(m.allTabs, m.projects, m.project)
-		if num > len(list) {
+		i := slices.IndexFunc(rows, func(r listRow) bool { return r.Num == num })
+		if i < 0 {
 			return true, nil
 		}
-		b.list.find(rows, tabRow(list[num-1].Tab))
-		return true, m.SelectTab(list[num-1].Tab)
+		b.put(rows, i)
+		return true, m.SelectTab(rows[i].Tab)
 	}
 	return false, nil
 }
 
 // land opens the session the cursor landed on, or the forum when the
-// project has its tab open; a heading or ✳ Harness opens nothing (j/k
-// never opens a float).
-func (b *listBlock) land(m *Model, rows []row) tea.Cmd {
-	r, ok := b.list.row(rows)
-	switch {
-	case !ok || r.heading || r.key == harnessRow:
-		return nil
-	case r.key == forumRow:
-		return m.SelectTab(m.forumTab())
+// project has its tab open; any other row opens nothing (j/k never opens a
+// float).
+func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
+	if r, ok := b.row(rows); ok && (r.Kind == lrSession || r.Kind == lrForum) {
+		return m.SelectTab(r.Tab)
 	}
-	return m.SelectTab(r.key[len("t:"):])
+	return nil
 }
 
-// Mouse opens the row clicked, as enter does: a session or the forum
-// opens in the terminal, which takes focus, and ✳ Harness drops down
-// this project's harness. A heading opens nothing.
+// Mouse opens the row clicked, as enter does.
 func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
-	y := e.Y
-	if m.shell.scope == ScopeProject && m.project != "" {
-		y-- // the project's name, above the rows
-	}
-	if !b.list.click(b.plainRows(m), e, y) {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
+	rows := b.rows(m)
+	i := b.top + e.Y
+	if e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
+		return nil
+	}
+	b.put(rows, i)
 	_, cmd := b.Do(m, keys.ListOpen, 1)
 	return cmd
 }
 
 // Wheel scrolls the list, the cursor staying where it is.
-func (b *listBlock) Wheel(m *Model, delta int) { b.list.wheel(b.plainRows(m), delta) }
+func (b *listBlock) Wheel(m *Model, delta int) {
+	rows := b.rows(m)
+	b.sync(m, rows)
+	h, _ := b.height(m)
+	b.top = max(min(b.top+delta, len(rows)-h), 0)
+	b.away = b.cursor < b.top || b.cursor >= b.top+h
+}

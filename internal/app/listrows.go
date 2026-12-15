@@ -41,39 +41,87 @@ type listRow struct {
 	Group                         string // heading id for folding: "sessions", "waiting", "working", "finished"
 	Num                           int    // 1-9 when numbered, else 0
 	Depth                         int    // nesting under a parent session
-	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ or ""
+	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
 	Dim, Purple, Bold, Selectable bool
 }
 
-// listWidthDefault is the text width of column 2 (37 cells less its border)
-// when the shell isn't showing it.
-const listWidthDefault = 35
+// listWidthDefault is the text width of column 2 (37 cells less its border
+// and the cell the open row's mark goes in) when the shell isn't showing it.
+const listWidthDefault = 34
 
 // listWidth is how many cells wide column 2's text is.
 func (m *Model) listWidth() int {
 	if w := m.shellLayout().Col2.W; w > 0 {
-		return max(w-2, 10)
+		return max(w-3, 10)
 	}
 	return listWidthDefault
 }
 
-// rows is what column 2 lists now: Everything's lists while Everything is
-// picked, else the window's project, or the top level's loose tabs.
+// rows is what column 2 lists now, less the rows under folded headings:
+// Everything's lists while Everything is picked, else the window's project,
+// or the top level's loose tabs. When they don't all fit, the text is
+// wrapped a cell narrower, as the scroll bar takes the last one.
 func (b *listBlock) rows(m *Model) []listRow {
+	w := m.listWidth()
+	rows := b.foldRows(m, b.rowsAt(m, w))
+	if h, ok := b.height(m); ok && len(rows) > h {
+		rows = b.foldRows(m, b.rowsAt(m, w-1))
+	}
+	return rows
+}
+
+// rowsAt is every row, folded or not, with the text wrapped to w cells.
+func (b *listBlock) rowsAt(m *Model, w int) []listRow {
 	switch {
 	case m.shell.scope == ScopeEverything:
-		return b.everythingRows(m)
+		return b.everythingRows(m, w)
 	case m.project == "":
 		return b.topLevelRows(m)
 	}
-	return b.projectRows(m)
+	return b.projectRows(m, w)
+}
+
+// height is how many rows column 2 has room for, and whether it shows.
+func (b *listBlock) height(m *Model) (int, bool) {
+	r, ok := m.blockRect(BlockList)
+	return max(r.H-2, 0), ok
+}
+
+// listing names what column 2 lists: "everything", or the window's project.
+func listing(m *Model) string {
+	if m.shell.scope == ScopeEverything {
+		return "everything"
+	}
+	return "project:" + m.project
+}
+
+// foldKey is the key in folded of heading group in what column 2 lists now.
+func foldKey(m *Model, group string) string { return listing(m) + "/" + group }
+
+// foldRows is rows without what is under each folded heading (up to the
+// next heading), the heading itself marked ▸.
+func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
+	var out []listRow
+	hide := false
+	for _, r := range rows {
+		if r.Kind == lrHeading {
+			if hide = b.folded[foldKey(m, r.Group)]; hide {
+				r.Symbol = "▸"
+			}
+		} else if hide {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Harness, Forum and Board rows, then SESSIONS.
-func (b *listBlock) projectRows(m *Model) []listRow {
+// the counts, the Harness, Forum and Board rows, then SESSIONS. Text is
+// wrapped to w cells.
+func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
 	var proj protocol.ProjectInfo
 	if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.project }); i >= 0 {
@@ -88,7 +136,6 @@ func (b *listBlock) projectRows(m *Model) []listRow {
 	list := sessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.project))
 
 	rows := []listRow{{Kind: lrText, Left: m.projectName(m.project), Bold: true}}
-	w := m.listWidth()
 	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
@@ -415,10 +462,9 @@ func topFloatTabs(m *Model) []protocol.TabInfo {
 const everythingNote = "Once there is work, this lists what is waiting on you, what is working and what finished since you last looked."
 
 // everythingRows is what is waiting on A, working and finished since A
-// last looked, across every project.
-func (b *listBlock) everythingRows(m *Model) []listRow {
+// last looked, across every project. Text is wrapped to w cells.
+func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	now := m.now()
-	w := m.listWidth()
 	rows := []listRow{{Kind: lrText, Left: "Everything", Bold: true}}
 	repos := map[string]bool{}
 	n := 0

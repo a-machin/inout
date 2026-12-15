@@ -1,13 +1,13 @@
 ╭ EVERYTHING ──────────────╮╭ PROJECT ───────────── ⏎ open ╮╭ Beta › beta two ───────────────────────────────────── keys go to the program ╮
 │ All projects         ● 1 ││ Beta                         ││                                                                              │
-│                          ││   ✳ Harness              ^⇧s ││                                                                              │
-╰──────────────────────────╯│   # Forum                    ││                                                                              │
-╭ PROJECTS ───────── n new ╮│ SESSIONS                     ││                                                                              │
-│ 1 ✳ Harness       ^space ││ 1 beta three               ● ││                                                                              │
-│   ⌂ Top level            ││ 2 beta one                   ││                                                                              │
-│ 2 Alpha                  ││›3 beta two                 ✓ ││                                                                              │
-│›3 Beta               ● 1 ││                              ││                                                                              │
-│ 4 Gamma                  ││                              ││                                                                              │
+│                          ││ No harness running.          ││                                                                              │
+╰──────────────────────────╯│ ✳ Harness                 ^⇧s││                                                                              │
+╭ PROJECTS ───────── n new ╮│ # Forum                     –││                                                                              │
+│ 1 ✳ Harness       ^space ││ ☐ Board                     –││                                                                              │
+│   ⌂ Top level            ││ SESSIONS 3             ^t new││                                                                              │
+│ 2 Alpha                  ││ 1 beta three                ●││                                                                              │
+│›3 Beta               ● 1 ││ 2 beta one                   ││                                                                              │
+│ 4 Gamma                  ││▎3 beta two                  ✓││                                                                              │
 │                          ││                              ││                                                                              │
 │                          ││                              ││                                                                              │
 │                          ││                              ││                                                                              │
