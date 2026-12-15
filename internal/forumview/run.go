@@ -46,3 +46,16 @@ func (s socketServer) Post(kind, text string, affects []string) error {
 	defer cancel()
 	return client.Call(ctx, "forum-post", s.tab, map[string]any{"kind": kind, "text": text, "affects": affects}, nil)
 }
+
+// OpenSpace isn't available yet: the server has no call for it.
+func (s socketServer) OpenSpace(plugin, space, arg string) error {
+	return errors.New("space-open isn't available yet")
+}
+
+func (s socketServer) ProjectPath() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	var path string
+	err := client.Call(ctx, "project-path", s.tab, nil, &path)
+	return path, err
+}

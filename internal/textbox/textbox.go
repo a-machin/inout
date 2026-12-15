@@ -296,3 +296,7 @@ func (b *Box) View(w int) string {
 func drawCursor(row string, x int) string {
 	return ansi.Cut(row, 0, x) + "▏" + ansi.Cut(row, x, ansi.StringWidth(row)+1)
 }
+
+// SetPrompt changes the prompt drawn before the first row; what has been
+// typed, and its images, stay.
+func (b *Box) SetPrompt(p string) { b.opts.Prompt = p }

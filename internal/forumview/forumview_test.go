@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -26,7 +27,19 @@ type fakeServer struct {
 	posts  []work.Post
 	posted []work.Post
 	fail   error
+
+	opened  [][3]string // plugin, space, arg of each OpenSpace
+	openErr error
 }
+
+func (f *fakeServer) OpenSpace(plugin, space, arg string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, [3]string{plugin, space, arg})
+	return f.openErr
+}
+
+func (f *fakeServer) ProjectPath() (string, error) { return "", errors.New("no project") }
 
 func (f *fakeServer) Read(since string) ([]work.Post, error) {
 	f.mu.Lock()
@@ -50,6 +63,12 @@ func (f *fakeServer) Post(kind, text string, affects []string) error {
 	return nil
 }
 
+// clock is the time every view is drawn at: 15 December, midday, UTC.
+var clock = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+
+// at is a time on 15 December as the unix seconds a post carries.
+func at(h, min int) int64 { return time.Date(2026, 12, 15, h, min, 0, 0, time.UTC).Unix() }
+
 // view is a forum view of srv, w by h, with the theme's colours as InOut
 // gives them, that has read the forum.
 func view(t *testing.T, srv *fakeServer, w, h int) *Model {
@@ -60,6 +79,7 @@ func view(t *testing.T, srv *fakeServer, w, h int) *Model {
 		env[k] = v
 	}
 	m := New(srv, ColoursFrom(func(k string) string { return env[k] }))
+	m.now = func() time.Time { return clock }
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	run(m, m.Init())
 	return m
@@ -93,6 +113,8 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "up":
 			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "shift+tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 		case "end":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnd}
 		default:
@@ -132,11 +154,11 @@ func golden(t *testing.T, m *Model, name string) {
 }
 
 var samplePosts = []work.Post{
-	{ID: "p1", From: work.From{Tab: "t1", Key: "main", Title: "SD-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
-	{ID: "p2", From: work.From{Tab: "t2", Key: "1C1", Title: "Session policy"}, Kind: "contract",
+	{ID: "p1", At: at(10, 12), From: work.From{Tab: "t1", Key: "main", Title: "SD-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
+	{ID: "p2", At: at(10, 40), From: work.From{Tab: "t2", Key: "1C1", Title: "Session policy"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n+ 409 {\"error\":\"policy_expired\"}", Affects: []string{"1B"}},
-	{ID: "p3", From: work.From{Key: "InOut"}, Kind: "note", Text: "woke 1B1"},
-	{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Does the sign-in page show why?", Affects: []string{"1B", "1C"}},
+	{ID: "p3", At: at(11, 5), From: work.From{Key: "InOut"}, Kind: "note", Text: "woke 1B1"},
+	{ID: "p4", At: at(11, 30), From: work.From{Key: "A"}, Kind: "question", Text: "Does the sign-in page show why?", Affects: []string{"1B", "1C"}},
 }
 
 // Posts show newest last, each with its kind, who wrote it and who it
@@ -148,8 +170,8 @@ func TestForumViewGolden(t *testing.T) {
 
 	press(m, "Go with 409 @1B")
 	golden(t, m, "forum-writing")
-	if c := m.View().Cursor; c == nil || c.Y != 15 || c.X != ansi.StringWidth("note › Go with 409 @1B") {
-		t.Fatalf("cursor %+v", c)
+	if !strings.Contains(m.View().Content, "▏") {
+		t.Fatalf("no cursor drawn:\n%s", plain(m))
 	}
 
 	empty := view(t, &fakeServer{}, 60, 6)
@@ -167,18 +189,18 @@ func TestForumViewPostsAsA(t *testing.T) {
 		srv.posted[1].Kind != "status" || srv.posted[1].Text != "Done here" {
 		t.Fatalf("posted %+v", srv.posted)
 	}
-	if len(m.text) != 0 || kinds[m.kind] != "note" {
-		t.Fatalf("after posting the line holds %q as a %s", string(m.text), kinds[m.kind])
+	if m.box.Value() != "" || kinds[m.kind] != "note" {
+		t.Fatalf("after posting the line holds %q as a %s", m.box.Value(), kinds[m.kind])
 	}
-	if !strings.Contains(plain(m), "status · A\nDone here") {
+	if !strings.Contains(plain(m), "A  status → all\n  Done here") {
 		t.Fatalf("the post isn't shown:\n%s", plain(m))
 	}
 
 	// A post that doesn't go is kept, with why, to try again.
 	srv.fail = errors.New("the server isn't running")
 	press(m, "Lost?", "enter")
-	if string(m.text) != "Lost?" || !strings.Contains(plain(m), "Not posted: the server isn't running") {
-		t.Fatalf("after a failed post the line holds %q:\n%s", string(m.text), plain(m))
+	if m.box.Value() != "Lost?" || !strings.Contains(plain(m), "Not posted: the server isn't running") {
+		t.Fatalf("after a failed post the line holds %q:\n%s", m.box.Value(), plain(m))
 	}
 }
 
@@ -228,5 +250,97 @@ func TestForumViewFollowsAtTheBottom(t *testing.T) {
 	press(m, "end")
 	if !strings.Contains(plain(m), "Does the sign-in page") {
 		t.Fatalf("end didn't go to the newest:\n%s", plain(m))
+	}
+}
+
+func TestDecisionLink(t *testing.T) {
+	for text, want := range map[string]string{
+		"see d201 for it": "d201", "d12, then d13": "d12",
+		"dd": "", "d2x": "", "odd201": "", "": "",
+	} {
+		if got := decisionLink(text); got != want {
+			t.Errorf("decisionLink(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestForumViewS04(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{
+		{ID: "p1", At: at(10, 12), From: work.From{Key: "main", Title: "SD-616"}, Kind: "decision", Affects: []string{"all"},
+			Text: "Text box uses the palette's line editor; no second vim implementation."},
+		{ID: "p2", At: at(10, 40), From: work.From{Title: "Session policy work"}, Kind: "contract", Affects: []string{"5J1"},
+			Text: "Esc in the text box first leaves insert mode, see d201."},
+	}}
+	m := view(t, srv, 72, 8)
+	golden(t, m, "forum-link")
+	for _, want := range []string{
+		"10:12 main  decision → all\n  Text box uses the palette's line editor; no second vim implementation.\n",
+		"10:40 Session  contract → 5J1 → d201\n",
+		"> type to post · tab kind (note) · @1B to say who it affects",
+	} {
+		if !strings.Contains(plain(m), want) {
+			t.Errorf("missing %q in:\n%s", want, plain(m))
+		}
+	}
+	press(m, "shift+tab")
+	if !strings.Contains(plain(m), "tab kind (challenge)") {
+		t.Errorf("hint doesn't show the kind:\n%s", plain(m))
+	}
+}
+
+func TestPostTimeBeforeToday(t *testing.T) {
+	yesterday := time.Date(2026, 12, 14, 10, 12, 0, 0, time.UTC).Unix()
+	srv := &fakeServer{posts: []work.Post{{ID: "p1", At: yesterday, From: work.From{Key: "main"}, Kind: "note", Text: "x"}}}
+	m := view(t, srv, 60, 6)
+	if !strings.Contains(plain(m), "Mon 14 10:12 main  note → all") {
+		t.Fatalf("got:\n%s", plain(m))
+	}
+}
+
+func TestCursorOverPosts(t *testing.T) {
+	srv := &fakeServer{posts: slices.Clone(samplePosts)}
+	m := view(t, srv, 60, 16)
+	if m.cursor != 3 {
+		t.Fatalf("cursor starts at %d, want the last post", m.cursor)
+	}
+	press(m, "k", "k")
+	if m.cursor != 1 || m.writing {
+		t.Fatalf("after k k: cursor %d writing %v", m.cursor, m.writing)
+	}
+	press(m, "j")
+	if m.cursor != 2 {
+		t.Fatalf("after j: cursor %d", m.cursor)
+	}
+	press(m, "x")
+	if !m.writing || m.box.Value() != "x" {
+		t.Fatalf("a letter didn't start writing: %v %q", m.writing, m.box.Value())
+	}
+}
+
+func TestEnterOnLinkedPostOpensDecision(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{{ID: "p1", At: at(10, 0), From: work.From{Key: "main"}, Kind: "decision", Text: "see d201"}}}
+	m := view(t, srv, 60, 8)
+	press(m, "enter")
+	if len(srv.opened) != 1 || srv.opened[0] != [3]string{"decisions", "decisions.overlay", "d201"} {
+		t.Fatalf("opened %v", srv.opened)
+	}
+	if m.writing {
+		t.Fatal("enter on a linked post started writing")
+	}
+	srv.openErr = errors.New("nope")
+	press(m, "enter")
+	if !strings.Contains(plain(m), "open it with ^⇧d") {
+		t.Fatalf("no hint:\n%s", plain(m))
+	}
+}
+
+func TestOddPostsDraw(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{
+		{ID: "p1", At: at(9, 0), From: work.From{Key: "main"}, Kind: "note", Text: ""},
+		{ID: "p2", At: at(9, 1), From: work.From{Key: "1B"}, Kind: "note", Text: strings.Repeat("x", 80)},
+	}}
+	m := view(t, srv, 30, 8)
+	if got := plain(m); !strings.Contains(got, "09:01 1B  note → all") {
+		t.Fatalf("got:\n%s", got)
 	}
 }
