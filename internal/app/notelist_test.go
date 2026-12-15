@@ -93,7 +93,7 @@ func TestRowsGlyphs(t *testing.T) {
 		{protocol.Notification{Kind: protocol.NotifyDone}, "✓"},
 		{protocol.Notification{Kind: protocol.NotifyStarted}, "◌"},
 		{protocol.Notification{Kind: protocol.NotifyForum}, "#"},
-		{protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "decisions"}, "◆"},
+		{protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "Decisions"}, "◆"}, // the manifest's name, as the server sends it
 		{protocol.Notification{Kind: protocol.NotifyStopped}, "·"},
 		{protocol.Notification{Kind: protocol.NotifyOffer}, "·"},
 		{protocol.Notification{Kind: protocol.NotifyInOut}, "·"},

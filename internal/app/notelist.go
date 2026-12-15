@@ -5,6 +5,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -45,7 +46,8 @@ func noteGlyph(n protocol.Notification) string {
 	case protocol.NotifyForum:
 		return "#"
 	case protocol.NotifyPlugin:
-		if n.Plugin == "decisions" {
+		// Entries carry the plugin's display name ("Decisions"), not its id.
+		if strings.EqualFold(n.Plugin, decisionsPlugin) {
 			return "◆"
 		}
 	}

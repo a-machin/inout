@@ -524,7 +524,7 @@ func TestPluginToastGlyphMatchesTheList(t *testing.T) {
 		name, glyph  string
 		bar, glyphFg color.Color
 	}{
-		{"decisions", "◆", th.Look, th.Look},
+		{"Decisions", "◆", th.Look, th.Look},
 		{"Tally", "·", th.Accent, th.Muted},
 	} {
 		h, _ := toastHarness(t)
