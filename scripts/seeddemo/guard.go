@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -33,10 +35,10 @@ func guard(getenv func(string) string, home string) error {
 			looks = append(looks, resolved)
 		}
 		for _, d := range looks {
-			if within(d, real[name]) {
+			if inside(d, real[name]) {
 				return fmt.Errorf("%s is %s, which is in %s, A's own: seed-demo only fills a throwaway", name, dir, real[name])
 			}
-			if within(home, d) {
+			if inside(home, d) {
 				return fmt.Errorf("%s is %s, which holds the home folder: give the throwaway's own folder", name, dir)
 			}
 		}
@@ -44,7 +46,52 @@ func guard(getenv func(string) string, home string) error {
 	return nil
 }
 
-// within reports whether path is dir or inside it. Both are clean.
+// foldCase says file names that differ only in case are the same file, as
+// they are on a Mac's (and Windows') usual disks.
+var foldCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// inside reports whether path is dir or inside it, by name or because one
+// of path's folders that exists is dir under another spelling (a different
+// case, say). Both are clean.
+func inside(path, dir string) bool {
+	return within(path, dir) || sameAncestor(path, dir)
+}
+
+// within reports whether path is dir or inside it by name, ignoring case
+// where file names do. Both are clean.
 func within(path, dir string) bool {
-	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+	if path == dir || strings.HasPrefix(path, dir+string(filepath.Separator)) {
+		return true
+	}
+	if !foldCase {
+		return false
+	}
+	p := strings.Split(path, string(filepath.Separator))
+	d := strings.Split(dir, string(filepath.Separator))
+	if len(p) < len(d) {
+		return false
+	}
+	for i := range d {
+		if !strings.EqualFold(p[i], d[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameAncestor reports whether path, or a folder above it, is the same
+// file as dir. Folders that don't exist are skipped.
+func sameAncestor(path, dir string) bool {
+	want, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for a := path; ; a = filepath.Dir(a) {
+		if fi, err := os.Stat(a); err == nil && os.SameFile(fi, want) {
+			return true
+		}
+		if filepath.Dir(a) == a {
+			return false
+		}
+	}
 }
