@@ -302,3 +302,72 @@ func TestFromName(t *testing.T) {
 		}
 	}
 }
+
+// A card in todo can be taken and keeps its On, also through an edit; only
+// moving it to todo from another column clears it, whatever the change says.
+func TestTodoCardCanBeTaken(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: "one"}, t0)
+	u, err := b.Update(c.ID, Change{On: str("1C1")}, t0)
+	if err != nil || u.Column != Todo || u.On != "1C1" {
+		t.Fatalf("taken in todo: %+v, %v", u, err)
+	}
+	if u, err = b.Update(c.ID, Change{Title: str("renamed")}, t0); err != nil || u.On != "1C1" {
+		t.Fatalf("edited in todo: %+v, %v", u, err)
+	}
+	if _, err = b.Update(c.ID, Change{Column: str(Doing)}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if u, err = b.Update(c.ID, Change{Column: str(Todo), On: str("1B1")}, t0); err != nil || u.On != "" {
+		t.Fatalf("moved back to todo: %+v, %v", u, err)
+	}
+}
+
+// The mover goes on a card moved to doing only if nobody is on it, settled
+// under the store's lock: the second mover finds the first on it.
+func TestMoverGoesOnOnlyIfNobodyIs(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: "one"}, t0)
+	u, err := b.Update(c.ID, Change{Column: str(Doing), Mover: "1B1"}, t0)
+	if err != nil || u.On != "1B1" {
+		t.Fatalf("first mover: %+v, %v", u, err)
+	}
+	if u, err = b.Update(c.ID, Change{Column: str(Doing), Mover: "1B2"}, t0); err != nil || u.On != "1B1" {
+		t.Fatalf("second mover: %+v, %v", u, err)
+	}
+	// An explicit On, even none, beats the mover.
+	d := add(t, b, Card{Title: "two"}, t0)
+	if u, err = b.Update(d.ID, Change{Column: str(Doing), On: str(""), Mover: "1B1"}, t0); err != nil || u.On != "" {
+		t.Fatalf("take false with a move: %+v, %v", u, err)
+	}
+	// Moving to another column doesn't put the mover on it.
+	e := add(t, b, Card{Title: "three"}, t0)
+	if u, err = b.Update(e.ID, Change{Column: str(Done), Mover: "1B1"}, t0); err != nil || u.On != "" {
+		t.Fatalf("move to done: %+v, %v", u, err)
+	}
+}
+
+// Two movers at once: both are told the same one is on the card.
+func TestConcurrentMoversAgree(t *testing.T) {
+	for range 20 {
+		b, _ := open(t)
+		c := add(t, b, Card{Title: "one"}, t0)
+		got := make([]string, 2)
+		var wg sync.WaitGroup
+		for i, who := range []string{"1B1", "1B2"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				u, err := b.Update(c.ID, Change{Column: str(Doing), Mover: who}, t0)
+				if err != nil {
+					t.Error(err)
+				}
+				got[i] = u.On
+			}()
+		}
+		wg.Wait()
+		if got[0] == "" || got[0] != got[1] {
+			t.Fatalf("the movers were told %q and %q", got[0], got[1])
+		}
+	}
+}

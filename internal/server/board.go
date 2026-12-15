@@ -3,8 +3,10 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -169,6 +171,9 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
+		if col := str(a.Column); col != "" && !slices.Contains(board.Columns, col) {
+			return nil, fmt.Errorf("unknown column %q", col)
+		}
 		cards, err := b.List(a.Search, str(a.Column))
 		if err != nil {
 			return nil, err
@@ -187,24 +192,16 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes}
+		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes, Mover: who.Key}
 		switch {
 		case a.Take != nil && *a.Take:
+			if who.Key == "" {
+				return nil, errors.New("this tab has no key, so it can't be put on a card")
+			}
 			ch.On = &who.Key
 		case a.Take != nil:
 			none := ""
 			ch.On = &none
-		case a.Column != nil && *a.Column == board.Doing:
-			// Moved to doing with nobody on it: the mover is on it.
-			cards, err := b.List("", "")
-			if err != nil {
-				return nil, err
-			}
-			for _, c := range cards {
-				if c.ID == a.ID && c.On == "" {
-					ch.On = &who.Key
-				}
-			}
 		}
 		card, err := b.Update(a.ID, ch, s.clock())
 		if err != nil {

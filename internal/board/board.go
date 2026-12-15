@@ -72,7 +72,13 @@ type Card struct {
 }
 
 // Change is an update to a card; a nil field is left as it is.
-type Change struct{ Column, Title, Notes, On *string }
+// Mover, when a change moves a card to doing and nobody is on it, is who
+// goes on it (unless On says otherwise); the store settles it under its lock
+// so two movers can't both be put on one card.
+type Change struct {
+	Column, Title, Notes, On *string
+	Mover                    string
+}
 
 // Board is a project's cards. It is safe for concurrent use, but only one
 // process should write the file.
@@ -122,8 +128,10 @@ func (b *Board) Add(c Card, now time.Time) (Card, error) {
 }
 
 // Update applies ch to the card with id. Changing the column sets Moved, and
-// moving to todo clears On whatever ch says; a new title or notes sets
-// Edited. Nothing is written if any part of ch is refused.
+// moving to todo from another column clears On whatever ch says (a card
+// already in todo can be taken and keeps its On); moving to doing with
+// nobody on it puts ch.Mover on it, unless ch.On says who; a new title or
+// notes sets Edited. Nothing is written if any part of ch is refused.
 func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -133,11 +141,13 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 		return Card{}, ErrNoCard
 	}
 	c := f.Cards[i]
+	toTodo := false
 	if ch.Column != nil {
 		if !validColumn(*ch.Column) {
 			return Card{}, fmt.Errorf("unknown column %q", *ch.Column)
 		}
 		if *ch.Column != c.Column {
+			toTodo = *ch.Column == Todo
 			c.Column, c.Moved = *ch.Column, now.Unix()
 		}
 	}
@@ -151,10 +161,13 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 	if ch.Notes != nil {
 		c.Notes, c.Edited = cut(*ch.Notes, maxNotes), now.Unix()
 	}
-	if ch.On != nil {
+	switch {
+	case ch.On != nil:
 		c.On = strings.TrimSpace(*ch.On)
+	case ch.Column != nil && *ch.Column == Doing && c.On == "":
+		c.On = strings.TrimSpace(ch.Mover)
 	}
-	if c.Column == Todo {
+	if toTodo {
 		c.On = ""
 	}
 	f.Cards[i] = c

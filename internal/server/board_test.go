@@ -3,7 +3,9 @@ package server
 import (
 	"encoding/json"
 	"reflect"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -204,5 +206,138 @@ func TestBoardCountsInProjectInfos(t *testing.T) {
 	}
 	if got := forumInfoOf(t, srv, ts, "sd-616"); got.BoardTodo != 2 {
 		t.Fatalf("after an outside card: %+v", got)
+	}
+}
+
+// A card in todo can be taken, and stays in todo with that session on it.
+func TestBoardTakeOnTodoCard(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	tab, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	if fail := boardCall(t, srv, "board-add", tab, map[string]any{"title": "x"}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	var card board.Card
+	if fail := boardCall(t, srv, "board-update", tab, map[string]any{"id": "b1", "take": true}, &card); fail != "" {
+		t.Fatal(fail)
+	}
+	if card.Column != board.Todo || card.On != "1B2" {
+		t.Fatalf("taken in todo: %+v", card)
+	}
+}
+
+// Two sessions moving a card to doing: the second is told the first is on
+// it, also when they call at the same moment. take:false with the move
+// leaves nobody on it.
+func TestBoardMoversAgree(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	two, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
+	for _, title := range []string{"a", "b", "c"} {
+		if fail := boardCall(t, srv, "board-add", one, map[string]any{"title": title}, nil); fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	var first, second board.Card
+	if fail := boardCall(t, srv, "board-update", one, map[string]any{"id": "b1", "column": "doing"}, &first); fail != "" {
+		t.Fatal(fail)
+	}
+	if fail := boardCall(t, srv, "board-update", two, map[string]any{"id": "b1", "column": "doing"}, &second); fail != "" || second.On != "1B1" {
+		t.Fatalf("second mover: %+v, %q", second, fail)
+	}
+	got := make([]board.Card, 2)
+	var wg sync.WaitGroup
+	for i, tab := range []string{one, two} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if fail := boardCall(t, srv, "board-update", tab, map[string]any{"id": "b2", "column": "doing"}, &got[i]); fail != "" {
+				t.Error(fail)
+			}
+		}()
+	}
+	wg.Wait()
+	if got[0].On == "" || got[0].On != got[1].On {
+		t.Fatalf("concurrent movers were told %q and %q", got[0].On, got[1].On)
+	}
+	var none board.Card
+	if fail := boardCall(t, srv, "board-update", one, map[string]any{"id": "b3", "column": "doing", "take": false}, &none); fail != "" || none.Column != board.Doing || none.On != "" {
+		t.Fatalf("take false with a move: %+v, %q", none, fail)
+	}
+}
+
+// A tab with no key can move or add to doing, with nobody on it, but can't
+// take a card: that would put nobody on it and take off whoever was.
+func TestBoardKeylessTab(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	keyed, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	keyless, _ := sessionTab(t, ts, dir, "", claude.Done)
+	var card board.Card
+	if fail := boardCall(t, srv, "board-add", keyed, map[string]any{"title": "x", "column": "doing"}, &card); fail != "" || card.On != "1B1" {
+		t.Fatalf("added: %+v, %q", card, fail)
+	}
+	if fail := boardCall(t, srv, "board-update", keyless, map[string]any{"id": "b1", "take": true}, nil); fail != "this tab has no key, so it can't be put on a card" {
+		t.Fatalf("keyless take gave %q", fail)
+	}
+	var cards []board.Card
+	if fail := boardCall(t, srv, "board-list", keyed, map[string]any{}, &cards); fail != "" || len(cards) != 1 || cards[0].On != "1B1" {
+		t.Fatalf("after the refused take: %+v, %q", cards, fail)
+	}
+	if fail := boardCall(t, srv, "board-add", keyless, map[string]any{"title": "y", "column": "doing"}, &card); fail != "" || card.Column != board.Doing || card.On != "" {
+		t.Fatalf("keyless add to doing: %+v, %q", card, fail)
+	}
+	if fail := boardCall(t, srv, "board-add", keyless, map[string]any{"title": "z"}, &card); fail != "" {
+		t.Fatal(fail)
+	}
+	if fail := boardCall(t, srv, "board-update", keyless, map[string]any{"id": card.ID, "column": "doing"}, &card); fail != "" || card.Column != board.Doing || card.On != "" {
+		t.Fatalf("keyless move to doing: %+v, %q", card, fail)
+	}
+}
+
+// board-list refuses a column that isn't one, as add and update do; "" is
+// every column.
+func TestBoardListUnknownColumn(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	tab, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	if fail := boardCall(t, srv, "board-list", tab, map[string]any{"column": "later"}, nil); fail != `unknown column "later"` {
+		t.Fatalf("an unknown column gave %q", fail)
+	}
+}
+
+// A window connected to the server is sent a tabs message with the new count
+// after a card is added.
+func TestBoardAddResendsTabs(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Key = "1B2"; return true })
+	// Wait out the tabs messages the key change itself causes, so one of
+	// those can't be taken for the resend.
+	c.next("the tabs message for the key", func(m protocol.Message) bool {
+		for _, ti := range m.Tabs {
+			if ti.ID == ids["a2"] && ti.Key == "1B2" {
+				return true
+			}
+		}
+		return false
+	})
+	// Tabs go out now and then for other reasons (a tab's program name
+	// refreshing), so each add has to be followed by its count quickly,
+	// and five in a row.
+	for n := 1; n <= 5; n++ {
+		if fail := boardCall(t, srv, "board-add", ids["a2"], map[string]any{"title": "card"}, nil); fail != "" {
+			t.Fatal(fail)
+		}
+		timeout := time.After(500 * time.Millisecond)
+	wait:
+		for {
+			select {
+			case m := <-c.msgs:
+				for _, p := range m.Projects {
+					if m.Type == protocol.TypeTabs && p.ID == "sd-616" && p.BoardTodo == n {
+						break wait
+					}
+				}
+			case <-timeout:
+				t.Fatalf("no tabs message with %d cards to do within 500ms of the add", n)
+			}
+		}
 	}
 }
