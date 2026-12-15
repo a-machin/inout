@@ -37,6 +37,7 @@ type fakeServer struct {
 	// passed, "Delete(id)" and "Send(id)".
 	calls   []string
 	sendErr error
+	working bool // the main agent is, so a card sent waits
 }
 
 func (f *fakeServer) List() ([]board.Card, error) {
@@ -111,11 +112,24 @@ func (f *fakeServer) Delete(id string) error {
 	return board.ErrNoCard
 }
 
-func (f *fakeServer) Send(id string) error {
+func (f *fakeServer) Send(id string) (board.Card, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "Send("+id+")")
-	return f.sendErr
+	if f.sendErr != nil {
+		return board.Card{}, f.sendErr
+	}
+	for i := range f.cards {
+		c := &f.cards[i]
+		if c.ID != id {
+			continue
+		}
+		if c.Waiting = f.working; !f.working {
+			c.Column, c.On, c.Moved = board.Doing, "main", clock.Unix()
+		}
+		return *c, nil
+	}
+	return board.Card{}, board.ErrNoCard
 }
 
 // card is a card in column, added by key, moved ago ago.
@@ -672,6 +686,23 @@ func TestSend(t *testing.T) {
 	press(m, "s")
 	if got := bottomLine(m); got != "The main agent is waiting on you, so nothing was sent." {
 		t.Fatalf("status %q", got)
+	}
+}
+
+// A card sent while the main agent works says when it goes, on the status
+// line and under its title, until a read says it no longer waits.
+func TestSendWaits(t *testing.T) {
+	srv := &fakeServer{cards: sample(), working: true}
+	m := view(t, srv, 120, 30)
+	press(m, "s")
+	if got := bottomLine(m); got != "The main agent is working. It gets b14 when it stops." {
+		t.Fatalf("status %q", got)
+	}
+	golden(t, m, "waiting")
+	srv.cards[0].Waiting = false
+	run(m, m.read())
+	if strings.Contains(plain(m), "to main when it stops") {
+		t.Fatal("the line is still up once the card no longer waits")
 	}
 }
 

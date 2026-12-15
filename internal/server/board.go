@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -174,7 +175,7 @@ func (s *Server) registerBoardCalls() {
 		return card, nil
 	}
 	s.calls["board-list"] = func(caller string, raw json.RawMessage) (any, error) {
-		a, b, _, err := start("board-list", caller, raw)
+		a, b, r, err := start("board-list", caller, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -187,6 +188,9 @@ func (s *Server) registerBoardCalls() {
 		}
 		if cards == nil {
 			cards = []board.Card{}
+		}
+		for i, c := range cards {
+			cards[i].Waiting = s.isHeld(r.ProjectID, c)
 		}
 		return cards, nil
 	}
@@ -214,6 +218,9 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
+		if card.Waiting = s.isHeld(r.ProjectID, card); !card.Waiting {
+			s.dropHeld(r.ProjectID, card.ID) // moved or taken, so it waits no more
+		}
 		s.boardChanged(r.ProjectID)
 		return card, nil
 	}
@@ -228,6 +235,7 @@ func (s *Server) registerBoardCalls() {
 		if err := b.Delete(a.ID); err != nil {
 			return nil, err
 		}
+		s.dropHeld(r.ProjectID, a.ID)
 		s.boardChanged(r.ProjectID)
 		return nil, nil
 	}
@@ -243,15 +251,13 @@ func (s *Server) registerBoardCalls() {
 		if main == "" {
 			return nil, errNoMain
 		}
-		if err := s.typeCard(b, a.ID, main); err != nil {
+		card, err := s.sendCard(b, r.ProjectID, a.ID, main, false)
+		if errors.Is(err, errMainWorking) {
+			card, err = s.holdCard(b, r.ProjectID, main, card)
+		}
+		if err != nil {
 			return nil, err
 		}
-		doing, on := board.Doing, "main"
-		card, err := b.Update(a.ID, board.Change{Column: &doing, On: &on}, s.clock())
-		if err != nil {
-			return nil, fmt.Errorf("The card was sent to the main agent, but it couldn't be moved: %w", err)
-		}
-		s.boardChanged(r.ProjectID)
 		return card, nil
 	}
 }
@@ -263,6 +269,10 @@ var (
 	errMainNotClaude  = errors.New("The main agent isn't running Claude right now, so nothing was sent.")
 	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")
 	errMainDraft      = errors.New("You've started typing to the main agent, so nothing was sent.")
+	// errMainWorking never reaches the board: the card is held instead.
+	errMainWorking = errors.New("the main agent is working")
+	// errNotHeld is for a held card that stopped waiting before its turn.
+	errNotHeld = errors.New("the card no longer waits for the main agent")
 	// errSendUnknown is for a server stopping while the card is being typed.
 	errSendUnknown = errors.New("InOut stopped while the card was being sent, so it may not have arrived.")
 )
@@ -273,19 +283,22 @@ var (
 var sendWait = 2 * time.Second
 
 // maySend says whether a card may be typed into target, its project's main
-// agent, and why not when it may not. atPrompt is claudeAtPrompt of its tab,
-// and draft whether A has typed something there and not sent it. Unlike a
-// forum wake (mayWake), A asked for this, so a Claude that is working or
-// showing in a window is sent it too: Claude queues what comes as it works.
-func maySend(target store.TabRecord, atPrompt, draft bool) error {
+// agent, and why not when it may not. atPrompt is claudeAtPrompt of its tab.
+// Unlike a forum wake (mayWake), A asked for this, so a window showing the
+// tab doesn't stop it. It is only typed once Claude has finished its turn:
+// Enter could answer a permission prompt, and one can be up while the state
+// says working (a tool a subagent finished, or a key A typed, moves it on).
+func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 	state := claudeState(target)
 	switch {
 	case target.Kind != "claude" || state == "" || !atPrompt:
 		return errMainNotClaude
 	case state == claude.NeedsYou:
 		return errMainNeedsYou
-	case draft:
+	case f.Draft:
 		return errMainDraft
+	case state != claude.Done || f.Starting:
+		return errMainWorking
 	}
 	return nil
 }
@@ -293,16 +306,12 @@ func maySend(target store.TabRecord, atPrompt, draft bool) error {
 // claudeAtPrompt reports whether what is typed into tab reaches the Claude
 // in its record: that Claude is still running and has the terminal. A record
 // can say a Claude is done for a few seconds after it was killed, and for as
-// long as it is suspended, when a shell would get the text and run it.
+// long as it is suspended, when a shell would get the text and run it. The
+// kernel is asked now: the holder's answer (Info) can be seconds old.
 func claudeAtPrompt(tab *Tab) bool {
 	c := tab.Record.Claude
 	o := claudeOwner{program: tab.Term.ProgramPID(), asClaude: startedAsClaude(tab.Record.Argv)}
-	if c == nil || !o.startedIn(c.PID) {
-		return false
-	}
-	group, err := syscall.Getpgid(c.PID)
-	foreground, _, _ := tab.Term.Info() // the terminal's foreground group
-	return err == nil && group == foreground
+	return c != nil && o.startedIn(c.PID) && proc.HasTerminal(c.PID)
 }
 
 // boardPrompt is what sending c types into the main agent's tab. A card is
@@ -330,59 +339,209 @@ func cardOn(b *board.Board, id string) (board.Card, error) {
 	return board.Card{}, board.ErrNoCard
 }
 
-// typeCard types card id of b into tab main and presses Enter. The card and
-// the tab are looked at on the tab's input goroutine, right before typing,
-// so anything A typed ahead of it is seen and nothing typed after it lands
-// in the middle. An error means nothing was typed, errSendUnknown apart.
-func (s *Server) typeCard(b *board.Board, id, main string) error {
-	var taken atomic.Bool // by the typing, or by giving up on it
-	answer := make(chan error, 1)
-	queued := s.input(main, "a board card", func(*tabInput) {
-		if !taken.CompareAndSwap(false, true) {
-			return
-		}
+// sendCard types card id of b into tab main, then puts it in doing with main
+// on it. waiting is for a card sent because it was held, which only goes if
+// it still is. With errMainWorking the card is given back as it is.
+func (s *Server) sendCard(b *board.Board, project, id, main string, waiting bool) (board.Card, error) {
+	card, err := s.typeCard(b, project, id, main, waiting)
+	if err != nil {
+		return card, err
+	}
+	doing, on := board.Doing, "main"
+	card, err = b.Update(id, board.Change{Column: &doing, On: &on}, s.clock())
+	if err != nil {
+		return card, fmt.Errorf("The card was sent to the main agent, but it couldn't be moved: %w", err)
+	}
+	s.boardChanged(project)
+	return card, nil
+}
+
+// typeCard types card id of b into tab main and presses Enter, and gives the
+// card it read. The card and the tab are looked at on the tab's input
+// goroutine, right before typing, so anything A typed ahead of it is seen
+// and nothing typed after it lands in the middle. An error means nothing was
+// typed, errSendUnknown apart.
+func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool) (board.Card, error) {
+	type result struct {
+		card board.Card
+		err  error
+	}
+	try := func() (board.Card, error) {
 		card, err := cardOn(b, id)
 		if err != nil {
-			answer <- err
-			return
+			return card, err
+		}
+		if waiting && !s.isHeld(project, card) {
+			return card, errNotHeld
 		}
 		tab := s.tabs.Get(main)
 		if tab == nil {
-			answer <- errMainNotClaude
-			return
+			return card, errMainNotClaude
 		}
-		atPrompt := claudeAtPrompt(tab)
-		// Asking about the process can take a moment, so what Claude and A
-		// are doing is read after it.
-		now := s.tabs.Get(main)
-		if now == nil || now.Term != tab.Term {
-			answer <- errMainNotClaude // closed, or its program is starting again
-			return
+		if err := maySend(tab.Record, claudeAtPrompt(tab), s.wakeFactsOf(main)); err != nil {
+			return card, err
 		}
-		if err := maySend(now.Record, atPrompt, s.wakeFactsOf(main).Draft); err != nil {
-			answer <- err
-			return
+		if !waiting && s.cardFirst(tab.Record) {
+			return card, errMainWorking // one that has waited longer goes first
 		}
+		if !s.claimStart(main) {
+			return card, errMainWorking // a forum wake has this stop
+		}
+		s.dropHeld(project, id)
 		tab.Term.Paste(boardPrompt(card))
 		tab.Term.SendKey(uv.Key{Code: uv.KeyEnter})
-		answer <- nil
+		return card, nil
+	}
+	var taken atomic.Bool // by the typing, or by giving up on it
+	answer := make(chan result, 1)
+	queued := s.input(main, "a board card", func(*tabInput) {
+		if taken.CompareAndSwap(false, true) {
+			card, err := try()
+			answer <- result{card, err}
+		}
 	})
 	if !queued {
-		return errMainNotClaude
+		return board.Card{}, errMainNotClaude
 	}
 	giveUp := time.NewTimer(sendWait)
 	defer giveUp.Stop()
 	for {
 		select {
-		case err := <-answer:
-			return err
+		case r := <-answer:
+			return r.card, r.err
 		case <-giveUp.C:
 			if taken.CompareAndSwap(false, true) {
-				return errMainNotClaude // still waiting its turn, and now never typed
+				return board.Card{}, errMainNotClaude // still waiting its turn, and now never typed
 			}
 			// Being typed: wait to hear how it went.
 		case <-s.done:
-			return errSendUnknown
+			return board.Card{}, errSendUnknown
 		}
 	}
+}
+
+// heldCards is the cards waiting for a project's main agent to stop, the one
+// that has waited longest first. They are the project's, so a new main agent
+// gets them. tab and since are the last stop they had their turn at: whose,
+// and when it was.
+type heldCards struct {
+	cards []heldCard
+	tab   string
+	since time.Time
+}
+
+// heldCard is a card that waits, and where it was when A sent it.
+type heldCard struct{ id, column, on string }
+
+// waits reports whether c, the card as it is now, still waits: it is in the
+// same column, and nobody else has gone on it.
+func (h heldCard) waits(c board.Card) bool {
+	return h.id == c.ID && h.column == c.Column && (c.On == "" || c.On == h.on)
+}
+
+// isHeld reports whether c, as it is now, waits for project's main agent.
+func (s *Server) isHeld(project string, c board.Card) bool {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	h := s.held[project]
+	return h != nil && slices.ContainsFunc(h.cards, func(x heldCard) bool { return x.waits(c) })
+}
+
+// dropHeld stops card id of project waiting, or all of them for "".
+func (s *Server) dropHeld(project, id string) {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	h := s.held[project]
+	if h == nil {
+		return
+	}
+	h.cards = slices.DeleteFunc(h.cards, func(x heldCard) bool { return id == "" || x.id == id })
+	if len(h.cards) == 0 {
+		delete(s.held, project)
+	}
+}
+
+// firstHeld is the id of the card that has waited longest for project's main
+// agent, or "".
+func (s *Server) firstHeld(project string) string {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	if h := s.held[project]; h != nil {
+		return h.cards[0].id
+	}
+	return ""
+}
+
+// holdCard has card wait for project's main agent, in tab main, to stop, and
+// gives it as it then is. One that waits already keeps its place. Main may
+// have stopped since it was seen at work, with nothing held to send, so it
+// is looked at again: the card may have gone by the time this returns.
+func (s *Server) holdCard(b *board.Board, project, main string, card board.Card) (board.Card, error) {
+	if !s.isHeld(project, card) {
+		s.dropHeld(project, card.ID)
+		s.heldMu.Lock()
+		h := s.held[project]
+		if h == nil {
+			h = &heldCards{}
+			s.held[project] = h
+		}
+		h.cards = append(h.cards, heldCard{card.ID, card.Column, card.On})
+		s.heldMu.Unlock()
+	}
+	if t := s.tabs.Get(main); t != nil && claudeState(t.Record) == claude.Done {
+		s.stopped(main)
+	}
+	card, err := cardOn(b, card.ID)
+	if err != nil {
+		return card, err
+	}
+	card.Waiting = s.isHeld(project, card)
+	return card, nil
+}
+
+// sendHeld sends tab, when it is its project's main agent and has stopped,
+// the card that has waited longest. One that no longer waits is passed over;
+// one that can't be typed now keeps its place for the next stop.
+func (s *Server) sendHeld(tab string) {
+	t := s.tabs.Get(tab)
+	if t == nil || claudeState(t.Record) != claude.Done {
+		return
+	}
+	project := t.Record.ProjectID
+	if s.firstHeld(project) == "" || s.mainOf(project) != tab {
+		return
+	}
+	b, err := s.boardFor(project)
+	if err != nil {
+		log.Printf("server: can't send the cards waiting in %s: %v", project, err)
+		return
+	}
+	for id := s.firstHeld(project); id != ""; id = s.firstHeld(project) {
+		_, err := s.sendCard(b, project, id, tab, true)
+		if errors.Is(err, errNotHeld) || errors.Is(err, board.ErrNoCard) {
+			s.dropHeld(project, id)
+			continue
+		}
+		if err != nil {
+			log.Printf("server: card %s in %s, waiting for the main agent: %v", id, project, err)
+		}
+		break
+	}
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	if h := s.held[project]; h != nil {
+		h.tab, h.since = tab, t.Record.Claude.Since
+	}
+}
+
+// cardFirst reports whether r is a main agent whose stop a waiting card
+// hasn't had its turn at yet, so a forum post has to wait for that.
+func (s *Server) cardFirst(r store.TabRecord) bool {
+	if r.Claude == nil || s.mainOf(r.ProjectID) != r.ID {
+		return false
+	}
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	h := s.held[r.ProjectID]
+	return h != nil && (h.tab != r.ID || !h.since.Equal(r.Claude.Since))
 }

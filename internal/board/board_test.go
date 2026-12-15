@@ -286,6 +286,36 @@ func TestUnreadableFile(t *testing.T) {
 	}
 }
 
+// Waiting is the server's to say: it is never in the file, whoever passes
+// it in, nor read from it.
+func TestWaitingNeverKept(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "board.json")
+	b, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := add(t, b, Card{Title: "one", Waiting: true}, t0); c.Waiting {
+		t.Fatal("Add gave a waiting card")
+	}
+	if got, _ := os.ReadFile(path); strings.Contains(string(got), "waiting") {
+		t.Fatalf("the file has it after an add: %s", got)
+	}
+	if err := os.WriteFile(path, []byte(`{"next": 2, "cards": [{"id": "b1", "title": "one", "column": "todo", "waiting": true}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cards, _ := b.List("", ""); len(cards) != 1 || cards[0].Waiting {
+		t.Fatalf("read as %+v", cards)
+	}
+	notes := "n"
+	if c, err := b.Update("b1", Change{Notes: &notes}, t0); err != nil || c.Waiting {
+		t.Fatalf("updated %+v, %v", c, err)
+	}
+	if got, _ := os.ReadFile(path); strings.Contains(string(got), "waiting") {
+		t.Fatalf("the file has it after an update: %s", got)
+	}
+}
+
 func TestFromName(t *testing.T) {
 	cases := []struct {
 		f    From

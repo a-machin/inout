@@ -122,7 +122,7 @@ func (m *Model) idWidth() int {
 }
 
 // cardLines is a card as plain text lines: the id and the title wrapped to
-// the column, then who and how long. Only the first line has the id.
+// the column, then who and how long, or that it waits for main. Only the first line has the id.
 type cardLine struct {
 	id, text string // id is only on the card's first line
 	meta     bool
@@ -145,8 +145,11 @@ func (m *Model) cardLines(c board.Card, idw int) []cardLine {
 	if who == "" {
 		who = "someone"
 	}
-	meta := ansi.Truncate(who+" · "+age(m.now().Sub(time.Unix(c.Moved, 0))), tw, "…")
-	return append(out, cardLine{text: meta, meta: true})
+	meta := who + " · " + age(m.now().Sub(time.Unix(c.Moved, 0)))
+	if c.Waiting {
+		meta = "to main when it stops"
+	}
+	return append(out, cardLine{text: ansi.Truncate(meta, tw, "…"), meta: true})
 }
 
 // age is how long ago, as now, 5m, 2h or 3d.

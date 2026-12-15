@@ -18,14 +18,15 @@ import (
 // pollEvery is how often the board is read for changes.
 const pollEvery = time.Second
 
-// Server is how the view reaches the board. Send's error text is shown on
-// the status line as it is.
+// Server is how the view reaches the board. Send gives the card as it then
+// is, Waiting when it goes once the main agent stops; its error text is
+// shown on the status line as it is.
 type Server interface {
 	List() ([]board.Card, error)
 	Add(title, notes, column string) (board.Card, error)
 	Update(id string, column, title, notes *string, take *bool) (board.Card, error)
 	Delete(id string) error
-	Send(id string) error
+	Send(id string) (board.Card, error)
 }
 
 // Colours are the theme's colours by name (text, muted, border, selected,
@@ -320,9 +321,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "s":
 		if c, ok := m.selected(); ok {
-			return m.call("Sent "+c.ID+" to the main agent.", func() (string, error) {
-				return c.ID, m.srv.Send(c.ID)
-			})
+			return m.send(c.ID)
 		}
 	case "/":
 		m.open(boxSearch, m.filter)
@@ -459,6 +458,20 @@ func (m *Model) change(id string, column, title, notes *string, take *bool) tea.
 		_, err := m.srv.Update(id, column, title, notes, take)
 		return id, err
 	})
+}
+
+// send sends card id to the main agent, and says whether it went or waits
+// for the main agent to stop.
+func (m *Model) send(id string) tea.Cmd {
+	m.busy = true
+	return func() tea.Msg {
+		c, err := m.srv.Send(id)
+		status := "Sent " + id + " to the main agent."
+		if c.Waiting {
+			status = "The main agent is working. It gets " + id + " when it stops."
+		}
+		return doneMsg{err, status, id}
+	}
 }
 
 // boardColumn is the name of column i.

@@ -69,6 +69,9 @@ type Card struct {
 	Added  int64  `json:"added"`           // unix s
 	Moved  int64  `json:"moved"`           // last column change, unix s (= Added at first)
 	Edited int64  `json:"edited,omitempty"`
+	// Waiting is set only in the server's answers: the card goes to the main
+	// agent when it next stops. It is never written to the file.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // Change is an update to a card; a nil field is left as it is.
@@ -114,6 +117,7 @@ func (b *Board) Add(c Card, now time.Time) (Card, error) {
 		return Card{}, errors.New("a card needs a title")
 	}
 	c.Notes = cut(c.Notes, maxNotes)
+	c.Waiting = false // the server's to say, never kept
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	f := b.read()
@@ -270,7 +274,8 @@ func (b *Board) read() file {
 		return file{Next: 1}
 	}
 	// Ids stay ahead of every card, even if the file's counter is behind.
-	for _, c := range f.Cards {
+	for i, c := range f.Cards {
+		f.Cards[i].Waiting = false // never the file's to say
 		if n, err := strconv.Atoi(strings.TrimPrefix(c.ID, "b")); err == nil && n >= f.Next {
 			f.Next = n + 1
 		}

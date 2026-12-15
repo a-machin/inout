@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // boardCall makes a board op from tab caller and decodes its answer into
@@ -479,9 +480,9 @@ func TestBoardPrompt(t *testing.T) {
 	}
 }
 
-// A card sent from the board is typed into the main agent's tab with Enter,
-// while main is done or working and while a window shows it, and is then in
-// doing with main on it, whichever column it was in and whoever was on it.
+// A card sent from the board is typed into the main agent's tab with Enter
+// while main is done, also while a window shows it, and is then in doing with
+// main on it, whichever column it was in and whoever was on it.
 func TestSendTypesPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -490,7 +491,6 @@ func TestSendTypesPrompt(t *testing.T) {
 		shown bool
 	}{
 		{"main done", claude.Done, map[string]any{"title": "Retry", "notes": "Once.\nThen stop."}, false},
-		{"main working", claude.Working, map[string]any{"title": "Retry"}, false},
 		{"main shown", claude.Done, map[string]any{"title": "Retry"}, true},
 		{"already in doing", claude.Done, map[string]any{"title": "Retry", "column": "doing"}, false},
 		{"already done", claude.Done, map[string]any{"title": "Retry", "column": "done"}, false},
@@ -583,7 +583,8 @@ func TestSendRefusesShell(t *testing.T) {
 
 // A Claude typed in a shell tab can be sent a card, but not once Ctrl+Z has
 // suspended it: its record still says it is done, and the shell has the
-// terminal.
+// terminal. The second send comes as soon as it is suspended, while the
+// holder's last answer (Info) still has it in the foreground.
 func TestSendRefusesSuspendedClaude(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab := boardTab(t, ts, dir)
@@ -611,9 +612,14 @@ func TestSendRefusesSuspendedClaude(t *testing.T) {
 	}
 	eventually(t, 10*time.Second, "the card to be typed", func() bool { return typed(out) == boardPrompt(card)+"\n" })
 
-	ts.Get(main).Term.SendKey(uv.Key{Code: 'z', Mod: uv.ModCtrl})
-	eventually(t, 10*time.Second, "the shell to have the terminal", func() bool { return foreground() == program })
 	second := addCard(t, srv, tab, map[string]any{"title": "Another"})
+	time.Sleep(2 * time.Second) // so Info asks again, and its answer is new
+	foreground()
+	ts.Get(main).Term.SendKey(uv.Key{Code: 'z', Mod: uv.ModCtrl})
+	eventually(t, 10*time.Second, "the program to stop", func() bool {
+		state, _ := exec.Command("ps", "-o", "state=", "-p", fmt.Sprint(pid)).Output()
+		return strings.HasPrefix(string(state), "T")
+	})
 	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": second.ID}, nil); fail != sentNotClaude {
 		t.Fatalf("a suspended Claude gave %q", fail)
 	}
@@ -804,5 +810,388 @@ func TestSendOnlyFromBoardTab(t *testing.T) {
 	}
 	if got := cardNow(t, srv, tab, card.ID); got != card {
 		t.Fatalf("the card changed to %+v", got)
+	}
+}
+
+// mainHook sends main's Claude's hook e to the server.
+func mainHook(t *testing.T, srv *Server, ts *Tabs, main string, e claude.Event) {
+	t.Helper()
+	e.SessionID = "s-main"
+	hookVia(t, srv, main, pidOf(ts, main), e)
+}
+
+// stop ends main's turn.
+func stop(t *testing.T, srv *Server, ts *Tabs, main string) {
+	t.Helper()
+	mainHook(t, srv, ts, main, claude.Event{Name: "Stop"})
+}
+
+// begin starts main's next turn.
+func begin(t *testing.T, srv *Server, ts *Tabs, main string) {
+	t.Helper()
+	mainHook(t, srv, ts, main, claude.Event{Name: "UserPromptSubmit", Prompt: "go"})
+}
+
+// holdsCard sends card and wants it held.
+func holdsCard(t *testing.T, srv *Server, tab string, card board.Card) {
+	t.Helper()
+	var got board.Card
+	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, &got); fail != "" {
+		t.Fatal(fail)
+	}
+	card.Waiting = true
+	if got != card {
+		t.Fatalf("the send answered %+v, want %+v", got, card)
+	}
+	if now := cardNow(t, srv, tab, card.ID); now != card {
+		t.Fatalf("the board has %+v, want %+v", now, card)
+	}
+}
+
+// stillTyped checks that what was typed into out stays want once everything
+// the server may be doing about main's stop has been done.
+func stillTyped(t *testing.T, srv *Server, main, out, want string) {
+	t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	drained(t, srv, main)
+	time.Sleep(100 * time.Millisecond)
+	if got := typed(out); got != want {
+		t.Fatalf("typed %q, want %q", got, want)
+	}
+}
+
+// heldServer is a project with its board tab and a main agent at work.
+func heldServer(t *testing.T) (srv *Server, ts *Tabs, tab, main, out string) {
+	t.Helper()
+	srv, ts, dir := forumServer(t)
+	tab = boardTab(t, ts, dir)
+	main, out = mainTab(t, ts, dir, claude.Working)
+	return srv, ts, tab, main, out
+}
+
+// A card sent while main works is held, then typed once when main stops,
+// also while a window shows main.
+func TestSendWaitsForMainToStop(t *testing.T) {
+	for _, shown := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shown %v", shown), func(t *testing.T) {
+			srv, ts, tab, main, out := heldServer(t)
+			if shown {
+				c := pipeClient(t, srv)
+				c.hello()
+				c.show(main, 80, 24, main)
+				eventually(t, 10*time.Second, "the window to show main", func() bool { return srv.shownInWindow(main) })
+			}
+			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+			holdsCard(t, srv, tab, card)
+			holdsCard(t, srv, tab, card) // again gives the same answer
+			stillTyped(t, srv, main, out, "")
+			b, err := os.ReadFile(boardFile(forumProject))
+			if err != nil || strings.Contains(string(b), "waiting") {
+				t.Fatalf("board.json: %s, %v", b, err)
+			}
+			stop(t, srv, ts, main)
+			want := boardPrompt(card) + "\n"
+			eventually(t, 10*time.Second, "the card once main stopped", func() bool { return typed(out) == want })
+			eventually(t, 10*time.Second, "the card to be main's", func() bool {
+				c := cardNow(t, srv, tab, card.ID)
+				return c.Column == board.Doing && c.On == "main" && !c.Waiting
+			})
+			begin(t, srv, ts, main)
+			stop(t, srv, ts, main)
+			stillTyped(t, srv, main, out, want)
+		})
+	}
+}
+
+// A permission prompt can be up while main's state says working: a tool one
+// of its subagents finished moved it on. Nothing is typed then.
+func TestSendNotTypedUnderAPrompt(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	mainHook(t, srv, ts, main, claude.Event{Name: "Notification", NotificationType: "permission_prompt", Message: "Use Bash?"})
+	mainHook(t, srv, ts, main, claude.Event{Name: "PostToolUse", ToolName: "Read", AgentID: "a1"})
+	if got := state(ts, main); got != claude.Working {
+		t.Fatalf("main is %q", got)
+	}
+	holdsCard(t, srv, tab, addCard(t, srv, tab, map[string]any{"title": "Retry"}))
+	stillTyped(t, srv, main, out, "")
+}
+
+// Two held cards go one to a stop, the one that has waited longest first,
+// and sending one again doesn't lose it its place.
+func TestHeldCardsGoInOrder(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	first := addCard(t, srv, tab, map[string]any{"title": "First"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
+	holdsCard(t, srv, tab, second)
+	holdsCard(t, srv, tab, first)
+	holdsCard(t, srv, tab, second)
+	stop(t, srv, ts, main)
+	want := boardPrompt(second) + "\n"
+	eventually(t, 10*time.Second, "the card sent first", func() bool { return typed(out) == want })
+	stillTyped(t, srv, main, out, want)
+	if !cardNow(t, srv, tab, first.ID).Waiting {
+		t.Fatal("the other card no longer waits")
+	}
+	begin(t, srv, ts, main)
+	stop(t, srv, ts, main)
+	want += boardPrompt(first) + "\n"
+	eventually(t, 10*time.Second, "the other card at the next stop", func() bool { return typed(out) == want })
+}
+
+// A card sent in the moment after main stops doesn't go ahead of one that
+// waited for the stop.
+func TestSendAtTheStopGoesAfterHeldCards(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	first := addCard(t, srv, tab, map[string]any{"title": "First"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
+	holdsCard(t, srv, tab, first)
+	// Main's record says done before the server has been told.
+	changeClaude(ts, main, func(c *claude.Session) { c.State, c.Since = claude.Done, time.Now() })
+	holdsCard(t, srv, tab, second)
+	want := boardPrompt(first) + "\n"
+	eventually(t, 10*time.Second, "the card that waited", func() bool { return typed(out) == want })
+	stillTyped(t, srv, main, out, want)
+}
+
+// A card typed at a stop is that stop's: another sent before main has
+// started on it waits for the next.
+func TestSendAfterASendWaits(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	stop(t, srv, ts, main)
+	first := addCard(t, srv, tab, map[string]any{"title": "First"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
+	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": first.ID}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	holdsCard(t, srv, tab, second)
+	stillTyped(t, srv, main, out, boardPrompt(first)+"\n")
+	begin(t, srv, ts, main)
+	stop(t, srv, ts, main)
+	want := boardPrompt(first) + "\n" + boardPrompt(second) + "\n"
+	eventually(t, 10*time.Second, "the second at the next stop", func() bool { return typed(out) == want })
+}
+
+// A held card that is deleted, moved or taken isn't sent, even once it is
+// back as it was.
+func TestHeldCardStopsWaiting(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		op   string
+		args []map[string]any
+	}{
+		{"deleted", "board-delete", []map[string]any{{}}},
+		{"moved", "board-update", []map[string]any{{"column": "doing"}}},
+		{"moved and back", "board-update", []map[string]any{{"column": "done"}, {"column": "todo"}}},
+		{"taken", "board-update", []map[string]any{{"take": true}}},
+		{"taken and left", "board-update", []map[string]any{{"take": true}, {"take": false}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ts, tab, main, out := heldServer(t)
+			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+			holdsCard(t, srv, tab, card)
+			for _, args := range tc.args {
+				args["id"] = card.ID
+				var got board.Card
+				var into any = &got
+				if tc.op == "board-delete" {
+					into = nil
+				}
+				if fail := boardCall(t, srv, tc.op, tab, args, into); fail != "" || got.Waiting {
+					t.Fatalf("%v: %+v, %q", args, got, fail)
+				}
+			}
+			stop(t, srv, ts, main)
+			stillTyped(t, srv, main, out, "")
+		})
+	}
+}
+
+// An edited card still waits, and goes with its new text.
+func TestHeldCardSentAsEdited(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	var edited board.Card
+	if fail := boardCall(t, srv, "board-update", tab, map[string]any{"id": card.ID, "title": "Retry twice", "notes": "Then stop."}, &edited); fail != "" || !edited.Waiting {
+		t.Fatalf("edited %+v, %q", edited, fail)
+	}
+	stop(t, srv, ts, main)
+	eventually(t, 10*time.Second, "the new text", func() bool { return typed(out) == boardPrompt(edited)+"\n" })
+}
+
+// What A has half typed when main stops keeps the card waiting for the stop
+// after.
+func TestHeldCardWaitsOutADraft(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	srv.drafting(main, true)
+	stop(t, srv, ts, main)
+	stillTyped(t, srv, main, out, "")
+	if !cardNow(t, srv, tab, card.ID).Waiting {
+		t.Fatal("the card no longer waits")
+	}
+	begin(t, srv, ts, main) // A sent it
+	stop(t, srv, ts, main)
+	eventually(t, 10*time.Second, "the card at the next stop", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+}
+
+// A forum post and a held card at one stop: only the card is typed, also
+// when the post comes as main stops. The post is left for main's hook.
+func TestHeldCardBeforeAForumWake(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("post as it stops %v", late), func(t *testing.T) {
+			srv, ts, tab, main, out := heldServer(t)
+			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+			holdsCard(t, srv, tab, card)
+			post := func() work.Post {
+				p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1B1"}, Kind: "status", Text: "Done", Affects: []string{"main"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			var p work.Post
+			if late {
+				// Main's record says done before the server has been told.
+				changeClaude(ts, main, func(c *claude.Session) { c.State, c.Since = claude.Done, time.Now() })
+				p = post()
+				srv.claudeMoved(main, claude.Event{Name: "Stop"}, claude.Working, claude.Done)
+			} else {
+				p = post()
+				stop(t, srv, ts, main)
+			}
+			want := boardPrompt(card) + "\n"
+			eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
+			stillTyped(t, srv, main, out, want)
+			if got := srv.unseenPosts(main); len(got) != 1 || got[0].ID != p.ID {
+				t.Fatalf("waiting for the hook: %+v, want %s", got, p.ID)
+			}
+		})
+	}
+}
+
+// A card that missed its stop, to a draft since cleared, waits for the next
+// without keeping a forum post from waking main.
+func TestForumWakeAfterAHeldCardStays(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	srv.drafting(main, true)
+	stop(t, srv, ts, main)
+	stillTyped(t, srv, main, out, "")
+	srv.drafting(main, false) // A cleared it with ctrl+c
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1B1"}, Kind: "status", Text: "Done", Affects: []string{"main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := wakeText(p) + "\n"
+	eventually(t, 10*time.Second, "the wake", func() bool { return typed(out) == want })
+	// The wake has this stop: the card sent again now still waits.
+	holdsCard(t, srv, tab, card)
+	stillTyped(t, srv, main, out, want)
+}
+
+// A wake that claimed the stop and then typed nothing lets a card that was
+// sent in between go.
+func TestHeldCardGoesWhenAWakeLetsGo(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	stop(t, srv, ts, main)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	c := pipeClient(t, srv) // A is looking at main, so the wake types nothing
+	c.hello()
+	c.show(main, 80, 24, main)
+	eventually(t, 10*time.Second, "the window to show main", func() bool { return srv.shownInWindow(main) })
+	pf, err := srv.forumFor(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !srv.claimStart(main) {
+		t.Fatal("main was already claimed")
+	}
+	holdsCard(t, srv, tab, card)
+	stillTyped(t, srv, main, out, "")
+	srv.typeWake(pf, ts.Get(main).Record, work.Post{ID: "p1", Kind: "status", Text: "Done"})
+	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+}
+
+// Main can stop between a send seeing it at work and the card being held:
+// the card goes then, not at the stop after.
+func TestCardHeldJustAfterTheStopIsSent(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	stop(t, srv, ts, main)
+	time.Sleep(100 * time.Millisecond) // the stop has been dealt with
+	b, err := srv.boardFor(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := srv.holdCard(b, forumProject, main, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Waiting || got.Column != board.Doing || got.On != "main" {
+		t.Fatalf("the answer is %+v", got)
+	}
+	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == boardPrompt(card)+"\n" })
+}
+
+// Sends as main stops, at any moment, are typed once each stop and never
+// left behind.
+func TestSendsAsMainStops(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	want := 0
+	for n := range 15 {
+		card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+		done := make(chan string, 1)
+		go func() { done <- boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, nil) }()
+		time.Sleep(time.Duration(n) * 200 * time.Microsecond)
+		stop(t, srv, ts, main)
+		if fail := <-done; fail != "" {
+			t.Fatal(fail)
+		}
+		want++
+		eventually(t, 10*time.Second, "the card", func() bool { return strings.Count(typed(out), "A sent you card") == want })
+		eventually(t, 10*time.Second, "the card to be main's", func() bool { return cardNow(t, srv, tab, card.ID).On == "main" })
+		begin(t, srv, ts, main)
+	}
+	if got := strings.Count(typed(out), "A sent you card"); got != want {
+		t.Fatalf("typed %d cards, want %d", got, want)
+	}
+}
+
+// Held cards are the project's: a new main agent gets them when it first
+// stops.
+func TestHeldCardsGoToANewMain(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	ts.Close(main)
+	eventually(t, 10*time.Second, "main to close", func() bool { return ts.Get(main) == nil })
+	if !cardNow(t, srv, tab, card.ID).Waiting {
+		t.Fatal("the card stopped waiting when main closed")
+	}
+	next, nextOut := mainTab(t, ts, t.TempDir(), claude.Working)
+	stop(t, srv, ts, next)
+	eventually(t, 10*time.Second, "the new main to get it", func() bool { return typed(nextOut) == boardPrompt(card)+"\n" })
+	if got := typed(out); got != "" {
+		t.Fatalf("the old main got %q", got)
+	}
+}
+
+// Archiving a project drops its held cards.
+func TestArchivingDropsHeldCards(t *testing.T) {
+	srv, ts, tab, main, _ := heldServer(t)
+	if _, err := srv.work.Create("SD-616", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+	holdsCard(t, srv, tab, card)
+	if err := srv.archiveProject(forumProject); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "its tabs to close", func() bool { return ts.Get(main) == nil && ts.Get(tab) == nil })
+	if again := boardTab(t, ts, t.TempDir()); cardNow(t, srv, again, card.ID).Waiting {
+		t.Fatal("the card still waits")
 	}
 }

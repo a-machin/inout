@@ -381,6 +381,10 @@ type Server struct {
 	boardMu    sync.Mutex
 	boards     map[string]*board.Board
 	boardState map[string]boardState
+	// held is the cards waiting for each project's main agent to stop,
+	// under heldMu. Memory only: a restart forgets them.
+	heldMu sync.Mutex
+	held   map[string]*heldCards
 	// forumTabMu is held while a project's forum tab is found and opened,
 	// so there is never a second (see ensureForumTab). forumTabFailed is
 	// the projects whose forum tab the server couldn't open for its own
@@ -474,6 +478,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		boards:         map[string]*board.Board{},
+		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
 		forumTabFailed: map[string]bool{},
 		wakeState:      map[string]wakeFacts{},

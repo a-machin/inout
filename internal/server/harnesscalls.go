@@ -632,6 +632,7 @@ func (s *Server) archiveProject(id string) error {
 	if err := s.work.Archive(id); err != nil {
 		return err
 	}
+	s.dropHeld(id, "")
 	for _, tab := range s.tabs.List() {
 		if r := tab.Record; r.ProjectID == id && r.InBar() {
 			// Close writes to the holder, which a stuck tab may not read.

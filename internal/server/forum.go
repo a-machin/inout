@@ -173,18 +173,18 @@ func (s *Server) wakeWaiting(tab string) {
 }
 
 // claimWake asks mayWake whether r may be woken for p and, when it may,
-// marks it woken and starting, so nothing else wakes it meanwhile. pf.mu
+// marks it woken and starting, so nothing else wakes it meanwhile. A main
+// agent that has just stopped is given the card waiting for it first. pf.mu
 // must be held. The caller then types the prompt with typeWake, with no
 // lock held.
 func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) bool {
 	facts := s.wakeFactsOf(r.ID)
 	facts.Shown = s.shownInWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-	if mayWake(r, p, r.ProjectID, facts) != nil {
+	if mayWake(r, p, r.ProjectID, facts) != nil || s.cardFirst(r) || !s.claimStart(r.ID) {
 		return false
 	}
 	pf.mark(r.ID, p.ID, true)
-	s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = true })
 	return true
 }
 
@@ -193,7 +193,7 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 // goroutine: if a window has started showing the tab, A has started typing
 // in it, or its Claude is no longer done (something else started it),
 // nothing is typed and the claim is let go, so the post waits for the
-// hook.
+// hook, and a card that waited because of the claim is sent.
 func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	text := wakeText(p)
 	release := func() {
@@ -201,6 +201,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 		pf.unmark(r.ID, p.ID)
 		pf.mu.Unlock()
 		s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = false })
+		go s.sendHeld(r.ID)
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
@@ -246,6 +247,15 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 	}
 }
 
+// claimStart marks tab as starting on something about to be typed into it,
+// and reports false when it already was: a wake and a card are never both
+// typed for one stop.
+func (s *Server) claimStart(tab string) bool {
+	claimed := false
+	s.setWakeFact(tab, func(f *wakeFacts) { claimed, f.Starting = !f.Starting, true })
+	return claimed
+}
+
 // keyTyped notes a key A typed into tab: Enter (with no modifier) or
 // ctrl+c leaves its prompt empty; a key that types text leaves a draft,
 // unless its Claude is waiting on A, when the key answers what it asked
@@ -271,10 +281,10 @@ func (s *Server) drafting(tab string, on bool) {
 // claudeMoved is told of every hook a tab's Claude sends, with its state
 // before (was) and after (now). A prompt sent means nothing A typed is
 // left unsent. A answering what it asked doesn't: text A typed before the
-// prompt may still be waiting under it. Any change of state means a wake
-// has been taken up. A Claude that is now done, in a tab no window shows,
-// is woken for a post that came while it worked and that no hook gave it,
-// away from the hook's goroutine.
+// prompt may still be waiting under it. Any change of state but to done
+// means what was typed to start it has been taken up; one to done may come
+// after a wake has already claimed that stop. A Claude that is now done is
+// given what waited for it (stopped), away from the hook's goroutine.
 func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) {
 	stateChanged := was != now
 	if e.Name != "UserPromptSubmit" && !stateChanged {
@@ -284,16 +294,24 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 		if e.Name == "UserPromptSubmit" {
 			f.Draft = false
 		}
-		if stateChanged {
+		if stateChanged && now != claude.Done {
 			f.Starting = false
 		}
 	})
 	if stateChanged && now == claude.Done {
-		go func() {
-			if !s.shownInWindow(tab) {
-				s.wakeWaiting(tab)
-			}
-		}()
+		go s.stopped(tab)
+	}
+}
+
+// stopped gives tab, whose Claude has finished its turn, what waited for
+// that: for a project's main agent the card that has waited longest, whether
+// or not a window shows it, as A asked for it to go. With no card typed, and
+// no window showing the tab, it is woken for a post that came while it
+// worked and that no hook gave it.
+func (s *Server) stopped(tab string) {
+	s.sendHeld(tab)
+	if !s.shownInWindow(tab) {
+		s.wakeWaiting(tab)
 	}
 }
 
