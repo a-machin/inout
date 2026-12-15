@@ -198,7 +198,6 @@ type listStub struct {
 }
 
 var listStubs = map[keys.Action]listStub{
-	keys.Search:     {"Search", map[BlockID]string{BlockEverything: "1H", BlockProjects: "1H", BlockList: "1H"}},
 	keys.NewProject: {},
 	keys.Restore:    {},
 	keys.Record:     {"Claude's record", map[BlockID]string{BlockList: "1E", BlockSession: "1E"}},

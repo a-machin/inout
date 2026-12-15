@@ -36,7 +36,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// there, except copy mode's keys: copy mode starts where you are.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && m.shell.float == nil && (k == "[" || k == "]") {
+	if m.scrolledBack() && m.mode == modeTab && m.shell.float == nil && m.searching() == nil && (k == "[" || k == "]") {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
@@ -389,6 +389,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.goToForum()
 	case keys.Help:
 		return m.openHelp()
+	case keys.Search:
+		return m.openSearch()
 	case keys.GoToNeedsYou:
 		m.goToNeedsYou()
 	case keys.Notifications:
