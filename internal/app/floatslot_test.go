@@ -467,3 +467,16 @@ func TestFloatDrawsAndGivesHints(t *testing.T) {
 		t.Fatal("the float that dims left what's under it as it was")
 	}
 }
+
+// From a harness float, ctrl+shift+h closes it and focuses column 2: the
+// move isn't made underneath and lost when the float closes.
+func TestFocusLeftFromFloatDropsItAndFocusesList(t *testing.T) {
+	h := listWindow(t, "a1")
+	f := &testFloat{name: "harness", pass: map[string]bool{"ctrl+shift+h": true}}
+	h.m.OpenFloat(f)
+	h.press("ctrl+shift+h")
+	if h.m.OpenFloatNow() != nil || f.closed != 1 {
+		t.Fatalf("float %v, closed %d times; want it gone", h.m.OpenFloatNow(), f.closed)
+	}
+	wantFocus(t, h, BlockList, "ctrl+shift+h from a float")
+}

@@ -340,6 +340,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ReloadAllTabs:
 		m.reloadAll(modeTab)
 	case keys.FocusLeft:
+		// A focus move from a float puts every float away first (and does
+		// not go back to the earlier block), so the move isn't made
+		// underneath it and lost when it closes.
+		m.dropFloats()
 		if m.harnessUp {
 			// Left from the harness drop-down puts it away and lands on
 			// column 2, as a harness float's does (decided.md, Floats).
@@ -350,12 +354,16 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		}
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
+		m.dropFloats()
 		return m.moveFocus(dirDown)
 	case keys.FocusUp:
+		m.dropFloats()
 		return m.moveFocus(dirUp)
 	case keys.FocusRight:
+		m.dropFloats()
 		return m.moveFocus(dirRight)
 	case keys.FocusList:
+		m.dropFloats()
 		m.Focus(BlockList)
 	case keys.Detach:
 		return tea.Quit
