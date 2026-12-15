@@ -51,7 +51,7 @@ func TestSection(t *testing.T) {
 		{"forum and board", "board:0 forum:0 ask:0 main:0 a:1 zsh:0", "forum:0 board:0 main:0 a:0 ask:0 zsh:0", 3},
 		{"board, no forum", "main:0 a:1 board:0 zsh:0", "board:0 main:0 a:0 zsh:0", 2},
 		{"board alone", "board:0 zsh:0", "board:0 zsh:0", 1},
-		{"board under main", "main:0 board:1 a:1", "board:1 main:0 a:0", 2},
+		{"board under main", "main:0 board:1 a:1", "board:0 main:0 a:0", 2},
 		{"only forum, board and main", "forum:0 board:0 main:0", "forum:0 board:0 main:0", 0},
 	}
 	for _, c := range cases {

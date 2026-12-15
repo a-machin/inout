@@ -225,3 +225,27 @@ func TestClickOnATrackingProgramFocusesTheTerminal(t *testing.T) {
 	wantFocus(t, h, BlockTerminal, "a click on the terminal")
 	h.wantMouse("a click on the terminal", "a1", left("press", 30, 19), left("release", 30, 19))
 }
+
+// With the harness dropped down over a tab, the press is the harness's, at
+// the cell its program drew there, even when the tab under it tracks too. The
+// line numbers, always on, aren't part of the program's screen.
+func TestPressGoesToTheTerminalOnTop(t *testing.T) {
+	for _, numbers := range []string{"off", "always"} {
+		h, _ := harnessWindow(t)
+		h.m.set.LineNumbers = numbers
+		dropHarness(t, h)
+		_, rows := h.m.termArea()
+		for _, id := range []string{"1b1", "h"} {
+			m := screenOf(id, rows, map[int]string{2: "    [quit " + id + "]"})
+			m.WantsMouse = true
+			h.server(m)
+		}
+		if shown := h.m.gutter > 0; shown != (numbers == "always") {
+			t.Fatalf("line numbers %s: the gutter is %d wide", numbers, h.m.gutter)
+		}
+		h.srv.take()
+		x, y := at(t, h, "[quit h]")
+		h.clicked(x, y)
+		h.wantMouse("line numbers "+numbers, "h", left("press", 4, 2), left("release", 4, 2))
+	}
+}

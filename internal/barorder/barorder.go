@@ -83,7 +83,7 @@ func Number(all []protocol.TabInfo, projects []protocol.ProjectInfo, tab string)
 
 // Section reorders one project's tabs (in server tree order) for the
 // bar: the forum, the board and then the main agent lead, the sessions the
-// main agent started follow one level shallower, then everything else in the
+// main agent started follow from the root too, then everything else in the
 // server's order. own is how many tabs lead out as the Project section; 0
 // means no sections, when there is none of those three, or nothing for the
 // Tabs section. tabs is not changed.
@@ -96,15 +96,15 @@ func Section(tabs []protocol.TabInfo) (out []protocol.TabInfo, own int) {
 	}
 	taken := make([]bool, len(tabs))
 	var lead, sessions []protocol.TabInfo
-	for _, i := range []int{forum, board} {
+	for _, i := range []int{forum, board, main} {
 		if i >= 0 {
-			lead = append(lead, tabs[i])
+			t := tabs[i]
+			t.Depth = 0 // wherever it was in the tree, it leads
+			lead = append(lead, t)
 			taken[i] = true
 		}
 	}
 	if main >= 0 {
-		lead = append(lead, tabs[main])
-		taken[main] = true
 		for i := main + 1; i < len(tabs) && tabs[i].Depth > tabs[main].Depth; i++ {
 			if taken[i] {
 				continue // the forum or the board: it leads
