@@ -12,7 +12,8 @@ package app
 // No screen comes for a move the window asked for itself, with a show, so
 // it doesn't wait for one then (see showMoves).
 // A project with no tabs has no such screen: the floats close and the
-// terminal has nothing open (see leftBehind).
+// terminal has nothing open (see leftBehind). The palette and help wait
+// with the window like any float, but stay up at the end of it (staysUp).
 
 import (
 	"time"
@@ -66,7 +67,7 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 		return // the tab itself moved, or the window is back on it
 	}
 	if tabs, _ := barorder.Tabs(m.allTabs, m.project); len(tabs) == 0 {
-		m.leaveFloats()
+		m.movedUnder(m.focused)
 		m.leftTab = m.focused
 		return
 	}
@@ -142,7 +143,7 @@ func (m *Model) serverNamed() {
 		return
 	}
 	m.settled()
-	m.leaveFloats()
+	m.movedUnder(m.focused)
 	m.sendShow()
 }
 

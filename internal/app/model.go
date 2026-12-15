@@ -63,8 +63,6 @@ const (
 	modeConfirm                   // a y/n question
 	modeRename                    // typing a tab's new name
 	modeCopy                      // copy mode: moving through the frozen view, selecting
-	modePalette                   // the command palette is open
-	modeHelp                      // keys go to help: the pop-up, or the docked panel
 	modeOffer                     // an offer's pop-up shows
 	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
@@ -191,11 +189,8 @@ type Model struct {
 	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
 	find        *findJob // a search waiting for history rows
 
-	palette *palette  // the command palette, while it's open
-	help    *helpPage // help, while it shows
-	// dock is what is docked down the right: "" or "help" (as a panel
-	// rather than a pop-up, with keys going to it only in modeHelp).
-	dock         string
+	palette      *palette               // the command palette, while its float is open
+	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	redock       bool                   // after a reconnect: tell the server the panel float is open
@@ -310,9 +305,6 @@ func New(srv Server, o Options) *Model {
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
 	}
-	// Help and plugin panels docked when the window last ran aren't docked
-	// again: nothing docks in the redesign (help is its pop-up, a panel
-	// a float with 1F).
 	return m
 }
 
@@ -343,18 +335,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, m.motionTick())
+	return m, tea.Batch(cmd, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		panel := m.helpPanelShown()
 		m.w, m.winH = msg.Width, msg.Height
 		m.h = m.winH
-		if panel && !m.helpPanelShown() && m.mode == modeHelp {
-			m.mode = modeTab // the panel hid: too narrow for it
-		}
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
 		m.hideHarnessIfTooSmall()
@@ -371,17 +359,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 	case tea.MouseWheelMsg:
 		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
-			return nil
-		}
-		if m.mode == modePalette {
-			m.paletteWheel(msg.Button == tea.MouseWheelUp)
-			return nil
-		}
-		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
-			m.helpWheel(msg.Button == tea.MouseWheelUp)
-			return nil
-		}
-		if m.mode == modeHelp {
 			return nil
 		}
 		if m.tabFloatWheel(msg) {
@@ -403,14 +380,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
 			m.plugInput.input.Insert(msg.Content)
-		case m.mode == modePalette:
+		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
 			m.palette.sel = m.paletteBest(m.paletteResults())
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
 			}
-		case m.mode == modeHelp:
+		case m.helpUp():
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
@@ -442,7 +419,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
-		cmds := []tea.Cmd{m.listen(), m.projectMade()}
+		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg)}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
@@ -498,6 +475,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.showMoved = false
 		m.rejoining = true // before the show, which names the tab even in an empty project
 		m.sendShow()
+		m.askForum() // search's posts may not have come
 		return m.listen()
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
@@ -521,6 +499,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.spaceOverDone(msg)
 	case awaitOverMsg:
 		m.awaitOver(msg)
+	case searchFollowMsg:
+		return m.searchFollow(msg)
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true
@@ -711,7 +691,7 @@ func (m *Model) setFocus(id string) {
 	m.toastSeen(id)
 	m.focused = id
 	m.settled()
-	m.leaveFloats()      // without going back to the tab under them
+	m.movedUnder(id)     // without going back to the tab under them
 	m.pluginListFollow() // its project may show other rows
 	m.leaveCopy()
 	m.sendShow()
@@ -755,7 +735,7 @@ func (m *Model) showUnder() {
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
 	m.settled()
-	m.leaveFloats() // even those over this very tab, which setFocus leaves
+	m.movedUnder(id) // over this very tab too, which setFocus leaves as it is
 	m.setFocus(id)
 	if m.inputShow {
 		m.sendShow()

@@ -135,6 +135,14 @@ func (m *Model) pickProject(i int) {
 	if back == modeHome {
 		m.closeHome()
 	}
+	// Here, not when the server answers: it names no tab for a project with
+	// nothing open, nor when the window is on one of the project's already,
+	// which is then the tab to go back to.
+	tab := ""
+	if m.isTab(m.focused) && m.projectOf(m.focused) == row.project {
+		tab = m.focused
+	}
+	m.searchBackTo(row.project, tab)
 	m.dropFloats() // the window is leaving the tab under them
 	m.askProject(row.project)
 }

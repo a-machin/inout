@@ -193,14 +193,14 @@ func TestTabHistoryGolden(t *testing.T) {
 func TestReopenIsInHelpNotThePopup(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+shift+?")
-	if l := helpLine(t, h, "Reopen closed tab"); !strings.Contains(l, "ctrl+shift+t") || strings.Contains(l, "ctrl+b") {
+	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
 		t.Errorf("help: %q", l)
 	}
-	if l := helpLine(t, h, "Tab history"); !strings.Contains(l, "ctrl+b H") {
+	if l := helpLine(t, h, "ctrl+b H"); !strings.Contains(l, "Tab history") {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")
-	if p := ansi.Strip(h.m.popup()); strings.Contains(p, "Reopen") || !strings.Contains(p, "Tab history") {
+	if p := ansi.Strip(h.m.popup()); strings.Contains(p, "Reopen") {
 		t.Errorf("popup:\n%s", p)
 	}
 }

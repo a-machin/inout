@@ -93,8 +93,9 @@ type Command struct {
 // MaxTyped is how many characters a command's typed row title may have.
 const MaxTyped = 30
 
-// Key binds a key to one of the plugin's commands. Group is which of
-// InOut's own groups it shows in (KeyGroups), "" for "Plugins".
+// Key binds a key to one of the plugin's commands. Group is accepted but
+// ignored: every plugin key shows under "Plugins". It is still checked
+// against KeyGroups so an old manifest keeps loading as it did.
 type Key struct {
 	Key     string `toml:"key"`
 	Command string `toml:"command"`

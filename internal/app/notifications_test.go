@@ -364,7 +364,7 @@ func TestNotificationsLastClosedIsSharedBetweenWindows(t *testing.T) {
 	if h2.m.notesSeen != now {
 		t.Fatalf("a new window counts from %d, want %d", h2.m.notesSeen, now)
 	}
-	// Closing the list doesn't lose the dock.
+	// Closing the list saves when.
 	if st := loadAppState(paths.AppState()); st.NotesSeen != now {
 		t.Fatalf("saved %+v", st)
 	}

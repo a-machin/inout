@@ -3,7 +3,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -63,12 +62,12 @@ func TestPaletteListsPluginCommands(t *testing.T) {
 	if strings.Contains(h.plain(), "Tally: reset this tab") {
 		t.Fatalf("shown on a shell tab:\n%s", h.plain())
 	}
-	h.m.closePalette()
+	h.m.CloseFloat()
 
 	h.focusTab("b")
 	h.press("ctrl+b", "/")
 	h.press("T", "a", "l", "l", "y")
-	if row := h.plain(); !strings.Contains(row, "Tally: reset this tab") || !strings.Contains(row, "ctrl+b T") {
+	if row := h.plain(); !strings.Contains(row, "Tally: reset this tab") || !strings.Contains(row, "^b T") {
 		t.Fatalf("not shown on a Claude tab:\n%s", row)
 	}
 	h.press("enter")
@@ -201,7 +200,7 @@ func TestPaletteKeyColumnFollowsKeyWhen(t *testing.T) {
 	}
 	h.focusTab("b")
 	items = h.m.pluginPaletteItems("")
-	if len(items) != 1 || items[0].right != "ctrl+b T" {
+	if len(items) != 1 || items[0].right != "^b T" {
 		t.Fatalf("Claude tab: %+v", items)
 	}
 }
@@ -299,12 +298,12 @@ func TestPaletteShowsTheSecondKeyWhenTheFirstsWhenFails(t *testing.T) {
 	h := startTally(t, directAndPrefix)
 	h.focusTab("b") // the first key (float) fails, the second (tab.claude) holds
 	items := h.m.pluginPaletteItems("")
-	if len(items) != 1 || items[0].right != "ctrl+b T" {
+	if len(items) != 1 || items[0].right != "^b T" {
 		t.Fatalf("second key: %+v", items)
 	}
 	h.m.OpenFloat(&floatSpace{})
 	items = h.m.pluginPaletteItems("")
-	if items[0].right != "ctrl+shift+y" {
+	if items[0].right != "^⇧y" {
 		t.Fatalf("first key: %+v", items)
 	}
 	h.m.CloseFloat()
@@ -896,12 +895,6 @@ func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
-	h.press("ctrl+b")
-	h.m.popupShown = true
-	if p := h.plain(); !regexp.MustCompile(`\bw +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
-		t.Errorf("the key popup doesn't use the short label:\n%s", p)
-	}
-	h.press("esc")
 	h.m.openHelp()
 	help := strings.Join(h.m.helpLines().plain, "\n")
 	if !strings.Contains(help, "Notes for this tab") {
@@ -909,32 +902,19 @@ func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
 	}
 }
 
-func TestHelpListsGroupedPluginKeys(t *testing.T) {
+func TestHelpListsPluginKeys(t *testing.T) {
 	info := &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
-		Keys: []protocol.PluginKey{
-			{Key: "ctrl+shift+w", Command: "builtin-notes.open", Group: "View"},
-			{Key: "prefix w", Command: "builtin-notes.open", Group: "View"},
-		},
+		Commands: []protocol.PluginCommand{{ID: "tally.reset", Title: "Tally: reset the count", Plugin: "tally", PluginName: "Tally"}},
+		Keys:     []protocol.PluginKey{{Key: "ctrl+shift+w", Command: "tally.reset", Group: "View"}, {Key: "prefix w", Command: "tally.reset", Group: "View"}},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
 	h.m.openHelp()
 	lines := h.m.helpLines().plain
-	view, row := -1, -1
-	for i, l := range lines {
-		if strings.TrimSpace(l) == "VIEW" {
-			view = i
-		}
-		if strings.Contains(l, "Notes for this tab") {
-			row = i
-		}
-	}
-	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+w") || !strings.Contains(lines[row], "ctrl+b w") {
-		t.Fatalf("help doesn't list the notes keys under View:\n%s", strings.Join(lines, "\n"))
-	}
-	if slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGINS" }) {
-		t.Error("help has a Plugins group")
+	head := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGIN KEYS" })
+	row := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "reset the count") })
+	if head < 0 || row < head || !strings.Contains(lines[row], "ctrl+shift+w / ctrl+b w") {
+		t.Fatalf("help doesn't list the plugin's keys under PLUGIN KEYS:\n%s", strings.Join(lines, "\n"))
 	}
 }
 
@@ -1007,7 +987,7 @@ func TestPaletteTypedRow(t *testing.T) {
 		h.press(k)
 	}
 	screen := h.plain()
-	if !strings.Contains(screen, "✳ Ask Claude: “why zq”") || !strings.Contains(screen, "ctrl+s") || strings.Contains(screen, "No matches") {
+	if !strings.Contains(screen, "✳ Ask Claude: “why zq”") || !strings.Contains(screen, "^s") || strings.Contains(screen, "No matches") {
 		t.Fatalf("no typed row:\n%s", screen)
 	}
 	h.press("enter")
@@ -1021,7 +1001,7 @@ func TestPaletteTypedRow(t *testing.T) {
 	h.press("ctrl+b", "/")
 	h.press("b")
 	res := h.m.paletteResults()
-	if len(res) < 2 || !res[len(res)-1].typed || res[h.m.palette.sel].typed {
+	if len(res) < 2 || res[len(res)-1].kind != palTyped || res[h.m.palette.sel].kind == palTyped {
 		t.Fatalf("rows %+v, highlighted %d", res, h.m.palette.sel)
 	}
 	h.press("ctrl+s")

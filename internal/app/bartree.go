@@ -291,7 +291,7 @@ func (m *Model) setFold(i int, fold bool) {
 		delete(m.folded, m.tabs[i].ID)
 	}
 	m.barSel = m.shownTab(m.barSel)
-	m.rememberDock()
+	m.rememberState()
 }
 
 // foldedIDs is the folded tabs that are still there, by id in bar order,
@@ -566,7 +566,7 @@ func (m *Model) revealTab(id string) {
 		}
 	}
 	if changed {
-		m.rememberDock()
+		m.rememberState()
 	}
 }
 

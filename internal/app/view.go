@@ -140,18 +140,6 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.mode == modeRename {
 		return tea.NewCursor(min(renamePrefixWidth+m.input.Cursor(), m.w-1), m.h-1)
 	}
-	if m.mode == modePalette {
-		if m.easing(m.now()) {
-			return nil // the box is still growing round it
-		}
-		return m.paletteCursor()
-	}
-	if m.mode == modeHelp {
-		if s := m.help.search; s != nil {
-			return tea.NewCursor(min(1+s.Cursor(), m.w-1), m.h-1)
-		}
-		return nil
-	}
 	if m.mode == modeSettings {
 		return m.settingsCursor() // in the text box, as in the rename
 	}
@@ -201,16 +189,12 @@ func (m *Model) termCursor() (x, y int, ok bool) {
 // behindDim is how much the screen is dimmed behind what needs an answer.
 const behindDim = 0.3
 
-// overDimmed reports whether the screen is dimmed, as it is behind the
-// palette, the help pop-up, an offer's pop-up, the found list, the command
-// box and a y/n question, and the box drawn over it.
-// The key popup, toasts, the float and docked help never dim it.
+// overDimmed reports whether the screen is dimmed, as it is behind an
+// offer's pop-up, the found list, a plugin's popup, the command box and a
+// y/n question, and the box drawn over it. A float dims for itself
+// (Float.Dims); the key popup and toasts never do.
 func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
-	case modePalette:
-		x, y, _, _ := m.paletteRect()
-		box, x, y := m.easeIn(m.paletteBox(), x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeOffer:
 		box := m.offerBox()
 		x, y := m.centred(box)
@@ -225,13 +209,6 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		box := m.pluginPopupBox()
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
-	case modeHelp:
-		if m.helpPanelShown() {
-			return nil, false
-		}
-		x, y, _, _ := m.helpRect()
-		box, x, y := m.easeIn(m.helpBox(), x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeCommand:
 		box := m.commandBox()

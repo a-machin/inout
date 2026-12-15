@@ -486,11 +486,11 @@ func TestPopupAfterDelay(t *testing.T) {
 	before := h.view()
 
 	cmd := h.press("ctrl+b")
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "harness float") {
 		t.Fatal("the popup drew before the delay")
 	}
 	h.update(cmd())
-	if !strings.Contains(h.plain(), "New Claude tab") {
+	if !strings.Contains(h.plain(), "harness float") {
 		t.Fatalf("no popup after the delay:\n%s", h.plain())
 	}
 	x, y, _, ht := h.m.popupRect()
@@ -512,12 +512,12 @@ func TestPopupAfterDelay(t *testing.T) {
 
 	// The screen keeps updating under the popup.
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 29, Lines: map[int]string{0: "updated row"}})
-	if !strings.Contains(h.plain(), "updated row") || !strings.Contains(h.plain(), "New Claude tab") {
+	if !strings.Contains(h.plain(), "updated row") || !strings.Contains(h.plain(), "harness float") {
 		t.Fatal("the screen should update with the popup up")
 	}
 	h.press("t")
 	h.srv.last(t, protocol.TypeNew)
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "harness float") {
 		t.Fatal("the popup should close after a key")
 	}
 }
@@ -530,7 +530,7 @@ func TestPrefixInsideDelayNeverDrawsPopup(t *testing.T) {
 	h.press("t")
 	h.srv.last(t, protocol.TypeNew)
 	h.update(cmd())
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "harness float") {
 		t.Fatal("the popup drew after the key it was waiting for")
 	}
 	// A late timer from one prefix doesn't open the popup for the next.
@@ -538,11 +538,11 @@ func TestPrefixInsideDelayNeverDrawsPopup(t *testing.T) {
 	h.press("esc")
 	cmd2 := h.press("ctrl+b")
 	h.update(cmd())
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "harness float") {
 		t.Fatal("an old timer opened the popup")
 	}
 	h.update(cmd2())
-	if !strings.Contains(h.plain(), "New Claude tab") {
+	if !strings.Contains(h.plain(), "harness float") {
 		t.Fatal("the current timer should open it")
 	}
 }
@@ -578,8 +578,7 @@ func TestStripHint(t *testing.T) {
 	h.press("ctrl+b", "z", "ctrl+b")
 	lines := h.view()
 	strip := ansi.Strip(lines[len(lines)-1])
-	i, j := strings.Index(strip, "ctrl+b  commands"), strings.Index(strip, "^t new")
-	if i < 0 || j < i {
+	if !strings.HasPrefix(strip, "prefix › waiting for a key") || strings.Contains(strip, "^t new") {
 		t.Fatalf("strip %q", strip)
 	}
 }
@@ -765,7 +764,7 @@ func TestPopupFitsANarrowTab(t *testing.T) {
 	if x < 28 || x+w > 80-1 {
 		t.Fatalf("popup x=%d w=%d in a 52-column tab area", x, w)
 	}
-	if !strings.Contains(h.plain(), "Quit InOut") {
+	if !strings.Contains(h.plain(), "notifications") {
 		t.Fatal("the popup lost a group")
 	}
 }
@@ -779,7 +778,7 @@ func TestPopupOnTheStripFitsANarrowScreen(t *testing.T) {
 	if x != 0 || w > 60 {
 		t.Fatalf("popup x=%d w=%d on a 60-column screen", x, w)
 	}
-	if !strings.Contains(h.plain(), "Quit InOut") {
+	if !strings.Contains(h.plain(), "notifications") {
 		t.Fatal("the popup lost a group")
 	}
 }

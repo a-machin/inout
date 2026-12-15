@@ -46,7 +46,7 @@ func (m *Model) closeNotifications() {
 	m.notes = nil
 	m.mode = modeTab
 	m.notesSeen = m.now().UnixMilli()
-	m.rememberDock() // keeps the time for every window
+	m.rememberState() // keeps the time for every window
 }
 
 // notesHistory takes the server's reply, the whole history newest first.
@@ -130,6 +130,7 @@ func (m *Model) notesGo(i int) {
 		m.notice = "That tab has closed."
 	default:
 		m.closeNotifications()
+		m.leaveSearch()
 		m.focusAsInput(n.Tab)
 	}
 }

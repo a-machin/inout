@@ -1,9 +1,9 @@
 package app
 
-// This file is what a window docks down the right of the tab (help) and a
-// plugin's panels, which open as floats. A panel is a tab the server runs
-// for the plugin; its float is a spaceFloat of kind spacePanel, and the
-// window tells the server when it opens and closes (sendPanel).
+// This file is a plugin's panels, which open as floats. A panel is a tab
+// the server runs for the plugin; its float is a spaceFloat of kind
+// spacePanel, and the window tells the server when it opens and closes
+// (sendPanel).
 
 import (
 	"slices"
@@ -12,9 +12,6 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
-
-// dockHelp is Model.dock while help is docked.
-const dockHelp = "help"
 
 // panelInfo is what the plugins message says of panel id.
 func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
@@ -25,37 +22,9 @@ func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
 	return m.panels[i], true
 }
 
-// panelWidth is the docked help's width: none, as nothing docks in the
-// redesign (help is its pop-up). The docking code stays until 3J deletes
-// it.
-func (m *Model) panelWidth() int { return 0 }
-
-// helpPanelShown reports whether help shows as a panel down the right.
-func (m *Model) helpPanelShown() bool { return m.dock == dockHelp && m.panelWidth() > 0 }
-
 // sendPanel tells the server this window's state for panel id.
 func (m *Model) sendPanel(id string, open, focus bool) {
 	m.send(protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus})
-}
-
-// leaveDock empties the dock: help is dropped. Callers go on to dock
-// something else, so they send the show.
-func (m *Model) leaveDock() {
-	if m.dock == dockHelp {
-		m.help = nil
-		if m.mode == modeHelp {
-			m.mode = modeTab
-		}
-	}
-	m.dock = ""
-}
-
-// dockChanged follows a change of what is docked: it is remembered, and the
-// tab is resized at once (a rail slide under way ends where it was going).
-func (m *Model) dockChanged() {
-	m.rememberDock()
-	m.stopSlide()
-	m.syncShow()
 }
 
 // openPanelFloat is the open float when it's a plugin's panel, else nil.

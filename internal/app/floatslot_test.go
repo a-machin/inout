@@ -371,11 +371,11 @@ func TestFloatWheelScrollsTheFloat(t *testing.T) {
 // float stays up.
 func TestClickFloatHintRunsIt(t *testing.T) {
 	h := shellHarness(t)
-	f := &testFloat{name: "f", hints: []Hint{{Key: "^⇧?", Label: "help", Action: keys.Help}}}
+	f := &testFloat{name: "f", hints: []Hint{{Key: "^b N", Label: "notifications", Action: keys.Notifications}}}
 	h.m.OpenFloat(f)
-	h.clicked(barX(t, h, "help"), h.m.shellLayout().Bar.Y)
-	if h.m.mode != modeHelp {
-		t.Fatalf("clicking the float's help hint left mode %v", h.m.mode)
+	h.clicked(barX(t, h, "notifications"), h.m.shellLayout().Bar.Y)
+	if h.m.mode != modeNotifications {
+		t.Fatalf("clicking the float's hint left mode %v", h.m.mode)
 	}
 	if h.m.OpenFloatNow() != f || f.closed != 0 {
 		t.Fatal("clicking the float's hint closed the float")

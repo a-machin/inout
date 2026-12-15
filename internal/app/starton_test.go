@@ -138,12 +138,12 @@ func TestStartLeavesWhatAHasDone(t *testing.T) {
 	}
 	h := newWindow(t, "")
 	h.press("ctrl+shift+?")
-	if h.m.mode != modeHelp {
+	if !h.m.helpUp() {
 		t.Fatal("help didn't open")
 	}
 	h.first(quietTabs())
-	if h.m.mode != modeHelp || h.m.OpenFloatNow() != nil {
-		t.Errorf("mode %v, %v open; want only help", h.m.mode, h.m.OpenFloatNow())
+	if !h.m.helpUp() || len(h.m.shell.under) != 0 {
+		t.Errorf("%v open over %v; want only help", h.m.OpenFloatNow(), h.m.shell.under)
 	}
 	h = newWindow(t, "")
 	h.press("ctrl+t")

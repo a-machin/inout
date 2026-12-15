@@ -273,7 +273,7 @@ func (m *Model) col1Fold(id string) {
 	} else {
 		m.col1Folded[id] = true
 	}
-	m.rememberDock()
+	m.rememberState()
 }
 
 // col1FoldedIDs is the folded repo headings, in order, as app.json keeps

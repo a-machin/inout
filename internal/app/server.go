@@ -110,6 +110,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window says which float it shows, and an open one closes, as
 			// when A changes tab.
 			m.setFocus(msg.Focused)
+			m.wentTo(msg.Focused)
 			if m.browsing && !m.walkGoing {
 				// The list goes to the tab's project, the window's, as
 				// for a goto that moves the window's project.
@@ -238,8 +239,10 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
+		m.wentTo(added[len(added)-1])
 	case start != "":
 		m.fallTo(start) // under a float A has opened already
+		m.wentTo(start)
 		fell = m.focused != on
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
@@ -264,24 +267,37 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.startOnHarness()
 }
 
+// wentTo is the server having moved the window to tab id (a goto, a new tab
+// arriving, a tab opened on connect) with search up: the window is on id
+// now, so esc in search goes back to id. Closed with no such move it still
+// goes back to where it was opened. The server answering a show never comes
+// here: it names the focused tab only when it moved the window itself. A
+// float that stays up has gone to id already (movedUnder).
+func (m *Model) wentTo(id string) { m.searchBackTo(m.projectOf(id), id) }
+
 // neighbour is the tab to focus after the focused one went from old, every
 // project's tabs before in the server's order. It's the one the server
 // picks (its neighbour and vanished), so the two agree and the screen in
-// which the server names it changes nothing: the next of the project's
-// that's still here, else the previous, else the first, else with none
-// left there the next by Order of any project's. The project is the
-// window's as it was, was, or the tab's own under a float whose tab has
-// the server's focus, which then picks nothing.
+// which the server names it changes nothing. The project is the window's as
+// it was, was, or the tab's own under a float whose tab has the server's
+// focus, which then picks nothing.
 func (m *Model) neighbour(old []protocol.TabInfo, was string) string {
 	gone := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 	project := was
 	if gone >= 0 && m.floatHasFocus() {
 		project = old[gone].ProjectID
 	}
+	return m.neighbourOf(m.focused, old, project)
+}
+
+// neighbourOf is the tab to go to from tab id of project, gone from old: the
+// next of the project's that's still here, else the previous, else the
+// first, else with none left there the next by Order of any of old.
+func (m *Model) neighbourOf(id string, old []protocol.TabInfo, project string) string {
 	if now := barTabs(m.allTabs, project); len(now) > 0 {
 		before := slices.DeleteFunc(slices.Clone(old), func(t protocol.TabInfo) bool { return t.ProjectID != project })
-		if id := nextTo(before, now, m.focused); id != "" {
-			return id
+		if next := nextTo(before, now, id); next != "" {
+			return next
 		}
 		return now[0].ID
 	}
@@ -289,8 +305,8 @@ func (m *Model) neighbour(old []protocol.TabInfo, was string) string {
 	slices.SortStableFunc(byOrder, func(a, b protocol.TabInfo) int {
 		return cmp.Or(cmp.Compare(a.Order, b.Order), cmp.Compare(a.ID, b.ID))
 	})
-	if id := nextTo(byOrder, m.allTabs, m.focused); id != "" {
-		return id
+	if next := nextTo(byOrder, m.allTabs, id); next != "" {
+		return next
 	}
 	if len(m.allTabs) > 0 {
 		return m.allTabs[0].ID

@@ -19,10 +19,10 @@ func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
 	for _, tc := range []struct {
 		w    int
 		want bool
-	}{{120, true}, {80, true}, {68, true}, {67, false}, {60, false}, {40, false}} {
+	}{{120, true}, {80, true}, {57, true}, {56, false}, {40, false}} {
 		h := start(t, testSettings(t), tc.w, 30, lookTabs)
 		h.press("ctrl+alt+p")
-		if h.m.mode != modePalette {
+		if !h.m.paletteUp() {
 			t.Fatalf("mode %v, want the palette", h.m.mode)
 		}
 		lines := strings.Split(h.plain(), "\n")
@@ -33,7 +33,7 @@ func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
 		if tc.want && !strings.HasSuffix(last, "InOut Term") {
 			t.Errorf("width %d: the app name isn't at the right end: %q", tc.w, last)
 		}
-		if !strings.HasPrefix(last, "Palette  ctrl+j/k move") || strings.Contains(last, "…") && !tc.want && tc.w >= 60 {
+		if !strings.HasPrefix(last, "^j/k move · tab next group") || strings.Contains(last, "…") && !tc.want && tc.w >= 50 {
 			t.Errorf("width %d: the strip's own keys were cut: %q", tc.w, last)
 		}
 	}
@@ -516,7 +516,7 @@ func TestFoldsKeptBeforeTabsArrive(t *testing.T) {
 	}
 	s := testSettings(t)
 	m := New(newFake(), Options{Settings: s, AppState: state})
-	m.rememberDock()
+	m.rememberState()
 	if got := loadAppState(state).Folded; !slices.Equal(got, []string{"1b1", "x"}) {
 		t.Fatalf("folds %v after an early save", got)
 	}

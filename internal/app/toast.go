@@ -285,8 +285,7 @@ func (m *Model) toastLook(t *toast) (kind, message string) {
 // raised background, its title in bold accent (the tab's emoji and name, two
 // spaces, what kind), then its message in the text colour. Lines are cut to
 // fit, and it is never wider than toastWidth or the tab area less a margin.
-// It goes at the top centre of the tab area (not over a docked panel, which
-// the tab area leaves out), and is "" when there is no room.
+// It goes at the top centre of the tab area, and is "" when there is no room.
 func (m *Model) toastBox(t *toast) (box string, x, y int) {
 	th := m.theme
 	tabW, tabH := m.tabArea()

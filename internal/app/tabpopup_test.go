@@ -132,8 +132,8 @@ func popupRight(h *harness, y int) string {
 	return ansi.Cut(rows[y], h.m.barWidth(), h.m.w)
 }
 
-// popupRow is the first row whose part right of the bar holds s, or -1.
-func popupRow(h *harness, s string) int {
+// tabPopupRow is the first row whose part right of the bar holds s, or -1.
+func tabPopupRow(h *harness, s string) int {
 	for y := range h.m.h {
 		if strings.Contains(popupRight(h, y), s) {
 			return y
@@ -145,20 +145,20 @@ func popupRow(h *harness, s string) int {
 func TestTabPopupFollowsHighlight(t *testing.T) {
 	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 32, threeTabs)
-	if popupRow(h, "1 zsh") >= 0 {
+	if tabPopupRow(h, "1 zsh") >= 0 {
 		t.Fatal("the popup shows outside tab bar mode")
 	}
 	h.press("ctrl+shift+b")
 	h.press("home") // the first tab, whichever had focus
-	if y := popupRow(h, "1 zsh"); y != 1 {
+	if y := tabPopupRow(h, "1 zsh"); y != 1 {
 		t.Fatalf("popup title for tab 1 on row %d, want 1 (level with it):\n%s", y, h.plain())
 	}
 	h.press("down")
-	if popupRow(h, "1 zsh") >= 0 || popupRow(h, "2 claude") != 3 {
+	if tabPopupRow(h, "1 zsh") >= 0 || tabPopupRow(h, "2 claude") != 3 {
 		t.Fatalf("the popup didn't move to tab 2:\n%s", h.plain())
 	}
 	h.press("esc")
-	if popupRow(h, "2 claude") >= 0 {
+	if tabPopupRow(h, "2 claude") >= 0 {
 		t.Fatalf("the popup stays after esc:\n%s", h.plain())
 	}
 }
@@ -179,7 +179,7 @@ func TestTabPopupStaysOnScreen(t *testing.T) {
 	if bottom := y + strings.Count(box, "\n"); bottom >= h.m.h-1 {
 		t.Fatalf("the box's bottom row %d reaches the strip on row %d", bottom, h.m.h-1)
 	}
-	if popupRow(h, "12 tab11") < 0 {
+	if tabPopupRow(h, "12 tab11") < 0 {
 		t.Fatalf("the popup isn't drawn:\n%s", h.plain())
 	}
 }

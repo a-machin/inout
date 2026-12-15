@@ -32,18 +32,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// there, except copy mode's keys: copy mode starts where you are.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && (m.shell.float == nil || m.openTabFloat() != nil) && (k == "[" || k == "]") {
+	if m.scrolledBack() && m.mode == modeTab && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
 	switch m.mode {
-	case modeHelp:
-		if k == "d" && m.help.search == nil {
-			return nil // help is always its pop-up: nothing docks in the redesign
-		}
-		return m.helpKey(msg)
-	case modePalette:
-		return m.paletteKey(msg)
 	case modeCopy:
 		return m.copyKey(msg)
 	case modeOffer:
@@ -155,16 +148,18 @@ func (m *Model) startPrefix() tea.Cmd {
 
 // keepsScroll reports whether k, pressed while scrolled back, leaves the
 // view where it is: [ and ] in a tab with prompts to jump between, the
-// copy-mode key, the prefix, and the copy-mode key after the prefix.
+// copy-mode key, the prefix, the copy-mode key after the prefix, and any
+// key while the palette or help is open over the tab.
 func (m *Model) keepsScroll(k string) bool {
+	if m.paletteUp() || m.helpUp() {
+		return true
+	}
 	switch m.mode {
 	case modeTab:
 		// [ and ] jump between A's prompts (see jumpPrompt), in a tab that has any.
 		a, ok := m.keymap.Direct(k)
 		jumps := (k == "[" || k == "]") && len(m.promptsOf(m.termID())) > 0
 		return k == m.keymap.Prefix() || jumps || ok && a == keys.CopyMode
-	case modePalette:
-		return true // the palette's keys leave the tab under it where it is
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
 		return ok && a == keys.CopyMode
@@ -235,6 +230,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	}
 	if movesWindow(a) {
 		m.dropFloats()
+	}
+	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
+		defer func() {
+			if m.focused != was {
+				m.leaveSearch() // with nowhere to go it stays up
+			}
+		}()
 	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
@@ -341,7 +343,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Forum:
 		m.goToForum()
 	case keys.Help:
-		m.openHelp()
+		return m.openHelp()
+	case keys.Search:
+		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
 	case keys.Notifications:
@@ -638,12 +642,16 @@ const noForumHere = "The top level has no forum"
 
 // goToForum asks the server to move the window to its project's forum
 // tab, opening it when it isn't open.
-func (m *Model) goToForum() {
-	if m.project == "" {
+func (m *Model) goToForum() { m.goToForumOf(m.project) }
+
+// goToForumOf is goToForum for project, the window's or another.
+func (m *Model) goToForumOf(project string) {
+	if project == "" {
 		m.notice = noForumHere
 		return
 	}
-	m.send(protocol.Message{Type: protocol.TypeForum, Project: m.project})
+	m.leaveSearch()
+	m.send(protocol.Message{Type: protocol.TypeForum, Project: project})
 }
 
 // goToRow goes to row r of a list: its tab, or into its project.

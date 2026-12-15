@@ -41,6 +41,13 @@ var (
 	decPanelTab   = protocol.TabInfo{ID: "dt", Name: "decisions", Kind: "shell", PanelOf: "decisions/decisions@client-1", Running: true}
 )
 
+// tallyInfo is a plugin's one panel, and tallyTab its tab.
+var tallyInfo = &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
+	{ID: "tally", Title: "Tally", Width: "40%", Plugin: "tally", PluginName: "Tally"},
+}}
+
+var tallyTab = protocol.TabInfo{ID: "p", Name: "tally", Kind: "shell", PanelOf: "tally/tally", Order: 9}
+
 // panelWindow is a window on a1 with the panels' plugins in.
 func panelWindow(t *testing.T) *harness {
 	t.Helper()
@@ -260,6 +267,15 @@ func TestStrayHideLeavesFloat(t *testing.T) {
 	}
 }
 
+// Focus the panel is a docked panel's action, and nothing docks any more.
+func TestPaletteHasNoFocusThePanel(t *testing.T) {
+	h := panelWindow(t)
+	h.press("ctrl+b", ":", "f", "o", "c", "u", "s")
+	if strings.Contains(h.plain(), "Focus the panel") {
+		t.Fatalf("the palette lists Focus the panel:\n%s", h.plain())
+	}
+}
+
 func TestNoPanelNotice(t *testing.T) {
 	h := panelWindow(t)
 	h.m.runPlugin("tally.panel")
@@ -268,9 +284,6 @@ func TestNoPanelNotice(t *testing.T) {
 	}
 	if strings.Contains(h.plain(), "Plugin panels open as floats") || strings.Contains(h.m.notice, "floats with 1F") {
 		t.Fatalf("the old notice is showing: %q", h.m.notice)
-	}
-	if h.m.dock != "" {
-		t.Errorf("docked %q", h.m.dock)
 	}
 }
 
@@ -416,7 +429,7 @@ func TestPanelNotRemembered(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
 	h.press("ctrl+shift+u")
 	bring(h, tallyPanelTab)
-	h.m.rememberDock()
+	h.m.rememberState()
 	if data, _ := os.ReadFile(paths.AppState()); strings.Contains(string(data), "tally") {
 		t.Fatalf("app.json remembers the panel: %q", data)
 	}

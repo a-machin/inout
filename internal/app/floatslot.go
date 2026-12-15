@@ -184,6 +184,29 @@ func (m *Model) dropFloats() {
 	m.syncShow()
 }
 
+// staysUp reports whether float f stays up when the window moves to another
+// tab or project under it: the palette and help. They're about the whole of
+// InOut, not the tab under them, and A may be typing in one as a new tab
+// arrives: closing it would send the rest to that tab.
+func staysUp(f Float) bool {
+	switch f.(type) {
+	case paletteFloat, helpFloat:
+		return true
+	}
+	return false
+}
+
+// movedUnder is the floats' part as the window goes to tab id: they close,
+// but for one that stays up (staysUp), which then closes onto id. The
+// caller's show tells the server.
+func (m *Model) movedUnder(id string) {
+	if f := m.shell.float; f != nil && staysUp(f) {
+		m.shell.backTab = id
+		return
+	}
+	m.leaveFloats()
+}
+
 // leaveFloats is dropFloats without telling the server: the caller's show
 // says it.
 func (m *Model) leaveFloats() {

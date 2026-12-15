@@ -30,10 +30,10 @@ func (m *Model) stripSpecial() bool {
 		return true
 	}
 	switch m.mode {
-	case modeCopy, modeRename, modeHelp, modeHome, modePalette, modeOffer, modePluginPopup, modeFound, modeCommand, modeTabBar:
+	case modeCopy, modeRename, modeHome, modeOffer, modePluginPopup, modeFound, modeCommand, modeTabBar:
 		return true
 	}
-	return m.mode == modeTab && m.scrolledBack()
+	return m.mode == modeTab && m.scrolledBack() && !m.paletteUp() && !m.helpUp()
 }
 
 // stripStyles are the styles the bottom bar draws with, and hints, which
@@ -72,18 +72,8 @@ func (m *Model) specialStrip() string {
 			s += "  " + muted.Render("normal")
 		}
 		return s
-	case modeHelp:
-		return m.helpStrip(mode, muted, text, hints)
 	case modeHome:
 		return m.homeStrip(mode, muted, text, hints)
-	case modePalette:
-		move := "ctrl+j/k"
-		if m.set.Vim && m.palette.input.Normal() {
-			move = "j/k"
-		}
-		return mode.Render("Palette") + "  " + hints([][2]string{
-			{move, "move"}, {"tab", "section"}, {"enter", "go"}, {"esc", "close"},
-		})
 	case modeOffer:
 		if m.offer.asked {
 			return mode.Render("Found") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n", "don't open"}, {"esc", "back"}})
@@ -129,40 +119,20 @@ func (m *Model) specialStrip() string {
 // usualStrip is the bottom bar in its usual state.
 func (m *Model) usualStrip() string {
 	t := m.theme
-	keyStyle, muted, text, _, hints := m.stripStyles()
-	// The bar reads: a notice, then the hints (the prefix's line while the
-	// prefix waits), and how many tabs are waiting while the columns are
+	keyStyle, muted, text, _, _ := m.stripStyles()
+	// The bar reads: a notice, then the hints (or that the prefix is waiting
+	// for its key), and how many tabs are waiting while the columns are
 	// hidden (Everything counts them while they show). The plugin badges
 	// go at its right (stripRow). With keyHints off the focused block's
-	// hints go; the prefix's line stays, as A has asked for it by pressing
-	// the prefix.
+	// hints go; what it says about the prefix stays, as A has just pressed
+	// it.
 	var parts []string
 	if m.notice != "" {
 		parts = append(parts, text.Render(m.notice))
 	}
 	if m.mode == modePrefix {
-		// The prefix lit in the popup's border colour, so the popup above
-		// reads as coming from it.
-		line := lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" "+m.keymap.Prefix()+" ") + " " + muted.Render("commands")
-		chip := lipgloss.NewStyle().Background(t.Raised).Foreground(t.Accent).Bold(true)
-		sep := muted.Render(" │ ")
-		// The untitled group (help) goes first, next to the prefix, so a narrow
-		// window cuts off a group's last key rather than how to get help.
-		groups := m.keymap.HintGroups()
-		if n := len(groups); n > 0 && groups[n-1].Title == "" {
-			groups = append(groups[n-1:], groups[:n-1]...)
-		}
-		for _, g := range groups {
-			var pairs [][2]string
-			for _, h := range g.Hints {
-				pairs = append(pairs, [2]string{shortKey(h.Key), h.Label})
-			}
-			line += sep
-			if g.Title != "" {
-				line += chip.Render(" "+g.Title+" ") + " "
-			}
-			line += hints(pairs)
-		}
+		// The popup above lists the keys; the bar says what is happening.
+		line := muted.Render("prefix › waiting for a key")
 		parts = append(parts, line)
 	} else if m.hintsShown() {
 		parts = append(parts, m.hintsText())

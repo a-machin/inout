@@ -1,30 +1,30 @@
-╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
-│> write the stage 1 plan, keep it to signatures and tests                                                             │
-│                                                                                                                      │
-│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
-│                                                                                                                      │
-│⏺ Read(do╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
-│  ⎿ Read │ ❯                                                                                                │         │
-│         │ TABS                                                                                             │         │
-│         │ 1  zsh                                                                                     inout │         │
-│         │ 2  stage 1 plan                                                                            inout │         │
-│         │ 3  日本語のメモ                                                                            notes │         │
-│         │ 4  make test                                                                               notes │         │
+╭ Top level › stage 1 plan ────────────────────────────────────────────────────────────────────────────────────────────╮
+│> write t╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
+│         │ :                                                                                     ⏎ go · esc │         │
+│⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
+│         │ SESSIONS                                                                                         │         │
+│⏺ Read(do│ zsh · Top level                                                                                  │         │
+│  ⎿ Read │ stage 1 plan · Top level                                                                         │         │
+│         │ 日本語のメモ · Top level                                                                         │         │
+│         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
-│         │ New tab                                                                                   ctrl+t │         │
-│         │ New Claude tab                                                                          ctrl+b c │         │
-│         │ Reopen closed tab                                                                   ctrl+shift+t │         │
-│         │ Go to what needs me                                                                 ctrl+shift+g │         │
-│         │ Switch project                                                                          ctrl+b o │         │
-│         │ Move tab to project                                                                     ctrl+b m │         │
-│         │ Forum                                                                                   ctrl+b f │         │
-│         │ Harness                                                                             ctrl+shift+s │         │
-│         │ Top-level harness                                                                     ctrl+space │         │
+│         │ New tab                                                                                       ^t │         │
+│         │ New Claude tab                                                                              ^b c │         │
+│         │ Reopen closed tab                                                                            ^⇧t │         │
+│         │ Go to what needs me                                                                          ^⇧g │         │
+│         │ Switch project                                                                              ^b o │         │
+│         │ Move tab to project                                                                         ^b m │         │
+│         │ Forum                                                                                       ^b f │         │
+│         │ Harness                                                                                      ^⇧s │         │
+│         │ Top-level harness                                                                         ^space │         │
+│         │ Notifications                                                                               ^b N │         │
+│         │ Tab history                                                                                 ^b H │         │
+│         │ Next tab                                                                                     ^⇧n │         │
+│         │ Previous tab                                                                                 ^⇧p │         │
+│         │ Move tab up                                                                                 ^⌥up │         │
+│         │ Move tab down                                                                             ^⌥down │         │
+│         │ Close tab                                                                                   ^b x │         │
+│         │ Rename tab                                                                                  ^b r │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Palette  ctrl+j/k move  tab section  enter go  esc close                                                      InOut Term
+^j/k move · tab next group · ⏎ go · esc close                                                                 InOut Term

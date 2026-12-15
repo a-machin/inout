@@ -798,6 +798,18 @@ func TestEverythingHarnessWaiting(t *testing.T) {
 	h.srv.last(t, protocol.TypeHarness)
 }
 
+// A project's main agent waiting on A is listed as main with its project,
+// as column 2 lists it, however its tab is named.
+func TestEverythingMainAgentWaiting(t *testing.T) {
+	tabs := s01Tabs()
+	i := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "dm" })
+	tabs[i].Name, tabs[i].State, tabs[i].Since = "main Decisions revamp", "needs_you", col1Now.Unix()-3600
+	h := col1Window(t, s01Projects(), tabs, "5j1")
+	if row := h.col1()[2]; !strings.Contains(row, "● main · Decisions revamp  1h") {
+		t.Errorf("the main agent's row: %q", row)
+	}
+}
+
 // With nothing but archived projects the message's lines come between the
 // top level and Archived, and the keys still act on the row highlighted.
 func TestCol1OnlyArchived(t *testing.T) {
