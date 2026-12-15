@@ -819,7 +819,6 @@ func TestNotesKeysHeldByWindowActions(t *testing.T) {
 	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
 		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab"},
 		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab"},
-		{Key: "ctrl+shift+o", Command: "notes.record", Label: "Claude's record for this tab"},
 	})
 	for k, want := range map[string]Action{"ctrl+shift+e": Notes, "ctrl+shift+o": RecordFloat} {
 		if a, _ := km.Direct(k); a != want {
@@ -829,7 +828,7 @@ func TestNotesKeysHeldByWindowActions(t *testing.T) {
 	if a, _ := km.AfterPrefix("e"); a != Notes {
 		t.Errorf("AfterPrefix(e) = %q, want notes", a)
 	}
-	if RecordFloat.Forward() != "notes.record" || Notes.Forward() != "notes.open" || NewTab.Forward() != "" {
+	if RecordFloat.Forward() != "" || Notes.Forward() != "notes.open" || NewTab.Forward() != "" {
 		t.Error("forwards")
 	}
 	if logged.Len() > 0 {

@@ -115,7 +115,7 @@ The prefix then `c` opens a new Claude session, and the prefix then `D` shows th
 | `ctrl+\` | Floating space |
 | `ctrl+x` | Copy mode |
 | `ctrl+shift+e` | Notes for this tab |
-| `ctrl+shift+o` | Claude's record for this tab |
+| `ctrl+shift+o` | Claude's record of this session |
 | `ctrl+shift+,` / `ctrl+<` | Settings |
 
 ### Prefix
@@ -303,7 +303,9 @@ Each tab has notes and a record of what its Claude has been doing, and an Ask is
 
 Neither Enter nor `d` in the picker touches a note that's open in a Notes tab, since nvim could have unsaved changes in it. The strip says "Close the Notes tab first (prefix x)".
 
-`ctrl+shift+o` (or the prefix then `C`) opens the `✳ Claude` tab: Claude's record of the session. After each turn of the tab's own Claude (not one in its floating terminal), a small Claude reads the turn and updates the record, as the floatterm did. It holds a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. A tab with tabs under it also gets a Workstreams section, drawn from those tabs as they are. In the tab, `j`/`k` and the other moves scroll, `d` and `t` fold Decisions and Details, `tab` and `shift+tab` move between links and workstreams, Enter opens a link or goes to a workstream's tab, and `y` copies the whole record. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are. With no record yet it says "Claude's record appears after its next turn".
+`ctrl+shift+o` opens Claude's own record of the session over the terminal: what it's for, what it's doing, each step of its plan, its open decisions and its links. `tab` picks a link, Enter opens it, `d` opens the decisions and `esc` closes it. For a session that keeps no record it opens the notes plugin's account instead, which the prefix then `C` always opens.
+
+That account is the `✳ Claude` tab. After each turn of the tab's own Claude (not one in its floating terminal), a small Claude reads the turn and updates the record, as the floatterm did. It holds a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. A tab with tabs under it also gets a Workstreams section, drawn from those tabs as they are. In the tab, `j`/`k` and the other moves scroll, `d` and `t` fold Decisions and Details, `tab` and `shift+tab` move between links and workstreams, Enter opens a link or goes to a workstream's tab, and `y` copies the whole record. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are. With no record yet it says "Claude's record appears after its next turn".
 
 After a turn the record also puts a label at the right of the tab's row in the bar (`done`, `review`, `blocked` or `parked`), and lights the tab purple with a line for you when Claude was stuck on you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was and nothing shows. The small Claude's run never appears as a tab, a session to resume or a toast.
 

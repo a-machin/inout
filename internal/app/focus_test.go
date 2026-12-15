@@ -334,7 +334,7 @@ var builtinNotes = &protocol.PluginsInfo{
 	Keys: []protocol.PluginKey{
 		{Key: "ctrl+shift+e", Command: "notes.open", Group: "View", Label: "notes"},
 		{Key: "prefix e", Command: "notes.open", Group: "View"},
-		{Key: "ctrl+shift+o", Command: "notes.record", Group: "Claude", Label: "record"},
+		{Key: "prefix C", Command: "notes.record", Group: "Claude"},
 	},
 }
 
@@ -346,6 +346,7 @@ func askedSpace(t *testing.T, h *harness, keys ...string) string {
 	return h.srv.last(t, protocol.TypeNew).Space
 }
 
+// The open tab keeps no record, so the notes plugin's account of it opens.
 func TestCtrlShiftORunsNotesRecord(t *testing.T) {
 	h := startTally(t, builtinNotes)
 	h.focusTab("a")

@@ -788,6 +788,18 @@ func TestEverythingHarnessWaiting(t *testing.T) {
 	h.srv.last(t, protocol.TypeHarness)
 }
 
+// A project's main agent waiting on A is listed as main with its project,
+// as column 2 lists it, however its tab is named.
+func TestEverythingMainAgentWaiting(t *testing.T) {
+	tabs := s01Tabs()
+	i := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "dm" })
+	tabs[i].Name, tabs[i].State, tabs[i].Since = "main Decisions revamp", "needs_you", col1Now.Unix()-3600
+	h := col1Window(t, s01Projects(), tabs, "5j1")
+	if row := h.col1()[2]; !strings.Contains(row, "● main · Decisions revamp  1h") {
+		t.Errorf("the main agent's row: %q", row)
+	}
+}
+
 // With nothing but archived projects the message's lines come between the
 // top level and Archived, and the keys still act on the row highlighted.
 func TestCol1OnlyArchived(t *testing.T) {
@@ -920,5 +932,23 @@ func TestEverythingCountsWaitingFloat(t *testing.T) {
 	h.tabs(s01Projects(), append(s01Tabs(), protocol.TabInfo{ID: "f", Kind: "claude", FloatOf: "1a1", State: "needs_you"}), "5j1")
 	if _, n, _, _ := h.m.everythingCounts(); n != 2 {
 		t.Errorf("%d need A, want the float counted", n)
+	}
+}
+
+// With vim off j and k do nothing, so column 1's buttons name the arrows.
+func TestCol1HintsNameTheKeysThatWork(t *testing.T) {
+	for vim, want := range map[bool]string{true: "j/k", false: "↑/↓"} {
+		h := s01Window(t, "5j1")
+		h.m.set.Vim, h.m.archivedOpen = vim, true
+		p := h.m.shell.projects
+		for _, r := range cursorRows(h.m.col1Rows()) {
+			p.list.find(cursorRows(h.m.col1Rows()), r.key)
+			if got := p.Hints(h.m)[0].Key; got != want {
+				t.Errorf("vim %v on %q: the bar says %q, want %q", vim, r.key, got, want)
+			}
+		}
+		if got := h.m.shell.everything.Hints(h.m)[0].Key; got != want {
+			t.Errorf("vim %v in Everything: the bar says %q, want %q", vim, got, want)
+		}
 	}
 }

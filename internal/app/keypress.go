@@ -270,6 +270,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.runPlugin(string(a))
 		return nil
 	}
+	if a == keys.RecordFloat {
+		return m.toggleRecord()
+	}
 	if f := a.Forward(); f != "" {
 		// Its own float isn't built yet: it runs the plugin command that
 		// had its key, so the key does what it did.

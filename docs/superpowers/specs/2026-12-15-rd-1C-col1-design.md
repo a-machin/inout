@@ -203,7 +203,7 @@ Goldens at 200x50 (the only size with column 1 until 2I), named `col1-*`: `col1-
 - a in column 2 asks about the project shown, on its row in column 1, and focus comes back after (the Keys page has a in columns 1 and 2).
 - When the highlighted project goes, the highlight goes to the project the screen is on once the server has moved it, so the two always agree.
 - A new project is noticed from the tabs message, not an OnSelect listener: acting inside a listener would tell the later ones about the moves in the wrong order. Its harness is a tab of it, so the terminal shows that rather than "Nothing open".
-- A waiting harness is listed as "Harness · <project>", as column 2 lists it (1D, p175).
+- A waiting project main agent is listed as "main · <project>", and the top harness as "Harness · Top level", as column 2 lists them (1D, p211, which replaced p175).
 - theme.Working is the boards' amber, #e5b567 (it was a blue close to the focus border's), theme.Look is the same purple as NeedsYou, and repos are no longer handed a purple.
 - SelectProject lands on the server's LastTab when this window hasn't been in the project yet.
 - Top level counts every shell in the floating space, whichever tab it was opened over, as there's one floating space (1F, p77).
