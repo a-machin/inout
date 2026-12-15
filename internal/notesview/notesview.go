@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -100,7 +101,7 @@ func (n *note) set(text string) {
 		n.lines = append(n.lines, []rune(l))
 	}
 	n.row = min(n.row, len(n.lines)-1)
-	n.col = min(n.col, len(n.lines[n.row]))
+	n.col, _ = glyphAt(n.lines[n.row], n.col)
 }
 
 // Model is the notes editor.
@@ -128,7 +129,15 @@ func New(f Files, project, mine string) *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.read(), m.pollTick())
+	return tea.Batch(tea.Sequence(joinedEmoji, m.read()), m.pollTick())
+}
+
+// joinedEmoji tells Bubble Tea that the terminal draws joined emoji as one,
+// as the one a tab runs in does without saying so when asked. Otherwise it
+// takes a family to be as wide as its four people, and leaves out what it
+// thinks is past the end of the row.
+func joinedEmoji() tea.Msg {
+	return tea.ModeReportMsg{Mode: ansi.ModeUnicodeCore, Value: ansi.ModeReset}
 }
 
 // read gives both files as they are on disk.
@@ -218,7 +227,7 @@ const wheelRows = 3
 func (m *Model) click(x, y int) {
 	if y == 0 {
 		for i, t := range m.tabs {
-			w := len(tabLabel(t))
+			w := ansi.StringWidth(tabLabel(t))
 			if x >= 0 && x < w {
 				m.cur = i
 			}
@@ -234,9 +243,10 @@ func (m *Model) click(x, y int) {
 	w := max(m.w, 1)
 	row := n.top + y - 1
 	for i := range n.lines {
-		count := n.rowsOf(i, w)
+		gs := layout(n.lines[i], w)
+		count := n.rowsOf(i, gs, w)
 		if row < count {
-			n.row, n.col = i, min(row*w+max(min(x, w-1), 0), len(n.lines[i]))
+			n.row, n.col = i, charAt(gs, row, x)
 			return
 		}
 		row -= count
@@ -415,14 +425,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.cur = 1 - m.cur
 	case "left":
 		if n.col > 0 {
-			n.col--
+			n.col, _ = glyphAt(line, n.col-1)
 		} else if n.row > 0 {
 			n.row--
 			n.col = len(n.lines[n.row])
 		}
 	case "right":
 		if n.col < len(line) {
-			n.col++
+			_, n.col = glyphAt(line, n.col)
 		} else if n.row < len(n.lines)-1 {
 			n.row++
 			n.col = 0
@@ -451,8 +461,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "backspace":
 		switch {
 		case n.col > 0:
-			n.lines[n.row] = append(line[:n.col-1:n.col-1], line[n.col:]...)
-			n.col--
+			from, _ := glyphAt(line, n.col-1)
+			n.lines[n.row] = append(line[:from:from], line[n.col:]...)
+			n.col = from
 		case n.row > 0:
 			prev := n.lines[n.row-1]
 			n.col = len(prev)
@@ -466,7 +477,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "delete":
 		switch {
 		case n.col < len(line):
-			n.lines[n.row] = append(line[:n.col:n.col], line[n.col+1:]...)
+			_, to := glyphAt(line, n.col)
+			n.lines[n.row] = append(line[:n.col:n.col], line[to:]...)
 		case n.row < len(n.lines)-1:
 			n.lines[n.row] = append(line[:len(line):len(line)], n.lines[n.row+1]...)
 			n.lines = append(n.lines[:n.row+1], n.lines[n.row+2:]...)
@@ -484,12 +496,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// moveRows moves the cursor d lines, keeping its place in the line where
-// the line is long enough.
+// moveRows moves the cursor d lines, keeping its column on the screen (and
+// its row in a line that's wrapped) where the line is long enough.
 func (m *Model) moveRows(d int) {
 	n := m.tabs[m.cur]
+	w := max(m.w, 1)
+	row, x := placeOf(layout(n.lines[n.row], w), n.col, w)
 	n.row = max(0, min(n.row+d, len(n.lines)-1))
-	n.col = min(n.col, len(n.lines[n.row]))
+	n.col = charAt(layout(n.lines[n.row], w), row, x)
 }
 
 // insert puts text (which may have line breaks) at the cursor.
@@ -510,12 +524,16 @@ func (m *Model) insert(text string) {
 	}
 }
 
-// rowsOf is how many screen rows line i takes at width w.
-func (n *note) rowsOf(i, w int) int {
-	rows := max((len(n.lines[i])+w-1)/w, 1)
+// rowsOf is how many screen rows line i takes at width w, laid out as gs.
+func (n *note) rowsOf(i int, gs []glyph, w int) int {
+	rows := 1
+	if len(gs) > 0 {
+		rows += gs[len(gs)-1].row
+	}
 	if i == n.row {
 		// A cursor after the last character of a full row needs a row.
-		rows = max(rows, n.col/w+1)
+		row, _ := placeOf(gs, n.col, w)
+		rows = max(rows, row+1)
 	}
 	return rows
 }
@@ -525,11 +543,18 @@ func (n *note) rowsOf(i, w int) int {
 func (n *note) wrapped(w int) (rows []string, cy, cx int) {
 	w = max(w, 1)
 	for i, l := range n.lines {
+		gs := layout(l, w)
 		if i == n.row {
-			cy, cx = len(rows)+n.col/w, n.col%w
+			row, x := placeOf(gs, n.col, w)
+			cy, cx = len(rows)+row, x
 		}
-		for k := range n.rowsOf(i, w) {
-			rows = append(rows, string(l[min(k*w, len(l)):min((k+1)*w, len(l))]))
+		for k := range n.rowsOf(i, gs, w) {
+			var text strings.Builder
+			for len(gs) > 0 && gs[0].row == k {
+				text.WriteString(gs[0].text)
+				gs = gs[1:]
+			}
+			rows = append(rows, text.String())
 		}
 	}
 	return rows, cy, cx
