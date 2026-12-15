@@ -306,6 +306,7 @@ func New(srv Server, o Options) *Model {
 		settingsFile: o.SettingsFile, homeFirst: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
+	m.OnSelect(m.notesOnSelect)
 	saved := loadAppState(o.AppState)
 	m.folded = map[string]bool{}
 	for _, id := range saved.Folded {
@@ -334,6 +335,9 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Whatever the message was (a key, a click, the server), tell the
+	// OnSelect listeners if the open session or project is now another.
+	defer m.selectionMoved()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()

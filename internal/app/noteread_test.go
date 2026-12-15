@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -105,5 +106,111 @@ func TestClosingNoLongerMovesSeen(t *testing.T) {
 	h.press("ctrl+b", "N")
 	if h.m.reads.Seen != 1234 {
 		t.Fatalf("closing moved the floor to %d", h.m.reads.Seen)
+	}
+}
+
+func TestListHidesWhenYouGoSomewhere(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N")
+	if !h.m.notesShowing() {
+		t.Fatal("the list isn't showing")
+	}
+	before := h.m.Selection().Tab
+	h.press("ctrl+shift+n")
+	if h.m.Selection().Tab == before {
+		t.Fatalf("ctrl+shift+n stayed on %q", before)
+	}
+	if h.m.notesShowing() || strings.Contains(h.plain(), "NOTIFICATIONS") {
+		t.Fatalf("the list stayed after going to %q", h.m.Selection().Tab)
+	}
+}
+
+func TestListHidesWhenTheSessionChangesBySomeOtherRoute(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N")
+	h.m.SelectTab("b") // column 1 and column 2 go this way
+	if h.m.notesShowing() {
+		t.Fatal("SelectTab left the list up")
+	}
+	h.press("ctrl+b", "N")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "c", Focused: "c"}) // the server moves the window
+	if h.m.Selection().Tab != "c" {
+		t.Fatalf("on %q: the server's move didn't land", h.m.Selection().Tab)
+	}
+	if h.m.notesShowing() {
+		t.Fatal("a move by the server left the list up")
+	}
+}
+
+func TestListStaysWhenOnlyTheScopeChanges(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N")
+	h.m.SelectEverything()
+	if !h.m.notesShowing() {
+		t.Fatal("picking Everything hid the list: the session didn't change")
+	}
+}
+
+func TestSwitchingSessionsReadsItsRows(t *testing.T) {
+	h := noteListHarness(t)
+	unread := func(tab string) bool {
+		for _, r := range noteRows(h.m.noteInput()) {
+			if r.Tab == tab && r.Heading == "" && r.Unread {
+				return true
+			}
+		}
+		return false
+	}
+	if !unread("b") {
+		t.Fatal("b's done row should start unread")
+	}
+	h.m.SelectTab("b") // as a click in column 2 does
+	if h.m.Selection().Tab != "b" {
+		t.Fatalf("on %q", h.m.Selection().Tab)
+	}
+	if unread("b") {
+		t.Fatal("going to b left its rows unread")
+	}
+	if h.m.reads.Visited["b"] == 0 {
+		t.Fatalf("visited %v", h.m.reads.Visited)
+	}
+}
+
+func TestLeavingASessionReadsWhatArrivedWhileYouWereOnIt(t *testing.T) {
+	h := noteListHarness(t)
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: claudeNow.UnixMilli() - 1000, Tab: "d", Name: "zsh", Kind: protocol.NotifyDone, Text: "Claude has finished"}}})
+	h.press("ctrl+shift+n")
+	if h.m.Selection().Tab == "d" {
+		t.Fatal("still on d")
+	}
+	for _, r := range noteRows(h.m.noteInput()) {
+		if r.Tab == "d" && r.Unread {
+			t.Fatalf("d's row is unread after leaving it: %+v", r)
+		}
+	}
+}
+
+func TestSelectionHookIgnoresNoSession(t *testing.T) {
+	h := noteListHarness(t)
+	h.m.reads.Visited = nil
+	h.m.notesOnSelect(Selection{Tab: "b"}, Selection{Tab: ""})
+	if _, ok := h.m.reads.Visited[""]; ok || h.m.reads.Visited["b"] == 0 {
+		t.Fatalf("visited %v: want b, not an empty id", h.m.reads.Visited)
+	}
+	h.m.reads.Visited = nil
+	h.m.notesOnSelect(Selection{Tab: "b", Project: "x"}, Selection{Tab: "b", Project: "y"})
+	if len(h.m.reads.Visited) != 0 {
+		t.Fatalf("a move within one session recorded %v", h.m.reads.Visited)
+	}
+}
+
+func TestGoingSomewhereSavesTheVisit(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
+	h := noteStart(t, o, 120, 30, noteTabs())
+	h.m.SelectTab("b")
+	if st := loadAppState(paths.AppState()); st.NotesVisited["b"] != claudeNow.UnixMilli() {
+		t.Fatalf("saved %+v", st.NotesVisited)
 	}
 }

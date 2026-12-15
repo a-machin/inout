@@ -55,13 +55,24 @@ func noteListHistory() []protocol.Notification {
 	}
 }
 
+// noteStart is a w×h window on tab d (the fourth, when there is one), with
+// the tabs arriving at 08:00 so the visits they record come before the
+// history, then its clock at claudeNow.
+func noteStart(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harness {
+	t.Helper()
+	h0 := startWith(t, o, w, h, nil)
+	h0.m.now = func() time.Time { return time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC) }
+	h0.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	h0.press("ctrl+b", "4")
+	h0.m.now = func() time.Time { return claudeNow }
+	return h0
+}
+
 // noteListHarness is the toast harness with today's history delivered, the
 // list not yet showing, and the floor at 10:00 (the open tab's entry is read).
 func noteListHarness(t *testing.T) *harness {
 	t.Helper()
-	h := start(t, testSettings(t), 120, 30, noteTabs())
-	h.m.now = func() time.Time { return claudeNow }
-	h.press("ctrl+b", "4")
+	h := noteStart(t, Options{Settings: testSettings(t)}, 120, 30, noteTabs())
 	h.m.reads.Seen = noteAt(3, 10, 0)
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
 	return h
@@ -407,9 +418,8 @@ func TestListShowsFromTheTopEachTime(t *testing.T) {
 func TestListShowingMarksTablessShown(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
-	h := startWith(t, o, 120, 30, noteTabs())
-	h.m.now = func() time.Time { return claudeNow }
-	h.m.reads.Seen = noteAt(3, 0, 0)
+	saveAppState(paths.AppState(), appState{NotesSeen: noteAt(3, 0, 0)}) // a window that started that day
+	h := noteStart(t, o, 120, 30, noteTabs())
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
 	if n := h.m.notesUnread(); n != 4 {
 		t.Fatalf("%d unread before showing, want 4", n)
@@ -450,9 +460,8 @@ func TestListShowingMarksTablessShown(t *testing.T) {
 func TestListShowingMergesWhatAnotherWindowSaved(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
-	h := startWith(t, o, 120, 30, noteTabs())
-	h.m.now = func() time.Time { return claudeNow }
-	h.m.reads.Seen = noteAt(3, 0, 0)
+	saveAppState(paths.AppState(), appState{NotesSeen: noteAt(3, 0, 0)}) // a window that started that day
+	h := noteStart(t, o, 120, 30, noteTabs())
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
 	// Another window visited b after its entry.
 	saveAppState(paths.AppState(), appState{NotesVisited: map[string]int64{"b": noteAt(3, 13, 55)}})
@@ -545,8 +554,7 @@ func TestCtrlShiftGPrefersADrawnToastButNotWhileTheListShows(t *testing.T) {
 }
 
 func TestListEmptySaysNothingToday(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, []protocol.TabInfo{{ID: "d", Name: "zsh", Kind: "shell"}})
-	h.m.now = func() time.Time { return claudeNow }
+	h := noteStart(t, Options{Settings: testSettings(t)}, 120, 30, []protocol.TabInfo{{ID: "d", Name: "zsh", Kind: "shell"}})
 	h.press("ctrl+b", "N")
 	lines := noteListLines(t, h)
 	got := strings.Join(lines, "\n")
@@ -557,9 +565,8 @@ func TestListEmptySaysNothingToday(t *testing.T) {
 
 func TestListDrawsNoHeadingWithNothingUnderIt(t *testing.T) {
 	// Waiting sessions and no history: NEEDS YOU, but no SINCE YOU LOOKED.
-	h := start(t, testSettings(t), 120, 30, waitTabs())
-	h.m.now = func() time.Time { return claudeNow }
-	h.press("ctrl+b", "4", "ctrl+b", "N")
+	h := noteStart(t, Options{Settings: testSettings(t)}, 120, 30, waitTabs())
+	h.press("ctrl+b", "N")
 	got := strings.Join(noteListLines(t, h), "\n")
 	if !strings.Contains(got, "NEEDS YOU") || strings.Contains(got, "SINCE YOU LOOKED") {
 		t.Fatalf("headings:\n%s", got)
@@ -576,8 +583,7 @@ func TestListDrawsNoHeadingWithNothingUnderIt(t *testing.T) {
 
 func TestListFitsAnyScreen(t *testing.T) {
 	for _, size := range [][2]int{{40, 12}, {24, 10}, {16, 8}} {
-		h := start(t, testSettings(t), size[0], size[1], waitTabs())
-		h.m.now = func() time.Time { return claudeNow }
+		h := noteStart(t, Options{Settings: testSettings(t)}, size[0], size[1], waitTabs())
 		h.m.reads.Seen = 0
 		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
 		h.press("ctrl+b", "N")
@@ -593,9 +599,9 @@ func TestListFitsAnyScreen(t *testing.T) {
 func TestForumRowOpensThatForum(t *testing.T) {
 	projects := []protocol.ProjectInfo{{ID: "sd-616", Name: "SD-616", Main: "main", ForumNew: 1}, {ID: "sd-700", Name: "SD-700", Main: "other"}}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
+	h.m.now = func() time.Time { return claudeNow }
 	h.m.openOn = "other"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: projects, Project: "sd-700"})
-	h.m.now = func() time.Time { return claudeNow }
 	h.m.reads.Seen = noteAt(3, 0, 0)
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
 		{At: noteAt(3, 13, 0), Project: "sd-616", Kind: protocol.NotifyForum, Text: "decision: use the overlay"}}})

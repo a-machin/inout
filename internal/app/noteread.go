@@ -76,3 +76,22 @@ func (r *noteReads) prune(now time.Time) {
 		r.Visited = nil
 	}
 }
+
+// notesOnSelect is told whenever the selection changes. When the open
+// session changes it counts both the one left and the one reached as
+// visited now (what came in while you were on the first was seen), saves
+// that, and hides the list. A change of scope or project alone does
+// nothing, and neither does an empty id.
+func (m *Model) notesOnSelect(prev, now Selection) {
+	if now.Tab == prev.Tab {
+		return
+	}
+	at := m.now().UnixMilli()
+	for _, tab := range []string{prev.Tab, now.Tab} {
+		if tab != "" {
+			m.reads.visit(tab, at)
+		}
+	}
+	m.rememberDock()
+	m.hideNotifications()
+}
