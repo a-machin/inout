@@ -2,6 +2,7 @@ package notesview
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -581,5 +582,91 @@ func TestNotesInterruptSaves(t *testing.T) {
 	_, cmd := m.Update(tea.InterruptMsg{})
 	if f.text["project"] != "h" || cmd == nil {
 		t.Fatalf("saved %q, cmd %v", f.text["project"], cmd)
+	}
+}
+
+func click(m *Model, x, y int) { m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}) }
+
+// A click puts the cursor where it is, in a line that's wrapped too, and
+// at the end of what's there when it's past that.
+func TestNotesClickPlacesTheCursor(t *testing.T) {
+	f := newFakeFiles()
+	f.text["project"] = "one\n" + strings.Repeat("x", 25) + "\nthree"
+	m := editor(t, f, 10, 12)
+	for _, c := range []struct{ x, y, row, col int }{
+		{1, 1, 0, 1},
+		{9, 1, 0, 3},  // past the end of the line
+		{4, 2, 1, 4},  // the long line's first row
+		{4, 3, 1, 14}, // its second
+		{9, 4, 1, 25}, // past the end of its last
+		{2, 5, 2, 2},
+		{3, 9, 2, 5}, // under the text
+	} {
+		click(m, c.x, c.y)
+		if n := m.tabs[0]; n.row != c.row || n.col != c.col {
+			t.Errorf("a click at %d,%d put the cursor at %d,%d, want %d,%d", c.x, c.y, n.row, n.col, c.row, c.col)
+		}
+	}
+	click(m, 1, 1)
+	press(m, "!")
+	if got := m.tabs[0].text(); !strings.HasPrefix(got, "o!ne\n") {
+		t.Fatalf("typed after the click: %q", got)
+	}
+	m.Update(tea.MouseClickMsg{X: 0, Y: 5, Button: tea.MouseRight})
+	click(m, 0, 11) // the footer
+	if n := m.tabs[0]; n.row != 0 || n.col != 2 {
+		t.Fatalf("another button or the footer moved the cursor to %d,%d", n.row, n.col)
+	}
+}
+
+func TestNotesClickPicksATab(t *testing.T) {
+	m := editor(t, newFakeFiles(), 80, 10)
+	for _, c := range []struct{ x, cur int }{{12, 1}, {0, 0}, {10, 1}, {8, 0}, {15, 1}, {9, 1}, {16, 1}} {
+		click(m, c.x, 0) // " project | mine ": the bar between them and what's after pick none
+		if m.cur != c.cur {
+			t.Fatalf("a click at %d shows tab %d, want %d", c.x, m.cur, c.cur)
+		}
+	}
+	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("the editor doesn't ask for the mouse")
+	}
+}
+
+// The wheel scrolls and leaves the cursor, through checks of the files
+// too; typing shows it again.
+func TestNotesWheelScrolls(t *testing.T) {
+	f := newFakeFiles()
+	for i := range 40 {
+		f.text["project"] += fmt.Sprintf("line %d\n", i)
+	}
+	m := editor(t, f, 20, 10) // 8 rows of notes
+	wheel := func(b tea.MouseButton, n int) {
+		for range n {
+			m.Update(tea.MouseWheelMsg{Button: b})
+		}
+	}
+	wheel(tea.MouseWheelDown, 4)
+	m.Update(pollMsg{})
+	if n := m.tabs[0]; n.row != 0 || n.col != 0 || strings.TrimSpace(rows(m)[1]) != "line 12" {
+		t.Fatalf("four notches show %q with the cursor at %d,%d", rows(m)[1], n.row, n.col)
+	}
+	if c := m.View().Cursor; c != nil {
+		t.Fatalf("a cursor shows at %+v, off the line it's in", c)
+	}
+	click(m, 0, 2)
+	if n := m.tabs[0]; n.row != 13 || m.View().Cursor == nil {
+		t.Fatalf("a click after scrolling put the cursor in line %d", n.row)
+	}
+	wheel(tea.MouseWheelDown, 50)
+	if got := m.tabs[0].top; got != 33 {
+		t.Fatalf("scrolled to row %d, want the last 8 of 41", got)
+	}
+	wheel(tea.MouseWheelUp, 50)
+	if got := m.tabs[0].top; got != 0 {
+		t.Fatalf("scrolled back to row %d", got)
+	}
+	press(m, "x")
+	if m.View().Cursor == nil || !strings.Contains(plain(m), "xline 13") {
+		t.Fatalf("typing didn't bring the cursor back:\n%s", plain(m))
 	}
 }

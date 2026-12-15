@@ -65,9 +65,10 @@ type (
 type note struct {
 	name  string
 	lines [][]rune
-	row   int // the cursor's line
-	col   int // the cursor's place in that line
-	top   int // the first row (as wrapped) shown
+	row   int  // the cursor's line
+	col   int  // the cursor's place in that line
+	top   int  // the first row (as wrapped) shown
+	away  bool // the wheel has scrolled it, so the cursor may be off the screen
 	dirty bool
 	// loaded is whether a read has worked (a file that isn't there counts);
 	// until then the tab can't be saved, so a file that couldn't be read is
@@ -193,9 +194,61 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		m.typed = m.now()
 		cmd = m.key(msg)
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.click(msg.X, msg.Y)
+		}
+	case tea.MouseWheelMsg:
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.scroll(-wheelRows)
+		case tea.MouseWheelDown:
+			m.scroll(wheelRows)
+		}
 	}
 	m.follow()
 	return m, cmd
+}
+
+// wheelRows is how far a notch of the wheel scrolls.
+const wheelRows = 3
+
+// click puts the cursor at column x of screen row y, or shows the tab whose
+// name is there.
+func (m *Model) click(x, y int) {
+	if y == 0 {
+		for i, t := range m.tabs {
+			w := len(tabLabel(t))
+			if x >= 0 && x < w {
+				m.cur = i
+			}
+			x -= w + len(tabBetween)
+		}
+		return
+	}
+	n := m.tabs[m.cur]
+	if !n.loaded || y > m.bodyRows() {
+		return
+	}
+	n.away = false
+	w := max(m.w, 1)
+	row := n.top + y - 1
+	for i := range n.lines {
+		count := n.rowsOf(i, w)
+		if row < count {
+			n.row, n.col = i, min(row*w+max(min(x, w-1), 0), len(n.lines[i]))
+			return
+		}
+		row -= count
+	}
+	n.row = len(n.lines) - 1 // under the text: its end
+	n.col = len(n.lines[n.row])
+}
+
+// scroll moves the notes by rows under the window, and not the cursor.
+func (m *Model) scroll(rows int) {
+	n := m.tabs[m.cur]
+	n.top, n.away = n.top+rows, true // follow keeps it to the rows there are
 }
 
 func endTick() tea.Cmd {
@@ -246,6 +299,7 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 		n.held = append(n.held, msg)
 		return nil
 	}
+	m.tabs[m.cur].away = false
 	m.insert(msg.Content)
 	return m.changed()
 }
@@ -336,6 +390,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	n := m.tabs[m.cur]
+	if msg.String() != "tab" {
+		n.away = false
+	}
 	line := n.lines[n.row]
 	if !n.loaded {
 		// Nothing to edit until the file has been read. A types as soon as
@@ -453,46 +510,63 @@ func (m *Model) insert(text string) {
 	}
 }
 
+// rowsOf is how many screen rows line i takes at width w.
+func (n *note) rowsOf(i, w int) int {
+	rows := max((len(n.lines[i])+w-1)/w, 1)
+	if i == n.row {
+		// A cursor after the last character of a full row needs a row.
+		rows = max(rows, n.col/w+1)
+	}
+	return rows
+}
+
 // wrapped is the screen rows n's lines take at width w, as the text of
 // each, and the screen row and column of the cursor.
 func (n *note) wrapped(w int) (rows []string, cy, cx int) {
 	w = max(w, 1)
 	for i, l := range n.lines {
-		count := max((len(l)+w-1)/w, 1)
 		if i == n.row {
 			cy, cx = len(rows)+n.col/w, n.col%w
-			// A cursor after the last character of a full row needs a row.
-			count = max(count, n.col/w+1)
 		}
-		for k := range count {
+		for k := range n.rowsOf(i, w) {
 			rows = append(rows, string(l[min(k*w, len(l)):min((k+1)*w, len(l))]))
 		}
 	}
 	return rows, cy, cx
 }
 
-// follow scrolls the current tab so its cursor shows.
+// follow scrolls the current tab so its cursor shows, unless the wheel has
+// scrolled it since the last key.
 func (m *Model) follow() {
 	n := m.tabs[m.cur]
-	_, cy, _ := n.wrapped(m.w)
+	rows, cy, _ := n.wrapped(m.w)
 	h := m.bodyRows()
+	if n.away {
+		n.top = max(0, min(n.top, len(rows)-h))
+		return
+	}
 	n.top = max(0, min(n.top, cy))
 	if cy >= n.top+h {
 		n.top = cy - h + 1
 	}
 }
 
+// tabLabel is the name of t in the top row, and tabBetween what's between two.
+func tabLabel(t *note) string { return " " + t.name + " " }
+
+const tabBetween = "|"
+
 func (m *Model) View() tea.View {
 	n := m.tabs[m.cur]
 	active := lipgloss.NewStyle().Reverse(true)
 	var tabs strings.Builder
 	for i, t := range m.tabs {
-		label := " " + t.name + " "
+		label := tabLabel(t)
 		if i == m.cur {
 			label = active.Render(label)
 		}
 		if i > 0 {
-			tabs.WriteString("|")
+			tabs.WriteString(tabBetween)
 		}
 		tabs.WriteString(label)
 	}
@@ -530,6 +604,9 @@ func (m *Model) View() tea.View {
 	}
 	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
 	v.AltScreen = true
-	v.Cursor = tea.NewCursor(min(cx, max(m.w-1, 0)), cy-n.top+1)
+	v.MouseMode = tea.MouseModeCellMotion
+	if cy >= n.top && cy < n.top+h {
+		v.Cursor = tea.NewCursor(min(cx, max(m.w-1, 0)), cy-n.top+1)
+	}
 	return v
 }
