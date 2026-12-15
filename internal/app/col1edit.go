@@ -52,6 +52,7 @@ const newPrompt = "New project: "
 
 // startNew puts a row to name a new project in under No repo.
 func (b *projectsBlock) startNew(m *Model) tea.Cmd {
+	b.list.seen = -1 // scroll to it, wherever the wheel had gone
 	b.edit = &rowEdit{kind: editNew, row: newRow, box: textbox.New(textbox.Opts{SingleLine: true}), back: BlockProjects}
 	return nil
 }
@@ -60,6 +61,7 @@ func (b *projectsBlock) startNew(m *Model) tea.Cmd {
 func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
 	box := textbox.New(textbox.Opts{SingleLine: true})
 	box.SetValue(r.Label)
+	b.list.seen = -1 // scroll to it, wherever the wheel had gone
 	b.edit = &rowEdit{kind: editRename, row: r.key(), project: r.ID, name: r.Label, box: box, back: BlockProjects}
 	return nil
 }
@@ -67,6 +69,7 @@ func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
 // startArchive asks on row r whether to archive its project, the bottom bar
 // naming the sessions that would stop.
 func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd {
+	b.list.seen = -1 // scroll to it, wherever the wheel had gone
 	b.edit = &rowEdit{kind: editArchive, row: r.key(), project: r.ID, name: r.Label, back: back}
 	var running []string
 	for _, t := range m.allTabs {
@@ -197,6 +200,9 @@ func (m *Model) projectMade() tea.Cmd {
 			continue
 		}
 		b.made = nil
+		if b.edit != nil {
+			return nil // A is typing in another row: leave the keys there
+		}
 		if m.col1Folded[repoRow(p.Repo)] {
 			m.col1Fold(repoRow(p.Repo))
 		}

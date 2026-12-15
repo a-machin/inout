@@ -90,18 +90,18 @@ func (b *projectsBlock) sync(m *Model, rows []col1Row, focused bool) {
 // into: which repo a project is in always shows.
 func (b *projectsBlock) scroll(rows []col1Row, h int) []col1Row {
 	l := &b.list
-	if l.cur != l.seen || h != l.h {
+	if at := b.place(rows); at != l.seen || h != l.h {
 		spare := 1
 		if h < 3 {
 			spare = 0
 		}
-		if l.cur-spare < l.top {
-			l.top = l.cur - spare
+		if at-spare < l.top {
+			l.top = at - spare
 		}
-		if l.cur+spare >= l.top+h {
-			l.top = l.cur + spare - h + 1
+		if at+spare >= l.top+h {
+			l.top = at + spare - h + 1
 		}
-		l.seen = l.cur
+		l.seen = at
 	}
 	l.top = max(min(l.top, len(rows)-h), 0)
 	l.h = h
@@ -207,12 +207,16 @@ func (b *projectsBlock) Focused(m *Model, from BlockID) {
 	}
 }
 
+// place is the cursor's row's place in rows, 0 when it isn't there. It's
+// not list.cur, which doesn't count the rows that can't be landed on.
+func (b *projectsBlock) place(rows []col1Row) int {
+	return max(slices.IndexFunc(rows, func(r col1Row) bool { return r.Kind != col1Empty && r.key() == b.list.key }), 0)
+}
+
 // cursor is the row the cursor is on.
 func (b *projectsBlock) cursor(rows []col1Row) (col1Row, bool) {
-	if i := b.list.cur; i >= 0 && i < len(rows) && rows[i].Kind != col1Empty {
-		return rows[i], true
-	}
-	return col1Row{}, false
+	r := rows[b.place(rows)] // there's always ✳ Harness
+	return r, r.key() == b.list.key
 }
 
 // Do moves the cursor, switching the screen to a project it lands on;
@@ -263,7 +267,20 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: r.ID})
+		// On to the next one in Archived, or the one before: this row is
+		// about to go, and u again restores another.
+		at := b.place(rows)
+		if at+1 == len(rows) {
+			at -= 2
+		}
+		b.list.find(cursorRows(rows), rows[at+1].key())
 		return true, nil
+	case keys.CloseTab, keys.MoveTabEarlier, keys.MoveTabLater:
+		// These are the open session's, so they only work from the row of
+		// the project it's in.
+		if !ok || r.Kind != col1Project && r.Kind != col1Top || r.Project != m.project || m.shell.scope != ScopeProject {
+			return true, nil
+		}
 	}
 	if num := a.TabNumber(); num > 0 {
 		return true, b.number(m, num)
@@ -280,9 +297,10 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 		m.col1Fold(r.ID)
 	case col1Project, col1Top:
 		// Everything may be picked still, the cursor having come down here
-		// from it without landing anywhere.
+		// from it without landing anywhere, or the screen have moved to
+		// another project since (ctrl+shift+g).
 		var cmd tea.Cmd
-		if m.shell.scope == ScopeEverything {
+		if m.shell.scope == ScopeEverything || r.Project != m.project {
 			cmd = m.SelectProject(r.Project)
 		}
 		m.Focus(BlockList)
@@ -380,19 +398,27 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
-	m.notice = ""
-	if b.edit != nil {
-		if rows := m.col1Rows(); b.rowAt(m, rows, e.Y) >= 0 && rows[b.rowAt(m, rows, e.Y)].key() == b.edit.row {
-			return nil // in the row itself
-		}
-		b.edit = nil
-	}
 	rows := m.col1Rows()
 	i := b.rowAt(m, rows, e.Y)
+	if b.edit != nil {
+		if i >= 0 && rows[i].key() == b.edit.row {
+			return nil // in the row itself
+		}
+		// The row clicked is the one drawn there, with the row being typed
+		// in still up; it may move as that goes.
+		key := ""
+		if i >= 0 {
+			key = rows[i].key()
+		}
+		b.edit = nil
+		rows = m.col1Rows()
+		i = slices.IndexFunc(rows, func(r col1Row) bool { return key != "" && r.key() == key })
+	}
+	m.notice = ""
 	if i < 0 {
 		return nil
 	}
-	b.list.at(cursorRows(rows), i)
+	b.list.find(cursorRows(rows), rows[i].key())
 	b.lost = false
 	cmd, notice := b.land(m, rows), m.notice
 	open := b.open(m, rows[i])
@@ -402,8 +428,12 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	return tea.Batch(cmd, open)
 }
 
-// Wheel scrolls the block, the cursor staying where it is.
+// Wheel scrolls the block, the cursor staying where it is. It does nothing
+// while a row is being typed in or asked about, which has to stay in sight.
 func (b *projectsBlock) Wheel(m *Model, delta int) {
+	if b.edit != nil {
+		return
+	}
 	b.list.top = max(min(b.list.top+delta, len(m.col1Rows())-b.list.h), 0)
 }
 

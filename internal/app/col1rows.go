@@ -217,7 +217,8 @@ func (m *Model) topHarnessCounts() (c col1Counts) {
 }
 
 // topLevelCounts counts the tabs in no project, the harness apart, and the
-// floating space's shells: one with a program running is working.
+// floating space's shells, whichever tab each was opened over, as there's
+// one floating space: one with a program running is working.
 func (m *Model) topLevelCounts() (c col1Counts) {
 	for _, t := range m.allTabs {
 		if t.ProjectID == "" && t.Role != "harness" {
@@ -242,6 +243,12 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 	var c col1Counts
 	for _, t := range m.allTabs {
 		c.countTab(t)
+	}
+	for _, t := range m.floats {
+		// A float waiting on A is listed, as its tab, so it counts.
+		if t.State == "needs_you" || t.Look != "" {
+			c.countTab(t)
+		}
 	}
 	if found := decisionsCount.FindStringSubmatch(m.PluginTopbar(decisionsPlugin)); found != nil {
 		decisions, _ = strconv.Atoi(found[1])

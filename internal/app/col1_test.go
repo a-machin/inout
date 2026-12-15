@@ -787,3 +787,138 @@ func TestEverythingHarnessWaiting(t *testing.T) {
 	h.press("g", "g", "j", "enter")
 	h.srv.last(t, protocol.TypeHarness)
 }
+
+// With nothing but archived projects the message's lines come between the
+// top level and Archived, and the keys still act on the row highlighted.
+func TestCol1OnlyArchived(t *testing.T) {
+	var projects []protocol.ProjectInfo
+	for _, n := range []string{"a", "b", "c"} {
+		projects = append(projects, protocol.ProjectInfo{ID: n, Name: "Old " + n, Archived: true})
+	}
+	h := col1Window(t, projects, s01Tabs()[:2], "l1")
+	h.m.Focus(BlockProjects)
+	h.press("G", "enter")
+	if !h.m.archivedOpen {
+		t.Fatal("enter on Archived didn't open it")
+	}
+	h.press("j", "j", "u")
+	if m := h.srv.last(t, protocol.TypeRestoreProject); m.Project != "b" {
+		t.Fatalf("restored %q with Old b highlighted", m.Project)
+	}
+	// The next u is for the next one, b having gone.
+	projects[1].Archived = false
+	h.tabs(projects, s01Tabs()[:2], "l1")
+	if got := cursorLabel(h); got != "Old c" {
+		t.Errorf("after u the cursor is on %q, want Old c", got)
+	}
+	h.press("u")
+	if got := cursorLabel(h); got != "Old a" {
+		t.Errorf("after restoring the last the cursor is on %q, want the one before", got)
+	}
+}
+
+// x and J/K are the open session's: from a row that isn't its project's
+// they do nothing.
+func TestCol1CloseOnlyFromItsProject(t *testing.T) {
+	h := s01Window(t, "sd616-1")
+	h.m.Focus(BlockEverything)
+	h.press("g", "g", "j", "x", "J", "K")
+	h.m.Focus(BlockProjects)
+	h.press("G", "x", "J", "K", "g", "g", "x")
+	h.srv.none(t, protocol.TypeClose)
+	h.srv.none(t, protocol.TypeMove)
+	if h.m.mode != modeTab {
+		t.Fatalf("x asked something (mode %v)", h.m.mode)
+	}
+	h.press("6", "x")
+	h.srv.last(t, protocol.TypeClose)
+}
+
+// A project arriving while the next one is being named doesn't take the keys.
+func TestCol1SecondNewProjectKeepsKeys(t *testing.T) {
+	h := s01Window(t, "5j1")
+	h.m.Focus(BlockProjects)
+	h.press("n")
+	h.typed("One")
+	h.press("enter", "n")
+	h.typed("Tw")
+	projects := append(s01Projects(), protocol.ProjectInfo{ID: "one", Name: "One", Main: "om"})
+	tabs := append(s01Tabs(), protocol.TabInfo{ID: "om", Name: "main", Key: "main", Kind: "claude", ProjectID: "one"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "om", Focused: "om"})
+	h.tabs(projects, tabs, "om")
+	h.typed("o")
+	h.srv.none(t, protocol.TypeKey)
+	wantFocus(t, h, BlockProjects, "One arriving")
+	if e := h.m.shell.projects.edit; e == nil || e.box.Value() != "Two" {
+		t.Error("the second name was lost")
+	}
+}
+
+// A question is always in sight, however far the wheel had gone.
+func TestCol1QuestionInSight(t *testing.T) {
+	h := s01Window(t, "inout-1")
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 24})
+	h.m.Focus(BlockProjects)
+	h.plain()
+	h.m.shell.projects.Wheel(h.m, 50)
+	h.plain()
+	h.press("a")
+	if !strings.Contains(h.plain(), "Archive InOut? y / n") {
+		t.Fatalf("the question isn't on screen:\n%s", h.plain())
+	}
+	h.m.shell.projects.Wheel(h.m, 50)
+	if !strings.Contains(h.plain(), "Archive InOut? y / n") {
+		t.Error("the wheel took the question out of sight")
+	}
+}
+
+// Enter opens the row highlighted, though the screen has moved elsewhere.
+func TestCol1EnterAfterScreenMoved(t *testing.T) {
+	h := s01Window(t, "sd616-1")
+	h.m.Focus(BlockProjects)
+	h.plain()
+	h.tabs(h.m.projects, h.m.allTabs, "r1")
+	h.plain()
+	h.press("enter")
+	h.answer()
+	if h.m.project != "sd616" {
+		t.Errorf("enter on SD-616 opened %q", h.m.project)
+	}
+}
+
+// A click while a project is being named goes to the row drawn there.
+func TestCol1ClickWhileNaming(t *testing.T) {
+	h := s01Window(t, "5j1")
+	h.m.archivedOpen = true
+	h.m.Focus(BlockProjects)
+	h.press("n")
+	for y, row := range h.col1() {
+		if strings.Contains(row, "Old one") {
+			h.clicked(6, y)
+			break
+		}
+	}
+	if got := cursorLabel(h); got != "Old one" || h.m.shell.projects.edit != nil {
+		t.Errorf("the click went to %q", got)
+	}
+}
+
+func TestEverythingNumbers(t *testing.T) {
+	h := col1Window(t, s01Projects()[:2], s01Tabs(), "5j1")
+	h.m.Focus(BlockEverything)
+	h.press("9")
+	wantFocus(t, h, BlockEverything, "9 with two projects")
+	h.press("2")
+	h.answer()
+	if h.m.project != "inout" {
+		t.Errorf("2 went to %q", h.m.project)
+	}
+}
+
+func TestEverythingCountsWaitingFloat(t *testing.T) {
+	h := s01Window(t, "5j1")
+	h.tabs(s01Projects(), append(s01Tabs(), protocol.TabInfo{ID: "f", Kind: "claude", FloatOf: "1a1", State: "needs_you"}), "5j1")
+	if _, n, _, _ := h.m.everythingCounts(); n != 2 {
+		t.Errorf("%d need A, want the float counted", n)
+	}
+}

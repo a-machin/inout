@@ -206,3 +206,7 @@ Goldens at 200x50 (the only size with column 1 until 2I), named `col1-*`: `col1-
 - A waiting harness is listed as "Harness · <project>", as column 2 lists it (1D, p175).
 - theme.Working is the boards' amber, #e5b567 (it was a blue close to the focus border's), theme.Look is the same purple as NeedsYou, and repos are no longer handed a purple.
 - SelectProject lands on the server's LastTab when this window hasn't been in the project yet.
+- Top level counts every shell in the floating space, whichever tab it was opened over, as there's one floating space (1F, p77).
+- A new project still opens if it comes within 30 seconds of asking, not 10: its harness can be slow to start. If another row is being typed in by then, it only appears in the list.
+- x, J and K act on the open session, so in column 1 they work only from the row of the project it's in.
+- After u the highlight goes to the next archived project, so several can be restored in a row.
