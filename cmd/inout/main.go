@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/app"
+	"github.com/AaronMachin/inout/internal/boardview"
 	// The notes built-in registers itself.
 	_ "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/cli"
@@ -87,6 +88,8 @@ func main() {
 		os.Exit(cli.Deliveries(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "mcp":
 		err = serveMCP()
+	case "board":
+		err = boardview.Run(os.Args[2:], os.Getenv)
 	case "forum":
 		err = forumview.Run(os.Args[2:], os.Getenv)
 	case "plugin":

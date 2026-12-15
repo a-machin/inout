@@ -155,6 +155,7 @@ var internalCommands = []command{
 	{"plugin-hook", "Runs the Claude Code hooks plugins declare"},
 	{"mcp", "The MCP server Claude Code starts"},
 	{"forum", "A project's forum, where you read and post (the server starts it in the forum tab)"},
+	{"board", "A project's board of cards (the server starts it in the board tab)"},
 	{"builtin", "Runs a plugin built into InOut"},
 	{"deliveries", "Hands deliveries to the Claude session in a tab (run by the mod in each tab)"},
 }
