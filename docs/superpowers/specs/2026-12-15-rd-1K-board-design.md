@@ -138,8 +138,9 @@ The paragraph added to `instructions.go`, after the forum's:
 The prompt is only ever typed while main's Claude has finished its turn. Enter typed while it works could approve a permission prompt: its state goes back to working when one of its subagents finishes a tool, even with a prompt still up, and a prompt can show a moment before Claude reports it. Each refusal leaves the card where it is and has its own status line on the board:
 
 - No tab with key `main` in the project: "No main agent is running in this project, so nothing was sent."
-- The tab is there but Claude isn't running in it (exited, suspended, still starting, or the tab is a shell): "The main agent isn't running Claude right now, so nothing was sent." Typing into a shell and pressing enter would run the card as commands.
+- The tab is there but Claude isn't running in it (exited, suspended, or the tab is a shell): "The main agent isn't running Claude right now, so nothing was sent." Typing into a shell and pressing enter would run the card as commands.
 - Claude needs you (a prompt is up): "The main agent is waiting on you, so nothing was sent." Text and enter into a permission prompt could answer it.
+- Claude has started (or been resumed, or come back after a reboot) and hasn't had a prompt since: "The main agent hasn't had a prompt since it started, so nothing was sent. Type to it first." A startup question could be up. A Claude A has just cleared with `/clear` counts as finished.
 - A has half-typed something in its prompt (the forum's wake already tracks this as a draft, `internal/server/forum.go`): "You've started typing to the main agent, so nothing was sent." Otherwise enter would send A's half-message with the card.
 - Claude is working: the card waits, and the status line says "The main agent is working. It gets b12 when it stops." The card stays in its column, its muted line reads "to main when it stops", and it's sent when main's turn ends, by the same checks. If A has half-typed something by then, it waits for the next time main stops. One card is sent each time main stops, the one that has waited longest first, and before any forum post that would wake main.
 - Claude has finished: the prompt is typed into the main agent's tab with enter. The card moves to doing with On "main".
@@ -232,7 +233,7 @@ After rd-facts and rd-shell merge, only the lines the board needs: `internal/pro
 
 ## Tests
 
-- Store: add, ids continue after reopen and after a delete, move and who's on it, edit, delete, search (words, case, id), ordering, counts, concurrent adds from two goroutines keep every card, a missing or unreadable file.
+- Store: add, ids continue after reopen and after a delete, move and who's on it, edit, delete, search (words, case, id), ordering, counts, concurrent adds from two goroutines keep every card, a missing file is an empty board, and a file that can't be read is an error and is never written over.
 - Server: each op, the board tab only for delete and send, send with no main agent, with main needing you, and the typed prompt (a `cat > file` tab as main, as the forum's wake tests do), counts in `projectInfos`.
 - MCP: the three tools reach the server with the right op and args (the fake socket in `server_test.go`).
 - Program: keys and goldens for the board with cards in all three columns, empty, searching, adding, the delete question and a status line.
