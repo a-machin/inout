@@ -313,8 +313,8 @@ func TestClickOutsideFloatClosesAndActs(t *testing.T) {
 	if h.m.OpenFloatNow() != f {
 		t.Fatal("a click inside the float closed it")
 	}
-	// Alpha's list: a2 is y 5.
-	h.clicked(40, 5)
+	// Alpha's list: a2 is y 7.
+	h.clicked(40, 7)
 	h.follow(listTabs)
 	if h.m.OpenFloatNow() != nil || f.closed != 1 {
 		t.Fatalf("after a click outside: open %v, closed %d", h.m.OpenFloatNow(), f.closed)
@@ -375,11 +375,11 @@ func TestTabFloatIsShown(t *testing.T) {
 // float stays up.
 func TestClickFloatHintRunsIt(t *testing.T) {
 	h := shellHarness(t)
-	f := &testFloat{name: "f", hints: []Hint{{Key: "^⇧?", Label: "help", Action: keys.Help}}}
+	f := &testFloat{name: "f", hints: []Hint{{Key: "^b N", Label: "notifications", Action: keys.Notifications}}}
 	h.m.OpenFloat(f)
-	h.clicked(barX(t, h, "help"), h.m.shellLayout().Bar.Y)
-	if h.m.mode != modeHelp {
-		t.Fatalf("clicking the float's help hint left mode %v", h.m.mode)
+	h.clicked(barX(t, h, "notifications"), h.m.shellLayout().Bar.Y)
+	if h.m.mode != modeNotifications {
+		t.Fatalf("clicking the float's hint left mode %v", h.m.mode)
 	}
 	if h.m.OpenFloatNow() != f || f.closed != 0 {
 		t.Fatal("clicking the float's hint closed the float")

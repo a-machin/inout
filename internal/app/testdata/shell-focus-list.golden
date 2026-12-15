@@ -1,13 +1,13 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ Beta › beta two ────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects            ◌1 ●1││ Beta                              ││                                                                                                                                 │
-│ ● beta three · Beta          ││   ✳ Harness                   ^⇧s ││                                                                                                                                 │
-╰──────────────────────────────╯│   # Forum                         ││                                                                                                                                 │
-╭ PROJECTS ───────────── n new ╮│ SESSIONS                          ││                                                                                                                                 │
-│ 1 ✳ Harness          ^space ✓││ 1 beta three                    ● ││                                                                                                                                 │
-│ ⌂ Top level                  ││ 2 beta one                        ││                                                                                                                                 │
-│ ▾ No repo                    ││›3 beta two                      ✓ ││                                                                                                                                 │
-│   2 Alpha                    ││                                   ││                                                                                                                                 │
-│▎  3 Beta                     ││                                   ││                                                                                                                                 │
+│ ● beta three · Beta          ││ No harness running.               ││                                                                                                                                 │
+╰──────────────────────────────╯│ ✳ Harness                      ^⇧s││                                                                                                                                 │
+╭ PROJECTS ───────────── n new ╮│ # Forum                          –││                                                                                                                                 │
+│ 1 ✳ Harness          ^space ✓││ ☐ Board                          –││                                                                                                                                 │
+│ ⌂ Top level                  ││ SESSIONS 3                  ^t new││                                                                                                                                 │
+│ ▾ No repo                    ││ 1 beta three                     ●││                                                                                                                                 │
+│   2 Alpha                    ││ 2 beta one                        ││                                                                                                                                 │
+│▎  3 Beta                     ││▎3 beta two                       ✓││                                                                                                                                 │
 │   4 Gamma                    ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ o notes · x close                 ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-j/k move · h/l block · ⏎ open · esc back                             ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+j/k switch · ⏎ open · r rename · m move · x close · esc back         ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

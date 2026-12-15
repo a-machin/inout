@@ -270,11 +270,8 @@ func (m *Model) easeIn(box string, x, y int, anchor easeAnchor) (string, int, in
 	if !m.motionOn() || !m.easing(now) {
 		return box, x, y
 	}
-	t := max(float64(now.Sub(m.easeStart))/float64(easeInFor), 0)
-	scale := easeFrom + (1-easeFrom)*easeOut(t)
 	w, h := lipgloss.Width(box), lipgloss.Height(box)
-	nw := min(max(int(math.Round(float64(w)*scale)), 2), w)
-	nh := min(max(int(math.Round(float64(h)*scale)), 2), h)
+	nw, nh := m.easedSize(w, h, now)
 	small := shrinkBox(box, w, nw, nh)
 	switch anchor {
 	case easeCentre:
@@ -287,6 +284,31 @@ func (m *Model) easeIn(box string, x, y int, anchor easeAnchor) (string, int, in
 		x, y = x+w-nw, y+h-nh
 	}
 	return small, x, y
+}
+
+// easedSize is the size a w by h pop-up has got to at now, while easing.
+func (m *Model) easedSize(w, h int, now time.Time) (int, int) {
+	t := max(float64(now.Sub(m.easeStart))/float64(easeInFor), 0)
+	scale := easeFrom + (1-easeFrom)*easeOut(t)
+	return min(max(int(math.Round(float64(w)*scale)), 2), w), min(max(int(math.Round(float64(h)*scale)), 2), h)
+}
+
+// floatEasing reports whether a float that began easing in at since (its
+// easeStart then) is still growing. A pop-up that has opened since doesn't
+// start the float over.
+func (m *Model) floatEasing(since time.Time) bool {
+	return m.motionOn() && since.Equal(m.easeStart) && m.easing(m.now())
+}
+
+// easedRect is r, where a float goes, at the size it shows now, growing
+// from its centre. The float draws itself at r's size and cuts it down with
+// shrinkBox.
+func (m *Model) easedRect(r Rect, since time.Time) Rect {
+	if !m.floatEasing(since) {
+		return r
+	}
+	w, h := m.easedSize(r.W, r.H, m.now())
+	return Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h}
 }
 
 // shrinkBox cuts a box w cells wide down to nw×nh, keeping its border: the

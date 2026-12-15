@@ -57,6 +57,9 @@ type evRow struct {
 // allProjectsRow is the key of the All projects row.
 const allProjectsRow = "all"
 
+// tabRow is the key of tab id's row.
+func tabRow(id string) string { return "t:" + id }
+
 func (r evRow) key() string {
 	switch r.kind {
 	case evAll:

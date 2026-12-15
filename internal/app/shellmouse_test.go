@@ -103,13 +103,14 @@ func TestClickHarnessRowDropsMainHarness(t *testing.T) {
 // A click on a session in column 2 opens it and gives the terminal focus.
 func TestClickSessionRowOpens(t *testing.T) {
 	h := listWindow(t, "a1")
-	// Alpha's list: its name y 1, ✳ Harness 2, # Forum 3, SESSIONS 4, a2 5, a1 6.
-	h.clicked(40, 5)
+	// Alpha's list: its name y 1, its harness's line 2, ✳ Harness 3, # Forum
+	// 4, ☐ Board 5, SESSIONS 6, a2 7, a1 8.
+	h.clicked(40, 7)
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a2", "a click on alpha two")
 	wantFocus(t, h, BlockTerminal, "a click on a session")
 	// SESSIONS is a heading: nothing opens.
-	h.clicked(40, 4)
+	h.clicked(40, 6)
 	if s := h.follow(listTabs); shown(s) != "" {
 		t.Fatalf("a click on SESSIONS showed %q", shown(s))
 	}
@@ -132,16 +133,16 @@ func TestWheelScrollsListWithoutFocus(t *testing.T) {
 	h.m.openOn = "t0"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: looseTabs()})
 	h.plain()
-	l := &h.m.shell.list.list
-	top, cur := l.top, l.cur
+	l := h.m.shell.list
+	top, cur := l.top, l.cursor
 	h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelDown})
 	wantFocus(t, h, BlockTerminal, "the wheel over column 2")
 	h.plain()
 	if l.top <= top {
 		t.Fatalf("the wheel over column 2 left its top row at %d (was %d)", l.top, top)
 	}
-	if l.cur != cur {
-		t.Fatalf("the wheel moved the cursor from %d to %d", cur, l.cur)
+	if l.cursor != cur {
+		t.Fatalf("the wheel moved the cursor from %d to %d", cur, l.cursor)
 	}
 	if !strings.Contains(col2Text(h), "tab "+strconv.Itoa(l.top)) || strings.Contains(col2Text(h), "tab 0\n") {
 		t.Fatalf("column 2 after the wheel:\n%s", col2Text(h))
@@ -173,15 +174,15 @@ func TestHintClickActsWithoutFocus(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.press("ctrl+shift+b")
 	wantFocus(t, h, BlockList, "ctrl+shift+b")
-	// A hint with no action, j/k move, does nothing; focus stays.
-	h.clicked(barX(t, h, "move"), 49)
-	wantFocus(t, h, BlockList, "a click on j/k move")
+	// A hint with no action, j/k switch, does nothing; focus stays.
+	h.clicked(barX(t, h, "switch"), 49)
+	wantFocus(t, h, BlockList, "a click on j/k switch")
 	// esc back's action is to go back to the terminal.
 	h.clicked(barX(t, h, "back"), 49)
 	wantFocus(t, h, BlockTerminal, "a click on esc back")
 	h.clicked(barX(t, h, "palette"), 49)
-	if h.m.mode != modePalette {
-		t.Fatalf("a click on the palette hint left mode %v", h.m.mode)
+	if !h.m.paletteUp() {
+		t.Fatalf("a click on the palette hint opened %v", h.m.OpenFloatNow())
 	}
 	wantFocus(t, h, BlockTerminal, "a click on the palette hint")
 }
@@ -199,7 +200,7 @@ func TestHintAtMatchesDrawnHints(t *testing.T) {
 		t.Fatal("the notice is a hint")
 	}
 	h.press("ctrl+b")
-	if _, ok := h.m.hintAt(barX(t, h, "commands")); ok {
+	if _, ok := h.m.hintAt(barX(t, h, "waiting")); ok {
 		t.Fatal("the prefix's line has hints")
 	}
 }
@@ -207,8 +208,8 @@ func TestHintAtMatchesDrawnHints(t *testing.T) {
 func TestFootClickOpensHelp(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.clicked(3, 48)
-	if h.m.mode != modeHelp {
-		t.Fatalf("a click on the foot's help left mode %v", h.m.mode)
+	if !h.m.helpUp() {
+		t.Fatalf("a click on the foot's help opened %v", h.m.OpenFloatNow())
 	}
 	wantFocus(t, h, BlockTerminal, "a click on the foot")
 }

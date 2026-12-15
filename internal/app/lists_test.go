@@ -169,7 +169,7 @@ func TestEnterOnProjectFocusesList(t *testing.T) {
 func TestJKInListSwitchesSession(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.press("ctrl+shift+b")
-	// Alpha: ✳ Harness, # Forum, SESSIONS, 1 a2 (working), 2 a1.
+	// Alpha: ✳ Harness, # Forum, ☐ Board, SESSIONS, 1 a2 (working), 2 a1.
 	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a2", "k from a1")
@@ -178,12 +178,16 @@ func TestJKInListSwitchesSession(t *testing.T) {
 		t.Fatalf("k onto SESSIONS showed %q", shown(s))
 	}
 	h.press("k")
+	if s := h.follow(listTabs); shown(s) != "" {
+		t.Fatalf("k onto ☐ Board showed %q with no board open", shown(s))
+	}
+	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "fa", "k onto # Forum")
 	h.press("k")
 	h.srv.none(t, protocol.TypeHarness)
 	wantOn(t, h, "pa", "fa", "k onto ✳ Harness")
-	h.press("j", "j", "j", "j")
+	h.press("j", "j", "j", "j", "j")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a1", "j to the last session")
 	wantFocus(t, h, BlockList, "j k in the list")
@@ -227,18 +231,23 @@ func TestEverythingPicksEverythingView(t *testing.T) {
 	if a2 := strings.Index(col, "alpha two"); a2 < working || a2 > finished {
 		t.Errorf("alpha two isn't under WORKING:\n%s", col)
 	}
-	if b1 := strings.Index(col, "beta one"); b1 < finished {
-		t.Errorf("beta one isn't under FINISHED:\n%s", col)
+	if b2 := strings.Index(col, "beta two"); b2 < finished {
+		t.Errorf("beta two isn't under FINISHED:\n%s", col)
+	}
+	if strings.Contains(col, "beta one") {
+		t.Errorf("a shell with nothing going is listed:\n%s", col)
 	}
 	if h.m.focusable(BlockSession) {
 		t.Error("the Session block can take focus with Everything picked")
 	}
 	// A session picked from Everything's lists keeps column 2 on them.
-	// FINISHED is in the server's order: ... a1, b1, b2.
-	h.press("j")
+	// The open a1 isn't in them, so the cursor starts on the first session,
+	// b3; WORKING is next, then a2.
+	wantFocus(t, h, BlockList, "picking Everything")
+	h.press("j", "j", "j", "j")
 	h.follow(listTabs)
-	if s := h.m.Selection(); s.Scope != ScopeEverything || s.Tab != "b1" || s.Project != "pb" {
-		t.Fatalf("j in Everything's lists: %+v, want b1 in Beta, still in Everything", s)
+	if s := h.m.Selection(); s.Scope != ScopeEverything || s.Tab != "b2" || s.Project != "pb" {
+		t.Fatalf("j in Everything's lists: %+v, want b2 in Beta, still in Everything", s)
 	}
 	// j past the last row stops: no Session block to go on to.
 	h.press("G", "j")
@@ -322,11 +331,12 @@ func TestOpenTabClosesWhileListFocused(t *testing.T) {
 	if got := h.m.shell.lastTab["pb"]; got == "b2" {
 		t.Fatal("lastTab still has the closed tab")
 	}
-	// The highlight is on the new open tab.
+	// The highlight stays at its place in the list: b2 was last, so it's on
+	// b1, which is last now.
 	h.plain()
-	r, _ := h.m.shell.list.list.row(h.m.shell.list.rows(h.m))
-	if r.key != tabRow(now) {
-		t.Fatalf("the highlight is on %q, want %q", r.key, tabRow(now))
+	r, _ := h.m.shell.list.row(colRows(h))
+	if r.Tab != "b1" {
+		t.Fatalf("the highlight is on %q, want b1", r.Tab)
 	}
 }
 

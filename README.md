@@ -51,46 +51,97 @@ Direct keys work on their own. Anything else you type goes to the tab's program,
 
 Four keys are translated on their way to a tab, as the old floating terminal did. `cmd+left` and `cmd+right` go to the program as `ctrl+a` and `ctrl+e` (start and end of the line), and `option+left` and `option+right` as `esc b` and `esc f` (back and forward a word). `home` and `end` do the same as `ctrl+a` and `ctrl+e` at a shell prompt or in Claude, and reach a running program such as less or vim as they are. A direct key you've set in `keys` wins over all of this.
 
+The tables are the keys as they come. A direct key you've remapped in `keys` is shown under its new key in help, and one you've cleared isn't listed there.
+
+### Harnesses
+
 | Key | Action |
 | --- | --- |
+| `ctrl+space` | The top-level harness as a float; again to put it away |
+| `ctrl+shift+s` | This project's harness (its main agent) as a float; at the top level, the highlighted project's |
+
+The prefix then `S` also brings up the top-level harness, and the prefix then `space` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
+
+### Moving between blocks
+
+Five blocks can have focus: Everything and Projects (column 1), column 2, the Session block under it, and the terminal. The focused block has a blue border. In the terminal every key goes to the program, so you leave it with the `ctrl+shift` keys.
+
+| Key | Action |
+| --- | --- |
+| `ctrl+shift+h` / `ctrl+shift+left` | Focus the block to the left, from anywhere |
+| `ctrl+shift+j` / `ctrl+shift+down` | Focus the block below |
+| `ctrl+shift+k` / `ctrl+shift+up` | Focus the block above |
+| `ctrl+shift+l` / `ctrl+shift+right` | Focus the block to the right |
+| `h` `j` `k` `l` / arrows | In a list: `j` and `k` move rows and carry on into the block below or above at the end of the list, `h` and `l` go to the block left or right. With `vim` off, only the arrows |
+| `esc` / `q` | In a list, back to the terminal |
+| `ctrl+shift+b` | Focus column 2 (or slide column 1 out on the rail) |
+
+### In columns 1 and 2
+
+| Key | Action |
+| --- | --- |
+| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
+| `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
+| `space` | Fold or unfold a group heading (also `za`, with vim on) |
+| `/` | Search (see Moving around) |
+| `n` | New project (column 1) |
+| `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |
+| `u` | Restore (in Archived) |
+| `J` / `K` | Move the session down / up |
+| `o` | Claude's record for the highlighted session |
+| `tab` / `shift+tab` | Next / previous link in the Session block |
+
+### Sessions and attention
+
+| Key | Action |
+| --- | --- |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous session in this project |
+| `ctrl+shift+\` | Next session, as `ctrl+shift+n` |
+| `ctrl+shift+g` | Go to what needs me |
+| `ctrl+shift+d` | Decisions overlay |
+| `ctrl+t` | New shell in this project |
+| `ctrl+shift+t` | Reopen the session that closed last |
+| `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
+| `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
+
+The prefix then `c` opens a new Claude session, and the prefix then `D` shows the decisions as a big picture, in a float.
+
+### Everything else
+
+| Key | Action |
+| --- | --- |
+| `ctrl+alt+p` | Command palette |
+| `ctrl+shift+?` / `ctrl+?` / `ctrl+shift+/` | Help (terminals name the same key differently) |
 | `ctrl+\` | Floating space |
-| `ctrl+t` | New tab (after this one) |
-| `ctrl+shift+t` | Reopen the tab that closed last |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous tab (`ctrl+shift+\` also goes to the next) |
-| `ctrl+shift+h` | The harness for where you are (the project's main agent inside a project that has one, otherwise the top-level harness), dropped down over the tab; again to put it away |
-| `ctrl+alt+shift+h` | The top-level harness, inside a project too |
-| `ctrl+shift+k` / `ctrl+alt+↑` / `ctrl+alt+←` | Move tab up |
-| `ctrl+shift+j` / `ctrl+alt+↓` / `ctrl+alt+→` | Move tab down |
 | `ctrl+x` | Copy mode |
-| `ctrl+shift+b` | Tab bar |
 | `ctrl+shift+e` | Notes for this tab |
 | `ctrl+shift+o` | Claude's record of this session |
-| `ctrl+shift+g` | Go to what needs me |
-| `ctrl+alt+p` | Command palette |
 | `ctrl+shift+,` / `ctrl+<` | Settings |
-| `ctrl+shift+?` | Help: every key, then this README (`d` docks it down the right) |
 
-The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup shows them):
+### Prefix
+
+The prefix is `ctrl+b`. Press it, then one of these:
 
 | Key | Action |
 | --- | --- |
-| `t` | New tab (after this one) |
+| `t` | New shell in this project |
 | `c` | New Claude tab |
 | `g` | Go to what needs me |
+| `D` | Decisions, big picture, as a float |
 | `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous tab (through every project, see Projects) |
-| `1`-`9` | Go to that tab or into that project (by its number in the bar) |
-| `<` / `>` | Move tab up / down |
-| `x` | Close tab |
-| `r` | Rename tab |
-| `L` | Reload tab (asks first) |
+| `n` / `p` | Next / previous session in this project |
+| `1`-`9` | Go to that numbered session |
+| `<` / `>` | Move the session up / down |
+| `x` | Close the session |
+| `r` | Rename the session |
+| `L` | Reload the tab (asks first) |
 | `H` | Tab history: the tabs that closed recently, to reopen one |
-| `h` | Home: every project and session as one tree |
 | `o` | Switch project |
 | `m` | Move the tab (and the tabs under it) to another project |
 | `f` | The project's forum |
-| `space` | The harness for where you are, dropped down over the tab (again to put it away) |
+| `space` | This project's harness as a float (again to put it away) |
 | `S` | The top-level harness, inside a project too |
+| `b` | Focus column 2 |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
 | `e` | Notes for this tab |
@@ -99,7 +150,6 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `C` | Claude's record for this tab |
 | `a` | Ask a question |
 | `A` | Asks: the list of open and earlier Asks |
-| `b` | Tab bar |
 | `:` or `/` | Command palette |
 | `\` | Floating space |
 | `R` | Rail |
@@ -108,24 +158,65 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `Q` | Quit InOut (closes every tab, asks first) |
 | `?` | Help |
 | `,` | Settings: change `settings.json` from inside InOut |
-| `tab` | Focus the panel: move the keys between the tab and the plugin panel docked beside it |
-| the prefix, or any direct key | Send that key to the tab |
+| `ctrl+b` | Send the prefix itself to the tab |
 
-While the floating space is showing, the prefix then `x` closes the space tab showing in it, not the tab under it.
+Any other direct key after the prefix is sent to the tab. While the floating space is showing, the prefix then `x` closes the space tab showing in it, not the tab under it.
 
-Plugins' keys sit beside these: their direct keys in a "Plugins" group in the strip after InOut's own, and their keys after the prefix in a "Plugins" group in the key popup (see Plugins).
+Wait after the prefix and a `PREFIX` pop-up lists the keys you'll want most: new Claude session, forum, the two harnesses, decisions, what needs me, `1`-`9` for a session, switch project, floating space and notifications, then a dim line of close, rename, reload and help. `esc` cancels it, and the bar says `prefix › waiting for a key` while it's up. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away. Every key, the pop-up's or not, is in help.
 
-The popup waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the strip above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
+Plugins' direct keys and their keys after the prefix are listed in help (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
+
+### Mouse
+
+| Action | Result |
+| --- | --- |
+| Click in a block | Focus it |
+| Click a row | Select and open it, as `enter` does |
+| Wheel | Scroll the block under the pointer, without moving focus |
+| Drag a session onto a project in column 1 | Move it there |
+| Click a hint on the bottom bar | Do what its key does, without taking focus |
 
 ## Moving around
 
-Every list and mode (tab bar, palette, copy mode, popups) takes arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up. Vim mode is on by default and adds `hjkl`, `gg` and `G`, `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j` (not in the tab bar or on the home page, where `1`-`9` go to that number), `/` with `n` and `N`, and `:` for the palette as a command line. Set `"vim": false` to turn it off and leave those letters for typing.
+The palette, copy mode and pop-ups take arrows, `pgup`, `pgdown`, `home`, `end`, Enter and Esc, as well as `ctrl+n` and `ctrl+p` for down and up (in the palette's query `home` and `end` move the cursor instead). Columns 1 and 2 take the arrows (up and down move rows, left and right go to the block beside), `ctrl+n` and `ctrl+p`, `home` and `end` for the first and last row, Enter and Esc. Vim mode is on by default and adds `hjkl`, `gg` and `G` to columns 1 and 2; to the palette, copy mode and pop-ups it adds `ctrl+u` and `ctrl+d`, `w`, `b`, `0`, `$`, counts like `3j`, `/` with `n` and `N`, and `:` for the palette as a command line. In columns 1 and 2 `1`-`9` jump to that number, so there are no counts. Set `"vim": false` to turn it off and leave those letters for typing.
 
-The mouse works outside the terminal too: click a tab, a project or Back in the bar, or a row on the home page, to go there, drag a tab up or down the bar to move it, click a row in the palette or an offer's pop-up to pick it, and the wheel scrolls lists and help.
+The mouse works outside the terminal too: click a project or session in columns 1 and 2 to go there, click a row in the palette or an offer's pop-up to pick it, and the wheel scrolls lists and help (see Mouse under Keys).
 
-Help opens as a pop-up over the tab. `d` docks it as a panel down the right, where it stays while you work, and `d` again puts it back as a pop-up. Whether it's docked is remembered the next time InOut starts.
+Search. `/` in column 1 or 2 turns column 1 into a search. What you type is on its first row, with the results under it in four groups:
 
-The palette lists open tabs and every action with its key beside it. In the tab bar, `1`-`9` go to a tab, `x` closes the selected tab, `r` renames it, `K` and `J` move it up and down among the tabs beside it, `m` moves it to another project, `-` and `+` fold and unfold the tabs under it (`za` with vim on, or a click on its arrow), and `q` leaves the bar as Esc does. With vim on, `h` and `l` move the highlight up and down, and `H` and `L` move the selected tab up and down. While you move through the bar, a box beside the selected tab spells out what its row shows: how long Claude has been working and the whole of its last action, how full its context is, its role, group and repo, plugins' badges, its folder and the keys that work on it. `c` opens the tab's whole running command in a box of its own (a shell tab's name is only its program's, `go` for `go test ./...`), `y` copies it and Esc or `c` closes it. The rail is the tab bar cut down to a symbol per tab (it also appears when the window is narrow), and zoom hides the bar so only the tab and the key strip show.
+| Group | What it finds |
+| --- | --- |
+| PROJECTS | Projects whose name or ticket matches the letters you typed, in order but not necessarily together |
+| SESSIONS | Sessions by name, title, key or role, matched the same way |
+| FORUM | Forum posts, from every project, with what you typed in the text or in the key of whoever posted it |
+| RECORDS | Lines of a session's Claude record (its title, summary, what it's doing now and its plan) with what you typed in them |
+
+Archived projects, and what's in them, aren't searched. The screen follows the highlighted result: it moves to that session as you go down the list, or to the project for a project or a forum post. While you type it waits until you've stopped for a fifth of a second, so it doesn't open every session on the way to the one you want. A session's pop-ups wait until search closes. A group with more results than fit shows the first few and "+ n more". The keys in search:
+
+| Key | Action |
+| --- | --- |
+| `down` / `ctrl+n` / `ctrl+j` | Next result |
+| `up` / `ctrl+p` / `ctrl+k` | Previous result |
+| `tab` / `shift+tab` | The first result of the next / previous group (going round) |
+| `enter` | Go to the highlighted result and close search: into column 2 for a project, the terminal for a session, the project's forum for a post (a click does the same) |
+| `esc` | Close search and put the screen and focus back where they were when you pressed `/`, or the screen where you've gone since (a new session with `ctrl+t`, say) |
+
+Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
+
+The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum". A project or session shows its state at the right.
+
+| Key | Action |
+| --- | --- |
+| `down` / `up`, `ctrl+n` / `ctrl+p`, `ctrl+j` / `ctrl+k` | Next / previous row |
+| `pgdown` / `pgup` | Half a page down / up |
+| `tab` / `shift+tab` | The first row of the next / previous group (going round) |
+| `enter` | Go to, open or run the highlighted row |
+| `ctrl+s` | Run the first row made from what you typed, when a plugin command has one |
+| `esc` | Close the palette |
+
+`home` and `end` move the cursor in the query, not the list. With vim on, `esc` puts the query in normal mode first, and `j`, `k`, `gg`, `G`, `ctrl+u` and `ctrl+d` then move the list; another `esc` closes it. Opened with `:`, the text after an action's name is its argument (`rename my tab`).
+
+Help opens as a pop-up over the terminal, and only as a pop-up (it doesn't dock). It lists every key by group, then this README. `/` searches it, `n` and `N` go to the next and previous match, and `q`, `esc`, the key that opened it or a click outside closes it.
 
 InOut keeps the last 50 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program exited while InOut's server wasn't running isn't in it either. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers and `inout tab reopen [n]` reopens one from a tab's shell.
 
@@ -257,7 +348,7 @@ The prefix then `h` shows every project and the top level as one tree, with the 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. The prefix then `space` drops it down over whatever tab you're on, and the prefix then `space` again puts it away, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). It's also the first tab at the top level. That key is for the harness where you are: inside a project with a main agent it drops down that main agent instead, and `S` after the prefix still gets the top-level harness. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.) `ctrl+shift+h` and `ctrl+alt+shift+h` do the same two things without the prefix. Pressing the key for the one that's down puts it away, and pressing the other swaps to it.
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. The prefix then `space` drops it down over whatever tab you're on, and the prefix then `space` again puts it away, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). It's also the first tab at the top level. That key is for the harness where you are: inside a project with a main agent it drops down that main agent instead, and `S` after the prefix still gets the top-level harness. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.) `ctrl+shift+s` (this project's harness) and `ctrl+space` (the top-level one) do the same two things without the prefix. Pressing the key for the one that's down puts it away, and pressing the other swaps to it.
 
 Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
@@ -365,7 +456,7 @@ If a key the plugin wants is already taken, by InOut or by a plugin installed ea
 
 `inout plugin list` shows each plugin's id and version, where it came from, the permissions it has, and, with InOut running, whether it's running, not started yet, stopped after crashes, or refused and why. `inout plugin doctor [<id>]` checks each plugin: its manifest, its API level, that its permissions are granted, clashes with InOut and other plugins (a key it lost is noted, not failed), its input schemas, that a git install is still at the commit in `plugins.lock`, and that it starts and answers within 5 s. It runs the plugin on its own with an empty temporary data folder, prints a line per check and exits 1 if any fails.
 
-A plugin's commands show in the palette under their titles ("Tally: reset this tab"). A command's id is also its name in the `keys` setting, so you can rebind a plugin's key like one of InOut's (`{"tally.reset": "ctrl+shift+r"}`), or set it to `""` for none. When two plugins want the same key, the one installed first has it, after your `keys` setting is applied: moving the first one's command to another key frees it for the second. A plugin's direct key always has ctrl, alt or cmd in it, so a plugin never takes ordinary typing. A plugin's panel docks down the right where docked help goes, one thing docked at a time, and takes every key while it has focus, Esc included. The prefix then `tab` moves the keys between the tab and the panel, and so does clicking either. A plugin's badges show at the right of its tabs' rows, its strip text before the key hints, and its top bar items in the top bar. When a plugin crashes three times in five minutes it's stopped until InOut next starts, and the strip says so once.
+A plugin's commands show in the palette under their titles ("Tally: reset this tab"). A command's id is also its name in the `keys` setting, so you can rebind a plugin's key like one of InOut's (`{"tally.reset": "ctrl+shift+r"}`), or set it to `""` for none. When two plugins want the same key, the one installed first has it, after your `keys` setting is applied: moving the first one's command to another key frees it for the second. A plugin's direct key always has ctrl, alt or cmd in it, so a plugin never takes ordinary typing. A plugin's panel docks down the right, one at a time, and takes every key while it has focus, Esc included. The prefix then `tab` moves the keys between the tab and the panel, and so does clicking either. A plugin's badges show at the right of its tabs' rows, its strip text before the key hints, and its top bar items in the top bar. When a plugin crashes three times in five minutes it's stopped until InOut next starts, and the strip says so once.
 
 InOut can also carry built-in plugins, compiled into `inout` and run as `inout builtin <id>`. They're granted their permissions without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`.
 
@@ -412,7 +503,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows the defaults and says why. `keys`, `contextWindows` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them, and "Reload settings" in the palette applies a hand edit. `esc`, the prefix then `,` again, or a click outside closes the page.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder and `memory.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `app.json` (whether help or a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder and `memory.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `app.json` (whether a panel is docked), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ## Commands
 

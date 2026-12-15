@@ -44,7 +44,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		if !ok {
 			continue
 		}
-		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Group: k.Group,
+		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command,
 			Label: pluginLabel(c), Short: k.Label})
 	}
 	m.pluginKeys = pk
@@ -287,7 +287,7 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 		if c.Stopped {
 			right = "stopped"
 		}
-		out = append(out, palItem{section: paletteActions, tab: -1, action: keys.Action(c.ID), label: c.Title, right: right, score: s})
+		out = append(out, palItem{kind: palAction, action: keys.Action(c.ID), label: c.Title, right: shortKey(right), score: s})
 	}
 	return out
 }
@@ -311,8 +311,8 @@ func (m *Model) typedPaletteItems(q string) []palItem {
 		if c.Stopped {
 			right = "stopped"
 		}
-		out = append(out, palItem{section: paletteActions, tab: -1, action: keys.Action(c.ID),
-			label: c.Typed + ": “" + q + "”", right: right, arg: q, score: -1, typed: true})
+		out = append(out, palItem{kind: palTyped, action: keys.Action(c.ID),
+			label: c.Typed + ": “" + q + "”", right: shortKey(right), arg: q, score: -1})
 	}
 	return out
 }

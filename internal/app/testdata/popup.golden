@@ -9,22 +9,22 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-╭──────────────────────────────────────────────────────────────────────────────────────╮                               │
-│ ctrl+b                                                                    esc closes │                               │
-│                                                                                      │                               │
-│ TABS                 PROJECTS                     VIEW                               │                               │
-│ t    New tab         o      Switch project        [           Copy mode              │                               │
-│ n    Next tab        m      Move tab to project   P           Pins                   │                               │
-│ p    Previous tab    f      Forum                 : /         Command palette        │                               │
-│ 1-9  Go to tab 1-9   space  Harness               \           Floating space         │                               │
-│ <    Move tab up     S      Top-level harness     R           Rail mode              │                               │
-│ >    Move tab down                                z           Zoom                   │                               │
-│ x    Close tab       CLAUDE                       d           Detach                 │                               │
-│ r    Rename tab      c  New Claude tab            Q           Quit InOut             │                               │
-│ L    Reload tab      g  Go to what needs me       ?           Help                   │                               │
-│ H    Tab history     N  Notifications             ,           Settings               │                               │
-│                                                   e           Notes                  │                               │
-│                                                   ctrl+b      Send ctrl+b to the tab │                               │
-│                                                   direct key  Send it to the tab     │                               │
-╰──────────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────╯
- ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⌥up/down move up/down │  Claude  ^⇧o record │  View  ^\…
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╭───────────────────────────────────────────╮                                                                          │
+│ PREFIX                         esc cancel │                                                                          │
+│                                           │                                                                          │
+│ c      new Claude       f  forum          │                                                                          │
+│ space  harness float    S  main harness   │                                                                          │
+│                         g  what needs me  │                                                                          │
+│ 1–9    session          o  switch project │                                                                          │
+│ \      floating space   N  notifications  │                                                                          │
+│ x close · r rename · L reload · ? help    │                                                                          │
+╰───────────────────────────────────────────╯──────────────────────────────────────────────────────────────────────────╯
+prefix › waiting for a key                                                                                    InOut Term
