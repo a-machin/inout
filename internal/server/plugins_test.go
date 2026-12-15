@@ -3281,7 +3281,9 @@ func TestTabLinksPlaceHyperlinkTargetsByRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 3 })
+	// Wait for the last row too: a printf split across reads can show three
+	// links before row 3's hyperlink is in.
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 3 && l[len(l)-1].Row == 3 })
 	want := []string{"https://first.example/a", "https://plain.example/b", "https://early.example/z"}
 	if !slices.Equal(linkTexts(got), want) {
 		t.Fatalf("got %+v, want %v", got, want)
