@@ -582,3 +582,105 @@ func TestWakeTypesNothingIntoASessionThatStarted(t *testing.T) {
 		t.Fatalf("the post waiting for the hook: %+v, want %s", got, p.ID)
 	}
 }
+
+// forumInfoOf is project's entry in the projects of a tabs message now.
+func forumInfoOf(t *testing.T, srv *Server, ts *Tabs, project string) protocol.ProjectInfo {
+	t.Helper()
+	for _, p := range srv.tabsMessage(ts.List()).Projects {
+		if p.ID == project {
+			return p
+		}
+	}
+	t.Fatalf("no project %q in the tabs message", project)
+	return protocol.ProjectInfo{}
+}
+
+// A project says its forum's latest post and how many are new since A last
+// opened the forum: a forum-seen message clears the count, and a later post
+// makes it one.
+func TestForumFactsFollowPosts(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	from := work.From{Key: "1B1"}
+	post := func(text string) {
+		t.Helper()
+		if _, err := srv.postToForum("sd-616", work.Post{From: from, Kind: "note", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post("one")
+	post("two")
+	post("three")
+	got := forumInfoOf(t, srv, ts, "sd-616")
+	if got.ForumLatest == nil || got.ForumLatest.ID != "p3" || got.ForumLatest.Text != "three" || got.ForumLatest.From != from.Name() || got.ForumNew != 3 {
+		t.Fatalf("after three posts: latest %+v, new %d", got.ForumLatest, got.ForumNew)
+	}
+	c.send(protocol.Message{Type: protocol.TypeForumSeen, Project: "sd-616"})
+	eventually(t, 5*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "sd-616").ForumNew == 0 })
+	if p, _ := srv.work.Get("sd-616"); p.ForumSeen != 3 {
+		t.Fatalf("stored ForumSeen = %d, want 3", p.ForumSeen)
+	}
+	post("four")
+	got = forumInfoOf(t, srv, ts, "sd-616")
+	if got.ForumLatest.ID != "p4" || got.ForumNew != 1 {
+		t.Fatalf("after a fourth: latest %+v, new %d", got.ForumLatest, got.ForumNew)
+	}
+	if other := forumInfoOf(t, srv, ts, "sd-700"); other.ForumLatest != nil || other.ForumNew != 0 {
+		t.Fatalf("a project with no forum: %+v, %d", other.ForumLatest, other.ForumNew)
+	}
+}
+
+// A post written by another process shows once the forum file is checked
+// again, and a check that finds nothing changed says so.
+func TestForumFactsSeeOtherWriters(t *testing.T) {
+	srv, ts, _, _ := projectWindow(t)
+	if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if srv.refreshForumFacts("sd-616") {
+		t.Fatal("a check with nothing new said it changed")
+	}
+	other, err := work.OpenForum(paths.ProjectDir("sd-616"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Post(work.Post{From: work.From{Key: "1B2"}, Kind: "note", Text: "from elsewhere"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.refreshForumFacts("sd-616") {
+		t.Fatal("a post from another process wasn't noticed")
+	}
+	if got := forumInfoOf(t, srv, ts, "sd-616"); got.ForumLatest.Text != "from elsewhere" || got.ForumNew != 2 {
+		t.Fatalf("latest %+v, new %d", got.ForumLatest, got.ForumNew)
+	}
+}
+
+// The forum message, which takes the window to the forum tab, also counts
+// as having seen its posts.
+func TestForumMessageMarksSeen(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := forumInfoOf(t, srv, ts, "sd-616").ForumNew; got != 1 {
+		t.Fatalf("new before opening = %d", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeForum, Project: "sd-616"})
+	eventually(t, 10*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "sd-616").ForumNew == 0 })
+}
+
+// More seen than there are posts (a forum file that was trimmed) is no new
+// posts, never a negative count.
+func TestForumNewNeverNegative(t *testing.T) {
+	srv, ts, _, _ := projectWindow(t)
+	if err := srv.work.SetForumSeen("sd-616", 10); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"one", "two"} {
+		if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := forumInfoOf(t, srv, ts, "sd-616").ForumNew; got != 0 {
+		t.Fatalf("new = %d, want 0", got)
+	}
+}

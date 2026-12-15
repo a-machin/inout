@@ -310,6 +310,14 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
 		go c.goToForum(m.Project, m.ID)
+	case protocol.TypeForumSeen:
+		// Reads the forum file and writes the projects store: never on
+		// the reader.
+		go func() {
+			if err := c.srv.markForumSeen(m.Project); err != nil {
+				log.Printf("server: can't mark the forum of %q seen: %v", m.Project, err)
+			}
+		}()
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a

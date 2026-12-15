@@ -103,6 +103,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		}
 	}()
 	go srv.readEvents()
+	go srv.watchForums()
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
@@ -368,6 +369,10 @@ type Server struct {
 	// forums is each project's forum, opened when first used, under forumMu.
 	forumMu sync.Mutex
 	forums  map[string]*projectForum
+	// factsMu guards forumState, each project's latest forum post and post
+	// count as last read, so a tabs message needs no I/O to say them.
+	factsMu    sync.Mutex
+	forumState map[string]forumState
 	// forumTabMu is held while a project's forum tab is found and opened,
 	// so there is never a second (see ensureForumTab). forumTabFailed is
 	// the projects whose forum tab the server couldn't open for its own
@@ -457,6 +462,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		closingPanels:  map[string]bool{},
 		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
+		forumState:     map[string]forumState{},
 		forumTabFailed: map[string]bool{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
@@ -997,7 +1003,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts),
 		Topbar: decorations[""]}
 }
 
@@ -1037,8 +1043,10 @@ func inTreeOrder(list []*Tab, projects []work.Project) ([]*Tab, map[string]int) 
 
 // projectInfos is projects as a tabs message gives them, with each one's
 // main agent (as mainOf finds it, list being by Order) and how many of its
-// tabs in list have a Claude needing A or lit up purple (flagged A).
-func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
+// tabs in list have a Claude needing A or lit up purple (flagged A). forum
+// says a project's latest forum post and how many posts it has (nil for no
+// forums); it must not do I/O.
+func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
@@ -1070,6 +1078,11 @@ func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 		}
 		info.Repo, info.RepoUnsure, info.RepoSeen = guessRepo(p.Repo, rts)
 		info.RepoStored = p.Repo != ""
+		if forum != nil {
+			var count int
+			info.ForumLatest, count = forum(p.ID)
+			info.ForumNew = max(count-p.ForumSeen, 0)
+		}
 		out = append(out, info)
 	}
 	return out

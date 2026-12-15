@@ -1391,11 +1391,11 @@ func TestProjectWaitingCountsLook(t *testing.T) {
 		tab("3", claude.Working, ""),
 	}
 	projects := []work.Project{{ID: "p", Name: "P"}}
-	if got := projectInfos(projects, list)[0].Waiting; got != 2 {
+	if got := projectInfos(projects, list, nil)[0].Waiting; got != 2 {
 		t.Fatalf("waiting = %d, want 2 (needs you, and done but flagged)", got)
 	}
 	list = append(list, tab("4", claude.NeedsYou, "flagged"))
-	if got := projectInfos(projects, list)[0].Waiting; got != 3 {
+	if got := projectInfos(projects, list, nil)[0].Waiting; got != 3 {
 		t.Fatalf("waiting = %d, want 3 (a tab both needing A and flagged counts once)", got)
 	}
 }
