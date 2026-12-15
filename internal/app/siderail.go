@@ -55,10 +55,12 @@ func overRect(sh layout.Shell) Rect {
 // columnMoved is the end of every Update: a column that has just come out
 // starts sliding from the width of what it covers, and closes every float,
 // which would draw over it and have the keys. Focus stays where it is, as
-// it's what keeps the column out.
+// it's what keeps the column out. A column the window's new size brought
+// out, with focus where it was, closes nothing: A may be typing in the
+// palette.
 func (m *Model) columnMoved() {
-	sh, was := m.shellLayout(), m.shell.over
-	m.shell.over = sh.Over
+	sh, was, moved := m.shellLayout(), m.shell.over, m.shell.focus != m.shell.focusWas
+	m.shell.over, m.shell.focusWas = sh.Over, m.shell.focus
 	switch {
 	case sh.Over == 0:
 		m.stopSlide()
@@ -66,7 +68,7 @@ func (m *Model) columnMoved() {
 	case was != 0:
 		return
 	}
-	if m.shell.float != nil {
+	if moved && m.shell.float != nil {
 		m.closeEveryFloat()
 		m.shell.back, m.shell.backTab = BlockNone, ""
 		m.syncShow()

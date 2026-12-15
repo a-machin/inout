@@ -516,3 +516,24 @@ func TestNarrowVimOff(t *testing.T) {
 	h.press("ctrl+shift+b", "right")
 	wantFocusAt(t, h, "right from column 1", BlockList)
 }
+
+// Column 1 slides out when the window narrows with search being typed in it.
+// The palette A opened over search stays, as focus hasn't moved.
+func TestResizeKeepsThePaletteOverAColumn(t *testing.T) {
+	h := narrowWindow(t, 200)
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	typeText(h, "in")
+	h.press("ctrl+alt+p")
+	typeText(h, "al")
+	if !h.m.paletteUp() {
+		t.Fatal("the palette isn't up")
+	}
+	h.resize(130, 50)
+	if h.m.shell.over == 0 {
+		t.Fatal("no column is out, so this tests nothing")
+	}
+	if !h.m.paletteUp() || h.m.palette.input.Value() != "al" {
+		t.Fatalf("after the resize palette up %v, want it up with al typed", h.m.paletteUp())
+	}
+}
