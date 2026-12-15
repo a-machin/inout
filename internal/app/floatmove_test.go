@@ -850,3 +850,22 @@ func TestAShowSentAfterAnEmptyProjectIsPicked(t *testing.T) {
 	}
 	wantKeyTo(t, h, "back on b1", "b1")
 }
+
+// A goes from an empty project to b1, back to it and to b1 again before the
+// server answers, then its three lists come. The last show named b1, so the
+// window is on b1: it doesn't wait to be told of a tab.
+func TestBackOnATabBeforeTheServerAnswers(t *testing.T) {
+	h := spaceWindow(t, "b1")
+	h.m.SelectProject("pc")
+	moveTo(h, "pc")
+	h.m.SelectProject("pb")
+	h.m.SelectProject("pc")
+	h.m.SelectProject("pb")
+	for _, p := range []string{"pb", "pc", "pb"} {
+		moveTo(h, p)
+	}
+	if at := h.m.Selection(); at.Project != "pb" || at.Tab != "b1" || h.m.awaiting {
+		t.Fatalf("the window is at %+v (waiting %v), want b1", at, h.m.awaiting)
+	}
+	wantKeyTo(t, h, "back on b1", "b1")
+}

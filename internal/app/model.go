@@ -141,6 +141,7 @@ type Model struct {
 	showTo     string             // see showMoved
 	picked     bool               // the window asked for project pickedTo, and no list has said so yet
 	pickedTo   string             // see picked
+	toldTab    string             // the tab the last show named, "" once the window has asked for a project since
 	pickedID   string             // the id of the message asking for it
 	askSeq     int                // numbers the messages asking for a project or a forum
 	forumAsked string             // the id of the message asking for a forum, while the window waits to be there
@@ -642,9 +643,11 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
-	m.leftTab = ""
+	m.leftTab, m.toldTab = "", ""
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
 		m.leftTab = m.focused
+	} else {
+		m.toldTab = m.sentShown[0].Tab
 	}
 	if m.inputShow {
 		m.forumAsked = "" // A goes elsewhere

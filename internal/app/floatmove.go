@@ -54,6 +54,12 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if asked {
 		m.showMoved = false
 	}
+	if m.leftBehind() && m.toldTab == m.focused && m.projectOf(m.focused) == m.project {
+		// An earlier list left the window with nothing open, but A has gone
+		// back to the tab since, and this list is the server's answer.
+		m.settled()
+		return
+	}
 	if m.project == was || m.shell.float == nil && m.leftTab == "" && !m.awaiting {
 		return
 	}
@@ -126,7 +132,7 @@ func (m *Model) goingEmpty() bool {
 func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
 	m.picked, m.pickedTo = id != m.project, id
-	m.forumAsked = ""
+	m.forumAsked, m.toldTab = "", ""
 	m.askSeq++
 	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
 	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
