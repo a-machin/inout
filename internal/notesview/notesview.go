@@ -79,19 +79,21 @@ type note struct {
 	// loaded is whether a read has worked (a file that isn't there counts);
 	// until then the tab can't be saved, so a file that couldn't be read is
 	// never written over, and what's typed or pasted waits in held.
-	loaded bool
-	held   []tea.Msg
-	err    string    // why the tab's file couldn't be read or saved
-	mtime  time.Time // when the file was last read or written
-	base   string    // the file as it was then
-	failed bool      // the last save failed
-	waits  bool      // the file was written over and A's text in the tab is still to be kept
-	typed  bool      // A's text has been saved since a change elsewhere was last taken in
-	left   []string  // paths of unsaved text taken up, to go once it's saved
-	said   string    // where a version was kept, for the footer
-	saidAt time.Time
-	placed bool  // the cursor has been put where it belongs, so it's worth keeping
-	kept   Place // where the cursor was last kept as being
+	loaded  bool
+	held    []tea.Msg
+	err     string    // why the tab's file couldn't be read or saved
+	mtime   time.Time // when the file was last read or written
+	base    string    // the file as it was then
+	failed  bool      // the last save failed
+	waits   bool      // the file was written over and A's text in the tab is still to be kept
+	typed   bool      // A's text has been saved since a change elsewhere was last taken in
+	left    []string  // paths of unsaved text taken up, to go once it's saved
+	said    string    // where a version was kept, for the footer
+	saidAt  time.Time
+	under   bool  // the last line is only there for A to type on (see toEnd)
+	placed  bool  // the cursor has been put where it belongs, so it's worth keeping
+	kept    Place // where the cursor was last kept as being, once wasKept
+	wasKept bool
 }
 
 func (n *note) text() string {
@@ -99,10 +101,17 @@ func (n *note) text() string {
 	for i, l := range n.lines {
 		parts[i] = string(l)
 	}
+	if n.under {
+		parts = parts[:len(parts)-1]
+	}
 	return strings.Join(parts, "\n")
 }
 
 func (n *note) set(text string) {
+	if n.onUnder() {
+		defer n.toEnd() // A is to type at the end of this too
+	}
+	n.under = false
 	n.lines = nil
 	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		n.lines = append(n.lines, []rune(l))
@@ -122,7 +131,7 @@ type Model struct {
 	now   func() time.Time
 	hung  time.Time // when the tab began to close, zero while it's open
 	typed time.Time // when a key or a paste last came
-	chose bool      // A has gone to a tab
+	chose bool      // the tab to show is settled: the last editor's, or one A has gone to
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -179,9 +188,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case !n.dirty:
 				n.onDisk(msg.texts[i], msg.mtimes[i])
 				m.takeLeft(n, msg.left[i])
+				n.goTo(msg.places[i])
 			}
 		}
-		m.goToPlaces(msg.places)
+		m.showLast(msg.places)
 		cmd = m.typeHeld()
 	case tea.InterruptMsg:
 		m.save()
@@ -190,6 +200,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.asked { // until then the first read is still on its way
 			m.retry()
 			m.reload()
+			if !m.chose {
+				m.showLast([2]*Place{m.files.Place(m.tabs[0].name), m.files.Place(m.tabs[1].name)})
+			}
 			m.keepPlaces()
 		}
 		cmd = tea.Batch(m.typeHeld(), m.pollTick())
@@ -469,6 +482,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter", "ctrl+j":
 		// An Enter typed before the program has the terminal comes as ctrl+j,
 		// and so does a line break pasted then.
+		n.useUnder()
 		rest := append([]rune(nil), line[n.col:]...)
 		n.lines[n.row] = line[:n.col:n.col]
 		n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)
@@ -476,6 +490,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		n.col = 0
 		return m.changed()
 	case "backspace":
+		n.useUnder() // it goes
 		switch {
 		case n.col > 0:
 			from, _ := glyphAt(line, n.col-1)
@@ -497,6 +512,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			_, to := glyphAt(line, n.col)
 			n.lines[n.row] = append(line[:n.col:n.col], line[to:]...)
 		case n.row < len(n.lines)-1:
+			n.under = n.under && n.row+1 < len(n.lines)-1
 			n.lines[n.row] = append(line[:len(line):len(line)], n.lines[n.row+1]...)
 			n.lines = append(n.lines[:n.row+1], n.lines[n.row+2:]...)
 		default:
@@ -526,6 +542,7 @@ func (m *Model) moveRows(d int) {
 // insert puts text (which may have line breaks) at the cursor.
 func (m *Model) insert(text string) {
 	n := m.tabs[m.cur]
+	n.useUnder()
 	for _, r := range strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n") {
 		line := n.lines[n.row]
 		if r == '\n' {

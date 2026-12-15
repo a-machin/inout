@@ -19,6 +19,7 @@ type Place struct {
 	Line   string `json:"line"`
 	Before string `json:"before"`
 	After  string `json:"after"`
+	AtEnd  bool   `json:"atEnd"` // on an empty last line: A goes on at the end, whatever is there now
 	Shown  bool   `json:"shown"` // the note was the one shown
 }
 
@@ -31,18 +32,37 @@ func (n *note) lineAt(i int) string {
 }
 
 func (n *note) place() Place {
-	return Place{Row: n.row, Col: n.col, Line: n.lineAt(n.row), Before: n.lineAt(n.row - 1), After: n.lineAt(n.row + 1)}
+	return Place{Row: n.row, Col: n.col, Line: n.lineAt(n.row), Before: n.lineAt(n.row - 1), After: n.lineAt(n.row + 1),
+		AtEnd: n.row == len(n.lines)-1 && len(n.lines[n.row]) == 0}
 }
 
+// toEnd puts the cursor on an empty line at the end of the notes, so that
+// what A types joins no line already there. Without one there it's under the
+// text, and isn't in the file until A types on it.
+func (n *note) toEnd() {
+	if len(n.lines[len(n.lines)-1]) > 0 {
+		n.lines = append(n.lines, nil)
+		n.under = true
+	}
+	n.row, n.col = len(n.lines)-1, 0
+}
+
+// onUnder is whether the cursor is on the line toEnd put under the text.
+func (n *note) onUnder() bool { return n.under && n.row == len(n.lines)-1 }
+
+// useUnder makes that line one of the text if the cursor is on it.
+func (n *note) useUnder() { n.under = n.under && !n.onUnder() }
+
 // goTo puts the cursor at p, or at the end of the notes with none, as in notes
-// that haven't been open before.
+// that haven't been open before, or when A left off there.
 func (n *note) goTo(p *Place) {
 	n.placed = true
-	n.row = len(n.lines) - 1
-	n.col = len(n.lines[n.row])
-	if p == nil {
+	if p == nil || p.AtEnd {
+		n.toEnd()
 		return
 	}
+	n.row = len(n.lines) - 1
+	n.col = len(n.lines[n.row])
 	row, best := p.Row, 0
 	for i := range n.lines {
 		s := n.like(i, p)
@@ -96,33 +116,45 @@ func colIn(line string, p *Place) int {
 func abs(i int) int { return max(i, -i) }
 
 // keepPlaces keeps where the cursor is in each note that has been read, when
-// it has moved since that was last done.
+// it has moved since that was last done, and which note is shown.
 func (m *Model) keepPlaces() {
 	for i, n := range m.tabs {
-		if !n.placed {
-			continue
-		}
 		p := n.place()
+		if !n.placed {
+			// Not read: its cursor stays where it was kept.
+			was := m.files.Place(n.name)
+			if was == nil || !m.chose {
+				continue
+			}
+			p = *was
+		}
 		p.Shown = i == m.cur
 		// The notes open without one, so failing to keep it isn't an error.
-		if p != n.kept && m.files.SetPlace(n.name, p) == nil {
-			n.kept = p
+		if (!n.wasKept || p != n.kept) && m.files.SetPlace(n.name, p) == nil {
+			n.kept, n.wasKept = p, true
 		}
 	}
 }
 
-// goToPlaces puts the cursors where the last editor had them, and shows the
-// note it showed, unless A has gone to one already. What they typed meanwhile
-// is for that note too.
-func (m *Model) goToPlaces(places [2]*Place) {
-	for i, n := range m.tabs {
-		if !n.loaded {
+// showLast shows the note the last editor showed, unless A has gone to one
+// already. What they typed meanwhile is for that note. It may not have been
+// read: what A types then waits for it, where the project's notes would put
+// A's own in a file that Claudes read. Until it's known which note that was,
+// it's looked for again at each check of the files.
+func (m *Model) showLast(places [2]*Place) {
+	if m.chose {
+		return
+	}
+	for i, p := range places {
+		if p == nil && !m.tabs[i].loaded {
 			continue
 		}
-		n.goTo(places[i])
-		if p := places[i]; p != nil && p.Shown && i != m.cur && !m.chose {
-			n.held, m.tabs[m.cur].held = append(m.tabs[m.cur].held, n.held...), nil
-			m.cur, m.chose = i, true
+		m.chose = true
+		if p != nil && p.Shown && i != m.cur {
+			was, n := m.tabs[m.cur], m.tabs[i]
+			n.held, was.held = append(was.held, n.held...), nil
+			m.cur = i
+			return
 		}
 	}
 }
@@ -135,7 +167,8 @@ func (d diskFiles) placeFile(name string) string {
 func (d diskFiles) Place(name string) *Place {
 	b, err := os.ReadFile(d.placeFile(name))
 	var p Place
-	if err != nil || json.Unmarshal(b, &p) != nil {
+	var has struct{ Row *int } // a file without one has no place in it
+	if err != nil || json.Unmarshal(b, &p) != nil || json.Unmarshal(b, &has) != nil || has.Row == nil {
 		return nil
 	}
 	return &p
