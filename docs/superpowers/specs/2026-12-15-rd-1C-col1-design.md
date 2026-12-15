@@ -194,3 +194,15 @@ Goldens at 200x50 (the only size with column 1 until 2I), named `col1-*`: `col1-
 - A key to move a project to another repo (W1 panel 3: you tell a harness, by design).
 - Archive suggestions after 14 days (W1 panel 4, "just a thought").
 - The strip and rail drawings of column 1 (2I, from the row model above).
+
+## Changed while building
+
+- A click on a project does what enter does, so focus moves into column 2 as well (the Keys page: "a click on a row selects it and opens it (Enter)"). The Mouse section above said landing only, from S02's note; the Keys page wins for focus.
+- Left from column 2 lands on the Everything block while Everything is picked, as that's where the row the screen is on is.
+- ctrl+shift+k onto All projects only moves focus; k onto it switches the screen.
+- a in column 2 asks about the project shown, on its row in column 1, and focus comes back after (the Keys page has a in columns 1 and 2).
+- When the highlighted project goes, the highlight goes to the project the screen is on once the server has moved it, so the two always agree.
+- A new project is noticed from the tabs message, not an OnSelect listener: acting inside a listener would tell the later ones about the moves in the wrong order. Its harness is a tab of it, so the terminal shows that rather than "Nothing open".
+- A waiting harness is listed as "Harness · <project>", as column 2 lists it (1D, p175).
+- theme.Working is the boards' amber, #e5b567 (it was a blue close to the focus border's), theme.Look is the same purple as NeedsYou, and repos are no longer handed a purple.
+- SelectProject lands on the server's LastTab when this window hasn't been in the project yet.
