@@ -12,11 +12,10 @@ import (
 	"path/filepath"
 )
 
-// appState is app.json in the state folder: what was docked down the right,
-// help or a plugin's panel (by its id).
+// appState is app.json in the state folder.
 type appState struct {
-	HelpDocked bool   `json:"helpDocked"`
-	Panel      string `json:"panel,omitempty"`
+	// Panel is the plugin's panel docked down the right, by its id.
+	Panel string `json:"panel,omitempty"`
 	// NotesSeen is when the notification list was last closed in any
 	// window (unix ms).
 	NotesSeen int64 `json:"notesSeen,omitempty"`
@@ -74,7 +73,7 @@ func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: m.notesSeen, Folded: m.foldedIDs()}
+	st := appState{Panel: m.dockedPanel(), NotesSeen: m.notesSeen, Folded: m.foldedIDs()}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel
 	}

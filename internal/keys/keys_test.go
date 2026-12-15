@@ -605,16 +605,15 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 	}
 }
 
-// notesKeys are a built-in's keys in InOut's own groups (as the notes
-// plugin's were before the window held them): one command with
-// a direct key and a key after the prefix in View, one with only a direct
-// key in Claude, and a tab bar key.
+// notesKeys are a built-in's keys (as the notes plugin's were before the
+// window held them): one command with a direct key and a key after the
+// prefix, one with only a direct key, and a tab bar key.
 func notesKeys() []PluginKey {
 	return []PluginKey{
-		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab", Group: "View"},
-		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Group: "View"},
-		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab", Group: "Claude"},
-		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Group: "Claude"},
+		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab"},
+		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab"},
+		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab"},
+		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask"},
 	}
 }
 
@@ -705,8 +704,8 @@ func TestBarKeyFree(t *testing.T) {
 
 func TestPluginKeyShortLabel(t *testing.T) {
 	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
-		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
-		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
+		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab", Short: "notes"},
+		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Short: "notes"},
 		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Short: "keep"},
 	})
 	if got := km.BarLabel("asks.keep", "p"); got != "keep" {
@@ -818,9 +817,9 @@ func TestNotesKeysHeldByWindowActions(t *testing.T) {
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
-		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
-		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
-		{Key: "ctrl+shift+o", Command: "notes.record", Label: "Claude's record for this tab", Group: "Claude"},
+		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab"},
+		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab"},
+		{Key: "ctrl+shift+o", Command: "notes.record", Label: "Claude's record for this tab"},
 	})
 	for k, want := range map[string]Action{"ctrl+shift+e": Notes, "ctrl+shift+o": RecordFloat} {
 		if a, _ := km.Direct(k); a != want {

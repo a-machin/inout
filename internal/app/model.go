@@ -63,8 +63,6 @@ const (
 	modeConfirm                   // a y/n question
 	modeRename                    // typing a tab's new name
 	modeCopy                      // copy mode: moving through the frozen view, selecting
-	modePalette                   // the command palette is open
-	modeHelp                      // keys go to help: the pop-up, or the docked panel
 	modeOffer                     // an offer's pop-up shows
 	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
@@ -191,11 +189,10 @@ type Model struct {
 	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
 	find        *findJob // a search waiting for history rows
 
-	palette *palette  // the command palette, while it's open
-	help    *helpPage // help, while it shows
-	// dock is what is docked down the right: "", "help" (as a panel rather
-	// than a pop-up, with keys going to it only in modeHelp) or the id of a
-	// plugin's panel. panelFocused is the keys going to that panel's tab.
+	palette *palette  // the command palette, while its float is open
+	help    *helpPage // help, while its float is open
+	// dock is what is docked down the right: "" or the id of a plugin's
+	// panel. panelFocused is the keys going to that panel's tab.
 	dock         string
 	panelFocused bool
 	panels       []protocol.PluginPanel // the panels the plugins add
@@ -310,9 +307,8 @@ func New(srv Server, o Options) *Model {
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
 	}
-	// Help and plugin panels docked when the window last ran aren't docked
-	// again: nothing docks in the redesign (help is its pop-up, a panel
-	// a float with 1F).
+	// A plugin panel docked when the window last ran isn't docked again:
+	// nothing docks in the redesign (a panel is a float with 1F).
 	return m
 }
 
@@ -349,14 +345,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		panel, plugin := m.helpPanelShown(), m.pluginPanelShown()
+		plugin := m.pluginPanelShown()
 		m.w, m.winH = msg.Width, msg.Height
 		m.h = m.winH
-		if panel && !m.helpPanelShown() && m.mode == modeHelp {
-			m.mode = modeTab // the panel hid: too narrow for it
-		}
 		if plugin && !m.pluginPanelShown() {
-			m.setPanelFocus(false) // likewise: the keys go back to the tab
+			m.setPanelFocus(false) // too narrow for it: the keys go back to the tab
 		}
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
@@ -375,19 +368,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
-		if m.mode == modePalette {
-			m.paletteWheel(msg.Button == tea.MouseWheelUp)
-			return nil
-		}
-		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
-			m.helpWheel(msg.Button == tea.MouseWheelUp)
-			return nil
-		}
 		if m.pluginPanelShown() && msg.X >= m.w-m.panelWidth() {
 			return nil // the panel's program takes no wheel here
-		}
-		if m.mode == modeHelp {
-			return nil
 		}
 		if m.tabFloatWheel(msg) {
 			return nil // a float's, or nowhere under it
@@ -408,14 +390,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
 			m.plugInput.input.Insert(msg.Content)
-		case m.mode == modePalette:
+		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
 			m.palette.sel = m.paletteBest(m.paletteResults())
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
 			}
-		case m.mode == modeHelp:
+		case m.helpUp():
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}

@@ -44,7 +44,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		if !ok {
 			continue
 		}
-		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Group: k.Group,
+		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command,
 			Label: pluginLabel(c), Short: k.Label})
 	}
 	m.pluginKeys = pk

@@ -53,16 +53,16 @@ func indexOfRow(rows []string, sub string) int {
 func TestPaletteListsSessionsThenActions(t *testing.T) {
 	h := start(t, testSettings(t), 120, 70, threeTabs)
 	h.press("ctrl+alt+p")
-	if h.m.mode != modePalette {
+	if !h.m.paletteUp() {
 		t.Fatal("ctrl+alt+p should open the palette")
 	}
 	rows := rowsOf(h)
 	zsh, claude, logs := indexOfRow(rows, "zsh"), indexOfRow(rows, "claude"), indexOfRow(rows, "logs")
-	newTab, quit := indexOfRow(rows, "New tab"), indexOfRow(rows, "Quit InOut")
-	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 || quit < 0 {
+	newTab, closeTab := indexOfRow(rows, "New tab"), indexOfRow(rows, "Close tab")
+	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 || closeTab < 0 {
 		t.Fatalf("missing rows:\n%s", h.plain())
 	}
-	if !(zsh < claude && claude < logs && logs < newTab && newTab < quit) {
+	if !(zsh < claude && claude < logs && logs < newTab && newTab < closeTab) {
 		t.Fatalf("tabs then actions, in order:\n%s", h.plain())
 	}
 	if !strings.Contains(rows[newTab], "^t") {
@@ -74,18 +74,18 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
-	if !strings.Contains(h.plain(), "❯") {
-		t.Fatal("the query starts with the ❯ prompt")
+	if !strings.HasPrefix(rows[1], "│ : ") || !strings.Contains(rows[1], "⏎ go · esc") {
+		t.Fatalf("the title row isn't the query after a : and its keys: %q", rows[1])
 	}
 }
 
 func TestPaletteScrollsToTheSelection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 20, threeTabs)
-	h.press("ctrl+alt+p", "end")
+	h.press("ctrl+alt+p", "esc", "G")
 	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "Quit InOut") {
 		t.Fatalf("the last row scrolls into view:\n%s", h.plain())
 	}
-	h.press("home")
+	h.press("g", "g")
 	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "SESSIONS") {
 		t.Fatalf("and back up with its title:\n%s", h.plain())
 	}
@@ -105,17 +105,16 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 func TestPaletteOpensFromThePrefix(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	h.press("ctrl+b", "/")
-	if h.m.mode != modePalette || !strings.Contains(h.plain(), "❯") {
-		t.Fatalf("prefix / opens it with ❯:\n%s", h.plain())
+	if !h.m.paletteUp() || h.m.palette.command {
+		t.Fatalf("prefix / opens it, not for commands:\n%s", h.plain())
 	}
 	h.press("esc", "esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("esc twice closes with vim on")
 	}
 	h.press("ctrl+b", ":")
-	rows := rowsOf(h)
-	if h.m.mode != modePalette || strings.Contains(h.plain(), "❯") || !strings.Contains(strings.Join(rows, "\n"), ":") {
-		t.Fatalf("prefix : opens it with a : prompt in vim mode:\n%s", h.plain())
+	if !h.m.paletteUp() || !h.m.palette.command {
+		t.Fatalf("prefix : opens it for commands:\n%s", h.plain())
 	}
 }
 
@@ -140,7 +139,7 @@ func TestPaletteFuzzyMatch(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" {
 		t.Fatalf("enter opens the highlighted tab: %+v", s)
 	}
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("it closes")
 	}
 }
@@ -180,14 +179,14 @@ func TestPaletteActionDoesWhatItsKeyDoes(t *testing.T) {
 	}
 	h.arm()
 	h.press("n")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("back to the tab")
 	}
 	// An action with no handler yet is listed and does nothing.
 	h.press("ctrl+alt+p")
 	typeText(h, "zoom")
 	h.press("enter")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("it closes")
 	}
 }
@@ -264,7 +263,7 @@ func TestPaletteRenameArgument(t *testing.T) {
 	if r.Tab != "a" || r.Name != "holder ring" {
 		t.Fatalf("rename: %+v", r)
 	}
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("closed")
 	}
 	// Without an argument it opens the rename field, as its key does.
@@ -318,13 +317,13 @@ func TestPaletteMovesWithAlwaysKeysAndCtrlJK(t *testing.T) {
 		if h.m.palette.sel != 0 {
 			t.Fatalf("vim %v: sel %d", vim, h.m.palette.sel)
 		}
-		h.press("end")
-		if want := len(h.m.paletteResults()) - 1; h.m.palette.sel != want {
-			t.Fatalf("end: %d want %d", h.m.palette.sel, want)
+		h.press("pgdown")
+		if h.m.palette.sel == 0 {
+			t.Fatal("pgdown")
 		}
-		h.press("home")
+		h.press("pgup")
 		if h.m.palette.sel != 0 {
-			t.Fatal("home")
+			t.Fatal("pgup")
 		}
 	}
 }
@@ -348,7 +347,7 @@ func TestPaletteTabJumpsSection(t *testing.T) {
 func TestPaletteEscWithVimOff(t *testing.T) {
 	h := start(t, noVim(t), 120, 40, threeTabs)
 	h.press("ctrl+alt+p", "esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("esc closes at once with vim off")
 	}
 	h.press("ctrl+alt+p")
@@ -363,7 +362,7 @@ func TestPaletteVimNormalMoves(t *testing.T) {
 	h.press("ctrl+alt+p")
 	typeText(h, "tab")
 	h.press("esc")
-	if h.m.mode != modePalette || !h.m.palette.input.Normal() {
+	if !h.m.paletteUp() || !h.m.palette.input.Normal() {
 		t.Fatal("esc in insert goes to normal")
 	}
 	last := len(h.m.paletteResults()) - 1
@@ -388,7 +387,7 @@ func TestPaletteVimNormalMoves(t *testing.T) {
 		t.Fatalf("i goes back to insert, where letters type: %q", h.m.palette.input.Value())
 	}
 	h.press("esc", "esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("esc in normal closes")
 	}
 }
@@ -461,48 +460,19 @@ func TestPaletteFitsSmallWindows(t *testing.T) {
 			t.Fatalf("row %d is %d wide: %q", i, w, r)
 		}
 	}
-	if !strings.Contains(h.plain(), "❯") {
+	if !strings.Contains(h.plain(), "│ : ") {
 		t.Fatal("still shows the query")
 	}
-	// Tall and wide: at most 100 columns and 70% of the height.
+	// Tall and wide: 100 by 30, centred on the terminal area.
 	h = start(t, testSettings(t), 200, 50, threeTabs)
 	h.press("ctrl+alt+p")
-	var grid [][]rune
-	for _, r := range strings.Split(h.plain(), "\n") {
-		grid = append(grid, []rune(r))
+	_, term := h.m.floatAreas()
+	box := rowsOf(h)
+	if r := h.m.slotRect(h.m.OpenFloatNow()); r != FloatMedium(term) || r.W != 100 || r.H != 30 {
+		t.Fatalf("the palette is at %+v", r)
 	}
-	// Runes are one cell each in these rows, apart from the prompt.
-	qrow, qcol := -1, -1
-	for y, row := range grid {
-		for x, r := range row {
-			if r == '❯' {
-				qrow, qcol = y, x
-			}
-		}
-	}
-	if qrow < 0 {
-		t.Fatal("no query row")
-	}
-	left, right := qcol, qcol
-	for grid[qrow][left] != '│' {
-		left--
-	}
-	for grid[qrow][right] != '│' {
-		right++
-	}
-	top, bottom := qrow, qrow
-	for grid[top][left] != '╭' {
-		top--
-	}
-	for grid[bottom][left] != '╰' {
-		bottom++
-	}
-	if w, ht := right-left+1, bottom-top+1; w != 100 || ht != 33 {
-		t.Fatalf("palette box %d wide, %d tall; want 100 and 70%% of the tab's 48", w, ht)
-	}
-	// The tab area is 129 wide from column 70, beside the two columns.
-	if mid := (left + right) / 2; mid < 70+129/2-2 || mid > 70+129/2+2 {
-		t.Fatalf("not centred over the tab area: %d", mid)
+	if !strings.HasPrefix(box[0], "╭") || !strings.HasSuffix(box[0], "╮") || !strings.HasPrefix(box[29], "╰") || !strings.HasSuffix(box[29], "╯") {
+		t.Fatalf("its border isn't at its edges:\n%s", strings.Join(box, "\n"))
 	}
 }
 
@@ -1011,5 +981,171 @@ func TestPaletteScatteredProjectKeepsItsSessions(t *testing.T) {
 	}
 	if len(names) == 0 {
 		t.Fatal("a project matched by scattered letters lost its sessions")
+	}
+}
+
+func TestPaletteActionRowsNeedTheQueryWhole(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	forums := func(q string) []string {
+		h.m.palette.input = NewInput(q, true)
+		return palLabels(h.m.paletteResultsWith(true), palForum)
+	}
+	if got := forums("pin"); len(got) != 0 {
+		t.Errorf("pin lists %q for scattered letters", got)
+	}
+	if got := forums("Forum"); len(got) != 2 {
+		t.Errorf("forum lists %q, want every project's", got)
+	}
+	if got := forums("dcsn"); len(got) != 1 || !strings.Contains(got[0], "Decisions revamp") {
+		t.Errorf("a project that matches keeps its rows: %q", got)
+	}
+}
+
+func TestPaletteIsFloat(t *testing.T) {
+	for _, open := range [][]string{{"ctrl+alt+p"}, {"ctrl+b", ":"}, {"ctrl+b", "/"}} {
+		for _, close := range [][]string{{"esc", "esc"}, {"ctrl+alt+p"}} {
+			h := shellHarness(t)
+			h.m.Focus(BlockList)
+			h.press(open...)
+			if f := h.m.OpenFloatNow(); f == nil || f.Name() != "palette" {
+				t.Fatalf("%v: float %v, want the palette", open, f)
+			}
+			h.press(close...)
+			if h.m.OpenFloatNow() != nil || h.m.palette != nil {
+				t.Fatalf("%v didn't close the palette", close)
+			}
+			wantFocus(t, h, BlockList, "closing the palette")
+		}
+	}
+}
+
+// Typing is never the palette's own key, even when its key is a letter.
+func TestPaletteOwnKeyIsNotTyping(t *testing.T) {
+	s := testSettings(t)
+	s.Keys = map[string]string{"palette": "p"}
+	h := start(t, s, 200, 50, threeTabs)
+	h.press("p")
+	if !h.m.paletteUp() {
+		t.Fatal("p isn't the palette's key: nothing is tested")
+	}
+	h.press("p")
+	if h.m.palette == nil || h.m.palette.input.Value() != "p" {
+		t.Fatal("p isn't typed in the palette")
+	}
+}
+
+func TestPaletteClickOutsideCloses(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	h.clicked(34, 5) // column 2
+	if h.m.OpenFloatNow() != nil || h.m.palette != nil {
+		t.Fatal("a click outside left the palette open")
+	}
+	wantFocus(t, h, BlockList, "the click on column 2")
+}
+
+func TestPaletteClickRowGoes(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	x, y := inPalette(t, h, "Expired sign-in prompt 1B")
+	h.clicked(x, y)
+	h.follow(palTabs)
+	if sel := h.m.Selection(); sel.Tab != "sd1b" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("selection %+v, float %v", sel, h.m.OpenFloatNow())
+	}
+	wantFocus(t, h, BlockTerminal, "a click on a session's row")
+}
+
+func TestBottomBarPaletteHint(t *testing.T) {
+	h := shellHarness(t)
+	h.clicked(barX(t, h, "^⌥p palette"), 49)
+	if !h.m.paletteUp() {
+		t.Fatalf("float %v, want the palette", h.m.OpenFloatNow())
+	}
+}
+
+func TestFootHelpClick(t *testing.T) {
+	h := shellHarness(t)
+	_, y := at(t, h, "^⇧? help  ")
+	h.clicked(2, y)
+	if !h.m.helpUp() {
+		t.Fatalf("float %v, want help", h.m.OpenFloatNow())
+	}
+}
+
+// One float at a time: the palette opens in place of another float, and an
+// action that opens a float from the palette leaves only that one.
+func TestPaletteOneFloatAtATime(t *testing.T) {
+	h := shellHarness(t)
+	h.m.Focus(BlockList)
+	f := &testFloat{name: "f"}
+	h.m.OpenFloat(f)
+	h.m.do(keys.Palette)
+	if !h.m.paletteUp() || f.closed != 1 || len(h.m.shell.under) != 0 {
+		t.Fatalf("float %v, the one before closed %d times", h.m.OpenFloatNow(), f.closed)
+	}
+	typeText(h, "help")
+	h.press("enter")
+	if !h.m.helpUp() || h.m.palette != nil || h.m.help == nil {
+		t.Fatalf("float %v, want help alone", h.m.OpenFloatNow())
+	}
+	h.press("esc")
+	wantFocus(t, h, BlockList, "closing help")
+}
+
+func TestPaletteCursorInTheQuery(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "日ab")
+	h.press("left")
+	x, y, _, _ := h.m.paletteRect()
+	if c := h.m.View().Cursor; c == nil || c.X != x+2+2+3 || c.Y != y+1 {
+		t.Fatalf("cursor %+v, want %d,%d", c, x+7, y+1)
+	}
+}
+
+func TestPaletteEditingKeys(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "one SD-616")
+	for _, c := range []struct {
+		key, want string
+		at        int
+	}{
+		{"home", "one SD-616", 0}, {"end", "one SD-616", 10}, {"super+left", "one SD-616", 0}, {"super+right", "one SD-616", 10},
+		{"alt+left", "one SD-616", 4}, {"alt+right", "one SD-616", 10}, {"alt+backspace", "one ", 4}, {"super+backspace", "", 0},
+	} {
+		h.press(c.key)
+		if in := h.m.palette.input; in.Value() != c.want || in.Cursor() != c.at {
+			t.Fatalf("%s: %q at %d, want %q at %d", c.key, in.Value(), in.Cursor(), c.want, c.at)
+		}
+	}
+}
+
+// An offer waits until the palette or help closes: it would take the keys
+// being typed.
+func TestOfferWaitsForThePalette(t *testing.T) {
+	for _, open := range []string{"ctrl+alt+p", "ctrl+shift+?"} {
+		h, _ := noteHarness(t)
+		h.press(open)
+		h.server(offerMsg("o1"))
+		if h.m.mode != modeTab || h.m.offer != nil {
+			t.Fatalf("%s: the offer came up over the float", open)
+		}
+		h.press("esc", "esc")
+		if h.m.mode != modeOffer {
+			t.Fatalf("%s: the offer didn't come up once it closed: mode %v", open, h.m.mode)
+		}
+	}
+}
+
+// Over a scrolled back tab the bottom bar has the palette's hints.
+func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	h.m.scroll.on = true
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "^j/k move · tab next group · ⏎ go · esc close") {
+		t.Fatalf("bar %q", bar)
 	}
 }

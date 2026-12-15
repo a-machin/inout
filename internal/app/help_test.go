@@ -1,8 +1,6 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +12,6 @@ import (
 
 	inout "github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -23,15 +20,15 @@ func TestHelpOpensAndCloses(t *testing.T) {
 	for _, open := range [][]string{{"ctrl+shift+?"}, {"ctrl+shift+/"}, {"ctrl+b", "?"}, {"ctrl+alt+p", "h", "e", "l", "p", "enter"}} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
 		h.press(open...)
-		if h.m.mode != modeHelp {
+		if !h.m.helpUp() {
 			t.Fatalf("%v didn't open help", open)
 		}
-		if p := h.plain(); !strings.Contains(p, " Help ") || !strings.Contains(p, "MOVING BETWEEN BLOCKS") || !strings.Contains(p, "Help  ") {
+		if p := h.plain(); !strings.Contains(p, "HELP · every key") || !strings.Contains(p, "MOVING BETWEEN BLOCKS") || !strings.Contains(p, "j/k scroll") {
 			t.Fatalf("%v: no help page:\n%s", open, p)
 		}
 		for _, close := range []string{"esc", "q", "?"} {
 			h.press(close)
-			if h.m.mode != modeTab || h.m.help != nil {
+			if h.m.OpenFloatNow() != nil || h.m.help != nil {
 				t.Fatalf("%q didn't close help", close)
 			}
 			h.press(open...)
@@ -72,7 +69,8 @@ func TestHelpScrollsAndSearches(t *testing.T) {
 	if p.top != h.m.helpLastTop() || p.top == 0 {
 		t.Fatalf("G: top %d of %d", p.top, h.m.helpLastTop())
 	}
-	h.update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	x, y, _, _ := h.m.paletteRect()
+	h.update(tea.MouseWheelMsg{X: x + 5, Y: y + 5, Button: tea.MouseWheelUp})
 	if p.top != h.m.helpLastTop()-3 {
 		t.Fatalf("wheel up: top %d", p.top)
 	}
@@ -89,7 +87,7 @@ func TestHelpScrollsAndSearches(t *testing.T) {
 	if p.hit != first {
 		t.Fatalf("N went to %d, not back to %d", p.hit, first)
 	}
-	if h.m.mode != modeHelp {
+	if !h.m.helpUp() {
 		t.Fatal("searching left help")
 	}
 }
@@ -174,115 +172,23 @@ func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 	for _, open := range [][]string{{"ctrl+b", "?"}, {"ctrl+alt+p", "h", "e", "l", "p", "enter"}} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
 		h.press(open...)
-		if h.m.mode != modeHelp || h.m.dock == "help" {
+		if !h.m.helpUp() {
 			t.Fatalf("%v didn't open the help pop-up", open)
 		}
-		if _, dims := h.m.overDimmed(); !dims {
+		if !h.m.OpenFloatNow().Dims() {
 			t.Errorf("%v: the screen isn't dimmed behind the pop-up", open)
 		}
 		x, y, w, ht := h.m.paletteRect()
 		rows := strings.Split(h.plain(), "\n")
-		if top := rows[y]; !strings.Contains(top, " Help ") || ansi.StringWidth(ansi.Cut(top, x, x+w)) != w {
-			t.Errorf("%v: no Help box at the palette's place: %q", open, top)
+		if top := rows[y+1]; !strings.Contains(top, "HELP · every key") || !strings.Contains(top, "/ search · esc") || ansi.StringWidth(ansi.Cut(top, x, x+w)) != w {
+			t.Errorf("%v: no help box at the palette's place: %q", open, top)
 		}
-		if bottom := rows[y+ht-1]; !strings.Contains(bottom, "/ search · esc") {
-			t.Errorf("%v: footer %q", open, bottom)
+		if bottom := ansi.Cut(rows[y+ht-1], x, x+w); !strings.HasPrefix(bottom, "╰") || !strings.HasSuffix(bottom, "╯") {
+			t.Errorf("%v: bottom edge %q", open, bottom)
 		}
 		if !strings.Contains(rows[0], "zsh") {
 			t.Errorf("%v: the tab bar doesn't show under the pop-up: %q", open, rows[0])
 		}
-	}
-}
-
-func TestHelpDock(t *testing.T) {
-	offScreen(t, "the docked panel")
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.press("ctrl+shift+?")
-	h.srv.take()
-	h.press("d")
-	if h.m.dock != "help" || h.m.mode != modeTab {
-		t.Fatalf("d didn't dock: docked %v, mode %v", h.m.dock == "help", h.m.mode)
-	}
-	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 90-40 {
-		t.Fatalf("the tab isn't narrowed by the panel: %+v", show)
-	}
-	if _, dims := h.m.overDimmed(); dims {
-		t.Error("the screen is dimmed beside the docked panel")
-	}
-	rows := strings.Split(h.plain(), "\n")
-	if top := ansi.Cut(rows[0], 80, 120); !strings.Contains(top, " Help ") {
-		t.Fatalf("no panel down the right: %q", top)
-	}
-	if bottom := rows[28]; strings.Contains(bottom, "undock") || !strings.Contains(ansi.Cut(bottom, 80, 120), "╯") {
-		t.Errorf("the panel isn't full height, or reads as focused: %q", bottom)
-	}
-	h.press("j")
-	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" || k.Key == nil || k.Key.Text != "j" {
-		t.Fatalf("j didn't go to the tab: %+v", k)
-	}
-	h.press("ctrl+shift+n")
-	if h.m.focused != "b" || h.m.help == nil || !strings.Contains(ansi.Cut(h.view()[0], 80, 120), "Help") {
-		t.Fatal("switching tabs lost the panel")
-	}
-	h.press("ctrl+b", "?")
-	if h.m.mode != modeHelp || h.m.dock != "help" {
-		t.Fatal("the help action didn't focus the docked panel")
-	}
-	if bottom := h.plain(); !strings.Contains(bottom, "d undock · / search · esc close") {
-		t.Errorf("the focused panel's footer: %s", bottom)
-	}
-	top := h.m.help.top
-	h.press("j")
-	if h.m.help.top != top+1 {
-		t.Error("j doesn't move the focused panel")
-	}
-	h.srv.take()
-	h.press("d")
-	if h.m.dock == "help" || h.m.mode != modeHelp {
-		t.Fatal("d in the panel didn't undock it back to the pop-up")
-	}
-	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 90 {
-		t.Fatalf("the tab didn't get its width back: %+v", show)
-	}
-	h.press("esc")
-	if h.m.help != nil || h.m.mode != modeTab {
-		t.Fatal("esc didn't close the pop-up")
-	}
-	h.press("ctrl+shift+?", "d", "ctrl+shift+?")
-	h.srv.take()
-	h.press("esc")
-	if h.m.help != nil || h.m.dock == "help" || h.m.mode != modeTab {
-		t.Fatal("esc didn't close the docked panel")
-	}
-	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 90 {
-		t.Fatalf("closing the panel didn't widen the tab: %+v", show)
-	}
-}
-
-func TestHelpDockRemembered(t *testing.T) {
-	offScreen(t, "the docked panel")
-	t.Setenv("INOUT_STATE_DIR", t.TempDir())
-	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
-	h := startWith(t, o, 120, 30, threeTabs)
-	h.press("ctrl+shift+?", "d")
-	data, err := os.ReadFile(paths.AppState())
-	if err != nil || !strings.Contains(string(data), "true") {
-		t.Fatalf("docking didn't write app.json: %q %v", data, err)
-	}
-	again := startWith(t, o, 120, 30, threeTabs)
-	if again.m.help == nil || again.m.dock != "help" || again.m.mode != modeTab {
-		t.Fatal("a new window doesn't start with the panel docked and unfocused")
-	}
-	if show := again.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 50 {
-		t.Fatalf("the new window's tab isn't narrowed: %+v", show)
-	}
-	again.press("ctrl+shift+?", "esc")
-	data, _ = os.ReadFile(paths.AppState())
-	if strings.Contains(string(data), "true") {
-		t.Fatalf("closing the panel left app.json saying docked: %q", data)
-	}
-	if entries, _ := os.ReadDir(filepath.Dir(paths.AppState())); len(entries) != 1 {
-		t.Errorf("the state dir holds %d files, want only app.json", len(entries))
 	}
 }
 
@@ -307,7 +213,7 @@ func TestHelpVimAndSearch(t *testing.T) {
 	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "next-tab") > 1 {
 		t.Fatal("n stayed put")
 	}
-	if h.m.mode != modeHelp {
+	if !h.m.helpUp() {
 		t.Fatal("searching left help")
 	}
 
@@ -325,73 +231,6 @@ func TestHelpVimAndSearch(t *testing.T) {
 	}
 }
 
-func TestHelpTooNarrow(t *testing.T) {
-	offScreen(t, "the docked panel")
-	h := start(t, testSettings(t), 70, 30, threeTabs)
-	h.press("ctrl+shift+?", "d")
-	if h.m.mode != modeHelp || h.m.helpPanelShown() {
-		t.Fatal("d docked help in a 70-column window")
-	}
-	if strip := h.view()[29]; !strings.Contains(ansi.Strip(strip), "Too narrow to dock help") {
-		t.Fatalf("strip %q", ansi.Strip(strip))
-	}
-
-	// A docked panel hides below 80 columns and comes back when there's room.
-	h = start(t, testSettings(t), 120, 30, threeTabs)
-	h.press("ctrl+shift+?", "d", "ctrl+shift+?")
-	h.update(tea.WindowSizeMsg{Width: 70, Height: 30})
-	if h.m.helpPanelShown() || h.m.mode != modeTab || strings.Contains(h.plain(), " Help ") {
-		t.Fatal("the panel shows, or keeps focus, in a 70-column window")
-	}
-	if show := h.srv.last(t, protocol.TypeShow); show.Shown[0].Cols != 70-4-2 {
-		t.Fatalf("the tab doesn't get the panel's room: %+v", show)
-	}
-	h.update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	if !h.m.helpPanelShown() || h.srv.last(t, protocol.TypeShow).Shown[0].Cols != 50 {
-		t.Fatal("the panel didn't come back")
-	}
-}
-
-func TestHelpDockedMovesTheToastLeft(t *testing.T) {
-	offScreen(t, "the docked panel")
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.press("ctrl+shift+?", "d")
-	h.m.toast = &toast{tab: "b", kind: toastDone, until: time.Now().Add(time.Hour)}
-	box, x, _ := h.m.toastBox(h.m.toast)
-	if box == "" {
-		t.Fatal("no toast")
-	}
-	if right := x + lipgloss.Width(box); right > 120-40 {
-		t.Fatalf("the toast reaches column %d, over the panel at 80", right)
-	}
-	if !strings.Contains(ansi.Cut(h.view()[0], 80, 120), "Help") {
-		t.Fatal("the toast covers the panel")
-	}
-}
-
-func TestHelpDockDuringARailSlide(t *testing.T) {
-	offScreen(t, "the docked panel")
-	h, now := motionHarness(t, "on")
-	*now = motionNow.Add(time.Second)
-	h.srv.take()
-	h.press("ctrl+b", "R", "ctrl+shift+?", "d")
-	shows := 0
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeShow {
-			shows++
-			if m.Shown[0].Cols != 120-4-40-2 {
-				t.Errorf("docking mid-slide sized the tab to %d", m.Shown[0].Cols)
-			}
-		}
-	}
-	if shows != 1 {
-		t.Fatalf("%d resizes, want 1", shows)
-	}
-	*now = motionNow.Add(2 * time.Second)
-	h.update(motionTickMsg{})
-	h.srv.none(t, protocol.TypeShow)
-}
-
 func TestMotionEasesHelpIn(t *testing.T) {
 	h, now := motionHarness(t, "on")
 	h.press("ctrl+shift+?")
@@ -399,45 +238,6 @@ func TestMotionEasesHelpIn(t *testing.T) {
 	*now = motionNow.Add(200 * time.Millisecond)
 	if content(h) == early {
 		t.Error("the help pop-up showed at its full size at once")
-	}
-	h.press("d")
-	docked := content(h)
-	*now = motionNow.Add(400 * time.Millisecond)
-	if content(h) != docked {
-		t.Error("docking animates")
-	}
-}
-
-// In the focused docked panel every binding of the help action (its direct
-// key, ? and the prefix then ?) hands keys back to the tab and keeps the
-// panel; esc and q close it. In the pop-up they all close it.
-func TestHelpActionInTheDockedPanel(t *testing.T) {
-	offScreen(t, "the docked panel")
-	for _, give := range [][]string{{"ctrl+shift+?"}, {"?"}, {"ctrl+b", "?"}} {
-		h := start(t, testSettings(t), 120, 30, threeTabs)
-		h.press("ctrl+shift+?", "d", "ctrl+shift+?")
-		if h.m.mode != modeHelp || h.m.dock != "help" {
-			t.Fatal("the docked panel isn't focused")
-		}
-		h.press(give...)
-		if h.m.mode != modeTab || h.m.help == nil || h.m.dock != "help" {
-			t.Fatalf("%v: mode %v, panel kept %v, docked %v; want keys back to the tab and the panel kept", give, h.m.mode, h.m.help != nil, h.m.dock == "help")
-		}
-		h.press("ctrl+shift+?", "d") // undock to the pop-up
-		if h.m.mode != modeHelp || h.m.dock == "help" {
-			t.Fatal("didn't undock")
-		}
-		h.press(give...)
-		if h.m.help != nil || h.m.mode != modeTab {
-			t.Fatalf("%v didn't close the pop-up", give)
-		}
-	}
-	for _, close := range []string{"esc", "q"} {
-		h := start(t, testSettings(t), 120, 30, threeTabs)
-		h.press("ctrl+shift+?", "d", "ctrl+shift+?", close)
-		if h.m.help != nil || h.m.dock == "help" || h.m.mode != modeTab {
-			t.Fatalf("%q didn't close the docked panel", close)
-		}
 	}
 }
 
@@ -510,8 +310,8 @@ func TestHelpGroups(t *testing.T) {
 		},
 		"SESSIONS": {
 			{Keys: "ctrl+shift+n / p", What: "next / previous in this project"},
-			{Keys: "ctrl+shift+g", What: "what needs you"},
-			{Keys: "ctrl+t", What: "new session (shell)"},
+			{Keys: "ctrl+shift+g", What: "go to what needs you"},
+			{Keys: "ctrl+t", What: "new session (shell) in this project"},
 			{Keys: "ctrl+b c", What: "new Claude session"},
 			{Keys: "ctrl+shift+t", What: "reopen the last closed"},
 			{Keys: "ctrl+alt+arrows", What: "move a session"},
@@ -550,39 +350,6 @@ func TestHelpGroups(t *testing.T) {
 	}
 }
 
-func TestHelpCoversEveryAction(t *testing.T) {
-	km, cmds := decisionsHelpKeymap(t, testSettings(t))
-	rows := helpKeyLines(km, cmds)
-	// shown reports whether a row shows k: written whole, or as its name
-	// after modifiers an earlier key in the row has ("ctrl+shift+n / p").
-	shown := func(k string) bool {
-		i := strings.LastIndex(k, "+")
-		for _, r := range rows {
-			if strings.Contains(r.Keys, k) {
-				return true
-			}
-			if i > 0 && strings.Contains(r.Keys, k[:i+1]) {
-				words := strings.Fields(strings.ReplaceAll(r.Keys, " / ", " "))
-				arrow := slices.Contains([]string{"up", "down", "left", "right"}, k[i+1:]) && slices.Contains(words, "arrows") || strings.HasSuffix(r.Keys, k[:i+1]+"arrows")
-				if slices.Contains(words, k[i+1:]) || arrow {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	for _, a := range keys.All() {
-		if a.TabNumber() > 0 {
-			continue
-		}
-		for _, k := range []string{km.DirectKey(a), km.PrefixKeyFor(a)} {
-			if k != "" && !shown(k) {
-				t.Errorf("%s: help doesn't show %q", a, k)
-			}
-		}
-	}
-}
-
 func TestHelpRemapped(t *testing.T) {
 	s := testSettings(t)
 	s.Keys = map[string]string{"palette": "ctrl+alt+o", "notes": ""}
@@ -602,7 +369,7 @@ func TestHelpRemapped(t *testing.T) {
 	// A direct key remapped moves the row's key; an unbound one drops the row.
 	s.Keys = map[string]string{"new-tab": "ctrl+n", "reopen-tab": "", "focus-list": ""}
 	_, by = helpGroups(helpKeyLines(keys.Resolve(s), nil))
-	if !slices.Contains(by["SESSIONS"], helpRow{Keys: "ctrl+n", What: "new session (shell)"}) {
+	if !slices.Contains(by["SESSIONS"], helpRow{Keys: "ctrl+n", What: "new session (shell) in this project"}) {
 		t.Errorf("new tab isn't on ctrl+n: %+v", by["SESSIONS"])
 	}
 	for _, r := range by["SESSIONS"] {
@@ -638,5 +405,167 @@ func TestHelpThenReadme(t *testing.T) {
 	}
 	if bottom := strings.Split(h.plain(), "\n"); strings.Contains(strings.Join(bottom, "\n"), "d dock") {
 		t.Error("the stale d dock footer is back")
+	}
+}
+
+// helpKeysShown is every whole key help's rows show: a row writes the
+// modifiers its keys share once ("ctrl+shift+n / p", "ctrl+alt+arrows").
+func helpKeysShown(km keys.Keymap, rows []helpRow) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range rows {
+		mods := ""
+		for _, part := range strings.Split(strings.TrimSuffix(r.Keys, " (in a list)"), " / ") {
+			if strings.HasPrefix(part, km.Prefix()+" ") {
+				out[part], mods = true, ""
+				continue
+			}
+			for _, word := range strings.Fields(part) {
+				name := word
+				if m, n, ok := cutLastPlus(word); ok {
+					mods, name = m, n
+				}
+				names := []string{name}
+				if name == "arrows" {
+					names = []string{"up", "down", "left", "right"}
+				}
+				for _, n := range names {
+					out[mods+n] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+func TestHelpCoversEveryAction(t *testing.T) {
+	remapped := map[string]string{"palette": "ctrl+alt+o", "help": "f1", "new-tab": "ctrl+n", "next-tab": "alt+.",
+		"focus-left": "alt+h", "notes": "", "go-to-needs-you": "ctrl+shift+y", "move-tab-later": "ctrl+shift+m"}
+	for name, own := range map[string]map[string]string{"default keys": nil, "remapped": remapped} {
+		s := testSettings(t)
+		s.Keys = own
+		km, cmds := decisionsHelpKeymap(t, s)
+		shown := helpKeysShown(km, helpKeyLines(km, cmds))
+		for action, k := range own {
+			if got := km.DirectKey(keys.Action(action)); got != k {
+				t.Fatalf("%s is on %q, want %q: the remap isn't tested", action, got, k)
+			}
+		}
+		for _, a := range keys.All() {
+			if a.TabNumber() > 0 {
+				continue
+			}
+			for _, k := range []string{km.DirectKey(a), km.PrefixKeyFor(a)} {
+				if k != "" && !shown[k] {
+					t.Errorf("%s: %s: help doesn't show %q", name, a, k)
+				}
+			}
+		}
+	}
+}
+
+func TestHelpIsFloat(t *testing.T) {
+	for _, open := range [][]string{{"ctrl+shift+?"}, {"ctrl+b", "?"}} {
+		for _, close := range [][]string{{"esc"}, {"q"}, {"?"}, {"ctrl+shift+?"}, {"ctrl+b", "?"}} {
+			h := shellHarness(t)
+			h.m.Focus(BlockList)
+			h.press(open...)
+			if f := h.m.OpenFloatNow(); f == nil || f.Name() != "help" {
+				t.Fatalf("%v: float %v, want help", open, f)
+			}
+			h.press(close...)
+			if h.m.OpenFloatNow() != nil || h.m.help != nil {
+				t.Fatalf("%v didn't close help", close)
+			}
+			wantFocus(t, h, BlockList, "closing help")
+		}
+	}
+}
+
+// Nothing docks: d is a key help doesn't know.
+func TestHelpDDoesNothing(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+shift+?")
+	before := h.plain()
+	h.press("d")
+	if h.plain() != before || h.m.dock != "" {
+		t.Fatal("d changed help")
+	}
+}
+
+func TestHelpWheelScrolls(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+shift+?")
+	x, y, _, _ := h.m.paletteRect()
+	h.update(tea.MouseWheelMsg{X: x + 5, Y: y + 5, Button: tea.MouseWheelDown})
+	if h.m.help.top != wheelLines {
+		t.Fatalf("the wheel left help at %d, want %d", h.m.help.top, wheelLines)
+	}
+	h.update(tea.MouseWheelMsg{X: x + 5, Y: y + 5, Button: tea.MouseWheelUp})
+	if h.m.help.top != 0 {
+		t.Fatalf("the wheel up left help at %d", h.m.help.top)
+	}
+	h.update(tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelDown})
+	if h.m.help.top != 0 {
+		t.Fatal("the wheel outside help scrolled it")
+	}
+}
+
+// / types a search in help's title row, with the cursor in it; enter goes
+// to the line and esc gives the search up, leaving help open.
+func TestHelpSlashSearch(t *testing.T) {
+	h := start(t, noVim(t), 200, 50, lookTabs)
+	h.press("ctrl+shift+?")
+	if h.m.View().Cursor != nil {
+		t.Fatal("a cursor shows with nothing to type in")
+	}
+	h.press("/")
+	typeText(h, "dock")
+	x, y, _, _ := h.m.paletteRect()
+	if row := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(row, "/ dock") || !strings.Contains(row, helpSearchKeys) {
+		t.Fatalf("the search isn't in the title row: %q", row)
+	}
+	if c := h.m.View().Cursor; c == nil || c.X != x+2+len("/ dock") || c.Y != y+1 {
+		t.Fatalf("cursor %+v, want it after the query at %d,%d", c, x+2+len("/ dock"), y+1)
+	}
+	h.press("enter")
+	p := h.m.help
+	if p.hit < 0 || !strings.Contains(strings.ToLower(p.plain[p.hit]), "dock") || p.top == 0 || p.hit < p.top {
+		t.Fatalf("hit %d, top %d", p.hit, p.top)
+	}
+	h.press("/", "x", "esc")
+	if !h.m.helpUp() || h.m.help.search != nil {
+		t.Fatal("esc didn't give up the search alone")
+	}
+	h.press("/")
+	h.update(tea.PasteMsg{Content: "harness"})
+	if got := h.m.help.search.Value(); got != "harness" {
+		t.Fatalf("a paste in the search: %q", got)
+	}
+	// ? is typing here; help's own key still closes it.
+	h.press("?")
+	if got := h.m.help.search; got == nil || got.Value() != "harness?" {
+		t.Fatal("? in the search isn't typed")
+	}
+	h.press("ctrl+shift+?")
+	if h.m.helpUp() {
+		t.Fatal("help's own key didn't close it")
+	}
+}
+
+// Every cell inside help is on the raised background, gaps included.
+func TestHelpBackground(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+shift+?")
+	x, y, w, ht := h.m.paletteRect()
+	for range 3 {
+		buf := screenOfView(h)
+		for cy := y; cy < y+ht; cy++ {
+			for cx := x; cx < x+w; cx++ {
+				if c := buf.CellAt(cx, cy); c != nil && c.Width > 0 && !sameColour(c.Style.Bg, h.m.theme.Raised) {
+					t.Fatalf("cell %d,%d (%q) is on %v", cx-x, cy-y, c.Content, c.Style.Bg)
+				}
+			}
+		}
+		h.press("ctrl+d", "ctrl+d")
 	}
 }

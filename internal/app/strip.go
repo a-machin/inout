@@ -30,10 +30,10 @@ func (m *Model) stripSpecial() bool {
 		return true
 	}
 	switch m.mode {
-	case modeCopy, modeRename, modeHelp, modeHome, modePalette, modeOffer, modePluginPopup, modeFound, modeCommand, modeTabBar:
+	case modeCopy, modeRename, modeHome, modeOffer, modePluginPopup, modeFound, modeCommand, modeTabBar:
 		return true
 	}
-	return m.mode == modeTab && m.scrolledBack()
+	return m.mode == modeTab && m.scrolledBack() && !m.paletteUp() && !m.helpUp()
 }
 
 // stripStyles are the styles the bottom bar draws with, and hints, which
@@ -72,18 +72,8 @@ func (m *Model) specialStrip() string {
 			s += "  " + muted.Render("normal")
 		}
 		return s
-	case modeHelp:
-		return m.helpStrip(mode, muted, text, hints)
 	case modeHome:
 		return m.homeStrip(mode, muted, text, hints)
-	case modePalette:
-		move := "ctrl+j/k"
-		if m.set.Vim && m.palette.input.Normal() {
-			move = "j/k"
-		}
-		return mode.Render("Palette") + "  " + hints([][2]string{
-			{move, "move"}, {"tab", "section"}, {"enter", "go"}, {"esc", "close"},
-		})
 	case modeOffer:
 		if m.offer.asked {
 			return mode.Render("Found") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n", "don't open"}, {"esc", "back"}})

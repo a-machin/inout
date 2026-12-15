@@ -1,12 +1,10 @@
 ╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
-│> write the stage 1 plan, keep it to signatures and tests                                                             │
-│                                                                                                                      │
-│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
-│                                                                                                                      │
-│⏺ Read(do╭ Help ────────────────────────────────────────────────────────────────────────────────────────────╮         │
-│  ⎿ Read │ MOVING BETWEEN BLOCKS                                                                            │         │
-│         │ ctrl+shift+h j k l / arrows   the block in that direction                                        │         │
-│         │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │         │
+│> write t╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
+│         │ HELP · every key                                                                  / search · esc │         │
+│⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
+│         │ MOVING BETWEEN BLOCKS                                                                            │         │
+│⏺ Read(do│ ctrl+shift+h j k l / arrows   the block in that direction                                        │         │
+│  ⎿ Read │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │         │
 │         │ esc / q (in a list)           back to the terminal                                               │         │
 │         │ ctrl+shift+b                  focus column 2                                                     │         │
 │         │                                                                                                  │         │
@@ -20,11 +18,13 @@
 │         │ enter / click                 open                                                               │         │
 │         │ enter / space / za            fold a group                                                       │         │
 │         │ 1-9                           that project or session                                            │         │
-│         ╰ / search · esc ──────────────────────────────────────────────────────────────────────────────────╯         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
+│         │ /                             search                                                             │         │
+│         │ n                             new project                                                        │         │
+│         │ m a x r                       move, archive, close, rename                                       │         │
+│         │ u                             restore (Archived)                                                 │         │
+│         │ J K                           move a session                                                     │         │
+│         │ o                             Claude's record                                                    │         │
+│         │ tab / shift+tab               links in the Session block                                         │         │
+│         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Help  j/k scroll  ctrl+d/u half page  / search  n/N next/previous  esc close  16/731                          InOut Term
+j/k scroll · ^d/u half page · / search · n/N next/previous · esc close                                        InOut Term

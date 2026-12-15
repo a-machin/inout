@@ -351,12 +351,28 @@ func (m *Model) openTabFloat() TabFloat {
 	return tf
 }
 
+// FloatWheel is a float that scrolls: delta rows, + down, as Block's Wheel.
+type FloatWheel interface {
+	Wheel(m *Model, delta int)
+}
+
 // tabFloatWheel sends a wheel notch over the open tab float's terminal to
 // its tab, from the terminal's top left. It reports whether a float is up,
 // as the wheel then goes nowhere under it.
 func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 	if m.shell.float == nil {
 		return false
+	}
+	if fw, ok := m.shell.float.(FloatWheel); ok {
+		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {
+			switch msg.Button {
+			case tea.MouseWheelDown:
+				fw.Wheel(m, wheelLines)
+			case tea.MouseWheelUp:
+				fw.Wheel(m, -wheelLines)
+			}
+		}
+		return true
 	}
 	tf := m.openTabFloat()
 	up := msg.Button == tea.MouseWheelUp

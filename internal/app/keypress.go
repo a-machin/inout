@@ -41,13 +41,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch m.mode {
-	case modeHelp:
-		if k == "d" && m.help.search == nil {
-			return nil // help is always its pop-up: nothing docks in the redesign
-		}
-		return m.helpKey(msg)
-	case modePalette:
-		return m.paletteKey(msg)
 	case modeCopy:
 		return m.copyKey(msg)
 	case modeOffer:
@@ -166,16 +159,18 @@ func (m *Model) startPrefix() tea.Cmd {
 
 // keepsScroll reports whether k, pressed while scrolled back, leaves the
 // view where it is: [ and ] in a tab with prompts to jump between, the
-// copy-mode key, the prefix, and the copy-mode key after the prefix.
+// copy-mode key, the prefix, the copy-mode key after the prefix, and any
+// key while the palette or help is open over the tab.
 func (m *Model) keepsScroll(k string) bool {
+	if m.paletteUp() || m.helpUp() {
+		return true
+	}
 	switch m.mode {
 	case modeTab:
 		// [ and ] jump between A's prompts (see jumpPrompt), in a tab that has any.
 		a, ok := m.keymap.Direct(k)
 		jumps := (k == "[" || k == "]") && len(m.promptsOf(m.termID())) > 0
 		return k == m.keymap.Prefix() || jumps || ok && a == keys.CopyMode
-	case modePalette:
-		return true // the palette's keys leave the tab under it where it is
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
 		return ok && a == keys.CopyMode
@@ -393,7 +388,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Forum:
 		m.goToForum()
 	case keys.Help:
-		m.openHelp()
+		return m.openHelp()
 	case keys.GoToNeedsYou:
 		m.goToNeedsYou()
 	case keys.Notifications:

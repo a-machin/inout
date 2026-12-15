@@ -1,13 +1,10 @@
 ╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
-│> write the stage 1 plan, keep it to signatures and tests                                                             │
-│                                                                                                                      │
-│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
-│                                                                                                                      │
-│⏺ Read(do╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
-│  ⎿ Read │ ❯                                                                                                │         │
+│> write t╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
+│         │ :                                                                                     ⏎ go · esc │         │
+│⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ SESSIONS                                                                                         │         │
-│         │ zsh · Top level                                                                                  │         │
-│         │ stage 1 plan · Top level                                                                         │         │
+│⏺ Read(do│ zsh · Top level                                                                                  │         │
+│  ⎿ Read │ stage 1 plan · Top level                                                                         │         │
 │         │ 日本語のメモ · Top level                                                                         │         │
 │         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
@@ -20,11 +17,14 @@
 │         │ Forum                                                                                       ^b f │         │
 │         │ Harness                                                                                      ^⇧s │         │
 │         │ Top-level harness                                                                         ^space │         │
+│         │ Notifications                                                                               ^b N │         │
+│         │ Tab history                                                                                 ^b H │         │
+│         │ Next tab                                                                                     ^⇧n │         │
+│         │ Previous tab                                                                                 ^⇧p │         │
+│         │ Move tab up                                                                                 ^⌥up │         │
+│         │ Move tab down                                                                             ^⌥down │         │
+│         │ Close tab                                                                                   ^b x │         │
+│         │ Rename tab                                                                                  ^b r │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Palette  ctrl+j/k move  tab section  enter go  esc close                                                      InOut Term
+^j/k move · tab next group · ⏎ go · esc close                                                                 InOut Term

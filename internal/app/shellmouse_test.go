@@ -180,8 +180,8 @@ func TestHintClickActsWithoutFocus(t *testing.T) {
 	h.clicked(barX(t, h, "back"), 49)
 	wantFocus(t, h, BlockTerminal, "a click on esc back")
 	h.clicked(barX(t, h, "palette"), 49)
-	if h.m.mode != modePalette {
-		t.Fatalf("a click on the palette hint left mode %v", h.m.mode)
+	if !h.m.paletteUp() {
+		t.Fatalf("a click on the palette hint opened %v", h.m.OpenFloatNow())
 	}
 	wantFocus(t, h, BlockTerminal, "a click on the palette hint")
 }
@@ -207,8 +207,8 @@ func TestHintAtMatchesDrawnHints(t *testing.T) {
 func TestFootClickOpensHelp(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.clicked(3, 48)
-	if h.m.mode != modeHelp {
-		t.Fatalf("a click on the foot's help left mode %v", h.m.mode)
+	if !h.m.helpUp() {
+		t.Fatalf("a click on the foot's help opened %v", h.m.OpenFloatNow())
 	}
 	wantFocus(t, h, BlockTerminal, "a click on the foot")
 }

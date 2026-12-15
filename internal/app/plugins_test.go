@@ -62,7 +62,7 @@ func TestPaletteListsPluginCommands(t *testing.T) {
 	if strings.Contains(h.plain(), "Tally: reset this tab") {
 		t.Fatalf("shown on a shell tab:\n%s", h.plain())
 	}
-	h.m.closePalette()
+	h.m.CloseFloat()
 
 	h.focusTab("b")
 	h.press("ctrl+b", "/")
