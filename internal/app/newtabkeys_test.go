@@ -61,6 +61,14 @@ var asksForATab = map[string]struct {
 		h.server(protocol.Message{Type: protocol.TypeClosedTabs, Closed: []protocol.ClosedTab{{ID: "new", Name: "zsh"}}})
 		h.press("enter")
 	}, protocol.TypeReopen, reopenedCame, "new"},
+	"the settings page": {func(h *harness) {
+		h.m.settingsFile = "/tmp/settings.json"
+		h.m.openSettings()
+		h.m.settingsEditFile()
+	}, protocol.TypeNew, func(h *harness) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: h.m.project,
+			Tabs: append(finished(), protocol.TabInfo{ID: "new", Name: "nvim", Kind: "command", ProjectID: h.m.project})})
+	}, "new"},
 }
 
 func newTabCame(h *harness) {
@@ -107,6 +115,47 @@ func TestANewTabTakesTheKeys(t *testing.T) {
 					t.Error("a session was closed")
 				}
 				wantFocus(t, h, BlockTerminal, "once it's there")
+			})
+		}
+	}
+}
+
+// A float that's open closes as A asks, rather than have what they type
+// until the tab comes.
+func TestANewTabTakesTheKeysFromAFloat(t *testing.T) {
+	for name, way := range asksForATab {
+		for over, open := range map[string]func(h *harness){
+			"a harness": func(h *harness) { h.m.OpenHarness("") },
+			"the floating space": func(h *harness) {
+				h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb",
+					Tabs: append(finished(), protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "hm"})})
+				h.press("ctrl+\\")
+			},
+		} {
+			if name == "ctrl+t" && over == "the floating space" {
+				continue // another shell in the space
+			}
+			t.Run(name+" over "+over, func(t *testing.T) {
+				h := columnWindow(t, BlockTerminal)
+				open(h)
+				if h.m.OpenFloatNow() == nil {
+					t.Fatal("the float didn't open")
+				}
+				h.srv.take()
+				way.ask(h)
+				if f := h.m.OpenFloatNow(); f != nil {
+					t.Fatalf("%s is still up", f.Name())
+				}
+				h.srv.last(t, way.sends)
+				h.press("x")
+				if to := typedFor(h.srv.take()); len(to) != 0 {
+					t.Fatalf("before the tab came, %v was sent", to)
+				}
+				way.answer(h)
+				typeText(h, "ls")
+				if to := typedFor(h.srv.take()); len(to) != 1 || to[way.in] != "xls" {
+					t.Errorf("what was typed went to %v, want xls to %s", to, way.in)
+				}
 			})
 		}
 	}

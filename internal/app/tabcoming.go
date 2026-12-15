@@ -46,8 +46,11 @@ type typedForTab struct {
 type tabLateMsg struct{}
 
 // askNewTab asks the server for a new tab, which takes the window and the
-// keys when it comes.
+// keys when it comes. An open float closes first: it would have the keys
+// until then. The show that sends puts the new tab beside the one under the
+// float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
+	m.closeFloats()
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
 	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, at: m.now()})
@@ -72,8 +75,9 @@ func (m *Model) tabAsked(ask string) {
 }
 
 // askReopen asks the server to open closed tab id again, "" for the last
-// closed, and go to it.
+// closed, and go to it. An open float closes first, as for a new tab.
 func (m *Model) askReopen(id string) {
+	m.closeFloats()
 	m.askSeq++
 	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
 	m.reopenKnown = map[string]bool{}

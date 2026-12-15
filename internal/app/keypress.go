@@ -282,11 +282,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if a == keys.Notes {
 		return m.toggleNotes()
 	}
-	if a == keys.NewTab || a == keys.NewClaudeTab {
-		// A new tab takes the window. The show this sends first puts it
-		// beside the tab under the float, in that tab's project.
-		m.closeFloats()
-	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
 		kind := "shell"
