@@ -42,9 +42,14 @@ const notesSpace = "notes.notes"
 // pickerList is the notes picker's id.
 const pickerList = "notes.picker"
 
-// openRefusal is the strip's line when the picker won't swap or delete a
-// note because it's open in nvim, which could have unsaved changes.
-const openRefusal = "Close the Notes tab first (prefix x)"
+// attachRefusal and deleteRefusal are the strip's lines when the picker
+// won't swap or delete a note because it's open in nvim, which could have
+// unsaved changes. Nothing shows that old tab now, so it only closes with
+// the session it belongs to.
+const (
+	attachRefusal = "This session's note is still open in the old editor. It closes with the session."
+	deleteRefusal = "That note is still open in the old editor. It closes with its session."
+)
 
 // options are the built-in's settings, from plugins.notes in settings.json.
 // Claude is the claude program the small Claude runs (tests point it at a
@@ -498,7 +503,7 @@ func (p *plugin) picked(rowID, key, on string) {
 			return // a row left from before the tab's folder changed
 		}
 		if t.notesOpen() {
-			p.say(on, openRefusal)
+			p.say(on, attachRefusal)
 			return
 		}
 		if err := p.c.call("tab/update", map[string]string{"tab": on, "note": note.id}, nil); err != nil {
@@ -509,7 +514,7 @@ func (p *plugin) picked(rowID, key, on string) {
 	case "d":
 		if open, ok := p.noteOpen(note); !ok || open {
 			if open {
-				p.say(on, openRefusal)
+				p.say(on, deleteRefusal)
 			}
 			return
 		}
@@ -559,7 +564,7 @@ func (p *plugin) popupAnswered(popup, choice, on string) {
 	}
 	if open, ok := p.noteOpen(note); !ok || open {
 		if open {
-			p.say(on, openRefusal)
+			p.say(on, deleteRefusal)
 		}
 		return
 	}

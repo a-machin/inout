@@ -317,7 +317,7 @@ A tab's note is the floatterm's file (`<repo>/.nvim/fterm/notes/`), read and wri
 | `Y` in copy mode | Adds the selection as a block under `### 14:05 · <where it came from>`, fenced so its own backticks don't end it. Wrapped lines are joined, as copying does |
 | the prefix then `O` | The notes picker: every note in the project that has something in it, newest first, with its title, when it changed, Claude's title for it, and `●` with the tab's name when a tab has it now. Enter attaches it to the tab you're on and takes it off any other tab, so two Claudes never write one record. `d` deletes one, asking first |
 
-Neither Enter nor `d` in the picker touches the note of a tab that has a Notes tab from before notes were the project's, which has it open in nvim, perhaps with unsaved changes. The project's notes being open doesn't stop them. The strip says "Close the Notes tab first (prefix x)".
+Neither Enter nor `d` in the picker touches the note of a tab that has a Notes tab from before notes were the project's, which has it open in nvim, perhaps with unsaved changes. The project's notes being open doesn't stop them. The strip says the note is still open in the old editor, which closes with its session.
 
 `ctrl+shift+o` opens Claude's own record of the session over the terminal: what it's for, what it's doing, each step of its plan, its open decisions and its links. `tab` picks a link, Enter opens it, `d` opens the decisions and `esc` closes it. For a session that keeps no record it opens the notes plugin's account instead, which the prefix then `C` always opens.
 
