@@ -1209,6 +1209,42 @@ func TestProjectWindowMessages(t *testing.T) {
 	}
 }
 
+// restore-project and rename-project change the projects in the next tabs
+// message, and a refused rename is an error and leaves the name.
+func TestRestoreAndRenameProject(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	sd700 := func(what string, ok func(protocol.ProjectInfo) bool) {
+		t.Helper()
+		c.next(what, func(m protocol.Message) bool {
+			if m.Type != protocol.TypeTabs {
+				return false
+			}
+			for _, p := range m.Projects {
+				if p.ID == "sd-700" {
+					return ok(p)
+				}
+			}
+			return false
+		})
+	}
+	if err := srv.work.Archive("sd-700"); err != nil {
+		t.Fatal(err)
+	}
+	srv.resendTabs()
+	sd700("sd-700 archived", func(p protocol.ProjectInfo) bool { return p.Archived })
+	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "sd-700"})
+	sd700("sd-700 restored", func(p protocol.ProjectInfo) bool { return !p.Archived })
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, Project: "sd-700", Name: "  Seven hundred "})
+	sd700("sd-700 renamed", func(p protocol.ProjectInfo) bool { return p.Name == "Seven hundred" })
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, ID: "r1", Project: "sd-700", Name: "sd-616"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r1" {
+		t.Fatalf("error %+v", e)
+	}
+	if p, _ := srv.work.Get("sd-700"); p.Name != "Seven hundred" {
+		t.Fatalf("a refused rename changed the name to %q", p.Name)
+	}
+}
+
 // harness opens the harness and only then tells the window which tab it
 // is. Showing it doesn't take the window out of its project.
 func TestHarnessWindowMessage(t *testing.T) {

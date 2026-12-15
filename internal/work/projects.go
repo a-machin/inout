@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -176,6 +177,40 @@ func (s *Store) SetLastTab(id, tab string) error {
 // Archive marks the project archived. Its folder stays.
 func (s *Store) Archive(id string) error {
 	return s.change(id, func(p *Project) { p.Archived = true })
+}
+
+// Restore clears the project's archived mark. Its sessions aren't reopened.
+func (s *Store) Restore(id string) error {
+	return s.change(id, func(p *Project) { p.Archived = false })
+}
+
+// Rename gives the project a new name (its id stays). The name is made one
+// line with claude.OneLine and can't be empty or the name of another project
+// that isn't archived (compared as FindByName does); an archived project's
+// name can be reused, and a project can be given its own name again.
+func (s *Store) Rename(id, name string) error {
+	name = claude.OneLine(name)
+	if name == "" {
+		return fmt.Errorf("a project needs a name")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	for _, p := range s.list {
+		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			return fmt.Errorf("another project is called %q", p.Name)
+		}
+	}
+	old := s.list[i]
+	s.list[i].Name = name
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return err
+	}
+	return nil
 }
 
 func (s *Store) change(id string, f func(*Project)) error {

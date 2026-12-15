@@ -228,3 +228,70 @@ func TestSettersSurviveReopen(t *testing.T) {
 		t.Fatal("unknown id should error")
 	}
 }
+
+func TestRestoreClearsArchived(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Archive("one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore("one"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Archived {
+		t.Fatalf("still archived: %+v", p)
+	}
+	if err := s.Restore("nope"); err == nil {
+		t.Error("Restore on unknown id should fail")
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.Archived {
+		t.Fatalf("archived again after reopen: %+v", p)
+	}
+}
+
+func TestRenameRules(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	s.Create("Two", "", t0)
+	s.Create("Old", "", t0)
+	s.Archive("old")
+
+	if err := s.Rename("one", "  Uno \n"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Name != "Uno" || p.ID != "one" {
+		t.Fatalf("after a trimmed rename: %+v", p)
+	}
+	if err := s.Rename("one", "Uno"); err != nil {
+		t.Errorf("renaming to its own name: %v", err)
+	}
+	if err := s.Rename("one", "UNO"); err != nil {
+		t.Errorf("renaming to its own name in another case: %v", err)
+	}
+	if err := s.Rename("one", " \t"); err == nil {
+		t.Error("an empty name should be refused")
+	}
+	if err := s.Rename("one", " two "); err == nil {
+		t.Error("a name a live project has should be refused")
+	}
+	if err := s.Rename("one", "Old"); err != nil {
+		t.Errorf("a name only an archived project has: %v", err)
+	}
+	if err := s.Rename("nope", "Whatever"); err == nil {
+		t.Error("an unknown id should be refused")
+	}
+	if p, _ := s.Get("one"); p.Name != "Old" {
+		t.Fatalf("refusals changed the name: %+v", p)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.Name != "Old" {
+		t.Fatalf("after reopen: %+v", p)
+	}
+}

@@ -299,6 +299,20 @@ func (c *client) handle(m protocol.Message) bool {
 		if err := c.srv.archiveProject(m.Project); err != nil {
 			c.fail(m.ID, err.Error())
 		}
+	case protocol.TypeRestoreProject:
+		c.srv.used(c)
+		if err := c.srv.work.Restore(m.Project); err != nil {
+			c.fail(m.ID, err.Error())
+		} else {
+			c.srv.resendTabs()
+		}
+	case protocol.TypeRenameProject:
+		c.srv.used(c)
+		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
+			c.fail(m.ID, err.Error())
+		} else {
+			c.srv.resendTabs()
+		}
 	case protocol.TypeProjectDetails:
 		// Reads the forum and the decisions record: never on the reader.
 		go c.projectDetails(m)
