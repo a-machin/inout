@@ -31,7 +31,13 @@ func TestFind(t *testing.T) {
 		{"fraction", "1/2", nil},
 		{"version", "v1.2/3", nil},
 		{"file in url", "https://x.y/a.go", []Link{{"https://x.y/a.go", Web, 0}}},
+		{"decimals", "1.5/2.0", nil},
+		{"version decimals", "v1.2/3.4", nil},
 		{"bare file", "a.go", nil},
+		{"trailing comma", "see https://x.y/a, then", []Link{{"https://x.y/a", Web, 0}}},
+		{"trailing semicolon", "https://x.y/a; next", []Link{{"https://x.y/a", Web, 0}}},
+		{"bold url", "**https://x.y/a**", []Link{{"https://x.y/a", Web, 0}}},
+		{"url and path", "see https://x.y/a and docs/x.md:7", []Link{{"https://x.y/a", Web, 0}, {"docs/x.md", File, 7}}},
 		{"after colon", "foo:bar/x.go", nil},
 		{"duplicates and order", "a/b.go https://x.y a/b.go", []Link{{"a/b.go", File, 0}, {"https://x.y", Web, 0}, {"a/b.go", File, 0}}},
 	}
@@ -64,6 +70,7 @@ func TestShort(t *testing.T) {
 		{Link{"https://claude.ai/public/artifacts/" + id, Artifact, 0}, "claude.ai artifact 0f3a9c1e"},
 		{Link{"https://x.y/a/", Web, 0}, "x.y/a"},
 		{Link{"https://x.y", Web, 0}, "x.y"},
+		{Link{"https://%zz/a/", Web, 0}, "%zz/a"},
 		{Link{"docs/x.md", File, 42}, "docs/x.md:42"},
 		{Link{"docs/x.md", File, 0}, "docs/x.md"},
 	}

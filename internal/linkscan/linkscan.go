@@ -31,7 +31,7 @@ type Link struct {
 var (
 	urlRe  = regexp.MustCompile("https?://[^\\s<>\"'`]+")
 	pathRe = regexp.MustCompile(`(?:~/|/|\./)?[\w.@+-]+(?:/[\w.@+-]+)*(?::(\d+)(?::\d+)?)?`)
-	extRe  = regexp.MustCompile(`\.[A-Za-z0-9]+$`)
+	extRe  = regexp.MustCompile(`\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$`)
 )
 
 type found struct {
@@ -74,7 +74,7 @@ func scanURLs(s string) []found {
 	var out []found
 	for _, m := range urlRe.FindAllStringIndex(s, -1) {
 		text := trimURL(s[m[0]:m[1]])
-		if text == "" || !strings.Contains(text, "://") || strings.HasSuffix(text, "://") {
+		if text == "" || strings.HasSuffix(text, "://") {
 			continue
 		}
 		out = append(out, found{m[0], Link{Text: text, Kind: Classify(text)}})
@@ -194,7 +194,11 @@ func Short(l Link) string {
 	}
 	u, err := url.Parse(l.Text)
 	if err != nil {
-		return strings.TrimRight(l.Text, "/")
+		text := l.Text
+		if i := strings.Index(text, "://"); i >= 0 {
+			text = text[i+3:]
+		}
+		return strings.TrimRight(text, "/")
 	}
 	switch l.Kind {
 	case PR:
