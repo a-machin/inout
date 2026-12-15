@@ -72,11 +72,11 @@ func (r moveRow) key() string {
 	return ""
 }
 
-// pendingMove is a session to move to a project that's being made: the
-// projects there were when it was asked for, so the new one is known when
-// it comes, whatever else has its name.
+// pendingMove is a project being made for a session to move to: its name,
+// and the projects there were when it was asked for, so the new one is
+// known when it comes, whatever else has its name.
 type pendingMove struct {
-	tab   string
+	name  string
 	known map[string]bool
 	at    time.Time
 }
@@ -131,16 +131,15 @@ func (b *listBlock) pickersTabs(m *Model) {
 			m.CloseFloat()
 		}
 	}
-	for name, w := range b.pendingMove {
-		_, open := m.tabInfo(w.tab)
-		if !open || m.now().Sub(w.at) > madeWait {
-			delete(b.pendingMove, name)
+	for tab, w := range b.pendingMove {
+		if _, open := m.tabInfo(tab); !open || m.now().Sub(w.at) > madeWait {
+			delete(b.pendingMove, tab)
 			continue
 		}
 		for _, p := range m.projects {
-			if p.Name == name && !w.known[p.ID] {
-				m.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: w.tab, Project: p.ID})
-				delete(b.pendingMove, name)
+			if p.Name == w.name && !w.known[p.ID] {
+				m.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: tab, Project: p.ID})
+				delete(b.pendingMove, tab)
 				break
 			}
 		}
@@ -157,8 +156,9 @@ func (m *Model) tabsUnder(tab string) []protocol.TabInfo {
 			own = append(own, t)
 		}
 	}
+	places := placesOf(own)
 	for i, t := range own {
-		if under(own, i, tab) {
+		if under(own, places, i, tab) {
 			out = append(out, t)
 		}
 	}
@@ -474,11 +474,17 @@ func (p *movePicker) create(m *Model) tea.Cmd {
 			known[info.ID] = true
 		}
 		b := m.shell.list
+		asked := false // for another session, and on its way
+		for _, w := range b.pendingMove {
+			asked = asked || w.name == name && m.now().Sub(w.at) <= madeWait
+		}
 		if b.pendingMove == nil {
 			b.pendingMove = map[string]pendingMove{}
 		}
-		b.pendingMove[name] = pendingMove{tab: p.tab, known: known, at: m.now()}
-		m.send(protocol.Message{Type: protocol.TypeNewProject, Name: name})
+		b.pendingMove[p.tab] = pendingMove{name: name, known: known, at: m.now()}
+		if !asked {
+			m.send(protocol.Message{Type: protocol.TypeNewProject, Name: name})
+		}
 	}
 	return m.CloseFloat()
 }

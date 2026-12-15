@@ -10,11 +10,14 @@ import (
 // running in the tab asked for (the space-open call), as if A had asked
 // here. It does nothing when the window isn't on that tab or no plugin has
 // the space. A space that already shows stays: unlike the command's key,
-// this never hides it.
+// this never hides it. The window's own float (the move picker, say) goes
+// first, as only one is up at a time, and the space has the keys.
 func (m *Model) openSpaceFromServer(tab, id string) {
 	if m.focused == "" || m.focused != tab || m.spaceTitle(id) == "" {
 		return
 	}
+	m.closeFloats()
+	defer m.focusBox()
 	if i := m.popoverAsk(); m.floatShown && i >= 0 && m.spaceAsks[i].space == id {
 		return
 	}

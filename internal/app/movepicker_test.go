@@ -523,3 +523,43 @@ func TestMovePickerShrinksUnderNew(t *testing.T) {
 		t.Errorf("after the list shrank the picker shows %q", got)
 	}
 }
+
+// Two sessions sent to the same new project before it's there make one
+// project, and both move to it.
+func TestMovePickerTwoToOneNewProject(t *testing.T) {
+	h := moveWindow(t, "5K1")
+	for _, row := range []string{"5J1", "1C1"} {
+		cursorTo(t, h, row)
+		h.press("m", "q", "q", "enter", "enter")
+	}
+	made := 0
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNewProject {
+			made++
+		}
+	}
+	if made != 1 {
+		t.Fatalf("asked for %d projects, want 1", made)
+	}
+	h.server(moveTabs(h, append(moveProjects(), protocol.ProjectInfo{ID: "qq", Name: "qq", Main: "m2"})))
+	var moved []string
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeMoveTab {
+			moved = append(moved, m.Tab+" "+m.Project)
+		}
+	}
+	slices.Sort(moved)
+	if want := []string{"1C1 qq", "5J1 qq"}; !slices.Equal(moved, want) {
+		t.Fatalf("moved %q, want %q", moved, want)
+	}
+	// An ask too old to count doesn't stop the next one.
+	cursorTo(t, h, "5J1")
+	h.press("m", "z", "z", "enter", "enter")
+	h.m.now = func() time.Time { return colNow.Add(time.Minute) }
+	h.srv.take()
+	cursorTo(t, h, "1C1")
+	h.press("m", "z", "z", "enter", "enter")
+	if n := h.srv.last(t, protocol.TypeNewProject); n.Name != "zz" {
+		t.Fatalf("sent %+v", n)
+	}
+}

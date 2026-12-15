@@ -61,3 +61,23 @@ func TestOpenSpaceIgnoredElsewhere(t *testing.T) {
 	}
 	h.srv.none(t, protocol.TypeNew)
 }
+
+// A space asked for closes the window's own float first, so only one is up,
+// and has the keys, wherever they went before. One that isn't opened here
+// closes nothing.
+func TestOpenSpaceClosesTheFloat(t *testing.T) {
+	h := startTally(t, notesInfo)
+	h.focusTab("a")
+	f := &testFloat{name: "f"}
+	h.m.OpenFloat(f)
+	h.server(protocol.Message{Type: protocol.TypeOpenSpace, Tab: "b", Space: "x.notes"})
+	if h.m.OpenFloatNow() != f {
+		t.Fatal("a space for another tab closed the float")
+	}
+	h.m.shell.back = BlockList
+	h.server(protocol.Message{Type: protocol.TypeOpenSpace, Tab: "a", Space: "x.notes"})
+	if h.m.OpenFloatNow() != nil || f.closed != 1 || !h.m.floatShown {
+		t.Fatalf("float %v (closed %d), space shown %v", h.m.OpenFloatNow(), f.closed, h.m.floatShown)
+	}
+	wantFocus(t, h, BlockTerminal, "a space opening")
+}

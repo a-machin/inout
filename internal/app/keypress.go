@@ -389,10 +389,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.syncShow()
 	case keys.Float:
 		m.toggleFloat()
+		m.focusBox()
 	case keys.Harness:
 		m.toggleHarness(false)
+		m.focusBox()
 	case keys.TopHarness:
 		m.toggleHarness(true)
+		m.focusBox()
 	case keys.Forum:
 		m.goToForum()
 	case keys.Help:
@@ -417,6 +420,15 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// focusBox gives the terminal focus when the harness or the floating space
+// is over it, so what's typed goes there and not to a column behind it,
+// where x closes a session.
+func (m *Model) focusBox() {
+	if m.harnessUp || m.floatShown {
+		m.Focus(BlockTerminal)
+	}
 }
 
 // hasClaude reports whether a Claude is in tab: a Claude tab, or a shell tab

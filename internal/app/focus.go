@@ -201,8 +201,8 @@ var listStubs = map[keys.Action]listStub{
 	keys.Search:     {"Search", map[BlockID]string{BlockEverything: "1H", BlockProjects: "1H", BlockList: "1H"}},
 	keys.NewProject: {},
 	keys.Restore:    {},
-	keys.Record:     {"Claude's record", map[BlockID]string{BlockList: "1E", BlockSession: "1E"}},
+	keys.Record:     {"Claude's record", map[BlockID]string{BlockSession: "1E"}},
 	keys.NextLink:   {"Links", map[BlockID]string{BlockSession: "1E"}},
 	keys.PrevLink:   {"Links", map[BlockID]string{BlockSession: "1E"}},
-	keys.ListFold:   {"Folding", map[BlockID]string{BlockList: "1D"}},
+	keys.ListFold:   {},
 }

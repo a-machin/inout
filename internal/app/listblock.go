@@ -34,8 +34,8 @@ type listBlock struct {
 	// edit the box its new title is typed in.
 	editing string
 	edit    *textbox.Box
-	// pendingMove is the sessions to move to a project being made, by its
-	// name (movepicker.go).
+	// pendingMove is the sessions to move to a project being made, by tab
+	// (movepicker.go).
 	pendingMove map[string]pendingMove
 	// forumAsked is the forum news the window last told the server it had
 	// seen (forumseen.go).
@@ -168,14 +168,16 @@ func (b *listBlock) home(m *Model, rows []listRow) {
 // sync finds the cursor's row again in rows, which may have moved or gone
 // since: when it has gone the cursor goes to the nearest row at its place.
 // When column 2 lists something else the cursor starts again at home, and
-// without focus it follows the open session.
+// without focus it follows the open session. The Session block having focus
+// counts as column 2 having it: that block is about the highlighted row, so
+// moving the cursor would change it under A's keys and clicks.
 func (b *listBlock) sync(m *Model, rows []listRow) {
 	if now := listing(m); now != b.listed {
 		b.listed, b.top, b.wheeled = now, 0, false
 		b.home(m, rows)
 		return
 	}
-	if m.shell.focus != BlockList {
+	if m.shell.focus != BlockList && m.shell.focus != BlockSession {
 		if i := openRow(m, rows); i >= 0 {
 			b.put(rows, i)
 			return
@@ -210,15 +212,24 @@ func (b *listBlock) move(rows []listRow, n int) bool {
 	return b.cursor != was
 }
 
-// Focused puts the cursor on the open session's row (see home). A list
-// that hasn't been drawn yet starts at its top.
+// Focused puts the cursor on the open session's row (see home), except
+// that back from the Session block it stays on a row that isn't a session's
+// (✳ Harness, say), which that block was about. A list that hasn't been
+// drawn yet starts at its top.
 func (b *listBlock) Focused(m *Model, from BlockID) {
 	if now := listing(m); now != b.listed {
 		b.listed, b.top = now, 0
 	}
 	b.stopRename() // focus was elsewhere since
 	b.wheeled = false
-	b.home(m, b.rows(m))
+	rows := b.rows(m)
+	if from == BlockSession {
+		b.sync(m, rows)
+		if r, ok := b.row(rows); ok && r.Kind != lrSession {
+			return
+		}
+	}
+	b.home(m, rows)
 }
 
 // Highlighted is the tab of the row the cursor is on, and whether that row

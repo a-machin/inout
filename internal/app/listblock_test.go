@@ -612,6 +612,30 @@ func TestNoProjects(t *testing.T) {
 	}
 }
 
+// With no projects, top-level sessions are still listed; the sentence is
+// for when there's nothing to list.
+func TestNoProjectsListsTopLevel(t *testing.T) {
+	gone := []protocol.ProjectInfo{{ID: "old", Name: "Old", Archived: true}}
+	for _, projects := range [][]protocol.ProjectInfo{nil, gone} {
+		h := colWindow(t, []protocol.TabInfo{
+			{ID: "th", Role: "harness", Name: "harness", Kind: "claude", State: "done", Since: ago(1)},
+			{ID: "n", Name: "ask", Kind: "claude", State: "needs_you", Since: ago(2)},
+			{ID: "w", Name: "busy", Kind: "claude", State: "working", Since: ago(3)},
+			{ID: "d", Name: "ready", Kind: "claude", State: "done", Since: ago(4)},
+		}, projects, "")
+		h.m.SelectEverything()
+		want := []string{"Everything", "No projects yet.", "◌1 ●1", "WAITING ON YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
+		if got := colLefts(colRows(h)); !slices.Equal(got, want) {
+			t.Errorf("with %d archived: rows %q, want %q", len(projects), got, want)
+		}
+	}
+	h := colWindow(t, []protocol.TabInfo{{ID: "z", Name: "zsh", Kind: "shell"}}, gone, "")
+	h.m.SelectEverything()
+	if rows := colRows(h); len(rows) < 3 || rows[1].Left != "No projects yet." || rows[2].Kind != lrNote {
+		t.Errorf("with nothing to list: rows %q", colLefts(rows))
+	}
+}
+
 func TestTopLevelRows(t *testing.T) {
 	tabs := []protocol.TabInfo{
 		{ID: "th", Role: "harness", Kind: "claude"},
@@ -891,6 +915,17 @@ func TestHighlighted(t *testing.T) {
 	// Without focus it follows the open session.
 	h.m.Focus(BlockTerminal)
 	at("b", false, "without focus")
+
+	// With the Session block focused it stays where it was, as the block is
+	// about that row.
+	h.m.Focus(BlockList)
+	cursorTo(t, h, "Harness")
+	h.m.Focus(BlockSession)
+	h.plain()
+	at("m", true, "the Session block focused from the Harness row")
+	h.m.Focus(BlockTerminal)
+	h.plain()
+	at("b", false, "the terminal focused after it")
 
 	// A waiting harness row, with Everything picked.
 	htabs, hprojects := harnessTabs()

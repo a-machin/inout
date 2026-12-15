@@ -1175,3 +1175,90 @@ func TestRenamedSessionShowsItsName(t *testing.T) {
 		}
 	}
 }
+
+// onHarness is planned's project with its finished session open and the
+// cursor on ✳ Harness, which the Session block is then about.
+func onHarness(t *testing.T) *harness {
+	t.Helper()
+	h := keysWindow(t, "a")
+	h.press("g", "g")
+	if r := onRow(t, h); r.Kind != lrHarness {
+		t.Fatalf("gg is on %+v", r)
+	}
+	h.srv.take()
+	return h
+}
+
+// A click into the Session block takes focus from column 2, and the block
+// stays about the highlighted harness: the click does what was drawn there
+// and never closes the open session.
+func TestClicksUnderHighlightedHarness(t *testing.T) {
+	h := onHarness(t)
+	clickSession(h, "record")
+	h.srv.none(t, protocol.TypeClose)
+	if f := h.m.OpenFloatNow(); f == nil || h.m.mode != modeTab {
+		t.Errorf("clicking record opened %v, mode %v", f, h.m.mode)
+	}
+
+	h = onHarness(t)
+	clickSession(h, "⏎ open")
+	h.srv.none(t, protocol.TypeClose)
+	if s := h.m.Selection(); s.Tab != "m" {
+		t.Errorf("clicking open is on %q, want the harness", s.Tab)
+	}
+	wantFocus(t, h, BlockTerminal, "clicking open")
+}
+
+func TestSessionBlockKeepsToTheHarness(t *testing.T) {
+	h := onHarness(t)
+	h.press("ctrl+shift+j")
+	wantFocus(t, h, BlockSession, "ctrl+shift+j")
+	if text := sessionText(h); !strings.Contains(text, "⏎ open") || strings.Contains(text, "x close") {
+		t.Fatalf("the block isn't about the harness:\n%s", text)
+	}
+	h.press("x")
+	h.srv.none(t, protocol.TypeClose)
+	h.press("k")
+	wantFocus(t, h, BlockList, "k")
+	if r := onRow(t, h); r.Kind != lrHarness {
+		t.Errorf("k back is on %+v", r)
+	}
+
+	// Whatever row it's from and whatever is open, no key gets to a program.
+	for _, open := range []string{"a", "f"} {
+		for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+			h := keysWindow(t, open)
+			cursorTo(t, h, row)
+			h.press("ctrl+shift+j")
+			h.plain()
+			h.press("k")
+			h.srv.none(t, protocol.TypeKey)
+			wantFocus(t, h, BlockList, "ctrl+shift+j k from "+row+" with "+open+" open")
+		}
+	}
+}
+
+// A harness or the floating space coming up takes the keys, whichever
+// block had them: x typed then isn't the list's.
+func TestBoxesOverTheTabTakeFocus(t *testing.T) {
+	for _, key := range []string{"ctrl+space", "ctrl+shift+s", `ctrl+\`} {
+		for _, from := range []BlockID{BlockProjects, BlockList, BlockSession} {
+			h := keysWindow(t, "a")
+			h.m.Focus(from)
+			h.plain()
+			h.press(key)
+			if !h.m.harnessUp && !h.m.floatShown {
+				t.Fatalf("%s from %v brought nothing up (%q)", key, from, h.m.notice)
+			}
+			wantFocus(t, h, BlockTerminal, fmt.Sprint(key, " from ", from))
+			h.srv.take()
+			h.press("x")
+			h.srv.none(t, protocol.TypeClose)
+		}
+		h := keysWindow(t, "a")
+		h.press("r", "!", key)
+		wantNotTyped(t, h, key)
+		h.srv.none(t, protocol.TypeRename)
+		wantFocus(t, h, BlockTerminal, key+" in a rename")
+	}
+}

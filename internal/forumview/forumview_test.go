@@ -3,6 +3,7 @@ package forumview
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,6 +126,8 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "up":
 			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
 		case "shift+tab":
 			msg = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 		case "end":
@@ -195,7 +198,7 @@ func TestForumViewGolden(t *testing.T) {
 func TestForumViewPostsAsA(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts[:1])}
 	m := view(t, srv, 60, 16)
-	press(m, "i", "Looks right", "enter")
+	press(m, "Looks right", "enter")
 	press(m, "tab", "tab", "tab", "Done here", "enter")
 	if len(srv.posted) != 2 || srv.posted[0].Kind != "note" || srv.posted[0].Text != "Looks right" ||
 		srv.posted[1].Kind != "status" || srv.posted[1].Text != "Done here" {
@@ -315,17 +318,51 @@ func TestCursorOverPosts(t *testing.T) {
 	if m.cursor != 3 {
 		t.Fatalf("cursor starts at %d, want the last post", m.cursor)
 	}
-	press(m, "k", "k")
+	press(m, "up", "up")
 	if m.cursor != 1 || m.writing {
-		t.Fatalf("after k k: cursor %d writing %v", m.cursor, m.writing)
+		t.Fatalf("after up up: cursor %d writing %v", m.cursor, m.writing)
 	}
-	press(m, "j")
+	press(m, "down")
 	if m.cursor != 2 {
-		t.Fatalf("after j: cursor %d", m.cursor)
+		t.Fatalf("after down: cursor %d", m.cursor)
 	}
-	press(m, "x")
-	if !m.writing || m.box.Value() != "x" {
-		t.Fatalf("a letter didn't start writing: %v %q", m.writing, m.box.Value())
+}
+
+// Every letter starts a post and is its first one.
+func TestLettersStartAPost(t *testing.T) {
+	for _, k := range []string{"j", "k", "i", "x"} {
+		srv := &fakeServer{posts: slices.Clone(samplePosts)}
+		m := view(t, srv, 60, 16)
+		press(m, k, "o")
+		if !m.writing || m.box.Value() != k+"o" || m.cursor != 3 {
+			t.Errorf("%s o: writing %v %q, cursor %d", k, m.writing, m.box.Value(), m.cursor)
+		}
+	}
+}
+
+// Up and down keep the post the cursor is on in sight.
+func TestCursorScrollsPosts(t *testing.T) {
+	var posts []work.Post
+	for i := range 20 {
+		posts = append(posts, work.Post{ID: fmt.Sprint("p", i), At: at(10, i), From: work.From{Key: fmt.Sprint("W", i)}, Kind: "note", Text: "words"})
+	}
+	m := view(t, &fakeServer{posts: posts}, 60, 10)
+	inSight := func() bool { return strings.Contains(plain(m), fmt.Sprintf("W%d  note", m.cursor)) }
+	for range 19 {
+		if press(m, "up"); !inSight() {
+			t.Fatalf("post %d is out of sight:\n%s", m.cursor, plain(m))
+		}
+	}
+	if m.cursor != 0 {
+		t.Fatalf("nineteen ups are on post %d", m.cursor)
+	}
+	for range 19 {
+		if press(m, "down"); !inSight() {
+			t.Fatalf("post %d is out of sight:\n%s", m.cursor, plain(m))
+		}
+	}
+	if m.scroll != 0 {
+		t.Errorf("on the last post the view is %d lines up, with its words out of sight", m.scroll)
 	}
 }
 
@@ -396,7 +433,7 @@ func TestClickSelectsPost(t *testing.T) {
 		t.Fatalf("opened %v", srv.opened)
 	}
 	// Writing with an empty box stops; with text it carries on.
-	press(m, "i")
+	m.Update(click(5, 9))
 	m.Update(click(3, rowOf(t, m, "second")))
 	if m.writing || m.cursor != 1 {
 		t.Fatalf("writing %v cursor %d", m.writing, m.cursor)

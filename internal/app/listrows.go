@@ -374,6 +374,7 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 // the main agent (not a row) are top level.
 func nesting(tabs []protocol.TabInfo) []int {
 	depth := make([]int, len(tabs))
+	places := placesOf(tabs)
 	for i, t := range tabs {
 		if t.Parent == "" {
 			continue
@@ -383,7 +384,7 @@ func nesting(tabs []protocol.TabInfo) []int {
 				depth[i] = depth[j] + 1
 				break
 			}
-			if !under(tabs, j, t.Parent) {
+			if !under(tabs, places, j, t.Parent) {
 				break
 			}
 		}
@@ -391,8 +392,18 @@ func nesting(tabs []protocol.TabInfo) []int {
 	return depth
 }
 
-// under reports whether tabs[j] is somewhere under the tab with id parent.
-func under(tabs []protocol.TabInfo, j int, parent string) bool {
+// placesOf is each of tabs' place in it, by id.
+func placesOf(tabs []protocol.TabInfo) map[string]int {
+	places := make(map[string]int, len(tabs))
+	for i, t := range tabs {
+		places[t.ID] = i
+	}
+	return places
+}
+
+// under reports whether tabs[j] is somewhere under the tab with id parent,
+// places being placesOf(tabs).
+func under(tabs []protocol.TabInfo, places map[string]int, j int, parent string) bool {
 	for range tabs {
 		p := tabs[j].Parent
 		if p == "" {
@@ -401,8 +412,8 @@ func under(tabs []protocol.TabInfo, j int, parent string) bool {
 		if p == parent {
 			return true
 		}
-		k := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == p })
-		if k < 0 {
+		k, ok := places[p]
+		if !ok {
 			return false
 		}
 		j = k
@@ -489,21 +500,21 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	}
 	if n == 0 {
 		rows = append(rows, listRow{Kind: lrText, Left: "No projects yet."})
-		return append(rows, wrapRows(lrNote, everythingNote, w, 0, true)...)
-	}
-	rows = append(rows, listRow{Kind: lrText, Left: plural(n, "project") + " in " + plural(len(repos), "repo") + "."})
-	var top *protocol.TabInfo
-	for i, t := range m.allTabs {
-		if t.Role == "harness" && t.ProjectID == "" {
-			top = &m.allTabs[i]
-			break
+	} else {
+		rows = append(rows, listRow{Kind: lrText, Left: plural(n, "project") + " in " + plural(len(repos), "repo") + "."})
+		var top *protocol.TabInfo
+		for i, t := range m.allTabs {
+			if t.Role == "harness" && t.ProjectID == "" {
+				top = &m.allTabs[i]
+				break
+			}
 		}
+		line := harnessLine(top, now)
+		if !strings.HasSuffix(line, ".") {
+			line += "."
+		}
+		rows = append(rows, wrapRows(lrText, line, w, 2, false)...)
 	}
-	line := harnessLine(top, now)
-	if !strings.HasSuffix(line, ".") {
-		line += "."
-	}
-	rows = append(rows, wrapRows(lrText, line, w, 2, false)...)
 
 	// A project's main agent is listed like a session (S01 shows main under
 	// WORKING and FINISHED). The top harness only shows while waiting.
@@ -532,6 +543,9 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		case t.State == "done" && (seen == 0 || (t.Since+1)*1000 > seen):
 			finished = append(finished, t)
 		}
+	}
+	if n == 0 && len(waiting)+len(working)+len(finished) == 0 {
+		return append(rows, wrapRows(lrNote, everythingNote, w, 0, true)...)
 	}
 	// The counts are the server's: by state, and a flagged tab counts as
 	// flagged whatever its state (projectInfos in the server).

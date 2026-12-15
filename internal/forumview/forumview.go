@@ -255,7 +255,8 @@ func (m *Model) took(msg readMsg) {
 }
 
 // key does what key k does: in the box while writing, otherwise to move
-// through the posts, open a decision or start writing.
+// through the posts or open a decision. Any letter starts writing, and is
+// the first of the post, so none has another use here.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	if strings.HasPrefix(m.status, "open it") {
@@ -284,12 +285,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if !m.writing {
 		switch {
 		case k == "up":
-			m.scrollBy(1)
-		case k == "down":
-			m.scrollBy(-1)
-		case k == "k":
 			m.moveCursor(-1)
-		case k == "j":
+		case k == "down":
 			m.moveCursor(1)
 		case k == "enter":
 			if m.cursor < len(m.posts) {
@@ -300,8 +297,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 					return nil
 				}
 			}
-			m.writing = true
-		case k == "i":
 			m.writing = true
 		case k == "home":
 			m.scroll = m.maxScroll()
@@ -326,7 +321,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// moveCursor moves the cursor n posts, and scrolls so its post shows.
+// moveCursor moves the cursor n posts, and scrolls so its post shows: all
+// of it when it fits, else its start.
 func (m *Model) moveCursor(n int) {
 	if len(m.posts) == 0 {
 		return
@@ -334,12 +330,17 @@ func (m *Model) moveCursor(n int) {
 	m.cursor = max(0, min(m.cursor+n, len(m.posts)-1))
 	_, starts := m.layout()
 	total, rows, s := len(m.lines()), m.bodyRows(), starts[m.cursor]
+	last := total // the line after the post's last
+	if m.cursor+1 < len(starts) {
+		last = starts[m.cursor+1]
+	}
+	last = min(last, s+rows)
 	end := total - m.scroll
 	switch {
 	case s < end-rows:
 		m.scroll = total - s - rows
-	case s >= end:
-		m.scroll = total - s - 1
+	case last > end:
+		m.scroll = total - last
 	}
 	m.scrollBy(0)
 }

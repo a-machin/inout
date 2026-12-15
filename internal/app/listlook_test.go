@@ -307,12 +307,12 @@ func TestLookColumn2Colours(t *testing.T) {
 		t.Error("the open row is highlighted without focus")
 	}
 	x, y = cell("◌2m")
-	wantCell(t, buf, "◌", x, y, th.Running, nil)
+	wantCell(t, buf, "◌", x, y, th.Working, nil)
 	x, y = cell("38%")
 	wantCell(t, buf, "the context", x, y, th.Muted, nil)
 	_, y = cell("5J1 Esc")
 	x = 33 + 34
-	wantCell(t, buf, "●", x, y, th.Accent, nil)
+	wantCell(t, buf, "●", x, y, th.NeedsYou, nil)
 	x, y = cell("1B1 Session")
 	wantCell(t, buf, "a done row", x, y, th.Muted, nil)
 	wantCell(t, buf, "its ✓", 33+34, y, th.Done, nil)
