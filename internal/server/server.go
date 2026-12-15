@@ -1085,13 +1085,11 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
 			Main: mainIn(list, p.ID), LastTab: lastTabIn(p, list)}
-		var rts []repoTab
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() {
 				continue
 			}
-			rts = append(rts, repoTab{Repo: r.Repo, Git: tab.RepoGit, Main: r.ID == info.Main})
 			if r.Claude == nil {
 				continue
 			}
@@ -1110,7 +1108,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 				info.Waiting++
 			}
 		}
-		info.Repo, info.RepoUnsure, info.RepoSeen = guessRepo(p.Repo, rts)
+		info.Repo, info.RepoUnsure, info.RepoSeen = projectRepo(p, list)
 		info.RepoStored = p.Repo != ""
 		if forum != nil {
 			var count int
