@@ -29,6 +29,13 @@ func init() { plugin.ForgetBuiltin("notes") }
 // program that isn't there when it's "": never the real claude.
 func notesServer(t *testing.T, fakeClaude string) (*Server, *Tabs) {
 	t.Helper()
+	return notesServerWith(t, fakeClaude, nil)
+}
+
+// notesServerWith is notesServer with projects, which it has from the start:
+// a plugin reads them as it starts.
+func notesServerWith(t *testing.T, fakeClaude string, projects *work.Store) (*Server, *Tabs) {
+	t.Helper()
 	plugin.RegisterBuiltin(notesbuiltin.Builtin())
 	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
 	if fakeClaude == "" {
@@ -44,6 +51,7 @@ func notesServer(t *testing.T, fakeClaude string) (*Server, *Tabs) {
 	set.Plugins = map[string]json.RawMessage{"notes": notes}
 	ts.setSettings(set)
 	srv := newServer(ts, "test")
+	srv.work = projects
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	srv.loadPlugins()
@@ -194,17 +202,16 @@ func TestNotesE2ETypedAsTheyOpen(t *testing.T) {
 func notesProjects(t *testing.T) (srv *Server, ts *Tabs, shell func(name, project string) string) {
 	t.Helper()
 	dir := setup(t)
-	srv, ts = notesServer(t, "")
 	ws, err := work.Open(paths.ProjectsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.work = ws
 	for _, name := range []string{"Alpha", "Beta"} {
 		if _, err := ws.Create(name, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
+	srv, ts = notesServerWith(t, "", ws)
 	return srv, ts, func(name, project string) string {
 		t.Helper()
 		tab, err := ts.New("shell", dir, name, nil)

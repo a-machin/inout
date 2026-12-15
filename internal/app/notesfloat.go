@@ -124,7 +124,11 @@ func (m *Model) notesGone(s *spaceFloat) bool {
 		if s.project != "" {
 			name = m.projectName(s.project)
 		}
-		m.notice = "The notes closed, as " + name + " has no sessions now. What you typed is saved."
+		typed := "saved"
+		if s.tab == "" && len(m.floatHeld) > 0 {
+			typed = "kept for when they next open" // see keepTyped
+		}
+		m.notice = "The notes closed, as " + name + " has no sessions now. What you typed is " + typed + "."
 		return true
 	}
 	if stays {
@@ -133,6 +137,8 @@ func (m *Model) notesGone(s *spaceFloat) bool {
 			return true
 		}
 		s.again = m.now()
+	} else {
+		s.again = time.Time{} // they closed for their owner, not by themselves
 	}
 	if s.tab != "" && m.shell.float == Float(s) {
 		m.leaveCopy() // it was of the old editor's screen

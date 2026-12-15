@@ -768,6 +768,10 @@ func (s *Server) handle(e Event) {
 		}
 		return
 	}
+	if e.Kind == EventClosing {
+		s.resendTabs()
+		return
+	}
 	if e.Kind == EventAdded {
 		// A Claude session opening goes in the history only, not as a toast.
 		if tab := s.tabs.Get(e.Tab); tab != nil && tab.NewSession {
@@ -963,7 +967,7 @@ func tabRecords(list []*Tab) []store.TabRecord {
 func (s *Server) sendTabsTo(clients []*client) {
 	s.tabsMu.Lock()
 	defer s.tabsMu.Unlock()
-	msg := s.tabsMessage(s.tabs.List())
+	msg := s.tabsMessage(s.tabs.forWindows())
 	for _, c := range clients {
 		m := msg
 		m.Project = c.projectNow()

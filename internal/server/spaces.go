@@ -33,18 +33,17 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 		return nil, errors.New("a space tab needs a program to run")
 	}
 	space := spaceOf(pluginID, sp.ID)
-	unlock := ts.lockFloat(owner)
-	defer unlock()
 	if space == projectNotesSpace {
-		// One for the project, not one for each of its tabs.
-		ts.notesMu.Lock()
-		defer ts.notesMu.Unlock()
-		if o := ts.Get(owner); o != nil && o.Record.FloatOf == "" {
-			if tab, err := ts.projectNotes(o.Record.ProjectID); tab != nil || err != nil {
-				return tab, err
-			}
+		// One for the project, not one for each of its tabs. This can wait,
+		// so it's before owner's lock: its floating terminal opens meanwhile.
+		tab, unlock, err := ts.notesFor(owner)
+		defer unlock()
+		if tab != nil || err != nil {
+			return tab, err
 		}
 	}
+	unlock := ts.lockFloat(owner)
+	defer unlock()
 	ts.mu.Lock()
 	o := ts.tabs[owner]
 	if o == nil || o.tab.Record.FloatOf != "" {

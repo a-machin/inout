@@ -600,7 +600,10 @@ func (s *Server) moveTab(id, project string) (any, error) {
 			return nil, fmt.Errorf("project %s already has a main agent", project)
 		}
 	}
-	moved := s.tabs.moveWithNotes(id, project)
+	moved, err := s.tabs.moveWithNotes(id, project)
+	if err != nil {
+		return nil, err
+	}
 	for _, m := range mains {
 		if m.ProjectID != "" && s.mainOf(m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {

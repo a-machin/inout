@@ -53,6 +53,7 @@ const (
 	EventRemoved = "removed"
 	EventChanged = "changed" // name, folder, order, busy or program (after a restore)
 	EventOutput  = "output"  // the screen changed
+	EventClosing = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
 )
 
 // Event says something happened to a tab.
@@ -103,6 +104,8 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
+	leaving        bool            // a project's notes, told to close: windows aren't sent them (see leave)
+	stuck          bool            // they never closed
 	reloading      bool            // a reload of the tab is going
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
@@ -452,7 +455,7 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	}
 	if !another {
 		for _, e := range ts.tabs {
-			if e.tab.Record.FloatOf == owner {
+			if e.tab.Record.FloatOf == owner && !e.leaving {
 				tab := e.tab
 				ts.mu.Unlock()
 				return &tab, nil
@@ -729,6 +732,7 @@ func (ts *Tabs) Close(id string) {
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
+			ts.leaveLocked(e)
 			if e.restart != nil {
 				e.restart.closed = true // A closed it: no restart when it exits
 			}

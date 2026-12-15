@@ -479,6 +479,60 @@ func TestNotesCloseWithTheLastSession(t *testing.T) {
 	}
 }
 
+// The project's last session ends before the notes have come, with text typed
+// for them already: it's kept, and goes in when they next open.
+func TestNotesKeepWhatWasTypedAsTheLastSessionEnds(t *testing.T) {
+	for _, came := range []bool{false, true} { // nor had the first editor, or it had and was closing
+		h := notesWindow(t, "b1")
+		if came {
+			openNotesFloat(t, h, "b1")
+			bring(h)
+		} else {
+			askedNotes(t, h)
+		}
+		typeText(h, "milk")
+		h.srv.take()
+		without := func(extra ...protocol.TabInfo) {
+			tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, extra...), Projects: listProjects, Project: "pb"})
+		}
+		without()
+		if f := h.m.OpenFloatNow(); f != nil {
+			t.Fatalf("%s is still up", f.Name())
+		}
+		if want := "The notes closed, as Beta has no sessions now. What you typed is kept for when they next open."; h.m.notice != want {
+			t.Fatalf("notice %q, want %q", h.m.notice, want)
+		}
+		if to := keysTo(h.srv.take()); len(to) != 0 {
+			t.Fatalf("keys went to %v", to)
+		}
+		b9 := protocol.TabInfo{ID: "b9", Name: "new", Kind: "shell", ProjectID: "pb", Running: true}
+		without(b9)
+		if of := askedNotes(t, h); of != "b9" {
+			t.Fatalf("asked for the notes of %q, want b9's", of)
+		}
+		typeText(h, "!")
+		without(b9, notesTabOf("n2", "b9"))
+		if got := typedTo(h.srv.take(), "n2"); got != "milk!" {
+			t.Fatalf("the new editor got %q, want milk!", got)
+		}
+	}
+}
+
+// The notes go from one session to the next twice in a moment: that isn't
+// an editor that can't run, so they stay open.
+func TestNotesFollowTwoOwnersInARow(t *testing.T) {
+	h := notesWindow(t, "a1")
+	openNotesFloat(t, h, "am")
+	bring(h) // closing, with am still there
+	alphaWithout(h, "am")
+	alphaWithout(h, "am", notesTabOf("n2", "fa"))
+	alphaWithout(h, "am")
+	if f := h.m.openSpaceFloat(); f == nil {
+		t.Fatalf("the notes closed: %q", h.m.notice)
+	}
+}
+
 // The editor stops by itself: it's started again once, and not for ever.
 func TestNotesWhoseEditorStops(t *testing.T) {
 	h := notesWindow(t, "a1")
