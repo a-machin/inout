@@ -22,7 +22,7 @@ All in `internal/app/listblock.go` (0A's stub, now 1D's), with rows built by one
 
 ```go
 type listRowKind int
-const ( rowText listRowKind = iota; rowHarness; rowForum; rowHeading; rowSession; rowNote )
+const ( rowText listRowKind = iota; rowHarness; rowForum; rowBoard; rowHeading; rowSession; rowNote )
 type listRow struct {
 	Kind   listRowKind
 	Tab    string // session / forum / harness tab id; "" for text and headings
@@ -80,11 +80,11 @@ Title `EVERYTHING` / `⏎ open`. Rows: `Everything` bold; `13 projects in 4 repo
 - `WORKING`: `State=="working"`.
 - `FINISHED SINCE YOU LOOKED`: `State=="done"` and `Since` later than the last time this list was shown.
 
-Each row `<symbol> <key> <title> · <project name>` with time on the right (minutes/hours for waiting and working, `HH:MM` for finished). Order within a group: `Created` (started order). The forum and harness tabs are left out. Headings with no rows are left out. No numbers (1-9 do nothing here, as there's no numbering contract for Everything).
+Each row `<symbol> <key> <title> · <project name>` with time on the right (minutes/hours for waiting and working, `HH:MM` for finished). Order within a group: `Created` (started order). Forum and board tabs are left out. A project's main agent is listed like a session in all three groups, as `main · <project name>` (S01: `◌ main · ADR-117`, `✓ main · General`): in a one-session project it does all the work, so leaving it out would hide that. Enter on it opens that project's harness float. The top harness has its own line above, so it gets a row only while it's waiting on A, as `● Harness · Top level`. The counts cover every tab, harnesses included, as column 1's do. Headings with no rows are left out. No numbers (1-9 do nothing here, as there's no numbering contract for Everything).
 
 "Since you looked": the window keeps `everythingSeen` (unix ms) in `appState` next to `notesSeen`, saved the same way. It's set to now when the Everything view stops being shown (scope moves to a project, or the window quits while it shows), so while you're looking nothing vanishes. First launch counts as never looked (0).
 
-**No projects (S13).** `Everything`, `No projects yet.`, then the wrapped sentence from the board. Title `EVERYTHING ⏎ open` (decided.md).
+**No projects (S13).** `Everything`, `No projects yet.`, then the wrapped sentence from the board. The sentence shows only when nothing is waiting, working or finished; with top-level sessions and no projects, the counts and groups show as usual. Title `EVERYTHING ⏎ open` (decided.md).
 
 ### Top level
 
@@ -138,7 +138,7 @@ r on a session row turns it into an edit field in place (dashed look: reversed b
 
 ## Move picker (point 4)
 
-Claude's call: a `Float` in `internal/app/movepicker.go`, opened with `OpenFloat`, `Dims() false`, placed beside the row: x just right of column 2, y at the row (clamped to the window), about 32x14. Rows: `Move <key> <title>…`, a filter line `/ <typed>▏`, projects grouped under repo headings (`ProjectInfo.Repo` basename, "No repo" for ""), filtered by substring on name as you type, the current project and archived ones left out, `+ New project…` last. j/k/arrows move, enter moves, esc cancels. Enter on a project sends `TypeMoveTab{Tab, Project}`. Enter on `+ New project…` asks for a name in the same float (the filter text is the default), sends `TypeNewProject{Name}`, and on the next `tabs` message with a project of that name sends `TypeMoveTab` to it. The old `projectpicker.go` stays for 3J to delete. 1F gets told (forum note) that the picker uses the float slot, medium-less, at its own rect.
+Claude's call: a `Float` in `internal/app/movepicker.go`, opened with `OpenFloat`, `Dims() false`, placed beside the row: x just right of column 2, y at the row (clamped to the window), about 32x14. Rows: `Move <key> <title>…`, a filter line `/ <typed>▏`, projects grouped under repo headings (`ProjectInfo.Repo` basename, "No repo" for ""), filtered by substring on name as you type, the current project and archived ones left out, `+ New project…` last. `⌂ Top level` comes first, above the groups, unless the session is already there (W3 doesn't draw it, but today's picker has it and it's the only way to take a session out of a project by key). The filter takes plain letters, so the arrows, ctrl+j/k and ctrl+n/p move the highlight; enter moves, esc cancels. Enter on a project sends `TypeMoveTab{Tab, Project}`. Enter on `+ New project…` asks for a name in the same float (the filter text is the default), sends `TypeNewProject{Name}`, and on the next `tabs` message with a project of that name sends `TypeMoveTab` to it. The old `projectpicker.go` stays for 3J to delete. 1F gets told (forum note) that the picker uses the float slot, medium-less, at its own rect.
 
 The forum and harness tabs aren't movable (server refuses); m on those rows does nothing.
 
@@ -160,7 +160,7 @@ What changes in internal/forumview, to follow S04 (decided.md: S04 wins over W4)
 - Header: time (`HH:MM` today, `Mon 14` + time before today) dim, the poster's key in accent (`From.Key`, or the title's first word, `you` → as stored), then kind and `→ <affects>` plain; `→ all` when the post has none. A decision link `→ d201` at the end of the header, dim.
 - Text wrapped under it, indented two cells. Oldest first, following the bottom (as today).
 - Rule line, then the composer: `> type to post · tab kind (note) · @1B to say who it affects` when idle; typing starts a post (today), tab changes the kind (today), enter posts (today).
-- Decision links: Claude's call, no post field. A post links a decision when its text mentions one (`d` and digits, as a word, `d201`); the first mention is shown as `→ d201`. When not writing, j/k move a cursor over posts (the selected one's header reversed); enter on a post with a link calls the server's new `space-open` tab call.
+- Decision links: Claude's call, no post field. A post links a decision when its text mentions one (`d` and digits, as a word, `d201`); the first mention is shown as `→ d201`. When not writing, up and down move a cursor over posts (the selected one's header reversed). Letters always start a post, j and k included, as the composer says "type to post"; enter on a post with a link calls the server's new `space-open` tab call.
 - `space-open` (main's decision p36: 1D adds it, after rd-facts merges, touching only these lines, and lists them in its status):
 
 ```diff

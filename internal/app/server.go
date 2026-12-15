@@ -129,6 +129,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab)
+	case protocol.TypeOpenSpace:
+		m.openSpaceFromServer(msg.Tab, msg.Space)
 	case protocol.TypeListRows:
 		m.listRowsArrived(msg)
 	case protocol.TypeListClose:
@@ -162,6 +164,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeError:
 		log.Printf("app: the server says: %s", msg.Text)
 		m.historyFailed(msg.ID)
+		m.shell.list.projectRefused(msg.ID)
 		m.notice = msg.Text
 		if strings.HasPrefix(msg.ID, "new-") && m.pendingNew > 0 {
 			m.pendingNew--

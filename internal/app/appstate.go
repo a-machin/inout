@@ -24,6 +24,9 @@ type appState struct {
 	NotesVisited map[string]int64 `json:"notesVisited,omitempty"`
 	// NotesShown is when the list last showed entries with no session.
 	NotesShown int64 `json:"notesShown,omitempty"`
+	// EverythingSeen is when Everything's list last stopped showing (unix
+	// ms): what finished after it counts as new. Unset is never.
+	EverythingSeen int64 `json:"everythingSeen,omitempty"`
 	// Folded is the tabs folded in the bar by the window that saved last,
 	// by id.
 	Folded []string `json:"folded,omitempty"`
@@ -96,7 +99,7 @@ func (m *Model) rememberDock() {
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
 	reads.prune(m.now(), m.allTabs)
 	st := appState{Panel: m.dockedPanel(), NotesSeen: reads.Seen,
-		NotesVisited: reads.Visited, NotesShown: reads.Shown, Folded: m.foldedIDs(),
+		NotesVisited: reads.Visited, NotesShown: reads.Shown, EverythingSeen: m.everythingSeen, Folded: m.foldedIDs(),
 		Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel

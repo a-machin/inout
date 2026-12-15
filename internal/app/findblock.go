@@ -358,12 +358,12 @@ func (m *Model) findHits(q string, posts []findPost) (out [findGroups][]findHit)
 			if !ok {
 				continue
 			}
-			if s := bestMatch(q, t.Name, sessionTitle(t), t.Key, t.RoleLabel); s >= 0 {
+			if s := bestMatch(q, t.Name, tabTitle(t), t.Key, t.RoleLabel); s >= 0 {
 				add(findHit{Group: findSessions, Project: id, Tab: t.ID, Text: keyAndTitle(t), Of: short[id], score: s})
 			}
 			of := t.Key
 			if of == "" {
-				of = sessionTitle(t)
+				of = tabTitle(t)
 			}
 			for _, line := range recordLines(t.Record) {
 				if has(line) {
@@ -386,7 +386,7 @@ func (m *Model) findHits(q string, posts []findPost) (out [findGroups][]findHit)
 
 // keyAndTitle is a session's key and what it's called ("2F1 Dashboard").
 func keyAndTitle(t protocol.TabInfo) string {
-	name := sessionTitle(t)
+	name := tabTitle(t)
 	if t.Key != "" && !strings.Contains(name, t.Key) {
 		name = t.Key + " " + name
 	}

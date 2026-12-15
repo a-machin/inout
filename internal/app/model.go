@@ -226,18 +226,19 @@ type Model struct {
 	winH       int                   // the window's rows; h is the same now there's no top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
-	notes        *notesOverlay                 // the notification list, while it shows
-	pins         *pinList                      // the pins list, while it shows
-	tabHist      *dropList                     // the tab history, while it shows
-	plist        *pluginList                   // a plugin's list, while it shows
-	listRows     map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
-	listNotes    map[string]string             // each plugin list's note after its title
-	picker       *projectPicker                // the project picker, while it shows
-	settingsPage *settingsPage                 // the settings page, while it shows
-	homePage     *homePage                     // the home page, once it has shown
-	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
-	notesAll     []protocol.Notification       // every entry this window knows, newest first
-	reads        noteReads                     // what counts as read, saved per window
+	notes          *notesOverlay                 // the notification list, while it shows
+	pins           *pinList                      // the pins list, while it shows
+	tabHist        *dropList                     // the tab history, while it shows
+	plist          *pluginList                   // a plugin's list, while it shows
+	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
+	listNotes      map[string]string             // each plugin list's note after its title
+	picker         *projectPicker                // the project picker, while it shows
+	settingsPage   *settingsPage                 // the settings page, while it shows
+	homePage       *homePage                     // the home page, once it has shown
+	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	notesAll       []protocol.Notification       // every entry this window knows, newest first
+	reads          noteReads                     // what counts as read, saved per window
+	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -318,6 +319,15 @@ func New(srv Server, o Options) *Model {
 		m.reads.Seen = saved.NotesSeen
 	}
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
+	m.everythingSeen = saved.EverythingSeen
+	// Leaving Everything for a project starts "finished since you looked"
+	// from now.
+	m.OnSelect(func(prev, now Selection) {
+		if prev.Scope == ScopeEverything && now.Scope != ScopeEverything {
+			m.shell.list.leftEverything(m)
+		}
+		m.shell.list.forumSelected(m, prev, now)
+	})
 	// A plugin panel docked when the window last ran isn't docked again:
 	// nothing docks in the redesign (a panel is a float with 1F).
 	return m
@@ -459,6 +469,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case protocol.TypeSettingsChanged:
 			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:
+			m.shell.list.forumTabs(m)
+			m.shell.list.pickersTabs(m)
 			if m.homeShown() {
 				cmds = append(cmds, m.homeFolders())
 			}
@@ -483,6 +495,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
+		m.shell.list.reconnected()
 		if m.harnessUp && m.harnessTab == "" {
 			m.hideHarness() // its ask went with the old server
 		}

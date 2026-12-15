@@ -297,6 +297,14 @@ func drawCursor(row string, x int) string {
 	return ansi.Cut(row, 0, x) + "▏" + ansi.Cut(row, x, ansi.StringWidth(row)+1)
 }
 
+// SetPrompt changes the prompt drawn before the first row; what has been
+// typed, and its images, stay.
+func (b *Box) SetPrompt(p string) { b.opts.Prompt = p }
+
+// SetImageDir changes where pasted image files are copied; "" pastes paths
+// as text.
+func (b *Box) SetImageDir(dir string) { b.opts.ImageDir = dir }
+
 // Click puts the cursor at the character View last drew at column x of the
 // row the cursor is on: before the first for a click on the prompt, after
 // the last for one past the end.
