@@ -2,6 +2,7 @@ package notesview
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -244,15 +245,24 @@ func TestNotesReloadsWhenClean(t *testing.T) {
 	}
 }
 
-func TestNotesDoesNotReloadUnchangedDisk(t *testing.T) {
+// Whether the file changed is told by its text: one with the same text and a
+// newer time leaves the notes as they are, and one with another text is
+// taken in whatever its time (cp -p puts an older file there as it was).
+func TestNotesReloadGoesByTheText(t *testing.T) {
 	f := newFakeFiles()
 	t0 := time.Now()
-	f.text["project"], f.mtime["project"] = "old", t0
+	f.text["project"], f.mtime["project"] = "old\r\ntext", t0
 	m := editor(t, f, 80, 10)
-	f.text["project"] = "same mtime, other text"
+	press(m, "down", "end")
+	f.mtime["project"] = t0.Add(time.Minute)
 	m.Update(pollMsg{})
-	if m.tabs[0].text() != "old" {
-		t.Fatalf("reloaded without a newer mtime: %q", m.tabs[0].text())
+	if n := m.tabs[0]; n.text() != "old\ntext" || n.row != 1 || n.col != 4 {
+		t.Fatalf("a newer time alone left %q with the cursor at %d,%d", n.text(), n.row, n.col)
+	}
+	f.text["project"], f.mtime["project"] = "older", t0.Add(-time.Hour)
+	m.Update(pollMsg{})
+	if got := m.tabs[0].text(); got != "older" {
+		t.Fatalf("an older file with other text left %q", got)
 	}
 }
 
@@ -320,6 +330,62 @@ func TestRunTopLevel(t *testing.T) {
 	}
 	if project != filepath.Join(paths.Harness(), "notes.md") || mine != filepath.Join("/state", "notes", "top.md") {
 		t.Fatalf("project %q mine %q", project, mine)
+	}
+}
+
+// A project whose folder is called top has notes of A's own apart from the
+// top level's: in one file they'd have two editors.
+func TestRunProjectCalledTop(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", "/state")
+	_, project, err1 := locate("tab9", func(string, string) (string, error) { return "/state/projects/top", nil })
+	_, top, err2 := locate("tab9", func(string, string) (string, error) { return "", errors.New("this tab isn't in a project") })
+	if err1 != nil || err2 != nil || project == top {
+		t.Fatalf("project top's are %q and the top level's %q (%v, %v)", project, top, err1, err2)
+	}
+}
+
+// Asked to end, as its tab closes, the editor first takes in what has been
+// typed at it and is still coming, and the notes being read if they are.
+func TestHangUpWaitsForWhatWasTyped(t *testing.T) {
+	f := newFakeFiles()
+	m := New(f, "project", "mine")
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	ends := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, is := cmd().(tea.QuitMsg)
+		return is
+	}
+	_, cmd := m.Update(hangUpMsg{})
+	press(m, "h")
+	now = now.Add(200 * time.Millisecond)
+	if _, cmd = m.Update(endMsg{}); ends(cmd) {
+		t.Fatal("ended with text typed and the notes still being read")
+	}
+	m.Update(m.read()())
+	press(m, "i")
+	if _, cmd = m.Update(endMsg{}); ends(cmd) {
+		t.Fatal("ended as A typed")
+	}
+	now = now.Add(200 * time.Millisecond)
+	if _, cmd = m.Update(endMsg{}); !ends(cmd) {
+		t.Fatal("didn't end once A had stopped")
+	}
+	m.FlushNow()
+	if f.text["project"] != "hi" {
+		t.Fatalf("saved %q", f.text["project"])
+	}
+
+	// Never read, or typed at for ever, it ends all the same.
+	m = New(f, "project", "mine")
+	m.now = func() time.Time { return now }
+	m.Update(hangUpMsg{})
+	now = now.Add(hangUpMost)
+	press(m, "x")
+	if _, cmd = m.Update(endMsg{}); !ends(cmd) {
+		t.Fatal("didn't end in time for the tab")
 	}
 }
 
@@ -516,5 +582,91 @@ func TestNotesInterruptSaves(t *testing.T) {
 	_, cmd := m.Update(tea.InterruptMsg{})
 	if f.text["project"] != "h" || cmd == nil {
 		t.Fatalf("saved %q, cmd %v", f.text["project"], cmd)
+	}
+}
+
+func click(m *Model, x, y int) { m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}) }
+
+// A click puts the cursor where it is, in a line that's wrapped too, and
+// at the end of what's there when it's past that.
+func TestNotesClickPlacesTheCursor(t *testing.T) {
+	f := newFakeFiles()
+	f.text["project"] = "one\n" + strings.Repeat("x", 25) + "\nthree"
+	m := editor(t, f, 10, 12)
+	for _, c := range []struct{ x, y, row, col int }{
+		{1, 1, 0, 1},
+		{9, 1, 0, 3},  // past the end of the line
+		{4, 2, 1, 4},  // the long line's first row
+		{4, 3, 1, 14}, // its second
+		{9, 4, 1, 25}, // past the end of its last
+		{2, 5, 2, 2},
+		{3, 9, 2, 5}, // under the text
+	} {
+		click(m, c.x, c.y)
+		if n := m.tabs[0]; n.row != c.row || n.col != c.col {
+			t.Errorf("a click at %d,%d put the cursor at %d,%d, want %d,%d", c.x, c.y, n.row, n.col, c.row, c.col)
+		}
+	}
+	click(m, 1, 1)
+	press(m, "!")
+	if got := m.tabs[0].text(); !strings.HasPrefix(got, "o!ne\n") {
+		t.Fatalf("typed after the click: %q", got)
+	}
+	m.Update(tea.MouseClickMsg{X: 0, Y: 5, Button: tea.MouseRight})
+	click(m, 0, 11) // the footer
+	if n := m.tabs[0]; n.row != 0 || n.col != 2 {
+		t.Fatalf("another button or the footer moved the cursor to %d,%d", n.row, n.col)
+	}
+}
+
+func TestNotesClickPicksATab(t *testing.T) {
+	m := editor(t, newFakeFiles(), 80, 10)
+	for _, c := range []struct{ x, cur int }{{12, 1}, {0, 0}, {10, 1}, {8, 0}, {15, 1}, {9, 1}, {16, 1}} {
+		click(m, c.x, 0) // " project | mine ": the bar between them and what's after pick none
+		if m.cur != c.cur {
+			t.Fatalf("a click at %d shows tab %d, want %d", c.x, m.cur, c.cur)
+		}
+	}
+	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("the editor doesn't ask for the mouse")
+	}
+}
+
+// The wheel scrolls and leaves the cursor, through checks of the files
+// too; typing shows it again.
+func TestNotesWheelScrolls(t *testing.T) {
+	f := newFakeFiles()
+	for i := range 40 {
+		f.text["project"] += fmt.Sprintf("line %d\n", i)
+	}
+	m := editor(t, f, 20, 10) // 8 rows of notes
+	wheel := func(b tea.MouseButton, n int) {
+		for range n {
+			m.Update(tea.MouseWheelMsg{Button: b})
+		}
+	}
+	wheel(tea.MouseWheelDown, 4)
+	m.Update(pollMsg{})
+	if n := m.tabs[0]; n.row != 0 || n.col != 0 || strings.TrimSpace(rows(m)[1]) != "line 12" {
+		t.Fatalf("four notches show %q with the cursor at %d,%d", rows(m)[1], n.row, n.col)
+	}
+	if c := m.View().Cursor; c != nil {
+		t.Fatalf("a cursor shows at %+v, off the line it's in", c)
+	}
+	click(m, 0, 2)
+	if n := m.tabs[0]; n.row != 13 || m.View().Cursor == nil {
+		t.Fatalf("a click after scrolling put the cursor in line %d", n.row)
+	}
+	wheel(tea.MouseWheelDown, 50)
+	if got := m.tabs[0].top; got != 33 {
+		t.Fatalf("scrolled to row %d, want the last 8 of 41", got)
+	}
+	wheel(tea.MouseWheelUp, 50)
+	if got := m.tabs[0].top; got != 0 {
+		t.Fatalf("scrolled back to row %d", got)
+	}
+	press(m, "x")
+	if m.View().Cursor == nil || !strings.Contains(plain(m), "xline 13") {
+		t.Fatalf("typing didn't bring the cursor back:\n%s", plain(m))
 	}
 }

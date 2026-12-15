@@ -204,14 +204,18 @@ func (m *Model) leaveUnsaved(n *note) error {
 			return nil
 		}
 	}
-	file, err := m.files.Leave(n.name, n.text(), n.mtime)
+	read := n.mtime
+	if n.waits {
+		read = time.Time{} // the notes have changed since, whatever their time
+	}
+	file, err := m.files.Leave(n.name, n.text(), read)
 	if err != nil {
 		return err
 	}
 	for _, old := range n.left {
 		m.files.Drop(old) // all in the new one
 	}
-	n.left, n.dirty = []string{file}, false
+	n.left, n.dirty, n.waits = []string{file}, false, false
 	return nil
 }
 

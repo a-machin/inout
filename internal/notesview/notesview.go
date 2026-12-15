@@ -7,11 +7,13 @@ package notesview
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -20,6 +22,12 @@ const (
 	// pollEvery is how often the files are looked at for changes made
 	// elsewhere (Claude editing the project's notes, say).
 	pollEvery = 2 * time.Second
+	// hangUpQuiet is how long nothing has been typed for when the editor ends
+	// as its tab closes: what was typed just before is still on its way.
+	// hangUpMost is the longest it takes, as the tab's program is killed 3
+	// seconds after it's told.
+	hangUpQuiet = 100 * time.Millisecond
+	hangUpMost  = 1500 * time.Millisecond
 )
 
 // Files is where the notes live. A name is "project" or "mine". Read gives
@@ -48,15 +56,20 @@ type (
 	}
 	saveMsg struct{ gen int }
 	pollMsg struct{}
+	// hangUpMsg is the tab closing, and endMsg a look at whether the editor
+	// can end for it yet.
+	hangUpMsg struct{}
+	endMsg    struct{}
 )
 
 // note is one tab's text and cursor.
 type note struct {
 	name  string
 	lines [][]rune
-	row   int // the cursor's line
-	col   int // the cursor's place in that line
-	top   int // the first row (as wrapped) shown
+	row   int  // the cursor's line
+	col   int  // the cursor's place in that line
+	top   int  // the first row (as wrapped) shown
+	away  bool // the wheel has scrolled it, so the cursor may be off the screen
 	dirty bool
 	// loaded is whether a read has worked (a file that isn't there counts);
 	// until then the tab can't be saved, so a file that couldn't be read is
@@ -67,6 +80,7 @@ type note struct {
 	mtime  time.Time // when the file was last read or written
 	base   string    // the file as it was then
 	failed bool      // the last save failed
+	waits  bool      // the file was written over and A's text in the tab is still to be kept
 	typed  bool      // A's text has been saved since a change elsewhere was last taken in
 	left   []string  // paths of unsaved text taken up, to go once it's saved
 	said   string    // where a version was kept, for the footer
@@ -87,7 +101,7 @@ func (n *note) set(text string) {
 		n.lines = append(n.lines, []rune(l))
 	}
 	n.row = min(n.row, len(n.lines)-1)
-	n.col = min(n.col, len(n.lines[n.row]))
+	n.col, _ = glyphAt(n.lines[n.row], n.col)
 }
 
 // Model is the notes editor.
@@ -99,6 +113,8 @@ type Model struct {
 	gen   int  // the last change's number; a save tick for an older one is stale
 	asked bool // the first read has come back
 	now   func() time.Time
+	hung  time.Time // when the tab began to close, zero while it's open
+	typed time.Time // when a key or a paste last came
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -113,7 +129,15 @@ func New(f Files, project, mine string) *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.read(), m.pollTick())
+	return tea.Batch(tea.Sequence(joinedEmoji, m.read()), m.pollTick())
+}
+
+// joinedEmoji tells Bubble Tea that the terminal draws joined emoji as one,
+// as the one a tab runs in does without saying so when asked. Otherwise it
+// takes a family to be as wide as its four people, and leaves out what it
+// thinks is past the end of the row.
+func joinedEmoji() tea.Msg {
+	return tea.ModeReportMsg{Mode: ansi.ModeUnicodeCore, Value: ansi.ModeReset}
 }
 
 // read gives both files as they are on disk.
@@ -162,13 +186,93 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen == m.gen {
 			m.save()
 		}
+	case hangUpMsg:
+		if m.hung.IsZero() {
+			m.hung = m.now()
+			m.typed = m.hung // what's on its way comes within hangUpQuiet
+			cmd = endTick()
+		}
+	case endMsg:
+		if m.canEnd() {
+			return m, tea.Quit // Run saves
+		}
+		cmd = endTick()
 	case tea.PasteMsg:
+		m.typed = m.now()
 		cmd = m.paste(msg)
 	case tea.KeyPressMsg:
+		m.typed = m.now()
 		cmd = m.key(msg)
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.click(msg.X, msg.Y)
+		}
+	case tea.MouseWheelMsg:
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.scroll(-wheelRows)
+		case tea.MouseWheelDown:
+			m.scroll(wheelRows)
+		}
 	}
 	m.follow()
 	return m, cmd
+}
+
+// wheelRows is how far a notch of the wheel scrolls.
+const wheelRows = 3
+
+// click puts the cursor at column x of screen row y, or shows the tab whose
+// name is there.
+func (m *Model) click(x, y int) {
+	if y == 0 {
+		for i, t := range m.tabs {
+			w := ansi.StringWidth(tabLabel(t))
+			if x >= 0 && x < w {
+				m.cur = i
+			}
+			x -= w + len(tabBetween)
+		}
+		return
+	}
+	n := m.tabs[m.cur]
+	if !n.loaded || y > m.bodyRows() {
+		return
+	}
+	n.away = false
+	w := max(m.w, 1)
+	row := n.top + y - 1
+	for i := range n.lines {
+		gs := layout(n.lines[i], w)
+		count := n.rowsOf(i, gs, w)
+		if row < count {
+			n.row, n.col = i, charAt(gs, row, x)
+			return
+		}
+		row -= count
+	}
+	n.row = len(n.lines) - 1 // under the text: its end
+	n.col = len(n.lines[n.row])
+}
+
+// scroll moves the notes by rows under the window, and not the cursor.
+func (m *Model) scroll(rows int) {
+	n := m.tabs[m.cur]
+	n.top, n.away = n.top+rows, true // follow keeps it to the rows there are
+}
+
+func endTick() tea.Cmd {
+	return tea.Tick(hangUpQuiet/4, func(time.Time) tea.Msg { return endMsg{} })
+}
+
+// canEnd reports whether the editor has all that was typed at it, or has no
+// more time to wait for it.
+func (m *Model) canEnd() bool {
+	if m.now().Sub(m.hung) >= hangUpMost {
+		return true
+	}
+	reading := slices.ContainsFunc(m.tabs[:], func(n *note) bool { return !n.loaded && n.err == "" })
+	return !reading && m.now().Sub(m.typed) >= hangUpQuiet
 }
 
 // typeHeld types what was held for each tab that has been read since.
@@ -205,6 +309,7 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 		n.held = append(n.held, msg)
 		return nil
 	}
+	m.tabs[m.cur].away = false
 	m.insert(msg.Content)
 	return m.changed()
 }
@@ -214,37 +319,50 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 // couldn't be read before.
 func (m *Model) reload() {
 	for _, n := range m.tabs {
-		if n.dirty {
-			continue
-		}
-		text, mt, err := m.files.Read(n.name)
-		if err != nil {
-			n.err = "can't read the notes: " + err.Error()
-			continue
-		}
-		n.err = ""
-		if !n.loaded || mt.After(n.mtime) {
-			var left []Unsaved // taken up as the notes open, so only at the first read
-			if !n.loaded {
-				left = m.files.Left(n.name)
-			}
-			if err := m.takeIn(n, text, mt); err != nil {
-				n.err = "can't keep your version of the notes: " + err.Error()
-				continue // it's only here now: tried again at the next check
-			}
-			m.takeLeft(n, left)
+		if !n.dirty {
+			m.reloadNote(n)
 		}
 	}
 }
 
+// reloadNote is reload for n. What its file has says whether it changed, not
+// its time: a file copied over it can be older.
+func (m *Model) reloadNote(n *note) {
+	text, mt, err := m.files.Read(n.name)
+	if err != nil {
+		n.err = "can't read the notes: " + err.Error()
+		return
+	}
+	n.err = ""
+	if n.loaded && text == n.base {
+		n.mtime, n.waits = mt, false
+		return
+	}
+	var left []Unsaved // taken up as the notes open, so only at the first read
+	if !n.loaded {
+		left = m.files.Left(n.name)
+	}
+	err = m.takeIn(n, text, mt)
+	n.waits = err != nil
+	if err != nil {
+		n.err = "can't keep your version of the notes: " + err.Error()
+		return // it's only here now: tried again at the next check
+	}
+	m.takeLeft(n, left)
+}
+
 // FlushNow writes each tab that has unsaved changes and was read, and gives
 // the first failure. What can't be written, or was typed while the file
-// couldn't be read, is put by for the next open.
+// couldn't be read, is put by for the next open, and so is A's saved text
+// when something has written over it and it can't be kept beside that.
 // Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
 	err := m.save()
 	for _, n := range m.tabs {
-		if n.dirty && n.loaded || len(n.held) > 0 && !n.loaded {
+		if n.loaded && !n.dirty {
+			m.reloadNote(n)
+		}
+		if n.loaded && (n.dirty || n.waits) || len(n.held) > 0 && !n.loaded {
 			err = errors.Join(err, m.leaveUnsaved(n))
 		}
 	}
@@ -282,6 +400,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	n := m.tabs[m.cur]
+	if msg.String() != "tab" {
+		n.away = false
+	}
 	line := n.lines[n.row]
 	if !n.loaded {
 		// Nothing to edit until the file has been read. A types as soon as
@@ -304,14 +425,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.cur = 1 - m.cur
 	case "left":
 		if n.col > 0 {
-			n.col--
+			n.col, _ = glyphAt(line, n.col-1)
 		} else if n.row > 0 {
 			n.row--
 			n.col = len(n.lines[n.row])
 		}
 	case "right":
 		if n.col < len(line) {
-			n.col++
+			_, n.col = glyphAt(line, n.col)
 		} else if n.row < len(n.lines)-1 {
 			n.row++
 			n.col = 0
@@ -340,8 +461,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "backspace":
 		switch {
 		case n.col > 0:
-			n.lines[n.row] = append(line[:n.col-1:n.col-1], line[n.col:]...)
-			n.col--
+			from, _ := glyphAt(line, n.col-1)
+			n.lines[n.row] = append(line[:from:from], line[n.col:]...)
+			n.col = from
 		case n.row > 0:
 			prev := n.lines[n.row-1]
 			n.col = len(prev)
@@ -355,7 +477,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "delete":
 		switch {
 		case n.col < len(line):
-			n.lines[n.row] = append(line[:n.col:n.col], line[n.col+1:]...)
+			_, to := glyphAt(line, n.col)
+			n.lines[n.row] = append(line[:n.col:n.col], line[to:]...)
 		case n.row < len(n.lines)-1:
 			n.lines[n.row] = append(line[:len(line):len(line)], n.lines[n.row+1]...)
 			n.lines = append(n.lines[:n.row+1], n.lines[n.row+2:]...)
@@ -373,12 +496,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// moveRows moves the cursor d lines, keeping its place in the line where
-// the line is long enough.
+// moveRows moves the cursor d lines, keeping its column on the screen (and
+// its row in a line that's wrapped) where the line is long enough.
 func (m *Model) moveRows(d int) {
 	n := m.tabs[m.cur]
+	w := max(m.w, 1)
+	row, x := placeOf(layout(n.lines[n.row], w), n.col, w)
 	n.row = max(0, min(n.row+d, len(n.lines)-1))
-	n.col = min(n.col, len(n.lines[n.row]))
+	n.col = charAt(layout(n.lines[n.row], w), row, x)
 }
 
 // insert puts text (which may have line breaks) at the cursor.
@@ -399,46 +524,74 @@ func (m *Model) insert(text string) {
 	}
 }
 
+// rowsOf is how many screen rows line i takes at width w, laid out as gs.
+func (n *note) rowsOf(i int, gs []glyph, w int) int {
+	rows := 1
+	if len(gs) > 0 {
+		rows += gs[len(gs)-1].row
+	}
+	if i == n.row {
+		// A cursor after the last character of a full row needs a row.
+		row, _ := placeOf(gs, n.col, w)
+		rows = max(rows, row+1)
+	}
+	return rows
+}
+
 // wrapped is the screen rows n's lines take at width w, as the text of
 // each, and the screen row and column of the cursor.
 func (n *note) wrapped(w int) (rows []string, cy, cx int) {
 	w = max(w, 1)
 	for i, l := range n.lines {
-		count := max((len(l)+w-1)/w, 1)
+		gs := layout(l, w)
 		if i == n.row {
-			cy, cx = len(rows)+n.col/w, n.col%w
-			// A cursor after the last character of a full row needs a row.
-			count = max(count, n.col/w+1)
+			row, x := placeOf(gs, n.col, w)
+			cy, cx = len(rows)+row, x
 		}
-		for k := range count {
-			rows = append(rows, string(l[min(k*w, len(l)):min((k+1)*w, len(l))]))
+		for k := range n.rowsOf(i, gs, w) {
+			var text strings.Builder
+			for len(gs) > 0 && gs[0].row == k {
+				text.WriteString(gs[0].text)
+				gs = gs[1:]
+			}
+			rows = append(rows, text.String())
 		}
 	}
 	return rows, cy, cx
 }
 
-// follow scrolls the current tab so its cursor shows.
+// follow scrolls the current tab so its cursor shows, unless the wheel has
+// scrolled it since the last key.
 func (m *Model) follow() {
 	n := m.tabs[m.cur]
-	_, cy, _ := n.wrapped(m.w)
+	rows, cy, _ := n.wrapped(m.w)
 	h := m.bodyRows()
+	if n.away {
+		n.top = max(0, min(n.top, len(rows)-h))
+		return
+	}
 	n.top = max(0, min(n.top, cy))
 	if cy >= n.top+h {
 		n.top = cy - h + 1
 	}
 }
 
+// tabLabel is the name of t in the top row, and tabBetween what's between two.
+func tabLabel(t *note) string { return " " + t.name + " " }
+
+const tabBetween = "|"
+
 func (m *Model) View() tea.View {
 	n := m.tabs[m.cur]
 	active := lipgloss.NewStyle().Reverse(true)
 	var tabs strings.Builder
 	for i, t := range m.tabs {
-		label := " " + t.name + " "
+		label := tabLabel(t)
 		if i == m.cur {
 			label = active.Render(label)
 		}
 		if i > 0 {
-			tabs.WriteString("|")
+			tabs.WriteString(tabBetween)
 		}
 		tabs.WriteString(label)
 	}
@@ -476,6 +629,9 @@ func (m *Model) View() tea.View {
 	}
 	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
 	v.AltScreen = true
-	v.Cursor = tea.NewCursor(min(cx, max(m.w-1, 0)), cy-n.top+1)
+	v.MouseMode = tea.MouseModeCellMotion
+	if cy >= n.top && cy < n.top+h {
+		v.Cursor = tea.NewCursor(min(cx, max(m.w-1, 0)), cy-n.top+1)
+	}
 	return v
 }

@@ -29,6 +29,13 @@ func init() { plugin.ForgetBuiltin("notes") }
 // program that isn't there when it's "": never the real claude.
 func notesServer(t *testing.T, fakeClaude string) (*Server, *Tabs) {
 	t.Helper()
+	return notesServerWith(t, fakeClaude, nil)
+}
+
+// notesServerWith is notesServer with projects, which it has from the start:
+// a plugin reads them as it starts.
+func notesServerWith(t *testing.T, fakeClaude string, projects *work.Store) (*Server, *Tabs) {
+	t.Helper()
 	plugin.RegisterBuiltin(notesbuiltin.Builtin())
 	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
 	if fakeClaude == "" {
@@ -44,6 +51,7 @@ func notesServer(t *testing.T, fakeClaude string) (*Server, *Tabs) {
 	set.Plugins = map[string]json.RawMessage{"notes": notes}
 	ts.setSettings(set)
 	srv := newServer(ts, "test")
+	srv.work = projects
 	t.Cleanup(srv.close)
 	go srv.readEvents()
 	srv.loadPlugins()
@@ -189,52 +197,76 @@ func TestNotesE2ETypedAsTheyOpen(t *testing.T) {
 	})
 }
 
-// TestNotesE2EOwnerMovesProject: b1 moves from Beta to Alpha with Beta's
-// notes open in it. What was typed is in Beta's file, and Alpha's notes,
-// opened from b1 after that, are Alpha's file.
-func TestNotesE2EOwnerMovesProject(t *testing.T) {
-	t.Skip("the notes tab keeps writing the old project's file when its session moves: the server has to change that, which is asked for")
+// notesProjects is a notes server with the projects Alpha and Beta, and a
+// way to open a shell in one ("" is the top level).
+func notesProjects(t *testing.T) (srv *Server, ts *Tabs, shell func(name, project string) string) {
+	t.Helper()
 	dir := setup(t)
-	srv, ts := notesServer(t, "")
 	ws, err := work.Open(paths.ProjectsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.work = ws
 	for _, name := range []string{"Alpha", "Beta"} {
 		if _, err := ws.Create(name, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	tab, err := ts.New("shell", dir, "b1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b1 := tab.Record.ID
-	inProject(ts, b1, "beta", "", "", "")
-	w := windowOn(t, srv, b1)
-	saved := func(project, want string) {
+	srv, ts = notesServerWith(t, "", ws)
+	return srv, ts, func(name, project string) string {
 		t.Helper()
-		path, got := filepath.Join(paths.ProjectDir(project), "notes.md"), ""
-		eventually(t, 10*time.Second, project+"'s notes to be "+want, func() bool {
-			b, _ := os.ReadFile(path)
-			got = string(b)
-			return got == want
-		})
+		tab, err := ts.New("shell", dir, name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inProject(ts, tab.Record.ID, project, "", "", "")
+		return tab.Record.ID
 	}
+}
 
+// notesSaved waits for project's notes.md to be want.
+func notesSaved(t *testing.T, project, want string) {
+	t.Helper()
+	path, got := filepath.Join(paths.ProjectDir(project), "notes.md"), ""
+	defer func() {
+		if t.Failed() {
+			t.Logf("%s's notes are %q", project, got)
+		}
+	}()
+	eventually(t, 10*time.Second, project+"'s notes to be "+want, func() bool {
+		b, _ := os.ReadFile(path)
+		got = string(b)
+		return got == want
+	})
+}
+
+// notesTabs is every tab there is with a project's notes in it.
+func notesTabs(ts *Tabs) (ids []string) {
+	for _, tab := range ts.List() {
+		if tab.Record.Space == "notes/notes.project" {
+			ids = append(ids, tab.Record.ID)
+		}
+	}
+	return ids
+}
+
+// TestNotesE2EOwnerMovesProject: b1 moves from Beta to Alpha with Beta's
+// notes open in it. What was typed is in Beta's file, and Alpha's notes,
+// opened from b1 after that, are Alpha's file.
+func TestNotesE2EOwnerMovesProject(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1 := shell("b1", "beta")
+	w := windowOn(t, srv, b1)
 	f, screen := openNotes(t, ts, w, b1)
 	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
-	typeKeys(w, f.Record.ID, "milk") // and move before it's saved
+	typeKeys(w, f.Record.ID, "milk")
+	eventually(t, 10*time.Second, "milk to show", func() bool { return strings.Contains(screen(), "milk") })
 	w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
-	eventually(t, 5*time.Second, "b1 to move", func() bool { return ts.Get(b1).Record.ProjectID == "alpha" })
-	saved("beta", "milk")
+	eventually(t, 10*time.Second, "b1 to move", func() bool { return ts.Get(b1).Record.ProjectID == "alpha" })
+	notesSaved(t, "beta", "milk")
 
-	// However the server does it, the notes of b1 are soon an editor with
-	// Alpha's, which are empty, in it.
-	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: b1, Space: "notes.project"})
 	var alpha *Tab
 	eventually(t, 10*time.Second, "Alpha's notes to open", func() bool {
+		w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: b1, Space: "notes.project"})
 		alpha = spaceTabOf(ts, b1, "notes/notes.project")
 		if alpha == nil {
 			return false
@@ -243,8 +275,93 @@ func TestNotesE2EOwnerMovesProject(t *testing.T) {
 		return strings.Contains(shows, "saved") && !strings.Contains(shows, "milk")
 	})
 	typeKeys(w, alpha.Record.ID, "eggs")
-	saved("alpha", "eggs")
-	saved("beta", "milk")
+	notesSaved(t, "alpha", "eggs")
+	notesSaved(t, "beta", "milk")
+}
+
+// TestNotesE2EMoveSavesWhatWasJustTyped: the move comes right behind the
+// keys, before the editor has saved them, and even before it has started.
+func TestNotesE2EMoveSavesWhatWasJustTyped(t *testing.T) {
+	for name, ready := range map[string]bool{"the editor up": true, "the editor starting": false} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, shell := notesProjects(t)
+			b1 := shell("b1", "beta")
+			w := windowOn(t, srv, b1)
+			f, screen := openNotes(t, ts, w, b1)
+			if ready {
+				eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
+			}
+			want := "milk and eggs, and bread" // well inside the 1024 bytes a terminal holds unread
+			typeKeys(w, f.Record.ID, want)
+			w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
+			eventually(t, 10*time.Second, "b1 to move", func() bool { return ts.Get(b1).Record.ProjectID == "alpha" })
+			notesSaved(t, "beta", want)
+			if ids := notesTabs(ts); len(ids) != 0 {
+				t.Fatalf("moved with notes tabs %v still there", ids)
+			}
+		})
+	}
+}
+
+// TestNotesE2EOneEditorForAProject: whichever of a project's tabs the notes
+// are asked for of, and however many ask at once, they're in one editor. The
+// main agent the project gets later is given the same one, and another
+// project's, or the top level's, has its own.
+func TestNotesE2EOneEditorForAProject(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1, b2, a1, top := shell("b1", "beta"), shell("b2", "beta"), shell("a1", "alpha"), shell("top", "")
+	open := func(owner string) string {
+		tab, err := srv.openSpace(owner, "notes.project")
+		if err != nil {
+			t.Errorf("opening %s's notes: %v", owner, err)
+			return ""
+		}
+		return tab.Record.ID
+	}
+	got := make(chan string, 8)
+	for i := range cap(got) {
+		go func() { got <- open([]string{b1, b2}[i%2]) }()
+	}
+	first := <-got
+	for range cap(got) - 1 {
+		if id := <-got; id != first {
+			t.Fatalf("asked at once, Beta's notes are in %s and %s", first, id)
+		}
+	}
+	main := shell("main", "beta")
+	inProject(ts, main, "beta", "planner", "main", "Beta")
+	if id := open(main); id != first {
+		t.Fatalf("the new main agent's notes are in %s, want %s", id, first)
+	}
+	if a, o := open(a1), open(top); a == first || o == first || a == o {
+		t.Fatalf("Beta's, Alpha's and the top level's notes are in %s, %s and %s", first, a, o)
+	}
+	if ids := notesTabs(ts); len(ids) != 3 {
+		t.Fatalf("notes tabs %v, want three", ids)
+	}
+}
+
+// TestNotesE2EOwnerEnds: the session the notes are open in ends. What was
+// typed is saved, and they open in the next session with it, once the first
+// editor has gone.
+func TestNotesE2EOwnerEnds(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1, b2 := shell("b1", "beta"), shell("b2", "beta")
+	w := windowOn(t, srv, b2)
+	f, screen := openNotes(t, ts, w, b1)
+	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
+	typeKeys(w, f.Record.ID, "milk")
+	eventually(t, 10*time.Second, "milk to show", func() bool { return strings.Contains(screen(), "milk") })
+	ts.Close(b1)
+	next, err := srv.openSpace(b2, "notes.project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := notesTabs(ts); len(ids) != 1 || ids[0] != next.Record.ID || next.Record.ID == f.Record.ID {
+		t.Fatalf("notes tabs %v, asked for %s after %s", ids, next.Record.ID, f.Record.ID)
+	}
+	eventually(t, 10*time.Second, "the text to show", func() bool { return strings.Contains(lastLines(next.Term, 24), "milk") })
+	notesSaved(t, "beta", "milk")
 }
 
 // TestNotesE2ERecordAfterStop: a turn of a tab's Claude ends (its Stop

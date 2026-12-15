@@ -46,13 +46,14 @@ const spaceMinW, spaceMinH = 22, 5
 
 // spaceFloat is a plugin's space over the screen.
 type spaceFloat struct {
-	tab      string // its tab, "" until the server has made it
-	space    string // the space's id ("decisions.overlay"), a panel's "<plugin>/<panel>"
-	panel    string // a panel's id, "" for a space
-	owner    string // the tab it belongs to
-	ask      string // the id of the new message that asked for it, "" when it was there
-	project  string // the project the notes are of, "" for the top level and any other space
-	harness  string // the id of the harness message its tab waits on, "" for none
+	tab      string    // its tab, "" until the server has made it
+	space    string    // the space's id ("decisions.overlay"), a panel's "<plugin>/<panel>"
+	panel    string    // a panel's id, "" for a space
+	owner    string    // the tab it belongs to
+	ask      string    // the id of the new message that asked for it, "" when it was there
+	project  string    // the project the notes are of, "" for the top level and any other space
+	again    time.Time // when the notes were last opened again by themselves
+	harness  string    // the id of the harness message its tab waits on, "" for none
 	kind     spaceKind
 	title    string
 	closeKey string    // its command's key as the bottom bar writes keys, "" for none
@@ -425,8 +426,8 @@ func (m *Model) followSpaces() {
 		if s.kind == spacePanel {
 			return m.panelGone(s)
 		}
-		if s.harness != "" {
-			return false // its owner is still to come
+		if s.kind == spaceNotes {
+			return m.notesGone(s)
 		}
 		if s.tab != "" {
 			return s.owner != "" && !m.isTab(s.owner) || !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == s.tab })

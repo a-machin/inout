@@ -52,13 +52,13 @@ func Run(args []string, getenv func(string) string) error {
 	m := New(files, "project", "mine")
 	p := tea.NewProgram(m)
 	// The tab closing hangs the program up. Bubble Tea doesn't listen for
-	// that, so ask it to quit; the save happens once it has.
+	// that, so the editor is told; the save happens once it has ended.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGHUP)
 	defer signal.Stop(sig)
 	go func() {
 		if _, ok := <-sig; ok {
-			p.Quit()
+			p.Send(hangUpMsg{})
 		}
 	}()
 	return runProgram(p)
@@ -80,7 +80,8 @@ func runProgram(p *tea.Program) error {
 // locate gives the files of the project's notes and A's own for the tab:
 // notes.md in the project's folder (call asks the server for it), and
 // notes/<the folder's name>.md in InOut's folder for A's own. At the top
-// level (no project) these are the harness's notes.md and notes/top.md.
+// level (no project) these are the harness's notes.md and notes/top.md, so
+// for a project whose folder is called top A's own are in notes/top_.md.
 func locate(tab string, call func(op, caller string) (string, error)) (project, mine string, err error) {
 	dir, err := call("project-path", tab)
 	for until := time.Now().Add(callWait); err != nil && strings.Contains(err.Error(), notYetATab) && time.Now().Before(until); {
@@ -89,8 +90,11 @@ func locate(tab string, call func(op, caller string) (string, error)) (project, 
 	}
 	switch {
 	case err == nil:
-		return filepath.Join(dir, "notes.md"),
-			filepath.Join(paths.StateDir(), "notes", filepath.Base(dir)+".md"), nil
+		own := filepath.Base(dir)
+		if own == "top" {
+			own = "top_" // no folder of a project's has a _ in its name
+		}
+		return filepath.Join(dir, "notes.md"), filepath.Join(paths.StateDir(), "notes", own+".md"), nil
 	case strings.Contains(err.Error(), notInProject):
 		return filepath.Join(paths.Harness(), "notes.md"),
 			filepath.Join(paths.StateDir(), "notes", "top.md"), nil

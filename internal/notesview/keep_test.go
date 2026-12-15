@@ -579,3 +579,54 @@ func TestTypedInNotesNeverFoundIsKept(t *testing.T) {
 		t.Fatalf("kept %q", got)
 	}
 }
+
+// An older file copied over the notes with its own time: A's text has gone
+// from the file, so it's kept beside it and the editor shows what's there.
+func TestSavedTextSwappedForAnOlderFile(t *testing.T) {
+	m, _, dir := onDisk(t, "old")
+	press(m, "milk ")
+	save(m)
+	put(t, dir, "notes.md", "a copy")
+	at := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "notes.md"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(pollMsg{})
+	names, texts := besides(t, dir)
+	if len(names) != 1 || texts[names[0]] != "milk old" || m.tabs[0].text() != "a copy" {
+		t.Fatalf("beside the notes %q, the editor has %q", texts, m.tabs[0].text())
+	}
+}
+
+// A's saved text is written over just before the editor ends, or was
+// earlier and couldn't be kept: it's kept as the editor ends, or put by.
+func TestVersionStillToKeepAtExit(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		for _, noticed := range []bool{false, true} {
+			m, f, dir := onDisk(t, "old")
+			files := &noKeeping{stuckFiles: f}
+			m.files = files
+			press(m, "milk ")
+			save(m)
+			putLater(t, dir, "notes.md", "by Claude")
+			if full || noticed {
+				files.err = errors.New("no space left")
+			}
+			if noticed {
+				m.Update(pollMsg{})
+			}
+			if !full {
+				files.err = nil
+			}
+			m.FlushNow()
+			names, texts := besides(t, dir)
+			if len(names) != 1 || texts[names[0]] != "milk old" || folder(t, dir)["notes.md"] != "by Claude" {
+				t.Fatalf("full %v, noticed %v: the folder has %q", full, noticed, folder(t, dir))
+			}
+			m = opened(f)
+			if names, texts = besides(t, dir); len(names) != 1 || texts[names[0]] != "milk old" || m.tabs[0].text() != "by Claude" {
+				t.Fatalf("full %v, noticed %v: after the next open the folder has %q", full, noticed, folder(t, dir))
+			}
+		}
+	}
+}

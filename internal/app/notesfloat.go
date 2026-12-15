@@ -10,6 +10,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -93,6 +94,62 @@ func (m *Model) notesTab(project string) (protocol.TabInfo, bool) {
 		return protocol.TabInfo{}, false
 	}
 	return m.floats[i], true
+}
+
+// notesAgainAfter is how long the notes have to have been open for since
+// they last opened again by themselves to do so again: an editor that can't
+// run would be started for ever.
+const notesAgainAfter = 10 * time.Second
+
+// notesGone follows a new list of tabs for notes s, and reports whether
+// they're to close. They take their tab once it's there. When it goes, or
+// its owner ends or moves to another project, they open again in the
+// project's next owner: A may be typing, and the rest would go to the
+// session underneath. What's typed meanwhile waits for them.
+func (m *Model) notesGone(s *spaceFloat) bool {
+	if s.harness != "" {
+		return false // their owner is still to come
+	}
+	if t, ok := m.notesTab(s.project); ok && (s.tab == "" || s.tab == t.ID) {
+		s.tab, s.owner = t.ID, t.FloatOf
+		return false
+	}
+	stays := m.isTab(s.owner) && m.projectOf(s.owner) == s.project
+	if s.tab == "" && stays {
+		return false // asked for already
+	}
+	owner := m.notesOwner(s.project)
+	if owner == "" {
+		name := "the top level"
+		if s.project != "" {
+			name = m.projectName(s.project)
+		}
+		typed := "saved"
+		if s.tab == "" && len(m.floatHeld) > 0 {
+			typed = "kept for when they next open" // see keepTyped
+		}
+		m.notice = "The notes closed, as " + name + " has no sessions now. What you typed is " + typed + "."
+		return true
+	}
+	if stays {
+		if !s.again.IsZero() && m.now().Sub(s.again) < notesAgainAfter {
+			m.notice = "The notes closed, as their editor stopped. Open them again to see what was saved."
+			return true
+		}
+		s.again = m.now()
+	} else {
+		s.again = time.Time{} // they closed for their owner, not by themselves
+	}
+	if s.tab != "" && m.shell.float == Float(s) {
+		m.leaveCopy() // it was of the old editor's screen
+	}
+	s.tab, s.owner = "", owner
+	if t, ok := m.notesTab(s.project); ok {
+		s.tab = t.ID
+		return false
+	}
+	m.askSpace(s)
+	return false
 }
 
 // notesTitle is the title of project's notes.

@@ -385,29 +385,169 @@ func TestNotesKeepWhatWasTypedOverAReconnect(t *testing.T) {
 	}
 }
 
-// The tab they're asked for of closes before they come: what A typed is
-// still that project's, and waits for its notes to open again.
+// alphaWithout lists the tabs without id, with extra after them, A in Alpha.
+func alphaWithout(h *harness, id string, extra ...protocol.TabInfo) {
+	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == id })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, extra...), Projects: listProjects, Project: "pa"})
+}
+
+// The tab they're asked for of closes before they come: they're asked for of
+// the project's next one, and have what A typed.
 func TestNotesKeepWhatWasTypedAsTheirOwnerGoes(t *testing.T) {
 	h := notesWindow(t, "a1")
 	askedNotes(t, h)
-	typeText(h, "milk")
-	list := func(extra ...protocol.TabInfo) {
-		tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "am" })
-		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, extra...), Projects: listProjects, Project: "pa"})
+	typeText(h, "mi")
+	h.srv.take()
+	alphaWithout(h, "am", notesTabOf("top", "h"))
+	sent := h.srv.take()
+	n := newsIn(sent)
+	if len(n) != 1 || n[0].FloatOf != "fa" || n[0].Space != "notes.project" {
+		t.Fatalf("asked for %+v, want the notes of Alpha's next tab", n)
 	}
-	list()
+	typeText(h, "lk")
+	alphaWithout(h, "am", notesTabOf("top", "h"), notesTabOf("nt", "fa"))
+	sent = h.srv.take()
+	if nt, top := typedTo(sent, "nt"), typedTo(sent, "top"); nt != "milk" || top != "" {
+		t.Fatalf("Alpha's notes got %q and the top level's %q", nt, top)
+	}
+}
+
+// The session the open notes are in ends, or moves to another project: they
+// open again in the project's next one, and what A goes on typing waits for
+// them. None of it goes to the old editor or the session underneath.
+func TestNotesOpenAgainUnderTheNextOwner(t *testing.T) {
+	for _, on := range []string{"a1", "am"} { // beside the owner, and on it
+		h := notesWindow(t, on)
+		openNotesFloat(t, h, "am")
+		alphaWithout(h, "am", notesTabOf("nt", "am")) // the server still has the editor for a moment
+		wantFloat(t, h, "on "+on+" as the owner ends", "space:notes.project")
+		if n := newsIn(h.srv.take()); len(n) != 1 || n[0].FloatOf != "fa" {
+			t.Fatalf("on %s asked for %+v, want the notes of fa", on, n)
+		}
+		typeText(h, "milk")
+		alphaWithout(h, "am")
+		if to := keysTo(h.srv.take()); len(to) != 0 {
+			t.Fatalf("on %s keys went to %v", on, to)
+		}
+		alphaWithout(h, "am", notesTabOf("n2", "fa"))
+		if got := typedTo(h.srv.take(), "n2"); got != "milk" {
+			t.Fatalf("on %s the new editor got %q", on, got)
+		}
+		if f := h.m.openSpaceFloat(); f == nil || f.Tab() != "n2" || h.m.focused == "am" {
+			t.Fatalf("on %s float %+v over %s", on, f, h.m.focused)
+		}
+	}
+}
+
+// The owner moves to another project: the notes stay their own project's.
+func TestNotesStayTheirProjectsAsTheOwnerMoves(t *testing.T) {
+	h := notesWindow(t, "b2")
+	openNotesFloat(t, h, "b1")
+	typeText(h, "x")
+	tabs := slices.Clone(listTabs)
+	for i := range tabs {
+		if tabs[i].ID == "b1" {
+			tabs[i].ProjectID = "pa"
+		}
+	}
+	h.srv.take()
+	list := func(extra ...protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(tabs), extra...), Projects: listProjects, Project: "pb"})
+	}
+	list(notesTabOf("alpha", "b1"))
+	if n := newsIn(h.srv.take()); len(n) != 1 || n[0].FloatOf != "b2" {
+		t.Fatalf("asked for %+v, want Beta's notes of b2", n)
+	}
+	list(notesTabOf("alpha", "b1"), notesTabOf("n2", "b2"))
+	if f := h.m.openSpaceFloat(); f == nil || f.Tab() != "n2" || !strings.HasPrefix(notesTitle(h), "╭ Notes · Beta ─") {
+		t.Fatalf("float %+v", f)
+	}
+}
+
+// With no session left in the project there's nowhere for them to open: they
+// close, and say what became of what A typed.
+func TestNotesCloseWithTheLastSession(t *testing.T) {
+	h := notesWindow(t, "b1")
+	openNotesFloat(t, h, "b1")
+	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
 	if f := h.m.OpenFloatNow(); f != nil {
 		t.Fatalf("%s is still up", f.Name())
 	}
-	top := notesTabOf("top", "h")
-	list(top)
-	if got := typedTo(h.srv.take(), "top"); got != "" {
-		t.Fatalf("the top level's notes got %q", got)
+	if want := "The notes closed, as Beta has no sessions now. What you typed is saved."; h.m.notice != want {
+		t.Fatalf("notice %q, want %q", h.m.notice, want)
 	}
-	owner := askedNotes(t, h)
-	list(top, notesTabOf("nt", owner))
-	if got := typedTo(h.srv.take(), "nt"); got != "milk" {
-		t.Fatalf("Alpha's notes got %q, want milk", got)
+}
+
+// The project's last session ends before the notes have come, with text typed
+// for them already: it's kept, and goes in when they next open.
+func TestNotesKeepWhatWasTypedAsTheLastSessionEnds(t *testing.T) {
+	for _, came := range []bool{false, true} { // nor had the first editor, or it had and was closing
+		h := notesWindow(t, "b1")
+		if came {
+			openNotesFloat(t, h, "b1")
+			bring(h)
+		} else {
+			askedNotes(t, h)
+		}
+		typeText(h, "milk")
+		h.srv.take()
+		without := func(extra ...protocol.TabInfo) {
+			tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, extra...), Projects: listProjects, Project: "pb"})
+		}
+		without()
+		if f := h.m.OpenFloatNow(); f != nil {
+			t.Fatalf("%s is still up", f.Name())
+		}
+		if want := "The notes closed, as Beta has no sessions now. What you typed is kept for when they next open."; h.m.notice != want {
+			t.Fatalf("notice %q, want %q", h.m.notice, want)
+		}
+		if to := keysTo(h.srv.take()); len(to) != 0 {
+			t.Fatalf("keys went to %v", to)
+		}
+		b9 := protocol.TabInfo{ID: "b9", Name: "new", Kind: "shell", ProjectID: "pb", Running: true}
+		without(b9)
+		if of := askedNotes(t, h); of != "b9" {
+			t.Fatalf("asked for the notes of %q, want b9's", of)
+		}
+		typeText(h, "!")
+		without(b9, notesTabOf("n2", "b9"))
+		if got := typedTo(h.srv.take(), "n2"); got != "milk!" {
+			t.Fatalf("the new editor got %q, want milk!", got)
+		}
+	}
+}
+
+// The notes go from one session to the next twice in a moment: that isn't
+// an editor that can't run, so they stay open.
+func TestNotesFollowTwoOwnersInARow(t *testing.T) {
+	h := notesWindow(t, "a1")
+	openNotesFloat(t, h, "am")
+	bring(h) // closing, with am still there
+	alphaWithout(h, "am")
+	alphaWithout(h, "am", notesTabOf("n2", "fa"))
+	alphaWithout(h, "am")
+	if f := h.m.openSpaceFloat(); f == nil {
+		t.Fatalf("the notes closed: %q", h.m.notice)
+	}
+}
+
+// The editor stops by itself: it's started again once, and not for ever.
+func TestNotesWhoseEditorStops(t *testing.T) {
+	h := notesWindow(t, "a1")
+	openNotesFloat(t, h, "am")
+	bring(h)
+	if n := newsIn(h.srv.take()); len(n) != 1 || n[0].FloatOf != "am" {
+		t.Fatalf("asked for %+v, want am's notes again", n)
+	}
+	bring(h, notesTabOf("n2", "am"))
+	bring(h)
+	if n := newsIn(h.srv.take()); len(n) != 0 || h.m.OpenFloatNow() != nil {
+		t.Fatalf("asked for %+v, float %v, want them closed", n, h.m.OpenFloatNow())
+	}
+	if want := "The notes closed, as their editor stopped. Open them again to see what was saved."; h.m.notice != want {
+		t.Fatalf("notice %q, want %q", h.m.notice, want)
 	}
 }
 
@@ -496,17 +636,6 @@ func TestNotesCloseForAColumnSlidingOut(t *testing.T) {
 	}
 	if h.m.shell.over == 0 {
 		t.Fatal("no column slid out, so this tests nothing")
-	}
-}
-
-// The main agent ends: its notes go with it, and nothing else does.
-func TestNotesGoWithTheirOwner(t *testing.T) {
-	h := notesWindow(t, "a1")
-	openNotesFloat(t, h, "am")
-	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "am" })
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
-	if f := h.m.OpenFloatNow(); f != nil || h.m.focused != "a1" {
-		t.Fatalf("float %v on %s, want none on a1", f, h.m.focused)
 	}
 }
 

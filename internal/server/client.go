@@ -76,6 +76,9 @@ type client struct {
 	// watching is a deliveries-watch connection (see watch.go): nothing
 	// more is read from it but its end.
 	watching bool
+	// moves is closed once the last move the window asked for, and what
+	// waited for it, is done. Only the reader uses it (see afterMoves).
+	moves chan struct{}
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
@@ -240,6 +243,11 @@ func (c *client) handle(m protocol.Message) bool {
 		// Starting the tab's program takes a moment: never on the reader.
 		go c.reopen(m)
 	case protocol.TypeNew:
+		if m.FloatOf != "" && m.Space == notesSpaceID {
+			// An editor that's closing is waited for: never on the reader.
+			go c.openNotes(m)
+			return true
+		}
 		if m.FloatOf != "" && m.Space != "" {
 			if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil {
 				c.fail(m.ID, err.Error())
@@ -324,25 +332,31 @@ func (c *client) handle(m protocol.Message) bool {
 		c.goToNumber(m.Index)
 	case protocol.TypeMoveTab:
 		c.srv.used(c)
-		if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil {
-			c.fail(m.ID, err.Error())
-		}
+		// Notes open in the tab close first, which can take seconds: never
+		// on the reader.
+		was := c.srv.tabs.Get(m.Tab)
+		c.afterMoves(true, func() { c.moveTab(m, was != nil) })
 	case protocol.TypeNewProject:
 		c.srv.used(c)
 		// Starting the main agent takes a moment: never on the reader.
 		go c.newProject(m)
 	case protocol.TypeArchiveProject:
 		c.srv.used(c)
-		if err := c.srv.archiveProject(m.Project); err != nil {
-			c.fail(m.ID, err.Error())
-		}
+		// After a move that's still going: the tab may be leaving the project.
+		c.afterMoves(false, func() {
+			if err := c.srv.archiveProject(m.Project); err != nil {
+				c.fail(m.ID, err.Error())
+			}
+		})
 	case protocol.TypeRestoreProject:
 		c.srv.used(c)
-		if err := c.srv.work.Restore(m.Project); err != nil {
-			c.fail(m.ID, err.Error())
-		} else {
-			c.srv.resendTabs()
-		}
+		c.afterMoves(false, func() { // as archiving it may be waiting for one
+			if err := c.srv.work.Restore(m.Project); err != nil {
+				c.fail(m.ID, err.Error())
+			} else {
+				c.srv.resendTabs()
+			}
+		})
 	case protocol.TypeRenameProject:
 		c.srv.used(c)
 		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
@@ -1095,6 +1109,50 @@ func (c *client) newProject(m protocol.Message) {
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
 	c.goTo(made.Tab)
+}
+
+// afterMoves runs f once the moves the window asked for before have been
+// made, in its own goroutine if it's slow or has one to wait for. Only the
+// reader calls it.
+func (c *client) afterMoves(slow bool, f func()) {
+	before := c.moves
+	if before != nil {
+		select {
+		case <-before:
+			before = nil
+		default:
+		}
+	}
+	if before == nil && !slow {
+		f()
+		return
+	}
+	done := make(chan struct{})
+	c.moves = done
+	go func() {
+		defer close(done)
+		if before != nil {
+			<-before
+		}
+		f()
+	}()
+}
+
+// moveTab moves the tab m names. was is whether it was there when the window
+// asked: one that A has closed since isn't an error.
+func (c *client) moveTab(m protocol.Message, was bool) {
+	if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
+		c.fail(m.ID, err.Error())
+	}
+}
+
+// openNotes opens the notes of the project the tab m names is in. The window
+// isn't told when that tab has moved or is going: the tab list says so, and
+// it then asks for them of the project's next tab.
+func (c *client) openNotes(m protocol.Message) {
+	if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil && !errors.Is(err, errNotesOwner) {
+		c.fail(m.ID, err.Error())
+	}
 }
 
 // harness opens the harness for the window's drop-down (see openHarness)
