@@ -51,6 +51,9 @@ func (m *Model) View() tea.View {
 			x, y, _, _ := m.harnessRect()
 			layers = append(layers, lipgloss.NewLayer(m.harnessBox()).X(x).Y(y).Z(1))
 		}
+	case m.nothingOpen():
+		// The window's project is empty: the tab focus was left on is
+		// another project's, and the terminal shows nothing.
 	case m.screens[m.focused] != nil || m.offLive():
 		if m.gutter > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.gutterRows(tabH)).X(ox).Y(oy))
@@ -163,6 +166,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.panelKeys() {
 		return m.panelCursor()
+	}
+	if m.nothingOpenTerm() {
+		return nil
 	}
 	ox, oy := m.termOrigin()
 	termW, termH := m.termArea()

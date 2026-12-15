@@ -439,7 +439,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
 			m.toLive()
-			m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+			if !m.nothingOpenTerm() { // nothing open: never another project's session
+				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+			}
 		}
 	case serverMsg:
 		if msg.gen != m.gen {

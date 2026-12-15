@@ -38,8 +38,12 @@ func (m *Model) frame() string {
 }
 
 // openTab is the tab open in the terminal, wherever it is in the tree,
-// and whether there is one.
+// and whether there is one: none while the window's project is empty and
+// focus was left on another project's tab (nothingOpen).
 func (m *Model) openTab() (protocol.TabInfo, bool) {
+	if m.nothingOpen() {
+		return protocol.TabInfo{}, false
+	}
 	i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 	if i < 0 {
 		return protocol.TabInfo{}, false

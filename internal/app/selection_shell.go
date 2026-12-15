@@ -99,6 +99,27 @@ func (m *Model) serverMoved() {
 	m.selectionMoved()
 }
 
+// nothingOpen reports whether the terminal has nothing open although the
+// window still focuses a tab: the window's project has no tabs (picked
+// from column 1, say) and the server left focus on a tab of another
+// project. The terminal then draws nothing, titles itself Nothing open,
+// and keys meant for its program go nowhere rather than to a session in
+// another project. With Everything picked the open tab is any project's,
+// so this never applies.
+func (m *Model) nothingOpen() bool {
+	if m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
+		return false
+	}
+	tabs, _ := barorder.Tabs(m.allTabs, m.project)
+	return len(tabs) == 0
+}
+
+// nothingOpenTerm reports whether the focused terminal is the tab under
+// nothingOpen: not the harness or a float shown over it.
+func (m *Model) nothingOpenTerm() bool {
+	return m.nothingOpen() && m.termID() == m.focused
+}
+
 // refocus moves focus off a block that can't have it any more: with no
 // columns (zoomed, or a window too narrow) to the terminal; from the
 // Session block (gone while Everything is picked) to the list above it;

@@ -399,3 +399,33 @@ func TestSessionBlockShowsOpenSession(t *testing.T) {
 		t.Fatalf("the Session block doesn't show b2's name, role and state:\n%s", col)
 	}
 }
+
+// An empty project picked: the server leaves focus on the tab of the
+// project the window was in, but the terminal has nothing open, and a
+// typed key goes nowhere.
+func TestEmptyProjectShowsNothingOpen(t *testing.T) {
+	h := listWindow(t, "b1")
+	h.press("ctrl+shift+h", "ctrl+shift+h", "j")
+	h.follow(listTabs)
+	if h.m.project != "pc" || h.m.focused != "b1" {
+		t.Fatalf("in %q on %q, want Gamma with focus left on b1", h.m.project, h.m.focused)
+	}
+	h.press("ctrl+shift+l", "ctrl+shift+l")
+	wantFocus(t, h, BlockTerminal, "ctrl+shift+l twice")
+	view := h.plain()
+	if !strings.Contains(view, "╭ Nothing open ") || strings.Contains(view, "Beta › beta one") {
+		t.Fatalf("the terminal isn't titled Nothing open:\n%s", view)
+	}
+	h.press("x")
+	h.srv.none(t, protocol.TypeKey)
+	h.update(tea.PasteMsg{Content: "hello"})
+	h.srv.none(t, protocol.TypePaste)
+
+	// With Everything picked the open tab is any project's: keys go to it.
+	h.m.SelectEverything()
+	h.srv.take()
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "b1" {
+		t.Fatalf("with Everything picked the key went to %q, want b1", k.Tab)
+	}
+}
