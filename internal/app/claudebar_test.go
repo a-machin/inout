@@ -272,7 +272,7 @@ func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 		}
 	}
 	h.press("ctrl+b")
-	if got := last(); !strings.Contains(got, "commands") {
+	if got := last(); !strings.Contains(got, "waiting for a key") {
 		t.Errorf("the prefix's line is gone: %q", got)
 	}
 }

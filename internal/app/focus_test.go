@@ -260,12 +260,12 @@ func TestCtrlAltArrowsStillMoveTab(t *testing.T) {
 
 func TestStubActionShowsNotice(t *testing.T) {
 	h := shellHarness(t)
-	h.press("ctrl+shift+h", "ctrl+shift+h", "/")
-	if view := h.plain(); !strings.Contains(view, "Search isn't built yet (1H)") {
-		t.Fatalf("/ in column 1 shows no stub notice:\n%s", view)
+	h.press("ctrl+shift+h", "o")
+	if view := h.plain(); !strings.Contains(view, "Claude's record isn't built yet (1E)") {
+		t.Fatalf("o in column 2 shows no stub notice:\n%s", view)
 	}
 	// New project is column 1's: n in column 2 says nothing.
-	h.press("l", "n")
+	h.press("n")
 	if h.m.notice != "" {
 		t.Fatalf("n in column 2: notice %q", h.m.notice)
 	}

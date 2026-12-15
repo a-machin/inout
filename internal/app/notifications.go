@@ -49,14 +49,18 @@ type notesOverlay struct {
 
 func (*notesOverlay) Name() string { return "notifications" }
 
-// notesShowing reports whether the notification list is up, which has the
-// toast's corner.
-func (m *Model) notesShowing() bool { return m.notes != nil }
+// notesShowing reports whether the notification list is on screen, which has
+// the toast's corner. The palette and help are typed into, so the list isn't
+// drawn while either is open: it comes back when they close, and nothing that
+// arrives meanwhile counts as shown.
+func (m *Model) notesShowing() bool {
+	return m.notes != nil && !m.paletteUp() && !m.helpUp()
+}
 
 // toggleNotifications shows the list, asking the server for the history, or
 // hides it. It starts from the top, with what another window has read.
 func (m *Model) toggleNotifications() {
-	if m.notesShowing() {
+	if m.notes != nil {
 		m.hideNotifications()
 		return
 	}
@@ -69,6 +73,7 @@ func (m *Model) toggleNotifications() {
 
 // hideNotifications takes the list down.
 func (m *Model) hideNotifications() {
+	m.notesMarkShown() // what came while the palette or help was over it
 	m.notes = nil
 	m.HideOverlay("notifications")
 }
@@ -227,6 +232,9 @@ func notesTop(scroll, lines, visible int) int {
 // notesBoxWidth, as tall as its lines and no taller than the terminal less
 // 2 rows. Empty when the terminal has no room.
 func (*notesOverlay) Rect(m *Model, _, term Rect) Rect {
+	if !m.notesShowing() {
+		return Rect{}
+	}
 	w := min(notesBoxWidth, term.W-4)
 	h := min(max(len(m.notesLines()), 1)+2, term.H-2)
 	if w < toastMinWidth || h < 3 {

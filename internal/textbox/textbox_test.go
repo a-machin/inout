@@ -209,3 +209,36 @@ func TestCursorShowsWhenEmptyAndFocused(t *testing.T) {
 		t.Fatalf("typed view %q", v)
 	}
 }
+
+// A click puts the cursor at the character drawn there, the cursor's own
+// cell and wide characters counted.
+func TestClickPutsTheCursor(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		x    int
+		want string
+	}{
+		{"dash", 0, "Xdash"}, // on the prompt
+		{"dash", 2, "Xdash"}, {"dash", 4, "daXsh"}, {"dash", 40, "dashX"},
+		{"日本語", 4, "日X本語"}, {"", 5, "X"},
+	} {
+		b := New(Opts{SingleLine: true, Prompt: "/ "})
+		typeText(b, c.text)
+		b.View(20)
+		b.Click(c.x)
+		typeText(b, "X")
+		if got := b.Value(); got != c.want {
+			t.Errorf("%q clicked at %d then X: %q, want %q", c.text, c.x, got, c.want)
+		}
+	}
+	// With the cursor at the start every character is drawn a cell on.
+	b := New(Opts{SingleLine: true, Prompt: "/ "})
+	typeText(b, "dash")
+	b.Update(press("super+left"))
+	b.View(20)
+	b.Click(4) // "/ ▏dash": the a
+	typeText(b, "X")
+	if got := b.Value(); got != "dXash" {
+		t.Errorf("clicked past the cursor: %q", got)
+	}
+}

@@ -183,12 +183,14 @@ func TestLookKeyPopup(t *testing.T) {
 	th := theme.Default()
 	x, y, w, ht := h.m.popupRect()
 	buf := screenOfView(h)
-	wantCell(t, buf, "the popup's border", x, y, th.Accent, nil)
+	wantCell(t, buf, "the popup's border", x, y, focusBorder, nil)
 	wantCell(t, buf, "inside the popup", x+w-2, y+ht-2, nil, th.Raised)
 	if x != 0 || y+ht != 30-1 {
 		t.Errorf("the popup isn't on the strip at the bottom-left: x=%d y=%d w=%d h=%d", x, y, w, ht)
 	}
-	wantCell(t, buf, "the prefix badge under the popup", 1, 29, nil, th.Accent)
+	if !strings.Contains(h.plain(), "prefix › waiting for a key") {
+		t.Error("the bottom bar doesn't say the prefix waits")
+	}
 }
 
 func TestLookPalette(t *testing.T) {
@@ -198,10 +200,9 @@ func TestLookPalette(t *testing.T) {
 	th := theme.Default()
 	x, y, _, _ := h.m.paletteRect()
 	buf := screenOfView(h)
-	wantCell(t, buf, "the palette's border", x, y, th.Accent, nil)
+	wantCell(t, buf, "the palette's border", x, y, focusBorder, nil)
 	wantCell(t, buf, "the palette's query row", x+1, y+1, nil, th.Raised)
-	_, sy := at(t, h, "❯")
-	for row := sy + 1; row < 30; row++ {
+	for row := y + headedBoxTop; row < 30; row++ {
 		if c := buf.CellAt(x+2, row); c != nil && sameColour(c.Style.Bg, th.Highlight) {
 			return
 		}
@@ -243,29 +244,19 @@ func TestLookHelp(t *testing.T) {
 	h := lookHarness(t)
 	h.press("ctrl+shift+?")
 	golden(t, h, "help")
-	h.press("d")
-	if h.m.mode != modeHelp || h.m.dock != "" {
-		t.Errorf("d docked help: mode %v, dock %q; help is always its pop-up", h.m.mode, h.m.dock)
-	}
+	x, y, _, _ := h.m.paletteRect()
+	wantCell(t, screenOfView(h), "help's border", x, y, focusBorder, nil)
 }
 
-func TestLookHelpDocked(t *testing.T) {
-	offScreen(t, "docked help")
-	h := lookHarness(t)
-	h.press("ctrl+shift+?", "d")
-	// The program redraws at its new width.
-	cols, rows := h.m.tabArea()
-	lines := map[int]string{}
-	for i, l := range lookScreen {
-		lines[i] = ansi.Truncate(l, cols, "")
-	}
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Rows: rows, Full: true, Lines: lines,
-		Cursor: &protocol.Cursor{X: 2, Y: len(lookScreen)}})
-	golden(t, h, "help-docked")
-	th := theme.Default()
-	buf := screenOfView(h)
-	wantCell(t, buf, "the resting panel's border", 80, 0, th.Border, nil)
-	wantCell(t, buf, "the frame beside the panel", 79, 0, lipgloss.Color("#ff7eb6"), nil)
+func TestLookPaletteGrouped(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	typeText(h, "sd616")
+	golden(t, h, "palette-grouped")
+}
+
+func TestLookHelpBlocks(t *testing.T) {
+	h := shellHarness(t)
 	h.press("ctrl+shift+?")
-	wantCell(t, screenOfView(h), "the panel's border while keys go to it", 80, 0, focusBorder, nil)
+	golden(t, h, "help-blocks")
 }

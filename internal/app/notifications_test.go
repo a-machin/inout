@@ -853,19 +853,30 @@ func TestForumRowLeavesThePrefix(t *testing.T) {
 }
 
 // The palette is drawn over the list, so its cursor shows there.
-func TestPaletteCursorShowsOverTheList(t *testing.T) {
-	h := noteStart(t, Options{Settings: testSettings(t)}, 80, 24, noteTabs())
-	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
-	h.m.set.Motion = "off"
-	h.press("ctrl+b", "N")
-	h.m.openPalette(false)
-	h.typed("abcdefghijklmnopqrstuvwxyz")
-	c := h.m.cursor()
-	if c == nil {
-		t.Fatal("no palette cursor over the list")
-	}
-	if r := noteListAt(h); !within(r, c.X, c.Y) {
-		t.Fatalf("the cursor, %d,%d, isn't over the list %+v: the test checks nothing", c.X, c.Y, r)
+// The list isn't drawn while the palette or help is open, as both are typed
+// into: it comes back after, and what came meanwhile wasn't shown.
+func TestListGivesWayToThePaletteAndHelp(t *testing.T) {
+	for _, key := range []string{"ctrl+alt+p", "ctrl+shift+?"} {
+		h := noteStart(t, Options{Settings: testSettings(t)}, 80, 24, noteTabs())
+		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
+		h.m.set.Motion = "off"
+		h.press("ctrl+b", "N")
+		h.press(key)
+		if h.m.OpenFloatNow() == nil {
+			t.Fatalf("%s opened no float", key)
+		}
+		if r := noteListAt(h); r.W != 0 {
+			t.Fatalf("%s: the list is drawn at %+v", key, r)
+		}
+		shown := h.m.reads.Shown
+		h.m.notesMarkShown()
+		if h.m.reads.Shown != shown {
+			t.Fatalf("%s: entries counted as shown under the float", key)
+		}
+		h.m.CloseFloat()
+		if r := noteListAt(h); r.W == 0 {
+			t.Fatalf("%s: the list didn't come back", key)
+		}
 	}
 }
 

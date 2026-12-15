@@ -62,6 +62,9 @@ func (h *harness) follow(tabs []protocol.TabInfo) []protocol.Message {
 	for _, msg := range sent {
 		switch msg.Type {
 		case protocol.TypeShow:
+			if msg.Focused == "" {
+				continue // on no tab: the window's project stays
+			}
 			p := ""
 			for _, t := range tabs {
 				if t.ID == msg.Focused {
@@ -426,6 +429,66 @@ func TestEmptyProjectShowsNothingOpen(t *testing.T) {
 	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "b1" {
 		t.Fatalf("with Everything picked the key went to %q, want b1", k.Tab)
+	}
+}
+
+// emptyPicked is a window that was on b1 with the empty project Gamma picked.
+func emptyPicked(t *testing.T) *harness {
+	t.Helper()
+	h := listWindow(t, "b1")
+	h.press("ctrl+shift+h", "ctrl+shift+h", "j")
+	h.follow(listTabs)
+	if !h.m.nothingOpen() {
+		t.Fatal("nothing should be open")
+	}
+	return h
+}
+
+// With an empty project picked the window tells the server it is on no tab,
+// so the session A left notifies A as any other would.
+func TestNothingOpenTellsTheServerNoTab(t *testing.T) {
+	h := emptyPicked(t)
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "" || len(s.Shown) != 0 {
+		t.Fatalf("show %+v, want no tab", s)
+	}
+	h.m.SelectEverything()
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b1" || len(s.Shown) != 1 {
+		t.Fatalf("with Everything picked the show is %+v, want b1", s)
+	}
+}
+
+// Going back to the session left behind, or to another, tells the server,
+// and nothing sent after the press takes it back.
+func TestGoingFromNothingOpen(t *testing.T) {
+	for _, tab := range []string{"b1", "b2"} {
+		h := emptyPicked(t)
+		h.srv.take()
+		h.m.SelectTab(tab)
+		h.update(nil)
+		if s := h.srv.last(t, protocol.TypeShow); s.Focused != tab {
+			t.Fatalf("going to %s: show %+v", tab, s)
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: "pb"})
+		if h.m.nothingOpen() || h.m.Selection().Tab != tab {
+			t.Fatalf("after going to %s: %+v", tab, h.m.Selection())
+		}
+	}
+}
+
+// A session starting in the empty project leaves A there with nothing open:
+// showing b1 again would pull the window back to b1's project.
+func TestSessionStartingInTheEmptyProject(t *testing.T) {
+	h := emptyPicked(t)
+	h.srv.take()
+	tabs := append(slices.Clone(listTabs), protocol.TabInfo{ID: "c1", Name: "gamma one", ProjectID: "pc"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
+	h.srv.none(t, protocol.TypeShow)
+	if !h.m.nothingOpen() || h.m.project != "pc" {
+		t.Fatalf("in %q, selection %+v, want nothing open in pc", h.m.project, h.m.Selection())
+	}
+	h.m.SelectProject("pc")
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c1" {
+		t.Fatalf("picking the project again: show %+v, want c1", s)
 	}
 }
 
