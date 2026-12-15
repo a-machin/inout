@@ -1,0 +1,45 @@
+#!/bin/sh
+# Fills a throwaway InOut with the canvas's example: see scripts/seeddemo.
+# Builds the Go program into <throwaway>/fakebin (as seed-demo, and as the
+# fake claude beside it) when its source has changed, then runs it.
+#
+#   seed-demo fakebin <dir>     build into <dir>/fakebin and print that folder
+#   seed-demo                   fill the throwaway named by INOUT_STATE_DIR etc.
+#   seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
+#   seed-demo dump
+set -eu
+
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+
+if [ "${1:-}" = fakebin ]; then
+	if [ $# -ne 2 ]; then
+		echo "usage: seed-demo fakebin <dir>" >&2
+		exit 2
+	fi
+	root=$2
+else
+	# The program checks the folders properly; this only stops a build
+	# landing beside A's own InOut before it can.
+	if [ -z "${INOUT_STATE_DIR:-}" ] || [ -n "${INOUT_SOCKET:-}" ]; then
+		echo "seed-demo: set INOUT_STATE_DIR, INOUT_CONFIG_DIR and INOUT_DECISIONS_DIR to a throwaway's folders, with INOUT_SOCKET empty" >&2
+		exit 1
+	fi
+	case $INOUT_STATE_DIR in
+	"$HOME"/.local/share/inout | "$HOME"/.local/share/inout/*)
+		echo "seed-demo: INOUT_STATE_DIR is A's own InOut's" >&2
+		exit 1 ;;
+	esac
+	root=$(dirname "$INOUT_STATE_DIR")
+fi
+
+bin=$root/fakebin
+mkdir -p "$bin"
+if [ ! -x "$bin/seed-demo" ] || [ ! -x "$bin/claude" ] ||
+	[ -n "$(find "$repo/scripts/seeddemo" "$repo/internal" "$repo/go.mod" -newer "$bin/seed-demo" \( -name '*.go' -o -name go.mod \) -print -quit)" ]; then
+	(cd "$repo" && go build -o "$bin/seed-demo.tmp" ./scripts/seeddemo) >&2
+	# Moved into place, so a fake Claude still running keeps its old copy.
+	cp "$bin/seed-demo.tmp" "$bin/claude.tmp"
+	mv "$bin/claude.tmp" "$bin/claude"
+	mv "$bin/seed-demo.tmp" "$bin/seed-demo"
+fi
+exec "$bin/seed-demo" "$@"
