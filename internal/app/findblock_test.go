@@ -1408,3 +1408,166 @@ func TestSearchAsksAgainOnceMovedElsewhere(t *testing.T) {
 		t.Errorf("from the empty project asked for %q", msg.Focused)
 	}
 }
+
+// A move A asks for while search is up (a new tab, a reopened one, another
+// project) stays: esc goes back there, not to where / was pressed.
+func TestSearchEscKeepsAMoveAskedFor(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Empty one"})
+	with := func(id string) []protocol.TabInfo {
+		return append(findTabsNow(), protocol.TabInfo{ID: id, Name: "fresh", Kind: "shell", ProjectID: "sd"})
+	}
+	// The server going to tab id: the tabs, then its screen saying so.
+	goTo := func(h *harness, tabs []protocol.TabInfo, id string) {
+		h.tabs(projects, tabs, id)
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id, Rows: 48})
+	}
+	pick := func(h *harness, project string) {
+		h.press("ctrl+b", "o")
+		i := slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == project })
+		h.m.picker.list.sel = i
+		h.press("enter")
+		if msg := h.srv.last(t, protocol.TypeProject); msg.Project != project {
+			t.Fatalf("the picker asked for %q", msg.Project)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		move func(h *harness)
+		want Selection
+		row  string // column 1's cursor after esc
+	}{
+		{"ctrl+t", func(h *harness) {
+			h.press("ctrl+t")
+			h.tabs(projects, with("new"), "new")
+		}, Selection{Project: "sd", Tab: "new"}, "Session policy"},
+		{"prefix c", func(h *harness) {
+			h.press("ctrl+b", "c")
+			h.tabs(projects, with("new"), "new")
+		}, Selection{Project: "sd", Tab: "new"}, "Session policy"},
+		{"ctrl+shift+t", func(h *harness) {
+			h.press("ctrl+shift+t")
+			h.srv.last(t, protocol.TypeReopen)
+			goTo(h, with("back"), "back")
+		}, Selection{Project: "sd", Tab: "back"}, "Session policy"},
+		{"prefix o", func(h *harness) {
+			pick(h, "dec")
+			goTo(h, findTabsNow(), "5j1")
+		}, inDec("5j1"), "Decisions revamp"},
+		{"prefix o to a project with nothing open", func(h *harness) {
+			pick(h, "empty")
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Projects: projects, Project: "empty"})
+		}, Selection{Project: "empty"}, "Empty one"},
+	} {
+		for _, more := range []bool{false, true} { // esc at once, or after searching on
+			h := col1Window(t, projects, findTabsNow(), "5k1")
+			h.m.Focus(BlockProjects)
+			h.press("/")
+			searchFor(h, "prompt")
+			if more { // else the move comes before the server's answer
+				h.answer()
+			}
+			c.move(h)
+			wantScreen(t, h, c.name, c.want)
+			if h.m.searching() == nil {
+				t.Fatalf("%s closed search", c.name)
+			}
+			if more {
+				h.press("super+backspace")
+				searchFor(h, "dash")
+				h.answer()
+				wantScreen(t, h, c.name+" and searching on", inDec("2f1"))
+			}
+			h.srv.take()
+			h.press("esc")
+			if !more {
+				h.srv.none(t, protocol.TypeShow) // it's there already
+				h.srv.none(t, protocol.TypeProject)
+			}
+			h.answer()
+			wantScreen(t, h, c.name+" then esc", c.want)
+			wantFocus(t, h, BlockProjects, c.name+" then esc")
+			if got := cursorLabel(h); !strings.HasPrefix(got, c.row) {
+				t.Errorf("%s then esc left column 1's cursor on %q, want %q", c.name, got, c.row)
+			}
+		}
+	}
+}
+
+// Enter on a notification goes to its session, which leaves search.
+func TestSearchClosesForANotification(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	searchFor(h, "prompt")
+	h.answer()
+	h.press("ctrl+b", "N")
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
+		{At: col1Now.UnixMilli(), Tab: "5j1", Name: "5J1 Esc back", Kind: protocol.NotifyNeedsYou, Text: "which one?"},
+	}})
+	h.press("enter")
+	h.answer()
+	if h.m.searching() != nil {
+		t.Error("search is still up")
+	}
+	wantFocus(t, h, BlockTerminal, "enter on a notification")
+	wantScreen(t, h, "enter on a notification", inDec("5j1"))
+}
+
+// Once the screen has followed, the tick still to come for the last edit
+// doesn't take it back from where it has been moved since.
+func TestSearchLateTickAfterFollowing(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "prompt")
+	h.press("down") // follows at once
+	h.answer()
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "5j1", Focused: "5j1", Rows: 48})
+	h.srv.take()
+	h.paused()
+	if sent := h.srv.take(); len(sent) > 0 || h.m.focused != "5j1" {
+		t.Errorf("the tick moved the screen to %q: %+v", h.m.focused, sent)
+	}
+}
+
+// The first posts to come don't move the screen while the pause after the
+// last edit is running, nor from under something over it.
+func TestSearchFirstPostsWait(t *testing.T) {
+	posts := protocol.Message{Type: protocol.TypeForumAll, ForumAll: findPostsNow()}
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "cookies")
+	h.server(posts)
+	if onHit(h) != "Cookies last a day" || h.m.focused != "5k1" {
+		t.Errorf("before the pause ran out: on %q, the screen on %q", onHit(h), h.m.focused)
+	}
+	h.paused()
+	if h.m.focused != "sd1" {
+		t.Errorf("after the pause the screen is on %q", h.m.focused)
+	}
+
+	h = searchFrom(t, "5k1", BlockProjects)
+	searchFor(h, "cookies")
+	h.press("ctrl+alt+p")
+	h.server(posts)
+	if !h.m.paletteUp() || h.m.focused != "5k1" {
+		t.Errorf("under the palette: up %v, the screen on %q", h.m.paletteUp(), h.m.focused)
+	}
+}
+
+// A move that goes nowhere, down at the last hit, still brings it back in
+// sight when the wheel has scrolled it away.
+func TestSearchMoveShowsTheHitAgain(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	withPosts(h, manyPosts(60))
+	searchFor(h, "dash n") // only the posts
+	b := h.m.searching()
+	b.move(h.m, len(b.hits)-1)
+	h.plain()
+	end := b.top
+	b.Wheel(h.m, -100)
+	h.plain()
+	if b.top != 0 || end == 0 {
+		t.Fatalf("the wheel left the results at %d, from %d", b.top, end)
+	}
+	h.press("down")
+	h.plain()
+	if b.top != end {
+		t.Errorf("down at the last hit left the results at %d, want %d", b.top, end)
+	}
+}

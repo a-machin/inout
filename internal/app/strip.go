@@ -120,12 +120,12 @@ func (m *Model) specialStrip() string {
 func (m *Model) usualStrip() string {
 	t := m.theme
 	keyStyle, muted, text, _, _ := m.stripStyles()
-	// The bar reads: a notice, then the hints (the prefix's line while the
-	// prefix waits), and how many tabs are waiting while the columns are
+	// The bar reads: a notice, then the hints (or that the prefix is waiting
+	// for its key), and how many tabs are waiting while the columns are
 	// hidden (Everything counts them while they show). The plugin badges
 	// go at its right (stripRow). With keyHints off the focused block's
-	// hints go; the prefix's line stays, as A has asked for it by pressing
-	// the prefix.
+	// hints go; what it says about the prefix stays, as A has just pressed
+	// it.
 	var parts []string
 	if m.notice != "" {
 		parts = append(parts, text.Render(m.notice))

@@ -110,7 +110,8 @@ type findBlock struct {
 	waiting, due  bool
 
 	// What esc puts back: where the screen and focus were when / was
-	// pressed, and column 1's cursors. near is the tabs round the session
+	// pressed (or where A has gone since, searchBackTo), and column 1's
+	// cursors. near is the tabs round the session
 	// that was open, as they were while it was there.
 	was                  Selection
 	from                 BlockID
@@ -194,6 +195,22 @@ func (m *Model) leaveSearch() {
 	if m.searching() != nil {
 		m.Focus(BlockTerminal)
 	}
+}
+
+// searchBackTo makes tab of project ("" for wherever it opens on) where esc
+// in search goes back to, as A asked to go there with search up: a new tab,
+// say. Column 1's cursor comes back on that project's row if it's another.
+func (m *Model) searchBackTo(project, tab string) {
+	b := m.searching()
+	if b == nil {
+		return
+	}
+	if project != b.was.Project {
+		b.projects.key = projectRow(project)
+	}
+	b.was = Selection{Scope: b.was.Scope, Project: project, Tab: tab}
+	b.near = barTabs(m.allTabs, project)
+	b.sent = nil
 }
 
 // restore puts the screen back where it was when / was pressed, if it has

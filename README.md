@@ -60,7 +60,7 @@ The tables are the keys as they come. A direct key you've remapped in `keys` is 
 | `ctrl+space` | The top-level harness as a float; again to put it away |
 | `ctrl+shift+s` | This project's harness (its main agent) as a float; at the top level, the highlighted project's |
 
-The prefix then `space` and `S` do the same two. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
+The prefix then `S` also brings up the top-level harness, and the prefix then `space` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
 
 ### Moving between blocks
 
@@ -199,7 +199,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 | `up` / `ctrl+p` / `ctrl+k` | Previous result |
 | `tab` / `shift+tab` | The first result of the next / previous group (going round) |
 | `enter` | Go to the highlighted result and close search: into column 2 for a project, the terminal for a session, the project's forum for a post (a click does the same) |
-| `esc` | Close search and put the screen and focus back where they were when you pressed `/` |
+| `esc` | Close search and put the screen and focus back where they were when you pressed `/`, or the screen where you've gone since (a new session with `ctrl+t`, say) |
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 

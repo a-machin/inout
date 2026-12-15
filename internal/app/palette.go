@@ -446,11 +446,19 @@ func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness
 			if id == m.project {
 				right = shortKey(m.keymap.KeyFor(keys.Harness))
 			}
-			add(palItem{kind: palHarness, project: id, label: "Open " + short + "'s harness", right: right})
+			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: right})
 		}
-		add(palItem{kind: palForum, project: id, label: "Open " + short + "'s forum", right: shortKey(m.keymap.KeyFor(keys.Forum))})
+		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: shortKey(m.keymap.KeyFor(keys.Forum))})
 	}
 	return items
+}
+
+// possessive is name with 's, or only the apostrophe after an s.
+func possessive(name string) string {
+	if strings.HasSuffix(strings.ToLower(name), "s") {
+		return name + "'"
+	}
+	return name + "'s"
 }
 
 // stateMark is the state at the right of a session's row and the colour it
@@ -692,6 +700,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		}
 	case palForum:
 		m.goToForumOf(it.project)
+		m.Focus(BlockTerminal)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

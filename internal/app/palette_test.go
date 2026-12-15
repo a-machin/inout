@@ -1149,3 +1149,34 @@ func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
 		t.Fatalf("bar %q", bar)
 	}
 }
+
+// A project called something ending in s takes only the apostrophe.
+func TestPaletteProjectEndingInS(t *testing.T) {
+	projects := []protocol.ProjectInfo{{ID: "plug", Name: "InOut plugins", Main: "m"}}
+	tabs := []protocol.TabInfo{{ID: "m", Name: "main", Key: "main", Kind: "claude", ProjectID: "plug"}}
+	h := col1Window(t, projects, tabs, "m")
+	h.press("ctrl+alt+p")
+	typeText(h, "inout plugins")
+	var got []string
+	for _, it := range h.m.paletteResultsWith(true) {
+		if it.kind == palHarness || it.kind == palForum {
+			got = append(got, it.label)
+		}
+	}
+	if want := "Open InOut plugins' harness|Open InOut plugins' forum"; strings.Join(got, "|") != want {
+		t.Errorf("%q, want %q", strings.Join(got, "|"), want)
+	}
+}
+
+// Opening a forum from a column puts focus in the terminal, where it opens.
+func TestPaletteForumFocusesTheTerminal(t *testing.T) {
+	h := findWindow(t, "5k1")
+	h.m.Focus(BlockList)
+	h.press("ctrl+alt+p")
+	typeText(h, "open sd-616's forum")
+	h.press("enter")
+	if msg := h.srv.last(t, protocol.TypeForum); msg.Project != "sd" {
+		t.Fatalf("asked for %q's forum", msg.Project)
+	}
+	wantFocus(t, h, BlockTerminal, "opening a forum")
+}

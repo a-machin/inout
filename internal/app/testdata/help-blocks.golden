@@ -20,7 +20,7 @@
 │                              ││                                   ││              │ HARNESSES                                                                                        │               │
 │                              ││                                   ││              │ ctrl+space                    main harness (again: back)                                         │               │
 │                              ││                                   ││              │ ctrl+shift+s                  this project's harness                                             │               │
-│                              ││                                   ││              │ ctrl+b space / ctrl+b S       the same two                                                       │               │
+│                              ││                                   ││              │ ctrl+b S / ctrl+b space       the same two                                                       │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ IN COLUMNS 1 AND 2                                                                               │               │
 │                              ││                                   ││              │ j k / arrows                  move (into the next block at the end)                              │               │

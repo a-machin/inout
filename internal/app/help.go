@@ -135,9 +135,10 @@ type helpRow struct {
 // from km, so a remapped key shows its new one and an unbound one drops its
 // row; the keys after the prefix are a fixed table, so those never change.
 // An action with several keys shows its first: the others are other ways a
-// terminal sends the same key (ctrl+? for ctrl+shift+?), or spares.
+// terminal sends the same key (ctrl+? for ctrl+shift+?), or spares. With vim
+// off the keys it adds in a list (h j k l and za) are left out.
 // plugins are the plugin commands, for the decisions keys and PLUGIN KEYS.
-func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
+func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []helpRow {
 	var out []helpRow
 	shown := map[string]bool{} // the keys the groups before EVERYTHING ELSE show
 	direct := func(a keys.Action) string {
@@ -196,7 +197,10 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
 	}
 	inList := ""
 	if between != "" {
-		inList = "h j k l / arrows (in a list)"
+		inList = "arrows (in a list)"
+		if vim {
+			inList = "h j k l / " + inList
+		}
 	}
 	back := ""
 	if ks := km.ListKeys(keys.ListBack); len(ks) > 0 {
@@ -211,7 +215,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
 	group("HARNESSES",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
 		helpRow{Keys: direct(keys.Harness), What: "this project's harness"},
-		helpRow{Keys: joinKeys(" / ", prefix(keys.Harness), prefix(keys.TopHarness)), What: "the same two"})
+		helpRow{Keys: joinKeys(" / ", prefix(keys.TopHarness), prefix(keys.Harness)), What: "the same two"})
 
 	// The lists' keys are a fixed table (the moves are keys.Nav's), and 1-9
 	// are the numbered rows.
@@ -220,9 +224,12 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
 		numbered = "1-9"
 	}
 	open := km.ListKeys(keys.ListOpen)
-	fold := append(append(slices.Clone(open), km.ListKeys(keys.ListFold)...), "za")
+	move, fold := "arrows", append(slices.Clone(open), km.ListKeys(keys.ListFold)...)
+	if vim {
+		move, fold = "j k / arrows", append(fold, "za")
+	}
 	group("IN COLUMNS 1 AND 2",
-		helpRow{Keys: "j k / arrows", What: "move (into the next block at the end)"},
+		helpRow{Keys: move, What: "move (into the next block at the end)"},
 		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
 		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a group"},
 		helpRow{Keys: numbered, What: "that project or session"},
@@ -241,8 +248,13 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
 	for _, k := range moves {
 		shown[k] = true
 	}
+	byNumber := ""
+	if p := km.Prefix(); p != "" {
+		byNumber = p + " 1-9"
+	}
 	group("SESSIONS",
 		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in this project"),
+		helpRow{Keys: byNumber, What: "that session in this project"},
 		helpRow{Keys: direct(keys.GoToNeedsYou), What: "go to what needs you"},
 		helpRow{Keys: direct(keys.NewTab), What: "new session (shell) in this project"},
 		helpRow{Keys: prefix(keys.NewClaudeTab), What: "new Claude session"},
@@ -286,9 +298,6 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand) []helpRow {
 		rest = append(rest, helpRow{Keys: p, What: "prefix (" + p + " twice sends it)"})
 	}
 	for _, a := range keys.All() {
-		if a.TabNumber() > 0 {
-			continue
-		}
 		for _, k := range []string{km.DirectKey(a), km.PrefixKeyFor(a)} {
 			if k != "" && !shown[k] {
 				shown[k] = true
@@ -400,7 +409,7 @@ func (m *Model) helpLines() *helpPage {
 		out = append(out, strings.Split(base.Width(w).Render(s), "\n")...)
 	}
 	// Keys padded to a column, then what they do wrapped beside them.
-	rows := helpKeyLines(m.keymap, m.plugins.Commands)
+	rows := helpKeyLines(m.keymap, m.plugins.Commands, m.set.Vim)
 	kw := 0
 	for _, r := range rows {
 		if !r.Heading {

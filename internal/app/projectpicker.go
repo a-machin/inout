@@ -135,6 +135,9 @@ func (m *Model) pickProject(i int) {
 	if back == modeHome {
 		m.closeHome()
 	}
+	// Here, not when the server answers: it names no tab for a project with
+	// nothing open.
+	m.searchBackTo(row.project, "")
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: row.project})
 }
 

@@ -183,7 +183,7 @@ func TestLookKeyPopup(t *testing.T) {
 	th := theme.Default()
 	x, y, w, ht := h.m.popupRect()
 	buf := screenOfView(h)
-	wantCell(t, buf, "the popup's border", x, y, th.Accent, nil)
+	wantCell(t, buf, "the popup's border", x, y, focusBorder, nil)
 	wantCell(t, buf, "inside the popup", x+w-2, y+ht-2, nil, th.Raised)
 	if x != 0 || y+ht != 30-1 {
 		t.Errorf("the popup isn't on the strip at the bottom-left: x=%d y=%d w=%d h=%d", x, y, w, ht)

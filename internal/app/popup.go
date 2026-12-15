@@ -93,7 +93,7 @@ func prefixPopupRowsFrom(prefix string, prefixKey func(keys.Action) string, deci
 // popup draws the prefix popup on the raised background (S14): PREFIX and
 // esc cancel, the keys after the prefix in two columns, then one dim line.
 // A window too narrow for two columns gets one, the second column's cells
-// under the first's.
+// under the first's, and the dim line goes on to another when it doesn't fit.
 func (m *Model) popup() string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
@@ -148,21 +148,39 @@ func (m *Model) popup() string {
 			}
 		}
 	}
+	most := max(room-4, 1) // the widest a line can be
 	if dim != "" {
-		body = append(body, title.Render(dim))
+		for _, l := range wrapKeys(dim, most) {
+			body = append(body, title.Render(l))
+		}
 	}
 	inner := lipgloss.Width("PREFIX  esc cancel")
 	for _, l := range body {
 		inner = max(inner, ansi.StringWidth(l))
 	}
-	inner = min(inner, max(room-4, 1))
+	inner = min(inner, most)
 	closes := title.Render("esc cancel")
 	head := fitStyled(label.Bold(true).Render("PREFIX"), inner-ansi.StringWidth(closes), base) + closes
 	out := make([]string, 0, len(body)+2)
 	for _, l := range append([]string{head, ""}, body...) {
 		out = append(out, base.Render(" ")+fitStyled(l, inner, base)+base.Render(" "))
 	}
-	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(t.Accent).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
+	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
+}
+
+// wrapKeys breaks s, keys joined with " · ", into lines at most w wide,
+// each broken between two keys. A key wider than w has a line to itself.
+func wrapKeys(s string, w int) []string {
+	const sep = " · "
+	var out []string
+	for _, k := range strings.Split(s, sep) {
+		if n := len(out); n > 0 && ansi.StringWidth(out[n-1]+sep+k) <= w {
+			out[n-1] += sep + k
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 // popupRect is where the popup goes. Bottom-left (the default) puts it at

@@ -1,8 +1,11 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -100,6 +103,7 @@ func TestLookPrefixPopup(t *testing.T) {
 		}
 	}
 	x, y, _, ht := h.m.popupRect()
+	wantCell(t, screenOfView(h), "the popup's corner", x, y, focusBorder, nil)
 	if bar := h.m.shellLayout().Bar.Y; x != 0 || y+ht != bar {
 		t.Errorf("the popup's bottom border is on row %d, want %d (x=%d)", y+ht-1, bar-1, x)
 	}
@@ -127,6 +131,31 @@ func TestPrefixPopupFallsBackToOneColumn(t *testing.T) {
 	for _, l := range strings.Split(plain, "\n") {
 		if strings.Contains(l, "new Claude") && strings.Contains(l, "forum") {
 			t.Errorf("still two columns: %q", l)
+		}
+	}
+}
+
+// In a window too narrow for the dim line it goes on to more lines, broken
+// between two keys, with nothing cut off.
+func TestPrefixPopupWrapsTheDimLine(t *testing.T) {
+	s := testSettings(t)
+	s.KeyPopup.DelayMs = 0
+	for w, want := range map[int][]string{
+		50: {"x close · r rename · L reload · ? help"},
+		30: {"x close · r rename", "L reload · ? help"},
+	} {
+		h := start(t, s, w, 30, lookTabs)
+		h.press("ctrl+b")
+		x, y, pw, ht := h.m.popupRect()
+		var got []string
+		for _, l := range strings.Split(h.plain(), "\n")[y+1 : y+ht-1] {
+			l = strings.TrimSpace(ansi.Cut(l, x+1, x+pw-1))
+			if strings.Contains(l, " · ") {
+				got = append(got, l)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%d wide: %q, want %q\n%s", w, got, want, h.plain())
 		}
 	}
 }
