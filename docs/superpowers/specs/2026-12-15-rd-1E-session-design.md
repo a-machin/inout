@@ -61,7 +61,7 @@ Leaving lines out moves the lines below up; the hint stays on the last row.
 - Claude session, no record: lines 1, 2, then `Asked: <last prompt>` (two lines, from TabInfo.LastPrompt), Branch, Context. Hint `o notes · x close` (o opens the dossier).
 - Shell or other program: `3 zsh · shell` (Key or number, Title), the folder (Repo, `~` for home), Branch. Hint `x close`.
 - ✳ Harness row: the harness tab's facts as for a session, hint `⏎ open · o record`. No x (a harness isn't closed from here).
-- # Forum row: muted `Forum: pick a session to see it here`. Not focusable.
+- # Forum row, and 1K's ☐ Board row (p90): muted `Pick a session to see it here`. Not focusable.
 - Everything picked: no Session block (`Rows` 0, `Focusable` false), as decided.md says.
 
 ## Focus and keys (S11)
