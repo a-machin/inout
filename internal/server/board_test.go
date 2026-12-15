@@ -219,7 +219,7 @@ func TestBoardCountsInProjectInfos(t *testing.T) {
 }
 
 // A project whose board can't be read has counts of 0, and its own back once
-// the file can be read again, though its time and size haven't changed.
+// the file can be read again, though neither changes its time or size.
 func TestBoardCountsWhileUnreadable(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
@@ -233,7 +233,7 @@ func TestBoardCountsWhileUnreadable(t *testing.T) {
 	if fail := boardCall(t, srv, "board-list", tab, map[string]any{}, nil); fail != "The board's file can't be read: "+path {
 		t.Fatalf("the list gave %q", fail)
 	}
-	srv.refreshBoardFacts(forumProject, true)
+	srv.refreshBoardFacts(forumProject, false)
 	if todo, _ := srv.boardFacts(forumProject); todo != 0 {
 		t.Fatalf("%d to do while it can't be read", todo)
 	}

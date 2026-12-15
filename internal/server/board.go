@@ -28,13 +28,15 @@ import (
 var errOnlyBoardDeletes = errors.New("Only A can delete cards, from the board.")
 
 // boardState is a project's card counts as a tabs message says them, with
-// the file's time and size when they were read, so the file is read again
-// only when either changes.
+// the file's time, size and mode when they were read, so the file is read
+// again only when one of them changes. A chmod can change whether it can be
+// read, and changes only the mode.
 type boardState struct {
 	todo, doing int
 	none        bool // no cards at all, done ones included
 	mod         time.Time
 	size        int64
+	mode        os.FileMode
 }
 
 // boardFor is project's board, opened the first time it is asked for, so
@@ -70,8 +72,8 @@ func (s *Server) boardFacts(project string) (todo, doing int) {
 	return st.todo, st.doing
 }
 
-// refreshBoardFacts reads project's board again when its file's time or
-// size has changed (a card from another process, say), or when force is
+// refreshBoardFacts reads project's board again when its file's time, size
+// or mode has changed (a card from another process, say), or when force is
 // set, and reports whether its counts are now different. A file that can't be
 // read counts as no cards.
 func (s *Server) refreshBoardFacts(project string, force bool) bool {
@@ -81,17 +83,17 @@ func (s *Server) refreshBoardFacts(project string, force bool) bool {
 	}
 	var next boardState
 	if fi, err := os.Stat(boardFile(project)); err == nil {
-		next.mod, next.size = fi.ModTime(), fi.Size()
+		next.mod, next.size, next.mode = fi.ModTime(), fi.Size(), fi.Mode()
 	}
 	s.factsMu.Lock()
 	old, known := s.boardState[project]
 	s.factsMu.Unlock()
 	// No cards in a file that has something in it may be one that couldn't be
-	// read, and letting InOut read it again changes neither time nor size.
+	// read, and what stopped that can pass with the file just as it was.
 	if old.none && next.size > 0 {
 		force = true
 	}
-	if !force && known && old.mod.Equal(next.mod) && old.size == next.size {
+	if !force && known && old.mod.Equal(next.mod) && old.size == next.size && old.mode == next.mode {
 		return false
 	}
 	var done int
