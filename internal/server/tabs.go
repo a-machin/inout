@@ -1211,6 +1211,7 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 		return
 	}
 	e.factsBusy = true
+	busy := e
 	r := e.tab.Record
 	cwd, session := r.Cwd, r.ClaudeSession
 	if r.Claude != nil && r.Claude.ID != "" {
@@ -1220,9 +1221,9 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 	ts.mu.Unlock()
 	defer func() {
 		ts.mu.Lock()
-		e.factsBusy = false
-		again := e.factsForce
-		e.factsForce = false
+		busy.factsBusy = false
+		again := busy.factsForce
+		busy.factsForce = false
 		ts.mu.Unlock()
 		if again {
 			ts.refreshFacts(id, true)
