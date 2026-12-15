@@ -382,17 +382,13 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		// (waiting ones too) aren't closed from here.
 		if ok && r.Kind == lrSession {
 			b.reveal(m, rows)
-			return true, listClose(m, r.Tab)
+			return true, m.shell.session.AskClose(m, r.Tab)
 		}
 		return true, nil
 	case keys.Record:
-		open, found := openRecordOf(m)
-		if !found {
-			return false, nil // until the record float is merged
-		}
 		if ok && r.Kind == lrSession {
 			b.reveal(m, rows)
-			return true, open(r.Tab)
+			return true, m.OpenRecord(r.Tab)
 		}
 		return true, nil
 	case keys.RenameTab:
@@ -561,63 +557,4 @@ func (b *listBlock) Wheel(m *Model, delta int) {
 	was := b.top
 	b.top = max(min(b.top+delta, len(rows)-h), 0)
 	b.wheeled = b.wheeled || b.top != was
-}
-
-// askCloseOf is v's AskClose, when it has one: the Session block's close
-// question (1E), which isn't merged here yet. It is looked for rather than
-// named, so x switches to it on its own once it is.
-func askCloseOf(v any) (func(m *Model, tab string) tea.Cmd, bool) {
-	a, ok := v.(interface {
-		AskClose(m *Model, tab string) tea.Cmd
-	})
-	if !ok {
-		return nil, false
-	}
-	return a.AskClose, true
-}
-
-// openRecordOf is v's OpenRecord, when it has one: it opens a session's
-// record float (rd-session). The form with no return value works too.
-func openRecordOf(v any) (func(tab string) tea.Cmd, bool) {
-	switch o := v.(type) {
-	case interface{ OpenRecord(tab string) tea.Cmd }:
-		return o.OpenRecord, true
-	case interface{ OpenRecord(tab string) }:
-		return func(tab string) tea.Cmd { o.OpenRecord(tab); return nil }, true
-	}
-	return nil, false
-}
-
-// listClose is x on a session row: the Session block's close question when
-// it has one, else today's: a finished session closes at once and a running
-// one asks first in the confirm pop-up.
-func listClose(m *Model, tab string) tea.Cmd {
-	if ask, ok := askCloseOf(m.shell.session); ok {
-		return ask(m, tab)
-	}
-	if at := m.tabIndex(tab); at >= 0 {
-		m.closeTab(at, modeTab)
-		return nil
-	}
-	// A session of another project (Everything's rows) isn't in the
-	// window's own tabs, which closeTab counts in, so its question is
-	// repeated here. Both go once the Session block's AskClose is merged
-	// (rd-session).
-	t, known := m.tabInfo(tab)
-	if !known {
-		return nil
-	}
-	close := func() tea.Cmd {
-		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab})
-		return nil
-	}
-	if !t.Running {
-		return close()
-	}
-	body := "Its program stops. This can't be undone."
-	if hasClaude(t) {
-		body = "Its program stops. The Claude session can be resumed later."
-	}
-	m.ask("Close "+t.Name+"?", body, "close", "keep it", modeTab, close)
-	return nil
 }

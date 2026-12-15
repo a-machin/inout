@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -710,23 +711,33 @@ func TestXOnSessionRow(t *testing.T) {
 		h.srv.take()
 		return h
 	}
-	// A running session asks first, the open one and another alike.
-	for _, row := range []struct{ prefix, tab, ask string }{{"1B1", "b", "Close 1B1 Working one?"}, {"1C1", "c", "Close 1C1 Needs me?"}} {
-		h := win("b")
-		cursorTo(t, h, row.prefix)
-		h.press("x")
-		if h.m.mode != modeConfirm || h.m.confirm == nil || h.m.confirm.title != row.ask {
-			t.Fatalf("x on %q: mode %v, confirm %+v", row.prefix, h.m.mode, h.m.confirm)
-		}
-		h.srv.none(t, protocol.TypeClose)
-		h.arm()
-		h.press("y")
-		if c := h.srv.last(t, protocol.TypeClose); c.Tab != row.tab {
-			t.Errorf("y closed %q, want %q", c.Tab, row.tab)
-		}
+	// A running session that's open asks in the Session block, by name.
+	h := win("b")
+	cursorTo(t, h, "1B1")
+	h.press("x")
+	if h.m.FocusedBlock() != BlockSession || h.m.mode != modeTab || !strings.Contains(h.plain(), "Close 1B1 Working one?") {
+		t.Fatalf("x on the open session: focus %v, mode %v", h.m.FocusedBlock(), h.m.mode)
+	}
+	h.srv.none(t, protocol.TypeClose)
+	h.press("y")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "b" {
+		t.Errorf("y closed %q, want b", c.Tab)
+	}
+	// Another running session asks in the pop-up, naming it.
+	h = win("b")
+	cursorTo(t, h, "1C1")
+	h.press("x")
+	if h.m.mode != modeConfirm || h.m.confirm == nil || h.m.confirm.title != "Close 1C1 Needs me?" {
+		t.Fatalf("x on c: mode %v, confirm %+v", h.m.mode, h.m.confirm)
+	}
+	h.srv.none(t, protocol.TypeClose)
+	h.arm()
+	h.press("y")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "c" {
+		t.Errorf("y closed %q, want c", c.Tab)
 	}
 	// A done one closes at once, with another tab open.
-	h := win("b")
+	h = win("b")
 	cursorTo(t, h, "1A1")
 	h.press("x")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "a" || h.m.mode != modeTab {
@@ -769,7 +780,7 @@ func TestXOnSessionRow(t *testing.T) {
 }
 
 // With its row gone the cursor is on the neighbour, so that's the one x
-// asks about.
+// closes.
 func TestXAfterRowGoes(t *testing.T) {
 	h := keysWindow(t, "b")
 	cursorTo(t, h, "1C1")
@@ -778,81 +789,71 @@ func TestXAfterRowGoes(t *testing.T) {
 		msg.Tabs[i].Running = true
 	}
 	h.server(msg)
-	h.press("x")
-	if h.m.mode != modeConfirm || h.m.confirm == nil || h.m.confirm.title != "Close 1A1 Sending?" {
-		t.Fatalf("x after its row went: mode %v, confirm %+v", h.m.mode, h.m.confirm)
-	}
-	h.arm()
-	h.press("y")
+	h.press("x") // a is done, so it closes at once
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "a" {
-		t.Errorf("y closed %q, want a", c.Tab)
+		t.Fatalf("x after its row went closed %q, want a", c.Tab)
 	}
+	// A tab that has gone is asked about no more.
+	h.m.now = func() time.Time { return colNow.Add(time.Minute) }
+	h.m.shell.session.AskClose(h.m, "c")
+	h.srv.none(t, protocol.TypeClose)
 }
 
-// With 1E's Session block, x goes to its AskClose. The block's field is its
-// own type here, so the lookup is tested on stand-ins.
-type askCloseFake struct{ asked []string }
-
-func (f *askCloseFake) AskClose(m *Model, tab string) tea.Cmd {
-	f.asked = append(f.asked, tab)
-	return nil
-}
-
-type openRecordFake struct{ opened []string }
-
-func (f *openRecordFake) OpenRecord(tab string) tea.Cmd { f.opened = append(f.opened, tab); return nil }
-
-type openRecordBareFake struct{ opened []string }
-
-func (f *openRecordBareFake) OpenRecord(tab string) { f.opened = append(f.opened, tab) }
-
-func TestAskCloseLookup(t *testing.T) {
-	f := &askCloseFake{}
-	ask, ok := askCloseOf(f)
-	if !ok {
-		t.Fatal("a value with AskClose wasn't found")
-	}
-	ask(nil, "b")
-	if len(f.asked) != 1 || f.asked[0] != "b" {
-		t.Errorf("AskClose got %v", f.asked)
-	}
-	if _, ok := askCloseOf(newSessionBlock()); ok {
-		t.Error("the Session block has no AskClose yet, but one was found")
-	}
-	if _, ok := askCloseOf(nil); ok {
-		t.Error("nil has an AskClose")
-	}
-}
-
-func TestOpenRecordLookup(t *testing.T) {
-	f := &openRecordFake{}
-	open, ok := openRecordOf(f)
-	if !ok {
-		t.Fatal("OpenRecord with a Cmd wasn't found")
-	}
-	open("b")
-	b := &openRecordBareFake{}
-	open2, ok := openRecordOf(b)
-	if !ok {
-		t.Fatal("OpenRecord without a Cmd wasn't found")
-	}
-	open2("c")
-	if fmt.Sprint(f.opened, b.opened) != "[b] [c]" {
-		t.Errorf("OpenRecord got %v and %v", f.opened, b.opened)
-	}
-	if _, ok := openRecordOf(struct{}{}); ok {
-		t.Error("a value with no OpenRecord was found")
-	}
-}
-
-// o and the keys the window handles itself aren't taken by column 2; o is
-// taken only once *Model has OpenRecord.
-func TestListLeavesOAndSearchAndArchive(t *testing.T) {
-	h := keysWindow(t, "b")
-	for _, a := range []keys.Action{keys.Archive, keys.Search, keys.Record} {
-		if _, ok := openRecordOf(h.m); ok && a == keys.Record {
-			continue
+// o on a session opens that session's record float, whichever tab is open.
+// On any other row it opens nothing.
+func TestOOnRows(t *testing.T) {
+	tabs, projects := planned()
+	for i := range tabs {
+		if tabs[i].ID == "c" {
+			tabs[i].Record = &protocol.SessionRecord{Now: "waiting on A"}
 		}
+	}
+	win := func() *harness {
+		h := colWindow(t, tabs, projects, "p")
+		h.m.SelectTab("b")
+		h.m.Focus(BlockList)
+		h.srv.take()
+		return h
+	}
+	h := win()
+	cursorTo(t, h, "1C1")
+	h.press("o")
+	rf, ok := h.m.shell.float.(*recordFloat)
+	if !ok || rf.tab != "c" || h.m.Selection().Tab != "b" {
+		t.Fatalf("o on c: float %T %+v, %q open", h.m.shell.float, h.m.shell.float, h.m.Selection().Tab)
+	}
+	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+		h := win()
+		cursorTo(t, h, row)
+		h.press("o")
+		if h.m.shell.float != nil || h.m.mode != modeTab || len(h.srv.take()) != 0 {
+			t.Errorf("o on %s opened %T", row, h.m.shell.float)
+		}
+	}
+	h = colWindow(t, topTabs(), nil, "")
+	h.m.SelectTab("l1")
+	h.m.Focus(BlockList)
+	cursorTo(t, h, `\ Floating space`)
+	h.press("o")
+	if h.m.shell.float != nil {
+		t.Errorf("o on Floating space opened %T", h.m.shell.float)
+	}
+	// With Everything picked, a waiting harness row opens nothing either.
+	htabs, hprojects := harnessTabs()
+	h = colWindow(t, htabs, hprojects, "p1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	cursorTo(t, h, "main · Three")
+	h.press("o")
+	if h.m.shell.float != nil {
+		t.Errorf("o on a harness row opened %T", h.m.shell.float)
+	}
+}
+
+// Archive and search are the window's own, so column 2 leaves them.
+func TestListLeavesSearchAndArchive(t *testing.T) {
+	h := keysWindow(t, "b")
+	for _, a := range []keys.Action{keys.Archive, keys.Search} {
 		if took, cmd := h.m.shell.list.Do(h.m, a, 0); took || cmd != nil {
 			t.Errorf("%s on a session row: took %v, cmd %v", a, took, cmd != nil)
 		}

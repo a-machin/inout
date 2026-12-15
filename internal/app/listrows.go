@@ -134,7 +134,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			harness = &t
 		}
 	}
-	list := sessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.project))
+	list := listSessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.project))
 
 	rows := []listRow{{Kind: lrText, Left: m.projectName(m.project), Bold: true}}
 	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
@@ -161,11 +161,11 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	if len(list) == 0 {
 		return append(rows, wrapRows(lrNote, "Nothing yet. The harness starts the first ones.", w, 0, true)...)
 	}
-	return append(rows, sessionRows(m, list, now)...)
+	return append(rows, listSessionRows(m, list, now)...)
 }
 
-// sessionTabs is the tabs of rs that are sessions, in order: no board.
-func sessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
+// listSessionTabs is the tabs of rs that are sessions, in order: no board.
+func listSessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, r := range rs {
 		if t, ok := m.tabInfo(r.Tab); ok && t.Kind != "board" {
@@ -306,9 +306,9 @@ func boardRowOf(m *Model) listRow {
 	return r
 }
 
-// sessionRows is tabs as numbered session rows: their key and title, the
+// listSessionRows is tabs as numbered session rows: their key and title, the
 // badges, state and context at the right, and nesting under a parent.
-func sessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow {
+func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow {
 	depth := nesting(tabs)
 	rows := make([]listRow, len(tabs))
 	for i, t := range tabs {
@@ -439,7 +439,7 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 			tabs = append(tabs, t)
 		}
 	}
-	rows := sessionRows(m, tabs, m.now())
+	rows := listSessionRows(m, tabs, m.now())
 	if floats := topFloatTabs(m); len(floats) > 0 {
 		r := listRow{Kind: lrText, Left: `\ Floating space`, Selectable: true}
 		for _, t := range floats {

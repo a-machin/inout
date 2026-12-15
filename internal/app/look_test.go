@@ -171,6 +171,7 @@ func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(lookTabs),
 		protocol.TabInfo{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9})})
+	h.m.shell.focus = BlockList // the server's message put it back in the terminal
 	h.press("ctrl+b", "5")
 	wantCell(t, screenOfView(h), "a tab with no repo yet", 0, 0, theme.Default().Muted, nil)
 }

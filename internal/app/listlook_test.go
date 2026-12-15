@@ -13,7 +13,7 @@ import (
 )
 
 // ago is n minutes before the tests' clock, in unix seconds.
-func ago(n int) int64 { return sec(colNow.Add(-time.Duration(n) * time.Minute)) }
+func colAgo(n int) int64 { return sec(colNow.Add(-time.Duration(n) * time.Minute)) }
 
 // clockAt is h:m on the tests' day, in unix seconds.
 func clockAt(h, m int) int64 { return sec(time.Date(2026, 12, 15, h, m, 0, 0, time.Local)) }
@@ -26,10 +26,10 @@ func badge(text string) []protocol.Decoration {
 // boardSessions are the ten sessions of boards S05 and S11.
 func boardSessions() []protocol.TabInfo {
 	tabs := []protocol.TabInfo{
-		{ID: "1A1", Title: "Sending you can see", State: "working", Since: ago(7), ContextUsed: 41, ContextWindow: 100},
+		{ID: "1A1", Title: "Sending you can see", State: "working", Since: colAgo(7), ContextUsed: 41, ContextWindow: 100},
 		{ID: "1C1", Title: "Popover float", State: "working"},
 		{ID: "5J1", Title: "Esc back to Claude", State: "needs_you", Decorations: badge("◆1")},
-		{ID: "5K1", Title: "Text box", State: "working", Since: ago(2), ContextUsed: 38, ContextWindow: 100, Decorations: badge("◆1")},
+		{ID: "5K1", Title: "Text box", State: "working", Since: colAgo(2), ContextUsed: 38, ContextWindow: 100, Decorations: badge("◆1")},
 		{ID: "1B1", Title: "Session records", State: "done"},
 		{ID: "2D1", Title: "Overlay", State: "done"},
 		{ID: "2E1", Title: "Clarity check", State: "done"},
@@ -50,7 +50,7 @@ func decisionsWindow(t *testing.T, sessions []protocol.TabInfo, on string) *harn
 	t.Helper()
 	tabs := append([]protocol.TabInfo{
 		{ID: "f", Kind: "forum", Name: "forum", ProjectID: "dr"},
-		{ID: "m", Key: "main", Name: "main", Kind: "claude", ProjectID: "dr", State: "working", Since: ago(4),
+		{ID: "m", Key: "main", Name: "main", Kind: "claude", ProjectID: "dr", State: "working", Since: colAgo(4),
 			Record: &protocol.SessionRecord{Now: "9 of 12 workstreams done. Now: esc back to Claude (5J1) and the text box (5K1)."}},
 	}, sessions...)
 	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "dr", Name: "Decisions revamp", Repo: "/r/inout", Main: "m",
@@ -91,15 +91,15 @@ func everythingWindow(t *testing.T) *harness {
 	}
 	tabs := []protocol.TabInfo{
 		{ID: "th", Role: "harness", Name: "harness", Kind: "claude", State: "done", Since: clockAt(11, 42)},
-		{ID: "5J1", Key: "5J1", Title: "Esc back", ProjectID: "p1", State: "needs_you", Since: ago(2), Created: 1},
-		{ID: "R1", Key: "R1", Title: "release.sh", ProjectID: "p10", State: "done", Look: "no tag", Since: ago(9), Created: 2, Decorations: badge("◆3")},
-		{ID: "5K1", Key: "5K1", Title: "Text box", ProjectID: "p1", State: "working", Since: ago(2), Created: 3},
-		{ID: "1A1", Key: "1A1", Title: "Sending", ProjectID: "p1", State: "working", Since: ago(7), Created: 4},
+		{ID: "5J1", Key: "5J1", Title: "Esc back", ProjectID: "p1", State: "needs_you", Since: colAgo(2), Created: 1},
+		{ID: "R1", Key: "R1", Title: "release.sh", ProjectID: "p10", State: "done", Look: "no tag", Since: colAgo(9), Created: 2, Decorations: badge("◆3")},
+		{ID: "5K1", Key: "5K1", Title: "Text box", ProjectID: "p1", State: "working", Since: colAgo(2), Created: 3},
+		{ID: "1A1", Key: "1A1", Title: "Sending", ProjectID: "p1", State: "working", Since: colAgo(7), Created: 4},
 		{ID: "1C1", Key: "1C1", Title: "Popover", ProjectID: "p1", State: "working", Created: 5},
-		{ID: "6.1", Key: "6.1", Title: "Panels", ProjectID: "p8", State: "working", Since: ago(60), Created: 6},
+		{ID: "6.1", Key: "6.1", Title: "Panels", ProjectID: "p8", State: "working", Since: colAgo(60), Created: 6},
 		{ID: "2F1", Key: "2F1", Title: "Dashboard", ProjectID: "p1", State: "done", Since: clockAt(10, 58), Created: 7},
 		{ID: "hb", Title: "Home by repo", ProjectID: "p0", State: "done", Since: clockAt(10, 31), Created: 8},
-		{ID: "ma", Key: "main", Name: "main", ProjectID: "p5", State: "working", Since: ago(30), Created: 9},
+		{ID: "ma", Key: "main", Name: "main", ProjectID: "p5", State: "working", Since: colAgo(30), Created: 9},
 		{ID: "mg", Key: "main", Name: "main", ProjectID: "p9", State: "done", Since: clockAt(10, 12), Created: 10},
 	}
 	for i := range tabs {
@@ -129,7 +129,7 @@ func TestLookColumn2(t *testing.T) {
 			tab := protocol.TabInfo{ID: fmt.Sprint("s", i), Name: name, Kind: "claude", ProjectID: "sd", State: "done",
 				Repo: "/r/control-plane", Colour: "#ff7eb6"}
 			if i == 0 {
-				tab.State, tab.Since = "working", ago(180)
+				tab.State, tab.Since = "working", colAgo(180)
 			}
 			tabs = append(tabs, tab)
 		}
@@ -192,7 +192,7 @@ func topTabs() []protocol.TabInfo {
 	return []protocol.TabInfo{
 		{ID: "th", Role: "harness", Name: "harness", Kind: "claude", State: "done"},
 		{ID: "l1", Name: "zsh", Kind: "shell"},
-		{ID: "l2", Name: "look at the logs", Kind: "claude", State: "working", Since: ago(3)},
+		{ID: "l2", Name: "look at the logs", Kind: "claude", State: "working", Since: colAgo(3)},
 		{ID: "fs", Name: "claude", Kind: "claude", FloatOf: "th", State: "working"},
 	}
 }

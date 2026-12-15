@@ -26,6 +26,9 @@ type Project struct {
 	Archived bool   `json:"archived,omitempty"`
 	// Repo is the git root A chose for the project, "" until one is stored.
 	Repo string `json:"repo,omitempty"`
+	// LastRepo is the git root the project's tabs were in when it was last
+	// archived. It stands in for Repo while no tab of the project gives one.
+	LastRepo string `json:"lastRepo,omitempty"`
 	// ForumSeen is how many forum posts A had seen when a window last
 	// opened the project's forum.
 	ForumSeen int `json:"forumSeen,omitempty"`
@@ -159,9 +162,15 @@ func (s *Store) SetMain(id, tab string) error {
 	return s.change(id, func(p *Project) { p.Main = tab })
 }
 
-// SetRepo records the git root chosen for the project.
+// SetRepo records the git root chosen for the project. It forgets LastRepo,
+// so clearing the repo ("") doesn't bring an old one back.
 func (s *Store) SetRepo(id, repo string) error {
-	return s.change(id, func(p *Project) { p.Repo = repo })
+	return s.change(id, func(p *Project) { p.Repo, p.LastRepo = repo, "" })
+}
+
+// SetLastRepo records the git root the project's tabs were in.
+func (s *Store) SetLastRepo(id, repo string) error {
+	return s.change(id, func(p *Project) { p.LastRepo = repo })
 }
 
 // SetForumSeen records how many forum posts A has seen.
