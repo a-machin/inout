@@ -105,6 +105,9 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// The tabs there now and those still to be brought back aren't new.
 	srv.seedSeen()
 	go srv.readEvents()
+	// Finished projects quiet for a day archive themselves.
+	srv.wg.Add(1)
+	go srv.runAutoArchive()
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}

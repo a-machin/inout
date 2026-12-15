@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -226,5 +227,162 @@ func TestIsStanding(t *testing.T) {
 	srv.tabs.setSettings(set)
 	if !srv.isStanding(p) {
 		t.Fatal("SD-616 isn't standing")
+	}
+}
+
+// quietFor sets lifeServer's clock to d after its project's last activity.
+func quietFor(at *atomic.Int64, d time.Duration) {
+	at.Store(int64((d - 48*time.Hour) / time.Minute))
+}
+
+// A project whose sessions are all done, quiet for a day, archives itself.
+// Its tab stays open, in the bar.
+func TestAutoArchivesQuietDoneProject(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.Done)
+	quietFor(at, 25*time.Hour)
+	if got := srv.autoArchive(srv.now()); len(got) != 1 || got[0] != p.ID {
+		t.Fatalf("archived %v, want [%s]", got, p.ID)
+	}
+	if !storedProject(t, srv, p.ID).Archived {
+		t.Fatal("the project isn't archived")
+	}
+	tab := ts.Get(id)
+	if tab == nil || !tab.Record.InBar() {
+		t.Fatalf("the done session's tab was closed or hidden: %+v", tab)
+	}
+	// An archived project isn't archived again.
+	if got := srv.autoArchive(srv.now()); len(got) != 0 {
+		t.Fatalf("archived %v a second time", got)
+	}
+}
+
+// A project quiet for less than a day stays.
+func TestAutoArchiveWaitsForIdle(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	quietFor(at, 23*time.Hour)
+	if got := srv.autoArchive(srv.now()); len(got) != 0 || storedProject(t, srv, p.ID).Archived {
+		t.Fatalf("archived %v after 23 hours", got)
+	}
+}
+
+// A project with a session that isn't finished, a flagged one, a Claude
+// still starting, a plain shell that printed lately, or a standing project
+// isn't archived however quiet it has been.
+func TestAutoArchiveSkips(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project)
+	}{
+		{"working", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			withState(ts, id, "s1", claude.Working)
+		}},
+		{"needs you", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			withState(ts, id, "s1", claude.NeedsYou)
+		}},
+		{"done but flagged", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			ts.update(id, func(r *store.TabRecord) bool {
+				r.Claude = &claude.Session{ID: "s1", State: claude.Done, Look: "Which way?"}
+				return true
+			})
+		}},
+		{"claude starting", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			ts.update(id, func(r *store.TabRecord) bool { r.Kind, r.Claude = "claude", nil; return true })
+		}},
+		{"standing", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			withState(ts, id, "s1", claude.Done)
+			set := srv.tabs.cfg()
+			set.StandingProjects = []settings.StandingProject{{Name: "sd-616"}}
+			srv.tabs.setSettings(set)
+		}},
+		{"shell output", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			// The shell's own output is stamped with the real time, so the
+			// clock is an hour on from that, and the project quiet for 25
+			// hours before it.
+			now := time.Now().Add(time.Hour)
+			srv.setClock(func() time.Time { return now })
+			if err := srv.work.Touch(p.ID, now.Add(-25*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			ts.mu.Lock()
+			e := ts.tabs[id]
+			ts.mu.Unlock()
+			ts.outputAt(e, now.Add(-time.Hour))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ts, ids, _, at, p := lifeServer(t, "w")
+			inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+			quietFor(at, 25*time.Hour)
+			tc.set(t, srv, ts, ids["w"], p)
+			if got := srv.autoArchive(srv.now()); len(got) != 0 || storedProject(t, srv, p.ID).Archived {
+				t.Fatalf("archived %v", got)
+			}
+		})
+	}
+}
+
+// A done session's project isn't archived while a window shows the session.
+func TestAutoArchiveSkipsProjectOnScreen(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.Done)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "the window to show 1B1", func() bool { return srv.shownInWindow(id) })
+	quietFor(at, 25*time.Hour)
+	if got := srv.autoArchive(srv.now()); len(got) != 0 || storedProject(t, srv, p.ID).Archived {
+		t.Fatalf("archived %v while on screen", got)
+	}
+}
+
+// A project with no tabs, quiet for a day, archives itself.
+func TestAutoArchiveEmptyProject(t *testing.T) {
+	srv, _, _, _, at, p := lifeServer(t)
+	quietFor(at, 25*time.Hour)
+	if got := srv.autoArchive(srv.now()); len(got) != 1 || got[0] != p.ID {
+		t.Fatalf("archived %v, want [%s]", got, p.ID)
+	}
+	if q := storedProject(t, srv, p.ID); !q.Archived || q.ArchivedAt != lifeBase.Add(-23*time.Hour).Unix() {
+		t.Fatalf("project %+v, want archived at %v", q, lifeBase.Add(-23*time.Hour))
+	}
+}
+
+// A tab opened into an archived project brings it back, active now.
+func TestOpenedTabRestoresArchivedProject(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	at.Store(60)
+	inProject(ts, ids["w"], p.ID, "", "", "")
+	srv.noteActivity(Event{Kind: EventAdded, Tab: ids["w"]})
+	if q := storedProject(t, srv, p.ID); q.Archived || !q.LastActive().Equal(lifeBase.Add(time.Hour)) {
+		t.Fatalf("project %+v after a tab opened in it", q)
+	}
+}
+
+// Closing the tabs of an archived project doesn't move its activity time.
+func TestClosingTabsOfArchivedProjectLeavesActive(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.Done)
+	srv.noteActivity(Event{Kind: EventAdded, Tab: id})
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	before := storedProject(t, srv, p.ID).Active
+	at.Store(60)
+	closeAndWait(t, ts, id)
+	srv.noteActivity(Event{Kind: EventRemoved, Tab: id})
+	if q := storedProject(t, srv, p.ID); !q.Archived || q.Active != before {
+		t.Fatalf("project %+v, want archived with active %d", q, before)
 	}
 }

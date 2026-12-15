@@ -61,8 +61,8 @@ func (s *Server) seedSeen() {
 // noteActivity keeps each project's activity clock from what happens to
 // its tabs. A tab opening, closing, moving between projects or its Claude
 // changing state is activity in the project it was in and the one it is
-// in. A session that starts working or needing A brings its archived
-// project back. Output isn't noted here, and a change to anything else (a
+// in, unless that project is archived. A session that starts working or
+// needing A, or a tab opened in it, brings its archived project back. Output isn't noted here, and a change to anything else (a
 // title, say) isn't activity.
 func (s *Server) noteActivity(e Event) {
 	if e.Kind == EventOutput || s.work == nil {
@@ -91,12 +91,19 @@ func (s *Server) noteActivity(e Event) {
 	}
 	at := s.now()
 	for _, project := range []string{was.project, now.project} {
-		if project != "" {
-			// A project that has gone has no clock to keep.
+		if project == "" {
+			continue
+		}
+		// An archived project's clock stands still: closing its tabs
+		// isn't activity. A project that has gone has no clock to keep.
+		if p, ok := s.work.Get(project); ok && !p.Archived {
 			_ = s.work.Touch(project, at)
 		}
 	}
-	if here && now.project != "" && (now.state == claude.Working || now.state == claude.NeedsYou) {
+	// A session starting work or needing A, or a new tab opened in it,
+	// brings an archived project back.
+	opened := e.Kind == EventAdded && !seen
+	if here && now.project != "" && (opened || now.state == claude.Working || now.state == claude.NeedsYou) {
 		if err := s.restoreProject(now.project); err != nil {
 			log.Printf("server: can't bring back %s for tab %s: %v", now.project, e.Tab, err)
 		}
@@ -169,4 +176,92 @@ func (ts *Tabs) allRecords() []store.TabRecord {
 		}
 	}
 	return out
+}
+
+// autoArchiveAfter is how long a finished project stays quiet before it
+// archives itself, and autoArchiveEvery how often that is checked.
+const (
+	autoArchiveAfter = 24 * time.Hour
+	autoArchiveEvery = time.Minute
+)
+
+// runAutoArchive checks for finished, quiet projects every
+// autoArchiveEvery until the server closes.
+func (s *Server) runAutoArchive() {
+	defer s.wg.Done()
+	tick := time.NewTicker(autoArchiveEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+			s.autoArchive(s.now())
+		}
+	}
+}
+
+// autoArchive archives every project that is finished and has been quiet
+// for autoArchiveAfter at now, and returns their ids. Finished means it
+// isn't standing, every Claude session in it is done and not flagged, none
+// is still starting, and no window shows any of its tabs. Quiet means its
+// last activity and its plain shells' last output are that long ago. Its
+// tabs stay open, hidden with it. A forum tab counts for neither.
+func (s *Server) autoArchive(now time.Time) []string {
+	if s.work == nil {
+		return nil
+	}
+	busy := map[string]bool{}
+	latest := map[string]time.Time{}
+	// Every record, those still being brought back included, for what
+	// their Claude is doing.
+	for _, r := range s.tabs.allRecords() {
+		if r.ProjectID == "" || r.Kind == "forum" {
+			continue
+		}
+		switch {
+		case r.Claude != nil:
+			if r.Claude.State != claude.Done || r.Claude.Look != "" {
+				busy[r.ProjectID] = true
+			}
+		case r.Kind == "claude" && r.Resume == "":
+			busy[r.ProjectID] = true
+		}
+	}
+	for _, tab := range s.tabs.List() {
+		r := tab.Record
+		if r.ProjectID == "" || r.Kind == "forum" || busy[r.ProjectID] {
+			continue
+		}
+		if s.shownInWindow(r.ID) {
+			busy[r.ProjectID] = true
+			continue
+		}
+		if r.Kind == "shell" && r.Claude == nil && r.Resume == "" && tab.LastOutput.After(latest[r.ProjectID]) {
+			latest[r.ProjectID] = tab.LastOutput
+		}
+	}
+	var archived []string
+	for _, p := range s.work.List() {
+		if p.Archived || busy[p.ID] || s.isStanding(p) {
+			continue
+		}
+		last := p.LastActive()
+		if out := latest[p.ID]; out.After(last) {
+			last = out
+		}
+		if now.Sub(last) < autoArchiveAfter {
+			continue
+		}
+		if err := s.work.ArchiveAt(p.ID, now); err != nil {
+			log.Printf("server: can't archive quiet project %s: %v", p.ID, err)
+			continue
+		}
+		log.Printf("server: archived %s, finished and quiet since %s", p.ID, last.Format(time.RFC3339))
+		archived = append(archived, p.ID)
+	}
+	if len(archived) > 0 {
+		s.resendTabs()
+	}
+	return archived
 }
