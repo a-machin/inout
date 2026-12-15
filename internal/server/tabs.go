@@ -105,6 +105,7 @@ type entry struct {
 	recordMod      time.Time       // the record file's mod time when it was last read
 	recordLook     time.Time       // when the folder was last searched for the record file
 	factsBusy      bool            // a read of the tab's branch and record is going
+	factsForce     bool            // a forced read was asked for while one was going
 	stop           chan struct{}   // closed to stop watch
 	done           chan struct{}   // closed when watch returns
 }
@@ -1196,7 +1197,13 @@ const recordLookEvery = 10 * time.Second
 func (ts *Tabs) refreshFacts(id string, force bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	if e == nil || e.factsBusy {
+	if e == nil {
+		ts.mu.Unlock()
+		return
+	}
+	if e.factsBusy {
+		// One read at a time: a forced one is run again when this ends.
+		e.factsForce = e.factsForce || force
 		ts.mu.Unlock()
 		return
 	}
@@ -1211,29 +1218,38 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 	defer func() {
 		ts.mu.Lock()
 		e.factsBusy = false
+		again := e.factsForce
+		e.factsForce = false
 		ts.mu.Unlock()
+		if again {
+			ts.refreshFacts(id, true)
+		}
 	}()
 
 	branch := branchOf(cwd)
 	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {
 		path, mod = "", time.Time{} // another session's file, or none
 	}
+	var info os.FileInfo
 	if path != "" {
-		if _, err := os.Stat(path); err != nil {
-			path, mod = "", time.Time{}
+		var err error
+		if info, err = os.Stat(path); err != nil {
+			path, mod, info = "", time.Time{}, nil
 		}
 	}
 	now := time.Now()
 	if path == "" && session != "" && (force || now.Sub(look) >= recordLookEvery) {
 		path, look = findRecord(decisionsDir(), session), now
+		info = nil
+		if path != "" {
+			info, _ = os.Stat(path)
+		}
 	}
 	var rec *protocol.SessionRecord
 	read := false
-	if path != "" {
-		if info, err := os.Stat(path); err == nil && !info.ModTime().Equal(mod) {
-			if got, err := readRecord(path); err == nil {
-				rec, read, mod = got, true, info.ModTime()
-			}
+	if info != nil && !info.ModTime().Equal(mod) {
+		if got, err := readRecord(path); err == nil {
+			rec, read, mod = got, true, info.ModTime()
 		}
 	}
 

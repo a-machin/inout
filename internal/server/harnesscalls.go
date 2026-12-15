@@ -300,8 +300,7 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 }
 
 // sessionNow is the now line of Claude session sessionID's record in the
-// decisions plugin (see findRecord), or
-// "" when it has none. The one place that knows where the plugin keeps it.
+// decisions plugin (see findRecord), or "" when it has none.
 func sessionNow(sessionID string) string {
 	path := findRecord(decisionsDir(), sessionID)
 	if path == "" {

@@ -73,7 +73,7 @@ func TestFindRecordUsesEnvDir(t *testing.T) {
 // refreshFacts has read them, and a record that can't be read leaves the
 // last good one.
 func TestFactsArriveOnTheTab(t *testing.T) {
-	dir := setup(t)
+	setup(t)
 	decisions := t.TempDir()
 	t.Setenv("INOUT_DECISIONS_DIR", decisions)
 	repo := gitRepo(t, "b1")
@@ -83,7 +83,6 @@ func TestFactsArriveOnTheTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = dir
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
 	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: repo})
 
@@ -151,4 +150,39 @@ func TestDecisionsSessionHookReadsTheRecord(t *testing.T) {
 		s := ts.Get(id).Session
 		return s != nil && s.Now == "on it"
 	})
+}
+
+// A forced refresh asked for while another read is going is not lost: it
+// is run again when that read ends.
+func TestForcedFactsRefreshIsNotDropped(t *testing.T) {
+	setup(t)
+	decisions := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", decisions)
+	ts := newTabs(t)
+	tab, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+	ts.refreshFacts(id, false) // searches now, finds nothing: the next search is 10 s away
+	file := filepath.Join(decisions, "r-1", "session-s1.json")
+	os.MkdirAll(filepath.Dir(file), 0o700)
+	os.WriteFile(file, []byte(`{"now":{"text":"on it"}}`), 0o600)
+
+	ts.mu.Lock()
+	ts.tabs[id].factsBusy = true
+	ts.mu.Unlock()
+	ts.refreshFacts(id, true) // dropped, but remembered
+	ts.mu.Lock()
+	ts.tabs[id].factsBusy = false
+	remembered := ts.tabs[id].factsForce
+	ts.mu.Unlock()
+	if !remembered {
+		t.Fatal("the forced refresh wasn't remembered")
+	}
+	ts.refreshFacts(id, false) // ends, then runs the remembered one
+	if s := ts.Get(id).Session; s == nil || s.Now != "on it" {
+		t.Fatalf("record %+v", s)
+	}
 }
