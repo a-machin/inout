@@ -25,14 +25,15 @@ const pollEvery = time.Second
 const queueMost = 64
 
 // Server is how the view reaches the board. Send gives the card as it then
-// is, Waiting when it goes once the main agent stops; its error text is
+// is, Waiting when it goes once the main agent stops, or in a moment when
+// Cleared is set too; its error text is
 // shown on the status line as it is.
 type Server interface {
 	List() ([]board.Card, error)
 	Add(title, notes, column string) (board.Card, error)
 	Update(id string, column, title, notes *string, take *bool) (board.Card, error)
 	Delete(id string) error
-	Send(id string) (board.Card, error)
+	Send(id string) (board.Sent, error)
 }
 
 // Colours are the theme's colours by name (text, muted, border, selected,
@@ -587,7 +588,10 @@ func (m *Model) send(id string) tea.Cmd {
 			err = errors.New("InOut didn't answer in time, so " + id + " may still be sent.")
 		}
 		status := "Sent " + id + " to the main agent."
-		if c.Waiting {
+		switch {
+		case c.Waiting && c.Cleared:
+			status = "The main agent has just been cleared. It gets " + id + " in a moment."
+		case c.Waiting:
 			status = "The main agent is working. It gets " + id + " when it stops."
 		}
 		return doneMsg{err, status, id}

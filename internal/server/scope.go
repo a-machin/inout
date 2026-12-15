@@ -107,10 +107,11 @@ type wakeFacts struct {
 	// Cleared is A having just cleared its Claude, with nothing heard from it
 	// since that says it is doing anything. Only a board card asks (see finished); a wake doesn't.
 	Cleared clearedAt
-	// Background is the process of its Claude while that has, or may have,
-	// work going on in the background: some was running at its last Stop, or a
-	// subagent has been heard from since. 0 for none. A /clear doesn't end it.
-	Background int
+	// Quiet is the process of its Claude while this server has seen that
+	// finish with nothing running in the background, and nothing since that
+	// could have started any; 0 otherwise. A /clear leaves it, and counts only
+	// while it holds: what runs in the background goes on after one.
+	Quiet int
 }
 
 // clearedAt is which Claude A cleared with /clear, by its process, when, and

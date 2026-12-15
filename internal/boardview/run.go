@@ -78,8 +78,8 @@ func (s socketServer) Delete(id string) error {
 	return s.call("board-delete", map[string]any{"id": id}, nil)
 }
 
-func (s socketServer) Send(id string) (board.Card, error) {
-	var card board.Card
+func (s socketServer) Send(id string) (board.Sent, error) {
+	var card board.Sent
 	err := s.call("board-send", map[string]any{"id": id}, &card)
 	return card, err
 }

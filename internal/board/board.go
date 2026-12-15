@@ -78,6 +78,14 @@ type Card struct {
 	Waiting bool `json:"waiting,omitempty"`
 }
 
+// Sent is the answer to sending a card to the main agent: the card as it then
+// is. Cleared is set when it waits only because A has just cleared the main
+// agent, so it goes in a moment.
+type Sent struct {
+	Card
+	Cleared bool `json:"cleared,omitempty"`
+}
+
 // Change is an update to a card; a nil field is left as it is.
 // Mover, when a change moves a card to doing and nobody is on it, is who
 // goes on it (unless On says otherwise); the store settles it under its lock

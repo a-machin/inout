@@ -40,6 +40,7 @@ type fakeServer struct {
 	listErr error
 	sendErr error
 	working bool // the main agent is, so a card sent waits
+	cleared bool // it has just been cleared, so a card sent waits a moment
 }
 
 func (f *fakeServer) List() ([]board.Card, error) {
@@ -117,24 +118,24 @@ func (f *fakeServer) Delete(id string) error {
 	return board.ErrNoCard
 }
 
-func (f *fakeServer) Send(id string) (board.Card, error) {
+func (f *fakeServer) Send(id string) (board.Sent, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "Send("+id+")")
 	if f.sendErr != nil {
-		return board.Card{}, f.sendErr
+		return board.Sent{}, f.sendErr
 	}
 	for i := range f.cards {
 		c := &f.cards[i]
 		if c.ID != id {
 			continue
 		}
-		if c.Waiting = f.working; !f.working {
+		if c.Waiting = f.working || f.cleared; !c.Waiting {
 			c.Column, c.On, c.Moved = board.Doing, "main", clock.Unix()
 		}
-		return *c, nil
+		return board.Sent{Card: *c, Cleared: f.cleared}, nil
 	}
-	return board.Card{}, board.ErrNoCard
+	return board.Sent{}, board.ErrNoCard
 }
 
 // card is a card in column, added by key, moved ago ago.
@@ -764,6 +765,15 @@ func TestSendWaits(t *testing.T) {
 	run(m, m.read())
 	if strings.Contains(plain(m), "to main when it stops") {
 		t.Fatal("the line is still up once the card no longer waits")
+	}
+}
+
+// One sent just after A cleared the main agent says it goes in a moment.
+func TestSendJustAfterAClear(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample(), cleared: true}, 120, 30)
+	press(m, "s")
+	if got := bottomLine(m); got != "The main agent has just been cleared. It gets b14 in a moment." {
+		t.Fatalf("status %q", got)
 	}
 }
 

@@ -260,13 +260,15 @@ func (s *Server) registerBoardCalls() {
 			return nil, errNoMain
 		}
 		card, err := s.sendCard(b, r.ProjectID, a.ID, main, false)
-		if errors.Is(err, errMainWorking) {
+		settling := errors.Is(err, errMainSettling)
+		if settling || errors.Is(err, errMainWorking) {
 			card, err = s.holdCard(b, r.ProjectID, main, card)
 		}
 		if err != nil {
 			return nil, err
 		}
-		return card, nil
+		// One behind another waits for main to have done that first.
+		return board.Sent{Card: card, Cleared: settling && card.Waiting && s.firstHeld(r.ProjectID) == card.ID}, nil
 	}
 }
 
@@ -278,8 +280,9 @@ var (
 	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")
 	errMainNoPrompt   = errors.New("The main agent hasn't had a prompt since it started, so nothing was sent. Type to it first.")
 	errMainDraft      = errors.New("You've started typing to the main agent, so nothing was sent.")
-	// errMainWorking never reaches the board: the card is held instead.
-	errMainWorking = errors.New("the main agent is working")
+	// These two never reach the board: the card is held instead.
+	errMainWorking  = errors.New("the main agent is working")
+	errMainSettling = errors.New("the main agent has just been cleared")
 	// errNotHeld is for a held card that stopped waiting before its turn.
 	errNotHeld = errors.New("the card no longer waits for the main agent")
 	// errSendUnknown is for a server stopping while the card is being typed.
@@ -315,8 +318,10 @@ func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 		return errMainNeedsYou
 	case f.Draft:
 		return errMainDraft
-	case !finished(target, f) || f.Starting || f.Cleared.settling():
+	case !finished(target, f) || f.Starting:
 		return errMainWorking
+	case f.Cleared.settling():
+		return errMainSettling
 	}
 	return nil
 }
@@ -347,8 +352,9 @@ func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
 // claudeCleared is told of every hook a tab's Claude sends, with the tab's
 // record after it. A SessionStart that says A cleared it is kept until the
 // next hook, but for the Notification that Claude is idle, which asks nothing.
-// It isn't kept while there may be work in the background from before the
-// clear: that can bring up a permission prompt with no hook before it. What
+// It counts only if the Claude was seen to finish first (Quiet): work in the
+// background from before the clear can bring up a permission prompt with no
+// hook before it, and a turn A interrupted may have left some going. What
 // waited for the Claude to stop is sent once it has settled (stopped), away
 // from the hook's goroutine. A session that ends takes with it what was typed
 // to start it, so nothing is on its way any more.
@@ -362,13 +368,13 @@ func (s *Server) claudeCleared(tab string, e claude.Event, r store.TabRecord) {
 	}
 	var cleared clearedAt
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		switch {
-		case e.AgentID != "", e.Name == "Stop" && e.Running > 0:
-			f.Background = pid
+		switch state := claudeState(r); {
+		case e.AgentID != "", state == claude.Working, state == claude.NeedsYou:
+			f.Quiet = 0 // a Stop with work still running leaves it working
 		case e.Name == "Stop":
-			f.Background = 0
+			f.Quiet = pid
 		}
-		if e.Name == "SessionStart" && e.Source == "clear" && pid != 0 && f.Background != pid {
+		if e.Name == "SessionStart" && e.Source == "clear" && pid != 0 && f.Quiet == pid {
 			now := time.Now()
 			cleared = clearedAt{pid, now, now.Add(clearSettle)}
 		}
@@ -429,7 +435,8 @@ func cardOn(b *board.Board, id string) (board.Card, error) {
 
 // sendCard types card id of b into tab main, then puts it in doing with main
 // on it. waiting is for a card sent because it was held, which only goes if
-// it still is. With errMainWorking the card is given back as it is.
+// it still is. With errMainWorking or errMainSettling the card is given back
+// as it is.
 func (s *Server) sendCard(b *board.Board, project, id, main string, waiting bool) (board.Card, error) {
 	card, err := s.typeCard(b, project, id, main, waiting)
 	if err != nil {
