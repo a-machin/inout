@@ -30,20 +30,28 @@ type keptList[T any] struct {
 	wg      sync.WaitGroup
 }
 
-// loadKept loads path. A missing file, or one that isn't a list of T, gives
-// an empty list (the next save replaces it).
+// loadKept loads path. A missing file gives an empty list. So does one that
+// can't be read or isn't a list of T, which is moved aside, as tabs.json
+// is, so the next save doesn't replace it. When it can't be moved either,
+// the list is never saved.
 func loadKept[T any](path, what string, kept int) *keptList[T] {
 	l := &keptList[T]{path: path, what: what, kept: kept}
 	b, err := os.ReadFile(path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			log.Printf("server: can't read the %s: %v", what, err)
-		}
+	if os.IsNotExist(err) {
 		return l
 	}
-	if err := json.Unmarshal(b, &l.entries); err != nil {
-		log.Printf("server: the %s is unreadable, starting a new one: %v", what, err)
+	if err == nil {
+		err = json.Unmarshal(b, &l.entries)
+	}
+	if err != nil {
 		l.entries = nil
+		aside := path + ".unreadable"
+		if rerr := os.Rename(path, aside); rerr != nil {
+			l.closed = true
+			log.Printf("server: the %s can't be read (%v) or moved aside (%v), so new entries aren't saved", what, err, rerr)
+			return l
+		}
+		log.Printf("server: the %s can't be read, so it was moved to %s and a new one started: %v", what, aside, err)
 	}
 	if len(l.entries) > kept {
 		l.entries = l.entries[:kept]
