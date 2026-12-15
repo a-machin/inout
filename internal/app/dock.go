@@ -66,7 +66,10 @@ func (m *Model) openPanelFloat() *spaceFloat {
 	return nil
 }
 
-// panelTabFor is the tab the tabs list holds for panel p, "" for none yet.
+// panelTabFor is the tab the tabs list holds for a shared panel p, "" for
+// none yet. A per-window panel's PanelOf ends "@<window>" and the window
+// doesn't know its own name, so its tab is only the one the server's panel
+// message names; another window's is never taken.
 func (m *Model) panelTabFor(p protocol.PluginPanel) string {
 	i := slices.IndexFunc(m.panelTabs, func(t protocol.TabInfo) bool { return t.PanelOf == p.Plugin+"/"+p.ID })
 	if i < 0 {
@@ -179,8 +182,7 @@ func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 	}
 	if f := m.openPanelFloat(); f != nil {
 		if _, ok := m.panelInfo(f.panel); !ok {
-			f.panel = "" // the server has no such panel to tell
-			m.CloseFloat()
+			m.CloseFloat() // Closed sends nothing for a panel no plugin has
 		} else if m.redock {
 			m.sendPanel(f.panel, true, true)
 		}

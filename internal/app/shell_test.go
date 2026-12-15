@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -118,5 +119,53 @@ func TestZoomHidesTheColumns(t *testing.T) {
 	}
 	if !strings.Contains(h.plain(), "PROJECTS") {
 		t.Errorf("unzoomed, the columns are gone:\n%s", h.plain())
+	}
+}
+
+// The rail isn't built until 2I: its key says so.
+func TestRailIsAStub(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+b", "R")
+	if !strings.Contains(h.plain(), "The rail isn't built yet (2I)") {
+		t.Errorf("no stub notice:\n%s", h.plain())
+	}
+	if w, _ := h.m.tabArea(); w != 129 {
+		t.Errorf("the rail key resized the tab to %d", w)
+	}
+}
+
+// Home and the tab bar's keys open nothing: neither is on screen.
+// ctrl+shift+b focuses column 2 now (focus_test.go).
+func TestHomeAndTabBarKeysOpenNothing(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+b", "h")
+	if h.m.mode != modeTab {
+		t.Errorf("prefix h: mode %v, want the tab", h.m.mode)
+	}
+	h.press("ctrl+b", "b")
+	if h.m.mode != modeTab {
+		t.Errorf("prefix b: mode %v, want the tab", h.m.mode)
+	}
+}
+
+// A block's title has its left and right text with padding and edge cells
+// between when there's room, goes tight (one space between, no edge cells)
+// when there isn't, and drops the right text only when even that won't fit.
+func TestEdgeTitle(t *testing.T) {
+	m := New(newFake(), Options{Settings: testSettings(t)})
+	line := lipgloss.NewStyle()
+	for _, c := range []struct {
+		w    int
+		want string
+	}{
+		{20, " LEFT ─────── right "}, // normal
+		{12, " LEFT right─"},         // tight
+		{11, " LEFT right"},          // tight, exactly
+		{10, " LEFT ────"},           // too narrow: right goes
+	} {
+		got := ansi.Strip(m.edgeTitle("LEFT", "right", c.w, line))
+		if got != c.want || ansi.StringWidth(got) != c.w {
+			t.Errorf("width %d: %q, want %q", c.w, got, c.want)
+		}
 	}
 }

@@ -113,8 +113,8 @@ func (f *spaceFloat) Dims() bool   { return true }
 // A space's tab just stops being listed by the show that follows, which
 // hides it.
 func (f *spaceFloat) Closed(m *Model) {
-	if f.kind == spacePanel && f.panel != "" {
-		m.sendPanel(f.panel, false, false)
+	if _, ok := m.panelInfo(f.panel); f.kind == spacePanel && ok {
+		m.sendPanel(f.panel, false, false) // none for a panel no plugin has: the server has no such panel
 	}
 }
 

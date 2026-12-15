@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -36,7 +38,7 @@ func panelsInfo() *protocol.PluginsInfo {
 
 var (
 	tallyPanelTab = protocol.TabInfo{ID: "pt", Name: "tally", Kind: "shell", PanelOf: "tally/tally", Running: true}
-	decPanelTab   = protocol.TabInfo{ID: "dt", Name: "decisions", Kind: "shell", PanelOf: "decisions/decisions", Running: true}
+	decPanelTab   = protocol.TabInfo{ID: "dt", Name: "decisions", Kind: "shell", PanelOf: "decisions/decisions@client-1", Running: true}
 )
 
 // panelWindow is a window on a1 with the panels' plugins in.
@@ -171,6 +173,9 @@ func TestPanelClosedOnceWhateverClosesIt(t *testing.T) {
 		"close float":   func(h *harness) { h.m.CloseFloat() },
 		"server":        func(h *harness) { h.server(protocol.Message{Type: protocol.TypePanel, Name: "tally"}) },
 		"another panel": func(h *harness) { h.press("ctrl+shift+y") },
+		"click outside": func(h *harness) { h.update(click(0, 0)); h.update(release(0, 0)) },
+		"too small":     func(h *harness) { h.update(tea.WindowSizeMsg{Width: 40, Height: 6}) },
+		"its tab goes":  func(h *harness) { bring(h) },
 	}
 	for name, closeIt := range closers {
 		h := panelWindow(t)
@@ -487,5 +492,50 @@ func TestPanelClosesWhenTheWindowMoves(t *testing.T) {
 	}
 	if p := panelSent(h.srv.take(), "tally"); len(p) != 1 || p[0].Open {
 		t.Fatalf("sent %+v, want the panel closed once", p)
+	}
+}
+
+// A per-window panel's tab belongs to one connection ("...@client-1"), so
+// after a reconnect it's gone from the new list. The float stays with its
+// starting line, holds keys, is announced to the new server, and takes the
+// tab the server's panel message names.
+func TestPerWindowPanelOverAReconnect(t *testing.T) {
+	h := panelWindow(t)
+	h.press("ctrl+shift+y")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "decisions", Open: true, Focus: true, Tab: "dt"})
+	bring(h, decPanelTab)
+	f, _ := h.m.OpenFloatNow().(*spaceFloat)
+	if f == nil || f.Tab() != "dt" {
+		t.Fatalf("open float %+v", h.m.OpenFloatNow())
+	}
+	srv2 := newFake()
+	h.update(reconnectedMsg{srv: srv2})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: slices.Clone(listTabs), Projects: listProjects, Project: "pa"})
+	if h.m.OpenFloatNow() != Float(f) {
+		t.Fatal("the panel closed when its old tab went")
+	}
+	if !strings.Contains(h.plain(), spaceStarting) {
+		t.Fatalf("no starting line while the new tab is made:\n%s", h.plain())
+	}
+	h.press("l")
+	srv2.take()
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
+	if p := panelSent(srv2.take(), "decisions"); len(p) != 1 || !p[0].Open || !p[0].Focus {
+		t.Fatalf("the new server was sent %+v, want the panel open", p)
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "decisions", Open: true, Focus: true, Tab: "dt2"})
+	if f.Tab() != "dt2" {
+		t.Fatalf("tab %q, want dt2", f.Tab())
+	}
+	if got := keysTo(srv2.take()); !slices.Equal(got, []string{"dt2"}) {
+		t.Fatalf("held key went to %v, want dt2", got)
+	}
+	// Another window's tab of the same panel is never this window's.
+	other := decPanelTab
+	other.ID, other.PanelOf = "dx", "decisions/decisions@client-9"
+	f.tab = ""
+	bring(h, other)
+	if f.Tab() != "" {
+		t.Fatalf("took %q, another window's tab", f.Tab())
 	}
 }
