@@ -21,14 +21,13 @@ empty = "No links in this tab yet."
 keys = [{ key = "p", label = "pin", stay = true }]
 mark_key = "p"
 
-# Keys after the prefix have no label, so the key popup shows the whole
-# title as it does for InOut's own.
-
 [[commands]]
 id = "links.show"
 title = "Links"
 list = "links.list"
 
+# Keys after the prefix have no label, so the key popup shows the whole
+# title as it does for InOut's own.
 [[keys]]
 key = "prefix l"
 command = "links.show"

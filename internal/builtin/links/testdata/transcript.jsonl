@@ -1,0 +1,5 @@
+{"type":"summary","summary":"See https://skipped.example/summary","leafUuid":"a"}
+{"type":"assistant","timestamp":"2026-12-15T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Opened https://github.com/o/r/pull/5 and changed internal/x.go:3."},{"type":"tool_use","id":"x","name":"Bash","input":{"command":"grep -n foo internal/y.go"}}]}}
+{"type":"user","timestamp":"2026-12-15T10:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"internal/y.go:1:foo https://example.com/a\n"}]}}
+{"type":"system","timestamp":"2026-12-15T10:01:30.000Z","content":"https://skipped.example/system"}
+{"type":"user","timestamp":"2026-12-15T10:02:00.000Z","message":{"role":"user","content":"Here it is: https://claude.ai/artifact/abc123"}}

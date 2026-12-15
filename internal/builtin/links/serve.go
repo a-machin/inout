@@ -30,8 +30,10 @@ type plugin struct {
 	start func(name string, args ...string) error // starts a program, swapped by tests
 	pins  *pinStore
 
+	transcripts *transcripts // links in Claude's transcripts, for Claude tabs
+
 	dataDir string                      // from initialize
-	seen    map[string]map[string]entry // each refreshed tab's links by id, with when each was first seen
+	seen    map[string]map[string]entry // each refreshed tab's links by id, with when each was seen, kept for a while after they go
 	rows    map[string][]entry          // each refreshed tab's links as its rows show them
 	recent  []string                    // refreshed tabs, the latest first
 }
@@ -41,8 +43,11 @@ func newPlugin(stderr io.Writer) *plugin {
 		log:   log.New(stderr, "", 0),
 		now:   time.Now,
 		start: startCommand,
-		seen:  map[string]map[string]entry{},
-		rows:  map[string][]entry{},
+
+		transcripts: &transcripts{root: claudeProjects()},
+
+		seen: map[string]map[string]entry{},
+		rows: map[string][]entry{},
 	}
 }
 
@@ -167,36 +172,18 @@ func (p *plugin) found(id string) []linkscan.Link {
 	return links
 }
 
-// refresh reads the tab's links again and works out its rows. A link
-// already known keeps when it was first seen; a new one is seen now, the
-// ones before it a millisecond apart so the scrollback's order holds.
-// The tab's pins are added even when their link isn't found this time.
+// refresh reads the tab's links again, from its scrollback and, in a
+// Claude tab, its session's transcript, and works out its rows. The tab's
+// pins are added even when their link isn't found this time.
 func (p *plugin) refresh(id string) {
 	t := p.tabRecord(id)
-	links := p.found(id)
-	// Task 5 adds the links in Claude's transcript here.
-
-	now := p.now()
-	old := p.seen[id]
-	seen := make(map[string]entry, len(links))
-	for i, l := range links {
-		e := entry{Text: l.Text, Kind: l.Kind, Line: l.Line}
-		if _, dup := seen[e.id()]; dup {
-			continue
-		}
-		if was, ok := old[e.id()]; ok {
-			e.Seen = was.Seen
-		} else {
-			e.Seen = now.Add(-time.Duration(len(links)-1-i) * time.Millisecond)
-		}
-		seen[e.id()] = e
+	var said []entry
+	if t.Session != "" {
+		said = p.transcripts.links(t.Session)
 	}
+	es, seen := seenNow(p.seen[id], p.found(id), said, p.now())
 	p.seen[id] = seen
 
-	es := make([]entry, 0, len(seen))
-	for _, e := range seen {
-		es = append(es, e)
-	}
 	for _, pin := range p.pins.pins(pinKey(t.ID, t.Session)) {
 		if i := slices.IndexFunc(es, func(e entry) bool { return e.id() == pin.id() }); i >= 0 {
 			es[i].Pinned = pin.Pinned
@@ -208,6 +195,70 @@ func (p *plugin) refresh(id string) {
 	}
 	p.rows[id] = order(es)
 	p.recent = slices.Insert(slices.DeleteFunc(p.recent, func(x string) bool { return x == id }), 0, id)
+}
+
+// maxRemembered is the most links a tab's seen times are kept for.
+const maxRemembered = 2000
+
+// seenNow works out when each of a tab's links was seen, from what was
+// known before (old), the links in its scrollback, oldest first (found),
+// and those in its Claude transcript (said). It returns the links found
+// or said this time, and what to remember for next time.
+//
+// A link already known keeps its time, so one that scrolls out or is
+// cleared and redrawn doesn't jump to the top when it shows again. A new
+// link in the scrollback is seen now, the ones before it a millisecond
+// apart so the scrollback's order holds. A link in the transcript is seen
+// when it was said, and the later time wins when it's known some other
+// way too. Links that went are remembered, at most maxRemembered in all,
+// the oldest dropped first.
+func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time.Time) ([]entry, map[string]entry) {
+	known := make(map[string]entry, len(old)+len(found)+len(said))
+	for id, e := range old {
+		known[id] = e
+	}
+	var present []string
+	here := map[string]bool{}
+	for i, l := range found {
+		e := entry{Text: l.Text, Kind: l.Kind, Line: l.Line}
+		if here[e.id()] {
+			continue
+		}
+		here[e.id()] = true
+		present = append(present, e.id())
+		if _, ok := known[e.id()]; !ok {
+			e.Seen = now.Add(-time.Duration(len(found)-1-i) * time.Millisecond)
+			known[e.id()] = e
+		}
+	}
+	for _, e := range said {
+		if !here[e.id()] {
+			here[e.id()] = true
+			present = append(present, e.id())
+		}
+		if was, ok := known[e.id()]; !ok || e.Seen.After(was.Seen) {
+			known[e.id()] = entry{Text: e.Text, Kind: e.Kind, Line: e.Line, Seen: e.Seen}
+		}
+	}
+
+	if len(known) > maxRemembered {
+		var gone []entry
+		for id, e := range known {
+			if !here[id] {
+				gone = append(gone, e)
+			}
+		}
+		slices.SortFunc(gone, func(a, b entry) int { return a.Seen.Compare(b.Seen) })
+		for _, e := range gone[:min(len(gone), len(known)-maxRemembered)] {
+			delete(known, e.id())
+		}
+	}
+
+	es := make([]entry, 0, len(present))
+	for _, id := range present {
+		es = append(es, known[id])
+	}
+	return es, known
 }
 
 // send gives InOut the list's rows: the tabs refreshed most recently

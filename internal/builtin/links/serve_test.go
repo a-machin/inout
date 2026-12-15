@@ -3,7 +3,10 @@ package links
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/linkscan"
 	pluginapi "github.com/AaronMachin/inout/internal/plugin"
 )
 
@@ -51,8 +55,9 @@ type fakeCall struct {
 // fakeHost is InOut's end of Main's pipes: it answers tabs/list and
 // tab/links from its fixtures and keeps every call.
 type fakeHost struct {
-	t  *testing.T
-	in io.WriteCloser
+	t      *testing.T
+	in     io.WriteCloser
+	claude string // the plugin's Claude projects folder, a temp dir
 
 	mu     sync.Mutex
 	tabs   []fakeTab
@@ -80,6 +85,8 @@ func startHost(t *testing.T, data string, links map[string][]fakeLink, tabs ...f
 	outR, outW := io.Pipe()
 	h := &fakeHost{t: t, in: inW, tabs: tabs, links: links}
 	p := newPlugin(logWriter{h})
+	h.claude = t.TempDir()
+	p.transcripts.root = h.claude
 	// Each reading of the clock is a second on from the last, so links
 	// seen in different refreshes have different times.
 	var clockMu sync.Mutex
@@ -423,5 +430,91 @@ func TestPrefixLKeyDeclared(t *testing.T) {
 	}
 	if len(m.Lists) != 1 || m.Lists[0].ID != listID || m.Lists[0].MarkKey != "p" {
 		t.Errorf("lists %+v", m.Lists)
+	}
+}
+
+// transcript gives session a Claude transcript in the host's Claude
+// projects folder, each link in text said at its time.
+func (h *fakeHost) transcript(session string, said map[string]time.Time) {
+	h.t.Helper()
+	dir := filepath.Join(h.claude, "-repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	var body string
+	for text, at := range said {
+		body += fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"role":"assistant","content":[{"type":"text","text":%q}]}}`+"\n", at.UTC().Format(time.RFC3339Nano), text)
+	}
+	if err := os.WriteFile(filepath.Join(dir, session+".jsonl"), []byte(body), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestRefreshMergesTranscript(t *testing.T) {
+	links := map[string][]fakeLink{"t1": {
+		{Text: "https://later.example/", Kind: "web", Row: 1},
+		{Text: "https://github.com/o/r/pull/41", Kind: "pull request", Row: 2},
+		{Text: "https://both.example/", Kind: "web", Row: 3},
+	}}
+	h := startHost(t, t.TempDir(), links, fakeTab{ID: "t1", Session: "s1"})
+	h.transcript("s1", map[string]time.Time{
+		"https://old.example/a":   testNow.Add(-2 * time.Hour),
+		"https://newer.example/b": testNow.Add(-time.Hour),
+		// Seen just now in the scrollback, so its older time here loses.
+		"https://both.example/": testNow.Add(-3 * time.Hour),
+		// Said later than the scrollback's now, so this time wins.
+		"https://later.example/": testNow.Add(time.Hour),
+	})
+	rows := h.open("t1")
+	want := []string{"later.example", "both.example", "o/r #41", "newer.example/b", "old.example/a"}
+	if got := texts(rows); !slices.Equal(got, want) {
+		t.Fatalf("rows %v, want %v", got, want)
+	}
+	if rows[0]["when"].(float64) != float64(testNow.Add(time.Hour).Unix()) || rows[3]["when"].(float64) != float64(testNow.Add(-time.Hour).Unix()) {
+		t.Errorf("when %v and %v", rows[0]["when"], rows[3]["when"])
+	}
+	if rows[3]["id"] != "t1 https://newer.example/b" || rows[3]["tab"] != "t1" {
+		t.Errorf("transcript row %v", rows[3])
+	}
+}
+
+func TestMissingLinkKeepsSeen(t *testing.T) {
+	h := startHost(t, t.TempDir(), map[string][]fakeLink{"t1": threeLinks()}, fakeTab{ID: "t1"})
+	h.open("t1")
+	// The screen is cleared and redrawn: for a moment only one link shows.
+	h.setLinks("t1", threeLinks()[1:2])
+	if got := texts(h.open("t1")); !slices.Equal(got, []string{"example.com/docs/page"}) {
+		t.Fatalf("rows while cleared %v", got)
+	}
+	// Redrawn with a new link: the old ones come back in their places
+	// rather than as new, so only the new one is at the top.
+	h.setLinks("t1", append(threeLinks(), fakeLink{Text: "https://fresh.example/", Kind: "web", Row: 31}))
+	want := []string{"fresh.example", "internal/app/app.go:12", "example.com/docs/page", "o/r #41"}
+	if got := texts(h.open("t1")); !slices.Equal(got, want) {
+		t.Fatalf("rows after the redraw %v, want %v", got, want)
+	}
+}
+
+func TestRememberedBounded(t *testing.T) {
+	old := map[string]entry{}
+	for i := range maxRemembered + 10 {
+		e := entry{Text: fmt.Sprintf("https://x.example/%d", i), Kind: "web", Seen: testNow.Add(time.Duration(i) * time.Second)}
+		old[e.id()] = e
+	}
+	// The oldest link is still on screen, so it's kept even though it's oldest.
+	present, remembered := seenNow(old, []linkscan.Link{{Text: "https://x.example/0", Kind: "web"}}, nil, testNow.Add(time.Hour))
+	if len(present) != 1 || !present[0].Seen.Equal(testNow) {
+		t.Fatalf("present %+v", present)
+	}
+	if len(remembered) != maxRemembered {
+		t.Fatalf("%d remembered, want %d", len(remembered), maxRemembered)
+	}
+	for i := 1; i <= 10; i++ {
+		if _, ok := remembered[fmt.Sprintf("https://x.example/%d", i)]; ok {
+			t.Errorf("kept the old link %d", i)
+		}
+	}
+	if _, ok := remembered["https://x.example/0"]; !ok {
+		t.Error("dropped the link on screen")
 	}
 }
