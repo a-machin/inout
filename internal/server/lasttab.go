@@ -61,7 +61,12 @@ func (s *Server) rememberLastTab(project, tab string) {
 	l.saving = true
 	l.mu.Unlock()
 	if start {
-		go s.saveLastTabs()
+		// In wg, so close waits for the last save rather than dropping it.
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.saveLastTabs()
+		}()
 	}
 }
 

@@ -698,10 +698,13 @@ func (c *client) switchProject(m protocol.Message) {
 		return
 	}
 	land := order[0]
+	// The queue is read before the project, so a save that lands in between
+	// is seen in one or the other.
+	queued, isQueued := c.srv.lastTabs.queued(m.Project)
 	if p, err := c.srv.project(m.Project); err == nil && m.Project != "" {
 		// A last tab still being saved is the one A was last on.
-		if tab, ok := c.srv.lastTabs.queued(p.ID); ok {
-			p.LastTab = tab
+		if isQueued {
+			p.LastTab = queued
 		}
 		if last := lastTabIn(p, c.srv.tabs.List()); last != "" {
 			c.goTo(last)
