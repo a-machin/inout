@@ -11,15 +11,15 @@
 │         │ 日本語のメモ · Top level                                                                         │         │
 │         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
-│         │ New tab                                                                                   ctrl+t │         │
-│         │ New Claude tab                                                                          ctrl+b c │         │
-│         │ Reopen closed tab                                                                   ctrl+shift+t │         │
-│         │ Go to what needs me                                                                 ctrl+shift+g │         │
-│         │ Switch project                                                                          ctrl+b o │         │
-│         │ Move tab to project                                                                     ctrl+b m │         │
-│         │ Forum                                                                                   ctrl+b f │         │
-│         │ Harness                                                                             ctrl+shift+s │         │
-│         │ Top-level harness                                                                     ctrl+space │         │
+│         │ New tab                                                                                       ^t │         │
+│         │ New Claude tab                                                                              ^b c │         │
+│         │ Reopen closed tab                                                                            ^⇧t │         │
+│         │ Go to what needs me                                                                          ^⇧g │         │
+│         │ Switch project                                                                              ^b o │         │
+│         │ Move tab to project                                                                         ^b m │         │
+│         │ Forum                                                                                       ^b f │         │
+│         │ Harness                                                                                      ^⇧s │         │
+│         │ Top-level harness                                                                         ^space │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │                                                                                                                      │
 │                                                                                                                      │

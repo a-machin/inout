@@ -67,7 +67,7 @@ func TestPaletteListsPluginCommands(t *testing.T) {
 	h.focusTab("b")
 	h.press("ctrl+b", "/")
 	h.press("T", "a", "l", "l", "y")
-	if row := h.plain(); !strings.Contains(row, "Tally: reset this tab") || !strings.Contains(row, "ctrl+b T") {
+	if row := h.plain(); !strings.Contains(row, "Tally: reset this tab") || !strings.Contains(row, "^b T") {
 		t.Fatalf("not shown on a Claude tab:\n%s", row)
 	}
 	h.press("enter")
@@ -200,7 +200,7 @@ func TestPaletteKeyColumnFollowsKeyWhen(t *testing.T) {
 	}
 	h.focusTab("b")
 	items = h.m.pluginPaletteItems("")
-	if len(items) != 1 || items[0].right != "ctrl+b T" {
+	if len(items) != 1 || items[0].right != "^b T" {
 		t.Fatalf("Claude tab: %+v", items)
 	}
 }
@@ -299,12 +299,12 @@ func TestPaletteShowsTheSecondKeyWhenTheFirstsWhenFails(t *testing.T) {
 	h := startTally(t, directAndPrefix)
 	h.focusTab("b") // the first key (float) fails, the second (tab.claude) holds
 	items := h.m.pluginPaletteItems("")
-	if len(items) != 1 || items[0].right != "ctrl+b T" {
+	if len(items) != 1 || items[0].right != "^b T" {
 		t.Fatalf("second key: %+v", items)
 	}
 	h.m.floatShown = true
 	items = h.m.pluginPaletteItems("")
-	if items[0].right != "ctrl+shift+y" {
+	if items[0].right != "^⇧y" {
 		t.Fatalf("first key: %+v", items)
 	}
 	h.m.floatShown = false

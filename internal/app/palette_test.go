@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image/color"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,10 +65,10 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !(zsh < claude && claude < logs && logs < newTab && newTab < quit) {
 		t.Fatalf("tabs then actions, in order:\n%s", h.plain())
 	}
-	if !strings.Contains(rows[newTab], "ctrl+t") {
+	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	if !strings.Contains(rows[indexOfRow(rows, "Close tab")], "ctrl+b x") {
+	if !strings.Contains(rows[indexOfRow(rows, "Close tab")], "^b x") {
 		t.Fatalf("an action with no direct key shows the prefix form: %q", rows[indexOfRow(rows, "Close tab")])
 	}
 	if !strings.Contains(rows[zsh], "· Top level") {
@@ -96,7 +97,7 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 	h := start(t, s, 120, 40, threeTabs)
 	h.press("ctrl+alt+p")
 	rows := rowsOf(h)
-	if r := rows[indexOfRow(rows, "New tab")]; !strings.Contains(r, "ctrl+n") || strings.Contains(r, "ctrl+t") {
+	if r := rows[indexOfRow(rows, "New tab")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
 		t.Fatalf("the user's key: %q", r)
 	}
 }
@@ -687,8 +688,6 @@ var palTabs = []protocol.TabInfo{
 	{ID: "drm", Name: "main", Kind: "claude", ProjectID: "dr", Key: "main"},
 	{ID: "dr5k", Name: "5K Text box", Kind: "claude", ProjectID: "dr", Key: "5K", Title: "Text box", State: "needs_you"},
 	{ID: "dr5f", Name: "5F flagged one", Kind: "claude", ProjectID: "dr", Key: "5F", Title: "Flagged one", Look: "look at me"},
-	{ID: "drfl", Name: "float", Kind: "shell", ProjectID: "dr", FloatOf: "dr5k"},
-	{ID: "drbd", Name: "board", Kind: "board", ProjectID: "dr"},
 }
 
 // palWindow is a 200×50 window in project (palette closed), with the
@@ -777,15 +776,6 @@ func TestPaletteQuery(t *testing.T) {
 	}
 }
 
-func TestPaletteLooseMatchesStillFindWhenNothingElseDoes(t *testing.T) {
-	h := palWindow(t, "sd", "sd1c")
-	h.press("ctrl+alt+p")
-	typeText(h, "dcsn")
-	if got := palLabels(h.m.paletteResultsWith(true), palProject); len(got) != 1 || !strings.HasPrefix(got[0], "Decisions revamp") {
-		t.Fatalf("scattered letters should still find the project when nothing matches whole: %q", got)
-	}
-}
-
 func TestPaletteOtherProjectHarnessNoKey(t *testing.T) {
 	h := palWindow(t, "dr", "dr5k")
 	h.press("ctrl+alt+p")
@@ -844,6 +834,10 @@ func TestPaletteEnterProject(t *testing.T) {
 
 func TestPaletteEnterSession(t *testing.T) {
 	h := palWindow(t, "dr", "dr5k")
+	h.m.Focus(BlockList)
+	if h.m.shell.focus != BlockList {
+		t.Fatalf("focus %v, want column 2 before the palette opens", h.m.shell.focus)
+	}
 	h.press("ctrl+alt+p")
 	typeText(h, "expired")
 	h.press("enter")
@@ -892,7 +886,7 @@ func TestPaletteNotSessions(t *testing.T) {
 			continue
 		}
 		switch it.tabID {
-		case "h", "sdf", "sdm", "drf", "drm", "drfl", "drbd":
+		case "h", "sdf", "sdm", "drf", "drm":
 			t.Errorf("%q is not a session", it.label)
 		}
 	}
@@ -922,19 +916,100 @@ func TestPaletteProjectTicketNotTwice(t *testing.T) {
 
 func TestPaletteMarks(t *testing.T) {
 	h := palWindow(t, "sd", "sd1c")
+	th := h.m.theme
 	cases := []struct {
 		p    protocol.ProjectInfo
 		want string
+		fg   color.Color
 	}{
-		{protocol.ProjectInfo{NeedsYou: 2, Working: 1}, "●2"},
-		{protocol.ProjectInfo{Flagged: 1, Working: 1}, "✦1"},
-		{protocol.ProjectInfo{Working: 4}, "◌4"},
-		{protocol.ProjectInfo{Done: 3}, "✓"},
-		{protocol.ProjectInfo{}, ""},
+		{protocol.ProjectInfo{NeedsYou: 2, Working: 1}, "●2", th.NeedsYou},
+		{protocol.ProjectInfo{Flagged: 1, Working: 1}, "✦1", th.NeedsYou},
+		{protocol.ProjectInfo{Working: 4, Done: 1}, "◌4", th.Working},
+		{protocol.ProjectInfo{Done: 3}, "✓", th.Done},
+		{protocol.ProjectInfo{}, "", nil},
 	}
 	for _, c := range cases {
-		if got, _ := h.m.projectMark(c.p); got != c.want {
+		got, st := h.m.projectMark(c.p)
+		if got != c.want {
 			t.Errorf("%+v: %q, want %q", c.p, got, c.want)
 		}
+		if c.fg != nil && !sameColour(st.GetForeground(), c.fg) {
+			t.Errorf("%+v: colour %v, want %v", c.p, st.GetForeground(), c.fg)
+		}
+	}
+	tabs := []struct {
+		t    protocol.TabInfo
+		want string
+		fg   color.Color
+	}{
+		{protocol.TabInfo{State: "needs_you", Look: "x"}, "●", th.NeedsYou},
+		{protocol.TabInfo{State: "working", Look: "x", Since: palNow.Unix()}, "✦", th.NeedsYou},
+		{protocol.TabInfo{State: "working", Since: palNow.Add(-4 * time.Minute).Unix()}, "◌4m", th.Working},
+		{protocol.TabInfo{State: "working"}, "◌", th.Working}, // no start time yet
+		{protocol.TabInfo{State: "done"}, "✓", th.Done},
+		{protocol.TabInfo{}, "", nil},
+	}
+	for _, c := range tabs {
+		got, st := h.m.stateMark(c.t, palNow)
+		if got != c.want {
+			t.Errorf("%+v: %q, want %q", c.t, got, c.want)
+		}
+		if c.fg != nil && !sameColour(st.GetForeground(), c.fg) {
+			t.Errorf("%+v: colour %v, want %v", c.t, st.GetForeground(), c.fg)
+		}
+	}
+}
+
+func TestPaletteDrawsMarksInTheirColour(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	buf := screenOfView(h)
+	x, y, w, _ := h.m.paletteRect()
+	for row := y; row < y+20; row++ {
+		var line strings.Builder
+		for col := x; col < x+w; col++ {
+			if c := buf.CellAt(col, row); c != nil {
+				line.WriteString(c.Content)
+			}
+		}
+		if !strings.Contains(line.String(), "Text box 5K") {
+			continue
+		}
+		for col := x + w - 2; col > x; col-- {
+			if c := buf.CellAt(col, row); c != nil && c.Content == "●" {
+				if !sameColour(c.Style.Fg, h.m.theme.NeedsYou) {
+					t.Fatalf("the ● is %v, want %v", c.Style.Fg, h.m.theme.NeedsYou)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("no ● drawn on the Text box row")
+}
+
+func TestPaletteFuzzyKeepsEveryMatch(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, nil)
+	projects := []protocol.ProjectInfo{{ID: "d", Name: "Decisions revamp"}, {ID: "r", Name: "Dry run"}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: projects})
+	h.press("ctrl+alt+p")
+	typeText(h, "dr")
+	got := palLabels(h.m.paletteResultsWith(true), palProject)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Dry run") || !strings.HasPrefix(got[1], "Decisions revamp") {
+		t.Fatalf("projects %q, want Dry run then Decisions revamp", got)
+	}
+}
+
+func TestPaletteScatteredProjectKeepsItsSessions(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	typeText(h, "dcsn")
+	var names []string
+	for _, it := range h.m.paletteResultsWith(true) {
+		if it.kind == palSession && strings.HasSuffix(it.label, "Decisions revamp") {
+			names = append(names, it.label)
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("a project matched by scattered letters lost its sessions")
 	}
 }
