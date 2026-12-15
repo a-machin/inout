@@ -64,6 +64,8 @@ func (f *fakeFiles) Drop(string) error     { return nil }
 // Place is the start of the notes unless one was kept, as most tests here
 // are about something else than where the cursor starts.
 func (f *fakeFiles) Place(name string) *Place {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if p, ok := f.places[name]; ok {
 		return p
 	}
@@ -71,6 +73,8 @@ func (f *fakeFiles) Place(name string) *Place {
 }
 
 func (f *fakeFiles) SetPlace(name string, p Place) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.places == nil {
 		f.places = map[string]*Place{}
 	}
