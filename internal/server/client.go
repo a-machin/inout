@@ -41,7 +41,13 @@ type client struct {
 	focused string
 	// base is the tab the window shows full size, under any drop-down or
 	// float: the first its last show named, or the one it was moved to.
-	base    string
+	base string
+	// moving is the tab the window has been moved to without hearing of it
+	// yet, "" for none, and movingSince when it was: see goTo and stale.
+	moving      string
+	movingSince time.Time
+	// ignored is the last show ignored during that move (see ignoredOn).
+	ignored *protocol.Message
 	project string // the project the window is in ("" the top level)
 	// followed is the project of the tab the window last followed, so a
 	// change to that tab moves the window only when the tab itself has
@@ -173,7 +179,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 	case protocol.TypeShow:
-		c.show(m.Shown, m.Focused, m.Covered)
+		c.show(m.Shown, m.Focused, m.Covered, m.Input)
 		if m.Input {
 			c.srv.used(c) // A clicked a tab here
 		}
@@ -373,7 +379,9 @@ func (c *client) fail(id, text string) {
 // new size, gets a full screen. The client becomes the last user of every
 // tab it shows, each sized as it shows it. covered says a page of the
 // window's own is over them, so none counts as shown (see shownInWindow).
-func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
+// One that isn't A's own input is ignored while the window is being moved
+// to another tab (see stale).
+func (c *client) show(shown []protocol.ShownTab, focused string, covered, input bool) {
 	want := map[string]protocol.ShownTab{}
 	for _, st := range shown {
 		if st.Cols >= 1 && st.Rows >= 1 {
@@ -384,6 +392,19 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 	if c.closed {
 		c.mu.Unlock()
 		return
+	}
+	base := ""
+	if len(shown) > 0 {
+		base = shown[0].Tab
+	}
+	if !input && c.stale(base) {
+		c.ignored = &protocol.Message{Shown: shown, Focused: focused, Covered: covered}
+		c.mu.Unlock()
+		return
+	}
+	c.ignored = nil
+	if input || base != c.moving {
+		c.stayLocked()
 	}
 	var left []string
 	for id, v := range c.views {
@@ -413,10 +434,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 	}
 	c.focused = focused
 	baseWas := c.base
-	c.base = ""
-	if len(shown) > 0 {
-		c.base = shown[0].Tab
-	}
+	c.base = base
 	c.dropping = ""
 	c.covered = covered
 	c.mu.Unlock()
@@ -441,6 +459,69 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 			}
 		})
 	}
+}
+
+// moveWait is how long a move to a tab may go unheard before the window's
+// shows count again: a tab whose program is stuck may never be sized, and
+// the window is told of the move only after that.
+const moveWait = 5 * time.Second
+
+// stale reports whether a show with tab base under it is one the window sent
+// before it heard that the server was moving it to another tab: it would
+// undo the move. The window shows the tab it's moved to once it has heard, so
+// nothing the show said is lost. c.mu must be held.
+func (c *client) stale(base string) bool {
+	return c.moving != "" && base != c.moving && time.Since(c.movingSince) < moveWait
+}
+
+// heard ends the move to tab id, if that's the one going on: the window has
+// been told of it, or can't be.
+func (c *client) heard(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.moving == id {
+		c.moving, c.ignored = "", nil
+	}
+}
+
+// ignoredOn is the show ignored since the window was moved off tab id, nil
+// for none. Moved back there before it heard it had left, the window has
+// nothing more to say, so that show counts after all (see backTo). c.mu
+// must be held.
+func (c *client) ignoredOn(id string) *protocol.Message {
+	if m := c.ignored; m != nil && len(m.Shown) > 0 && m.Shown[0].Tab == id {
+		return m
+	}
+	return nil
+}
+
+// backTo has show m (see ignoredOn) count, now the window has been moved
+// back to tab id, unless A has gone on from there since.
+func (c *client) backTo(id string, m *protocol.Message) {
+	if m == nil {
+		return
+	}
+	c.mu.Lock()
+	on := c.focused == id && c.base == id
+	c.mu.Unlock()
+	if on {
+		c.show(m.Shown, m.Focused, m.Covered, false)
+	}
+}
+
+// stayLocked ends any move the window hasn't heard of, as A or the server
+// has taken it somewhere else since: it's no longer told. c.mu must be held.
+func (c *client) stayLocked() {
+	if c.moving == "" {
+		return
+	}
+	if v := c.views[c.moving]; v != nil {
+		v.focus = false
+	}
+	for _, q := range c.screens {
+		q.msg.Focused = ""
+	}
+	c.moving = ""
 }
 
 // startView starts showing tab id. c.mu must be held.
@@ -546,6 +627,9 @@ func (c *client) vanished(gone, next string, left []string) {
 		return false
 	})
 	if c.focused != gone || c.closed {
+		if c.moving == gone {
+			c.moving, c.ignored = "", nil
+		}
 		c.mu.Unlock()
 		return
 	}
@@ -559,6 +643,7 @@ func (c *client) vanished(gone, next string, left []string) {
 		}
 	}
 	if next == "" {
+		c.moving, c.ignored = "", nil
 		c.mu.Unlock()
 		return
 	}
@@ -567,16 +652,25 @@ func (c *client) vanished(gone, next string, left []string) {
 		cols, rows = v.cols, v.rows
 	}
 	n := c.focusLocked(next, cols, rows)
+	m := c.ignoredOn(next)
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, next)
 	c.follow(next)
+	c.backTo(next, m)
 }
 
 // focusLocked moves the client's focus to tab id at cols by rows, without
 // a show: the next screen of it is full and says the focus moved. c.mu must
 // be held; redraw the view it returns once it is released.
 func (c *client) focusLocked(id string, cols, rows int) *view {
+	if id != c.base {
+		if c.moving == "" {
+			c.ignored = nil
+		}
+		c.stayLocked() // this takes the place of any move before it
+		c.moving, c.movingSince = id, time.Now()
+	}
 	n := c.views[id]
 	if n == nil {
 		n = c.startView(id)
@@ -600,10 +694,15 @@ func (c *client) goTo(id string) {
 		cols, rows = v.cols, v.rows
 	}
 	n := c.focusLocked(id, cols, rows)
+	m := c.ignoredOn(id)
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, id)
 	c.follow(id)
+	c.backTo(id, m)
+	if c.srv.tabs.Get(id) == nil {
+		c.heard(id) // it has ended already; one ending from here on is for vanished
+	}
 }
 
 // shows reports whether the window shows tab id.
@@ -742,7 +841,14 @@ func (c *client) switchProject(m protocol.Message) {
 	}
 	c.setProject(m.Project)
 	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
-	if len(order) == 0 || slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
+	if len(order) == 0 {
+		c.mu.Lock()
+		c.stayLocked()
+		c.ignored = nil
+		c.mu.Unlock()
+		return
+	}
+	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
 		return
 	}
 	land := order[0]
@@ -1066,6 +1172,9 @@ func (c *client) write() {
 		err := c.enc.Send(m)
 		if q != nil {
 			close(q.written)
+			if m.Focused != "" {
+				c.heard(m.Focused) // or never will, when that failed
+			}
 		}
 		if errors.Is(err, protocol.ErrTooLong) {
 			log.Printf("server: a %s message for %s was too long to send", m.Type, c.name)
@@ -1116,7 +1225,7 @@ func (c *client) drop() {
 		c.mu.Unlock()
 		return
 	}
-	c.closed = true
+	c.closed, c.moving, c.ignored = true, "", nil
 	var left []string
 	for id, v := range c.views {
 		close(v.stop)

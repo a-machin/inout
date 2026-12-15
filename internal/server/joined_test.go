@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -46,7 +45,6 @@ type joined struct {
 	harness atomic.Int32 // how many times the server has answered for a harness
 	listed  atomic.Bool  // whether the last tab list the window was sent has a harness
 	last    atomic.Int64 // when a message last went either way
-	crossed bool         // in this run the second side acted before it heard of the first (needsTheServer)
 }
 
 // joinedConn is one connection of the window's to the server.
@@ -369,13 +367,10 @@ func (j *joined) opened() string {
 type joinedCase struct {
 	name  string
 	empty bool
-	fresh bool          // see join
-	once  bool          // one run for each delay
-	under time.Duration // closer together than this fails for now (needsTheServer)
+	fresh bool // see join
+	once  bool // one run for each delay
 	run   func(j *joined, d time.Duration) []standing
 }
-
-const needsTheServer = "a show that left before the server moved the window undoes the move; the server has to tell the two apart"
 
 var joinedCases = []joinedCase{
 	{name: "exit in a scratch shell", run: func(j *joined, d time.Duration) []standing {
@@ -386,12 +381,11 @@ var joinedCases = []joinedCase{
 		eventually(j.t, 5*time.Second, "the shell to end", func() bool { return j.window().float == "" })
 		return []standing{{tab: j.ids["a2"], project: "pa"}}
 	}},
-	{name: "a float closed, then goto", empty: true, under: 3 * time.Millisecond, run: func(j *joined, d time.Duration) []standing {
+	{name: "a float closed, then goto", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
 		j.opened()
 		j.ctrl(tea.KeySpace)
 		time.Sleep(d)
-		j.crossed = j.server().float != ""
 		j.goTo(j.ids["a2"])
 		return []standing{{tab: j.ids["a2"], project: "pa"}}
 	}},
@@ -402,22 +396,20 @@ var joinedCases = []joinedCase{
 		time.Sleep(d)
 		return j.forum()
 	}},
-	{name: "goto, then the float closed", empty: true, under: 3 * time.Millisecond, run: func(j *joined, d time.Duration) []standing {
+	{name: "goto, then the float closed", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
 		j.opened()
 		j.goTo(j.ids["a2"])
 		time.Sleep(d)
-		j.crossed = j.window().tab != j.ids["a2"]
 		j.do(func() tea.Cmd { return j.m.CloseFloat() }) // if the goto hasn't
 		return []standing{{tab: j.ids["a2"], project: "pa"}}
 	}},
-	{name: "open forum, then the float closed", empty: true, under: 3 * time.Millisecond, run: func(j *joined, d time.Duration) []standing {
+	{name: "open forum, then the float closed", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
 		j.opened()
 		go j.srv.clientsNow()[0].goToForum("pc", "")
 		want := j.forumIn() // the tab is there, and the window about to be moved
 		time.Sleep(d)
-		j.crossed = j.window().tab != want[0].tab
 		j.do(func() tea.Cmd { return j.m.CloseFloat() })
 		return want
 	}},
@@ -452,23 +444,29 @@ var joinedCases = []joinedCase{
 		j.size(200, 50)
 		return []standing{{project: "pc"}}
 	}},
-	{name: "resized, then goto", empty: true, under: 20 * time.Millisecond, run: func(j *joined, d time.Duration) []standing {
+	{name: "resized, then goto", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.size(190, 50)
 		time.Sleep(d)
 		j.goTo(j.ids["a2"])
 		return []standing{{tab: j.ids["a2"], project: "pa"}}
 	}},
-	{name: "goto, then resized", empty: true, under: 3 * time.Millisecond, run: func(j *joined, d time.Duration) []standing {
+	{name: "goto, then resized", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.goTo(j.ids["a2"])
 		time.Sleep(d)
-		j.crossed = j.window().tab != j.ids["a2"]
 		j.size(190, 50)
 		return []standing{{tab: j.ids["a2"], project: "pa"}}
 	}},
 	{name: "an empty project picked, then goto", run: func(j *joined, d time.Duration) []standing {
 		j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
 		time.Sleep(d)
+		// Nothing apart, the server may still be taking the pick, and what A
+		// did last there is the pick (as in the case below). Once it has the
+		// pick, only the goto is right.
+		taken := j.server().project == "pc"
 		j.goTo(j.ids["b1"])
+		if !taken {
+			return []standing{{tab: j.ids["b1"], project: "pb"}, {project: "pc"}}
+		}
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
 	{name: "goto, then an empty project picked", run: func(j *joined, d time.Duration) []standing {
@@ -542,13 +540,11 @@ func (j *joined) tidy() {
 
 // The window and the server agree on where the window is once both are
 // still, and it's where A or the server took it, whatever crossed on the
-// way. INOUT_JOINED_ALL=1 runs the ones skipped for now too, and counts
-// those that crossed at 3 ms as wrong.
+// way.
 func TestJoinedWindowAndServerAgree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("about a minute")
 	}
-	all := os.Getenv("INOUT_JOINED_ALL") != ""
 	for _, c := range joinedCases {
 		t.Run(c.name, func(t *testing.T) {
 			runs := 3 // so the whole takes about a minute
@@ -561,29 +557,17 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 			j := join(t, c.fresh)
 			var counts []string
 			for _, d := range []time.Duration{0, 3 * time.Millisecond, 20 * time.Millisecond} {
-				if d < c.under && !all {
-					counts = append(counts, fmt.Sprintf("%v: skipped, as %s", d, needsTheServer))
-					continue
-				}
-				bad, crossed, how := 0, 0, ""
+				bad, how := 0, ""
 				for range runs {
 					j.put(c.empty)
-					j.crossed = false
 					want := c.run(j, d)
-					w, s := j.settle(250 * time.Millisecond)
-					switch wrong := w != s || !slices.Contains(want, w); {
-					case wrong && j.crossed && d < 20*time.Millisecond && !all:
-						crossed++ // a busy Mac took longer than d: the same as the runs skipped
-					case wrong:
+					if w, s := j.settle(250 * time.Millisecond); w != s || !slices.Contains(want, w) {
 						bad++
 						how = fmt.Sprintf("the window is at %+v, the server at %+v, want %+v", w, s, want)
 					}
 					j.tidy()
 				}
 				counts = append(counts, fmt.Sprintf("%v: %d of %d wrong", d, bad, runs))
-				if crossed > 0 {
-					counts = append(counts, fmt.Sprintf("%v: %d of %d crossed", d, crossed, runs))
-				}
 				if bad > 0 {
 					t.Errorf("%v apart, %d of %d runs: %s", d, bad, runs, how)
 				}
