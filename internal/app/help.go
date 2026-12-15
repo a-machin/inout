@@ -210,7 +210,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: between, What: "the block in that direction"},
 		helpRow{Keys: inList, What: "the same, without ctrl+shift"},
 		helpRow{Keys: back, What: "back to the terminal"},
-		helpRow{Keys: direct(keys.FocusList), What: "focus column 2"})
+		helpRow{Keys: direct(keys.FocusList), What: "column 2, or the projects when they're hidden"})
 
 	group("HARNESSES",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},

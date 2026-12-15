@@ -57,14 +57,14 @@ func TestProjectInfoCounts(t *testing.T) {
 			t.Record.Key = "main"
 		}
 	}
-	got := projectInfos([]work.Project{{ID: "p", Name: "P"}}, list, nil)[0]
+	got := projectInfos([]work.Project{{ID: "p", Name: "P"}}, list, nil, nil)[0]
 	if got.Working != 2 || got.NeedsYou != 1 || got.Done != 1 || got.Flagged != 1 || got.Waiting != 2 {
 		t.Fatalf("counts = %+v", got)
 	}
 	if got.Repo != "/r" || got.RepoStored || got.RepoUnsure || got.RepoSeen != nil {
 		t.Fatalf("repo = %+v", got)
 	}
-	got = projectInfos([]work.Project{{ID: "p", Repo: "/s"}}, list, nil)[0]
+	got = projectInfos([]work.Project{{ID: "p", Repo: "/s"}}, list, nil, nil)[0]
 	if got.Repo != "/s" || !got.RepoStored {
 		t.Fatalf("stored repo = %+v", got)
 	}
@@ -87,7 +87,7 @@ func TestLastRepoShowsWhenNoTabGivesOne(t *testing.T) {
 		"a tab in another repo": {work.Project{ID: "p", LastRepo: "/old"}, in("/new", true), "/new", false},
 		"A chose one":           {work.Project{ID: "p", Repo: "/chosen", LastRepo: "/old"}, nil, "/chosen", true},
 	} {
-		got := projectInfos([]work.Project{c.p}, c.list, nil)[0]
+		got := projectInfos([]work.Project{c.p}, c.list, nil, nil)[0]
 		if got.Repo != c.repo || got.RepoStored != c.stored || got.RepoUnsure {
 			t.Errorf("%s: %+v, want repo %q, stored %v", name, got, c.repo, c.stored)
 		}
@@ -117,7 +117,7 @@ func TestRestoredProjectKeepsItsRepo(t *testing.T) {
 	}
 	id := tab.Record.ID
 	inProject(ts, id, p.ID, "builder", "1B1", "Worker")
-	info := func() protocol.ProjectInfo { return projectInfos(srv.work.List(), ts.List(), nil)[0] }
+	info := func() protocol.ProjectInfo { return projectInfos(srv.work.List(), ts.List(), nil, nil)[0] }
 	eventually(t, 5*time.Second, "the tab's repo", func() bool { return info().Repo == repo })
 
 	for _, round := range []string{"first", "second"} {

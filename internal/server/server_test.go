@@ -1429,11 +1429,11 @@ func TestProjectWaitingCountsLook(t *testing.T) {
 		tab("3", claude.Working, ""),
 	}
 	projects := []work.Project{{ID: "p", Name: "P"}}
-	if got := projectInfos(projects, list, nil)[0].Waiting; got != 2 {
+	if got := projectInfos(projects, list, nil, nil)[0].Waiting; got != 2 {
 		t.Fatalf("waiting = %d, want 2 (needs you, and done but flagged)", got)
 	}
 	list = append(list, tab("4", claude.NeedsYou, "flagged"))
-	if got := projectInfos(projects, list, nil)[0].Waiting; got != 3 {
+	if got := projectInfos(projects, list, nil, nil)[0].Waiting; got != 3 {
 		t.Fatalf("waiting = %d, want 3 (a tab both needing A and flagged counts once)", got)
 	}
 }
@@ -1541,7 +1541,7 @@ func TestLastTabGoneFallsBack(t *testing.T) {
 	if p.LastTab != ids["b2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
 	}
-	if got := projectInfos([]work.Project{p}, ts.List(), nil)[0].LastTab; got != "" {
+	if got := projectInfos([]work.Project{p}, ts.List(), nil, nil)[0].LastTab; got != "" {
 		t.Fatalf("ProjectInfo.LastTab = %q, want empty", got)
 	}
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})

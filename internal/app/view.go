@@ -5,8 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-
-	"github.com/AaronMachin/inout/internal/layout"
 )
 
 func (m *Model) View() tea.View {
@@ -23,10 +21,7 @@ func (m *Model) View() tea.View {
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
 	// the tab, then what sits over it (a float, the bottom bar), then
 	// toasts and pop-ups.
-	var layers []*lipgloss.Layer
-	if sh.Mode == layout.ShellFull {
-		layers = m.columnLayers(sh)
-	}
+	layers := m.columnLayers(sh)
 	if m.framed() {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(sh.Term.X).Y(sh.Term.Y))
 	}
@@ -58,20 +53,9 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
 	}
+	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
-	if t := m.shownToast(); t != nil {
-		// Over the tab; nothing is dimmed, and keys still go to the tab.
-		if box, x, y := m.toastBox(t); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
-		}
-	}
-	if m.mode == modeNotifications {
-		// Over the tab and any toast; nothing is dimmed.
-		if box, x, y := m.notesBox(); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
-		}
-	}
 	if m.mode == modeProjectPicker {
 		// As the tab history: over the tab, or the home page.
 		if box, x, y := m.pickerBox(); box != "" {
@@ -79,7 +63,7 @@ func (m *Model) View() tea.View {
 		}
 	}
 	if m.mode == modeTabHistory {
-		// As the notification list: over the tab and any toast.
+		// Over the tab and any toast.
 		if box, x, y := m.tabHistoryBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
@@ -103,7 +87,7 @@ func (m *Model) View() tea.View {
 		}
 	}
 	if m.mode == modePins {
-		// As the notification list: over the tab and any toast.
+		// Over the tab and any toast.
 		if box, x, y := m.pinsBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
@@ -134,6 +118,28 @@ func (m *Model) View() tea.View {
 // cursor is where the terminal's cursor goes: in the rename field or the
 // search, on copy mode's cursor, or where the focused terminal's program has it.
 func (m *Model) cursor() *tea.Cursor {
+	c := m.cursorAt()
+	if c == nil {
+		return nil
+	}
+	switch m.mode {
+	case modeRename, modeSettings, modePluginInput, modeHome:
+		return c // in a box of their own, drawn over the overlays
+	}
+	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
+		return nil // under the column that has slid out
+	}
+	for _, o := range m.shell.overlays {
+		if within(m.overlayRect(o), c.X, c.Y) {
+			return nil // under the toast or the list
+		}
+	}
+	return c
+}
+
+// cursorAt is where the cursor goes before anything drawn over it is taken
+// into account.
+func (m *Model) cursorAt() *tea.Cursor {
 	if m.link != linkUp {
 		return nil
 	}
@@ -149,7 +155,7 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.mode == modeHome {
 		return m.homeCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

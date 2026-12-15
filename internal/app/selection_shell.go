@@ -91,7 +91,9 @@ func (m *Model) SelectTab(id string) tea.Cmd {
 // OnSelect registers f to be called whenever the selection changes, with
 // where it was and where it is now: after SelectTab, SelectProject and
 // SelectEverything, and when a server message moves the window to another
-// project or tab. Several may be registered; each is called in turn.
+// project or tab. They are also told at the end of every Update, whatever
+// the message was (a key, a click, the server). Several may be registered;
+// each is called in turn.
 func (m *Model) OnSelect(f func(prev, now Selection)) {
 	m.shell.onSelect = append(m.shell.onSelect, f)
 }
@@ -157,10 +159,9 @@ func (m *Model) nothingOpenTerm() bool {
 	return m.openTabFloat() == nil && m.nothingOpen() && m.termID() == m.focused
 }
 
-// refocus moves focus off a block that can't have it any more: with no
-// columns (zoomed, or a window too narrow) to the terminal; from the
-// Session block (gone while Everything is picked) to the list above it;
-// from anywhere else to the terminal.
+// refocus moves focus off a block that can't have it any more: from
+// the Session block (gone while Everything is picked) to the list above it,
+// and otherwise (the window is zoomed, say) to the terminal.
 func (m *Model) refocus() {
 	f := m.shell.focus
 	if f == BlockTerminal || f == BlockNone || m.focusable(f) {

@@ -245,14 +245,18 @@ func (m *Model) inBar(x, y int) bool {
 // mouse handles a press, drag and release: in a pop-up it picks a row; a
 // press anywhere else is the shell's (shellPress: it focuses the block
 // it's in, runs a bottom bar hint); motion and the release go to the
-// block the press went to; and in the tab's terminal it is copy mode's
-// drag-select.
+// block the press went to; and in the tab's terminal it is the program's
+// when that tracks the mouse (progmouse.go), else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	c, press := msg.(tea.MouseClickMsg)
 	if press {
 		// The last press's release never came: this is a new press.
 		m.drag = nil
 		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endProgPress()
+	} else if m.progPress != nil {
+		m.progPressTo(msg)
+		return nil
 	} else if m.shell.drag != BlockNone {
 		return m.dragTo(msg)
 	}
@@ -262,7 +266,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	var closed tea.Cmd
@@ -305,9 +309,6 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		if j := y - first; j >= 0 && j < len(offerChoices) && x > bx && x < bx+lipgloss.Width(box)-1 {
 			return m.offerKey(offerChoices[j].key), true
 		}
-		return nil, true
-	case modeNotifications:
-		m.notifyClick(x, y)
 		return nil, true
 	case modeTabHistory:
 		m.tabHistoryClick(x, y)

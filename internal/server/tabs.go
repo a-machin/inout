@@ -85,6 +85,11 @@ type Tab struct {
 	// LastOutput is when its screen last changed, or when this server
 	// listed it if it hasn't since. Not saved.
 	LastOutput time.Time
+	// NewSession is whether A or a session opened the tab, while this server
+	// ran, as a new Claude session (see isNewSession). Settled when the tab
+	// is listed: its record turns into a Claude's when one is begun in a
+	// shell. Not saved, so false for a tab a restart brought back.
+	NewSession bool
 	// Branch is the git branch checked out in the tab's folder ("" when it
 	// isn't in a repo), and Session the decisions plugin's record of the
 	// tab's Claude session (nil when it has none). Both from the periodic
@@ -235,16 +240,16 @@ func (ts *Tabs) NewAfterFamily(after, kind, cwd, name string, argv []string) (*T
 
 // NewFromWindow is a tab A opened from a window on tab on: after on and
 // the tabs under it, in on's project. Inside a project it sits under on,
-// unless on is the project's main agent or its forum tab, when it sits at
-// the project's root. At the top level it sits beside on, so opening a
-// few tabs in a row doesn't nest each under the last.
+// unless on is the project's main agent, its forum tab or its board tab,
+// when it sits at the project's root. At the top level it sits beside on,
+// so opening a few tabs in a row doesn't nest each under the last.
 func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, error) {
 	rec, err := ts.newRecord(kind, cwd, name, "", argv)
 	if err != nil {
 		return nil, err
 	}
 	if t := ts.Get(on); t != nil {
-		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" {
+		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" {
 			rec.Parent = r.ID
 		}
 	}
@@ -598,7 +603,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		// its record in pending, which DetachAll saves for the next server.
 		ts.mu.Unlock()
 		tm.Detach()
-		return nil, errStopping
+		return nil, errLeftRunning
 	case ts.closed:
 		delete(ts.pending, rec.ID)
 		ts.mu.Unlock()
@@ -607,6 +612,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	}
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
+	e.tab.NewSession = isNewSession(rec)
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
@@ -623,6 +629,10 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 }
 
 var errStopping = errors.New("the server is stopping")
+
+// errLeftRunning is the errStopping of a tab whose program did start, and
+// which the next server lists.
+var errLeftRunning = fmt.Errorf("%w", errStopping)
 
 // addLaunched lets tests hold add once its tab's program has started and
 // before it looks at whether the tabs closed meanwhile. Nil outside tests.
@@ -831,12 +841,11 @@ func family(records []store.TabRecord, id string) map[string]bool {
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree
 // order: a project's forum (at the top level the harness) pinned first at
-// the root, then the tabs opened to be first (First, an Ask) at the root in
-// Order, then the roots (the
-// main agent, whose Key is "main", or at the top level the harness, first,
-// then tabs with no parent in Order, then
-// orphans whose parent is closed or in another project), each followed by
-// its children, depth first, in Order.
+// the root, then its board, then the tabs opened to be first (First, an
+// Ask) at the root in Order, then the roots (the main agent, whose Key is
+// "main", or at the top level the harness, first, then tabs with no parent
+// in Order, then orphans whose parent is closed or in another project),
+// each followed by its children, depth first, in Order.
 func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	var in []store.TabRecord
 	have := map[string]bool{}
@@ -848,11 +857,13 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	}
 	slices.SortFunc(in, byOrder)
 	children := map[string][]store.TabRecord{}
-	var roots, orphans, forum, first []store.TabRecord
+	var roots, orphans, forum, boards, first []store.TabRecord
 	for _, r := range in {
 		switch {
 		case project != "" && r.Kind == "forum" && len(forum) == 0:
 			forum = append(forum, r) // pinned first, before the main agent
+		case project != "" && r.Kind == "board" && len(boards) == 0:
+			boards = append(boards, r) // right after the forum
 		case project == "" && r.Role == roles.Harness:
 			forum = append([]store.TabRecord{r}, forum...) // pinned first at the top level
 		case r.First:
@@ -880,7 +891,7 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 			walk(c)
 		}
 	}
-	for _, r := range slices.Concat(forum, first, roots, orphans) {
+	for _, r := range slices.Concat(forum, boards, first, roots, orphans) {
 		walk(r)
 	}
 	// Tabs that are each other's parents are reached from no root.
@@ -897,7 +908,7 @@ func treeDepths(order []store.TabRecord) map[string]int {
 	depth := map[string]int{}
 	for _, r := range order {
 		d := 0
-		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && !r.First {
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && !r.First {
 			d = pd + 1
 		}
 		depth[r.ID] = d

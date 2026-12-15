@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/app"
+	"github.com/AaronMachin/inout/internal/boardview"
 	// The notes built-in registers itself.
 	_ "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/cli"
@@ -87,6 +88,8 @@ func main() {
 		os.Exit(cli.Deliveries(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "mcp":
 		err = serveMCP()
+	case "board":
+		err = boardview.Run(os.Args[2:], os.Getenv)
 	case "forum":
 		err = forumview.Run(os.Args[2:], os.Getenv)
 	case "plugin":
@@ -131,7 +134,9 @@ func runApp() error {
 		}
 		return c, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// After an install, Connect waits for the old server to stop (up to 10 s)
+	// and then for the new one to answer (up to 10 s).
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	conn, err := connect(ctx)
 	cancel()
 	if err != nil {

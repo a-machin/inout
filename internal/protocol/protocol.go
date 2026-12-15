@@ -28,6 +28,7 @@ const (
 	TypeKey      = "key"
 	TypePaste    = "paste"
 	TypeWheel    = "wheel"
+	TypeMouse    = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
 	TypeHistory  = "history" // also server to client
 	TypeNew      = "new"
 	TypeClose    = "close"
@@ -151,6 +152,9 @@ const (
 	// search (no fields). The reply, to that window only, has the same type
 	// and ForumAll.
 	TypeForumAll = "forum-all"
+	// TypeBoard moves the window to project Project's board tab, opening
+	// it when it isn't open.
+	TypeBoard = "board"
 )
 
 // Message types, server to client.
@@ -193,6 +197,10 @@ const (
 	// if it shows: a plugin asked with space/hide. Its program keeps
 	// running.
 	TypeSpaceHide = "space-hide"
+	// TypeOpenSpace asks a window showing tab Tab to open plugin space
+	// Space (its id) over it, as if A had asked there: a program running in
+	// Tab asked with the space-open call.
+	TypeOpenSpace = "open-space"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).
@@ -285,6 +293,9 @@ type Message struct {
 	X   int  `json:"x,omitempty"`
 	Y   int  `json:"y,omitempty"`
 	Mod int  `json:"mod,omitempty"`
+
+	// mouse
+	Mouse *MouseEvent `json:"mouse,omitempty"`
 
 	// history request. Plain asks for text without styling. From is a line
 	// number: Dropped plus the index from the oldest line held, so it names
@@ -383,6 +394,9 @@ type Message struct {
 	Full       bool           `json:"full,omitempty"`
 	Cursor     *Cursor        `json:"cursor,omitempty"`
 	WantsWheel bool           `json:"wantsWheel,omitempty"`
+	// WantsMouse says the program tracks the mouse (DECSET 1000, 1002 or
+	// 1003), so the window sends it presses.
+	WantsMouse bool `json:"wantsMouse,omitempty"`
 	// History is the lines of history held above the screen and Dropped
 	// the lines that have left the top of it, read with the screen, so the
 	// screen's first row is line Dropped+History. Dropped is also in a
@@ -585,6 +599,10 @@ type ProjectInfo struct {
 	// how many posts A hasn't seen.
 	ForumLatest *ForumPost `json:"forumLatest,omitempty"`
 	ForumNew    int        `json:"forumNew,omitempty"`
+	// BoardTodo and BoardDoing are how many cards are in the project's
+	// board's todo and doing columns.
+	BoardTodo  int `json:"boardTodo,omitempty"`
+	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
 }
@@ -805,6 +823,23 @@ type Cursor struct {
 	X      int  `json:"x"`
 	Y      int  `json:"y"`
 	Hidden bool `json:"hidden"`
+}
+
+// What a MouseEvent is.
+const (
+	MousePress   = "press"
+	MouseMotion  = "motion"
+	MouseRelease = "release"
+)
+
+// MouseEvent is a press, motion or release for a tab's program. X and Y are
+// the cell in the program's screen, 0-based from its top left.
+type MouseEvent struct {
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Button int    `json:"button,omitempty"` // a uv.MouseButton: 1 left, 2 middle, 3 right, 0 none
+	Kind   string `json:"kind"`             // MousePress, MouseMotion or MouseRelease
+	Mod    int    `json:"mod,omitempty"`    // a uv.KeyMod
 }
 
 // Key is a key press in a form that survives JSON.

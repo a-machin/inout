@@ -164,6 +164,30 @@ func TestNotifyNotWhileAWindowIsOnTheTab(t *testing.T) {
 	}
 }
 
+// A window on no tab (an empty project picked) isn't on the tab it left: it
+// is sent, and a look lights the tab up. The window stays in its project.
+func TestNotifyWhenTheWindowIsOnNoTab(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("the screen", isType(protocol.TypeScreen))
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	c.show("", 80, 24)
+	eventually(t, 5*time.Second, "the window to leave", func() bool { return len(srv.windowsOn(id)) == 0 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("notified %q with the window on no tab, want one", got)
+	}
+	if got, fail := lookCall(t, srv, id, "Which region?"); fail != "" || got == "shown" {
+		t.Fatalf("look answered %q, %q, want the tab lit up", got, fail)
+	}
+	if line, _ := look(ts, id); line != "Which region?" {
+		t.Fatalf("the tab's line is %q", line)
+	}
+}
+
 // With notify off, nothing is sent.
 func TestNotifyOff(t *testing.T) {
 	_, ts, n, id, _ := notifyServer(t, false)

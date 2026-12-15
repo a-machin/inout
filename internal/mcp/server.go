@@ -110,6 +110,24 @@ type (
 		Since     string `json:"since,omitempty" jsonschema:"only posts after this post id"`
 		Affecting string `json:"affecting,omitempty" jsonschema:"only posts that affect this key"`
 	}
+	boardAddArgs struct {
+		Title  string `json:"title" jsonschema:"one line saying what it is"`
+		Notes  string `json:"notes,omitempty" jsonschema:"a few lines of detail"`
+		Column string `json:"column,omitempty" jsonschema:"todo (default), doing or done"`
+	}
+	boardListArgs struct {
+		Search string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
+		Column string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+	}
+	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
+	// the title or notes, and an unset take doesn't clear who is on the card.
+	boardUpdateArgs struct {
+		ID     string `json:"id" jsonschema:"the card's id, such as b12"`
+		Column string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
+		Title  string `json:"title,omitempty" jsonschema:"a new title"`
+		Notes  string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
+		Take   bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+	}
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 	}
@@ -196,6 +214,12 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, oldest first: all of them, those after a post id, or those affecting a key.",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
+	add(m, s, "board_add", "Adds a card to this project's board, for an idea or task that isn't being done now, and gives its id.",
+		func(a boardAddArgs) (string, any) { return "board-add", a })
+	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word.",
+		func(a boardListArgs) (string, any) { return "board-list", a })
+	add(m, s, "board_update", "Moves, edits or takes a card on this project's board.",
+		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",

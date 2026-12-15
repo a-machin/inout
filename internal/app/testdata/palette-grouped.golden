@@ -1,13 +1,13 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ Session policy › 1C Session policy prompt ──────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌1 ●1 ✦1││ Session policy                    ││                                                                                                                                 │
-│ ● 5K Text box · Decisions re ││   ✳ Harness                   ^⇧s ││                                                                                                                                 │
-│ ✦ 5F Flagged one · Decisions ││   # Forum                         ││                                                                                                                                 │
-╰──────────────────────────────╯│ SESSIONS                          ││                                                                                                                                 │
-╭ PROJECTS ───────────── n new ╮│›1 1C Session policy prompt      ◌ ││                                                                                                                                 │
-│ 1 ✳ Harness            ^space││ 2 1B Expired sign-in prompt     ✓ ││                                                                                                                                 │
-│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ control-plane              ││                                   ││                                                                                                                                 │
-│▎  2 Session policy         ◌1││                                   ││                                                                                                                                 │
+│ ● 5K Text box · Decisions re ││ Harness: idle                     ││                                                                                                                                 │
+│ ✦ 5F Flagged one · Decisions ││ ◌1                                ││                                                                                                                                 │
+╰──────────────────────────────╯│ ✳ Harness                      ^⇧s││                                                                                                                                 │
+╭ PROJECTS ───────────── n new ╮│ # Forum                          –││                                                                                                                                 │
+│ 1 ✳ Harness            ^space││ ☐ Board                          –││                                                                                                                                 │
+│ ⌂ Top level                  ││ SESSIONS 2                  ^t new││                                                                                                                                 │
+│ ▾ control-plane              ││▎1 1C Session policy prompt     ◌3h││                                                                                                                                 │
+│▎  2 Session policy         ◌1││ 2 1B Expired sign-in prompt      ✓││                                                                                                                                 │
 │ ▾ inout                    ●1││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
 │   3 Decisions revamp    ◌3 ●1││                                   ││              │ : sd616                                                                               ⏎ go · esc │               │
 │ ▸ Archived (1)               ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │

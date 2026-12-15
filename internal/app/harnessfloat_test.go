@@ -786,7 +786,7 @@ func TestStartingHarnessKeepsKeysFromTheList(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.m.Focus(BlockList)
 	h.plain()
-	cur := h.m.shell.list.list.key
+	cur := h.m.shell.list.on
 	ask := askedHarness(t, h, "ctrl+space")
 	h.press("j", "x", "r", "2", "enter")
 	h.update(tea.PasteMsg{Content: "pasted"})
@@ -794,8 +794,8 @@ func TestStartingHarnessKeepsKeysFromTheList(t *testing.T) {
 	if sent := h.srv.take(); len(sent) != 0 {
 		t.Fatalf("sent %+v while the harness starts", sent)
 	}
-	if h.m.focused != "a1" || h.m.mode != modeTab || h.m.shell.list.list.key != cur {
-		t.Fatalf("on %q in mode %v, the list on %q: the list had the keys", h.m.focused, h.m.mode, h.m.shell.list.list.key)
+	if h.m.focused != "a1" || h.m.mode != modeTab || h.m.shell.list.on != cur {
+		t.Fatalf("on %q in mode %v, the list on %+v: the list had the keys", h.m.focused, h.m.mode, h.m.shell.list.on)
 	}
 	answerHarness(h, ask, "h")
 	sent := h.srv.take()

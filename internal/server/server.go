@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
@@ -375,12 +376,23 @@ type Server struct {
 	// count as last read, so a tabs message needs no I/O to say them.
 	factsMu    sync.Mutex
 	forumState map[string]forumState
+	// boardMu guards boards, each project's board, opened when first used.
+	// boardState (under factsMu) is each project's card counts as last read.
+	boardMu    sync.Mutex
+	boards     map[string]*board.Board
+	boardState map[string]boardState
+	// held is the cards waiting for each project's main agent to stop,
+	// under heldMu. Memory only: a restart forgets them.
+	heldMu sync.Mutex
+	held   map[string]*heldCards
 	// forumTabMu is held while a project's forum tab is found and opened,
 	// so there is never a second (see ensureForumTab). forumTabFailed is
 	// the projects whose forum tab the server couldn't open for its own
 	// reasons, to try again on their next post; under forumTabMu.
 	forumTabMu     sync.Mutex
 	forumTabFailed map[string]bool
+	// boardTabMu is the same for a project's board tab (see ensureBoardTab).
+	boardTabMu sync.Mutex
 	// wakeState is what is known of each tab for waking it (see
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
@@ -465,6 +477,9 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
+		boards:         map[string]*board.Board{},
+		held:           map[string]*heldCards{},
+		boardState:     map[string]boardState{},
 		forumTabFailed: map[string]bool{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
@@ -500,6 +515,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerClosedCalls()
 	s.registerNotesCalls()
 	s.registerMCPCalls()
+	s.registerBoardCalls()
 	s.registerHarnessCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
@@ -657,6 +673,21 @@ func (s *Server) addClient(nc net.Conn) bool {
 	return true
 }
 
+// begin counts the calling goroutine among those close waits for, which it
+// leaves with s.wg.Done. It reports false once the server has stopped
+// serving.
+func (s *Server) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	s.wg.Add(1)
+	return true
+}
+
 // stop asks Run to stop. The first request wins.
 func (s *Server) stop(how int) {
 	select {
@@ -713,7 +744,13 @@ func (s *Server) clientsNow() []*client {
 
 // readEvents passes what happens to the tabs on to the clients. Events never
 // closes, so it stops with the server. Nothing it does waits on a Term.
+// close waits for the event it is on, so what that adds to the history is
+// saved.
 func (s *Server) readEvents() {
+	if !s.begin() {
+		return
+	}
+	defer s.wg.Done()
 	for {
 		select {
 		case <-s.done:
@@ -733,7 +770,7 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventAdded {
 		// A Claude session opening goes in the history only, not as a toast.
-		if tab := s.tabs.Get(e.Tab); tab != nil && isNewSession(tab.Record) {
+		if tab := s.tabs.Get(e.Tab); tab != nil && tab.NewSession {
 			s.record(protocol.NotifyStarted, e.Tab, tab.Record.Name, "")
 		}
 	}
@@ -810,6 +847,7 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventRemoved {
 		s.tabGone(e.Tab)
+		s.setWakeFact(e.Tab, func(f *wakeFacts) { f.Cleared, f.Quiet = clearedAt{}, 0 })
 	}
 	s.sendTabsTo(clients)
 	switch e.Kind {
@@ -941,10 +979,9 @@ func (s *Server) resendTabs() {
 	s.sendTabsTo(s.clientsNow())
 }
 
-// isNewSession says r is a Claude session just started in the bar: not a
-// float or panel, and not one brought back with --resume (a restart, or a
-// closed tab reopened), which would put a "started" in the history for
-// every session each time the server starts.
+// isNewSession says whether r, the record a tab is being opened with, is a
+// new Claude session in the bar: not a float or panel, and not a closed tab
+// reopened with --resume.
 func isNewSession(r store.TabRecord) bool {
 	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
 }
@@ -1018,7 +1055,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.boardFacts),
 		Topbar: decorations[""]}
 }
 
@@ -1074,8 +1111,9 @@ func lastTabIn(p work.Project, list []*Tab) string {
 // main agent (as mainOf finds it, list being by Order) and how many of its
 // tabs in list have a Claude needing A or lit up purple (flagged A). forum
 // says a project's latest forum post and how many posts it has (nil for no
-// forums); it must not do I/O.
-func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int)) []protocol.ProjectInfo {
+// forums); boardCounts says how many cards a project's board has to do and doing
+// (nil for none). Neither may do I/O.
+func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int), boardCounts func(string) (int, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
@@ -1109,6 +1147,9 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 			var count int
 			info.ForumLatest, count = forum(p.ID)
 			info.ForumNew = max(count-p.ForumSeen, 0)
+		}
+		if boardCounts != nil {
+			info.BoardTodo, info.BoardDoing = boardCounts(p.ID)
 		}
 		out = append(out, info)
 	}

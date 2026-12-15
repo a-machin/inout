@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -28,42 +26,35 @@ func noteToast(t *testing.T, h *harness) (x, y int, rows []string) {
 	return toastRows(t, h)
 }
 
-func TestNoteShowsAsATopCentreToast(t *testing.T) {
+func TestNoteShowsAsATopRightToast(t *testing.T) {
 	h, _ := noteHarness(t)
 	before := screenOfView(h)
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: noteText})
 
 	x, y, rows := noteToast(t, h)
+	r := toastAt(h)
 	ox, oy := h.m.tabOrigin()
 	tabW, _ := h.m.tabArea()
-	box, _, _ := h.m.toastBox(h.m.toast)
-	width := ansi.StringWidth(strings.Split(box, "\n")[0])
-	if y != oy || x != ox+(tabW-width)/2 {
-		t.Fatalf("the note is at %d,%d, %d wide: want the top centre of the tab area (%d,%d wide %d)", x, y, width, ox, oy, tabW)
+	if y != oy || x+r.W != ox+tabW-1 || r.W > toastBoxWidth {
+		t.Fatalf("the note is at %d,%d, %d wide: want the top right of the terminal (%d,%d wide %d)", x, y, r.W, ox, oy, tabW)
 	}
-	if width > toastWidth {
-		t.Fatalf("the note is %d wide", width)
-	}
-	if rows[0] != edgeGlyph+"stage 1 plan  needs you" {
+	if rows[0] != "✦ stage 1 plan · flagged" {
 		t.Fatalf("first row %q", rows[0])
 	}
-	// The look text is cut to fit, on one row.
-	if len(rows) != 2 || !strings.HasPrefix(rows[1], edgeGlyph+"The deploy needs your OK") || !strings.HasSuffix(rows[1], "…") {
+	// The look text is cut to fit, on one row, and a note has no go key.
+	if !strings.HasPrefix(rows[1], "The deploy needs your OK") || !strings.HasSuffix(rows[1], "…") {
 		t.Fatalf("rows %q", rows)
-	}
-	if strings.Contains(h.plain(), "Claude found") {
-		t.Fatal("the old title is still there")
 	}
 	th := theme.Default()
 	buf := screenOfView(h)
-	wantCell(t, buf, "the edge", x, y, th.Accent, th.Raised)
-	wantCell(t, buf, "the title", x+1, y, th.Accent, th.Raised)
-	wantCell(t, buf, "the text", x+1, y+1, th.Text, th.Raised)
+	wantCell(t, buf, "the bar", x, y, th.Look, th.Raised)
+	wantCell(t, buf, "the glyph", x+2, y+1, th.Look, th.Raised)
+	wantCell(t, buf, "the text", x+2, y+2, th.Muted, th.Raised)
 	// Nothing is dimmed: the bar and the tab keep their colours.
 	for _, c := range []struct {
 		what string
 		x, y int
-	}{{"the bar", 3, 1}, {"the tab's first row", ox, oy + 3}, {"the tab under the toast", ox + 2, oy + 4}} {
+	}{{"the bar", 3, 1}, {"the tab's first row", ox, oy + 3}, {"the tab under the toast", ox + 2, oy + 6}} {
 		was := before.CellAt(c.x, c.y)
 		wantCell(t, buf, c.what, c.x, c.y, was.Style.Fg, was.Style.Bg)
 	}
@@ -77,7 +68,7 @@ func TestNoteGoesAfterSixSeconds(t *testing.T) {
 		t.Fatal("the note went before 6 s")
 	}
 	*now = now.Add(100 * time.Millisecond)
-	h.update(toastGoneMsg{})
+	h.update(goneMsg(h))
 	if strings.Contains(h.plain(), "Which region?") {
 		t.Fatalf("the note is still there after 6 s:\n%s", h.plain())
 	}
@@ -104,7 +95,7 @@ func TestNoteNewerReplaces(t *testing.T) {
 	*now = now.Add(4 * time.Second)
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: "Second"})
 	*now = now.Add(4 * time.Second)
-	h.update(toastGoneMsg{})
+	h.update(goneMsg(h))
 	if p := h.plain(); strings.Contains(p, "First") || !strings.Contains(p, "Second") {
 		t.Fatalf("after a second note:\n%s", p)
 	}
@@ -114,27 +105,18 @@ func TestNoteNewerReplaces(t *testing.T) {
 	}
 }
 
-func TestToastShowsTheSymbolInItsColour(t *testing.T) {
-	h, _ := noteHarness(t)
-	h.m.set.TabIcons = "symbols"
-	for i := range h.m.tabs {
-		h.m.tabs[i].Emoji = []string{"🦊", "🐙", "🌵", "🍋", "🐝", "🦉"}[i%6]
-		h.m.allTabs[i].Emoji = h.m.tabs[i].Emoji
+// A note fades the way a toast does: 6 s, then three steps.
+func TestNoteFadesAfterSixSeconds(t *testing.T) {
+	h, now := noteHarness(t)
+	h.m.set.Motion = "on"
+	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: "Which region?"})
+	*now = now.Add(5900 * time.Millisecond)
+	h.update(goneMsg(h))
+	if h.m.toast.phase != 0 {
+		t.Fatal("the note started to fade before 6 s")
 	}
-	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b", Text: noteText})
-	x, y, rows := noteToast(t, h)
-	var tab protocol.TabInfo
-	for _, tb := range h.m.tabs {
-		if tb.ID == "b" {
-			tab = tb
-		}
+	*now = now.Add(100 * time.Millisecond)
+	if cmd := h.update(goneMsg(h)); cmd == nil || h.m.toast.phase != 1 {
+		t.Fatalf("at 6 s the note didn't start to fade: %+v", h.m.toast)
 	}
-	shape, slot := symbolFor(h.m.symbolSlots(), "b", tab.Emoji)
-	if tab.Emoji == "" || !strings.HasPrefix(rows[0], edgeGlyph+shape+" ") {
-		t.Fatalf("first row %q, want it to open with %q (emoji %q)", rows[0], shape, tab.Emoji)
-	}
-	th := theme.Default()
-	buf := screenOfView(h)
-	wantCell(t, buf, "the symbol", x+1, y, th.Symbols[slot/8], th.Raised)
-	wantCell(t, buf, "the name after it", x+3, y, th.Accent, th.Raised)
 }

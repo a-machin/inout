@@ -1,13 +1,13 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││╭ Floating space · zsh ──────────────────────────────────────────────────────────────────────────────────────────────── ^\ hide ╮│
-│ ✦ R1 release.sh · paas-cod 9m││   ✳ Harness                   ^⇧s │││ ⌗ 1 zsh │ ⌗ 2 lazygit                                                                                        ~/code/decisions ││
-│ ● 5J1 Esc back… · Decision 2m││   # Forum                         │││~/code/decisions $ go test ./pane                                                                                              ││
-╰──────────────────────────────╯│ SESSIONS                          │││ok      github.com/AaronMachin/decisions/pane   0.412s                                                                         ││
-╭ PROJECTS ───────────── n new ╮│ 1 5J1 Esc back to Claude        ● │││~/code/decisions $ git status --short                                                                                          ││
-│ 1 ✳ Harness          ^space ✓││›2 1A1 Sending                   ◌ │││ M pane/send.go                                                                                                                ││
-│ ⌂ Top level                ◌1││                                   │││ M pane/send_test.go                                                                                                           ││
-│ ▾ inout                    ●1││                                   │││~/code/decisions $                                                                                                             ││
-│   2 InOut                  ◌1││                                   │││                                                                                                                               ││
+│ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     │││ ⌗ 1 zsh │ ⌗ 2 lazygit                                                                                        ~/code/decisions ││
+│ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             │││~/code/decisions $ go test ./pane                                                                                              ││
+╰──────────────────────────────╯│ ✳ Harness                      ^⇧s│││ok      github.com/AaronMachin/decisions/pane   0.412s                                                                         ││
+╭ PROJECTS ───────────── n new ╮│ # Forum                          –│││~/code/decisions $ git status --short                                                                                          ││
+│ 1 ✳ Harness          ^space ✓││ ☐ Board                          –│││ M pane/send.go                                                                                                                ││
+│ ⌂ Top level                ◌1││ SESSIONS 2                  ^t new│││ M pane/send_test.go                                                                                                           ││
+│ ▾ inout                    ●1││ 1 5J1 Esc back to Claude         ●│││~/code/decisions $                                                                                                             ││
+│   2 InOut                  ◌1││▎2 1A1 Sending                    ◌│││                                                                                                                               ││
 │▎  3 Decisions revamp    ◌3 ●1││                                   │││                                                                                                                               ││
 │   4 InOut plugins          ◌1││                                   │││                                                                                                                               ││
 │   5 InOut redesign         ◌1││                                   │││                                                                                                                               ││

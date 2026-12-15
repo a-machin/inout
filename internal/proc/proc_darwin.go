@@ -10,9 +10,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// sZomb is the kernel's p_stat for a process that has exited but not yet
-// been reaped.
-const sZomb = 5
+// The kernel's p_stat for a process that is stopped (suspended), and for
+// one that has exited but not yet been reaped.
+const (
+	sStop = 4
+	sZomb = 5
+)
 
 func kinfo(pid int) (*unix.KinfoProc, bool) {
 	if pid <= 0 {
@@ -38,6 +41,15 @@ func Parent(pid int) int {
 func Alive(pid int) bool {
 	k, ok := kinfo(pid)
 	return ok && k.Proc.P_stat != sZomb
+}
+
+// HasTerminal reports whether pid would get what is typed into its terminal
+// now: its process group is the terminal's foreground group, and it is
+// running, not stopped.
+func HasTerminal(pid int) bool {
+	k, ok := kinfo(pid)
+	return ok && k.Proc.P_stat != sStop && k.Proc.P_stat != sZomb &&
+		k.Eproc.Pgid > 0 && k.Eproc.Pgid == k.Eproc.Tpgid
 }
 
 // Name is the name pid was started as (its argv[0], without the folder),

@@ -141,7 +141,7 @@ type shellState struct {
 	projects   *projectsBlock    // projects.go     -> 1C
 	list       *listBlock        // listblock.go    -> 1D
 	session    *sessionBlock     // sessionblock.go -> 1E
-	col1       Block             // column 1's swapped content, nil for Everything + Projects (1H search, 2I strip)
+	col1       Block             // column 1's swapped content, nil for Everything + Projects (1H search)
 	float      Float             // the open float, nil for none (floatslot.go)
 	under      []Float           // the floats OpenFloatOver put it over, the last one under it
 	back       BlockID           // where focus goes when the last float closes
@@ -150,6 +150,7 @@ type shellState struct {
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
+	over       int     // the column that had slid out after the last Update (columnMoved)
 	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
 	fold       bool    // a z typed in a list block, waiting for the a of za
 	// onSelect is who to tell when the selection changes (OnSelect), and
@@ -175,8 +176,14 @@ func newShellState() shellState {
 }
 
 // shellLayout is where each part of the window goes now: the columns go
-// while zoomed.
-func (m *Model) shellLayout() layout.Shell { return layout.ShellFor(m.w, m.h, m.zoomed) }
+// while zoomed, and one may have slid out over the rest (slidOut).
+func (m *Model) shellLayout() layout.Shell {
+	sh := layout.ShellFor(m.w, m.h, m.zoomed)
+	if col := m.slidOut(sh); col > 0 {
+		return sh.SlideOut(col)
+	}
+	return sh
+}
 
 // blockAt is the column block id names, nil for the terminal and none.
 // Column 1's swapped content (SetColumn1) is in the Projects slot.
@@ -204,7 +211,7 @@ func (m *Model) blockAt(id BlockID) Block {
 // drawn under Everything with the shell's border and b's title, and takes
 // the Projects slot for focus (BlockProjects). Everything stays drawn but
 // can't take focus while b is there, so focus on it moves to b. nil puts
-// the Projects block back. 1H's search results; 2I's strip.
+// the Projects block back. 1H's search results.
 func (m *Model) SetColumn1(b Block) {
 	m.shell.col1 = b
 	from := m.shell.focus
@@ -259,22 +266,53 @@ var (
 	column2 = column{BlockList, BlockSession}
 )
 
-// columnLayers draws both columns and column 1's foot as sh lays them out.
+// columnLayers draws what sh has beside the terminal: the columns that have
+// a place there, column 1's foot, and the rail. One that has slid out over
+// the terminal is overLayers'.
 func (m *Model) columnLayers(sh layout.Shell) []*lipgloss.Layer {
 	var layers []*lipgloss.Layer
-	for _, c := range []struct {
-		r   Rect
-		col column
-	}{{sh.Col1, column1}, {sh.Col2, column2}} {
-		for i, r := range m.columnRects(c.r, c.col) {
-			id := c.col[i]
-			if box := m.drawBlock(m.blockAt(id), r, m.shell.focus == id); box != "" {
-				layers = append(layers, lipgloss.NewLayer(box).X(r.X).Y(r.Y))
-			}
-		}
+	if sh.Over != 1 {
+		layers = m.columnBoxes(layers, sh.Col1, column1, sh.Col1.W)
+	}
+	if sh.Over != 2 {
+		layers = m.columnBoxes(layers, sh.Col2, column2, sh.Col2.W)
 	}
 	if sh.Foot.W > 0 {
 		layers = append(layers, lipgloss.NewLayer(m.footRow(sh.Foot.W)).X(sh.Foot.X).Y(sh.Foot.Y))
+	}
+	if sh.Rail.W > 0 {
+		layers = append(layers, lipgloss.NewLayer(m.railBox(sh.Rail)).X(sh.Rail.X).Y(sh.Rail.Y))
+	}
+	return layers
+}
+
+// overLayers draws the column that has slid out, as wide as it has got to,
+// on top of layers.
+func (m *Model) overLayers(layers []*lipgloss.Layer, sh layout.Shell) []*lipgloss.Layer {
+	switch r := overRect(sh); sh.Over {
+	case 1:
+		return m.columnBoxes(layers, r, column1, m.slideWidth(r.W))
+	case 2:
+		return m.columnBoxes(layers, r, column2, m.slideWidth(r.W))
+	}
+	return layers
+}
+
+// columnBoxes adds the blocks of col, stacked down r and cut to w cells
+// wide, to layers.
+func (m *Model) columnBoxes(layers []*lipgloss.Layer, r Rect, col column, w int) []*lipgloss.Layer {
+	if r.W == 0 {
+		return layers
+	}
+	for i, at := range m.columnRects(r, col) {
+		box := m.drawBlock(m.blockAt(col[i]), at, m.shell.focus == col[i])
+		if box == "" {
+			continue
+		}
+		if w < at.W {
+			box = shrinkBox(box, at.W, w, at.H)
+		}
+		layers = append(layers, lipgloss.NewLayer(box).X(at.X).Y(at.Y))
 	}
 	return layers
 }
@@ -366,7 +404,8 @@ var listHints = []Hint{
 }
 
 // emptyBlock is a block with nothing inside that takes no keys, mouse or
-// actions, and can take focus whenever the columns show. The column blocks
+// actions, and can take focus unless the window is zoomed: where the
+// columns have no place, the one with focus slides out. The column blocks
 // start from it until their workstreams fill them; each overrides what it
 // needs.
 type emptyBlock struct{}
@@ -377,7 +416,7 @@ func (emptyBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) { return fa
 func (emptyBlock) Mouse(m *Model, e BlockMouse) tea.Cmd              { return nil }
 func (emptyBlock) Wheel(m *Model, delta int)                         {}
 func (emptyBlock) Hints(m *Model) []Hint                             { return listHints }
-func (emptyBlock) Focusable(m *Model) bool                           { return m.shellLayout().Mode == layout.ShellFull }
+func (emptyBlock) Focusable(m *Model) bool                           { return !m.zoomed }
 func (emptyBlock) Focused(m *Model, from BlockID)                    {}
 
 // stubNotice is the bottom bar's note for something the redesign hasn't

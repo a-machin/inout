@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -693,7 +694,7 @@ func TestDetachWhileAddingKeepsTab(t *testing.T) {
 	}
 	ts.DetachAll()
 	letGo()
-	if err := <-added; err != errStopping {
+	if err := <-added; !errors.Is(err, errStopping) {
 		t.Errorf("add returned %v, want errStopping", err)
 	}
 	recs := saved(t)

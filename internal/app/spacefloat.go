@@ -263,8 +263,7 @@ func (m *Model) spaceOwner() string {
 }
 
 // toggleSpace runs a plugin's command that opens space: it closes when
-// it's the open float, and otherwise opens for spaceOwner's tab, asking the
-// server for the tab when there's none.
+// it's the open float, and otherwise opens for spaceOwner's tab.
 func (m *Model) toggleSpace(space string) {
 	if f := m.openSpaceFloat(); f != nil && f.space == space {
 		m.CloseFloat()
@@ -275,6 +274,12 @@ func (m *Model) toggleSpace(space string) {
 		m.notice = spaceNowhere
 		return
 	}
+	m.openSpaceFor(owner, space)
+}
+
+// openSpaceFor opens plugin space space for tab owner, asking the server for
+// its tab when there's none.
+func (m *Model) openSpaceFor(owner, space string) {
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.FloatOf == owner && spaceID(t) == space })
 	if i >= 0 {
 		m.showSpace(m.floats[i])

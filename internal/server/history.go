@@ -24,7 +24,7 @@ type history struct {
 }
 
 // newHistory loads path. A missing file or one that isn't a history gives
-// an empty one (the next save replaces it).
+// an empty one (see loadKept).
 func newHistory(path string) *history {
 	return &history{loadKept[protocol.Notification](path, "notification history", historyKept)}
 }

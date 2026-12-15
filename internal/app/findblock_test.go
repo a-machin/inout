@@ -560,8 +560,8 @@ func TestSearchEscRestores(t *testing.T) {
 				t.Errorf("the cursor came back on %q", got)
 			}
 		case BlockList:
-			if got := h.m.shell.list.list.key; got != tabRow("5k1") {
-				t.Errorf("column 2's cursor came back on %q", got)
+			if r, _ := h.m.shell.list.row(h.m.shell.list.rows(h.m)); r.Tab != "5k1" {
+				t.Errorf("column 2's cursor came back on %+v", r)
 			}
 		}
 	}
@@ -1528,22 +1528,32 @@ func TestSearchEscAfterPickingTheProjectOnScreen(t *testing.T) {
 	}
 }
 
-// Enter on a notification goes to its session, which leaves search.
+// A click on a notification, or on the toast, goes to its session, which
+// leaves search.
 func TestSearchClosesForANotification(t *testing.T) {
-	h := searchFrom(t, "5k1", BlockProjects)
-	searchFor(h, "prompt")
-	h.answer()
-	h.press("ctrl+b", "N")
-	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
-		{At: col1Now.UnixMilli(), Tab: "5j1", Name: "5J1 Esc back", Kind: protocol.NotifyNeedsYou, Text: "which one?"},
-	}})
-	h.press("enter")
-	h.answer()
-	if h.m.searching() != nil {
-		t.Error("search is still up")
+	for _, from := range []string{"list", "toast"} {
+		h := searchFrom(t, "5k1", BlockProjects)
+		searchFor(h, "prompt")
+		h.answer()
+		if from == "list" {
+			h.press("ctrl+b", "N")
+			h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
+				{At: col1Now.UnixMilli(), Tab: "5j1", Name: "5J1 Esc back", Kind: protocol.NotifyNeedsYou, Text: "which one?"},
+			}})
+			r := noteListAt(h)
+			h.clicked(r.X+3, r.Y+2)
+		} else {
+			h.m.startToast(&toast{tab: "5j1", kind: toastDone, until: h.m.now().Add(time.Hour)})
+			r := toastAt(h)
+			h.clicked(r.X+3, r.Y+1)
+		}
+		h.answer()
+		if h.m.searching() != nil {
+			t.Errorf("%s: search is still up", from)
+		}
+		wantFocus(t, h, BlockTerminal, from)
+		wantScreen(t, h, from, inDec("5j1"))
 	}
-	wantFocus(t, h, BlockTerminal, "enter on a notification")
-	wantScreen(t, h, "enter on a notification", inDec("5j1"))
 }
 
 // Once the screen has followed, the tick still to come for the last edit
@@ -1604,5 +1614,25 @@ func TestSearchMoveShowsTheHitAgain(t *testing.T) {
 	h.plain()
 	if b.top != end {
 		t.Errorf("down at the last hit left the results at %d, want %d", b.top, end)
+	}
+}
+
+// Between esc and the server's answer column 2 still lists the project
+// search had gone to: x, r and m leave its sessions alone until it lists
+// the open one's.
+func TestSearchEscThenKeyBeforeTheAnswer(t *testing.T) {
+	for _, key := range []string{"x", "r", "m"} {
+		h := searchFrom(t, "5k1", BlockList)
+		searchFor(h, "prompt")
+		h.answer()
+		h.press("esc")
+		h.srv.take()
+		h.press(key)
+		if got := h.srv.take(); len(got) != 0 {
+			t.Errorf("%s sent %+v", key, got)
+		}
+		if h.m.OpenFloatNow() != nil || h.m.shell.list.editing != "" || h.m.mode != modeTab || h.m.shell.session.asking {
+			t.Errorf("%s acted on a session of the project left", key)
+		}
 	}
 }

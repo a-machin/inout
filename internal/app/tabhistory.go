@@ -1,8 +1,7 @@
 package app
 
 // This file is the tab history: the tabs that closed recently, newest
-// first, dropped from the top centre of the tab area as the notification
-// list is, to reopen one. Ctrl+shift+t reopens the newest without it.
+// first, dropped from the top centre of the tab area, to reopen one. Ctrl+shift+t reopens the newest without it.
 
 import (
 	"slices"
@@ -82,7 +81,7 @@ func (m *Model) reopenClosed(i int) {
 }
 
 // tabHistoryBox draws the list, and where its top left goes: the top
-// centre of the tab area, as the notification list. Each row has when the
+// centre of the tab area. Each row has when the
 // tab closed, its emoji and name, and its folder. It is "" when the area
 // has no room.
 func (m *Model) tabHistoryBox() (box string, x, y int) {

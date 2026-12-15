@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -98,7 +99,9 @@ func dial(t *testing.T, socket string) *Conn {
 	return c
 }
 
-// nextOutput returns the payload of the next Output frame.
+// nextOutput returns the payload of the next Output frame. The first one after
+// a dial is the replay, which is empty when the program hasn't printed yet: to
+// wait for what it prints use readUntil.
 func nextOutput(t *testing.T, c *Conn) []byte {
 	t.Helper()
 	for {
@@ -127,8 +130,8 @@ func readUntil(t *testing.T, c *Conn, want string) string {
 }
 
 func TestReplayOnConnect(t *testing.T) {
-	r := start(t, "", "sh", "-c", "echo one; sleep 5")
-	time.Sleep(200 * time.Millisecond)
+	r := start(t, "", "sh", "-c", "echo one; sleep 30")
+	readUntil(t, dial(t, r.opts.Socket), "one") // the holder has it
 	c := dial(t, r.opts.Socket)
 	if c.Hello().Version != WireVersion || c.Hello().PID == 0 ||
 		c.Hello().Wrapped == nil || *c.Hello().Wrapped {
@@ -143,8 +146,8 @@ func TestHelloSaysWhenTheRingHasWrapped(t *testing.T) {
 	dir := shortDir(t)
 	done := filepath.Join(dir, "done")
 	r := start(t, dir, "sh", "-c", "head -c 9437184 /dev/zero; touch done; sleep 30")
+	// By then the holder has read all but what the pty itself holds, a few KB.
 	waitFor(t, func() bool { _, err := os.Stat(done); return err == nil }, "9 MB of output")
-	time.Sleep(200 * time.Millisecond) // let the pump take the last of it
 	c := dial(t, r.opts.Socket)
 	if w := c.Hello().Wrapped; w == nil || !*w {
 		t.Fatalf("hello after 9 MB into an 8 MB ring: %+v, want Wrapped", c.Hello())
@@ -152,25 +155,25 @@ func TestHelloSaysWhenTheRingHasWrapped(t *testing.T) {
 }
 
 func TestOutputWhileNobodyConnected(t *testing.T) {
-	r := start(t, "", "sh", "-c", "echo two; sleep 0.6; echo three; sleep 5")
-	time.Sleep(300 * time.Millisecond)
+	dir := shortDir(t)
+	r := start(t, dir, "sh", "-c", "echo two; until [ -e go ]; do sleep 0.05; done; echo three; touch said; sleep 30")
 	c := dial(t, r.opts.Socket)
-	if got := nextOutput(t, c); !strings.Contains(string(got), "two") {
-		t.Fatalf("replay %q has no 'two'", got)
-	}
+	readUntil(t, c, "two")
 	c.Close()
-	time.Sleep(600 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(dir, "said")); return err == nil }, "the program to print again")
 	c = dial(t, r.opts.Socket)
-	if got := string(nextOutput(t, c)); !strings.Contains(got, "two") || !strings.Contains(got, "three") {
-		t.Fatalf("replay after a gap %q is missing output", got)
+	if got := readUntil(t, c, "three\r\n"); got != "two\r\nthree\r\n" {
+		t.Fatalf("output after a gap %q, want two then three", got)
 	}
 }
 
 func TestReconnectReplacesOld(t *testing.T) {
-	r := start(t, "", "sh", "-c", "echo old; sleep 5")
-	time.Sleep(200 * time.Millisecond)
+	r := start(t, "", "sh", "-c", "echo old; sleep 30")
 	first := dial(t, r.opts.Socket)
-	nextOutput(t, first)
+	readUntil(t, first, "old")
 	second := dial(t, r.opts.Socket)
 	if got := nextOutput(t, second); !strings.Contains(string(got), "old") {
 		t.Fatalf("second replay %q has no 'old'", got)
@@ -291,8 +294,11 @@ func TestExitWithNobodyConnected(t *testing.T) {
 }
 
 func TestExitWithServerConnected(t *testing.T) {
-	r := start(t, "", "sh", "-c", "sleep 0.3; exit 7")
+	r := start(t, "", "sh", "-c", "read line; exit 7")
 	c := dial(t, r.opts.Socket)
+	if err := c.Send(Input, []byte("\r")); err != nil {
+		t.Fatal(err)
+	}
 	for f := range c.Frames() {
 		if f.Type == Exit {
 			if string(f.Payload) != `{"code":7}` {
@@ -472,6 +478,7 @@ func TestInfo(t *testing.T) {
 	r := start(t, dir, "sh")
 	c := dial(t, r.opts.Socket)
 	want, _ := filepath.EvalSymlinks(dir)
+	shUp(t, c)
 	info := requestInfo(t, c)
 	if info.Name != "sh" || info.Cwd != want || info.PID != c.Hello().PID {
 		t.Fatalf("info %+v, want sh in %s", info, want)
@@ -489,22 +496,37 @@ func TestInfo(t *testing.T) {
 	}
 }
 
-// Info is answered straight away, without running ps or lsof, so a server
-// asking several holders at once gets every answer inside its timeout.
+// Info is answered straight away, without running lsof, so a server asking
+// several holders at once gets every answer inside its timeout. Any one answer
+// can be held up by a busy Mac, so it is the quickest that counts: running a
+// program for each would make every one of them slow.
 func TestInfoIsQuick(t *testing.T) {
+	oldLsof := lsofCwd
+	t.Cleanup(func() { lsofCwd = oldLsof }) // runs after the holder below has stopped
+	var lsofs atomic.Int32
+	lsofCwd = func(pid int) string {
+		lsofs.Add(1)
+		return oldLsof(pid)
+	}
 	dir := shortDir(t)
 	r := start(t, dir, "sh")
 	c := dial(t, r.opts.Socket)
 	want, _ := filepath.EvalSymlinks(dir)
+	shUp(t, c)
+	quickest := time.Hour
 	for range 5 {
 		at := time.Now()
 		info := requestInfo(t, c)
-		if took := time.Since(at); took > 100*time.Millisecond {
-			t.Fatalf("info took %v, want well under 100ms", took)
-		}
+		quickest = min(quickest, time.Since(at))
 		if info.Name != "sh" || info.Cwd != want {
 			t.Fatalf("info %+v, want sh in %s", info, want)
 		}
+	}
+	if n := lsofs.Load(); n > 0 {
+		t.Fatalf("lsof was run %d times, want the kernel asked instead", n)
+	}
+	if quickest > 100*time.Millisecond {
+		t.Fatalf("the quickest info took %v, want well under 100ms", quickest)
 	}
 }
 
@@ -541,6 +563,14 @@ type infoReply struct {
 	PID  int    `json:"pid"`
 	Name string `json:"name"`
 	Cwd  string `json:"cwd"`
+}
+
+// shUp waits for the prompt of the holder's program, sh. macOS's /bin/sh runs
+// bash in its own place as it starts, and while it does the kernel can't give
+// its arguments, so for that moment its name is bash. At the prompt it's sh.
+func shUp(t *testing.T, c *Conn) {
+	t.Helper()
+	readUntil(t, c, "$ ")
 }
 
 func requestInfo(t *testing.T, c *Conn) infoReply {
@@ -644,7 +674,6 @@ func TestSurvivesParentExit(t *testing.T) {
 	}
 	socket := filepath.Join(state, "holders", "p1.sock")
 	waitFor(t, func() bool { _, err := os.Stat(socket); return err == nil }, "holder socket")
-	time.Sleep(200 * time.Millisecond)
 	c := dial(t, socket)
 	defer syscall.Kill(-c.Hello().PID, syscall.SIGKILL)
 	readUntil(t, c, "alive")
@@ -658,9 +687,13 @@ func TestSurvivesParentExit(t *testing.T) {
 // closed, and the newer one stays attached.
 func TestNewestAcceptedWins(t *testing.T) {
 	t.Cleanup(func() { beforeAttach = nil }) // runs after the holder below has stopped
+	accepted, attach := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(attach) })
+	defer release()
 	beforeAttach = func(seq uint64) {
 		if seq == 1 {
-			time.Sleep(300 * time.Millisecond)
+			close(accepted)
+			<-attach
 		}
 	}
 	r := start(t, "", "sh")
@@ -672,9 +705,14 @@ func TestNewestAcceptedWins(t *testing.T) {
 		}
 		older <- err
 	}()
-	time.Sleep(100 * time.Millisecond) // the first connection is accepted first
+	select {
+	case <-accepted:
+	case err := <-older:
+		t.Fatalf("the older connection ended before it was accepted: %v", err)
+	}
 	newer := dial(t, r.opts.Socket)
-	nextOutput(t, newer) // replay
+	nextOutput(t, newer) // replay: the newer one is attached
+	release()
 	if err := <-older; err == nil {
 		t.Fatal("the older connection attached after the newer one")
 	}

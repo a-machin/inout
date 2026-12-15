@@ -6,7 +6,7 @@
 │⏺ Read(do│ ctrl+shift+h j k l / arrows   the block in that direction                                        │         │
 │  ⎿ Read │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │         │
 │         │ esc / q (in a list)           back to the terminal                                               │         │
-│         │ ctrl+shift+b                  focus column 2                                                     │         │
+│         │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │         │
 │         │                                                                                                  │         │
 │         │ HARNESSES                                                                                        │         │
 │         │ ctrl+space                    main harness (again: back)                                         │         │

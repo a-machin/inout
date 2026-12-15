@@ -100,8 +100,12 @@ func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 
 // keysMoved ends what belonged to whatever had the keys until now, as a
 // float opens or closes: copy mode and scrolling back, and keys held for a
-// tab still being made, and the float a plugin's space would go over.
+// tab still being made, and the float a plugin's space would go over. A float
+// that shows a tab also ends a rename in column 2.
 func (m *Model) keysMoved() {
+	if m.openTabFloat() != nil {
+		m.shell.list.stopRename() // as focus leaving column 2 does
+	}
 	m.spaceOver = nil
 	m.leaveCopy()
 	m.dropHeld()
@@ -448,6 +452,9 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 func (m *Model) floatPaste(text string) bool {
 	if m.shell.float == nil {
 		return false
+	}
+	if p, ok := m.shell.float.(Paster); ok && p.Paste(m, text) {
+		return true // its own text box's
 	}
 	if m.openTabFloat() != nil {
 		m.toLive()

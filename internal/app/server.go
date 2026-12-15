@@ -64,8 +64,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 	switch msg.Type {
 	case protocol.TypeTabs:
 		m.topbar = msg.Topbar
-		if !m.notesAsked && m.topRows() > 0 {
-			// With the list closed, so the bell counts what came before this window.
+		if !m.notesAsked {
+			// With the list closed, so the 🔔 row counts what came before this window.
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
@@ -145,6 +145,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab)
+	case protocol.TypeOpenSpace:
+		m.openSpaceFromServer(msg.Tab, msg.Space)
 	case protocol.TypeListRows:
 		m.listRowsArrived(msg)
 	case protocol.TypeListClose:
@@ -178,6 +180,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeError:
 		log.Printf("app: the server says: %s", msg.Text)
 		m.historyFailed(msg.ID)
+		m.shell.list.projectRefused(msg.ID)
 		m.notice = msg.Text
 		if strings.HasPrefix(msg.ID, "new-") && m.pendingNew > 0 {
 			m.pendingNew--
@@ -267,6 +270,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.homeSync()
 	}
 	m.toastChanges(oldAll)
+	m.notesMarkShown() // a session may have closed under the list
 	m.flashDone(oldAll)
 	m.followSpaces()
 	m.followHarness()

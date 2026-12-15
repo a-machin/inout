@@ -44,7 +44,7 @@ func TestBarHintsFollowFocus(t *testing.T) {
 		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
 		{BlockEverything, "j/k move" + back},
 		{BlockProjects, "j/k switch" + back},
-		{BlockList, list},
+		{BlockList, "j/k switch · ⏎ open · r rename · m move · x close · esc back"},
 		{BlockSession, "⏎ open · o notes · k back to list · esc terminal"},
 	} {
 		h.m.Focus(c.focus)
@@ -322,7 +322,7 @@ func TestClickTopbarBadgeRunsCommand(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withStrip(), Projects: listProjects, Project: "pb",
 		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent", Command: "weather.open"}}})
 	h.m.pluginsInfo(&protocol.PluginsInfo{Commands: []protocol.PluginCommand{{ID: "weather.open", Title: "Weather: open", Plugin: "weather", PluginName: "Weather"}}})
-	h.m.Focus(BlockList)
+	h.m.Focus(BlockSession) // its few hints leave room for both badges
 	h.srv.take()
 	bar := h.m.shellLayout().Bar
 
@@ -343,7 +343,7 @@ func TestClickTopbarBadgeRunsCommand(t *testing.T) {
 	if cmds := commands(h); len(cmds) != 0 {
 		t.Errorf("a click on the separator sent %+v", cmds)
 	}
-	if got := h.m.FocusedBlock(); got != BlockList {
+	if got := h.m.FocusedBlock(); got != BlockSession {
 		t.Errorf("a click on a badge moved focus to %d", got)
 	}
 

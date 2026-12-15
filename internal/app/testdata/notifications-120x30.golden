@@ -1,30 +1,30 @@
-╭ Top level › zsh ───────────────────────────────────────────────────────────────────────────── keys go to the program ╮
-│                             ╭ Notifications · 3 new ───────────────────────────────────╮                             │
-│                             │ 10:04      🔧 Setup, updates  needs you: which distro i… │                             │
-│                             │ 09:58      🐙 plugins build   Test notification from th… │                             │
-│                             │ 09:41      🧪 cyberpunk game  done: sell screen and pla… │                             │
-│                             │ yesterday  🐙 plugins build   Stage 2 merged locally     │                             │
-│                             │ yesterday  zsh ~/inout        offered: docs/roadmap.md   │                             │
-│                             │ 01 Dec     Tally              no tab at all              │                             │
-│                             ╰ enter go to tab   j/k move   esc close ──────────────────╯                             │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-^b prefix · ^⌥p palette · ^⇧? help  ● 2 waiting ^⇧g next                                                      InOut Term
+╭────────╮╭ PROJECT ───────── ⏎ open ╮╭ Decisions revamp › 1A1 Sending ──────────────────────── keys go to the program ╮
+│ All   ●││ Decisions revamp         ││                       ╭ NOTIFICATIONS · 5 new ────────────────── click to go ╮ │
+╰────────╯│ Idle                     ││                       │ NEEDS YOU                                            │ │
+╭────────╮│ ◌3 ●1                    ││                       │ ✦ R1 flagged you: can't find the tag · paas-code… 9m │ │
+│ ✳ Hns ✓││ ✳ Harness             ^⇧s││                       │ ● 5J1 Allow? · Decisions revamp                   2m │ │
+│ ⌂ Top ◌││ # Forum             3 new││                       │ SINCE YOU LOOKED                                     │ │
+│        ││ ☐ Board                 –││                       │ # 3 forum posts · Decisions revamp             07:56 │ │
+│ InOu  ◌││ SESSIONS 2         ^t new││                       │ ✓ gen finished · General                       07:48 │ │
+│▎DecR  ●││ 1 5J1 Esc back to Clau… ●││                       │ ◆ adr added a decision · ADR-117 Platform API  07:45 │ │
+│ InOP  ◌││▎2 1A1 Sending           ◌││                       │ ✓ sd616 finished · SD-616 Session policy       07:20 │ │
+│ InOR  ◌││                          ││                       │ ◌ 1A1 started · Decisions revamp               07:10 │ │
+│        ││                          ││                       ╰ ^⇧g go to top · ^b N hide ───────────────────────────╯ │
+│ S616  ◌││                          ││                                                                                │
+│ A117  ◌││                          ││                                                                                │
+│ S478  ◌││                          ││                                                                                │
+│ DevE  ✓││                          ││                                                                                │
+│        ││                          ││                                                                                │
+│ FacG  ◌││                          ││                                                                                │
+│        ││                          ││                                                                                │
+│ Gene  ✓││                          ││                                                                                │
+│ paaC  ✦││                          ││                                                                                │
+│ S430  ✓││                          ││                                                                                │
+│ S478  ✓││                          ││                                                                                │
+│        ││                          ││                                                                                │
+│        ││                          ││                                                                                │
+│        ││                          ││                                                                                │
+│        ││                          ││                                                                                │
+│        ││                          ││                                                                                │
+╰────────╯╰──────────────────────────╯│                                                                                │
+^b prefix · ^⌥p palette · ^⇧? help    ╰────────────────────────────────────────────────────────────────────────────────╯

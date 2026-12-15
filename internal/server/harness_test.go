@@ -232,7 +232,15 @@ func TestOpenHarnessCountsFromLastShown(t *testing.T) {
 	eventually(t, 10*time.Second, "the window to show the harness", func() bool { return srv.shownInWindow(id) })
 	at.Store(25)
 	c.show("", 80, 24)
-	eventually(t, 10*time.Second, "the window to stop showing the harness", func() bool { return !srv.shownInWindow(id) })
+	// The window stops showing it a moment before the server notes when.
+	eventually(t, 10*time.Second, "the server to note when the window left the harness", func() bool {
+		srv.harnessMu.Lock()
+		defer srv.harnessMu.Unlock()
+		return srv.harnessShown.Equal(now.Add(25 * time.Minute))
+	})
+	if srv.shownInWindow(id) {
+		t.Fatal("the window still shows the harness")
+	}
 
 	srv.openHarness("w", now.Add(40*time.Minute)) // 15 minutes since it was shown
 	if ts.Get(id).Term.ProgramPID() != before.Term.ProgramPID() {

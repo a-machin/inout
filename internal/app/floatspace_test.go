@@ -631,7 +631,7 @@ func TestFloatSpaceToastIsAboutTheShell(t *testing.T) {
 	if h.m.toast == nil || h.m.toast.tab != "s2" || h.m.shownToast() == nil {
 		t.Fatalf("toast %+v, want one about s2 showing", h.m.toast)
 	}
-	if s := h.plain(); !strings.Contains(s, "scratch claude  needs you") || !strings.Contains(s, "which branch?") {
+	if s := h.plain(); !strings.Contains(s, "● scratch claude · needs you") || !strings.Contains(s, "which branch?") {
 		t.Fatalf("the toast doesn't name the shell:\n%s", s)
 	}
 	h.press("ctrl+shift+g")
@@ -871,7 +871,7 @@ func TestAShellsLineShowsOverIt(t *testing.T) {
 	wantSpace(t, h, "from a1", "s2")
 	bringQuiet(h, s1, s2)
 	note("s2", "Run it?")
-	if p := h.plain(); !strings.Contains(p, "Run it?") || !strings.Contains(p, "scratch claude  needs you") {
+	if p := h.plain(); !strings.Contains(p, "Run it?") || !strings.Contains(p, "✦ scratch claude · flagged") {
 		t.Fatalf("the line doesn't show over the shell opened:\n%s", p)
 	}
 

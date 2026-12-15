@@ -1,5 +1,5 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ──────────────── ⏎ open ╮╭ Top level › zsh ────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ All projects                 ││›1 zsh                             ││                                                                                                                                 │
+│ All projects                 ││▎1 zsh                             ││                                                                                                                                 │
 │ Nothing waiting on you       ││ 2 stage 1 plan                    ││                                                                                                                                 │
 ╰──────────────────────────────╯│ 3 日本語のメモ                    ││                                                                                                                                 │
 ╭ PROJECTS ───────────── n new ╮│ 4 make test                       ││                                                                                                                                 │
@@ -15,7 +15,7 @@
 │                              ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
 │                              ││                                   ││              │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │               │
 │                              ││                                   ││              │ esc / q (in a list)           back to the terminal                                               │               │
-│                              ││                                   ││              │ ctrl+shift+b                  focus column 2                                                     │               │
+│                              ││                                   ││              │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ HARNESSES                                                                                        │               │
 │                              ││                                   ││              │ ctrl+space                    main harness (again: back)                                         │               │

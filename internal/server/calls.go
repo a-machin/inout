@@ -295,6 +295,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		return paths.ProjectDir(r.ProjectID), nil
 	}
+	s.calls["space-open"] = s.spaceOpen
 	s.calls["send-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID    string `json:"id"`
@@ -469,6 +470,9 @@ func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error
 			return work.From{}, errors.New("only the forum itself posts from the forum tab")
 		}
 		return work.From{Key: aKey}, nil
+	}
+	if r.Kind == "board" {
+		return work.From{}, errors.New("the board doesn't post to the forum")
 	}
 	if strings.EqualFold(r.Key, aKey) {
 		return work.From{}, errors.New("only A posts as A")
@@ -697,4 +701,33 @@ func lastLines(tm *term.Term, n int) string {
 		lines = lines[:len(lines)-1]
 	}
 	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
+}
+
+// spaceOpen is the space-open call: a program in a tab asks for plugin
+// Plugin's space Space to open over the tab. The window opens it, as if A
+// had asked there, so it shows; the server only checks the space is real and
+// that the plugin has it, and asks every window showing the tab. Arg is
+// accepted but nothing uses it: no plugin space takes an argument yet (the
+// decisions overlay opens as it is, not at the decision asked for).
+func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Plugin string `json:"plugin"`
+		Space  string `json:"space"`
+		Arg    string `json:"arg"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	if p, _, ok := s.host.Catalogue().Space(a.Space); !ok || p.Manifest.ID != a.Plugin {
+		return nil, fmt.Errorf("plugin %q has no space %q", a.Plugin, a.Space)
+	}
+	tab := s.lookTab(caller)
+	windows := s.windowsOn(tab)
+	if len(windows) == 0 {
+		return nil, errors.New("no window is showing that tab")
+	}
+	for _, w := range windows {
+		w.send(protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: a.Space})
+	}
+	return "ok", nil
 }

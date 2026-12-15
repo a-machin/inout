@@ -66,7 +66,6 @@ const (
 	modeOffer                     // an offer's pop-up shows
 	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
-	modeNotifications             // the notification list shows
 	modeCommand                   // the box with a tab's whole command shows
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
@@ -145,7 +144,7 @@ type Model struct {
 	pickedID   string             // the id of the message asking for it
 	rejoinID   string             // the pickedID sent on connecting again
 	askSeq     int                // numbers the messages asking for a project or a forum
-	forumAsked string             // the id of the message asking for a forum, while the window waits to be there
+	forumAsked string             // the id of the message asking for a forum or board, while the window waits to be there
 	forumAt    time.Time          // when it was sent
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
@@ -188,6 +187,7 @@ type Model struct {
 
 	scroll      scrollback // how far the focused tab is scrolled back
 	copy        *copyMode  // copy mode, while it's on
+	progPress   *progPress // a press a program got, until its release (progmouse.go)
 	gutter      int        // the line number gutter's width
 	sentShrink  int        // the columns the last show took off the tab for the gutter
 	clipboard   func(string) error
@@ -225,18 +225,19 @@ type Model struct {
 	winH       int                   // the window's rows; h is the same now there's no top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
-	notes        *notifyList                   // the notification list, while it shows
-	pins         *pinList                      // the pins list, while it shows
-	tabHist      *dropList                     // the tab history, while it shows
-	plist        *pluginList                   // a plugin's list, while it shows
-	listRows     map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
-	listNotes    map[string]string             // each plugin list's note after its title
-	picker       *projectPicker                // the project picker, while it shows
-	settingsPage *settingsPage                 // the settings page, while it shows
-	homePage     *homePage                     // the home page, once it has shown
-	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
-	notesAll     []protocol.Notification       // every entry this window knows, newest first
-	notesSeen    int64                         // when the list was last closed here (unix ms)
+	notes          *notesOverlay                 // the notification list, while it shows
+	pins           *pinList                      // the pins list, while it shows
+	tabHist        *dropList                     // the tab history, while it shows
+	plist          *pluginList                   // a plugin's list, while it shows
+	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
+	listNotes      map[string]string             // each plugin list's note after its title
+	picker         *projectPicker                // the project picker, while it shows
+	settingsPage   *settingsPage                 // the settings page, while it shows
+	homePage       *homePage                     // the home page, once it has shown
+	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	notesAll       []protocol.Notification       // every entry this window knows, newest first
+	reads          noteReads                     // what counts as read, saved per window
+	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -247,6 +248,7 @@ type Model struct {
 
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
+	toastSeq int    // the number of the last toast, so older timers do nothing
 	toastNew bool   // a toast came with the last message, and needs its timer
 
 	starting     bool   // no tabs have come yet (start.go)
@@ -299,10 +301,12 @@ func New(srv Server, o Options) *Model {
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
-		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
+		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
+	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	saved := loadAppState(o.AppState)
 	m.folded = map[string]bool{}
 	for _, id := range saved.Folded {
@@ -313,8 +317,18 @@ func New(srv Server, o Options) *Model {
 		m.col1Folded[id] = true
 	}
 	if saved.NotesSeen > 0 {
-		m.notesSeen = saved.NotesSeen
+		m.reads.Seen = saved.NotesSeen
 	}
+	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
+	m.everythingSeen = saved.EverythingSeen
+	// Leaving Everything for a project starts "finished since you looked"
+	// from now.
+	m.OnSelect(func(prev, now Selection) {
+		if prev.Scope == ScopeEverything && now.Scope != ScopeEverything {
+			m.shell.list.leftEverything(m)
+		}
+		m.shell.list.forumSelected(m, prev, now)
+	})
 	return m
 }
 
@@ -326,6 +340,12 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Whatever the message was (a key, a click, the server), tell the
+	// OnSelect listeners if the open session or project is now another.
+	defer func() {
+		m.selectionMoved()
+		m.notesBack()
+	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
@@ -341,6 +361,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
+	m.columnMoved()
 	m.syncCovered()
 	m.syncBrowse()
 	m.scrollBar()
@@ -352,6 +373,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		had := m.shellLayout().Columns()
 		m.w, m.winH = msg.Width, msg.Height
 		m.h = m.winH
 		m.stopSlide() // the show below resizes the tab
@@ -360,7 +382,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
-		m.refocus() // the columns may have gone, or the Session block with them
+		if had && !m.shellLayout().Columns() {
+			m.Focus(BlockTerminal) // the columns went, and the one with focus doesn't slide out unasked
+			if m.shell.back != BlockNone {
+				m.shell.back = BlockTerminal // nor when the float open now closes
+			}
+		}
+		m.refocus() // the Session block may have gone
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
@@ -368,9 +396,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// The release may never come.
 		m.drag = nil
 		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
+		}
+		if m.notesWheel(msg) {
+			return nil // the notification list scrolls, and nothing under it does
+		}
+		if m.overToast(msg.X, msg.Y) {
+			return nil // the toast takes no wheel, and nothing under it does
 		}
 		if m.tabFloatWheel(msg) {
 			return nil // a float's, or nowhere under it
@@ -381,6 +416,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
 		if m.link != linkUp {
+			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil
 		}
 		return m.mouse(msg.(tea.MouseMsg))
@@ -406,7 +442,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modeHome:
 			m.homePaste(msg.Content) // into the name or search, if one is up
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -437,13 +473,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case protocol.TypeSettingsChanged:
 			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:
+			m.shell.list.forumTabs(m)
+			m.shell.list.pickersTabs(m)
 			if m.homeShown() {
 				cmds = append(cmds, m.homeFolders())
 			}
 		}
 		if m.toastNew {
 			m.toastNew = false
-			cmds = append(cmds, tea.Tick(toastFor, func(time.Time) tea.Msg { return toastGoneMsg{} }))
+			if m.toast != nil {
+				cmds = append(cmds, toastTick(m.toast.seq, toastFor))
+			}
 		}
 		cmds = append(cmds, m.awaitTick(), m.startTick())
 		return tea.Batch(cmds...)
@@ -460,6 +500,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.notesAsked = 0, false
+		m.shell.list.reconnected()
 		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
 			f.set(m, f.back) // what it asked for isn't coming
 		}
@@ -497,6 +538,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.picked = true // though the window has it as the project already
 			m.rejoinID = m.pickedID
 		}
+		if m.progPress != nil && m.progPress.letGo {
+			m.endProgPress()
+		}
 		m.askForum() // search's posts may not have come
 		return m.listen()
 	case reconnectFailedMsg:
@@ -507,7 +551,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case homeFoldersMsg:
 		m.homeFoldersCame(msg)
 	case toastGoneMsg:
-		m.toastGone()
+		return m.toastGone(msg.seq)
+	case toastFadeMsg:
+		return m.toastFade(msg.seq)
 	case motionTickMsg:
 		m.motionFrameCame()
 	case reduceMotionMsg:
@@ -707,19 +753,10 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	return append(shown, protocol.ShownTab{Tab: over, Cols: w - m.shrinkFor(w, h), Rows: h}), over
 }
 
-// toastSeen takes down the toast when it's about tab id, which the window
-// is going to.
-func (m *Model) toastSeen(id string) {
-	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
-		m.toast = nil
-	}
-}
-
 func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
 	}
-	m.toastSeen(id)
 	m.focused = id
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
@@ -740,7 +777,6 @@ func (m *Model) fallTo(id string) {
 	if id == m.focused {
 		return
 	}
-	m.toastSeen(id)
 	m.focused, m.fellAway = id, ""
 	if m.projectOf(id) != m.project {
 		m.fellAway = id

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -43,8 +44,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.offerKey(k)
 	case modeFound:
 		return m.foundKey(k)
-	case modeNotifications:
-		return m.notifyKey(k)
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
@@ -286,9 +285,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ProjectPicker:
 		m.openProjectPicker("")
 	case keys.MoveTab:
-		if at >= 0 {
-			m.openProjectPicker(m.tabs[at].ID)
-		}
+		return m.moveSession()
 	case keys.CloseTab:
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
@@ -314,21 +311,21 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.moveFocus(dirRight)
 	case keys.FocusList:
 		m.dropFloats()
-		m.Focus(BlockList)
+		m.focusList()
 	case keys.Detach:
+		m.shell.list.quit(m)
 		return tea.Quit
 	case keys.QuitAll:
 		m.ask("Close every tab and stop InOut?", "Every tab's program stops, and InOut's server with them.",
 			"stop everything", "cancel", modeTab, func() tea.Cmd {
 				m.send(protocol.Message{Type: protocol.TypeShutdown})
+				m.shell.list.quit(m)
 				return tea.Quit
 			})
 	case keys.CopyMode:
 		m.startCopy()
 	case keys.Palette:
 		return m.openPalette(false)
-	case keys.Rail:
-		m.stub("The rail", "2I")
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
@@ -349,7 +346,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
 	case keys.Notifications:
-		m.openNotifications()
+		m.toggleNotifications()
 	case keys.TabHistory:
 		m.openTabHistory()
 	case keys.Settings:
@@ -461,10 +458,8 @@ func (m *Model) ask(title, body, yesLabel, noLabel string, back mode, yes func()
 
 // upperFirst is s with its first letter a capital.
 func upperFirst(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	_, n := utf8.DecodeRuneInString(s)
+	return strings.ToUpper(s[:n]) + s[n:]
 }
 
 // confirmKey is a key while a y/n question shows: dead for offerArm so a key
@@ -650,10 +645,31 @@ func (m *Model) goToForumOf(project string) {
 		m.notice = noForumHere
 		return
 	}
+	m.openForum(project)
+}
+
+// openForum asks the server to move the window to project's forum tab. An
+// open float closes when the server's answer comes.
+func (m *Model) openForum(project string) {
+	m.askTab(protocol.TypeForum, project)
+}
+
+// askTab asks the server to move the window to project's forum or board tab,
+// which kind says, and notes that A is on the way there.
+func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
 	m.askSeq++
-	m.forumAsked, m.forumAt = "forum-"+strconv.Itoa(m.askSeq), m.now()
-	m.send(protocol.Message{Type: protocol.TypeForum, ID: m.forumAsked, Project: project})
+	m.forumAsked, m.forumAt = kind+"-"+strconv.Itoa(m.askSeq), m.now()
+	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
+}
+
+// goToBoard goes to the window's project's board, as goToForum goes to its
+// forum: the server opens the board tab when there isn't one.
+func (m *Model) goToBoard() {
+	if m.project == "" {
+		return
+	}
+	m.askTab(protocol.TypeBoard, m.project)
 }
 
 // goToRow goes to row r of a list: its tab, or into its project.

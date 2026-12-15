@@ -1,0 +1,285 @@
+package app
+
+// This file builds the rows of the notifications list: which entries show,
+// in what order, with what symbol, and whether each is read. It draws nothing.
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// noteRow is one row of the list. A heading row has only Heading set.
+type noteRow struct {
+	Heading                         string
+	Glyph, Kind, Who, What, Project string
+	At                              int64  // unix milliseconds
+	Relative, Unread                bool   // Relative: show the time as "2m" rather than a clock time
+	Tab                             string // the session to go to (the parent of a float)
+	ForumProject                    string // set on a folded forum row
+	Count                           int    // entries a folded forum row stands for
+	Closed                          bool   // its session has closed
+}
+
+// noteInput is what the rows are built from.
+type noteInput struct {
+	History  []protocol.Notification
+	Tabs     []protocol.TabInfo // every tab, floats included
+	Projects []protocol.ProjectInfo
+	Reads    noteReads
+	Open     string // the open session, which counts as visited at Now
+	Now      time.Time
+}
+
+// noteGlyph is the symbol for an entry.
+func noteGlyph(n protocol.Notification) string {
+	switch n.Kind {
+	case protocol.NotifyNeedsYou:
+		return "●"
+	case protocol.NotifyLook:
+		return "✦"
+	case protocol.NotifyDone:
+		return "✓"
+	case protocol.NotifyStarted:
+		return "◌"
+	case protocol.NotifyForum:
+		return "#"
+	case protocol.NotifyPlugin:
+		// Entries carry the plugin's display name ("Decisions"), not its id.
+		if strings.EqualFold(n.Plugin, decisionsPlugin) {
+			return "◆"
+		}
+	}
+	return "·"
+}
+
+// tabWho is who a session is in the list: its key and name, the key not
+// said twice when the name already starts with it.
+func tabWho(t protocol.TabInfo) string {
+	key, name := cleanLine(t.Key), cleanLine(t.Name)
+	switch {
+	case key == "":
+		return name
+	case name == "":
+		return key
+	case strings.HasPrefix(strings.ToLower(name), strings.ToLower(key)):
+		return name
+	}
+	return key + " " + name
+}
+
+// tabShort is who a session is where the row says what it wants or that it
+// started: its key alone, or its name when it has none.
+func tabShort(t protocol.TabInfo) string {
+	if key := cleanLine(t.Key); key != "" {
+		return key
+	}
+	return tabWho(t)
+}
+
+// noteRows builds the list: tabs waiting on A pinned oldest first, then
+// today's entries newest first.
+func noteRows(in noteInput) []noteRow {
+	reads := in.Reads
+	if in.Open != "" {
+		reads.Visited = make(map[string]int64, len(in.Reads.Visited)+1)
+		for k, v := range in.Reads.Visited {
+			reads.Visited[k] = v
+		}
+		reads.visit(in.Open, in.Now.UnixMilli())
+	}
+	byID := map[string]protocol.TabInfo{}
+	for _, t := range in.Tabs {
+		byID[t.ID] = t
+	}
+	projectName := func(id string) string {
+		for _, p := range in.Projects {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		return ""
+	}
+	// session is the tab an entry belongs to, a float standing for its parent.
+	session := func(n protocol.Notification) string {
+		if t, ok := byID[n.Tab]; ok && t.FloatOf != "" {
+			return t.FloatOf
+		}
+		return n.Tab
+	}
+	// projectOf is the project an entry is about: its own Project, or for
+	// entries written before that field existed, its session's project.
+	projectOf := func(n protocol.Notification) string {
+		if n.Project != "" {
+			return n.Project
+		}
+		return byID[session(n)].ProjectID
+	}
+	// closed says an entry's session has gone. With no tabs at all (the list
+	// hasn't arrived yet) none is taken to have closed.
+	closed := func(tab string) bool {
+		_, open := byID[tab]
+		return tab != "" && len(in.Tabs) > 0 && !open
+	}
+	forumNew := func(id string) int {
+		for _, p := range in.Projects {
+			if p.ID == id {
+				return p.ForumNew
+			}
+		}
+		return 0
+	}
+
+	var tabs, floats []protocol.TabInfo
+	for _, t := range in.Tabs {
+		if t.FloatOf != "" {
+			floats = append(floats, t)
+		} else {
+			tabs = append(tabs, t)
+		}
+	}
+	pinned := waitingIDs(tabs, floats, func(t protocol.TabInfo) string { return cmp.Or(t.FloatOf, t.ID) })
+
+	var rows []noteRow
+	if len(pinned) > 0 {
+		rows = append(rows, noteRow{Heading: "NEEDS YOU"})
+	}
+	for _, id := range pinned {
+		t := byID[id]
+		// A float's own state counts when it is what is waiting.
+		for _, f := range floats {
+			if f.FloatOf == id && (f.State == "needs_you" || f.Look != "") && t.State != "needs_you" && t.Look == "" {
+				t = f
+			}
+		}
+		row := noteRow{Who: tabShort(byID[id]), Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		if t.State == "needs_you" {
+			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
+		} else {
+			row.Glyph, row.Kind, row.What = "✦", protocol.NotifyLook, "flagged you: "+t.Look
+		}
+		// Bold if the newest entry for this session is unread. A forum post
+		// carries its poster's tab but isn't the session asking again. A full
+		// history may have dropped the entry: then it goes by when the
+		// session started waiting.
+		i := slices.IndexFunc(in.History, func(n protocol.Notification) bool {
+			return n.Kind != protocol.NotifyForum && session(n) == id
+		})
+		switch {
+		case i >= 0:
+			row.Unread = !reads.read(in.History[i], id)
+		case len(in.History) >= notesKept:
+			row.Unread = !reads.read(protocol.Notification{At: row.At}, id)
+		}
+		rows = append(rows, row)
+	}
+
+	rows = append(rows, noteRow{Heading: "SINCE YOU LOOKED"})
+	midnight := time.Date(in.Now.Year(), in.Now.Month(), in.Now.Day(), 0, 0, 0, 0, in.Now.Location()).UnixMilli()
+
+	type fold struct{ unread, read []protocol.Notification }
+	forum := map[string]*fold{}
+	var forumOrder []string
+	var body []noteRow
+	for _, n := range in.History {
+		if n.At < midnight {
+			continue
+		}
+		tab := session(n)
+		if tab != "" && slices.Contains(pinned, tab) && (n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook) {
+			continue
+		}
+		if n.Kind == protocol.NotifyForum {
+			p := projectOf(n)
+			if p == "" {
+				continue
+			}
+			f := forum[p]
+			if f == nil {
+				f = &fold{}
+				forum[p] = f
+				forumOrder = append(forumOrder, p)
+			}
+			f.read = append(f.read, n) // split below, newest first
+			continue
+		}
+		who := n.Name
+		if who == "" {
+			who = n.Plugin
+		}
+		if t, ok := byID[tab]; ok {
+			who = tabWho(t)
+			if n.Kind == protocol.NotifyStarted {
+				who = tabShort(t)
+			}
+		}
+		row := noteRow{
+			Glyph: noteGlyph(n), Kind: n.Kind, Who: who, What: n.Text,
+			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
+			Unread: !reads.read(n, tab),
+		}
+		if closed(tab) {
+			// Nothing will visit it now: without a visit from before it
+			// closed, it reads once shown, as one with no session.
+			row.Closed = true
+			row.Unread = row.Unread && !reads.read(n, "")
+		}
+		body = append(body, row)
+	}
+	for _, p := range forumOrder {
+		all := slices.Clone(forum[p].read)
+		slices.SortStableFunc(all, func(a, b protocol.Notification) int { return int(b.At - a.At) })
+		unread := 0
+		for _, n := range all {
+			if n.At > reads.Seen {
+				unread++
+			}
+		}
+		unread = min(unread, forumNew(p))
+		groups := []struct {
+			entries []protocol.Notification
+			unread  bool
+		}{{all[:unread], true}, {all[unread:], false}}
+		for _, grp := range groups {
+			g := grp.entries
+			if len(g) == 0 {
+				continue
+			}
+			body = append(body, noteRow{
+				Glyph: "#", Kind: protocol.NotifyForum, Project: projectName(p), At: g[0].At,
+				Unread: grp.unread, ForumProject: p, Count: len(g),
+			})
+		}
+	}
+	slices.SortStableFunc(body, func(a, b noteRow) int { return int(b.At - a.At) })
+	return append(rows, body...)
+}
+
+// noteUnread is how many unread entry rows there are.
+func noteUnread(rows []noteRow) int {
+	n := 0
+	for _, r := range rows {
+		if r.Heading == "" && r.Unread {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *Model) noteInput() noteInput {
+	return noteInput{
+		History:  m.notesAll,
+		Tabs:     append(slices.Clone(m.allTabs), m.floats...),
+		Projects: m.projects,
+		Reads:    m.reads,
+		Open:     m.Selection().Tab,
+		Now:      m.now(),
+	}
+}
+
+// notesUnread is how many unread rows the list would show.
+// While the list is up it counts as the list's title does.
+func (m *Model) notesUnread() int { return noteUnread(m.notesRowsNow()) }

@@ -30,8 +30,8 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 }
 
 // onTheWay reports whether A has asked for a project with no tabs, a new tab
-// or a forum, and the window isn't there yet. A forum whose tab doesn't
-// answer is given up on.
+// or a forum or board, and the window isn't there yet. A forum or board whose
+// tab doesn't answer is given up on.
 func (m *Model) onTheWay() bool {
 	return m.picked || m.pendingNew > 0 || m.forumAsked != "" && m.now().Sub(m.forumAt) < awaitFor
 }
@@ -48,6 +48,9 @@ func (m *Model) syncPluginFloat() {
 			_, there := m.panelInfo(w.Name)
 			return !there || up != nil && up.panel == w.Name
 		}
+		if w.Type == protocol.TypeOpenSpace {
+			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.owner == w.Tab && up.space == w.Space
+		}
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])
 	})
@@ -56,16 +59,25 @@ func (m *Model) syncPluginFloat() {
 	}
 	owner := m.spaceOwner()
 	opens := func(w protocol.Message) bool {
-		return w.Type == protocol.TypePanel || m.floats[tabIndex(m.floats, w.Tab)].FloatOf == owner
+		switch w.Type {
+		case protocol.TypePanel:
+			return true
+		case protocol.TypeOpenSpace:
+			return w.Tab == m.Selection().Tab
+		}
+		return m.floats[tabIndex(m.floats, w.Tab)].FloatOf == owner
 	}
 	for _, w := range slices.Backward(m.pluginFloats) {
 		if !opens(w) {
 			continue
 		}
 		m.pluginFloats = slices.DeleteFunc(m.pluginFloats, opens)
-		if w.Type == protocol.TypePanel {
+		switch w.Type {
+		case protocol.TypePanel:
 			m.openPanel(w.Name, "") // the server answers with its tab
-		} else {
+		case protocol.TypeOpenSpace:
+			m.openSpaceFor(w.Tab, w.Space)
+		default:
 			m.showSpace(m.floats[tabIndex(m.floats, w.Tab)])
 		}
 		return

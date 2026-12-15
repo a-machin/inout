@@ -122,18 +122,6 @@ func TestZoomHidesTheColumns(t *testing.T) {
 	}
 }
 
-// The rail isn't built until 2I: its key says so.
-func TestRailIsAStub(t *testing.T) {
-	h := shellHarness(t)
-	h.press("ctrl+b", "R")
-	if !strings.Contains(h.plain(), "The rail isn't built yet (2I)") {
-		t.Errorf("no stub notice:\n%s", h.plain())
-	}
-	if w, _ := h.m.tabArea(); w != 129 {
-		t.Errorf("the rail key resized the tab to %d", w)
-	}
-}
-
 // Home and the tab bar's keys open nothing: neither is on screen.
 // ctrl+shift+b focuses column 2 now (focus_test.go).
 func TestHomeAndTabBarKeysOpenNothing(t *testing.T) {

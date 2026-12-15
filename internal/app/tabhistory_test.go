@@ -213,8 +213,8 @@ func TestTabHistoryAndTheTopBar(t *testing.T) {
 	h.press("ctrl+b", "H")
 	x, _ := at(t, h, "🔔 3")
 	h.clicked(x, 0)
-	if h.m.mode != modeNotifications || h.m.tabHist != nil {
-		t.Fatalf("the bell left mode %v, list %v", h.m.mode, h.m.tabHist)
+	if !h.m.notesShowing() || h.m.tabHist != nil {
+		t.Fatalf("the bell left the notifications %v, tab history %v", h.m.notesShowing(), h.m.tabHist)
 	}
 	h.press("esc", "ctrl+b", "H")
 	x, _ = at(t, h, "● 2")

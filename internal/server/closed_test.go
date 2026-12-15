@@ -505,3 +505,94 @@ func TestReopenOutOfAClosedProject(t *testing.T) {
 		}
 	}
 }
+
+// A closed tab being reopened when the server stops is still in the saved
+// list: it never opened, so it would otherwise be in neither list.
+func TestStoppingDuringAReopenKeepsTheClosedTab(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	a := mustNew(t, ts, "shell", dir, "first")
+	b := mustNew(t, ts, "shell", dir, "second")
+	ts.update(a, func(r *store.TabRecord) bool { r.ProjectID = "p1"; return true })
+	for n, id := range []string{a, b} {
+		closeAndWait(t, ts, id)
+		eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == n+1 })
+	}
+	// Reopen asks this part-way, with the tab off the list and not yet open.
+	ts.onProjects(func(string) bool {
+		if got := closedIDs(ts); !slices.Equal(got, []string{b}) {
+			t.Errorf("while it reopens the list is %v, want %v", got, []string{b})
+		}
+		ts.DetachAll()
+		ts.closedTabs.close()
+		return true
+	})
+	if _, err := ts.Reopen(a, 0, ""); !errors.Is(err, errStopping) {
+		t.Fatalf("reopening while stopping gave %v", err)
+	}
+	if got := closedIDs(newTabs(t)); !slices.Equal(got, []string{b, a}) {
+		t.Fatalf("the next server has closed tabs %v, want %v", got, []string{b, a})
+	}
+}
+
+// Once a tab has reopened it is off the saved list too.
+func TestReopenedTabLeavesTheSavedList(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "first")
+	closeAndWait(t, ts, id)
+	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
+	if _, err := ts.Reopen(id, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	ts.closedTabs.close()
+	if got := closedIDs(newTabs(t)); len(got) != 0 {
+		t.Fatalf("the next server has closed tabs %v, want none", got)
+	}
+}
+
+// A server that stops while a reopened tab's program starts leaves the tab
+// to the next server as an open one, so it is closed no longer.
+func TestStoppingWhileAReopenedTabStartsKeepsItOnce(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "work")
+	closeAndWait(t, ts, id)
+	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
+	addLaunched = func(string) { ts.DetachAll() }
+	t.Cleanup(func() { addLaunched = nil })
+	if _, err := ts.Reopen(id, 0, ""); !errors.Is(err, errStopping) {
+		t.Fatalf("reopening while stopping gave %v", err)
+	}
+	ts.closedTabs.close()
+	if got := saved(t); len(got) != 1 || got[0].Name != "work" {
+		t.Fatalf("the next server has open tabs %+v, want the reopened one", got)
+	}
+	if got := closedIDs(newTabs(t)); len(got) != 0 {
+		t.Fatalf("the next server also has closed tabs %v", got)
+	}
+}
+
+// With a full list, a tab that closes while another reopens pushes out the
+// oldest, never the one reopening.
+func TestAFullListKeepsATabBeingReopened(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "list.json")
+	l := loadKept[int](path, "list", 3)
+	for i := 1; i <= 3; i++ {
+		l.push(i)
+	}
+	e, end, ok := l.lend(func(i, _ int) bool { return i == 0 })
+	if !ok || e != 3 {
+		t.Fatalf("lent %d, %v", e, ok)
+	}
+	l.push(4) // 4 2 1, with 3 lent
+	l.wg.Wait()
+	if got := loadKept[int](path, "list", 3).list(); len(got) != 3 || !slices.Contains(got, 3) || slices.Contains(got, 1) {
+		t.Fatalf("saved %v while 3 is lent, want it kept and 1 gone", got)
+	}
+	end(true)
+	l.close()
+	if got := loadKept[int](path, "list", 3).list(); len(got) != 3 || !slices.Contains(got, 3) || slices.Contains(got, 1) {
+		t.Fatalf("saved %v once 3 is back, want it kept and 1 gone", got)
+	}
+}
