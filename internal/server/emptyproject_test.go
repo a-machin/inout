@@ -196,3 +196,40 @@ func TestWhatTheTabLeftForAnEmptyProjectNeeds(t *testing.T) {
 	c.next("the note", func(m protocol.Message) bool { return m.Type == protocol.TypeNote && m.Tab == b1 })
 	c.next("the offer", func(m protocol.Message) bool { return m.Type == protocol.TypeOffer && m.Tab == b1 })
 }
+
+// A goto and A picking an empty project are taken at once, each with a step
+// still to come as the other is made. The window ends on the tab in its
+// project, or on none in the empty one: never in the tab's project with
+// nothing open.
+func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
+	pick := protocol.Message{Type: protocol.TypeProject, Project: "sd-800"}
+	start := func(t *testing.T) (*Server, *client, string) {
+		srv, _, ids, c := projectWindow(t)
+		if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		c.show(ids["a2"], 80, 24, ids["a2"])
+		c.inProjectNow("sd-616")
+		return srv, window(srv), ids["b1"]
+	}
+	t.Run("the pick is last", func(t *testing.T) {
+		_, w, b1 := start(t)
+		w.mu.Lock()
+		w.focusLocked(b1, 80, 24)
+		w.mu.Unlock()
+		w.switchProject(pick)
+		w.follow(b1) // the goto's last step
+		if w.focusedNow() != "" || w.projectNow() != "sd-800" {
+			t.Fatalf("on %q in %q, want none in sd-800", w.focusedNow(), w.projectNow())
+		}
+	})
+	t.Run("the goto is last", func(t *testing.T) {
+		_, w, b1 := start(t)
+		w.setProject("sd-800")
+		w.goTo(b1)
+		w.leaveTab("sd-800") // the pick's last step
+		if w.focusedNow() != b1 || w.projectNow() != "sd-700" {
+			t.Fatalf("on %q in %q, want b1 in sd-700", w.focusedNow(), w.projectNow())
+		}
+	})
+}

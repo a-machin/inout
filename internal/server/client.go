@@ -743,12 +743,17 @@ func (c *client) goTo(id string) {
 	}
 }
 
-// leaveTab puts the client on no tab, as A has gone to a project with none:
+// leaveTab puts the client on no tab, as A has gone to project, with none,
+// unless a goto has taken the window on from there meanwhile:
 // it stops showing the one it was on, which then counts as any other tab A
 // isn't on. The window knows, having asked, and shows nothing there. A
 // float over the tab stays until the window says it's gone.
-func (c *client) leaveTab() {
+func (c *client) leaveTab(project string) {
 	c.mu.Lock()
+	if c.project != project {
+		c.mu.Unlock()
+		return
+	}
 	c.stayLocked()
 	c.ignored = nil
 	base := c.base
@@ -846,11 +851,20 @@ func (c *client) follow(id string) {
 	if over && (tab.Record.Role == roles.Harness || tab.Record.ID != id) {
 		return
 	}
-	c.remember(tab.Record)
+	project := tab.Record.ProjectID
 	c.mu.Lock()
-	c.followed = tab.Record.ProjectID
+	if c.focused != id {
+		c.mu.Unlock()
+		return // taken on from there meanwhile, such as by A picking a project
+	}
+	c.followed = project
+	changed := c.project != project
+	c.project = project
 	c.mu.Unlock()
-	c.setProject(tab.Record.ProjectID)
+	c.remember(tab.Record)
+	if changed {
+		c.srv.sendTabsTo([]*client{c})
+	}
 }
 
 // followMoved follows the tab A is on, the window's focus being on id, when
@@ -921,7 +935,7 @@ func (c *client) switchProject(m protocol.Message) {
 	c.setProject(m.Project)
 	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
 	if len(order) == 0 {
-		c.leaveTab()
+		c.leaveTab(m.Project)
 		return
 	}
 	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
