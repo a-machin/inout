@@ -29,7 +29,7 @@ Title row: blue `:` then the query on the left, `⏎ go · esc` dim on the right
 
 With an empty query every group shows unfiltered (projects and sessions first, so it doubles as a jump list). Typing filters every group with today's `fuzzy` (palette.go:165); a typed number still ranks that session first within the window's project. Empty groups hide their heading.
 
-Keys stay as today (d164, and today's `paletteKey`): typing edits the query; ↑/↓, ctrl+j/k and ctrl+n/p move; j/k move in the line editor's normal mode as today; tab / shift+tab jump group; enter goes or runs; ctrl+s runs the first typed row (Ask Claude); esc closes. Command mode (`:rename x`) keeps working.
+Keys stay as today (d164, and today's `paletteKey`): typing edits the query (moving onto 1D's single-line text box, as search does); ↑/↓, ctrl+j/k and ctrl+n/p move; j/k move in the line editor's normal mode as today; tab / shift+tab jump group; enter goes or runs; ctrl+s runs the first typed row (Ask Claude); esc closes. Command mode (`:rename x`) keeps working.
 
 Enter on a project: `SelectProject(id)` and focus column 2. On a session: `SelectTab(id)`, focus the terminal. "Open P's harness": `m.OpenHarness(P)` (1F, p47). "Open P's forum": `TypeForum` for P. Action rows: `m.do(action)` as today. A click on a row is enter.
 
@@ -103,7 +103,7 @@ RECORDS
 - An empty group shows its heading and a dim `no matches`. With an empty query, groups are empty and show nothing but the input row.
 - Group size: each group shows up to as many rows as fit when the space is shared; the selected row is kept in view by scrolling the whole list.
 
-Keys (d252): printable keys and backspace/ctrl+w/ctrl+u edit the query (today's `Input`); ↓/↑, ctrl+j/k, ctrl+n/p move the highlight over result rows (headings and "no matches" are skipped); tab / shift+tab jump to the first row of the next / previous non-empty group; enter goes; esc cancels. Bottom bar hints: `⏎ go · tab next group · esc clear`. With vim off nothing changes (search never used letters to move).
+Keys (d252): printable keys and the editing keys edit the query (1D's shared `textbox.go` in a single-line mode, asked in p52, so it behaves like Claude's prompt as decided.md's "From Decisions revamp" requires; today's `Input` until it lands); ↓/↑, ctrl+j/k, ctrl+n/p move the highlight over result rows (headings and "no matches" are skipped); tab / shift+tab jump to the first row of the next / previous non-empty group; enter goes; esc cancels. Bottom bar hints: `⏎ go · tab next group · esc clear`. With vim off nothing changes (search never used letters to move).
 
 Following the highlight (W3: "as with j/k"): landing on a project row calls `SelectProject`; on a session or record row `SelectTab` (its project follows); on a forum row `SelectProject` of its project. Column 2 and the terminal follow; focus stays in search.
 
