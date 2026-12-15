@@ -298,9 +298,9 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 }
 
 // stoppedShowing is told the tabs a window has stopped showing, base being
-// the one under them. Each that
-// no window shows now (a float's owner included) is woken for a post that
-// waited for it, away from the caller's goroutine.
+// the one under them. Each that no window shows now (a float's owner
+// included) is woken for a post that waited for it, away from the caller's
+// goroutine.
 func (s *Server) stoppedShowing(ids []string, base string) {
 	if len(ids) == 0 {
 		return

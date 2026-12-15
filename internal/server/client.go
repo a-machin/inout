@@ -677,8 +677,9 @@ func (c *client) follow(id string) {
 
 // followMoved follows the tab A is on, the window's focus being on id, when
 // it has moved to another project since the window last followed it. Any
-// other change to it (its name, busy or program) leaves the window where it is: A may
-// have switched project since, and the window must not be pulled back.
+// other change to it (its name, busy or program) leaves the window where it
+// is: A may have switched project since, and the window must not be pulled
+// back.
 func (c *client) followMoved(id string) {
 	tab := c.srv.tabs.Get(c.on(id))
 	if tab == nil {

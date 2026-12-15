@@ -6,6 +6,8 @@ package app
 // text selection, which is another thing.)
 
 import (
+	"cmp"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
@@ -169,4 +171,18 @@ func (m *Model) refocus() {
 		return
 	}
 	m.Focus(BlockTerminal)
+}
+
+// Standing is where the window is: the tab the terminal has open ("" for
+// nothing), the window's project, and the open float's tab ("" for none,
+// "starting" until it has one). It's for internal/server's tests, which join
+// a real window to a real server and check that the two agree.
+func (m *Model) Standing() (tab, project, float string) {
+	if !m.nothingOpen() {
+		tab = m.focused
+	}
+	if f := m.openTabFloat(); f != nil {
+		float = cmp.Or(f.Tab(), "starting")
+	}
+	return tab, m.project, float
 }

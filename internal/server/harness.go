@@ -131,9 +131,8 @@ func later(a, b time.Time) time.Time {
 }
 
 // harnessLeft is told the tabs a window has stopped showing, base being the
-// one under them: a window
-// showing the harness is A being with it, so the time it stopped is
-// activity.
+// one under them: a window showing the harness is A being with it, so the
+// time it stopped is activity.
 func (s *Server) harnessLeft(ids []string, base string) {
 	id := s.tabs.harnessID()
 	if id == "" {
