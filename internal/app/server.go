@@ -262,7 +262,6 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.notesMarkShown() // a session may have closed under the list
 	m.flashDone(oldAll)
 	m.askFloat()
-	m.markNothingOpen()
 	m.syncShow()
 	m.sendHeld()
 }

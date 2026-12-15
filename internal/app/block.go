@@ -156,9 +156,6 @@ type shellState struct {
 	// told is the selection they were last told of.
 	onSelect []func(prev, now Selection)
 	told     Selection
-	// nothing is the project and focused tab the server last said the window
-	// had, when that meant nothing was open (markNothingOpen).
-	nothing [2]string
 	// stand is a Block standing in for a slot's own, by id: tests put one
 	// there for behaviour the slot's own block doesn't have yet.
 	stand map[BlockID]Block

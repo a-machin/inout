@@ -333,7 +333,10 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Whatever the message was (a key, a click, the server), tell the
 	// OnSelect listeners if the open session or project is now another.
-	defer m.selectionMoved()
+	defer func() {
+		m.selectionMoved()
+		m.notesBack()
+	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
@@ -647,22 +650,13 @@ func (m *Model) syncCovered() {
 // shown is what the window shows and which has focus: the focused tab at
 // the tab area's size, and while it shows, its float at the size inside the
 // box, with focus. Each is less the gutter with lineNumbers "always". An
-// open float showing a tab adds that tab at the float's inside size. With
-// nothing open no tab has focus, and the focused one isn't shown.
+// open float showing a tab adds that tab at the float's inside size.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
 	if m.focused == "" {
 		return nil, ""
 	}
 	w, h := m.tabArea()
-	var shown []protocol.ShownTab
-	focused := ""
-	if !m.toldNothingOpen() {
-		focused = m.focused
-		shown = append(shown, protocol.ShownTab{Tab: focused, Cols: w - m.shrinkFor(w, h), Rows: h})
-	} else if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
-		// The server takes the first as the tab under the float: none.
-		shown = append(shown, protocol.ShownTab{})
-	}
+	shown := []protocol.ShownTab{{Tab: m.focused, Cols: w - m.shrinkFor(w, h), Rows: h}}
 	if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
 		pw, ph := m.panelInner()
 		shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
@@ -680,7 +674,7 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	}
 	f := m.shownFloat()
 	if f == "" {
-		return shown, focused
+		return shown, m.focused
 	}
 	w, h = m.floatInner()
 	return append(shown, protocol.ShownTab{Tab: f, Cols: w - m.shrinkFor(w, h), Rows: h}), f
@@ -695,7 +689,6 @@ func (m *Model) setFocus(id string) {
 	}
 	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
-	m.shell.nothing = [2]string{}
 	m.pluginListFollow()   // its project may show other rows
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()
@@ -707,7 +700,6 @@ func (m *Model) setFocus(id string) {
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
-	m.shell.nothing = [2]string{} // even to the tab focused already
 	m.setFocus(id)
 	if m.inputShow {
 		m.sendShow()

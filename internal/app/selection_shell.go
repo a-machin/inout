@@ -101,9 +101,6 @@ func (m *Model) selectionMoved() {
 	for _, f := range m.shell.onSelect {
 		f(prev, now)
 	}
-	if m.shell.nothing != [2]string{} {
-		m.syncShow() // picking Everything opens the tab nothingOpen kept off screen
-	}
 }
 
 // serverMoved is the selection's part after each server message: the
@@ -131,36 +128,13 @@ func (m *Model) serverMoved() {
 // project. The terminal then draws nothing, titles itself Nothing open,
 // and keys meant for its program go nowhere rather than to a session in
 // another project. With Everything picked the open tab is any project's,
-// so this never applies. A session starting in the project doesn't end it:
-// nothing is open until A goes somewhere (shell.nothing).
+// so this never applies.
 func (m *Model) nothingOpen() bool {
 	if m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
 		return false
 	}
-	if m.shell.nothing == [2]string{m.project, m.focused} {
-		return true
-	}
 	tabs, _ := barorder.Tabs(m.allTabs, m.project)
 	return len(tabs) == 0
-}
-
-// markNothingOpen notes, when the server sends the tabs, whether the window
-// has nothing open. Only the server's word counts: from a press on a tab
-// until the server answers, the window's project is still the empty one,
-// and telling it then that the window is on no tab would undo the press.
-func (m *Model) markNothingOpen() {
-	if m.nothingOpen() {
-		m.shell.nothing = [2]string{m.project, m.focused}
-	} else {
-		m.shell.nothing = [2]string{}
-	}
-}
-
-// toldNothingOpen reports whether the window tells the server it is on no
-// tab, so the session A left can notify A like any other. The harness or a
-// float over the terminal is still somewhere A is.
-func (m *Model) toldNothingOpen() bool {
-	return m.shell.nothing == [2]string{m.project, m.focused} && m.nothingOpenTerm()
 }
 
 // nothingOpenTerm reports whether the focused terminal is the tab under

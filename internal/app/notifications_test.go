@@ -880,6 +880,33 @@ func TestListGivesWayToThePaletteAndHelp(t *testing.T) {
 	}
 }
 
+// An entry with no session that came while the palette was over the list
+// counts as shown once the list is back, not when a pick in the palette
+// takes the list down with it.
+func TestEntryUnderThePaletteCountsWhenTheListIsBack(t *testing.T) {
+	for _, back := range []bool{true, false} {
+		h := noteStart(t, Options{Settings: testSettings(t)}, 80, 24, noteTabs())
+		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
+		h.m.set.Motion = "off"
+		h.press("ctrl+b", "N", "ctrl+alt+p")
+		e := protocol.Notification{At: max(h.m.reads.Shown, h.m.reads.Seen) + 1000, Kind: protocol.NotifyPlugin, Name: "tally", Text: "over budget"}
+		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{e}})
+		if back {
+			h.m.CloseFloat()
+			h.update(nil)
+		} else {
+			h.typed(h.m.allTabs[1].Name)
+			h.press("enter")
+		}
+		if h.m.paletteUp() || h.m.notesShowing() != back {
+			t.Fatalf("back %v: palette %v, list %v", back, h.m.paletteUp(), h.m.notesShowing())
+		}
+		if got := h.m.reads.read(e, ""); got != back {
+			t.Fatalf("back %v: read %v", back, got)
+		}
+	}
+}
+
 func TestNoTabListYetDoesntMakeEverySessionLookClosed(t *testing.T) {
 	rows := noteRows(noteInput{
 		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "t1"}},

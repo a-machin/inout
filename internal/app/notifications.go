@@ -42,9 +42,11 @@ const notesBoxWidth = 56
 // notesOverlay is the notification list while it shows. scroll is the first
 // line drawn, and shown is when entries with no session were last shown at
 // the moment the list came up: they stay bold for this showing.
+// under is set while the palette or help keeps it off screen.
 type notesOverlay struct {
 	scroll int
 	shown  int64
+	under  bool
 }
 
 func (*notesOverlay) Name() string { return "notifications" }
@@ -55,6 +57,20 @@ func (*notesOverlay) Name() string { return "notifications" }
 // arrives meanwhile counts as shown.
 func (m *Model) notesShowing() bool {
 	return m.notes != nil && !m.paletteUp() && !m.helpUp()
+}
+
+// notesBack counts what came while the palette or help was open as shown,
+// once the list is back on screen. It runs at the end of every Update, so a
+// list that goes as they close counts nothing.
+func (m *Model) notesBack() {
+	if m.notes == nil {
+		return
+	}
+	was := m.notes.under
+	m.notes.under = !m.notesShowing()
+	if was && !m.notes.under {
+		m.notesMarkShown()
+	}
 }
 
 // toggleNotifications shows the list, asking the server for the history, or
@@ -73,7 +89,6 @@ func (m *Model) toggleNotifications() {
 
 // hideNotifications takes the list down.
 func (m *Model) hideNotifications() {
-	m.notesMarkShown() // what came while the palette or help was over it
 	m.notes = nil
 	m.HideOverlay("notifications")
 }
