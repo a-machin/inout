@@ -4,13 +4,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -223,5 +230,159 @@ func (s *Server) registerBoardCalls() {
 		}
 		s.boardChanged(r.ProjectID)
 		return nil, nil
+	}
+	s.calls["board-send"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-send", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		if r.Kind != "board" || r.ID != caller {
+			return nil, errOnlyBoardSends
+		}
+		main := s.mainOf(r.ProjectID)
+		if main == "" {
+			return nil, errNoMain
+		}
+		if err := s.typeCard(b, a.ID, main); err != nil {
+			return nil, err
+		}
+		doing, on := board.Doing, "main"
+		card, err := b.Update(a.ID, board.Change{Column: &doing, On: &on}, s.clock())
+		if err != nil {
+			return nil, fmt.Errorf("The card was sent to the main agent, but it couldn't be moved: %w", err)
+		}
+		s.boardChanged(r.ProjectID)
+		return card, nil
+	}
+}
+
+// Why a card isn't sent to the main agent, as the board's status line.
+var (
+	errOnlyBoardSends = errors.New("Only A can send cards, from the board.")
+	errNoMain         = errors.New("No main agent is running in this project, so nothing was sent.")
+	errMainNotClaude  = errors.New("The main agent isn't running Claude right now, so nothing was sent.")
+	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")
+	errMainDraft      = errors.New("You've started typing to the main agent, so nothing was sent.")
+	// errSendUnknown is for a server stopping while the card is being typed.
+	errSendUnknown = errors.New("InOut stopped while the card was being sent, so it may not have arrived.")
+)
+
+// sendWait is how long a send waits for its turn in the main agent's input
+// queue before it is given up, under the 5 s the board waits for an answer.
+// A var so tests can shorten it.
+var sendWait = 2 * time.Second
+
+// maySend says whether a card may be typed into target, its project's main
+// agent, and why not when it may not. atPrompt is claudeAtPrompt of its tab,
+// and draft whether A has typed something there and not sent it. Unlike a
+// forum wake (mayWake), A asked for this, so a Claude that is working or
+// showing in a window is sent it too: Claude queues what comes as it works.
+func maySend(target store.TabRecord, atPrompt, draft bool) error {
+	state := claudeState(target)
+	switch {
+	case target.Kind != "claude" || state == "" || !atPrompt:
+		return errMainNotClaude
+	case state == claude.NeedsYou:
+		return errMainNeedsYou
+	case draft:
+		return errMainDraft
+	}
+	return nil
+}
+
+// claudeAtPrompt reports whether what is typed into tab reaches the Claude
+// in its record: that Claude is still running and has the terminal. A record
+// can say a Claude is done for a few seconds after it was killed, and for as
+// long as it is suspended, when a shell would get the text and run it.
+func claudeAtPrompt(tab *Tab) bool {
+	c := tab.Record.Claude
+	o := claudeOwner{program: tab.Term.ProgramPID(), asClaude: startedAsClaude(tab.Record.Argv)}
+	if c == nil || !o.startedIn(c.PID) {
+		return false
+	}
+	group, err := syscall.Getpgid(c.PID)
+	foreground, _, _ := tab.Term.Info() // the terminal's foreground group
+	return err == nil && group == foreground
+}
+
+// boardPrompt is what sending c types into the main agent's tab. A card is
+// any session's text, so escape codes and control characters are taken out
+// of it: one that ended the paste could press keys. The notes keep their
+// line breaks.
+func boardPrompt(c board.Card) string {
+	text := claude.OneLineWhole(ansi.Strip(c.Title))
+	if notes := claude.Lines(ansi.Strip(c.Notes), math.MaxInt); notes != "" {
+		text += "\n" + notes
+	}
+	return fmt.Sprintf("A sent you card %s from the project board. It's now in doing, with you on it.\n\n%s\n\n"+
+		"Act on it, and move it to done with board_update id %s when it's finished and checked.", c.ID, text, c.ID)
+}
+
+// cardOn is the card with id on b.
+func cardOn(b *board.Board, id string) (board.Card, error) {
+	cards, err := b.List("", "")
+	if err != nil {
+		return board.Card{}, err
+	}
+	if i := slices.IndexFunc(cards, func(c board.Card) bool { return c.ID == id }); i >= 0 {
+		return cards[i], nil
+	}
+	return board.Card{}, board.ErrNoCard
+}
+
+// typeCard types card id of b into tab main and presses Enter. The card and
+// the tab are looked at on the tab's input goroutine, right before typing,
+// so anything A typed ahead of it is seen and nothing typed after it lands
+// in the middle. An error means nothing was typed, errSendUnknown apart.
+func (s *Server) typeCard(b *board.Board, id, main string) error {
+	var taken atomic.Bool // by the typing, or by giving up on it
+	answer := make(chan error, 1)
+	queued := s.input(main, "a board card", func(*tabInput) {
+		if !taken.CompareAndSwap(false, true) {
+			return
+		}
+		card, err := cardOn(b, id)
+		if err != nil {
+			answer <- err
+			return
+		}
+		tab := s.tabs.Get(main)
+		if tab == nil {
+			answer <- errMainNotClaude
+			return
+		}
+		atPrompt := claudeAtPrompt(tab)
+		// Asking about the process can take a moment, so what Claude and A
+		// are doing is read after it.
+		now := s.tabs.Get(main)
+		if now == nil || now.Term != tab.Term {
+			answer <- errMainNotClaude // closed, or its program is starting again
+			return
+		}
+		if err := maySend(now.Record, atPrompt, s.wakeFactsOf(main).Draft); err != nil {
+			answer <- err
+			return
+		}
+		tab.Term.Paste(boardPrompt(card))
+		tab.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+		answer <- nil
+	})
+	if !queued {
+		return errMainNotClaude
+	}
+	giveUp := time.NewTimer(sendWait)
+	defer giveUp.Stop()
+	for {
+		select {
+		case err := <-answer:
+			return err
+		case <-giveUp.C:
+			if taken.CompareAndSwap(false, true) {
+				return errMainNotClaude // still waiting its turn, and now never typed
+			}
+			// Being typed: wait to hear how it went.
+		case <-s.done:
+			return errSendUnknown
+		}
 	}
 }
