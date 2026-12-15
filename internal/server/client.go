@@ -338,7 +338,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}()
 	case protocol.TypeForumAll:
 		// Reads every project's forum file: never on the reader.
-		go c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
+		go func() {
+			c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
+		}()
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a
