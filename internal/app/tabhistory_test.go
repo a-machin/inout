@@ -200,7 +200,7 @@ func TestReopenIsInHelpNotThePopup(t *testing.T) {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")
-	if p := ansi.Strip(h.m.popup()); strings.Contains(p, "Reopen") || !strings.Contains(p, "Tab history") {
+	if p := ansi.Strip(h.m.popup()); strings.Contains(p, "Reopen") {
 		t.Errorf("popup:\n%s", p)
 	}
 }

@@ -199,7 +199,7 @@ func TestHintAtMatchesDrawnHints(t *testing.T) {
 		t.Fatal("the notice is a hint")
 	}
 	h.press("ctrl+b")
-	if _, ok := h.m.hintAt(barX(t, h, "commands")); ok {
+	if _, ok := h.m.hintAt(barX(t, h, "waiting")); ok {
 		t.Fatal("the prefix's line has hints")
 	}
 }

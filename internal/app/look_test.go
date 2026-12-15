@@ -187,7 +187,9 @@ func TestLookKeyPopup(t *testing.T) {
 	if x != 0 || y+ht != 30-1 {
 		t.Errorf("the popup isn't on the strip at the bottom-left: x=%d y=%d w=%d h=%d", x, y, w, ht)
 	}
-	wantCell(t, buf, "the prefix badge under the popup", 1, 29, nil, th.Accent)
+	if !strings.Contains(h.plain(), "prefix › waiting for a key") {
+		t.Error("the bottom bar doesn't say the prefix waits")
+	}
 }
 
 func TestLookPalette(t *testing.T) {

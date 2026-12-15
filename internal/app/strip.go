@@ -129,7 +129,7 @@ func (m *Model) specialStrip() string {
 // usualStrip is the bottom bar in its usual state.
 func (m *Model) usualStrip() string {
 	t := m.theme
-	keyStyle, muted, text, _, hints := m.stripStyles()
+	keyStyle, muted, text, _, _ := m.stripStyles()
 	// The bar reads: a notice, then the hints (the prefix's line while the
 	// prefix waits), and how many tabs are waiting while the columns are
 	// hidden (Everything counts them while they show). The plugin badges
@@ -141,28 +141,8 @@ func (m *Model) usualStrip() string {
 		parts = append(parts, text.Render(m.notice))
 	}
 	if m.mode == modePrefix {
-		// The prefix lit in the popup's border colour, so the popup above
-		// reads as coming from it.
-		line := lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" "+m.keymap.Prefix()+" ") + " " + muted.Render("commands")
-		chip := lipgloss.NewStyle().Background(t.Raised).Foreground(t.Accent).Bold(true)
-		sep := muted.Render(" │ ")
-		// The untitled group (help) goes first, next to the prefix, so a narrow
-		// window cuts off a group's last key rather than how to get help.
-		groups := m.keymap.HintGroups()
-		if n := len(groups); n > 0 && groups[n-1].Title == "" {
-			groups = append(groups[n-1:], groups[:n-1]...)
-		}
-		for _, g := range groups {
-			var pairs [][2]string
-			for _, h := range g.Hints {
-				pairs = append(pairs, [2]string{shortKey(h.Key), h.Label})
-			}
-			line += sep
-			if g.Title != "" {
-				line += chip.Render(" "+g.Title+" ") + " "
-			}
-			line += hints(pairs)
-		}
+		// The popup above lists the keys; the bar says what is happening.
+		line := muted.Render("prefix › waiting for a key")
 		parts = append(parts, line)
 	} else if m.hintsShown() {
 		parts = append(parts, m.hintsText())

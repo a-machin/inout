@@ -102,16 +102,19 @@ func TestHelpWrapsToANarrowScreen(t *testing.T) {
 }
 
 func TestStripGroupsAndShortKeys(t *testing.T) {
-	// The groups are the prefix's line, which the bottom bar shows while
-	// the prefix waits for its key: zoomed, so the bar spans the window.
+	// The strip's groups are the usual bottom bar's: zoomed, so it spans
+	// the window. While the prefix waits it says so instead.
 	h := start(t, testSettings(t), 200, 10, threeTabs)
-	h.press("ctrl+b", "z", "ctrl+b")
+	h.press("ctrl+b", "z")
 	plain := h.plain()
 	plain = plain[strings.LastIndex(plain, "\n")+1:]
-	for _, want := range []string{"ctrl+b  commands │ ^⇧? help │", " Tabs  ^t new  ^⇧n/p next/prev  ^⌥up/down move up/down", " View  ^\\ float"} {
-		if !strings.Contains(plain, want) {
-			t.Fatalf("strip lacks %q: %q", want, plain)
-		}
+	if !strings.Contains(plain, "^b prefix") {
+		t.Fatalf("strip lacks the prefix hint: %q", plain)
+	}
+	h.press("ctrl+b")
+	plain = h.plain()
+	if plain = plain[strings.LastIndex(plain, "\n")+1:]; !strings.HasPrefix(plain, "prefix › waiting for a key") {
+		t.Fatalf("strip doesn't say the prefix waits: %q", plain)
 	}
 	for k, want := range map[string]string{"ctrl+shift+n/p": "^⇧n/p", "ctrl+alt+p": "^⌥p", `ctrl+\`: `^\`, "f1": "f1", "super+k": "super+k"} {
 		if got := shortKey(k); got != want {

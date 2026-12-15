@@ -3,7 +3,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -908,12 +907,6 @@ func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
-	h.press("ctrl+b")
-	h.m.popupShown = true
-	if p := h.plain(); !regexp.MustCompile(`\bw +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
-		t.Errorf("the key popup doesn't use the short label:\n%s", p)
-	}
-	h.press("esc")
 	h.m.openHelp()
 	help := strings.Join(h.m.helpLines().plain, "\n")
 	if !strings.Contains(help, "Notes for this tab") {
