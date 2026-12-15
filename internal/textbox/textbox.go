@@ -296,3 +296,26 @@ func (b *Box) View(w int) string {
 func drawCursor(row string, x int) string {
 	return ansi.Cut(row, 0, x) + "▏" + ansi.Cut(row, x, ansi.StringWidth(row)+1)
 }
+
+// Click puts the cursor at the character View last drew at column x of the
+// row the cursor is on: before the first for a click on the prompt, after
+// the last for one past the end.
+func (b *Box) Click(x int) {
+	li := b.ta.LineInfo()
+	x -= ansi.StringWidth(b.opts.Prompt)
+	if x > li.CharOffset {
+		x-- // the cursor has a cell of its own, ahead of these
+	}
+	line := []rune(strings.Split(b.ta.Value(), "\n")[b.ta.Line()])
+	end := min(li.StartColumn+li.Width, len(line))
+	if li.RowOffset+1 < li.Height {
+		end-- // past it is the start of the next row
+	}
+	col := li.StartColumn
+	for ; col < end; col++ {
+		if x -= ansi.StringWidth(string(line[col])); x < 0 {
+			break
+		}
+	}
+	b.ta.SetCursorColumn(col)
+}

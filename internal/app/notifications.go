@@ -130,6 +130,7 @@ func (m *Model) notesGo(i int) {
 		m.notice = "That tab has closed."
 	default:
 		m.closeNotifications()
+		m.leaveSearch()
 		m.focusAsInput(n.Tab)
 	}
 }

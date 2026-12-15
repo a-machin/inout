@@ -1,9 +1,12 @@
 package app
 
 import (
+	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -48,43 +51,43 @@ func indexOfRow(rows []string, sub string) int {
 	return -1
 }
 
-func TestPaletteListsTabsThenActions(t *testing.T) {
+func TestPaletteListsSessionsThenActions(t *testing.T) {
 	h := start(t, testSettings(t), 120, 70, threeTabs)
 	h.press("ctrl+alt+p")
-	if h.m.mode != modePalette {
+	if !h.m.paletteUp() {
 		t.Fatal("ctrl+alt+p should open the palette")
 	}
 	rows := rowsOf(h)
 	zsh, claude, logs := indexOfRow(rows, "zsh"), indexOfRow(rows, "claude"), indexOfRow(rows, "logs")
-	newTab, quit := indexOfRow(rows, "New tab"), indexOfRow(rows, "Quit InOut")
-	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 || quit < 0 {
+	newTab, closeTab := indexOfRow(rows, "New tab"), indexOfRow(rows, "Close tab")
+	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 || closeTab < 0 {
 		t.Fatalf("missing rows:\n%s", h.plain())
 	}
-	if !(zsh < claude && claude < logs && logs < newTab && newTab < quit) {
+	if !(zsh < claude && claude < logs && logs < newTab && newTab < closeTab) {
 		t.Fatalf("tabs then actions, in order:\n%s", h.plain())
 	}
-	if !strings.Contains(rows[newTab], "ctrl+t") {
+	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	if !strings.Contains(rows[indexOfRow(rows, "Close tab")], "ctrl+b x") {
+	if !strings.Contains(rows[indexOfRow(rows, "Close tab")], "^b x") {
 		t.Fatalf("an action with no direct key shows the prefix form: %q", rows[indexOfRow(rows, "Close tab")])
 	}
-	if !strings.Contains(rows[zsh], "one") || !strings.Contains(rows[claude], "two") {
-		t.Fatalf("a tab shows its repo on the right: %q %q", rows[zsh], rows[claude])
+	if !strings.Contains(rows[zsh], "· Top level") {
+		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
-	if !strings.Contains(h.plain(), "❯") {
-		t.Fatal("the query starts with the ❯ prompt")
+	if !strings.HasPrefix(rows[1], "│ : ") || !strings.Contains(rows[1], "⏎ go · esc") {
+		t.Fatalf("the title row isn't the query after a : and its keys: %q", rows[1])
 	}
 }
 
 func TestPaletteScrollsToTheSelection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 20, threeTabs)
-	h.press("ctrl+alt+p", "end")
+	h.press("ctrl+alt+p", "esc", "G")
 	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "Quit InOut") {
 		t.Fatalf("the last row scrolls into view:\n%s", h.plain())
 	}
-	h.press("home")
-	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "TABS") {
+	h.press("g", "g")
+	if !strings.Contains(strings.Join(rowsOf(h), "\n"), "SESSIONS") {
 		t.Fatalf("and back up with its title:\n%s", h.plain())
 	}
 }
@@ -95,7 +98,7 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 	h := start(t, s, 120, 40, threeTabs)
 	h.press("ctrl+alt+p")
 	rows := rowsOf(h)
-	if r := rows[indexOfRow(rows, "New tab")]; !strings.Contains(r, "ctrl+n") || strings.Contains(r, "ctrl+t") {
+	if r := rows[indexOfRow(rows, "New tab")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
 		t.Fatalf("the user's key: %q", r)
 	}
 }
@@ -103,17 +106,16 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 func TestPaletteOpensFromThePrefix(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	h.press("ctrl+b", "/")
-	if h.m.mode != modePalette || !strings.Contains(h.plain(), "❯") {
-		t.Fatalf("prefix / opens it with ❯:\n%s", h.plain())
+	if !h.m.paletteUp() || h.m.palette.command {
+		t.Fatalf("prefix / opens it, not for commands:\n%s", h.plain())
 	}
 	h.press("esc", "esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("esc twice closes with vim on")
 	}
 	h.press("ctrl+b", ":")
-	rows := rowsOf(h)
-	if h.m.mode != modePalette || strings.Contains(h.plain(), "❯") || !strings.Contains(strings.Join(rows, "\n"), ":") {
-		t.Fatalf("prefix : opens it with a : prompt in vim mode:\n%s", h.plain())
+	if !h.m.paletteUp() || !h.m.palette.command {
+		t.Fatalf("prefix : opens it for commands:\n%s", h.plain())
 	}
 }
 
@@ -138,7 +140,7 @@ func TestPaletteFuzzyMatch(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" {
 		t.Fatalf("enter opens the highlighted tab: %+v", s)
 	}
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("it closes")
 	}
 }
@@ -178,14 +180,14 @@ func TestPaletteActionDoesWhatItsKeyDoes(t *testing.T) {
 	}
 	h.arm()
 	h.press("n")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("back to the tab")
 	}
 	// An action with no handler yet is listed and does nothing.
 	h.press("ctrl+alt+p")
 	typeText(h, "zoom")
 	h.press("enter")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("it closes")
 	}
 }
@@ -262,7 +264,7 @@ func TestPaletteRenameArgument(t *testing.T) {
 	if r.Tab != "a" || r.Name != "holder ring" {
 		t.Fatalf("rename: %+v", r)
 	}
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("closed")
 	}
 	// Without an argument it opens the rename field, as its key does.
@@ -316,13 +318,13 @@ func TestPaletteMovesWithAlwaysKeysAndCtrlJK(t *testing.T) {
 		if h.m.palette.sel != 0 {
 			t.Fatalf("vim %v: sel %d", vim, h.m.palette.sel)
 		}
-		h.press("end")
-		if want := len(h.m.paletteResults()) - 1; h.m.palette.sel != want {
-			t.Fatalf("end: %d want %d", h.m.palette.sel, want)
+		h.press("pgdown")
+		if h.m.palette.sel == 0 {
+			t.Fatal("pgdown")
 		}
-		h.press("home")
+		h.press("pgup")
 		if h.m.palette.sel != 0 {
-			t.Fatal("home")
+			t.Fatal("pgup")
 		}
 	}
 }
@@ -330,20 +332,23 @@ func TestPaletteMovesWithAlwaysKeysAndCtrlJK(t *testing.T) {
 func TestPaletteTabJumpsSection(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	h.press("ctrl+alt+p", "tab")
-	res := h.m.paletteResults()
-	if res[h.m.palette.sel].tab != -1 || res[h.m.palette.sel].action != keys.NewTab {
-		t.Fatalf("tab goes to the first action: %+v", res[h.m.palette.sel])
+	if got := h.m.paletteResults()[h.m.palette.sel]; got.kind != palAction || got.action != keys.NewTab {
+		t.Fatalf("tab goes to the first action (there are no projects): %+v", got)
 	}
 	h.press("tab")
 	if h.m.palette.sel != 0 {
-		t.Fatal("and round again to the tabs")
+		t.Fatal("and round again to the sessions")
+	}
+	h.press("shift+tab")
+	if got := h.m.paletteResults()[h.m.palette.sel]; got.kind != palAction {
+		t.Fatalf("shift+tab goes back round to the actions: %+v", got)
 	}
 }
 
 func TestPaletteEscWithVimOff(t *testing.T) {
 	h := start(t, noVim(t), 120, 40, threeTabs)
 	h.press("ctrl+alt+p", "esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("esc closes at once with vim off")
 	}
 	h.press("ctrl+alt+p")
@@ -358,7 +363,7 @@ func TestPaletteVimNormalMoves(t *testing.T) {
 	h.press("ctrl+alt+p")
 	typeText(h, "tab")
 	h.press("esc")
-	if h.m.mode != modePalette || !h.m.palette.input.Normal() {
+	if !h.m.paletteUp() || !h.m.palette.input.Normal() {
 		t.Fatal("esc in insert goes to normal")
 	}
 	last := len(h.m.paletteResults()) - 1
@@ -383,7 +388,7 @@ func TestPaletteVimNormalMoves(t *testing.T) {
 		t.Fatalf("i goes back to insert, where letters type: %q", h.m.palette.input.Value())
 	}
 	h.press("esc", "esc")
-	if h.m.mode != modeTab {
+	if h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 		t.Fatal("esc in normal closes")
 	}
 }
@@ -444,22 +449,6 @@ func TestPaletteKeysNeverReachTheTab(t *testing.T) {
 	}
 }
 
-func TestPaletteRepoComesFromTheServer(t *testing.T) {
-	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "one", Kind: "shell", Cwd: "/work/my-repo/pkg/deep", Repo: "/work/my-repo", Order: 0},
-		{ID: "b", Name: "two", Kind: "shell", Cwd: "/work/plain-dir", Order: 1},
-	}
-	h := start(t, testSettings(t), 120, 40, tabs)
-	h.press("ctrl+alt+p")
-	rows := rowsOf(h)
-	if one := rows[indexOfRow(rows, "one")]; !strings.Contains(one, "my-repo") || strings.Contains(one, "deep") {
-		t.Errorf("a tab shows the base name of its repo's root: %q", one)
-	}
-	if two := rows[indexOfRow(rows, "two")]; strings.Contains(two, "plain-dir") {
-		t.Errorf("no repo yet means nothing on the right, not a guess from the folder: %q", two)
-	}
-}
-
 func TestPaletteFitsSmallWindows(t *testing.T) {
 	h := start(t, testSettings(t), 40, 8, threeTabs)
 	h.press("ctrl+alt+p")
@@ -472,48 +461,19 @@ func TestPaletteFitsSmallWindows(t *testing.T) {
 			t.Fatalf("row %d is %d wide: %q", i, w, r)
 		}
 	}
-	if !strings.Contains(h.plain(), "❯") {
+	if !strings.Contains(h.plain(), "│ : ") {
 		t.Fatal("still shows the query")
 	}
-	// Tall and wide: at most 100 columns and 70% of the height.
+	// Tall and wide: 100 by 30, centred on the terminal area.
 	h = start(t, testSettings(t), 200, 50, threeTabs)
 	h.press("ctrl+alt+p")
-	var grid [][]rune
-	for _, r := range strings.Split(h.plain(), "\n") {
-		grid = append(grid, []rune(r))
+	_, term := h.m.floatAreas()
+	box := rowsOf(h)
+	if r := h.m.slotRect(h.m.OpenFloatNow()); r != FloatMedium(term) || r.W != 100 || r.H != 30 {
+		t.Fatalf("the palette is at %+v", r)
 	}
-	// Runes are one cell each in these rows, apart from the prompt.
-	qrow, qcol := -1, -1
-	for y, row := range grid {
-		for x, r := range row {
-			if r == '❯' {
-				qrow, qcol = y, x
-			}
-		}
-	}
-	if qrow < 0 {
-		t.Fatal("no query row")
-	}
-	left, right := qcol, qcol
-	for grid[qrow][left] != '│' {
-		left--
-	}
-	for grid[qrow][right] != '│' {
-		right++
-	}
-	top, bottom := qrow, qrow
-	for grid[top][left] != '╭' {
-		top--
-	}
-	for grid[bottom][left] != '╰' {
-		bottom++
-	}
-	if w, ht := right-left+1, bottom-top+1; w != 100 || ht != 33 {
-		t.Fatalf("palette box %d wide, %d tall; want 100 and 70%% of the tab's 48", w, ht)
-	}
-	// The tab area is 129 wide from column 70, beside the two columns.
-	if mid := (left + right) / 2; mid < 70+129/2-2 || mid > 70+129/2+2 {
-		t.Fatalf("not centred over the tab area: %d", mid)
+	if !strings.HasPrefix(box[0], "╭") || !strings.HasSuffix(box[0], "╮") || !strings.HasPrefix(box[29], "╰") || !strings.HasSuffix(box[29], "╯") {
+		t.Fatalf("its border isn't at its edges:\n%s", strings.Join(box, "\n"))
 	}
 }
 
@@ -626,14 +586,11 @@ func TestPaletteNumberFindsTheTab(t *testing.T) {
 			h.press("ctrl+alt+p")
 			typeText(h, c.query)
 			res := h.m.paletteResults()
-			if len(res) == 0 || res[0].tab != c.want-1 {
+			if len(res) == 0 || res[0].tabID != "id"+strconv.Itoa(c.want) {
 				t.Fatalf("vim %v %q: first result %+v, want tab %d", vim, c.query, res[:min(len(res), 1)], c.want)
 			}
 			if h.m.palette.sel != 0 {
 				t.Fatalf("vim %v %q: highlight on row %d", vim, c.query, h.m.palette.sel)
-			}
-			if !strings.Contains(res[0].label, strconv.Itoa(c.want)+"  ") {
-				t.Fatalf("vim %v %q: tab result shows its number: %q", vim, c.query, res[0].label)
 			}
 		}
 	}
@@ -648,7 +605,7 @@ func TestPaletteNumberStillMatchesNames(t *testing.T) {
 		typeText(h, "2")
 		var seen bool
 		for _, it := range h.m.paletteResults() {
-			seen = seen || it.tab == 4
+			seen = seen || it.tabID == "id5"
 		}
 		if !seen {
 			t.Fatalf("vim %v: SD-2 should still match the number 2", vim)
@@ -664,7 +621,7 @@ func TestPaletteNumberWithNoSuchTabIsFuzzy(t *testing.T) {
 		h.press("ctrl+alt+p")
 		typeText(h, "13")
 		res := h.m.paletteResults()
-		if len(res) != 1 || res[0].tab != 4 {
+		if len(res) != 1 || res[0].tabID != "id5" {
 			t.Fatalf("vim %v: 13 has no tab, so only the name match: %+v", vim, res)
 		}
 	}
@@ -678,4 +635,605 @@ func TestPaletteNumberEnterOpensTheTab(t *testing.T) {
 	if h.m.focused != "id12" {
 		t.Fatalf("focused %q, want id12", h.m.focused)
 	}
+}
+
+// ---- the palette across projects (S09) ----
+
+var palNow = time.Unix(1_800_000_000, 0)
+
+var palProjects = []protocol.ProjectInfo{
+	{ID: "sd", Name: "Session policy", Ticket: "SD-616", Repo: "/work/control-plane", Main: "sdm", Working: 1},
+	{ID: "dr", Name: "Decisions revamp", Repo: "/work/inout", Main: "drm", NeedsYou: 1, Working: 3},
+	{ID: "old", Name: "Old work", Archived: true},
+}
+
+var palTabs = []protocol.TabInfo{
+	{ID: "h", Name: "harness", Kind: "claude", Role: "harness"},
+	{ID: "loose", Name: "scratch shell", Kind: "shell"},
+	{ID: "sdf", Name: "Forum", Kind: "forum", ProjectID: "sd"},
+	{ID: "sdm", Name: "main", Kind: "claude", ProjectID: "sd", Key: "main"},
+	{ID: "sd1c", Name: "1C Session policy prompt", Kind: "claude", ProjectID: "sd", Key: "1C", Title: "Session policy prompt",
+		State: "working", Since: palNow.Add(-3 * time.Hour).Unix()},
+	{ID: "sd1b", Name: "1B Expired sign-in prompt", Kind: "claude", ProjectID: "sd", Key: "1B", Title: "Expired sign-in prompt", State: "done"},
+	{ID: "drf", Name: "Forum", Kind: "forum", ProjectID: "dr"},
+	{ID: "drm", Name: "main", Kind: "claude", ProjectID: "dr", Key: "main"},
+	{ID: "dr5k", Name: "5K Text box", Kind: "claude", ProjectID: "dr", Key: "5K", Title: "Text box", State: "needs_you"},
+	{ID: "dr5f", Name: "5F Flagged one", Kind: "claude", ProjectID: "dr", Key: "5F", Title: "Flagged one", Look: "look at me"},
+}
+
+// palWindow is a 200×50 window in project (palette closed), with the
+// clock fixed.
+func palWindow(t *testing.T, project, on string) *harness {
+	t.Helper()
+	s := testSettings(t)
+	s.KeyPopup.DelayMs = 0
+	h := start(t, s, 200, 50, nil)
+	h.m.now = func() time.Time { return palNow }
+	h.m.openOn = on
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: palTabs, Projects: palProjects, Project: project})
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Commands: []protocol.PluginCommand{
+		{ID: "notes.ask", Title: "Ask a question", Typed: "✳ Ask Claude", Plugin: "notes", PluginName: "Notes", Builtin: true},
+	}}})
+	h.srv.take()
+	return h
+}
+
+func palLabels(res []palItem, kind palKind) []string {
+	var out []string
+	for _, it := range res {
+		if it.kind == kind {
+			out = append(out, it.label+"|"+it.right)
+		}
+	}
+	return out
+}
+
+func TestPaletteGroups(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	res := h.m.paletteResultsWith(true)
+	var heads []int
+	for _, it := range res {
+		if len(heads) == 0 || heads[len(heads)-1] != it.group() {
+			heads = append(heads, it.group())
+		}
+	}
+	if len(heads) != 3 || heads[0] != paletteProjects || heads[1] != paletteSessions || heads[2] != paletteActions {
+		t.Fatalf("groups %v", heads)
+	}
+	got := palLabels(res, palProject)
+	want := []string{"SD-616 Session policy · control-plane|◌1", "Decisions revamp · inout|●1"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("projects %q, want %q (column 1's order, not the archived one)", got, want)
+	}
+	got = palLabels(res, palSession)
+	want = []string{"Session policy prompt 1C · SD-616|◌3h", "Expired sign-in prompt 1B · SD-616|✓",
+		"Text box 5K · Decisions revamp|●", "Flagged one 5F · Decisions revamp|✦", "scratch shell · Top level|"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("sessions %q, want %q", got, want)
+	}
+	h.press("ctrl+alt+p", "esc")
+	h = palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	if got := palLabels(h.m.paletteResultsWith(true), palSession); !strings.HasPrefix(got[0], "Text box 5K") || !strings.HasPrefix(got[len(got)-1], "scratch") {
+		t.Fatalf("the window's project's sessions lead, the top level's come last: %q", got)
+	}
+	screen := strings.Join(rowsOf(h), "\n")
+	for _, w := range []string{"PROJECTS", "SESSIONS", "ACTIONS"} {
+		if !strings.Contains(screen, w) {
+			t.Errorf("no %s heading:\n%s", w, screen)
+		}
+	}
+}
+
+func TestPaletteQuery(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	typeText(h, "sd616")
+	var got []string
+	for _, it := range h.m.paletteResultsWith(true) {
+		got = append(got, it.label+"|"+it.right)
+	}
+	want := []string{
+		"SD-616 Session policy · control-plane|◌1",
+		"Session policy prompt 1C · SD-616|◌3h",
+		"Expired sign-in prompt 1B · SD-616|✓",
+		"Open SD-616's harness|^⇧s",
+		"Open SD-616's forum|^b f",
+		"✳ Ask Claude: “sd616”|^s",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("rows:\n%s\nwant:\n%s\n(a scattered-letter match must not flood the list)", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestPaletteOtherProjectHarnessNoKey(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	typeText(h, "harness")
+	find := func(res []palItem, label string) *palItem {
+		for i := range res {
+			if res[i].label == label {
+				return &res[i]
+			}
+		}
+		return nil
+	}
+	got := find(h.m.paletteResultsWith(true), "Open SD-616's harness")
+	if got == nil || got.right != "" {
+		t.Fatalf("another project's harness has no key: %+v", got)
+	}
+	if own := find(h.m.paletteResultsWith(true), "Open Decisions revamp's harness"); own == nil || own.right != "^⇧s" {
+		t.Fatalf("the window's own harness has the key: %+v", own)
+	}
+	if find(h.m.paletteResultsWith(false), "Open SD-616's harness") != nil {
+		t.Fatal("without a way to open it, another project's harness has no row")
+	}
+	if find(h.m.paletteResultsWith(false), "Open Decisions revamp's harness") == nil {
+		t.Fatal("the window's own harness always has a row")
+	}
+}
+
+func TestPaletteNoMainAgent(t *testing.T) {
+	projects := []protocol.ProjectInfo{{ID: "sd", Name: "No agent", Ticket: "SD-1"}}
+	h := start(t, testSettings(t), 200, 50, nil)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: palTabs[:2], Projects: projects, Project: "sd"})
+	h.press("ctrl+alt+p")
+	for _, it := range h.m.paletteResultsWith(true) {
+		if it.kind == palHarness {
+			t.Fatalf("a project with no main agent has a harness row: %+v", it)
+		}
+	}
+	if got := palLabels(h.m.paletteResultsWith(true), palForum); len(got) != 1 {
+		t.Fatalf("its forum row stays: %q", got)
+	}
+}
+
+func TestPaletteEnterProject(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	typeText(h, "sd616")
+	h.press("enter")
+	h.follow(palTabs)
+	if sel := h.m.Selection(); sel.Project != "sd" {
+		t.Fatalf("selection %+v, want project sd", sel)
+	}
+	if h.m.shell.focus != BlockList {
+		t.Fatalf("focus %v, want column 2", h.m.shell.focus)
+	}
+}
+
+func TestPaletteEnterSession(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.m.Focus(BlockList)
+	if h.m.shell.focus != BlockList {
+		t.Fatalf("focus %v, want column 2 before the palette opens", h.m.shell.focus)
+	}
+	h.press("ctrl+alt+p")
+	typeText(h, "expired")
+	h.press("enter")
+	h.follow(palTabs)
+	if sel := h.m.Selection(); sel.Tab != "sd1b" || sel.Project != "sd" {
+		t.Fatalf("selection %+v, want tab sd1b in sd", sel)
+	}
+	if h.m.shell.focus != BlockTerminal {
+		t.Fatalf("focus %v, want the terminal", h.m.shell.focus)
+	}
+}
+
+func TestPaletteEnterForum(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	typeText(h, "sd616")
+	for i, it := range h.m.paletteResults() {
+		if it.kind == palForum {
+			h.m.palette.sel = i
+		}
+	}
+	h.press("enter")
+	if m := h.srv.last(t, protocol.TypeForum); m.Project != "sd" {
+		t.Fatalf("forum asked for %+v", m)
+	}
+}
+
+func TestPaletteEmptyGroupHidden(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	typeText(h, "quit")
+	rows := strings.Join(rowsOf(h), "\n")
+	if strings.Contains(rows, "PROJECTS") || strings.Contains(rows, "SESSIONS") {
+		t.Fatalf("a group with no rows has a heading:\n%s", rows)
+	}
+	if !strings.Contains(rows, "ACTIONS") {
+		t.Fatal("the actions group is gone")
+	}
+}
+
+func TestPaletteNotSessions(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	for _, it := range h.m.paletteResultsWith(true) {
+		if it.kind != palSession {
+			continue
+		}
+		switch it.tabID {
+		case "h", "sdf", "sdm", "drf", "drm":
+			t.Errorf("%q is not a session", it.label)
+		}
+	}
+}
+
+func TestPaletteLongName(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "a", Name: "a very long session name that cannot possibly fit in a narrow float", Kind: "claude", State: "done"}}
+	h := start(t, testSettings(t), 70, 30, nil)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	h.press("ctrl+alt+p")
+	rows := rowsOf(h)
+	row := rows[indexOfRow(rows, "a very long")]
+	if !strings.Contains(row, "…") || !strings.HasSuffix(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(row, " "), "│"), " "), "✓") {
+		t.Fatalf("a long name ends … and keeps its state: %q", row)
+	}
+}
+
+func TestPaletteProjectTicketNotTwice(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, nil)
+	projects := []protocol.ProjectInfo{{ID: "p", Name: "SD-616 Session policy", Ticket: "SD-616"}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: nil, Projects: projects})
+	h.press("ctrl+alt+p")
+	if got := palLabels(h.m.paletteResultsWith(true), palProject); len(got) != 1 || got[0] != "SD-616 Session policy|" {
+		t.Fatalf("project %q", got)
+	}
+}
+
+func TestPaletteMarks(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	th := h.m.theme
+	cases := []struct {
+		p    protocol.ProjectInfo
+		want string
+		fg   color.Color
+	}{
+		{protocol.ProjectInfo{NeedsYou: 2, Working: 1}, "●2", th.NeedsYou},
+		{protocol.ProjectInfo{Flagged: 1, Working: 1}, "✦1", th.NeedsYou},
+		{protocol.ProjectInfo{Working: 4, Done: 1}, "◌4", th.Working},
+		{protocol.ProjectInfo{Done: 3}, "✓", th.Done},
+		{protocol.ProjectInfo{}, "", nil},
+	}
+	for _, c := range cases {
+		got, st := h.m.projectMark(c.p)
+		if got != c.want {
+			t.Errorf("%+v: %q, want %q", c.p, got, c.want)
+		}
+		if c.fg != nil && !sameColour(st.GetForeground(), c.fg) {
+			t.Errorf("%+v: colour %v, want %v", c.p, st.GetForeground(), c.fg)
+		}
+	}
+	tabs := []struct {
+		t    protocol.TabInfo
+		want string
+		fg   color.Color
+	}{
+		{protocol.TabInfo{State: "needs_you", Look: "x"}, "●", th.NeedsYou},
+		{protocol.TabInfo{State: "working", Look: "x", Since: palNow.Unix()}, "✦", th.NeedsYou},
+		{protocol.TabInfo{State: "working", Since: palNow.Add(-4 * time.Minute).Unix()}, "◌4m", th.Working},
+		{protocol.TabInfo{State: "working"}, "◌", th.Working}, // no start time yet
+		{protocol.TabInfo{State: "done"}, "✓", th.Done},
+		{protocol.TabInfo{}, "", nil},
+	}
+	for _, c := range tabs {
+		got, st := h.m.stateMark(c.t, palNow)
+		if got != c.want {
+			t.Errorf("%+v: %q, want %q", c.t, got, c.want)
+		}
+		if c.fg != nil && !sameColour(st.GetForeground(), c.fg) {
+			t.Errorf("%+v: colour %v, want %v", c.t, st.GetForeground(), c.fg)
+		}
+	}
+}
+
+func TestPaletteDrawsMarksInTheirColour(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	buf := screenOfView(h)
+	x, y, w, _ := h.m.paletteRect()
+	for row := y; row < y+20; row++ {
+		var line strings.Builder
+		for col := x; col < x+w; col++ {
+			if c := buf.CellAt(col, row); c != nil {
+				line.WriteString(c.Content)
+			}
+		}
+		if !strings.Contains(line.String(), "Text box 5K") {
+			continue
+		}
+		for col := x + w - 2; col > x; col-- {
+			if c := buf.CellAt(col, row); c != nil && c.Content == "●" {
+				if !sameColour(c.Style.Fg, h.m.theme.NeedsYou) {
+					t.Fatalf("the ● is %v, want %v", c.Style.Fg, h.m.theme.NeedsYou)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("no ● drawn on the Text box row")
+}
+
+func TestPaletteFuzzyKeepsEveryMatch(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, nil)
+	projects := []protocol.ProjectInfo{{ID: "d", Name: "Decisions revamp"}, {ID: "r", Name: "Dry run"}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: projects})
+	h.press("ctrl+alt+p")
+	typeText(h, "dr")
+	got := palLabels(h.m.paletteResultsWith(true), palProject)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Dry run") || !strings.HasPrefix(got[1], "Decisions revamp") {
+		t.Fatalf("projects %q, want Dry run then Decisions revamp", got)
+	}
+}
+
+func TestPaletteScatteredProjectKeepsItsSessions(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	typeText(h, "dcsn")
+	var names []string
+	for _, it := range h.m.paletteResultsWith(true) {
+		if it.kind == palSession && strings.HasSuffix(it.label, "Decisions revamp") {
+			names = append(names, it.label)
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("a project matched by scattered letters lost its sessions")
+	}
+}
+
+func TestPaletteActionRowsNeedTheQueryWhole(t *testing.T) {
+	h := palWindow(t, "sd", "sd1c")
+	h.press("ctrl+alt+p")
+	forums := func(q string) []string {
+		h.m.palette.input = NewInput(q, true)
+		return palLabels(h.m.paletteResultsWith(true), palForum)
+	}
+	if got := forums("pin"); len(got) != 0 {
+		t.Errorf("pin lists %q for scattered letters", got)
+	}
+	if got := forums("Forum"); len(got) != 2 {
+		t.Errorf("forum lists %q, want every project's", got)
+	}
+	if got := forums("dcsn"); len(got) != 1 || !strings.Contains(got[0], "Decisions revamp") {
+		t.Errorf("a project that matches keeps its rows: %q", got)
+	}
+}
+
+func TestPaletteIsFloat(t *testing.T) {
+	for _, open := range [][]string{{"ctrl+alt+p"}, {"ctrl+b", ":"}, {"ctrl+b", "/"}} {
+		for _, close := range [][]string{{"esc", "esc"}, {"ctrl+alt+p"}} {
+			h := shellHarness(t)
+			h.m.Focus(BlockList)
+			h.press(open...)
+			if f := h.m.OpenFloatNow(); f == nil || f.Name() != "palette" {
+				t.Fatalf("%v: float %v, want the palette", open, f)
+			}
+			h.press(close...)
+			if h.m.OpenFloatNow() != nil || h.m.palette != nil {
+				t.Fatalf("%v didn't close the palette", close)
+			}
+			wantFocus(t, h, BlockList, "closing the palette")
+		}
+	}
+}
+
+// Typing is never the palette's own key, even when its key is a letter.
+func TestPaletteOwnKeyIsNotTyping(t *testing.T) {
+	s := testSettings(t)
+	s.Keys = map[string]string{"palette": "p"}
+	h := start(t, s, 200, 50, threeTabs)
+	h.press("p")
+	if !h.m.paletteUp() {
+		t.Fatal("p isn't the palette's key: nothing is tested")
+	}
+	h.press("p")
+	if h.m.palette == nil || h.m.palette.input.Value() != "p" {
+		t.Fatal("p isn't typed in the palette")
+	}
+}
+
+func TestPaletteClickOutsideCloses(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	h.clicked(34, 5) // column 2
+	if h.m.OpenFloatNow() != nil || h.m.palette != nil {
+		t.Fatal("a click outside left the palette open")
+	}
+	wantFocus(t, h, BlockList, "the click on column 2")
+}
+
+func TestPaletteClickRowGoes(t *testing.T) {
+	h := palWindow(t, "dr", "dr5k")
+	h.press("ctrl+alt+p")
+	x, y := inPalette(t, h, "Expired sign-in prompt 1B")
+	h.clicked(x, y)
+	h.follow(palTabs)
+	if sel := h.m.Selection(); sel.Tab != "sd1b" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("selection %+v, float %v", sel, h.m.OpenFloatNow())
+	}
+	wantFocus(t, h, BlockTerminal, "a click on a session's row")
+}
+
+func TestBottomBarPaletteHint(t *testing.T) {
+	h := shellHarness(t)
+	h.clicked(barX(t, h, "^⌥p palette"), 49)
+	if !h.m.paletteUp() {
+		t.Fatalf("float %v, want the palette", h.m.OpenFloatNow())
+	}
+}
+
+func TestFootHelpClick(t *testing.T) {
+	h := shellHarness(t)
+	_, y := at(t, h, "^⇧? help  ")
+	h.clicked(2, y)
+	if !h.m.helpUp() {
+		t.Fatalf("float %v, want help", h.m.OpenFloatNow())
+	}
+}
+
+// One float at a time: the palette opens in place of another float, and an
+// action that opens a float from the palette leaves only that one.
+func TestPaletteOneFloatAtATime(t *testing.T) {
+	h := shellHarness(t)
+	h.m.Focus(BlockList)
+	f := &testFloat{name: "f"}
+	h.m.OpenFloat(f)
+	h.m.do(keys.Palette)
+	if !h.m.paletteUp() || f.closed != 1 || len(h.m.shell.under) != 0 {
+		t.Fatalf("float %v, the one before closed %d times", h.m.OpenFloatNow(), f.closed)
+	}
+	typeText(h, "help")
+	h.press("enter")
+	if !h.m.helpUp() || h.m.palette != nil || h.m.help == nil {
+		t.Fatalf("float %v, want help alone", h.m.OpenFloatNow())
+	}
+	h.press("esc")
+	wantFocus(t, h, BlockList, "closing help")
+}
+
+func TestPaletteCursorInTheQuery(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "日ab")
+	h.press("left")
+	x, y, _, _ := h.m.paletteRect()
+	if c := h.m.View().Cursor; c == nil || c.X != x+2+2+3 || c.Y != y+1 {
+		t.Fatalf("cursor %+v, want %d,%d", c, x+7, y+1)
+	}
+}
+
+func TestPaletteEditingKeys(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	typeText(h, "one SD-616")
+	for _, c := range []struct {
+		key, want string
+		at        int
+	}{
+		{"home", "one SD-616", 0}, {"end", "one SD-616", 10}, {"super+left", "one SD-616", 0}, {"super+right", "one SD-616", 10},
+		{"alt+left", "one SD-616", 4}, {"alt+right", "one SD-616", 10}, {"alt+backspace", "one ", 4}, {"super+backspace", "", 0},
+	} {
+		h.press(c.key)
+		if in := h.m.palette.input; in.Value() != c.want || in.Cursor() != c.at {
+			t.Fatalf("%s: %q at %d, want %q at %d", c.key, in.Value(), in.Cursor(), c.want, c.at)
+		}
+	}
+}
+
+// An offer waits until the palette or help closes: it would take the keys
+// being typed.
+func TestOfferWaitsForThePalette(t *testing.T) {
+	for _, open := range []string{"ctrl+alt+p", "ctrl+shift+?"} {
+		h, _ := noteHarness(t)
+		h.press(open)
+		h.server(offerMsg("o1"))
+		if h.m.mode != modeTab || h.m.offer != nil {
+			t.Fatalf("%s: the offer came up over the float", open)
+		}
+		h.press("esc", "esc")
+		if h.m.mode != modeOffer {
+			t.Fatalf("%s: the offer didn't come up once it closed: mode %v", open, h.m.mode)
+		}
+	}
+}
+
+// Over a scrolled back tab the bottom bar has the palette's hints.
+func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
+	h := shellHarness(t)
+	h.press("ctrl+alt+p")
+	h.m.scroll.on = true
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "^j/k move · tab next group · ⏎ go · esc close") {
+		t.Fatalf("bar %q", bar)
+	}
+}
+
+// A project called something ending in s takes only the apostrophe.
+func TestPaletteProjectEndingInS(t *testing.T) {
+	projects := []protocol.ProjectInfo{{ID: "plug", Name: "InOut plugins", Main: "m"}}
+	tabs := []protocol.TabInfo{{ID: "m", Name: "main", Key: "main", Kind: "claude", ProjectID: "plug"}}
+	h := col1Window(t, projects, tabs, "m")
+	h.press("ctrl+alt+p")
+	typeText(h, "inout plugins")
+	var got []string
+	for _, it := range h.m.paletteResultsWith(true) {
+		if it.kind == palHarness || it.kind == palForum {
+			got = append(got, it.label)
+		}
+	}
+	if want := "Open InOut plugins' harness|Open InOut plugins' forum"; strings.Join(got, "|") != want {
+		t.Errorf("%q, want %q", strings.Join(got, "|"), want)
+	}
+}
+
+// A project's forum and harness are found by its name then the word, with no
+// apostrophe or s, and enter goes there rather than to Ask Claude.
+func TestPaletteProjectThenForumOrHarness(t *testing.T) {
+	projects := append(slices.Clone(palProjects), protocol.ProjectInfo{ID: "plug", Name: "InOut plugins", Main: "pm"})
+	tabs := append(slices.Clone(palTabs), protocol.TabInfo{ID: "pm", Name: "main", Key: "main", Kind: "claude", ProjectID: "plug"})
+	h := palWindow(t, "sd", "sd1c")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "sd"})
+	h.press("ctrl+alt+p")
+	const sd, plug = "Open SD-616's forum", "Open InOut plugins' forum"
+	for _, c := range []struct{ query, want string }{
+		{"plugins forum", plug},
+		{"pluginsforum", plug},
+		{"inout plugins forum", plug},
+		{"plugins' forum", plug},
+		{"sd616 forum", sd},
+		{"sd-616 forum", sd},
+		{"sd-616's forum", sd},
+		{"open sd616 forum", sd},
+		{"session policy forum", sd},
+		{"open session policy forum", sd},
+		{"sd616 harness", "Open SD-616's harness"},
+	} {
+		h.m.palette.input = NewInput("", false)
+		typeText(h, c.query)
+		res := h.m.paletteResults()
+		var got []string
+		ask := -1
+		for i, it := range res {
+			switch it.kind {
+			case palForum, palHarness:
+				got = append(got, it.label)
+				if ask >= 0 {
+					t.Errorf("%q lists %q under Ask Claude", c.query, it.label)
+				}
+			case palTyped:
+				ask = i
+			}
+		}
+		if strings.Join(got, "|") != c.want {
+			t.Errorf("%q lists %q, want only %q", c.query, got, c.want)
+			continue
+		}
+		if ask < 0 {
+			t.Errorf("%q lost Ask Claude", c.query)
+		}
+		if on := res[h.m.palette.sel].label; on != c.want {
+			t.Errorf("%q highlights %q, want %q", c.query, on, c.want)
+		}
+	}
+	// Letters that only meet across two words aren't the name then the word.
+	h.m.palette.input = NewInput("sforum", false)
+	if got := palLabels(h.m.paletteResults(), palForum); len(got) != 0 {
+		t.Errorf("sforum lists %q", got)
+	}
+}
+
+// Opening a forum from a column puts focus in the terminal, where it opens.
+func TestPaletteForumFocusesTheTerminal(t *testing.T) {
+	h := findWindow(t, "5k1")
+	h.m.Focus(BlockList)
+	h.press("ctrl+alt+p")
+	typeText(h, "open sd-616's forum")
+	h.press("enter")
+	if msg := h.srv.last(t, protocol.TypeForum); msg.Project != "sd" {
+		t.Fatalf("asked for %q's forum", msg.Project)
+	}
+	wantFocus(t, h, BlockTerminal, "opening a forum")
 }

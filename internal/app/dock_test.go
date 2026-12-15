@@ -150,42 +150,6 @@ func TestFocusThePanelWithOneDocked(t *testing.T) {
 	}
 }
 
-func TestDockReplaces(t *testing.T) {
-	offScreen(t, "the docked panel")
-	h := startPlugins(t, Options{}, 120, 30)
-	h.press("ctrl+shift+?", "d")
-	if h.m.dock != "help" {
-		t.Fatalf("dock %q", h.m.dock)
-	}
-	h.srv.take()
-	h.m.togglePanel("tally")
-	if h.m.dock != "tally" || h.m.help != nil {
-		t.Fatalf("docking a panel left dock %q, help %v", h.m.dock, h.m.help != nil)
-	}
-	if p := h.srv.last(t, protocol.TypePanel); !p.Open || p.Name != "tally" {
-		t.Fatalf("sent %+v", p)
-	}
-	h.serverDocks(true)
-	h.srv.take()
-	h.press("ctrl+b", "?", "d") // the panel has the keys, so help opens after the prefix
-	if h.m.dock != "help" || h.m.panelFocused {
-		t.Fatalf("docking help left dock %q, panel focused %v", h.m.dock, h.m.panelFocused)
-	}
-	var closed bool
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypePanel && m.Name == "tally" && !m.Open {
-			closed = true
-		}
-	}
-	if !closed {
-		t.Fatal("docking help didn't tell the server the panel is closed here")
-	}
-	show := h.m.tabAreaShownCols()
-	if show != 50 {
-		t.Fatalf("tab is %d wide beside docked help, want 50", show)
-	}
-}
-
 func TestPanelGone(t *testing.T) {
 	offScreen(t, "the docked panel")
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
