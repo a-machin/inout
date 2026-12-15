@@ -52,15 +52,28 @@ func overRect(sh layout.Shell) Rect {
 	return Rect{}
 }
 
-// slideColumn starts the column that focus has just brought out sliding
-// from the width of what it covers; was is the one out before.
-func (m *Model) slideColumn(was int) {
-	sh := m.shellLayout()
-	if sh.Over == 0 {
+// columnMoved is the end of every Update: a column that has just come out
+// starts sliding from the width of what it covers, and puts away the
+// harness drop-down or the floating space, which would draw over it with
+// the keys going under them.
+func (m *Model) columnMoved() {
+	sh, was := m.shellLayout(), m.shell.over
+	m.shell.over = sh.Over
+	switch {
+	case sh.Over == 0:
 		m.stopSlide()
 		return
+	case was != 0:
+		return
 	}
-	if was == 0 && m.motionOn() {
+	if m.harnessUp || m.floatShown {
+		m.hideHarness()
+		if m.floatShown {
+			m.hideFloat()
+		}
+		m.syncShow()
+	}
+	if m.motionOn() {
 		from := sh.Rail.W
 		if sh.Mode == layout.ShellStrip {
 			from = layout.StripCols

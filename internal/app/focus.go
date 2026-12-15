@@ -76,9 +76,8 @@ func (m *Model) Focus(b BlockID) {
 	if b == m.shell.focus || !m.focusable(b) {
 		return
 	}
-	from, was := m.shell.focus, m.shellLayout().Over
+	from := m.shell.focus
 	m.shell.focus = b
-	defer m.slideColumn(was)
 	if from == BlockProjects {
 		m.closeSearch(true) // left for another block: the screen stays where it is
 	}

@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -407,5 +408,72 @@ func TestNoCursorThroughASlideOut(t *testing.T) {
 	h.press("ctrl+shift+b")
 	if h.m.View().Cursor != nil {
 		t.Error("the cursor shows through column 1")
+	}
+}
+
+// The harness drop-down and the floating space don't stay over a column
+// that slides out.
+func TestSlideOutPutsTheBoxesAway(t *testing.T) {
+	for _, w := range []int{100, 130} {
+		for _, up := range []string{"harness", "float"} {
+			h := narrowWindow(t, w)
+			if up == "harness" {
+				h.m.harnessUp, h.m.harnessTop = true, true
+			} else {
+				h.m.floatShown = true
+			}
+			h.m.do(keys.Search)
+			h.update(nil)
+			if h.m.harnessUp || h.m.floatShown {
+				t.Errorf("at %d the %s is still over search", w, up)
+			}
+			wantFocusAt(t, h, "search", BlockProjects)
+		}
+	}
+}
+
+// A float open while the window narrows gives focus to the terminal when it
+// closes, not to a column that has gone.
+func TestResizeUnderAFloat(t *testing.T) {
+	h := narrowWindow(t, 200)
+	h.press("ctrl+shift+h", "ctrl+shift+?")
+	if h.m.shell.float == nil {
+		t.Fatal("help isn't up")
+	}
+	h.resize(100, 50)
+	h.press("esc")
+	wantFocusAt(t, h, "help closed", BlockTerminal)
+}
+
+func TestStripArrowTakesNoDrop(t *testing.T) {
+	h := narrowWindow(t, 130)
+	h.resize(130, 16)
+	r, _ := h.m.blockRect(BlockProjects)
+	h.m.shell.projects.Drop(h.m, Drag{From: BlockList, Tab: "1a1"}, 2, r.H-3)
+	h.srv.none(t, protocol.TypeMoveTab)
+	h.m.shell.projects.Drop(h.m, Drag{From: BlockList, Tab: "1a1"}, 2, 2)
+	if got := h.srv.take(); !slices.ContainsFunc(got, func(m protocol.Message) bool { return m.Type == protocol.TypeMoveTab && m.Project == "inout" }) {
+		t.Errorf("a drop on InOu sent %+v", got)
+	}
+}
+
+func TestCopyModePutsTheColumnAway(t *testing.T) {
+	h := narrowWindow(t, 100)
+	_, rows := h.m.tabArea()
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "1a1", Rows: rows, Full: true, Lines: map[int]string{0: "hi"}, Cursor: &protocol.Cursor{}})
+	h.press("ctrl+shift+h", "ctrl+b", "[")
+	if h.m.mode != modeCopy {
+		t.Fatal("not in copy mode")
+	}
+	wantFocusAt(t, h, "copy mode", BlockTerminal)
+}
+
+// Search from the strip itself slides too, though focus was in column 1.
+func TestStripSearchSlides(t *testing.T) {
+	h := narrowWindow(t, 130)
+	h.m.set.Motion = "on"
+	h.press("ctrl+shift+h", "h", "/")
+	if h.m.slide == nil {
+		t.Error("search didn't slide out")
 	}
 }

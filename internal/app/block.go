@@ -150,6 +150,7 @@ type shellState struct {
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
+	over       int     // the column that had slid out after the last Update (columnMoved)
 	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
 	fold       bool    // a z typed in a list block, waiting for the a of za
 	// onSelect is who to tell when the selection changes (OnSelect), and

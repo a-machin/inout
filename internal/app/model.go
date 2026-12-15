@@ -362,6 +362,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}
+	m.columnMoved()
 	m.syncCovered()
 	m.syncBrowse()
 	m.scrollBar()
@@ -387,6 +388,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {
 			m.Focus(BlockTerminal) // the columns went, and the one with focus doesn't slide out unasked
+			if m.shell.back != BlockNone {
+				m.shell.back = BlockTerminal // nor when the float open now closes
+			}
 		}
 		m.refocus() // the Session block may have gone
 	case tea.KeyPressMsg:

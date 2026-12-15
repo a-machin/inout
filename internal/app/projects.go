@@ -456,6 +456,9 @@ func (b *projectsBlock) Wheel(m *Model, delta int) {
 func (b *projectsBlock) Drop(m *Model, d Drag, x, y int) tea.Cmd {
 	rows := m.col1Shown()
 	i := b.rowAt(m, rows, y)
+	if b.arrowAt(m, rows, y) != 0 {
+		return nil // an arrow stands for several, none of them in sight
+	}
 	if i < 0 || d.Tab == "" || !m.isTab(d.Tab) {
 		return nil
 	}
