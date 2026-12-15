@@ -50,8 +50,8 @@ func (f *fakeFiles) Keep(name, kind, text string) (string, error) {
 func (f *fakeFiles) Leave(string, string, time.Time) (string, error) {
 	return "", errors.New("not here")
 }
-func (f *fakeFiles) Left(string) []Unsaved     { return nil }
-func (f *fakeFiles) Drop(string, string) error { return nil }
+func (f *fakeFiles) Left(string) []Unsaved { return nil }
+func (f *fakeFiles) Drop(string) error     { return nil }
 
 // failingRead is files whose reads fail.
 type failingRead struct{ *fakeFiles }

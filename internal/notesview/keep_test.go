@@ -385,3 +385,197 @@ func TestKeepNeverWritesOver(t *testing.T) {
 		t.Fatalf("the folder has %q", got)
 	}
 }
+
+// TestMain keeps the tests off A's own state folder.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "notesview-state-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("INOUT_STATE_DIR", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// putLater writes file as something else does after the editor's last save.
+func putLater(t *testing.T, dir, file, text string) {
+	t.Helper()
+	put(t, dir, file, text)
+	at := time.Now().Add(time.Minute)
+	if err := os.Chtimes(filepath.Join(dir, file), at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Something that read the notes before A's text was saved writes its whole
+// version: the notes are that, and A's are kept beside them, once for each
+// stretch of typing.
+func TestSavedTextWrittenOverIsKept(t *testing.T) {
+	m, _, dir := onDisk(t, "old\n")
+	press(m, "milk ")
+	save(m)
+	wantOnly(t, dir, "milk old\n")
+	putLater(t, dir, "notes.md", "old, by Claude\n")
+	m.Update(pollMsg{})
+	names, texts := besides(t, dir)
+	if len(names) != 1 || !strings.HasPrefix(names[0], "notes.your-version-") || texts[names[0]] != "milk old\n" {
+		t.Fatalf("beside the notes %q, want A's version", texts)
+	}
+	if got := m.tabs[0].text(); got != "old, by Claude\n" {
+		t.Fatalf("the editor has %q", got)
+	}
+	if got := footer(m); !strings.Contains(got, "changed elsewhere, yours is kept in "+names[0]) {
+		t.Fatalf("footer %q", got)
+	}
+
+	at := time.Now().Add(time.Hour)
+	put(t, dir, "notes.md", "again, by Claude\n")
+	os.Chtimes(filepath.Join(dir, "notes.md"), at, at)
+	m.Update(pollMsg{})
+	if again, _ := besides(t, dir); !slices.Equal(again, names) {
+		t.Fatalf("with nothing typed since, %q are kept", again)
+	}
+}
+
+// Lines added at the end leave A's text in the notes, so nothing is kept
+// then. It's still A's when the file is written over after that.
+func TestSavedTextWithLinesAdded(t *testing.T) {
+	m, _, dir := onDisk(t, "")
+	press(m, "milk")
+	save(m)
+	putLater(t, dir, "notes.md", "milk\nby Claude\n")
+	m.Update(pollMsg{})
+	wantOnly(t, dir, "milk\nby Claude\n")
+	at := time.Now().Add(time.Hour)
+	put(t, dir, "notes.md", "by Claude\n")
+	os.Chtimes(filepath.Join(dir, "notes.md"), at, at)
+	m.Update(pollMsg{})
+	if names, texts := besides(t, dir); len(names) != 1 || texts[names[0]] != "milk\nby Claude\n" {
+		t.Fatalf("beside the notes %q", texts)
+	}
+}
+
+// With nothing typed here, a change made elsewhere is only taken in.
+func TestUntypedNotesAreNotKept(t *testing.T) {
+	m, _, dir := onDisk(t, "old")
+	putLater(t, dir, "notes.md", "new")
+	m.Update(pollMsg{})
+	wantOnly(t, dir, "new")
+}
+
+// The same when A typed again and took it back before the check.
+func TestSavedTextWrittenOverAsTypingIsTakenBack(t *testing.T) {
+	m, _, dir := onDisk(t, "old")
+	press(m, "milk ")
+	save(m)
+	press(m, "x", "backspace")
+	putLater(t, dir, "notes.md", "by Claude")
+	save(m)
+	names, texts := besides(t, dir)
+	if len(names) != 1 || texts[names[0]] != "milk old" || m.tabs[0].text() != "by Claude" {
+		t.Fatalf("beside the notes %q, the editor has %q", texts, m.tabs[0].text())
+	}
+}
+
+// A's version can't be kept yet: the editor still has it, and says so.
+func TestSavedTextNotKeptIsNotLetGo(t *testing.T) {
+	m, f, dir := onDisk(t, "old")
+	files := &noKeeping{stuckFiles: f, err: errors.New("no space left")}
+	m.files = files
+	press(m, "milk ")
+	save(m)
+	putLater(t, dir, "notes.md", "by Claude")
+	m.Update(pollMsg{})
+	if got := m.tabs[0].text(); got != "milk old" || !strings.Contains(footer(m), "no space left") {
+		t.Fatalf("the editor has %q, footer %q", got, footer(m))
+	}
+	files.err = nil
+	m.Update(pollMsg{})
+	if names, texts := besides(t, dir); len(names) != 1 || texts[names[0]] != "milk old" || m.tabs[0].text() != "by Claude" {
+		t.Fatalf("beside the notes %q, the editor has %q", texts, m.tabs[0].text())
+	}
+}
+
+// The notes' folder can't be written at all: the text goes in InOut's state
+// folder, and the next open saves it from there, in these notes only.
+func TestUnsavedTextWhenTheFolderCantBeWritten(t *testing.T) {
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	m, f, dir := onDisk(t, "old")
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if os.WriteFile(filepath.Join(dir, "x"), nil, 0o644) == nil {
+		t.Skip("this user can write anywhere")
+	}
+	press(m, "!")
+	if err := m.FlushNow(); err == nil {
+		t.Fatal("the failed save wasn't given back")
+	}
+	wantOnly(t, dir, "old")
+	if _, _, other := onDisk(t, "another's"); folder(t, other)["notes.md"] != "another's" {
+		t.Fatal("another project's notes took it")
+	}
+	if got := opened(f).tabs[0].text(); got != "!old" {
+		t.Fatalf("opened with %q while it still can't be saved", got)
+	}
+	os.Chmod(dir, 0o755)
+	opened(f)
+	wantOnly(t, dir, "!old")
+	if left := f.Left("project"); len(left) != 0 {
+		t.Fatalf("still unsaved: %+v", left)
+	}
+}
+
+// The notes could never be read: what A typed is kept at exit, and once
+// they can be it's beside them, as they have text of their own.
+func TestTypedInNotesNeverReadIsKept(t *testing.T) {
+	for name, text := range map[string]string{"with text": "old", "with no file": ""} {
+		t.Run(name, func(t *testing.T) {
+			m, f, dir := onDisk(t, text)
+			if text == "" {
+				os.Remove(filepath.Join(dir, "notes.md"))
+			}
+			m = opened(unreadable{f})
+			press(m, "h", "i", "enter", "you")
+			if err := m.FlushNow(); err != nil {
+				t.Fatal(err)
+			}
+			if got := folder(t, dir); got["notes.md.unsaved"] != "hi\nyou" {
+				t.Fatalf("the folder has %q", got)
+			}
+			opened(f)
+			if text == "" {
+				wantOnly(t, dir, "hi\nyou")
+				return
+			}
+			names, texts := besides(t, dir)
+			if len(names) != 1 || texts[names[0]] != "hi\nyou" || folder(t, dir)["notes.md"] != "old" {
+				t.Fatalf("the folder has %q", folder(t, dir))
+			}
+		})
+	}
+}
+
+type unreadable struct{ *stuckFiles }
+
+func (unreadable) Read(string) (string, time.Time, error) {
+	return "", time.Time{}, errors.New("permission denied")
+}
+
+// Nobody could say where the notes are: what A typed is in the state folder.
+func TestTypedInNotesNeverFoundIsKept(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", state)
+	m := opened(&foundFiles{find: func() (diskFiles, error) { return nil, errors.New("no InOut server is running") }})
+	press(m, "milk")
+	m.FlushNow()
+	var got []string
+	for _, text := range folder(t, filepath.Join(state, "notes", "unsaved")) {
+		got = append(got, text)
+	}
+	if len(got) != 1 || got[0] != "milk" {
+		t.Fatalf("kept %q", got)
+	}
+}

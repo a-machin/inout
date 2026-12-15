@@ -5,17 +5,22 @@ package notesview
 // a second editor) changed the file since it was read.
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
 )
 
 // The kinds of version kept beside the notes, as their file names say it.
 const (
 	otherVersion = "other-version" // the notes as something else had them
+	yourVersion  = "your-version"  // A's saved text, when something else has written over it
 	neverSaved   = "never-saved"   // A's text from a save that failed, when the notes have changed since
 )
 
@@ -29,13 +34,28 @@ const saidFor = 30 * time.Second
 
 // Unsaved is text that couldn't be saved when an editor ended.
 type Unsaved struct {
-	File string // its name in the notes' folder
+	Path string
 	Text string
 	Read time.Time // when the notes it was typed in last changed, zero for no file
 }
 
 // plainBreaks is text with its line breaks as the editor has them.
 func plainBreaks(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
+
+// takeIn takes in disk, what something else made of n's file since it was
+// last read. Unless that has all of A's lines, A's text saved since the last
+// change taken in is kept beside the file first: whatever wrote disk may
+// have read the file before A's text was in it.
+func (m *Model) takeIn(n *note, disk string, mtime time.Time) error {
+	if n.typed && !hasLines(disk, n.text()) {
+		if err := m.keep(n, yourVersion, n.text(), "changed elsewhere, yours is kept in "); err != nil {
+			return err
+		}
+		n.typed = false
+	}
+	n.onDisk(disk, mtime)
+	return nil
+}
 
 // onDisk takes in text, n's file as it is now.
 func (n *note) onDisk(text string, mtime time.Time) {
@@ -53,15 +73,15 @@ func (m *Model) takeLeft(n *note, left []Unsaved) {
 		var err error
 		switch {
 		case text == have || changed && strings.HasPrefix(have, text):
-			err = m.files.Drop(n.name, u.File) // the notes have it all
+			err = m.files.Drop(u.Path) // the notes have it all
 		case changed && !strings.HasPrefix(text, have):
 			if err = m.keep(n, neverSaved, u.Text, "not saved last time, kept in "); err == nil {
-				err = m.files.Drop(n.name, u.File)
+				err = m.files.Drop(u.Path)
 			}
 		default:
 			n.set(text)
 			n.dirty = true
-			n.left = append(n.left, u.File)
+			n.left = append(n.left, u.Path)
 		}
 		if err != nil {
 			n.err = "can't take up unsaved notes: " + err.Error()
@@ -95,8 +115,8 @@ func (m *Model) saveNote(n *note) error {
 	}
 	n.dirty, n.err = false, ""
 	for _, file := range n.left {
-		if err := m.files.Drop(n.name, file); err != nil {
-			n.err = "can't remove " + file + ", which is saved now: " + err.Error()
+		if err := m.files.Drop(file); err != nil {
+			n.err = "can't remove " + filepath.Base(file) + ", which is saved now: " + err.Error()
 		}
 	}
 	n.left = nil
@@ -114,7 +134,7 @@ func (m *Model) writeNote(n *note) error {
 		case text == plainBreaks(disk) || strings.TrimSpace(disk) == "":
 			// The same, or nothing to lose.
 		case text == plainBreaks(n.base):
-			n.set(disk) // what A typed was taken back
+			return m.takeIn(n, disk, mtime) // what A typed was taken back
 		case only:
 			if text != "" && !strings.HasSuffix(text, "\n") && !strings.HasPrefix(added, "\n") {
 				text += "\n"
@@ -134,7 +154,7 @@ func (m *Model) writeNote(n *note) error {
 	if mtime, err = m.files.Write(n.name, text); err != nil {
 		return err
 	}
-	n.base, n.mtime = text, mtime
+	n.base, n.mtime, n.typed = text, mtime, true
 	return nil
 }
 
@@ -146,6 +166,23 @@ func addedLines(base, disk string) (added string, only bool) {
 	return added, only && (base == "" || strings.HasSuffix(base, "\n") || strings.HasPrefix(added, "\n"))
 }
 
+// hasLines is whether every line of text with anything in it is in disk, in
+// the same order: lines added at the end or between them lose nothing.
+func hasLines(disk, text string) bool {
+	in := strings.Split(plainBreaks(disk), "\n")
+	for _, l := range strings.Split(plainBreaks(text), "\n") {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		i := slices.Index(in, l)
+		if i < 0 {
+			return false
+		}
+		in = in[i+1:]
+	}
+	return true
+}
+
 // retry saves the tabs whose last save failed.
 func (m *Model) retry() {
 	for _, n := range m.tabs {
@@ -155,15 +192,24 @@ func (m *Model) retry() {
 	}
 }
 
-// leaveUnsaved puts text that can't be saved beside the notes as the editor
-// ends, in place of what it took up from there itself.
+// leaveUnsaved puts text that can't be saved by for the next open as the
+// editor ends, in place of what it took up itself. For a file that was never
+// read that's what A typed, on its own.
 func (m *Model) leaveUnsaved(n *note) error {
+	if !n.loaded {
+		n.loaded, n.mtime = true, time.Time{}
+		m.typeHeld()
+		if n.text() == "" {
+			n.dirty = false
+			return nil
+		}
+	}
 	file, err := m.files.Leave(n.name, n.text(), n.mtime)
 	if err != nil {
 		return err
 	}
 	for _, old := range n.left {
-		m.files.Drop(n.name, old) // all in the new one
+		m.files.Drop(old) // all in the new one
 	}
 	n.left, n.dirty = []string{file}, false
 	return nil
@@ -175,15 +221,23 @@ func (d diskFiles) Keep(name, kind, text string) (string, error) {
 	path := d[name]
 	ext := filepath.Ext(path)
 	stem := strings.TrimSuffix(path, ext) + "." + kind + "-" + time.Now().Format("2006-01-02-150405")
-	return newFile(text, func(i string) string { return stem + i + ext })
+	file, err := newFile(text, func(i string) string { return stem + i + ext })
+	return filepath.Base(file), err
 }
 
-// Leave writes text that couldn't be saved to a new file beside name's,
-// where Left finds it. The new file is given read, the time name's file was
-// changed when A's text was last put together with it, as its own, so the
-// next open can tell whether the notes have changed since.
+// Leave writes text that couldn't be saved to a new file beside name's, or
+// in unsavedDir when that can't be written, where Left finds it. The new
+// file is given read, the time name's file was changed when A's text was
+// last put together with it, as its own, so the next open can tell whether
+// the notes have changed since.
 func (d diskFiles) Leave(name, text string, read time.Time) (string, error) {
-	file, err := newFile(text, func(i string) string { return d[name] + unsavedEnd + i })
+	var path string
+	var err error
+	for _, at := range d.leftAt(name) {
+		if path, err = newFile(text, func(i string) string { return at + i }); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -191,15 +245,27 @@ func (d diskFiles) Leave(name, text string, read time.Time) (string, error) {
 		read = noFile
 	}
 	// Failing only has the next open keep the text in a file of its own.
-	os.Chtimes(filepath.Join(filepath.Dir(d[name]), file), read, read)
-	return file, nil
+	os.Chtimes(path, read, read)
+	return path, nil
 }
 
-// noFile is the time on a file Leave wrote for notes with no file yet.
+// noFile is the time on a file Leave wrote for notes with no file, or none
+// that could be read.
 var noFile = time.Unix(0, 0)
 
+// unsavedDir is where text goes that couldn't be put beside its notes.
+func unsavedDir() string { return filepath.Join(paths.StateDir(), "notes", "unsaved") }
+
+// leftAt is where Leave puts name's text, the first choice first. The one in
+// unsavedDir has a sum of the notes' path in it, as many are notes.md.
+func (d diskFiles) leftAt(name string) []string {
+	path := d[name]
+	file := fmt.Sprintf("%s-%s-%x", filepath.Base(filepath.Dir(path)), filepath.Base(path), sha256.Sum256([]byte(path)))
+	return []string{path + unsavedEnd, filepath.Join(unsavedDir(), file[:len(file)-48]+unsavedEnd)}
+}
+
 // newFile writes text to the first of the paths path gives (with "", "-2"
-// and so on in it) that isn't there, and gives its name. It never writes
+// and so on in it) that isn't there, and gives that path. It never writes
 // over a file.
 func newFile(text string, path func(i string) string) (string, error) {
 	var f *os.File
@@ -225,34 +291,37 @@ func newFile(text string, path func(i string) string) (string, error) {
 		os.Remove(f.Name())
 		return "", err
 	}
-	return filepath.Base(f.Name()), nil
+	return f.Name(), nil
 }
 
-// Left is the text Leave put beside name's file. One that can't be read
+// Left is the text Leave put by for name's file. One that can't be read
 // stays where it is and doesn't stop the notes opening.
 func (d diskFiles) Left(name string) []Unsaved {
-	dir, file := filepath.Split(d[name])
-	entries, _ := os.ReadDir(dir)
 	var out []Unsaved
-	for _, e := range entries {
-		if end, is := strings.CutPrefix(e.Name(), file+unsavedEnd); !is || end != "" && end[0] != '-' {
-			continue
+	for _, left := range d.leftAt(name) {
+		dir, file := filepath.Split(left)
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if end, is := strings.CutPrefix(e.Name(), file); !is || end != "" && end[0] != '-' {
+				continue
+			}
+			path := filepath.Join(dir, e.Name())
+			text, at, err := diskFiles{"": path}.Read("")
+			if err != nil {
+				continue
+			}
+			if at.Equal(noFile) {
+				at = time.Time{}
+			}
+			out = append(out, Unsaved{Path: path, Text: text, Read: at})
 		}
-		text, at, err := diskFiles{"": filepath.Join(dir, e.Name())}.Read("")
-		if err != nil {
-			continue
-		}
-		if at.Equal(noFile) {
-			at = time.Time{}
-		}
-		out = append(out, Unsaved{File: e.Name(), Text: text, Read: at})
 	}
 	return out
 }
 
-// Drop removes file, which Left gave, from beside name's file.
-func (d diskFiles) Drop(name, file string) error {
-	err := os.Remove(filepath.Join(filepath.Dir(d[name]), file))
+// Drop removes the file at path, which Leave wrote.
+func (d diskFiles) Drop(path string) error {
+	err := os.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

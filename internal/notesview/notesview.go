@@ -30,12 +30,12 @@ type Files interface {
 	Read(name string) (string, time.Time, error)
 	Write(name, text string) (time.Time, error)
 	// Keep puts text in a new file beside name's whose name says which kind
-	// of version it is, and Leave text that couldn't be saved, which Left
-	// gives until it's dropped. Both give the file's name.
+	// of version it is, and gives that name. Leave puts text that couldn't be
+	// saved in a file that Left gives until it's dropped, and gives its path.
 	Keep(name, kind, text string) (string, error)
 	Leave(name, text string, read time.Time) (string, error)
 	Left(name string) []Unsaved
-	Drop(name, file string) error
+	Drop(path string) error
 }
 
 // Messages the model's timers and reads give back.
@@ -67,7 +67,8 @@ type note struct {
 	mtime  time.Time // when the file was last read or written
 	base   string    // the file as it was then
 	failed bool      // the last save failed
-	left   []string  // files of unsaved text taken up, to go once it's saved
+	typed  bool      // A's text has been saved since a change elsewhere was last taken in
+	left   []string  // paths of unsaved text taken up, to go once it's saved
 	said   string    // where a version was kept, for the footer
 	saidAt time.Time
 }
@@ -227,19 +228,23 @@ func (m *Model) reload() {
 			if !n.loaded {
 				left = m.files.Left(n.name)
 			}
-			n.onDisk(text, mt)
+			if err := m.takeIn(n, text, mt); err != nil {
+				n.err = "can't keep your version of the notes: " + err.Error()
+				continue // it's only here now: tried again at the next check
+			}
 			m.takeLeft(n, left)
 		}
 	}
 }
 
 // FlushNow writes each tab that has unsaved changes and was read, and gives
-// the first failure. What can't be written goes in a file beside the notes.
+// the first failure. What can't be written, or was typed while the file
+// couldn't be read, is put by for the next open.
 // Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
 	err := m.save()
 	for _, n := range m.tabs {
-		if n.dirty && n.loaded {
+		if n.dirty && n.loaded || len(n.held) > 0 && !n.loaded {
 			err = errors.Join(err, m.leaveUnsaved(n))
 		}
 	}

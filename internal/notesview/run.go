@@ -156,7 +156,11 @@ func (f *foundFiles) Keep(name, kind, text string) (string, error) {
 func (f *foundFiles) Leave(name, text string, read time.Time) (string, error) {
 	files, err := f.found()
 	if err != nil {
-		return "", err
+		// Whose notes these are isn't known, so no open takes this up, but
+		// it isn't lost.
+		return newFile(text, func(i string) string {
+			return filepath.Join(unsavedDir(), "typed-"+time.Now().Format("2006-01-02-150405")+i+".md")
+		})
 	}
 	return files.Leave(name, text, read)
 }
@@ -169,13 +173,7 @@ func (f *foundFiles) Left(name string) []Unsaved {
 	return files.Left(name)
 }
 
-func (f *foundFiles) Drop(name, file string) error {
-	files, err := f.found()
-	if err != nil {
-		return err
-	}
-	return files.Drop(name, file)
-}
+func (f *foundFiles) Drop(path string) error { return diskFiles{}.Drop(path) }
 
 // diskFiles is Files as files at a path for each name.
 type diskFiles map[string]string
