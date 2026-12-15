@@ -66,7 +66,6 @@ const (
 	modeOffer                     // an offer's pop-up shows
 	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
-	modeNotifications             // the notification list shows
 	modeCommand                   // the box with a tab's whole command shows
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
@@ -227,7 +226,7 @@ type Model struct {
 	winH       int                   // the window's rows; h is the same now there's no top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
-	notes        *notifyList                   // the notification list, while it shows
+	notes        *notesOverlay                 // the notification list, while it shows
 	pins         *pinList                      // the pins list, while it shows
 	tabHist      *dropList                     // the tab history, while it shows
 	plist        *pluginList                   // a plugin's list, while it shows
@@ -238,7 +237,7 @@ type Model struct {
 	homePage     *homePage                     // the home page, once it has shown
 	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	notesAll     []protocol.Notification       // every entry this window knows, newest first
-	notesSeen    int64                         // when the list was last closed here (unix ms)
+	reads        noteReads                     // what counts as read, saved per window
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -247,6 +246,7 @@ type Model struct {
 
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
+	toastSeq int    // the number of the last toast, so older timers do nothing
 	toastNew bool   // a toast came with the last message, and needs its timer
 
 	// homeFirst is set until the first tabs come: then the window opens on
@@ -299,10 +299,12 @@ func New(srv Server, o Options) *Model {
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
-		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
+		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, homeFirst: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
+	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	saved := loadAppState(o.AppState)
 	m.folded = map[string]bool{}
 	for _, id := range saved.Folded {
@@ -313,8 +315,9 @@ func New(srv Server, o Options) *Model {
 		m.col1Folded[id] = true
 	}
 	if saved.NotesSeen > 0 {
-		m.notesSeen = saved.NotesSeen
+		m.reads.Seen = saved.NotesSeen
 	}
+	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	// A plugin panel docked when the window last ran isn't docked again:
 	// nothing docks in the redesign (a panel is a float with 1F).
 	return m
@@ -328,6 +331,12 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Whatever the message was (a key, a click, the server), tell the
+	// OnSelect listeners if the open session or project is now another.
+	defer func() {
+		m.selectionMoved()
+		m.notesBack()
+	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
@@ -373,11 +382,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.drag = nil
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
 		if m.pluginPanelShown() && msg.X >= m.w-m.panelWidth() {
 			return nil // the panel's program takes no wheel here
+		}
+		if m.notesWheel(msg) {
+			return nil // the notification list scrolls, and nothing under it does
+		}
+		if m.overToast(msg.X, msg.Y) {
+			return nil // the toast takes no wheel, and nothing under it does
 		}
 		if m.tabFloatWheel(msg) {
 			return nil // a float's, or nowhere under it
@@ -413,7 +428,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modeHome:
 			m.homePaste(msg.Content) // into the name or search, if one is up
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeTabBar || m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -450,7 +465,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.toastNew {
 			m.toastNew = false
-			cmds = append(cmds, tea.Tick(toastFor, func(time.Time) tea.Msg { return toastGoneMsg{} }))
+			if m.toast != nil {
+				cmds = append(cmds, toastTick(m.toast.seq, toastFor))
+			}
 		}
 		cmds = append(cmds, m.startTick())
 		return tea.Batch(cmds...)
@@ -488,7 +505,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case homeFoldersMsg:
 		m.homeFoldersCame(msg)
 	case toastGoneMsg:
-		m.toastGone()
+		return m.toastGone(msg.seq)
+	case toastFadeMsg:
+		return m.toastFade(msg.seq)
 	case motionTickMsg:
 		m.motionFrameCame()
 	case reduceMotionMsg:
@@ -664,9 +683,6 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
-	}
-	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
-		m.toast = nil // it was about here
 	}
 	if m.floatShown {
 		m.hideFloat() // the space belongs to the tab it opened on

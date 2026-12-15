@@ -47,8 +47,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.offerKey(k)
 	case modeFound:
 		return m.foundKey(k)
-	case modeNotifications:
-		return m.notifyKey(k)
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
@@ -402,9 +400,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Search:
 		return m.openSearch()
 	case keys.GoToNeedsYou:
-		m.goToNeedsYou()
+		return m.goToNeedsYou()
 	case keys.Notifications:
-		m.openNotifications()
+		m.toggleNotifications()
 	case keys.TabHistory:
 		m.openTabHistory()
 	case keys.Settings:
@@ -706,6 +704,13 @@ func (m *Model) goToForumOf(project string) {
 		m.notice = noForumHere
 		return
 	}
+	m.openForum(project)
+}
+
+// openForum asks the server to move the window to project's forum tab. The
+// harness, dropped down over the tab, is put away first, as the window is
+// leaving that tab.
+func (m *Model) openForum(project string) {
 	if m.harnessUp {
 		m.hideHarness()
 		m.syncShow()

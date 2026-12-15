@@ -262,7 +262,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	var closed tea.Cmd
@@ -319,9 +319,6 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		if j := y - first; j >= 0 && j < len(offerChoices) && x > bx && x < bx+lipgloss.Width(box)-1 {
 			return m.offerKey(offerChoices[j].key), true
 		}
-		return nil, true
-	case modeNotifications:
-		m.notifyClick(x, y)
 		return nil, true
 	case modeTabHistory:
 		m.tabHistoryClick(x, y)

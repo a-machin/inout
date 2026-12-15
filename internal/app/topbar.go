@@ -60,22 +60,6 @@ const (
 	topBarHarnessKey // the harness's key: only a reminder, a click does nothing
 )
 
-// notesUnseenCount is how many notifications arrived since the list was
-// last closed: the number the list's header gives.
-func (m *Model) notesUnseenCount() int {
-	seen := m.notesSeen
-	if m.notes != nil {
-		seen = m.notes.seen
-	}
-	n := 0
-	for _, e := range m.notesAll {
-		if e.At > seen {
-			n++
-		}
-	}
-	return n
-}
-
 // topBarItems are the items the bar shows, left to right.
 func (m *Model) topBarItems() []topBarItem {
 	var items []topBarItem
@@ -93,7 +77,7 @@ func (m *Model) topBarItems() []topBarItem {
 	if m.set.TabIcons != "emoji" {
 		icon = "N"
 	}
-	if n := m.notesUnseenCount(); n > 0 {
+	if n := m.notesUnread(); n > 0 {
 		items = append(items, topBarItem{text: icon + " " + strconv.Itoa(n), colour: m.theme.Text, act: topBarNotes})
 	}
 	// waitingOrder covers every project's tabs, not only the one the window is in.
@@ -247,7 +231,7 @@ func (m *Model) topBarMouse(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		switch m.mode {
-		case modeTab, modePrefix, modeTabBar, modeCopy, modeNotifications:
+		case modeTab, modePrefix, modeTabBar, modeCopy:
 		case modeTabHistory:
 			m.closeTabHistory() // as the notification list: the item then does what it does
 		case modePluginList:
@@ -261,17 +245,10 @@ func (m *Model) topBarMouse(msg tea.Msg) tea.Cmd {
 		}
 		switch it.act {
 		case topBarNotes:
-			if m.mode == modeNotifications {
-				m.closeNotifications()
-				return nil
-			}
 			m.leaveCopy()
-			m.openNotifications()
+			m.toggleNotifications()
 		case topBarNeeds:
-			if m.mode == modeNotifications {
-				m.closeNotifications()
-			}
-			m.goToNeedsYou()
+			return m.goToNeedsYou()
 		case topBarPlugin:
 			if it.cmd != "" {
 				m.runPlugin(it.cmd)

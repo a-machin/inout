@@ -1,15 +1,15 @@
-╭ Top level › zsh ───────────────────────────────────────────────────────────────────────────── keys go to the program ╮
-│                             ╭ Notifications · 3 new ───────────────────────────────────╮                             │
-│                             │ 10:04      🔧 Setup, updates  needs you: which distro i… │                             │
-│                             │ 09:58      🐙 plugins build   Test notification from th… │                             │
-│                             │ 09:41      🧪 cyberpunk game  done: sell screen and pla… │                             │
-│                             │ yesterday  🐙 plugins build   Stage 2 merged locally     │                             │
-│                             │ yesterday  zsh ~/inout        offered: docs/roadmap.md   │                             │
-│                             │ 01 Dec     Tally              no tab at all              │                             │
-│                             ╰ enter go to tab   j/k move   esc close ──────────────────╯                             │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
+╭ Decisions revamp › 1A1 Sending ────────────────────────────────────────────────────────────── keys go to the program ╮
+│                                                             ╭ NOTIFICATIONS · 5 new ────────────────── click to go ╮ │
+│                                                             │ NEEDS YOU                                            │ │
+│                                                             │ ✦ R1 flagged you: can't find the tag · paas-code… 9m │ │
+│                                                             │ ● 5J1 Allow? · Decisions revamp                   2m │ │
+│                                                             │ SINCE YOU LOOKED                                     │ │
+│                                                             │ # 3 forum posts · Decisions revamp             07:56 │ │
+│                                                             │ ✓ gen finished · General                       07:48 │ │
+│                                                             │ ◆ adr added a decision · ADR-117 Platform API  07:45 │ │
+│                                                             │ ✓ sd616 finished · SD-616 Session policy       07:20 │ │
+│                                                             │ ◌ 1A1 started · Decisions revamp               07:10 │ │
+│                                                             ╰ ^⇧g go to top · ^b N hide ───────────────────────────╯ │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

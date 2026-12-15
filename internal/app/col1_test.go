@@ -230,8 +230,9 @@ func TestCol1Goldens(t *testing.T) {
 	t.Run("col1-s01", func(t *testing.T) {
 		h := s01Window(t, "5j1")
 		withDecisions(h, "◆3 ◇2")
+		h.m.reads.Seen = h.m.now().UnixMilli()
 		for i := range 24 {
-			h.m.notesAll = append(h.m.notesAll, protocol.Notification{At: h.m.notesSeen + int64(i) + 1})
+			h.m.notesAll = append(h.m.notesAll, protocol.Notification{At: h.m.reads.Seen + int64(i) + 1})
 		}
 		h.m.Focus(BlockProjects)
 		col1Golden(t, h, "col1-s01")
@@ -295,7 +296,7 @@ func TestCol1RowsExactWidth(t *testing.T) {
 	projects[2].RepoUnsure = true
 	h := col1Window(t, projects, s01Tabs(), "5j1")
 	withDecisions(h, "◆12 ◇2")
-	h.m.notesAll = []protocol.Notification{{At: h.m.notesSeen + 1}}
+	h.m.notesAll = []protocol.Notification{{At: h.m.now().UnixMilli() + 1}}
 	h.m.archivedOpen = true
 	for _, r := range h.m.col1Rows() {
 		for _, sel := range []bool{false, true} {
@@ -565,15 +566,15 @@ func TestEverythingEnterGoesToWaiting(t *testing.T) {
 func TestEverythingEnterOnDecisionsAndNotes(t *testing.T) {
 	h := s01Window(t, "5j1")
 	withDecisions(h, "◆3")
-	h.m.notesAll = []protocol.Notification{{At: h.m.notesSeen + 1}}
+	h.m.notesAll = []protocol.Notification{{At: h.m.now().UnixMilli() + 1}}
 	h.m.Focus(BlockEverything)
 	h.press("G", "k", "enter")
 	if c := h.srv.last(t, protocol.TypeCommand); c.Name != "decisions.overlay" {
 		t.Errorf("enter on ◆ ran %q", c.Name)
 	}
 	h.press("G", "enter")
-	if h.m.mode != modeNotifications {
-		t.Errorf("enter on 🔔: mode %v, want the notifications", h.m.mode)
+	if !h.m.notesShowing() {
+		t.Errorf("enter on 🔔: the list isn't showing")
 	}
 }
 

@@ -137,7 +137,7 @@ func (b *everythingBlock) rows(m *Model) []evRow {
 			right: m.keySegs(keys.Action(m.decisionsCommand())),
 		})
 	}
-	if n := m.notesUnseenCount(); n > 0 {
+	if n := m.notesUnread(); n > 0 {
 		text := strconv.Itoa(n) + " new notifications"
 		if n == 1 {
 			text = "1 new notification"

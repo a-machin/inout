@@ -32,9 +32,6 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.pins != nil {
 		m.pins.nav = keys.NewNav(s.Vim)
 	}
-	if m.notes != nil {
-		m.notes.nav = keys.NewNav(s.Vim)
-	}
 	if m.tabHist != nil {
 		m.tabHist.nav = keys.NewNav(s.Vim)
 	}

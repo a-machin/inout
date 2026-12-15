@@ -1528,22 +1528,32 @@ func TestSearchEscAfterPickingTheProjectOnScreen(t *testing.T) {
 	}
 }
 
-// Enter on a notification goes to its session, which leaves search.
+// A click on a notification, or on the toast, goes to its session, which
+// leaves search.
 func TestSearchClosesForANotification(t *testing.T) {
-	h := searchFrom(t, "5k1", BlockProjects)
-	searchFor(h, "prompt")
-	h.answer()
-	h.press("ctrl+b", "N")
-	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
-		{At: col1Now.UnixMilli(), Tab: "5j1", Name: "5J1 Esc back", Kind: protocol.NotifyNeedsYou, Text: "which one?"},
-	}})
-	h.press("enter")
-	h.answer()
-	if h.m.searching() != nil {
-		t.Error("search is still up")
+	for _, from := range []string{"list", "toast"} {
+		h := searchFrom(t, "5k1", BlockProjects)
+		searchFor(h, "prompt")
+		h.answer()
+		if from == "list" {
+			h.press("ctrl+b", "N")
+			h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
+				{At: col1Now.UnixMilli(), Tab: "5j1", Name: "5J1 Esc back", Kind: protocol.NotifyNeedsYou, Text: "which one?"},
+			}})
+			r := noteListAt(h)
+			h.clicked(r.X+3, r.Y+2)
+		} else {
+			h.m.startToast(&toast{tab: "5j1", kind: toastDone, until: h.m.now().Add(time.Hour)})
+			r := toastAt(h)
+			h.clicked(r.X+3, r.Y+1)
+		}
+		h.answer()
+		if h.m.searching() != nil {
+			t.Errorf("%s: search is still up", from)
+		}
+		wantFocus(t, h, BlockTerminal, from)
+		wantScreen(t, h, from, inDec("5j1"))
 	}
-	wantFocus(t, h, BlockTerminal, "enter on a notification")
-	wantScreen(t, h, "enter on a notification", inDec("5j1"))
 }
 
 // Once the screen has followed, the tick still to come for the last edit

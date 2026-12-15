@@ -9,7 +9,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -449,17 +448,13 @@ func TestPluginToast(t *testing.T) {
 		t.Fatal("no toast")
 	}
 	x, y, rows := toastRows(t, h)
-	if rows[0] != edgeGlyph+"🐳 access logs PR  Tally" || rows[1] != edgeGlyph+"Test notification from the plugin build tab" {
+	if rows[0] != "· access logs PR · Tally" || !strings.HasPrefix(rows[1], "Test notification from the plugin bu") {
 		t.Fatalf("rows %q", rows)
 	}
 	ox, oy := h.m.tabOrigin()
 	tabW, _ := h.m.tabArea()
-	box, _, _ := h.m.toastBox(h.m.toast)
-	if y != oy || x != ox+(tabW-lipgloss.Width(box))/2 {
+	if r := toastAt(h); y != oy || x+r.W != ox+tabW-1 {
 		t.Fatalf("at %d,%d", x, y)
-	}
-	if strings.Contains(h.plain(), "go there") {
-		t.Fatal("a key hint")
 	}
 	if h.m.toast.tab != "a" || h.m.toast.kind != toastPlugin {
 		t.Fatalf("toast %+v", h.m.toast)
@@ -472,25 +467,25 @@ func TestPluginToast(t *testing.T) {
 	}
 	// A newer toast replaces it, one with no tab shows too.
 	toastWith(h, protocol.Message{Name: "Tally", Text: "second"})
-	if _, _, rows = toastRows(t, h); rows[0] != edgeGlyph+"Tally" || rows[1] != edgeGlyph+"second" {
+	if _, _, rows = toastRows(t, h); rows[0] != "· · Tally" || rows[1] != "second" {
 		t.Fatalf("rows %q", rows)
 	}
 	*now = now.Add(3900 * time.Millisecond)
-	h.update(toastGoneMsg{})
+	h.update(goneMsg(h))
 	if !toastShows(h) {
 		t.Fatal("gone before 4 s")
 	}
 	*now = now.Add(100 * time.Millisecond)
-	h.update(toastGoneMsg{})
+	h.update(goneMsg(h))
 	if toastShows(h) || h.m.toast != nil {
 		t.Fatalf("still there after 4 s:\n%s", h.plain())
 	}
 }
 
-func TestToastTopCentreGolden(t *testing.T) {
+func TestToastTopRightGolden(t *testing.T) {
 	h, _ := toastHarness(t)
 	toastWith(h, protocol.Message{Tab: "a", Name: "Setup", Text: "Test notification from the plugin build tab"})
-	golden(t, h, "toast-top-centre-120x30")
+	golden(t, h, "toast-top-right-120x30")
 }
 
 func TestToastBesideDockedPanelStaysClear(t *testing.T) {
@@ -498,9 +493,9 @@ func TestToastBesideDockedPanelStaysClear(t *testing.T) {
 	h.m.togglePanel("tally")
 	h.serverDocks(true)
 	toastWith(h, protocol.Message{Name: "Tally", Text: "hello"})
-	box, x, _ := h.m.toastBox(h.m.toast)
-	if box == "" || x+lipgloss.Width(box) > 120-h.m.panelWidth() {
-		t.Fatalf("toast at %d wide %d over the panel at %d", x, lipgloss.Width(box), 120-h.m.panelWidth())
+	r := toastAt(h)
+	if r.W == 0 || r.X+r.W > 120-h.m.panelWidth() {
+		t.Fatalf("toast at %d wide %d over the panel at %d", r.X, r.W, 120-h.m.panelWidth())
 	}
 }
 
@@ -662,7 +657,7 @@ func TestPopupNavigationKeys(t *testing.T) {
 func TestPluginToastOnYourOwnTab(t *testing.T) {
 	h, _ := toastHarness(t) // on d
 	toastWith(h, protocol.Message{Tab: "d", Name: "Tally", Text: "20 turns"})
-	if _, _, rows := toastRows(t, h); rows[1] != edgeGlyph+"20 turns" {
+	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "20 turns") {
 		t.Fatalf("rows %q", rows)
 	}
 	// Going elsewhere and back does not clear it.

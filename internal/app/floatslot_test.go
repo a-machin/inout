@@ -378,8 +378,8 @@ func TestClickFloatHintRunsIt(t *testing.T) {
 	f := &testFloat{name: "f", hints: []Hint{{Key: "^b N", Label: "notifications", Action: keys.Notifications}}}
 	h.m.OpenFloat(f)
 	h.clicked(barX(t, h, "notifications"), h.m.shellLayout().Bar.Y)
-	if h.m.mode != modeNotifications {
-		t.Fatalf("clicking the float's hint left mode %v", h.m.mode)
+	if !h.m.notesShowing() {
+		t.Fatal("clicking the float's hint didn't show the notifications")
 	}
 	if h.m.OpenFloatNow() != f || f.closed != 0 {
 		t.Fatal("clicking the float's hint closed the float")

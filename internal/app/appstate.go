@@ -16,9 +16,14 @@ import (
 type appState struct {
 	// Panel is the plugin's panel docked down the right, by its id.
 	Panel string `json:"panel,omitempty"`
-	// NotesSeen is when the notification list was last closed in any
+	// NotesSeen is the floor: notifications up to this are read, in any
 	// window (unix ms).
 	NotesSeen int64 `json:"notesSeen,omitempty"`
+	// NotesVisited is when each session was last visited, by tab id, so its
+	// notifications count as read (unix ms).
+	NotesVisited map[string]int64 `json:"notesVisited,omitempty"`
+	// NotesShown is when the list last showed entries with no session.
+	NotesShown int64 `json:"notesShown,omitempty"`
 	// Folded is the tabs folded in the bar by the window that saved last,
 	// by id.
 	Folded []string `json:"folded,omitempty"`
@@ -59,8 +64,15 @@ func saveAppState(path string, s appState) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+	// A name of its own: another window may be saving at the same moment.
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(append(data, '\n'))
+	if err = errors.Join(err, f.Chmod(0o644), f.Close()); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -77,7 +89,15 @@ func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := appState{Panel: m.dockedPanel(), NotesSeen: m.notesSeen, Folded: m.foldedIDs(), Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
+	// Another window may have saved since this one loaded: merge, don't
+	// overwrite, so neither loses a visit.
+	disk := loadAppState(m.appStatePath)
+	mine := m.reads
+	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
+	reads.prune(m.now(), m.allTabs)
+	st := appState{Panel: m.dockedPanel(), NotesSeen: reads.Seen,
+		NotesVisited: reads.Visited, NotesShown: reads.Shown, Folded: m.foldedIDs(),
+		Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel
 	}
