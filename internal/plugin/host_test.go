@@ -418,13 +418,14 @@ func TestCrashRestartsThenStops(t *testing.T) {
 	if !strings.Contains(why, "status 3") {
 		t.Errorf("why %q", why)
 	}
+	// It is stopped a moment before that is logged and said; Stop waits for both.
+	r.host.Stop()
 	if logged := r.loggedLines(); !strings.Contains(logged, "status 3") {
 		t.Errorf("server log lacks the reason:\n%s", logged)
 	}
 	if log := r.pluginLog("fake"); !strings.Contains(log, "inout: stopped after 3 crashes") {
 		t.Errorf("plugin log lacks the stop:\n%s", log)
 	}
-	r.host.Stop()
 	if said := r.saidLines(); !slices.Equal(said, []string{line}) {
 		t.Errorf("said %q, want once %q", said, line)
 	}
