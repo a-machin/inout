@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -103,6 +104,15 @@ type wakeFacts struct {
 	Draft    bool // A has typed into it since its last Enter or prompt
 	Starting bool // it was woken or sent a card and its Claude hasn't started on it
 	Woken    bool // it was already woken for (or given) this post
+	// Cleared is A having just cleared its Claude, with nothing heard from it
+	// since. Only a board card asks (see finished); a wake doesn't.
+	Cleared clearedAt
+}
+
+// clearedAt is which Claude A cleared with /clear, by its process, and when.
+type clearedAt struct {
+	pid int
+	at  time.Time
 }
 
 // mayWake says whether the server may type a prompt into target to deliver

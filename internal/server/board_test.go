@@ -385,6 +385,7 @@ const (
 	sentNoMain    = "No main agent is running in this project, so nothing was sent."
 	sentNotClaude = "The main agent isn't running Claude right now, so nothing was sent."
 	sentNeedsYou  = "The main agent is waiting on you, so nothing was sent."
+	sentNoPrompt  = "The main agent hasn't had a prompt since it started, so nothing was sent. Type to it first."
 	sentDraft     = "You've started typing to the main agent, so nothing was sent."
 )
 
@@ -590,7 +591,6 @@ func TestSendRefusesShell(t *testing.T) {
 		{"a shell keyed main", func(r *store.TabRecord) { r.Kind, r.Claude = "shell", nil }},
 		{"Claude ended", func(r *store.TabRecord) { endClaude(r, r.Claude.ID, false) }},
 		{"Claude never seen", func(r *store.TabRecord) { r.Claude = nil }},
-		{"Claude starting", func(r *store.TabRecord) { r.Claude = &claude.Session{ID: "s", PID: r.Claude.PID} }},
 		{"Claude being brought back", func(r *store.TabRecord) { forgetClaudeProcess(r) }},
 		{"Claude killed and not noticed yet", func(r *store.TabRecord) {
 			c := *r.Claude
@@ -886,6 +886,124 @@ func stillTyped(t *testing.T, srv *Server, main, out, want string) {
 	if got := typed(out); got != want {
 		t.Fatalf("typed %q, want %q", got, want)
 	}
+}
+
+// starts has main's Claude start, or start again, as source says.
+func starts(t *testing.T, srv *Server, ts *Tabs, main, source string) {
+	t.Helper()
+	mainHook(t, srv, ts, main, claude.Event{Name: "SessionStart", Source: source})
+}
+
+// clears is A typing /clear to main: its session ends and another starts.
+func clears(t *testing.T, srv *Server, ts *Tabs, main string) {
+	t.Helper()
+	mainHook(t, srv, ts, main, claude.Event{Name: "SessionEnd", Reason: "clear"})
+	starts(t, srv, ts, main, "clear")
+	if got := state(ts, main); got != "" {
+		t.Fatalf("main is %q after /clear", got)
+	}
+}
+
+// A main agent A has just cleared can be sent a card, as one that has
+// finished can, and only one: the next waits for its stop.
+func TestSendToAClearedMain(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	stop(t, srv, ts, main)
+	clears(t, srv, ts, main)
+	first := addCard(t, srv, tab, map[string]any{"title": "First"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
+	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": first.ID}, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	want := boardPrompt(first) + "\n"
+	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
+	holdsCard(t, srv, tab, second)
+	stillTyped(t, srv, main, out, want)
+	begin(t, srv, ts, main)
+	stop(t, srv, ts, main)
+	want += boardPrompt(second) + "\n"
+	eventually(t, 10*time.Second, "the second at the stop", func() bool { return typed(out) == want })
+}
+
+// A Claude with no prompt yet that A hasn't just cleared could have a
+// startup question up, so nothing is typed into it. Nor is it into a cleared
+// one once anything has happened in it, or with A's words in it.
+func TestSendRefusesAClaudeWithNoPromptYet(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, srv *Server, ts *Tabs, main string)
+		want string
+	}{
+		{"started", func(t *testing.T, srv *Server, ts *Tabs, main string) { starts(t, srv, ts, main, "startup") }, sentNoPrompt},
+		{"resumed", func(t *testing.T, srv *Server, ts *Tabs, main string) { starts(t, srv, ts, main, "resume") }, sentNoPrompt},
+		{"cleared, then resumed another", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			starts(t, srv, ts, main, "resume")
+		}, sentNoPrompt},
+		{"cleared, then a tool ran", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			mainHook(t, srv, ts, main, claude.Event{Name: "PreToolUse", ToolName: "Bash", AgentID: "a1"})
+		}, sentNoPrompt},
+		{"cleared, then another Claude in its place", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			// Its start is in the record and the server hasn't been told.
+			f := srv.wakeFactsOf(main)
+			f.Cleared.pid++
+			srv.setWakeFact(main, func(now *wakeFacts) { *now = f })
+		}, sentNoPrompt},
+		{"cleared, then asking", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			mainHook(t, srv, ts, main, claude.Event{Name: "Notification", NotificationType: "permission_prompt", Message: "Use Bash?"})
+		}, sentNeedsYou},
+		{"cleared, then A typing", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			srv.drafting(main, true)
+		}, sentDraft},
+		{"cleared, then gone", func(t *testing.T, srv *Server, ts *Tabs, main string) {
+			clears(t, srv, ts, main)
+			mainHook(t, srv, ts, main, claude.Event{Name: "SessionEnd", Reason: "prompt_input_exit"})
+		}, sentNotClaude},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ts, dir := forumServer(t)
+			tab := boardTab(t, ts, dir)
+			main, out := mainTab(t, ts, dir, "")
+			tc.do(t, srv, ts, main)
+			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+			sendRefused(t, srv, tab, main, out, card, tc.want)
+		})
+	}
+}
+
+// A card that waits for main goes when A clears it, whatever it was doing,
+// and one that A's words kept back then goes at the next clear.
+func TestHeldCardGoesWhenMainIsCleared(t *testing.T) {
+	srv, ts, tab, main, out := heldServer(t)
+	first := addCard(t, srv, tab, map[string]any{"title": "First"})
+	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
+	holdsCard(t, srv, tab, first)
+	holdsCard(t, srv, tab, second)
+	clears(t, srv, ts, main)
+	want := boardPrompt(first) + "\n"
+	eventually(t, 10*time.Second, "the first card", func() bool { return typed(out) == want })
+	stillTyped(t, srv, main, out, want)
+
+	// A clears it again before it has said it started: that let go of what
+	// the first clear was used for.
+	clears(t, srv, ts, main)
+	want += boardPrompt(second) + "\n"
+	eventually(t, 10*time.Second, "the second card", func() bool { return typed(out) == want })
+}
+
+// That A cleared a tab's Claude is forgotten with the tab.
+func TestClearedForgottenWithTheTab(t *testing.T) {
+	srv, ts, _, main, _ := heldServer(t)
+	clears(t, srv, ts, main)
+	if srv.wakeFactsOf(main).Cleared == (clearedAt{}) {
+		t.Fatal("the clear wasn't noted")
+	}
+	ts.Close(main)
+	eventually(t, 10*time.Second, "the clear to be forgotten", func() bool { return srv.wakeFactsOf(main).Cleared == (clearedAt{}) })
 }
 
 // heldServer is a project with its board tab and a main agent at work.

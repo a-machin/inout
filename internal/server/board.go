@@ -274,6 +274,7 @@ var (
 	errNoMain         = errors.New("No main agent is running in this project, so nothing was sent.")
 	errMainNotClaude  = errors.New("The main agent isn't running Claude right now, so nothing was sent.")
 	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")
+	errMainNoPrompt   = errors.New("The main agent hasn't had a prompt since it started, so nothing was sent. Type to it first.")
 	errMainDraft      = errors.New("You've started typing to the main agent, so nothing was sent.")
 	// errMainWorking never reaches the board: the card is held instead.
 	errMainWorking = errors.New("the main agent is working")
@@ -294,19 +295,67 @@ var sendWait = 2 * time.Second
 // tab doesn't stop it. It is only typed once Claude has finished its turn:
 // Enter could answer a permission prompt, and one can be up while the state
 // says working (a tool a subagent finished, or a key A typed, moves it on).
+// One with no state yet may have a startup question up (a new MCP server,
+// say), which no hook tells of, unless A has just cleared it.
 func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 	state := claudeState(target)
 	switch {
-	case target.Kind != "claude" || state == "" || !atPrompt:
+	case target.Kind != "claude" || target.Claude == nil || !atPrompt:
 		return errMainNotClaude
+	case state == "" && !finished(target, f):
+		return errMainNoPrompt
 	case state == claude.NeedsYou:
 		return errMainNeedsYou
 	case f.Draft:
 		return errMainDraft
-	case state != claude.Done || f.Starting:
+	case !finished(target, f) || f.Starting:
 		return errMainWorking
 	}
 	return nil
+}
+
+// finished reports whether r's Claude has nothing under way: its turn is
+// over, or A has just cleared it, which leaves it with no state. The clear
+// counts only for the process it was in: another Claude's start can be in
+// the record a moment before claudeCleared is told of it.
+func finished(r store.TabRecord, f wakeFacts) bool {
+	switch claudeState(r) {
+	case claude.Done:
+		return true
+	case "":
+		return r.Claude != nil && r.Claude.PID != 0 && r.Claude.PID == f.Cleared.pid
+	}
+	return false
+}
+
+// finishedAt is when r, a Claude that has finished, did: which stop, or
+// which clear, it is at.
+func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
+	if claudeState(r) == claude.Done {
+		return r.Claude.Since
+	}
+	return f.Cleared.at
+}
+
+// claudeCleared is told of every hook a tab's Claude sends, with the tab's
+// record after it. A SessionStart that says A cleared it is kept until the
+// next hook, and what waited for the Claude to stop is sent then (stopped),
+// away from the hook's goroutine. A session that ends takes with it what was
+// typed to start it, so nothing is on its way any more.
+func (s *Server) claudeCleared(tab string, e claude.Event, r store.TabRecord) {
+	var cleared clearedAt
+	if e.Name == "SessionStart" && e.Source == "clear" && r.Claude != nil {
+		cleared = clearedAt{r.Claude.PID, time.Now()}
+	}
+	s.setWakeFact(tab, func(f *wakeFacts) {
+		f.Cleared = cleared
+		if e.Name == "SessionEnd" {
+			f.Starting = false
+		}
+	})
+	if cleared.pid != 0 {
+		go s.stopped(tab)
+	}
 }
 
 // claudeAtPrompt reports whether what is typed into tab reaches the Claude
@@ -396,7 +445,7 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 		// Main's next turn may have started since maySend looked, and its
 		// hook has already come and gone: a claim made now would never be
 		// cleared. Look again, and let go of it if main isn't done.
-		if again := s.tabs.Get(main); again == nil || claudeState(again.Record) != claude.Done {
+		if again := s.tabs.Get(main); again == nil || !finished(again.Record, s.wakeFactsOf(main)) {
 			s.setWakeFact(main, func(f *wakeFacts) { f.Starting = false })
 			return card, errMainWorking
 		}
@@ -436,7 +485,7 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 // heldCards is the cards waiting for a project's main agent to stop, the one
 // that has waited longest first. They are the project's, so a new main agent
 // gets them. tab and since are the last stop they had their turn at: whose,
-// and when it was.
+// and when it was (finishedAt, so a clear counts as one).
 type heldCards struct {
 	cards []heldCard
 	tab   string
@@ -501,7 +550,7 @@ func (s *Server) holdCard(b *board.Board, project, main string, card board.Card)
 		h.cards = append(h.cards, heldCard{card.ID, card.Column, card.On})
 		s.heldMu.Unlock()
 	}
-	if t := s.tabs.Get(main); t != nil && claudeState(t.Record) == claude.Done {
+	if t := s.tabs.Get(main); t != nil && finished(t.Record, s.wakeFactsOf(main)) {
 		s.stopped(main)
 	}
 	card, err := cardOn(b, card.ID)
@@ -512,12 +561,12 @@ func (s *Server) holdCard(b *board.Board, project, main string, card board.Card)
 	return card, nil
 }
 
-// sendHeld sends tab, when it is its project's main agent and has stopped,
+// sendHeld sends tab, when it is its project's main agent and has finished,
 // the card that has waited longest. One that no longer waits is passed over;
 // one that can't be typed now keeps its place for the next stop.
 func (s *Server) sendHeld(tab string) {
-	t := s.tabs.Get(tab)
-	if t == nil || claudeState(t.Record) != claude.Done {
+	t, facts := s.tabs.Get(tab), s.wakeFactsOf(tab)
+	if t == nil || !finished(t.Record, facts) {
 		return
 	}
 	project := t.Record.ProjectID
@@ -543,7 +592,7 @@ func (s *Server) sendHeld(tab string) {
 	s.heldMu.Lock()
 	defer s.heldMu.Unlock()
 	if h := s.held[project]; h != nil {
-		h.tab, h.since = tab, t.Record.Claude.Since
+		h.tab, h.since = tab, finishedAt(t.Record, facts)
 	}
 }
 
@@ -553,8 +602,9 @@ func (s *Server) cardFirst(r store.TabRecord) bool {
 	if r.Claude == nil || s.mainOf(r.ProjectID) != r.ID {
 		return false
 	}
+	since := finishedAt(r, s.wakeFactsOf(r.ID))
 	s.heldMu.Lock()
 	defer s.heldMu.Unlock()
 	h := s.held[r.ProjectID]
-	return h != nil && (h.tab != r.ID || !h.since.Equal(r.Claude.Since))
+	return h != nil && (h.tab != r.ID || !h.since.Equal(since))
 }
