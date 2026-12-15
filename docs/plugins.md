@@ -280,7 +280,7 @@ It's started the first time it's opened for a tab: by a command with `space`, wh
 
 Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id). `INOUT_SPACE_DIR`, an addition at API level 1, is the folder that tab was in when the space tab started. The program still starts in the plugin's folder, so one that works on the tab's files changes to `INOUT_SPACE_DIR` itself (the notes tab's editor does).
 
-`space/open` acts on the window the person last typed in: if that window is on the tab, it opens the space tab as a float, in place of any other that's open. While the person types in InOut itself (the palette, help, search, or a name in a row) it waits, and opens once they've finished and the window is on the tab. If several spaces and panels wait, only the last to ask opens. `space/close` closes the tab's space tab of that space, if it has one.
+`space/open` acts on the window the person last typed in: if that window is on the tab, it opens the space tab as a float, in place of any other that's open. While the person types in InOut itself (the palette, help, search, or a name in a row) it waits, and opens once they've finished and the window is on the tab. The exception is a search that is previewing another tab: the window counts as on the previewed tab, so the space tab is started but not shown, and doesn't open when they go back. The call still succeeds. If several spaces and panels wait, only the last to ask opens. `space/close` closes the tab's space tab of that space, if it has one.
 
 ### Lists
 
