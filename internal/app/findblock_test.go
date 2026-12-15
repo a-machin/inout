@@ -1493,6 +1493,41 @@ func TestSearchEscKeepsAMoveAskedFor(t *testing.T) {
 	}
 }
 
+// Picking the project that's on screen already moves nothing, so the server
+// names no tab: esc goes back to the session that was on screen then.
+func TestSearchEscAfterPickingTheProjectOnScreen(t *testing.T) {
+	for _, everything := range []bool{true, false} {
+		for _, answered := range []bool{true, false} { // the pick may beat the server's answer
+			h := findWindow(t, "5k1")
+			scope := ScopeProject
+			if everything {
+				h.m.SelectEverything()
+				scope = ScopeEverything
+			}
+			h.m.Focus(BlockEverything)
+			h.press("/")
+			searchFor(h, "prompt")
+			if answered {
+				h.answer()
+			}
+			h.press("ctrl+b", "o")
+			h.m.picker.list.sel = slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == "sd" })
+			h.press("enter")
+			if msg := h.srv.last(t, protocol.TypeProject); msg.Project != "sd" {
+				t.Fatalf("the picker asked for %q", msg.Project)
+			}
+			h.tabs(h.m.projects, h.m.allTabs, "sd1")
+			h.press("super+backspace")
+			searchFor(h, "dash")
+			h.answer()
+			wantScreen(t, h, "searching on", inDec("2f1"))
+			h.press("esc")
+			h.answer()
+			wantScreen(t, h, "esc", Selection{Scope: scope, Project: "sd", Tab: "sd1"})
+		}
+	}
+}
+
 // Enter on a notification goes to its session, which leaves search.
 func TestSearchClosesForANotification(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)

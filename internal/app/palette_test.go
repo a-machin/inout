@@ -2,6 +2,7 @@ package app
 
 import (
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1165,6 +1166,62 @@ func TestPaletteProjectEndingInS(t *testing.T) {
 	}
 	if want := "Open InOut plugins' harness|Open InOut plugins' forum"; strings.Join(got, "|") != want {
 		t.Errorf("%q, want %q", strings.Join(got, "|"), want)
+	}
+}
+
+// A project's forum and harness are found by its name then the word, with no
+// apostrophe or s, and enter goes there rather than to Ask Claude.
+func TestPaletteProjectThenForumOrHarness(t *testing.T) {
+	projects := append(slices.Clone(palProjects), protocol.ProjectInfo{ID: "plug", Name: "InOut plugins", Main: "pm"})
+	tabs := append(slices.Clone(palTabs), protocol.TabInfo{ID: "pm", Name: "main", Key: "main", Kind: "claude", ProjectID: "plug"})
+	h := palWindow(t, "sd", "sd1c")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "sd"})
+	h.press("ctrl+alt+p")
+	const sd, plug = "Open SD-616's forum", "Open InOut plugins' forum"
+	for _, c := range []struct{ query, want string }{
+		{"plugins forum", plug},
+		{"pluginsforum", plug},
+		{"inout plugins forum", plug},
+		{"plugins' forum", plug},
+		{"sd616 forum", sd},
+		{"sd-616 forum", sd},
+		{"sd-616's forum", sd},
+		{"open sd616 forum", sd},
+		{"session policy forum", sd},
+		{"open session policy forum", sd},
+		{"sd616 harness", "Open SD-616's harness"},
+	} {
+		h.m.palette.input = NewInput("", false)
+		typeText(h, c.query)
+		res := h.m.paletteResults()
+		var got []string
+		ask := -1
+		for i, it := range res {
+			switch it.kind {
+			case palForum, palHarness:
+				got = append(got, it.label)
+				if ask >= 0 {
+					t.Errorf("%q lists %q under Ask Claude", c.query, it.label)
+				}
+			case palTyped:
+				ask = i
+			}
+		}
+		if strings.Join(got, "|") != c.want {
+			t.Errorf("%q lists %q, want only %q", c.query, got, c.want)
+			continue
+		}
+		if ask < 0 {
+			t.Errorf("%q lost Ask Claude", c.query)
+		}
+		if on := res[h.m.palette.sel].label; on != c.want {
+			t.Errorf("%q highlights %q, want %q", c.query, on, c.want)
+		}
+	}
+	// Letters that only meet across two words aren't the name then the word.
+	h.m.palette.input = NewInput("sforum", false)
+	if got := palLabels(h.m.paletteResults(), palForum); len(got) != 0 {
+		t.Errorf("sforum lists %q", got)
 	}
 }
 

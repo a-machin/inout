@@ -136,8 +136,13 @@ func (m *Model) pickProject(i int) {
 		m.closeHome()
 	}
 	// Here, not when the server answers: it names no tab for a project with
-	// nothing open.
-	m.searchBackTo(row.project, "")
+	// nothing open, nor when the window is on one of the project's already,
+	// which is then the tab to go back to.
+	tab := ""
+	if m.isTab(m.focused) && m.projectOf(m.focused) == row.project {
+		tab = m.focused
+	}
+	m.searchBackTo(row.project, tab)
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: row.project})
 }
 

@@ -288,6 +288,25 @@ func matchScore(query, text string) int {
 	return fuzzy(query, text)
 }
 
+// wholeFromWord reports whether text has query whole from the start of one
+// of its words, ignoring case, spaces and dashes: "sd616 for" is in "SD-616
+// forum", "sforum" isn't in "plugins forum".
+func wholeFromWord(query, text string) bool {
+	sq := squash(query)
+	if sq == "" {
+		return false
+	}
+	inWord := false
+	for i, r := range text {
+		was := inWord
+		inWord = unicode.IsLetter(r) || unicode.IsDigit(r)
+		if inWord && !was && strings.HasPrefix(squash(text[i:]), sq) {
+			return true
+		}
+	}
+	return false
+}
+
 // bestMatch is the best of matchScore over texts, or -1.
 func bestMatch(query string, texts ...string) int {
 	best := -1
@@ -421,7 +440,9 @@ func (m *Model) paletteSessions(q string) []palItem {
 // paletteProjectActions are "Open P's harness" and "Open P's forum" for each
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
-// for the letters scattered in them. The harness row has the harness key
+// for the letters scattered in them. A project's name then the word finds
+// its row too ("sd616 forum"), as the label's 's is in the way of that. The
+// harness row has the harness key
 // only for the window's project; another project's shows when it can be
 // opened.
 func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness bool) []palItem {
@@ -434,11 +455,19 @@ func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness
 		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 		p := m.projects[i]
 		short := projectShort(p)
-		add := func(it palItem) {
-			if !found[id] && !strings.Contains(strings.ToLower(it.label), strings.ToLower(q)) {
+		add := func(it palItem, word string) {
+			texts := []string{it.label}
+			whole := strings.Contains(strings.ToLower(it.label), strings.ToLower(q))
+			for _, name := range []string{short, projectTitle(p), cleanLine(p.Name)} {
+				for _, plain := range []string{name + " " + word, "Open " + name + " " + word} {
+					texts = append(texts, plain)
+					whole = whole || wholeFromWord(q, plain)
+				}
+			}
+			if !found[id] && !whole {
 				return
 			}
-			it.score = max(bestMatch(q, it.label), 0)
+			it.score = max(bestMatch(q, texts...), 0)
 			items = append(items, it)
 		}
 		if p.Main != "" && (id == m.project || otherHarness) {
@@ -446,9 +475,9 @@ func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness
 			if id == m.project {
 				right = shortKey(m.keymap.KeyFor(keys.Harness))
 			}
-			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: right})
+			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: right}, "harness")
 		}
-		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: shortKey(m.keymap.KeyFor(keys.Forum))})
+		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: shortKey(m.keymap.KeyFor(keys.Forum))}, "forum")
 	}
 	return items
 }
