@@ -150,7 +150,7 @@ type Reopened struct {
 // reopening it goes to the live one (opened if there is none), or with no
 // server to ask, reopens it as plain Claude at the top level.
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
-	c, at, ok := ts.closedTabs.take(func(i int, c closedTab) bool {
+	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
 	if !ok {
@@ -163,6 +163,8 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		return Reopened{}, fmt.Errorf("there is no closed tab %d", index)
 	}
 	defer ts.closedNews()
+	back := false
+	defer func() { end(back) }()
 	ts.mu.Lock()
 	ts.closedChanged = true
 	harness := ts.harness
@@ -175,7 +177,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 			if tab := ts.Get(harness()); tab != nil {
 				return Reopened{Tab: tab, Existing: true}, nil
 			}
-			ts.closedTabs.putBack(at, c)
+			back = true
 			return Reopened{}, errors.New("the harness couldn't be opened")
 		}
 		c.Record.Role, c.Record.Key, c.Record.Title, c.Record.ProjectID = "", "", "", ""
@@ -232,7 +234,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	ts.mu.Unlock()
 	tab, err := ts.add(rec, after, family)
 	if err != nil {
-		ts.closedTabs.putBack(at, c)
+		back = true
 		return Reopened{}, err
 	}
 	ts.adopt(c.Record.ID, rec.ID)

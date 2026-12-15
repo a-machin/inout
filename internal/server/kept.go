@@ -22,10 +22,11 @@ type keptList[T any] struct {
 	kept       int
 
 	mu      sync.Mutex
-	entries []T  // newest first; never changed in place, as the writer may be saving it
-	dirty   bool // entries differ from the file
-	writing bool // the writer is running
-	closed  bool // nothing more is saved
+	entries []T        // newest first; never changed in place, as the writer may be saving it
+	lent    []*loan[T] // taken off entries by lend, and still saved
+	dirty   bool       // entries differ from the file
+	writing bool       // the writer is running
+	closed  bool       // nothing more is saved
 	wg      sync.WaitGroup
 }
 
@@ -67,31 +68,53 @@ func (l *keptList[T]) insert(i int, e T) {
 	l.changedLocked()
 }
 
-// take removes and returns the first entry match says yes to, and its index.
-func (l *keptList[T]) take(match func(i int, e T) bool) (T, int, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for i, e := range l.entries {
-		if match(i, e) {
-			l.entries = slices.Delete(slices.Clone(l.entries), i, i+1)
-			l.changedLocked()
-			return e, i, true
-		}
-	}
-	var none T
-	return none, -1, false
+// loan is an entry taken off the list while something is done with it.
+type loan[T any] struct {
+	at int
+	e  T
 }
 
-// putBack puts e back at index i (or last, when the list is shorter now),
-// as long as there is room for it.
-func (l *keptList[T]) putBack(i int, e T) {
+// lend takes the first entry match says yes to off the list, and returns it
+// with end, which is called once: end(true) puts it back where it was, as
+// long as there is room for it, and end(false) lets it go. Until then it
+// stays in the file, so a server that stops meanwhile doesn't lose it.
+func (l *keptList[T]) lend(match func(i int, e T) bool) (e T, end func(back bool), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.entries) >= l.kept {
-		return
+	i := -1
+	for at, e := range l.entries {
+		if match(at, e) {
+			i = at
+			break
+		}
 	}
-	l.entries = slices.Insert(slices.Clone(l.entries), min(max(i, 0), len(l.entries)), e)
-	l.changedLocked()
+	if i < 0 {
+		return e, nil, false
+	}
+	out := &loan[T]{i, l.entries[i]}
+	l.entries = slices.Delete(slices.Clone(l.entries), i, i+1)
+	l.lent = append(l.lent, out)
+	return out.e, func(back bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.lent = slices.DeleteFunc(l.lent, func(o *loan[T]) bool { return o == out })
+		if back {
+			l.entries = l.with(out)
+		}
+		l.changedLocked()
+	}, true
+}
+
+// with is the entries with each of outs back at its index (or last, when the
+// list is shorter now), as long as there is room for it. l.mu must be held.
+func (l *keptList[T]) with(outs ...*loan[T]) []T {
+	list := l.entries
+	for _, o := range slices.Backward(outs) { // each index is from after the earlier ones went
+		if len(list) < l.kept {
+			list = slices.Insert(slices.Clone(list), min(o.at, len(list)), o.e)
+		}
+	}
+	return list
 }
 
 // list is a copy of the entries, newest first.
@@ -126,7 +149,7 @@ func (l *keptList[T]) write() {
 			l.mu.Unlock()
 			return
 		}
-		snapshot := l.entries
+		snapshot := l.with(l.lent...)
 		l.dirty = false
 		l.mu.Unlock()
 		if snapshot == nil {

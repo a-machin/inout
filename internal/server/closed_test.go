@@ -505,3 +505,48 @@ func TestReopenOutOfAClosedProject(t *testing.T) {
 		}
 	}
 }
+
+// A closed tab being reopened when the server stops is still in the saved
+// list: it never opened, so it would otherwise be in neither list.
+func TestStoppingDuringAReopenKeepsTheClosedTab(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	a := mustNew(t, ts, "shell", dir, "first")
+	b := mustNew(t, ts, "shell", dir, "second")
+	ts.update(a, func(r *store.TabRecord) bool { r.ProjectID = "p1"; return true })
+	for n, id := range []string{a, b} {
+		closeAndWait(t, ts, id)
+		eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == n+1 })
+	}
+	// Reopen asks this part-way, with the tab off the list and not yet open.
+	ts.onProjects(func(string) bool {
+		if got := closedIDs(ts); !slices.Equal(got, []string{b}) {
+			t.Errorf("while it reopens the list is %v, want %v", got, []string{b})
+		}
+		ts.DetachAll()
+		ts.closedTabs.close()
+		return true
+	})
+	if _, err := ts.Reopen(a, 0, ""); !errors.Is(err, errStopping) {
+		t.Fatalf("reopening while stopping gave %v", err)
+	}
+	if got := closedIDs(newTabs(t)); !slices.Equal(got, []string{b, a}) {
+		t.Fatalf("the next server has closed tabs %v, want %v", got, []string{b, a})
+	}
+}
+
+// Once a tab has reopened it is off the saved list too.
+func TestReopenedTabLeavesTheSavedList(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "first")
+	closeAndWait(t, ts, id)
+	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
+	if _, err := ts.Reopen(id, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	ts.closedTabs.close()
+	if got := closedIDs(newTabs(t)); len(got) != 0 {
+		t.Fatalf("the next server has closed tabs %v, want none", got)
+	}
+}
