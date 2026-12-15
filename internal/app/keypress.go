@@ -726,6 +726,20 @@ func (m *Model) goToForumOf(project string) {
 	m.send(protocol.Message{Type: protocol.TypeForum, Project: project})
 }
 
+// goToBoard goes to the window's project's board, as goToForum goes to its
+// forum: the server opens the board tab when there isn't one.
+func (m *Model) goToBoard() {
+	if m.project == "" {
+		return
+	}
+	if m.harnessUp {
+		m.hideHarness()
+		m.syncShow()
+	}
+	m.leaveSearch()
+	m.send(protocol.Message{Type: protocol.TypeBoard, Project: m.project})
+}
+
 // goToRow goes to row r of a list: its tab, or into its project.
 func (m *Model) goToRow(r barorder.Row) {
 	if r.Project != "" {

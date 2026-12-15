@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -73,9 +74,13 @@ func TestJKSwitchSessions(t *testing.T) {
 	if r := onRow(t, h); r.Kind != lrHeading || h.m.Selection().Tab != "b" {
 		t.Fatalf("k onto SESSIONS: on %+v with %q open", r, h.m.Selection().Tab)
 	}
+	h.srv.take()
 	h.press("k")
 	if r := onRow(t, h); r.Kind != lrBoard || h.m.Selection().Tab != "b" {
 		t.Fatalf("k onto ☐ Board with no board: on %+v with %q open", r, h.m.Selection().Tab)
+	}
+	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "p" {
+		t.Fatalf("k onto ☐ Board asked for %+v", ask)
 	}
 	h.press("k")
 	if r := onRow(t, h); r.Kind != lrForum || h.m.Selection().Tab != "f" {
@@ -138,13 +143,51 @@ func TestBoardRowOpensItsTab(t *testing.T) {
 	}
 	h.press("enter")
 	wantFocus(t, h, BlockTerminal, "enter on ☐ Board")
-	// No board yet: enter opens nothing and focus stays.
-	h = keysWindow(t, "b")
-	cursorTo(t, h, "Board")
-	h.press("enter")
-	wantFocus(t, h, BlockList, "enter on ☐ Board with no board")
-	if s := h.m.Selection(); s.Tab != "b" {
-		t.Fatalf("enter on ☐ Board with no board opened %q", s.Tab)
+}
+
+// With no board tab yet, landing on the row asks the server to open it, and
+// enter and a click then focus the terminal.
+func TestJOntoBoardWithoutTab(t *testing.T) {
+	tabs, projects := planned()
+	for _, k := range []string{"k", "enter", "click"} {
+		h := colWindow(t, tabs[1:], projects, "p")
+		h.m.SelectTab("b")
+		h.m.Focus(BlockList)
+		cursorTo(t, h, "Board")
+		h.srv.take()
+		want := BlockTerminal
+		switch k {
+		case "k":
+			cursorTo(t, h, "SESSIONS")
+			h.srv.take()
+			h.press("k")
+			want = BlockList
+		case "enter":
+			h.press("enter")
+		case "click":
+			h.clicked(40, rowY(t, h, "Board"))
+		}
+		if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "p" {
+			t.Errorf("%s on Board asked for %+v", k, ask)
+		}
+		wantFocus(t, h, want, k+" on Board")
+	}
+}
+
+// ctrl+b 1-9 count the session rows, not the board, with a board tab open.
+func TestBoardTabLeavesCtrlBNumbers(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "p"}), projects, "p")
+	h.m.SelectTab("b")
+	rows := colRows(h)
+	for _, r := range rows {
+		if r.Kind != lrSession || r.Num == 0 {
+			continue
+		}
+		h.press("ctrl+b", strconv.Itoa(r.Num))
+		if got := h.m.Selection().Tab; got != r.Tab {
+			t.Errorf("ctrl+b %d opened %q, the row numbered %d is %q", r.Num, got, r.Num, r.Tab)
+		}
 	}
 }
 

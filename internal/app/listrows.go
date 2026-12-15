@@ -154,7 +154,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			hr.Right += " " + right
 		}
 	}
-	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m))
+	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m, proj))
 
 	rows = append(rows, listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)),
 		Right: "^t new", Selectable: true})
@@ -293,10 +293,13 @@ func forumRowOf(m *Model, p protocol.ProjectInfo) listRow {
 }
 
 // boardRowOf is the ☐ Board row under the forum. Its tab is the project's
-// board tab when one is open, else "". The count at the right (todo · doing)
-// comes with the board's server work; until then it's a dash.
-func boardRowOf(m *Model) listRow {
+// board tab when one is open, else "" (enter opens it). The count at the
+// right is the cards in todo · doing, or – when there are none of either.
+func boardRowOf(m *Model, p protocol.ProjectInfo) listRow {
 	r := listRow{Kind: lrBoard, Symbol: "☐", Left: "Board", Right: "–", Selectable: true}
+	if p.BoardTodo > 0 || p.BoardDoing > 0 {
+		r.Right = strconv.Itoa(p.BoardTodo) + " · " + strconv.Itoa(p.BoardDoing)
+	}
 	for _, t := range m.allTabs {
 		if t.ProjectID == m.project && t.Kind == "board" {
 			r.Tab = t.ID

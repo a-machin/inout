@@ -385,8 +385,19 @@ func TestBoardRow(t *testing.T) {
 	if board.Symbol != "☐" || board.Left != "Board" || board.Right != "–" || board.Purple || board.Tab != "bd" || !board.Selectable {
 		t.Errorf("board row %+v", board)
 	}
-	// BoardTodo and BoardDoing, and TypeBoard, aren't in this branch yet:
-	// the "3 · 1" count and the TypeBoard send aren't tested here.
+	// The counts are todo · doing, and a dash when both are 0.
+	for _, c := range []struct {
+		todo, doing int
+		want        string
+	}{{3, 1, "3 · 1"}, {0, 2, "0 · 2"}, {4, 0, "4 · 0"}, {0, 0, "–"}} {
+		projects[0].BoardTodo, projects[0].BoardDoing = c.todo, c.doing
+		for _, r := range colRows(colWindow(t, tabs, projects, "p")) {
+			if r.Kind == lrBoard && (r.Right != c.want || r.Purple) {
+				t.Errorf("todo %d doing %d: board row %+v, want %q", c.todo, c.doing, r, c.want)
+			}
+		}
+	}
+	projects[0].BoardTodo, projects[0].BoardDoing = 0, 0
 	tabs = tabs[:len(tabs)-1]
 	h = colWindow(t, tabs, projects, "p")
 	for _, r := range colRows(h) {
