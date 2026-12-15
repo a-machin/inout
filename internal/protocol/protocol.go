@@ -151,6 +151,9 @@ const (
 	// search (no fields). The reply, to that window only, has the same type
 	// and ForumAll.
 	TypeForumAll = "forum-all"
+	// TypeBoard moves the window to project Project's board tab, opening
+	// it when it isn't open.
+	TypeBoard = "board"
 )
 
 // Message types, server to client.
@@ -584,6 +587,10 @@ type ProjectInfo struct {
 	// how many posts A hasn't seen.
 	ForumLatest *ForumPost `json:"forumLatest,omitempty"`
 	ForumNew    int        `json:"forumNew,omitempty"`
+	// BoardTodo and BoardDoing are how many cards are in the project's
+	// board's todo and doing columns.
+	BoardTodo  int `json:"boardTodo,omitempty"`
+	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
 }

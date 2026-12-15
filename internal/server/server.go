@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
@@ -375,6 +376,11 @@ type Server struct {
 	// count as last read, so a tabs message needs no I/O to say them.
 	factsMu    sync.Mutex
 	forumState map[string]forumState
+	// boardMu guards boards, each project's board, opened when first used.
+	// boardState (under factsMu) is each project's card counts as last read.
+	boardMu    sync.Mutex
+	boards     map[string]*board.Board
+	boardState map[string]boardState
 	// forumTabMu is held while a project's forum tab is found and opened,
 	// so there is never a second (see ensureForumTab). forumTabFailed is
 	// the projects whose forum tab the server couldn't open for its own
@@ -465,6 +471,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
+		boards:         map[string]*board.Board{},
+		boardState:     map[string]boardState{},
 		forumTabFailed: map[string]bool{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
@@ -500,6 +508,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerClosedCalls()
 	s.registerNotesCalls()
 	s.registerMCPCalls()
+	s.registerBoardCalls()
 	s.registerHarnessCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
@@ -1023,7 +1032,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.boardFacts),
 		Topbar: decorations[""]}
 }
 
@@ -1079,8 +1088,9 @@ func lastTabIn(p work.Project, list []*Tab) string {
 // main agent (as mainOf finds it, list being by Order) and how many of its
 // tabs in list have a Claude needing A or lit up purple (flagged A). forum
 // says a project's latest forum post and how many posts it has (nil for no
-// forums); it must not do I/O.
-func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int)) []protocol.ProjectInfo {
+// forums); boardCounts says how many cards a project's board has to do and doing
+// (nil for none). Neither may do I/O.
+func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int), boardCounts func(string) (int, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
@@ -1116,6 +1126,9 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 			var count int
 			info.ForumLatest, count = forum(p.ID)
 			info.ForumNew = max(count-p.ForumSeen, 0)
+		}
+		if boardCounts != nil {
+			info.BoardTodo, info.BoardDoing = boardCounts(p.ID)
 		}
 		out = append(out, info)
 	}

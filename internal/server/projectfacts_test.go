@@ -53,14 +53,14 @@ func TestProjectInfoCounts(t *testing.T) {
 			t.Record.Key = "main"
 		}
 	}
-	got := projectInfos([]work.Project{{ID: "p", Name: "P"}}, list, nil)[0]
+	got := projectInfos([]work.Project{{ID: "p", Name: "P"}}, list, nil, nil)[0]
 	if got.Working != 2 || got.NeedsYou != 1 || got.Done != 1 || got.Flagged != 1 || got.Waiting != 2 {
 		t.Fatalf("counts = %+v", got)
 	}
 	if got.Repo != "/r" || got.RepoStored || got.RepoUnsure || got.RepoSeen != nil {
 		t.Fatalf("repo = %+v", got)
 	}
-	got = projectInfos([]work.Project{{ID: "p", Repo: "/s"}}, list, nil)[0]
+	got = projectInfos([]work.Project{{ID: "p", Repo: "/s"}}, list, nil, nil)[0]
 	if got.Repo != "/s" || !got.RepoStored {
 		t.Fatalf("stored repo = %+v", got)
 	}

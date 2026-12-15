@@ -596,9 +596,9 @@ func (s *Server) refreshForumFacts(project string) bool {
 		(old.latest != nil && old.latest.ID != next.latest.ID)
 }
 
-// watchForums checks every infoEvery that each open project's forum file
-// hasn't changed under it, and sends the windows the tab list when a
-// project's latest post or count has. It stops with the server.
+// watchForums checks every infoEvery that each open project's forum file and
+// board file haven't changed under it, and sends the windows the tab list
+// when a project's latest post or count, or its to do or doing count, has. It stops with the server.
 func (s *Server) watchForums() {
 	tick := time.NewTicker(infoEvery)
 	defer tick.Stop()
@@ -606,6 +606,9 @@ func (s *Server) watchForums() {
 		changed := false
 		for _, p := range s.projects() {
 			if !p.Archived && s.refreshForumFacts(p.ID) {
+				changed = true
+			}
+			if !p.Archived && s.refreshBoardFacts(p.ID, false) {
 				changed = true
 			}
 		}
