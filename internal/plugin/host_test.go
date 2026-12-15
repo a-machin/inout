@@ -155,6 +155,13 @@ func (r *hostRig) pluginLog(id string) string {
 	return string(data)
 }
 
+// waitStartedLine waits for id's log to say it started, which is written a
+// moment after its state is running.
+func (r *hostRig) waitStartedLine(id string) {
+	r.t.Helper()
+	waitFor(r.t, id+"'s started line", func() bool { return strings.Contains(r.pluginLog(id), "inout: started\n") })
+}
+
 func (r *hostRig) saidLines() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -210,9 +217,7 @@ func TestStartupActivation(t *testing.T) {
 	if !reflect.DeepEqual(init["params"], want) {
 		t.Errorf("initialize params\n got %v\nwant %v", init["params"], want)
 	}
-	if !strings.Contains(r.pluginLog("fake"), "inout: started") {
-		t.Errorf("plugin log has no started line:\n%s", r.pluginLog("fake"))
-	}
+	r.waitStartedLine("fake")
 	if r.host.Catalogue().Find("lazy") == nil {
 		t.Error("lazy isn't in the catalogue")
 	}
@@ -245,6 +250,7 @@ func TestEventActivation(t *testing.T) {
 	if got := r.methods("deaf"); !slices.Equal(got, []string{"initialize", "tab/closed"}) {
 		t.Errorf("deaf received %v", got)
 	}
+	r.waitStartedLine("deaf") // it comes after the lines about what was left out
 	log := r.pluginLog("deaf")
 	for _, want := range []string{"left out claude/stop: needs claude.events", "left out popup/answered: no such event"} {
 		if !strings.Contains(log, want) {
