@@ -440,8 +440,15 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.move(-1)
 	case "t":
 		if c, ok := m.selected(); ok {
-			take := c.On != "A"
-			return m.change(c.ID, nil, nil, nil, &take)
+			// A card A added may read the same either way, so it is said.
+			take, status := c.On != "A", "You're off "+c.ID+"."
+			if take {
+				status = "You're on " + c.ID + "."
+			}
+			return m.call(status, func() (string, error) {
+				_, err := m.srv.Update(c.ID, nil, nil, nil, &take)
+				return c.ID, err
+			})
 		}
 	case "s":
 		if c, ok := m.selected(); ok {

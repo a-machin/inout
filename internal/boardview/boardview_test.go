@@ -634,6 +634,22 @@ func TestTake(t *testing.T) {
 	}
 }
 
+// Taking a card A added leaves its line as it was, so the status says what
+// t did, until the next key.
+func TestTakeSaysSo(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	for _, want := range []string{"You're on b14.", "You're off b14."} {
+		press(m, "t")
+		if got := bottomLine(m); got != want {
+			t.Fatalf("status %q, want %q", got, want)
+		}
+	}
+	press(m, "j")
+	if got := bottomLine(m); got != hints {
+		t.Fatalf("status %q after the next key", got)
+	}
+}
+
 func TestSearch(t *testing.T) {
 	srv := &fakeServer{cards: sample()}
 	m := view(t, srv, 120, 30)

@@ -193,7 +193,7 @@ Keys while the board has focus (the terminal block; the window's ctrl+shift+h/j/
 | a or n | new card in the current column: a text box, first line the title, the rest notes (shift+enter, alt+enter, ctrl+j for a new line), enter adds, esc cancels |
 | e or enter | edit the card in the same box |
 | H/L (shift+h/l) | move the card one column left / right |
-| t | take it (A on it) / leave it |
+| t | take it (A on it) / leave it; the status line says "You're on b2." or "You're off b2." |
 | s | send to the main agent |
 | / | search: a one-line box; cards that don't match fade out of every column as you type; enter keeps the filter and returns to the cards, esc clears it |
 | d | delete; asks "delete b12? y/n" on the status line |
