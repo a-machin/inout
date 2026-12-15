@@ -34,6 +34,10 @@ type client struct {
 	done chan struct{} // closed when the client is dropped
 	wake chan struct{} // something is queued
 
+	// showing is held for the whole of a show, so one that counts late (see
+	// showLate) and one just sent don't mix. It's taken before any other lock.
+	showing sync.Mutex
+
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
 	build   string // the window's own build, from its hello ("" from an older window)
@@ -52,7 +56,9 @@ type client struct {
 	movingSince time.Time
 	// ignored is the last show ignored during that move (see ignoredOn).
 	ignored *protocol.Message
-	project string // the project the window is in ("" the top level)
+	// ignoredTimer has it count once the move is given up (see showLate).
+	ignoredTimer *time.Timer
+	project      string // the project the window is in ("" the top level)
 	// followed is the project of the tab the window last followed, so a
 	// change to that tab moves the window only when the tab itself has
 	// moved to another project.
@@ -402,6 +408,14 @@ func (c *client) fail(id, text string) {
 // One that isn't A's own input is ignored while the window is being moved
 // to another tab (see stale).
 func (c *client) show(shown []protocol.ShownTab, focused string, covered, input bool) {
+	c.showIf(nil, shown, focused, covered, input)
+}
+
+// showIf is show. With late, the show ignored that this is, it does nothing
+// unless that's still the last one.
+func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focused string, covered, input bool) {
+	c.showing.Lock()
+	defer c.showing.Unlock()
 	want := map[string]protocol.ShownTab{}
 	for _, st := range shown {
 		if st.Cols >= 1 && st.Rows >= 1 {
@@ -409,7 +423,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered, input 
 		}
 	}
 	c.mu.Lock()
-	if c.closed {
+	if c.closed || late != nil && c.ignored != late {
 		c.mu.Unlock()
 		return
 	}
@@ -418,11 +432,13 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered, input 
 		base = shown[0].Tab
 	}
 	if !input && c.stale(base) {
-		c.ignored = &protocol.Message{Shown: shown, Focused: focused, Covered: covered}
+		if late == nil { // else another move has begun, with a wait of its own
+			c.ignoreLocked(&protocol.Message{Shown: shown, Focused: focused, Covered: covered})
+		}
 		c.mu.Unlock()
 		return
 	}
-	c.ignored = nil
+	c.ignoreLocked(nil)
 	if input || base != c.moving {
 		c.stayLocked()
 	}
@@ -500,7 +516,8 @@ func (c *client) heard(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.moving == id {
-		c.moving, c.ignored = "", nil
+		c.moving = ""
+		c.ignoreLocked(nil)
 	}
 }
 
@@ -542,6 +559,27 @@ func (c *client) stayLocked() {
 		q.msg.Focused = ""
 	}
 	c.moving = ""
+}
+
+// ignoreLocked keeps m as the last show ignored, nil for none. Once the move
+// going on is given up it counts (see showLate), unless something has taken
+// its place by then. c.mu must be held.
+func (c *client) ignoreLocked(m *protocol.Message) {
+	if c.ignoredTimer != nil {
+		c.ignoredTimer.Stop()
+		c.ignoredTimer = nil
+	}
+	c.ignored = m
+	if m != nil {
+		c.ignoredTimer = time.AfterFunc(time.Until(c.movingSince.Add(moveWait)), func() { c.showLate(m) })
+	}
+}
+
+// showLate has show m, ignored during a move, count now that the move has
+// gone unheard for moveWait: it's still where the window is, which won't say
+// so again. It does nothing once m isn't the last thing said.
+func (c *client) showLate(m *protocol.Message) {
+	c.showIf(m, m.Shown, m.Focused, m.Covered, false)
 }
 
 // startView starts showing tab id. c.mu must be held.
@@ -677,7 +715,8 @@ func (c *client) vanished(gone, next string, left []string) {
 	})
 	if c.focused != gone || c.closed {
 		if c.moving == gone {
-			c.moving, c.ignored = "", nil
+			c.moving = ""
+			c.ignoreLocked(nil)
 		}
 		c.mu.Unlock()
 		return
@@ -692,7 +731,8 @@ func (c *client) vanished(gone, next string, left []string) {
 		}
 	}
 	if next == "" {
-		c.moving, c.ignored = "", nil
+		c.moving = ""
+		c.ignoreLocked(nil)
 		c.mu.Unlock()
 		return
 	}
@@ -715,10 +755,11 @@ func (c *client) vanished(gone, next string, left []string) {
 func (c *client) focusLocked(id string, cols, rows int) *view {
 	if id != c.base {
 		if c.moving == "" {
-			c.ignored = nil
+			c.ignoreLocked(nil)
 		}
 		c.stayLocked() // this takes the place of any move before it
 		c.moving, c.movingSince = id, time.Now()
+		c.ignoreLocked(c.ignored) // waiting for this move now
 	}
 	n := c.views[id]
 	if n == nil {
@@ -756,19 +797,20 @@ func (c *client) goTo(id string) {
 	}
 }
 
-// leaveTab puts the client on no tab, as A has gone to project, with none,
-// unless a goto has taken the window on from there meanwhile:
-// it stops showing the one it was on, which then counts as any other tab A
-// isn't on. The window knows, having asked, and shows nothing there. A
-// float over the tab stays until the window says it's gone.
+// leaveTab puts the client in project, which A has gone to and has no tabs,
+// on no tab: it stops showing the one it was on, which then counts as any
+// other tab A isn't on. The window knows, having asked, and shows nothing
+// there. A float over the tab stays until the window says it's gone. The
+// project and the tab change under one lock, as a change to the tab in
+// between would have the window follow it back (see followMoved).
 func (c *client) leaveTab(project string) {
 	c.mu.Lock()
 	if c.project != project {
-		c.mu.Unlock()
-		return
+		c.project = project
+		defer c.srv.sendTabsTo([]*client{c})
 	}
 	c.stayLocked()
-	c.ignored = nil
+	c.ignoreLocked(nil)
 	base := c.base
 	if c.closed || base == "" {
 		c.mu.Unlock()
@@ -945,12 +987,12 @@ func (c *client) switchProject(m protocol.Message) {
 			return
 		}
 	}
-	c.setProject(m.Project)
-	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
+	order := treeOrder(tabRecords(c.srv.tabs.List()), m.Project)
 	if len(order) == 0 {
 		c.leaveTab(m.Project)
 		return
 	}
+	c.setProject(m.Project)
 	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
 		return
 	}
@@ -1328,7 +1370,8 @@ func (c *client) drop() {
 		c.mu.Unlock()
 		return
 	}
-	c.closed, c.moving, c.ignored = true, "", nil
+	c.closed, c.moving = true, ""
+	c.ignoreLocked(nil)
 	var left []string
 	for id, v := range c.views {
 		close(v.stop)

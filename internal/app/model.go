@@ -676,6 +676,9 @@ func (m *Model) syncShow() {
 		// on the way. Nothing stays open when someone else opens a tab there.
 		if !m.picked {
 			m.leftTab = m.focused
+			// The server has stopped showing the tab, so going back to it
+			// is news, though nothing was sent meanwhile.
+			m.sentShown, m.sentFocused = nil, ""
 		}
 		return
 	}

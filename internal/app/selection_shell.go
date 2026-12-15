@@ -68,6 +68,9 @@ func (m *Model) SelectEverything() tea.Cmd {
 		if m.focused != "" && !m.isTab(m.focused) {
 			m.setFocus(m.neighbour(nil, m.project)) // unless it has closed since
 		}
+		if m.picked {
+			m.sentShown = nil // the server leaves the tab for the project picked, and has to be told again
+		}
 	}
 	m.syncShow()
 	m.selectionMoved()

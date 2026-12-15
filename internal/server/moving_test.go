@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -236,4 +238,160 @@ func TestAMoveIsNeverLeftGoing(t *testing.T) {
 		c.took()
 		wantOn(t, srv, "after the wait", ids["b1"], 80, 24, "sd-700")
 	})
+}
+
+// kept is the show the window is waiting to have counted, and its timer.
+func (c *client) kept() (*protocol.Message, *time.Timer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ignored, c.ignoredTimer
+}
+
+// giveUpNow is the wait for the move going on running out now.
+func (c *client) giveUpNow() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.movingSince = time.Now().Add(-moveWait)
+	if c.ignoredTimer != nil {
+		c.ignoredTimer.Reset(0)
+	}
+}
+
+func (c *client) at() standing {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return standing{tab: c.base, project: c.project, float: c.focused}
+}
+
+// A tab whose program is stuck never has the window told it was moved
+// there. The harness A dropped down meanwhile is up, so the server has the
+// window there once the wait is over, though nothing more is sent.
+func TestTheLastShowIgnoredCountsOnceTheMoveIsGivenUp(t *testing.T) {
+	srv, _, ids, c, release := movingWindow(t)
+	w := window(srv)
+	c.show(ids["b2"], 80, 24, ids["b2"]) // not the last
+	c.show(ids["harness"], 60, 15, ids["b1"], ids["harness"])
+	c.took()
+	if got := w.focusedNow(); got != ids["a2"] {
+		t.Fatalf("on %q before the wait was over, want a2", got)
+	}
+	eventually(t, moveWait+5*time.Second, "the harness to be on", func() bool { return w.focusedNow() == ids["harness"] })
+	if !w.shows(ids["harness"]) || w.shows(ids["a2"]) || w.movingTo() != "" {
+		t.Errorf("shows the harness %v, a2 %v, moving to %q", w.shows(ids["harness"]), w.shows(ids["a2"]), w.movingTo())
+	}
+	release()
+	c.none("a screen naming a2", 200*time.Millisecond, func(m protocol.Message) bool { return m.Focused == ids["a2"] })
+	if m, timer := w.kept(); m != nil || timer != nil {
+		t.Error("the show is still kept")
+	}
+}
+
+// Whatever comes after it takes the place of the show ignored, which never
+// counts then, even if its wait had just run out.
+func TestWhatComesAfterAnIgnoredShowCancelsIt(t *testing.T) {
+	for name, act := range map[string]func(t *testing.T, srv *Server, c *testClient, ids map[string]string, release func()){
+		"a newer show": func(_ *testing.T, _ *Server, c *testClient, ids map[string]string, _ func()) {
+			c.show(ids["a2"], 80, 24, ids["a2"])
+			c.took()
+		},
+		"a newer show ignored too": func(_ *testing.T, _ *Server, c *testClient, ids map[string]string, _ func()) {
+			c.show(ids["b1"], 80, 24, ids["b1"])
+			c.took()
+		},
+		"a click": func(_ *testing.T, _ *Server, c *testClient, ids map[string]string, _ func()) {
+			c.send(protocol.Message{Type: protocol.TypeShow, Focused: ids["main"], Input: true,
+				Shown: []protocol.ShownTab{{Tab: ids["main"], Cols: 80, Rows: 24}}})
+			c.took()
+		},
+		"an empty project": func(t *testing.T, srv *Server, c *testClient, _ map[string]string, _ func()) {
+			if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+			c.took()
+		},
+		"a second move": func(t *testing.T, srv *Server, _ *testClient, ids map[string]string, _ func()) {
+			held(t, srv, ids["main"])
+			window(srv).goTo(ids["main"])
+		},
+		"the window hearing": func(t *testing.T, srv *Server, _ *testClient, _ map[string]string, release func()) {
+			w := window(srv)
+			release()
+			eventually(t, 5*time.Second, "the move to be over", func() bool { return w.movingTo() == "" })
+		},
+		"the connection closing": func(t *testing.T, srv *Server, c *testClient, _ map[string]string, _ func()) {
+			w := window(srv)
+			c.conn.Close()
+			eventually(t, 5*time.Second, "the window to go", func() bool { return len(srv.clientsNow()) == 0 })
+			if m, timer := w.kept(); m != nil || timer != nil {
+				t.Error("the show is still kept")
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _, ids, c, release := movingWindow(t)
+			w := window(srv)
+			c.show(ids["harness"], 60, 15, ids["b1"], ids["harness"])
+			c.took()
+			m, timer := w.kept()
+			if m == nil || timer == nil {
+				t.Fatal("the show isn't kept")
+			}
+			act(t, srv, c, ids, release)
+			if timer.Stop() {
+				t.Error("its timer was still going")
+			}
+			was := w.at()
+			w.showLate(m) // its wait ran out just before
+			if now := w.at(); now != was || now.float == ids["harness"] {
+				t.Errorf("it took the window from %+v to %+v", was, now)
+			}
+		})
+	}
+}
+
+// A second move that isn't heard of either has a wait of its own, and what
+// the window said before it counts after that.
+func TestASecondMoveGivenUp(t *testing.T) {
+	srv, _, ids, c, _ := movingWindow(t)
+	w := window(srv)
+	c.show(ids["harness"], 60, 15, ids["b1"], ids["harness"])
+	c.took()
+	held(t, srv, ids["main"])
+	w.goTo(ids["main"])
+	w.giveUpNow()
+	eventually(t, 5*time.Second, "the harness to be on", func() bool { return w.focusedNow() == ids["harness"] })
+}
+
+// The real window, sent to a tab whose program is stuck, with the harness
+// dropped down before it hears: both sides have it there once the move is
+// given up, and once it's closed and the tab takes input again.
+func TestJoinedHarnessDuringAMoveGivenUp(t *testing.T) {
+	j := join(t, false)
+	j.put(false)
+	a2 := j.ids["a2"]
+	release := held(t, j.srv, j.ids["b1"])
+	j.goTo(j.ids["b1"])
+	// With the harness open before this list comes, the window says nothing
+	// until it has waited for b1 itself.
+	eventually(t, 5*time.Second, "the window to hear of b1's project", func() bool { return j.window().project == "pb" })
+	j.ctrl(tea.KeySpace)
+	w := j.srv.clientsNow()[0]
+	eventually(t, 10*time.Second, "the harness to be up", func() bool {
+		f := j.window().float
+		m, _ := w.kept()
+		return f != "" && f != "starting" && m != nil && m.Focused == f
+	})
+	w.giveUpNow()
+	up := j.window()
+	eventually(t, 5*time.Second, "the server to have the harness up", func() bool { return j.server() == up })
+	if up.tab != a2 {
+		t.Errorf("the harness is over %q, want a2", up.tab)
+	}
+	j.ctrl(tea.KeySpace)
+	release()
+	if win, s := j.settle(250 * time.Millisecond); win != s || win != (standing{tab: a2, project: "pa"}) {
+		t.Errorf("after it closed the window is at %+v, the server at %+v, want a2", win, s)
+	}
+	j.tidy()
 }
