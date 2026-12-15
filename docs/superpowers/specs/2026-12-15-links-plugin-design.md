@@ -62,6 +62,10 @@ Each link gets a "last seen" time. Transcript links have their entry's time. A s
 
 `ListRow` gains `mark` (a glyph of one or two cells drawn in a fixed column at the row's right edge) and `markStyle`. A `[[lists]]` entry gains `mark_key`: clicking a row's mark sends `list/chosen` with that key, exactly as if the key was pressed, honouring its `stay`. The links plugin sets `mark = "📌"` with the normal style on pinned rows and a muted style on the rest, and `mark_key = "p"`. Lists without marks draw as today. The change sits in `internal/protocol` (two fields), `internal/plugin` (manifest), `internal/server/lists.go` and `internal/app/pluginlist.go`/`droplist.go`, none of which the redesign's workstreams list as theirs.
 
+### Per-tab rows and `list/opened`
+
+Plugin lists today hold one set of rows shared by every tab (filtered only by project), and the window drops a list without telling the plugin. A per-tab list needs two more additions: a row's `tab` (it shows only when the list is opened on that tab, the way `project` limits a row to a repo), and a `list/opened {list, tab, window}` notification when the window drops a list. The plugin refreshes a tab's links on `list/opened` and on `window/focus`, so rows are usually ready before the list opens and catch up within moments when there's new output.
+
 ### Opening
 
 - Web: the plugin runs `open` (macOS) or `xdg-open`, http(s) only.
