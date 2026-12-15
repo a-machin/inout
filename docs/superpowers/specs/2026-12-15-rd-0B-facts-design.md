@@ -114,7 +114,7 @@ No CLI: none of the project tools have one (`project_create`, `project_status`, 
 
 `PreToolUse` joins `claudewire.HookEvents`, so install writes `inout hook` for it beside the existing `inout plugin-hook`. `make install` doesn't rewrite Claude's hooks, so on its own that would leave A without PreToolUse until A ran install-claude again. So the startup repair (`claudewire.Repair`, run from server/server.go:91 on every server start) is extended: it already adds missing `plugin-hook` events beside an existing `inout hook`, and now adds any missing `inout hook` event the same way, at the same inout.
 
-**A throwaway server never repairs the real settings.** Today every server start runs that repair against `~/.claude/settings.json` unless `CLAUDE_SETTINGS_FILE` is set, and the runner doesn't set it. So a throwaway already can write A's real settings (when it finds a hook path that no longer exists, or plugin-hook missing), and with the change above the first throwaway any workstream started would add PreToolUse there. The server now skips the repair (hooks and MCP) when `INOUT_STATE_DIR` or `INOUT_CONFIG_DIR` is set and `CLAUDE_SETTINGS_FILE` isn't: a server with its own state folder is a throwaway or a test, and it has no business editing the real Claude's settings. seed-demo's start line also sets `CLAUDE_SETTINGS_FILE` to a file in the throwaway's folder. The repair is tested only against temp settings files. If A ever runs their own InOut with `INOUT_STATE_DIR` set, the repair stops for them; nothing in A's setup does that today.
+**A throwaway server never repairs the real settings.** The server already skips the whole repair (hooks and MCP) when `INOUT_STATE_DIR` or `INOUT_CONFIG_DIR` is set (`repairClaudeWiring`, server/wiring.go), so throwaways and tests never touch A's Claude settings, and that stays as it is. (An earlier draft said throwaways could write A's settings; they can't.) The repair change is tested only against temp settings files, and reaches A's settings only when A's own InOut, built from this branch, restarts.
 
 Cost: one more short process per tool call (`inout hook` sends one socket call and exits). The hook writes nothing to stdout, so it can never block a tool.
 
@@ -125,7 +125,7 @@ Cost: one more short process per tool call (`inout hook` sends one socket call a
 ```
 R=/Users/aaronmachin/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh
 T=/private/tmp/inout-redesign/<key>
-PATH="$(scripts/seed-demo fakebin "$T")":$PATH INOUT_DECISIONS_DIR=$T/decisions CLAUDE_SETTINGS_FILE=$T/claude-settings.json $R <key> $PWD start 200 50
+PATH="$(scripts/seed-demo fakebin "$T")":$PATH INOUT_DECISIONS_DIR=$T/decisions $R <key> $PWD start 200 50
 INOUT_STATE_DIR=$T/state INOUT_CONFIG_DIR=$T/config INOUT_DECISIONS_DIR=$T/decisions scripts/seed-demo
 INOUT_STATE_DIR=$T/state INOUT_CONFIG_DIR=$T/config INOUT_DECISIONS_DIR=$T/decisions scripts/seed-demo state 5K1 needs-you
 ```
