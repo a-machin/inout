@@ -78,6 +78,7 @@ type note struct {
 	mtime  time.Time // when the file was last read or written
 	base   string    // the file as it was then
 	failed bool      // the last save failed
+	waits  bool      // the file was written over and A's text in the tab is still to be kept
 	typed  bool      // A's text has been saved since a change elsewhere was last taken in
 	left   []string  // paths of unsaved text taken up, to go once it's saved
 	said   string    // where a version was kept, for the footer
@@ -254,37 +255,50 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 // couldn't be read before.
 func (m *Model) reload() {
 	for _, n := range m.tabs {
-		if n.dirty {
-			continue
-		}
-		text, mt, err := m.files.Read(n.name)
-		if err != nil {
-			n.err = "can't read the notes: " + err.Error()
-			continue
-		}
-		n.err = ""
-		if !n.loaded || mt.After(n.mtime) {
-			var left []Unsaved // taken up as the notes open, so only at the first read
-			if !n.loaded {
-				left = m.files.Left(n.name)
-			}
-			if err := m.takeIn(n, text, mt); err != nil {
-				n.err = "can't keep your version of the notes: " + err.Error()
-				continue // it's only here now: tried again at the next check
-			}
-			m.takeLeft(n, left)
+		if !n.dirty {
+			m.reloadNote(n)
 		}
 	}
 }
 
+// reloadNote is reload for n. What its file has says whether it changed, not
+// its time: a file copied over it can be older.
+func (m *Model) reloadNote(n *note) {
+	text, mt, err := m.files.Read(n.name)
+	if err != nil {
+		n.err = "can't read the notes: " + err.Error()
+		return
+	}
+	n.err = ""
+	if n.loaded && text == n.base {
+		n.mtime, n.waits = mt, false
+		return
+	}
+	var left []Unsaved // taken up as the notes open, so only at the first read
+	if !n.loaded {
+		left = m.files.Left(n.name)
+	}
+	err = m.takeIn(n, text, mt)
+	n.waits = err != nil
+	if err != nil {
+		n.err = "can't keep your version of the notes: " + err.Error()
+		return // it's only here now: tried again at the next check
+	}
+	m.takeLeft(n, left)
+}
+
 // FlushNow writes each tab that has unsaved changes and was read, and gives
 // the first failure. What can't be written, or was typed while the file
-// couldn't be read, is put by for the next open.
+// couldn't be read, is put by for the next open, and so is A's saved text
+// when something has written over it and it can't be kept beside that.
 // Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
 	err := m.save()
 	for _, n := range m.tabs {
-		if n.dirty && n.loaded || len(n.held) > 0 && !n.loaded {
+		if n.loaded && !n.dirty {
+			m.reloadNote(n)
+		}
+		if n.loaded && (n.dirty || n.waits) || len(n.held) > 0 && !n.loaded {
 			err = errors.Join(err, m.leaveUnsaved(n))
 		}
 	}

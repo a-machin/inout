@@ -244,15 +244,24 @@ func TestNotesReloadsWhenClean(t *testing.T) {
 	}
 }
 
-func TestNotesDoesNotReloadUnchangedDisk(t *testing.T) {
+// Whether the file changed is told by its text: one with the same text and a
+// newer time leaves the notes as they are, and one with another text is
+// taken in whatever its time (cp -p puts an older file there as it was).
+func TestNotesReloadGoesByTheText(t *testing.T) {
 	f := newFakeFiles()
 	t0 := time.Now()
-	f.text["project"], f.mtime["project"] = "old", t0
+	f.text["project"], f.mtime["project"] = "old\r\ntext", t0
 	m := editor(t, f, 80, 10)
-	f.text["project"] = "same mtime, other text"
+	press(m, "down", "end")
+	f.mtime["project"] = t0.Add(time.Minute)
 	m.Update(pollMsg{})
-	if m.tabs[0].text() != "old" {
-		t.Fatalf("reloaded without a newer mtime: %q", m.tabs[0].text())
+	if n := m.tabs[0]; n.text() != "old\ntext" || n.row != 1 || n.col != 4 {
+		t.Fatalf("a newer time alone left %q with the cursor at %d,%d", n.text(), n.row, n.col)
+	}
+	f.text["project"], f.mtime["project"] = "older", t0.Add(-time.Hour)
+	m.Update(pollMsg{})
+	if got := m.tabs[0].text(); got != "older" {
+		t.Fatalf("an older file with other text left %q", got)
 	}
 }
 
