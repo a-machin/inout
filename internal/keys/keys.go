@@ -37,14 +37,18 @@ const (
 	ReloadTab     Action = "reload-tab"
 	ReloadAllTabs Action = "reload-all-tabs"
 	CopyMode      Action = "copy-mode"
-	TabBar        Action = "tab-bar"
-	Palette       Action = "palette"
-	Rail          Action = "rail"
-	Zoom          Action = "zoom"
-	Float         Action = "float"
-	Detach        Action = "detach"
-	QuitAll       Action = "quit-all"
-	Help          Action = "help"
+	// TabBar, Home and FocusPanel have no keys and aren't in All: the tab
+	// bar, Home and the docked panel are off the screen in the redesign.
+	// Their code stays until 3J deletes it, and a settings file naming
+	// them has the names set aside as any unknown name is.
+	TabBar  Action = "tab-bar"
+	Palette Action = "palette"
+	Rail    Action = "rail"
+	Zoom    Action = "zoom"
+	Float   Action = "float"
+	Detach  Action = "detach"
+	QuitAll Action = "quit-all"
+	Help    Action = "help"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -54,7 +58,8 @@ const (
 	// the mouse last copied.
 	Pins      Action = "pins"
 	PinCopied Action = "pin-copied"
-	// FocusPanel moves focus between a tab and the panel docked beside it.
+	// FocusPanel moved focus between a tab and the panel docked beside it
+	// (no key in the redesign: see TabBar).
 	FocusPanel Action = "focus-panel"
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
@@ -68,8 +73,8 @@ const (
 	Harness Action = "harness"
 	// TopHarness drops down the top-level harness, inside a project too.
 	TopHarness Action = "top-harness"
-	// Home shows the home page: the top level and every project as one
-	// tree.
+	// Home showed the home page: the top level and every project as one
+	// tree (no key in the redesign: see TabBar).
 	Home Action = "home"
 	// ProjectPicker drops the list of projects, to switch the window to one
 	// (or the top level).
@@ -85,7 +90,66 @@ const (
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
 	SendToTab Action = "send-to-tab"
+
+	// FocusLeft, FocusDown, FocusUp and FocusRight move focus to the block
+	// that way, from any block, the terminal included; FocusList moves it
+	// to column 2's list.
+	FocusLeft  Action = "focus-left"
+	FocusDown  Action = "focus-down"
+	FocusUp    Action = "focus-up"
+	FocusRight Action = "focus-right"
+	FocusList  Action = "focus-list"
+
+	// RecordFloat shows Claude's record for the open session, and Notes
+	// its notes. Until 1E and 1F build their floats, each runs the notes
+	// plugin's command that has the key today (Forward).
+	RecordFloat Action = "record-float"
+	Notes       Action = "notes"
 )
+
+// forwards is the plugin command each window action runs until its own
+// behaviour is built. The plugin's manifest still gives that command the
+// same key; the action holds it, so the manifest's entry is set aside
+// without a word, as nothing changes for A.
+var forwards = map[Action]string{RecordFloat: "notes.record", Notes: "notes.open"}
+
+// Forward is the plugin command a runs in its place, "" for none.
+func (a Action) Forward() string { return forwards[a] }
+
+// The actions of the keys inside a list block (Keymap.List and the moves
+// keys.Nav reads), given to the focused block's Do. A block that doesn't
+// take one leaves it to the shell: list-down and list-up at the end of a
+// list move focus to the block below or above, list-back goes back to the
+// terminal, and an action phase 1 hasn't built yet shows a notice saying so.
+const (
+	ListDown   Action = "list-down"   // j, down (with a count)
+	ListUp     Action = "list-up"     // k, up
+	ListTop    Action = "list-top"    // gg
+	ListBottom Action = "list-bottom" // G
+	ListOpen   Action = "list-open"   // enter: the block decides whether that folds a heading
+	ListFold   Action = "list-fold"   // space, za
+	ListBack   Action = "list-back"   // esc, q
+	Search     Action = "search"      // /
+	NewProject Action = "new-project" // n, in column 1
+	Archive    Action = "archive"     // a
+	Restore    Action = "restore"     // u, in Archived
+	Record     Action = "record"      // o: Claude's record for the highlighted session
+	NextLink   Action = "next-link"   // tab, in the Session block
+	PrevLink   Action = "prev-link"   // shift+tab
+)
+
+// MoveItem is m in a list: the same move as MoveTab, from the highlighted row.
+const MoveItem = MoveTab // m
+
+// listKeys is the keys inside a list block that aren't moves. m, x and r
+// are today's move, close and rename; J and K move the tab, as
+// ctrl+alt+arrows do. 1-9 are added by List.
+var listKeys = map[string]Action{
+	"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,
+	"/": Search, "n": NewProject, "m": MoveTab, "a": Archive, "u": Restore,
+	"x": CloseTab, "r": RenameTab, "o": Record, "tab": NextLink, "shift+tab": PrevLink,
+	"J": MoveTabLater, "K": MoveTabEarlier,
+}
 
 // GoToTab is the action for tab n, 1 to 9.
 func GoToTab(n int) Action { return Action("go-to-tab-" + strconv.Itoa(n)) }
@@ -139,6 +203,27 @@ var labels = map[Action]string{
 	ProjectPicker:  "Switch project",
 	MoveTab:        "Move tab to project",
 	Forum:          "Forum",
+	FocusLeft:      "Focus the block left",
+	FocusDown:      "Focus the block below",
+	FocusUp:        "Focus the block above",
+	FocusRight:     "Focus the block right",
+	FocusList:      "Focus column 2",
+	ListDown:       "Down",
+	ListUp:         "Up",
+	ListTop:        "Top",
+	ListBottom:     "Bottom",
+	ListOpen:       "Open",
+	ListFold:       "Fold",
+	ListBack:       "Back to the terminal",
+	Search:         "Search",
+	NewProject:     "New project",
+	Archive:        "Archive",
+	Restore:        "Restore",
+	Record:         "Claude's record",
+	NextLink:       "Next link",
+	PrevLink:       "Previous link",
+	RecordFloat:    "Claude's record",
+	Notes:          "Notes",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -154,11 +239,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Forum, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Rail, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -172,30 +257,39 @@ var defaultDirect = []struct {
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
 	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
-	{MoveTabEarlier, []string{"ctrl+shift+k", "ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
-	{MoveTabLater, []string{"ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
+	{MoveTabEarlier, []string{"ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
+	{MoveTabLater, []string{"ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
-	{TabBar, []string{"ctrl+shift+b"}, "tab bar"},
+	{FocusLeft, []string{"ctrl+shift+h", "ctrl+shift+left"}, "block left"},
+	{FocusDown, []string{"ctrl+shift+j", "ctrl+shift+down"}, "block below"},
+	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "block above"},
+	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "block right"},
+	{FocusList, []string{"ctrl+shift+b"}, "column 2"},
 	{Palette, []string{"ctrl+alt+p"}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
 	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
-	{Harness, []string{"ctrl+shift+h"}, "harness"},
-	{TopHarness, []string{"ctrl+alt+shift+h"}, "top harness"},
+	{Harness, []string{"ctrl+shift+s"}, "harness"},
+	{TopHarness, []string{"ctrl+space"}, "top harness"},
+	{Notes, []string{"ctrl+shift+e"}, "notes"},
+	{RecordFloat, []string{"ctrl+shift+o"}, "record"},
 }
 
 // notInStrip are the actions whose direct key the strip's groups leave
 // out: go to what needs me shows beside the waiting count instead, and
 // reopen closed, settings and the harness keys are left out so the strip keeps its room for the rest.
-var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true, Harness: true, TopHarness: true}
+// The focus keys are the blocks' own hints' to show (h/l block).
+var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true, Harness: true, TopHarness: true,
+	FocusLeft: true, FocusDown: true, FocusUp: true, FocusRight: true, FocusList: true}
 
 // groupOf is the strip group each action's direct key shows in. An action
 // that isn't here shows after the groups, with no title.
 var groupOf = map[Action]string{
 	NewTab: "Tabs", NewClaudeTab: "Tabs", ReopenTab: "Tabs", NextTab: "Tabs", PrevTab: "Tabs",
 	MoveTabEarlier: "Tabs", MoveTabLater: "Tabs", CloseTab: "Tabs", RenameTab: "Tabs",
-	Float: "View", CopyMode: "View", TabBar: "View", Palette: "View", Rail: "View", Zoom: "View",
+	Float: "View", CopyMode: "View", Palette: "View", Rail: "View", Zoom: "View", Notes: "View",
+	RecordFloat: "Claude",
 }
 
 // groupOrder is the order the strip shows its groups in, as the key popup
@@ -233,7 +327,6 @@ var afterPrefix = []struct {
 		{"H", []string{"H"}, TabHistory},
 	}},
 	{"Projects", []prefixItem{
-		{"h", []string{"h"}, Home},
 		{"o", []string{"o"}, ProjectPicker},
 		{"m", []string{"m"}, MoveTab},
 		{"f", []string{"f"}, Forum},
@@ -248,7 +341,6 @@ var afterPrefix = []struct {
 	{"View", []prefixItem{
 		{"[", []string{"["}, CopyMode},
 		{"P", []string{"P"}, Pins},
-		{"b", []string{"b"}, TabBar},
 		{": /", []string{":", "/"}, Palette},
 		{`\`, []string{`\`}, Float},
 		{"R", []string{"R"}, Rail},
@@ -257,7 +349,7 @@ var afterPrefix = []struct {
 		{"Q", []string{"Q"}, QuitAll},
 		{"?", []string{"?"}, Help},
 		{",", []string{","}, Settings},
-		{"tab", []string{"tab"}, FocusPanel},
+		{"e", []string{"e"}, Notes},
 		{"", nil, SendToTab}, // the prefix key itself, and any direct key
 	}},
 }
@@ -444,6 +536,8 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		switch {
 		case direct == out.prefix:
 			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
+		case held && holder.Forward() == p.Command:
+			// The action holding it runs this very command: nothing to say.
 		case held:
 			log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
 		default:
@@ -563,7 +657,9 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 				bindBar(p, pc, k)
 			}
 		} else if k, after := strings.CutPrefix(p.Key, "prefix "); after {
-			if _, taken := out.after[k]; taken {
+			if holder, taken := out.after[k]; taken && holder.Forward() == p.Command {
+				// The action holding it runs this very command: nothing to say.
+			} else if taken {
 				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
 			} else if _, passes := out.direct[k]; passes {
 				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
@@ -674,11 +770,47 @@ func (km Keymap) Direct(k string) (Action, bool) {
 	return a, ok
 }
 
+// List is the action key k does inside a list block, if it isn't a move
+// (keys.Nav reads those): 1-9 go to that numbered row, the block deciding
+// whether that's a project or a session. These keys aren't settings'.
+func (km Keymap) List(k string) (Action, bool) {
+	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
+		return GoToTab(int(k[0] - '0')), true
+	}
+	a, ok := listKeys[k]
+	return a, ok
+}
+
+// Forwarded is each key an action holds while it runs a plugin command in
+// its place (Forward), as a manifest writes the key ("ctrl+shift+o",
+// "prefix e"), and that command. A plugin whose manifest gives the command
+// one of these keys loses nothing.
+func (km Keymap) Forwarded() map[string]string {
+	out := map[string]string{}
+	for k, a := range km.direct {
+		if f := a.Forward(); f != "" {
+			out[k] = f
+		}
+	}
+	for k, a := range km.after {
+		if f := a.Forward(); f != "" {
+			out["prefix "+k] = f
+		}
+	}
+	return out
+}
+
 // AfterPrefix is the action key k does after the prefix, if any. A direct
 // key after the prefix is sent to the tab, so a program can still get it.
 func (km Keymap) AfterPrefix(k string) (Action, bool) {
 	if a, ok := km.after[k]; ok {
 		return a, true
+	}
+	if k == "ctrl+space" && strings.HasPrefix(km.prefix, "ctrl+") {
+		// A ctrl prefix leaves ctrl held: ctrl+space after it is space.
+		if a, ok := km.after["space"]; ok {
+			return a, true
+		}
 	}
 	if _, ok := km.direct[k]; ok {
 		return SendToTab, true

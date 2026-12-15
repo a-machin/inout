@@ -327,7 +327,7 @@ func (m *Model) barEntries() []barEntry {
 	for _, i := range m.shownList() {
 		shown[m.tabs[i].ID] = i
 	}
-	rows := m.numberedRows()
+	rows := m.listedRows()
 	out := make([]barEntry, 0, len(rows))
 	for _, r := range rows {
 		if r.Project != "" {
@@ -337,6 +337,31 @@ func (m *Model) barEntries() []barEntry {
 		}
 	}
 	return out
+}
+
+// listedRows is the rows the old tab bar draws: the numbered rows of
+// column 2 (barorder.Rows) are only the sessions, but the bar still lists
+// the harness, the forum and the main agent, and at the top level a row for
+// each project that isn't archived after the harness and before the first
+// other tab at the top of the tree (at the end when there is none). Tabs
+// under a fold count. The bar leaves the screen with the new shell, and
+// this goes with it; a row the bar draws that column 2 doesn't number has
+// no number.
+func (m *Model) listedRows() []barorder.Row {
+	tabs, _ := barorder.Tabs(m.allTabs, m.barProject())
+	var rows, pending []barorder.Row
+	if m.barProject() == "" {
+		for _, id := range barorder.ProjectRows(m.projects) {
+			pending = append(pending, barorder.Row{Project: id})
+		}
+	}
+	for _, t := range tabs {
+		if pending != nil && t.Depth == 0 && t.Role != "harness" {
+			rows, pending = append(rows, pending...), nil
+		}
+		rows = append(rows, barorder.Row{Tab: t.ID})
+	}
+	return append(rows, pending...)
 }
 
 // numberedRows is the numbered rows of the list the bar shows, a row's number

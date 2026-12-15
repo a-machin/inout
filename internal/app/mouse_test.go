@@ -45,6 +45,7 @@ func wantFocusShow(t *testing.T, h *harness, id string) {
 }
 
 func TestClickTabGoesToIt(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	if h.m.focused != "a" {
 		t.Fatalf("starts on %q", h.m.focused)
@@ -79,6 +80,7 @@ func TestClickTabGoesToIt(t *testing.T) {
 }
 
 func TestClickTabGoesToItInTheRail(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.m.railChosen = true
 	h.m.syncShow()
@@ -100,6 +102,7 @@ func TestClickTabGoesToItInTheRail(t *testing.T) {
 
 // While the bar slides between full and rail, clicks on it are ignored.
 func TestClickDuringTheSlideIsIgnored(t *testing.T) {
+	offScreen(t, "the rail")
 	s := testSettings(t)
 	s.Motion = "on"
 	h := start(t, s, 120, 30, lookTabs)
@@ -116,6 +119,7 @@ func TestClickDuringTheSlideIsIgnored(t *testing.T) {
 }
 
 func TestDragTabReorders(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, fiveTabs)
 	h.srv.take()
 	// Press tab 2, drag it down onto tab 4.
@@ -169,6 +173,7 @@ func TestDragTabReorders(t *testing.T) {
 
 // Dragging past the bar's bottom edge scrolls it to the tabs below.
 func TestDragScrollsTheBar(t *testing.T) {
+	offScreen(t, "the tab bar")
 	var many []protocol.TabInfo
 	for i := range 20 {
 		id := string(rune('a' + i))
@@ -192,6 +197,7 @@ func TestDragScrollsTheBar(t *testing.T) {
 }
 
 func TestClickWithoutMotionIsNotADrag(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, fiveTabs)
 	h.srv.take()
 	h.update(click(8, barRowY(2)))
@@ -291,6 +297,7 @@ func TestClickOfferRowPicksIt(t *testing.T) {
 }
 
 func TestClickFoundRowPicksIt(t *testing.T) {
+	offScreen(t, "the tab bar's found list")
 	tabs := append([]protocol.TabInfo(nil), lookTabs...)
 	tabs[1].Found = 2
 	tabs[1].FoundItems = []protocol.FoundItem{{ID: "f1", Path: "/tmp/one.md"}, {ID: "f2", Path: "/tmp/two.md"}}
@@ -320,17 +327,6 @@ func TestClickHelpRowDoesNothing(t *testing.T) {
 	}
 	if h.m.copy != nil {
 		t.Fatal("a click on the help pop-up started copy mode")
-	}
-	h.srv.none(t, protocol.TypeShow)
-	h.press("d")
-	if !h.m.helpPanelShown() {
-		t.Fatal("help didn't dock")
-	}
-	h.press("esc")
-	h.srv.take()
-	h.clicked(h.m.w-5, 5)
-	if h.m.copy != nil || h.m.mode != modeTab {
-		t.Fatal("a click on the docked panel reached the tab")
 	}
 	h.srv.none(t, protocol.TypeShow)
 }
@@ -374,6 +370,7 @@ func inPalette(t *testing.T, h *harness, text string) (int, int) {
 }
 
 func TestDragTabReordersInTheRail(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.m.railChosen = true
 	h.m.syncShow()
@@ -394,6 +391,7 @@ func TestDragTabReordersInTheRail(t *testing.T) {
 // is dropped by the next press, which is a press of its own: it never
 // moves the old tab.
 func TestStaleDragEndsOnTheNextPress(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, fiveTabs)
 	h.srv.take()
 	h.update(click(8, barRowY(1)))
@@ -419,6 +417,7 @@ func TestStaleDragEndsOnTheNextPress(t *testing.T) {
 // An offer's pop-up opening mid-press ends the drag: letting go then
 // neither moves a tab nor closes the pop-up.
 func TestOfferMidPressEndsTheDrag(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h, now := noteHarness(t)
 	h.srv.take()
 	h.update(click(8, barRowY(0)))
@@ -449,8 +448,4 @@ func TestKeyGoToSendsInput(t *testing.T) {
 	wantFocusShow(t, h, "c")
 	h.press("ctrl+shift+p")
 	wantFocusShow(t, h, "b")
-	h.press("ctrl+b", "b", "j", "enter")
-	wantFocusShow(t, h, "c")
-	h.press("ctrl+b", "b", "enter")
-	wantFocusShow(t, h, "c")
 }

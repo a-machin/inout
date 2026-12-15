@@ -1,0 +1,143 @@
+package app
+
+// This file is the shell's selection: where the window is (what column 2
+// shows, the window's project and the open session), how the blocks change
+// it, and who gets told when it changes. (selection.go is the terminal's
+// text selection, which is another thing.)
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/layout"
+)
+
+// Selection is where the window is now.
+func (m *Model) Selection() Selection {
+	tab := m.focused
+	if m.nothingOpen() {
+		tab = ""
+	}
+	return Selection{Scope: m.shell.scope, Project: m.project, Tab: tab}
+}
+
+// SelectProject switches the whole screen to project id ("" the top
+// level), landing on the session that project last had open, else the
+// first column 2 lists (not the forum, the main agent or the top level's
+// harness, which have rows of their own), else as landProject does (a
+// project with only those, or none: the server switches the window).
+// Column 2 goes back to listing a project.
+func (m *Model) SelectProject(id string) tea.Cmd {
+	m.dropFloats()
+	m.shell.scope = ScopeProject
+	if t := m.shell.lastTab[id]; t != "" && m.isTab(t) && m.projectOf(t) == id {
+		m.goToTab(t)
+	} else if rows := barorder.Rows(m.allTabs, m.projects, id); len(rows) > 0 {
+		m.goToTab(rows[0].Tab)
+	} else {
+		m.landProject(id)
+	}
+	m.refocus()
+	m.selectionMoved()
+	return nil
+}
+
+// SelectEverything picks the Everything block's view for column 2. The
+// window stays where it is; there's no Session block while it's picked.
+func (m *Model) SelectEverything() tea.Cmd {
+	m.shell.scope = ScopeEverything
+	m.refocus() // the Session block goes
+	m.selectionMoved()
+	return nil
+}
+
+// SelectTab opens tab id in the terminal (the server moves the window into
+// its project). The scope stays as it was: from Everything's lists, column
+// 2 stays on them.
+func (m *Model) SelectTab(id string) tea.Cmd {
+	if id == "" {
+		return nil
+	}
+	m.dropFloats()
+	m.goToTab(id)
+	m.refocus()
+	m.selectionMoved()
+	return nil
+}
+
+// OnSelect registers f to be called whenever the selection changes, with
+// where it was and where it is now: after SelectTab, SelectProject and
+// SelectEverything, and when a server message moves the window to another
+// project or tab. Several may be registered; each is called in turn.
+func (m *Model) OnSelect(f func(prev, now Selection)) {
+	m.shell.onSelect = append(m.shell.onSelect, f)
+}
+
+// selectionMoved tells the OnSelect listeners when the selection isn't
+// what they were last told.
+func (m *Model) selectionMoved() {
+	now := m.Selection()
+	prev := m.shell.told
+	if now == prev {
+		return
+	}
+	m.shell.told = now
+	for _, f := range m.shell.onSelect {
+		f(prev, now)
+	}
+}
+
+// serverMoved is the selection's part after each server message: the
+// window's project and focused tab may have moved. Each project's last
+// open session is kept here, as only the server's word says the window is
+// really there: the focused tab counts once the window's project is the
+// tab's own, so a press still on its way to the server never counts. A
+// remembered tab that has gone, or moved to another project, is forgotten.
+func (m *Model) serverMoved() {
+	for p, t := range m.shell.lastTab {
+		if !m.isTab(t) || m.projectOf(t) != p {
+			delete(m.shell.lastTab, p)
+		}
+	}
+	if m.focused != "" && m.isTab(m.focused) && m.projectOf(m.focused) == m.project {
+		m.shell.lastTab[m.project] = m.focused
+	}
+	m.selectionMoved()
+}
+
+// nothingOpen reports whether the terminal has nothing open although the
+// window still focuses a tab: the window's project has no tabs (picked
+// from column 1, say) and the server left focus on a tab of another
+// project. The terminal then draws nothing, titles itself Nothing open,
+// and keys meant for its program go nowhere rather than to a session in
+// another project. With Everything picked the open tab is any project's,
+// so this never applies.
+func (m *Model) nothingOpen() bool {
+	if m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
+		return false
+	}
+	tabs, _ := barorder.Tabs(m.allTabs, m.project)
+	return len(tabs) == 0
+}
+
+// nothingOpenTerm reports whether the focused terminal is the tab under
+// nothingOpen: not the harness or a float shown over it.
+func (m *Model) nothingOpenTerm() bool {
+	return m.nothingOpen() && m.termID() == m.focused
+}
+
+// refocus moves focus off a block that can't have it any more: with no
+// columns (zoomed, or a window too narrow) to the terminal; from the
+// Session block (gone while Everything is picked) to the list above it;
+// from anywhere else to the terminal.
+func (m *Model) refocus() {
+	f := m.shell.focus
+	if f == BlockTerminal || f == BlockNone || m.focusable(f) {
+		return
+	}
+	if f == BlockSession && m.shellLayout().Mode == layout.ShellFull && m.focusable(BlockList) {
+		m.Focus(BlockList)
+		return
+	}
+	m.Focus(BlockTerminal)
+}

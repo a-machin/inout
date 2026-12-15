@@ -119,6 +119,7 @@ func TestReloadAllCountsFloats(t *testing.T) {
 }
 
 func TestBarMarksStaleTabs(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, staleTabs)
 	rows := barColumns(h, 30)
 	row := func(name string) string {
@@ -143,6 +144,7 @@ func TestBarMarksStaleTabs(t *testing.T) {
 }
 
 func TestRailMarksStaleTabs(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 120, 30, staleTabs)
 	h.press("ctrl+b", "R")
 	bar := strings.Join(barColumns(h, 4), "\n")

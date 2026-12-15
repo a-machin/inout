@@ -43,6 +43,10 @@ type client struct {
 	// float: the first its last show named, or the one it was moved to.
 	base    string
 	project string // the project the window is in ("" the top level)
+	// followed is the project of the tab the window last followed, so a
+	// change to that tab moves the window only when the tab itself has
+	// moved to another project.
+	followed string
 	// dropping is the harness the window was told it may drop down, which
 	// counts as shown (so nothing wakes into it) until the window's next
 	// show says what it shows.
@@ -299,6 +303,20 @@ func (c *client) handle(m protocol.Message) bool {
 		if err := c.srv.archiveProject(m.Project); err != nil {
 			c.fail(m.ID, err.Error())
 		}
+	case protocol.TypeRestoreProject:
+		c.srv.used(c)
+		if err := c.srv.work.Restore(m.Project); err != nil {
+			c.fail(m.ID, err.Error())
+		} else {
+			c.srv.resendTabs()
+		}
+	case protocol.TypeRenameProject:
+		c.srv.used(c)
+		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
+			c.fail(m.ID, err.Error())
+		} else {
+			c.srv.resendTabs()
+		}
 	case protocol.TypeProjectDetails:
 		// Reads the forum and the decisions record: never on the reader.
 		go c.projectDetails(m)
@@ -310,6 +328,19 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
 		go c.goToForum(m.Project, m.ID)
+	case protocol.TypeForumSeen:
+		// Reads the forum file and writes the projects store: never on
+		// the reader.
+		go func() {
+			if err := c.srv.markForumSeen(m.Project); err != nil {
+				log.Printf("server: can't mark the forum of %q seen: %v", m.Project, err)
+			}
+		}()
+	case protocol.TypeForumAll:
+		// Reads every project's forum file: never on the reader.
+		go func() {
+			c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
+		}()
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a
@@ -590,7 +621,42 @@ func (c *client) follow(id string) {
 			return
 		}
 	}
+	c.remember(tab.Record)
+	c.mu.Lock()
+	c.followed = tab.Record.ProjectID
+	c.mu.Unlock()
 	c.setProject(tab.Record.ProjectID)
+}
+
+// followMoved follows tab id, the window's focused tab, when it has moved
+// to another project since the window last followed it. Any other change
+// to it (its name, busy or program) leaves the window where it is: A may
+// have switched project since, and the window must not be pulled back.
+func (c *client) followMoved(id string) {
+	tab := c.srv.tabs.Get(c.srv.lookTab(id))
+	if tab == nil {
+		return
+	}
+	c.mu.Lock()
+	moved := tab.Record.ProjectID != c.followed
+	c.mu.Unlock()
+	if moved {
+		c.follow(id)
+	}
+}
+
+// remember saves r as the tab its project was last on, when it is not the
+// project's main agent (which A reaches by other means) and it is a change.
+// The save happens on another goroutine (see lastTabs).
+func (c *client) remember(r store.TabRecord) {
+	s := c.srv
+	if s.work == nil || r.ProjectID == "" {
+		return
+	}
+	if r.ID == mainIn(s.tabs.List(), r.ProjectID) {
+		return
+	}
+	s.rememberLastTab(r.ProjectID, r.ID)
 }
 
 // setProject puts the window in project, sending it the tab list that says
@@ -617,7 +683,8 @@ func (c *client) bar() []string {
 // switchProject is A switching the window to project m.Project ("" the top
 // level): unless it is on one of the project's tabs already, it moves to
 // the first in tree order that wasn't opened to be first (an Ask), or to
-// the first when there's nothing else.
+// the first when there's nothing else. A project's last tab (see remember)
+// comes before either.
 func (c *client) switchProject(m protocol.Message) {
 	if m.Project != "" {
 		if _, err := c.srv.project(m.Project); err != nil {
@@ -631,6 +698,19 @@ func (c *client) switchProject(m protocol.Message) {
 		return
 	}
 	land := order[0]
+	// The queue is read before the project, so a save that lands in between
+	// is seen in one or the other.
+	queued, isQueued := c.srv.lastTabs.queued(m.Project)
+	if p, err := c.srv.project(m.Project); err == nil && m.Project != "" {
+		// A last tab still being saved is the one A was last on.
+		if isQueued {
+			p.LastTab = queued
+		}
+		if last := lastTabIn(p, c.srv.tabs.List()); last != "" {
+			c.goTo(last)
+			return
+		}
+	}
 	if i := slices.IndexFunc(order, func(r store.TabRecord) bool { return !r.First }); i >= 0 {
 		land = order[i]
 	}

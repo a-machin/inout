@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,6 +77,46 @@ func (s *Server) lastPosts(project string, keep func(work.Post) bool) []protocol
 		}
 	}
 	return out
+}
+
+// forumAllCap is the most posts a forum-all reply has.
+var forumAllCap = 2000
+
+// allForumPosts is every post in the forum of every project that isn't
+// archived, newest first (for the same time, the later post), at most
+// forumAllCap. A forum that won't read has none.
+func (s *Server) allForumPosts() []protocol.ProjectPost {
+	var out []protocol.ProjectPost
+	for _, p := range s.projects() {
+		if p.Archived {
+			continue
+		}
+		pf, err := s.forumFor(p.ID)
+		if err != nil {
+			continue
+		}
+		posts, _ := pf.forum.Read("", "")
+		for _, post := range posts {
+			out = append(out, protocol.ProjectPost{Project: p.ID, Post: forumPostInfo(post)})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].Post, out[j].Post
+		if a.At != b.At {
+			return a.At > b.At
+		}
+		return postNumber(a.ID) > postNumber(b.ID)
+	})
+	if len(out) > forumAllCap {
+		out = out[:forumAllCap]
+	}
+	return out
+}
+
+// postNumber is the number in a post id ("p12" is 12), 0 for none.
+func postNumber(id string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(id, "p"))
+	return n
 }
 
 // forumPostInfo is p as a window shows it.

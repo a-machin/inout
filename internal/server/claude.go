@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -202,6 +203,10 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		ts.mu.Unlock()
 		if reading {
 			go ts.readContext(read, en)
+		}
+		// The decisions plugin has just written the session's record.
+		if e.Name == "PostToolUse" && strings.HasSuffix(e.ToolName, "decisions_session") {
+			go ts.refreshFacts(tabID, true)
 		}
 		if changed {
 			ts.events.push(Event{EventChanged, tabID})

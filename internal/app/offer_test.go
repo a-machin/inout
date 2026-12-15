@@ -163,6 +163,7 @@ func TestOfferDimsTheScreenBehind(t *testing.T) {
 // A hasn't acted on with ↗, but only once none of its offers is waiting: a
 // tab with an offer waiting shows 📄 alone.
 func TestFoundMarksInTheTabBar(t *testing.T) {
+	offScreen(t, "the tab bar")
 	tabs := slices.Clone(lookTabs)
 	tabs[0].Offering, tabs[0].Found = true, 1
 	tabs[2].Found = 2
@@ -194,6 +195,7 @@ func foundTabs() []protocol.TabInfo {
 // a number brings back that one's pop-up, at once, and picking from it
 // updates that item.
 func TestFoundListsTwo(t *testing.T) {
+	offScreen(t, "the tab bar's found list")
 	h := start(t, testSettings(t), 120, 30, foundTabs())
 	h.srv.take()
 	h.press("ctrl+shift+b", "j", "f")
@@ -215,6 +217,7 @@ func TestFoundListsTwo(t *testing.T) {
 // Esc in the list goes back to the bar; with one found file f shows its
 // pop-up straight away.
 func TestFoundEscAndOne(t *testing.T) {
+	offScreen(t, "the tab bar's found list")
 	tabs := foundTabs()
 	h := start(t, testSettings(t), 120, 30, tabs)
 	h.press("ctrl+shift+b", "j", "f", "esc")
@@ -274,6 +277,7 @@ func TestKeyPopupDoesntDim(t *testing.T) {
 
 // A tab keeps ten found files: 0 picks the tenth.
 func TestFoundZeroIsTheTenth(t *testing.T) {
+	offScreen(t, "the tab bar's found list")
 	tabs := slices.Clone(lookTabs)
 	for i := range 10 {
 		tabs[1].FoundItems = append(tabs[1].FoundItems, protocol.FoundItem{ID: "o" + string(rune('a'+i)), Path: "/home/me/f" + string(rune('a'+i)) + ".md", Picked: "copied"})
@@ -292,6 +296,7 @@ func TestFoundZeroIsTheTenth(t *testing.T) {
 // Picking a waiting offer from the found list deals with it: its own
 // pop-up doesn't show after.
 func TestFoundPickOfAWaitingOffer(t *testing.T) {
+	offScreen(t, "the tab bar's found list")
 	h, now := noteHarness(t)
 	tabs := slices.Clone(lookTabs)
 	tabs[1].Offering, tabs[1].Found = true, 1
