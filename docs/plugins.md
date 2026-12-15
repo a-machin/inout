@@ -382,7 +382,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | Method | Params | Needs |
 | --- | --- | --- |
 | `command/run` | `command`, `tab` (the tab the person was on, or the tab highlighted for a tab bar key), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) | none |
-| `panel/opened` | `panel`, `tab` (their tab in that window), `window` | none |
+| `panel/opened` | `panel`, `tab` (the tab they are on in that window, under any float), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
@@ -394,7 +394,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
-| `window/focus` | `window`, `tab` (the tab the window moved to) | `tabs.read` |
+| `window/focus` | `window`, `tab` (the tab the window moved to, under any float) | `tabs.read` |
 | `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since`, `float` | `tabs.read` |
 | `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
@@ -444,7 +444,7 @@ A tab record, in the events and methods above, is `id`, `number` (the number the
 
 The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
-`shown` is an addition at API level 1 too: `true` while a window is on the tab (or one of its floats), in `tabs/list`, `tab/get` and the tab events. It changes without a `tab/changed`: `window/focus` says when a window moves.
+`shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
 `spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.notes"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
 

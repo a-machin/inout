@@ -227,19 +227,23 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.FloatOf != "" {
-			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf), m.Another); err != nil {
+			// In the folder of the tab the window named, else its owner's.
+			from := m.FloatOf
+			if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
+				from = m.Tab
+			}
+			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(from), m.Another); err != nil {
 				c.fail(m.ID, err.Error())
 			}
 			return true
 		}
 		// From the tab the window named (the one under the harness's
-		// drop-down), else its focused tab (a float's tab, for a float),
-		// in the folder of that tab (or float).
-		from := c.focusedNow()
+		// drop-down), else the tab A is on (under any float), in the
+		// folder of the one named or focused.
+		from, on := c.focusedNow(), c.onNow()
 		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
-			from = m.Tab
+			from, on = m.Tab, c.srv.lookTab(m.Tab)
 		}
-		on := c.srv.lookTab(from)
 		cwd := m.Cwd
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
@@ -408,6 +412,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 		}
 	}
 	c.focused = focused
+	baseWas := c.base
 	c.base = ""
 	if len(shown) > 0 {
 		c.base = shown[0].Tab
@@ -423,7 +428,7 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
 	c.follow(focused)
-	c.srv.stoppedShowing(left)
+	c.srv.stoppedShowing(left, baseWas)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
 			c.srv.tabs.SetLastUser(id, c.name)
@@ -519,9 +524,13 @@ func liveCwd(tab *Tab) string {
 const infoWait = 1500 * time.Millisecond
 
 // vanished deals with tab gone having gone: the client stops showing it, and
-// if it had focus, moves to next at the same size, with a full screen that
-// says so. With no next, the client is left without a focused tab.
-func (c *client) vanished(gone, next string) {
+// if it had focus, moves on with a full screen that says so. From something
+// over another tab (a float, a panel, the harness dropped down) that's the
+// tab under it, at its own size, or nothing when nothing was open under it.
+// From a tab of the window's own, or with the one under it not among the
+// tabs left either, it's next, at the same size. With no next, the client is
+// left without a focused tab.
+func (c *client) vanished(gone, next string, left []string) {
 	c.mu.Lock()
 	v := c.views[gone]
 	if v != nil {
@@ -541,6 +550,14 @@ func (c *client) vanished(gone, next string) {
 		return
 	}
 	c.focused = ""
+	if c.base == "" {
+		next = ""
+	} else if c.base != gone && slices.Contains(left, c.base) {
+		next = c.base
+		if under := c.views[next]; under != nil {
+			v = under
+		}
+	}
 	if next == "" {
 		c.mu.Unlock()
 		return
@@ -572,7 +589,7 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 // goTo moves the client's focus to tab id, at the size it shows the tab
 // it is on.
 func (c *client) goTo(id string) {
-	on := c.srv.lookTab(c.focusedNow())
+	on := c.onNow()
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -603,23 +620,53 @@ func (c *client) projectNow() string {
 	return c.project
 }
 
-// follow puts the window in the project of tab id, which its focus has
-// just moved to (a float's tab's, for a float). Panels leave it where it
-// is, and so does the harness dropped down over another tab, as it drops
-// down over any project. The harness gone to as a tab, the window's base,
-// puts the window at the top level, where the harness is.
+// on is the tab A is on with the window's focus on focused: the tab under
+// it for a float or a panel, whoever it belongs to, as it only shows over
+// that. With nothing open under it, it's the float's owner. The harness
+// dropped down is a tab like any other: A is on it.
+func (c *client) on(focused string) string {
+	c.mu.Lock()
+	base := c.base
+	c.mu.Unlock()
+	return c.srv.onTab(focused, base)
+}
+
+// onNow is the tab A is on in the window now.
+func (c *client) onNow() string {
+	c.mu.Lock()
+	focused, base := c.focused, c.base
+	c.mu.Unlock()
+	return c.srv.onTab(focused, base)
+}
+
+// onTab is on for a window with tab base under what it shows. It takes the
+// tabs' lock, so no client's mu may be held.
+func (s *Server) onTab(focused, base string) string {
+	if tab := s.tabs.Get(focused); tab == nil || tab.Record.InBar() {
+		return focused
+	}
+	if under := s.tabs.Get(base); under != nil && under.Record.InBar() {
+		return base
+	}
+	return s.lookTab(focused)
+}
+
+// follow puts the window in the project of the tab A is on now that its
+// focus has just moved to id. A float or panel with nothing open under it
+// leaves the window where it is, and so does the harness dropped down over
+// another tab, as it drops down over any project. The harness gone to as a
+// tab, the window's base, puts the window at the top level, where the
+// harness is.
 func (c *client) follow(id string) {
-	tab := c.srv.tabs.Get(c.srv.lookTab(id))
+	tab := c.srv.tabs.Get(c.on(id))
 	if tab == nil || !tab.Record.InBar() {
 		return
 	}
-	if tab.Record.Role == roles.Harness {
-		c.mu.Lock()
-		over := c.base != tab.Record.ID
-		c.mu.Unlock()
-		if over {
-			return
-		}
+	c.mu.Lock()
+	over := c.base != tab.Record.ID
+	c.mu.Unlock()
+	if over && (tab.Record.Role == roles.Harness || tab.Record.ID != id) {
+		return
 	}
 	c.remember(tab.Record)
 	c.mu.Lock()
@@ -628,12 +675,12 @@ func (c *client) follow(id string) {
 	c.setProject(tab.Record.ProjectID)
 }
 
-// followMoved follows tab id, the window's focused tab, when it has moved
-// to another project since the window last followed it. Any other change
-// to it (its name, busy or program) leaves the window where it is: A may
+// followMoved follows the tab A is on, the window's focus being on id, when
+// it has moved to another project since the window last followed it. Any
+// other change to it (its name, busy or program) leaves the window where it is: A may
 // have switched project since, and the window must not be pulled back.
 func (c *client) followMoved(id string) {
-	tab := c.srv.tabs.Get(c.srv.lookTab(id))
+	tab := c.srv.tabs.Get(c.on(id))
 	if tab == nil {
 		return
 	}
@@ -694,7 +741,7 @@ func (c *client) switchProject(m protocol.Message) {
 	}
 	c.setProject(m.Project)
 	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
-	if len(order) == 0 || slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.srv.lookTab(c.focusedNow()) }) {
+	if len(order) == 0 || slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
 		return
 	}
 	land := order[0]
@@ -726,7 +773,7 @@ func (c *client) step(delta int) {
 	if len(bar) == 0 {
 		return
 	}
-	on := c.srv.lookTab(c.focusedNow())
+	on := c.onNow()
 	at := slices.Index(bar, on)
 	switch {
 	case at >= 0:
@@ -1076,10 +1123,11 @@ func (c *client) drop() {
 		left = append(left, id)
 	}
 	c.queue, c.screens = nil, nil
+	base := c.base
 	c.mu.Unlock()
 	close(c.done)
 	c.conn.Close()
 	c.srv.moveFocus(c, "")
 	c.srv.remove(c)
-	c.srv.stoppedShowing(left)
+	c.srv.stoppedShowing(left, base)
 }

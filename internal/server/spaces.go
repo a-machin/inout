@@ -144,7 +144,7 @@ func (s *Server) registerSpaceMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
 		// The window A last typed in shows it, when that window is on the tab.
-		if w := s.lastUsed(); w != nil && s.lookTab(w.focusedNow()) == owner.Record.ID {
+		if w := s.lastUsed(); w != nil && w.onNow() == owner.Record.ID {
 			s.sendTabsTo([]*client{w}) // it learns of the space tab before showing it
 			w.send(protocol.Message{Type: protocol.TypeSpace, Tab: tab.Record.ID})
 		}

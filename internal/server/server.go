@@ -739,7 +739,8 @@ func (s *Server) handle(e Event) {
 	}
 	list, projects := s.tabs.List(), s.projects()
 	// The order is of tabs in the bar: a float or a panel is never moved to
-	// when another tab goes. A float that goes hands focus back to its owner.
+	// when another tab goes. Focus on one that goes is handed back to the tab
+	// under it (see vanished).
 	var ids []string
 	floatOf := map[string]string{}
 	key := "" // e's tab's Claude, when it is a float
@@ -814,18 +815,12 @@ func (s *Server) handle(e Event) {
 	switch e.Kind {
 	case EventRemoved:
 		next := neighbour(before, ids, e.Tab)
-		float := owner != "" && slices.Contains(ids, owner)
-		if float {
-			next = owner
-		}
 		for _, c := range clients {
-			// The next tab in the window's project, while it has one. A tab
-			// from outside it (the harness dropped down over it) hands
-			// back to the project's tab the window still shows, else to
-			// its first.
+			// The next tab in the window's project, while it has one. From
+			// one outside it, such as a float whose tab has gone too, it's
+			// the project's tab the window still shows, else its first.
 			to, p := next, c.projectNow()
 			switch {
-			case float:
 			case slices.Contains(treesBefore[p], e.Tab):
 				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
 					to = n
@@ -836,7 +831,7 @@ func (s *Server) handle(e Event) {
 					to = trees[p][i]
 				}
 			}
-			c.vanished(e.Tab, to)
+			c.vanished(e.Tab, to, ids)
 		}
 	case EventAdded, EventChanged:
 		// A tab restored after its clients showed it, or reconnected to a
@@ -845,8 +840,8 @@ func (s *Server) handle(e Event) {
 		for _, c := range clients {
 			c.redraw(e.Tab)
 			// A tab moved to another project takes the window on it along.
-			if e.Kind == EventChanged && s.lookTab(c.focusedNow()) == e.Tab {
-				c.followMoved(e.Tab)
+			if focused := c.focusedNow(); e.Kind == EventChanged && c.on(focused) == e.Tab {
+				c.followMoved(focused)
 			}
 		}
 	}

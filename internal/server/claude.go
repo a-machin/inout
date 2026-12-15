@@ -548,23 +548,24 @@ func (s *Server) look(id, line string) (string, error) {
 	return "flagged", nil
 }
 
-// windowsOn is the windows whose focus is on tab id, or on its float.
+// windowsOn is the windows A is on tab id in: focused on it, or on a float or
+// panel over it (see client.on).
 func (s *Server) windowsOn(id string) []*client {
 	var on []*client
 	for _, c := range s.clientsNow() {
 		c.mu.Lock()
-		focused := c.focused
+		focused, base := c.focused, c.base
 		live := c.greeted && !c.closed && focused != ""
 		c.mu.Unlock()
-		if live && s.lookTab(focused) == id {
+		if live && s.onTab(focused, base) == id {
 			on = append(on, c)
 		}
 	}
 	return on
 }
 
-// lookTab is the tab a window focused on id is on: id's owner when id is a
-// float.
+// lookTab is the tab that what happens in id is about: id's owner when id is
+// a float. Which tab A is on is another matter (see client.on).
 func (s *Server) lookTab(id string) string {
 	if tab := s.tabs.Get(id); tab != nil && tab.Record.FloatOf != "" {
 		return tab.Record.FloatOf
@@ -619,8 +620,8 @@ func (c *client) note(id, line string) {
 	c.send(protocol.Message{Type: protocol.TypeNote, Tab: id, Text: line})
 }
 
-// arrived is a window's focus going to focused (a tab, or a float): a tab
-// lit up is put out, and the window shown its line, offered every file
+// arrived is a window's focus going to focused (a tab, or a float over
+// one): the tab A is on, if lit up, is put out, and the window shown its line, offered every file
 // still waiting there and shown a plugin's popup and the plugins' inputs
 // waiting there (the window shows each offer, popup and input once,
 // however often it is sent).
@@ -628,7 +629,7 @@ func (c *client) arrived(focused string) {
 	if focused == "" {
 		return
 	}
-	id := c.srv.lookTab(focused)
+	id := c.on(focused)
 	if line := c.srv.tabs.takeLook(id); line != "" {
 		c.note(id, line)
 	}

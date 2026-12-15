@@ -82,7 +82,7 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 
 // claudeNews tells A, with a notification, what tab id's Claude did (rec
 // is the tab's record just after), unless notify is off or a window is on
-// the tab, where A can see it already.
+// the tab or on the float it's in, where A can see it already.
 func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	set := s.tabs.cfg()
 	// A float's tab is in rec: a float that died has already gone, so
@@ -98,7 +98,8 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	}
 	s.recordNews(tab, news, rec)
-	if !set.Notify || len(s.windowsOn(tab)) > 0 {
+	seen := slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
+	if !set.Notify || seen || len(s.windowsOn(tab)) > 0 {
 		return
 	}
 	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
