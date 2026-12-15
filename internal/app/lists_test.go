@@ -457,6 +457,16 @@ func TestNothingOpenTellsTheServerNoTab(t *testing.T) {
 	}
 }
 
+// A float showing a tab, over nothing open, has no tab under it.
+func TestFloatOverNothingOpen(t *testing.T) {
+	h := emptyPicked(t)
+	h.m.OpenFloat(&testTabFloat{testFloat: testFloat{name: "f"}, tab: "b2", inner: Rect{X: 80, Y: 10, W: 40, H: 10}})
+	s := h.srv.last(t, protocol.TypeShow)
+	if s.Focused != "" || len(s.Shown) != 2 || s.Shown[0].Tab != "" || s.Shown[1].Tab != "b2" {
+		t.Fatalf("show %+v, want no tab, then b2", s)
+	}
+}
+
 // Going back to the session left behind, or to another, tells the server,
 // and nothing sent after the press takes it back.
 func TestGoingFromNothingOpen(t *testing.T) {

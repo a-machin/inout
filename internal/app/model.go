@@ -659,6 +659,9 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	if !m.toldNothingOpen() {
 		focused = m.focused
 		shown = append(shown, protocol.ShownTab{Tab: focused, Cols: w - m.shrinkFor(w, h), Rows: h})
+	} else if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
+		// The server takes the first as the tab under the float: none.
+		shown = append(shown, protocol.ShownTab{})
 	}
 	if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
 		pw, ph := m.panelInner()
