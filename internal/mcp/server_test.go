@@ -138,7 +138,7 @@ func TestToolsAndInstructions(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
+	want := []string{"board_add", "board_list", "board_update", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
 		"notes_path", "offer_file", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
 		"role_write", "roles_list", "send_to_tab", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
@@ -150,7 +150,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
 		!strings.HasSuffix(Instructions, `"inout help" lists the other commands.`) ||
 		!strings.Contains(Instructions, "use new_tab") || !strings.Contains(Instructions, "inout tab new --under --claude") ||
-		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, `post status with affects ["main"]`) {
+		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, "board_add") || !strings.Contains(Instructions, `post status with affects ["main"]`) {
 		t.Fatalf("instructions aren't the brief's: %q", Instructions)
 	}
 }
@@ -396,6 +396,9 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["start-session"] = "t9"
 	f.answers["forum-post"] = "p3"
 	f.answers["forum-read"] = []map[string]any{{"id": "p1", "kind": "note", "text": "hi"}}
+	f.answers["board-add"] = "b12"
+	f.answers["board-list"] = []map[string]any{{"id": "b12", "column": "todo"}}
+	f.answers["board-update"] = "b12"
 	f.answers["project-path"] = "/state/projects/sd-616"
 	f.answers["projects-list"] = []map[string]any{{"id": "sd-616"}}
 	f.answers["project-status"] = map[string]any{"id": "sd-616"}
@@ -424,6 +427,17 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 			"forum-post", `{"kind":"status","text":"1B is done.","affects":["main"],"replyTo":"p2"}`},
 		{"forum_read", map[string]any{"since": "p0"}, `[{"id":"p1","kind":"note","text":"hi"}]`,
 			"forum-read", `{"since":"p0"}`},
+		{"board_add", map[string]any{"title": "Try the board", "notes": "Later.", "column": "doing"}, "b12",
+			"board-add", `{"title":"Try the board","notes":"Later.","column":"doing"}`},
+		{"board_add", map[string]any{"title": "Only a title"}, "b12", "board-add", `{"title":"Only a title"}`},
+		{"board_list", map[string]any{"search": "board", "column": "todo"}, `[{"column":"todo","id":"b12"}]`,
+			"board-list", `{"search":"board","column":"todo"}`},
+		{"board_list", nil, `[{"column":"todo","id":"b12"}]`, "board-list", `{}`},
+		// Only what's given is sent: a move must not blank the title or notes, nor clear who's on the card.
+		{"board_update", map[string]any{"id": "b12", "column": "doing"}, "b12", "board-update", `{"id":"b12","column":"doing"}`},
+		{"board_update", map[string]any{"id": "b12", "title": "New", "notes": "More", "take": true}, "b12",
+			"board-update", `{"id":"b12","title":"New","notes":"More","take":true}`},
+		{"board_update", map[string]any{"id": "b12", "take": false}, "b12", "board-update", `{"id":"b12"}`},
 		{"project_path", nil, "/state/projects/sd-616", "project-path", ``},
 		{"projects_list", nil, `[{"id":"sd-616"}]`, "projects-list", ``},
 		{"project_status", map[string]any{"project": "sd-616"}, `{"id":"sd-616"}`, "project-status", `{"project":"sd-616"}`},
