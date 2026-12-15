@@ -257,6 +257,19 @@ var onTheWay = map[string]struct {
 		func(m *Model) bool { return m.forumAsked != "" },
 		func(h *harness) { h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fa", Focused: "fa"}) },
 	},
+	"the board from search": {
+		func(h *harness) {
+			h.m.Focus(BlockProjects)
+			h.press("/")
+			h.waitOpen()
+			h.m.goToBoard()
+		},
+		func(m *Model) bool { return m.forumAsked != "" },
+		func(h *harness) {
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(h.m.allTabs), append(slices.Clone(h.m.floats), append(slices.Clone(h.m.panelTabs), protocol.TabInfo{ID: "ba", Name: "Board", Kind: "board", ProjectID: "pa"})...)...), Projects: listProjects, Project: "pa"})
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "ba", Focused: "ba"})
+		},
+	},
 }
 
 // waitOpen has the plugin open its space or panel while A still types.

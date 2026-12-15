@@ -82,3 +82,40 @@ func TestOpenSpaceClosesTheFloat(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(notesOf("fx", "a", 3))})
 	wantKeysTo(t, h, "fx", "a space opening")
 }
+
+// A program asks for its space while A types in the palette: the palette
+// keeps the keys, and the space opens once it closes. On another tab by
+// then, it waits for its own.
+func TestOpenSpaceWaitsWhileATypes(t *testing.T) {
+	ask := protocol.Message{Type: protocol.TypeOpenSpace, Tab: "a1", Space: "decisions.overlay"}
+	h := spaceWindow(t, "a1")
+	h.press("ctrl+alt+p")
+	typeText(h, "al")
+	h.server(ask)
+	typeText(h, "pha")
+	if !h.m.paletteUp() || typedIn(h.m) != "alpha" {
+		t.Fatalf("palette up %v with %q typed, want it up with alpha", h.m.paletteUp(), typedIn(h.m))
+	}
+	h.srv.none(t, protocol.TypeNew)
+	closeTyping(t, h)
+	if f := h.m.openSpaceFloat(); f == nil || f.owner != "a1" {
+		t.Fatalf("%+v is open, want a1's space", h.m.OpenFloatNow())
+	}
+	if m := h.srv.last(t, protocol.TypeNew); m.FloatOf != "a1" || m.Space != "decisions.overlay" {
+		t.Fatalf("asked for %+v, want a1's space", m)
+	}
+
+	h = spaceWindow(t, "a1")
+	h.press("ctrl+alt+p")
+	h.server(ask)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a2", Focused: "a2"})
+	closeTyping(t, h)
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s opened over a2", f.Name())
+	}
+	h.m.focusAsInput("a1")
+	h.update(nil)
+	if h.m.openSpaceFloat() == nil {
+		t.Fatal("the space didn't open back on a1")
+	}
+}

@@ -249,3 +249,61 @@ func TestPressGoesToTheTerminalOnTop(t *testing.T) {
 		h.wantMouse("line numbers "+numbers, "h", left("press", 4, 2), left("release", 4, 2))
 	}
 }
+
+// Clicks and drags in a float that shows a tab are its program's, at the
+// float's own cells, and the tab under it, which tracks the mouse too, gets
+// none. Dragged past the float's edge it stays the program's, at the nearest
+// cell. Shift+drag selects the float's text instead.
+func TestPressInAFloatIsItsPrograms(t *testing.T) {
+	for name, open := range map[string]func(h *harness) string{
+		"harness":        func(h *harness) string { openHarness(t, h, "h", "ctrl+space"); return "h" },
+		"floating space": func(h *harness) string { toggled(t, h, shellOf("s1", "h", "zsh", 20)); return "s1" },
+		"two shells": func(h *harness) string {
+			toggled(t, h, shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "lazygit", 21))
+			return "s1"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := listWindow(t, "a1")
+			tab := open(h)
+			area := h.m.progArea()
+			for _, id := range []string{"a1", tab} {
+				m := screenOf(id, area.H, map[int]string{2: "    [quit " + id + "]"})
+				m.WantsMouse = true
+				h.server(m)
+			}
+			h.srv.take()
+			x, y := at(t, h, "[quit "+tab+"]")
+			h.update(click(x, y))
+			h.update(drag(x+3, y+1))
+			h.update(release(x+3, y+1))
+			h.wantMouse("a drag", tab, left("press", 4, 2), left("motion", 7, 3), left("release", 7, 3))
+			if h.m.OpenFloatNow() == nil || h.m.copy != nil {
+				t.Fatal("the drag closed the float or started a selection")
+			}
+
+			h.update(click(x, y))
+			h.update(drag(0, 0))
+			h.update(release(0, 0))
+			h.wantMouse("a drag past the edge", tab, left("press", 4, 2), left("motion", 0, 0), left("release", 0, 0))
+			if h.m.OpenFloatNow() == nil {
+				t.Fatal("letting go outside closed the float")
+			}
+
+			h.update(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft, Mod: tea.ModShift})
+			x += h.m.gutter // the line numbers show while selecting
+			h.update(drag(x+4, y))
+			h.update(release(x+4, y))
+			h.pump()
+			h.wantCopied("quit")
+			h.wantMouse("a selection", tab)
+
+			h.update(click(0, 10)) // off the float: it closes, and nothing is the program's
+			h.update(release(0, 10))
+			h.wantMouse("a press off the float", tab)
+			if h.m.OpenFloatNow() != nil {
+				t.Fatal("a press off the float left it up")
+			}
+		})
+	}
+}

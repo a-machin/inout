@@ -1344,3 +1344,45 @@ func TestBoxesOverTheTabTakeFocus(t *testing.T) {
 		h.srv.none(t, protocol.TypeRename)
 	}
 }
+
+// A plugin's space, a pin and the plain floating space opened while column 2
+// has focus take the keys: x there is the program's, and the finished session
+// the cursor is on, which closes without asking, stays open.
+func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
+	pin := shellOf("p1", "c", "panic: oops", 31)
+	pin.Pin, pin.Kind = "pin1", "command"
+	shell := shellOf("s1", "m", "zsh", 30)
+	for name, c := range map[string]struct {
+		tab   string
+		there []protocol.TabInfo
+		open  func(h *harness)
+	}{
+		"plugin space": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.m.toggleSpace("decisions.overlay") }},
+		"plugin's own": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "ov"}) }},
+		"pin":          {"p1", []protocol.TabInfo{pin}, func(h *harness) { h.m.openPin("pin1") }},
+		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.press(`ctrl+\`) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := keysWindow(t, "c")
+			tabs, projects := planned()
+			for i := range tabs {
+				if tabs[i].ID == "c" {
+					tabs[i].State, tabs[i].NeedsYou, tabs[i].Look = "done", "", ""
+				}
+			}
+			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: overlayInfo})
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, c.there...), Projects: projects, Project: "p"})
+			h.srv.take()
+			c.open(h)
+			wantKeysTo(t, h, c.tab, name)
+			h.srv.none(t, protocol.TypeClose)
+			h.m.CloseFloat()
+			wantFocus(t, h, BlockList, name+" closed")
+			h.srv.take()
+			h.press("x")
+			if m := h.srv.last(t, protocol.TypeClose); m.Tab != "c" {
+				t.Fatalf("x back in column 2 closed %q, want c", m.Tab)
+			}
+		})
+	}
+}
