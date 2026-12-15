@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
 )
 
 // strip is the bottom row: what the app is waiting for, or the short hint
@@ -95,18 +96,18 @@ func (m *Model) strip() string {
 	if m.mode == modeTab && m.scrolledBack() {
 		return text.Render(m.scrollHint())
 	}
-	// With keyHints off the tab's own hints go; the prefix's line stays, as
-	// A has asked for it by pressing the prefix.
-	showHints := m.set.KeyHints || m.mode == modePrefix
-	s := ""
-	if showHints {
-		prefix := keyStyle.Render(m.keymap.Prefix())
-		if m.mode == modePrefix {
-			// The prefix lit in the popup's border colour, so the popup above
-			// reads as coming from it.
-			prefix = lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" " + m.keymap.Prefix() + " ")
-		}
-		s = prefix + " " + muted.Render("commands")
+	// The bar reads: a notice, then the hints (the prefix's line while the
+	// prefix waits), how many tabs are waiting, and the open tab's plugin
+	// text. With keyHints off the focused block's hints go; the prefix's
+	// line stays, as A has asked for it by pressing the prefix.
+	var parts []string
+	if m.notice != "" {
+		parts = append(parts, text.Render(m.notice))
+	}
+	if m.mode == modePrefix {
+		// The prefix lit in the popup's border colour, so the popup above
+		// reads as coming from it.
+		line := lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" "+m.keymap.Prefix()+" ") + " " + muted.Render("commands")
 		chip := lipgloss.NewStyle().Background(t.Raised).Foreground(t.Accent).Bold(true)
 		sep := muted.Render(" │ ")
 		// The untitled group (help) goes first, next to the prefix, so a narrow
@@ -120,32 +121,31 @@ func (m *Model) strip() string {
 			for _, h := range g.Hints {
 				pairs = append(pairs, [2]string{shortKey(h.Key), h.Label})
 			}
-			s += sep
+			line += sep
 			if g.Title != "" {
-				s += chip.Render(" "+g.Title+" ") + " "
+				line += chip.Render(" "+g.Title+" ") + " "
 			}
-			s += hints(pairs)
+			line += hints(pairs)
 		}
-	}
-	if extra := m.stripText(); extra != "" {
-		s = extra + "  " + s
-	}
-	if m.notice != "" {
-		s = text.Render(m.notice) + "  " + s
+		parts = append(parts, line)
+	} else if m.set.KeyHints {
+		var buttons []string
+		for _, h := range m.barHints() {
+			buttons = append(buttons, keyStyle.Render(h.Key)+" "+muted.Render(h.Label))
+		}
+		parts = append(parts, strings.Join(buttons, muted.Render(" · ")))
 	}
 	if n := m.waiting(); n > 0 {
 		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
-		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && showHints {
+		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && m.set.KeyHints {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("next")
 		}
-		s = count + "  " + s
+		parts = append(parts, count)
 	}
-	// With no top bar, where A is goes at the strip's left end.
-	if m.topRows() == 0 {
-		if crumb := m.crumb(lipgloss.NewStyle()); crumb != "" {
-			s = crumb + "  " + s
-		}
+	if extra := m.stripText(); extra != "" {
+		parts = append(parts, extra)
 	}
+	s := strings.Join(parts, "  ")
 	return strings.TrimRight(s, " ")
 }
 
@@ -240,19 +240,42 @@ func shortKey(k string) string {
 	return out + parts[len(parts)-1]
 }
 
-// appLabel is the app's name, muted at the right end of the strip.
+// appLabel is the app's name: at the right of column 1's foot, and at
+// the right end of the bottom bar while the columns are hidden.
 const appLabel = "InOut Term"
 
-// stripRow is the strip as drawn, m.w wide, with the app's name at the
-// right end when there's room for it after the strip's own text and two
+// stripRow is the bottom bar as drawn, the shell's Bar wide. While the
+// columns are hidden (the bar spans the window) the app's name goes at its
+// right end when there's room for it after the bar's own text and two
 // spaces; otherwise it's left out.
 func (m *Model) stripRow() string {
+	sh := m.shellLayout()
 	s := m.strip()
+	w := sh.Bar.W
 	used := ansi.StringWidth(s)
 	label := ansi.StringWidth(appLabel)
-	if used+2+label > m.w {
-		return fit(s, m.w)
+	if sh.Mode == layout.ShellFull || used+2+label > w {
+		return fit(s, w)
 	}
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	return s + strings.Repeat(" ", m.w-used-label) + muted.Render(appLabel)
+	return s + strings.Repeat(" ", w-used-label) + muted.Render(appLabel)
+}
+
+// barHints are the bottom bar's buttons in its usual state: the focused
+// block's, or the terminal's while it has focus.
+func (m *Model) barHints() []Hint {
+	if b := m.blockAt(m.shell.focus); b != nil {
+		return b.Hints(m)
+	}
+	return m.terminalHints()
+}
+
+// terminalHints are the bottom bar's buttons while the terminal has focus:
+// the prefix, the palette and help, each shown as its key is bound.
+func (m *Model) terminalHints() []Hint {
+	return []Hint{
+		{Key: shortKey(m.keymap.Prefix()), Label: "prefix"},
+		{Key: shortKey(m.keymap.KeyFor(keys.Palette)), Label: "palette", Action: keys.Palette},
+		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help},
+	}
 }

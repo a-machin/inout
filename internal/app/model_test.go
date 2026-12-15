@@ -269,13 +269,13 @@ func quits(cmd tea.Cmd) bool {
 func TestFirstTabsShowsTheFirstTab(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	show := h.srv.last(t, protocol.TypeShow)
-	if show.Focused != "a" || len(show.Shown) != 1 || show.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 90, Rows: 27}) {
+	if show.Focused != "a" || len(show.Shown) != 1 || show.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 118, Rows: 27}) {
 		t.Fatalf("show %+v", show)
 	}
 	h.update(tea.WindowSizeMsg{Width: 50, Height: 20})
 	show = h.srv.last(t, protocol.TypeShow)
 	if show.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 48, Rows: 17}) {
-		t.Fatalf("a narrow window has no tab bar, so the tab is the full width less its frame: %+v", show)
+		t.Fatalf("a narrow window has no columns, so the tab is the full width less its frame: %+v", show)
 	}
 }
 
@@ -434,6 +434,7 @@ func TestRename(t *testing.T) {
 // The tab bar's strip lists q beside esc, and with vim on h/l and H/L
 // beside j/k and K/J, which take the same moves.
 func TestTabBarStripListsItsKeys(t *testing.T) {
+	offScreen(t, "the tab bar")
 	for _, vim := range []bool{true, false} {
 		set := testSettings(t)
 		set.Vim = vim
@@ -450,6 +451,7 @@ func TestTabBarStripListsItsKeys(t *testing.T) {
 }
 
 func TestTabBarMode(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.srv.take()
 	h.press("ctrl+shift+b")
@@ -555,7 +557,7 @@ func TestPopupCorners(t *testing.T) {
 			h := start(t, s, 120, 30, threeTabs)
 			h.press("ctrl+b")
 			x, y, w, ht := h.m.popupRect()
-			const tabX, tabY, tabW, tabH = 29, 1, 90, 27 // inside the frame
+			const tabX, tabY, tabW, tabH = 1, 1, 118, 27 // inside the frame
 			left, top := x == tabX+1, y == tabY+1
 			right, bottom := x+w == tabX+tabW-1, y+ht == tabY+tabH-1
 			want := map[string]bool{
@@ -575,9 +577,10 @@ func TestPopupCorners(t *testing.T) {
 
 func TestStripHint(t *testing.T) {
 	h := start(t, testSettings(t), 200, 10, threeTabs)
+	h.press("ctrl+b", "z", "ctrl+b")
 	lines := h.view()
 	strip := ansi.Strip(lines[len(lines)-1])
-	i, j := strings.Index(strip, "ctrl+b commands"), strings.Index(strip, "^t new")
+	i, j := strings.Index(strip, "ctrl+b  commands"), strings.Index(strip, "^t new")
 	if i < 0 || j < i {
 		t.Fatalf("strip %q", strip)
 	}
@@ -668,6 +671,7 @@ func TestSmallWindows(t *testing.T) {
 }
 
 func TestTabBarRows(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	p := h.plain()
 	for _, want := range []string{"1  zsh", "~/one", "idle", "2  claude", "~/two", "3  logs", "/srv/three"} {
@@ -678,6 +682,7 @@ func TestTabBarRows(t *testing.T) {
 }
 
 func TestTabBarScrollsToSelection(t *testing.T) {
+	offScreen(t, "the tab bar")
 	var tabs []protocol.TabInfo
 	for i := range 30 {
 		tabs = append(tabs, protocol.TabInfo{ID: string(rune('a' + i)), Name: "tab" + string(rune('a'+i)), Kind: "shell", Cwd: "/x", Order: i})
@@ -805,14 +810,7 @@ func TestPasteLeavesModesCleanly(t *testing.T) {
 		t.Fatal("the prefix should be cancelled by the paste")
 	}
 
-	h.press("ctrl+shift+b")
-	h.update(tea.PasteMsg{Content: "dropped"})
-	h.press("j")
-	sent := h.srv.take()
-	if len(sent) != 1 || sent[0].Type != protocol.TypeKey {
-		t.Fatalf("in tab bar mode a paste is dropped and the mode left: %+v", sent)
-	}
-
+	h.srv.take()
 	h.press("ctrl+b", "2", "ctrl+b", "x")
 	h.update(tea.PasteMsg{Content: "dropped"})
 	if strings.Contains(h.plain(), "Close claude?") {

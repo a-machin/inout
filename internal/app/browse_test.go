@@ -31,7 +31,7 @@ func TestTabBarBrowseKeepsTheScreensChrome(t *testing.T) {
 				pins, rows           int
 			}
 			look := func() chrome {
-				return chrome{h.m.frameTitle(60), h.m.stripText(), fmt.Sprint(h.m.frameColour()), len(h.m.pinRows()), len(h.m.visibleRows("l"))}
+				return chrome{h.m.frameTitle(), h.m.stripText(), fmt.Sprint(h.m.frameColour()), len(h.m.pinRows()), len(h.m.visibleRows("l"))}
 			}
 			before := look()
 			if before.title == "" || before.strip == "" || before.pins != 1 {
@@ -50,6 +50,7 @@ func TestTabBarBrowseKeepsTheScreensChrome(t *testing.T) {
 // window's project while A browses, the focused tab not in it: the bar
 // stays open with a selection enter can take.
 func TestTabBarServerMovesProjectWhileBrowsing(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	h.press("ctrl+shift+b")
 	h.m.browseTo("sd-700")
@@ -101,6 +102,7 @@ func TestTabBarGotoInOwnProjectEndsBrowse(t *testing.T) {
 // TestTabBarNewTabInBrowsedProject opens a tab in the project A is
 // browsing: the list stays on it, with a selection on one of its rows.
 func TestTabBarNewTabInBrowsedProject(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	h.press("ctrl+shift+b")
 	h.m.browseTo("sd-616")
@@ -122,6 +124,7 @@ func TestTabBarNewTabInBrowsedProject(t *testing.T) {
 // TestTabBarClickTabEndsBrowse clicks a browsed project's tab: the window
 // goes there and the bar stops browsing.
 func TestTabBarClickTabEndsBrowse(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	h.press("ctrl+shift+b")
 	h.m.browseTo("sd-616")
@@ -141,6 +144,7 @@ func TestTabBarClickTabEndsBrowse(t *testing.T) {
 // you goes to a tab in another project, and browsing ends once the server
 // moves the window there.
 func TestTabBarTopBarClickEndsBrowse(t *testing.T) {
+	offScreen(t, "the top bar")
 	s := testSettings(t)
 	s.TopBar = true
 	start := func(t *testing.T) *harness {

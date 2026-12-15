@@ -76,11 +76,11 @@ func golden(t *testing.T, h *harness, name string) {
 	if got != string(want) {
 		t.Errorf("%s differs from the golden view (run with -update after checking it):\n--- got\n%s--- want\n%s", name, got, want)
 	}
-	// Wide characters keep every border in its column: each row of the bar
-	// and the frame is the window's width, ending on the frame's border.
-	top := h.m.topRows() // the top bar's row is as wide but has no border
-	for i, l := range strings.Split(h.plain(), "\n")[top:29] {
-		if w := ansi.StringWidth(l); w != 120 || !strings.ContainsAny(ansi.Cut(l, 119, 120), "│╮╯") {
+	// Wide characters keep every border in its column: each row the
+	// terminal's frame spans is the window's width, ending on its border.
+	term := h.m.shellLayout().Term
+	for i, l := range strings.Split(h.plain(), "\n")[term.Y : term.Y+term.H] {
+		if w := ansi.StringWidth(l); w != h.m.w || !strings.ContainsAny(ansi.Cut(l, h.m.w-1, h.m.w), "│╮╯") {
 			t.Errorf("%s: row %d is %d wide: %q", name, i, w, l)
 		}
 	}
@@ -136,44 +136,43 @@ func TestLookMain(t *testing.T) {
 	th := theme.Default()
 	pink, blue := lipgloss.Color("#ff7eb6"), lipgloss.Color("#7dcfff")
 	buf := screenOfView(h)
-	var x, y int
-	wantCell(t, buf, "the bar's border", 0, 0, th.Border, nil)
-	x, y = at(t, h, "2  stage 1 plan")
-	wantCell(t, buf, "the selected tab's number", x, y, th.Muted, th.Selected)
-	wantCell(t, buf, "the selected tab's name", x+3, y, th.Text, th.Selected)
-	wantCell(t, buf, "the selected tab's edge", 1, y, pink, th.Selected)
-	_, y = at(t, h, "日本語のメモ")
-	wantCell(t, buf, "the other repo's edge", 1, y, blue, th.Surface)
-	x, y = at(t, h, "running")
-	wantCell(t, buf, "a running shell", x, y, th.Running, th.Surface)
-	x, y = at(t, h, "idle")
-	wantCell(t, buf, "an idle shell", x, y, th.Muted, th.Surface)
-
-	// The frame round the terminal, and its title, take the tab's repo colour.
-	wantCell(t, buf, "the frame's corner", 28, 0, pink, nil)
-	wantCell(t, buf, "the frame's side", 28, 5, pink, nil)
-	x, y = at(t, h, "2 · stage 1 plan · ~/inout")
+	// 120 columns has no room for the columns: the terminal takes the
+	// window, its border blue while it has focus, with its title on the
+	// top edge.
+	wantCell(t, buf, "the frame's corner", 0, 0, th.Accent, nil)
+	wantCell(t, buf, "the frame's side", 119, 5, th.Accent, nil)
+	x, y := at(t, h, "Top level › stage 1 plan")
 	if y != 0 {
 		t.Errorf("the frame's title is on row %d, want the top edge", y)
 	}
-	wantCell(t, buf, "the frame's title", x, y, pink, nil)
-	x, y = at(t, h, "ctrl+b")
-	wantCell(t, buf, "a key in the strip", x, y, th.Accent, nil)
-	wantCell(t, buf, "its label", x+len("ctrl+b "), y, th.Muted, nil)
+	wantCell(t, buf, "the frame's title", x, y, th.Text, nil)
+	x, y = at(t, h, "keys go to the program")
+	wantCell(t, buf, "the focus note", x, y, th.Muted, nil)
+	x, y = at(t, h, "^b prefix")
+	wantCell(t, buf, "a key in the bottom bar", x, y, th.Accent, nil)
+	wantCell(t, buf, "its label", x+len("^b "), y, th.Muted, nil)
+
+	// With focus elsewhere the frame takes the tab's repo colour.
+	h.m.Focus(BlockList)
+	buf = screenOfView(h)
+	wantCell(t, buf, "the unfocused frame's corner", 0, 0, pink, nil)
+	h.press("ctrl+b", "3")
+	wantCell(t, screenOfView(h), "the other repo's frame", 0, 0, blue, nil)
 }
 
 func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	h := lookHarness(t)
+	h.m.Focus(BlockList)
 	h.press("ctrl+b", "3")
 	buf := screenOfView(h)
-	wantCell(t, buf, "the frame", 28, 0, lipgloss.Color("#7dcfff"), nil)
-	if _, y := at(t, h, "3 · 日本語のメモ · ~/notes/日記"); y != 0 {
+	wantCell(t, buf, "the frame", 0, 0, lipgloss.Color("#7dcfff"), nil)
+	if _, y := at(t, h, "Top level › 日本語のメモ"); y != 0 {
 		t.Errorf("the title is on row %d", y)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(lookTabs),
 		protocol.TabInfo{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9})})
 	h.press("ctrl+b", "5")
-	wantCell(t, screenOfView(h), "a tab with no repo yet", 28, 0, theme.Default().Muted, nil)
+	wantCell(t, screenOfView(h), "a tab with no repo yet", 0, 0, theme.Default().Muted, nil)
 }
 
 func TestLookKeyPopup(t *testing.T) {
@@ -210,6 +209,7 @@ func TestLookPalette(t *testing.T) {
 }
 
 func TestLookRail(t *testing.T) {
+	offScreen(t, "the rail")
 	h := lookHarness(t)
 	h.press("ctrl+b", "R")
 	golden(t, h, "rail")
@@ -243,6 +243,15 @@ func TestLookHelp(t *testing.T) {
 	h.press("ctrl+shift+?")
 	golden(t, h, "help")
 	h.press("d")
+	if h.m.mode != modeHelp || h.m.dock != "" {
+		t.Errorf("d docked help: mode %v, dock %q; help is always its pop-up", h.m.mode, h.m.dock)
+	}
+}
+
+func TestLookHelpDocked(t *testing.T) {
+	offScreen(t, "docked help")
+	h := lookHarness(t)
+	h.press("ctrl+shift+?", "d")
 	// The program redraws at its new width.
 	cols, rows := h.m.tabArea()
 	lines := map[int]string{}

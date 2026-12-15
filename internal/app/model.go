@@ -1,5 +1,6 @@
-// Package app is the InOut window: the tab bar, the focused tab's screen, the
-// strip of keys and the key popup. It talks to the server over Server.
+// Package app is the InOut window: two columns of blocks, the open tab's
+// terminal, the bottom bar and the key popup. It talks to the server over
+// Server.
 package app
 
 import (
@@ -222,7 +223,7 @@ type Model struct {
 	commandTab string             // the tab whose command the command box shows
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
-	winH       int                   // the window's rows; h is what is left under the top bar
+	winH       int                   // the window's rows; h is the same now there's no top bar
 	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
 
 	notes        *notifyList                   // the notification list, while it shows
@@ -261,6 +262,9 @@ type Model struct {
 
 	drag      *barDrag // a tab being dragged in the bar, from its press until it is let go
 	inputShow bool     // the next show follows A's own input here (a click)
+
+	// shell is the columns' blocks and where focus is (block.go).
+	shell shellState
 }
 
 // confirmation is a y/n question as it shows.
@@ -295,7 +299,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
-		settingsFile: o.SettingsFile, homeFirst: true,
+		settingsFile: o.SettingsFile, homeFirst: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
 	saved := loadAppState(o.AppState)
@@ -306,11 +310,9 @@ func New(srv Server, o Options) *Model {
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
 	}
-	if saved.HelpDocked {
-		m.help, m.dock = newHelpPage(m.set.Vim), dockHelp
-	} else {
-		m.wantPanel = saved.Panel
-	}
+	// Help and plugin panels docked when the window last ran aren't docked
+	// again: nothing docks in the redesign (help is its pop-up, a panel
+	// a float with 1F).
 	return m
 }
 
@@ -349,7 +351,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		panel, plugin := m.helpPanelShown(), m.pluginPanelShown()
 		m.w, m.winH = msg.Width, msg.Height
-		m.h = m.winH - m.topRows()
+		m.h = m.winH
 		if panel && !m.helpPanelShown() && m.mode == modeHelp {
 			m.mode = modeTab // the panel hid: too narrow for it
 		}
@@ -367,10 +369,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BlurMsg:
 		m.drag = nil // the release may never come
 	case tea.MouseWheelMsg:
-		// msg is this case's own copy, so shifting it here only changes what the code below sees.
-		if msg.Y -= m.topRows(); msg.Y < 0 {
-			return nil // on the top bar
-		}
 		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
 		}
@@ -542,37 +540,43 @@ func (m *Model) send(msg protocol.Message) {
 	}
 }
 
-// tabArea is the focused tab's size in the window: beside the bar and the
-// docked panel, inside the frame when it shows.
+// tabArea is the focused tab's size in the window: the terminal block's
+// inside, within its border when it has one.
 func (m *Model) tabArea() (w, h int) {
-	return layout.TabAreaFor(m.w, m.h, m.barWidth(), m.panelWidth())
-}
-
-// framed reports whether the tab has its frame (not in a tiny window).
-func (m *Model) framed() bool { return layout.Framed(m.w-m.panelWidth(), m.h, m.barWidth()) }
-
-// tabOrigin is where the tab's top left cell is in the window: beside the
-// bar, and inside the frame when it shows.
-func (m *Model) tabOrigin() (x, y int) {
+	t := m.shellLayout().Term
 	if m.framed() {
-		return m.barWidth() + 1, 1
+		return max(t.W-2, 1), max(t.H-2, 1)
 	}
-	return m.barWidth(), 0
+	return max(t.W, 1), max(t.H, 1)
 }
 
-// bodyRows is the rows above the strip: the bar's height, and the frame's.
-func (m *Model) bodyRows() int { return layout.BodyRows(m.h) }
-
-// barWidth is the tab bar's width with its border: a rail when the user chose
-// one or the window is narrow, nothing when zoomed or when there's no room.
-// While the bar slides it is the width it slides from, which the tab is
-// sized beside until the slide ends.
-func (m *Model) barWidth() int {
-	if m.slide != nil {
-		return m.slide.from
-	}
-	return layout.BarCols(m.w, m.fullBarWidth(), m.railChosen, m.zoomed)
+// framed reports whether the terminal block has its border: not when it is
+// too small to have anything inside one.
+func (m *Model) framed() bool {
+	t := m.shellLayout().Term
+	return t.W >= 3 && t.H >= 3
 }
+
+// tabOrigin is where the tab's top left cell is in the window: the terminal
+// block's top left, inside its border when it has one.
+func (m *Model) tabOrigin() (x, y int) {
+	t := m.shellLayout().Term
+	if m.framed() {
+		return t.X + 1, t.Y + 1
+	}
+	return t.X, t.Y
+}
+
+// bodyRows is the terminal block's height inside its border: what the
+// tab's program gets.
+func (m *Model) bodyRows() int {
+	_, h := m.tabArea()
+	return h
+}
+
+// barWidth is the old tab bar's width: always 0, as the redesign has no
+// tab bar (bartree.go and tabbar.go stay until 3J deletes them).
+func (m *Model) barWidth() int { return 0 }
 
 // fullBarWidth is the full tab bar's width: the tabBarWidth setting, kept
 // between its least and most (so a model without it set gets the default).

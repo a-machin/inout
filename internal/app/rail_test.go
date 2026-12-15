@@ -30,6 +30,7 @@ func cols(t *testing.T, h *harness) int {
 }
 
 func TestRailIsFourColumnsWithOneSymbolPerTab(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.srv.take()
 	h.press("ctrl+b", "R")
@@ -52,6 +53,7 @@ func TestRailIsFourColumnsWithOneSymbolPerTab(t *testing.T) {
 }
 
 func TestRailDrawsARuleOnlyBetweenRepos(t *testing.T) {
+	offScreen(t, "the rail")
 	tabs := []protocol.TabInfo{
 		{ID: "a", Name: "a", Kind: "shell", Repo: "/p/one", Colour: "#7dcfff", Order: 0},
 		{ID: "b", Name: "b", Kind: "shell", Repo: "/p/one", Colour: "#7dcfff", Order: 1},
@@ -73,6 +75,7 @@ func TestRailDrawsARuleOnlyBetweenRepos(t *testing.T) {
 }
 
 func TestRailHighlightsTheFocusedTab(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+b", "R")
 	rows := h.view()
@@ -86,6 +89,7 @@ func TestRailHighlightsTheFocusedTab(t *testing.T) {
 }
 
 func TestZoomLeavesNoBarAndRestoresWhichWasShowing(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.srv.take()
 	h.press("ctrl+b", "z")
@@ -125,6 +129,7 @@ func TestZoomLeavesNoBarAndRestoresWhichWasShowing(t *testing.T) {
 }
 
 func TestNarrowWindowsGetARailOrNothing(t *testing.T) {
+	offScreen(t, "the rail")
 	// Each less the frame's two columns.
 	for _, c := range []struct{ w, tab int }{{100, 70}, {99, 93}, {60, 54}, {59, 57}} {
 		h := start(t, testSettings(t), c.w, 30, threeTabs)
@@ -139,6 +144,7 @@ func TestNarrowWindowsGetARailOrNothing(t *testing.T) {
 }
 
 func TestRailChoiceStaysThroughResizes(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+b", "R")
 	h.update(tea.WindowSizeMsg{Width: 140, Height: 30})
@@ -185,6 +191,7 @@ func colourSeq(hex string) string {
 }
 
 func TestFullBarTabsHaveARepoColouredEdge(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	rows := h.view()
 	// Each tab is two rows below the border; its first column after the bar's border is the edge, a thin bar in the repo colour.
@@ -202,6 +209,7 @@ func TestFullBarTabsHaveARepoColouredEdge(t *testing.T) {
 
 func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.m.Focus(BlockList) // while the terminal has focus its border is blue
 	fg := strings.Replace(colourSeq("#7dcfff"), "48;", "38;", 1)
 	if !strings.Contains(h.view()[0], fg) {
 		t.Errorf("the frame beside the terminal isn't in the focused tab's repo colour")
@@ -214,6 +222,7 @@ func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
 }
 
 func TestRailScrollsToTheSelection(t *testing.T) {
+	offScreen(t, "the rail")
 	var tabs []protocol.TabInfo
 	for i := range 20 {
 		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("t%d", i), Name: "x", Kind: "shell", Repo: "/p", Colour: "#7dcfff", Order: i})
@@ -264,6 +273,7 @@ func TestFullBarRowsStayTheSameWidthWithWideNames(t *testing.T) {
 }
 
 func TestTabBarWidthSetting(t *testing.T) {
+	offScreen(t, "the tab bar")
 	s := testSettings(t)
 	s.TabBarWidth = 40
 	h := start(t, s, 140, 30, threeTabs)
@@ -292,6 +302,7 @@ func TestTabBarWidthSetting(t *testing.T) {
 
 // At the top level the rail has one row per project, after the harness's.
 func TestRailProjectRows(t *testing.T) {
+	offScreen(t, "the rail")
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	h.press("ctrl+b", "R")
 	want := []string{" ⌂", " ✳", " ▸", " ▸", "▎›"}
@@ -302,6 +313,7 @@ func TestRailProjectRows(t *testing.T) {
 
 // Inside a project the Back row is above the heading's symbol.
 func TestRailBackRow(t *testing.T) {
+	offScreen(t, "the rail")
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	h.press("ctrl+b", "R")
 	if rows := barText(h); rows[0] != " ‹" || rows[1] != " ◆" {
@@ -313,6 +325,7 @@ func TestRailBackRow(t *testing.T) {
 // waits on A, its row on the purple background when a tab in it is purple,
 // and on the selected one when picked.
 func TestRailProjectRowColours(t *testing.T) {
+	offScreen(t, "the rail")
 	th := theme.Default()
 	tabs := slices.Clone(treeTabs)
 	tabs[6].Look = "question" // other, in SD-700
@@ -327,6 +340,7 @@ func TestRailProjectRowColours(t *testing.T) {
 
 // The rail scrolls to the project row picked, as it does to a tab.
 func TestRailScrollsToProjectRow(t *testing.T) {
+	offScreen(t, "the rail")
 	projects := slices.Clone(treeProjects)
 	for i := 3; i <= 7; i++ {
 		projects = append(projects, protocol.ProjectInfo{ID: fmt.Sprintf("p%d", i), Name: fmt.Sprintf("Extra %d", i)})

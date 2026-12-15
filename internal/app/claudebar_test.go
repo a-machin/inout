@@ -42,6 +42,7 @@ func claudeHarness(t *testing.T, w, hgt int) *harness {
 }
 
 func TestLookClaudeRows(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := claudeHarness(t, 120, 30)
 	golden(t, h, "claude")
 
@@ -67,6 +68,7 @@ func TestLookClaudeRows(t *testing.T) {
 }
 
 func TestLookClaudeRail(t *testing.T) {
+	offScreen(t, "the rail")
 	h := claudeHarness(t, 120, 30)
 	h.press("ctrl+b", "R")
 	golden(t, h, "claude-rail")
@@ -94,6 +96,7 @@ func TestStateColoursAreNotRepoColours(t *testing.T) {
 }
 
 func TestWorkingTimeReadsFourMinutesAfterAClockStep(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := claudeHarness(t, 120, 30)
 	if !strings.Contains(h.plain(), "◌ 45s") {
 		t.Fatalf("no 45s on the working tab:\n%s", h.plain())
@@ -141,8 +144,8 @@ func TestStripCountsTabsWaitingOnYou(t *testing.T) {
 	h := claudeHarness(t, 120, 30)
 	lines := strings.Split(h.plain(), "\n")
 	last := lines[len(lines)-1]
-	if !strings.HasPrefix(last, "● 2 waiting") {
-		t.Errorf("the strip doesn't start with ● 2 waiting: %q", last)
+	if !strings.Contains(last, "● 2 waiting") {
+		t.Errorf("the strip doesn't say ● 2 waiting: %q", last)
 	}
 	x, y := at(t, h, "● 2 waiting")
 	wantCell(t, screenOfView(h), "the waiting count", x, y, theme.Default().NeedsYou, nil)
@@ -165,6 +168,7 @@ func TestClaudeRowsFitASmallWindow(t *testing.T) {
 }
 
 func TestTabIconsOffDropsTheEmoji(t *testing.T) {
+	offScreen(t, "the tab bar")
 	s := testSettings(t)
 	s.TabIcons = "off"
 	h := start(t, s, 120, 30, claudeTabs())
@@ -179,6 +183,7 @@ func TestTabIconsOffDropsTheEmoji(t *testing.T) {
 
 // A shell tab keeps running or idle and its folder.
 func TestShellTabKeepsItsFolderRow(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	if p := h.plain(); !strings.Contains(p, "idle · ~/inout") || !strings.Contains(p, "running · ~/notes") {
 		t.Errorf("a shell tab lost its row:\n%s", p)
@@ -188,6 +193,7 @@ func TestShellTabKeepsItsFolderRow(t *testing.T) {
 // The group label always has a blank cell before it, so it never reads as
 // part of the name, and gives way before the name is cut under 8 cells.
 func TestGroupLabelStandsApartFromTheName(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := claudeHarness(t, 120, 30)
 	_, y := at(t, h, "review")
 	row := strings.Split(h.plain(), "\n")[y]
@@ -207,6 +213,7 @@ func TestGroupLabelStandsApartFromTheName(t *testing.T) {
 // edge takes the selection colour and its name goes bold, so the cursor is
 // still seen there.
 func TestSelectedFlaggedRowStillShowsTheCursor(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := claudeHarness(t, 120, 30)
 	th := theme.Default()
 	h.press("ctrl+b", "b")
@@ -242,7 +249,7 @@ func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 		lines := strings.Split(h.plain(), "\n")
 		return lines[len(lines)-1]
 	}
-	if !strings.Contains(last(), "commands") {
+	if !strings.Contains(last(), "prefix") {
 		t.Fatalf("hints are missing by default: %q", last())
 	}
 	s := h.m.set
@@ -250,7 +257,7 @@ func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 	h.m.applySettings(s)
 	h.m.notice = "something happened"
 	got := last()
-	for _, hint := range []string{"commands", "next", h.m.keymap.Prefix()} {
+	for _, hint := range []string{"prefix", "palette", "next"} {
 		if strings.Contains(got, hint) {
 			t.Errorf("strip still has %q: %q", hint, got)
 		}

@@ -137,6 +137,7 @@ func homeRowsText(h *harness) []string {
 // projects folded at the bottom, the highlighted row's details on the
 // right. It opens on the row of the tab A came from.
 func TestHomeTreeGolden(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	want := []string{
 		"  Top level",
@@ -207,6 +208,7 @@ func TestHomeTreeGolden(t *testing.T) {
 // / searches: the highlight goes to the first row that matches, enter
 // keeps it there, esc puts it back.
 func TestHomeSearch(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.press("/", "p", "o", "l")
 	if r := h.m.homePage.rows[h.m.homePage.sel]; r.tab.ID != "1c1" {
@@ -230,6 +232,7 @@ func TestHomeSearch(t *testing.T) {
 // enter on a project switches the window to it, on the top level to the
 // top level, and on a session goes to its tab, whichever project it is in.
 func TestHomeEnterSwitchesProject(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.press("j", "j", "j", "enter") // SD-700
 	if p := h.srv.last(t, protocol.TypeProject); p.Project != "sd-700" {
@@ -255,6 +258,7 @@ func TestHomeEnterSwitchesProject(t *testing.T) {
 // n asks a name and sends new-project with it; esc or an empty name sends
 // nothing.
 func TestHomeNewProjectSendsMessage(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.press("n", "esc", "esc")
 	h.srv.none(t, protocol.TypeNewProject)
@@ -280,6 +284,7 @@ func TestHomeNewProjectSendsMessage(t *testing.T) {
 // a on a project asks first, saying its running programs stop, and only
 // y sends archive-project; a on anything else does nothing.
 func TestHomeArchiveAsksFirst(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.press("a")
 	if h.m.mode != modeHome || h.m.confirm != nil {
@@ -317,6 +322,7 @@ func TestHomeArchiveAsksFirst(t *testing.T) {
 // ctrl+o on a session asks the server to open its pull request; on a
 // project it does nothing. m does nothing until the project picker comes.
 func TestHomeOpenPR(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	h.press("ctrl+o")
 	if o := h.srv.last(t, protocol.TypeOpenPR); o.Tab != "1b1" {
@@ -336,6 +342,7 @@ func TestHomeOpenPR(t *testing.T) {
 // A new window opens on home, unless a tab needs A: then on that tab, as
 // before. A window with no projects or roles opens on its tab.
 func TestNewWindowOpensHomeUnlessNeeded(t *testing.T) {
+	offScreen(t, "Home")
 	s := testSettings(t)
 	h := sizedWindow(t, Options{Settings: s})
 	h.runAll(h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: homeProjects}}))
@@ -394,6 +401,7 @@ func TestWorktreeFolder(t *testing.T) {
 // The show says the tab is covered while the home page or the settings
 // page is over it, and not once they've gone, at the same size and focus.
 func TestShowSaysCovered(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	if s := h.srv.last(t, protocol.TypeShow); !s.Covered || s.Focused != "1b1" || s.Shown[0].Tab != "1b1" {
 		t.Fatalf("under home: %+v", s)
@@ -415,6 +423,7 @@ func TestShowSaysCovered(t *testing.T) {
 // A forum tab's row shows the project's latest posts, whoever wrote them,
 // rather than looking for posts from the forum tab itself.
 func TestHomeForumRowShowsLatestPosts(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	forum := protocol.TabInfo{ID: "f", Name: "Forum", Kind: "forum", ProjectID: "sd-616"}
 	row := homeRow{kind: homeTabRow, project: "sd-616", tab: forum}
@@ -433,6 +442,7 @@ func TestHomeForumRowShowsLatestPosts(t *testing.T) {
 // The top level's details count a tab that flagged A as waiting, as the
 // strip does, not only one whose Claude needs A.
 func TestHomeTopLevelCountsPurple(t *testing.T) {
+	offScreen(t, "Home")
 	tabs := slices.Clone(homeTabs)
 	tabs[1].Look = "question" // loose, at the top level
 	h := homeWindowWith(t, "loose", tabs)
@@ -469,6 +479,7 @@ func homeLine(t *testing.T, h *harness, id string) string {
 // the top level only the loose tabs have one: the harness and the projects
 // do not.
 func TestHomeNumbers(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	for id, want := range map[string]string{"loose": "1"} {
 		if f := strings.Fields(strings.TrimPrefix(homeLine(t, h, id), "▶")); len(f) == 0 || f[0] != want {
@@ -483,6 +494,7 @@ func TestHomeNumbers(t *testing.T) {
 }
 
 func TestHomeDigitGoes(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "main")
 	h.press("1")
 	if h.m.homeShown() {
@@ -497,6 +509,7 @@ func TestHomeDigitGoes(t *testing.T) {
 }
 
 func TestHomeClickTabGoes(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	h.clicked(homeCell(t, h, "1b1", 12))
 	if h.m.homeShown() {
@@ -506,6 +519,7 @@ func TestHomeClickTabGoes(t *testing.T) {
 }
 
 func TestHomeClickProjectGoesIn(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	h.clicked(homeCell(t, h, "project:sd-700", 12))
 	if h.m.homeShown() {
@@ -517,6 +531,7 @@ func TestHomeClickProjectGoesIn(t *testing.T) {
 }
 
 func TestHomeClickFoldArrow(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	i := slices.IndexFunc(h.m.homePage.rows, func(r homeRow) bool { return r.id() == "project:sd-616" })
 	h.clicked(homeCell(t, h, "project:sd-616", h.m.homeArrowCol(h.m.homePage.rows[i])))
@@ -526,6 +541,7 @@ func TestHomeClickFoldArrow(t *testing.T) {
 }
 
 func TestHomeDragStillMoves(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	h.update(click(homeCell(t, h, "1b1", 12)))
 	h.update(drag(homeCell(t, h, "project:sd-700", 12)))
@@ -539,6 +555,7 @@ func TestHomeDragStillMoves(t *testing.T) {
 }
 
 func TestHomeWheel(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	before := h.m.homePage.sel
 	x, y := homeCell(t, h, "top", 4)
@@ -549,6 +566,7 @@ func TestHomeWheel(t *testing.T) {
 }
 
 func TestHomeSelectedNotPurple(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "loose")
 	i := h.m.homePage.sel
 	line := ansi.Strip(h.m.homeTreeRow(h.m.homePage.rows[i], i, 60))
@@ -615,6 +633,7 @@ func wantTree(t *testing.T, h *harness, want []string) {
 // the loose tabs under Top level; tabs outside a git repo are under Not in
 // a repo, last.
 func TestHomeByRepoTree(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "a1", Name: "Session policy", Kind: "claude", Cwd: "/r/control-plane", Repo: "/r/control-plane", ProjectID: "sd-616"},
 		{ID: "b1", Name: "Sending", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700", State: "needs_you"},
@@ -668,6 +687,7 @@ func TestHomeByRepoTree(t *testing.T) {
 // A project with tabs in two repos shows under both, each with that
 // repo's tabs, and folding it under one leaves the other.
 func TestHomeByRepoProjectInTwoRepos(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "a1", Name: "cp work", Kind: "claude", Cwd: "/r/control-plane", Repo: "/r/control-plane", ProjectID: "sd-616"},
 		{ID: "a2", Name: "inout work", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616"},
@@ -694,6 +714,7 @@ func TestHomeByRepoProjectInTwoRepos(t *testing.T) {
 // repo, and an archived project's tabs show under their repo, muted, with
 // no Archived heading.
 func TestHomeByRepoUnknownRepo(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "u1", Name: "starting", Kind: "shell", Cwd: "/r/inout"},
 		{ID: "o1", Name: "old work", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "old"},
@@ -733,6 +754,7 @@ func TestHomeByRepoUnknownRepo(t *testing.T) {
 // A sub-session keeps its nesting under a parent in the same repo and
 // project, and sits directly under its project otherwise.
 func TestHomeByRepoSubSession(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "p", Name: "parent", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616"},
 		{ID: "c", Name: "child", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616", Parent: "p", Depth: 1},
@@ -756,6 +778,7 @@ func TestHomeByRepoSubSession(t *testing.T) {
 
 // Two repos whose folders share a name stay two, in path order.
 func TestHomeByRepoSameBaseName(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "b", Name: "in b", Kind: "shell", Cwd: "/r/b/inout", Repo: "/r/b/inout"},
 		{ID: "a", Name: "in a", Kind: "shell", Cwd: "/r/a/inout", Repo: "/r/a/inout"},
@@ -782,6 +805,7 @@ func TestHomeByRepoSameBaseName(t *testing.T) {
 // A highlighted tab stays highlighted when the git check moves it from Not
 // in a repo under its repo, and its details are asked for.
 func TestHomeByRepoHighlightFollowsTab(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "x", Name: "late", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-700"},
 		{ID: "y", Name: "other", Kind: "shell", Cwd: "/r/zed", Repo: "/r/zed"},
@@ -804,6 +828,7 @@ func TestHomeByRepoHighlightFollowsTab(t *testing.T) {
 
 // Top level under a repo counts only that repo's top-level tabs.
 func TestHomeByRepoTopLevelDetails(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "a", Name: "in a", Kind: "shell", Cwd: "/r/a", Repo: "/r/a"},
 		{ID: "b", Name: "in b", Kind: "claude", Cwd: "/r/b", Repo: "/r/b", State: "needs_you"},
@@ -836,6 +861,7 @@ func byProjectWindow(t *testing.T, tabs []protocol.TabInfo) *harness {
 }
 
 func TestHomeRToggles(t *testing.T) {
+	offScreen(t, "Home")
 	h := byProjectWindow(t, byRepoTabs)
 	before := homeTreeText(h)
 	h.press("r")
@@ -849,6 +875,7 @@ func TestHomeRToggles(t *testing.T) {
 }
 
 func TestHomeRKeepsTab(t *testing.T) {
+	offScreen(t, "Home")
 	h := byProjectWindow(t, byRepoTabs)
 	h.m.homeSelect("b1")
 	h.press("r")
@@ -893,6 +920,7 @@ func TestHomeRKeepsTab(t *testing.T) {
 }
 
 func TestHomeOpenSelectsFocusedByRepo(t *testing.T) {
+	offScreen(t, "Home")
 	h := byProjectWindow(t, byRepoTabs)
 	h.press("r", "esc")
 	h.m.focused = "c1"
@@ -905,6 +933,7 @@ func TestHomeOpenSelectsFocusedByRepo(t *testing.T) {
 // Back (clicked, or Enter on it in the tab bar) opens Home with the
 // project's row highlighted, which by repo is its first row under a repo.
 func TestHomeGoBackByRepo(t *testing.T) {
+	offScreen(t, "Home")
 	h := byProjectWindow(t, byRepoTabs)
 	h.press("r", "esc")
 	h.m.goBack("sd-700")
@@ -914,6 +943,7 @@ func TestHomeGoBackByRepo(t *testing.T) {
 }
 
 func TestHomeByRepoNumbers(t *testing.T) {
+	offScreen(t, "Home")
 	tabs := append(slices.Clone(byRepoTabs),
 		protocol.TabInfo{ID: "a2", Name: "inout work", Kind: "claude", Cwd: "/r/inout", Repo: "/r/inout", ProjectID: "sd-616"})
 	h := byProjectWindow(t, tabs)
@@ -942,6 +972,7 @@ func TestHomeByRepoNumbers(t *testing.T) {
 }
 
 func TestHomeByRepoEnterRepoFolds(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, byRepoTabs)
 	h.m.homeSelect("repo:/r/inout")
 	h.press("enter")
@@ -960,6 +991,7 @@ func TestHomeByRepoEnterRepoFolds(t *testing.T) {
 }
 
 func TestHomeByRepoDragOntoProject(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, byRepoTabs)
 	h.update(click(homeCell(t, h, "/r/control-plane|a1", 12)))
 	h.update(drag(homeCell(t, h, "/r/inout|project:sd-700", 12)))
@@ -970,6 +1002,7 @@ func TestHomeByRepoDragOntoProject(t *testing.T) {
 }
 
 func TestHomeByRepoFolderLabel(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, []protocol.TabInfo{
 		{ID: "m", Name: "main checkout", Kind: "shell", Cwd: "/r/inout", Repo: "/r/inout"},
 		{ID: "w", Name: "worktree", Kind: "shell", Cwd: "/r/inout-x", Repo: "/r/inout"},
@@ -988,6 +1021,7 @@ func TestHomeByRepoFolderLabel(t *testing.T) {
 }
 
 func TestHomeByRepoStrip(t *testing.T) {
+	offScreen(t, "Home")
 	h := byProjectWindow(t, byRepoTabs)
 	if !strings.Contains(h.plain(), "r by repo") {
 		t.Fatalf("strip doesn't offer by repo:\n%s", h.plain())
@@ -1000,6 +1034,7 @@ func TestHomeByRepoStrip(t *testing.T) {
 
 // By repo with no tabs, there are no rows, and nothing breaks.
 func TestHomeByRepoNoTabs(t *testing.T) {
+	offScreen(t, "Home")
 	h := byProjectWindow(t, byRepoTabs)
 	h.press("r")
 	h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Projects: homeProjects}})
@@ -1017,6 +1052,7 @@ func TestHomeByRepoNoTabs(t *testing.T) {
 // A repo row's details are its full path, its tabs and projects, and
 // what's waiting on A.
 func TestHomeByRepoGolden(t *testing.T) {
+	offScreen(t, "Home")
 	h := byRepoWindow(t, byRepoTabs)
 	h.m.homeSelect("repo:/r/inout")
 	h.m.homeSync()
@@ -1034,6 +1070,7 @@ func TestHomeByRepoGolden(t *testing.T) {
 // On a tab row at 120 columns, the strip still says how to leave: what's
 // cut at narrow widths is the tab-only keys at its end.
 func TestHomeStripKeepsEsc(t *testing.T) {
+	offScreen(t, "Home")
 	h := homeWindow(t, "1b1")
 	if r := h.m.homePage.rows[h.m.homePage.sel]; r.kind != homeTabRow {
 		t.Fatalf("highlighted %q, want a tab row", r.id())

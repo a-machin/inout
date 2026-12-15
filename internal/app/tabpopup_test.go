@@ -143,6 +143,7 @@ func popupRow(h *harness, s string) int {
 }
 
 func TestTabPopupFollowsHighlight(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 32, threeTabs)
 	if popupRow(h, "1 zsh") >= 0 {
 		t.Fatal("the popup shows outside tab bar mode")
@@ -163,6 +164,7 @@ func TestTabPopupFollowsHighlight(t *testing.T) {
 }
 
 func TestTabPopupStaysOnScreen(t *testing.T) {
+	offScreen(t, "the tab bar")
 	var tabs []protocol.TabInfo
 	for i := range 12 {
 		tabs = append(tabs, protocol.TabInfo{ID: strconv.Itoa(i), Name: "tab" + strconv.Itoa(i), Kind: "shell", Cwd: "/x", Order: i,
@@ -183,6 +185,7 @@ func TestTabPopupStaysOnScreen(t *testing.T) {
 }
 
 func TestTabPopupBesideTheRail(t *testing.T) {
+	offScreen(t, "the rail")
 	h := start(t, testSettings(t), 80, 24, threeTabs) // a rail below 100 columns
 	h.press("ctrl+shift+b", "home")
 	box, x, y := h.m.tabPopup()

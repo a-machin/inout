@@ -154,6 +154,7 @@ func TestWalkEmptyProject(t *testing.T) {
 
 // On Home next and previous move the highlight, as j/k and ctrl+n/p do.
 func TestHomeWalkKeysMoveHighlight(t *testing.T) {
+	offScreen(t, "Home")
 	h := walkWindow(t, "inm")
 	h.press("ctrl+b", "h")
 	if !h.m.homeShown() {
@@ -202,6 +203,7 @@ func TestWalkAheadOfTheServer(t *testing.T) {
 // In the tab bar next and previous only move the highlight, stopping on
 // Back and on project rows; the window stays where it is.
 func TestTabBarWalkKeysMoveHighlight(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := walkWindow(t, "inm")
 	h.press("ctrl+shift+b")
 	h.srv.take()
@@ -230,6 +232,7 @@ func TestTabBarWalkKeysMoveHighlight(t *testing.T) {
 // At the top level in the tab bar, project rows are highlight stops too,
 // for ctrl+shift+n and ctrl+n alike.
 func TestTabBarProjectRowsAreStops(t *testing.T) {
+	offScreen(t, "the tab bar")
 	for _, k := range []string{"ctrl+shift+n", "ctrl+n", "down"} {
 		h := walkWindow(t, "h")
 		h.press("ctrl+shift+b", k)
@@ -245,6 +248,7 @@ func TestTabBarProjectRowsAreStops(t *testing.T) {
 // Enter on Back goes out to the top level as clicking it does: the bar
 // stays open with the project left highlighted.
 func TestTabBarEnterOnBack(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := walkWindow(t, "inf")
 	h.press("ctrl+shift+b", "up")
 	if !h.m.barPick.back {

@@ -13,15 +13,15 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // dockHelp is Model.dock while help is docked.
 const dockHelp = "help"
 
-// panelTooNarrow is the strip's note when a panel can't be docked.
-const panelTooNarrow = "Too narrow to dock a panel"
+// panelsAreFloats is the strip's note for opening a plugin's panel, which
+// can't dock any more.
+const panelsAreFloats = "Plugin panels open as floats with 1F"
 
 // noPanelDocked is the strip's note for focus-panel with nothing docked.
 const noPanelDocked = "No panel is docked"
@@ -43,21 +43,10 @@ func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
 	return m.panels[i], true
 }
 
-// panelWidth is the docked panel's width, help's or a plugin's: none when
-// nothing is docked or the window is too narrow for it.
-func (m *Model) panelWidth() int {
-	switch m.dock {
-	case "":
-		return 0
-	case dockHelp:
-		if m.help == nil {
-			return 0
-		}
-		return layout.PanelCols(m.w)
-	}
-	p, _ := m.panelInfo(m.dock)
-	return layout.PluginPanelCols(m.w, p.Width)
-}
+// panelWidth is the docked panel's width: none, as nothing docks in the
+// redesign (help is its pop-up, a plugin's panel a float with 1F). The
+// docking code stays until 3J deletes it.
+func (m *Model) panelWidth() int { return 0 }
 
 // helpPanelShown reports whether help shows as a panel down the right.
 func (m *Model) helpPanelShown() bool { return m.dock == dockHelp && m.panelWidth() > 0 }
@@ -110,23 +99,16 @@ func (m *Model) leaveDock() {
 	m.dock, m.panelFocused, m.panelHint = "", false, ""
 }
 
-// togglePanel docks panel id with the keys, replacing what is docked, or
-// closes it when it is docked already.
+// togglePanel would dock panel id; nothing docks in the redesign, so it
+// says so (1F opens panels as floats). A panel the server docked here
+// (panelFromServer) is closed, as before.
 func (m *Model) togglePanel(id string) {
 	if m.dock == id {
 		m.leaveDock()
 		m.dockChanged()
 		return
 	}
-	p, _ := m.panelInfo(id)
-	if layout.PluginPanelCols(m.w, p.Width) == 0 {
-		m.notice = panelTooNarrow
-		return
-	}
-	m.leaveDock()
-	m.dock, m.panelFocused, m.panelHint = id, true, p.Tab
-	m.sendPanel(id, true, true)
-	m.dockChanged()
+	m.notice = panelsAreFloats
 }
 
 // dockChanged follows a change of what is docked: it is remembered, and the

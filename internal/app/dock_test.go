@@ -35,6 +35,7 @@ func (h *harness) serverDocks(focus bool) {
 }
 
 func TestDockPanel(t *testing.T) {
+	offScreen(t, "the docked panel")
 	// The panel's tab doesn't exist until the server makes it for the dock.
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyInfo})
@@ -126,6 +127,7 @@ func TestDockUndocks(t *testing.T) {
 }
 
 func TestNoPanelDocked(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.press("ctrl+b", "tab")
 	if !strings.Contains(h.plain(), "No panel is docked") {
@@ -145,6 +147,7 @@ func TestNoPanelDocked(t *testing.T) {
 }
 
 func TestDockReplaces(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.press("ctrl+shift+?", "d")
 	if h.m.dock != "help" {
@@ -180,6 +183,7 @@ func TestDockReplaces(t *testing.T) {
 }
 
 func TestPanelGone(t *testing.T) {
+	offScreen(t, "the docked panel")
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	h := startPlugins(t, Options{AppState: paths.AppState()}, 120, 30)
 	h.m.togglePanel("tally")
@@ -206,6 +210,7 @@ func TestPanelGone(t *testing.T) {
 }
 
 func TestServerDocksAndFocuses(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "tally", Open: true, Focus: false, Tab: "p"})
@@ -225,6 +230,7 @@ func TestServerDocksAndFocuses(t *testing.T) {
 }
 
 func TestDockedPanelRemembered(t *testing.T) {
+	offScreen(t, "the docked panel")
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	o := Options{AppState: paths.AppState()}
 	h := startPlugins(t, o, 120, 30)
@@ -286,6 +292,7 @@ func TestDockedPanelRemembered(t *testing.T) {
 }
 
 func TestClickFocusesPanel(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.m.togglePanel("tally")
 	h.serverDocks(false)
@@ -326,6 +333,7 @@ func (m *Model) tabAreaShownCols() int {
 }
 
 func TestPluginShowsPanelAfterUndock(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.m.togglePanel("tally")
 	h.serverDocks(true)
@@ -342,6 +350,7 @@ func TestPluginShowsPanelAfterUndock(t *testing.T) {
 }
 
 func TestPluginShowsPanelAfterUndockWithNoReply(t *testing.T) {
+	offScreen(t, "the docked panel")
 	// Undocked before the server's reply, which never comes (the server
 	// sends nothing for a panel the window closed before its tab was ready).
 	h := startPlugins(t, Options{}, 120, 30)
@@ -371,6 +380,7 @@ func TestServerDockInNarrowWindowIsUnfocused(t *testing.T) {
 }
 
 func TestSwitchingTabsHandsTheKeysBack(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := startPlugins(t, Options{}, 120, 30)
 	h.m.togglePanel("tally")
 	h.serverDocks(true)

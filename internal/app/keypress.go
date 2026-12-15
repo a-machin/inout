@@ -42,6 +42,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch m.mode {
 	case modeHelp:
+		if k == "d" && m.help.search == nil {
+			return nil // help is always its pop-up: nothing docks in the redesign
+		}
 		return m.helpKey(msg)
 	case modePalette:
 		return m.paletteKey(msg)
@@ -290,7 +293,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ReloadAllTabs:
 		m.reloadAll(modeTab)
 	case keys.TabBar:
-		m.enterTabBar()
+		// The tab bar is off the screen in the redesign; Task 3 has this
+		// key focus column 2.
 	case keys.Detach:
 		return tea.Quit
 	case keys.QuitAll:
@@ -304,10 +308,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Palette:
 		return m.openPalette(false)
 	case keys.Rail:
-		from := m.barWidth()
-		m.stopSlide()
-		m.railChosen = !m.railChosen
-		m.slideBar(from)
+		m.notice = stubNotice("The rail", "2I")
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
@@ -321,8 +322,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Forum:
 		m.goToForum()
 	case keys.Home:
-		m.openHome()
-		return m.homeFolders()
+		// The redesign has no Home; Task 3 unbinds this key.
 	case keys.Help:
 		m.openHelp()
 	case keys.FocusPanel:
