@@ -39,6 +39,7 @@ type fakeServer struct {
 	calls   []string
 	listErr error
 	sendErr error
+	addErr  error
 	working bool // the main agent is, so a card sent waits
 	cleared bool // it has just been cleared, so a card sent waits a moment
 }
@@ -57,6 +58,9 @@ func (f *fakeServer) Add(title, notes, column string) (board.Card, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "Add("+title+"|"+notes+"|"+column+")")
+	if f.addErr != nil {
+		return board.Card{}, f.addErr
+	}
 	c := board.Card{ID: "b" + strconv.Itoa(len(f.cards)+1), Title: title, Notes: notes, Column: column, Added: clock.Unix(), Moved: clock.Unix()}
 	f.cards = append(f.cards, c)
 	return c, nil
@@ -471,14 +475,14 @@ func TestPolls(t *testing.T) {
 	if srv.lists != 1 {
 		t.Fatalf("after Init %d reads, want 1", srv.lists)
 	}
-	_, cmd := m.Update(readMsg{})
+	_, cmd := m.Update(m.read()())
 	if cmd == nil {
 		t.Fatal("a read didn't start the next tick")
 	}
 	_, cmd = m.Update(tickMsg{})
 	run(m, cmd)
-	if srv.lists != 2 {
-		t.Fatalf("after a tick %d reads, want 2", srv.lists)
+	if srv.lists != 3 {
+		t.Fatalf("after a tick %d reads, want 3", srv.lists)
 	}
 }
 
@@ -889,7 +893,7 @@ func held(t *testing.T, m *Model, first string, keys ...string) (finish func()) 
 func TestTypingDuringCallIsKept(t *testing.T) {
 	srv := &fakeServer{cards: sample()}
 	m := view(t, srv, 120, 30)
-	finish := held(t, m, "t", "j")
+	finish := held(t, m, "t")
 	m.Update(tea.PasteMsg{Content: "with no box to go in"})
 	press(m, "a", "study d")
 	m.Update(tea.PasteMsg{Content: "pasted "})
@@ -932,7 +936,8 @@ func TestKeysDuringCallDontActOnCards(t *testing.T) {
 		{"sending", []string{"s"}, nil},
 		{"after a box is left", []string{"a", "x", "esc", "d", "y"}, nil},
 		{"after a search", []string{"/", "sock", "enter", "s"}, nil},
-		{"after a card is added", []string{"a", "One", "enter", "d", "y", "s", "n", "Two", "enter", "t"}, []string{"Add(One||todo)", "Add(Two||todo)"}},
+		{"after a card is added", []string{"a", "One", "enter", "d", "y", "s", "n", "Two", "enter", "t"}, []string{"Add(One||todo)"}},
+		{"after two cards are added", []string{"a", "One", "enter", "n", "Two", "enter", "t"}, []string{"Add(One||todo)", "Add(Two||todo)"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := &fakeServer{cards: sample()}
@@ -983,6 +988,7 @@ func TestTypingDroppedWhenTheCallFails(t *testing.T) {
 		if len(srv.calls) != 1 || m.box != nil || m.busy || bottomLine(m) != want {
 			t.Fatalf("reload %v: calls %v, busy %v, status %q", reload, srv.calls, m.busy, bottomLine(m))
 		}
+		m.now = func() time.Time { return clock.Add(lateKeys) }
 		press(m, "j")
 		if m.row != 1 {
 			t.Fatalf("reload %v: the next key doesn't work", reload)
@@ -1017,7 +1023,7 @@ func TestQuitDuringCall(t *testing.T) {
 func TestPollDuringCall(t *testing.T) {
 	srv := &fakeServer{cards: sample()}
 	m := view(t, srv, 120, 30)
-	before := readMsg{cards: slices.Clone(srv.cards)}
+	before := m.read()()
 	press(m, "a", "New")
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_, reload := m.Update(cmd())
@@ -1027,6 +1033,112 @@ func TestPollDuringCall(t *testing.T) {
 	run(m, reload)
 	if c, _ := m.selected(); c.Title != "New" {
 		t.Fatalf("the cursor is on %q, not the new card", c.Title)
+	}
+}
+
+// A poll asked for before a call and answered after its reload is older than
+// what is shown, so it is passed over too. The polling goes on.
+func TestPollOlderThanTheReload(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	before := m.read()()
+	press(m, "a", "New", "enter")
+	if _, tick := m.Update(before); tick == nil {
+		t.Fatal("the poll didn't start the next tick")
+	}
+	if c, _ := m.selected(); c.Title != "New" {
+		t.Fatalf("the cursor is on %q, not the new card", c.Title)
+	}
+	srv.cards = srv.cards[:1]
+	run(m, m.read())
+	if strings.Contains(plain(m), "Tidy evidence") {
+		t.Fatal("the next poll isn't shown")
+	}
+}
+
+// Once a key has been dropped, A may be typing for a box that isn't there: no
+// key does anything until none has been typed for a moment.
+func TestLateKeysAfterADroppedOne(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail bool
+		keys []string // during the call
+	}{
+		{"one dropped", false, []string{"e"}},
+		{"dropped, then one that opens a box", false, []string{"e", "a"}},
+		{"kept, and the call failed", true, []string{"/"}},
+		{"after a kept box is left", false, []string{"a", "x", "esc", "e", "n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := clock
+			srv := &fakeServer{cards: sample()}
+			m := view(t, srv, 120, 30)
+			m.now = func() time.Time { return now }
+			if tc.fail {
+				srv.sendErr = errors.New("no")
+			}
+			held(t, m, "s", tc.keys...)()
+			status := bottomLine(m)
+			for _, k := range "sock" {
+				now = now.Add(lateKeys - time.Millisecond) // each restarts the wait
+				press(m, string(k))
+			}
+			if len(srv.calls) != 1 || m.box != nil || m.col != 1-btoi(tc.fail) || m.row != 0 || bottomLine(m) != status {
+				t.Fatalf("a late key did something: calls %v, at %d,%d, status %q", srv.calls, m.col, m.row, bottomLine(m))
+			}
+			if _, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); cmd == nil {
+				t.Fatal("ctrl+c didn't quit")
+			}
+			now = now.Add(lateKeys)
+			press(m, "a", "Back", "enter")
+			if got := srv.last(); !strings.HasPrefix(got, "Add(Back|") {
+				t.Fatalf("keys don't work after the wait: %q", got)
+			}
+		})
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// A box that is still up, as after an add that failed, takes keys at once,
+// and the mouse works.
+func TestLateKeysLeaveABoxAndTheMouseAlone(t *testing.T) {
+	srv := &fakeServer{cards: sample(), addErr: errors.New("no")}
+	m := view(t, srv, 120, 30)
+	press(m, "a", "New")
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	press(m, "x") // dropped
+	run(m, cmd)
+	press(m, "!")
+	if m.box == nil || m.box.Value() != "New!" {
+		t.Fatal("the box doesn't take keys")
+	}
+	press(m, "esc", "j")
+	if m.row != 0 {
+		t.Fatal("a late key reached the board")
+	}
+	click(m, 5, 4)
+	if m.row != 1 {
+		t.Fatal("a click was ignored")
+	}
+}
+
+// With nothing dropped, the keys after a call work at once.
+func TestKeysAfterACallWorkAtOnce(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	press(m, "t", "j")
+	if m.row != 1 {
+		t.Fatal("a key after the call was ignored")
+	}
+	held(t, m, "t", "/", "sock", "enter")()
+	press(m, "/")
+	if m.box == nil {
+		t.Fatal("a key after a kept run was ignored")
 	}
 }
 
@@ -1338,7 +1450,7 @@ func TestWheelScrollsColumnUnderPointer(t *testing.T) {
 	}
 	// The poll doesn't throw it back.
 	m.Update(tickMsg{})
-	m.Update(readMsg{cards: cards})
+	m.Update(m.read()())
 	if m.top[1] != 3 {
 		t.Fatalf("a read scrolled back: %v", m.top)
 	}
@@ -1377,7 +1489,7 @@ func TestFollowsWhenCursorCardGrows(t *testing.T) {
 	m := view(t, srv, 60, 12)
 	press(m, "G")
 	srv.cards[11].Title = strings.Repeat("grown ", 12)
-	m.Update(readMsg{cards: srv.cards})
+	m.Update(m.read()())
 	_, end := m.span(m.col, m.row)
 	if end > m.top[0]+m.bodyRows() {
 		t.Fatalf("the cursor's card runs off the bottom: end %d, top %d", end, m.top[0])
@@ -1391,7 +1503,7 @@ func TestFollowsWhenCardAboveGrows(t *testing.T) {
 	m := view(t, srv, 60, 12)
 	press(m, "G")
 	srv.cards[10].Title = strings.Repeat("grown ", 12)
-	m.Update(readMsg{cards: srv.cards})
+	m.Update(m.read()())
 	start, end := m.span(m.col, m.row)
 	if start < m.top[0] || end > m.top[0]+m.bodyRows() {
 		t.Fatalf("the cursor's card isn't shown: %d-%d, top %d", start, end, m.top[0])

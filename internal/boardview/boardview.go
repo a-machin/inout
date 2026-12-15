@@ -24,6 +24,10 @@ const pollEvery = time.Second
 // any more are dropped.
 const queueMost = 64
 
+// lateKeys is how long A must type nothing, once a key has been dropped, for
+// keys to reach the board again (see typed).
+const lateKeys = 400 * time.Millisecond
+
 // Server is how the view reaches the board. Send gives the card as it then
 // is, Waiting when it goes once the main agent stops, or in a moment when
 // Cleared is set too; its error text is
@@ -55,7 +59,10 @@ func ColoursFrom(getenv func(string) string) Colours {
 
 // Messages the view's commands give back.
 type (
+	// readMsg is what a read of the board came back with. n is its number:
+	// reads are numbered as they are asked for.
 	readMsg struct {
+		n     int
 		cards []board.Card
 		err   error
 	}
@@ -104,6 +111,10 @@ type Model struct {
 	busy    bool         // a call to the server, or the read after it, is out
 	queue   []tea.Msg    // what was typed meanwhile that opens a box, and into it (see typed)
 
+	dropped time.Time // when a key was last dropped (see typed)
+	reads   int       // how many reads have been asked for
+	shown   int       // the number of the read shown
+
 	lay      layout    // where the last View drew things
 	pressID  string    // the card the left button went down on, until it comes up
 	pressCol int       // the column that card is in
@@ -132,18 +143,18 @@ func New(srv Server, colours Colours, now func() time.Time) *Model {
 func (m *Model) Init() tea.Cmd { return m.read() }
 
 func (m *Model) read() tea.Cmd {
+	m.reads++
+	n := m.reads
 	return func() tea.Msg {
 		cards, err := m.srv.List()
-		return readMsg{cards, err}
+		return readMsg{n, cards, err}
 	}
 }
 
 // reread reads the board again after a change, so it shows at once.
 func (m *Model) reread() tea.Cmd {
-	return func() tea.Msg {
-		cards, err := m.srv.List()
-		return reloadMsg{cards, err}
-	}
+	read := m.read()
+	return func() tea.Msg { return reloadMsg(read().(readMsg)) }
 }
 
 // call runs f, a call to the server, off the update loop. f gives the id of
@@ -162,8 +173,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 	case readMsg:
 		// While a call is out its own read is the one to show: an older one
-		// would use up focus.
-		if !m.busy {
+		// would use up focus. One asked for before that and answered after it
+		// would take the new card away again.
+		if !m.busy && msg.n >= m.shown {
 			m.took(msg)
 			m.follow()
 		}
@@ -175,13 +187,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.follow()
 		m.busy = false
 		if msg.err != nil {
-			m.queue = nil
+			m.dropQueue()
 		}
 		return m, m.runQueue()
 	case doneMsg:
 		if msg.err != nil {
 			// The board isn't as A thought, so what was typed next isn't run.
-			m.busy, m.queue = false, nil
+			m.busy = false
+			m.dropQueue()
 			m.status = msg.err.Error()
 			break
 		}
@@ -209,22 +222,41 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // typed does what a key or a paste does. While a call is out it is dropped,
 // as the cursor may be on another card once the board is read again, but for
 // a key that opens a box on no card, and all that comes after that: those are
-// kept for runQueue.
+// kept for runQueue. Once a key has been dropped A may be typing for a box
+// that isn't there, so the keys after it are too, until none has been typed
+// for lateKeys. A box that is up still takes them.
 func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	key, isKey := msg.(tea.KeyPressMsg)
+	late := !m.dropped.IsZero() && m.now().Sub(m.dropped) < lateKeys
 	switch {
 	case isKey && key.String() == "ctrl+c":
 		return tea.Quit
-	case m.busy:
-		if len(m.queue) < queueMost && (len(m.queue) > 0 || opensBox(msg)) {
-			m.queue = append(m.queue, msg)
+	case m.busy && len(m.queue) < queueMost && (len(m.queue) > 0 || !late && opensBox(msg)):
+		m.queue = append(m.queue, msg)
+	case m.busy, late && m.box == nil:
+		if isKey {
+			m.dropped = m.now()
 		}
-		return nil
-	case isKey:
+	default:
+		return m.act(msg)
+	}
+	return nil
+}
+
+// act does what msg, a key or a paste, does now.
+func (m *Model) act(msg tea.Msg) tea.Cmd {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		return m.key(key)
 	}
 	m.paste(msg)
 	return nil
+}
+
+// dropQueue drops what was kept during a call.
+func (m *Model) dropQueue() {
+	if len(m.queue) > 0 {
+		m.queue, m.dropped = nil, m.now()
+	}
 }
 
 // opensBox reports whether msg is a key that opens a box that is about no
@@ -234,22 +266,25 @@ func opensBox(msg tea.Msg) bool {
 	return ok && slices.Contains([]string{"a", "n", "/"}, key.String())
 }
 
-// runQueue runs what was kept during a call, now that it is done. With the
-// box closed again, what follows is dropped up to the next key that opens
-// one, so none of it acts on a card. Once it makes a call of its own, the
-// rest is as if typed during that.
+// runQueue runs what was kept during a call, now that it is done. Once the
+// box is closed again, only a key that opens one is run; any other is dropped
+// with all that follows, so none of it acts on a card. Once it makes a call of
+// its own, the rest is as if typed during that.
 func (m *Model) runQueue() tea.Cmd {
-	kept := m.queue
-	m.queue = nil
-	for i, msg := range kept {
+	for len(m.queue) > 0 {
+		msg := m.queue[0]
 		if m.box == nil && !opensBox(msg) {
-			continue
+			m.dropQueue()
+			return nil
 		}
-		cmd := m.typed(msg)
+		m.queue = m.queue[1:]
+		cmd := m.act(msg)
 		m.follow()
 		if cmd != nil {
-			for _, later := range kept[i+1:] {
-				m.typed(later)
+			later := m.queue
+			m.queue = nil
+			for _, msg := range later {
+				m.typed(msg)
 			}
 			return cmd
 		}
@@ -284,6 +319,7 @@ func (m *Model) note() string {
 // same card if it is still on the board, even in another column, otherwise
 // on the card now at its place, or the last one.
 func (m *Model) took(msg readMsg) {
+	m.shown = msg.n
 	m.loaded = true
 	m.failed = ""
 	if msg.err != nil {
