@@ -1041,6 +1041,20 @@ func inTreeOrder(list []*Tab, projects []work.Project) ([]*Tab, map[string]int) 
 	return out, depth
 }
 
+// lastTabIn is the tab A last had open in project p, or "" when that tab is
+// gone, is no longer in the bar or has moved to another project.
+func lastTabIn(p work.Project, list []*Tab) string {
+	if p.LastTab == "" {
+		return ""
+	}
+	for _, tab := range list {
+		if r := tab.Record; r.ID == p.LastTab && r.ProjectID == p.ID && r.InBar() {
+			return r.ID
+		}
+	}
+	return ""
+}
+
 // projectInfos is projects as a tabs message gives them, with each one's
 // main agent (as mainOf finds it, list being by Order) and how many of its
 // tabs in list have a Claude needing A or lit up purple (flagged A). forum
@@ -1050,7 +1064,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
-			Main: mainIn(list, p.ID)}
+			Main: mainIn(list, p.ID), LastTab: lastTabIn(p, list)}
 		var rts []repoTab
 		for _, tab := range list {
 			r := tab.Record

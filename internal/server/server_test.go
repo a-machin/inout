@@ -1399,3 +1399,58 @@ func TestProjectWaitingCountsLook(t *testing.T) {
 		t.Fatalf("waiting = %d, want 3 (a tab both needing A and flagged counts once)", got)
 	}
 }
+
+// A project remembers the tab A last had open, and switching back to it
+// lands there, not on the first tab. It is saved in the work file.
+func TestSwitchProjectLandsOnLastTab(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.movedTo(ids["main"], "sd-616")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
+	c.movedTo(ids["b2"], "sd-700")
+	if p, _ := srv.work.Get("sd-700"); p.LastTab != ids["b2"] {
+		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
+	}
+	reopened, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := reopened.Get("sd-700"); p.LastTab != ids["b2"] {
+		t.Fatalf("reopened LastTab = %q, want %q", p.LastTab, ids["b2"])
+	}
+}
+
+// The project's main agent is never the remembered tab.
+func TestLastTabNeverTheHarness(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.show(ids["main"], 80, 24, ids["main"])
+	time.Sleep(200 * time.Millisecond)
+	if p, _ := srv.work.Get("sd-616"); p.LastTab != ids["a2"] {
+		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["a2"])
+	}
+}
+
+// A last tab that has gone is not offered, and the switch falls back to the
+// first tab in tree order.
+func TestLastTabGoneFallsBack(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	p, _ := srv.work.Get("sd-700")
+	if p.LastTab != ids["b2"] {
+		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
+	}
+	if got := projectInfos([]work.Project{p}, ts.List(), nil)[0].LastTab; got != "" {
+		t.Fatalf("ProjectInfo.LastTab = %q, want empty", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
+	c.movedTo(ids["b1"], "sd-700")
+}
