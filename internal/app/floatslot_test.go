@@ -374,6 +374,39 @@ func TestTabFloatIsShown(t *testing.T) {
 	}
 }
 
+// wheelFloat is a float that scrolls itself.
+type wheelFloat struct {
+	testFloat
+	rows int
+}
+
+func (f *wheelFloat) Wheel(m *Model, delta int) { f.rows += delta }
+
+// The wheel over a float with no terminal goes to the float when it can
+// scroll, and outside its rect it goes nowhere.
+func TestFloatWheelScrollsTheFloat(t *testing.T) {
+	h := shellHarness(t)
+	f := &wheelFloat{testFloat: testFloat{name: "record"}}
+	h.m.OpenFloat(f)
+	r := h.m.slotRect(f)
+	h.srv.take()
+	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelDown})
+	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelDown})
+	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelUp})
+	if f.rows != wheelLines {
+		t.Fatalf("scrolled %d rows, want %d", f.rows, wheelLines)
+	}
+	h.update(tea.MouseWheelMsg{X: 0, Y: 0, Button: tea.MouseWheelDown})
+	if f.rows != wheelLines {
+		t.Fatalf("the wheel outside the float scrolled it to %d", f.rows)
+	}
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeWheel {
+			t.Fatalf("the wheel reached a tab: %+v", msg)
+		}
+	}
+}
+
 // A click on one of a float's hints in the bottom bar runs it, and the
 // float stays up.
 func TestClickFloatHintRunsIt(t *testing.T) {
