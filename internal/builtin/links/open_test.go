@@ -58,11 +58,13 @@ func TestFileProgramArgs(t *testing.T) {
 		line                   int
 		want                   []string
 	}{
-		{"the edit setting first", `{"edit": ["fake-edit", "-R"]}`, "fake-ed", 42, []string{"fake-edit", "-R", "+42", file}},
-		{"no line", `{"edit": ["fake-edit"]}`, "", 0, []string{"fake-edit", file}},
+		{"the edit setting first", `{"edit": ["/opt/bin/vim", "-R"]}`, "nano", 42, []string{"/opt/bin/vim", "-R", "+42", file}},
+		{"no line", `{"edit": ["vim"]}`, "", 0, []string{"vim", file}},
 		{"no settings file", "", "fake-ed", 7, []string{"nvim", "+7", file}},
-		{"empty edit, $EDITOR", `{"edit": []}`, "fake-ed -w", 3, []string{"fake-ed", "-w", "+3", file}},
+		{"empty edit, $EDITOR", `{"edit": []}`, "emacsclient -t", 3, []string{"emacsclient", "-t", "+3", file}},
 		{"empty edit, no $EDITOR", `{"edit": []}`, "", 3, []string{"vi", "+3", file}},
+		{"an editor that doesn't take +line", `{"edit": ["code", "-w"]}`, "", 3, []string{"code", "-w", file}},
+		{"helix doesn't take +line", `{"edit": ["hx"]}`, "", 3, []string{"hx", file}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fileSpaceEnv(t, fmt.Sprintf(`{"path":%q,"line":%d}`, file, tc.line))
@@ -132,5 +134,33 @@ func TestFileProgramFailureWaitsForAKey(t *testing.T) {
 				t.Fatal("it didn't wait for a key")
 			}
 		})
+	}
+}
+
+// File links under the folders network and removable drives mount in
+// aren't checked, so a slow or gone mount can't hang the list; they're
+// left out.
+func TestExistingFilesSkipsMountFolders(t *testing.T) {
+	var statted []string
+	old := statFile
+	statFile = func(p string) (os.FileInfo, error) {
+		statted = append(statted, p)
+		return old(p)
+	}
+	t.Cleanup(func() { statFile = old })
+	here := filepath.Join(t.TempDir(), "a.go")
+	if err := os.WriteFile(here, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var es []entry
+	for _, text := range []string{"/net/host/a.go", "/Network/Servers/a.go", "/Volumes/Backup/a.go", "../../../Volumes/Backup/b.go", here} {
+		es = append(es, entry{Text: text, Kind: "file"})
+	}
+	got := existingFiles(es, "/Users/me/proj", "/Users/me")
+	if len(got) != 1 || got[0].Abs != here {
+		t.Fatalf("kept %+v, want only %s", got, here)
+	}
+	if !slices.Equal(statted, []string{here}) {
+		t.Fatalf("checked %q, want only %s", statted, here)
 	}
 }

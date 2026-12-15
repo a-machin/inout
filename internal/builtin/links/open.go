@@ -117,6 +117,19 @@ func placeFile(e entry, dir, home string) entry {
 	return e
 }
 
+// mountDirs are the folders network shares and removable drives mount in.
+// Checking whether a file there exists can hang on a slow or gone mount (an
+// automount reaching for a server), so file links under them are left out.
+var mountDirs = []string{"/net/", "/Network/", "/Volumes/"}
+
+// onMount says whether abs is under one of mountDirs.
+func onMount(abs string) bool {
+	return slices.ContainsFunc(mountDirs, func(d string) bool { return strings.HasPrefix(abs, d) })
+}
+
+// statFile is os.Stat. Swapped by tests.
+var statFile = os.Stat
+
 // existingFiles is es with each file placed (see placeFile), and only the
 // files that exist kept. Two links to one file at one line (a/b.go and
 // ./a/b.go) become one, seen when the later was.
@@ -126,10 +139,10 @@ func existingFiles(es []entry, dir, home string) []entry {
 	for _, e := range es {
 		if e.Kind == linkscan.File {
 			e = placeFile(e, dir, home)
-			if e.Abs == "" {
+			if e.Abs == "" || onMount(e.Abs) {
 				continue
 			}
-			if fi, err := os.Stat(e.Abs); err != nil || fi.IsDir() {
+			if fi, err := statFile(e.Abs); err != nil || fi.IsDir() {
 				continue
 			}
 		}
@@ -186,13 +199,24 @@ func (p *plugin) openFile(tab string, e entry) {
 	}
 }
 
+// lineEditors are the editors known to take +<line> before a file to open
+// it at that line. Others (helix, VS Code) would take it as a file name, so
+// they open the file without a line.
+var lineEditors = []string{"vi", "vim", "nvim", "view", "nano", "emacs", "emacsclient", "micro", "kak"}
+
+// takesLine says whether program, by its base name, takes +<line>.
+func takesLine(program string) bool {
+	return slices.Contains(lineEditors, filepath.Base(program))
+}
+
 // execProgram replaces this process with argv. Swapped by tests.
 var execProgram = run.Exec
 
 // fileProgram is `inout builtin links file`, the file space's program: it
 // reads the file its tab is to open from open/<tab>.json and becomes the
-// edit program on it, at its line, in the tab's folder. The edit setting
-// gives the program; left empty, $EDITOR, then vi.
+// edit program on it, at its line when the program takes one (see
+// takesLine), in the tab's folder. The edit setting gives the program;
+// left empty, $EDITOR, then vi.
 func fileProgram(_ []string, stdin io.Reader, stdout, _ io.Writer) int {
 	req, err := readOpenRequest()
 	if err == nil {
@@ -202,7 +226,7 @@ func fileProgram(_ []string, stdin io.Reader, stdout, _ io.Writer) int {
 			_ = os.Chdir(dir)
 		}
 		argv := run.Editor()
-		if req.Line > 0 {
+		if req.Line > 0 && takesLine(argv[0]) {
 			argv = append(argv, "+"+strconv.Itoa(req.Line))
 		}
 		err = execProgram(append(argv, req.Path))
