@@ -178,8 +178,15 @@ What changes in internal/forumview, to follow S04 (decided.md: S04 wins over W4)
 
 The forum tab is no longer pinned (there's no bar); `pinned()` in bartree.go stays for 3J to delete with the bar.
 
+## The shared text box
+
+decided.md ("From Decisions revamp") makes 1D own the one text box every window-drawn field uses, behaving like Claude's prompt and the decisions plugin's box. Contract posted as p54. It's a package, `internal/textbox`, because the forum composer runs in the `inout forum` program and can't import internal/app. It wraps bubbles v2.2.2's textarea (new dependency; same Bubble Tea version as InOut) with the plugin's keymap (plugin pane/field.go:51) and the plugin's image handling ([Image #N], sent as [Image #N: <path>]).
+
+Used here by: the rename field and the move picker's filter (SingleLine), the forum composer (multi-line, images saved under the project folder's `images/`). 1C and 1H use it too, so it's the first task built.
+
 ## Contracts
 
+- text box (p54), for 1C and 1H.
 - 2I (`affects: ["2I"]`): the `listRow` model above and `(*listBlock).rows`.
 - 1E: `AskClose` above.
 - `space-open` above (1D's, per p36).
