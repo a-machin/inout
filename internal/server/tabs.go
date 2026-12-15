@@ -127,6 +127,7 @@ type Tabs struct {
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
+	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
 	detaching bool                       // DetachAll began: a tab still starting is kept for the next server
 	saveTimer *time.Timer
@@ -200,6 +201,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		tabs:       map[string]*entry{},
 		pending:    map[string]store.TabRecord{},
 		heldAside:  map[string]store.TabRecord{},
+		returning:  map[string]bool{},
 		floatLocks: map[string]*floatLock{},
 		events:     newEventQueue(),
 		rootOf:     repos.Root,
@@ -958,6 +960,41 @@ func (ts *Tabs) Get(id string) *Tab {
 	}
 	tab := e.tab
 	return &tab
+}
+
+// Listed is what a window is sent: every tab, and those still to be brought
+// back after a restart, which have only their Record. Without them a window
+// would take the tab it's on as gone. Panels come back with their plugin.
+func (ts *Tabs) Listed() []*Tab {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	var out []*Tab
+	for _, e := range ts.tabs {
+		tab := e.tab
+		out = append(out, &tab)
+	}
+	for id := range ts.returning {
+		out = append(out, &Tab{Record: ts.pending[id]})
+	}
+	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
+	return out
+}
+
+// listedRecord is the record of tab id, if it's one of Listed.
+func (ts *Tabs) listedRecord(id string) (store.TabRecord, bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		return e.tab.Record, true
+	}
+	return ts.pending[id], ts.returning[id]
+}
+
+// isReturning reports whether tab id is still to be brought back.
+func (ts *Tabs) isReturning(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.returning[id]
 }
 
 // List returns copies of every tab, by Order.

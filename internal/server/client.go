@@ -44,6 +44,7 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
+	shown   bool // it has said what it shows
 	// base is the tab the window shows full size, under any drop-down or
 	// float: the first its last show named, or the one it was moved to.
 	base string
@@ -468,6 +469,8 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 			left = append(left, id)
 		}
 	}
+	first := !c.shown
+	c.shown = true
 	c.focused = focused
 	baseWas := c.base
 	c.base = base
@@ -482,6 +485,13 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
 	c.follow(focused)
+	if first && focused != base {
+		// Connected again with a float up: the window is where the tab
+		// under it is, which no later show says until the float closes.
+		if r, ok := c.srv.tabs.listedRecord(base); ok && r.InBar() {
+			c.followTo(r, func() bool { return c.base == base })
+		}
+	}
 	c.srv.stoppedShowing(left, baseWas)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
@@ -605,6 +615,9 @@ func (c *client) input(m protocol.Message, what string, f func(*term.Term)) stri
 		cols, rows = v.cols, v.rows
 	}
 	c.mu.Unlock()
+	if c.srv.tabs.isReturning(id) {
+		return "" // typed just after a restart: dropped, as while there's no server
+	}
 	if c.srv.tabs.Get(id) == nil {
 		c.fail(m.ID, "no such tab")
 		return ""
@@ -690,6 +703,22 @@ func liveCwd(tab *Tab) string {
 // infoWait is how long new waits for the focused tab's folder: a little
 // longer than Info itself waits for an answer.
 const infoWait = 1500 * time.Millisecond
+
+// cameBack is the tab A is on, with the window's focus on focused, having
+// been brought back since the window said so: it does what that show
+// couldn't.
+func (c *client) cameBack(focused string) {
+	c.srv.tabs.SetLastUser(focused, c.name)
+	f := &c.srv.focus
+	f.mu.Lock()
+	on := f.of[c] == focused
+	f.mu.Unlock()
+	if on {
+		c.srv.focusReport(focused, true)
+	}
+	c.arrived(focused)
+	c.srv.focusMoved(c, focused)
+}
 
 // vanished deals with tab gone having gone: the client stops showing it, and
 // if it had focus, moves on with a full screen that says so. From something
@@ -792,7 +821,7 @@ func (c *client) goTo(id string) {
 	c.srv.focusMoved(c, id)
 	c.follow(id)
 	c.backTo(id, m)
-	if c.srv.tabs.Get(id) == nil {
+	if _, ok := c.srv.tabs.listedRecord(id); !ok {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
 	}
 }
@@ -880,10 +909,10 @@ func (c *client) onNow() string {
 // onTab is on for a window with tab base under what it shows. It takes the
 // tabs' lock, so no client's mu may be held.
 func (s *Server) onTab(focused, base string) string {
-	if tab := s.tabs.Get(focused); tab == nil || tab.Record.InBar() {
+	if r, ok := s.tabs.listedRecord(focused); !ok || r.InBar() {
 		return focused
 	}
-	if under := s.tabs.Get(base); under != nil && under.Record.InBar() {
+	if under, ok := s.tabs.listedRecord(base); ok && under.InBar() {
 		return base
 	}
 	return s.lookTab(focused)
@@ -896,27 +925,34 @@ func (s *Server) onTab(focused, base string) string {
 // tab, the window's base, puts the window at the top level, where the
 // harness is.
 func (c *client) follow(id string) {
-	tab := c.srv.tabs.Get(c.on(id))
-	if tab == nil || !tab.Record.InBar() {
+	r, ok := c.srv.tabs.listedRecord(c.on(id))
+	if !ok || !r.InBar() {
 		return
 	}
 	c.mu.Lock()
-	over := c.base != tab.Record.ID
+	over := c.base != r.ID
 	c.mu.Unlock()
-	if over && (tab.Record.Role == roles.Harness || tab.Record.ID != id) {
+	if over && (r.Role == roles.Harness || r.ID != id) {
 		return
 	}
-	project := tab.Record.ProjectID
+	c.followTo(r, func() bool { return c.focused == id })
+}
+
+// followTo puts the window in tab r's project, unless still, asked with c.mu
+// held, says it has been taken on from there meanwhile, such as by A picking
+// a project.
+func (c *client) followTo(r store.TabRecord, still func() bool) {
+	project := r.ProjectID
 	c.mu.Lock()
-	if c.focused != id {
+	if !still() {
 		c.mu.Unlock()
-		return // taken on from there meanwhile, such as by A picking a project
+		return
 	}
 	c.followed = project
 	changed := c.project != project
 	c.project = project
 	c.mu.Unlock()
-	c.remember(tab.Record)
+	c.remember(r)
 	if changed {
 		c.srv.sendTabsTo([]*client{c})
 	}
@@ -969,7 +1005,7 @@ func (c *client) setProject(project string) {
 // bar is the window's project's tabs in the bar, in tree order.
 func (c *client) bar() []string {
 	var ids []string
-	for _, r := range treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow()) {
+	for _, r := range treeOrder(tabRecords(c.srv.tabs.Listed()), c.projectNow()) {
 		ids = append(ids, r.ID)
 	}
 	return ids
@@ -987,7 +1023,7 @@ func (c *client) switchProject(m protocol.Message) {
 			return
 		}
 	}
-	order := treeOrder(tabRecords(c.srv.tabs.List()), m.Project)
+	order := treeOrder(tabRecords(c.srv.tabs.Listed()), m.Project)
 	if len(order) == 0 {
 		c.leaveTab(m.Project)
 		return
@@ -1005,7 +1041,7 @@ func (c *client) switchProject(m protocol.Message) {
 		if isQueued {
 			p.LastTab = queued
 		}
-		if last := lastTabIn(p, c.srv.tabs.List()); last != "" {
+		if last := lastTabIn(p, c.srv.tabs.Listed()); last != "" {
 			c.goTo(last)
 			return
 		}

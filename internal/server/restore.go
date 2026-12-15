@@ -71,6 +71,9 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	keep := map[string]bool{}
 	for _, rec := range records {
 		t.pending[rec.ID] = rec
+		if rec.PanelOf == "" {
+			t.returning[rec.ID] = true
+		}
 		keep[rec.ID] = true
 	}
 	for id := range t.tabs {
@@ -262,19 +265,26 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}
 	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
 	ts.mu.Lock()
+	listed := ts.returning[saved.ID]
+	gone := func() { // windows had it listed
+		if listed {
+			ts.events.push(Event{EventRemoved, saved.ID})
+		}
+	}
 	switch {
 	case errors.Is(err, errUnreachable):
-		delete(ts.pending, rec.ID)
+		ts.reachedLocked(rec.ID)
 		ts.heldAside[rec.ID] = saved
 		ts.mu.Unlock()
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
+		gone()
 		return true
 	case errors.Is(err, errLost) && ts.closed:
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
 	case errors.Is(err, errLost):
-		delete(ts.pending, rec.ID)
+		ts.reachedLocked(rec.ID)
 		if rec.InBar() {
 			// Its pins go with it into the tab history.
 			ts.keepLostLocked(saved, after)
@@ -283,14 +293,16 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			ts.mu.Unlock()
 			removePinFile(rec)
 		}
+		gone()
 		return true
 	case err != nil:
-		delete(ts.pending, rec.ID)
+		ts.reachedLocked(rec.ID)
 		ts.mu.Unlock()
 		removePinFile(rec)
 		if err != errGone { // a bare errGone is a program that exited with no server; nothing to say
 			log.Printf("server: tab %s can't be brought back, dropping it: %v", rec.ID, err)
 		}
+		gone()
 		return true
 	case ts.closed:
 		// DetachAll or CloseAll came while this one was starting: leave its
@@ -300,7 +312,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		tm.Detach()
 		return false
 	}
-	delete(ts.pending, rec.ID)
+	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
 	ts.mu.Unlock()
 	ts.started(e)
@@ -311,6 +323,12 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		}
 	}
 	return true
+}
+
+// reachedLocked is Start having dealt with record id. ts.mu must be held.
+func (ts *Tabs) reachedLocked(id string) {
+	delete(ts.pending, id)
+	delete(ts.returning, id)
 }
 
 // bringBack reconnects to rec's holder, or, when it has gone without an exit

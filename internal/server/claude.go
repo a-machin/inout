@@ -585,8 +585,8 @@ func (s *Server) isShell(id string) bool {
 // lookTab is the tab that what happens in id is about: id's owner when id is
 // a float. Which tab A is on is another matter (see client.on).
 func (s *Server) lookTab(id string) string {
-	if tab := s.tabs.Get(id); tab != nil && tab.Record.FloatOf != "" {
-		return tab.Record.FloatOf
+	if r, ok := s.tabs.listedRecord(id); ok && r.FloatOf != "" {
+		return r.FloatOf
 	}
 	return id
 }

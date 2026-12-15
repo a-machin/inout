@@ -33,6 +33,7 @@ import (
 // project pa, b1 in pb, and pc empty.
 type joined struct {
 	t       *testing.T
+	swap    sync.Mutex // held while srv is replaced (see replace)
 	srv     *Server
 	ts      *Tabs
 	ids     map[string]string // a2 and b1
@@ -41,10 +42,11 @@ type joined struct {
 	done    chan struct{}
 	ln      net.Listener
 	conn    atomic.Pointer[joinedConn]
-	pids    []int        // every program a tab ran
-	harness atomic.Int32 // how many times the server has answered for a harness
-	listed  atomic.Bool  // whether the last tab list the window was sent has a harness
-	last    atomic.Int64 // when a message last went either way
+	pids    []int                                  // every program a tab ran
+	harness atomic.Int32                           // how many times the server has answered for a harness
+	listed  atomic.Bool                            // whether the last tab list the window was sent has a harness
+	heard   atomic.Pointer[func(protocol.Message)] // told each message the window is sent
+	last    atomic.Int64                           // when a message last went either way
 }
 
 // joinedConn is one connection of the window's to the server.
@@ -67,7 +69,10 @@ func (c *joinedConn) Messages() <-chan protocol.Message { return c.in }
 
 // connect makes a new connection, once the server has let go of any before.
 func (j *joined) connect(ctx context.Context) (app.Server, error) {
-	for len(j.srv.clientsNow()) > 0 {
+	j.swap.Lock()
+	srv := j.srv
+	j.swap.Unlock()
+	for len(srv.clientsNow()) > 0 {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -79,7 +84,7 @@ func (j *joined) connect(ctx context.Context) (app.Server, error) {
 		return nil, err
 	}
 	theirs, err := j.ln.Accept()
-	if err != nil || !j.srv.addClient(theirs) {
+	if err != nil || !srv.addClient(theirs) {
 		ours.Close()
 		return nil, fmt.Errorf("the server didn't take the window: %v", err)
 	}
@@ -98,6 +103,9 @@ func (j *joined) connect(ctx context.Context) (app.Server, error) {
 				return
 			}
 			j.last.Store(time.Now().UnixNano())
+			if f := j.heard.Load(); f != nil {
+				(*f)(m)
+			}
 			switch m.Type {
 			case protocol.TypeHarness:
 				j.harness.Add(1)
@@ -141,7 +149,7 @@ func join(t *testing.T, fresh bool) *joined {
 	ts.claudeHome = t.TempDir() // never A's own ~/.claude
 	t.Cleanup(ts.CloseAll)
 	srv := newServer(ts, "")
-	t.Cleanup(srv.close)
+	t.Cleanup(func() { j.srv.close() })
 	ws, err := work.Open(paths.ProjectsFile())
 	if err != nil {
 		t.Fatal(err)
