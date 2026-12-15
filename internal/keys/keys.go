@@ -101,7 +101,7 @@ const (
 	FocusList  Action = "focus-list"
 
 	// RecordFloat shows Claude's record for the open session, and Notes
-	// its notes. Until 1E and 1F build their floats, each runs the notes
+	// its notes. Until 1F builds the notes float, Notes runs the notes
 	// plugin's command that has the key today (Forward).
 	RecordFloat Action = "record-float"
 	Notes       Action = "notes"
@@ -111,7 +111,7 @@ const (
 // behaviour is built. The plugin's manifest still gives that command the
 // same key; the action holds it, so the manifest's entry is set aside
 // without a word, as nothing changes for A.
-var forwards = map[Action]string{RecordFloat: "notes.record", Notes: "notes.open"}
+var forwards = map[Action]string{Notes: "notes.open"}
 
 // Forward is the plugin command a runs in its place, "" for none.
 func (a Action) Forward() string { return forwards[a] }
@@ -782,7 +782,7 @@ func (km Keymap) List(k string) (Action, bool) {
 }
 
 // Forwarded is each key an action holds while it runs a plugin command in
-// its place (Forward), as a manifest writes the key ("ctrl+shift+o",
+// its place (Forward), as a manifest writes the key ("ctrl+shift+e",
 // "prefix e"), and that command. A plugin whose manifest gives the command
 // one of these keys loses nothing.
 func (km Keymap) Forwarded() map[string]string {

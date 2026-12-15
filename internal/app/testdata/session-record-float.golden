@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ inout-dr-textbox › Decisions revamp › 5K1 Text box ─────────────────────────────────────────────────────────────────────────────╮
+│ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
+│ Nothing waiting on you       ││   ✳ Harness                   ^⇧s ││                                                                                                                                 │
+╰──────────────────────────────╯│   # Forum                         ││                                                                                                                                 │
+╭ PROJECTS ───────────── n new ╮│ SESSIONS                          ││                                                                                                                                 │
+│ 1 ✳ Harness            ^space││ 1 1A1 Sending                   ◌ ││                                                                                                                                 │
+│ ⌂ Top level                  ││›2 5K1 Text box                  ◌ ││                                                                                                                                 │
+│ ▾ No repo                    ││ 3 2F1 Dashboard                 ✓ ││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ 4 zsh                             ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││              ╭ 5K1 Text box · record ──────────────────────────────────────────────────────────── o / esc close ╮               │
+│                              ││                                   ││              │ PURPOSE                                                                                          │               │
+│                              ││                                   ││              │ Building the answer box in the decisions pane, with vim keys.                                    │               │
+│                              ││                                   ││              │ NOW                                                                                              │               │
+│                              ││                                   ││              │ wiring vim keys into the box                                                                     │               │
+│                              ││                                   ││              │ PLAN · 3 of 5                                                                                    │               │
+│                              ││                                   ││              │ ✓ 1 Box renders in the pane                                                                      │               │
+│                              ││                                   ││              │ ✓ 2 Enter sends, esc cancels                                                                     │               │
+│                              ││                                   ││              │ ✓ 3 Grows to 5 lines                                                                             │               │
+│                              ││                                   ││              │ ◌ 4 Vim keys (now)                                                                               │               │
+│                              ││                                   ││              │   5 Tests and handover                                                                           │               │
+│                              ││                                   ││              │ DECISIONS                                                                                        │               │
+│                              ││                                   ││              │ ◆ 1 waiting · d to answer                                                                        │               │
+│                              ││                                   ││              │ LINKS                                                                                            │               │
+│                              ││                                   ││              │ branch dr-textbox                                                                              ⏎ │               │
+│                              ││                                   ││              │ PR 412 open                                                                                    ⏎ │               │
+│                              ││                                   ││              │ SD-1                                                                                           ⏎ │               │
+│                              ││                                   ││              │ STARTED 09:40 · last prompt 2m ago                                                               │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              │╰───────────────────────────────────╯│              │                                                                                                  │               │
+│                              │╭ SESSION ──────────────────────────╮│              │ tab links · ⏎ open · d decision                                                                  │               │
+│                              ││ 5K1 Text box · builder            ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
+│                              ││ ◌ working 2m · Edit pane/text.go  ││                                                                                                                                 │
+│                              ││ Building the answer box in the    ││                                                                                                                                 │
+│                              ││ decisions pane, with vim keys.    ││                                                                                                                                 │
+│                              ││ Now: wiring vim keys into the box ││                                                                                                                                 │
+│                              ││ Plan ▰▰▰▱▱ 3 of 5                 ││                                                                                                                                 │
+│                              ││ Branch dr-textbox · 2 links       ││                                                                                                                                 │
+│                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
+╰──────────────────────────────╯│ o record · x close                ││                                                                                                                                 │
+ ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
+tab links · ⏎ open · d decision · esc close                          ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
