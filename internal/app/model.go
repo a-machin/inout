@@ -246,6 +246,7 @@ type Model struct {
 
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
+	toastSeq int    // the number of the last toast, so older timers do nothing
 	toastNew bool   // a toast came with the last message, and needs its timer
 
 	// homeFirst is set until the first tabs come: then the window opens on
@@ -391,6 +392,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeHelp {
 			return nil
 		}
+		if m.overToast(msg.X, msg.Y) {
+			return nil // the toast takes no wheel, and nothing under it does
+		}
 		if m.tabFloatWheel(msg) {
 			return nil // a float's, or nowhere under it
 		}
@@ -459,7 +463,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.toastNew {
 			m.toastNew = false
-			cmds = append(cmds, tea.Tick(toastFor, func(time.Time) tea.Msg { return toastGoneMsg{} }))
+			if m.toast != nil {
+				cmds = append(cmds, toastTick(m.toast.seq, toastFor))
+			}
 		}
 		cmds = append(cmds, m.startTick())
 		return tea.Batch(cmds...)
@@ -494,7 +500,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case homeFoldersMsg:
 		m.homeFoldersCame(msg)
 	case toastGoneMsg:
-		m.toastGone()
+		return m.toastGone(msg.seq)
+	case toastFadeMsg:
+		return m.toastFade(msg.seq)
 	case motionTickMsg:
 		m.motionFrameCame()
 	case reduceMotionMsg:
@@ -670,7 +678,7 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
-		m.toast = nil // it was about here
+		m.clearToast() // it was about here
 	}
 	if m.floatShown {
 		m.hideFloat() // the space belongs to the tab it opened on

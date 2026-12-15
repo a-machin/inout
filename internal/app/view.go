@@ -62,12 +62,6 @@ func (m *Model) View() tea.View {
 	}
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
-	if t := m.shownToast(); t != nil {
-		// Over the tab; nothing is dimmed, and keys still go to the tab.
-		if box, x, y := m.toastBox(t); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
-		}
-	}
 	if m.mode == modeNotifications {
 		// Over the tab and any toast; nothing is dimmed.
 		if box, x, y := m.notesBox(); box != "" {

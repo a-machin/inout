@@ -381,12 +381,12 @@ func TestHelpDockedMovesTheToastLeft(t *testing.T) {
 	offScreen(t, "the docked panel")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+shift+?", "d")
-	h.m.toast = &toast{tab: "b", kind: toastDone, until: time.Now().Add(time.Hour)}
-	box, x, _ := h.m.toastBox(h.m.toast)
-	if box == "" {
+	h.m.startToast(&toast{tab: "b", kind: toastDone, until: time.Now().Add(time.Hour)})
+	r := toastAt(h)
+	if r.W == 0 {
 		t.Fatal("no toast")
 	}
-	if right := x + lipgloss.Width(box); right > 120-40 {
+	if right := r.X + r.W; right > 120-40 {
 		t.Fatalf("the toast reaches column %d, over the panel at 80", right)
 	}
 	if !strings.Contains(ansi.Cut(h.view()[0], 80, 120), "Help") {
