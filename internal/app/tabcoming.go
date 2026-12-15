@@ -8,8 +8,10 @@ package app
 // as another may be opened meanwhile by someone else.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -31,8 +33,15 @@ const (
 // that fits.
 type tabAsk struct {
 	id, kind, project, from string
+	empty                   bool // asked with nothing open in the project
 	at                      time.Time
 	maybe                   string
+}
+
+// askedTab is a message asking for a tab, and the block that had the keys.
+type askedTab struct {
+	id    string
+	block BlockID
 }
 
 // typedForTab is a key or a paste, n bytes long, for the tab ask is for.
@@ -53,7 +62,7 @@ func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
-	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, at: m.now()})
+	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
 	m.send(msg)
 	m.keysToTab(msg.ID)
 }
@@ -71,7 +80,7 @@ func (m *Model) keysToTab(ask string) {
 // from now is for that one.
 func (m *Model) tabAsked(ask string) {
 	m.tabLeft = false
-	m.asked = append(m.asked, ask)
+	m.asked = append(m.asked, askedTab{ask, m.shell.focus})
 }
 
 // askReopen asks the server to open closed tab id again, "" for the last
@@ -99,9 +108,9 @@ func (m *Model) answersNew() bool {
 // board counts only with the keys in the terminal, as moving along column 2
 // asks for them too.
 func (m *Model) comingAsk() string {
-	for _, id := range slices.Backward(m.asked) {
-		if m.isComing(id) {
-			return id
+	for _, a := range slices.Backward(m.asked) {
+		if m.isComing(a.id) {
+			return a.id
 		}
 	}
 	return ""
@@ -160,6 +169,8 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 		return true
 	}
 	m.tabTyped = append(m.tabTyped, typedForTab{m.comingAsk(), msg, n})
+	m.nowTyping("")
+	m.lastTyped.tab = true
 	return true
 }
 
@@ -168,11 +179,17 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 func (m *Model) tabAnswered(ask, id string) {
 	m.answered = true
 	if i := slices.IndexFunc(m.newAsks, func(a tabAsk) bool { return a.id == ask }); i >= 0 {
+		a := m.newAsks[i]
 		m.newAsks = slices.Delete(m.newAsks, i, i+1)
 		if !m.isTab(id) {
 			m.notice = newTabEnded
 			return
 		}
+		from := cameFrom{tab: a.from, empty: a.empty, block: BlockTerminal}
+		if i := slices.IndexFunc(m.asked, func(a askedTab) bool { return a.id == ask }); i >= 0 {
+			from.block = m.asked[i].block
+		}
+		m.openedFrom(id, from)
 		m.goToNew(id)
 		m.askCame(ask, id)
 		return
@@ -217,6 +234,7 @@ func (m *Model) newTabsListed(added []string) string {
 		case m.answersNew():
 			m.newAsks[i].maybe = id // should the answer never come
 		default:
+			m.forgetAsk(m.newAsks[i].id) // the window is there, so A's keys work
 			m.newAsks = slices.Delete(m.newAsks, i, i+1)
 			on = id
 		}
@@ -244,7 +262,8 @@ func (m *Model) syncTabTyped() {
 	m.reopenHere()
 	came, tab := m.cameAsk, m.cameTab
 	m.cameAsk, m.cameTab = "", ""
-	m.asked = slices.DeleteFunc(m.asked, func(id string) bool { return !m.isComing(id) })
+	m.askLost(came)
+	m.asked = slices.DeleteFunc(m.asked, func(a askedTab) bool { return !m.isComing(a.id) })
 	typed := m.tabTyped
 	m.tabTyped = nil
 	for _, t := range typed {
@@ -263,6 +282,60 @@ func (m *Model) syncTabTyped() {
 	}
 }
 
+// forgetAsk has message ask no longer waited on, its tab being here as far as
+// anyone can tell.
+func (m *Model) forgetAsk(ask string) {
+	m.asked = slices.DeleteFunc(m.asked, func(a askedTab) bool { return a.id == ask })
+}
+
+// askLost stops A's typing when the tab it was for, the last they asked for,
+// isn't coming after all, came being the one that has just come. The keys go
+// back to where they asked from. A project that can't be made leaves them in
+// column 1, where they're stopped only if A has typed since.
+func (m *Model) askLost(came string) {
+	if len(m.asked) == 0 || m.shell.float != nil || m.typing() || m.tabLeft {
+		return
+	}
+	last := m.asked[len(m.asked)-1]
+	if last.id == came || m.isComing(last.id) {
+		return
+	}
+	typed := slices.ContainsFunc(m.tabTyped, func(t typedForTab) bool { return t.ask == last.id })
+	if m.shell.focus == BlockTerminal {
+		m.Focus(last.block)
+	} else if !typed {
+		return
+	}
+	late := newTabLate
+	if strings.HasPrefix(last.id, "reopen-") {
+		late = reopenedLate
+	}
+	m.stopTyping(cmp.Or(m.notice, late))
+}
+
+// backFrom is where the window goes as tab id ends, when it's a new one A
+// asked for and has never pressed enter in: back to the session they asked
+// from, which is where the server goes too (backFrom in internal/server).
+// With none open in the project then, nor now, there's none again. "" is for
+// any other, whose neighbour is next.
+func (m *Model) backFrom(id string) string {
+	for {
+		from, ok := m.newFrom[id]
+		switch {
+		case !ok:
+			return ""
+		case from.empty && m.isTab(from.tab) && len(barTabs(m.allTabs, m.project)) == 0:
+			m.leftTab, m.focused = from.tab, from.tab
+			return from.tab
+		case from.empty:
+			return ""
+		case m.isTab(from.tab):
+			return from.tab
+		}
+		id = from.tab // it was new itself, and has gone as well
+	}
+}
+
 // giveUpLate ends the wait for the tabs asked for too long ago, so the keys
 // work again, and says so. A new one's that may have come after all is gone
 // to (see newTabsListed).
@@ -273,6 +346,7 @@ func (m *Model) giveUpLate() {
 		case !late(a.at):
 			return false
 		case m.isTab(a.maybe):
+			m.forgetAsk(a.id)
 			m.goToNew(a.maybe)
 		default:
 			m.notice = newTabLate

@@ -134,6 +134,7 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 	if _, err := j.ts.Open(on.tab, Opening{Kind: "shell", Unowned: true}); err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(1100 * time.Millisecond) // the keys work again once A has paused
 	j.typed("zqzq")
 	eventually(t, 5*time.Second, "what A typed to show", func() bool { return len(j.typedInto("zqzq")) > 0 })
 	if w, s := j.agree(); w != on || s != on {

@@ -463,6 +463,7 @@ func (f *floatSpace) settle(m *Model) (done bool) {
 	}
 	if m.shell.float == Float(f) {
 		m.dropHeld() // typed for the one that didn't come
+		m.stopTyping(cmp.Or(m.notice, newTabLate))
 	}
 	f.set(m, id)
 	return false
@@ -512,6 +513,7 @@ func (m *Model) floatSpaceAnswered(ask, id string) {
 		return
 	}
 	f.asks = slices.Delete(f.asks, i, i+1)
+	m.openedFrom(id, cameFrom{tab: f.back})
 	f.set(m, id)
 	m.syncShow()
 	m.sendHeld()
@@ -531,7 +533,11 @@ func (m *Model) followFloatSpace(old []protocol.TabInfo) {
 	}
 	now := m.openSpaceTabs()
 	if f.shown != "" && tabIndex(now, f.shown) < 0 {
-		f.set(m, nextTo(spaceTabsIn(old), now, f.shown))
+		next := nextTo(spaceTabsIn(old), now, f.shown)
+		if from := m.newFrom[f.shown]; tabIndex(now, from.tab) >= 0 {
+			next = from.tab // the one A pressed ctrl+t in
+		}
+		f.set(m, next)
 	}
 	if f.back != "" && tabIndex(now, f.back) < 0 {
 		f.back = nextTo(spaceTabsIn(old), now, f.back)

@@ -196,7 +196,7 @@ type Model struct {
 	reopenAt    time.Time
 	reopenKnown map[string]bool
 	reopenTab   string
-	asked       []string
+	asked       []askedTab
 	cameAsk     string
 	cameTab     string // that tab, "" for whatever has the keys
 	tabTyped    []typedForTab
@@ -268,8 +268,11 @@ type Model struct {
 	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
 	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
 
-	lastTyped     lastTyped // A's last key when it was typing (typing.go)
-	typingTicking bool      // typingTick's message is on its way
+	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
+	typingTicking bool                // typingTick's message is on its way
+	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
+	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
+	closing       map[string]bool     // the tabs A has asked to have closed
 
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
@@ -378,11 +381,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
+	was := m.keysNow()
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
 	m.syncTabTyped()
+	switch msg.(type) {
+	case serverMsg, reconnectedMsg:
+		m.keysGone(was)
+	}
 	late := m.lateTick()
 	m.syncOffer()
 	m.syncPluginPopup()
@@ -454,6 +462,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
+		case m.typingStopped():
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
@@ -536,6 +545,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
+		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
 		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
@@ -643,6 +653,7 @@ func (m *Model) send(msg protocol.Message) {
 	if m.link != linkUp {
 		return
 	}
+	m.sentTo(msg)
 	if err := m.srv.Send(msg); err != nil {
 		// The connection is going; Messages closing brings the reconnect.
 		log.Printf("app: sending %s: %v", msg.Type, err)

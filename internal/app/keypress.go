@@ -24,6 +24,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if !m.opensAnew(k) && m.typingStopped() {
+		return nil
+	}
+	m.stoppedAt = time.Time{}
 	m.notice = ""
 	m.typedAway() // until the key turns out to be typing
 	if m.drag != nil && k == "esc" {

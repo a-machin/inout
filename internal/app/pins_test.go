@@ -366,7 +366,7 @@ func TestPinsClick(t *testing.T) {
 }
 
 // A pin opened on an empty space that the server refuses hides the space
-// again, so typing goes to the tab rather than nowhere.
+// again, so typing goes to the tab rather than nowhere, once A has paused.
 func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
 	h := pinsHarness(t)
 	h.srv.take()
@@ -376,7 +376,8 @@ func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
 	if spaceShown(h) {
 		t.Fatal("the refused pin left the empty space showing")
 	}
-	h.srv.take()
+	wantKeyTo(t, h, "at once, as if typing", "")
+	h.rests()
 	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" {
 		t.Fatalf("a key went to %q, want the main tab a", k.Tab)

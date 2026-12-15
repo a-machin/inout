@@ -162,7 +162,8 @@ func TestANewTabTakesTheKeysFromAFloat(t *testing.T) {
 }
 
 // With the tab refused, or never coming, what was typed for it goes nowhere,
-// and the keys work again.
+// nor does what A types straight after. The keys work again once they've
+// paused.
 func TestANewTabThatNeverComes(t *testing.T) {
 	for name, c := range map[string]struct {
 		way  string
@@ -192,6 +193,7 @@ func TestANewTabThatNeverComes(t *testing.T) {
 			typeText(h, "lost")
 			c.ends(h)
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: finished(), Projects: listProjects, Project: "pb"})
+			h.stillTyping()
 			typeText(h, "kept")
 			if to := typedFor(h.srv.take()); len(to) != 1 || to["b1"] != "kept" {
 				t.Errorf("what was typed went to %v, want only kept, to b1", to)
@@ -400,7 +402,8 @@ func TestANewTabWithAnOlderServer(t *testing.T) {
 	}
 }
 
-// A tab that ended before any list had it leaves the keys working, and the
+// A tab that ended before any list had it leaves the keys working once A has
+// paused, and the
 // next tab someone else opens alone.
 func TestANewTabThatEndsAtOnce(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -428,6 +431,7 @@ func TestANewTabThatEndsAtOnce(t *testing.T) {
 			if h.m.notice != c.says {
 				t.Errorf("it says %q, want %q", h.m.notice, c.says)
 			}
+			h.stillTyping()
 			h.server(agentsTab(h))
 			typeText(h, "kept")
 			if to := typedFor(h.srv.take()); len(to) != 1 || to["b1"] != "kept" || h.m.focused != "b1" {
@@ -513,5 +517,35 @@ func TestAFloatingShellIsTheOneAsked(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: h.srv.last(t, protocol.TypeNew).ID, Tab: "gone"})
 	if h.m.shell.float != nil || h.m.notice != newTabEnded {
 		t.Errorf("float %v, saying %q", h.m.shell.float, h.m.notice)
+	}
+}
+
+// Refused, or cut off as the server restarts, a new tab leaves the keys in
+// the block A asked from, where what they type on does nothing until they've
+// paused: an x would close the session highlighted.
+func TestARefusedNewTabGivesTheKeysBack(t *testing.T) {
+	for _, b := range []BlockID{BlockProjects, BlockList, BlockTerminal} {
+		for name, ends := range map[string]func(h *harness){
+			"refused": func(h *harness) {
+				h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(h.t, protocol.TypeNew).ID, Text: "no"})
+			},
+			"cut off": func(h *harness) {
+				h.update(serverGoneMsg{h.m.gen})
+				h.update(reconnectedMsg{h.srv})
+			},
+		} {
+			t.Run(name+" from "+blockNames[b], func(t *testing.T) {
+				h := columnWindow(t, b)
+				h.press("ctrl+t")
+				ends(h)
+				wantFocus(t, h, b, "once it's "+name)
+				h.stillTyping()
+				h.press("x")
+				sent := h.srv.take()
+				if closed := slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeClose }); b == BlockList && !closed {
+					t.Error("after a pause, x in column 2 does nothing")
+				}
+			})
+		}
 	}
 }

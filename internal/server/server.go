@@ -880,6 +880,9 @@ func (s *Server) handle(e Event) {
 					to = trees[p][i]
 				}
 			}
+			if back, ok := c.backFrom(e.Tab, ids, len(trees[p]) == 0); ok {
+				to = back
+			}
 			c.vanished(e.Tab, to, ids)
 		}
 	case EventAdded, EventChanged:

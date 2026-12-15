@@ -279,7 +279,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
 	default:
-		m.fallTo(m.neighbour(old, was))
+		m.fallTo(cmp.Or(m.backFrom(on), m.neighbour(old, was)))
 		fell = m.focused != on
 	}
 	if m.homeShown() {

@@ -50,7 +50,7 @@ func TestAReopenedTabThatIsOpenAlready(t *testing.T) {
 	}
 }
 
-// A reopened tab that ends at once leaves the keys working.
+// A reopened tab that ends at once leaves the keys working, once A pauses.
 func TestAReopenedTabThatEndsAtOnce(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)
 	h.press("ctrl+shift+t")
@@ -59,6 +59,7 @@ func TestAReopenedTabThatEndsAtOnce(t *testing.T) {
 	if h.m.notice != reopenedEnded {
 		t.Errorf("it says %q", h.m.notice)
 	}
+	h.stillTyping()
 	typeText(h, "kept")
 	if to := typedFor(h.srv.take()); len(to) != 1 || to["b1"] != "kept" {
 		t.Errorf("what was typed went to %v, want only kept, to b1", to)

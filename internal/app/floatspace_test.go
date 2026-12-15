@@ -786,6 +786,8 @@ func TestFloatSpaceHoldsKeysForANewShell(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "no"})
 	wantSpace(t, h, "refused", "s2")
 	h.srv.none(t, protocol.TypeKey)
+	wantKeyTo(t, h, "refused, still typing", "")
+	h.rests()
 	wantKeyTo(t, h, "refused", "s2")
 
 	// Hidden while it's made: the one that showed is the last one.

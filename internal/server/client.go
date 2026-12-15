@@ -44,7 +44,8 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
-	shown   bool // it has said what it shows
+	newFrom map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
+	shown   bool              // it has said what it shows
 	// base is the tab the window shows full size, under any drop-down or
 	// float: the first its last show named, or the one it was moved to.
 	base string
@@ -206,6 +207,9 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		k := m.Key.UV()
+		if endsProgram(k) {
+			c.settledIn(m.Tab) // before it can end
+		}
 		if id := c.input(m, "a key", func(tm *term.Term) { tm.SendKey(k) }); id != "" {
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
@@ -284,7 +288,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
-		c.opened(m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
 	case protocol.TypePin:
 		if err := c.srv.tabs.AddPin(m.Tab, m.Text); err != nil {
 			c.fail(m.ID, err.Error())
@@ -294,6 +298,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeClose:
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
+		c.settledIn(m.Tab)
 		go c.srv.tabs.Close(m.Tab)
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
@@ -684,7 +689,58 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
 	}
 	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
-	c.opened(m.ID)(c.srv.tabs.Open("", o))
+	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
+}
+
+// openedFrom is opened for a tab of the window's own, asked for from tab
+// from, "" for none open in its project.
+func (c *client) openedFrom(from, ask string) func(*Tab, error) {
+	answer := c.opened(ask)
+	return func(tab *Tab, err error) {
+		if err == nil {
+			c.mu.Lock()
+			if c.newFrom == nil {
+				c.newFrom = map[string]string{}
+			}
+			c.newFrom[tab.Record.ID] = from
+			c.mu.Unlock()
+		}
+		answer(tab, err)
+	}
+}
+
+// settledIn is A having pressed enter or ctrl+d in tab id, or asked to have
+// it closed: from then on it's a tab like any other as it goes.
+func (c *client) settledIn(id string) {
+	c.mu.Lock()
+	delete(c.newFrom, id)
+	c.mu.Unlock()
+}
+
+// endsProgram reports whether k is how A ends a program. The window has the
+// same rule (endsProgram in internal/app).
+func endsProgram(k uv.Key) bool { return k.String() == "enter" || k.String() == "ctrl+d" }
+
+// backFrom is where the window goes as tab gone ends, when it's a new one A
+// asked for here and hasn't pressed enter in: back to the tab they asked
+// from, of those left, or nowhere when their project had none open then and
+// has none now (empty). ok is false for any other, whose neighbour is next.
+// The window works out the same (backFrom in internal/app).
+func (c *client) backFrom(gone string, left []string, empty bool) (to string, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for {
+		from, isNew := c.newFrom[gone]
+		switch {
+		case !isNew:
+			return "", false
+		case from == "":
+			return "", empty
+		case slices.Contains(left, from):
+			return from, true
+		}
+		gone = from // it was new itself, and has gone as well
+	}
 }
 
 // opened answers the window's ask for a new tab with the one made for it, or
