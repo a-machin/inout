@@ -236,7 +236,8 @@ type Model struct {
 	homePage     *homePage                     // the home page, once it has shown
 	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	notesAll     []protocol.Notification       // every entry this window knows, newest first
-	notesSeen    int64                         // when the list was last closed here (unix ms)
+	reads        noteReads                     // what counts as read, saved per window
+	notesSeen    int64                         // the floor: entries up to this are read (unix ms)
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
@@ -306,6 +307,8 @@ func New(srv Server, o Options) *Model {
 	if saved.NotesSeen > 0 {
 		m.notesSeen = saved.NotesSeen
 	}
+	m.reads = noteReads{Seen: m.notesSeen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
+	m.reads.prune(m.now())
 	if saved.HelpDocked {
 		m.help, m.dock = newHelpPage(m.set.Vim), dockHelp
 	} else {

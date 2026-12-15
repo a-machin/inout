@@ -146,6 +146,9 @@ func TestNotificationsCloseWithEscAndPrefixNAndSeenOnesMute(t *testing.T) {
 	if h.m.mode != modeTab || h.m.notes != nil {
 		t.Fatalf("esc left mode %v", h.m.mode)
 	}
+	// Closing no longer marks entries seen (visiting their session will),
+	// so move the floor by hand.
+	h.m.notesSeen = h.m.now().UnixMilli()
 	h.press("ctrl+b", "N")
 	_, _, rows := noteBox(t, h)
 	if strings.Contains(rows[0], "new") {
@@ -351,15 +354,14 @@ func TestNotificationsFooterShowsTheKeysThatWork(t *testing.T) {
 	}
 }
 
-func TestNotificationsLastClosedIsSharedBetweenWindows(t *testing.T) {
+func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
 	h := startWith(t, o, 120, 30, waitTabs())
-	now := noteAt(3, 12, 0)
-	h.m.now = func() time.Time { return time.UnixMilli(now).UTC() }
-	h.press("ctrl+b", "N")
-	h.press("esc")
-	// A second window starting later counts from that close.
+	now := time.Now().Add(time.Hour).UnixMilli() // the floor only moves forward
+	h.m.notesSeen = now
+	h.m.rememberDock()
+	// A second window starting later counts from that floor.
 	h2 := startWith(t, o, 120, 30, waitTabs())
 	if h2.m.notesSeen != now {
 		t.Fatalf("a new window counts from %d, want %d", h2.m.notesSeen, now)

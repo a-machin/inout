@@ -17,9 +17,14 @@ import (
 type appState struct {
 	HelpDocked bool   `json:"helpDocked"`
 	Panel      string `json:"panel,omitempty"`
-	// NotesSeen is when the notification list was last closed in any
+	// NotesSeen is the floor: notifications up to this are read, in any
 	// window (unix ms).
 	NotesSeen int64 `json:"notesSeen,omitempty"`
+	// NotesVisited is when each session was last visited, by tab id, so its
+	// notifications count as read (unix ms).
+	NotesVisited map[string]int64 `json:"notesVisited,omitempty"`
+	// NotesShown is when the list last showed entries with no session.
+	NotesShown int64 `json:"notesShown,omitempty"`
 	// Folded is the tabs folded in the bar by the window that saved last,
 	// by id.
 	Folded []string `json:"folded,omitempty"`
@@ -74,7 +79,15 @@ func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: m.notesSeen, Folded: m.foldedIDs()}
+	// Another window may have saved since this one loaded: merge, don't
+	// overwrite, so neither loses a visit.
+	disk := loadAppState(m.appStatePath)
+	mine := m.reads
+	mine.Seen = m.notesSeen
+	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
+	reads.prune(m.now())
+	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: reads.Seen,
+		NotesVisited: reads.Visited, NotesShown: reads.Shown, Folded: m.foldedIDs()}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel
 	}

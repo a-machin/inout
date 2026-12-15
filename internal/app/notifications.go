@@ -41,12 +41,12 @@ func (m *Model) openNotifications() {
 	m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 }
 
-// closeNotifications takes the list down; what it showed counts as seen.
+// closeNotifications takes the list down. It no longer moves the floor:
+// entries are read by visiting their session.
 func (m *Model) closeNotifications() {
 	m.notes = nil
 	m.mode = modeTab
-	m.notesSeen = m.now().UnixMilli()
-	m.rememberDock() // keeps the time for every window
+	m.rememberDock()
 }
 
 // notesHistory takes the server's reply, the whole history newest first.
