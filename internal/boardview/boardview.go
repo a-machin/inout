@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/textbox"
 )
 
 // pollEvery is how often the board is read for changes.
@@ -60,14 +61,32 @@ type Model struct {
 	now     func() time.Time
 	w, h    int
 
-	cols   [3][]board.Card // the cards in each column, as List gave them
+	all    [3][]board.Card // the cards in each column, as List gave them
+	cols   [3][]board.Card // the cards of all that match the filter
 	loaded bool            // the first read has answered
 	status string          // what A needs to know, in place of the hints
 
 	col, row int    // the selected card; row is 0 in an empty column
 	top      [3]int // the first line of each column drawn, for scrolling
 	pendingG bool   // a g waits for the second
+
+	box     *textbox.Box // the box at the bottom, while one is up
+	boxKind boxKind      // what the box is for
+	boxID   string       // the card the edit box is for
+	boxCol  int          // the column the add box adds to
+	filter  string       // the words the cards shown must have, or ""
+	confirm string       // the card the delete question is about, or ""
+	focus   string       // the card the cursor goes to at the next read
 }
+
+// boxKind is what the text box at the bottom is for.
+type boxKind int
+
+const (
+	boxAdd boxKind = iota + 1
+	boxEdit
+	boxSearch
+)
 
 // New is the view of the board srv reaches, drawn in colours; now says what
 // time it is, for the ages on the cards.
@@ -98,6 +117,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.key(msg)
 		m.follow()
 		return m, cmd
+	case tea.PasteMsg:
+		if m.box != nil {
+			m.box.Update(msg)
+			if m.boxKind == boxSearch {
+				m.filter = strings.TrimSpace(m.box.Value())
+				m.show()
+			}
+		}
 	}
 	m.follow()
 	return m, nil
@@ -115,14 +142,31 @@ func (m *Model) took(msg readMsg) {
 	if strings.HasPrefix(m.status, "Can't read") {
 		m.status = ""
 	}
-	id := ""
-	if c, ok := m.selected(); ok {
-		id = c.ID
-	}
-	m.cols = [3][]board.Card{}
+	m.all = [3][]board.Card{}
 	for _, c := range msg.cards {
 		for i, name := range board.Columns {
 			if c.Column == name {
+				m.all[i] = append(m.all[i], c)
+			}
+		}
+	}
+	m.show()
+}
+
+// show puts the cards of all that match the filter in their columns. The
+// cursor goes to the card in focus, else stays on the same card if it is
+// still shown, even in another column, otherwise on the card now at its
+// place, or the last one.
+func (m *Model) show() {
+	id := m.focus
+	m.focus = ""
+	if c, ok := m.selected(); ok && id == "" {
+		id = c.ID
+	}
+	m.cols = [3][]board.Card{}
+	for i := range m.all {
+		for _, c := range m.all[i] {
+			if board.Matches(c, m.filter) {
 				m.cols[i] = append(m.cols[i], c)
 			}
 		}
@@ -140,6 +184,12 @@ func (m *Model) took(msg readMsg) {
 	m.clamp()
 }
 
+// reload reads the board now, so a change shows at once.
+func (m *Model) reload() {
+	cards, err := m.srv.List()
+	m.took(readMsg{cards, err})
+}
+
 // clamp keeps the cursor on a card, or at row 0 of an empty column.
 func (m *Model) clamp() {
 	m.row = max(min(m.row, len(m.cols[m.col])-1), 0)
@@ -153,14 +203,30 @@ func (m *Model) selected() (board.Card, bool) {
 	return board.Card{}, false
 }
 
-// key does what key msg does: move about the board.
+// key does what key msg does: move about the board, or work the box or the
+// question if one is up. Any key clears the status first.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	if k == "ctrl+c" {
+		return tea.Quit
+	}
+	m.status = ""
+	switch {
+	case m.box != nil:
+		m.boxKey(msg)
+		return nil
+	case m.confirm != "":
+		m.confirmKey(k)
+		return nil
+	}
 	g := m.pendingG
 	m.pendingG = false
 	switch k {
-	case "ctrl+c":
-		return tea.Quit
+	case "esc":
+		if m.filter != "" {
+			m.filter = ""
+			m.show()
+		}
 	case "j", "down":
 		m.row = min(m.row+1, max(len(m.cols[m.col])-1, 0))
 	case "k", "up":
@@ -177,8 +243,171 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "G":
 		m.row = max(len(m.cols[m.col])-1, 0)
+	case "a", "n":
+		m.open(boxAdd, "")
+		m.boxCol = m.col
+	case "e", "enter":
+		if c, ok := m.selected(); ok {
+			m.open(boxEdit, c.Title)
+			if c.Notes != "" {
+				m.box.SetValue(c.Title + "\n" + c.Notes)
+			}
+			m.boxID = c.ID
+		}
+	case "L":
+		m.move(1)
+	case "H":
+		m.move(-1)
+	case "t":
+		if c, ok := m.selected(); ok {
+			take := c.On != "A"
+			m.change(c.ID, nil, nil, nil, &take)
+		}
+	case "s":
+		if c, ok := m.selected(); ok {
+			if err := m.srv.Send(c.ID); err != nil {
+				m.status = err.Error()
+			} else {
+				m.status = "Sent " + c.ID + " to the main agent."
+			}
+		}
+	case "/":
+		m.open(boxSearch, m.filter)
+	case "d":
+		if c, ok := m.selected(); ok {
+			m.confirm = c.ID
+		}
 	}
 	return nil
+}
+
+// open puts up the box for kind, holding text.
+func (m *Model) open(kind boxKind, text string) {
+	switch kind {
+	case boxSearch:
+		m.box = textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "})
+	case boxEdit:
+		m.box = textbox.New(textbox.Opts{Prompt: "edit " + m.cardID() + " › "})
+	default:
+		m.box = textbox.New(textbox.Opts{Prompt: "new card › "})
+	}
+	m.boxKind = kind
+	if text != "" {
+		m.box.SetValue(text)
+	}
+}
+
+// cardID is the id of the card under the cursor, or "".
+func (m *Model) cardID() string {
+	c, _ := m.selected()
+	return c.ID
+}
+
+// closeBox takes the box down.
+func (m *Model) closeBox() {
+	m.box, m.boxKind = nil, 0
+}
+
+// boxKey sends a key to the box: enter and esc are the board's, the rest
+// edit the text. In the search box the filter follows the text.
+func (m *Model) boxKey(msg tea.KeyPressMsg) {
+	switch msg.String() {
+	case "esc":
+		if m.boxKind == boxSearch {
+			m.filter = ""
+			m.show()
+		}
+		m.closeBox()
+	case "enter":
+		m.submit()
+	default:
+		m.box.Update(msg)
+		if m.boxKind == boxSearch {
+			m.filter = strings.TrimSpace(m.box.Value())
+			m.show()
+		}
+	}
+}
+
+// submit does what enter does in the box. A card with no title leaves the
+// box up with what was typed.
+func (m *Model) submit() {
+	if m.boxKind == boxSearch {
+		m.closeBox()
+		return
+	}
+	first, rest, _ := strings.Cut(m.box.Value(), "\n")
+	title, notes := strings.TrimSpace(first), strings.TrimSpace(rest)
+	if title == "" {
+		m.status = "A card needs a title."
+		return
+	}
+	if m.boxKind == boxAdd {
+		c, err := m.srv.Add(title, notes, board.Columns[m.boxCol])
+		if err != nil {
+			m.status = err.Error()
+			return
+		}
+		m.closeBox()
+		m.focus = c.ID
+		m.reload()
+		return
+	}
+	var t, n *string
+	for _, col := range m.all {
+		for _, c := range col {
+			if c.ID != m.boxID {
+				continue
+			}
+			if title != c.Title {
+				t = &title
+			}
+			if notes != c.Notes {
+				n = &notes
+			}
+		}
+	}
+	m.closeBox()
+	if t != nil || n != nil {
+		m.change(m.boxID, nil, t, n, nil)
+	}
+}
+
+// confirmKey answers the delete question.
+func (m *Model) confirmKey(k string) {
+	switch k {
+	case "y":
+		id := m.confirm
+		m.confirm = ""
+		if err := m.srv.Delete(id); err != nil {
+			m.status = err.Error()
+			return
+		}
+		m.reload()
+	case "n", "esc":
+		m.confirm = ""
+	}
+}
+
+// move moves the selected card one column over, if there is one.
+func (m *Model) move(by int) {
+	c, ok := m.selected()
+	if !ok || m.col+by < 0 || m.col+by >= len(board.Columns) {
+		return
+	}
+	col := board.Columns[m.col+by]
+	m.change(c.ID, &col, nil, nil, nil)
+}
+
+// change updates card id with only what is given, then reads the board with
+// the cursor on the card.
+func (m *Model) change(id string, column, title, notes *string, take *bool) {
+	if _, err := m.srv.Update(id, column, title, notes, take); err != nil {
+		m.status = err.Error()
+		return
+	}
+	m.focus = id
+	m.reload()
 }
 
 // toColumn moves the cursor to column i, if there is one, keeping its row

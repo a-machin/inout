@@ -1,9 +1,11 @@
 package boardview
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +31,12 @@ type fakeServer struct {
 	mu    sync.Mutex
 	cards []board.Card
 	lists int
+
+	// What was called, in order, as text: "Add(title|notes|column)",
+	// "Update(id, column=.. title=.. notes=.. take=..)" with only what was
+	// passed, "Delete(id)" and "Send(id)".
+	calls   []string
+	sendErr error
 }
 
 func (f *fakeServer) List() ([]board.Card, error) {
@@ -41,17 +49,74 @@ func (f *fakeServer) List() ([]board.Card, error) {
 func (f *fakeServer) Add(title, notes, column string) (board.Card, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c := board.Card{ID: "b" + strconv.Itoa(len(f.cards)+1), Title: title, Notes: notes, Column: column}
+	f.calls = append(f.calls, "Add("+title+"|"+notes+"|"+column+")")
+	c := board.Card{ID: "b" + strconv.Itoa(len(f.cards)+1), Title: title, Notes: notes, Column: column, Added: clock.Unix(), Moved: clock.Unix()}
 	f.cards = append(f.cards, c)
 	return c, nil
 }
 
 func (f *fakeServer) Update(id string, column, title, notes *string, take *bool) (board.Card, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := "Update(" + id
+	if column != nil {
+		call += " column=" + *column
+	}
+	if title != nil {
+		call += " title=" + *title
+	}
+	if notes != nil {
+		call += " notes=" + *notes
+	}
+	if take != nil {
+		call += " take=" + strconv.FormatBool(*take)
+	}
+	f.calls = append(f.calls, call+")")
+	for i := range f.cards {
+		c := &f.cards[i]
+		if c.ID != id {
+			continue
+		}
+		if column != nil {
+			c.Column = *column
+			c.Moved = clock.Unix()
+		}
+		if title != nil {
+			c.Title = *title
+		}
+		if notes != nil {
+			c.Notes = *notes
+		}
+		if take != nil {
+			c.On = ""
+			if *take {
+				c.On = "A"
+			}
+		}
+		return *c, nil
+	}
 	return board.Card{}, board.ErrNoCard
 }
 
-func (f *fakeServer) Delete(id string) error { return board.ErrNoCard }
-func (f *fakeServer) Send(id string) error   { return nil }
+func (f *fakeServer) Delete(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "Delete("+id+")")
+	for i, c := range f.cards {
+		if c.ID == id {
+			f.cards = slices.Delete(f.cards, i, i+1)
+			return nil
+		}
+	}
+	return board.ErrNoCard
+}
+
+func (f *fakeServer) Send(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "Send("+id+")")
+	return f.sendErr
+}
 
 // card is a card in column, added by key, moved ago ago.
 func card(id, title, column, key string, ago time.Duration) board.Card {
@@ -98,6 +163,14 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
 		case "right":
 			msg = tea.KeyPressMsg{Code: tea.KeyRight}
+		case "enter":
+			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "esc":
+			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+		case "backspace":
+			msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
+		case "ctrl+j":
+			msg = tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}
 		default:
 			for _, r := range k {
 				_, cmd := m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
@@ -108,6 +181,20 @@ func press(m *Model, keys ...string) {
 		_, cmd := m.Update(msg)
 		run(m, cmd)
 	}
+}
+
+// idPrefix is the id a card's first line starts with.
+var idPrefix = regexp.MustCompile(`^b\d+\s+`)
+
+// trimmed is the lines of out with the padding either side taken off, and
+// the id off the front of a card's first line, so a title can be looked for
+// whole (card 1, and not card 12).
+func trimmed(out string) []string {
+	var lines []string
+	for _, l := range strings.Split(out, "\n") {
+		lines = append(lines, idPrefix.ReplaceAllString(strings.TrimSpace(l), ""))
+	}
+	return lines
 }
 
 // plain is m's view with its colours taken out.
@@ -311,11 +398,11 @@ func TestScrollFollowsCursor(t *testing.T) {
 	m := view(t, &fakeServer{cards: cards}, 60, 12)
 	press(m, "G")
 	out := plain(m)
-	if !strings.Contains(out, "card 12") || strings.Contains(out, "card 1\n") {
+	if !strings.Contains(out, "card 12") || slices.Contains(trimmed(out), "card 1") {
 		t.Fatalf("the last card isn't shown, or the first still is:\n%s", out)
 	}
 	press(m, "g", "g")
-	if !strings.Contains(plain(m), "card 1 ") {
+	if !slices.Contains(trimmed(plain(m)), "card 1") {
 		t.Fatalf("gg didn't scroll back:\n%s", plain(m))
 	}
 }
@@ -348,4 +435,285 @@ func TestSelectedCardHasBackground(t *testing.T) {
 	if strings.Contains(lines[4], bg) {
 		t.Fatalf("the next card is on a background: %q", lines[4])
 	}
+}
+
+// last is the last call the fake server had, or "".
+func (f *fakeServer) last() string {
+	if len(f.calls) == 0 {
+		return ""
+	}
+	return f.calls[len(f.calls)-1]
+}
+
+// bottomLine is the last line of m's view.
+func bottomLine(m *Model) string {
+	lines := strings.Split(plain(m), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func TestAddCard(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "a", "R", "e", "t", "r", "y", "ctrl+j", "o", "n", " ", "c", "l", "o", "s", "e", "enter")
+	if got := srv.last(); got != "Add(Retry|on close|todo)" {
+		t.Fatalf("got %q", got)
+	}
+	if !strings.Contains(plain(m), "Retry") {
+		t.Fatalf("the new card isn't on the board:\n%s", plain(m))
+	}
+	if c, _ := m.selected(); c.Title != "Retry" {
+		t.Fatalf("the cursor is on %q, not the new card", c.Title)
+	}
+
+	// n is the same, and the card goes in the column the cursor is in.
+	press(m, "l", "n", "x", "enter")
+	if got := srv.last(); got != "Add(x||doing)" {
+		t.Fatalf("got %q", got)
+	}
+
+	// esc cancels.
+	n := len(srv.calls)
+	press(m, "a", "y", "esc", "j")
+	if len(srv.calls) != n {
+		t.Fatalf("esc still called the server: %v", srv.calls[n:])
+	}
+	if strings.Contains(plain(m), "new card ›") {
+		t.Fatal("the box is still up after esc")
+	}
+}
+
+func TestAddNeedsATitle(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "a", "enter")
+	if len(srv.calls) != 0 {
+		t.Fatalf("called the server: %v", srv.calls)
+	}
+	if !strings.Contains(plain(m), "A card needs a title.") {
+		t.Fatalf("no status:\n%s", plain(m))
+	}
+	// A box with only notes has no title either.
+	press(m, "ctrl+j", "x", "enter")
+	if len(srv.calls) != 0 {
+		t.Fatalf("called the server: %v", srv.calls)
+	}
+}
+
+func TestEditCard(t *testing.T) {
+	cards := sample()
+	cards[0].Notes = "the notes"
+	srv := &fakeServer{cards: cards}
+	m := view(t, srv, 120, 30)
+	press(m, "e")
+	out := plain(m)
+	if !strings.Contains(out, "edit b14 › Retry on socket close") || !strings.Contains(out, "the notes") {
+		t.Fatalf("the box isn't filled:\n%s", out)
+	}
+	press(m, "esc")
+
+	// A card with no notes has only its title in the box.
+	press(m, "j", "e", "!", "enter")
+	if got := srv.last(); got != "Update(b15 title=Tidy evidence README!)" {
+		t.Fatalf("got %q", got)
+	}
+	press(m, "k")
+
+	// enter opens it too; changing only the notes passes only the notes.
+	press(m, "enter", "ctrl+j", "m", "o", "r", "e", "enter")
+	if got := srv.last(); got != "Update(b14 notes=the notes\nmore)" {
+		t.Fatalf("got %q", got)
+	}
+
+	// Nothing changed, nothing sent.
+	n := len(srv.calls)
+	press(m, "e", "enter")
+	if len(srv.calls) != n {
+		t.Fatalf("an edit that changed nothing called the server: %v", srv.calls[n:])
+	}
+}
+
+func TestMoveCard(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "H")
+	if len(srv.calls) != 0 {
+		t.Fatalf("H at the left edge called the server: %v", srv.calls)
+	}
+	press(m, "L")
+	if got := srv.last(); got != "Update(b14 column=doing)" {
+		t.Fatalf("got %q", got)
+	}
+	if c, _ := m.selected(); c.ID != "b14" || m.col != 1 {
+		t.Fatalf("the cursor is on %q in column %d", c.ID, m.col)
+	}
+	press(m, "L", "L")
+	if m.col != 2 || len(srv.calls) != 2 {
+		t.Fatalf("col %d, calls %v", m.col, srv.calls)
+	}
+	press(m, "H")
+	if got := srv.last(); got != "Update(b14 column=doing)" || m.col != 1 {
+		t.Fatalf("got %q, col %d", got, m.col)
+	}
+}
+
+func TestTake(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "j", "t")
+	if got := srv.last(); got != "Update(b15 take=true)" {
+		t.Fatalf("got %q", got)
+	}
+	if !strings.Contains(plain(m), "A · 5m") {
+		t.Fatalf("the card doesn't show A on it:\n%s", plain(m))
+	}
+	press(m, "t")
+	if got := srv.last(); got != "Update(b15 take=false)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "/", "s", "o", "c", "k")
+	out := plain(m)
+	if !strings.Contains(out, "/ sock") {
+		t.Fatalf("no search box:\n%s", out)
+	}
+	if !strings.Contains(out, "Retry on socket close") || strings.Contains(out, "Tidy evidence") {
+		t.Fatalf("the filter isn't live:\n%s", out)
+	}
+	if strings.Count(out, "no cards match") != 2 {
+		t.Fatalf("want no cards match in the two empty columns:\n%s", out)
+	}
+	press(m, "enter")
+	if got := bottomLine(m); got != "/ sock · esc clears" {
+		t.Fatalf("hint %q", got)
+	}
+	// j skips the cards that don't match.
+	press(m, "j")
+	if c, _ := m.selected(); c.ID != "b14" {
+		t.Fatalf("on %q", c.ID)
+	}
+	// A poll keeps the filter.
+	run(m, m.read())
+	if strings.Contains(plain(m), "Tidy evidence") {
+		t.Fatal("a poll cleared the filter")
+	}
+	press(m, "esc")
+	if !strings.Contains(plain(m), "Tidy evidence") || !strings.Contains(bottomLine(m), "a add") {
+		t.Fatalf("esc didn't clear:\n%s", plain(m))
+	}
+
+	// esc in the box clears it too, and no match shows in every column.
+	press(m, "/", "z", "z", "z")
+	if strings.Count(plain(m), "no cards match") != 3 {
+		t.Fatalf("\n%s", plain(m))
+	}
+	press(m, "esc")
+	if !strings.Contains(plain(m), "Tidy evidence") {
+		t.Fatalf("esc in the box didn't clear:\n%s", plain(m))
+	}
+}
+
+func TestSearchMovesAmongMatches(t *testing.T) {
+	srv := &fakeServer{cards: []board.Card{
+		card("b1", "alpha one", board.Todo, "A", time.Hour),
+		card("b2", "beta", board.Todo, "A", time.Hour),
+		card("b3", "alpha two", board.Todo, "A", time.Hour),
+	}}
+	m := view(t, srv, 120, 30)
+	press(m, "/", "a", "l", "p", "h", "a", "enter", "j")
+	if c, _ := m.selected(); c.ID != "b3" {
+		t.Fatalf("on %q, want b3", c.ID)
+	}
+	press(m, "j")
+	if c, _ := m.selected(); c.ID != "b3" {
+		t.Fatalf("j went past the last match: %q", c.ID)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "d")
+	if got := bottomLine(m); got != "delete b14? y/n" {
+		t.Fatalf("question %q", got)
+	}
+	press(m, "j", "n")
+	if len(srv.calls) != 0 || strings.Contains(plain(m), "delete b14?") {
+		t.Fatalf("n didn't cancel: %v", srv.calls)
+	}
+	press(m, "d", "y")
+	if got := srv.last(); got != "Delete(b14)" {
+		t.Fatalf("got %q", got)
+	}
+	if strings.Contains(plain(m), "Retry on socket close") {
+		t.Fatal("the card is still drawn")
+	}
+}
+
+func TestSend(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "l", "l", "j", "s")
+	if got := srv.last(); got != "Send(b3)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := bottomLine(m); got != "Sent b3 to the main agent." {
+		t.Fatalf("status %q", got)
+	}
+	srv.sendErr = errors.New("The main agent is waiting on you, so nothing was sent.")
+	press(m, "s")
+	if got := bottomLine(m); got != "The main agent is waiting on you, so nothing was sent." {
+		t.Fatalf("status %q", got)
+	}
+}
+
+func TestStatusClears(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "s")
+	if !strings.Contains(bottomLine(m), "Sent b14") {
+		t.Fatalf("no status: %q", bottomLine(m))
+	}
+	// The key that clears it is handled as usual.
+	press(m, "j")
+	if !strings.Contains(bottomLine(m), "a add") {
+		t.Fatalf("status still up: %q", bottomLine(m))
+	}
+	if m.row != 1 {
+		t.Fatalf("the key was swallowed: row %d", m.row)
+	}
+}
+
+// With a box or the question up, the movement keys are not for the cursor.
+func TestKeysInBoxDontMove(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	press(m, "a", "j", "k", "l", "L", "d", "esc")
+	if m.col != 0 || m.row != 0 {
+		t.Fatalf("cursor moved to %d,%d", m.col, m.row)
+	}
+	press(m, "d", "j", "l", "L")
+	if m.col != 0 || m.row != 0 {
+		t.Fatalf("cursor moved to %d,%d with the question up", m.col, m.row)
+	}
+}
+
+func TestGoldenAdding(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	press(m, "a", "R", "e", "t", "r", "y", "ctrl+j", "n", "o", "t", "e", "s")
+	golden(t, m, "adding")
+}
+
+func TestGoldenDeleteQuestion(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	press(m, "d")
+	golden(t, m, "delete-question")
+}
+
+func TestGoldenSearch(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	press(m, "/", "s", "o", "c", "k", "enter")
+	golden(t, m, "search")
 }

@@ -24,9 +24,37 @@ var headings = [3]struct{ name, colour string }{
 // between them.
 func (m *Model) colWidth() int { return max((m.w-2)/3, 1) }
 
-// bodyRows is the rows for cards: all but the heading and its rule, and the
-// rule and line at the bottom.
-func (m *Model) bodyRows() int { return max(m.h-4, 1) }
+// bodyRows is the rows for cards: all but the heading and its rule, the
+// rule, and the lines at the bottom.
+func (m *Model) bodyRows() int { return max(m.h-3-len(m.bottom()), 1) }
+
+// bottom is the lines under the rule: the text box if one is up (with the
+// status above it, if any), else the delete question, the status, the
+// search that is on, or the hints.
+func (m *Model) bottom() []string {
+	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
+	text := lipgloss.NewStyle().Foreground(m.colour("text"))
+	var lines []string
+	switch {
+	case m.box != nil:
+		if m.status != "" {
+			lines = append(lines, text.Render(m.status))
+		}
+		lines = append(lines, strings.Split(m.box.View(max(m.w, 1)), "\n")...)
+	case m.confirm != "":
+		lines = append(lines, text.Render("delete "+clean(m.confirm)+"? y/n"))
+	case m.status != "":
+		lines = append(lines, text.Render(m.status))
+	case m.filter != "":
+		lines = append(lines, muted.Render("/ "+clean(m.filter)+" · esc clears"))
+	default:
+		lines = append(lines, muted.Render(hints))
+	}
+	for i := range lines {
+		lines[i] = ansi.Truncate(lines[i], max(m.w, 1), "…")
+	}
+	return lines
+}
 
 // follow scrolls the selected column so the selected card shows, as far as
 // it fits. The other columns stay where they are.
@@ -64,7 +92,7 @@ func (m *Model) span(col, row int) (start, end int) {
 // idWidth is the width of the longest card id, so titles line up.
 func (m *Model) idWidth() int {
 	w := 0
-	for _, col := range m.cols {
+	for _, col := range m.all {
 		for _, c := range col {
 			w = max(w, ansi.StringWidth(clean(c.ID)))
 		}
@@ -158,7 +186,6 @@ func clean(s string) string {
 func (m *Model) View() tea.View {
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 	border := lipgloss.NewStyle().Foreground(m.colour("border"))
-	text := lipgloss.NewStyle().Foreground(m.colour("text"))
 	cw, rows := m.colWidth(), m.bodyRows()
 
 	var blocks [3][]string
@@ -169,7 +196,10 @@ func (m *Model) View() tea.View {
 			sel = m.row
 		}
 		blocks[i] = m.block(i, sel)
-		empty = empty && len(m.cols[i]) == 0
+		empty = empty && len(m.all[i]) == 0
+		if m.filter != "" && len(m.cols[i]) == 0 {
+			blocks[i] = []string{muted.Render("no cards match")}
+		}
 	}
 	if empty {
 		blocks[0] = []string{muted.Render("no cards yet · a to add")}
@@ -196,11 +226,8 @@ func (m *Model) View() tea.View {
 		lines = append(lines, strings.Join(parts, " "))
 	}
 
-	bottom := muted.Render(hints)
-	if m.status != "" {
-		bottom = text.Render(m.status)
-	}
-	lines = append(lines, border.Render(strings.Repeat("─", max(m.w, 0))), ansi.Truncate(bottom, max(m.w, 1), "…"))
+	lines = append(lines, border.Render(strings.Repeat("─", max(m.w, 0))))
+	lines = append(lines, m.bottom()...)
 
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
