@@ -813,3 +813,58 @@ func TestSearchKeepsKeysWhenAProjectComes(t *testing.T) {
 		t.Error("the project coming closed search")
 	}
 }
+
+// Opening search asks for every forum post, once.
+func TestSearchAsksForumAll(t *testing.T) {
+	h := findWindow(t, "5k1")
+	h.m.Focus(BlockList)
+	h.srv.take()
+	h.press("/")
+	typeText(h, "da")
+	n := 0
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeForumAll {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("asked for the posts %d times, want once", n)
+	}
+}
+
+// The posts come after typing has started: they join the results, the
+// highlight staying where it is, or going to the first when there was none.
+func TestSearchForumAllRefreshes(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "dash")
+	h.press("down")
+	h.server(protocol.Message{Type: protocol.TypeForumAll, ForumAll: findPostsNow()})
+	if got := strings.Join(searchRows(h), "\n"); !strings.Contains(got, "FORUM\n The DASHBOARD rea") {
+		t.Fatalf("the post isn't in the results:\n%s", got)
+	}
+	if got := onHit(h); got != "Dashboard of decisions" {
+		t.Errorf("the reply moved the highlight to %q", got)
+	}
+
+	h = searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "cookies")
+	h.server(protocol.Message{Type: protocol.TypeForumAll, ForumAll: findPostsNow()})
+	if got := onHit(h); got != "Cookies last a day" {
+		t.Fatalf("the highlight is on %q", got)
+	}
+	if h.m.focused != "sd1" {
+		t.Errorf("the screen is on %q, not the post's project", h.m.focused)
+	}
+	h.press("esc")
+	h.server(protocol.Message{Type: protocol.TypeForumAll, ForumAll: findPostsNow()}) // late: nothing to do
+	wantFocus(t, h, BlockProjects, "a reply after search closed")
+}
+
+// A reply lost with the connection is asked for again.
+func TestSearchAsksAgainAfterReconnecting(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	h.update(serverGoneMsg{h.m.gen})
+	srv := newFake()
+	h.update(reconnectedMsg{srv})
+	srv.last(t, protocol.TypeForumAll)
+}

@@ -478,6 +478,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.screens = map[string]*screen{}
 		m.redock = m.dockedPanel() != ""
 		m.sendShow()
+		m.askForum() // search's posts may not have come
 		return m.listen()
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)

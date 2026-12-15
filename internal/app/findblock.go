@@ -54,7 +54,7 @@ type findBlock struct {
 	asked string                 // the query the hits are for
 	hits  []findHit              // group by group
 	sel   int                    // the highlighted hit
-	posts []protocol.ProjectPost // every forum post, newest first
+	posts []protocol.ProjectPost // every forum post, newest first, once they come
 
 	// What esc puts back: where the screen and focus were when / was
 	// pressed, and column 1's cursors.
@@ -93,7 +93,16 @@ func (m *Model) openSearch() tea.Cmd {
 	}
 	m.SetColumn1(b)
 	m.Focus(BlockProjects)
+	m.askForum()
 	return nil
+}
+
+// askForum asks for every forum post while search is up; searchCame takes
+// the reply.
+func (m *Model) askForum() {
+	if m.searching() != nil {
+		m.send(protocol.Message{Type: protocol.TypeForumAll})
+	}
 }
 
 // closeSearch puts column 1 back. With keep the screen stays where it is
@@ -147,13 +156,20 @@ func (b *findBlock) restore(m *Model) tea.Cmd {
 	return nil // its project has gone too
 }
 
-// searchCame is search's part after server message msg: what it lists may
-// have changed. The highlight stays on its hit; when that has gone it goes
+// searchCame is search's part after server message msg, new tabs or the
+// forum's posts: what it lists may have changed. The highlight stays on its hit; when that has gone it goes
 // to the first, and the screen with it, unless something over the screen
 // has the keys.
 func (m *Model) searchCame(msg protocol.Message) tea.Cmd {
 	b := m.searching()
-	if b == nil || msg.Type != protocol.TypeTabs {
+	if b == nil {
+		return nil
+	}
+	switch msg.Type {
+	case protocol.TypeTabs:
+	case protocol.TypeForumAll:
+		b.posts = msg.ForumAll
+	default:
 		return nil
 	}
 	if b.sent != nil && m.project == b.sent.Project && m.Selection().Tab == b.sent.Tab {
