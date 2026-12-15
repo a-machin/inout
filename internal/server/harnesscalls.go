@@ -300,32 +300,18 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 }
 
 // sessionNow is the now line of Claude session sessionID's record in the
-// decisions plugin (~/.claude/decisions/<repo dir>/session-<id>.json), or
+// decisions plugin (see findRecord), or
 // "" when it has none. The one place that knows where the plugin keeps it.
 func sessionNow(sessionID string) string {
-	if sessionID == "" || strings.ContainsAny(sessionID, `/\*?[`) {
+	path := findRecord(decisionsDir(), sessionID)
+	if path == "" {
 		return ""
 	}
-	home, err := os.UserHomeDir()
+	rec, err := readRecord(path)
 	if err != nil {
 		return ""
 	}
-	files, _ := filepath.Glob(filepath.Join(home, ".claude", "decisions", "*", "session-"+sessionID+".json"))
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		var rec struct {
-			Now struct {
-				Text string `json:"text"`
-			} `json:"now"`
-		}
-		if json.Unmarshal(data, &rec) == nil && rec.Now.Text != "" {
-			return claude.OneLine(rec.Now.Text)
-		}
-	}
-	return ""
+	return rec.Now
 }
 
 // projectCreate is project-create: the harness makes a project and starts

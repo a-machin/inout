@@ -141,9 +141,9 @@ func TestProjectStatus(t *testing.T) {
 // sessionNow is the decisions session record's now line, or "" when there
 // is none or it can't be read.
 func TestSessionNow(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	dir := filepath.Join(home, ".claude", "decisions", "repo-1")
+	root := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", root)
+	dir := filepath.Join(root, "repo-1")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
