@@ -1,30 +1,30 @@
 ╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
-│> write the stage 1 plan, keep it to signatures and tests                                                             │
-│                                                                                                                      │
-│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
-│                                                                                                                      │
-│⏺ Read(do╭ Help ────────────────────────────────────────────────────────────────────────────────────────────╮         │
-│  ⎿ Read │ Keys                                                                                             │         │
+│> write t╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
+│         │ HELP · every key                                                                  / search · esc │         │
+│⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
+│         │ MOVING BETWEEN BLOCKS                                                                            │         │
+│⏺ Read(do│ ctrl+shift+h j k l / arrows   the block in that direction                                        │         │
+│  ⎿ Read │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │         │
+│         │ esc / q (in a list)           back to the terminal                                               │         │
+│         │ ctrl+shift+b                  focus column 2                                                     │         │
 │         │                                                                                                  │         │
-│         │ Each action's key on its own, then after ctrl+b.                                                 │         │
+│         │ HARNESSES                                                                                        │         │
+│         │ ctrl+space                    main harness (again: back)                                         │         │
+│         │ ctrl+shift+s                  this project's harness                                             │         │
+│         │ ctrl+b S / ctrl+b space       the same two                                                       │         │
 │         │                                                                                                  │         │
-│         │ TABS                                                                                             │         │
-│         │ New tab                 ctrl+t         ctrl+b t                                                  │         │
-│         │ Reopen closed tab       ctrl+shift+t                                                             │         │
-│         │ Next tab                ctrl+shift+n   ctrl+b n                                                  │         │
-│         │ Previous tab            ctrl+shift+p   ctrl+b p                                                  │         │
-│         │ Go to tab 1-9                          ctrl+b 1-9                                                │         │
-│         │ Move tab up             ctrl+alt+up    ctrl+b <                                                  │         │
-│         │ Move tab down           ctrl+alt+down  ctrl+b >                                                  │         │
-│         │ Close tab                              ctrl+b x                                                  │         │
-│         │ Rename tab                             ctrl+b r                                                  │         │
-│         │ Reload tab                             ctrl+b L                                                  │         │
-│         │ Tab history                            ctrl+b H                                                  │         │
-│         ╰ d dock · / search · esc close ───────────────────────────────────────────────────────────────────╯         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
+│         │ IN COLUMNS 1 AND 2                                                                               │         │
+│         │ j k / arrows                  move (into the next block at the end)                              │         │
+│         │ enter / click                 open                                                               │         │
+│         │ enter / space / za            fold a group                                                       │         │
+│         │ 1-9                           that project or session                                            │         │
+│         │ /                             search                                                             │         │
+│         │ n                             new project                                                        │         │
+│         │ m a x r                       move, archive, close, rename                                       │         │
+│         │ u                             restore (Archived)                                                 │         │
+│         │ J K                           move a session                                                     │         │
+│         │ o                             Claude's record                                                    │         │
+│         │ tab / shift+tab               links in the Session block                                         │         │
+│         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-Help  j/k scroll  ctrl+d/u half page  / search  n/N next/previous  d dock  esc close  16/710                  InOut Term
+j/k scroll · ^d/u half · / search · n/N next · esc close                                                      InOut Term

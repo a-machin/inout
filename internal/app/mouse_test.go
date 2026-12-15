@@ -244,26 +244,25 @@ func TestDragCancelledByEsc(t *testing.T) {
 func TestClickPaletteRowPicksIt(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.press("ctrl+b", ":")
-	if h.m.mode != modePalette {
+	if !h.m.paletteUp() {
 		t.Fatal("no palette")
 	}
 	h.srv.take()
 	x, y := inPalette(t, h, "日本語のメモ")
 	h.clicked(x, y)
-	if h.m.mode != modeTab || h.m.palette != nil {
+	if h.m.OpenFloatNow() != nil || h.m.palette != nil {
 		t.Fatal("the palette is still open after a click on a row")
 	}
 	if h.m.focused != "c" {
 		t.Fatalf("focused %q, want c", h.m.focused)
 	}
 
-	// A click on a section title, or outside the box, does nothing.
+	// A click on a group's heading does nothing.
 	h.press("ctrl+b", ":")
-	x, y = inPalette(t, h, "TABS")
+	x, y = inPalette(t, h, "SESSIONS")
 	h.clicked(x, y)
-	h.clicked(1, 1)
-	if h.m.mode != modePalette {
-		t.Fatal("a click on a title or outside closed the palette")
+	if !h.m.paletteUp() {
+		t.Fatal("a click on a heading closed the palette")
 	}
 
 	// The wheel scrolls the list.
@@ -314,15 +313,15 @@ func TestClickFoundRowPicksIt(t *testing.T) {
 	}
 }
 
-// Help has nothing to pick: clicks on its rows do nothing, in the pop-up
-// and docked, and never reach the tab.
+// Help has nothing to pick: clicks on its rows do nothing and never reach
+// the tab.
 func TestClickHelpRowDoesNothing(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, lookTabs)
 	h.m.openHelp()
 	h.srv.take()
-	x, y := at(t, h, "Keys")
+	x, y := at(t, h, "MOVING BETWEEN BLOCKS")
 	h.clicked(x, y)
-	if h.m.mode != modeHelp || h.m.help == nil {
+	if !h.m.helpUp() || h.m.help == nil {
 		t.Fatal("a click closed help")
 	}
 	if h.m.copy != nil {

@@ -1,7 +1,7 @@
 package app
 
-// This file is the one thing a window docks down the right of the tab:
-// help, or a plugin's panel. Which one is Model.dock. A panel is a tab the
+// This file is the one thing a window docks down the right of the tab: a
+// plugin's panel. Which one is Model.dock. A panel is a tab the
 // server runs for the plugin; the window shows it at the size inside its
 // frame, and while it has the keys they go to it.
 
@@ -16,9 +16,6 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// dockHelp is Model.dock while help is docked.
-const dockHelp = "help"
-
 // panelsAreFloats is the strip's note for opening a plugin's panel, which
 // can't dock any more.
 const panelsAreFloats = "Plugin panels open as floats with 1F"
@@ -27,12 +24,7 @@ const panelsAreFloats = "Plugin panels open as floats with 1F"
 const noPanelDocked = "No panel is docked"
 
 // dockedPanel is the id of the plugin panel docked here, or "".
-func (m *Model) dockedPanel() string {
-	if m.dock == dockHelp {
-		return ""
-	}
-	return m.dock
-}
+func (m *Model) dockedPanel() string { return m.dock }
 
 // panelInfo is what the plugins message says of panel id.
 func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
@@ -44,12 +36,9 @@ func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
 }
 
 // panelWidth is the docked panel's width: none, as nothing docks in the
-// redesign (help is its pop-up, a plugin's panel a float with 1F). The
+// redesign (a plugin's panel is a float with 1F). The
 // docking code stays until 3J deletes it.
 func (m *Model) panelWidth() int { return 0 }
-
-// helpPanelShown reports whether help shows as a panel down the right.
-func (m *Model) helpPanelShown() bool { return m.dock == dockHelp && m.panelWidth() > 0 }
 
 // pluginPanelShown reports whether a plugin's panel shows down the right.
 func (m *Model) pluginPanelShown() bool { return m.dockedPanel() != "" && m.panelWidth() > 0 }
@@ -82,18 +71,12 @@ func (m *Model) sendPanel(id string, open, focus bool) {
 	m.send(protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus})
 }
 
-// leaveDock empties the dock: help is dropped, a panel is closed here and
-// the server told. Callers go on to dock something else, so they send the
+// leaveDock empties the dock: a panel is closed here and the server told.
+// Callers go on to dock something else, so they send the
 // show.
 func (m *Model) leaveDock() {
 	m.wantPanel = ""
-	switch id := m.dockedPanel(); {
-	case m.dock == dockHelp:
-		m.help = nil
-		if m.mode == modeHelp {
-			m.mode = modeTab
-		}
-	case id != "":
+	if id := m.dockedPanel(); id != "" {
 		m.sendPanel(id, false, false)
 	}
 	m.dock, m.panelFocused, m.panelHint = "", false, ""
@@ -132,16 +115,13 @@ func (m *Model) setPanelFocus(focus bool) {
 }
 
 // focusPanel is the focus-panel action: the keys move between the tab and
-// the docked panel (help or a plugin's).
+// the docked panel.
 func (m *Model) focusPanel() {
-	switch {
-	case m.pluginPanelShown():
-		m.setPanelFocus(!m.panelFocused)
-	case m.helpPanelShown():
-		m.openHelp()
-	default:
+	if !m.pluginPanelShown() {
 		m.notice = noPanelDocked
+		return
 	}
+	m.setPanelFocus(!m.panelFocused)
 }
 
 // panelFromServer docks, undocks or focuses a panel as the server says. A

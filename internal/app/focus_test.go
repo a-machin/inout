@@ -258,16 +258,17 @@ func TestCtrlAltArrowsStillMoveTab(t *testing.T) {
 	h.srv.none(t, protocol.TypeMove)
 }
 
-func TestStubActionShowsNotice(t *testing.T) {
+// New project is column 1's: n in column 2 does nothing and says nothing.
+func TestNewProjectKeyInListDoesNothing(t *testing.T) {
 	h := shellHarness(t)
-	h.press("ctrl+shift+h", "ctrl+shift+h", "/")
-	if view := h.plain(); !strings.Contains(view, "Search isn't built yet (1H)") {
-		t.Fatalf("/ in column 1 shows no stub notice:\n%s", view)
-	}
-	// New project is column 1's: n in column 2 says nothing.
-	h.press("l", "n")
+	h.press("ctrl+shift+h")
+	h.srv.take()
+	h.press("n")
 	if h.m.notice != "" {
 		t.Fatalf("n in column 2: notice %q", h.m.notice)
+	}
+	if m := h.srv.take(); len(m) != 0 {
+		t.Fatalf("n in column 2 sent %+v", m)
 	}
 }
 

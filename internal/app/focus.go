@@ -78,6 +78,9 @@ func (m *Model) Focus(b BlockID) {
 	}
 	from := m.shell.focus
 	m.shell.focus = b
+	if from == BlockProjects {
+		m.closeSearch(true) // left for another block: the screen stays where it is
+	}
 	// A count, the g of gg or the z of za typed in one block isn't the next's.
 	m.nav.Reset()
 	m.shell.fold = false
@@ -198,7 +201,6 @@ type listStub struct {
 }
 
 var listStubs = map[keys.Action]listStub{
-	keys.Search:     {"Search", map[BlockID]string{BlockEverything: "1H", BlockProjects: "1H", BlockList: "1H"}},
 	keys.NewProject: {},
 	keys.Restore:    {},
 	keys.Record:     {"Claude's record", map[BlockID]string{BlockSession: "1E"}},

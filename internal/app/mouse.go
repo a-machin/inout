@@ -2,8 +2,8 @@ package app
 
 // This file is the mouse outside the tab's terminal: clicking a tab in the
 // bar goes to it, dragging one up or down the bar moves it, and clicking a
-// row in the palette, an offer's pop-up or the found list picks it as its
-// key would. The terminal's own clicks are copy mode's (selection.go).
+// row in an offer's pop-up or the found list picks it as its key would.
+// The terminal's own clicks are copy mode's (selection.go).
 
 import (
 	"image/color"
@@ -262,7 +262,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
 	var closed tea.Cmd
@@ -304,14 +304,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	return closed
 }
 
-// popupClick is a click while a pop-up or the docked help panel shows:
-// a row of the palette, an offer's pop-up or the found list picks it, as
-// Enter (or the row's key) would. Help has nothing to pick. handled is
-// false when the click is for the bar or the tab.
+// popupClick is a click while a pop-up shows: a row of an offer's pop-up or
+// the found list picks it, as Enter (or the row's key) would. handled is
+// false when the click is for a float, the bar or the tab.
 func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	switch m.mode {
-	case modePalette:
-		return m.paletteClick(x, y), true
 	case modeOffer:
 		box := m.offerBox()
 		bx, by := m.centred(box)
@@ -368,10 +365,6 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 			return m.confirmKey("n"), true
 		}
 		return nil, true
-	case modeHelp:
-		if !m.helpPanelShown() {
-			return nil, true
-		}
 	}
 	if pw := m.panelWidth(); pw > 0 && x >= m.w-pw && y < m.bodyRows() {
 		// The docked panel: never the tab. Clicking a plugin's panel gives it the keys.
@@ -388,60 +381,12 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	return nil, false
 }
 
-// paletteClick picks the palette row at x, y; a section title, the query
-// and anywhere outside the box do nothing.
-func (m *Model) paletteClick(x, y int) tea.Cmd {
-	px, py, pw, ph := m.paletteRect()
-	if x <= px || x >= px+pw-1 || y < py+2 || y >= py+ph-1 {
-		return nil
-	}
-	res := m.paletteResults()
-	lines := paletteLines(res)
-	at := m.palette.top + y - (py + 2) // below the border and the query
-	if at >= len(lines) || lines[at].header != "" {
-		return nil
-	}
-	m.palette.sel = lines[at].item
-	return m.paletteAccept(res)
-}
-
-// paletteWheel scrolls the palette's list three rows a notch, keeping the
-// highlighted row in view.
-func (m *Model) paletteWheel(up bool) {
-	p := m.palette
-	lines := paletteLines(m.paletteResults())
-	rows := m.paletteRows()
-	step := wheelLines
-	if up {
-		step = -step
-	}
-	p.top = max(min(p.top+step, len(lines)-rows), 0)
-	// A row in view with its section title in view too, so the palette's
-	// own scrolling leaves the list where the wheel put it.
-	shown := func(i int) bool {
-		return i >= p.top && i < p.top+rows && lines[i].header == "" && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
-	}
-	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.header == "" && l.item == p.sel }); at >= 0 && shown(at) {
-		return
-	}
-	for i := range lines {
-		if shown(i) {
-			p.sel = lines[i].item
-			if !up {
-				return // the first row in view, scrolling down
-			}
-		}
-	}
-}
-
 // dragKept reports whether a drag can go on in the mode the window is in:
-// one the bar takes presses in, help only while docked.
+// one the bar takes presses in.
 func (m *Model) dragKept() bool {
 	switch m.mode {
 	case modeTab, modeTabBar, modePrefix, modeCopy:
 		return true
-	case modeHelp:
-		return m.helpPanelShown()
 	}
 	return false
 }
@@ -458,7 +403,7 @@ func (m *Model) barPress(x, y int) bool {
 		return false
 	}
 	switch m.mode {
-	case modeTab, modeTabBar, modePrefix, modeCopy, modeHelp:
+	case modeTab, modeTabBar, modePrefix, modeCopy:
 	default:
 		return true // a question or a rename in the strip waits for its keys
 	}
@@ -572,7 +517,7 @@ func (m *Model) barScrollsDown() bool {
 }
 
 // clickTab goes to tab i, as A's own input in this window: tab bar mode,
-// the prefix, copy mode and keys going to docked help all end.
+// the prefix and copy mode all end.
 func (m *Model) clickTab(i int) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false

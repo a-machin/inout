@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ──────────────── ⏎ open ╮╭ Top level › zsh ──────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
+│ All projects                 ││▎1 zsh                             ││                                                                                                                                 │
+│ Nothing waiting on you       ││ 2 stage 1 plan                    ││                                                                                                                                 │
+╰──────────────────────────────╯│ 3 日本語のメモ                    ││                                                                                                                                 │
+╭ PROJECTS ───────────── n new ╮│ 4 make test                       ││                                                                                                                                 │
+│ 1 ✳ Harness            ^space││                                   ││                                                                                                                                 │
+│▎⌂ Top level                  ││                                   ││                                                                                                                                 │
+│ No projects yet.             ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│ Tell the harness what you're ││                                   ││                                                                                                                                 │
+│ working on ("I want to do    ││                                   ││                                                                                                                                 │
+│ SD-901") and it makes one,   ││                                   ││                                                                                                                                 │
+│ or press n here.             ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│                                                                                                                                 │
+│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
+╭────────────────────────────────────────────╮l                     ││                                                                                                                                 │
+│ PREFIX                          esc cancel │                      ││                                                                                                                                 │
+│                                            │                      ││                                                                                                                                 │
+│ c      new Claude        f  forum          │                      ││                                                                                                                                 │
+│ space  harness float     S  main harness   │                      ││                                                                                                                                 │
+│ D      decisions float   g  what needs me  │                      ││                                                                                                                                 │
+│ 1–9    session           o  switch project │                      ││                                                                                                                                 │
+│ \      floating space    N  notifications  │                      ││                                                                                                                                 │
+│ x close · r rename · L reload · ? help     │                      ││                                                                                                                                 │
+╰────────────────────────────────────────────╯──────────────────────╯│                                                                                                                                 │
+prefix › waiting for a key                                           ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

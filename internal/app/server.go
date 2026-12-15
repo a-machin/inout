@@ -103,6 +103,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window says which float it shows, and a floating space that
 			// shows hides, as when A changes tab.
 			m.setFocus(msg.Focused)
+			m.wentTo(msg.Focused)
 			if m.browsing && !m.walkGoing {
 				// The list goes to the tab's project, the window's, as
 				// for a goto that moves the window's project.
@@ -242,8 +243,10 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
+		m.wentTo(added[len(added)-1])
 	case openOn != "" && has(m.allTabs, openOn):
 		m.setFocus(openOn)
+		m.wentTo(openOn)
 	case m.focused != "" && has(m.allTabs, m.focused):
 	default:
 		m.setFocus(m.neighbour(old))
@@ -265,18 +268,37 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.sendHeld()
 }
 
+// wentTo is the server having moved the window to tab id (a goto, a new tab
+// arriving, a tab opened on connect) with a float or search up: the window
+// is on id now, so closing the float, or esc in search, goes back to id, and
+// what the float runs (a palette action) runs on id, not the tab the float
+// was opened over. Closed with no such move they still go back to where they
+// were opened. The server answering a show never comes here: it names the
+// focused tab only when it moved the window itself.
+func (m *Model) wentTo(id string) {
+	if m.shell.float != nil {
+		m.shell.backTab = id
+	}
+	m.searchBackTo(m.projectOf(id), id)
+}
+
 // neighbour is the tab to focus after the focused one went from old, the
 // window's project's tabs before: the next of the project's that's still
 // here, else the previous, else the first, else the first of any project's.
 func (m *Model) neighbour(old []protocol.TabInfo) string {
-	now := barTabs(m.allTabs, m.project)
+	return m.neighbourOf(m.focused, old, m.project)
+}
+
+// neighbourOf is neighbour for tab id of project, gone from old.
+func (m *Model) neighbourOf(id string, old []protocol.TabInfo, project string) string {
+	now := barTabs(m.allTabs, project)
 	if len(now) == 0 {
 		if len(m.allTabs) > 0 {
 			return m.allTabs[0].ID
 		}
 		return ""
 	}
-	at := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+	at := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == id })
 	if at < 0 {
 		return now[0].ID
 	}

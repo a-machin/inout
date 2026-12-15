@@ -99,6 +99,9 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 	default:
 		return nil, true // a rename in the bar waits for its keys
 	}
+	if id == BlockEverything {
+		m.closeSearch(true) // Everything can't take focus under it
+	}
 	blk := m.blockAt(id)
 	if !m.focusable(id) {
 		return nil, true
