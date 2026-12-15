@@ -117,7 +117,7 @@ func (b *everythingBlock) rows(m *Model) []evRow {
 		rows = append(rows, evRow{
 			kind: evWaiting, id: s.tab.ID,
 			lead:  []seg{{text: s.glyph + " ", fg: t.NeedsYou}},
-			name:  seg{text: nameAndProject(m.sessionName(s.tab), m.projectName(s.tab.ProjectID), room), fg: t.Text},
+			name:  seg{text: nameAndProject(m.waitingName(s.tab), m.projectName(s.tab.ProjectID), room), fg: t.Text},
 			right: []seg{{text: age, fg: t.Muted}},
 		})
 	}
@@ -208,13 +208,16 @@ func (m *Model) waitingSessions() []waitingSession {
 	return out
 }
 
-// sessionName is tab t's name in the block: Harness for a harness, as every
-// project's is called.
-func (m *Model) sessionName(t protocol.TabInfo) string {
-	if m.isHarness(t) {
+// waitingName is tab t's name in the block: Harness for the top level's,
+// main for a project's main agent, as column 2 lists them.
+func (m *Model) waitingName(t protocol.TabInfo) string {
+	switch {
+	case !m.isHarness(t):
+		return cleanLine(t.Name)
+	case t.ProjectID == "":
 		return "Harness"
 	}
-	return cleanLine(t.Name)
+	return "main"
 }
 
 // isHarness reports whether tab t is the main harness or a project's.
