@@ -8,10 +8,12 @@ import (
 )
 
 // forumAsk is what the window last told the server it had seen: the
-// project, and how many posts the server counted as new then.
+// project, and the id of its forum's newest post then. It's the post and
+// not how many are new, as the server may drop the answer (0 new) for a
+// newer tabs message with the same count.
 type forumAsk struct {
 	project string
-	new     int
+	post    string
 }
 
 // shownForum is the project whose forum is the shown tab, ok false when
@@ -24,23 +26,36 @@ func (m *Model) shownForum() (project string, ok bool) {
 	return t.ProjectID, true
 }
 
-// forumNew is how many posts of project's forum the server counts as new.
-func (m *Model) forumNew(project string) int {
+// forumNews is how many posts of project's forum the server counts as new,
+// and the id of its newest, "" for none.
+func (m *Model) forumNews(project string) (n int, latest string) {
 	for _, p := range m.projects {
 		if p.ID == project {
-			return p.ForumNew
+			if p.ForumLatest != nil {
+				latest = p.ForumLatest.ID
+			}
+			return p.ForumNew, latest
 		}
 	}
-	return 0
+	return 0, ""
 }
 
-// tellForumSeen sends TypeForumSeen for project, and notes the count it
-// was sent for so the same news isn't sent again while the server's answer
-// (a tabs message, which has the count at 0) is on its way.
+// tellForumSeen sends TypeForumSeen for project, and notes the newest post
+// it was sent for so the same news isn't sent again while the server's
+// answer (a tabs message, which has the count at 0) is on its way. With no
+// link nothing is sent, so nothing is noted.
 func (b *listBlock) tellForumSeen(m *Model, project string) {
+	if m.link != linkUp {
+		return
+	}
 	m.send(protocol.Message{Type: protocol.TypeForumSeen, Project: project})
-	b.forumAsked = forumAsk{project, m.forumNew(project)}
+	_, latest := m.forumNews(project)
+	b.forumAsked = forumAsk{project, latest}
 }
+
+// reconnected is the window having a new server connection: what was asked
+// on the old one may never have got there, so it's asked again.
+func (b *listBlock) reconnected() { b.forumAsked = forumAsk{} }
 
 // forumSelected is the selection moving: when it lands on a forum tab,
 // that forum is seen.
@@ -61,11 +76,11 @@ func (b *listBlock) forumTabs(m *Model) {
 	if !ok {
 		return
 	}
-	n := m.forumNew(project)
+	n, latest := m.forumNews(project)
 	switch {
 	case n == 0:
 		b.forumAsked = forumAsk{}
-	case b.forumAsked != forumAsk{project, n}:
+	case b.forumAsked != forumAsk{project, latest}:
 		b.tellForumSeen(m, project)
 	}
 }

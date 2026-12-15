@@ -37,7 +37,7 @@ type listBlock struct {
 	// pendingMove is the sessions to move to a project being made, by its
 	// name (movepicker.go).
 	pendingMove map[string]pendingMove
-	// forumAsked is the forum count the window last told the server it had
+	// forumAsked is the forum news the window last told the server it had
 	// seen (forumseen.go).
 	forumAsked forumAsk
 }
@@ -597,7 +597,9 @@ func listClose(m *Model, tab string) tea.Cmd {
 		return nil
 	}
 	// A session of another project (Everything's rows) isn't in the
-	// window's own tabs, which closeTab counts in.
+	// window's own tabs, which closeTab counts in, so its question is
+	// repeated here. Both go once the Session block's AskClose is merged
+	// (rd-session).
 	t, known := m.tabInfo(tab)
 	if !known {
 		return nil

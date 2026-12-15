@@ -778,6 +778,77 @@ func TestForumSeenSent(t *testing.T) {
 	}
 }
 
+// withLatest is withForumNew with post the forum's newest.
+func withLatest(h *harness, n int, post string) {
+	tabs, projects := planned()
+	projects[0].ForumNew, projects[0].ForumLatest = n, &protocol.ForumPost{ID: post, From: "1B1", Text: post}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "p"})
+}
+
+// The server drops a tabs message the window hasn't read for a newer one,
+// so its answer (0 new) can be missed: a new post with the same count is
+// still news, and the same post isn't.
+func TestForumSeenMergedTabs(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	h.m.SelectTab("f")
+	h.srv.take()
+	for _, c := range []struct {
+		n    int
+		post string
+		want int
+	}{{1, "p1", 1}, {1, "p1", 0}, {1, "p2", 1}, {2, "p2", 0}, {0, "p2", 0}, {1, "p3", 1}} {
+		withLatest(h, c.n, c.post)
+		if got := forumSeens(h); len(got) != c.want {
+			t.Errorf("%d new, the latest %s, sent %+v, want %d", c.n, c.post, got, c.want)
+		}
+	}
+}
+
+// What was asked of a server that has gone, or while there was none, is
+// asked again once the window is back.
+func TestForumSeenAfterReconnect(t *testing.T) {
+	for _, c := range []string{"asked before the link dropped", "shown while it was down"} {
+		tabs, projects := planned()
+		h := colWindow(t, tabs, projects, "p")
+		h.m.SelectTab("b")
+		withLatest(h, 1, "p1")
+		if c == "asked before the link dropped" {
+			h.m.SelectTab("f")
+		}
+		h.srv.take()
+		h.m.link = linkReconnecting
+		h.m.SelectTab("f")
+		if got := forumSeens(h); len(got) != 0 {
+			t.Fatalf("%s: sent %+v with no link", c, got)
+		}
+		h.update(reconnectedMsg{srv: h.srv})
+		h.srv.take()
+		withLatest(h, 1, "p1")
+		if got := forumSeens(h); len(got) != 1 || got[0].Project != "p" {
+			t.Errorf("%s: back, sent %+v, want one for p", c, got)
+		}
+		withLatest(h, 1, "p1")
+		if got := forumSeens(h); len(got) != 0 {
+			t.Errorf("%s: sent %+v again", c, got)
+		}
+	}
+}
+
+// Not sent isn't remembered, even when the link comes back with no
+// reconnect seen here.
+func TestForumSeenNotRememberedUnsent(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	h.m.SelectTab("b")
+	withLatest(h, 1, "p1")
+	h.m.link = linkReconnecting
+	h.m.SelectTab("f")
+	if got := h.m.shell.list.forumAsked; got != (forumAsk{}) {
+		t.Errorf("remembers %+v, which was never sent", got)
+	}
+}
+
 func TestHighlighted(t *testing.T) {
 	h := keysWindow(t, "b")
 	l := h.m.shell.list

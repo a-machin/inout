@@ -711,11 +711,11 @@ func TestXOnSessionRow(t *testing.T) {
 		return h
 	}
 	// A running session asks first, the open one and another alike.
-	for _, row := range []struct{ prefix, tab string }{{"1B1", "b"}, {"1C1", "c"}} {
+	for _, row := range []struct{ prefix, tab, ask string }{{"1B1", "b", "Close 1B1 Working one?"}, {"1C1", "c", "Close 1C1 Needs me?"}} {
 		h := win("b")
 		cursorTo(t, h, row.prefix)
 		h.press("x")
-		if h.m.mode != modeConfirm || h.m.confirm == nil || !strings.Contains(h.m.confirm.title, row.prefix) {
+		if h.m.mode != modeConfirm || h.m.confirm == nil || h.m.confirm.title != row.ask {
 			t.Fatalf("x on %q: mode %v, confirm %+v", row.prefix, h.m.mode, h.m.confirm)
 		}
 		h.srv.none(t, protocol.TypeClose)
@@ -741,27 +741,51 @@ func TestXOnSessionRow(t *testing.T) {
 			t.Errorf("x on %s: mode %v, sent %+v", row, h.m.mode, sent)
 		}
 	}
-	// With Everything picked, a session of another project asks too.
+	// With Everything picked, a session of another project asks too, and
+	// the question names it, not the open one.
 	every, everyProjects := everyTabs()
-	h = colWindow(t, every, everyProjects, "")
-	h.m.SelectEverything()
-	h.m.Focus(BlockList)
-	var other string
-	for _, r := range colRows(h) {
-		if t0, ok := h.m.tabInfo(r.Tab); ok && r.Kind == lrSession && t0.ProjectID != h.m.project {
-			other = r.Tab
-			break
+	for i := range every {
+		every[i].Running = true
+		if every[i].Key != "" && every[i].Title != "" {
+			every[i].Name = every[i].Key + " " + every[i].Title
 		}
 	}
-	if other == "" {
-		t.Fatal("no session of another project in Everything")
-	}
-	h.m.shell.list.put(colRows(h), slices.IndexFunc(colRows(h), func(r listRow) bool { return r.Tab == other }))
+	h = colWindow(t, every, everyProjects, "p1")
+	h.m.SelectTab("w1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	cursorTo(t, h, "5K1")
 	h.srv.take()
 	h.press("x")
-	closed := h.srv.take()
-	if h.m.mode != modeConfirm && (len(closed) != 1 || closed[0].Tab != other) {
-		t.Errorf("x on %q in Everything: mode %v, sent %+v", other, h.m.mode, closed)
+	if h.m.mode != modeConfirm || h.m.confirm == nil || h.m.confirm.title != "Close 5K1 Busy?" {
+		t.Fatalf("x on another project's session: mode %v, confirm %+v", h.m.mode, h.m.confirm)
+	}
+	h.srv.none(t, protocol.TypeClose)
+	h.arm()
+	h.press("y")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "g1" {
+		t.Errorf("y closed %q, want g1", c.Tab)
+	}
+}
+
+// With its row gone the cursor is on the neighbour, so that's the one x
+// asks about.
+func TestXAfterRowGoes(t *testing.T) {
+	h := keysWindow(t, "b")
+	cursorTo(t, h, "1C1")
+	msg := tabsWithout("c")
+	for i := range msg.Tabs {
+		msg.Tabs[i].Running = true
+	}
+	h.server(msg)
+	h.press("x")
+	if h.m.mode != modeConfirm || h.m.confirm == nil || h.m.confirm.title != "Close 1A1 Sending?" {
+		t.Fatalf("x after its row went: mode %v, confirm %+v", h.m.mode, h.m.confirm)
+	}
+	h.arm()
+	h.press("y")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "a" {
+		t.Errorf("y closed %q, want a", c.Tab)
 	}
 }
 

@@ -496,6 +496,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
+		m.shell.list.reconnected()
 		if m.harnessUp && m.harnessTab == "" {
 			m.hideHarness() // its ask went with the old server
 		}
