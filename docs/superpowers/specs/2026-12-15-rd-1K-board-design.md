@@ -9,7 +9,7 @@ It works when, in a real run: A adds a card from the board, a Claude session add
 ## Non-goals
 
 - No board at the top level (only projects have one).
-- No dragging cards, no clicks on cards (see "Mouse" below), no labels, due dates, priorities or more columns.
+- No labels, due dates, priorities or more columns.
 - No toast or purple when a card changes. Nothing on the board needs A, so nothing on it is purple.
 - The board's cards in 1H's global `/` search. Separate work and not in scope.
 
@@ -190,11 +190,18 @@ Keys while the board has focus (the terminal block; the window's ctrl+shift+h/j/
 | s | send to the main agent |
 | / | search: a one-line box; cards that don't match fade out of every column as you type; enter keeps the filter and returns to the cards, esc clears it |
 | d | delete; asks "delete b12? y/n" on the status line |
-| wheel | scrolls the column under the cursor's column |
 
 ## Mouse
 
-A program in a tab gets the wheel but no clicks (a press in the terminal starts the window's copy selection, `internal/app/selection.go:115`), so clicking a card and dragging between columns aren't built. The forum has the same limit. Making the window pass clicks to a program that asks for mouse tracking is a change in 0A's area that would help both; I've asked main.
+Main settled this (forum p103): the window passes mouse presses, motion and releases to a tab's program whenever the program has turned on mouse tracking, as terminal multiplexers do; shift+drag still starts the window's copy selection. 0A takes that if it fits, otherwise I add exactly that in `internal/app/mouse.go` / `selection.go` after rd-shell merges.
+
+The board turns on mouse tracking (cell motion), so:
+
+- A click on a card selects it (and its column). A click on a column's empty space selects that column.
+- A double click on a card edits it.
+- Pressing on a card and releasing over another column moves it there (drag). It's cheap once the program has the presses and releases, so it's in. While dragging, the target column's heading is drawn in the `selected` background.
+- A click on a hint in the bottom line runs it (`a add`, `/ search`...).
+- The wheel scrolls the column under the pointer.
 
 ## Column 2's Board row (1D draws it)
 
@@ -216,7 +223,7 @@ None. The board opens from its row; there's no window key for it. A palette acti
 
 Now (new files only): `internal/board`, `internal/boardview`, `cmd/inout/main.go`'s `case "board"`.
 
-After rd-facts and rd-shell merge, only the lines the board needs: `internal/protocol` (TypeBoard, two ProjectInfo fields), `internal/server` (a new `board.go` with the ops, board tab and send; the op registration; `projectInfos` counts; the `TypeBoard` case in `client.go`), `internal/mcp/server.go` (three tools), `internal/mcp/instructions.go` (one paragraph), `internal/plugin/catalogue.go` (three names), `internal/barorder` (leave out kind `board`, which I'll ask main about as it's not in my brief's list).
+After rd-facts and rd-shell merge, only the lines the board needs: `internal/protocol` (TypeBoard, two ProjectInfo fields), `internal/server` (a new `board.go` with the ops, board tab and send; the op registration; `projectInfos` counts; the `TypeBoard` case in `client.go`), `internal/mcp/server.go` (three tools), `internal/mcp/instructions.go` (one paragraph), `internal/plugin/catalogue.go` (three names), `internal/barorder` and `internal/app/bartree.go` (the Kind "forum" lines also cover "board", main's p103), and, if 0A doesn't take it, passing mouse events to programs that track the mouse in `internal/app/mouse.go`/`selection.go` (p103).
 
 ## Tests
 
@@ -231,5 +238,4 @@ The program and the store are built now on rd-board from `redesign`. The protoco
 
 ## Open Questions
 
-- Clicks for programs in tabs (asked of main, above).
-- `barorder` (tab numbers and sections) and `internal/app/bartree.go` treat the forum specially too, and leaving the board out of them is outside my brief's list. Asked of main.
+- None open. Main gave me the `barorder` and `bartree.go` forum lines to cover the board too (p103).
