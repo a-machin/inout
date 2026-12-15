@@ -267,11 +267,8 @@ func noteRowText(r noteRow) string {
 	return out
 }
 
-// Texts the server gives entries when it has nothing better to say.
-const (
-	serverWaiting  = "Claude is waiting"
-	serverFinished = "Claude has finished"
-)
+// serverWaiting is what the server says when it has nothing better to.
+const serverWaiting = "Claude is waiting"
 
 // noteWhat is what row r says after who: the kind's wording, not saying
 // again what the server's text already says.
@@ -290,10 +287,9 @@ func noteWhat(r noteRow) string {
 			return "flagged you: " + text
 		}
 	case protocol.NotifyDone:
-		if text == "" || text == serverFinished {
-			return "finished"
-		}
-		return "finished: " + text
+		// Its text is what Claude was last asked, which would push the
+		// project off the row.
+		return "finished"
 	case protocol.NotifyStarted:
 		return "started"
 	case protocol.NotifyForum:

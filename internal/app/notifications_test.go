@@ -230,7 +230,7 @@ func TestListWordingByKind(t *testing.T) {
 		{noteRow{Glyph: "✦", Kind: protocol.NotifyLook, Who: "R1", What: "see this"}, "✦ R1 flagged you: see this"},
 		{noteRow{Glyph: "✦", Kind: protocol.NotifyLook, Who: "R1", What: "flagged you: see this"}, "✦ R1 flagged you: see this"},
 		{noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J2", What: "Claude has finished"}, "✓ 5J2 finished"},
-		{noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J2", What: "fix the toast"}, "✓ 5J2 finished: fix the toast"},
+		{noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J2", What: "fix the toast"}, "✓ 5J2 finished"},
 		{noteRow{Glyph: "◌", Kind: protocol.NotifyStarted, Who: "5J1", What: "5J1"}, "◌ 5J1 started"},
 		{noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 3, Project: "Decisions revamp"}, "# 3 forum posts · Decisions revamp"},
 		{noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 1}, "# 1 forum post"},
