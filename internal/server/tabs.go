@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -75,12 +76,22 @@ type Tab struct {
 	Command string
 	// Colour is the repo's colour, "#rrggbb", once the repo is known.
 	Colour string
+	// RepoGit is whether Record.Repo is a git repo's root, and not just the
+	// folder the tab is in. Not saved.
+	RepoGit bool
 	// Gen counts the times reconnect attached the tab to a new Term while
 	// the server runs: 0 at first. Not saved; a new server starts again at 0.
 	Gen int
 	// LastOutput is when its screen last changed, or when this server
 	// listed it if it hasn't since. Not saved.
 	LastOutput time.Time
+	// Branch is the git branch checked out in the tab's folder ("" when it
+	// isn't in a repo), and Session the decisions plugin's record of the
+	// tab's Claude session (nil when it has none). Both from the periodic
+	// refresh of facts; not saved. Session is replaced, never changed in
+	// place, so a copy of the Tab can keep reading it.
+	Branch  string
+	Session *protocol.SessionRecord
 }
 
 type entry struct {
@@ -93,6 +104,11 @@ type entry struct {
 	readingContext bool            // a read of it is going
 	repoCwd        string          // the folder Record.Repo and the colour were worked out for
 	repoBusy       bool            // a repo lookup for this tab is running
+	recordPath     string          // the session record file found for the tab's Claude, "" when none
+	recordMod      time.Time       // the record file's mod time when it was last read
+	recordLook     time.Time       // when the folder was last searched for the record file
+	factsBusy      bool            // a read of the tab's branch and record is going
+	factsForce     bool            // a forced read was asked for while one was going
 	stop           chan struct{}   // closed to stop watch
 	done           chan struct{}   // closed when watch returns
 }
@@ -1166,6 +1182,106 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		return changed
 	})
 	go ts.refreshRepo(id)
+	go ts.refreshFacts(id, false)
+}
+
+// factsBranch is how refreshFacts reads a folder's branch: branchOf, unless
+// a test holds the refresh there.
+var factsBranch = branchOf
+
+// recordLookEvery is how often a tab with no record file found yet has the
+// decisions folder searched for one.
+const recordLookEvery = 10 * time.Second
+
+// refreshFacts works out the tab's git branch and its Claude session's
+// record from the decisions plugin, and tells the windows when either
+// changed. It reads files, so callers run it on its own goroutine with
+// ts.mu released; one read per tab runs at a time. The record file's mod
+// time is checked each time and the file read only when it changed; with no
+// file known the folder is searched at most every recordLookEvery, unless
+// force says the plugin has just written. A record that can't be read
+// leaves the last good one.
+func (ts *Tabs) refreshFacts(id string, force bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil {
+		ts.mu.Unlock()
+		return
+	}
+	if e.factsBusy {
+		// One read at a time: a forced one is run again when this ends.
+		e.factsForce = e.factsForce || force
+		ts.mu.Unlock()
+		return
+	}
+	e.factsBusy = true
+	busy := e
+	r := e.tab.Record
+	cwd, session := r.Cwd, r.ClaudeSession
+	if r.Claude != nil && r.Claude.ID != "" {
+		session = r.Claude.ID
+	}
+	path, mod, look := e.recordPath, e.recordMod, e.recordLook
+	ts.mu.Unlock()
+	defer func() {
+		ts.mu.Lock()
+		busy.factsBusy = false
+		again := busy.factsForce
+		busy.factsForce = false
+		ts.mu.Unlock()
+		if again {
+			ts.refreshFacts(id, true)
+		}
+	}()
+
+	branch := factsBranch(cwd)
+	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {
+		path, mod = "", time.Time{} // another session's file, or none
+	}
+	var info os.FileInfo
+	if path != "" {
+		var err error
+		if info, err = os.Stat(path); err != nil {
+			path, mod, info = "", time.Time{}, nil
+		}
+	}
+	now := time.Now()
+	if path == "" && session != "" && (force || now.Sub(look) >= recordLookEvery) {
+		path, look = findRecord(decisionsDir(), session), now
+		info = nil
+		if path != "" {
+			info, _ = os.Stat(path)
+		}
+	}
+	var rec *protocol.SessionRecord
+	read := false
+	if info != nil && !info.ModTime().Equal(mod) {
+		if got, err := readRecord(path); err == nil {
+			rec, read, mod = got, true, info.ModTime()
+		}
+	}
+
+	ts.mu.Lock()
+	e = ts.tabs[id]
+	if e == nil {
+		ts.mu.Unlock()
+		return
+	}
+	changed := e.tab.Branch != branch
+	e.tab.Branch = branch
+	switch {
+	case read:
+		changed = changed || !reflect.DeepEqual(e.tab.Session, rec)
+		e.tab.Session = rec
+	case session == "" || path == "":
+		changed = changed || e.tab.Session != nil
+		e.tab.Session = nil
+	}
+	e.recordPath, e.recordMod, e.recordLook = path, mod, look
+	ts.mu.Unlock()
+	if changed {
+		ts.events.push(Event{EventChanged, id})
+	}
 }
 
 // refreshRepo works out the tab's repo and its colour when the tab's
@@ -1210,8 +1326,8 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 		repo = root
 		colour, picked = ts.colours.For(root)
 	}
-	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour
-	e.tab.Record.Repo, e.tab.Colour = repo, colour
+	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour || e.tab.RepoGit != (root != "")
+	e.tab.Record.Repo, e.tab.Colour, e.tab.RepoGit = repo, colour, root != ""
 	if answered {
 		e.repoCwd = cwd // otherwise it is asked again at the next refresh
 	}

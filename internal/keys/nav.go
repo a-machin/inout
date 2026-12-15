@@ -19,7 +19,8 @@ const (
 	WordPrev
 	LineStart
 	LineEnd
-	Search
+	// StartSearch is / starting a search; Search is the lists' action.
+	StartSearch
 	SearchNext
 	SearchPrev
 	Accept
@@ -49,7 +50,7 @@ var always = map[string]Move{
 var vimOnly = map[string]Move{
 	"h": Left, "j": Down, "k": Up, "l": Right, "G": Bottom,
 	"ctrl+u": HalfPageUp, "ctrl+d": HalfPageDown, "w": WordNext, "b": WordPrev,
-	"0": LineStart, "$": LineEnd, "/": Search, "n": SearchNext, "N": SearchPrev, ":": Command,
+	"0": LineStart, "$": LineEnd, "/": StartSearch, "n": SearchNext, "N": SearchPrev, ":": Command,
 }
 
 // textOnly is the moves a text nav adds with vim on.

@@ -1,0 +1,307 @@
+package server
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+func TestReadRecord(t *testing.T) {
+	long := "first line\n" + strings.Repeat("é", 300)
+	body := `{"version":1,"session":"s1","title":"Text box","summary":` + jsonString(long) + `,
+"now":{"text":"wiring vim keys","waitsOn":["d4"]},
+"plan":[{"text":"a","status":"done","steps":[{"text":"x","status":"todo"}]},{"text":"b","status":"done"},
+{"text":"c","status":"done","steps":[{"text":"y","status":"done"}]},{"text":"d","status":"active"},{"text":"e","status":"todo"}],
+"links":[{"url":"https://github.com/o/r/pull/1","label":"PR 1","kind":"pr","state":"open","addedBy":"claude"},
+{"url":"https://example.com/T-1","label":"T-1","kind":"ticket"}],
+"updatedAt":"2026-12-15T10:42:00Z","updatedBy":"claude"}`
+	path := filepath.Join(t.TempDir(), "session-s1.json")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := readRecord(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rec.Summary, "\n") || len([]rune(rec.Summary)) != 200 || !strings.HasSuffix(rec.Summary, "…") {
+		t.Errorf("summary %q (%d runes)", rec.Summary, len([]rune(rec.Summary)))
+	}
+	want := time.Date(2026, 12, 15, 10, 42, 0, 0, time.UTC).Unix()
+	links := []protocol.SessionLink{{URL: "https://github.com/o/r/pull/1", Label: "PR 1", Kind: "pr", State: "open"},
+		{URL: "https://example.com/T-1", Label: "T-1", Kind: "ticket"}}
+	if rec.Title != "Text box" || rec.Now != "wiring vim keys" || rec.PlanDone != 3 || rec.PlanTotal != 5 ||
+		rec.UpdatedAt != want || !reflect.DeepEqual(rec.Links, links) {
+		t.Errorf("record %+v", rec)
+	}
+}
+
+// A record's plan gives its first 12 top-level items, in order, each cut to
+// one line of 80 characters with its status kept; the counts cover them all.
+func TestReadRecordPlanSteps(t *testing.T) {
+	var items []string
+	for i := 0; i < 14; i++ {
+		status := []string{"done", "active", "todo"}[i%3]
+		text := fmt.Sprintf("step %d", i)
+		if i == 1 {
+			text = "long\n" + strings.Repeat("x", 200)
+		}
+		items = append(items, fmt.Sprintf(`{"text":%s,"status":%q,"steps":[{"text":"sub","status":"todo"}]}`, jsonString(text), status))
+	}
+	path := filepath.Join(t.TempDir(), "session-s1.json")
+	if err := os.WriteFile(path, []byte(`{"plan":[`+strings.Join(items, ",")+`]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := readRecord(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Plan) != 12 || rec.PlanTotal != 14 || rec.PlanDone != 5 {
+		t.Fatalf("%d steps, total %d, done %d", len(rec.Plan), rec.PlanTotal, rec.PlanDone)
+	}
+	if got := rec.Plan[0]; got != (protocol.PlanStep{Text: "step 0", Status: "done"}) {
+		t.Errorf("first step %+v", got)
+	}
+	if got := rec.Plan[1]; len([]rune(got.Text)) != 80 || strings.Contains(got.Text, "\n") || !strings.HasSuffix(got.Text, "…") || got.Status != "active" {
+		t.Errorf("long step %+v (%d runes)", got, len([]rune(got.Text)))
+	}
+	if got := rec.Plan[11]; got != (protocol.PlanStep{Text: "step 11", Status: "todo"}) {
+		t.Errorf("last step %+v", got)
+	}
+}
+
+// jsonString quotes s for JSON.
+func jsonString(s string) string {
+	return `"` + strings.ReplaceAll(s, "\n", `\n`) + `"`
+}
+
+func TestReadRecordBadFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session-s1.json")
+	os.WriteFile(path, []byte(`{"title":"Text`), 0o600)
+	if rec, err := readRecord(path); err == nil || rec != nil {
+		t.Fatalf("truncated JSON gave %+v, %v", rec, err)
+	}
+}
+
+func TestFindRecordUsesEnvDir(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", tmp)
+	dir := filepath.Join(tmp, "repo-1234abcd")
+	os.MkdirAll(dir, 0o700)
+	file := filepath.Join(dir, "session-s1.json")
+	os.WriteFile(file, []byte(`{}`), 0o600)
+	if got := findRecord(decisionsDir(), "s1"); got != file {
+		t.Errorf("found %q, want %q", got, file)
+	}
+	if got := findRecord(decisionsDir(), "s/../x"); got != "" {
+		t.Errorf("a path in the id found %q", got)
+	}
+}
+
+// A Claude tab's branch and session record reach the tabs message once
+// refreshFacts has read them, and a record that can't be read leaves the
+// last good one.
+func TestFactsArriveOnTheTab(t *testing.T) {
+	setup(t)
+	decisions := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", decisions)
+	repo := gitRepo(t, "b1")
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	tab, err := ts.New("command", repo, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: repo})
+
+	facts := func() protocol.TabInfo {
+		for _, info := range srv.tabsMessage(ts.List()).Tabs {
+			if info.ID == id {
+				return info
+			}
+		}
+		t.Fatal("tab missing")
+		return protocol.TabInfo{}
+	}
+	file := filepath.Join(decisions, "repo-1234abcd", "session-s1.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`{"title":"Text box","now":{"text":"wiring vim keys"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts.refreshFacts(id, true)
+	info := facts()
+	if info.Branch != "b1" || info.Record == nil || info.Record.Now != "wiring vim keys" {
+		t.Fatalf("facts %q %+v", info.Branch, info.Record)
+	}
+
+	// A body that can't be read, with a newer mod time, leaves the last record.
+	if err := os.WriteFile(file, []byte(`{"title":"Te`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	os.Chtimes(file, later, later)
+	ts.refreshFacts(id, true)
+	if got := facts().Record; got == nil || got.Now != "wiring vim keys" {
+		t.Fatalf("after a bad body %+v", got)
+	}
+
+	// A good rewrite is picked up.
+	os.WriteFile(file, []byte(`{"now":{"text":"done"}}`), 0o600)
+	later = later.Add(time.Minute)
+	os.Chtimes(file, later, later)
+	ts.refreshFacts(id, false)
+	if got := facts().Record; got == nil || got.Now != "done" {
+		t.Fatalf("after a rewrite %+v", got)
+	}
+}
+
+// The decisions plugin's own tool call makes the tab look for its record
+// at once, without waiting for the next refresh.
+func TestDecisionsSessionHookReadsTheRecord(t *testing.T) {
+	setup(t)
+	decisions := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", decisions)
+	ts := newTabs(t)
+	tab, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+	file := filepath.Join(decisions, "r-1", "session-s1.json")
+	os.MkdirAll(filepath.Dir(file), 0o700)
+	os.WriteFile(file, []byte(`{"now":{"text":"on it"}}`), 0o600)
+	mustTake(t, ts, id, pid, claude.Event{Name: "PostToolUse", SessionID: "s1", ToolName: "mcp__inout__decisions_session"})
+	eventually(t, 5*time.Second, "the record to arrive", func() bool {
+		s := ts.Get(id).Session
+		return s != nil && s.Now == "on it"
+	})
+}
+
+// A forced refresh asked for while another read is going is not lost: it
+// is run again when that read ends.
+func TestForcedFactsRefreshIsNotDropped(t *testing.T) {
+	setup(t)
+	decisions := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", decisions)
+	ts := newTabs(t)
+	tab, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1"})
+	ts.refreshFacts(id, false) // searches now, finds nothing: the next search is 10 s away
+	file := filepath.Join(decisions, "r-1", "session-s1.json")
+	os.MkdirAll(filepath.Dir(file), 0o700)
+	os.WriteFile(file, []byte(`{"now":{"text":"on it"}}`), 0o600)
+
+	ts.mu.Lock()
+	ts.tabs[id].factsBusy = true
+	ts.mu.Unlock()
+	ts.refreshFacts(id, true) // dropped, but remembered
+	ts.mu.Lock()
+	ts.tabs[id].factsBusy = false
+	remembered := ts.tabs[id].factsForce
+	ts.mu.Unlock()
+	if !remembered {
+		t.Fatal("the forced refresh wasn't remembered")
+	}
+	ts.refreshFacts(id, false) // ends, then runs the remembered one
+	if s := ts.Get(id).Session; s == nil || s.Now != "on it" {
+		t.Fatalf("record %+v", s)
+	}
+}
+
+// A tab closed while its facts are being read doesn't crash the refresh,
+// and the refresh puts nothing back for it.
+func TestFactsRefreshSurvivesTheTabClosing(t *testing.T) {
+	setup(t)
+	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	ts := newTabs(t)
+	tab, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	entered, release := make(chan struct{}), make(chan struct{})
+	// The first read of the branch (the only tab's) is held.
+	var held atomic.Bool
+	factsBranch = func(cwd string) string {
+		if held.CompareAndSwap(false, true) {
+			close(entered)
+			<-release
+		}
+		return branchOf(cwd)
+	}
+	t.Cleanup(func() { factsBranch = branchOf })
+
+	done := make(chan any, 1)
+	go func() {
+		defer func() { done <- recover() }()
+		ts.refreshFacts(id, true)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh never read the branch")
+	}
+	ts.Close(id)
+	gone := func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.tabs[id] == nil
+	}
+	eventually(t, 5*time.Second, "the tab to close", gone)
+	close(release)
+	select {
+	case p := <-done:
+		if p != nil {
+			// It may have panicked holding ts.mu, which cleaning up
+			// takes: leave it unlocked either way.
+			ts.mu.TryLock()
+			ts.mu.Unlock()
+			t.Fatalf("the refresh panicked when its tab closed: %v", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh never finished")
+	}
+	if !gone() || ts.Get(id) != nil {
+		t.Fatal("the closed tab is back")
+	}
+}
+
+// A tab's last prompt and when it was given reach the tabs message.
+func TestTabsCarryTheLastPrompt(t *testing.T) {
+	srv, ts, _, id, _ := notifyServer(t, false)
+	pid := pidOf(ts, id)
+	info := func() protocol.TabInfo {
+		for _, i := range srv.tabsMessage(ts.List()).Tabs {
+			if i.ID == id {
+				return i
+			}
+		}
+		t.Fatal("tab missing")
+		return protocol.TabInfo{}
+	}
+	if got := info(); got.PromptAt != 0 || got.LastPrompt != "" {
+		t.Fatalf("before a prompt: %+v", got)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	before := time.Now().Unix()
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "ship it\nplease"})
+	got := info()
+	if got.LastPrompt != "ship it" || got.PromptAt < before || got.PromptAt > time.Now().Unix() {
+		t.Fatalf("after a prompt: %q at %d (from %d)", got.LastPrompt, got.PromptAt, before)
+	}
+}

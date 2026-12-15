@@ -1,30 +1,30 @@
-╭──────────────────────────╮╭─ 2 · stage 1 plan · ~/inout ─────────────────────────────────────────────────────────────╮
-│▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures and tests                                 │
-│▎    idle · ~/inout       ││                                                                                          │
-│▎ 2  stage 1 plan         ││⏺ I'm using the writing-plans skill to create the implementation plan.                    │
-│▎    ~/inout              ││                                                                                          │
-│▎ 3  日本語のメモ         ││⏺ Read(docs/specs/inout-design.md)                                                        │
-│▎    idle · ~/notes/日記  ││  ⎿ Read 171 lines                                                                        │
-│▎ 4  make test            ││                                                                                          │
-│▎    running · ~/notes    ││                                                                                          │
-│                          ││                                                                                          │
+╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
+│> write the stage 1 plan, keep it to signatures and tests                                                             │
+│                                                                                                                      │
+│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
+│                                                                                                                      │
+│⏺ Read(docs/specs/inout-design.md)                                                                                    │
+│  ⎿ Read 171 lines                                                                                                    │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
 ╭──────────────────────────────────────────────────────────────────────────────────────╮                               │
 │ ctrl+b                                                                    esc closes │                               │
 │                                                                                      │                               │
 │ TABS                 PROJECTS                     VIEW                               │                               │
-│ t    New tab         h      Home                  [           Copy mode              │                               │
-│ n    Next tab        o      Switch project        P           Pins                   │                               │
-│ p    Previous tab    m      Move tab to project   b           Tab bar                │                               │
-│ 1-9  Go to tab 1-9   f      Forum                 : /         Command palette        │                               │
-│ <    Move tab up     space  Harness               \           Floating space         │                               │
-│ >    Move tab down   S      Top-level harness     R           Rail mode              │                               │
-│ x    Close tab                                    z           Zoom                   │                               │
-│ r    Rename tab      CLAUDE                       d           Detach                 │                               │
-│ L    Reload tab      c  New Claude tab            Q           Quit InOut             │                               │
-│ H    Tab history     g  Go to what needs me       ?           Help                   │                               │
-│                      N  Notifications             ,           Settings               │                               │
-│                                                   tab         Focus the panel        │                               │
+│ t    New tab         o      Switch project        [           Copy mode              │                               │
+│ n    Next tab        m      Move tab to project   P           Pins                   │                               │
+│ p    Previous tab    f      Forum                 : /         Command palette        │                               │
+│ 1-9  Go to tab 1-9   space  Harness               \           Floating space         │                               │
+│ <    Move tab up     S      Top-level harness     R           Rail mode              │                               │
+│ >    Move tab down                                z           Zoom                   │                               │
+│ x    Close tab       CLAUDE                       d           Detach                 │                               │
+│ r    Rename tab      c  New Claude tab            Q           Quit InOut             │                               │
+│ L    Reload tab      g  Go to what needs me       ?           Help                   │                               │
+│ H    Tab history     N  Notifications             ,           Settings               │                               │
+│                                                   e           Notes                  │                               │
 │                                                   ctrl+b      Send ctrl+b to the tab │                               │
 │                                                   direct key  Send it to the tab     │                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────╯
- ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab b…
+ ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⌥up/down move up/down │  Claude  ^⇧o record │  View  ^\…
