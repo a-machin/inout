@@ -684,3 +684,69 @@ func TestForumNewNeverNegative(t *testing.T) {
 		t.Fatalf("new = %d, want 0", got)
 	}
 }
+
+// A forum-all message is answered to the window that sent it with every
+// post of every project that isn't archived, newest first, cut to
+// forumAllCap.
+func TestForumAllAnswersOneWindow(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	other := pipeClient(t, srv)
+	other.hello()
+	post := func(project, text string, at int64) {
+		t.Helper()
+		pf, err := srv.forumFor(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pf.forum.Post(work.Post{From: work.From{Key: "A"}, Kind: "note", Text: text}, time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post("sd-616", "a", 100)
+	post("sd-700", "b", 300)
+	post("sd-616", "c", 300) // the same second as b, and later
+	post("sd-700", "d", 200)
+	post("sd-616", "gone", 500) // in the forum of a project archived below
+	if _, err := srv.work.Create("Old", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	post("old", "archived", 900)
+	if err := srv.work.Archive("old"); err != nil {
+		t.Fatal(err)
+	}
+	texts := func(m protocol.Message) string {
+		var out []string
+		for _, p := range m.ForumAll {
+			out = append(out, p.Project+":"+p.Post.Text)
+		}
+		return strings.Join(out, " ")
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeForumAll})
+	m := c.next("the forum-all reply", isType(protocol.TypeForumAll))
+	if got, want := texts(m), "sd-616:gone sd-616:c sd-700:b sd-700:d sd-616:a"; got != want {
+		t.Fatalf("every post: %q, want %q", got, want)
+	}
+
+	old := forumAllCap
+	forumAllCap = 3
+	defer func() { forumAllCap = old }()
+	c.send(protocol.Message{Type: protocol.TypeForumAll})
+	m = c.next("the capped reply", isType(protocol.TypeForumAll))
+	if got, want := texts(m), "sd-616:gone sd-616:c sd-700:b"; got != want {
+		t.Fatalf("capped: %q, want %q", got, want)
+	}
+
+	timeout := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case m := <-other.msgs:
+			if m.Type == protocol.TypeForumAll {
+				t.Fatalf("another window was sent %+v", m)
+			}
+			continue
+		case <-timeout:
+		}
+		break
+	}
+}

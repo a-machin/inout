@@ -332,6 +332,9 @@ func (c *client) handle(m protocol.Message) bool {
 				log.Printf("server: can't mark the forum of %q seen: %v", m.Project, err)
 			}
 		}()
+	case protocol.TypeForumAll:
+		// Reads every project's forum file: never on the reader.
+		go c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a

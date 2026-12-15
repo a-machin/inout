@@ -147,6 +147,10 @@ const (
 	// TypeForumSeen says a window opened project Project's forum, so the
 	// posts up to now count as seen.
 	TypeForumSeen = "forum-seen"
+	// TypeForumAll, from a window, asks for every forum post for its
+	// search (no fields). The reply, to that window only, has the same type
+	// and ForumAll.
+	TypeForumAll = "forum-all"
 )
 
 // Message types, server to client.
@@ -360,6 +364,10 @@ type Message struct {
 	// project-details: the project's last forum posts, newest last.
 	Posts []ForumPost `json:"posts,omitempty"`
 
+	// forum-all: every post of every project that isn't archived, newest
+	// first, at most 2000.
+	ForumAll []ProjectPost `json:"forumAll,omitempty"`
+
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
 
@@ -565,6 +573,12 @@ type ProjectInfo struct {
 	ForumNew    int        `json:"forumNew,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
+}
+
+// ProjectPost is a forum post and the id of the project whose forum it is in.
+type ProjectPost struct {
+	Project string    `json:"project"`
+	Post    ForumPost `json:"post"`
 }
 
 // ForumPost is one post in a project's forum as a window shows it: From
