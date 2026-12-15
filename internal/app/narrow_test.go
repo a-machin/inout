@@ -477,3 +477,39 @@ func TestStripSearchSlides(t *testing.T) {
 		t.Error("search didn't slide out")
 	}
 }
+
+// Without the columns the bottom bar counts the decisions waiting, whole at
+// the narrowest rail with column 2 out.
+func TestRailCountsDecisions(t *testing.T) {
+	h := narrowWindow(t, layout.RailFrom)
+	withDecisions(h, "◆3 ◇2")
+	h.m.Focus(BlockList)
+	if bar := shellBarText(h); !strings.Contains(bar, "waiting") || !strings.Contains(bar, "◆ 3") {
+		t.Errorf("the bottom bar is %q, want what waits and ◆ 3", bar)
+	}
+	h.resize(130, 50)
+	if bar := shellBarText(h); strings.Contains(bar, "◆") {
+		t.Errorf("beside the strip the bar counts decisions too: %q", bar)
+	}
+}
+
+// With vim off the arrows do it all, and the hint names them.
+func TestNarrowVimOff(t *testing.T) {
+	h := narrowWindow(t, 130)
+	h.m.set.Vim = false
+	h.m.nav = keys.NewNav(false)
+	h.m.Focus(BlockList)
+	if bar := shellBarText(h); !strings.Contains(bar, "← strip") {
+		t.Errorf("the bar is %q", bar)
+	}
+	h.press("left")
+	wantFocusAt(t, h, "left", BlockProjects)
+	h.press("down")
+	h.answer()
+	if h.m.project != "plug" {
+		t.Errorf("down went to %q, want plug", h.m.project)
+	}
+	h.resize(100, 50)
+	h.press("ctrl+shift+b", "right")
+	wantFocusAt(t, h, "right from column 1", BlockList)
+}
