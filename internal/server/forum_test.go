@@ -110,6 +110,11 @@ func TestPostWakesDoneSession(t *testing.T) {
 	if n := posts[1]; n.Kind != "note" || n.Text != "woke 1B2" || n.From.Key != "InOut" {
 		t.Fatalf("the note is %+v", n)
 	}
+	eventually(t, 10*time.Second, "the note in the history", func() bool {
+		return slices.ContainsFunc(srv.history.list(), func(n protocol.Notification) bool {
+			return n.Kind == protocol.NotifyForum && n.Project == forumProject && n.Text == "note: woke 1B2"
+		})
+	})
 
 	srv.wake(forumProject, p) // the same post again wakes nobody
 	time.Sleep(200 * time.Millisecond)

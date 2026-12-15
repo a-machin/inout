@@ -212,9 +212,13 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			tm.Paste(text)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		if _, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock()); err != nil {
+		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
+		if err != nil {
 			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
+			return
 		}
+		// In the history like any forum post, InOut's own included.
+		s.recordIn(r.ProjectID, protocol.NotifyForum, "", posted.Kind+": "+firstLineOf(posted.Text), "")
 	})
 	if !queued {
 		release()
