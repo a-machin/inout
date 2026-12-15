@@ -139,6 +139,7 @@ type Model struct {
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
 	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
+	fellAway   string             // the tab in another project that the window fell to under a float (see nothingOpen)
 	awaiting   bool               // the server is about to name the tab it moves the window to; no show until then (floatmove.go)
 	awaitSeq   int                // the last such wait
 	awaitTimed int                // the last one with a timer
@@ -722,7 +723,10 @@ func (m *Model) fallTo(id string) {
 		return
 	}
 	m.toastSeen(id)
-	m.focused = id
+	m.focused, m.fellAway = id, ""
+	if m.projectOf(id) != m.project {
+		m.fellAway = id
+	}
 	m.settled()
 	m.pluginListFollow() // its project may show other rows
 }

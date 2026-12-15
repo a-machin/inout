@@ -64,7 +64,7 @@ func (m *Model) SelectEverything() tea.Cmd {
 	if !m.awaiting {
 		m.leftTab = "" // a tab an empty project left out shows again
 		if m.focused != "" && !m.isTab(m.focused) {
-			m.setFocus(m.neighbour(nil)) // unless it has closed since
+			m.setFocus(m.neighbour(nil, m.project)) // unless it has closed since
 		}
 	}
 	m.syncShow()
@@ -138,6 +138,9 @@ func (m *Model) serverMoved() {
 func (m *Model) nothingOpen() bool {
 	if m.leftBehind() {
 		return true
+	}
+	if m.fellAway != "" && m.fellAway == m.focused {
+		return false // the project emptied under a float: the window goes there as it closes
 	}
 	if m.rejoining || m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
 		return false

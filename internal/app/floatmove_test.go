@@ -557,3 +557,169 @@ func TestServerNamingTheTabEndsAnOldMove(t *testing.T) {
 		t.Fatal("the window didn't wait for the tab the server goes to")
 	}
 }
+
+// askTabs is listTabs with Alpha's Ask tab (the server puts it before the
+// main agent, column 2 after), c1 as Gamma's only session, and each tab's
+// Order, by which the server leaves a project with none left: b3 is next
+// after c1.
+func askTabs() []protocol.TabInfo {
+	tabs := slices.Clone(listTabs)
+	at := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "am" })
+	tabs = slices.Insert(tabs, at, protocol.TabInfo{ID: "ask", Name: "Ask", Kind: "claude", ProjectID: "pa"})
+	tabs = append(tabs, protocol.TabInfo{ID: "c1", Name: "gamma one", Kind: "shell", ProjectID: "pc"})
+	for i := range tabs {
+		tabs[i].Order = 10 * i
+		if tabs[i].ID == "c1" {
+			tabs[i].Order = 95 // between b2 and b3
+		}
+	}
+	return tabs
+}
+
+// askWindow is a window on tab on of askTabs.
+func askWindow(t *testing.T, on, project string) *harness {
+	t.Helper()
+	h := listWindow(t, on)
+	h.m.openOn = on
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: askTabs(), Projects: listProjects, Project: project})
+	if h.m.focused != on {
+		t.Fatalf("on %q, want %q", h.m.focused, on)
+	}
+	h.srv.take()
+	return h
+}
+
+// listLess has the server list askTabs less gone, the window in project.
+func listLess(h *harness, project string, gone ...string) {
+	h.t.Helper()
+	tabs := slices.DeleteFunc(askTabs(), func(t protocol.TabInfo) bool { return slices.Contains(gone, t.ID) })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: project})
+}
+
+// The server's focus is the session under Claude's record, and under a
+// harness that's still starting. When that session ends the server picks
+// the next tab and names it in a screen: the float stays up over that tab
+// with its keys, and a goto after it, however soon, still closes it.
+func TestFloatStaysOverTheServersNextTab(t *testing.T) {
+	for _, c := range []struct {
+		name, on, in string // the session that ends, and its project
+		next, to     string // the server's next tab, and its project
+	}{
+		{"same project", "ask", "pa", "am", "pa"},
+		{"another project", "c1", "pc", "b3", "pb"},
+	} {
+		for _, order := range []string{"list then screen", "screen then list", "one list", "goto at once"} {
+			for _, float := range []string{"record", "harness:main"} {
+				when := c.name + ", " + order + ", " + float
+				h := askWindow(t, c.on, c.in)
+				var ask protocol.Message
+				if float == "record" {
+					h.m.OpenFloat(&testFloat{name: "record"})
+				} else {
+					ask = askedHarness(t, h, "ctrl+space")
+					h.press("x")
+				}
+				h.srv.take()
+				if order != "one list" {
+					listLess(h, c.in, c.on)
+				}
+				if order == "goto at once" {
+					land(h, "a2")
+					wantHarness(t, h, when, "")
+					if h.m.focused != "a2" {
+						t.Fatalf("%s: on %q, want a2", when, h.m.focused)
+					}
+					continue
+				}
+				if order == "screen then list" {
+					land(h, c.next)
+				}
+				listLess(h, c.to, c.on)
+				if order != "screen then list" {
+					land(h, c.next)
+				}
+				wantHarness(t, h, when, float)
+				if h.m.focused != c.next || h.m.awaiting {
+					t.Fatalf("%s: %q is under it (waiting: %v), want %q", when, h.m.focused, h.m.awaiting, c.next)
+				}
+				wantShows(t, h, when, c.next+":"+c.next)
+				if float != "record" {
+					answerHarness(h, ask, "h")
+					sent := h.srv.take()
+					if got := keysTo(sent); !slices.Equal(got, []string{"h"}) {
+						t.Fatalf("%s: the held key went to %q, want h", when, got)
+					}
+				}
+				land(h, "a2")
+				wantHarness(t, h, when+", a later goto", "")
+				wantKeyTo(t, h, when+", a later goto", "a2")
+			}
+		}
+	}
+}
+
+// The last session of a project ends under the running main harness: closing
+// the harness shows the tab the window fell to, as with no float up.
+func TestLastSessionEndsUnderTheHarness(t *testing.T) {
+	h := askWindow(t, "c1", "pc")
+	openHarness(t, h, "h", "ctrl+space")
+	h.srv.take()
+	listLess(h, "pc", "c1") // the server's focus is the harness: it moves nothing
+	wantShows(t, h, "c1 ended", "b3+h:h")
+	listLess(h, "pc", "c1")
+	h.m.CloseFloat()
+	wantShows(t, h, "closing it", "b3:b3")
+	wantKeyTo(t, h, "closing it", "b3")
+	listLess(h, "pb", "c1")
+	wantShows(t, h, "in Beta")
+
+	// Picking the empty project still has nothing open.
+	h.m.SelectProject("pc")
+	listLess(h, "pc", "c1")
+	if !h.m.nothingOpen() {
+		t.Fatalf("%q is open in the empty project", h.m.focused)
+	}
+}
+
+// Another project's harness is over a session that ends: what's next is
+// that session's neighbour, where A was, not one in the harness's project.
+func TestSessionEndsUnderAnotherProjectsHarness(t *testing.T) {
+	h := listWindow(t, "b1")
+	h.m.OpenHarness("pa")
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "am")
+	moveTo(h, "pa")
+	h.srv.take()
+	without(h, "b1")
+	wantHarness(t, h, "b1 ended", "harness:pa")
+	wantShows(t, h, "b1 ended", "b2+am:am")
+	h.m.CloseFloat()
+	wantShows(t, h, "closing it", "b2:b2")
+}
+
+// Lists with no tabs at all repeat no show.
+func TestNoTabsRepeatsNoShow(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
+	tally := protocol.TabInfo{ID: "pt", Kind: "command", PanelOf: "tally/tally", Running: true}
+	bring(h, tally)
+	h.m.togglePanel("tally")
+	only := protocol.Message{Type: protocol.TypeTabs, Tabs: []protocol.TabInfo{tally}, Projects: listProjects, Project: "pa"}
+	h.server(only)
+	h.srv.take()
+	h.server(only)
+	wantShows(t, h, "the same list again")
+}
+
+// The old floating space has the keys, so the terminal under it doesn't say
+// they go to it.
+func TestTerminalNoteGoesUnderTheOldSpace(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.Focus(BlockTerminal)
+	if !strings.Contains(h.m.frame(), termFocusNote) {
+		t.Fatal("no note with the terminal focused")
+	}
+	h.m.floatShown = true
+	if strings.Contains(h.m.frame(), termFocusNote) {
+		t.Fatal("the terminal says keys go to it under the space")
+	}
+}

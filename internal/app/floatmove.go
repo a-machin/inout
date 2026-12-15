@@ -33,8 +33,12 @@ const awaitFor = 10 * time.Second
 type awaitOverMsg struct{ seq int }
 
 // projectMoved is the floats' part as a tab list moves the window from
-// project was to m.project. The caller's syncShow tells the server.
-func (m *Model) projectMoved(was string) {
+// project was to m.project. old is the tabs before the list. The caller's
+// syncShow tells the server.
+func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
+	if m.project != was {
+		m.fellAway = ""
+	}
 	if m.rejoining {
 		// The server starts a new connection at the top level, until the
 		// window's show tells it where the window is.
@@ -47,6 +51,10 @@ func (m *Model) projectMoved(was string) {
 	}
 	if m.project == was || m.shell.float == nil && m.leftTab == "" && !m.awaiting {
 		return
+	}
+	if !m.awaiting && m.leftTab == "" && !m.floatHasFocus() && m.focused != "" && !m.isTab(m.focused) &&
+		m.projectOf(m.neighbour(old, was)) == m.project {
+		return // the session under the float ended, and the server went to the next tab: so does the window
 	}
 	m.awaiting = false
 	if asked {
@@ -91,8 +99,16 @@ func (m *Model) showMoves() {
 // may have sent one list for a move there and back, which showMoved still
 // waits on.
 func (m *Model) askProject(id string) {
-	m.showMoved = false
+	m.showMoved, m.fellAway = false, ""
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
+}
+
+// floatHasFocus reports whether the open float's tab is the server's focused
+// tab. With no float, one that shows no tab or one whose tab hasn't come
+// yet, that's the session in the terminal.
+func (m *Model) floatHasFocus() bool {
+	f := m.openTabFloat()
+	return f != nil && f.Tab() != ""
 }
 
 // floatHere reports whether the open float shows a tab of the window's
@@ -150,7 +166,7 @@ func (m *Model) awaitOver(msg awaitOverMsg) {
 	}
 	m.awaiting = false
 	if m.focused != "" && !m.isTab(m.focused) && !m.leftBehind() {
-		m.fallTo(m.neighbour(nil)) // it went while the window waited
+		m.fallTo(m.neighbour(nil, m.project)) // it went while the window waited
 		m.showUnder()
 		return
 	}
