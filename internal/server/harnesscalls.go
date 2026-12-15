@@ -418,6 +418,13 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if err != nil {
 		return projectCreated{}, err
 	}
+	// A main agent still being restored counts (Tabs.mainID), but can't be
+	// put under the new one until it is back.
+	mainID := s.tabs.mainID(p.ID)
+	old := s.tabs.Get(mainID)
+	if mainID != "" && old == nil {
+		return projectCreated{}, fmt.Errorf("%s's main agent is still coming back; try again shortly", p.ID)
+	}
 	if err := s.restoreProject(p.ID); err != nil {
 		return projectCreated{}, err
 	}
@@ -429,7 +436,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 		o.Cwd = paths.ProjectDir(p.ID)
 	}
 	var tab store.TabRecord
-	if old := s.tabs.Get(s.mainOf(p.ID)); old != nil {
+	if old != nil {
 		if tab, err = s.putMainAbove(opener, p, old.Record, role, o); err != nil {
 			return projectCreated{}, err
 		}
@@ -460,8 +467,8 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 // the one under it can't type into or close it. The caller holds mainMu.
 func (s *Server) putMainAbove(caller string, p work.Project, old store.TabRecord, role roles.Role, o Opening) (store.TabRecord, error) {
 	key := "0"
-	for _, t := range s.tabs.List() {
-		if r := t.Record; r.ProjectID == p.ID && r.ID != old.ID && r.Key == "0" {
+	for _, r := range s.tabs.allRecords() { // tabs still being restored too
+		if r.ProjectID == p.ID && r.ID != old.ID && r.Key == "0" {
 			key = ""
 			break
 		}

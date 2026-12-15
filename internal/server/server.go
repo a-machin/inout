@@ -391,12 +391,12 @@ type Server struct {
 	seenMu   sync.Mutex
 	lastSeen map[string]tabSeen
 	// mainMu is held by project-grow, project-create carrying on in a
-	// project, move-tab and ensureMain (which also
-	// opens a session while holding it) from checking who is a project's
-	// main agent until they have changed it, so two calls at once can't
-	// both act on what the first changes. Never held with
-	// another server lock, but for forumTabMu, which project-grow takes
-	// inside it to open the forum tab (never the other way round).
+	// project, move-tab and ensureMain (which also opens a session while
+	// holding it) from checking who is a project's main agent until they
+	// have changed it, so two calls at once can't both act on what the
+	// first changes. Never held with another server lock, but for
+	// forumTabMu, which project-grow and project-create take inside it to
+	// open the forum tab (never the other way round).
 	mainMu sync.Mutex
 	// harnessOpen is held while the harness tab is found and opened or
 	// started fresh, so there is never a second and never two fresh

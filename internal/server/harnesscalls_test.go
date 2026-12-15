@@ -631,6 +631,40 @@ func TestProjectCreateCarryOnKeyZeroTaken(t *testing.T) {
 	}
 }
 
+// A tab still being restored counts when looking for a tab with key 0.
+func TestProjectCreateCarryOnKeyZeroPending(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "main", "SD-616")
+	srv.work.SetMain(p.ID, ids["a"])
+	ts.mu.Lock()
+	ts.pending["zp"] = store.TabRecord{ID: "zp", Kind: "claude", ProjectID: p.ID, Key: "0"}
+	ts.mu.Unlock()
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "planned"}, &got)
+	if a := ts.Get(ids["a"]).Record; a.Key != "" || a.Parent != got.Tab {
+		t.Fatalf("the old main agent %+v", a)
+	}
+}
+
+// A main agent still being restored is the project's main agent: carrying
+// on is refused until it is back, and no tab opens.
+func TestProjectCreateCarryOnMainPending(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	ts.mu.Lock()
+	ts.pending["mp"] = store.TabRecord{ID: "mp", Kind: "claude", ProjectID: p.ID, Key: "main"}
+	ts.mu.Unlock()
+	before := len(ts.List())
+	_, fail := opCall(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "planned"})
+	if fail != p.ID+"'s main agent is still coming back; try again shortly" {
+		t.Fatalf("project-create failed with %q", fail)
+	}
+	if n := len(ts.List()); n != before {
+		t.Fatalf("%d tabs, want %d", n, before)
+	}
+}
+
 // Carrying on in a project that doesn't exist fails, naming it.
 func TestProjectCreateUnknownProject(t *testing.T) {
 	srv, _, ids, _, _ := harnessServer(t)
