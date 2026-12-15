@@ -1250,7 +1250,7 @@ func TestSearchDrawsMarksAndTheHighlight(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	searchFor(h, "e")
 	rows := strings.Join(searchRows(h), "\n")
-	for _, want := range []string{"Decisions revamp           ●1\n", "SD-616 Session policy      ◌1\n"} {
+	for _, want := range []string{"Decisions revamp           ●1\n", "SD-616 Session policy      ◌1\n", "5J1 Esc back · Decisions r… ●\n"} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("no %q in\n%s", want, rows)
 		}
