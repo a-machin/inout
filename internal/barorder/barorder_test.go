@@ -9,8 +9,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// shape parses "id:depth" words into tabs; forum and main are the project's
-// forum and main agent.
+// shape parses "id:depth" words into tabs; forum, board and main are the
+// project's forum, board and main agent.
 func shape(s string) []protocol.TabInfo {
 	var tabs []protocol.TabInfo
 	for _, w := range strings.Fields(s) {
@@ -19,8 +19,8 @@ func shape(s string) []protocol.TabInfo {
 		fmt.Sscan(d, &depth)
 		t := protocol.TabInfo{ID: id, Depth: depth}
 		switch id {
-		case "forum":
-			t.Kind = "forum"
+		case "forum", "board":
+			t.Kind = id
 		case "main":
 			t.Key = "main"
 		}
@@ -48,6 +48,11 @@ func TestSection(t *testing.T) {
 		{"only main and forum", "forum:0 main:0", "forum:0 main:0", 0},
 		{"neither", "zsh:0 c:1", "zsh:0 c:1", 0},
 		{"only main", "main:0", "main:0", 0},
+		{"forum and board", "board:0 forum:0 ask:0 main:0 a:1 zsh:0", "forum:0 board:0 main:0 a:0 ask:0 zsh:0", 3},
+		{"board, no forum", "main:0 a:1 board:0 zsh:0", "board:0 main:0 a:0 zsh:0", 2},
+		{"board alone", "board:0 zsh:0", "board:0 zsh:0", 1},
+		{"board under main", "main:0 board:1 a:1", "board:1 main:0 a:0", 2},
+		{"only forum, board and main", "forum:0 board:0 main:0", "forum:0 board:0 main:0", 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -122,6 +127,22 @@ func TestRowsSkipForumAndMain(t *testing.T) {
 	}
 	if n := Number(all, projects, "nope"); n != 0 {
 		t.Errorf("unknown tab is %d, want 0", n)
+	}
+}
+
+// The board is left out of column 2's sessions and has no number, as the
+// forum is, whatever its state.
+func TestRowsSkipBoard(t *testing.T) {
+	all, projects := worked()
+	all = slices.Insert(all, 4, protocol.TabInfo{ID: "inb", Kind: "board", ProjectID: "in", State: "working"})
+	if got := rowsOf(Rows(all, projects, "in")); got != "1a1" {
+		t.Errorf("rows %q", got)
+	}
+	if n := Number(all, projects, "inb"); n != 0 {
+		t.Errorf("board is %d, want 0", n)
+	}
+	if n := Number(all, projects, "1a1"); n != 1 {
+		t.Errorf("1a1 is %d, want 1", n)
 	}
 }
 
