@@ -3,6 +3,7 @@ package boardview
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -223,8 +224,31 @@ func trimmed(out string) []string {
 // plain is m's view with its colours taken out.
 func plain(m *Model) string { return ansi.Strip(m.View().Content) }
 
+// sgr is the theme's colour name as a terminal is sent it: "r;g;b".
+func sgr(t *testing.T, name string) string {
+	t.Helper()
+	for _, kv := range theme.Env(theme.Default()) {
+		var r, g, b int
+		if hex, ok := strings.CutPrefix(kv, "INOUT_COLOUR_"+strings.ToUpper(name)+"="); ok {
+			if _, err := fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b); err != nil {
+				t.Fatal(err)
+			}
+			return fmt.Sprintf("2;%d;%d;%d", r, g, b)
+		}
+	}
+	t.Fatalf("the theme has no colour %s", name)
+	return ""
+}
+
+// golden checks m's view against the file name, and that nothing in it is in
+// a colour that says A is needed: nothing on the board is.
 func golden(t *testing.T, m *Model, name string) {
 	t.Helper()
+	for _, colour := range []string{"accent", "look", "needs_you"} {
+		if strings.Contains(m.View().Content, sgr(t, colour)) {
+			t.Errorf("%s is drawn with the %s colour", name, colour)
+		}
+	}
 	got := plain(m)
 	path := filepath.Join("testdata", name+".golden")
 	if *update {
@@ -262,6 +286,16 @@ func sample() []board.Card {
 func TestGoldenThreeColumns(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
 	golden(t, m, "three-columns")
+}
+
+func TestHeadingColours(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	head := strings.Split(m.View().Content, "\n")[0]
+	for name, colour := range map[string]string{"TODO": "text", "IN PROGRESS": "working", "DONE": "done"} {
+		if !strings.Contains(head, "\x1b[38;"+sgr(t, colour)+"m"+name) {
+			t.Errorf("%s isn't in the %s colour: %q", name, colour, head)
+		}
+	}
 }
 
 func TestGoldenEmpty(t *testing.T) {
