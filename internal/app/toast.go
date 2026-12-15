@@ -88,10 +88,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		tab := t.ID
-		if t.FloatOf != "" {
-			tab = t.FloatOf
-		}
+		tab := standsFor(t)
 		if tab == m.focused || t.ID == m.termID() {
 			continue // A is looking at it, under a float or in one
 		}
@@ -139,8 +136,10 @@ func (m *Model) shownToast() *toast {
 		if t.tab != "" && !m.isTab(t.tab) {
 			return nil
 		}
-	case t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)):
-		return nil
+	case t.tab != "":
+		if _, known := m.toastTab(t.tab); !known || t.tab == m.focused || t.tab == m.termID() {
+			return nil
+		}
 	}
 	if box, _, _ := m.toastBox(t); box == "" {
 		return nil // no room for it
@@ -150,8 +149,9 @@ func (m *Model) shownToast() *toast {
 
 // goToNeedsYou goes to the toast's tab while one shows, else to the next
 // tab waiting on A, longest first, going round from the one A is on: the
-// open harness's, else the one the terminal shows. From a tab that isn't
-// waiting it's the one waiting longest. With no other it does nothing.
+// open harness's, the one the floating space shows while it's open, else
+// the one the terminal shows. From a tab that isn't waiting it's the one
+// waiting longest. With no other it does nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
 	here := m.focused
 	if f := m.openHarnessFloat(); f != nil {
@@ -159,6 +159,8 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 		if here == "" { // still starting
 			here = cmp.Or(m.mainAgentOf(f.project), m.topHarnessID())
 		}
+	} else if f := m.openFloatSpace(); f != nil {
+		here = f.shown
 	} else if m.nothingOpen() {
 		here = ""
 	}
@@ -176,17 +178,44 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 	return nil
 }
 
-// goToWaitingTab goes to tab id, the main harness as its float.
+// standsFor is the tab A goes to for t: itself, or for a plugin's space the
+// tab it belongs to. A tab of the floating space is gone to there, as its
+// owner is only who it outlives.
+func standsFor(t protocol.TabInfo) string {
+	if t.FloatOf != "" && t.Space != "" {
+		return t.FloatOf
+	}
+	return t.ID
+}
+
+// toastTab is tab id when a toast can be about it: an ordinary one or one
+// of the floating space's.
+func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
+	for _, t := range append(slices.Clone(m.allTabs), m.openSpaceTabs()...) {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return protocol.TabInfo{}, false
+}
+
+// goToWaitingTab goes to tab id: the main harness as its float, and one of
+// the floating space's in the space.
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	if id == m.topHarnessID() {
 		return m.OpenHarness("")
+	}
+	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
+		m.goToShell(id)
+		return nil
 	}
 	m.focusAsInput(id)
 	return nil
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first. A float stands for its tab.
+// flagged the tab, oldest first: the floating space's too, by their own ids.
+// A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
 	type waiting struct {
 		id    string
@@ -194,17 +223,18 @@ func (m *Model) waitingOrder() []string {
 		at    int
 	}
 	var all []waiting
+	shells := m.openSpaceTabs()
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		if t.State != "needs_you" && t.Look == "" {
 			continue
 		}
-		id := t.ID
-		if t.FloatOf != "" {
-			id = t.FloatOf
+		id := standsFor(t)
+		at := tabIndex(m.allTabs, id)
+		if i := tabIndex(shells, id); i >= 0 {
+			at = len(m.allTabs) + i
 		}
-		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == id })
 		if at < 0 {
-			continue
+			continue // it has gone, or is being closed
 		}
 		all = append(all, waiting{id, waitingSince(t), at})
 	}
@@ -268,11 +298,9 @@ func (m *Model) toastBox(t *toast) (box string, x, y int) {
 	var tab protocol.TabInfo
 	known := false
 	if t.tab != "" {
-		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == t.tab })
-		if at < 0 {
+		if tab, known = m.toastTab(t.tab); !known {
 			return "", 0, 0
 		}
-		tab, known = m.allTabs[at], true
 	}
 	kind, message := m.toastLook(t)
 	who, shape := "", ""

@@ -445,8 +445,8 @@ func TestSpaceNewTerminal(t *testing.T) {
 	if len(news) != 1 || news[0].FloatOf != "top" || !news[0].Another {
 		t.Fatalf("ctrl+t sent %+v, want one new with floatOf top and another", news)
 	}
-	// Until it comes, the one showing stays.
-	if f := spaceShows(h); f != "fa1" {
+	// Until it comes nothing shows, so keys aren't the old one's.
+	if f := spaceShows(h); !spaceShown(h) || f != "" {
 		t.Fatalf("showing %q while the new one is made", f)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5))})

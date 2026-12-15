@@ -10,6 +10,8 @@ package app
 // leaves them running.
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,10 +29,15 @@ import (
 // first tab.
 const shellStarting = "Starting a shell…"
 
+// spaceClosingFor is how long a tab being closed is left out of the space.
+// One still there after that didn't close.
+const spaceClosingFor = 5 * time.Second
+
 // floatSpace is the floating space over the screen. While it's down,
 // Model.spaceLast is the tab it showed last.
 type floatSpace struct {
 	shown   string     // the tab showing, "" until there is one
+	back    string     // the tab that showed before one asked for, to go back to
 	asks    []spaceAsk // tabs asked for that haven't come yet, oldest first
 	harness string     // the id of the harness message its shells wait on, "" for none
 	wanted  int        // the shells to ask for once that harness is there
@@ -46,8 +53,8 @@ func (f *floatSpace) Dims() bool   { return false }
 
 // Closed keeps the tab that showed for the next time it opens.
 func (f *floatSpace) Closed(m *Model) {
-	if f.shown != "" {
-		m.spaceLast = f.shown
+	if id := cmp.Or(f.shown, f.back); id != "" {
+		m.spaceLast = id
 	}
 }
 
@@ -56,7 +63,7 @@ func (f *floatSpace) Rect(m *Model, window, term Rect) Rect { return term }
 // rowRows is how many rows the names of its tabs take: none for one tab,
 // which the title names.
 func (f *floatSpace) rowRows(m *Model) int {
-	if len(m.FloatingSpaceTabs()) > 1 {
+	if len(m.openSpaceTabs()) > 1 {
 		return 1
 	}
 	return 0
@@ -110,7 +117,7 @@ type spaceCell struct {
 func (f *floatSpace) cells(m *Model, width int) []spaceCell {
 	var cells []spaceCell
 	end, shownEnd := 0, 0
-	for i, t := range m.FloatingSpaceTabs() {
+	for i, t := range m.openSpaceTabs() {
 		c := spaceCell{tab: t, text: " " + spaceLabel(t, i) + " ", x: end}
 		end += ansi.StringWidth(c.text) + 1 // and the │ after it
 		if t.ID == f.shown {
@@ -192,7 +199,9 @@ func (f *floatSpace) does(m *Model, a keys.Action) bool {
 	case keys.PrevTab:
 		f.step(m, -1)
 	case keys.NewTab:
+		f.await(m)
 		f.newShell(m, true)
+		m.syncShow()
 	case keys.CloseTab:
 		f.closeShown(m)
 	default:
@@ -232,6 +241,15 @@ func (m *Model) FloatingSpaceTabs() []protocol.TabInfo {
 	return spaceTabsIn(m.floats)
 }
 
+// openSpaceTabs is FloatingSpaceTabs without those being closed, which the
+// server lists until their programs exit.
+func (m *Model) openSpaceTabs() []protocol.TabInfo {
+	return slices.DeleteFunc(m.FloatingSpaceTabs(), func(t protocol.TabInfo) bool {
+		at, closing := m.spaceClosing[t.ID]
+		return closing && m.now().Sub(at) < spaceClosingFor
+	})
+}
+
 // spaceTabsIn is those of tabs that are the floating space's, oldest first.
 func spaceTabsIn(tabs []protocol.TabInfo) []protocol.TabInfo {
 	var out []protocol.TabInfo
@@ -269,7 +287,7 @@ func (m *Model) floatSpaceUp() *floatSpace {
 // spaceTab is the tab the space opens on: the one that showed last when
 // it's still there, else the first, "" when the space is empty.
 func (m *Model) spaceTab() string {
-	tabs := m.FloatingSpaceTabs()
+	tabs := m.openSpaceTabs()
 	if tabIndex(tabs, m.spaceLast) >= 0 {
 		return m.spaceLast
 	}
@@ -300,7 +318,18 @@ func (m *Model) showFloatSpace(id string) *floatSpace {
 	}
 	f := &floatSpace{shown: id}
 	m.OpenFloat(f)
+	m.toastSeen(id)
 	return f
+}
+
+// goToShell shows tab id of the floating space, opening the space when it
+// isn't the open float.
+func (m *Model) goToShell(id string) {
+	if f := m.openFloatSpace(); f != nil {
+		f.pick(m, id)
+		return
+	}
+	m.showFloatSpace(id)
 }
 
 // openPin opens the floating space on the tab of the open session's pin id,
@@ -318,7 +347,19 @@ func (m *Model) openPin(id string) {
 		f.pick(m, tab)
 	}
 	if f != nil && tab == "" && !slices.ContainsFunc(f.asks, func(a spaceAsk) bool { return a.pin == id }) {
+		f.await(m)
 		f.send(m, spaceAsk{owner: owner, pin: id}, false)
+		m.syncShow()
+	}
+}
+
+// await has the space wait for a tab about to be asked for, so keys typed
+// from now are that one's and not the one's that was showing.
+func (f *floatSpace) await(m *Model) {
+	if f.shown != "" {
+		back := f.shown
+		f.set(m, "")
+		f.back = back
 	}
 }
 
@@ -381,7 +422,8 @@ func (f *floatSpace) set(m *Model, id string) {
 	if m.shell.float == Float(f) {
 		m.leaveCopy()
 	}
-	f.shown = id
+	f.shown, f.back = id, ""
+	m.toastSeen(id)
 }
 
 // pick shows tab id, which A chose.
@@ -396,8 +438,8 @@ func (f *floatSpace) pick(m *Model, id string) {
 // step shows the tab after the one showing (1) or before it (-1), going
 // round at the ends.
 func (f *floatSpace) step(m *Model, step int) {
-	tabs := m.FloatingSpaceTabs()
-	if at := tabIndex(tabs, f.shown); at >= 0 {
+	tabs := m.openSpaceTabs()
+	if at := tabIndex(tabs, cmp.Or(f.shown, f.back)); at >= 0 {
 		f.pick(m, tabs[(at+step+len(tabs))%len(tabs)].ID)
 	}
 }
@@ -406,13 +448,13 @@ func (f *floatSpace) step(m *Model, step int) {
 func (f *floatSpace) waiting() bool { return len(f.asks) > 0 || f.harness != "" }
 
 // settle is what shows with no tab showing: nothing yet while one is on its
-// way, else the space's last or first. It reports whether there's neither,
-// and the space is to close.
+// way, else the one that showed before it, else the space's last or first.
+// It reports whether there's none, and the space is to close.
 func (f *floatSpace) settle(m *Model) (done bool) {
 	if f.shown != "" || f.waiting() {
 		return false
 	}
-	id := m.spaceTab()
+	id := cmp.Or(f.back, m.spaceTab())
 	if id == "" {
 		return true
 	}
@@ -455,13 +497,19 @@ func (m *Model) floatSpaceRefused(id string) {
 // before. A tab asked for shows as it comes. With nothing left the space
 // closes.
 func (m *Model) followFloatSpace(old []protocol.TabInfo) {
+	maps.DeleteFunc(m.spaceClosing, func(id string, at time.Time) bool {
+		return tabIndex(m.floats, id) < 0 || m.now().Sub(at) >= spaceClosingFor
+	})
 	f := m.floatSpaceUp()
 	if f == nil {
 		return
 	}
-	now := m.FloatingSpaceTabs()
+	now := m.openSpaceTabs()
 	if f.shown != "" && tabIndex(now, f.shown) < 0 {
 		f.set(m, nextTo(spaceTabsIn(old), now, f.shown))
+	}
+	if f.back != "" && tabIndex(now, f.back) < 0 {
+		f.back = nextTo(spaceTabsIn(old), now, f.back)
 	}
 	for _, t := range now {
 		// A new shell answers the oldest ask for one of its owner's. A pin
@@ -482,7 +530,7 @@ func (m *Model) followFloatSpace(old []protocol.TabInfo) {
 // the one before; closing the only one closes the space. With the tab still
 // being made only the space closes.
 func (f *floatSpace) closeShown(m *Model) {
-	tabs := m.FloatingSpaceTabs()
+	tabs := m.openSpaceTabs()
 	at := tabIndex(tabs, f.shown)
 	if at < 0 {
 		m.CloseFloat()
@@ -492,15 +540,18 @@ func (f *floatSpace) closeShown(m *Model) {
 	end := func() tea.Cmd {
 		// The window leaves it before it's closed, so the server has no
 		// focus to move when it goes.
+		now := m.openSpaceTabs()
+		if m.spaceClosing == nil {
+			m.spaceClosing = map[string]time.Time{}
+		}
+		m.spaceClosing[tab.ID] = m.now()
 		if f := m.floatSpaceUp(); f != nil && f.shown == tab.ID {
-			now := m.FloatingSpaceTabs()
-			left := slices.DeleteFunc(slices.Clone(now), func(t protocol.TabInfo) bool { return t.ID == tab.ID })
-			f.set(m, nextTo(now, left, tab.ID))
+			f.set(m, nextTo(now, m.openSpaceTabs(), tab.ID))
 			if f.shown == "" && !f.waiting() {
 				f.takeDown(m)
 			}
-			m.syncShow()
 		}
+		m.syncShow()
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
 	}

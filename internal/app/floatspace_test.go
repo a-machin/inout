@@ -504,3 +504,265 @@ func TestFloatSpaceShellEndingOverNothing(t *testing.T) {
 		t.Fatalf("%v open, in %q, waiting %v; want pc with nothing open", h.m.OpenFloatNow(), h.m.project, h.m.awaiting)
 	}
 }
+
+// needsYou is shell t with a Claude in it waiting on A since since.
+func needsYou(t protocol.TabInfo, since int64) protocol.TabInfo {
+	t.State, t.NeedsYou, t.Since = "needs_you", "which branch?", since
+	return t
+}
+
+// bringQuiet sends quietTabs and extra as the server's list: only extra can
+// be waiting on A.
+func bringQuiet(h *harness, extra ...protocol.TabInfo) {
+	h.t.Helper()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(quietTabs(), extra...), Projects: listProjects, Project: h.m.project})
+}
+
+// ctrl+shift+g opens the space on a shell whose Claude waits on A, whoever
+// owns the shell, and goes round from the one showing.
+func TestFloatSpaceGoToAWaitingShell(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1, s2, s3 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "claude", 21), shellOf("s3", "b1", "old", 22)
+	bringQuiet(h, s1, needsYou(s2, 1), needsYou(s3, 2))
+	h.m.toast = nil
+	if got := h.m.waitingOrder(); !slices.Equal(got, []string{"s2", "s3"}) {
+		t.Fatalf("waiting %q, want s2 then s3", got)
+	}
+	h.srv.take()
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "from a1", "s2")
+	h.srv.none(t, protocol.TypeHarness)
+	if h.m.focused != "a1" {
+		t.Fatalf("%q is under it, want a1", h.m.focused)
+	}
+	wantKeyTo(t, h, "from a1", "s2")
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "from s2", "s3")
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "round again", "s2")
+
+	// With only the one showing waiting there's nowhere to go.
+	bringQuiet(h, s1, needsYou(s2, 1), s3)
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "only s2 waits", "s2")
+
+	// The tab under the space isn't where A is, so it can be gone to.
+	tabs := append(waiting("a1"), s1, needsYou(s2, 9), s3)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	h.m.toast = nil
+	h.press("ctrl+shift+g")
+	if h.m.OpenFloatNow() != nil || h.m.focused != "a1" {
+		t.Fatalf("%v open over %q, want a1 alone", h.m.OpenFloatNow(), h.m.focused)
+	}
+}
+
+// A plugin's space still stands for its tab.
+func TestFloatSpaceWaitingPluginSpaceIsItsOwner(t *testing.T) {
+	h := listWindow(t, "a1")
+	bringQuiet(h, needsYou(notesOf("n1", "b1", 20), 1))
+	if got := h.m.waitingOrder(); !slices.Equal(got, []string{"b1"}) {
+		t.Fatalf("waiting %q, want b1", got)
+	}
+}
+
+// A shell's toast names the shell, and ctrl+shift+g goes to it. Neither
+// shows for the shell A is looking at.
+func TestFloatSpaceToastIsAboutTheShell(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1, s2 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "scratch claude", 21)
+	bringQuiet(h, s1, s2)
+	bringQuiet(h, s1, needsYou(s2, 1))
+	if h.m.toast == nil || h.m.toast.tab != "s2" || h.m.shownToast() == nil {
+		t.Fatalf("toast %+v, want one about s2 showing", h.m.toast)
+	}
+	if s := h.plain(); !strings.Contains(s, "scratch claude  needs you") || !strings.Contains(s, "which branch?") {
+		t.Fatalf("the toast doesn't name the shell:\n%s", s)
+	}
+	h.press("ctrl+shift+g")
+	wantSpace(t, h, "from the toast", "s2")
+	if h.m.toast != nil {
+		t.Fatalf("toast %+v for the shell showing", h.m.toast)
+	}
+
+	// Going to it any other way takes its toast down too.
+	bringQuiet(h, s1, s2)
+	h.press("ctrl+shift+p")
+	bringQuiet(h, s1, needsYou(s2, 2))
+	if spaceShows(h) != "s1" || h.m.shownToast() == nil {
+		t.Fatalf("on %q with toast %+v, want s1 and one about s2", spaceShows(h), h.m.toast)
+	}
+	h.press("ctrl+shift+n")
+	if spaceShows(h) != "s2" || h.m.toast != nil {
+		t.Fatalf("on %q with toast %+v, want s2 and none", spaceShows(h), h.m.toast)
+	}
+}
+
+// A window too small for the space says so and stays where it is.
+func TestFloatSpaceGoToAWaitingShellTooSmall(t *testing.T) {
+	h := listWindow(t, "a1")
+	bringQuiet(h, needsYou(shellOf("s1", "h", "zsh", 20), 1))
+	h.m.toast = nil
+	h.update(tea.WindowSizeMsg{Width: 20, Height: 5})
+	h.m.goToNeedsYou()
+	if h.m.OpenFloatNow() != nil || h.m.focused != "a1" || h.m.notice != floatTooSmall {
+		t.Fatalf("%v open over %q, notice %q", h.m.OpenFloatNow(), h.m.focused, h.m.notice)
+	}
+}
+
+// A window opens on a waiting shell in the space, over the top level's first
+// tab. The server names the shell's owner as what waits.
+func TestStartsOnAWaitingShell(t *testing.T) {
+	s1, s2 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "claude", 21)
+	for _, c := range []struct {
+		name, openOn string
+		tabs         []protocol.TabInfo
+		space, under string
+	}{
+		{"the shell waits longest", "", append(waiting("b3"), s1, needsYou(s2, 0)), "s2", "l1"},
+		{"the server names its owner", "h", append(quietTabs(), s1, needsYou(s2, 1)), "s2", "l1"},
+		{"another tab waits longer", "b3", append(waiting("b3"), s1, needsYou(s2, 9)), "", "b3"},
+	} {
+		h := newWindow(t, c.openOn)
+		h.first(c.tabs)
+		if got := spaceShows(h); got != c.space || h.m.focused != c.under {
+			t.Errorf("%s: the space shows %q over %q, want %q over %q", c.name, got, h.m.focused, c.space, c.under)
+		}
+		h.srv.none(t, protocol.TypeHarness)
+		h.srv.none(t, protocol.TypeNew)
+		if c.space != "" {
+			h.press(`ctrl+\`)
+			h.first(c.tabs)
+			if f := h.m.OpenFloatNow(); f != nil {
+				t.Errorf("%s: %v open at a later list", c.name, f)
+			}
+		}
+	}
+
+	// The harness itself waiting longest is the harness.
+	tabs := append(waiting("h"), needsYou(s2, 5))
+	h := newWindow(t, "h")
+	h.first(tabs)
+	wantHarness(t, h, "the harness waits longest", "harness:main")
+
+	// The size can come after the tabs.
+	h = &harness{t: t, srv: newFake()}
+	h.m = New(h.srv, Options{Settings: testSettings(t), Home: "/home/me", NeedsYou: "h"})
+	h.first(append(quietTabs(), s1, needsYou(s2, 1)))
+	if f := h.m.OpenFloatNow(); f != nil || h.m.notice != "" {
+		t.Fatalf("%v open with no size, notice %q", f, h.m.notice)
+	}
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+	wantSpace(t, h, "once it has a size", "s2")
+}
+
+// A shell being closed stays in the server's list until its program exits.
+// The space is done with it at once.
+func TestFloatSpaceClosingShellIsLeftOut(t *testing.T) {
+	h := listWindow(t, "a1")
+	now := clocked(h)
+	s1 := shellOf("s1", "h", "zsh", 20)
+	toggled(t, h, s1)
+	h.press("ctrl+b", "x")
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%v is open with its only shell closing", f)
+	}
+	h.srv.take()
+	h.press(`ctrl+\`)
+	wantSpace(t, h, "straight away", "")
+	if news := newsIn(h.srv.take()); len(news) != 1 || !news[0].Another {
+		t.Fatalf("sent %+v, want another shell", news)
+	}
+	h.press("l")
+	bring(h, s1) // still exiting
+	wantSpace(t, h, "still exiting", "")
+	h.srv.take()
+	s2 := shellOf("s2", "h", "zsh", 21)
+	bring(h, s1, s2)
+	wantSpace(t, h, "the new one comes", "s2")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"s2"}) {
+		t.Fatalf("the key went to %q, want s2", got)
+	}
+	if strings.Contains(h.plain(), "⌗ 2") {
+		t.Fatalf("the row names the closing shell:\n%s", h.plain())
+	}
+	h.press("ctrl+shift+n")
+	wantSpace(t, h, "next", "s2")
+	if n := len(h.m.FloatingSpaceTabs()); n != 2 {
+		t.Fatalf("FloatingSpaceTabs has %d, want both", n)
+	}
+
+	// One that won't close is back after a while.
+	*now = now.Add(spaceClosingFor)
+	h.press("ctrl+shift+n")
+	wantSpace(t, h, "after 5 seconds", "s1")
+
+	// Once it has left the list, nothing is remembered of it.
+	h.press("ctrl+b", "x")
+	bring(h, s2)
+	wantSpace(t, h, "gone", "s2")
+	if len(h.m.spaceClosing) != 0 {
+		t.Fatalf("still remembers %v", h.m.spaceClosing)
+	}
+}
+
+// Keys typed after ctrl+t are the new shell's, never the one that showed.
+func TestFloatSpaceHoldsKeysForANewShell(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1, s2, s3 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "zsh", 21), shellOf("s3", "h", "zsh", 22)
+	toggled(t, h, s1, s2)
+	h.press("ctrl+shift+n")
+	h.press("ctrl+t", "l")
+	wantSpace(t, h, "asked", "")
+	if !strings.Contains(h.plain(), shellStarting) {
+		t.Fatalf("no starting line:\n%s", h.plain())
+	}
+	h.srv.none(t, protocol.TypeKey)
+	bring(h, s1, s2, s3)
+	wantSpace(t, h, "it comes", "s3")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"s3"}) {
+		t.Fatalf("the key went to %q, want s3", got)
+	}
+
+	// Refused: back to the one that showed, without what was typed.
+	h.press("ctrl+shift+p") // s2
+	h.press("ctrl+t", "q")
+	ask := h.srv.last(t, protocol.TypeNew)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "no"})
+	wantSpace(t, h, "refused", "s2")
+	h.srv.none(t, protocol.TypeKey)
+	wantKeyTo(t, h, "refused", "s2")
+
+	// Hidden while it's made: the one that showed is the last one.
+	h.press("ctrl+t", `ctrl+\`, `ctrl+\`)
+	wantSpace(t, h, "hidden and back", "s2")
+
+	// The one that showed ends while it's made, and the new one is refused.
+	h.press("ctrl+t")
+	ask = h.srv.last(t, protocol.TypeNew)
+	bring(h, s1, s3)
+	wantSpace(t, h, "s2 ended", "")
+	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "no"})
+	wantSpace(t, h, "s2 ended and refused", "s3")
+
+	// A reconnect forgets the ask: back to the one that showed.
+	h.press("ctrl+t", "z")
+	h.update(reconnectedMsg{h.srv})
+	wantSpace(t, h, "reconnected", "s3")
+	bring(h, s1, s3)
+	h.srv.none(t, protocol.TypeKey)
+}
+
+// A pin opened while a shell shows is the same.
+func TestFloatSpaceHoldsKeysForAPin(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1 := shellOf("s1", "h", "zsh", 20)
+	toggled(t, h, s1)
+	h.m.openPin("pin1")
+	h.press("q")
+	wantSpace(t, h, "asked", "")
+	h.srv.none(t, protocol.TypeKey)
+	pin := shellOf("p1", "a1", "a pin", 21)
+	pin.Pin = "pin1"
+	bring(h, s1, pin)
+	wantSpace(t, h, "it comes", "p1")
+}

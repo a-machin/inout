@@ -145,6 +145,8 @@ type Model struct {
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
+	spaceClosing map[string]time.Time // the floating space's tabs being closed, since when
+
 	harnessSeq int // numbers the harness messages
 
 	mode       mode
@@ -243,8 +245,9 @@ type Model struct {
 	toast    *toast // what happened on another tab, shown for a moment
 	toastNew bool   // a toast came with the last message, and needs its timer
 
-	starting     bool // no tabs have come yet (start.go)
-	startHarness bool // the window opens on the main harness, once it has a size
+	starting     bool   // no tabs have come yet (start.go)
+	startHarness bool   // the window opens on the main harness, once it has a size
+	startShell   string // or on this tab of the floating space
 
 	readReduce    func() bool          // reads macOS Reduce motion
 	reduceRead    bool                 // Reduce motion has been read
@@ -469,6 +472,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.notesAsked = 0, false
+		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
+			f.set(m, f.back) // what it asked for isn't coming
+		}
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
