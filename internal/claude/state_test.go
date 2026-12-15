@@ -345,3 +345,65 @@ func TestAnswered(t *testing.T) {
 		}
 	}
 }
+
+func applyAll(t *testing.T, events ...Event) Session {
+	t.Helper()
+	var s Session
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	for _, e := range events {
+		s, _ = Apply(s, e, now)
+	}
+	return s
+}
+
+func TestPreToolUseSetsTool(t *testing.T) {
+	s := Session{State: Working, LastAction: "Read a.go"}
+	s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Edit", ToolSummary: "state.go"}, time.Now())
+	if s.Tool != "Edit state.go" || s.LastAction != "Read a.go" || s.State != Working {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestPreToolUseLeavesNeedsYouAlone(t *testing.T) {
+	// A permission prompt comes after PreToolUse, so it can't mean A answered.
+	s := Session{State: NeedsYou, NeedsYou: "ok?"}
+	s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Bash"}, time.Now())
+	if s.State != NeedsYou || s.NeedsYou != "ok?" || s.Tool != "Bash" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestPreToolUseTakesTheSessionIDs(t *testing.T) {
+	s := applyAll(t, Event{Name: "PreToolUse", ToolName: "Bash", SessionID: "s1", TranscriptPath: "/s1.jsonl"})
+	if s.ID != "s1" || s.Transcript != "/s1.jsonl" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestPostToolUseClearsItsOwnTool(t *testing.T) {
+	s := applyAll(t,
+		Event{Name: "PreToolUse", ToolName: "Edit", ToolSummary: "a.go"},
+		Event{Name: "PostToolUse", ToolName: "Edit", ToolSummary: "a.go"})
+	if s.Tool != "" || s.LastAction != "Edit a.go" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestParallelToolsKeepTheLaterOne(t *testing.T) {
+	s := applyAll(t,
+		Event{Name: "PreToolUse", ToolName: "Edit", ToolSummary: "a.go"},
+		Event{Name: "PreToolUse", ToolName: "Read", ToolSummary: "b.go"},
+		Event{Name: "PostToolUse", ToolName: "Edit", ToolSummary: "a.go"})
+	if s.Tool != "Read b.go" || s.LastAction != "Edit a.go" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestStopAndPromptClearTool(t *testing.T) {
+	for _, name := range []string{"Stop", "UserPromptSubmit", "SessionEnd"} {
+		s := applyAll(t, Event{Name: "PreToolUse", ToolName: "Bash"}, Event{Name: name})
+		if s.Tool != "" {
+			t.Errorf("%s left Tool %q", name, s.Tool)
+		}
+	}
+}

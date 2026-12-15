@@ -22,9 +22,9 @@ import (
 	"github.com/AaronMachin/inout/internal/plugin"
 )
 
-// HookEvents are the Claude Code events inout hook is installed for,
-// the same as the floatterm's.
-var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PostToolUse", "Stop", "SessionEnd"}
+// HookEvents are the Claude Code events inout hook is installed for: the
+// floatterm's, and PreToolUse for the tool running now.
+var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
 
 // PluginHookEvents are the events inout plugin-hook is installed for: the
 // ones a plugin's claudeHooks can name.
