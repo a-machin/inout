@@ -3,6 +3,7 @@ package work
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,5 +183,79 @@ func TestFindByNameOnlyArchivedMatches(t *testing.T) {
 	got, ok := s.FindByName("General")
 	if !ok || got.ID != a.ID || !got.Archived {
 		t.Fatalf("got %+v, %v, want the oldest, archived", got, ok)
+	}
+}
+
+func TestTouchMovesActiveForwardOnly(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Touch("one", t0.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch("one", t0.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Get("one")
+	if p.Active != t0.Add(10*time.Second).Unix() {
+		t.Fatalf("Active = %d", p.Active)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s2.Get("one")
+	if p.Active != t0.Add(10*time.Second).Unix() {
+		t.Fatalf("reloaded Active = %d", p.Active)
+	}
+	if err := s.Touch("nope", t0); err == nil {
+		t.Fatal("Touch of an unknown project should fail")
+	}
+}
+
+func TestLastActiveFallsBackToCreated(t *testing.T) {
+	s, path := newStore(t)
+	data := `[{"id":"old","name":"Old","created":1700000000}]`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Get("old")
+	if !p.LastActive().Equal(time.Unix(p.Created, 0)) || p.LastActive().Unix() != 1700000000 {
+		t.Fatalf("LastActive = %v", p.LastActive())
+	}
+}
+
+func TestArchiveAtAndRestore(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("One", "", t0)
+	t1 := t0.Add(time.Hour)
+	if err := s.ArchiveAt("one", t1); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Get("one")
+	if !p.Archived || p.ArchivedAt != t1.Unix() {
+		t.Fatalf("archived = %+v", p)
+	}
+	t2 := t0.Add(2 * time.Hour)
+	if err := s.RestoreAt("one", t2); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s.Get("one")
+	if p.Archived || p.ArchivedAt != 0 || p.Active != t2.Unix() {
+		t.Fatalf("restored = %+v", p)
+	}
+	if err := s.Restore("one"); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"ArchiveAt": s.ArchiveAt("ghost", t1),
+		"RestoreAt": s.RestoreAt("ghost", t1),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "ghost") {
+			t.Fatalf("%s on unknown id: %v", name, err)
+		}
 	}
 }

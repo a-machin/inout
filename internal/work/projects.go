@@ -23,6 +23,20 @@ type Project struct {
 	Main     string `json:"main,omitempty"` // main agent's tab id
 	Ticket   string `json:"ticket,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
+	// Active is when a session in the project last started, woke or finished
+	// (unix seconds). Zero in older files; LastActive falls back to Created.
+	Active int64 `json:"active,omitempty"`
+	// ArchivedAt is when the project was archived (unix seconds).
+	ArchivedAt int64 `json:"archivedAt,omitempty"`
+}
+
+// LastActive is when the project last had activity, or when it was created
+// if no activity was ever recorded.
+func (p Project) LastActive() time.Time {
+	if p.Active == 0 {
+		return time.Unix(p.Created, 0)
+	}
+	return time.Unix(p.Active, 0)
 }
 
 // Store is the projects saved at a path as a JSON list. It is safe for
@@ -151,9 +165,45 @@ func (s *Store) SetMain(id, tab string) error {
 	return s.change(id, func(p *Project) { p.Main = tab })
 }
 
-// Archive marks the project archived. Its folder stays.
-func (s *Store) Archive(id string) error {
-	return s.change(id, func(p *Project) { p.Archived = true })
+// Touch records activity in the project at now. It only moves forward, and
+// saves nothing when now is not later than the recorded time.
+func (s *Store) Touch(id string, now time.Time) error {
+	s.mu.Lock()
+	i := s.index(id)
+	if i >= 0 && s.list[i].Active >= now.Unix() {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	return s.change(id, func(p *Project) {
+		if now.Unix() > p.Active {
+			p.Active = now.Unix()
+		}
+	})
+}
+
+// Archive marks the project archived now. Its folder stays.
+func (s *Store) Archive(id string) error { return s.ArchiveAt(id, time.Now()) }
+
+// ArchiveAt marks the project archived at now. Its folder stays.
+func (s *Store) ArchiveAt(id string, now time.Time) error {
+	return s.change(id, func(p *Project) {
+		p.Archived = true
+		p.ArchivedAt = now.Unix()
+	})
+}
+
+// Restore brings an archived project back, as active now.
+func (s *Store) Restore(id string) error { return s.RestoreAt(id, time.Now()) }
+
+// RestoreAt brings an archived project back and counts it as active at now,
+// so it is not archived again for being idle straight away.
+func (s *Store) RestoreAt(id string, now time.Time) error {
+	return s.change(id, func(p *Project) {
+		p.Archived = false
+		p.ArchivedAt = 0
+		p.Active = now.Unix()
+	})
 }
 
 func (s *Store) change(id string, f func(*Project)) error {
