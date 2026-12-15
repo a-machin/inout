@@ -43,6 +43,10 @@ type client struct {
 	// float: the first its last show named, or the one it was moved to.
 	base    string
 	project string // the project the window is in ("" the top level)
+	// followed is the project of the tab the window last followed, so a
+	// change to that tab moves the window only when the tab itself has
+	// moved to another project.
+	followed string
 	// dropping is the harness the window was told it may drop down, which
 	// counts as shown (so nothing wakes into it) until the window's next
 	// show says what it shows.
@@ -616,7 +620,27 @@ func (c *client) follow(id string) {
 		}
 	}
 	c.remember(tab.Record)
+	c.mu.Lock()
+	c.followed = tab.Record.ProjectID
+	c.mu.Unlock()
 	c.setProject(tab.Record.ProjectID)
+}
+
+// followMoved follows tab id, the window's focused tab, when it has moved
+// to another project since the window last followed it. Any other change
+// to it (its name, busy or program) leaves the window where it is: A may
+// have switched project since, and the window must not be pulled back.
+func (c *client) followMoved(id string) {
+	tab := c.srv.tabs.Get(c.srv.lookTab(id))
+	if tab == nil {
+		return
+	}
+	c.mu.Lock()
+	moved := tab.Record.ProjectID != c.followed
+	c.mu.Unlock()
+	if moved {
+		c.follow(id)
+	}
 }
 
 // remember saves r as the tab its project was last on, when it is not the

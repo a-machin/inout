@@ -1458,6 +1458,33 @@ func TestSwitchProjectLandsOnLastTab(t *testing.T) {
 	}
 }
 
+// A change to the focused tab that isn't a move to another project (its
+// name, say, or its holder starting late) leaves the window in the project
+// A switched to, rather than pulling it back to the tab's project.
+func TestFocusedTabChangeKeepsProject(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	// SD-800 has no tabs, so the window stays on b2.
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+	c.inProjectNow("sd-800")
+	for _, name := range []string{"renamed", "renamed again"} {
+		ts.update(ids["b2"], func(r *store.TabRecord) bool { r.Name = name; return true })
+		c.next("the tab list with b2 named "+name, func(m protocol.Message) bool {
+			if m.Type != protocol.TypeTabs {
+				return false
+			}
+			if m.Project != "sd-800" {
+				t.Fatalf("the window moved to %q after b2 was renamed, want sd-800", m.Project)
+			}
+			return slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.ID == ids["b2"] && i.Name == name })
+		})
+	}
+}
+
 // The project's main agent is never the remembered tab.
 func TestLastTabNeverTheHarness(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)

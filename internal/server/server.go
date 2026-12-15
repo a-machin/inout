@@ -844,7 +844,7 @@ func (s *Server) handle(e Event) {
 			c.redraw(e.Tab)
 			// A tab moved to another project takes the window on it along.
 			if e.Kind == EventChanged && s.lookTab(c.focusedNow()) == e.Tab {
-				c.follow(e.Tab)
+				c.followMoved(e.Tab)
 			}
 		}
 	}
