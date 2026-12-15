@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -367,6 +368,21 @@ func TestTabFloatIsShown(t *testing.T) {
 	h.m.CloseFloat()
 	if show := h.srv.last(t, protocol.TypeShow); len(show.Shown) != 1 {
 		t.Fatalf("show after closing %+v, want the tab alone", show)
+	}
+}
+
+// A click on one of a float's hints in the bottom bar runs it, and the
+// float stays up.
+func TestClickFloatHintRunsIt(t *testing.T) {
+	h := shellHarness(t)
+	f := &testFloat{name: "f", hints: []Hint{{Key: "^⇧?", Label: "help", Action: keys.Help}}}
+	h.m.OpenFloat(f)
+	h.clicked(barX(t, h, "help"), h.m.shellLayout().Bar.Y)
+	if h.m.mode != modeHelp {
+		t.Fatalf("clicking the float's help hint left mode %v", h.m.mode)
+	}
+	if h.m.OpenFloatNow() != f || f.closed != 0 {
+		t.Fatal("clicking the float's hint closed the float")
 	}
 }
 

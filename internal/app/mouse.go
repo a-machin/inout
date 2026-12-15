@@ -269,6 +269,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if cmd, handled := m.overlayMouse(msg); handled {
 		return cmd // an overlay's own, and the float under it stays
 	}
+	if m.shell.float != nil && press && c.Button == tea.MouseLeft && within(m.shellLayout().Bar, c.X, c.Y) {
+		// The bottom bar shows the float's hints: a click on one runs it,
+		// and the float stays up unless the action closes it.
+		return m.bottomPress(c)
+	}
 	if m.shell.float != nil {
 		cmd, handled := m.floatMouse(msg)
 		if handled {
