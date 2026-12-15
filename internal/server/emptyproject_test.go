@@ -197,8 +197,8 @@ func TestWhatTheTabLeftForAnEmptyProjectNeeds(t *testing.T) {
 	c.next("the offer", func(m protocol.Message) bool { return m.Type == protocol.TypeOffer && m.Tab == b1 })
 }
 
-// A goto and A picking an empty project are taken at once, each with a step
-// still to come as the other is made. The window ends on the tab in its
+// A goto and A picking an empty project are taken at once, the goto with a
+// step still to come as the pick is made. The window ends on the tab in its
 // project, or on none in the empty one: never in the tab's project with
 // nothing open.
 func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
@@ -225,11 +225,62 @@ func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
 	})
 	t.Run("the goto is last", func(t *testing.T) {
 		_, w, b1 := start(t)
-		w.setProject("sd-800")
+		w.switchProject(pick) // in one step, so the goto is before or after all of it
 		w.goTo(b1)
-		w.leaveTab("sd-800") // the pick's last step
 		if w.focusedNow() != b1 || w.projectNow() != "sd-700" {
 			t.Fatalf("on %q in %q, want b1 in sd-700", w.focusedNow(), w.projectNow())
 		}
 	})
+	t.Run("at the same moment", func(t *testing.T) {
+		_, w, b1 := start(t)
+		for range 200 {
+			went := make(chan struct{})
+			go func() { defer close(went); w.goTo(b1) }()
+			w.switchProject(pick)
+			<-went
+			if on, in := w.focusedNow(), w.projectNow(); (on != b1 || in != "sd-700") && (on != "" || in != "sd-800") {
+				t.Fatalf("on %q in %q, want b1 in sd-700 or none in sd-800", on, in)
+			}
+		}
+	})
+}
+
+// A change to the tab a goto has just taken the window to, handled as A
+// picks an empty project, doesn't take the window back there.
+func TestAChangeToTheTabLeftAsAPicksAnEmptyProject(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	w, b1 := window(srv), ids["b1"]
+	bad := 0
+	for range 300 {
+		w.mu.Lock()
+		w.followed = "sd-616" // the goto is yet to follow b1
+		w.focusLocked(b1, 80, 24)
+		w.mu.Unlock()
+		stop, stopped := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					w.followMoved(b1)
+				}
+			}
+		}()
+		w.switchProject(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+		close(stop)
+		<-stopped
+		if w.focusedNow() != "" || w.projectNow() != "sd-800" {
+			bad++
+		}
+	}
+	if bad > 0 {
+		t.Errorf("%d of 300 picks were undone", bad)
+	}
 }

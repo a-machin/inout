@@ -797,16 +797,17 @@ func (c *client) goTo(id string) {
 	}
 }
 
-// leaveTab puts the client on no tab, as A has gone to project, with none,
-// unless a goto has taken the window on from there meanwhile:
-// it stops showing the one it was on, which then counts as any other tab A
-// isn't on. The window knows, having asked, and shows nothing there. A
-// float over the tab stays until the window says it's gone.
+// leaveTab puts the client in project, which A has gone to and has no tabs,
+// on no tab: it stops showing the one it was on, which then counts as any
+// other tab A isn't on. The window knows, having asked, and shows nothing
+// there. A float over the tab stays until the window says it's gone. The
+// project and the tab change under one lock, as a change to the tab in
+// between would have the window follow it back (see followMoved).
 func (c *client) leaveTab(project string) {
 	c.mu.Lock()
 	if c.project != project {
-		c.mu.Unlock()
-		return
+		c.project = project
+		defer c.srv.sendTabsTo([]*client{c})
 	}
 	c.stayLocked()
 	c.ignoreLocked(nil)
@@ -986,12 +987,12 @@ func (c *client) switchProject(m protocol.Message) {
 			return
 		}
 	}
-	c.setProject(m.Project)
-	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
+	order := treeOrder(tabRecords(c.srv.tabs.List()), m.Project)
 	if len(order) == 0 {
 		c.leaveTab(m.Project)
 		return
 	}
+	c.setProject(m.Project)
 	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
 		return
 	}
