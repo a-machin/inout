@@ -276,12 +276,20 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 // edgeTitle is a top edge w cells wide between its corners, drawn in line,
 // with left at its left and right at its right, each with a space either
 // side and at least one edge cell between them, as the boards draw it
-// ("╭ PROJECTS ──── n new ╮"). right goes first when both don't fit, then
-// left is cut short.
+// ("╭ PROJECTS ──── n new ╮"). When that doesn't fit, the two go tight
+// (" LEFT RIGHT", no edge cells), so a narrow column keeps its key hint;
+// only when even that doesn't fit is right left out, then left cut short.
 func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string {
 	e := m.theme.Edge.Top
 	text := lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	lw, rw := ansi.StringWidth(left), ansi.StringWidth(right)
+	if left != "" && right != "" {
+		if lw+rw+5 > w && 1+lw+1+rw <= w {
+			l, r := " "+left+" ", right
+			return text.Render(l) + muted.Render(r) + line.Render(strings.Repeat(e, w-ansi.StringWidth(l)-rw))
+		}
+	}
 	l, r := "", ""
 	if left != "" {
 		l = " " + left + " "

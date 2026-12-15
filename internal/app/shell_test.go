@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -162,5 +163,27 @@ func TestHomeAndTabBarKeysOpenNothing(t *testing.T) {
 	h.press("ctrl+shift+b")
 	if h.m.mode != modeTab {
 		t.Errorf("ctrl+shift+b: mode %v, want the tab", h.m.mode)
+	}
+}
+
+// A block's title has its left and right text with padding and edge cells
+// between when there's room, goes tight (one space between, no edge cells)
+// when there isn't, and drops the right text only when even that won't fit.
+func TestEdgeTitle(t *testing.T) {
+	m := New(newFake(), Options{Settings: testSettings(t)})
+	line := lipgloss.NewStyle()
+	for _, c := range []struct {
+		w    int
+		want string
+	}{
+		{20, " LEFT ─────── right "}, // normal
+		{12, " LEFT right─"}, // tight
+		{11, " LEFT right"}, // tight, exactly
+		{10, " LEFT ────"}, // too narrow: right goes
+	} {
+		got := ansi.Strip(m.edgeTitle("LEFT", "right", c.w, line))
+		if got != c.want || ansi.StringWidth(got) != c.w {
+			t.Errorf("width %d: %q, want %q", c.w, got, c.want)
+		}
 	}
 }

@@ -410,6 +410,12 @@ func TestShowSaysCovered(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Covered || s.Focused != "1b1" {
 		t.Fatalf("back on the tab: %+v", s)
 	}
+}
+
+// The settings page covers the tab: the show says so while it's open, and
+// stops saying so when it closes.
+func TestShowSaysCoveredUnderSettings(t *testing.T) {
+	h := pickerWindow(t, "1b1")
 	h.press("ctrl+b", ",")
 	if s := h.srv.last(t, protocol.TypeShow); !s.Covered {
 		t.Fatalf("under settings: %+v", s)

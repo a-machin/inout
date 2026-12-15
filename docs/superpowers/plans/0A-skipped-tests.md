@@ -178,7 +178,7 @@ Tests of behaviour that still exists (tab switching, next and previous, numbers,
 | `TestDockPanel` | dock_test.go |
 | `TestDockReplaces` | dock_test.go |
 | `TestDockedPanelRemembered` | dock_test.go |
-| `TestNoPanelDocked` | dock_test.go |
+| `TestFocusThePanelWithOneDocked` | dock_test.go |
 | `TestPanelGone` | dock_test.go |
 | `TestPluginShowsPanelAfterUndock` | dock_test.go |
 | `TestPluginShowsPanelAfterUndockWithNoReply` | dock_test.go |
