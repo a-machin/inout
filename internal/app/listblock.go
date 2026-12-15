@@ -376,6 +376,12 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	b.sync(m, rows)
 	r, ok := b.row(rows)
 	switch a {
+	case keys.CloseTab, keys.RenameTab, keys.MoveTab:
+		if b.behind(m) {
+			return true, nil
+		}
+	}
+	switch a {
 	case keys.ListDown, keys.ListUp, keys.ListTop, keys.ListBottom:
 		if !b.move(rows, listStep(a, n, len(rows))) {
 			return false, nil // at the end: the shell moves focus on
@@ -425,6 +431,14 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		return true, m.SelectTab(rows[i].Tab)
 	}
 	return false, nil
+}
+
+// behind is whether column 2 still lists a project the window has left: the
+// open session changes at once, its project only when the server answers.
+// The cursor is then on a session nobody chose.
+func (b *listBlock) behind(m *Model) bool {
+	s := m.Selection()
+	return s.Scope == ScopeProject && m.isTab(s.Tab) && m.projectOf(s.Tab) != s.Project
 }
 
 // land opens what the cursor landed on: a session, the forum (the server

@@ -1606,3 +1606,23 @@ func TestSearchMoveShowsTheHitAgain(t *testing.T) {
 		t.Errorf("down at the last hit left the results at %d, want %d", b.top, end)
 	}
 }
+
+// Between esc and the server's answer column 2 still lists the project
+// search had gone to: x, r and m leave its sessions alone until it lists
+// the open one's.
+func TestSearchEscThenKeyBeforeTheAnswer(t *testing.T) {
+	for _, key := range []string{"x", "r", "m"} {
+		h := searchFrom(t, "5k1", BlockList)
+		searchFor(h, "prompt")
+		h.answer()
+		h.press("esc")
+		h.srv.take()
+		h.press(key)
+		if got := h.srv.take(); len(got) != 0 {
+			t.Errorf("%s sent %+v", key, got)
+		}
+		if h.m.OpenFloatNow() != nil || h.m.shell.list.editing != "" || h.m.mode != modeTab || h.m.shell.session.asking {
+			t.Errorf("%s acted on a session of the project left", key)
+		}
+	}
+}
