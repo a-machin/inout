@@ -57,7 +57,6 @@ func (b *listBlock) forumSelected(m *Model, prev, now Selection) {
 // that came in since the last ask are seen too. A count of 0 is the server
 // having cleared it, so the next post is news again.
 func (b *listBlock) forumTabs(m *Model) {
-	b.pickersTabs(m) // the other thing column 2 does on one (movepicker.go)
 	project, ok := m.shownForum()
 	if !ok {
 		return

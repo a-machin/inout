@@ -473,6 +473,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:
 			m.shell.list.forumTabs(m)
+			m.shell.list.pickersTabs(m)
 			if m.homeShown() {
 				cmds = append(cmds, m.homeFolders())
 			}

@@ -247,24 +247,22 @@ func (b *listBlock) reveal(m *Model, rows []listRow) {
 	}
 }
 
-// listBlockHints are the bottom bar's buttons while column 2 has focus.
-// j/k is two keys, so a click on it does nothing.
-var listBlockHints = []Hint{
-	{Key: "j/k", Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
-	{Key: "r", Label: "rename", Action: keys.RenameTab}, {Key: "m", Label: "move", Action: keys.MoveTab},
-	{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
-}
-
 // renameHints are the bottom bar's buttons while a session is renamed.
 var renameHints = []Hint{
 	{Key: "⏎", Label: "save", Action: keys.ListOpen}, {Key: "esc", Label: "cancel", Action: keys.ListBack},
 }
 
+// Hints are the bottom bar's buttons while column 2 has focus. j/k (↑/↓
+// with vim off) is two keys, so a click on it does nothing.
 func (b *listBlock) Hints(m *Model) []Hint {
 	if b.renaming(m) {
 		return renameHints
 	}
-	return listBlockHints
+	return []Hint{
+		{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
+		{Key: "r", Label: "rename", Action: keys.RenameTab}, {Key: "m", Label: "move", Action: keys.MoveTab},
+		{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
+	}
 }
 
 // startRename turns session tab's row into a field holding its title. The
@@ -294,14 +292,24 @@ func (b *listBlock) renaming(m *Model) bool {
 	return b.edit != nil
 }
 
-// saveRename ends the rename, asking the server for the name typed. An
-// empty one, or the one it has, asks for nothing.
+// saveRename ends the rename, asking the server for the title typed with
+// the session's key in front, as the server names one when it starts. An
+// empty title, or the one it has, asks for nothing.
 func (b *listBlock) saveRename(m *Model) {
-	tab, name := b.editing, strings.TrimSpace(cleanLine(b.edit.Value()))
+	tab, title := b.editing, strings.TrimSpace(cleanLine(b.edit.Value()))
 	b.stopRename()
-	if t, ok := m.tabInfo(tab); ok && name != "" && name != tabTitle(t) {
-		m.send(protocol.Message{Type: protocol.TypeRename, Tab: tab, Name: name})
+	t, ok := m.tabInfo(tab)
+	if !ok {
+		return
 	}
+	key := cleanLine(t.Key)
+	if rest, typed := strings.CutPrefix(title+" ", key+" "); typed && key != "" {
+		title = strings.TrimSpace(rest) // the key was typed too
+	}
+	if title == "" || title == tabTitle(t) {
+		return
+	}
+	m.send(protocol.Message{Type: protocol.TypeRename, Tab: tab, Name: strings.TrimSpace(key + " " + title)})
 }
 
 // Key has every key while a session is being renamed, and none otherwise.

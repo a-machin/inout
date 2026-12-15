@@ -477,6 +477,21 @@ func TestHints(t *testing.T) {
 	}
 }
 
+// With vim off only the arrows move, so that's what the hints say.
+func TestHintsVimOff(t *testing.T) {
+	h := moveWindow(t, "5K1")
+	h.m.set.Vim = false
+	if got := h.m.barHints()[0]; got != (Hint{Key: "↑/↓", Label: "switch"}) {
+		t.Errorf("column 2's first hint is %+v", got)
+	}
+	h.press("m")
+	for _, hint := range h.m.barHints() {
+		if strings.Contains(hint.Key, "j") {
+			t.Errorf("the picker's hint %+v, where j types", hint)
+		}
+	}
+}
+
 // r, m and x are for sessions: on any other row they do nothing, rather
 // than act on the open session from a row that isn't it. (x acts on any
 // session row now: TestXOnSessionRow.)
@@ -890,7 +905,7 @@ func TestListRename(t *testing.T) {
 		t.Fatalf("typing sent %+v with %q open", sent, h.m.Selection().Tab)
 	}
 	h.press("enter")
-	if got := h.srv.take(); len(got) != 1 || got[0].Type != protocol.TypeRename || got[0].Tab != "c" || got[0].Name != "Needs me jxmq/3za" {
+	if got := h.srv.take(); len(got) != 1 || got[0].Type != protocol.TypeRename || got[0].Tab != "c" || got[0].Name != "1C1 Needs me jxmq/3za" {
 		t.Fatalf("enter sent %+v", got)
 	}
 	wantNotTyped(t, h, "enter")
@@ -907,6 +922,29 @@ func TestListRename(t *testing.T) {
 			t.Errorf("%v: the title isn't back:\n%s", ks, col2Text(h))
 		}
 		wantFocus(t, h, BlockList, fmt.Sprint(ks))
+	}
+
+	// The key typed as well isn't doubled, nor is it a name by itself.
+	h = keysWindow(t, "b")
+	h.press("r", "ctrl+u")
+	h.update(tea.PasteMsg{Content: "1B1 Other"})
+	h.press("enter")
+	if r := h.srv.last(t, protocol.TypeRename); r.Name != "1B1 Other" {
+		t.Errorf("the key typed too sent %+v", r)
+	}
+	for _, typed := range []string{"1B1", "1B1 Working one"} {
+		h.press("r", "ctrl+u")
+		h.update(tea.PasteMsg{Content: typed})
+		h.press("enter")
+		h.srv.none(t, protocol.TypeRename)
+	}
+	// A tab with no key is named what was typed.
+	h = colWindow(t, topTabs(), nil, "")
+	h.m.SelectTab("l1")
+	h.m.Focus(BlockList)
+	h.press("r", "!", "enter")
+	if r := h.srv.last(t, protocol.TypeRename); r.Tab != "l1" || r.Name != "zsh!" {
+		t.Errorf("renaming a tab with no key sent %+v", r)
 	}
 
 	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
@@ -931,7 +969,7 @@ func TestRenameInEverything(t *testing.T) {
 	h.press("r", "!")
 	wantTyped(t, h, "r", "5K1 "+info.Title+"!▏")
 	h.press("enter")
-	if r := h.srv.last(t, protocol.TypeRename); r.Tab != was.Tab || r.Name != info.Title+"!" {
+	if r := h.srv.last(t, protocol.TypeRename); r.Tab != was.Tab || r.Name != "5K1 "+info.Title+"!" {
 		t.Fatalf("enter sent %+v", r)
 	}
 	// A waiting harness's row isn't a session's.
@@ -962,7 +1000,7 @@ func TestRenameSurvivesTabs(t *testing.T) {
 	h.server(msg)
 	wantTyped(t, h, "a tabs message", "1C1 Needs me!?▏")
 	h.press("enter")
-	if r := h.srv.last(t, protocol.TypeRename); r.Tab != "c" || r.Name != "Needs me!?" {
+	if r := h.srv.last(t, protocol.TypeRename); r.Tab != "c" || r.Name != "1C1 Needs me!?" {
 		t.Fatalf("enter sent %+v", r)
 	}
 }
@@ -1036,7 +1074,7 @@ func TestRenameLongName(t *testing.T) {
 	h.press("home")
 	wantTyped(t, h, "home", "▏Working one")
 	h.press("enter")
-	if r := h.srv.last(t, protocol.TypeRename); r.Name != "Working one that goes on for much longer than the row is wide END" {
+	if r := h.srv.last(t, protocol.TypeRename); r.Name != "1B1 Working one that goes on for much longer than the row is wide END" {
 		t.Fatalf("enter sent %+v", r)
 	}
 }
@@ -1048,7 +1086,7 @@ func TestRenameMouse(t *testing.T) {
 	wantTyped(t, h, "a click in the row", "Working one!▏")
 	wantFocus(t, h, BlockList, "a click in the row")
 	h.clicked(barX(t, h, "save"), h.m.shellLayout().Bar.Y)
-	if r := h.srv.last(t, protocol.TypeRename); r.Name != "Working one!" {
+	if r := h.srv.last(t, protocol.TypeRename); r.Name != "1B1 Working one!" {
 		t.Fatalf("clicking save sent %+v", r)
 	}
 	h.press("r", "!")

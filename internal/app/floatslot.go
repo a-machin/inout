@@ -376,6 +376,9 @@ func (m *Model) floatPaste(text string) bool {
 	if m.shell.float == nil {
 		return false
 	}
+	if p, ok := m.shell.float.(Paster); ok && p.Paste(m, text) {
+		return true // its own text box's
+	}
 	if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
 		m.send(protocol.Message{Type: protocol.TypePaste, Tab: tf.Tab(), Text: text})
 	}

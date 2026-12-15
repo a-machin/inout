@@ -147,25 +147,37 @@ func (b *listBlock) pickersTabs(m *Model) {
 	}
 }
 
-// mainAgents reports whether moving session tab brings a main agent with
-// it (itself, or one among the tabs under it in its project, which move
-// too), and which projects have one. The server allows a project only one.
-func (m *Model) mainAgents(tab string) (brings bool, has map[string]bool) {
-	has = map[string]bool{}
+// tabsUnder is the tabs under session tab in its project, however deep:
+// what the server moves along with it (family in the server).
+func (m *Model) tabsUnder(tab string) []protocol.TabInfo {
 	from := m.projectOf(tab)
-	var own []protocol.TabInfo
+	var own, out []protocol.TabInfo
 	for _, t := range m.allTabs {
-		if t.Key == "main" {
-			has[t.ProjectID] = true
-		}
 		if t.ProjectID == from {
 			own = append(own, t)
 		}
 	}
 	for i, t := range own {
-		if t.Key == "main" && (t.ID == tab || under(own, i, tab)) {
-			brings = true
+		if under(own, i, tab) {
+			out = append(out, t)
 		}
+	}
+	return out
+}
+
+// mainAgents reports whether moving session tab brings a main agent with
+// it (itself, or a tab under it), and which projects have one. The server
+// allows a project only one.
+func (m *Model) mainAgents(tab string) (brings bool, has map[string]bool) {
+	has = map[string]bool{}
+	for _, t := range m.allTabs {
+		if t.Key == "main" {
+			has[t.ProjectID] = true
+			brings = brings || t.ID == tab
+		}
+	}
+	for _, t := range m.tabsUnder(tab) {
+		brings = brings || t.Key == "main"
 	}
 	return brings, has
 }
@@ -254,9 +266,27 @@ func (p *movePicker) move(rows []moveRow, d int) {
 	}
 }
 
-// room is how many rows the list has in a picker h high: what's left of
-// the border, the filter, and + New project… with a blank row above it.
-func (p *movePicker) room(h int) int { return max(h-5, 0) }
+// note is the line under the title that says what moves along, "" for
+// nothing.
+func (p *movePicker) note(m *Model) string {
+	if n := len(m.tabsUnder(p.tab)); n > 0 {
+		return "with " + plural(n, "tab") + " under it"
+	}
+	return ""
+}
+
+// listTop is the row of the picker the list starts on, under the border,
+// the note when there is one, and the filter.
+func (p *movePicker) listTop(m *Model) int {
+	if p.note(m) != "" {
+		return 3
+	}
+	return 2
+}
+
+// room is how many rows the list has in a picker h high: what's left under
+// listTop of + New project…, a blank row above it and the border.
+func (p *movePicker) room(m *Model, h int) int { return max(h-3-p.listTop(m), 0) }
 
 // scroll moves the first row drawn so the highlight is among the room
 // drawn, with its repo's heading when that's the row above.
@@ -294,7 +324,7 @@ func (p *movePicker) Rect(m *Model, window, term Rect) Rect {
 }
 
 func (p *movePicker) View(m *Model, w, h int) string {
-	if w < 4 || h < 3 {
+	if w < 4 || h < 5 {
 		return ""
 	}
 	line := lipgloss.NewStyle().Foreground(focusBorder)
@@ -303,20 +333,22 @@ func (p *movePicker) View(m *Model, w, h int) string {
 	e, inner := m.theme.Edge, w-2
 	t, _ := m.tabInfo(p.tab)
 
-	body := make([]string, h-2)
+	body := make([]string, h-2) // row y of the picker is body[y-1]
+	from := p.listTop(m) - 1
+	if note := p.note(m); note != "" {
+		body[0] = muted.Render(" " + note)
+	}
 	foot := "⏎ move · esc cancel"
 	if p.naming {
 		foot = "⏎ create · esc cancel"
-		body[0] = muted.Render(" Name the new project:")
-		if len(body) > 1 {
-			body[1] = text.Render(" " + p.filter.View(inner-1))
-		}
+		body[from-1] = muted.Render(" Name the new project:")
+		body[from] = text.Render(" " + p.filter.View(inner-1))
 	} else {
-		body[0] = text.Render(" " + p.filter.View(inner-1))
+		body[from-1] = text.Render(" " + p.filter.View(inner-1))
 		rows := p.rows(m)
 		p.sync(rows)
 		list, hasNew := split(rows)
-		room := p.room(h)
+		room := p.room(m, h)
 		p.scroll(list, room)
 		rowW := inner
 		var bar []string
@@ -325,9 +357,9 @@ func (p *movePicker) View(m *Model, w, h int) string {
 			bar = m.listBar(len(list), room, p.top)
 		}
 		for i := p.top; i < len(list) && i < p.top+room; i++ {
-			body[1+i-p.top] = p.drawRow(m, list[i], rowW, i == p.cursor)
+			body[from+i-p.top] = p.drawRow(m, list[i], rowW, i == p.cursor)
 			if bar != nil {
-				body[1+i-p.top] += bar[i-p.top]
+				body[from+i-p.top] += bar[i-p.top]
 			}
 		}
 		if hasNew {
@@ -456,11 +488,12 @@ func (p *movePicker) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	h := m.slotRect(p).H
 	rows := p.rows(m)
 	list, hasNew := split(rows)
-	i := p.top + e.Y - 2 // under the border and the filter
+	y := e.Y - p.listTop(m)
+	i := p.top + y
 	switch {
 	case hasNew && e.Y == h-2:
 		i = len(rows) - 1
-	case e.Y < 2 || e.Y-2 >= p.room(h) || i >= len(list) || !list[i].picks():
+	case y < 0 || y >= p.room(m, h) || i >= len(list) || !list[i].picks():
 		return nil
 	}
 	p.put(rows, i)

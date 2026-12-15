@@ -342,14 +342,56 @@ func TestMovePickerWindowKeys(t *testing.T) {
 func TestMovePickerPaste(t *testing.T) {
 	h := moveWindow(t, "5K1")
 	h.press("m")
-	p, ok := h.m.OpenFloatNow().(Paster)
-	if !ok {
-		t.Fatal("the picker takes no paste")
-	}
-	if !p.Paste(h.m, "SD-6\n") {
-		t.Fatal("a paste wasn't taken")
-	}
+	h.update(tea.PasteMsg{Content: "SD-6\n"})
 	wantPicker(t, h, "a paste", "/ SD-6 ▏", "control-plane", "SD-616 Session policy", "+ New project…")
+	// Into a new project's name too.
+	h.press("down", "enter", "ctrl+u")
+	h.update(tea.PasteMsg{Content: "Pasted"})
+	h.press("enter")
+	if n := h.srv.last(t, protocol.TypeNewProject); n.Name != "Pasted" {
+		t.Fatalf("a pasted name sent %+v", n)
+	}
+	// A float with no box still swallows one: it never reaches the terminal.
+	h.m.OpenFloat(&testFloat{name: "f"})
+	h.update(tea.PasteMsg{Content: "x"})
+	h.srv.none(t, protocol.TypePaste)
+}
+
+// The tabs under a session in its project move with it, however deep, and
+// the picker says how many. One moved elsewhere on its own stays there, and
+// so do those under it.
+func TestMovePickerTabsUnder(t *testing.T) {
+	child := func(id, parent, project string) protocol.TabInfo {
+		return protocol.TabInfo{ID: id, Name: id, Kind: "shell", Parent: parent, ProjectID: project}
+	}
+	for _, c := range []struct {
+		more []protocol.TabInfo
+		want string
+	}{
+		{[]protocol.TabInfo{child("u1", "5J1", "dr"), child("away", "5J1", "io"), child("u3", "away", "dr")}, "with 1 tab under it"},
+		{[]protocol.TabInfo{child("u1", "5J1", "dr"), child("u2", "u1", "dr"), child("other", "1A1", "dr")}, "with 2 tabs under it"},
+	} {
+		h := moveWindow(t, "5K1")
+		msg := moveTabs(h, moveProjects())
+		msg.Tabs = append(msg.Tabs, c.more...)
+		h.server(msg)
+		cursorTo(t, h, "5J1")
+		h.press("m", "a", "d", "r")
+		wantPicker(t, h, "m", c.want, "/ adr▏", "control-plane", "ADR-117 Platform API", "+ New project…")
+		// Clicks land on the rows as drawn under it.
+		r := h.m.slotRect(h.m.OpenFloatNow())
+		for i, l := range columnText(h, r.X, r.W) {
+			if strings.Contains(l, "ADR-117") {
+				h.clicked(r.X+3, i)
+				break
+			}
+		}
+		wantMoved(t, h, "a click", "5J1", "adr")
+		h.press("m", "q", "q", "enter")
+		if got := pickerLines(t, h); got[0] != c.want {
+			t.Errorf("naming a project shows %q", got)
+		}
+	}
 }
 
 func TestMovePickerMouse(t *testing.T) {
