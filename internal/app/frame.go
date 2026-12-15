@@ -51,8 +51,35 @@ func (m *Model) openTab() (protocol.TabInfo, bool) {
 	return m.allTabs[i], true
 }
 
+// inProjectRepo is tab as if it were in its project's repo when it is the
+// project's forum or board, which run in the project's own folder, so the
+// frame names the repo column 1 has the project under. The colour is "" when
+// no tab is open in that repo. Any other tab is as it is.
+func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
+	if tab.Kind != "forum" && tab.Kind != "board" {
+		return tab
+	}
+	project := tab.ProjectID
+	tab.Repo, tab.Colour = "", ""
+	for _, p := range m.projects {
+		if p.ID == project {
+			tab.Repo = p.Repo
+		}
+	}
+	if tab.Repo == "" {
+		return tab
+	}
+	for _, t := range m.allTabs {
+		if t.Repo == tab.Repo && t.Colour != "" {
+			tab.Colour = t.Colour
+			break
+		}
+	}
+	return tab
+}
+
 // frameTitle is the terminal's title: "<repo> › <project> › <tab>" for a
-// session in a project (the repo left out when the tab has none), "Top
+// session in a project (the repo left out when there is none), "Top
 // level › <tab>" at the top level, and "Nothing open" with no tab open.
 func (m *Model) frameTitle() string {
 	tab, ok := m.openTab()
@@ -64,7 +91,7 @@ func (m *Model) frameTitle() string {
 		return topLevelHeading + crumbSep + name
 	}
 	parts := []string{m.projectName(tab.ProjectID), name}
-	if repo := repoName(tab); repo != "" {
+	if repo := repoName(m.inProjectRepo(tab)); repo != "" {
 		parts = append([]string{repo}, parts...)
 	}
 	return strings.Join(parts, crumbSep)
@@ -78,7 +105,7 @@ func (m *Model) frameColour() color.Color {
 		return focusBorder
 	}
 	if tab, ok := m.openTab(); ok {
-		return m.repoColour(tab)
+		return m.repoColour(m.inProjectRepo(tab))
 	}
 	return m.theme.Border
 }
