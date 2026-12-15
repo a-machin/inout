@@ -492,9 +492,11 @@ type TabInfo struct {
 	// OpenedBy is the id of the plugin that opened the tab, "" when no
 	// plugin did.
 	OpenedBy string `json:"openedBy,omitempty"`
-	// Branch is the git branch checked out in Cwd, "" outside git. Tool
-	// is the coding tool running in the tab ("claude"), "" when none is.
-	// Created is when the tab was made (unix seconds).
+	// Branch is the git branch checked out in Cwd (a detached HEAD's
+	// short hash), "" outside git. Tool is the tool the tab's Claude is
+	// running now ("Edit pane/text.go"), "" between tools; LastAction is
+	// the last one that finished. Created is when the tab was made (unix
+	// seconds).
 	Branch  string `json:"branch,omitempty"`
 	Tool    string `json:"tool,omitempty"`
 	Created int64  `json:"created,omitempty"`
@@ -536,7 +538,7 @@ type ProjectInfo struct {
 	Main     string `json:"main,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
 	Waiting  int    `json:"waiting,omitempty"`
-	// Repo is the project's git root. RepoStored is true when A chose it
+	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs; RepoUnsure when the tabs point at more than one repo, and
 	// RepoSeen then lists them.

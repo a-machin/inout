@@ -183,7 +183,7 @@ func TestRoundTripPluginMessages(t *testing.T) {
 }
 
 func TestFactsRoundTrip(t *testing.T) {
-	in := Message{Type: TypeTabs, Tabs: []TabInfo{{ID: "t1", Branch: "main", Tool: "claude", Created: 5,
+	in := Message{Type: TypeTabs, Tabs: []TabInfo{{ID: "t1", Branch: "main", Tool: "Edit a.go", Created: 5,
 		Record: &SessionRecord{Title: "x", PlanDone: 1, PlanTotal: 3,
 			Links: []SessionLink{{URL: "https://e/1", Kind: "pr", State: "open"}}}}},
 		Projects: []ProjectInfo{{ID: "p", Repo: "/r", RepoSeen: []string{"/a", "/b"}, Working: 1,
