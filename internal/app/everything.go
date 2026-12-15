@@ -117,7 +117,7 @@ func (b *everythingBlock) rows(m *Model) []evRow {
 		rows = append(rows, evRow{
 			kind: evWaiting, id: s.tab.ID,
 			lead:  []seg{{text: s.glyph + " ", fg: t.NeedsYou}},
-			name:  seg{text: nameAndProject(cleanLine(s.tab.Name), m.projectName(s.tab.ProjectID), room), fg: t.Text},
+			name:  seg{text: nameAndProject(m.sessionName(s.tab), m.projectName(s.tab.ProjectID), room), fg: t.Text},
 			right: []seg{{text: age, fg: t.Muted}},
 		})
 	}
@@ -206,6 +206,23 @@ func (m *Model) waitingSessions() []waitingSession {
 		out = append(out, s)
 	}
 	return out
+}
+
+// sessionName is tab t's name in the block: Harness for a harness, as every
+// project's is called.
+func (m *Model) sessionName(t protocol.TabInfo) string {
+	if m.isHarness(t) {
+		return "Harness"
+	}
+	return cleanLine(t.Name)
+}
+
+// isHarness reports whether tab t is the main harness or a project's.
+func (m *Model) isHarness(t protocol.TabInfo) bool {
+	if t.ProjectID == "" {
+		return t.Role == "harness"
+	}
+	return slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID && p.ID == t.ProjectID })
 }
 
 // nameAndProject is "name · project" in w cells: the project gives way
@@ -329,10 +346,7 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	if t.Role == "harness" && t.ProjectID == "" {
-		return m.openHarness("")
-	}
-	if slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == id && p.ID == t.ProjectID }) {
+	if m.isHarness(t) {
 		return m.openHarness(t.ProjectID)
 	}
 	m.shell.scope = ScopeProject

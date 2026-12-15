@@ -773,3 +773,17 @@ func TestSelectProjectUsesServersLastTab(t *testing.T) {
 		t.Errorf("landed on %q, want 1a1", got)
 	}
 }
+
+// A harness waiting on A is listed as Harness, like its row, and enter on
+// it opens it as one.
+func TestEverythingHarnessWaiting(t *testing.T) {
+	tabs := s01Tabs()
+	tabs[0].State, tabs[0].Since = "needs_you", col1Now.Unix()-3600
+	h := col1Window(t, s01Projects(), tabs, "5j1")
+	if row := h.col1()[2]; !strings.Contains(row, "● Harness · Top level      1h") {
+		t.Errorf("the harness's row: %q", row)
+	}
+	h.m.Focus(BlockEverything)
+	h.press("g", "g", "j", "enter")
+	h.srv.last(t, protocol.TypeHarness)
+}
