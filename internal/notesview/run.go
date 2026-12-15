@@ -38,24 +38,31 @@ func Run(args []string, getenv func(string) string) error {
 		return err
 	}
 	files := diskFiles{"project": project, "mine": mine}
-	p := tea.NewProgram(New(files, "project", "mine"))
-	// The tab closing ends this program with a signal: save first.
+	m := New(files, "project", "mine")
+	p := tea.NewProgram(m)
+	// The tab closing hangs the program up. Bubble Tea doesn't listen for
+	// that, so ask it to quit; the save happens once it has.
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGHUP, syscall.SIGTERM)
+	signal.Notify(sig, syscall.SIGHUP)
 	defer signal.Stop(sig)
 	go func() {
-		if _, ok := <-sig; !ok {
-			return
+		if _, ok := <-sig; ok {
+			p.Quit()
 		}
-		done := make(chan struct{})
-		p.Send(flushMsg{done})
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-		}
-		p.Quit()
 	}()
-	_, err = p.Run()
+	return runProgram(p)
+}
+
+// runProgram runs p and then saves whatever the editor still holds
+// unsaved, whether p ended by a key, a signal Bubble Tea handles itself
+// (SIGTERM, which gives it no chance to save from inside) or an error.
+func runProgram(p *tea.Program) error {
+	final, err := p.Run()
+	if m, ok := final.(*Model); ok {
+		if ferr := m.FlushNow(); ferr != nil && err == nil {
+			err = ferr
+		}
+	}
 	return err
 }
 

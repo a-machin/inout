@@ -2,8 +2,10 @@ package notesview
 
 import (
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 
 // fakeFiles is two notes held in memory, as Files.
 type fakeFiles struct {
+	mu     sync.Mutex
 	text   map[string]string
 	mtime  map[string]time.Time
 	writes []string // "name=text", in order
@@ -25,10 +28,14 @@ func newFakeFiles() *fakeFiles {
 }
 
 func (f *fakeFiles) Read(name string) (string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.text[name], f.mtime[name], nil
 }
 
 func (f *fakeFiles) Write(name, text string) (time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.text[name] = text
 	f.writes = append(f.writes, name+"="+text)
 	f.mtime[name] = time.Now()
@@ -338,7 +345,7 @@ func TestNotesNoSaveBeforeLoad(t *testing.T) {
 		t.Fatalf("footer = %q", got)
 	}
 	m.Update(saveMsg{gen: m.gen})
-	m.Update(flushMsg{done: make(chan struct{})})
+	m.FlushNow()
 	if len(f.writes) != 0 {
 		t.Fatalf("wrote a tab never read: %v", f.writes)
 	}
@@ -370,22 +377,59 @@ func TestNotesReadClearsError(t *testing.T) {
 	}
 }
 
-func TestNotesFlushSavesAndQuits(t *testing.T) {
+func TestNotesFlushNowSavesLoadedDirtyTabs(t *testing.T) {
 	f := newFakeFiles()
 	m := editor(t, f, 80, 10)
 	press(m, "h", "i")
-	done := make(chan struct{})
-	_, cmd := m.Update(flushMsg{done})
+	if err := m.FlushNow(); err != nil {
+		t.Fatal(err)
+	}
+	if f.text["project"] != "hi" || len(f.writes) != 1 {
+		t.Fatalf("writes = %q", f.writes)
+	}
+	if got := footer(m); got != "saved · ^⇧e or esc close" {
+		t.Fatalf("footer = %q", got)
+	}
+	// Never read: left alone.
+	g := newFakeFiles()
+	n := New(g, "project", "mine")
+	n.tabs[0].dirty = true
+	if err := n.FlushNow(); err != nil || len(g.writes) != 0 {
+		t.Fatalf("flushed a tab never read: %v %v", err, g.writes)
+	}
+}
+
+func TestRunProgramSavesAfterQuit(t *testing.T) {
+	f := newFakeFiles()
+	m := New(f, "project", "mine")
+	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard))
+	done := make(chan error, 1)
+	go func() { done <- runProgram(p) }()
+	p.Send(tea.WindowSizeMsg{Width: 80, Height: 10})
+	p.Send(readMsg{})
+	p.Send(tea.KeyPressMsg{Code: 'h', Text: "h"})
+	p.Send(tea.KeyPressMsg{Code: 'i', Text: "i"})
+	p.Quit() // before the 300ms save tick
 	select {
-	case <-done:
-	default:
-		t.Fatal("flush didn't report done")
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the program didn't end")
 	}
 	if f.text["project"] != "hi" {
-		t.Fatalf("not saved: %q", f.text["project"])
+		t.Fatalf("not written after the program ended: %q", f.text["project"])
 	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatal("flush didn't quit")
+}
+
+func TestNotesPollClearsErrorWithoutNewerFile(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	m.tabs[0].err = "can't read the notes: boom"
+	m.Update(pollMsg{})
+	if got := footer(m); got != "saved · ^⇧e or esc close" {
+		t.Fatalf("footer = %q", got)
 	}
 }
 

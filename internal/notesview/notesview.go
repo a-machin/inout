@@ -37,11 +37,8 @@ type (
 		mtimes [2]time.Time
 		errs   [2]error
 	}
-	// flushMsg is the program being told to end (by a signal): save what
-	// isn't saved, say so on done, and quit.
-	flushMsg struct{ done chan struct{} }
-	saveMsg  struct{ gen int }
-	pollMsg  struct{}
+	saveMsg struct{ gen int }
+	pollMsg struct{}
 )
 
 // note is one tab's text and cursor.
@@ -131,10 +128,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				n.mtime, n.loaded, n.err = msg.mtimes[i], true, ""
 			}
 		}
-	case flushMsg:
-		m.save()
-		close(msg.done)
-		return m, tea.Quit
 	case tea.InterruptMsg:
 		m.save()
 		return m, tea.Quit
@@ -169,15 +162,22 @@ func (m *Model) reload() {
 			n.err = "can't read the notes: " + err.Error()
 			continue
 		}
+		n.err = ""
 		if !n.loaded || mt.After(n.mtime) {
 			n.set(text)
-			n.mtime, n.loaded, n.err = mt, true, ""
+			n.mtime, n.loaded = mt, true
 		}
 	}
 }
 
+// FlushNow writes each tab that has unsaved changes and was read, and gives
+// the first failure. Run calls it when the program ends, however it ends.
+func (m *Model) FlushNow() error {
+	return m.save()
+}
+
 // save writes each tab that has changes.
-func (m *Model) save() {
+func (m *Model) save() (first error) {
 	for _, n := range m.tabs {
 		if !n.dirty || !n.loaded {
 			continue
@@ -185,12 +185,16 @@ func (m *Model) save() {
 		mt, err := m.files.Write(n.name, n.text())
 		if err != nil {
 			n.err = "can't save the notes: " + err.Error()
+			if first == nil {
+				first = err
+			}
 			continue
 		}
 		n.err = ""
 		n.dirty = false
 		n.mtime = mt
 	}
+	return first
 }
 
 // changed marks the current tab as having unsaved changes and starts the
