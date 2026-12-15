@@ -32,7 +32,7 @@
 
 Task 1, then Task 2 (independent of 1, can run beside it). Task 3 after 1. Tasks 4 and 5 both edit `sessionblock.go`: one after the other, after 3. Task 6 (own file) can run beside 4 and 5 once 3 is done. Task 7 after 6. Task 8 last.
 
-Cross-workstream: Tasks 3-8 need 0A (rd-shell) and 0B (rd-facts) merged. Task 6's d needs 1F's `RunCommandOver`; if 1F hasn't merged, d shows 1F's stub message and the test for d is skipped with a note naming 1F. Task 7's key needs 0A or 1H to have registered `record-float`.
+Cross-workstream: Tasks 3-8 need 0A (rd-shell) and 0B (rd-facts) merged. Task 6's d needs 1F's `RunCommandOver`; if 1F hasn't merged, d shows 1F's stub message and the test for d is skipped with a note naming 1F. Task 7's key is registered by 0A (p72).
 
 ---
 
@@ -149,14 +149,14 @@ Cross-workstream: Tasks 3-8 need 0A (rd-shell) and 0B (rd-facts) merged. Task 6'
 - [ ] **Step 4:** Update the golden, read it against W3 panel 1, rerun -> PASS.
 - [ ] **Step 5:** Commit `feat(app): Claude's record as a float`.
 
-### Task 7: ctrl+shift+o (0A or 1H registers the action)
+### Task 7: ctrl+shift+o (0A registers the action, p72)
 
 **Files:**
 - Modify: `internal/builtin/notes/inout-plugin.toml` (remove the `ctrl+shift+o` key line of `notes.record`, keep `prefix C`)
 - Modify: where the window dispatches window actions (the switch that handles 0A's new actions; find with `grep -n "FocusList" internal/app/*.go`): `keys.RecordFloat` -> toggle `m.OpenRecord(open tab)` / `m.CloseFloat()`
 - Test: `recordfloat_test.go`
 
-- [ ] **Step 1:** Check `keys.RecordFloat` exists. If not, post to 1H (owner of keys.go after rd-shell) asking for `RecordFloat "record-float" ctrl+shift+o` and stop this task until it lands.
+- [ ] **Step 1:** 0A registers `keys.RecordFloat` ("record-float", ctrl+shift+o) on rd-shell, running the notes plugin's `notes.record` until taken (p72). Find where 0A dispatches it (`grep -n RecordFloat internal/app/*.go`) and replace that body with the toggle; if it's missing after the merge, ask 1H.
 - [ ] **Step 2:** `TestCtrlShiftORecord`: from the terminal, ctrl+shift+o opens the record float for the open tab; again closes it; from a column 2 focus it does the same. `TestNotesManifestNoCtrlShiftO`: the parsed notes manifest has no ctrl+shift+o key and still has prefix C.
 - [ ] **Step 3:** Run -> FAIL; implement; run -> PASS.
 - [ ] **Step 4:** Commit `feat(app): ctrl+shift+o opens Claude's record float`; post the notes manifest change as a `decision` note to main and 1F.

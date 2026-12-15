@@ -157,7 +157,7 @@ Keys: tab/shift+tab walk links, enter opens the picked one, d opens the decision
 
 **d, then back.** decided.md's one exception: closing the overlay returns to the record. 1F wraps every plugin popover as a Float and gives `RunCommandOver(plugin, command)` (p47), which runs the command and opens its space with 0A's `OpenFloatOver`. d calls `m.RunCommandOver("decisions", "decisions.overlay")`; closing the overlay brings the record back through 0A's float stack. The overlay opens over the open session (the plugin takes its owner from the focused tab), not on one decision: the plugin has no argument for that, decided.md allows it, and the evidence says so. A record opened from the Harness row while another session is open gets its overlay over the open session; the evidence lists that too.
 
-**ctrl+shift+o.** The notes manifest's `ctrl+shift+o` binding goes (prefix C stays, d240). A window action `record-float` on ctrl+shift+o opens or closes the float for the open session; asked 0A to register it (p41), else 1H once it owns keys.go.
+**ctrl+shift+o.** The notes manifest's `ctrl+shift+o` binding goes (prefix C stays, d240). A window action `record-float` on ctrl+shift+o opens or closes the float for the open session; 0A registers it (p72); until 1E takes it, it runs notes.record.
 
 ## Data
 
@@ -196,4 +196,4 @@ Exact column cuts, the date format past today, the wording of the refusal messag
 ## Open questions
 
 - p40 (0B): plan steps and last prompt. Main says it stands as a contract either way (p42).
-- p41 (0A): who registers ctrl+shift+o (0A now, else 1H). 1F answered the popover part (p47).
+- p41: answered. 0A registers ctrl+shift+o (p72); 1F answered the popover part (p47).
