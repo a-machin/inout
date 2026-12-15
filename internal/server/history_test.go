@@ -208,3 +208,102 @@ func TestHistoryRecordsAStoppedProgram(t *testing.T) {
 		t.Fatalf("%d entries after A ended a session", n)
 	}
 }
+
+// quietKinds are the messages a toast or note would be: neither a forum
+// post nor a session starting sends one, only the history entry.
+func quietKinds(m protocol.Message) bool {
+	return m.Type == protocol.TypeToast || m.Type == protocol.TypeNote
+}
+
+// A forum post is a history entry of kind forum, about the poster, with its
+// kind and first line; it sends no toast, note or system notification.
+func TestForumPostGoesInHistory(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "main", "worker")
+	n := &notified{}
+	srv.notify = n.notify
+	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], forumProject, "planner", "main", "SD-616")
+	inProject(ts, ids["worker"], forumProject, "builder", "1B1", "Expired sign-in")
+	w := pipeClient(t, srv)
+	w.hello()
+	if _, fail := opCall(t, srv, "forum-post", ids["worker"], map[string]any{"kind": "status", "text": "1B is done.\nSecond line.", "affects": []string{"main"}}); fail != "" {
+		t.Fatal(fail)
+	}
+	m := w.next("the history entry", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeNotified && len(m.Notifications) == 1 && m.Notifications[0].Kind == protocol.NotifyForum
+	})
+	if got := m.Notifications[0]; got.Tab != ids["worker"] || got.Text != "status: 1B is done." {
+		t.Fatalf("entry %+v", got)
+	}
+	w.none("a toast or note", 300*time.Millisecond, quietKinds)
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("a system notification %v", got)
+	}
+}
+
+// Opening a Claude session is a history entry of kind started, named for the
+// tab; it sends no toast, note or system notification.
+func TestStartedGoesInHistory(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	builderRole(t, dir)
+	n := &notified{}
+	srv.notify = n.notify
+	withSession(ts, ids["caller"], "sess-1")
+	inProject(ts, ids["caller"], "sd-616", "", "main", "SD-616")
+	w := pipeClient(t, srv)
+	w.hello()
+	id, fail := opCall(t, srv, "start-session", ids["caller"], map[string]any{"role": "builder", "key": "1B1", "title": "Expired sign-in"})
+	if fail != "" {
+		t.Fatal(fail)
+	}
+	m := w.next("the history entry", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeNotified && len(m.Notifications) == 1 && m.Notifications[0].Kind == protocol.NotifyStarted
+	})
+	if got := m.Notifications[0]; got.Tab != id || got.Name != "1B1 Expired sign-in" || got.Text != "1B1 Expired sign-in" {
+		t.Fatalf("entry %+v", got)
+	}
+	w.none("a toast or note", 300*time.Millisecond, quietKinds)
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("a system notification %v", got)
+	}
+	// A shell tab is not a session.
+	if _, err := ts.New("command", dir, "plain", []string{"sleep", "60"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	for _, e := range srv.history.list() {
+		if e.Kind == protocol.NotifyStarted && e.Name != "1B1 Expired sign-in" {
+			t.Fatalf("a started entry for %+v", e)
+		}
+	}
+}
+
+// An entry says which project it is about: a tab's, a forum's, or none for a
+// tab at the top level.
+func TestNotificationsCarryTheirProject(t *testing.T) {
+	srv, ts, ids, _ := projectWindow(t)
+	srv.recordNews(ids["a2"], newsNeedsYou, ts.Get(ids["a2"]).Record)
+	if got := srv.history.list()[0]; got.Kind != protocol.NotifyNeedsYou || got.Project != "sd-616" {
+		t.Fatalf("needs-you on a tab in sd-616: %+v", got)
+	}
+	srv.recordNews(ids["top"], newsNeedsYou, ts.Get(ids["top"]).Record)
+	if got := srv.history.list()[0]; got.Tab != ids["top"] || got.Project != "" {
+		t.Fatalf("needs-you on a top-level tab: %+v", got)
+	}
+	srv.record(protocol.NotifyLook, ids["b1"], "look", "")
+	if got := srv.history.list()[0]; got.Project != "sd-700" {
+		t.Fatalf("look on a tab in sd-700: %+v", got)
+	}
+	srv.record(protocol.NotifyInOut, "", "hello", "InOut")
+	if got := srv.history.list()[0]; got.Project != "" {
+		t.Fatalf("a toast about no tab: %+v", got)
+	}
+	if _, fail := opCall(t, srv, "forum-post", ids["main"], map[string]any{"kind": "note", "text": "hi"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got := srv.history.list()[0]; got.Kind != protocol.NotifyForum || got.Project != "sd-616" {
+		t.Fatalf("a forum post in sd-616: %+v", got)
+	}
+}

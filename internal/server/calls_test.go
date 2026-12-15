@@ -1266,3 +1266,33 @@ func TestListTabsNumbersMatchScreen(t *testing.T) {
 		t.Errorf("SD-700's second tab is %d, want 2", got[ids["b2"]])
 	}
 }
+
+// The tab numbers are worked out from each tab's Claude state as well, so
+// the numbering can sort or group by it.
+func TestNumberingSeesClaudeState(t *testing.T) {
+	tab := func(id string, c *claude.Session) *Tab {
+		return &Tab{Record: store.TabRecord{ID: id, Kind: "claude", Claude: c}}
+	}
+	all := []*Tab{
+		tab("a", &claude.Session{ID: "s1", State: claude.NeedsYou, NeedsYou: "which distro?"}),
+		tab("b", &claude.Session{ID: "s2", State: claude.Working}),
+		tab("c", nil),
+	}
+	tabs, _ := numberingInfos(all, nil)
+	if len(tabs) != 3 {
+		t.Fatalf("%d tabs", len(tabs))
+	}
+	byID := map[string]protocol.TabInfo{}
+	for _, i := range tabs {
+		byID[i.ID] = i
+	}
+	if a := byID["a"]; a.State != "needs_you" || a.NeedsYou != "which distro?" {
+		t.Errorf("a needs A: %+v", a)
+	}
+	if b := byID["b"]; b.State != "working" || b.NeedsYou != "" {
+		t.Errorf("b is working: %+v", b)
+	}
+	if c := byID["c"]; c.State != "" || c.NeedsYou != "" {
+		t.Errorf("c has no Claude: %+v", c)
+	}
+}

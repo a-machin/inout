@@ -103,6 +103,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 		}
 	}()
 	go srv.readEvents()
+	go srv.watchForums()
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
@@ -299,6 +300,8 @@ type Server struct {
 	updaterDone chan struct{}
 	windowLeft  chan struct{}
 
+	lastTabs lastTabs // each project's last tab, still to be saved
+
 	// history is what would have shown as a toast or note, for the
 	// notification centre.
 	history *history
@@ -368,6 +371,10 @@ type Server struct {
 	// forums is each project's forum, opened when first used, under forumMu.
 	forumMu sync.Mutex
 	forums  map[string]*projectForum
+	// factsMu guards forumState, each project's latest forum post and post
+	// count as last read, so a tabs message needs no I/O to say them.
+	factsMu    sync.Mutex
+	forumState map[string]forumState
 	// forumTabMu is held while a project's forum tab is found and opened,
 	// so there is never a second (see ensureForumTab). forumTabFailed is
 	// the projects whose forum tab the server couldn't open for its own
@@ -457,6 +464,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		closingPanels:  map[string]bool{},
 		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
+		forumState:     map[string]forumState{},
 		forumTabFailed: map[string]bool{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
@@ -723,6 +731,12 @@ func (s *Server) handle(e Event) {
 		}
 		return
 	}
+	if e.Kind == EventAdded {
+		// A Claude session opening goes in the history only, not as a toast.
+		if tab := s.tabs.Get(e.Tab); tab != nil && isNewSession(tab.Record) {
+			s.record(protocol.NotifyStarted, e.Tab, tab.Record.Name, "")
+		}
+	}
 	list, projects := s.tabs.List(), s.projects()
 	// The order is of tabs in the bar: a float or a panel is never moved to
 	// when another tab goes. A float that goes hands focus back to its owner.
@@ -832,7 +846,7 @@ func (s *Server) handle(e Event) {
 			c.redraw(e.Tab)
 			// A tab moved to another project takes the window on it along.
 			if e.Kind == EventChanged && s.lookTab(c.focusedNow()) == e.Tab {
-				c.follow(e.Tab)
+				c.followMoved(e.Tab)
 			}
 		}
 	}
@@ -932,6 +946,14 @@ func (s *Server) resendTabs() {
 	s.sendTabsTo(s.clientsNow())
 }
 
+// isNewSession says r is a Claude session just started in the bar: not a
+// float or panel, and not one brought back with --resume (a restart, or a
+// closed tab reopened), which would put a "started" in the history for
+// every session each time the server starts.
+func isNewSession(r store.TabRecord) bool {
+	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
+}
+
 // tabsMessage is the tab list for a window, in tree order (see
 // protocol.Message.Tabs), each tab in the bar with the plugins'
 // decorations and its depth in its project's tree, and every project. Each
@@ -955,7 +977,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
-			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID]}
+			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
+			Branch: tab.Branch, Record: tab.Session}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
@@ -984,11 +1007,15 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
 		if c := r.Claude; c != nil {
-			info.State, info.NeedsYou, info.LastAction = string(c.State), c.NeedsYou, c.LastAction
+			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
 			}
 			info.ContextUsed, info.ContextWindow = c.Context.Used, c.Context.Window
+			info.LastPrompt = c.LastPrompt
+			if !c.PromptAt.IsZero() {
+				info.PromptAt = c.PromptAt.Unix()
+			}
 			info.Look, info.Prompts = c.Look, slices.Clone(c.Prompts)
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
@@ -996,7 +1023,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		}
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts),
 		Topbar: decorations[""]}
 }
 
@@ -1034,22 +1061,61 @@ func inTreeOrder(list []*Tab, projects []work.Project) ([]*Tab, map[string]int) 
 	return out, depth
 }
 
+// lastTabIn is the tab A last had open in project p, or "" when that tab is
+// gone, is no longer in the bar or has moved to another project.
+func lastTabIn(p work.Project, list []*Tab) string {
+	if p.LastTab == "" {
+		return ""
+	}
+	for _, tab := range list {
+		if r := tab.Record; r.ID == p.LastTab && r.ProjectID == p.ID && r.InBar() {
+			return r.ID
+		}
+	}
+	return ""
+}
+
 // projectInfos is projects as a tabs message gives them, with each one's
 // main agent (as mainOf finds it, list being by Order) and how many of its
-// tabs in list have a Claude needing A or lit up purple (flagged A).
-func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
+// tabs in list have a Claude needing A or lit up purple (flagged A). forum
+// says a project's latest forum post and how many posts it has (nil for no
+// forums); it must not do I/O.
+func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
-			Main: mainIn(list, p.ID)}
+			Main: mainIn(list, p.ID), LastTab: lastTabIn(p, list)}
+		var rts []repoTab
 		for _, tab := range list {
 			r := tab.Record
-			if r.ProjectID != p.ID {
+			if r.ProjectID != p.ID || !r.InBar() {
 				continue
 			}
-			if r.InBar() && r.Claude != nil && (r.Claude.State == claude.NeedsYou || r.Claude.Look != "") {
+			rts = append(rts, repoTab{Repo: r.Repo, Git: tab.RepoGit, Main: r.ID == info.Main})
+			if r.Claude == nil {
+				continue
+			}
+			switch r.Claude.State {
+			case claude.Working:
+				info.Working++
+			case claude.NeedsYou:
+				info.NeedsYou++
+			case claude.Done:
+				info.Done++
+			}
+			if r.Claude.Look != "" {
+				info.Flagged++
+			}
+			if r.Claude.State == claude.NeedsYou || r.Claude.Look != "" {
 				info.Waiting++
 			}
+		}
+		info.Repo, info.RepoUnsure, info.RepoSeen = guessRepo(p.Repo, rts)
+		info.RepoStored = p.Repo != ""
+		if forum != nil {
+			var count int
+			info.ForumLatest, count = forum(p.ID)
+			info.ForumNew = max(count-p.ForumSeen, 0)
 		}
 		out = append(out, info)
 	}

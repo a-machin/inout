@@ -1153,11 +1153,11 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 		t.Errorf("a2's role line %q, want %q", line, scribe.Describe())
 	}
 	wantProjects := []protocol.ProjectInfo{
-		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1},
+		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1, NeedsYou: 1},
 		{ID: "sd-901-reply", Name: "SD-901 Reply", Ticket: "SD-901"},
 		{ID: "sd-700", Name: "SD-700", Archived: true},
 	}
-	if !slices.Equal(m.Projects, wantProjects) {
+	if !reflect.DeepEqual(m.Projects, wantProjects) {
 		t.Fatalf("projects\n%+v\nwant\n%+v", m.Projects, wantProjects)
 	}
 }
@@ -1206,6 +1206,42 @@ func TestProjectWindowMessages(t *testing.T) {
 	})
 	if p, _ := srv.work.Get("sd-700"); !p.Archived {
 		t.Fatalf("project %+v isn't archived", p)
+	}
+}
+
+// restore-project and rename-project change the projects in the next tabs
+// message, and a refused rename is an error and leaves the name.
+func TestRestoreAndRenameProject(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	sd700 := func(what string, ok func(protocol.ProjectInfo) bool) {
+		t.Helper()
+		c.next(what, func(m protocol.Message) bool {
+			if m.Type != protocol.TypeTabs {
+				return false
+			}
+			for _, p := range m.Projects {
+				if p.ID == "sd-700" {
+					return ok(p)
+				}
+			}
+			return false
+		})
+	}
+	if err := srv.work.Archive("sd-700"); err != nil {
+		t.Fatal(err)
+	}
+	srv.resendTabs()
+	sd700("sd-700 archived", func(p protocol.ProjectInfo) bool { return p.Archived })
+	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "sd-700"})
+	sd700("sd-700 restored", func(p protocol.ProjectInfo) bool { return !p.Archived })
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, Project: "sd-700", Name: "  Seven hundred "})
+	sd700("sd-700 renamed", func(p protocol.ProjectInfo) bool { return p.Name == "Seven hundred" })
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, ID: "r1", Project: "sd-700", Name: "sd-616"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r1" {
+		t.Fatalf("error %+v", e)
+	}
+	if p, _ := srv.work.Get("sd-700"); p.Name != "Seven hundred" {
+		t.Fatalf("a refused rename changed the name to %q", p.Name)
 	}
 }
 
@@ -1391,11 +1427,122 @@ func TestProjectWaitingCountsLook(t *testing.T) {
 		tab("3", claude.Working, ""),
 	}
 	projects := []work.Project{{ID: "p", Name: "P"}}
-	if got := projectInfos(projects, list)[0].Waiting; got != 2 {
+	if got := projectInfos(projects, list, nil)[0].Waiting; got != 2 {
 		t.Fatalf("waiting = %d, want 2 (needs you, and done but flagged)", got)
 	}
 	list = append(list, tab("4", claude.NeedsYou, "flagged"))
-	if got := projectInfos(projects, list)[0].Waiting; got != 3 {
+	if got := projectInfos(projects, list, nil)[0].Waiting; got != 3 {
 		t.Fatalf("waiting = %d, want 3 (a tab both needing A and flagged counts once)", got)
 	}
+}
+
+// A project remembers the tab A last had open, and switching back to it
+// lands there, not on the first tab. It is saved in the work file.
+func TestSwitchProjectLandsOnLastTab(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.movedTo(ids["main"], "sd-616")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
+	c.movedTo(ids["b2"], "sd-700")
+	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
+	if p, _ := srv.work.Get("sd-700"); p.LastTab != ids["b2"] {
+		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
+	}
+	reopened, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := reopened.Get("sd-700"); p.LastTab != ids["b2"] {
+		t.Fatalf("reopened LastTab = %q, want %q", p.LastTab, ids["b2"])
+	}
+}
+
+// A change to the focused tab that isn't a move to another project (its
+// name, say, or its holder starting late) leaves the window in the project
+// A switched to, rather than pulling it back to the tab's project.
+func TestFocusedTabChangeKeepsProject(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	// SD-800 has no tabs, so the window stays on b2.
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+	c.inProjectNow("sd-800")
+	for _, name := range []string{"renamed", "renamed again"} {
+		ts.update(ids["b2"], func(r *store.TabRecord) bool { r.Name = name; return true })
+		c.next("the tab list with b2 named "+name, func(m protocol.Message) bool {
+			if m.Type != protocol.TypeTabs {
+				return false
+			}
+			if m.Project != "sd-800" {
+				t.Fatalf("the window moved to %q after b2 was renamed, want sd-800", m.Project)
+			}
+			return slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.ID == ids["b2"] && i.Name == name })
+		})
+	}
+}
+
+// Last tabs chosen quickly one after another are saved in the order they
+// were chosen: the latest for each project is the one that stays, even when
+// it is the tab the projects file already held before the save.
+func TestLastTabLatestWins(t *testing.T) {
+	srv, _, ids, _ := projectWindow(t)
+	for i := 0; i < 50; i++ {
+		srv.rememberLastTab("sd-700", ids["b1"])
+		srv.rememberLastTab("sd-616", ids["a2"])
+		srv.rememberLastTab("sd-700", ids["b2"])
+	}
+	srv.rememberLastTab("sd-700", ids["b1"])
+	eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
+	for project, want := range map[string]string{"sd-700": ids["b1"], "sd-616": ids["a2"]} {
+		if p, _ := srv.work.Get(project); p.LastTab != want {
+			t.Fatalf("%s LastTab = %q, want %q", project, p.LastTab, want)
+		}
+	}
+}
+
+// The project's main agent is never the remembered tab.
+func TestLastTabNeverTheHarness(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.show(ids["main"], 80, 24, ids["main"])
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.show(ids["main"], 80, 24, ids["main"])
+	// The reader handles shows in order, so once b2's has moved the window
+	// to sd-700 the last show of main has been decided on; then wait for
+	// anything it queued to be saved.
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
+	if p, _ := srv.work.Get("sd-616"); p.LastTab != ids["a2"] {
+		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["a2"])
+	}
+}
+
+// A last tab that has gone is not offered, and the switch falls back to the
+// first tab in tree order.
+func TestLastTabGoneFallsBack(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.show(ids["b2"], 80, 24, ids["b2"])
+	c.inProjectNow("sd-700")
+	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
+	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	// The window follows b2 into sd-616; switching before it has would
+	// have that follow land after the switches and undo them.
+	c.inProjectNow("sd-616")
+	p, _ := srv.work.Get("sd-700")
+	if p.LastTab != ids["b2"] {
+		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
+	}
+	if got := projectInfos([]work.Project{p}, ts.List(), nil)[0].LastTab; got != "" {
+		t.Fatalf("ProjectInfo.LastTab = %q, want empty", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
+	c.movedTo(ids["b1"], "sd-700")
 }

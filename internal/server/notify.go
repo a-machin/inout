@@ -195,7 +195,7 @@ func (ts *Tabs) needsYou() string {
 // recordNews puts what tab id's Claude did in the notification history, as
 // a toast would say it, and a Claude that stopped unexpectedly.
 func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
-	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji}
+	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji, Project: rec.ProjectID}
 	switch news {
 	case newsNeedsYou:
 		n.Kind, n.Text = protocol.NotifyNeedsYou, "Claude is waiting"

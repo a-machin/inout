@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +73,13 @@ func Load(path string) *Colours {
 		c.by = map[string]string{}
 	}
 	return c
+}
+
+// Roots is every repo root that has a colour, sorted.
+func (c *Colours) Roots() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Sorted(maps.Keys(c.by))
 }
 
 // For is root's colour. A repo without one takes the first of

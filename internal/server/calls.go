@@ -252,6 +252,8 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
+		// History only, no toast: whether a post shows one is for the window.
+		s.recordIn(r.ProjectID, protocol.NotifyForum, caller, posted.Kind+": "+firstLineOf(posted.Text), "")
 		if none := namedNobody(projectRecords(s.tabs.List(), r.ProjectID), a.Affects); len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
@@ -598,17 +600,29 @@ func (s *Server) projectName(id string) string {
 // out) and those projects, so an event numbers tabs as they were when it
 // happened.
 func numberingOf(all []*Tab, projects []work.Project) func(id string) int {
+	tabs, infos := numberingInfos(all, projects)
+	return func(id string) int { return barorder.Number(tabs, infos, id) }
+}
+
+// numberingInfos is the tabs and projects numberingOf gives barorder, in the
+// bar's order. Each tab has what the window's own list gives it to number by:
+// its kind, key, role, project, depth, and its Claude's state and what it
+// asked, so a number can follow the state shown in the second column.
+func numberingInfos(all []*Tab, projects []work.Project) ([]protocol.TabInfo, []protocol.ProjectInfo) {
 	list, depth := inTreeOrder(barTabs(slices.Clone(all)), projects)
 	tabs := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
 		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
+		if c := r.Claude; c != nil {
+			tabs[i].State, tabs[i].NeedsYou = string(c.State), c.NeedsYou
+		}
 	}
 	infos := make([]protocol.ProjectInfo, len(projects))
 	for i, p := range projects {
 		infos[i] = protocol.ProjectInfo{ID: p.ID, Archived: p.Archived}
 	}
-	return func(id string) int { return barorder.Number(tabs, infos, id) }
+	return tabs, infos
 }
 
 // barTabs is the tabs the bar shows, in its order: every listed tab but

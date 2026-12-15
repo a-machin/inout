@@ -241,3 +241,39 @@ func TestRepairLeavesABareMCPCommand(t *testing.T) {
 		t.Error("claude was asked to change something")
 	}
 }
+
+// Settings from before inout hook was on PreToolUse get it there, at the
+// same inout as the existing hooks, and it isn't reported as a move.
+func TestRepairAddsMissingHookEvents(t *testing.T) {
+	other := filepath.Join(t.TempDir(), "inout")
+	os.WriteFile(other, []byte("x"), 0o755)
+	var old []string
+	for _, e := range HookEvents {
+		if e != "PreToolUse" {
+			old = append(old, e)
+		}
+	}
+	var b strings.Builder
+	b.WriteString(`{"hooks":{`)
+	for _, e := range old {
+		b.WriteString(`"` + e + `":[{"hooks":[{"type":"command","command":` + strconv.Quote(`"`+other+`" hook`) + `}]}],`)
+	}
+	b.WriteString(`"PreToolUse":[{"hooks":[{"type":"command","command":` + strconv.Quote(`"`+other+`" plugin-hook`) + `}]}],`)
+	s := strings.TrimSuffix(b.String(), ",") + "}}"
+	r := newRig(t, s, "")
+	moved, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home)
+	if err != nil || moved {
+		t.Fatalf("moved %v, err %v", moved, err)
+	}
+	cmds := commandsIn(t, r.settings)
+	if !slices.Contains(cmds["PreToolUse"], `"`+other+`" hook`) || !slices.Contains(cmds["PreToolUse"], `"`+other+`" plugin-hook`) {
+		t.Errorf("PreToolUse runs %q", cmds["PreToolUse"])
+	}
+	before, _ := os.ReadFile(r.settings)
+	if _, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(r.settings); string(after) != string(before) {
+		t.Errorf("second repair changed\n%s\nto\n%s", before, after)
+	}
+}
