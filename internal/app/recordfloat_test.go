@@ -52,16 +52,16 @@ func recordUp(h *harness) bool {
 }
 
 // clickRecord clicks where text is drawn in the open float.
-func clickRecord(h *harness, text string) {
+func clickRecord(h *harness, text string) tea.Cmd {
 	h.t.Helper()
 	r := h.m.slotRect(h.m.OpenFloatNow())
 	for y, l := range strings.Split(recordText(h), "\n") {
 		if at := strings.Index(l, text); at >= 0 {
-			h.update(tea.MouseClickMsg{X: r.X + ansi.StringWidth(l[:at]), Y: r.Y + y, Button: tea.MouseLeft})
-			return
+			return h.update(tea.MouseClickMsg{X: r.X + ansi.StringWidth(l[:at]), Y: r.Y + y, Button: tea.MouseLeft})
 		}
 	}
 	h.t.Fatalf("%q isn't in the record:\n%s", text, recordText(h))
+	return nil
 }
 
 func TestRecordFloat(t *testing.T) {
@@ -137,8 +137,10 @@ func TestRecordFloatLinks(t *testing.T) {
 	if got := recordText(h); !strings.Contains(got, "› PR 412 open") {
 		t.Errorf("tab twice doesn't pick the PR:\n%s", got)
 	}
-	h.press("enter", "tab", "enter", "shift+tab")
-	clickRecord(h, "SD-1")
+	openLinks(h, h.press("enter"))
+	openLinks(h, h.press("tab", "enter"))
+	h.press("shift+tab")
+	openLinks(h, clickRecord(h, "SD-1"))
 	if want := []string{"https://example.test/pull/412", "https://example.test/browse/SD-1", "https://example.test/browse/SD-1"}; !slices.Equal(*opened, want) {
 		t.Errorf("opened %q, want %q", *opened, want)
 	}

@@ -42,6 +42,10 @@ func (m *Model) OpenRecord(tab string) tea.Cmd {
 		return nil
 	}
 	if t.Record == nil {
+		if m.Selection().Tab != tab { // the account is of the open session
+			m.notice = "Open it first to see its notes"
+			return nil
+		}
 		m.openSpace(dossierCommand)
 		return nil
 	}

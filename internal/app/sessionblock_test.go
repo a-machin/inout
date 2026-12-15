@@ -104,6 +104,23 @@ func takeOpens(t *testing.T) *[]string {
 	return &got
 }
 
+// openLinks runs what cmd does outside the window when it opens a link,
+// and gives the window what came of it, as Bubble Tea would.
+func openLinks(h *harness, cmd tea.Cmd) {
+	h.t.Helper()
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			openLinks(h, c)
+		}
+	case linkOpenedMsg:
+		h.update(msg)
+	}
+}
+
 // realDir is a temp folder by its real path: macOS gives one through a
 // symlink, which opening a link follows.
 func realDir(t *testing.T) string {
@@ -237,7 +254,8 @@ func TestLinkOpen(t *testing.T) {
 	tabs[3].Repo = realDir(t)
 	h := sessionWindow(t, "k", tabs)
 	h.m.Focus(BlockSession)
-	h.press("tab", "enter", "tab", "enter")
+	openLinks(h, h.press("tab", "enter"))
+	openLinks(h, h.press("tab", "enter"))
 	if want := []string{tabs[3].Repo, "https://example.test/pull/412"}; !slices.Equal(*opened, want) {
 		t.Fatalf("opened %q, want %q", *opened, want)
 	}
@@ -257,12 +275,12 @@ func TestOpenLinkRefuses(t *testing.T) {
 		{Label: "X", URL: "https://"}, {Label: "X", URL: "notes.md"},
 	} {
 		h.m.notice = ""
-		h.m.openLink(l)
+		openLinks(h, h.m.openLink(l))
 		if h.m.notice != "Can't open X: not a web address or a path" {
 			t.Errorf("%s: the bar says %q", l.URL, h.m.notice)
 		}
 	}
-	h.m.openLink(sessionLink{Label: "plan", URL: "file:///no/such/plan.md"})
+	openLinks(h, h.m.openLink(sessionLink{Label: "plan", URL: "file:///no/such/plan.md"}))
 	if h.m.notice != "Can't open plan: it isn't there any more" {
 		t.Errorf("a missing file: the bar says %q", h.m.notice)
 	}
@@ -270,7 +288,7 @@ func TestOpenLinkRefuses(t *testing.T) {
 		t.Errorf("opened %q", *opened)
 	}
 	openTarget = func(string, bool) error { return errors.New("no opener") }
-	h.m.openLink(sessionLink{Label: "PR", URL: "https://example.test"})
+	openLinks(h, h.m.openLink(sessionLink{Label: "PR", URL: "https://example.test"}))
 	if h.m.notice != "Can't open PR: no opener" {
 		t.Errorf("a failed open: the bar says %q", h.m.notice)
 	}
@@ -292,10 +310,10 @@ func TestOpenLinkFiles(t *testing.T) {
 		}
 	}
 	h := sessionWindow(t, "k", sessionTabs())
-	h.m.openLink(sessionLink{URL: "file://" + strings.ReplaceAll(doc, " ", "%20")})
-	h.m.openLink(sessionLink{URL: run})
-	h.m.openLink(sessionLink{URL: app})
-	h.m.openLink(sessionLink{URL: dir})
+	openLinks(h, h.m.openLink(sessionLink{URL: "file://" + strings.ReplaceAll(doc, " ", "%20")}))
+	openLinks(h, h.m.openLink(sessionLink{URL: run}))
+	openLinks(h, h.m.openLink(sessionLink{URL: app}))
+	openLinks(h, h.m.openLink(sessionLink{URL: dir}))
 	if want := []string{doc, "show " + run, "show " + app, dir}; !slices.Equal(*opened, want) {
 		t.Errorf("opened %q, want %q", *opened, want)
 	}
@@ -327,9 +345,9 @@ func TestSessionClicks(t *testing.T) {
 	h := sessionWindow(t, "k", tabs)
 	clickSession(h, "Building")
 	wantFocus(t, h, BlockSession, "a click on the block")
-	clickSession(h, "dr-textbox")
+	openLinks(h, clickSession(h, "dr-textbox"))
 	h.press("tab", "tab")
-	clickSession(h, "PR 412")
+	openLinks(h, clickSession(h, "PR 412"))
 	if want := []string{tabs[3].Repo, "https://example.test/pull/412"}; !slices.Equal(*opened, want) {
 		t.Errorf("clicks opened %q, want %q", *opened, want)
 	}
@@ -590,8 +608,96 @@ func TestOpenLinkSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := sessionWindow(t, "k", sessionTabs())
-	h.m.openLink(sessionLink{URL: doc})
+	openLinks(h, h.m.openLink(sessionLink{URL: doc}))
 	if want := []string{"show " + run}; !slices.Equal(*opened, want) {
 		t.Errorf("opened %q, want %q", *opened, want)
+	}
+}
+
+// Opening a link looks at the disk and starts a program, so the window
+// doesn't wait for it: a path on a dead network drive would freeze it.
+func TestOpenLinkOutsideUpdate(t *testing.T) {
+	opened := takeOpens(t)
+	h := sessionWindow(t, "k", sessionTabs())
+	cmd := h.m.openLink(sessionLink{Label: "PR", URL: "https://example.test"})
+	if len(*opened) != 0 {
+		t.Fatal("the link opened inside Update")
+	}
+	openLinks(h, cmd)
+	if len(*opened) != 1 {
+		t.Errorf("the command opened %q", *opened)
+	}
+}
+
+// highlight stands in for column 2's cursor row (1D's Highlighted).
+func highlight(t *testing.T, tab string, harness bool) {
+	t.Helper()
+	was := highlighted
+	highlighted = func(*Model) (string, bool) { return tab, harness }
+	t.Cleanup(func() { highlighted = was })
+}
+
+// The harness's row opens nothing when the cursor lands on it, but the
+// block describes it.
+func TestHighlightedHarness(t *testing.T) {
+	highlight(t, "main", true)
+	h := recordWindow(t, "k", sessionTabs())
+	if got := sessionText(h); !strings.Contains(got, "9 of 12 workstreams done.") || strings.Contains(got, "x close") {
+		t.Fatalf("with the harness's row highlighted the block says:\n%s", got)
+	}
+	h.m.Focus(BlockSession)
+	h.press("x")
+	h.srv.none(t, protocol.TypeClose)
+	h.press("o")
+	if got := recordText(h); !strings.Contains(got, "9 of 12 workstreams done.") {
+		t.Errorf("o opened another record:\n%s", got)
+	}
+	h.press("esc")
+	h.press("enter")
+	if s := h.m.Selection().Tab; s != "main" {
+		t.Errorf("enter leaves %q open, want the harness", s)
+	}
+}
+
+func TestHighlightedHarnessNotOpen(t *testing.T) {
+	highlight(t, "", true)
+	h := sessionWindow(t, "k", sessionTabs())
+	if got := sessionText(h); !strings.Contains(got, "This harness isn't open") || strings.Contains(got, "5K1") {
+		t.Errorf("the block says:\n%s", got)
+	}
+	if h.m.focusable(BlockSession) {
+		t.Error("the block takes focus with nothing to act on")
+	}
+}
+
+// A highlighted row that isn't a harness changes nothing: the open session
+// is the one described, and the one x closes.
+func TestHighlightedSession(t *testing.T) {
+	highlight(t, "f", false)
+	h := sessionWindow(t, "k", sessionTabs())
+	if got := sessionText(h); !strings.Contains(got, "5K1 Text box") {
+		t.Errorf("the block says:\n%s", got)
+	}
+}
+
+// A project's last session closes with the block focused and its forum
+// takes the window: focus can't stay on a block with no session, or the
+// next key is typed into the forum.
+func TestFocusLeavesWithLastSession(t *testing.T) {
+	tabs := sessionTabs()
+	forum, k := tabs[1], tabs[3]
+	h := sessionWindow(t, "k", []protocol.TabInfo{forum, k})
+	h.m.Focus(BlockSession)
+	h.server(sessionMsg([]protocol.TabInfo{forum}))
+	h.m.SelectTab("forum")
+	h.m.shell.focus = BlockSession // as the server's own move leaves it
+	h.server(sessionMsg([]protocol.TabInfo{forum}))
+	wantFocus(t, h, BlockList, "the last session closing")
+	h.srv.take()
+	h.press("k")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeKey {
+			t.Errorf("k was typed into %q", m.Tab)
+		}
 	}
 }

@@ -45,6 +45,18 @@ type sessionBlock struct {
 	rest      time.Time // when x was last pressed in the rest after a close
 }
 
+// highlighted is the tab of the row column 2's cursor is on, and whether
+// it's a harness's row: 1D's listBlock.Highlighted, once that's merged. A
+// variable so tests can say.
+var highlighted = func(m *Model) (tab string, harness bool) {
+	if l, ok := any(m.shell.list).(interface {
+		Highlighted(m *Model) (string, bool)
+	}); ok {
+		return l.Highlighted(m)
+	}
+	return "", false
+}
+
 func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 
 func (*sessionBlock) Title(m *Model) (left, right string) { return "SESSION", "" }
@@ -63,10 +75,20 @@ func (*sessionBlock) shows(m *Model) bool {
 	return m.shellLayout().Mode == layout.ShellFull && m.shell.scope != ScopeEverything
 }
 
-// facts is what the window knows of the open session; false when what's
-// open isn't one (nothing, the forum, the board).
+// about is the tab the block describes: the open one, or the harness whose
+// row is highlighted, as landing on that row doesn't open it. "" when
+// there's none.
+func (*sessionBlock) about(m *Model) string {
+	if tab, harness := highlighted(m); harness {
+		return tab
+	}
+	return m.Selection().Tab
+}
+
+// facts is what the window knows of the session the block is about; false
+// when it isn't one (nothing, the forum, the board).
 func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
-	t, ok := m.openTab()
+	t, ok := m.tabInfo(b.about(m))
 	if !ok || t.Kind == "forum" || t.Kind == "board" {
 		return sessionFacts{}, false
 	}
@@ -87,10 +109,10 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 }
 
 // sync drops the picked link and the close question when they're about a
-// session that isn't the open one any more or the block has lost focus,
+// session the block isn't about any more or the block has lost focus,
 // and keeps the pick on a link that's still there.
 func (b *sessionBlock) sync(m *Model) {
-	tab := m.Selection().Tab
+	tab := b.about(m)
 	if tab != b.tab || m.shell.focus != BlockSession {
 		b.tab, b.pick, b.asking = tab, 0, false
 		return
@@ -109,7 +131,7 @@ func (b *sessionBlock) Focusable(m *Model) bool {
 
 // Focused starts with no link picked.
 func (b *sessionBlock) Focused(m *Model, from BlockID) {
-	b.tab, b.pick, b.asking = m.Selection().Tab, 0, false
+	b.tab, b.pick, b.asking = b.about(m), 0, false
 }
 
 // lines is what's drawn inside the block, h lines w wide: the session's
@@ -122,6 +144,9 @@ func (b *sessionBlock) lines(m *Model, w, h int) []styledLine {
 		text := "Pick a session to see it here"
 		if _, open := m.openTab(); !open {
 			text = "Nothing open"
+		}
+		if _, harness := highlighted(m); harness {
+			text = "This harness isn't open"
 		}
 		return []styledLine{styledLine{{text: text, style: muted}}.fit(w)}
 	}
@@ -236,7 +261,12 @@ func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		if b.pick > 0 {
 			return true, m.openLink(links[b.pick-1])
 		}
+		var cmd tea.Cmd
+		if m.Selection().Tab != f.Tab.ID {
+			cmd = m.SelectTab(f.Tab.ID)
+		}
 		m.Focus(BlockTerminal)
+		return true, cmd
 	case keys.ListDown:
 	case keys.Record:
 		if kindOf(f.Tab, f.Main) != kindShell {
@@ -272,7 +302,11 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		f, _ := b.facts(m)
 		return m.openLink(sessionLinks(f.Tab)[max(b.pick, 1)-1])
 	case actDecisions:
-		return m.openDecisions()
+		// The overlay is about the open session.
+		if m.Selection().Tab == b.tab {
+			return m.openDecisions()
+		}
+		return nil
 	case actOpen:
 		a = keys.ListOpen
 	case actRecord:

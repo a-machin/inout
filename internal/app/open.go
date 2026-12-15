@@ -18,7 +18,7 @@ import (
 )
 
 // openTarget hands target (a web address or a path) to the system to open,
-// without waiting for it; show opens the folder it's in instead. A
+// and waits for the opener, not for what it opens; show opens the folder it's in instead. A
 // variable so tests never open anything.
 var openTarget = func(target string, show bool) error {
 	var args []string
@@ -32,12 +32,7 @@ var openTarget = func(target string, show bool) error {
 	case show:
 		args = []string{"-R"}
 	}
-	cmd := exec.Command(name, append(args, target)...)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return exec.Command(name, append(args, target)...).Run()
 }
 
 // documents are the kinds of file a link opens; any other is shown in its
@@ -47,15 +42,38 @@ var documents = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
 }
 
-// openLink opens l, or says in the bottom bar why it can't.
+// linkOpenedMsg is what came of opening a link: what the bottom bar says,
+// "" when it opened.
+type linkOpenedMsg struct{ notice string }
+
+// openLink opens l outside the window's own work, as a path on a drive
+// that doesn't answer would hold it up, then says in the bottom bar when
+// it couldn't.
 func (m *Model) openLink(l sessionLink) tea.Cmd {
+	return func() tea.Msg {
+		why := tryLink(l)
+		if why != "" {
+			why = "Can't open " + l.Label + ": " + why
+		}
+		return linkOpenedMsg{notice: why}
+	}
+}
+
+// linkOpened puts what came of opening a link in the bottom bar.
+func (m *Model) linkOpened(msg linkOpenedMsg) {
+	if msg.notice != "" {
+		m.notice = msg.notice
+	}
+}
+
+// tryLink opens l, or gives why it can't.
+func tryLink(l sessionLink) string {
 	target, show := l.Path, false
 	if target == "" {
 		u, err := url.Parse(l.URL)
 		switch {
 		case err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "":
-			m.openNow(l, u.String(), false)
-			return nil
+			return tryTarget(u.String(), false)
 		case err == nil && u.Scheme == "file" && filepath.IsAbs(u.Path):
 			target = u.Path
 		case filepath.IsAbs(l.URL):
@@ -63,21 +81,18 @@ func (m *Model) openLink(l sessionLink) tea.Cmd {
 		}
 	}
 	if !filepath.IsAbs(target) {
-		m.notice = "Can't open " + l.Label + ": not a web address or a path"
-		return nil
+		return "not a web address or a path"
 	}
 	// A link to a file is judged and opened as the file it leads to: one
 	// named plan.md may lead to a script.
 	target, err := filepath.EvalSymlinks(target)
 	if err != nil {
-		m.notice = "Can't open " + l.Label + ": it isn't there any more"
-		return nil
+		return "it isn't there any more"
 	}
 	info, err := os.Stat(target)
 	switch {
 	case err != nil:
-		m.notice = "Can't open " + l.Label + ": it isn't there any more"
-		return nil
+		return "it isn't there any more"
 	case info.IsDir():
 		// A folder with Contents in it is an app or another bundle.
 		_, err := os.Stat(filepath.Join(target, "Contents"))
@@ -85,13 +100,13 @@ func (m *Model) openLink(l sessionLink) tea.Cmd {
 	default:
 		show = !info.Mode().IsRegular() || !documents[strings.ToLower(filepath.Ext(target))]
 	}
-	m.openNow(l, target, show)
-	return nil
+	return tryTarget(target, show)
 }
 
-// openNow opens target for l, saying so when the system can't.
-func (m *Model) openNow(l sessionLink, target string, show bool) {
+// tryTarget hands target to the system, or gives why it can't.
+func tryTarget(target string, show bool) string {
 	if err := openTarget(target, show); err != nil {
-		m.notice = "Can't open " + l.Label + ": " + err.Error()
+		return err.Error()
 	}
+	return ""
 }
