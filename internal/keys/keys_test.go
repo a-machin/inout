@@ -1025,3 +1025,82 @@ func TestMoveItemIsMoveTab(t *testing.T) {
 		t.Fatalf("MoveItem = %q, want %q", MoveItem, MoveTab)
 	}
 }
+
+// TestKeysPageMap is one row per key on the Keys page, read against the
+// page itself (canvas/Keys.dc.html) and not only the plan. The page says
+// there is no prefix route to focus ("one way to learn"), so prefix b and
+// prefix h are unbound, though the plan's task text lists b as focus-list.
+func TestKeysPageMap(t *testing.T) {
+	km := Resolve(defaults(t))
+	direct := []struct {
+		key  string
+		want Action
+	}{
+		{"ctrl+shift+h", FocusLeft}, {"ctrl+shift+j", FocusDown}, {"ctrl+shift+k", FocusUp}, {"ctrl+shift+l", FocusRight},
+		{"ctrl+shift+left", FocusLeft}, {"ctrl+shift+down", FocusDown}, {"ctrl+shift+up", FocusUp}, {"ctrl+shift+right", FocusRight},
+		{"ctrl+shift+b", FocusList}, {"ctrl+shift+s", Harness}, {"ctrl+space", TopHarness},
+		{"ctrl+shift+n", NextTab}, {"ctrl+shift+p", PrevTab}, {"ctrl+shift+g", GoToNeedsYou},
+		{"ctrl+t", NewTab}, {"ctrl+shift+t", ReopenTab}, {"ctrl+alt+p", Palette},
+		{"ctrl+shift+?", Help}, {`ctrl+\`, Float}, {"ctrl+x", CopyMode},
+		{"ctrl+shift+e", Notes}, {"ctrl+shift+o", RecordFloat}, {"ctrl+alt+up", MoveTabEarlier},
+	}
+	for _, r := range direct {
+		if got, ok := km.Direct(r.key); !ok || got != r.want {
+			t.Errorf("Direct(%q) = %q, %v; want %q", r.key, got, ok, r.want)
+		}
+	}
+	for _, k := range []string{"ctrl+alt+shift+h", "ctrl+h"} {
+		if a, ok := km.Direct(k); ok {
+			t.Errorf("Direct(%q) = %q; want nothing", k, a)
+		}
+	}
+	// ctrl+shift+j/k focus; they no longer move the tab.
+	for _, k := range []string{"ctrl+shift+j", "ctrl+shift+k"} {
+		if a, _ := km.Direct(k); a == MoveTabLater || a == MoveTabEarlier {
+			t.Errorf("Direct(%q) = %q, want a focus move", k, a)
+		}
+	}
+	prefix := []struct {
+		key  string
+		want Action
+	}{
+		{"space", Harness}, {"S", TopHarness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
+		{"o", ProjectPicker}, {":", Palette}, {"/", Palette}, {"?", Help}, {"R", Rail}, {`\`, Float},
+		{"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
+		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)},
+	}
+	for _, r := range prefix {
+		if got, ok := km.AfterPrefix(r.key); !ok || got != r.want {
+			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", r.key, got, ok, r.want)
+		}
+	}
+	for _, k := range []string{"h", "b", "tab"} {
+		if a, ok := km.AfterPrefix(k); ok {
+			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
+		}
+	}
+	list := []struct {
+		key  string
+		want Action
+	}{
+		{"/", Search}, {"u", Restore}, {"o", Record}, {"J", MoveTabLater}, {"K", MoveTabEarlier},
+		{"enter", ListOpen}, {"space", ListFold}, {"esc", ListBack}, {"q", ListBack},
+		{"n", NewProject}, {"m", MoveTab}, {"a", Archive}, {"x", CloseTab}, {"r", RenameTab},
+		{"tab", NextLink}, {"shift+tab", PrevLink}, {"1", GoToTab(1)},
+	}
+	for _, r := range list {
+		if got, ok := km.List(r.key); !ok || got != r.want {
+			t.Errorf("List(%q) = %q, %v; want %q", r.key, got, ok, r.want)
+		}
+	}
+}
+
+func TestCtrlSpaceAfterPrefix(t *testing.T) {
+	km := Resolve(defaults(t))
+	if km.Prefix() != "ctrl+b" {
+		t.Skipf("default prefix is %q", km.Prefix())
+	}
+	if a, _ := km.AfterPrefix("ctrl+space"); a != Harness {
+		t.Errorf("AfterPrefix(ctrl+space) = %q, want harness", a)
+	}
+}
