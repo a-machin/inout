@@ -171,3 +171,28 @@
 - [ ] **Step 3: Implement.** harness.md, in "Starting work" before "Make the project with project_create": a short step saying to read `projects_list` first and, when a project there is the same work (same ticket, or a name that starts the same, archived ones included), carry on in it with `project_create` `project` rather than making a new one; project_create refuses a likely duplicate and `new: true` is only for work that really is separate. Mention `project_restore` for bringing an archived project back, and that `move_tab` of a main agent into a project that has one makes it a session there. Keep A's voice: plain, short.
 - [ ] **Step 4: Run** - PASS; `make build test lint`. Also run `go test ./internal/app/ -run TestLookHelp` - if README changed and the help golden differs, regenerate with that test's `-update` flag and check the diff is only the README change.
 - [ ] **Step 5: Commit** `feat(harness): project_create catches likely duplicates and the harness reuses projects`
+
+### Task 7: project_close, for a main agent or the harness
+
+Added on 15 Dec at A's request ("you should be able to close projects"): today a main agent can't close its own tab, its forum tab or its project, and the harness has no archive tool.
+
+**Files:**
+- Modify: `internal/server/harnesscalls.go` (register `project-close`; `archiveProject` :530 gains the close order), `internal/mcp/server.go` (tool `project_close`, args `{project string}` optional), `internal/roles/builtin/planner.md` and `harness.md` (one line each on closing a finished project)
+- Test: `internal/server/harnesscalls_test.go`
+
+**Interfaces:**
+- Consumes: Task 1's `ArchiveAt`.
+- Produces:
+  - Op `project-close` `{project}`. Callers: the harness (any project, `project` required), or a project's main agent (`mainOf(r.ProjectID) == caller`; `project` empty or its own id). Anyone else: error `only the harness or the project's main agent can close a project`.
+  - Refuses while any tab in the project other than the caller has a Claude session `working` or `needs_you`: error `can't close <id> yet: <name> is working, <name> is waiting on A` (each such tab by its bar name, in bar order, joined with ", ").
+  - Otherwise: `ArchiveAt(id, s.clock())`, then closes every in-bar tab in the project (forum tab and sessions) with the main agent's tab last. When the caller is one of the tabs, its close happens after the reply is sent (close it in a goroutine after the others, as `archiveProject` already closes asynchronously; a short delay so the MCP answer reaches it is fine). Answers `closed <id>: <n> tabs`. `resendTabs()`.
+  - `archiveProject` (the window's archive) keeps its behaviour; share the close-in-order code between the two.
+- [ ] **Step 1: Write failing tests**
+  - `TestProjectCloseByMainAgent`: planned project with main `m`, forum tab, done session `s`; `project-close` from `m` → project archived, `s` and the forum tab closed, `m` closed last (assert order through whatever records closes, e.g. the closed-tab history order, or the tab list emptying with `m` the last gone).
+  - `TestProjectCloseRefusesWhileWorking`: a working session and a needs_you session → error text exactly as above; nothing archived or closed.
+  - `TestProjectCloseByHarness`: the harness closes another project by id.
+  - `TestProjectCloseRefusesOthers`: an ordinary session in the project → refused with the text above.
+- [ ] **Step 2: Run** `go test ./internal/server/ -run ProjectClose -v` - FAIL.
+- [ ] **Step 3: Implement.** Tool description: "Closes a finished project: archives it and closes its forum and session tabs, your own last. Refuses while a session in it is working or waiting on A. The harness names the project; a main agent closes its own."
+- [ ] **Step 4: Run** - PASS; `make build test lint`.
+- [ ] **Step 5: Commit** `feat(server): a main agent or the harness can close a finished project`

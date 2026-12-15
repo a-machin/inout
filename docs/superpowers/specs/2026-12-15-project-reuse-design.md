@@ -58,3 +58,7 @@ For reuse: a new parameter on `project_create` rather than a new tool, so the ha
 ## Overlap with the redesign
 
 `internal/work`, `internal/server`, `internal/mcp` and `protocol.go` belong to the redesign's server workstream (0B) on its branches. This lands on main first; the shared lines are `Store.Restore`, `TypeRestoreProject` and one new `Project` field. Its forum gets a note so 0B doesn't build restore twice.
+
+## Added 15 Dec: closing a project
+
+A asked that projects can be closed. A new `project_close` tool archives a project and closes its forum tab and every session, the main agent's own tab last. The harness can close any project; a main agent only its own. It refuses while a session in it is working or waiting on A, naming them (d: closing refuses on needs-you too). This is the by-hand close; auto-archive still never closes tabs.
