@@ -496,8 +496,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
 		m.showMoved = false
+		m.rejoining = true // before the show, which names the tab even in an empty project
 		m.sendShow()
-		m.rejoining = true
 		return m.listen()
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
@@ -621,6 +621,11 @@ func (m *Model) syncShow() {
 	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused {
 		return
 	}
+	if len(shown) == 0 && len(m.sentShown) == 1 && m.sentShown[0].Tab == m.focused {
+		// The window has just gone to an empty project. The server knows, and
+		// a show now would undo a move of its own already on the way.
+		return
+	}
 	// The program redraws at the new size, so a frozen or scrolled view is out of date.
 	m.leaveCopy()
 	m.sendShow()
@@ -634,11 +639,9 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
-	if len(m.sentShown) > 0 {
-		m.leftTab = ""
-		if m.sentShown[0].Tab == "" {
-			m.leftTab = m.focused
-		}
+	m.leftTab = ""
+	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
+		m.leftTab = m.focused
 	}
 	m.sentCovered = m.covered()
 	m.showMoves()
@@ -663,16 +666,19 @@ func (m *Model) syncCovered() {
 // the tab area's size, and after it the open float's tab at the size inside
 // its box, with focus. Each is less the gutter with lineNumbers "always".
 // The server takes the first as the window's own tab, so a float with no
-// session open under it has an empty one before it. In an empty project that goes for
-// the tab focus was left on too, and it stays out once the float has gone
-// (leftTab): showing it again would take the window to that tab's project.
+// session open under it has an empty one before it. In an empty project the
+// tab focus was left on is left out, with a float or without, until A or the
+// server goes to a tab (leftTab): showing it would take the window to that
+// tab's project. One the server hasn't been told of yet is where the window
+// is going, such as the first tab of a new window, so that is named.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
 	over := ""
 	if m.openTabFloat() != nil {
 		over = m.termID()
 	}
 	base := m.focused
-	if !m.inputShow && (m.leftBehind() || over != "" && m.nothingOpen()) {
+	told := m.leftBehind() || len(m.sentShown) > 0 && m.sentShown[0].Tab == base
+	if !m.inputShow && !m.goingTo(base) && (told || over != "") && m.nothingOpen() {
 		base = ""
 	}
 	var shown []protocol.ShownTab

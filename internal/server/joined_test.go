@@ -303,14 +303,11 @@ type joinedCase struct {
 	name  string
 	empty bool
 	fresh bool          // see join
-	skip  string        // why all of it fails for now
 	under time.Duration // closer together than this fails for now (needsTheServer)
 	run   func(j *joined, d time.Duration) []standing
 }
 
 const needsTheServer = "a show that left before the server moved the window undoes the move; the server has to tell the two apart"
-
-const leftOpen = "the window still names the tab focus was left on, in another project"
 
 var joinedCases = []joinedCase{
 	{name: "exit in a scratch shell", run: func(j *joined, d time.Duration) []standing {
@@ -353,7 +350,7 @@ var joinedCases = []joinedCase{
 		j.do(func() tea.Cmd { return j.m.CloseFloat() })
 		return want
 	}},
-	{name: "harness closed before it answers", empty: true, skip: leftOpen, fresh: true, run: func(j *joined, d time.Duration) []standing {
+	{name: "harness closed before it answers", empty: true, fresh: true, run: func(j *joined, d time.Duration) []standing {
 		answers := j.harness.Load()
 		j.ctrl(tea.KeySpace)
 		time.Sleep(d)
@@ -368,7 +365,7 @@ var joinedCases = []joinedCase{
 		j.ctrl(tea.KeySpace)
 		return []standing{{project: "pc"}}
 	}},
-	{name: "a first shell with no harness yet", empty: true, skip: leftOpen, run: func(j *joined, d time.Duration) []standing {
+	{name: "a first shell with no harness yet", empty: true, run: func(j *joined, d time.Duration) []standing {
 		if id := j.ts.harnessID(); id != "" {
 			j.ts.Close(id)
 		}
@@ -378,7 +375,7 @@ var joinedCases = []joinedCase{
 		time.Sleep(d)
 		return []standing{{project: "pc", float: j.opened()}}
 	}},
-	{name: "resized twice", empty: true, skip: leftOpen, run: func(j *joined, d time.Duration) []standing {
+	{name: "resized twice", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.size(190, 50)
 		time.Sleep(d)
 		j.size(200, 50)
@@ -448,9 +445,6 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 	}
 	for _, c := range joinedCases {
 		t.Run(c.name, func(t *testing.T) {
-			if c.skip != "" && os.Getenv("INOUT_JOINED_ALL") == "" {
-				t.Skip(c.skip)
-			}
 			runs := 4
 			if c.fresh {
 				runs = 2 // a second or more each

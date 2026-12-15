@@ -94,6 +94,12 @@ func (m *Model) showMoves() {
 	}
 }
 
+// goingTo reports whether the last show took the window to tab id's project
+// and the list saying so hasn't come yet.
+func (m *Model) goingTo(id string) bool {
+	return m.showMoved && !m.leftBehind() && m.showTo == m.projectOf(id)
+}
+
 // askProject asks the server to take the window to project id, "" the top
 // level. Where an earlier show took the window no longer counts: the server
 // may have sent one list for a move there and back, which showMoved still
@@ -119,7 +125,8 @@ func (m *Model) floatHere() bool {
 }
 
 // leftBehind reports whether the server is shown no tab although focus is
-// still on one: the window went to an empty project with a float up.
+// still on one: the window is in an empty project, or was when it last sent
+// a show.
 // Showing that tab again would take the window back to its project, so the
 // terminal has nothing open until A or the server goes to a tab.
 func (m *Model) leftBehind() bool { return m.leftTab != "" && m.leftTab == m.focused }
@@ -150,12 +157,18 @@ func (m *Model) awaitTick() tea.Cmd {
 }
 
 // awaitOver gives up on the server's tab: the server is told what the
-// window shows, so the two agree again.
+// window shows, so the two agree again. With nothing open in a project that
+// has tabs, the window asks for the project, and the server goes to its
+// last tab.
 func (m *Model) awaitOver(msg awaitOverMsg) {
 	if !m.awaiting || msg.seq != m.awaitSeq {
 		return
 	}
 	m.awaiting = false
+	if tabs, _ := barorder.Tabs(m.allTabs, m.project); m.leftBehind() && len(tabs) > 0 {
+		m.askProject(m.project)
+		return
+	}
 	if m.focused != "" && !m.isTab(m.focused) && !m.leftBehind() {
 		m.fallTo(m.neighbour(nil, m.project)) // it went while the window waited
 		m.showUnder()
