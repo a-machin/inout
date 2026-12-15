@@ -303,6 +303,9 @@ func (b *listBlock) saveRename(m *Model) {
 		return
 	}
 	key := cleanLine(t.Key)
+	if title == tabTitle(t) {
+		return // as it was, even when the title itself starts with the key
+	}
 	if rest, typed := strings.CutPrefix(title+" ", key+" "); typed && key != "" {
 		title = strings.TrimSpace(rest) // the key was typed too
 	}

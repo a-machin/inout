@@ -292,7 +292,10 @@ func (p *movePicker) room(m *Model, h int) int { return max(h-3-p.listTop(m), 0)
 // drawn, with its repo's heading when that's the row above.
 func (p *movePicker) scroll(rows []moveRow, room int) {
 	if p.cursor >= len(rows) {
-		return // on + New project…, which always shows
+		// On + New project…, which always shows; the list may have got
+		// shorter than where it was scrolled to.
+		p.top = max(min(p.top, len(rows)-room), 0)
+		return
 	}
 	first := p.cursor
 	if first > 0 && !rows[first-1].picks() {

@@ -99,6 +99,8 @@ func everythingWindow(t *testing.T) *harness {
 		{ID: "6.1", Key: "6.1", Title: "Panels", ProjectID: "p8", State: "working", Since: ago(60), Created: 6},
 		{ID: "2F1", Key: "2F1", Title: "Dashboard", ProjectID: "p1", State: "done", Since: clockAt(10, 58), Created: 7},
 		{ID: "hb", Title: "Home by repo", ProjectID: "p0", State: "done", Since: clockAt(10, 31), Created: 8},
+		{ID: "ma", Key: "main", Name: "main", ProjectID: "p5", State: "working", Since: ago(30), Created: 9},
+		{ID: "mg", Key: "main", Name: "main", ProjectID: "p9", State: "done", Since: clockAt(10, 12), Created: 10},
 	}
 	for i := range tabs {
 		tabs[i].Kind = "claude"
@@ -390,7 +392,7 @@ func TestCountsRowIsItsOwnKind(t *testing.T) {
 		t.Errorf("text like counts is drawn %q, want %q", got, want)
 	}
 	every := everythingWindow(t)
-	if r := rowWith(t, colRows(every), "◌4"); r.Kind != lrCounts {
+	if r := rowWith(t, colRows(every), "◌5"); r.Kind != lrCounts {
 		t.Errorf("Everything's counts row: %+v", r)
 	}
 }

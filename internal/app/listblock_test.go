@@ -479,7 +479,7 @@ func TestEverythingListRows(t *testing.T) {
 		case lrHeading:
 			heads = append(heads, r.Left)
 			seq = append(seq, "#"+r.Group)
-		case lrSession:
+		case lrSession, lrHarness:
 			seq = append(seq, r.Tab)
 			if r.Num != 0 {
 				t.Errorf("numbered row %+v", r)
@@ -489,6 +489,9 @@ func TestEverythingListRows(t *testing.T) {
 	if fmt.Sprint(heads) != "[WAITING ON YOU WORKING FINISHED SINCE YOU LOOKED]" {
 		t.Errorf("headings %q", heads)
 	}
+	if h1 := rowWith(t, rows, "main · Decisions"); h1.Kind != lrHarness || h1.Tab != "h1" || h1.Group != "working" || h1.Symbol != "◌" || h1.Right != "3m" || !h1.Selectable {
+		t.Errorf("main agent row %+v", h1)
+	}
 	w1 := rowWith(t, rows, "5J1 Esc back · Decisions")
 	if w1.Symbol != "●" || !w1.Purple || w1.Right != "5m" || w1.Tab != "w1" || w1.Group != "waiting" || !w1.Selectable {
 		t.Errorf("w1 %+v", w1)
@@ -496,9 +499,9 @@ func TestEverythingListRows(t *testing.T) {
 	if d := rowWith(t, rows, "5K2 Finished · NoRepo"); d.Right != "10:05" || !d.Dim || d.Symbol != "✓" {
 		t.Errorf("finished %+v", d)
 	}
-	// Created order inside a group (loose has none, so leads); the forum and both harnesses are left out, and the
+	// Created order inside a group (h1 and loose have none, so lead, in tab order); the forum and both harnesses are left out, and the
 	// flagged tab waits on you although it's done.
-	if fmt.Sprint(seq) != "[#waiting w1 w2 wk #working loose g1 #finished d1]" {
+	if fmt.Sprint(seq) != "[#waiting w1 w2 wk #working h1 loose g1 #finished d1]" {
 		t.Errorf("order %v", seq)
 	}
 }
@@ -679,16 +682,23 @@ func TestEverythingHarnesses(t *testing.T) {
 			seq = append(seq, r.Tab)
 		}
 	}
-	// Only the waiting harnesses have rows, sorted by Created with the rest.
-	if fmt.Sprint(seq) != "[#waiting th mn #working s1]" {
+	// Main agents are listed like sessions; the top harness only when
+	// waiting. Sorted by Created with the rest.
+	if fmt.Sprint(seq) != "[#waiting th mn #working mw s1 #finished md]" {
 		t.Fatalf("rows %v (%q)", seq, colLefts(rows))
 	}
 	top := rowWith(t, rows, "Harness · Top level")
 	if top.Kind != lrHarness || top.Tab != "th" || top.Group != "waiting" || top.Symbol != "●" || !top.Purple || !top.Selectable || top.Right != "2m" {
 		t.Errorf("top harness row %+v", top)
 	}
-	if mn := rowWith(t, rows, "Harness · Three"); mn.Kind != lrHarness || mn.Tab != "mn" || mn.Group != "waiting" {
+	if mn := rowWith(t, rows, "main · Three"); mn.Kind != lrHarness || mn.Tab != "mn" || mn.Group != "waiting" {
 		t.Errorf("main agent row %+v", mn)
+	}
+	if mw := rowWith(t, rows, "main · One"); mw.Kind != lrHarness || mw.Tab != "mw" || mw.Group != "working" || mw.Right != "3m" {
+		t.Errorf("working main agent row %+v", mw)
+	}
+	if md := rowWith(t, rows, "main · Two"); md.Kind != lrHarness || md.Tab != "md" || md.Group != "finished" || !md.Dim || md.Right != "11:56" {
+		t.Errorf("finished main agent row %+v", md)
 	}
 	// Counts cover every tab but the forum, as column 1 does: working mw
 	// and s1, waiting th and mn, done md, flagged mn.
@@ -886,7 +896,7 @@ func TestHighlighted(t *testing.T) {
 	htabs, hprojects := harnessTabs()
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
-	cursorTo(t, h, "Harness · Three")
+	cursorTo(t, h, "main · Three")
 	if tab, hn := h.m.shell.list.Highlighted(h.m); tab != "mn" || !hn {
 		t.Errorf("a waiting harness row: Highlighted is %q, %v, want mn, true", tab, hn)
 	}

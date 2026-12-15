@@ -239,7 +239,7 @@ func TestKeysGoToTheHarnessOpened(t *testing.T) {
 // With Everything picked a waiting harness's row drops that harness down,
 // whichever project the window is in; landing on it doesn't.
 func TestEnterOnWaitingHarness(t *testing.T) {
-	for _, c := range []struct{ row, project string }{{"Harness · Three", "p3"}, {"Harness · Top level", ""}} {
+	for _, c := range []struct{ row, project string }{{"main · Three", "p3"}, {"Harness · Top level", ""}} {
 		for _, how := range []string{"enter", "click"} {
 			tabs, projects := harnessTabs()
 			h := colWindow(t, tabs, projects, "p1")
@@ -622,7 +622,7 @@ func TestEnterOnSecondWaitingHarness(t *testing.T) {
 		h.m.SelectEverything()
 		h.m.Focus(BlockList)
 		h.srv.take()
-		cursorTo(t, h, "Harness · Three")
+		cursorTo(t, h, "main · Three")
 		h.press("enter")
 		if answered {
 			harnessDown(t, h, "mn")
@@ -631,7 +631,7 @@ func TestEnterOnSecondWaitingHarness(t *testing.T) {
 		}
 		h.press("ctrl+shift+b")
 		wantFocus(t, h, BlockList, "ctrl+shift+b")
-		cursorTo(t, h, "Harness · Two")
+		cursorTo(t, h, "main · Two")
 		h.press("enter")
 		if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "p2" {
 			t.Fatalf("enter on Two's harness asked for %+v", ask)
@@ -962,6 +962,15 @@ func TestListRename(t *testing.T) {
 		h.press("enter")
 		h.srv.none(t, protocol.TypeRename)
 	}
+	// A title that itself starts with the key, left alone, is no rename.
+	tabs := []protocol.TabInfo{{ID: "kt", Key: "1B1", Title: "1B1 follow up", Name: "1B1 1B1 follow up", Kind: "claude", ProjectID: "p"}}
+	h = colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "p")
+	h.m.SelectTab("kt")
+	h.m.Focus(BlockList)
+	h.press("r")
+	wantTyped(t, h, "r", "1B1 follow up▏")
+	h.press("enter")
+	h.srv.none(t, protocol.TypeRename)
 	// A tab with no key is named what was typed.
 	h = colWindow(t, topTabs(), nil, "")
 	h.m.SelectTab("l1")

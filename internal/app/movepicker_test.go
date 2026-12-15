@@ -291,13 +291,22 @@ func TestMoveTabActionOpensPicker(t *testing.T) {
 		wantFocus(t, h, c.focus, "moving")
 	}
 	// What the server won't move has no picker.
-	for _, tab := range []string{"f"} {
-		h := moveWindow(t, tab)
+	for _, tab := range []string{"f", "bd", "th"} {
+		h := moveWindow(t, "5K1")
+		msg := moveTabs(h, moveProjects())
+		msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "dr"},
+			protocol.TabInfo{ID: "th", Kind: "claude", Name: "harness", Role: "harness"})
+		h.server(msg)
 		h.m.Focus(BlockTerminal)
-		h.press("ctrl+b", "m")
-		if h.m.OpenFloatNow() != nil || h.m.mode != modeTab {
+		if cmd := h.m.OpenMovePicker(tab, 0); cmd != nil || h.m.OpenFloatNow() != nil {
 			t.Errorf("%s has a picker", tab)
 		}
+	}
+	h0 := moveWindow(t, "f")
+	h0.m.Focus(BlockTerminal)
+	h0.press("ctrl+b", "m")
+	if h0.m.OpenFloatNow() != nil || h0.m.mode != modeTab {
+		t.Error("the forum has a picker from the keys")
 	}
 	// A rename under way ends.
 	h := moveWindow(t, "5K1")
@@ -489,5 +498,28 @@ func TestMovePickerZoomed(t *testing.T) {
 	}
 	if r := h.m.slotRect(h.m.OpenFloatNow()); r.W != 32 || r.H != 14 {
 		t.Errorf("zoomed the picker is at %+v", r)
+	}
+}
+
+// A tabs message that shortens the list while + New project… is highlighted
+// and the list is scrolled doesn't leave the list scrolled past its end.
+func TestMovePickerShrinksUnderNew(t *testing.T) {
+	h := moveWindow(t, "5K1")
+	var many []protocol.ProjectInfo
+	many = append(many, protocol.ProjectInfo{ID: "dr", Name: "Decisions revamp", Repo: "/r/inout", Main: "m"})
+	for i := 0; i < 15; i++ {
+		many = append(many, protocol.ProjectInfo{ID: fmt.Sprint("x", i), Name: fmt.Sprint("Proj", i)})
+	}
+	h.server(moveTabs(h, many))
+	h.press("m")
+	for i := 0; i < 30; i++ {
+		h.press("down")
+		h.plain() // draws, scrolling to keep the highlight in sight
+	}
+	few := append(many[:1:1], many[1:4]...)
+	h.server(moveTabs(h, few))
+	got := pickerLines(t, h)
+	if !slices.Contains(got, "Proj0") || !slices.Contains(got, "Proj2") || got[len(got)-1] != "+ New project…" {
+		t.Errorf("after the list shrank the picker shows %q", got)
 	}
 }

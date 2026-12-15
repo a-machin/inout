@@ -505,15 +505,15 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	}
 	rows = append(rows, wrapRows(lrText, line, w, 2, false)...)
 
-	// Harness tabs (a top harness, or a project's main agent) get a row only
-	// when waiting: column 1 counts them as waiting, and Everything is
-	// where A goes to see all of them.
+	// A project's main agent is listed like a session (S01 shows main under
+	// WORKING and FINISHED). The top harness only shows while waiting.
 	mains := map[string]bool{}
 	for _, p := range m.projects {
 		if p.Main != "" {
 			mains[p.Main] = true
 		}
 	}
+	isMain := func(t protocol.TabInfo) bool { return t.ProjectID != "" && (t.Key == "main" || mains[t.ID]) }
 	var waiting, working, finished, all []protocol.TabInfo
 	seen := m.everythingSeen
 	for _, t := range m.allTabs {
@@ -521,11 +521,10 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			continue
 		}
 		all = append(all, t)
-		isHarness := t.Role == "harness" || t.Key == "main" || mains[t.ID]
 		switch {
 		case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
 			waiting = append(waiting, t)
-		case isHarness:
+		case t.Role == "harness" && t.ProjectID == "":
 		case t.State == "working":
 			working = append(working, t)
 		// Since is whole seconds, so a tab finishing in the second A left
@@ -569,7 +568,10 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			if t.ProjectID == "" {
 				r.Left = tabLabel(t)
 			}
-			if t.Role == "harness" || t.Key == "main" || mains[t.ID] {
+			switch {
+			case isMain(t):
+				r.Kind, r.Left = lrHarness, "main · "+m.projectName(t.ProjectID)
+			case t.Role == "harness":
 				r.Kind, r.Left = lrHarness, "Harness · "+m.projectName(t.ProjectID)
 			}
 			switch {
