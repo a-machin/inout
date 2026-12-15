@@ -1,0 +1,173 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+var noteNow = time.Date(2026, 12, 15, 11, 0, 0, 0, time.Local)
+
+func rowAt(h, m int) int64 {
+	return time.Date(2026, 12, 15, h, m, 0, 0, time.Local).UnixMilli()
+}
+
+func rowTexts(rows []noteRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Heading != "" {
+			out = append(out, r.Heading)
+		} else {
+			out = append(out, r.Glyph+" "+r.Tab)
+		}
+	}
+	return out
+}
+
+func wantRows(t *testing.T, rows []noteRow, want ...string) {
+	t.Helper()
+	got := rowTexts(rows)
+	if len(got) != len(want) {
+		t.Fatalf("rows %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("rows %q, want %q", got, want)
+		}
+	}
+}
+
+func TestRowsPinNeedsYouOldestFirst(t *testing.T) {
+	rows := noteRows(noteInput{
+		Tabs: []protocol.TabInfo{
+			{ID: "t1", State: "needs_you", Since: 100},
+			{ID: "t2", Look: "see this", LookAt: 50},
+		},
+		Now: noteNow,
+	})
+	wantRows(t, rows, "NEEDS YOU", "✦ t2", "● t1", "SINCE YOU LOOKED")
+}
+
+func TestRowsNeedsYouText(t *testing.T) {
+	rows := noteRows(noteInput{
+		Tabs:     []protocol.TabInfo{{ID: "t1", Name: "5J1", State: "needs_you", Since: 100, NeedsYou: "wants to run make test", ProjectID: "p1"}},
+		Projects: []protocol.ProjectInfo{{ID: "p1", Name: "Decisions revamp"}},
+		Now:      noteNow,
+	})
+	r := rows[1]
+	if r.What != "wants to run make test" || r.Project != "Decisions revamp" || !r.Relative {
+		t.Errorf("row %+v", r)
+	}
+}
+
+func TestRowsSinceYouLookedNewestFirstAndToday(t *testing.T) {
+	yesterday := time.Date(2026, 12, 14, 23, 0, 0, 0, time.Local).UnixMilli()
+	rows := noteRows(noteInput{
+		History: []protocol.Notification{
+			{At: rowAt(9, 55), Kind: protocol.NotifyDone, Tab: "a"},
+			{At: rowAt(10, 58), Kind: protocol.NotifyDone, Tab: "b"},
+			{At: yesterday, Kind: protocol.NotifyDone, Tab: "c"},
+		},
+		Now: noteNow,
+	})
+	wantRows(t, rows, "SINCE YOU LOOKED", "✓ b", "✓ a")
+}
+
+func TestRowsSkipPinnedSessionsEntries(t *testing.T) {
+	rows := noteRows(noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyNeedsYou, Tab: "t1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1", State: "needs_you", Since: 100}},
+		Now:     noteNow,
+	})
+	wantRows(t, rows, "NEEDS YOU", "● t1", "SINCE YOU LOOKED")
+}
+
+func TestRowsGlyphs(t *testing.T) {
+	cases := []struct {
+		n    protocol.Notification
+		want string
+	}{
+		{protocol.Notification{Kind: protocol.NotifyNeedsYou}, "●"},
+		{protocol.Notification{Kind: protocol.NotifyLook}, "✦"},
+		{protocol.Notification{Kind: protocol.NotifyDone}, "✓"},
+		{protocol.Notification{Kind: noteKindStarted}, "◌"},
+		{protocol.Notification{Kind: noteKindForum}, "#"},
+		{protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "decisions"}, "◆"},
+		{protocol.Notification{Kind: protocol.NotifyStopped}, "·"},
+		{protocol.Notification{Kind: protocol.NotifyOffer}, "·"},
+		{protocol.Notification{Kind: protocol.NotifyInOut}, "·"},
+		{protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "tally"}, "·"},
+	}
+	for _, c := range cases {
+		if got := noteGlyph(c.n); got != c.want {
+			t.Errorf("%s/%s glyph %q, want %q", c.n.Kind, c.n.Plugin, got, c.want)
+		}
+	}
+}
+
+func TestRowsFoldForumPerProject(t *testing.T) {
+	t.Skip("needs 0B: ProjectInfo.ForumNew")
+	// With ProjectInfo{ID: "P", ForumNew: 2} and three forum entries from
+	// tabs in P: one unread row (Count 2) and one read row (Count 1), both
+	// with ForumProject "P".
+}
+
+func TestRowsForumFoldsToOneRowAndSkipsProjectless(t *testing.T) {
+	rows := noteRows(noteInput{
+		History: []protocol.Notification{
+			{At: rowAt(10, 0), Kind: noteKindForum, Tab: "a"},
+			{At: rowAt(10, 5), Kind: noteKindForum, Tab: "b"},
+			{At: rowAt(10, 6), Kind: noteKindForum, Tab: "c"},
+		},
+		Tabs:     []protocol.TabInfo{{ID: "a", ProjectID: "P"}, {ID: "b", ProjectID: "P"}},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
+		Now:      noteNow,
+	})
+	if len(rows) != 2 || rows[1].Count != 2 || rows[1].ForumProject != "P" || rows[1].Project != "Proj" || rows[1].Unread {
+		t.Errorf("rows %+v", rows)
+	}
+}
+
+func TestRowsFloatEntryIsItsParent(t *testing.T) {
+	in := noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1"}, {ID: "f1", FloatOf: "t1"}},
+		Now:     noteNow,
+	}
+	rows := noteRows(in)
+	if rows[1].Tab != "t1" || !rows[1].Unread {
+		t.Fatalf("row %+v", rows[1])
+	}
+	in.Reads.visit("t1", rowAt(10, 30))
+	if noteRows(in)[1].Unread {
+		t.Error("visiting t1 should read it")
+	}
+}
+
+func TestRowsOpenSessionCountsAsVisited(t *testing.T) {
+	in := noteInput{
+		History: []protocol.Notification{{At: noteNow.UnixMilli() - 1, Kind: protocol.NotifyDone, Tab: "t1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1"}},
+		Open:    "t1",
+		Now:     noteNow,
+	}
+	if noteRows(in)[1].Unread {
+		t.Error("an entry for the open session should be read")
+	}
+	if in.Reads.Visited != nil {
+		t.Error("input reads were changed")
+	}
+}
+
+func TestUnreadCount(t *testing.T) {
+	rows := []noteRow{
+		{Heading: "NEEDS YOU"},
+		{Unread: true},
+		{Heading: "SINCE YOU LOOKED"},
+		{Unread: true}, {Unread: false}, {Unread: true},
+	}
+	if got := noteUnread(rows); got != 3 {
+		t.Errorf("unread %d, want 3", got)
+	}
+}

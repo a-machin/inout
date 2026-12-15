@@ -166,14 +166,17 @@ func (m *Model) goToNeedsYou() {
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
 // flagged the tab, oldest first. A float stands for its tab.
-func (m *Model) waitingOrder() []string {
+func (m *Model) waitingOrder() []string { return waitingIDs(m.allTabs, m.floats) }
+
+// waitingIDs is waitingOrder over the given tabs and floats.
+func waitingIDs(allTabs, floats []protocol.TabInfo) []string {
 	type waiting struct {
 		id    string
 		since int64
 		at    int
 	}
 	var all []waiting
-	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
+	for _, t := range append(slices.Clone(allTabs), floats...) {
 		if t.State != "needs_you" && t.Look == "" {
 			continue
 		}
@@ -181,7 +184,7 @@ func (m *Model) waitingOrder() []string {
 		if t.FloatOf != "" {
 			id = t.FloatOf
 		}
-		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == id })
+		at := slices.IndexFunc(allTabs, func(x protocol.TabInfo) bool { return x.ID == id })
 		if at < 0 {
 			continue
 		}

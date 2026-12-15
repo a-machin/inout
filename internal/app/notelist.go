@@ -1,0 +1,220 @@
+package app
+
+// This file builds the rows of the notifications list: which entries show,
+// in what order, with what symbol, and whether each is read. It draws nothing.
+
+import (
+	"slices"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// Kinds of entry 0B adds to the protocol; the strings are the same ones.
+const (
+	noteKindForum   = "forum"
+	noteKindStarted = "started"
+)
+
+// noteRow is one row of the list. A heading row has only Heading set.
+type noteRow struct {
+	Heading                         string
+	Glyph, Kind, Who, What, Project string
+	At                              int64  // unix milliseconds
+	Relative, Unread                bool   // Relative: show the time as "2m" rather than a clock time
+	Tab                             string // the session to go to (the parent of a float)
+	ForumProject                    string // set on a folded forum row
+	Count                           int    // entries a folded forum row stands for
+}
+
+// noteInput is what the rows are built from.
+type noteInput struct {
+	History  []protocol.Notification
+	Tabs     []protocol.TabInfo // every tab, floats included
+	Projects []protocol.ProjectInfo
+	Reads    noteReads
+	Open     string // the open session, which counts as visited at Now
+	Now      time.Time
+}
+
+// noteGlyph is the symbol for an entry.
+func noteGlyph(n protocol.Notification) string {
+	switch n.Kind {
+	case protocol.NotifyNeedsYou:
+		return "●"
+	case protocol.NotifyLook:
+		return "✦"
+	case protocol.NotifyDone:
+		return "✓"
+	case noteKindStarted:
+		return "◌"
+	case noteKindForum:
+		return "#"
+	case protocol.NotifyPlugin:
+		if n.Plugin == "decisions" {
+			return "◆"
+		}
+	}
+	return "·"
+}
+
+// forumUnread is how many of a project's newest forum entries are unread.
+func forumUnread(project string) int {
+	return 0 // 0B: ProjectInfo.ForumNew
+}
+
+// noteRows builds the list: tabs waiting on A pinned oldest first, then
+// today's entries newest first.
+func noteRows(in noteInput) []noteRow {
+	reads := in.Reads
+	if in.Open != "" {
+		reads.Visited = make(map[string]int64, len(in.Reads.Visited)+1)
+		for k, v := range in.Reads.Visited {
+			reads.Visited[k] = v
+		}
+		reads.visit(in.Open, in.Now.UnixMilli())
+	}
+	byID := map[string]protocol.TabInfo{}
+	for _, t := range in.Tabs {
+		byID[t.ID] = t
+	}
+	projectName := func(id string) string {
+		for _, p := range in.Projects {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		return ""
+	}
+	// session is the tab an entry belongs to, a float standing for its parent.
+	session := func(n protocol.Notification) string {
+		if t, ok := byID[n.Tab]; ok && t.FloatOf != "" {
+			return t.FloatOf
+		}
+		return n.Tab
+	}
+	projectOf := func(n protocol.Notification) string {
+		return byID[n.Tab].ProjectID
+	}
+
+	var tabs, floats []protocol.TabInfo
+	for _, t := range in.Tabs {
+		if t.FloatOf != "" {
+			floats = append(floats, t)
+		} else {
+			tabs = append(tabs, t)
+		}
+	}
+	pinned := waitingIDs(tabs, floats)
+
+	var rows []noteRow
+	if len(pinned) > 0 {
+		rows = append(rows, noteRow{Heading: "NEEDS YOU"})
+	}
+	for _, id := range pinned {
+		t := byID[id]
+		// A float's own state counts when it is what is waiting.
+		for _, f := range floats {
+			if f.FloatOf == id && (f.State == "needs_you" || f.Look != "") && t.State != "needs_you" && t.Look == "" {
+				t = f
+			}
+		}
+		row := noteRow{Who: byID[id].Name, Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		if t.State == "needs_you" {
+			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
+		} else {
+			row.Glyph, row.Kind, row.What = "✦", protocol.NotifyLook, "flagged you: "+t.Look
+		}
+		// Bold if the newest entry for this session is unread.
+		for _, n := range in.History {
+			if session(n) == id {
+				row.Unread = !reads.read(n, id)
+				break
+			}
+		}
+		rows = append(rows, row)
+	}
+
+	rows = append(rows, noteRow{Heading: "SINCE YOU LOOKED"})
+	midnight := time.Date(in.Now.Year(), in.Now.Month(), in.Now.Day(), 0, 0, 0, 0, in.Now.Location()).UnixMilli()
+
+	type fold struct{ unread, read []protocol.Notification }
+	forum := map[string]*fold{}
+	var forumOrder []string
+	var body []noteRow
+	for _, n := range in.History {
+		if n.At < midnight {
+			continue
+		}
+		tab := session(n)
+		if tab != "" && slices.Contains(pinned, tab) && (n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook) {
+			continue
+		}
+		if n.Kind == noteKindForum {
+			p := projectOf(n)
+			if p == "" {
+				continue
+			}
+			f := forum[p]
+			if f == nil {
+				f = &fold{}
+				forum[p] = f
+				forumOrder = append(forumOrder, p)
+			}
+			f.read = append(f.read, n) // split below, newest first
+			continue
+		}
+		body = append(body, noteRow{
+			Glyph: noteGlyph(n), Kind: n.Kind, Who: n.Name, What: n.Text,
+			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
+			Unread: !reads.read(n, tab),
+		})
+	}
+	for _, p := range forumOrder {
+		all := slices.Clone(forum[p].read)
+		slices.SortStableFunc(all, func(a, b protocol.Notification) int { return int(b.At - a.At) })
+		unread := 0
+		for _, n := range all {
+			if n.At > reads.Seen {
+				unread++
+			}
+		}
+		unread = min(unread, forumUnread(p))
+		for _, g := range [][]protocol.Notification{all[:unread], all[unread:]} {
+			if len(g) == 0 {
+				continue
+			}
+			body = append(body, noteRow{
+				Glyph: "#", Kind: noteKindForum, Project: projectName(p), At: g[0].At,
+				Unread: &g[0] == &all[0] && unread > 0, ForumProject: p, Count: len(g),
+			})
+		}
+	}
+	slices.SortStableFunc(body, func(a, b noteRow) int { return int(b.At - a.At) })
+	return append(rows, body...)
+}
+
+// noteUnread is how many unread entry rows there are.
+func noteUnread(rows []noteRow) int {
+	n := 0
+	for _, r := range rows {
+		if r.Heading == "" && r.Unread {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *Model) noteInput() noteInput {
+	return noteInput{
+		History:  m.notesAll,
+		Tabs:     append(slices.Clone(m.allTabs), m.floats...),
+		Projects: m.projects,
+		Reads:    m.reads,
+		Open:     m.focused,
+		Now:      m.now(),
+	}
+}
+
+// notesUnread is how many unread rows the list would show.
+func (m *Model) notesUnread() int { return noteUnread(noteRows(m.noteInput())) }
