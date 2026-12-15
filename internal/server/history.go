@@ -62,6 +62,16 @@ func (s *Server) recordEntry(n protocol.Notification) {
 	}
 }
 
+// firstLineOf is text's first line that isn't blank.
+func firstLineOf(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
 // offeredPath is path as an offer's entry shows it: relative to the tab's
 // folder when it is inside it.
 func offeredPath(cwd, path string) string {

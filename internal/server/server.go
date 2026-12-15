@@ -729,6 +729,12 @@ func (s *Server) handle(e Event) {
 		}
 		return
 	}
+	if e.Kind == EventAdded {
+		// A Claude session opening goes in the history only, not as a toast.
+		if tab := s.tabs.Get(e.Tab); tab != nil && tab.Record.Kind == "claude" {
+			s.record(protocol.NotifyStarted, e.Tab, tab.Record.Name, "")
+		}
+	}
 	list, projects := s.tabs.List(), s.projects()
 	// The order is of tabs in the bar: a float or a panel is never moved to
 	// when another tab goes. A float that goes hands focus back to its owner.
