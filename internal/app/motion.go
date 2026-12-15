@@ -1,7 +1,7 @@
 package app
 
-// This file is the window's small motion: the tab bar sliding between the
-// full bar and the rail, pop-ups easing in, and the bar row of a tab that
+// This file is the window's small motion: a column sliding out over the
+// terminal, pop-ups easing in, and the bar row of a tab that
 // just finished flashing. Frames come from a tick every motionFrame that
 // runs only while something moves. With motion off (the motion setting
 // "off", or "auto" with macOS Reduce motion on) every view is its final
@@ -22,14 +22,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/desktop"
-	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 const (
 	// motionFrame is how often the view is redrawn while something moves.
 	motionFrame = 16 * time.Millisecond
-	// slideFor is how long the tab bar takes to slide between full and rail.
+	// slideFor is how long a column takes to slide out.
 	slideFor = 150 * time.Millisecond
 	// easeInFor is how long a pop-up takes to grow from easeFrom of its
 	// size to all of it.
@@ -51,8 +50,8 @@ type (
 	reduceMotionMsg struct{ on bool }
 )
 
-// barSlide is the tab bar sliding from one width to another. The tab keeps
-// the size it has beside a bar from wide until the slide ends.
+// barSlide is a column sliding out (siderail.go) from one width to another.
+// The terminal under it keeps its size.
 type barSlide struct {
 	from, to int
 	start    time.Time
@@ -152,13 +151,12 @@ func (m *Model) motionTick() tea.Cmd {
 }
 
 // motionFrameCame ends what has finished moving: a slide that has run its
-// time resizes the tab, once, and flashes that are over are forgotten.
+// time, and flashes that are over are forgotten.
 func (m *Model) motionFrameCame() {
 	m.motionTicking = false
 	now := m.now()
 	if m.slide != nil && now.Sub(m.slide.start) >= slideFor {
 		m.slide = nil
-		m.syncShow()
 	}
 	for id, at := range m.flashes {
 		if now.Sub(at) >= flashFor {
@@ -167,55 +165,11 @@ func (m *Model) motionFrameCame() {
 	}
 }
 
-// ---- the tab bar sliding ----
+// ---- a column sliding out ----
 
-// slideBar starts the bar sliding from the width it had, from, to the one
-// it has now. With motion off, or nothing to slide, the tab is resized at once.
-func (m *Model) slideBar(from int) {
-	to := layout.BarCols(m.w, m.fullBarWidth(), m.railChosen, m.zoomed)
-	if m.motionOn() && from > 0 && to > 0 && from != to {
-		m.slide = &barSlide{from: from, to: to, start: m.now()}
-		return
-	}
-	m.syncShow()
-}
-
-// stopSlide ends a slide at once, for whatever is about to resize the tab
-// itself (a new window size, zoom).
+// stopSlide ends a slide at once: the window is being resized or zoomed, or
+// focus has left the column.
 func (m *Model) stopSlide() { m.slide = nil }
-
-// drawnBarWidth is the width the bar is drawn at: between the two while it slides.
-func (m *Model) drawnBarWidth() int {
-	s := m.slide
-	if s == nil {
-		return m.barWidth()
-	}
-	t := min(float64(m.now().Sub(s.start))/float64(slideFor), 1)
-	return s.from + int(math.Round(float64(s.to-s.from)*easeOut(max(t, 0))))
-}
-
-// slidingBar is the bar while it slides: the full bar cut to the width it
-// has got to, its right edge kept, drawn over the tab.
-func (m *Model) slidingBar(barW, bodyH int) string {
-	if barW <= layout.RailCols {
-		return m.tabBar(layout.RailCols, bodyH)
-	}
-	fullW := m.fullBarWidth()
-	full := m.tabBar(fullW, bodyH)
-	return shrinkBox(full, fullW, barW, lipgloss.Height(full))
-}
-
-// slideGround is the room the bar slides from, in the bar's background, so
-// a shrinking bar leaves the bar's colour behind it rather than a hole
-// until the tab moves over at the end.
-func (m *Model) slideGround(bodyH int) string {
-	w := 0
-	if m.slide != nil {
-		w = m.slide.from
-	}
-	row := lipgloss.NewStyle().Background(m.theme.Surface).Render(strings.Repeat(" ", w))
-	return strings.TrimSuffix(strings.Repeat(row+"\n", bodyH), "\n")
-}
 
 // easeOut is fast at first and slows to a stop: t from 0 to 1.
 func easeOut(t float64) float64 { return 1 - math.Pow(1-t, 3) }

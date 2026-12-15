@@ -143,8 +143,8 @@ func (m *Model) nothingOpenTerm() bool {
 	return m.nothingOpen() && m.termID() == m.focused
 }
 
-// refocus moves focus off a block that can't have it any more: with no
-// columns (zoomed, or a window too narrow) to the terminal; from the
+// refocus moves focus off a block that can't have it any more: zoomed, to
+// the terminal; from the
 // Session block (gone while Everything is picked) to the list above it;
 // from anywhere else to the terminal.
 func (m *Model) refocus() {

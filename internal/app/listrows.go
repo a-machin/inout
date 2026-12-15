@@ -140,7 +140,11 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
-		rows = append(rows, wrapRows(lrText, harnessLine(harness, now), w, 2, false)...)
+		text, lines := harnessLine(harness, now), 2
+		if m.narrow() {
+			text, lines = upperFirst(strings.TrimPrefix(text, "Harness: ")), 1
+		}
+		rows = append(rows, wrapRows(lrText, text, w, lines, false)...)
 	}
 	if left := projectCounts(m, proj); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
@@ -353,7 +357,7 @@ func tabTitle(t protocol.TabInfo) string {
 
 // sessionRight is what is at the right of a session row: the plugins'
 // badges as they draw them, then the state with its time, then how full
-// the context is.
+// the context is, which a narrow window has no room for.
 func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
 	for _, d := range m.TabBadges(t.ID) {
@@ -364,7 +368,7 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	if state != "" {
 		parts = append(parts, state)
 	}
-	if t.ContextWindow > 0 && t.ContextUsed > 0 {
+	if t.ContextWindow > 0 && t.ContextUsed > 0 && !m.narrow() {
 		parts = append(parts, strconv.Itoa(t.ContextUsed*100/t.ContextWindow)+"%")
 	}
 	return strings.Join(parts, " ")

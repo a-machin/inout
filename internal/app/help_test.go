@@ -289,7 +289,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
 			{Keys: "h j k l / arrows (in a list)", What: "the same, without ctrl+shift"},
 			{Keys: "esc / q (in a list)", What: "back to the terminal"},
-			{Keys: "ctrl+shift+b", What: "focus column 2"},
+			{Keys: "ctrl+shift+b", What: "column 2, or the projects when they're hidden"},
 		},
 		"HARNESSES": {
 			{Keys: "ctrl+space", What: "main harness (again: back)"},

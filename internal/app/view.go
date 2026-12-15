@@ -5,8 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-
-	"github.com/AaronMachin/inout/internal/layout"
 )
 
 func (m *Model) View() tea.View {
@@ -23,10 +21,7 @@ func (m *Model) View() tea.View {
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
 	// the tab, then what sits over it (a float, the bottom bar), then
 	// toasts and pop-ups.
-	var layers []*lipgloss.Layer
-	if sh.Mode == layout.ShellFull {
-		layers = m.columnLayers(sh)
-	}
+	layers := m.columnLayers(sh)
 	if m.framed() {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(sh.Term.X).Y(sh.Term.Y))
 	}
@@ -60,6 +55,7 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
 	}
+	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
 	if m.mode == modeProjectPicker {
@@ -131,6 +127,9 @@ func (m *Model) cursor() *tea.Cursor {
 	switch m.mode {
 	case modeRename, modeSettings, modePluginInput, modeHome:
 		return c // in a box of their own, drawn over the overlays
+	}
+	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
+		return nil // under the column that has slid out
 	}
 	for _, o := range m.shell.overlays {
 		if within(m.overlayRect(o), c.X, c.Y) {

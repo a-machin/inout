@@ -207,7 +207,8 @@ func TestTopBarPopupsAndToastsStayUnderIt(t *testing.T) {
 	h := topBarHarness(t, 120, 30)
 	h.press("ctrl+alt+p")
 	for i, l := range strings.Split(h.plain(), "\n") {
-		if i > 0 && strings.Contains(l, "◆ 4") {
+		// With no columns the bottom bar says how many decisions wait.
+		if i > 0 && i < h.m.shellLayout().Bar.Y && strings.Contains(l, "◆ 4") {
 			t.Fatalf("a bar item shows on row %d", i)
 		}
 	}

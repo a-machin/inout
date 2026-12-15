@@ -112,65 +112,117 @@ func TabAreaFor(cols, rows, barCols, panelCols int) (w, h int) {
 }
 
 // The shell is two columns and a terminal, with a one-row bottom bar under
-// the columns. The columns have a widest and a narrowest, and the terminal
-// never gets less than TermMin columns while the columns show.
+// the columns. The columns have a widest and a narrowest, and the program
+// in the terminal never gets less than 80 columns while anything shows
+// beside it: TermMin is that and its frame.
 const (
-	Col1Max = 32
-	Col2Max = 37
-	Col1Min = 24
-	Col2Min = 28
-	TermMin = 80
+	Col1Max   = 32
+	Col2Max   = 37
+	Col2Min   = 28
+	StripCols = 10
+	TermMin   = 80 + FrameCols
+)
+
+// The narrowest window that shows both columns whole, the one that shows
+// column 1 as a strip with column 2 beside it, and the one that shows the
+// rail.
+const (
+	FullFrom  = 140
+	StripFrom = StripCols + Col2Min + TermMin
+	RailFrom  = RailCols + TermMin
 )
 
 // Rect is a rectangle of the window in cells, from its top-left corner.
 type Rect struct{ X, Y, W, H int }
 
-// ShellMode is whether the shell's columns show.
+// ShellMode is how much of the shell's columns shows.
 type ShellMode int
 
 const (
 	// ShellFull shows both columns, the terminal and the bottom bar.
 	ShellFull ShellMode = iota
 	// ShellTermOnly shows the terminal and the bottom bar only, for a window
-	// too narrow for the columns and the terminal's minimum, or when zoomed.
+	// too narrow for anything beside the terminal's minimum, or when zoomed.
 	ShellTermOnly
+	// ShellStrip is ShellFull with column 1 a narrow strip.
+	ShellStrip
+	// ShellRail shows the rail, a symbol a project, in place of both columns.
+	ShellRail
 )
 
-// Shell is where each part of the window goes. In ShellTermOnly the columns
-// and the foot are the zero Rect.
+// Shell is where each part of the window goes. What a mode doesn't show is
+// the zero Rect.
 type Shell struct {
 	Mode             ShellMode
 	Col1, Col2, Foot Rect
-	Bar, Term        Rect
+	Rail             Rect
+	// Over is the column drawn over the rest (SlideOut), 1 or 2, 0 for none.
+	Over      int
+	Bar, Term Rect
 }
 
-// ShellFor lays out a window of cols×rows. The columns take their widest
-// when the window has room for them and the terminal's minimum, shrink in
-// proportion to their widest (column 1 getting 224 parts in 480 of what the
-// terminal's minimum leaves) when it hasn't, and go altogether when even
-// their narrowest won't fit, or when zoom is set. Column 1 stops a row
-// short of the column 2 height to leave its foot, and the bottom bar sits
-// under both columns, so column 2 reaches down to it.
+// Columns reports whether both columns have a place of their own beside the
+// terminal, column 1 whole or as a strip.
+func (s Shell) Columns() bool { return s.Mode == ShellFull || s.Mode == ShellStrip }
+
+// SlideOut is s with column col (1 or 2) at its widest over whatever is at
+// the window's left. Nothing else moves, so the terminal keeps its size.
+func (s Shell) SlideOut(col int) Shell {
+	r := Rect{0, 0, Col1Max, s.Bar.Y}
+	if col == 2 {
+		r.W = Col2Max
+	}
+	r.W = min(r.W, s.Term.X+s.Term.W)
+	if s.Over = col; col == 2 {
+		s.Col2 = r
+	} else {
+		s.Col1 = r
+	}
+	return s
+}
+
+// ShellFor lays out a window of cols×rows. From FullFrom columns both
+// columns show, at their widest when there's room for them and the
+// terminal's minimum and otherwise sharing what that leaves, column 1
+// getting 224 parts in 480. From StripFrom column 1 is the strip and
+// column 2 takes what the terminal's minimum leaves, up to its widest. From
+// RailFrom the rail stands in for both, and under that, or when zoom is
+// set, the terminal has the window. Whole, column 1 stops a row short of
+// column 2 to leave its foot. The bottom bar sits under both columns, so
+// column 2 reaches down to it, or under everything when they don't show.
 func ShellFor(cols, rows int, zoom bool) Shell {
-	if zoom || cols < Col1Min+Col2Min+TermMin {
+	switch {
+	case zoom || cols < RailFrom:
 		return Shell{
 			Mode: ShellTermOnly,
 			Term: Rect{0, 0, cols, rows - 1},
 			Bar:  Rect{0, rows - 1, cols, 1},
 		}
+	case cols < StripFrom:
+		return Shell{
+			Mode: ShellRail,
+			Rail: Rect{0, 0, RailCols, rows - 1},
+			Term: Rect{RailCols, 0, cols - RailCols, rows - 1},
+			Bar:  Rect{0, rows - 1, cols, 1},
+		}
 	}
+	s := Shell{Mode: ShellFull}
 	c1, c2 := Col1Max, Col2Max
-	if cols < Col1Max+Col2Max+TermMin {
-		avail := cols - TermMin
-		c1 = min(max(avail*224/480, Col1Min), Col1Max)
-		c2 = min(max(avail-c1, Col2Min), Col2Max)
+	avail := cols - TermMin
+	if cols < FullFrom {
+		s.Mode = ShellStrip
+		c1, c2 = StripCols, min(avail-StripCols, Col2Max)
+		s.Col1 = Rect{0, 0, c1, rows - 1}
+	} else {
+		if avail < Col1Max+Col2Max {
+			c1 = min(avail*224/480, Col1Max)
+			c2 = min(avail-c1, Col2Max)
+		}
+		s.Col1 = Rect{0, 0, c1, rows - 2}
+		s.Foot = Rect{0, rows - 2, c1, 1}
 	}
-	return Shell{
-		Mode: ShellFull,
-		Col1: Rect{0, 0, c1, rows - 2},
-		Col2: Rect{c1, 0, c2, rows - 1},
-		Foot: Rect{0, rows - 2, c1, 1},
-		Bar:  Rect{0, rows - 1, c1 + c2, 1},
-		Term: Rect{c1 + c2, 0, cols - c1 - c2, rows},
-	}
+	s.Col2 = Rect{c1, 0, c2, rows - 1}
+	s.Bar = Rect{0, rows - 1, c1 + c2, 1}
+	s.Term = Rect{c1 + c2, 0, cols - c1 - c2, rows}
+	return s
 }

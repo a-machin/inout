@@ -269,6 +269,16 @@ func (b *listBlock) Hints(m *Model) []Hint {
 	if b.renaming(m) {
 		return renameHints
 	}
+	if m.narrow() {
+		left := "h"
+		if !m.set.Vim {
+			left = "←"
+		}
+		return []Hint{
+			{Key: m.dropMoves(), Label: "switch"}, {Key: left, Label: "strip", Action: keys.FocusLeft},
+			{Key: "esc", Label: "back", Action: keys.ListBack},
+		}
+	}
 	return []Hint{
 		{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
 		{Key: "r", Label: "rename", Action: keys.RenameTab}, {Key: "m", Label: "move", Action: keys.MoveTab},

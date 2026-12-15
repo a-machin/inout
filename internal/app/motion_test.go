@@ -105,43 +105,6 @@ func TestMotionKeyPopupGrowsFromItsCorner(t *testing.T) {
 	}
 }
 
-func TestMotionRailSlideResizesOnceAtTheEnd(t *testing.T) {
-	offScreen(t, "the rail")
-	h, now := motionHarness(t, "on")
-	h.srv.take()
-	h.press("ctrl+b", "R")
-	h.srv.none(t, protocol.TypeShow)
-	if !h.m.moving() {
-		t.Fatal("the rail doesn't slide")
-	}
-	*now = motionNow.Add(60 * time.Millisecond)
-	h.update(motionTickMsg{})
-	mid := content(h)
-	h.srv.none(t, protocol.TypeShow)
-	*now = motionNow.Add(160 * time.Millisecond)
-	h.update(motionTickMsg{})
-	shows := 0
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeShow {
-			shows++
-			if m.Shown[0].Cols != 114 {
-				t.Errorf("the tab is resized to %d columns, want 114", m.Shown[0].Cols)
-			}
-		}
-	}
-	if shows != 1 {
-		t.Fatalf("%d resizes after the slide, want 1", shows)
-	}
-	if h.m.moving() {
-		t.Error("still moving after the slide ended")
-	}
-	if mid == content(h) {
-		t.Error("the view 60 ms into the slide is the settled one")
-	}
-	h.update(motionTickMsg{})
-	h.srv.none(t, protocol.TypeShow)
-}
-
 func TestMotionOffRailResizesAtOnce(t *testing.T) {
 	offScreen(t, "the rail")
 	h, _ := motionHarness(t, "off")

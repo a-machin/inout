@@ -102,31 +102,71 @@ func TestShellForWide(t *testing.T) {
 	}
 }
 
-func TestShellForNarrower(t *testing.T) {
+func TestShellForWidths(t *testing.T) {
 	for _, c := range []struct {
-		name         string
 		cols         int
+		mode         ShellMode
 		c1, c2, term int
 	}{
-		{"140", 140, 28, 32, 80},
-		{"132", 132, 24, 28, 80},
-		{"160", 160, 32, 37, 91},
+		{220, ShellFull, 32, 37, 151},
+		{151, ShellFull, 32, 37, 82},
+		{140, ShellFull, 27, 31, 82},
+		{139, ShellStrip, 10, 37, 92},
+		{129, ShellStrip, 10, 37, 82},
+		{120, ShellStrip, 10, 28, 82},
+		{119, ShellRail, 0, 0, 115},
+		{86, ShellRail, 0, 0, 82},
+		{85, ShellTermOnly, 0, 0, 85},
 	} {
 		s := ShellFor(c.cols, 40, false)
-		if s.Mode != ShellFull || s.Col1.W != c.c1 || s.Col2.W != c.c2 || s.Term.W != c.term {
-			t.Errorf("ShellFor(%d): mode %v, col1 %d, col2 %d, term %d; want full, %d, %d, %d",
-				c.cols, s.Mode, s.Col1.W, s.Col2.W, s.Term.W, c.c1, c.c2, c.term)
+		if s.Mode != c.mode || s.Col1.W != c.c1 || s.Col2.W != c.c2 || s.Term.W != c.term {
+			t.Errorf("ShellFor(%d): mode %v, col1 %d, col2 %d, term %d; want %v, %d, %d, %d",
+				c.cols, s.Mode, s.Col1.W, s.Col2.W, s.Term.W, c.mode, c.c1, c.c2, c.term)
 		}
 	}
 }
 
-func TestShellFor120(t *testing.T) {
-	s := ShellFor(120, 30, false)
-	if s.Mode != ShellTermOnly || s.Term != (Rect{0, 0, 120, 29}) || s.Bar != (Rect{0, 29, 120, 1}) {
-		t.Errorf("ShellFor(120, 30) = %+v", s)
+// The program in the terminal never gets under 80 columns because of what
+// shows beside it, and the parts fill the window without overlapping.
+func TestShellKeepsTheTerminalAndFillsTheWindow(t *testing.T) {
+	const rows = 30
+	for cols := 40; cols <= 240; cols++ {
+		s := ShellFor(cols, rows, false)
+		if least := min(80, cols-FrameCols); s.Term.W-FrameCols < least {
+			t.Errorf("%d columns: the program gets %d, want %d or more", cols, s.Term.W-FrameCols, least)
+		}
+		seen := map[[2]int]int{}
+		for _, r := range []Rect{s.Col1, s.Col2, s.Foot, s.Rail, s.Bar, s.Term} {
+			for y := r.Y; y < r.Y+r.H; y++ {
+				for x := r.X; x < r.X+r.W; x++ {
+					seen[[2]int{x, y}]++
+				}
+			}
+		}
+		for y := range rows {
+			for x := range cols {
+				if seen[[2]int{x, y}] != 1 {
+					t.Fatalf("%d columns: cell %d,%d is in %d parts", cols, x, y, seen[[2]int{x, y}])
+				}
+			}
+		}
 	}
-	if s.Col1 != (Rect{}) || s.Col2 != (Rect{}) || s.Foot != (Rect{}) {
-		t.Errorf("term-only shell should have no columns: %+v", s)
+}
+
+func TestSlideOut(t *testing.T) {
+	s := ShellFor(100, 30, false)
+	for col, want := range map[int]Rect{1: {0, 0, Col1Max, 29}, 2: {0, 0, Col2Max, 29}} {
+		out := s.SlideOut(col)
+		got := out.Col1
+		if col == 2 {
+			got = out.Col2
+		}
+		if out.Over != col || got != want || out.Term != s.Term || out.Bar != s.Bar {
+			t.Errorf("SlideOut(%d) = %+v", col, out)
+		}
+	}
+	if out := ShellFor(20, 10, false).SlideOut(1); out.Col1.W != 20 {
+		t.Errorf("in 20 columns the column is %d wide", out.Col1.W)
 	}
 }
 

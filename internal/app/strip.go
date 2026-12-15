@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/layout"
 )
 
 // strip is the bottom row: what the app is waiting for, or the short hint
@@ -137,12 +136,17 @@ func (m *Model) usualStrip() string {
 	} else if m.hintsShown() {
 		parts = append(parts, m.hintsText())
 	}
-	if n := m.waiting(); n > 0 && m.shellLayout().Mode != layout.ShellFull {
+	if n := m.waiting(); n > 0 && !m.shellLayout().Columns() {
 		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && m.set.KeyHints {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("next")
 		}
 		parts = append(parts, count)
+	}
+	if !m.shellLayout().Columns() {
+		if d := m.decisionsWaiting(keyStyle); d != "" {
+			parts = append(parts, d)
+		}
 	}
 	s := strings.Join(parts, "  ")
 	return strings.TrimRight(s, " ")
@@ -280,7 +284,7 @@ func (m *Model) barRow() (string, []barSpan) {
 	if !m.stripSpecial() {
 		right, badges = m.badgesFitting(w - used - 2)
 	}
-	if sh.Mode != layout.ShellFull {
+	if !sh.Columns() {
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 		label := muted.Render(appLabel)
 		if right != "" {

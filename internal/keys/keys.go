@@ -43,7 +43,6 @@ const (
 	// them has the names set aside as any unknown name is.
 	TabBar  Action = "tab-bar"
 	Palette Action = "palette"
-	Rail    Action = "rail"
 	Zoom    Action = "zoom"
 	Float   Action = "float"
 	Detach  Action = "detach"
@@ -183,7 +182,6 @@ var labels = map[Action]string{
 	CopyMode:       "Copy mode",
 	TabBar:         "Tab bar",
 	Palette:        "Command palette",
-	Rail:           "Rail mode",
 	Zoom:           "Zoom",
 	Float:          "Floating space",
 	Detach:         "Detach",
@@ -243,7 +241,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Rail, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -313,7 +311,6 @@ var afterPrefix = []struct {
 		{"P", []string{"P"}, Pins},
 		{": /", []string{":", "/"}, Palette},
 		{`\`, []string{`\`}, Float},
-		{"R", []string{"R"}, Rail},
 		{"z", []string{"z"}, Zoom},
 		{"d", []string{"d"}, Detach},
 		{"Q", []string{"Q"}, QuitAll},

@@ -21,8 +21,8 @@ const (
 )
 
 // neighbours is the block each way from each block (left, down, up,
-// right), BlockNone where there's nothing that way. It's a table so 2I can
-// change it.
+// right), BlockNone where there's nothing that way. It's the same at every
+// width: where the columns have no place, the one focus lands in slides out.
 var neighbours = map[BlockID][4]BlockID{
 	BlockEverything: {BlockNone, BlockProjects, BlockNone, BlockList},
 	BlockProjects:   {BlockNone, BlockNone, BlockEverything, BlockList},
@@ -76,8 +76,9 @@ func (m *Model) Focus(b BlockID) {
 	if b == m.shell.focus || !m.focusable(b) {
 		return
 	}
-	from := m.shell.focus
+	from, was := m.shell.focus, m.shellLayout().Over
 	m.shell.focus = b
+	defer m.slideColumn(was)
 	if from == BlockProjects {
 		m.closeSearch(true) // left for another block: the screen stays where it is
 	}
