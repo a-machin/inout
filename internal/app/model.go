@@ -237,6 +237,8 @@ type Model struct {
 	plugInputs []*pluginInput     // plugins' inputs waiting for the window to be on their tab
 	plugInput  *pluginInput       // a plugin's input, while it shows
 
+	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
+
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
 	toastNew bool   // a toast came with the last message, and needs its timer
@@ -329,6 +331,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
+	m.syncPluginFloat()
 	if m.drag != nil && !m.dragKept() {
 		m.drag = nil // a pop-up or question came up mid-press
 	}

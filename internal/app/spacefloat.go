@@ -351,7 +351,8 @@ func (m *Model) spaceOverDone(msg spaceOverMsg) {
 }
 
 // spaceFromServer opens space tab id, which its plugin asked for, when it
-// belongs to the tab a space opened here would.
+// belongs to the tab a space opened here would. It waits while A is typing
+// in the palette, help or search.
 func (m *Model) spaceFromServer(id string) {
 	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		f.escAt = time.Time{} // opened again: an esc before this no longer hides it
@@ -359,14 +360,20 @@ func (m *Model) spaceFromServer(id string) {
 	}
 	owner := m.spaceOwner()
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id && t.FloatOf == owner })
-	if i >= 0 {
-		m.showSpace(m.floats[i])
+	if i < 0 {
+		return
 	}
+	if m.holdsPopups() {
+		m.floatWaits(protocol.Message{Type: protocol.TypeSpace, Tab: id})
+		return
+	}
+	m.showSpace(m.floats[i])
 }
 
 // spaceHideFromServer closes the float on space tab id, which its plugin
-// asked for, when it's the open one.
+// asked for, when it's the open one. One that waits to open never does.
 func (m *Model) spaceHideFromServer(id string) {
+	m.dropWaiting(protocol.TypeSpace, id, "")
 	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		m.CloseFloat()
 	}
