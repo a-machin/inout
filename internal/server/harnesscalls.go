@@ -405,17 +405,16 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 }
 
 // sessionNow is the now line of Claude session sessionID's record in the
-// decisions plugin (see findRecord), or "" when it has none.
+// decisions plugin (see findRecord), or "" when it has none. A session can
+// have a record in more than one repo folder: the first with a now line
+// that can be read gives it.
 func sessionNow(sessionID string) string {
-	path := findRecord(decisionsDir(), sessionID)
-	if path == "" {
-		return ""
+	for _, path := range recordFiles(decisionsDir(), sessionID) {
+		if rec, err := readRecord(path); err == nil && rec.Now != "" {
+			return rec.Now
+		}
 	}
-	rec, err := readRecord(path)
-	if err != nil {
-		return ""
-	}
-	return rec.Now
+	return ""
 }
 
 // projectCreate is project-create: the harness makes a project and starts

@@ -29,14 +29,21 @@ func decisionsDir() string {
 // (dir/<repo folder>/session-<id>.json), or "" when it has none. An id with
 // a glob or path character in it finds nothing.
 func findRecord(dir, sessionID string) string {
-	if dir == "" || sessionID == "" || strings.ContainsAny(sessionID, `/\*?[`) {
-		return ""
-	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*", "session-"+sessionID+".json"))
+	files := recordFiles(dir, sessionID)
 	if len(files) == 0 {
 		return ""
 	}
 	return files[0]
+}
+
+// recordFiles is every record file of Claude session sessionID under dir,
+// one per repo folder that has one, as findRecord finds them.
+func recordFiles(dir, sessionID string) []string {
+	if dir == "" || sessionID == "" || strings.ContainsAny(sessionID, `/\*?[`) {
+		return nil
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*", "session-"+sessionID+".json"))
+	return files
 }
 
 // recordFile is the shape of the decisions plugin's record file; only what

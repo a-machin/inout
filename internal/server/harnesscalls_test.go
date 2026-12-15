@@ -150,7 +150,16 @@ func TestSessionNow(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "session-a.json"), []byte(`{"now":{"text":"Writing the brief"}}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "session-bad.json"), []byte(`not json`), 0o600)
-	for session, want := range map[string]string{"a": "Writing the brief", "bad": "", "missing": "", "": "", "*": ""} {
+	// A session with records in three repo folders: the first has no now
+	// line and the second can't be read, so the third's is used.
+	for i, body := range []string{`{"title":"no now line"}`, `not json`, `{"now":{"text":"In the third"}}`} {
+		d := filepath.Join(root, fmt.Sprintf("repo-2-%d", i))
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(d, "session-many.json"), []byte(body), 0o600)
+	}
+	for session, want := range map[string]string{"a": "Writing the brief", "bad": "", "missing": "", "": "", "*": "", "many": "In the third"} {
 		if got := sessionNow(session); got != want {
 			t.Errorf("sessionNow(%q) = %q, want %q", session, got, want)
 		}
