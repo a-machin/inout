@@ -104,9 +104,9 @@ func run(m *Model, cmd tea.Cmd) {
 		}
 	case pathMsg:
 		m.Update(msg)
-	case readMsg, postedMsg:
+	case readMsg, reloadMsg, postedMsg:
 		_, next := m.Update(msg)
-		if _, isRead := msg.(readMsg); !isRead {
+		if _, isPosted := msg.(postedMsg); isPosted {
 			run(m, next)
 		}
 	}
@@ -244,14 +244,14 @@ func TestForumViewFollowsAtTheBottom(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts[:2])}
 	m := view(t, srv, 60, 8)
 	srv.posts = append(srv.posts, samplePosts[2])
-	run(m, m.read())
+	run(m, m.read(false))
 	if !strings.Contains(plain(m), "woke 1B1") {
 		t.Fatalf("a new post wasn't followed:\n%s", plain(m))
 	}
 	press(m, "up", "up")
 	before := plain(m)
 	srv.posts = append(srv.posts, samplePosts[3])
-	run(m, m.read())
+	run(m, m.read(false))
 	after := plain(m)
 	if strings.Contains(after, "Does the sign-in page") || !strings.Contains(after, "newer posts below") {
 		t.Fatalf("scrolled up, a new post moved the view:\n%s", after)
@@ -438,4 +438,27 @@ func TestNewDoesNotWaitForProjectPath(t *testing.T) {
 		t.Fatal("New waited for ProjectPath")
 	}
 	close(srv.pathWait)
+}
+
+// The poll loop runs once for the program's life: a read after A posts must
+// not schedule another tick beside it.
+func TestPostingDoesNotStartAnotherPoll(t *testing.T) {
+	srv := &fakeServer{posts: slices.Clone(samplePosts[:1])}
+	m := view(t, srv, 60, 16)
+
+	// The read the tick drives keeps the loop going: it gives back a timer.
+	_, next := m.Update(readMsg{})
+	if next == nil {
+		t.Fatal("a read from the poll loop should schedule the next tick")
+	}
+
+	// The read after a post doesn't.
+	_, cmd := m.Update(postedMsg{kind: "note", text: "hi"})
+	if cmd == nil {
+		t.Fatal("a post should be followed by a read")
+	}
+	_, after := m.Update(cmd())
+	if after != nil {
+		t.Fatalf("the read after a post scheduled another tick: %T", after())
+	}
 }

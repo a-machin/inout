@@ -66,6 +66,9 @@ type (
 		posts []work.Post
 		err   error
 	}
+	// reloadMsg is a read A's own post asked for. Unlike readMsg it doesn't
+	// schedule the next tick: the poll loop is already running.
+	reloadMsg readMsg
 	postedMsg struct {
 		kind, text string
 		err        error
@@ -110,7 +113,7 @@ func (m *Model) setKind(i int) {
 
 func (m *Model) Init() tea.Cmd {
 	srv := m.srv
-	return tea.Batch(m.read(), func() tea.Msg {
+	return tea.Batch(m.read(false), func() tea.Msg {
 		dir, err := srv.ProjectPath()
 		if err != nil || dir == "" {
 			return pathMsg{}
@@ -119,14 +122,18 @@ func (m *Model) Init() tea.Cmd {
 	})
 }
 
-// read asks for the posts after the newest the view has.
-func (m *Model) read() tea.Cmd {
+// read asks for the posts after the newest the view has. A reload read (after
+// A posts) doesn't keep the poll loop going.
+func (m *Model) read(reload bool) tea.Cmd {
 	since := ""
 	if n := len(m.posts); n > 0 {
 		since = m.posts[n-1].ID
 	}
 	return func() tea.Msg {
 		posts, err := m.srv.Read(since)
+		if reload {
+			return reloadMsg{posts, err}
+		}
 		return readMsg{posts, err}
 	}
 }
@@ -138,8 +145,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case readMsg:
 		m.took(msg)
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
+	case reloadMsg:
+		m.took(readMsg(msg))
+		return m, nil
 	case tickMsg:
-		return m, m.read()
+		return m, m.read(false)
 	case pathMsg:
 		m.box.SetImageDir(msg.dir)
 	case postedMsg:
@@ -154,7 +164,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.status, m.scroll, m.cursor = "", 0, max(len(m.posts)-1, 0)
-		return m, m.read()
+		return m, m.read(true)
 	case tea.PasteMsg:
 		m.writing = true
 		m.box.Update(msg)
