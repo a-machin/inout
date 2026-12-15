@@ -141,16 +141,18 @@ type homeFoldersMsg struct {
 	repos   map[string]bool
 }
 
-// homeShown reports whether the home page shows: open, or under a
-// question it asked.
-func (m *Model) homeShown() bool {
-	return m.homePage != nil && (m.mode == modeHome || m.mode == modeConfirm && m.back == modeHome || m.mode == modeProjectPicker && m.picker != nil && m.picker.back == modeHome)
-}
+// homeShown reports whether the home page shows: never, as the redesign
+// has no Home. Its code stays for 1C to reuse and 3J to delete.
+func (m *Model) homeShown() bool { return false }
 
-// openHome shows the home page with the row of the tab A is on
+// openHome would show the home page; the redesign has none, so nothing
+// opens it (openHomePage is the old page, unreachable until 3J deletes it).
+func (m *Model) openHome() {}
+
+// openHomePage shows the home page with the row of the tab A is on
 // highlighted. The float and the harness go, as they do when A changes tab.
 // The caller runs homeFolders for the rows' folders.
-func (m *Model) openHome() {
+func (m *Model) openHomePage() {
 	if m.homePage == nil {
 		m.homePage = &homePage{folded: map[string]bool{"archived": true}, details: map[string]protocol.Message{}, folders: map[string]string{}, gitRepos: map[string]bool{}}
 	}
@@ -923,9 +925,9 @@ func (m *Model) homeView(w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// homeNumber is row r's number in the top level's list, as the bar shows
-// it there: a project that isn't archived, or a tab at the top level. 0
-// for any other row.
+// homeNumber is row r's number in the top level's list (barorder.Rows):
+// a tab at the top level, except the harness. 0 for any other row, a
+// project's among them.
 func (m *Model) homeNumber(r homeRow) int {
 	var want barorder.Row
 	switch {

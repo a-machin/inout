@@ -110,3 +110,67 @@ func TabAreaFor(cols, rows, barCols, panelCols int) (w, h int) {
 	}
 	return max(w, 1), max(h, 1)
 }
+
+// The shell is two columns and a terminal, with a one-row bottom bar under
+// the columns. The columns have a widest and a narrowest, and the terminal
+// never gets less than TermMin columns while the columns show.
+const (
+	Col1Max = 32
+	Col2Max = 37
+	Col1Min = 24
+	Col2Min = 28
+	TermMin = 80
+)
+
+// Rect is a rectangle of the window in cells, from its top-left corner.
+type Rect struct{ X, Y, W, H int }
+
+// ShellMode is whether the shell's columns show.
+type ShellMode int
+
+const (
+	// ShellFull shows both columns, the terminal and the bottom bar.
+	ShellFull ShellMode = iota
+	// ShellTermOnly shows the terminal and the bottom bar only, for a window
+	// too narrow for the columns and the terminal's minimum, or when zoomed.
+	ShellTermOnly
+)
+
+// Shell is where each part of the window goes. In ShellTermOnly the columns
+// and the foot are the zero Rect.
+type Shell struct {
+	Mode             ShellMode
+	Col1, Col2, Foot Rect
+	Bar, Term        Rect
+}
+
+// ShellFor lays out a window of cols×rows. The columns take their widest
+// when the window has room for them and the terminal's minimum, shrink in
+// proportion to their widest (column 1 getting 224 parts in 480 of what the
+// terminal's minimum leaves) when it hasn't, and go altogether when even
+// their narrowest won't fit, or when zoom is set. Column 1 stops a row
+// short of the column 2 height to leave its foot, and the bottom bar sits
+// under both columns, so column 2 reaches down to it.
+func ShellFor(cols, rows int, zoom bool) Shell {
+	if zoom || cols < Col1Min+Col2Min+TermMin {
+		return Shell{
+			Mode: ShellTermOnly,
+			Term: Rect{0, 0, cols, rows - 1},
+			Bar:  Rect{0, rows - 1, cols, 1},
+		}
+	}
+	c1, c2 := Col1Max, Col2Max
+	if cols < Col1Max+Col2Max+TermMin {
+		avail := cols - TermMin
+		c1 = min(max(avail*224/480, Col1Min), Col1Max)
+		c2 = min(max(avail-c1, Col2Min), Col2Max)
+	}
+	return Shell{
+		Mode: ShellFull,
+		Col1: Rect{0, 0, c1, rows - 2},
+		Col2: Rect{c1, 0, c2, rows - 1},
+		Foot: Rect{0, rows - 2, c1, 1},
+		Bar:  Rect{0, rows - 1, c1 + c2, 1},
+		Term: Rect{c1 + c2, 0, cols - c1 - c2, rows},
+	}
+}

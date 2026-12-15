@@ -3,6 +3,7 @@ package work
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,5 +183,146 @@ func TestFindByNameOnlyArchivedMatches(t *testing.T) {
 	got, ok := s.FindByName("General")
 	if !ok || got.ID != a.ID || !got.Archived {
 		t.Fatalf("got %+v, %v, want the oldest, archived", got, ok)
+	}
+}
+
+func TestOpenReadsTodaysFile(t *testing.T) {
+	s, path := newStore(t)
+	old := `[{"id":"p1","name":"A","created":1,"main":"t1"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.Get("p1")
+	if !ok || p.ID != "p1" || p.Name != "A" || p.Main != "t1" {
+		t.Fatalf("got %+v, %v", p, ok)
+	}
+	if p.Repo != "" || p.ForumSeen != 0 || p.LastTab != "" {
+		t.Fatalf("new fields not zero: %+v", p)
+	}
+}
+
+func TestSettersSurviveReopen(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.SetRepo("one", "/r"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetForumSeen("one", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLastTab("one", "t2"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s2.Get("one")
+	if p.Repo != "/r" || p.ForumSeen != 3 || p.LastTab != "t2" {
+		t.Fatalf("reopened = %+v", p)
+	}
+	if s.SetRepo("nope", "x") == nil || s.SetForumSeen("nope", 1) == nil || s.SetLastTab("nope", "x") == nil {
+		t.Fatal("unknown id should error")
+	}
+}
+
+func TestRestoreClearsArchived(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Archive("one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore("one"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Archived {
+		t.Fatalf("still archived: %+v", p)
+	}
+	if err := s.Restore("nope"); err == nil {
+		t.Error("Restore on unknown id should fail")
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.Archived {
+		t.Fatalf("archived again after reopen: %+v", p)
+	}
+}
+
+// Restoring an archived project while a live one has its name would make
+// two live projects with one name, so it is refused, naming the clash.
+func TestRestoreRefusesANameInUse(t *testing.T) {
+	s, _ := newStore(t)
+	old, err := s.Create("Foo", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.Create("foo ", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Restore(old.ID)
+	if err == nil || !strings.Contains(err.Error(), `"Foo"`) || !strings.Contains(err.Error(), "foo") {
+		t.Fatalf("Restore = %v, want a refusal naming the clash", err)
+	}
+	if p, _ := s.Get(old.ID); !p.Archived {
+		t.Fatalf("restored anyway: %+v", p)
+	}
+	if err := s.Archive(live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore(old.ID); err != nil {
+		t.Fatalf("Restore once the other is archived: %v", err)
+	}
+}
+
+func TestRenameRules(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	s.Create("Two", "", t0)
+	s.Create("Old", "", t0)
+	s.Archive("old")
+
+	if err := s.Rename("one", "  Uno \n"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Name != "Uno" || p.ID != "one" {
+		t.Fatalf("after a trimmed rename: %+v", p)
+	}
+	if err := s.Rename("one", "Uno"); err != nil {
+		t.Errorf("renaming to its own name: %v", err)
+	}
+	if err := s.Rename("one", "UNO"); err != nil {
+		t.Errorf("renaming to its own name in another case: %v", err)
+	}
+	if err := s.Rename("one", " \t"); err == nil {
+		t.Error("an empty name should be refused")
+	}
+	if err := s.Rename("one", " two "); err == nil {
+		t.Error("a name a live project has should be refused")
+	}
+	if err := s.Rename("one", "Old"); err != nil {
+		t.Errorf("a name only an archived project has: %v", err)
+	}
+	if err := s.Rename("nope", "Whatever"); err == nil {
+		t.Error("an unknown id should be refused")
+	}
+	if p, _ := s.Get("one"); p.Name != "Old" {
+		t.Fatalf("refusals changed the name: %+v", p)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.Name != "Old" {
+		t.Fatalf("after reopen: %+v", p)
 	}
 }

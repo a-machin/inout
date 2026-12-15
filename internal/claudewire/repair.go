@@ -53,8 +53,9 @@ func repairHooks(exe, settings string) (bool, error) {
 		return false, err
 	}
 	var gone bool
-	hookCommand := ""    // the first inout hook command, to put plugin-hook beside
-	var missing []string // PluginHookEvents with no plugin-hook
+	hookCommand := ""        // the first inout hook command, to put plugin-hook beside
+	var missing []string     // PluginHookEvents with no plugin-hook
+	var missingHook []string // HookEvents with no inout hook
 	updated, added, err := editHooks(data, func(hooks *JSONObject) ([]string, error) {
 		for _, kind := range hookKinds {
 			for _, e := range kind.events {
@@ -81,16 +82,27 @@ func repairHooks(exe, settings string) (bool, error) {
 				if !found && kind.subcommand == "plugin-hook" {
 					missing = append(missing, e)
 				}
+				if !found && kind.subcommand == "hook" {
+					missingHook = append(missingHook, e)
+				}
 			}
 		}
-		if gone || hookCommand == "" || len(missing) == 0 {
+		if gone || hookCommand == "" || len(missing)+len(missingHook) == 0 {
 			return nil, nil
 		}
-		// InOut from before plugin-hook: add it beside inout hook, at the
-		// same inout, so A needn't run install-claude again.
+		// InOut from before plugin-hook, or before inout hook was on an
+		// event: add what is missing beside the inout hook already there, at
+		// the same inout, so A needn't run install-claude again.
 		plugin := hookKinds[1]
 		plugin.events = missing
-		return addHook(hooks, plugin, PluginHookCommand(hookCommand))
+		lines, err := addHook(hooks, plugin, PluginHookCommand(hookCommand))
+		if err != nil {
+			return nil, err
+		}
+		hook := hookKinds[0]
+		hook.events = missingHook
+		more, err := addHook(hooks, hook, hookCommand)
+		return append(lines, more...), err
 	})
 	if err != nil {
 		return false, err
@@ -106,7 +118,7 @@ func repairHooks(exe, settings string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// Adding plugin-hook isn't a move: say nothing changed, so there is no
+	// Adding hooks isn't a move: say nothing changed, so there is no
 	// "moved" toast.
 	return false, WriteFileAtomically(target, updated, info.Mode().Perm())
 }

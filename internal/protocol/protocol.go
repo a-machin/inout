@@ -114,6 +114,13 @@ const (
 	// it. The window asks A first about tabs whose programs are running,
 	// as it does before closing a tab.
 	TypeArchiveProject = "archive-project"
+	// TypeRestoreProject clears project Project's archived mark. Its
+	// sessions aren't reopened.
+	TypeRestoreProject = "restore-project"
+	// TypeRenameProject gives project Project the name Name: trimmed,
+	// not empty, and refused when another project that isn't archived has
+	// that name.
+	TypeRenameProject = "rename-project"
 	// TypeProjectDetails asks for what the home page shows of project
 	// Project that the tabs message doesn't carry (ID pairs the reply). The
 	// reply has the same type and Project, with Text its main agent's now
@@ -137,6 +144,13 @@ const (
 	// TypeForum moves the window to project Project's forum tab, opening
 	// it when it isn't open; an error (ID pairs it) says why it couldn't.
 	TypeForum = "forum"
+	// TypeForumSeen says a window opened project Project's forum, so the
+	// posts up to now count as seen.
+	TypeForumSeen = "forum-seen"
+	// TypeForumAll, from a window, asks for every forum post for its
+	// search (no fields). The reply, to that window only, has the same type
+	// and ForumAll.
+	TypeForumAll = "forum-all"
 )
 
 // Message types, server to client.
@@ -210,6 +224,10 @@ const (
 	NotifyLook     = "look"
 	NotifyOffer    = "offer"
 	NotifyPlugin   = "plugin"
+	// NotifyForum is a new post in a project's forum.
+	NotifyForum = "forum"
+	// NotifyStarted is a Claude session starting in a tab.
+	NotifyStarted = "started"
 	// NotifyInOut is InOut itself telling A something, as when it moves
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
@@ -345,6 +363,10 @@ type Message struct {
 
 	// project-details: the project's last forum posts, newest last.
 	Posts []ForumPost `json:"posts,omitempty"`
+
+	// forum-all: every post of every project that isn't archived, newest
+	// first, at most 2000.
+	ForumAll []ProjectPost `json:"forumAll,omitempty"`
 
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
@@ -485,6 +507,53 @@ type TabInfo struct {
 	// OpenedBy is the id of the plugin that opened the tab, "" when no
 	// plugin did.
 	OpenedBy string `json:"openedBy,omitempty"`
+	// Branch is the git branch checked out in Cwd (a detached HEAD's
+	// short hash), "" outside git. Tool is the tool the tab's Claude is
+	// running now ("Edit pane/text.go"), "" between tools; LastAction is
+	// the last one that finished. Created is when the tab was made (unix
+	// seconds).
+	Branch string `json:"branch,omitempty"`
+	Tool   string `json:"tool,omitempty"`
+	// PromptAt is when A last prompted the tab's Claude (unix seconds), 0
+	// when it hasn't. LastPrompt is that prompt's first line, at most 80
+	// characters, for a session with no record.
+	PromptAt   int64  `json:"promptAt,omitempty"`
+	LastPrompt string `json:"lastPrompt,omitempty"`
+	Created    int64  `json:"created,omitempty"`
+	// Record is what the session has said about its own work, nil until
+	// it says anything.
+	Record *SessionRecord `json:"record,omitempty"`
+}
+
+// SessionRecord is what a session has said about its own work: Title and
+// Summary in a line each, Now what it is doing at the moment, PlanDone of
+// PlanTotal plan steps finished, Links to what it made (PRs, tickets,
+// files) and UpdatedAt when it last changed (unix seconds).
+type SessionRecord struct {
+	Title     string        `json:"title,omitempty"`
+	Summary   string        `json:"summary,omitempty"`
+	Now       string        `json:"now,omitempty"`
+	PlanDone  int           `json:"planDone,omitempty"`
+	PlanTotal int           `json:"planTotal,omitempty"`
+	Plan      []PlanStep    `json:"plan,omitempty"` // top-level items, in order
+	Links     []SessionLink `json:"links,omitempty"`
+	UpdatedAt int64         `json:"updatedAt,omitempty"`
+}
+
+// PlanStep is one top-level item of a session's plan: Status is done,
+// active or todo ("" when the record gives none).
+type PlanStep struct {
+	Text   string `json:"text"`
+	Status string `json:"status,omitempty"`
+}
+
+// SessionLink is one link in a session's record: URL, how to label it, its
+// Kind ("pr", "ticket", "file") and its State ("open", "merged", "closed").
+type SessionLink struct {
+	URL   string `json:"url"`
+	Label string `json:"label,omitempty"`
+	Kind  string `json:"kind,omitempty"`
+	State string `json:"state,omitempty"`
 }
 
 // ProjectInfo is one project in a tabs message: Main is its main agent's
@@ -497,6 +566,32 @@ type ProjectInfo struct {
 	Main     string `json:"main,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
 	Waiting  int    `json:"waiting,omitempty"`
+	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
+	// (it is saved with the project) rather than it being worked out from
+	// the tabs; RepoUnsure when the tabs point at more than one repo, and
+	// RepoSeen then lists them.
+	Repo       string   `json:"repo,omitempty"`
+	RepoStored bool     `json:"repoStored,omitempty"`
+	RepoUnsure bool     `json:"repoUnsure,omitempty"`
+	RepoSeen   []string `json:"repoSeen,omitempty"`
+	// Working, NeedsYou and Done count the project's tabs by what their
+	// Claude is doing; Flagged counts the tabs that flagged A.
+	Working  int `json:"working,omitempty"`
+	NeedsYou int `json:"needsYou,omitempty"`
+	Done     int `json:"done,omitempty"`
+	Flagged  int `json:"flagged,omitempty"`
+	// ForumLatest is the newest post in the project's forum and ForumNew
+	// how many posts A hasn't seen.
+	ForumLatest *ForumPost `json:"forumLatest,omitempty"`
+	ForumNew    int        `json:"forumNew,omitempty"`
+	// LastTab is the id of the project's tab A was last on.
+	LastTab string `json:"lastTab,omitempty"`
+}
+
+// ProjectPost is a forum post and the id of the project whose forum it is in.
+type ProjectPost struct {
+	Project string    `json:"project"`
+	Post    ForumPost `json:"post"`
 }
 
 // ForumPost is one post in a project's forum as a window shows it: From
@@ -548,6 +643,9 @@ type Notification struct {
 	Kind   string `json:"kind"`
 	Text   string `json:"text,omitempty"`
 	Plugin string `json:"plugin,omitempty"`
+	// Project is the id of the project the entry is about, "" when it is
+	// about none or it isn't known.
+	Project string `json:"project,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

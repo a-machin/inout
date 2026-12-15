@@ -18,6 +18,7 @@ func commandTabs(command string, running bool) []protocol.TabInfo {
 }
 
 func TestCKeyShowsWholeCommand(t *testing.T) {
+	offScreen(t, "the tab bar's command box")
 	if len(longCommand) < 300 {
 		t.Fatalf("longCommand is %d characters", len(longCommand))
 	}
@@ -48,6 +49,7 @@ func TestCKeyShowsWholeCommand(t *testing.T) {
 }
 
 func TestCKeyWithNothingRunning(t *testing.T) {
+	offScreen(t, "the tab bar's command box")
 	for name, tabs := range map[string][]protocol.TabInfo{
 		"no command": commandTabs("", false),
 		"idle shell": commandTabs("/bin/zsh -l", false),
@@ -69,6 +71,7 @@ func TestCKeyWithNothingRunning(t *testing.T) {
 // A tab running something whose command line can't be read says so,
 // rather than that nothing runs.
 func TestCKeyWithUnreadableCommand(t *testing.T) {
+	offScreen(t, "the tab bar's command box")
 	h := start(t, testSettings(t), 120, 32, commandTabs("", true))
 	h.press("ctrl+shift+b", "home", "c")
 	if p := h.plain(); !strings.Contains(p, "Running a command InOut can't read") || strings.Contains(p, "Nothing is running") {
@@ -81,6 +84,7 @@ func TestCKeyWithUnreadableCommand(t *testing.T) {
 }
 
 func TestCommandBoxClickOutsideCloses(t *testing.T) {
+	offScreen(t, "the tab bar's command box")
 	h := start(t, testSettings(t), 120, 32, commandTabs("sleep 30", true))
 	h.press("ctrl+shift+b", "home", "c")
 	h.clicked(119, 0)

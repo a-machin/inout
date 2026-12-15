@@ -277,6 +277,7 @@ func TestPinsListNoCopiedRowWhenCopyFailed(t *testing.T) {
 // Copying a command with y in the command box replaces the mouse copy, so
 // the list no longer offers to pin the older text.
 func TestPinsListCopiedRowGoesAfterCommandCopy(t *testing.T) {
+	offScreen(t, "the tab bar's command box")
 	tabs := append([]protocol.TabInfo(nil), threeTabs...)
 	tabs[0].Command, tabs[0].Running = "sleep 30", true
 	h := start(t, testSettings(t), 120, testWinH, tabs)

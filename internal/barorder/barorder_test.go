@@ -93,59 +93,74 @@ func rowsOf(rows []Row) string {
 	return strings.Join(w, " ")
 }
 
-func TestRowsTopLevel(t *testing.T) {
+func TestRowsTopLevelLooseOnly(t *testing.T) {
 	all, projects := worked()
-	if got := rowsOf(Rows(all, projects, "")); got != "h p:in p:sd scratch notes" {
+	if got := rowsOf(Rows(all, projects, "")); got != "scratch notes" {
 		t.Errorf("rows %q", got)
 	}
-	if n := Number(all, projects, "scratch"); n != 4 {
-		t.Errorf("scratch is %d, want 4", n)
+	if n := Number(all, projects, "notes"); n != 2 {
+		t.Errorf("notes is %d, want 2", n)
 	}
-	if n := Number(all, projects, "h"); n != 1 {
-		t.Errorf("harness is %d, want 1", n)
+	if n := Number(all, projects, "h"); n != 0 {
+		t.Errorf("harness is %d, want 0 (column 1 numbers it)", n)
 	}
 }
 
-func TestRowsInProject(t *testing.T) {
+func TestRowsSkipForumAndMain(t *testing.T) {
 	all, projects := worked()
-	if got := rowsOf(Rows(all, projects, "in")); got != "inf inm 1a1" {
+	if got := rowsOf(Rows(all, projects, "in")); got != "1a1" {
 		t.Errorf("rows %q", got)
 	}
-	if n := Number(all, projects, "1a1"); n != 3 {
-		t.Errorf("1a1 is %d, want 3", n)
+	if got := rowsOf(Rows(all, projects, "sd")); got != "" {
+		t.Errorf("rows %q, want none", got)
+	}
+	if n := Number(all, projects, "1a1"); n != 1 {
+		t.Errorf("1a1 is %d, want 1", n)
+	}
+	if n := Number(all, projects, "inm"); n != 0 {
+		t.Errorf("main agent is %d, want 0", n)
 	}
 	if n := Number(all, projects, "nope"); n != 0 {
 		t.Errorf("unknown tab is %d, want 0", n)
 	}
 }
 
-func TestRowsSkipArchived(t *testing.T) {
-	all, projects := worked()
-	projects[1].Archived = true
-	if got := rowsOf(Rows(all, projects, "")); got != "h p:in scratch notes" {
+func TestRowsWaitingAndWorkingFirst(t *testing.T) {
+	all := []protocol.TabInfo{
+		{ID: "done", ProjectID: "p", State: "done"},
+		{ID: "work1", ProjectID: "p", State: "working"},
+		{ID: "idle", ProjectID: "p"},
+		{ID: "need1", ProjectID: "p", State: "needs_you"},
+		{ID: "ask", ProjectID: "p", NeedsYou: "which one?"},
+		{ID: "work2", ProjectID: "p", State: "working", Depth: 1},
+	}
+	projects := []protocol.ProjectInfo{{ID: "p"}}
+	if got := rowsOf(Rows(all, projects, "p")); got != "work1 need1 ask work2 done idle" {
 		t.Errorf("rows %q", got)
 	}
 }
 
-func TestRowsHarnessChildrenBeforeProjects(t *testing.T) {
+func TestNumberMatchesRows(t *testing.T) {
 	all, projects := worked()
-	all = slices.Insert(all, 1, protocol.TabInfo{ID: "hc", Parent: "h", Depth: 1})
-	if got := rowsOf(Rows(all, projects, "")); got != "h hc p:in p:sd scratch notes" {
+	all = append(all, protocol.TabInfo{ID: "late", ProjectID: "in", State: "needs_you"})
+	for _, project := range []string{"", "in", "sd"} {
+		for i, r := range Rows(all, projects, project) {
+			if n := Number(all, projects, r.Tab); n != i+1 {
+				t.Errorf("%q: %s is %d, want %d", project, r.Tab, n, i+1)
+			}
+		}
+	}
+	if got := rowsOf(Rows(all, projects, "in")); got != "late 1a1" {
 		t.Errorf("rows %q", got)
 	}
 }
 
-func TestRowsProjectsLastWithNoLooseTabs(t *testing.T) {
-	all, projects := worked()
-	all = slices.DeleteFunc(all, func(t protocol.TabInfo) bool { return t.ID == "scratch" || t.ID == "notes" })
-	if got := rowsOf(Rows(all, projects, "")); got != "h p:in p:sd" {
-		t.Errorf("rows %q", got)
+func TestProjectRows(t *testing.T) {
+	projects := []protocol.ProjectInfo{{ID: "a"}, {ID: "b", Archived: true}, {ID: "c"}}
+	if got := ProjectRows(projects); !slices.Equal(got, []string{"a", "c"}) {
+		t.Errorf("ProjectRows = %v", got)
 	}
-}
-
-func TestRowsNoProjects(t *testing.T) {
-	all := shape("a:0 b:1 c:0")
-	if got := rowsOf(Rows(all, nil, "")); got != "a b c" {
-		t.Errorf("rows %q", got)
+	if got := ProjectRows(nil); len(got) != 0 {
+		t.Errorf("ProjectRows(nil) = %v", got)
 	}
 }

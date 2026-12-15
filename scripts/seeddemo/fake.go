@@ -1,0 +1,363 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// fakeModel is the model the fake says it runs: a 200k window, so a
+// scenario's context figure is a share of 200,000 tokens.
+const fakeModel = "claude-opus-4-5"
+
+// fakeWindow is fakeModel's context window in tokens.
+const fakeWindow = 200_000
+
+// pollEvery is how often the fake looks for a control file.
+const pollEvery = 500 * time.Millisecond
+
+// scenario is what a seeded session's first prompt asks the fake to act
+// out: `demo:<state>:<tool>:<context %>` on the first line, then what A
+// typed. Tool is the tool running ("Edit pane/text.go"), or for flagged
+// the line the tab is lit up with.
+type scenario struct {
+	State   string
+	Tool    string
+	Context int
+	Prompt  string
+}
+
+// states are the states a scenario may start a session in. idle sends
+// nothing after SessionStart.
+var states = map[string]bool{"working": true, "needs-you": true, "done": true, "flagged": true, "idle": true}
+
+// parseScenario reads a seeded prompt. The state is up to the first colon
+// after "demo:" and the context after the last, so the tool can hold colons.
+func parseScenario(prompt string) (scenario, error) {
+	first, rest, _ := strings.Cut(prompt, "\n")
+	body, ok := strings.CutPrefix(first, "demo:")
+	if !ok {
+		return scenario{}, errors.New("not a demo prompt: it starts demo:<state>:<tool>:<context %>")
+	}
+	state, more, ok := strings.Cut(body, ":")
+	i := strings.LastIndex(more, ":")
+	if !ok || i < 0 {
+		return scenario{}, fmt.Errorf("%q isn't demo:<state>:<tool>:<context %%>", first)
+	}
+	if !states[state] {
+		return scenario{}, fmt.Errorf("%q isn't a state: working, needs-you, done, flagged or idle", state)
+	}
+	pct, err := strconv.Atoi(more[i+1:])
+	if err != nil || pct < 0 || pct > 100 {
+		return scenario{}, fmt.Errorf("%q isn't a context figure from 0 to 100", more[i+1:])
+	}
+	return scenario{State: state, Tool: more[:i], Context: pct, Prompt: rest}, nil
+}
+
+// hookEvent is a hook event's JSON as Claude Code sends it, cut down to the
+// fields InOut reads.
+type hookEvent struct {
+	HookEventName    string            `json:"hook_event_name"`
+	SessionID        string            `json:"session_id"`
+	TranscriptPath   string            `json:"transcript_path"`
+	Cwd              string            `json:"cwd"`
+	Model            string            `json:"model,omitempty"`
+	Source           string            `json:"source,omitempty"`
+	Prompt           string            `json:"prompt,omitempty"`
+	NotificationType string            `json:"notification_type,omitempty"`
+	Message          string            `json:"message,omitempty"`
+	ToolName         string            `json:"tool_name,omitempty"`
+	ToolInput        map[string]string `json:"tool_input,omitempty"`
+}
+
+// fakeSession is the fake Claude's own session: its tab, session id,
+// transcript and folder.
+type fakeSession struct {
+	Tab, Session, Transcript, Cwd, Model string
+}
+
+func (f fakeSession) event(name string) hookEvent {
+	return hookEvent{HookEventName: name, SessionID: f.Session, TranscriptPath: f.Transcript, Cwd: f.Cwd}
+}
+
+func (f fakeSession) sessionStart() hookEvent {
+	e := f.event("SessionStart")
+	e.Model, e.Source = f.Model, "startup"
+	return e
+}
+
+func (f fakeSession) promptSubmit(text string) hookEvent {
+	e := f.event("UserPromptSubmit")
+	e.Prompt = text
+	return e
+}
+
+func (f fakeSession) preTool(tool string) hookEvent {
+	e := f.event("PreToolUse")
+	e.ToolName, e.ToolInput = f.toolInput(tool)
+	return e
+}
+
+func (f fakeSession) postTool(tool string) hookEvent {
+	e := f.event("PostToolUse")
+	e.ToolName, e.ToolInput = f.toolInput(tool)
+	return e
+}
+
+func (f fakeSession) notify(text string) hookEvent {
+	e := f.event("Notification")
+	e.NotificationType, e.Message = "permission_prompt", text
+	return e
+}
+
+func (f fakeSession) stop() hookEvent { return f.event("Stop") }
+
+// toolInput splits a tool line ("Edit pane/text.go", "Bash make test")
+// into the tool's name and the input Claude Code would give it: a file
+// under the session's folder for the file tools, a command for Bash.
+func (f fakeSession) toolInput(tool string) (string, map[string]string) {
+	name, rest, _ := strings.Cut(strings.TrimSpace(tool), " ")
+	if rest == "" {
+		return name, nil
+	}
+	switch name {
+	case "Edit", "Write", "Read", "NotebookEdit":
+		return name, map[string]string{"file_path": filepath.Join(f.Cwd, rest)}
+	case "Bash":
+		return name, map[string]string{"command": rest}
+	}
+	return name, nil
+}
+
+// writeTranscript writes a transcript at path whose one assistant message
+// used pct% of fakeModel's window, which is all ReadContext reads.
+func writeTranscript(path string, pct int) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	line := map[string]any{"type": "assistant", "message": map[string]any{
+		"model": fakeModel,
+		"usage": map[string]int{"input_tokens": fakeWindow * pct / 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+	}}
+	b, err := json.Marshal(line)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+// fake is the fake Claude: a running copy of this program called claude.
+type fake struct {
+	s     fakeSession
+	inout string    // the inout that runs hooks
+	out   io.Writer // the tab's terminal
+	dir   string    // where control files and transcripts live
+	tool  string    // the name of the tool last started, for a permission prompt's text
+}
+
+// runFake is the program run as claude. `claude plugin ...` and `claude
+// mcp ...` answer at once, as InOut expects. Anything else is a session in
+// a throwaway's tab: it acts out the scenario in its prompt through real
+// `inout hook` calls, then takes commands from its control file until it
+// is killed.
+func runFake(args []string, getenv func(string) string, home string) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "plugin":
+			if len(args) > 2 && args[1] == "list" && args[2] == "--json" {
+				fmt.Println("[]")
+			}
+			return 0
+		case "mcp":
+			return 0
+		case "--version", "-v":
+			fmt.Println("0.0.0 (seed-demo's fake Claude Code)")
+			return 0
+		}
+	}
+	state, tab := getenv("INOUT_STATE_DIR"), getenv("INOUT_TAB_ID")
+	realState := filepath.Join(home, ".local", "share", "inout")
+	if tab == "" || state == "" || !filepath.IsAbs(state) || within(filepath.Clean(state), realState) {
+		fmt.Fprintln(os.Stderr, "This claude is seed-demo's fake. It only runs in a throwaway InOut's tab (INOUT_STATE_DIR set, and not A's own).")
+		return 1
+	}
+	inout := getenv("INOUT_BIN")
+	if inout == "" {
+		inout = "inout"
+	}
+	cwd, _ := os.Getwd()
+	dir := filepath.Join(state, "demo")
+	f := &fake{inout: inout, out: os.Stdout, dir: dir, s: fakeSession{Tab: tab, Session: "demo-" + tab,
+		Transcript: filepath.Join(dir, "demo-"+tab+".jsonl"), Cwd: cwd, Model: fakeModel}}
+	sc, err := parseScenario(promptArg(args))
+	if err != nil {
+		// A prompt that isn't a scenario (the harness's own) leaves the
+		// session idle after one turn.
+		sc = scenario{State: "done", Context: 8}
+	}
+	if err := writeTranscript(f.s.Transcript, sc.Context); err != nil {
+		fmt.Fprintln(os.Stderr, "seed-demo's fake: can't write a transcript:", err)
+	}
+	f.act(sc)
+	f.listen()
+	return 0
+}
+
+// promptArg is the prompt on a claude command line: whatever follows "--".
+func promptArg(args []string) string {
+	for i, a := range args {
+		if a == "--" && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// act fires the events that put the session in sc's state, printing a few
+// lines of conversation as it goes.
+func (f *fake) act(sc scenario) {
+	f.fire(f.s.sessionStart())
+	if sc.State == "idle" {
+		f.say("✻ Ready")
+		return
+	}
+	prompt := strings.TrimSpace(sc.Prompt)
+	if prompt == "" {
+		prompt = "carry on with the plan"
+	}
+	f.say("> " + strings.ReplaceAll(prompt, "\n", "\n  "))
+	f.say("")
+	f.fire(f.s.promptSubmit(prompt))
+	f.say("● I'll pick up where the plan says and keep going.")
+	f.say("")
+	switch sc.State {
+	case "working", "needs-you":
+		// A finished tool first, so the server reads the transcript's
+		// context figure (it does on PostToolUse and Stop).
+		read := "Read README.md"
+		if name, rest, _ := strings.Cut(sc.Tool, " "); rest != "" && name != "Bash" {
+			read = "Read " + rest
+		}
+		f.fire(f.s.preTool(read))
+		f.fire(f.s.postTool(read))
+		f.say("● " + toolCall(read))
+		f.say("  ⎿ 212 lines")
+		if sc.Tool != "" {
+			f.fire(f.s.preTool(sc.Tool))
+			f.say("● " + toolCall(sc.Tool))
+		}
+		if sc.State == "needs-you" {
+			f.needsYou("")
+		} else {
+			f.say("✻ Working… (esc to interrupt)")
+		}
+	case "done", "flagged":
+		f.fire(f.s.stop())
+		f.say("● Done for now.")
+		if sc.State == "flagged" {
+			f.flag(sc.Tool)
+		}
+	}
+}
+
+// toolCall is a tool line as Claude Code prints it: Edit(pane/text.go).
+func toolCall(tool string) string {
+	name, rest, _ := strings.Cut(tool, " ")
+	if rest == "" {
+		return name
+	}
+	return name + "(" + rest + ")"
+}
+
+func (f *fake) needsYou(text string) {
+	if text == "" {
+		text = "Claude needs your permission to use " + cmp.Or(f.tool, "Bash")
+	}
+	f.fire(f.s.notify(text))
+	f.say("")
+	f.say("● " + text)
+	f.say("  ❯ 1. Yes   2. No, and tell Claude what to do differently")
+}
+
+func (f *fake) flag(text string) {
+	if text == "" {
+		text = "needs a look"
+	}
+	cmd := exec.Command(f.inout, "look", text)
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	if err := cmd.Run(); err != nil {
+		f.say("(inout look failed: " + err.Error() + ")")
+		return
+	}
+	f.say("● " + text)
+}
+
+// listen acts on the control file seed-demo state writes, every pollEvery,
+// for ever: `needs-you [text]`, `flagged [text]`, `working [tool]` or
+// `done`. The file is removed once read.
+func (f *fake) listen() {
+	path := filepath.Join(f.dir, f.s.Tab+".cmd")
+	for {
+		time.Sleep(pollEvery)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		os.Remove(path)
+		f.command(strings.TrimSpace(string(b)))
+	}
+}
+
+// command does one control file command.
+func (f *fake) command(line string) {
+	verb, text, _ := strings.Cut(line, " ")
+	text = strings.TrimSpace(text)
+	switch verb {
+	case "needs-you":
+		f.needsYou(text)
+	case "flagged":
+		f.flag(text)
+	case "working":
+		if text == "" {
+			text = "Bash go test ./..."
+		}
+		f.say("")
+		f.fire(f.s.promptSubmit("keep going"))
+		f.fire(f.s.preTool(text))
+		f.say("● " + toolCall(text))
+	case "done":
+		f.fire(f.s.stop())
+		f.say("● Done for now.")
+	default:
+		f.say("(seed-demo: no such command " + verb + ")")
+	}
+}
+
+// fire runs `inout hook` with e on its stdin, as this program's own child,
+// so the server sees the hook come from the tab's program. What the hook
+// prints is Claude's context and is dropped.
+func (f *fake) fire(e hookEvent) {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
+	if e.HookEventName == "PreToolUse" {
+		f.tool = e.ToolName
+	}
+	cmd := exec.Command(f.inout, "hook")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(b), io.Discard, io.Discard
+	if err := cmd.Run(); err != nil {
+		f.say("(inout hook failed: " + err.Error() + ")")
+	}
+}
+
+func (f *fake) say(line string) { fmt.Fprintln(f.out, line) }
