@@ -25,6 +25,7 @@ type keptList[T any] struct {
 	entries []T  // newest first; never changed in place, as the writer may be saving it
 	dirty   bool // entries differ from the file
 	writing bool // the writer is running
+	closed  bool // nothing more is saved
 	wg      sync.WaitGroup
 }
 
@@ -101,8 +102,12 @@ func (l *keptList[T]) list() []T {
 }
 
 // changedLocked marks the entries unsaved and starts the writer if it
-// isn't running. l.mu must be held.
+// isn't running. After close it does nothing: the file is the next
+// server's. l.mu must be held.
 func (l *keptList[T]) changedLocked() {
+	if l.closed {
+		return
+	}
 	l.dirty = true
 	if !l.writing {
 		l.writing = true
@@ -139,5 +144,10 @@ func (l *keptList[T]) write() {
 	}
 }
 
-// close waits for what is unsaved to be saved.
-func (l *keptList[T]) close() { l.wg.Wait() }
+// close waits for what is unsaved to be saved. Later changes aren't.
+func (l *keptList[T]) close() {
+	l.mu.Lock()
+	l.closed = true
+	l.mu.Unlock()
+	l.wg.Wait()
+}

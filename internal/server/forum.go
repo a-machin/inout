@@ -620,6 +620,10 @@ func (s *Server) refreshForumFacts(project string) bool {
 // forums), and sends the windows the tab list when a project's latest post
 // or count, or its to do or doing count, has. It stops with the server.
 func (s *Server) watchForums() {
+	if !s.begin() {
+		return
+	}
+	defer s.wg.Done()
 	tick := time.NewTicker(infoEvery)
 	defer tick.Stop()
 	for {
