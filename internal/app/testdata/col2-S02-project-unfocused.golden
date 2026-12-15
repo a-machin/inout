@@ -1,12 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ control-plane › SD-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
-│ All projects                 ││ SD-616 Session policy             ││                                                                                                                                 │
-│                              ││ Harness: PR 65 review answered;   ││                                                                                                                                 │
+│ All projects               ◌1││ SD-616 Session policy             ││                                                                                                                                 │
+│ Nothing waiting on you       ││ Harness: PR 65 review answered;   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 ╭ PROJECTS ───────────── n new ╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Harness           ^space ││ ✳ Harness                    ^⇧s ✓││                                                                                                                                 │
-│   ⌂ Top level                ││ # Forum · decision: idle timeout …││                                                                                                                                 │
-│›2 SD-616 Session policy      ││ ☐ Board                          –││                                                                                                                                 │
-│                              ││ SESSIONS 7                  ^t new││                                                                                                                                 │
+│ 1 ✳ Harness            ^space││ ✳ Harness                    ^⇧s ✓││                                                                                                                                 │
+│ ⌂ Top level                  ││ # Forum · decision: idle timeout …││                                                                                                                                 │
+│ ▾ control-plane              ││ ☐ Board                          –││                                                                                                                                 │
+│▎  2 SD-616 Session policy  ◌1││ SESSIONS 7                  ^t new││                                                                                                                                 │
 │                              ││▎1 Session policy prompt 1C     ◌3h││                                                                                                                                 │
 │                              ││ 2 Expired sign-in prompt 1B      ✓││                                                                                                                                 │
 │                              ││ 3 PR 65 approach review          ✓││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-j/k move · h/l block · ⏎ open · esc back                             ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+j/k switch · ⏎ into list · esc back to terminal                      ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

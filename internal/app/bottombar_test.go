@@ -35,14 +35,15 @@ func shellWindow(t *testing.T) *harness {
 
 func TestBarHintsFollowFocus(t *testing.T) {
 	h := shellWindow(t)
+	const back = " · ⏎ open · esc back to terminal"
 	const list = "j/k move · h/l block · ⏎ open · esc back"
 	for _, c := range []struct {
 		focus BlockID
 		want  string
 	}{
 		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
-		{BlockEverything, list},
-		{BlockProjects, list},
+		{BlockEverything, "j/k move" + back},
+		{BlockProjects, "j/k switch" + back},
 		{BlockList, "j/k switch · ⏎ open · r rename · m move · x close · esc back"},
 		{BlockSession, list},
 	} {

@@ -1,12 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ──────────────── ⏎ open ╮╭ Top level › zsh ──────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
-│ All projects                 ││ 1 look at the logs             ◌3m││                                                                                                                                 │
-│                              ││▎2 zsh                             ││                                                                                                                                 │
+│ All projects               ◌1││ 1 look at the logs             ◌3m││                                                                                                                                 │
+│ Nothing waiting on you       ││▎2 zsh                             ││                                                                                                                                 │
 ╰──────────────────────────────╯│   \ Floating space               ◌││                                                                                                                                 │
 ╭ PROJECTS ───────────── n new ╮│                                   ││                                                                                                                                 │
-│ 1 ✳ Harness           ^space ││                                   ││                                                                                                                                 │
-│›  ⌂ Top level                ││                                   ││                                                                                                                                 │
-│ 2 InOut                      ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
+│ 1 ✳ Harness          ^space ✓││                                   ││                                                                                                                                 │
+│▎⌂ Top level                ◌1││                                   ││                                                                                                                                 │
+│ ▾ No repo                    ││                                   ││                                                                                                                                 │
+│   2 InOut                    ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

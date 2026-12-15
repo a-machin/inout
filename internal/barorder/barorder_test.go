@@ -164,3 +164,15 @@ func TestProjectRows(t *testing.T) {
 		t.Errorf("ProjectRows(nil) = %v", got)
 	}
 }
+
+// Projects are numbered as column 1 draws them: by repo, in the order each
+// repo's first project came, with No repo last.
+func TestProjectRowsGroupedByRepo(t *testing.T) {
+	projects := []protocol.ProjectInfo{
+		{ID: "a", Repo: "/inout"}, {ID: "b", Repo: "/cp"}, {ID: "f", Repo: "/old", Archived: true}, {ID: "c", Repo: "/inout"},
+		{ID: "d"}, {ID: "e", Repo: "/factory"},
+	}
+	if got := ProjectRows(projects); !slices.Equal(got, []string{"a", "c", "b", "e", "d"}) {
+		t.Errorf("ProjectRows = %v", got)
+	}
+}

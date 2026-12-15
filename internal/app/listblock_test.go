@@ -457,7 +457,7 @@ func everyTabs() ([]protocol.TabInfo, []protocol.ProjectInfo) {
 	return tabs, projects
 }
 
-func TestEverythingRows(t *testing.T) {
+func TestEverythingListRows(t *testing.T) {
 	tabs, projects := everyTabs()
 	h := colWindow(t, tabs, projects, "p1")
 	h.m.SelectEverything()

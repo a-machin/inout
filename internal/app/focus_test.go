@@ -264,10 +264,6 @@ func TestStubActionShowsNotice(t *testing.T) {
 	if view := h.plain(); !strings.Contains(view, "Search isn't built yet (1H)") {
 		t.Fatalf("/ in column 1 shows no stub notice:\n%s", view)
 	}
-	h.press("n")
-	if view := h.plain(); !strings.Contains(view, "New project isn't built yet (1C)") {
-		t.Fatalf("n in column 1 shows no stub notice:\n%s", view)
-	}
 	// New project is column 1's: n in column 2 says nothing.
 	h.press("l", "n")
 	if h.m.notice != "" {
