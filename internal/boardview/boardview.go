@@ -87,6 +87,8 @@ type Model struct {
 	box     *textbox.Box // the box at the bottom, while one is up
 	boxKind boxKind      // what the box is for
 	boxID   string       // the card the edit box is for
+	boxText string       // what the edit box opened with
+	boxCard board.Card   // the card as it was then, but for what A has been told changed
 	boxCol  int          // the column the add box adds to
 	filter  string       // the words the cards shown must have, or ""
 	confirm string       // the card the delete question is about, or ""
@@ -321,7 +323,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			if c.Notes != "" {
 				m.box.SetValue(c.Title + "\n" + c.Notes)
 			}
-			m.boxID = c.ID
+			m.boxID, m.boxCard, m.boxText = c.ID, c, m.box.Value()
 		}
 	case "L":
 		return m.move(1)
@@ -402,8 +404,7 @@ func (m *Model) submit() tea.Cmd {
 		m.closeBox()
 		return nil
 	}
-	first, rest, _ := strings.Cut(m.box.Value(), "\n")
-	title, notes := strings.TrimSpace(first), strings.TrimSpace(rest)
+	title, notes := boxParts(m.box.Value())
 	if title == "" {
 		m.status = "A card needs a title."
 		return nil
@@ -415,31 +416,57 @@ func (m *Model) submit() tea.Cmd {
 			return c.ID, err
 		})
 	}
-	var t, n *string
-	found := false
-	for _, col := range m.all {
-		for _, c := range col {
-			if c.ID != m.boxID {
-				continue
-			}
-			found = true
-			if title != c.Title {
-				t = &title
-			}
-			if notes != c.Notes {
-				n = &notes
-			}
-		}
+	// Only what A changed is sent, so what others changed meanwhile stays.
+	oldTitle, oldNotes := boxParts(m.boxText)
+	if title == oldTitle && notes == oldNotes {
+		m.closeBox()
+		return nil
 	}
+	now, found := m.card(m.boxID)
 	if !found {
 		m.status = m.boxID + " was deleted, so the edit wasn't saved."
 		return nil
 	}
-	if t == nil && n == nil {
+	var t, n *string
+	clash := false
+	if title != oldTitle && title != now.Title {
+		t = &title
+		clash = now.Title != m.boxCard.Title
+		m.boxCard.Title = now.Title
+	}
+	if notes != oldNotes && notes != now.Notes {
+		n = &notes
+		clash = clash || now.Notes != m.boxCard.Notes
+		m.boxCard.Notes = now.Notes
+	}
+	switch {
+	case clash:
+		m.status = m.boxID + " changed while you were editing. Enter again saves yours."
+		return nil
+	case t == nil && n == nil: // someone else made the same change
 		m.closeBox()
 		return nil
 	}
 	return m.change(m.boxID, nil, t, n, nil)
+}
+
+// boxParts is the title and the notes in text, what is in the add or edit
+// box: its first line and the rest.
+func boxParts(text string) (title, notes string) {
+	first, rest, _ := strings.Cut(text, "\n")
+	return strings.TrimSpace(first), strings.TrimSpace(rest)
+}
+
+// card is the card with id as last read, whether or not the search shows it.
+func (m *Model) card(id string) (board.Card, bool) {
+	for _, col := range m.all {
+		for _, c := range col {
+			if c.ID == id {
+				return c, true
+			}
+		}
+	}
+	return board.Card{}, false
 }
 
 // confirmKey answers the delete question.

@@ -853,6 +853,80 @@ func TestEditOfDeletedCard(t *testing.T) {
 	}
 }
 
+// othersEdit has someone else change the first card while A's box is up.
+func othersEdit(m *Model, srv *fakeServer, change func(*board.Card)) {
+	change(&srv.cards[0])
+	run(m, m.read())
+}
+
+// An edit sends only what A changed, so what someone else changed in the
+// meantime stays.
+func TestEditKeepsOthersChanges(t *testing.T) {
+	cards := sample()
+	cards[0].Notes = "the notes\n" // not as the box gives it back
+	srv := &fakeServer{cards: cards}
+	m := view(t, srv, 120, 30)
+	press(m, "e", "ctrl+j", "m", "o", "r", "e")
+	othersEdit(m, srv, func(c *board.Card) { c.Title = "Theirs" })
+	press(m, "enter")
+	if got := srv.last(); got != "Update(b14 notes=the notes\n\nmore)" || m.box != nil {
+		t.Fatalf("got %q, box up %v", got, m.box != nil)
+	}
+
+	// With nothing changed by A, nothing is sent, whatever others did.
+	n := len(srv.calls)
+	press(m, "e")
+	othersEdit(m, srv, func(c *board.Card) { c.Title, c.Notes = "Theirs again", "and these" })
+	press(m, "enter")
+	if len(srv.calls) != n || m.box != nil {
+		t.Fatalf("sent %v, box up %v", srv.calls[n:], m.box != nil)
+	}
+}
+
+// A field both A and someone else changed is only saved by a second enter,
+// and asks again if it has changed again by then.
+func TestEditAsksBeforeOverwriting(t *testing.T) {
+	const asks = "b14 changed while you were editing. Enter again saves yours."
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "e", "!")
+	for _, theirs := range []string{"Theirs", "Theirs again"} {
+		othersEdit(m, srv, func(c *board.Card) { c.Title = theirs })
+		press(m, "enter")
+		if out := plain(m); len(srv.calls) != 0 || !strings.Contains(out, asks) || !strings.Contains(out, "Retry on socket close!") {
+			t.Fatalf("calls %v:\n%s", srv.calls, out)
+		}
+	}
+	press(m, "enter")
+	if got := srv.last(); got != "Update(b14 title=Retry on socket close!)" || m.box != nil {
+		t.Fatalf("got %q, box up %v", got, m.box != nil)
+	}
+
+	// Being told of the notes doesn't let A's title go over others' unasked.
+	n := len(srv.calls)
+	srv.cards[0].Notes = "the notes"
+	run(m, m.read())
+	press(m, "e", "?")
+	othersEdit(m, srv, func(c *board.Card) { c.Title, c.Notes = "Mine", "new notes" })
+	press(m, "enter") // asks about the notes, the box's last line
+	press(m, "up", "!", "enter")
+	if len(srv.calls) != n || !strings.Contains(plain(m), asks) {
+		t.Fatalf("a title changed after the notes were asked about went unasked: %v", srv.calls[n:])
+	}
+	press(m, "esc")
+	srv.cards[0].Notes = ""
+	run(m, m.read())
+
+	// The same change by both is no conflict.
+	press(m, "e", "?")
+	othersEdit(m, srv, func(c *board.Card) { c.Title += "?" })
+	n = len(srv.calls)
+	press(m, "enter")
+	if len(srv.calls) != n || m.box != nil {
+		t.Fatalf("sent %v, box up %v", srv.calls[n:], m.box != nil)
+	}
+}
+
 func TestPasteClearsStatus(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
 	press(m, "s", "/")
