@@ -10,7 +10,6 @@ package app
 import (
 	"slices"
 	"strconv"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -18,12 +17,10 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// notesSpace is the notes plugin's space with the notes editor in it, and
-// notesEditor the end of the command that runs it.
-const (
-	notesSpace  = "notes.notes"
-	notesEditor = " notes notebook"
-)
+// notesSpace is the notes plugin's space with the project's notes in it. An
+// old notes tab, which has one session's note open in nvim, is of the space
+// notes.notes, so it's never taken for this.
+const notesSpace = "notes.project"
 
 // typedNotes is what A typed in project's notes and closed them before their
 // tab came. harness is the id of the harness message their tab waits on, ""
@@ -33,7 +30,7 @@ type typedNotes struct {
 	msgs             []protocol.Message
 }
 
-// toggleNotes is the notes key, and the notes plugin's command: it closes
+// toggleNotes is the notes key and the palette's row: it closes
 // the notes when they're the open float, and otherwise opens the window's
 // project's in place of any other float.
 func (m *Model) toggleNotes() tea.Cmd {
@@ -67,10 +64,9 @@ func (m *Model) openNotes() {
 
 // notesOwner is the tab project's notes belong to ("" for the top level):
 // the one that has them already, else the main agent or at the top level the
-// harness, else the open session or any other tab there. The editor finds
-// the project's notes from any of its tabs, so one with an old notes tab,
-// which the server would open instead, is passed over. In a project with no
-// tabs it's the main harness, "" when there's none.
+// harness, else the open session or any other tab there, as the editor finds
+// the project's notes from any of its tabs. In a project with no tabs it's
+// the main harness, "" when there's none.
 func (m *Model) notesOwner(project string) string {
 	if t, ok := m.notesTab(project); ok {
 		return t.FloatOf
@@ -83,30 +79,17 @@ func (m *Model) notesOwner(project string) string {
 	for _, t := range m.allTabs {
 		tabs = append(tabs, t.ID)
 	}
-	tabs = slices.DeleteFunc(tabs, func(id string) bool { return !m.isTab(id) || m.projectOf(id) != project })
-	for _, id := range tabs {
-		if !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.FloatOf == id && oldNotes(t) }) {
-			return id
-		}
-	}
-	if len(tabs) > 0 {
-		return tabs[0]
+	if i := slices.IndexFunc(tabs, func(id string) bool { return m.isTab(id) && m.projectOf(id) == project }); i >= 0 {
+		return tabs[i]
 	}
 	return m.topHarnessID()
-}
-
-// oldNotes reports whether t is a notes tab from before the notes were the
-// project's: it has one session's note open in nvim. A tab that has just
-// come doesn't say what it runs yet.
-func oldNotes(t protocol.TabInfo) bool {
-	return spaceID(t) == notesSpace && t.Command != "" && !strings.HasSuffix(t.Command, notesEditor)
 }
 
 // notesTab is the tab with project's notes open, whichever of the project's
 // tabs it belongs to.
 func (m *Model) notesTab(project string) (protocol.TabInfo, bool) {
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool {
-		return spaceID(t) == notesSpace && !oldNotes(t) && m.isTab(t.FloatOf) && m.projectOf(t.FloatOf) == project
+		return spaceID(t) == notesSpace && m.isTab(t.FloatOf) && m.projectOf(t.FloatOf) == project
 	})
 	if i < 0 {
 		return protocol.TabInfo{}, false

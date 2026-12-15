@@ -211,7 +211,7 @@ var labels = map[Action]string{
 	NextLink:       "Next link",
 	PrevLink:       "Previous link",
 	RecordFloat:    "Claude's record",
-	Notes:          "Notes",
+	Notes:          "Notes for this project",
 }
 
 // Label is the action's name as the popup and the palette show it.

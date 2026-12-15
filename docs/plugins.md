@@ -446,7 +446,7 @@ The last five are an addition at API level 1 (an older plugin ignores them). `pr
 
 `shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
-`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.notes"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
+`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.project"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
 
 What a few messages look like:
 

@@ -34,7 +34,9 @@ const refreshAfter = 100 * time.Millisecond
 // maxRows is the most rows a list holds.
 const maxRows = 500
 
-// notesSpace is the ✎ Notes space tab's id.
+// notesSpace is the space of a ✎ Notes tab from before the notes were the
+// project's, which has its tab's note open in nvim. The project's notes are
+// notes.project, and have no tab's note open.
 const notesSpace = "notes.notes"
 
 // pickerList is the notes picker's id.
@@ -260,9 +262,9 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 	}
 }
 
-// command runs one of the manifest's commands. notes.open, notes.record,
-// notes.picker and notes.asks never come here: the window opens their
-// space tab or list itself. A selection key's command comes with the
+// command runs one of the manifest's commands. notes.record, notes.picker
+// and notes.asks never come here: the window opens their space tab or list
+// itself. A selection key's command comes with the
 // selection as text and where it came from as source.
 func (p *plugin) command(id, tab, text, source string) {
 	switch id {
@@ -337,7 +339,7 @@ type tab struct {
 	Spaces  []string `json:"spaces"`
 }
 
-// notesOpen says whether the tab's ✎ Notes tab is open.
+// notesOpen says whether the tab has an old ✎ Notes tab, with its note in nvim.
 func (t tab) notesOpen() bool { return slices.Contains(t.Spaces, notesSpace) }
 
 // notesDir is the notes folder of a project (a git root), as InOut makes

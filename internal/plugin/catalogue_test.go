@@ -348,7 +348,7 @@ func TestNotesAndRecordKeysClash(t *testing.T) {
 		}
 		return out
 	}
-	if got := Clashes(manifestFor(t, "notes", 1, command("notes.open")), Catalogue{}, testReserved(t)); len(got) != 0 {
+	if got := Clashes(manifestFor(t, "notes", 1, command("notes.record")), Catalogue{}, testReserved(t)); len(got) != 0 {
 		t.Errorf("the notes command clashes with no key: %q", got)
 	}
 	for _, k := range []string{"ctrl+shift+e", "prefix e", "ctrl+shift+o"} {

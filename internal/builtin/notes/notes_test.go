@@ -59,6 +59,7 @@ func TestManifestParses(t *testing.T) {
 		t.Errorf("run %v", m.Run.Command)
 	}
 	wantSpaces := []pluginapi.Space{
+		{ID: "notes.project", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
 		{ID: "notes.notes", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
 		{ID: "notes.record", Title: "Claude", Icon: "✳", Command: append(slices.Clone(run), "record")},
 	}
@@ -93,7 +94,6 @@ func TestManifestParses(t *testing.T) {
 		opens[c.ID] = c.Space + c.List
 	}
 	for id, title := range map[string]string{
-		"notes.open":    "Notes for this project",
 		"notes.record":  "Claude's record for this tab",
 		"notes.picker":  "Notes picker",
 		"notes.line":    "Add a line to this tab's notes",
@@ -106,7 +106,10 @@ func TestManifestParses(t *testing.T) {
 			t.Errorf("command %s is titled %q, want %q", id, titles[id], title)
 		}
 	}
-	for id, what := range map[string]string{"notes.open": "notes.notes", "notes.record": "notes.record", "notes.picker": "notes.picker", "notes.asks": "notes.asks"} {
+	if title, ok := titles["notes.open"]; ok {
+		t.Errorf("notes.open (%q) is a second palette row for the window's own action", title)
+	}
+	for id, what := range map[string]string{"notes.record": "notes.record", "notes.picker": "notes.picker", "notes.asks": "notes.asks"} {
 		if opens[id] != what {
 			t.Errorf("command %s opens %q, want %q", id, opens[id], what)
 		}

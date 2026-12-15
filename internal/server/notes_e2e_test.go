@@ -75,25 +75,16 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	}
 	x := tab.Record.ID
 	w := windowOn(t, srv, x)
-	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: x, Space: "notes.notes"})
+	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: x, Space: "notes.project"})
 	var f *Tab
 	eventually(t, 10*time.Second, "the Notes space tab", func() bool {
-		f = spaceTabOf(ts, x, "notes/notes.notes")
+		f = spaceTabOf(ts, x, "notes/notes.project")
 		return f != nil
 	})
 	want := []string{os.Getenv("INOUT_BIN"), "builtin", "notes", "notebook"}
 	if !slices.Equal(f.Record.Argv, want) || f.Record.Name != "Notes" {
 		t.Fatalf("the space tab runs %q, named %q; want %q", f.Record.Argv, f.Record.Name, want)
 	}
-	// The window tells the notes from an old notes tab, which runs nvim, by
-	// this.
-	eventually(t, 10*time.Second, "the window to hear what the tab runs", func() bool {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		return slices.ContainsFunc(w.tabs, func(i protocol.TabInfo) bool {
-			return i.ID == f.Record.ID && strings.HasSuffix(i.Command, " notes notebook")
-		})
-	})
 	screen := func() string { return lastLines(f.Term, 24) }
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -113,10 +104,10 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 // screen shows.
 func openNotes(t *testing.T, ts *Tabs, w *testClient, owner string) (*Tab, func() string) {
 	t.Helper()
-	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: owner, Space: "notes.notes"})
+	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: owner, Space: "notes.project"})
 	var f *Tab
 	eventually(t, 10*time.Second, "the Notes space tab", func() bool {
-		f = spaceTabOf(ts, owner, "notes/notes.notes")
+		f = spaceTabOf(ts, owner, "notes/notes.project")
 		return f != nil
 	})
 	screen := func() string { return lastLines(f.Term, 24) }

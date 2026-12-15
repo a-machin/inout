@@ -16,7 +16,7 @@ import (
 
 // notesTabOf is owner's notes tab, running the notes editor.
 func notesTabOf(id, owner string) protocol.TabInfo {
-	return protocol.TabInfo{ID: id, Name: "Notes", Kind: "command", FloatOf: owner, Running: true, Space: "notes/notes.notes", Command: "/bin/inout builtin notes notebook"}
+	return protocol.TabInfo{ID: id, Name: "Notes", Kind: "command", FloatOf: owner, Running: true, Space: "notes/notes.project", Command: "/bin/inout builtin notes notebook"}
 }
 
 // notesWindow is a 200×50 window on tab on, with the notes plugin.
@@ -34,7 +34,7 @@ func askedNotes(t *testing.T, h *harness) string {
 	h.srv.take()
 	h.press("ctrl+shift+e")
 	n := h.srv.last(t, protocol.TypeNew)
-	if n.Space != "notes.notes" || n.ID == "" {
+	if n.Space != "notes.project" || n.ID == "" {
 		t.Fatalf("asked for %+v, want the notes space", n)
 	}
 	return n.FloatOf
@@ -47,7 +47,7 @@ func openNotesFloat(t *testing.T, h *harness, owner string) *spaceFloat {
 		t.Fatalf("asked for notes of %q, want %q", of, owner)
 	}
 	bring(h, notesTabOf("nt", owner))
-	wantFloat(t, h, "the notes", "space:notes.notes")
+	wantFloat(t, h, "the notes", "space:notes.project")
 	f := h.m.openSpaceFloat()
 	if f.Tab() != "nt" {
 		t.Fatalf("the notes show tab %q, want nt", f.Tab())
@@ -92,7 +92,7 @@ func TestNotesOpensForProject(t *testing.T) {
 func TestNotesAfterThePrefix(t *testing.T) {
 	h := notesWindow(t, "a1")
 	h.press("ctrl+b", "e")
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "am" || n.Space != "notes.notes" {
+	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "am" || n.Space != "notes.project" {
 		t.Fatalf("prefix e asked for %+v, want am's notes", n)
 	}
 	h.press("ctrl+b", "e")
@@ -101,19 +101,24 @@ func TestNotesAfterThePrefix(t *testing.T) {
 	}
 }
 
-// The plugin's command, from the palette, is the same float.
-func TestNotesFromTheCommand(t *testing.T) {
+// The palette has one row for the notes, with their key, and it opens them.
+func TestNotesFromThePalette(t *testing.T) {
 	h := notesWindow(t, "a1")
-	h.m.runPlugin("notes.open")
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "am" {
-		t.Fatalf("the command asked for notes of %q, want am", n.FloatOf)
+	h.press("ctrl+alt+p")
+	typeText(h, "notes for this project")
+	var rows []string
+	for _, l := range strings.Split(h.plain(), "\n") {
+		if strings.Contains(l, "Notes for this project") {
+			rows = append(rows, l)
+		}
 	}
-	if top := notesTitle(h); !strings.HasPrefix(top, "╭ Notes · Alpha ─") {
-		t.Fatalf("top border %q", top)
+	if len(rows) != 1 || !strings.Contains(rows[0], "^⇧e") {
+		t.Fatalf("the palette's rows for the notes are %q, want one with their key", rows)
 	}
-	h.m.runPlugin("notes.open")
-	if h.m.OpenFloatNow() != nil {
-		t.Fatal("the command again didn't close it")
+	h.srv.take()
+	h.press("enter")
+	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "am" || n.Space != "notes.project" {
+		t.Fatalf("the palette asked for %+v, want am's notes", n)
 	}
 }
 
@@ -145,21 +150,31 @@ func TestNotesWithNoMainAgent(t *testing.T) {
 }
 
 // A notes tab from before the notes were the project's runs nvim on one
-// session's note, so it isn't taken for the project's.
+// session's note. It isn't taken for the project's, even when it's on the
+// project's only tab.
 func TestNotesLeaveAnOldNotesTabAlone(t *testing.T) {
 	h := notesWindow(t, "b1")
-	old := notesTabOf("old", "b2")
-	old.Command = "nvim /work/.nvim/fterm/notes/20261201-aaaa.md"
-	bring(h, old)
+	old := notesTabOf("old", "b1")
+	old.Space, old.Command = "notes/notes.notes", "nvim /work/.nvim/fterm/notes/20261201-aaaa.md"
+	only := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "b2" || t.ID == "b3" })
+	list := func(more ...protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(only), more...), Projects: listProjects, Project: "pb"})
+	}
+	list(old)
 	if of := askedNotes(t, h); of != "b1" {
 		t.Fatalf("asked for notes of %q, want b1", of)
 	}
-	// The main agent has one, and the server would open that.
-	h = notesWindow(t, "a1")
-	old.FloatOf = "am"
-	bring(h, old)
-	if of := askedNotes(t, h); of != "a1" {
-		t.Fatalf("asked for notes of %q, want a1", of)
+	if f := h.m.openSpaceFloat(); f == nil || f.Tab() != "" {
+		t.Fatalf("float %+v, want one waiting for its own tab", f)
+	}
+	list(old, notesTabOf("nt", "b1"))
+	if f := h.m.openSpaceFloat(); f == nil || f.Tab() != "nt" {
+		t.Fatalf("float %+v, want the new tab", f)
+	}
+	h.srv.take()
+	h.press("esc")
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("esc left %s up", f.Name())
 	}
 }
 
@@ -190,10 +205,10 @@ func TestNotesWithNoHarnessYet(t *testing.T) {
 			t.Fatalf("asked for %+v, want the main harness", ask)
 		}
 		h.srv.none(t, protocol.TypeNew)
-		wantFloat(t, h, "while the harness is made", "space:notes.notes")
+		wantFloat(t, h, "while the harness is made", "space:notes.project")
 		typeText(h, "milk")
 		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: noTop, Projects: listProjects, Project: "pc"})
-		wantFloat(t, h, "after another list of tabs", "space:notes.notes")
+		wantFloat(t, h, "after another list of tabs", "space:notes.project")
 		if closes {
 			h.press("esc")
 		}
@@ -201,7 +216,7 @@ func TestNotesWithNoHarnessYet(t *testing.T) {
 		h.srv.take()
 		answerHarness(h, ask, "h")
 		sent := h.srv.take()
-		if n := newsIn(sent); len(n) != 1 || n[0].FloatOf != "h" || n[0].Space != "notes.notes" {
+		if n := newsIn(sent); len(n) != 1 || n[0].FloatOf != "h" || n[0].Space != "notes.project" {
 			t.Fatalf("closed %v: at the harness sent %+v, want one ask for h's notes", closes, n)
 		}
 		if shows := showsIn(sent); len(shows) == 0 || strings.HasSuffix(shows[len(shows)-1], ":h") {
@@ -351,7 +366,7 @@ func TestNotesCloseForAColumnSlidingOut(t *testing.T) {
 	h := narrowWindow(t, 130)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinNotes})
 	h.press("ctrl+shift+e")
-	wantFloat(t, h, "the notes", "space:notes.notes")
+	wantFloat(t, h, "the notes", "space:notes.project")
 	h.m.do(keys.Search)
 	h.update(nil)
 	if f := h.m.OpenFloatNow(); f != nil {

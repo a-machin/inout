@@ -443,7 +443,7 @@ func TestPickerAttachRefusedWhileOpen(t *testing.T) {
 		h.notify("list/chosen", map[string]any{"list": "notes.picker", "row": row(title), "key": key, "tab": "t1", "window": "w1"})
 	}
 
-	// t1's Notes tab is open: its note isn't swapped under nvim.
+	// t1's Notes tab from before is open: its note isn't swapped under nvim.
 	chosen("To delete", "enter")
 	h.wait("the refusal", "strip/say", func(p map[string]any) bool {
 		return p["tab"] == "t1" && p["text"] == "Close the Notes tab first (prefix x)"
@@ -471,8 +471,9 @@ func TestPickerAttachRefusedWhileOpen(t *testing.T) {
 	}
 	h.setTabs(func(tabs []fakeTab) { tabs[0].Project = one })
 
-	// Closed, Enter attaches it, off the tab that had it.
-	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces = nil })
+	// Closed, Enter attaches it, off the tab that had it. The project's
+	// notes being open doesn't stop it: they're another file.
+	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces = []string{"notes.project"} })
 	chosen("To delete", "enter")
 	h.wait("the note to move", "tab/update", func(p map[string]any) bool { return p["tab"] == "t1" && p["note"] == "20261202-bbbb" })
 
