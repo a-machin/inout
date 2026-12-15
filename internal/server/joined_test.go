@@ -511,6 +511,17 @@ var joinedCases = []joinedCase{
 		j.do(func() tea.Cmd { return j.m.SelectProject("pb") })
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
+	{name: "an empty project picked, then Everything", once: true, run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
+		time.Sleep(d)
+		j.do(func() tea.Cmd { return j.m.SelectEverything() })
+		return []standing{{tab: j.ids["a2"], project: "pa"}}
+	}},
+	{name: "in an empty project, then Everything", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.SelectEverything() })
+		time.Sleep(d)
+		return []standing{{tab: j.ids["b1"], project: "pb"}}
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}
