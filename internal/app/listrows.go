@@ -1,7 +1,7 @@
 package app
 
 // This file builds column 2's rows: one list of listRow for the project
-// view (and, later, the top level and Everything), which the block's keys, mouse and
+// view, the top level and Everything, which the block's keys, mouse and
 // drawing (and the narrow strip, 2I) all read, so order, numbering and
 // what can be selected are worked out in one place.
 
@@ -59,10 +59,14 @@ func (m *Model) listWidth() int {
 	return listWidthDefault
 }
 
-// rows is what column 2 lists now: the window's project.
+// rows is what column 2 lists now: Everything's lists while Everything is
+// picked, else the window's project, or the top level's loose tabs.
 func (b *listBlock) rows(m *Model) []listRow {
-	if m.project == "" {
-		return nil // the top level's rows come with the next task
+	switch {
+	case m.shell.scope == ScopeEverything:
+		return b.everythingRows(m)
+	case m.project == "":
+		return b.topLevelRows(m)
 	}
 	return b.projectRows(m)
 }
@@ -364,4 +368,158 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		return "✓", "✓"
 	}
 	return "", ""
+}
+
+// topLevelRows is the loose tabs, numbered, then Floating space when the
+// top harness has floating tabs.
+func (b *listBlock) topLevelRows(m *Model) []listRow {
+	var tabs []protocol.TabInfo
+	for _, r := range barorder.Rows(m.allTabs, m.projects, "") {
+		if t, ok := m.tabInfo(r.Tab); ok {
+			tabs = append(tabs, t)
+		}
+	}
+	rows := sessionRows(m, tabs, m.now())
+	if floats := topFloatTabs(m); len(floats) > 0 {
+		r := listRow{Kind: lrText, Left: `\ Floating space`, Selectable: true}
+		for _, t := range floats {
+			if t.State == "working" {
+				r.Symbol = "◌"
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+// topFloatTabs is the floating tabs over the top harness that aren't a
+// plugin's space tab. 1F's FloatingSpaceTabs replaces it when that merges.
+func topFloatTabs(m *Model) []protocol.TabInfo {
+	top := ""
+	for _, t := range m.allTabs {
+		if t.Role == "harness" && t.ProjectID == "" {
+			top = t.ID
+			break
+		}
+	}
+	var out []protocol.TabInfo
+	for _, t := range m.floats {
+		if top != "" && t.FloatOf == top && t.Space == "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// everythingNote is the board's sentence for an empty Everything.
+const everythingNote = "Once there is work, this lists what is waiting on you, what is working and what finished since you last looked."
+
+// everythingRows is what is waiting on A, working and finished since A
+// last looked, across every project.
+func (b *listBlock) everythingRows(m *Model) []listRow {
+	now := m.now()
+	w := m.listWidth()
+	rows := []listRow{{Kind: lrText, Left: "Everything", Bold: true}}
+	repos := map[string]bool{}
+	n := 0
+	for _, p := range m.projects {
+		if !p.Archived {
+			n++
+			repos[p.Repo] = true
+		}
+	}
+	if n == 0 {
+		rows = append(rows, listRow{Kind: lrText, Left: "No projects yet."})
+		return append(rows, wrapRows(lrNote, everythingNote, w, 0, true)...)
+	}
+	rows = append(rows, listRow{Kind: lrText, Left: plural(n, "project") + " in " + plural(len(repos), "repo") + "."})
+	var top *protocol.TabInfo
+	for i, t := range m.allTabs {
+		if t.Role == "harness" && t.ProjectID == "" {
+			top = &m.allTabs[i]
+			break
+		}
+	}
+	line := harnessLine(top, now)
+	if !strings.HasSuffix(line, ".") {
+		line += "."
+	}
+	rows = append(rows, wrapRows(lrText, line, w, 2, false)...)
+
+	var waiting, working, finished, all []protocol.TabInfo
+	seen := m.everythingSeen
+	for _, t := range m.allTabs {
+		if t.Kind == "forum" || t.Kind == "board" || t.Role == "harness" {
+			continue
+		}
+		all = append(all, t)
+		switch {
+		case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
+			waiting = append(waiting, t)
+		case t.State == "working":
+			working = append(working, t)
+		case t.State == "done" && t.Since*1000 > seen:
+			finished = append(finished, t)
+		}
+	}
+	var nw, nn, nf, nd int
+	for _, t := range all {
+		switch {
+		case t.State == "needs_you" || t.NeedsYou != "":
+			nn++
+		case t.State == "working":
+			nw++
+		case t.Look != "":
+			nf++
+		case t.State == "done":
+			nd++
+		}
+	}
+	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {
+		rows = append(rows, listRow{Kind: lrText, Left: left})
+	}
+	for _, g := range []struct {
+		id, title string
+		tabs      []protocol.TabInfo
+	}{{"waiting", "WAITING ON YOU", waiting}, {"working", "WORKING", working}, {"finished", "FINISHED SINCE YOU LOOKED", finished}} {
+		if len(g.tabs) == 0 {
+			continue
+		}
+		slices.SortStableFunc(g.tabs, func(a, b protocol.TabInfo) int { return int(a.Created - b.Created) })
+		rows = append(rows, listRow{Kind: lrHeading, Group: g.id, Left: g.title, Selectable: true})
+		for _, t := range g.tabs {
+			sym, _ := stateRight(t, now)
+			r := listRow{Kind: lrSession, Tab: t.ID, Group: g.id, Symbol: sym, Selectable: true,
+				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦"}
+			if t.ProjectID == "" {
+				r.Left = tabLabel(t)
+			}
+			switch {
+			case g.id == "finished":
+				r.Dim = true
+				if t.Since != 0 {
+					r.Right = time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
+				}
+			case t.Since != 0:
+				r.Right = workingFor(now.Sub(time.Unix(t.Since, 0)))
+			}
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+// leftEverything is called when Everything's list stops showing: what
+// finished since A looked starts counting from now, and that is saved.
+func (b *listBlock) leftEverything(m *Model) {
+	m.everythingSeen = m.now().UnixMilli()
+	m.rememberDock()
+}
+
+// quit is called when the window is closed: if Everything is showing it
+// has just stopped.
+func (b *listBlock) quit(m *Model) {
+	if m.shell.scope == ScopeEverything {
+		b.leftEverything(m)
+	}
 }

@@ -366,11 +366,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		m.Focus(BlockList)
 	case keys.Detach:
+		m.shell.list.quit(m)
 		return tea.Quit
 	case keys.QuitAll:
 		m.ask("Close every tab and stop InOut?", "Every tab's program stops, and InOut's server with them.",
 			"stop everything", "cancel", modeTab, func() tea.Cmd {
 				m.send(protocol.Message{Type: protocol.TypeShutdown})
+				m.shell.list.quit(m)
 				return tea.Quit
 			})
 	case keys.CopyMode:

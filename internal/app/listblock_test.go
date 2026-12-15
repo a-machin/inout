@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -432,4 +433,214 @@ func TestNoHarnessNoPanic(t *testing.T) {
 	// A project the window knows nothing of, and no projects at all.
 	h := colWindow(t, tabs, nil, "p")
 	_ = colRows(h)
+}
+
+// everyTabs is three projects in two repos (one with none), an archived
+// one, and each kind of tab Everything shows or leaves out.
+func everyTabs() ([]protocol.TabInfo, []protocol.ProjectInfo) {
+	at := func(m int) int64 { return sec(colNow.Add(time.Duration(m) * time.Minute)) }
+	tabs := []protocol.TabInfo{
+		{ID: "th", Role: "harness", Kind: "claude", State: "done", Since: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))},
+		{ID: "f", Kind: "forum", ProjectID: "p1"},
+		{ID: "h1", Key: "main", ProjectID: "p1", State: "working", Since: at(-3)},
+		{ID: "w2", Key: "5J2", Title: "Second wait", ProjectID: "p2", State: "needs_you", Created: 20, Since: at(-9)},
+		{ID: "w1", Key: "5J1", Title: "Esc back", ProjectID: "p1", State: "needs_you", Created: 10, Since: at(-5)},
+		{ID: "wk", Key: "5J3", Title: "Look", ProjectID: "p3", Look: "see", State: "done", Created: 30, Since: at(-60)},
+		{ID: "g1", Key: "5K1", Title: "Busy", ProjectID: "p2", State: "working", Created: 5, Since: at(-12)},
+		{ID: "d1", Key: "5K2", Title: "Finished", ProjectID: "p3", State: "done", Created: 40, Since: sec(time.Date(2026, 12, 15, 10, 5, 0, 0, time.Local))},
+		{ID: "loose", Name: "loose shell", State: "working", Since: at(-1)},
+	}
+	projects := []protocol.ProjectInfo{
+		{ID: "p1", Name: "Decisions", Repo: "/r/one"}, {ID: "p2", Name: "Other", Repo: "/r/one"},
+		{ID: "p3", Name: "NoRepo"}, {ID: "pa", Name: "Gone", Repo: "/r/two", Archived: true},
+	}
+	return tabs, projects
+}
+
+func TestEverythingRows(t *testing.T) {
+	tabs, projects := everyTabs()
+	h := colWindow(t, tabs, projects, "p1")
+	h.m.SelectEverything()
+	rows := colRows(h)
+	if rows[0].Left != "Everything" || !rows[0].Bold {
+		t.Errorf("first %+v", rows[0])
+	}
+	if rows[1].Left != "3 projects in 2 repos." {
+		t.Errorf("second %q", rows[1].Left)
+	}
+	if rows[2].Left != "Harness: idle, last spoke 11:42." {
+		t.Errorf("third %q", rows[2].Left)
+	}
+	var heads []string
+	var seq []string
+	for _, r := range rows {
+		switch r.Kind {
+		case lrHeading:
+			heads = append(heads, r.Left)
+			seq = append(seq, "#"+r.Group)
+		case lrSession:
+			seq = append(seq, r.Tab)
+			if r.Num != 0 {
+				t.Errorf("numbered row %+v", r)
+			}
+		}
+	}
+	if fmt.Sprint(heads) != "[WAITING ON YOU WORKING FINISHED SINCE YOU LOOKED]" {
+		t.Errorf("headings %q", heads)
+	}
+	w1 := rowWith(t, rows, "5J1 Esc back · Decisions")
+	if w1.Symbol != "●" || !w1.Purple || w1.Right != "5m" || w1.Tab != "w1" || w1.Group != "waiting" || !w1.Selectable {
+		t.Errorf("w1 %+v", w1)
+	}
+	if d := rowWith(t, rows, "5K2 Finished · NoRepo"); d.Right != "10:05" || !d.Dim || d.Symbol != "✓" {
+		t.Errorf("finished %+v", d)
+	}
+	// Created order inside a group (h1 and loose have none, so lead,
+	// in tab order); the forum and both harnesses are left out, and the
+	// flagged tab waits on you although it's done.
+	if fmt.Sprint(seq) != "[#waiting w1 w2 wk #working h1 loose g1 #finished d1]" {
+		t.Errorf("order %v", seq)
+	}
+}
+
+func TestEverythingEmptyGroupsHaveNoHeading(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "g", Key: "1A1", Title: "Busy", ProjectID: "p", State: "working"}}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "p")
+	h.m.SelectEverything()
+	var heads []string
+	for _, r := range colRows(h) {
+		if r.Kind == lrHeading {
+			heads = append(heads, r.Left)
+		}
+	}
+	if fmt.Sprint(heads) != "[WORKING]" {
+		t.Errorf("headings %q", heads)
+	}
+}
+
+func finishedTabs(h *harness) []string {
+	var ids []string
+	for _, r := range colRows(h) {
+		if r.Group == "finished" && r.Kind == lrSession {
+			ids = append(ids, r.Tab)
+		}
+	}
+	return ids
+}
+
+func TestFinishedSinceYouLooked(t *testing.T) {
+	T := colNow.Add(-30 * time.Minute)
+	tabs := []protocol.TabInfo{
+		{ID: "old", Key: "1A1", ProjectID: "p", State: "done", Since: sec(T) - 1},
+		{ID: "new", Key: "1A2", ProjectID: "p", State: "done", Since: sec(T) + 1},
+	}
+	projects := []protocol.ProjectInfo{{ID: "p", Name: "P"}, {ID: "q", Name: "Q"}}
+	h := colWindow(t, tabs, projects, "p")
+	h.m.SelectEverything()
+	// First launch: never looked, every done tab shows.
+	if got := finishedTabs(h); fmt.Sprint(got) != "[old new]" {
+		t.Errorf("first launch: %v", got)
+	}
+	h.m.everythingSeen = T.UnixMilli()
+	if got := finishedTabs(h); fmt.Sprint(got) != "[new]" {
+		t.Errorf("after looking at T: %v", got)
+	}
+	// Leaving for a project sets it to now and writes app.json.
+	h.m.SelectProject("q")
+	if h.m.everythingSeen != colNow.UnixMilli() {
+		t.Errorf("everythingSeen %d, want %d", h.m.everythingSeen, colNow.UnixMilli())
+	}
+	data, err := os.ReadFile(paths.AppState())
+	if err != nil || !strings.Contains(string(data), fmt.Sprintf(`"everythingSeen":%d`, colNow.UnixMilli())) {
+		t.Errorf("app.json %q, %v", data, err)
+	}
+	// A new window reads it back.
+	again := startWith(t, Options{Settings: testSettings(t), AppState: paths.AppState()}, 200, 50, nil)
+	if again.m.everythingSeen != colNow.UnixMilli() {
+		t.Errorf("a new window has everythingSeen %d", again.m.everythingSeen)
+	}
+}
+
+func TestEverythingSeenOnlyWhenLeaving(t *testing.T) {
+	h := colWindow(t, []protocol.TabInfo{{ID: "a", ProjectID: "p"}}, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "p")
+	h.m.SelectProject("p")
+	if h.m.everythingSeen != 0 {
+		t.Errorf("set to %d without Everything having shown", h.m.everythingSeen)
+	}
+	h.m.SelectEverything()
+	if h.m.everythingSeen != 0 {
+		t.Errorf("set to %d on entering", h.m.everythingSeen)
+	}
+}
+
+func TestEverythingSeenOnQuit(t *testing.T) {
+	h := colWindow(t, []protocol.TabInfo{{ID: "a", ProjectID: "p"}}, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "p")
+	h.m.SelectEverything()
+	h.m.shell.list.quit(h.m)
+	if h.m.everythingSeen != colNow.UnixMilli() {
+		t.Errorf("everythingSeen %d after quitting on Everything", h.m.everythingSeen)
+	}
+	h.m.everythingSeen = 0
+	h.m.SelectProject("p")
+	h.m.everythingSeen = 0
+	h.m.shell.list.quit(h.m)
+	if h.m.everythingSeen != 0 {
+		t.Errorf("set on quitting from a project")
+	}
+}
+
+func TestNoProjects(t *testing.T) {
+	h := colWindow(t, nil, nil, "")
+	h.m.SelectEverything()
+	rows := colRows(h)
+	if len(rows) < 3 || rows[0].Left != "Everything" || rows[1].Left != "No projects yet." {
+		t.Fatalf("rows %q", colLefts(rows))
+	}
+	var note []string
+	for _, r := range rows[2:] {
+		if r.Kind != lrNote || !r.Dim {
+			t.Errorf("%+v", r)
+		}
+		note = append(note, r.Left)
+	}
+	want := "Once there is work, this lists what is waiting on you, what is working and what finished since you last looked."
+	if got := strings.Join(note, " "); got != want {
+		t.Errorf("note %q", got)
+	}
+}
+
+func TestTopLevelRows(t *testing.T) {
+	tabs := []protocol.TabInfo{
+		{ID: "th", Role: "harness", Kind: "claude"},
+		{ID: "l1", Name: "notes", Kind: "shell"},
+		{ID: "l2", Name: "logs", Kind: "shell"},
+		{ID: "pf", Kind: "forum", ProjectID: "p"},
+	}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "")
+	rows := colRows(h)
+	if len(rows) != 2 || rows[0].Num != 1 || rows[1].Num != 2 || rows[0].Tab != "l1" {
+		t.Fatalf("rows %q %+v", colLefts(rows), rows)
+	}
+	// A floating space over the top harness; a working one lights ◌.
+	floats := []protocol.TabInfo{
+		{ID: "fs", FloatOf: "th", State: "working"},
+		{ID: "pin", FloatOf: "th", Space: "plug/space"},
+		{ID: "other", FloatOf: "l1"},
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, floats...), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
+	rows = colRows(h)
+	last := rows[len(rows)-1]
+	if len(rows) != 3 || last.Left != `\ Floating space` || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
+		t.Fatalf("rows %q, last %+v", colLefts(rows), last)
+	}
+	for _, r := range rows {
+		if strings.HasPrefix(r.Left, "Harness") || r.Kind == lrForum || r.Kind == lrHarness {
+			t.Errorf("summary row at the top level: %+v", r)
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, protocol.TabInfo{ID: "fs", FloatOf: "th"}), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
+	rows = colRows(h)
+	if last := rows[len(rows)-1]; last.Left != `\ Floating space` || last.Symbol != "" {
+		t.Errorf("idle floating space row %+v", last)
+	}
 }
