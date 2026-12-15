@@ -114,6 +114,7 @@ type (
 	}
 	projectCreateArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"an existing project's id to carry on in instead of making a new one: its folder and forum carry over, it comes back if archived, and a main agent still open there goes under the new one"`
+		New     bool   `json:"new,omitempty" jsonschema:"true when the work is separate from a project that looks like the same work (the same ticket, or a name that starts the same), which project_create otherwise refuses"`
 		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as SD-901 Reply to Acme (not needed with project)"`
 		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`

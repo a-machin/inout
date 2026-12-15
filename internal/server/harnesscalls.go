@@ -65,9 +65,11 @@ type statusTab struct {
 // session in role) or "planned" (a main agent in the planner role). Prompt
 // is the first session's first prompt; cwd defaults to the project's folder.
 // Project, when set, is an existing project's id to carry on in rather than
-// making one; then name may be empty.
+// making one; then name may be empty. New says the work is separate even
+// though project_create would take it for a duplicate (see sameWork).
 type projectCreateArgs struct {
 	Project string `json:"project"`
+	New     bool   `json:"new"`
 	Name    string `json:"name"`
 	Ticket  string `json:"ticket"`
 	Shape   string `json:"shape"`
@@ -341,6 +343,12 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 	}
 	if _, err := s.harnessCaller("project-create", caller, "make a project"); err != nil {
 		return nil, err
+	}
+	if s.work != nil && a.Project == "" && !a.New {
+		if p, ok := sameWork(claude.OneLine(a.Name), claude.OneLine(a.Ticket), s.work.List(), time.Now()); ok {
+			return nil, fmt.Errorf(`%s (%s) looks like the same work: pass project "%s" to carry on in it, or new: true to make a separate project`,
+				p.Name, p.ID, p.ID)
+		}
 	}
 	return s.makeProject(caller, a)
 }

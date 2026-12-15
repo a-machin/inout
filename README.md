@@ -331,7 +331,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state |
 | `projects_list` | anyone | Lists every project |
-| `project_create`, `move_tab` | harness | Makes a project and starts its first session, moves a tab to a project |
+| `project_create`, `move_tab` | harness | Makes a project and starts its first session, or carries on in an existing one (it refuses a likely duplicate unless given `project` or `new: true`); moves a tab to a project, where a main agent moved into a project that has one joins it as a session |
 | `roles_list`, `role_write` | harness | Lists roles, writes a new one |
 | `harness_history` | harness | Searches its earlier conversations |
 | `project_restore` | harness | Brings an archived project back into the switcher |
