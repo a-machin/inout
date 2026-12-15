@@ -10,12 +10,6 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// Kinds of entry 0B adds to the protocol; the strings are the same ones.
-const (
-	noteKindForum   = "forum"
-	noteKindStarted = "started"
-)
-
 // noteRow is one row of the list. A heading row has only Heading set.
 type noteRow struct {
 	Heading                         string
@@ -46,9 +40,9 @@ func noteGlyph(n protocol.Notification) string {
 		return "✦"
 	case protocol.NotifyDone:
 		return "✓"
-	case noteKindStarted:
+	case protocol.NotifyStarted:
 		return "◌"
-	case noteKindForum:
+	case protocol.NotifyForum:
 		return "#"
 	case protocol.NotifyPlugin:
 		if n.Plugin == "decisions" {
@@ -56,11 +50,6 @@ func noteGlyph(n protocol.Notification) string {
 		}
 	}
 	return "·"
-}
-
-// forumUnread is how many of a project's newest forum entries are unread.
-func forumUnread(project string) int {
-	return 0 // 0B: ProjectInfo.ForumNew
 }
 
 // noteRows builds the list: tabs waiting on A pinned oldest first, then
@@ -93,8 +82,21 @@ func noteRows(in noteInput) []noteRow {
 		}
 		return n.Tab
 	}
+	// projectOf is the project an entry is about: its own Project, or for
+	// entries written before that field existed, its session's project.
 	projectOf := func(n protocol.Notification) string {
+		if n.Project != "" {
+			return n.Project
+		}
 		return byID[session(n)].ProjectID
+	}
+	forumNew := func(id string) int {
+		for _, p := range in.Projects {
+			if p.ID == id {
+				return p.ForumNew
+			}
+		}
+		return 0
 	}
 
 	var tabs, floats []protocol.TabInfo
@@ -150,7 +152,7 @@ func noteRows(in noteInput) []noteRow {
 		if tab != "" && slices.Contains(pinned, tab) && (n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook) {
 			continue
 		}
-		if n.Kind == noteKindForum {
+		if n.Kind == protocol.NotifyForum {
 			p := projectOf(n)
 			if p == "" {
 				continue
@@ -179,7 +181,7 @@ func noteRows(in noteInput) []noteRow {
 				unread++
 			}
 		}
-		unread = min(unread, forumUnread(p))
+		unread = min(unread, forumNew(p))
 		groups := []struct {
 			entries []protocol.Notification
 			unread  bool
@@ -190,7 +192,7 @@ func noteRows(in noteInput) []noteRow {
 				continue
 			}
 			body = append(body, noteRow{
-				Glyph: "#", Kind: noteKindForum, Project: projectName(p), At: g[0].At,
+				Glyph: "#", Kind: protocol.NotifyForum, Project: projectName(p), At: g[0].At,
 				Unread: grp.unread, ForumProject: p, Count: len(g),
 			})
 		}
@@ -216,7 +218,7 @@ func (m *Model) noteInput() noteInput {
 		Tabs:     append(slices.Clone(m.allTabs), m.floats...),
 		Projects: m.projects,
 		Reads:    m.reads,
-		Open:     m.focused,
+		Open:     m.Selection().Tab,
 		Now:      m.now(),
 	}
 }

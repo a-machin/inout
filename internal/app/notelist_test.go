@@ -91,8 +91,8 @@ func TestRowsGlyphs(t *testing.T) {
 		{protocol.Notification{Kind: protocol.NotifyNeedsYou}, "●"},
 		{protocol.Notification{Kind: protocol.NotifyLook}, "✦"},
 		{protocol.Notification{Kind: protocol.NotifyDone}, "✓"},
-		{protocol.Notification{Kind: noteKindStarted}, "◌"},
-		{protocol.Notification{Kind: noteKindForum}, "#"},
+		{protocol.Notification{Kind: protocol.NotifyStarted}, "◌"},
+		{protocol.Notification{Kind: protocol.NotifyForum}, "#"},
 		{protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: "decisions"}, "◆"},
 		{protocol.Notification{Kind: protocol.NotifyStopped}, "·"},
 		{protocol.Notification{Kind: protocol.NotifyOffer}, "·"},
@@ -107,18 +107,47 @@ func TestRowsGlyphs(t *testing.T) {
 }
 
 func TestRowsFoldForumPerProject(t *testing.T) {
-	t.Skip("needs 0B: ProjectInfo.ForumNew")
-	// With ProjectInfo{ID: "P", ForumNew: 2} and three forum entries from
-	// tabs in P: one unread row (Count 2) and one read row (Count 1), both
-	// with ForumProject "P".
+	rows := noteRows(noteInput{
+		History: []protocol.Notification{
+			{At: rowAt(10, 0), Kind: protocol.NotifyForum, Tab: "a"},
+			{At: rowAt(10, 5), Kind: protocol.NotifyForum, Tab: "a"},
+			{At: rowAt(10, 6), Kind: protocol.NotifyForum, Tab: "a"},
+		},
+		Tabs:     []protocol.TabInfo{{ID: "a", ProjectID: "P"}},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj", ForumNew: 2}},
+		Now:      noteNow,
+	})
+	if len(rows) != 3 {
+		t.Fatalf("rows %+v", rows)
+	}
+	if !rows[1].Unread || rows[1].Count != 2 || rows[1].ForumProject != "P" {
+		t.Errorf("unread row %+v", rows[1])
+	}
+	if rows[2].Unread || rows[2].Count != 1 || rows[2].ForumProject != "P" {
+		t.Errorf("read row %+v", rows[2])
+	}
+}
+
+func TestRowsProjectSurvivesAClosedTab(t *testing.T) {
+	rows := noteRows(noteInput{
+		History: []protocol.Notification{
+			{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "gone", Project: "P"},
+			{At: rowAt(10, 5), Kind: protocol.NotifyForum, Tab: "gone", Project: "P"},
+		},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
+		Now:      noteNow,
+	})
+	if len(rows) != 3 || rows[1].ForumProject != "P" || rows[2].Project != "Proj" {
+		t.Errorf("rows %+v", rows)
+	}
 }
 
 func TestRowsForumFoldsToOneRowAndSkipsProjectless(t *testing.T) {
 	rows := noteRows(noteInput{
 		History: []protocol.Notification{
-			{At: rowAt(10, 0), Kind: noteKindForum, Tab: "a"},
-			{At: rowAt(10, 5), Kind: noteKindForum, Tab: "b"},
-			{At: rowAt(10, 6), Kind: noteKindForum, Tab: "c"},
+			{At: rowAt(10, 0), Kind: protocol.NotifyForum, Tab: "a"},
+			{At: rowAt(10, 5), Kind: protocol.NotifyForum, Tab: "b"},
+			{At: rowAt(10, 6), Kind: protocol.NotifyForum, Tab: "c"},
 		},
 		Tabs:     []protocol.TabInfo{{ID: "a", ProjectID: "P"}, {ID: "b", ProjectID: "P"}},
 		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
