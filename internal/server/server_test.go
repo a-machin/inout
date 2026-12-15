@@ -1527,6 +1527,9 @@ func TestLastTabGoneFallsBack(t *testing.T) {
 	c.inProjectNow("sd-700")
 	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
 	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	// The window follows b2 into sd-616; switching before it has would
+	// have that follow land after the switches and undo them.
+	c.inProjectNow("sd-616")
 	p, _ := srv.work.Get("sd-700")
 	if p.LastTab != ids["b2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
