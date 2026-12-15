@@ -100,6 +100,7 @@ func (m *Model) showMoves() {
 // waits on.
 func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
+	m.handBack = handBack{}
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
 }
 

@@ -225,8 +225,8 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 			c.countTab(t)
 		}
 	}
-	for _, t := range m.floats {
-		if t.Space == "" && t.Running {
+	for _, t := range m.FloatingSpaceTabs() {
+		if t.Running {
 			c.Working++
 		}
 	}

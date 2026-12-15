@@ -69,10 +69,17 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
+		ended := m.shellEnded(msg)
+		if m.projectHandedBack(msg) {
+			msg.Project = m.project
+		}
 		was := m.project
 		moved := m.browsing && msg.Project != was
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
+		if ended {
+			m.stayPut()
+		}
 		if msg.Project == m.walkInto {
 			m.walkInto = ""
 		}
@@ -98,6 +105,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.screens[msg.Tab] = s
 		}
 		s.apply(msg)
+		if m.handedBack(msg.Focused) {
+			msg.Focused = "" // the window isn't going there
+		}
 		if msg.Focused != "" && (m.projectOf(msg.Focused) == m.project || m.projectOf(msg.Focused) != m.showTo) {
 			// The server's word for where the window is comes after any
 			// show's. A tab in the project the show goes to, with the
@@ -107,8 +117,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if msg.Focused != "" && msg.Focused != m.focused && m.isTab(msg.Focused) {
 			// The server moved this window on (from a tab that went, a goto,
 			// View/Edit from an offer). A float it names is ignored: the
-			// window says which float it shows, and a floating space that
-			// shows hides, as when A changes tab.
+			// window says which float it shows, and an open one closes, as
+			// when A changes tab.
 			m.setFocus(msg.Focused)
 			if m.browsing && !m.walkGoing {
 				// The list goes to the tab's project, the window's, as
@@ -176,7 +186,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.pendingNew--
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
-			m.floatRefused(msg.ID)
+			m.floatSpaceRefused(msg.ID)
 			m.spaceRefused(msg.ID)
 		}
 		if strings.HasPrefix(msg.ID, "harness-") {
@@ -189,11 +199,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 // tabs of the project it shows: the window's, or the one A is browsing
 // (the top level once that one is archived or gone). A tab this window
 // asked for takes focus when it comes; when the focused tab has gone, the
-// one the server goes to takes it (see neighbour). When the space tab that shows has gone, the next
-// in its space shows, or the space hides when it has none left. was is
-// the window's project before this message, which may have moved it.
+// one the server goes to takes it (see neighbour). was is the window's
+// project before this message, which may have moved it.
 func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
-	old, oldFloats, shownFloat := m.allTabs, m.floats, m.shownFloat()
+	old, oldFloats := m.allTabs, m.floats
 	oldGens := gens(m.allTabs, m.floats)
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
 	// The list comes in tree order (see protocol.Message.Tabs), which the
@@ -221,12 +230,6 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		if !has(m.allTabs, id) && !has(m.floats, id) && !has(m.panelTabs, id) {
 			delete(m.screens, id)
 		}
-	}
-	m.floatsChanged(shownFloat, oldFloats)
-	if m.floatShown && m.focused != "" && !m.isTab(m.focused) {
-		// The tab under the float went: the float hides, and the next
-		// tab gets none.
-		m.hideFloat()
 	}
 	var added []string
 	for _, t := range m.allTabs {
@@ -262,10 +265,10 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.flashDone(oldAll)
 	m.followSpaces()
 	m.followHarness()
+	m.followFloatSpace(oldFloats)
 	if fell {
 		m.showUnder()
 	}
-	m.askFloat()
 	m.syncShow()
 	m.sendHeld()
 	m.startOnHarness()

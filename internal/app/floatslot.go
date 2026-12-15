@@ -4,8 +4,7 @@ package app
 // every key while it's up (a harness, the decisions big picture, notes, a
 // plugin panel, Claude's record), the float it was opened over when it was
 // opened with OpenFloatOver, and the overlays (the toast, the notifications
-// list) that sit over everything and never take keys. float.go is the
-// older floating space, which keeps its own state until 1F moves it here.
+// list) that sit over everything and never take keys.
 
 import (
 	"slices"
@@ -133,13 +132,9 @@ func (m *Model) OpenFloatNow() Float { return m.shell.float }
 
 // rememberFocus keeps where focus is as a float opens over it: the block,
 // and the tab the terminal shows, so closing the last float goes back to
-// both (decided.md, From Decisions revamp). The floating space is a box
-// over the tab too, so it goes: one at a time.
+// both (decided.md, From Decisions revamp).
 func (m *Model) rememberFocus() {
 	m.shell.back, m.shell.backTab = m.shell.focus, m.focused
-	if m.floatShown {
-		m.hideFloat()
-	}
 }
 
 // closeEveryFloat closes the open float and every one under it, top first,

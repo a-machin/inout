@@ -25,7 +25,7 @@ func (m *Model) frame() string {
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
 	right := ""
-	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.floatShown {
+	if m.shell.focus == BlockTerminal && m.shell.float == nil {
 		right = termFocusNote
 	}
 	top := line.Render(e.TopLeft) + m.edgeTitle(m.frameTitle(), right, w, line) + line.Render(e.TopRight)

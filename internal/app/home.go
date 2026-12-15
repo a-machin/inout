@@ -158,9 +158,6 @@ func (m *Model) openHomePage() {
 	}
 	p := m.homePage
 	p.nav, p.prefixed, p.search, p.naming, p.asked = keys.NewNav(m.set.Vim), false, nil, nil, ""
-	if m.floatShown {
-		m.hideFloat()
-	}
 	m.leaveFloats()
 	m.leaveCopy()
 	m.syncShow()

@@ -111,7 +111,7 @@ The prefix is `ctrl+b`. Press it, then one of these (pause and the key popup sho
 | `tab` | Focus the panel: move the keys between the tab and the plugin panel docked beside it |
 | the prefix, or any direct key | Send that key to the tab |
 
-While the floating space is showing, the prefix then `x` closes the space tab showing in it, not the tab under it.
+While the floating space is showing, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 
 Plugins' keys sit beside these: their direct keys in a "Plugins" group in the strip after InOut's own, and their keys after the prefix in a "Plugins" group in the key popup (see Plugins).
 
@@ -133,15 +133,17 @@ A Claude tab's name, once you or Claude have given it one, is passed to Claude a
 
 ## Floating space
 
-Each tab has its own floating space, shown in a box over the tab with `ctrl+\`, and the tab under it keeps updating. A space has its own row of tabs along the top of the box (`⌗ 1 zsh`, `⌗ 2 go`), each a shell in the tab's folder. It opens on the one you last had showing, or starts a shell when the space is empty.
+There's one floating space, the same from every tab and project: scratch shells over the whole terminal area, opened and hidden with `ctrl+\` (or the prefix then `\`). A click outside hides it too. Esc goes to the shell. It opens on the shell you last had showing, or starts one when the space is empty, in the folder of the tab you're on. The session under it keeps updating.
 
-While it shows, next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move between the space's own tabs and go round at the ends, new tab (`ctrl+t`) starts another shell in the space, and the prefix then `x` closes the one showing (asking first when something runs in it). Closing the last one hides the space. Clicking a tab in the space's row shows it. Changing the main tab any other way (a click in the bar, the palette, a toast) hides the space; to get to another tab's space, hide this one, change tab and open it there. Space tabs keep running when hidden, survive a restart and close with their tab. Which one showed last isn't kept across a restart.
+The title names the shell showing. With more than one there's a row of them under it (`⌗ 1 zsh`, `⌗ 2 go`), and a click on one shows it. Next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move between them and go round at the ends, new tab (`ctrl+t`) starts another, and the prefix then `x` closes the one showing (asking first when something runs in it). Closing the last one closes the space. These keys never act on the session under it.
+
+Going to another tab or project hides the space, and `ctrl+\` there brings it back on the same shell. Its shells belong to the main harness, so they keep running when hidden and when the session under them closes, and survive a restart. A shell opened over a tab before the space was shared is in it too, and still closes with that tab. Which one showed last isn't kept when you close the window.
 
 ### Pins
 
-To keep some text from a tab where you can find it again, select it in copy mode and press `p` (or `pp` for the line, `piw` for a word, `pip` for a paragraph), the way `y` copies it. A mouse drag still copies, and the strip then says "Copied 3 lines · ^b P to pin": the pins list starts with a row to pin it, and the palette has "Pin copied text", until something else is copied. Pinning from a space tab pins to the tab the space belongs to. A pin is at most 1 MB.
+To keep some text from a tab where you can find it again, select it in copy mode and press `p` (or `pp` for the line, `piw` for a word, `pip` for a paragraph), the way `y` copies it. A mouse drag still copies, and the strip then says "Copied 3 lines · ^b P to pin": the pins list starts with a row to pin it, and the palette has "Pin copied text", until something else is copied. Pinning from the floating space pins to the tab under it. A pin is at most 1 MB.
 
-The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top centre, like the notification list: newest first, each with its time, its first line and how many more lines it has. The arrows (or `j`/`k` with vim on) move, `enter` or a click opens it, `d` deletes it (no question), and `esc` or the prefix then `P` again closes. A pin opens as a space tab named 📌 and its first words, running the `view` program on the pin's text, so you can read it whole and copy from it; opening it again goes to that space tab. Closing it doesn't ask, since it only shows the pin, which stays in the list. Pins are kept with the tab across restarts and go when the tab closes.
+The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top centre, like the notification list: newest first, each with its time, its first line and how many more lines it has. The arrows (or `j`/`k` with vim on) move, `enter` or a click opens it, `d` deletes it (no question), and `esc` or the prefix then `P` again closes. A pin opens in the floating space as a tab named 📌 and its first words, running the `view` program on the pin's text, so you can read it whole and copy from it; opening it again goes to that tab. Closing it doesn't ask, since it only shows the pin, which stays in the list. Pins are kept with the tab across restarts and go when the tab closes.
 
 ## Copy mode and scrolling back
 

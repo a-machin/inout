@@ -230,6 +230,9 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
+	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
+		return nil
+	}
 	if movesWindow(a) {
 		m.dropFloats()
 	}
@@ -253,24 +256,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		// had its key, so the key does what it did.
 		m.runPlugin(f)
 		return nil
-	}
-	if m.floatShown {
-		// The floating space shows (or its first terminal is being made):
-		// next, previous, new and close are its own.
-		switch a {
-		case keys.NextTab:
-			m.switchSpace(1)
-			return nil
-		case keys.PrevTab:
-			m.switchSpace(-1)
-			return nil
-		case keys.NewTab:
-			m.newSpaceTab("")
-			return nil
-		case keys.CloseTab:
-			m.closeFloat()
-			return nil
-		}
 	}
 	if f := m.openSpaceFloat(); f != nil && a == keys.CloseTab {
 		m.closeSpaceTab(f) // the space's, never the tab under it
@@ -348,7 +333,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.refocus() // zoomed, the columns go
 		m.syncShow()
 	case keys.Float:
-		m.toggleFloat()
+		return m.toggleFloatSpace()
 	case keys.Harness:
 		return m.projectHarnessKey()
 	case keys.TopHarness:

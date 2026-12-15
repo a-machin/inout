@@ -52,7 +52,7 @@ func (m *Model) startOnHarness() {
 		return
 	}
 	m.startHarness = false
-	if m.shell.float == nil && !m.floatShown && m.mode == modeTab && m.harnessFits() {
+	if m.shell.float == nil && m.mode == modeTab && m.harnessFits() {
 		m.OpenHarness("")
 	}
 }

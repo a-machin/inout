@@ -169,14 +169,14 @@ func TestTopBarOnHidesAFloatThatNoLongerFits(t *testing.T) {
 	writeSettings(t, path, `{"topBar": false}`)
 	h := startWith(t, Options{Settings: testSettings(t), SettingsFile: path}, 40, 8, slices.Clone(threeTabs))
 	openFloat(t, h)
-	if !h.m.floatShown {
+	if !spaceShown(h) {
 		t.Fatal("the float didn't open")
 	}
 	writeSettings(t, path, `{"topBar": true}`)
 	if err := h.m.reloadSettings(true); err != nil {
 		t.Fatal(err)
 	}
-	if h.m.floatShown {
+	if spaceShown(h) {
 		t.Fatalf("still shown with %d rows under the top bar", h.m.h)
 	}
 	if h.m.notice != floatTooSmall || !strings.Contains(h.plain(), "too small") {

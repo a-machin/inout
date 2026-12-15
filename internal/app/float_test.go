@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // floatOf is a float tab of owner.
@@ -20,25 +22,49 @@ func withFloats(floats ...protocol.TabInfo) []protocol.TabInfo {
 	return append(threeTabs[:3:3], floats...)
 }
 
-// openFloat presses ctrl+\ on tab a and has the server make its float fa.
+// withShells is threeTabs and the main harness, top, with the floats given.
+func withShells(floats ...protocol.TabInfo) []protocol.TabInfo {
+	return append(append(threeTabs[:3:3], protocol.TabInfo{ID: "top", Name: "harness", Kind: "claude", Role: "harness"}), floats...)
+}
+
+// scratchWindow is a window on tab a, w×hh, with a main harness to own the
+// floating space's shells.
+func scratchWindow(t *testing.T, s settings.Settings, w, hh int) *harness {
+	t.Helper()
+	h := start(t, s, w, hh, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells()})
+	return h
+}
+
+// spaceShown reports whether the floating space is the open float, and
+// spaceShows is the tab it shows.
+func spaceShown(h *harness) bool { return h.m.openFloatSpace() != nil }
+
+func spaceShows(h *harness) string {
+	if f := h.m.openFloatSpace(); f != nil {
+		return f.shown
+	}
+	return ""
+}
+
+// openFloat presses ctrl+\ on tab a and has the server make the shell fa.
 func openFloat(t *testing.T, h *harness) {
 	t.Helper()
 	h.srv.take()
 	h.press(`ctrl+\`)
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "a" {
-		t.Fatalf(`ctrl+\ sent %+v, want new with floatOf a`, n)
+	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "top" {
+		t.Fatalf(`ctrl+\ sent %+v, want new with floatOf top`, n)
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
 }
 
 func TestFloatOpensAndHides(t *testing.T) {
-	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 32)
 	openFloat(t, h)
-	// Tab area 118×29 inside its frame: the box is inset 9 columns each
-	// side, 2 rows at the top and 2 at the bottom, so 100×25; inside its
-	// border and its top and bottom rows, the float is 98×21.
+	// Tab area 118×29 inside its frame: the box fills it, so inside its
+	// border the shell is 116×27.
 	show := h.srv.last(t, protocol.TypeShow)
-	want := []protocol.ShownTab{{Tab: "a", Cols: 118, Rows: 29}, {Tab: "fa", Cols: 98, Rows: 21}}
+	want := []protocol.ShownTab{{Tab: "a", Cols: 118, Rows: 29}, {Tab: "fa", Cols: 116, Rows: 27}}
 	if show.Focused != "fa" || len(show.Shown) != 2 || show.Shown[0] != want[0] || show.Shown[1] != want[1] {
 		t.Fatalf("show %+v, want %+v focused on fa", show, want)
 	}
@@ -66,10 +92,10 @@ func TestFloatOpensAndHides(t *testing.T) {
 }
 
 func TestFloatExitingHidesIt(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openFloat(t, h)
 	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells()})
 	show := h.srv.last(t, protocol.TypeShow)
 	if show.Focused != "a" || len(show.Shown) != 1 {
 		t.Fatalf("show %+v", show)
@@ -77,15 +103,15 @@ func TestFloatExitingHidesIt(t *testing.T) {
 	h.srv.none(t, protocol.TypeNew)
 	// The next ctrl+\ makes a new one.
 	h.press(`ctrl+\`)
-	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "a" {
+	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "top" {
 		t.Fatalf("sent %+v", n)
 	}
 }
 
 func TestTabBarListsOwnersAndMarksTheirFloats(t *testing.T) {
 	offScreen(t, "the tab bar")
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(
+	h := scratchWindow(t, testSettings(t), 120, 30)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(
 		protocol.TabInfo{ID: "fb", Name: "floaty", Kind: "shell", FloatOf: "b", Order: 3})})
 	bar := barColumns(h, 28)
 	all := strings.Join(bar, "\n")
@@ -104,7 +130,7 @@ func TestTabBarListsOwnersAndMarksTheirFloats(t *testing.T) {
 }
 
 func TestPrefixThenFloatKeySendsItToTheTerminal(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
 	h.press("ctrl+b", `ctrl+\`)
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" || k.Key.Code != '\\' || tea.KeyMod(k.Key.Mod) != tea.ModCtrl {
@@ -117,37 +143,30 @@ func TestPrefixThenFloatKeySendsItToTheTerminal(t *testing.T) {
 	}
 }
 
-func TestFloatViewDrawsBothTerminals(t *testing.T) {
-	h := start(t, testSettings(t), 120, 32, threeTabs)
+func TestFloatViewDrawsItsTerminal(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 120, 32)
 	openFloat(t, h)
-	h.server(screenOf("a", 29, map[int]string{0: "main-top", 28: "main-bottom"}))
-	h.server(screenOf("fa", 21, map[int]string{0: "float-first"}))
+	h.server(screenOf("a", 29, map[int]string{0: "main-top"}))
+	h.server(screenOf("fa", 27, map[int]string{0: "float-first"}))
 	rows := strings.Split(h.plain(), "\n")
-	// The tab starts a row down, inside its frame.
-	if !strings.Contains(rows[1], "main-top") || !strings.Contains(rows[29], "main-bottom") {
-		t.Fatalf("the main tab shows round the box:\n%s", strings.Join(rows, "\n"))
-	}
-	// The box starts 2 rows into the tab: its border, its row of floats, then the float.
-	if !strings.Contains(rows[4], "⌗ 1 sh") || !strings.Contains(rows[5], "float-first") || !strings.Contains(rows[26], "hide") {
+	// The box starts a row down, inside the tab's frame, and covers the tab.
+	if !strings.Contains(rows[1], "Floating space · sh") || !strings.Contains(rows[2], "float-first") || strings.Contains(h.plain(), "main-top") {
 		t.Fatalf("the box:\n%s", strings.Join(rows, "\n"))
+	}
+	// The cursor is in the float.
+	if c := h.m.View().Cursor; c == nil || c.X != 1+1 || c.Y != 1+1 {
+		t.Fatalf("cursor %+v, want the float's top left", c)
 	}
 	// The main tab keeps updating under it.
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 29, Lines: map[int]string{0: "main-new"}})
+	h.press(`ctrl+\`)
 	if !strings.Contains(h.plain(), "main-new") {
 		t.Fatal("the main tab didn't update")
-	}
-	// The cursor is in the float.
-	if c := h.m.View().Cursor; c == nil || c.X != 1+9+1 || c.Y != 1+2+2 {
-		t.Fatalf("cursor %+v, want the float's top left", c)
-	}
-	// The border is a's repo colour.
-	if !strings.Contains(h.view()[3], "38;2;125;207;255") {
-		t.Fatalf("border row %q", h.view()[3])
 	}
 }
 
 func TestFloatFitsASmallWindow(t *testing.T) {
-	h := start(t, testSettings(t), 40, 8, threeTabs)
+	h := scratchWindow(t, testSettings(t), 40, 8)
 	openFloat(t, h)
 	show := h.srv.last(t, protocol.TypeShow)
 	if len(show.Shown) != 2 || show.Shown[1].Cols < 1 || show.Shown[1].Rows < 1 {
@@ -164,18 +183,18 @@ func TestFloatFitsASmallWindow(t *testing.T) {
 		}
 	}
 	p := h.plain()
-	if !strings.Contains(p, "small") || !strings.Contains(p, "hide") || !strings.Contains(p, "⌗") {
+	if !strings.Contains(p, "small") || !strings.Contains(p, "hide") || !strings.Contains(p, "Floating space") {
 		t.Fatalf("small window:\n%s", p)
 	}
 }
 
 func TestCopyModeWorksOnTheFloat(t *testing.T) {
-	h := start(t, testSettings(t), 120, 32, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 32)
 	openFloat(t, h)
 	h.server(screenOf("a", 29, map[int]string{0: "main-line"}))
-	h.server(screenOf("fa", 21, map[int]string{0: "float-line"}))
+	h.server(screenOf("fa", 27, map[int]string{0: "float-line"}))
 	h.press("ctrl+x")
-	if h.m.copy == nil || !strings.Contains(h.m.copy.snapshot[0], "float-line") || len(h.m.copy.snapshot) != 21 {
+	if h.m.copy == nil || !strings.Contains(h.m.copy.snapshot[0], "float-line") || len(h.m.copy.snapshot) != 27 {
 		t.Fatalf("copy mode didn't freeze the float: %+v", h.m.copy)
 	}
 	if h.m.scroll.tab != "fa" {
@@ -184,7 +203,7 @@ func TestCopyModeWorksOnTheFloat(t *testing.T) {
 }
 
 func TestPasteGoesToTheFloat(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openFloat(t, h)
 	h.update(tea.PasteMsg{Content: "hello"})
 	if p := h.srv.last(t, protocol.TypePaste); p.Tab != "fa" {
@@ -193,14 +212,14 @@ func TestPasteGoesToTheFloat(t *testing.T) {
 }
 
 func TestLineNumbersAndScrollingBackWorkOnTheFloat(t *testing.T) {
-	h := start(t, withLineNumbers(t, "always"), 120, 32, threeTabs)
+	h := scratchWindow(t, withLineNumbers(t, "always"), 120, 32)
 	openFloat(t, h)
 	// Each terminal gives up the gutter's 6 columns (5 digits and a space).
 	show := h.srv.last(t, protocol.TypeShow)
-	if show.Shown[0].Cols != 118-6 || show.Shown[1].Cols != 98-6 {
+	if show.Shown[0].Cols != 118-6 || show.Shown[1].Cols != 116-6 {
 		t.Fatalf("show %+v", show)
 	}
-	msg := screenOf("fa", 21, map[int]string{0: "float-line"})
+	msg := screenOf("fa", 27, map[int]string{0: "float-line"})
 	msg.History = 50
 	h.server(msg)
 	h.update(wheel(true, 60, 10))
@@ -213,7 +232,7 @@ func TestLineNumbersAndScrollingBackWorkOnTheFloat(t *testing.T) {
 }
 
 func TestKeysTypedWhileTheFloatStartsReachIt(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
 	h.press(`ctrl+\`, "l", "s", "enter")
 	h.update(tea.PasteMsg{Content: "pasted"})
@@ -222,7 +241,7 @@ func TestKeysTypedWhileTheFloatStartsReachIt(t *testing.T) {
 			t.Fatalf("sent before the float came: %+v", m)
 		}
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
 	var got []string
 	showFirst := false
 	for _, m := range h.srv.take() {
@@ -248,15 +267,15 @@ func TestKeysTypedWhileTheFloatStartsReachIt(t *testing.T) {
 }
 
 func TestKeysHeldForAFloatAreDroppedWhenItHides(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.press(`ctrl+\`, "l", `ctrl+\`)
 	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
 	h.srv.none(t, protocol.TypeKey)
 }
 
 func TestKeysHeldForAFloatAreCapped(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.press(`ctrl+\`, "l")
 	h.update(tea.PasteMsg{Content: strings.Repeat("x", 5000)})
 	if !strings.Contains(h.plain(), "dropped") {
@@ -264,7 +283,7 @@ func TestKeysHeldForAFloatAreCapped(t *testing.T) {
 	}
 	h.press("s")
 	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
 	var keys []string
 	for _, m := range h.srv.take() {
 		if m.Type == protocol.TypePaste {
@@ -281,62 +300,62 @@ func TestKeysHeldForAFloatAreCapped(t *testing.T) {
 
 func TestClosingTheOwnerWithItsFloatShowingHidesIt(t *testing.T) {
 	for _, floatFirst := range []bool{true, false} {
-		h := start(t, testSettings(t), 120, 30, threeTabs)
+		h := scratchWindow(t, testSettings(t), 120, 30)
 		openFloat(t, h)
-		withoutA := threeTabs[1:3:3]
+		withoutA := withShells()[1:]
 		if floatFirst {
-			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs})
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells()})
 		} else {
-			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(withoutA, floatOf("fa", "a", 3))})
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(withoutA), floatOf("fa", "a", 3))})
 		}
 		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withoutA})
-		if h.m.floatShown || h.m.focused != "b" {
-			t.Fatalf("float first %v: shown %v, focused %q", floatFirst, h.m.floatShown, h.m.focused)
+		if spaceShown(h) || h.m.focused != "b" {
+			t.Fatalf("float first %v: shown %v, focused %q", floatFirst, spaceShown(h), h.m.focused)
 		}
 		h.srv.none(t, protocol.TypeNew)
 	}
 }
 
 func TestNoFloatInATinyWindow(t *testing.T) {
-	h := start(t, testSettings(t), 40, 5, threeTabs)
+	h := scratchWindow(t, testSettings(t), 40, 5)
 	h.srv.take()
 	h.press(`ctrl+\`)
 	h.srv.none(t, protocol.TypeNew)
-	if h.m.floatShown || !strings.Contains(h.plain(), "too small") {
-		t.Fatalf("shown %v:\n%s", h.m.floatShown, h.plain())
+	if spaceShown(h) || !strings.Contains(h.plain(), "too small") {
+		t.Fatalf("shown %v:\n%s", spaceShown(h), h.plain())
 	}
 	// Shrinking the window while it shows hides it.
-	h = start(t, testSettings(t), 40, 8, threeTabs)
+	h = scratchWindow(t, testSettings(t), 40, 8)
 	openFloat(t, h)
 	h.update(tea.WindowSizeMsg{Width: 40, Height: 5})
-	if h.m.floatShown {
+	if spaceShown(h) {
 		t.Fatal("still shown in a tiny window")
 	}
 	for i, r := range h.view() {
-		if i < 4 && strings.Contains(ansi.Strip(r), "hide") {
+		if i < 4 && strings.Contains(ansi.Strip(r), "Floating space") {
 			t.Fatalf("box drawn:\n%s", h.plain())
 		}
 	}
 }
 
 func TestCloseTabWithTheFloatShowingClosesTheFloat(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openFloat(t, h)
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa" {
 		t.Fatalf("closed %q, want the float", c.Tab)
 	}
-	if h.m.floatShown || h.m.focused != "a" {
-		t.Fatalf("shown %v, focused %q", h.m.floatShown, h.m.focused)
+	if spaceShown(h) || h.m.focused != "a" {
+		t.Fatalf("shown %v, focused %q", spaceShown(h), h.m.focused)
 	}
 
 	// Something running in it: asked first.
-	busy := floatOf("fa", "a", 3)
+	busy := floatOf("fa", "top", 3)
 	busy.Running = true
-	h = start(t, testSettings(t), 120, 30, threeTabs)
+	h = scratchWindow(t, testSettings(t), 120, 30)
 	openFloat(t, h)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(busy)})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(busy)})
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	h.srv.none(t, protocol.TypeClose)
@@ -352,7 +371,7 @@ func TestCloseTabWithTheFloatShowingClosesTheFloat(t *testing.T) {
 
 func TestTabBarCloseWithTheFloatShowingClosesTheTab(t *testing.T) {
 	offScreen(t, "the tab bar")
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openFloat(t, h)
 	h.srv.take()
 	h.press("ctrl+shift+b", "x") // tab a is idle, so it closes without asking
@@ -385,14 +404,14 @@ func openSpace(t *testing.T, h *harness) {
 	t.Helper()
 	h.srv.take()
 	h.press(`ctrl+\`)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4))})
-	if f := h.m.shownFloat(); f != "fa1" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4))})
+	if f := spaceShows(h); f != "fa1" {
 		t.Fatalf("the space opened on %q, want fa1", f)
 	}
 }
 
 func TestSpaceSwitchesOwnTabs(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	for _, step := range []struct{ key, want string }{
 		{"ctrl+shift+n", "fa2"}, {"ctrl+shift+n", "fa1"}, {"ctrl+shift+p", "fa2"},
@@ -412,7 +431,7 @@ func TestSpaceSwitchesOwnTabs(t *testing.T) {
 }
 
 func TestSpaceNewTerminal(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	h.srv.take()
 	h.press("ctrl+t")
@@ -423,43 +442,43 @@ func TestSpaceNewTerminal(t *testing.T) {
 			news = append(news, m)
 		}
 	}
-	if len(news) != 1 || news[0].FloatOf != "a" || !news[0].Another {
-		t.Fatalf("ctrl+t sent %+v, want one new with floatOf a and another", news)
+	if len(news) != 1 || news[0].FloatOf != "top" || !news[0].Another {
+		t.Fatalf("ctrl+t sent %+v, want one new with floatOf top and another", news)
 	}
 	// Until it comes, the one showing stays.
-	if f := h.m.shownFloat(); f != "fa1" {
+	if f := spaceShows(h); f != "fa1" {
 		t.Fatalf("showing %q while the new one is made", f)
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5))})
 	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa3" || h.m.focused != "a" {
 		t.Fatalf("show %+v, focused %q; want fa3 over a", show, h.m.focused)
 	}
 }
 
 func TestSpaceTwoQuickNewTerminals(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	h.press("ctrl+t", "ctrl+t")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5))})
-	if f := h.m.shownFloat(); f != "fa3" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5))})
+	if f := spaceShows(h); f != "fa3" {
 		t.Fatalf("the first new one: showing %q", f)
 	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5), floatOf("fa4", "a", 6))})
-	if f := h.m.shownFloat(); f != "fa4" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5), floatOf("fa4", "top", 6))})
+	if f := spaceShows(h); f != "fa4" {
 		t.Fatalf("the second new one: showing %q", f)
 	}
 	// Both asks are answered: another float coming later doesn't take over.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5), floatOf("fa4", "a", 6), floatOf("fa5", "a", 7))})
-	if f := h.m.shownFloat(); f != "fa4" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5), floatOf("fa4", "top", 6), floatOf("fa5", "top", 7))})
+	if f := spaceShows(h); f != "fa4" {
 		t.Fatalf("an unasked float took over: showing %q", f)
 	}
 }
 
 func TestSpaceRemembersLast(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	h.press("ctrl+shift+n", `ctrl+\`)
-	if h.m.floatShown {
+	if spaceShown(h) {
 		t.Fatal("ctrl+\\ didn't hide the space")
 	}
 	h.srv.take()
@@ -470,64 +489,44 @@ func TestSpaceRemembersLast(t *testing.T) {
 }
 
 func TestSpaceHidesOnTabChange(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	h.srv.take()
 	h.press("ctrl+b", "2")
-	if h.m.floatShown || h.m.focused != "b" {
-		t.Fatalf("after going to tab 2: shown %v, focused %q", h.m.floatShown, h.m.focused)
+	if spaceShown(h) || h.m.focused != "b" {
+		t.Fatalf("after going to tab 2: shown %v, focused %q", spaceShown(h), h.m.focused)
 	}
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "b" || len(show.Shown) != 1 {
 		t.Fatalf("show %+v", show)
 	}
 
 	// The server moving the window (a goto, a toast's go-to) hides it too.
-	h = start(t, testSettings(t), 120, 30, threeTabs)
+	h = scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "c", Focused: "c"})
-	if h.m.floatShown || h.m.focused != "c" {
-		t.Fatalf("after the server's move: shown %v, focused %q", h.m.floatShown, h.m.focused)
+	if spaceShown(h) || h.m.focused != "c" {
+		t.Fatalf("after the server's move: shown %v, focused %q", spaceShown(h), h.m.focused)
 	}
 	h.srv.none(t, protocol.TypeNew)
 }
 
-func TestSpaceRowListsOnlyOwnTabs(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.press(`ctrl+\`)
-	fb := floatOf("fb", "b", 5)
-	fb.Name = "bfloat"
-	fa2 := floatOf("fa2", "a", 4)
-	fa2.Name = "go"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), fa2, fb)})
-	_, by, _, _ := h.m.floatRect()
-	row := ansi.Strip(h.view()[by+1])
-	if !strings.Contains(row, "⌗ 1 sh") || !strings.Contains(row, "⌗ 2 go") || strings.Contains(row, "bfloat") || strings.Contains(row, "⌗ 3") {
-		t.Fatalf("space row %q", row)
-	}
-	_, rows := h.m.floatInner()
-	keys := ansi.Strip(h.view()[by+2+rows])
-	if !strings.Contains(keys, `ctrl+\ hide  ctrl+shift+n/p switch  ^t new  ^b x close`) {
-		t.Fatalf("keys row %q", keys)
-	}
-}
-
 func TestSpaceRowShowsPins(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.press(`ctrl+\`)
-	pin := floatOf("fa2", "a", 4)
+	pin := floatOf("fa2", "top", 4)
 	pin.Name, pin.Pin = "panic: runtime error", "p1"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), pin)})
-	_, by, _, _ := h.m.floatRect()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), pin)})
+	by := termRect(h).Y
 	if row := ansi.Strip(h.view()[by+1]); !strings.Contains(row, "⌗ 1 sh") || !strings.Contains(row, "📌 2 panic") || strings.Count(row, "📌") != 1 {
 		t.Fatalf("space row %q", row)
 	}
 }
 
 func TestSpaceRowClickPicksTab(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
-	bx, by, _, _ := h.m.floatRect()
+	by := termRect(h).Y
 	row := ansi.Strip(h.view()[by+1])
 	x := strings.Index(row, "⌗ 2")
 	if x < 0 {
@@ -536,27 +535,27 @@ func TestSpaceRowClickPicksTab(t *testing.T) {
 	h.srv.take()
 	h.clicked(ansi.StringWidth(row[:x])+1, by+1)
 	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "fa2" {
-		t.Fatalf("clicking ⌗ 2 at column %d (box at %d): show %+v", x, bx, show)
+		t.Fatalf("clicking ⌗ 2 at column %d: show %+v", x, show)
 	}
 	h.srv.none(t, protocol.TypeKey)
 }
 
 func TestSpaceCloseLastHides(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.press(`ctrl+\`)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3))})
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa1" {
 		t.Fatalf("closed %q, want fa1", c.Tab)
 	}
-	if h.m.floatShown || h.m.focused != "a" {
-		t.Fatalf("shown %v, focused %q", h.m.floatShown, h.m.focused)
+	if spaceShown(h) || h.m.focused != "a" {
+		t.Fatalf("shown %v, focused %q", spaceShown(h), h.m.focused)
 	}
 }
 
 func TestSpaceCloseShowsNext(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	openSpace(t, h)
 	h.srv.take()
 	h.press("ctrl+b", "x")
@@ -564,78 +563,78 @@ func TestSpaceCloseShowsNext(t *testing.T) {
 	if c := lastOf(t, sent, protocol.TypeClose); c.Tab != "fa1" {
 		t.Fatalf("closed %q, want fa1", c.Tab)
 	}
-	if show := lastOf(t, sent, protocol.TypeShow); !h.m.floatShown || show.Focused != "fa2" {
-		t.Fatalf("shown %v, show %+v; want fa2", h.m.floatShown, show)
+	if show := lastOf(t, sent, protocol.TypeShow); !spaceShown(h) || show.Focused != "fa2" {
+		t.Fatalf("shown %v, show %+v; want fa2", spaceShown(h), show)
 	}
 }
 
 func TestSpaceTabExitingShowsNext(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.press(`ctrl+\`)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), floatOf("fa3", "a", 5))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5))})
 	h.press("ctrl+shift+n")
 	// fa2's shell exits: the next one, fa3, shows.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa3", "a", 5))})
-	if f := h.m.shownFloat(); f != "fa3" || !h.m.floatShown {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa3", "top", 5))})
+	if f := spaceShows(h); f != "fa3" || !spaceShown(h) {
 		t.Fatalf("showing %q", f)
 	}
 	// fa3, the last, exits: the one before it shows.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3))})
-	if f := h.m.shownFloat(); f != "fa1" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3))})
+	if f := spaceShows(h); f != "fa1" {
 		t.Fatalf("showing %q", f)
 	}
 	// fa1 exits too: nothing is left, so the space hides.
 	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs})
-	if h.m.floatShown {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells()})
+	if spaceShown(h) {
 		t.Fatal("the empty space still shows")
 	}
 	h.srv.none(t, protocol.TypeNew)
 }
 
 func TestARefusalOnlyCancelsItsOwnAsk(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
 	h.press(`ctrl+\`)
 	first := h.srv.last(t, protocol.TypeNew)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3))})
 	h.press("ctrl+t")
 	second := h.srv.last(t, protocol.TypeNew)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: first.ID, Text: "no"})
 	h.server(protocol.Message{Type: protocol.TypeError, ID: second.ID, Text: "no"})
-	if !h.m.floatShown || h.m.shownFloat() != "fa1" {
-		t.Fatalf("a refused new terminal hid the space (shown %v, %q)", h.m.floatShown, h.m.shownFloat())
+	if !spaceShown(h) || spaceShows(h) != "fa1" {
+		t.Fatalf("a refused new terminal hid the space (shown %v, %q)", spaceShown(h), spaceShows(h))
 	}
 	// The refused ask is forgotten: a float made elsewhere doesn't take over.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4))})
-	if f := h.m.shownFloat(); f != "fa1" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4))})
+	if f := spaceShows(h); f != "fa1" {
 		t.Fatalf("showing %q", f)
 	}
 
 	// The first float refused: the space hides.
-	h = start(t, testSettings(t), 120, 30, threeTabs)
+	h = scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
 	h.press(`ctrl+\`)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(t, protocol.TypeNew).ID, Text: "no"})
-	if h.m.floatShown {
+	if spaceShown(h) {
 		t.Fatal("its own refusal didn't hide it")
 	}
 }
 
 // A pin's space tab is a read-only view, so closing it asks nothing.
 func TestSpaceClosePinAsksNothing(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.press(`ctrl+\`)
+	h := scratchWindow(t, testSettings(t), 120, 30)
 	pin := floatOf("fa1", "a", 3)
 	pin.Name, pin.Pin, pin.Kind, pin.Running = "panic: runtime error", "p1", "command", true
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(pin)})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(pin)})
+	h.press(`ctrl+\`)
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa1" {
 		t.Fatalf("closed %q, want fa1 straight away", c.Tab)
 	}
-	if strings.Contains(h.plain(), "Its program stops") || h.m.floatShown {
-		t.Fatalf("closing a pin asked or left the space showing (shown %v):\n%s", h.m.floatShown, h.plain())
+	if strings.Contains(h.plain(), "Its program stops") || spaceShown(h) {
+		t.Fatalf("closing a pin asked or left the space showing (shown %v):\n%s", spaceShown(h), h.plain())
 	}
 }
 
@@ -720,11 +719,8 @@ func TestPopoverDrawsWithoutTabsOrKeysRow(t *testing.T) {
 	if !strings.Contains(rows[by+1], "pop-first") || strings.Contains(rows[by+1], "Tally") {
 		t.Fatalf("row under the border %q, want the program's first line", rows[by+1])
 	}
-	keysRow := strings.TrimSpace(ansi.Strip(h.m.floatKeysRow(80)))
-	for i, r := range rows {
-		if strings.Contains(r, keysRow) {
-			t.Fatalf("row %d has the keys row: %q", i, r)
-		}
+	if strings.Contains(rows[by], "hide") || strings.Contains(rows[by+1], "⌗") {
+		t.Fatalf("the popover has the floating space's title or row:\n%s", strings.Join(rows, "\n"))
 	}
 	if !strings.Contains(rows[2], "under-left") {
 		t.Fatalf("the tab doesn't show beside the box: %q", rows[2])
@@ -758,7 +754,7 @@ func TestPopoverNotInSpaceTabs(t *testing.T) {
 	h := start(t, testSettings(t), 120, 32, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: peekInfo})
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3), peekOf("pp", "a", 4))})
-	space := h.m.spaceTabs("a")
+	space := h.m.FloatingSpaceTabs()
 	if len(space) != 1 || space[0].ID != "fa" {
 		t.Fatalf("space tabs %+v, want only fa", space)
 	}

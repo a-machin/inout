@@ -92,8 +92,8 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		if t.FloatOf != "" {
 			tab = t.FloatOf
 		}
-		if tab == m.focused {
-			continue
+		if tab == m.focused || t.ID == m.termID() {
+			continue // A is looking at it, under a float or in one
 		}
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {

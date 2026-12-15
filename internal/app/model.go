@@ -129,13 +129,10 @@ type Model struct {
 	screens      map[string]*screen
 
 	floats     []protocol.TabInfo // the floating terminals, by order
-	floatShown bool               // the focused tab's float shows over it
-	floatAsked string             // the tab whose float was asked for and hasn't come yet
-	floatAskID string             // the id of that new message
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
-	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
-	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
+	spaceLast  string             // the floating space's tab that showed last
+	handBack   handBack           // the server's focus going to an ended shell's owner
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
 	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
@@ -471,11 +468,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.srv, m.link = msg.srv, linkUp
 		m.activeSent = time.Time{}
 		m.gen++
-		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
+		m.pendingNew, m.notesAsked = 0, false
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
+		if f := m.floatSpaceUp(); f != nil {
+			f.asks, f.harness, f.wanted = nil, "", 0
+		}
 		if f := m.openPanelFloat(); f != nil {
 			// A per-window panel's tab belonged to the old connection. The
 			// float waits for the tab the new server names.
@@ -655,16 +655,15 @@ func (m *Model) syncCovered() {
 }
 
 // shown is what the window shows and which has focus: the focused tab at
-// the tab area's size, and after it what shows over it (the open float's
-// tab, or the floating space) at the size inside its box, with
-// focus. Each is less the gutter with lineNumbers "always". The server
-// takes the first as the window's own tab, so a float with no session open
-// under it has an empty one before it. In an empty project that goes for
+// the tab area's size, and after it the open float's tab at the size inside
+// its box, with focus. Each is less the gutter with lineNumbers "always".
+// The server takes the first as the window's own tab, so a float with no
+// session open under it has an empty one before it. In an empty project that goes for
 // the tab focus was left on too, and it stays out once the float has gone
 // (leftTab): showing it again would take the window to that tab's project.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
 	over := ""
-	if m.openTabFloat() != nil || m.floatShown {
+	if m.openTabFloat() != nil {
 		over = m.termID()
 	}
 	base := m.focused
@@ -699,9 +698,6 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	m.toastSeen(id)
-	if m.floatShown {
-		m.hideFloat() // the space belongs to the tab it opened on
-	}
 	m.focused = id
 	m.settled()
 	m.leaveFloats()      // without going back to the tab under them
@@ -746,7 +742,7 @@ func (m *Model) showUnder() {
 // a palette pick): the show says so, even when the window was already on
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
-	m.inputShow = true
+	m.inputShow, m.handBack = true, handBack{}
 	m.settled()
 	m.leaveFloats() // even those over this very tab, which setFocus leaves
 	m.setFocus(id)

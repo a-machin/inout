@@ -452,7 +452,7 @@ func TestPlainSpaceIsAFloatOverTheTerminal(t *testing.T) {
 	if got := ansi.Cut(rows[term.Y+1], term.X+1, term.X+10); got != "log-first" {
 		t.Fatalf("first row %q, want the program's", got)
 	}
-	if space := h.m.spaceTabs("a1"); len(space) != 0 {
+	if space := h.m.FloatingSpaceTabs(); len(space) != 0 {
 		t.Fatalf("the floating space's row lists %+v", space)
 	}
 	h.press("ctrl+b", "D")

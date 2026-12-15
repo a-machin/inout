@@ -286,12 +286,6 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return tea.Batch(closed, cmd)
 		}
 	}
-	if press && c.Button == tea.MouseLeft {
-		if id := m.spaceTabAt(c.X, c.Y); id != "" {
-			m.pickSpaceTab(id)
-			return nil
-		}
-	}
 	m.termMouse(msg)
 	return closed
 }

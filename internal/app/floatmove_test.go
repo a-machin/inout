@@ -710,15 +710,15 @@ func TestNoTabsRepeatsNoShow(t *testing.T) {
 	wantShows(t, h, "the same list again")
 }
 
-// The old floating space has the keys, so the terminal under it doesn't say
+// The floating space has the keys, so the terminal under it doesn't say
 // they go to it.
-func TestTerminalNoteGoesUnderTheOldSpace(t *testing.T) {
+func TestTerminalNoteGoesUnderTheSpace(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.m.Focus(BlockTerminal)
 	if !strings.Contains(h.m.frame(), termFocusNote) {
 		t.Fatal("no note with the terminal focused")
 	}
-	h.m.floatShown = true
+	h.m.OpenFloat(&floatSpace{})
 	if strings.Contains(h.m.frame(), termFocusNote) {
 		t.Fatal("the terminal says keys go to it under the space")
 	}

@@ -258,7 +258,7 @@ A `[[selections]]` key works in copy mode while something is selected: it sends 
 | `tab.shell` | The focused tab is a shell with no Claude |
 | `tab.needs-you` | The focused tab's Claude needs the person, or the tab is flagged |
 | `tab.mine` | The focused tab (in the tab bar, the highlighted one) was opened by this plugin |
-| `float` | The floating terminal is showing |
+| `float` | The floating space, or a plugin's own space tab, is showing. Not a panel or a harness |
 | `panel.<id>.open` | That panel's float is open in this window |
 | `panel.<id>.focused` | That panel has the keys, which is the same as open: a panel's float takes every key while it's up |
 
@@ -274,11 +274,11 @@ A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four
 
 ### Space tabs
 
-A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float over the terminal area, with the space's title on its top border, and isn't in the floating space's row with the tab's terminals and pins. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of the tab bar, the rail, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
+A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float over the terminal area, with the space's title on its top border, and isn't in the floating space with the shells and pins. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of the tab bar, the rail, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
 
 It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float. When its plugin is removed or turned off, or no longer has that space, it closes, and isn't started again after a restart.
 
-Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id). `INOUT_SPACE_DIR`, an addition at API level 1, is the folder that tab was in when the space tab started, where its floating terminal would start. The program still starts in the plugin's folder, so one that works on the tab's files changes to `INOUT_SPACE_DIR` itself (the notes tab's editor does).
+Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id). `INOUT_SPACE_DIR`, an addition at API level 1, is the folder that tab was in when the space tab started. The program still starts in the plugin's folder, so one that works on the tab's files changes to `INOUT_SPACE_DIR` itself (the notes tab's editor does).
 
 `space/open` acts on the window the person last typed in: if that window is on the tab, it opens the space tab as a float, in place of any other that's open. `space/close` closes the tab's space tab of that space, if it has one.
 
@@ -386,7 +386,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
-| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or the tab a floating space belongs to when the list was opened from one), `window` | none |
+| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, under the floating space when the list was opened from that), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |

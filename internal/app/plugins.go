@@ -141,7 +141,10 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case c == "tab.mine":
 			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
-			ok = m.floatShown || m.openSpaceFloat() != nil
+			// The floating space, or a plugin's own space tab. A panel has
+			// its own context.
+			f := m.openSpaceFloat()
+			ok = m.openFloatSpace() != nil || f != nil && f.kind != spacePanel
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {

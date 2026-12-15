@@ -34,7 +34,7 @@ func (m *Model) View() tea.View {
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
-	case m.floatShown || m.openTabFloat() != nil:
+	case m.openTabFloat() != nil:
 		// The tab under the float stays live.
 		if s := m.screens[m.focused]; s != nil && !m.nothingOpen() {
 			g := m.shrinkFor(tabW, tabH)
@@ -48,10 +48,6 @@ func (m *Model) View() tea.View {
 				lines = boxed(lines, tabW-g, tabH)
 			}
 			layers = append(layers, lipgloss.NewLayer(lines).X(ox+g).Y(oy))
-		}
-		if m.shownFloat() != "" {
-			x, y, _, _ := m.floatRect()
-			layers = append(layers, lipgloss.NewLayer(m.floatBox()).X(x).Y(y).Z(1))
 		}
 	case m.nothingOpen():
 		// The window's project is empty: the tab focus was left on is

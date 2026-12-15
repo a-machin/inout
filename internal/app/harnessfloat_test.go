@@ -581,11 +581,11 @@ func TestHarnessAndFloatTakeTurns(t *testing.T) {
 	h := listWindow(t, "a1")
 	openHarness(t, h, "h", "ctrl+space")
 	h.press(`ctrl+\`)
-	if harnessUp(h) != nil || !h.m.floatShown {
-		t.Fatalf("harness %v, floating space %v", harnessUp(h), h.m.floatShown)
+	if harnessUp(h) != nil || !spaceShown(h) {
+		t.Fatalf("harness %v, floating space %v", harnessUp(h), spaceShown(h))
 	}
 	openHarness(t, h, "h", "ctrl+space")
-	if h.m.floatShown {
+	if spaceShown(h) {
 		t.Fatal("the floating space is still up under the harness")
 	}
 }
@@ -595,7 +595,7 @@ func TestFloatTooSmallLeavesTheHarness(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
 	h.update(tea.WindowSizeMsg{Width: 120, Height: 7})
 	openHarness(t, h, "h", "ctrl+space")
-	if h.m.floatFits() {
+	if h.m.floatSpaceFits() {
 		t.Fatal("want no room for the floating space")
 	}
 	h.srv.take()
