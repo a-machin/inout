@@ -43,6 +43,9 @@ type client struct {
 	// base is the tab the window shows full size, under any drop-down or
 	// float: the first its last show named, or the one it was moved to.
 	base string
+	// leftCols and leftRows are the size it showed the tab it last left for
+	// a project with no tabs (see leaveTab).
+	leftCols, leftRows int
 	// moving is the tab the window has been moved to without hearing of it
 	// yet, "" for none, and movingSince when it was: see goTo and stale.
 	moving      string
@@ -714,7 +717,7 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 }
 
 // goTo moves the client's focus to tab id, at the size it shows the tab
-// it is on.
+// it is on, or showed the one it left for a project with none.
 func (c *client) goTo(id string) {
 	on := c.onNow()
 	c.mu.Lock()
@@ -725,6 +728,8 @@ func (c *client) goTo(id string) {
 	cols, rows := defaultCols, defaultRows
 	if v := c.views[on]; v != nil {
 		cols, rows = v.cols, v.rows
+	} else if c.base == "" && c.leftCols > 0 {
+		cols, rows = c.leftCols, c.leftRows
 	}
 	n := c.focusLocked(id, cols, rows)
 	m := c.ignoredOn(id)
@@ -735,6 +740,47 @@ func (c *client) goTo(id string) {
 	c.backTo(id, m)
 	if c.srv.tabs.Get(id) == nil {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
+	}
+}
+
+// leaveTab puts the client on no tab, as A has gone to a project with none:
+// it stops showing the one it was on, which then counts as any other tab A
+// isn't on. The window knows, having asked, and shows nothing there. A
+// float over the tab stays until the window says it's gone.
+func (c *client) leaveTab() {
+	c.mu.Lock()
+	c.stayLocked()
+	c.ignored = nil
+	base := c.base
+	if c.closed || base == "" {
+		c.mu.Unlock()
+		return
+	}
+	over := c.focused != "" && c.focused != base
+	c.base = ""
+	if !over {
+		c.focused = ""
+	}
+	v := c.views[base]
+	if v != nil {
+		c.leftCols, c.leftRows = v.cols, v.rows
+		close(v.stop)
+		delete(c.views, base)
+	}
+	// One still waiting could say the window is on the tab after all.
+	c.screens = slices.DeleteFunc(c.screens, func(q *queuedScreen) bool {
+		if q.msg.Tab != base {
+			return false
+		}
+		close(q.written)
+		return true
+	})
+	c.mu.Unlock()
+	if !over {
+		c.srv.moveFocus(c, "")
+	}
+	if v != nil {
+		c.srv.stoppedShowing([]string{base}, base)
 	}
 }
 
@@ -875,10 +921,7 @@ func (c *client) switchProject(m protocol.Message) {
 	c.setProject(m.Project)
 	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
 	if len(order) == 0 {
-		c.mu.Lock()
-		c.stayLocked()
-		c.ignored = nil
-		c.mu.Unlock()
+		c.leaveTab()
 		return
 	}
 	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {

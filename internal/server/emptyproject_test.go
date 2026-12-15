@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // These tests are about a window in a project with no tabs.
@@ -89,4 +91,108 @@ func TestNewTabWithAProjectsTabOpen(t *testing.T) {
 			t.Errorf("from %s the new tab is in %q under %q, want %q", tab, r.ProjectID, r.Parent, want)
 		}
 	}
+}
+
+// In an empty project A is on no tab: the one left isn't shown, nor does
+// anything that asks where A is find it, and its forum post may wake it.
+func TestAWindowInAnEmptyProjectIsOnNoTab(t *testing.T) {
+	srv, ts, ids, c, _ := emptyProject(t, true)
+	w, b1 := window(srv), ids["b1"]
+	c.took()
+	if w.onNow() != "" || w.shows(b1) || srv.shownInWindow(b1) || len(srv.windowsOn(b1)) != 0 {
+		t.Fatalf("on %q, shows b1 %v, b1 shown %v, windows on it %d; want none", w.onNow(), w.shows(b1), srv.shownInWindow(b1), len(srv.windowsOn(b1)))
+	}
+	srv.focus.mu.Lock()
+	on := srv.focus.of[w]
+	srv.focus.mu.Unlock()
+	if on != "" {
+		t.Errorf("%q's program still has the focus", on)
+	}
+	// b1 moving project doesn't take the window along, nor does it ending.
+	ts.update(b1, func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	c.took()
+	ts.Close(b1)
+	eventually(t, 5*time.Second, "b1 to go", func() bool { return ts.Get(b1) == nil })
+	c.none("a screen moving the window", 300*time.Millisecond, func(m protocol.Message) bool { return m.Focused != "" })
+	if w.projectNow() != "sd-800" || w.onNow() != "" {
+		t.Errorf("after b1 ended the window is in %q on %q, want sd-800 on none", w.projectNow(), w.onNow())
+	}
+}
+
+// Going back to the tab, or on to another, shows it at the size the window
+// shows tabs.
+func TestGoingFromAnEmptyProjectToATab(t *testing.T) {
+	srv, _, ids, c, _ := emptyProject(t, true)
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.next("the window to move to a tab", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
+	eventually(t, 5*time.Second, "the move to be over", func() bool { return window(srv).movingTo() == "" })
+	c.show(ids["b1"], 91, 25, ids["b1"])
+	c.inProjectNow("sd-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+	c.inProjectNow("sd-800")
+	if err := srv.goTo(ids["b1"]); err != nil {
+		t.Fatal(err)
+	}
+	c.focusedOn(ids["b1"])
+	wantOn(t, srv, "gone back", ids["b1"], 91, 25, "sd-700")
+}
+
+// A float that stays up over the empty project keeps the keys.
+func TestPickingAnEmptyProjectUnderAFloat(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	shell := shellOf(t, ts, ids["harness"])
+	c.over(srv, shell, ids["b1"])
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+	c.took()
+	w := window(srv)
+	if w.focusedNow() != shell || !w.shows(shell) || w.shows(ids["b1"]) || srv.shownInWindow(ids["b1"]) {
+		t.Fatalf("focus on %q, shell shown %v, b1 shown %v", w.focusedNow(), w.shows(shell), w.shows(ids["b1"]))
+	}
+	ts.Close(shell)
+	eventually(t, 5*time.Second, "the shell to go", func() bool { return w.focusedNow() != shell })
+	if w.focusedNow() != "" || w.projectNow() != "sd-800" {
+		t.Fatalf("on %q in %q, want none in sd-800", w.focusedNow(), w.projectNow())
+	}
+}
+
+// What b1 needs A for while A looks at an empty project reaches them, and
+// what it offers waits until they're back.
+func TestWhatTheTabLeftForAnEmptyProjectNeeds(t *testing.T) {
+	srv, ts, ids, c, _ := emptyProject(t, true)
+	c.took()
+	n := &notified{}
+	srv.notify = n.notify
+	b1 := ids["b1"]
+	set := ts.cfg()
+	set.Notify = true
+	ts.setSettings(set)
+	pid := pidOf(ts, b1)
+	mustTake(t, ts, b1, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: t.TempDir()})
+	mustTake(t, ts, b1, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	if got := n.take(); len(got) != 1 {
+		t.Errorf("notified %q, want once", got)
+	}
+	if got, fail := lookCall(t, srv, b1, "Which region?"); got != "flagged" || fail != "" {
+		t.Errorf("look answered %q, %q", got, fail)
+	}
+	if line, _ := look(ts, b1); line != "Which region?" {
+		t.Errorf("b1's line is %q", line)
+	}
+	file := filepath.Join(t.TempDir(), "plan.md")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.offer(b1, file, 0); err != nil {
+		t.Fatal(err)
+	}
+	c.none("an offer or a note", 200*time.Millisecond, func(m protocol.Message) bool {
+		return m.Type == protocol.TypeOffer || m.Type == protocol.TypeNote
+	})
+	c.show(b1, 80, 24, b1)
+	c.next("the note", func(m protocol.Message) bool { return m.Type == protocol.TypeNote && m.Tab == b1 })
+	c.next("the offer", func(m protocol.Message) bool { return m.Type == protocol.TypeOffer && m.Tab == b1 })
 }

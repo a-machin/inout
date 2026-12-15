@@ -299,9 +299,6 @@ func (j *joined) server() standing {
 	if focused != s.tab {
 		s.float = focused
 	}
-	if tab := j.ts.Get(s.tab); tab == nil || tab.Record.ProjectID != s.project {
-		s.tab = "" // left on it with the window in an empty project
-	}
 	return s
 }
 
@@ -488,6 +485,24 @@ var joinedCases = []joinedCase{
 		time.Sleep(d)
 		return j.newTab()
 	}},
+	{name: "the tab left for an empty project ends", once: true, run: func(j *joined, d time.Duration) []standing {
+		a3 := j.extra("pa")
+		j.still(standing{tab: a3, project: "pa"})
+		j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
+		time.Sleep(d)
+		j.ts.Close(a3)
+		if d == 0 {
+			// The server may take the pick once a3 has gone.
+			return []standing{{project: "pc"}, {tab: j.ids["a2"], project: "pa"}}
+		}
+		return []standing{{project: "pc"}}
+	}},
+	{name: "an empty project left for the tab before it", empty: true, run: func(j *joined, d time.Duration) []standing {
+		j.goTo(j.ids["b1"])
+		time.Sleep(d)
+		j.size(190, 50)
+		return []standing{{tab: j.ids["b1"], project: "pb"}}
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}
@@ -536,6 +551,22 @@ func (j *joined) forumIn() []standing {
 }
 
 // tidy closes the tabs a run opened, other than the harness.
+// extra opens a tab in project and has A go to it.
+func (j *joined) extra(project string) string {
+	j.t.Helper()
+	tab, err := j.ts.New("command", j.t.TempDir(), "extra", []string{"sleep", "3000"})
+	if err != nil {
+		j.t.Fatal(err)
+	}
+	id := tab.Record.ID
+	inProject(j.ts, id, project, "", "", "")
+	eventually(j.t, 5*time.Second, "the window to list it", func() bool {
+		j.do(func() tea.Cmd { return j.m.SelectTab(id) })
+		return j.window().tab == id
+	})
+	return id
+}
+
 // newTab has A open a tab from a window in pc, and is where they then are.
 func (j *joined) newTab() []standing {
 	j.t.Helper()
