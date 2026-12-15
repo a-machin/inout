@@ -34,9 +34,9 @@ func (m *Model) View() tea.View {
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
-	case m.floatShown || m.harnessUp:
-		// The tab under the float or the harness stays live, and isn't dimmed.
-		if s := m.screens[m.focused]; s != nil {
+	case m.floatShown || m.harnessUp || m.openTabFloat() != nil:
+		// The tab under the float or the harness stays live.
+		if s := m.screens[m.focused]; s != nil && !m.nothingOpen() {
 			g := m.shrinkFor(tabW, tabH)
 			if g > 0 {
 				layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(m.focused, g, tabH)).X(ox).Y(oy))
@@ -169,38 +169,38 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.panelKeys() {
 		return m.panelCursor()
 	}
+	if c := m.copy; c != nil && c.search != nil {
+		return tea.NewCursor(min(1+c.search.Cursor(), m.w-1), m.h-1)
+	}
 	if f := m.shell.float; f != nil {
 		return m.floatCursor(f) // the terminal's cursor is under it
 	}
 	if m.nothingOpenTerm() {
 		return nil
 	}
-	ox, oy := m.termOrigin()
-	termW, termH := m.termArea()
-	if m.shownHarness() == "" && m.shownPopover() {
-		_, _, _, bh := m.floatRect()
-		termH = bh - 2 // only the rows the popover has drawn show
+	if x, y, ok := m.termCursor(); ok {
+		return tea.NewCursor(x, y)
 	}
-	x0 := ox + m.gutter
+	return nil
+}
+
+// termCursor is where the focused terminal's cursor is in the window: copy
+// mode's, or its program's. ok is false when it shows none, or it's outside
+// the rows that show.
+func (m *Model) termCursor() (x, y int, ok bool) {
+	ox, oy := m.termOrigin()
+	termW, _ := m.termArea()
+	termH := m.termShownRows()
 	if c := m.copy; c != nil {
-		if c.search != nil {
-			return tea.NewCursor(min(1+c.search.Cursor(), m.w-1), m.h-1)
-		}
-		x, y := x0+c.cur.col-c.pan, c.cur.row-m.viewTop()
-		if y < 0 || y >= termH || x >= ox+termW {
-			return nil
-		}
-		return tea.NewCursor(x, oy+y)
+		x, y = m.gutter+c.cur.col-c.pan, c.cur.row-m.viewTop()
+		return ox + x, oy + y, y >= 0 && y < termH && x < termW
 	}
 	s := m.screens[m.termID()]
 	if s == nil || s.cursor.Hidden || s.cursor.X >= termW-m.gutter {
-		return nil
+		return 0, 0, false
 	}
-	y := s.top() + s.cursor.Y - m.viewTop()
-	if y >= termH {
-		return nil
-	}
-	return tea.NewCursor(x0+s.cursor.X, oy+y)
+	y = s.top() + s.cursor.Y - m.viewTop()
+	return ox + m.gutter + s.cursor.X, oy + y, y < termH
 }
 
 // behindDim is how much the screen is dimmed behind what needs an answer.

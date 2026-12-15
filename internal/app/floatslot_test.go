@@ -121,22 +121,22 @@ func TestOpenFloatOverReturns(t *testing.T) {
 	wantFocus(t, h, BlockList, "closing the last float")
 }
 
-// Closing a float goes back to the exact tab it was opened over, when
-// something other than a window action (here the window itself, as a
-// server message would) moved it to another meanwhile.
-func TestCloseFloatReturnsToExactTab(t *testing.T) {
+// Something other than a window action (here the window itself, as a server
+// message would) moving the window to another tab closes the float, told
+// once, and stays on the new tab with the terminal focused.
+func TestMovingTheWindowClosesFloats(t *testing.T) {
 	h := listWindow(t, "a1")
-	f := &testFloat{name: "f", pass: map[string]bool{"esc": true}}
-	h.m.OpenFloat(f)
+	h.press("ctrl+shift+h")
+	under, f := &testFloat{name: "under"}, &testFloat{name: "f"}
+	h.m.OpenFloat(under)
+	h.m.OpenFloatOver(f)
 	h.m.focusAsInput("b3")
 	h.follow(listTabs)
-	if h.m.focused != "b3" || h.m.OpenFloatNow() != f {
-		t.Fatalf("on %q with float %v, want b3 with the float still up", h.m.focused, h.m.OpenFloatNow())
+	if h.m.OpenFloatNow() != nil || f.closed != 1 || under.closed != 1 {
+		t.Fatalf("open %v, closed %d and %d times; want none, each closed once", h.m.OpenFloatNow(), f.closed, under.closed)
 	}
-	h.press("esc")
-	h.follow(listTabs)
-	wantOn(t, h, "pa", "a1", "closing the float")
-	wantFocus(t, h, BlockTerminal, "closing the float")
+	wantOn(t, h, "pb", "b3", "moving under a float")
+	wantFocus(t, h, BlockTerminal, "moving under a float")
 }
 
 // A window action that moves the window closes every float, without going
@@ -357,6 +357,9 @@ func TestTabFloatIsShown(t *testing.T) {
 	if p := h.srv.last(t, protocol.TypePaste); p.Tab != "b" || p.Text != "pasted" {
 		t.Fatalf("paste %+v, want it on b", p)
 	}
+	wants := screenOf("b", 20, map[int]string{0: "vim"})
+	wants.WantsWheel = true
+	h.server(wants)
 	h.update(tea.MouseWheelMsg{X: 83, Y: 7, Button: tea.MouseWheelDown})
 	if w := h.srv.last(t, protocol.TypeWheel); w.Tab != "b" || w.Up || w.X != 3 || w.Y != 2 {
 		t.Fatalf("wheel %+v, want down on b at 3,2", w)

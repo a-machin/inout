@@ -80,6 +80,7 @@ func (m *Model) OpenFloat(f Float) tea.Cmd {
 		m.closeEveryFloat()
 	}
 	m.shell.float = f
+	m.keysMoved()
 	m.syncShow()
 	return nil
 }
@@ -93,8 +94,17 @@ func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 	}
 	m.shell.under = append(m.shell.under, m.shell.float)
 	m.shell.float = f
+	m.keysMoved()
 	m.syncShow()
 	return nil
+}
+
+// keysMoved ends what belonged to whatever had the keys until now, as a
+// float opens or closes: copy mode and scrolling back, and keys held for a
+// tab still being made.
+func (m *Model) keysMoved() {
+	m.leaveCopy()
+	m.dropHeld()
 }
 
 // CloseFloat closes the top float: back to the one under it, else focus
@@ -106,6 +116,7 @@ func (m *Model) CloseFloat() tea.Cmd {
 	}
 	m.shell.float = nil
 	f.Closed(m)
+	m.keysMoved()
 	if n := len(m.shell.under); n > 0 {
 		m.shell.float, m.shell.under = m.shell.under[n-1], m.shell.under[:n-1]
 		m.syncShow()
@@ -140,6 +151,22 @@ func (m *Model) closeEveryFloat() {
 		m.shell.float = nil
 		f.Closed(m)
 	}
+	m.keysMoved()
+}
+
+// takeDownFloats closes the floats gone says have nothing to show any
+// more, wherever they are in the stack, telling each.
+func (m *Model) takeDownFloats(gone func(Float) bool) {
+	m.shell.under = slices.DeleteFunc(m.shell.under, func(f Float) bool {
+		if !gone(f) {
+			return false
+		}
+		f.Closed(m)
+		return true
+	})
+	if f := m.shell.float; f != nil && gone(f) {
+		m.CloseFloat()
+	}
 }
 
 // closeFloats closes every float, as CloseFloat closing the last one does:
@@ -160,10 +187,19 @@ func (m *Model) dropFloats() {
 	if m.shell.float == nil {
 		return
 	}
+	m.leaveFloats()
+	m.syncShow()
+}
+
+// leaveFloats is dropFloats without telling the server: the caller's show
+// says it.
+func (m *Model) leaveFloats() {
+	if m.shell.float == nil {
+		return
+	}
 	m.closeEveryFloat()
 	m.shell.back, m.shell.backTab = BlockNone, ""
 	m.Focus(BlockTerminal)
-	m.syncShow()
 }
 
 // movesWindow reports whether action a moves the window to another tab or
@@ -314,7 +350,8 @@ func (m *Model) overlayMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 		o := m.shell.overlays[i]
 		if r := m.overlayRect(o); within(r, e.X, e.Y) {
 			if _, press := msg.(tea.MouseClickMsg); !press {
-				return nil, m.shell.float != nil
+				dragging := m.copy != nil && m.copy.dragging // a selection in a tab float
+				return nil, m.shell.float != nil && !dragging
 			}
 			return o.Mouse(m, slotMouse(r, msg, MousePress)), true
 		}
@@ -340,6 +377,9 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 		return f.Mouse(m, slotMouse(r, msg, kind)), true
 	}
 	if kind != MousePress {
+		if m.copy != nil && m.copy.dragging {
+			m.termMouse(msg) // a selection dragged past the float's edge
+		}
 		return nil, true
 	}
 	return m.CloseFloat(), false
@@ -351,33 +391,34 @@ func (m *Model) openTabFloat() TabFloat {
 	return tf
 }
 
-// tabFloatWheel sends a wheel notch over the open tab float's terminal to
-// its tab, from the terminal's top left. It reports whether a float is up,
-// as the wheel then goes nowhere under it.
+// tabFloatWheel is a wheel notch over the open tab float's terminal: its
+// program's when it wants the wheel, else it scrolls the float back, as in
+// a tab. It reports whether a float is up, as the wheel then goes nowhere
+// under it.
 func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 	if m.shell.float == nil {
 		return false
 	}
-	tf := m.openTabFloat()
-	up := msg.Button == tea.MouseWheelUp
-	if tf == nil || !up && msg.Button != tea.MouseWheelDown {
-		return true
-	}
-	if in := tf.Inner(m); within(in, msg.X, msg.Y) && tf.Tab() != "" {
-		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: tf.Tab(), Up: up, X: msg.X - in.X, Y: msg.Y - in.Y, Mod: int(msg.Mod)})
+	if tf := m.openTabFloat(); tf != nil {
+		in := tf.Inner(m)
+		in.H = m.termShownRows()
+		if within(in, msg.X, msg.Y) {
+			m.wheel(msg)
+		}
 	}
 	return true
 }
 
-// floatPaste sends a paste to the open tab float's tab. It reports whether
-// a float is up: a float that shows no tab has nowhere for it, and it
-// never reaches the terminal under the float.
+// floatPaste sends a paste to the open tab float's tab, or holds it until
+// there is one. It reports whether a float is up: a float that shows no tab
+// has nowhere for it, and it never reaches the terminal under the float.
 func (m *Model) floatPaste(text string) bool {
 	if m.shell.float == nil {
 		return false
 	}
-	if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
-		m.send(protocol.Message{Type: protocol.TypePaste, Tab: tf.Tab(), Text: text})
+	if m.openTabFloat() != nil {
+		m.toLive()
+		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
 	}
 	return true
 }

@@ -132,6 +132,8 @@ type Model struct {
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
 	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
 	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
+	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
+	leftTab    string             // the tab a float over an empty project left out of the show (see shown)
 	heldBytes  int
 
 	// harnessUp is the harness dropped down over the focused tab, which
@@ -476,6 +478,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.harnessUp && m.harnessTab == "" {
 			m.hideHarness() // its ask went with the old server
 		}
+		m.takeDownFloats(func(f Float) bool { // the same for a float's tab
+			tf, is := f.(TabFloat)
+			return is && tf.Tab() == ""
+		})
 		m.dropHeld()
 		m.leaveCopy()
 		m.pendingCopy = nil
@@ -500,6 +506,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case workingTickMsg:
 		m.ticking = false
 		return m.startTick()
+	case spaceEscMsg:
+		return m.spaceEsc(msg)
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true
@@ -612,6 +620,12 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
+	if len(m.sentShown) > 0 {
+		m.leftTab = ""
+		if m.sentShown[0].Tab == "" {
+			m.leftTab = m.focused
+		}
+	}
 	m.sentCovered = m.covered()
 	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
 	m.inputShow = false
@@ -631,36 +645,39 @@ func (m *Model) syncCovered() {
 }
 
 // shown is what the window shows and which has focus: the focused tab at
-// the tab area's size, and while it shows, its float at the size inside the
-// box, with focus. Each is less the gutter with lineNumbers "always". An
-// open float showing a tab adds that tab at the float's inside size.
+// the tab area's size, and after it what shows over it (the open float's
+// tab, the harness or the floating space) at the size inside its box, with
+// focus. Each is less the gutter with lineNumbers "always". The server
+// takes the first as the window's own tab, so a float with no session open
+// under it has an empty one before it. In an empty project that goes for
+// the tab focus was left on too, and it stays out once the float has gone:
+// showing it again would take the window to that tab's project.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
-	if m.focused == "" {
-		return nil, ""
+	over := ""
+	if m.openTabFloat() != nil || m.harnessUp || m.floatShown {
+		over = m.termID()
 	}
-	w, h := m.tabArea()
-	shown := []protocol.ShownTab{{Tab: m.focused, Cols: w - m.shrinkFor(w, h), Rows: h}}
-	if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
-		pw, ph := m.panelInner()
-		shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
+	base := m.focused
+	if m.nothingOpen() && !m.inputShow && (over != "" || m.leftTab == m.focused) {
+		base = ""
 	}
-	if tf := m.openTabFloat(); tf != nil && tf.Tab() != "" {
-		// Sized to the float's inside. The focused tab stays the one under
-		// it: the server moves the window to the project of the tab a show
-		// focuses, which a float over this one mustn't do.
-		in := tf.Inner(m)
-		shown = append(shown, protocol.ShownTab{Tab: tf.Tab(), Cols: in.W, Rows: in.H})
+	var shown []protocol.ShownTab
+	if base != "" {
+		w, h := m.tabArea()
+		shown = append(shown, protocol.ShownTab{Tab: base, Cols: w - m.shrinkFor(w, h), Rows: h})
+		if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
+			pw, ph := m.panelInner()
+			shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
+		}
 	}
-	if id := m.shownHarness(); id != "" {
-		w, h = m.harnessInner()
-		return append(shown, protocol.ShownTab{Tab: id, Cols: w - m.shrinkFor(w, h), Rows: h}), id
+	if over == "" {
+		return shown, base
 	}
-	f := m.shownFloat()
-	if f == "" {
-		return shown, m.focused
+	if base == "" {
+		shown = append(shown, protocol.ShownTab{})
 	}
-	w, h = m.floatInner()
-	return append(shown, protocol.ShownTab{Tab: f, Cols: w - m.shrinkFor(w, h), Rows: h}), f
+	w, h := m.termArea()
+	return append(shown, protocol.ShownTab{Tab: over, Cols: w - m.shrinkFor(w, h), Rows: h}), over
 }
 
 func (m *Model) setFocus(id string) {
@@ -675,6 +692,7 @@ func (m *Model) setFocus(id string) {
 	}
 	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
+	m.leaveFloats()        // without going back to the tab under them
 	m.pluginListFollow()   // its project may show other rows
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
 	m.leaveCopy()

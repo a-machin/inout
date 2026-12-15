@@ -36,7 +36,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// there, except copy mode's keys: copy mode starts where you are.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && m.shell.float == nil && (k == "[" || k == "]") {
+	if m.scrolledBack() && m.mode == modeTab && (m.shell.float == nil || m.openTabFloat() != nil) && (k == "[" || k == "]") {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
@@ -98,7 +98,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a == keys.SendToTab {
-			if f := m.shell.float; f != nil {
+			if f := m.shell.float; f != nil && m.openTabFloat() == nil {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
 			}
@@ -285,12 +285,16 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			m.switchSpace(-1)
 			return nil
 		case keys.NewTab:
-			m.newSpaceTab("", "")
+			m.newSpaceTab("")
 			return nil
 		case keys.CloseTab:
 			m.closeFloat()
 			return nil
 		}
+	}
+	if f := m.openSpaceFloat(); f != nil && a == keys.CloseTab {
+		m.closeSpaceTab(f) // the space's, never the tab under it
+		return nil
 	}
 	if m.harnessUp && (a == keys.NextTab || a == keys.PrevTab) {
 		// The server steps from the window's focused tab, which is the
@@ -300,8 +304,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.syncShow()
 	}
 	switch a {
-	case keys.Float, keys.Harness, keys.TopHarness:
-		// They're boxes over the tab too: one at a time.
+	case keys.Float, keys.Harness, keys.TopHarness, keys.NewTab, keys.NewClaudeTab:
+		// The first three are boxes over the tab too, one at a time, and a
+		// new tab takes the window.
 		m.closeFloats()
 	}
 	switch a {

@@ -141,7 +141,7 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case c == "tab.mine":
 			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
-			ok = m.floatShown
+			ok = m.floatShown || m.openSpaceFloat() != nil
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {

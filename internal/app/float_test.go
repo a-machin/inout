@@ -657,34 +657,21 @@ func showPeek(t *testing.T) *harness {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: peekInfo})
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(peekOf("pp", "a", 3))})
 	h.m.spaceFromServer("pp")
-	if !h.m.shownPopover() {
+	if spaceUp(h) != "pp" {
 		t.Fatal("the popover isn't showing")
 	}
 	return h
 }
 
+// popBox is where the open float's box is.
+func popBox(h *harness) (x, y, w, hh int) {
+	r := h.m.slotRect(h.m.OpenFloatNow())
+	return r.X, r.Y, r.W, r.H
+}
+
 // cell is the plain text of view row y from column x, n cells wide.
 func cell(h *harness, x, y, n int) string {
 	return ansi.Strip(ansi.Cut(h.view()[y], x, x+n))
-}
-
-func TestPopoverRect(t *testing.T) {
-	for _, c := range []struct {
-		tw, th           int
-		x, y, w, h, rows int
-		ok               bool
-	}{
-		{200, 50, 49, 1, 102, 8, 24, true},
-		{90, 29, 1, 1, 88, 8, 24, true},
-		{40, 10, 1, 1, 38, 8, 7, true},
-		{22, 10, 0, 0, 0, 0, 0, false},
-	} {
-		x, y, w, h, rows, ok := popoverRect(c.tw, c.th, 100, 24, 6)
-		if ok != c.ok || ok && (x != c.x || y != c.y || w != c.w || h != c.h || rows != c.rows) {
-			t.Errorf("%dx%d: got %d,%d %dx%d rows %d ok %v, want %d,%d %dx%d rows %d ok %v",
-				c.tw, c.th, x, y, w, h, rows, ok, c.x, c.y, c.w, c.h, c.rows, c.ok)
-		}
-	}
 }
 
 func TestDrawnRows(t *testing.T) {
@@ -714,18 +701,14 @@ func TestPopoverDrawsWithoutTabsOrKeysRow(t *testing.T) {
 	h := showPeek(t)
 	// Tab area 118x29 at 1,1: the popover is 40 wide and 20 rows, so the
 	// box is 42 wide, centred at 38 in, one row down.
-	tw, th := h.m.tabArea()
-	_, _, bw, _, ch, ok := popoverRect(tw, th, 40, 20, 3)
-	if !ok {
-		t.Fatal("doesn't fit")
-	}
+	const bw, ch = 42, 20
 	show := h.srv.last(t, protocol.TypeShow)
 	if show.Focused != "pp" || len(show.Shown) != 2 || show.Shown[1] != (protocol.ShownTab{Tab: "pp", Cols: bw - 2, Rows: ch}) {
 		t.Fatalf("show %+v, want pp at %dx%d", show, bw-2, ch)
 	}
 	h.server(screenOf("a", 29, map[int]string{1: "under-left"}))
 	h.server(screenOf("pp", ch, map[int]string{0: "pop-first"}))
-	bx, by, _, _ := h.m.floatRect()
+	bx, by, _, _ := popBox(h)
 	if bx != 1+38 || by != 1+1 {
 		t.Fatalf("box at %d,%d, want 39,2", bx, by)
 	}
@@ -751,7 +734,7 @@ func TestPopoverDrawsWithoutTabsOrKeysRow(t *testing.T) {
 func TestPopoverHeightFollowsContent(t *testing.T) {
 	h := showPeek(t)
 	h.server(screenOf("pp", 20, map[int]string{0: "one", 1: "two"}))
-	bx, by, _, bh := h.m.floatRect()
+	bx, by, _, bh := popBox(h)
 	if bh != 5 {
 		t.Fatalf("box %d rows, want 5", bh)
 	}
@@ -759,15 +742,15 @@ func TestPopoverHeightFollowsContent(t *testing.T) {
 		t.Fatalf("row %d at %d is %q, want the bottom border", by+4, bx, got)
 	}
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "pp", Rows: 20, Lines: map[int]string{9: "ten"}})
-	if _, _, _, bh = h.m.floatRect(); bh != 12 {
+	if _, _, _, bh = popBox(h); bh != 12 {
 		t.Fatalf("box %d rows, want 12", bh)
 	}
 	if got := cell(h, bx, by+11, 1); got != h.m.theme.Edge.BottomLeft {
 		t.Fatalf("row %d at %d is %q, want the bottom border", by+11, bx, got)
 	}
 	// The terminal's size doesn't follow: it stays 40x20.
-	if w, th := h.m.floatInner(); w != 40 || th != 20 {
-		t.Fatalf("terminal %dx%d, want 40x20", w, th)
+	if in := h.m.openTabFloat().Inner(h.m); in.W != 40 || in.H != 20 {
+		t.Fatalf("terminal %dx%d, want 40x20", in.W, in.H)
 	}
 }
 
@@ -791,16 +774,15 @@ func TestPopoverCursorHiddenBelowBox(t *testing.T) {
 	}
 	msg.Cursor = &protocol.Cursor{X: 3, Y: 1}
 	h.server(msg)
-	bx, by, _, _ := h.m.floatRect()
+	bx, by, _, _ := popBox(h)
 	if c := h.m.View().Cursor; c == nil || c.X != bx+1+3 || c.Y != by+1+1 {
 		t.Fatalf("cursor %+v, want %d,%d", c, bx+4, by+2)
 	}
 }
 
 // A popover's box is only as tall as its program has drawn, so the mouse
-// below it isn't on the popover: a click there does nothing, as beside any
-// float, and the wheel does nothing either, while inside the box both reach
-// it.
+// below it isn't on the popover: the wheel does nothing there and a press
+// closes it, as outside any float, while inside the box both reach it.
 func TestPopoverMouseOnlyInsideTheBox(t *testing.T) {
 	h := showPeek(t)
 	msg := screenOf("pp", 20, map[int]string{0: "one", 1: "two"})
@@ -809,7 +791,7 @@ func TestPopoverMouseOnlyInsideTheBox(t *testing.T) {
 	under := screenOf("a", 29, map[int]string{0: "vim"})
 	under.WantsWheel = true
 	h.server(under)
-	bx, by, _, bh := h.m.floatRect()
+	bx, by, _, bh := popBox(h)
 	if bh != 5 {
 		t.Fatalf("box %d rows, want 5", bh)
 	}
@@ -821,12 +803,6 @@ func TestPopoverMouseOnlyInsideTheBox(t *testing.T) {
 	if h.m.scroll.on {
 		t.Fatal("the wheel below the box scrolled the popover")
 	}
-	h.update(click(bx+3, below))
-	if h.m.copy != nil {
-		t.Fatal("a press below the box started a selection in the popover")
-	}
-	h.update(release(bx+3, below))
-
 	h.update(wheel(true, bx+3, by+2))
 	if w := h.srv.last(t, protocol.TypeWheel); w.Tab != "pp" || w.Y != 1 {
 		t.Fatalf("wheel %+v, want pp row 1", w)
@@ -837,9 +813,19 @@ func TestPopoverMouseOnlyInsideTheBox(t *testing.T) {
 	}
 	// Selecting, the box takes all its rows; a drag that goes below it
 	// stops at its last row.
-	_, _, _, bh = h.m.floatRect()
+	_, _, _, bh = popBox(h)
 	h.update(drag(bx+3, by+bh+3))
 	if r := h.m.copy.cur.row - h.m.scroll.top; r != bh-3 {
 		t.Fatalf("drag below the box is at row %d, want %d", r, bh-3)
+	}
+	// The release out there still ends the drag.
+	h.update(release(bx+3, by+bh+3))
+	if h.m.copy != nil || len(h.copied) == 0 {
+		t.Fatalf("letting go below the box didn't end the drag (copied %q)", h.copied)
+	}
+	_, _, _, bh = popBox(h)
+	h.update(click(bx+3, by+bh+1))
+	if h.m.OpenFloatNow() != nil {
+		t.Fatal("a press below the box left the popover up")
 	}
 }

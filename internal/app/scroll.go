@@ -139,12 +139,6 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) {
 	if !up && msg.Button != tea.MouseWheelDown {
 		return
 	}
-	if m.shownPopover() {
-		// Below a popover's box is the tab under it, not the popover.
-		if _, oy := m.termOrigin(); msg.Y-oy >= m.termShownRows() {
-			return
-		}
-	}
 	if s := m.screens[m.termID()]; !m.offLive() && s != nil && s.wantsWheel {
 		ox, oy := m.termOrigin()
 		x, y := max(msg.X-ox-m.gutter, 0), max(msg.Y-oy, 0)

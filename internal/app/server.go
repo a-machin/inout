@@ -167,6 +167,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
 			m.floatRefused(msg.ID)
+			m.spaceRefused(msg.ID)
 		}
 		if strings.HasPrefix(msg.ID, "harness-") {
 			m.harnessRefused(msg.ID)
@@ -257,6 +258,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	}
 	m.toastChanges(oldAll)
 	m.flashDone(oldAll)
+	m.followSpaces()
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()

@@ -253,21 +253,7 @@ func (m *Model) harnessBox() string {
 			out = append(out, cut("", inner))
 		}
 	} else {
-		tabRows := m.tabRows(rows)
-		var gutterLines []string
-		if m.gutter > 0 {
-			gutterLines = strings.Split(m.gutterRows(rows), "\n")
-		}
-		for y := range rows {
-			row := ""
-			if y < len(tabRows) {
-				row = tabRows[y]
-			}
-			if y < len(gutterLines) {
-				row = gutterLines[y] + row
-			}
-			out = append(out, cut(row, inner))
-		}
+		out = append(out, m.termBody(inner, rows)...)
 	}
 	return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(m.theme.Accent).Render(strings.Join(out, "\n"))
 }
