@@ -89,6 +89,10 @@ func TestNotesWrapsByColumn(t *testing.T) {
 		{"a tab", "a\tb", 20, []string{"a       b"}},
 		{"a tab at the end of a row", "abcdefghi\tb", 12, []string{"abcdefghi   ", "b"}},
 		{"an escape in the file", "a\x1b[31mb", 20, []string{"a␛[31mb"}},
+		{"a one-character escape in the file", "a\u009b31mb", 20, []string{"a␛31mb"}},
+		{"the other one-character controls", "\u0080a\u0085\u0090b\u009f", 20, []string{"�a��b�"}},
+		{"a control after an accent", acute + "\u009bx", 20, []string{acute + "␛x"}},
+		{"a character past the controls", "a\u00a0b", 20, []string{"a\u00a0b"}},
 		{"a character wider than the notes", "中", 1, []string{" "}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

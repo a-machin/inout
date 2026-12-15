@@ -2,6 +2,7 @@ package notesview
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -33,7 +34,8 @@ func layout(line []rune, w int) []glyph {
 		}
 		rest = rest[len(text):]
 		to := from + utf8.RuneCountInString(text)
-		control := len(text) == 1 && (text[0] < ' ' || text[0] == 0x7f)
+		first, _ := utf8.DecodeRuneInString(text)
+		control := unicode.IsControl(first) // up to U+009F, which a terminal obeys too
 		if gw == 0 && !control && len(out) > 0 {
 			// Drawn over the one before it, or not at all.
 			out[len(out)-1].to = to
@@ -50,7 +52,7 @@ func layout(line []rune, w int) []glyph {
 			text = strings.Repeat(" ", gw)
 		case control:
 			// Sent as it is, it would be an instruction to the terminal.
-			text, gw = controlPicture(text[0]), 1
+			text, gw = controlPicture(first), 1
 		case gw > w:
 			text, gw = strings.Repeat(" ", w), w
 		}
@@ -62,12 +64,19 @@ func layout(line []rune, w int) []glyph {
 
 func plainASCII(b byte) bool { return b >= ' ' && b < 0x7f }
 
-// controlPicture is the sign for a control character (␛ for an escape).
-func controlPicture(b byte) string {
-	if b == 0x7f {
+// controlPicture is the sign for a control character: ␛ for an escape, and
+// for U+009B, which is an escape and its [ in one. The rest from U+0080 have
+// no signs of their own.
+func controlPicture(r rune) string {
+	switch {
+	case r == 0x7f:
 		return "␡"
+	case r == 0x9b:
+		return "␛"
+	case r > 0x7f:
+		return "�"
 	}
-	return string(rune(0x2400) + rune(b))
+	return string(0x2400 + r)
 }
 
 // placeOf is the row and column of a cursor at character col of a line
