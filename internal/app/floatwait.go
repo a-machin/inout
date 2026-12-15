@@ -1,8 +1,8 @@
 package app
 
 // This file is a space or panel its plugin opens by itself while A is typing
-// in the palette, help or search. A float takes every key, so it waits until
-// that closes, as plugins' pop-ups and inputs do (holdsPopups). One A opens,
+// in InOut (typing). A float takes every key, so it waits until that's done,
+// as plugins' pop-ups and inputs and the files Claude offers do. One A opens,
 // by its key or from the palette, never waits, and one that waits leaves a
 // float A goes to from the palette alone until that closes too. Nor does one
 // open while the server has yet to take the window where A asked to go: it
@@ -13,6 +13,38 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
+
+// typing reports whether A is typing in InOut itself, not in a tab or a
+// float's program: the palette, help, search, the move picker, a name in a
+// row of column 1 or 2, or any other text box of InOut's. What nobody asked
+// for waits until that's done, as it would take the keys and the text be
+// lost. The question whether to archive a project counts, as its y or n is
+// typed in its row. A row under a float has no keys, so it doesn't.
+func (m *Model) typing() bool {
+	switch m.mode {
+	case modeRename, modePluginInput:
+		return true
+	case modeCopy:
+		return m.copy != nil && m.copy.search != nil
+	case modeSettings:
+		return m.settingsPage != nil && m.settingsPage.input != nil
+	}
+	switch m.shell.float.(type) {
+	case paletteFloat, helpFloat, *movePicker:
+		return true
+	}
+	switch {
+	case m.searching() != nil:
+		return true
+	case m.shell.float != nil:
+		return false
+	case m.shell.focus == BlockProjects:
+		return m.shell.projects.edit != nil
+	case m.shell.focus == BlockList:
+		return m.shell.list.renaming(m)
+	}
+	return false
+}
 
 // floatWaits keeps msg, the server asking for a plugin's space or panel,
 // for syncPluginFloat to open, last in line.
@@ -29,10 +61,14 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 	})
 }
 
-// onTheWay reports whether A has asked for a project with no tabs, a new tab
-// or a forum or board, and the window isn't there yet. A forum or board whose
-// tab doesn't answer is given up on.
+// onTheWay reports whether A has asked for a project with no tabs, a new
+// project, a new tab or a forum or board, and the window isn't there yet. A
+// new project that isn't made, or a forum or board whose tab doesn't answer,
+// is given up on.
 func (m *Model) onTheWay() bool {
+	if made := m.shell.projects.made; made != nil && m.now().Sub(made.at) <= madeWait {
+		return true
+	}
 	return m.picked || m.pendingNew > 0 || m.forumAsked != "" && m.now().Sub(m.forumAt) < awaitFor
 }
 
@@ -54,7 +90,7 @@ func (m *Model) syncPluginFloat() {
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])
 	})
-	if len(m.pluginFloats) == 0 || m.shell.float != nil || m.mode != modeTab || m.holdsPopups() || m.awaiting || m.onTheWay() || m.link != linkUp {
+	if len(m.pluginFloats) == 0 || m.shell.float != nil || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
 		return
 	}
 	owner := m.spaceOwner()

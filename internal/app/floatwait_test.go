@@ -1,7 +1,7 @@
 package app
 
 // These tests are about a space or panel its plugin opens while A is typing
-// in the palette, help or search: it waits (floatwait.go).
+// anywhere in InOut: it waits (floatwait.go).
 
 import (
 	"slices"
@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -25,13 +26,48 @@ var pluginOpens = map[string]struct {
 
 // typingPlaces open each place A types in, and typedIn is what's typed there.
 var typingPlaces = map[string]func(h *harness){
-	"palette": func(h *harness) { h.press("ctrl+alt+p") },
-	"help":    func(h *harness) { h.press("ctrl+shift+?"); h.press("/") },
-	"search":  func(h *harness) { h.m.Focus(BlockProjects); h.press("/") },
+	"palette":                    func(h *harness) { h.press("ctrl+alt+p") },
+	"help":                       func(h *harness) { h.press("ctrl+shift+?"); h.press("/") },
+	"search":                     func(h *harness) { h.m.Focus(BlockProjects); h.press("/") },
+	"a session's new name":       func(h *harness) { h.m.Focus(BlockList); h.press("r", "ctrl+u") },
+	"a project's new name":       func(h *harness) { h.m.Focus(BlockProjects); h.press("r", "ctrl+u") },
+	"a new project's name":       func(h *harness) { h.m.Focus(BlockProjects); h.press("n") },
+	"the move picker":            func(h *harness) { h.m.Focus(BlockList); h.press("m") },
+	"the move picker's new name": func(h *harness) { h.m.Focus(BlockList); h.press("m", "z", "z", "z", "enter", "ctrl+u") },
+	"a tab's new name":           func(h *harness) { h.m.do(keys.RenameTab); h.press("ctrl+u") },
+	"copy mode's search":         func(h *harness) { h.server(screenOf("a1", 48, map[int]string{0: "here"})); h.press("ctrl+x", "/") },
+	"a text box on settings":     openSettingsBox,
+}
+
+// openSettingsBox opens the settings page with its first text box up, empty.
+func openSettingsBox(h *harness) {
+	h.m.do(keys.Settings)
+	for i, r := range h.m.settingsRows() {
+		if r.kind != rowText {
+			continue
+		}
+		h.m.settingsPage.sel = i
+		h.press("enter", "ctrl+u")
+		return
+	}
+	h.t.Fatal("no text box on the settings page")
 }
 
 func typedIn(m *Model) string {
+	p, _ := m.shell.float.(*movePicker)
 	switch b := m.searching(); {
+	case m.mode == modeRename:
+		return m.input.Value()
+	case m.mode == modeCopy && m.copy.search != nil:
+		return m.copy.search.Value()
+	case m.mode == modeSettings && m.settingsPage.input != nil:
+		return m.settingsPage.input.Value()
+	case p != nil:
+		return p.filter.Value()
+	case m.shell.float == nil && m.shell.projects.edit != nil:
+		return m.shell.projects.edit.box.Value()
+	case m.shell.float == nil && m.shell.list.edit != nil:
+		return m.shell.list.edit.Value()
 	case b != nil:
 		return b.q.Value()
 	case m.paletteUp():
@@ -51,11 +87,12 @@ func waitWindow(t *testing.T) *harness {
 	return h
 }
 
-// closeTyping closes the palette, help or search with esc.
+// closeTyping leaves what A types in with esc, as far as the terminal or the
+// block under it.
 func closeTyping(t *testing.T, h *harness) {
 	t.Helper()
-	for i := 0; h.m.holdsPopups(); i++ {
-		if i > 3 {
+	for i := 0; h.m.typing() || h.m.mode != modeTab; i++ {
+		if i > 4 {
 			t.Fatal("esc doesn't close it")
 		}
 		h.press("esc")
@@ -292,8 +329,8 @@ func TestPluginFloatWaitsWhileAIsOnTheWay(t *testing.T) {
 				h := waitWindow(t)
 				h.opens = p.open
 				w.leave(h)
-				if h.m.holdsPopups() || !w.waiting(h.m) {
-					t.Fatalf("still typing %v, on the way %v", h.m.holdsPopups(), w.waiting(h.m))
+				if h.m.typing() || !w.waiting(h.m) {
+					t.Fatalf("still typing %v, on the way %v", h.m.typing(), w.waiting(h.m))
 				}
 				h.srv.take()
 				h.press("x")
@@ -409,4 +446,79 @@ func TestServerNamesTheTabAPickedFrom(t *testing.T) {
 	if shows := showsIn(h.srv.take()); h.m.nothingOpen() || !slices.Contains(shows, "b1:b1") {
 		t.Fatalf("nothing open %v, shows %q, want b1", h.m.nothingOpen(), shows)
 	}
+}
+
+// Plugins' pop-ups and inputs, and files Claude offers, wait for a name
+// being typed too, and show once it's done.
+func TestPopupsWaitForANameBeingTyped(t *testing.T) {
+	for _, place := range []string{"a session's new name", "a project's new name", "a new project's name", "the move picker"} {
+		for name, c := range map[string]struct {
+			msg protocol.Message
+			in  mode
+		}{
+			"pop-up": {protocol.Message{Type: protocol.TypePopup, Tab: "a1", ID: "p1", Name: "Deploy?", Open: true, Choices: []protocol.Choice{{Key: "p", Label: "Yes"}}}, modePluginPopup},
+			"input":  {protocol.Message{Type: protocol.TypeInput, Tab: "a1", ID: "i1", Title: "Note"}, modePluginInput},
+			"offer":  {protocol.Message{Type: protocol.TypeOffer, Tab: "a1", ID: "o1", Path: "/tmp/plan.md"}, modeOffer},
+		} {
+			t.Run(place+"/"+name, func(t *testing.T) {
+				h := waitWindow(t)
+				typingPlaces[place](h)
+				typeText(h, "al")
+				h.server(c.msg)
+				typeText(h, "pha")
+				if got := typedIn(h.m); got != "alpha" || h.m.mode != modeTab {
+					t.Fatalf("typed %q in mode %v, want alpha", got, h.m.mode)
+				}
+				h.press("esc")
+				if h.m.mode != c.in {
+					t.Fatalf("mode %v once the name is done, want %v", h.m.mode, c.in)
+				}
+			})
+		}
+	}
+}
+
+// A name left half typed under a float isn't being typed: what a plugin
+// opens takes the float's place, as it does with no name there.
+func TestPluginFloatOverANameUnderAFloat(t *testing.T) {
+	h := waitWindow(t)
+	typingPlaces["a project's new name"](h)
+	h.m.OpenHarness("")
+	h.server(pluginOpens["panel"].open)
+	wantFloat(t, h, "over the harness", pluginOpens["panel"].float)
+}
+
+// The question whether to archive a project has the keys, so a plugin's
+// float doesn't take its answer.
+func TestPluginFloatWaitsForTheArchiveQuestion(t *testing.T) {
+	h := waitWindow(t)
+	h.m.Focus(BlockProjects)
+	h.press("a")
+	if e := h.m.shell.projects.edit; e == nil || e.kind != editArchive {
+		t.Fatalf("a asked %+v, want the archive question", e)
+	}
+	h.server(pluginOpens["panel"].open)
+	h.srv.take()
+	h.press("y")
+	if a := h.srv.last(t, protocol.TypeArchiveProject); a.Project != "pa" {
+		t.Fatalf("archived %q, want pa", a.Project)
+	}
+	wantFloat(t, h, "once it's answered", pluginOpens["panel"].float)
+}
+
+// Enter on a new project's name takes the window to it once it's made, and
+// what a plugin opened meanwhile doesn't open over the tab A is leaving.
+func TestPluginFloatWaitsForTheProjectBeingMade(t *testing.T) {
+	h := waitWindow(t)
+	typingPlaces["a new project's name"](h)
+	typeText(h, "delta")
+	h.server(pluginOpens["panel"].open)
+	h.press("enter")
+	h.update(nil)
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s opened before the project came", f.Name())
+	}
+	h.m.now = func() time.Time { return time.Now().Add(time.Minute) }
+	h.update(nil)
+	wantFloat(t, h, "given up on", pluginOpens["panel"].float)
 }

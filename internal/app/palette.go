@@ -155,10 +155,6 @@ func (m *Model) paletteUp() bool {
 	return up
 }
 
-// holdsPopups reports whether offers and plugins' pop-ups and inputs wait:
-// while the palette, help or search is up the keys being typed are its own.
-func (m *Model) holdsPopups() bool { return m.paletteUp() || m.helpUp() || m.searching() != nil }
-
 // ownKey reports whether k is action a's direct key, which closes a's own
 // float. A key that types something is typing, whatever it's bound to.
 func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {

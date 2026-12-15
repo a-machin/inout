@@ -357,7 +357,7 @@ func (m *Model) spaceOverDone(msg spaceOverMsg) {
 
 // spaceFromServer opens space tab id, which its plugin asked for, when it
 // belongs to the tab a space opened here would. It waits while A is typing
-// in the palette, help or search.
+// in InOut.
 func (m *Model) spaceFromServer(id string) {
 	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		f.escAt = time.Time{} // opened again: an esc before this no longer hides it
@@ -368,7 +368,7 @@ func (m *Model) spaceFromServer(id string) {
 	if i < 0 {
 		return
 	}
-	if m.holdsPopups() {
+	if m.typing() {
 		m.floatWaits(protocol.Message{Type: protocol.TypeSpace, Tab: id})
 		return
 	}
