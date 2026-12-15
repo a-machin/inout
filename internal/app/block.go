@@ -138,6 +138,10 @@ type shellState struct {
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
 	fold       bool    // a z typed in a list block, waiting for the a of za
+	// onSelect is who to tell when the selection changes (OnSelect), and
+	// told is the selection they were last told of.
+	onSelect []func(prev, now Selection)
+	told     Selection
 	// stand is a Block standing in for a slot's own, by id: tests put one
 	// there for behaviour the slot's own block doesn't have yet.
 	stand map[BlockID]Block

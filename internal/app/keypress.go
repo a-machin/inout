@@ -338,6 +338,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
+		m.refocus() // zoomed, the columns go
 		m.syncShow()
 	case keys.Float:
 		m.toggleFloat()

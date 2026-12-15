@@ -364,6 +364,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
+		m.refocus() // the columns may have gone, or the Session block with them
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.BlurMsg:
@@ -445,6 +446,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.fromServer(msg.msg)
+		m.serverMoved()
 		cmds := []tea.Cmd{m.listen()}
 		switch msg.msg.Type {
 		case protocol.TypeNote:

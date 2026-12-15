@@ -153,6 +153,7 @@ func TestHLInListWithVimOff(t *testing.T) {
 	s := testSettings(t)
 	s.Vim = false
 	h := start(t, s, 200, 50, lookTabs)
+	stand(h, BlockList, &testBlock{}) // a list with no rows: down goes on to the Session block
 	h.press("ctrl+shift+b", "h")
 	wantFocus(t, h, BlockList, "h with vim off")
 	h.press("l")
@@ -210,6 +211,8 @@ func TestFocusKeysNeverReachProgram(t *testing.T) {
 		h.press(k)
 		h.srv.none(t, protocol.TypeKey)
 	}
+	// A list whose enter opens nothing, so focus stays in it.
+	stand(h, BlockList, &testBlock{})
 	h.press("ctrl+shift+b")
 	for _, k := range []string{"w", "y", "ctrl+h", "enter", "space", "z", "a"} {
 		h.press(k)

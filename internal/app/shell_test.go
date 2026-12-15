@@ -63,9 +63,13 @@ func TestNoTabBarTopBarHome(t *testing.T) {
 	if strings.Contains(view, " Home ") {
 		t.Errorf("a Home title is on screen:\n%s", view)
 	}
-	// The tab bar listed each tab by name down the left.
-	if strings.Contains(view, "stage 1 plan") {
-		t.Errorf("the tab bar is on screen:\n%s", view)
+	// The tab bar listed each tab by name down the left, where column 1
+	// is now (column 2 lists them, further right).
+	for _, row := range strings.Split(view, "\n") {
+		if strings.Contains(ansi.Cut(row, 0, 32), "stage 1 plan") {
+			t.Errorf("the tab bar is on screen:\n%s", view)
+			break
+		}
 	}
 }
 
@@ -178,9 +182,9 @@ func TestEdgeTitle(t *testing.T) {
 		want string
 	}{
 		{20, " LEFT ─────── right "}, // normal
-		{12, " LEFT right─"}, // tight
-		{11, " LEFT right"}, // tight, exactly
-		{10, " LEFT ────"}, // too narrow: right goes
+		{12, " LEFT right─"},         // tight
+		{11, " LEFT right"},          // tight, exactly
+		{10, " LEFT ────"},           // too narrow: right goes
 	} {
 		got := ansi.Strip(m.edgeTitle("LEFT", "right", c.w, line))
 		if got != c.want || ansi.StringWidth(got) != c.w {
