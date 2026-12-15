@@ -253,7 +253,7 @@ func (s *Server) registerMCPCalls() {
 			return nil, err
 		}
 		// History only, no toast: whether a post shows one is for the window.
-		s.record(protocol.NotifyForum, caller, posted.Kind+": "+firstLineOf(posted.Text), "")
+		s.recordIn(r.ProjectID, protocol.NotifyForum, caller, posted.Kind+": "+firstLineOf(posted.Text), "")
 		if none := namedNobody(projectRecords(s.tabs.List(), r.ProjectID), a.Affects); len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.

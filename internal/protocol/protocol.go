@@ -630,6 +630,9 @@ type Notification struct {
 	Kind   string `json:"kind"`
 	Text   string `json:"text,omitempty"`
 	Plugin string `json:"plugin,omitempty"`
+	// Project is the id of the project the entry is about, "" when it is
+	// about none or it isn't known.
+	Project string `json:"project,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

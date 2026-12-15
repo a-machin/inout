@@ -279,3 +279,31 @@ func TestStartedGoesInHistory(t *testing.T) {
 		}
 	}
 }
+
+// An entry says which project it is about: a tab's, a forum's, or none for a
+// tab at the top level.
+func TestNotificationsCarryTheirProject(t *testing.T) {
+	srv, ts, ids, _ := projectWindow(t)
+	srv.recordNews(ids["a2"], newsNeedsYou, ts.Get(ids["a2"]).Record)
+	if got := srv.history.list()[0]; got.Kind != protocol.NotifyNeedsYou || got.Project != "sd-616" {
+		t.Fatalf("needs-you on a tab in sd-616: %+v", got)
+	}
+	srv.recordNews(ids["top"], newsNeedsYou, ts.Get(ids["top"]).Record)
+	if got := srv.history.list()[0]; got.Tab != ids["top"] || got.Project != "" {
+		t.Fatalf("needs-you on a top-level tab: %+v", got)
+	}
+	srv.record(protocol.NotifyLook, ids["b1"], "look", "")
+	if got := srv.history.list()[0]; got.Project != "sd-700" {
+		t.Fatalf("look on a tab in sd-700: %+v", got)
+	}
+	srv.record(protocol.NotifyInOut, "", "hello", "InOut")
+	if got := srv.history.list()[0]; got.Project != "" {
+		t.Fatalf("a toast about no tab: %+v", got)
+	}
+	if _, fail := opCall(t, srv, "forum-post", ids["main"], map[string]any{"kind": "note", "text": "hi"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got := srv.history.list()[0]; got.Kind != protocol.NotifyForum || got.Project != "sd-616" {
+		t.Fatalf("a forum post in sd-616: %+v", got)
+	}
+}
