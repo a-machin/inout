@@ -147,6 +147,9 @@ type Model struct {
 	askSeq     int                // numbers the messages asking for a project or a forum
 	forumAsked string             // the id of the message asking for a forum or board, while the window waits to be there
 	forumAt    time.Time          // when it was sent
+	forumKind  string             // which of the two it is
+	forumOf    string             // whose
+	forumTaken bool               // the server has named another tab since: what A types is still for the forum
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
@@ -184,12 +187,15 @@ type Model struct {
 
 	// The tabs A has asked for and isn't on yet (tabcoming.go). newAsks are
 	// the new ones. reopenAsked is the message asking for a closed tab
-	// again, "" once it's there, and reopenAt when it went. asked is
+	// again, "" once it's there, reopenAt when it went, reopenKnown the tabs
+	// there were, and reopenTab the tab the server says it is. asked is
 	// every such message still waited on, in order, cameAsk the one whose
 	// tab has just come, and tabTyped what A has typed for them.
 	newAsks     []tabAsk
 	reopenAsked string
 	reopenAt    time.Time
+	reopenKnown map[string]bool
+	reopenTab   string
 	asked       []string
 	cameAsk     string
 	tabTyped    []typedForTab

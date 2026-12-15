@@ -330,6 +330,7 @@ func (c *client) reopen(m protocol.Message) {
 	c.srv.reopened(got)
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
+	c.answerNew(m.ID, got.Tab.Record.ID)
 	c.goTo(got.Tab.Record.ID)
 	if got.Moved != "" {
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut",

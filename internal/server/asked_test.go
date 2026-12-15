@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // These tests are about a tab A asks for in the real window: the server
@@ -147,4 +149,37 @@ func (j *joined) setShell(path string) {
 	set := j.ts.cfg()
 	set.Shell = path
 	j.ts.setSettings(set)
+}
+
+// A types exit, asks for the last closed tab again and goes on typing: that
+// goes to the reopened one, not to the session next to the one that ended.
+func TestAReopenedTabGetsWhatsTypedForIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("some seconds")
+	}
+	j := join(t, false)
+	for range 6 {
+		j.extra("pa") // next to it, and to A's
+		closed, err := j.ts.Open(j.ids["a2"], Opening{Kind: "shell", Name: "closed", Unowned: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine, err := j.ts.Open(j.ids["a2"], Opening{Kind: "shell", Name: "mine", Unowned: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		j.ts.Close(closed.Record.ID)
+		eventually(t, 5*time.Second, "it to close", func() bool { return j.ts.Get(closed.Record.ID) == nil })
+		j.do(func() tea.Cmd { return j.m.SelectTab(mine.Record.ID) })
+		j.still(standing{tab: mine.Record.ID, project: "pa"})
+		j.typed("exit\r")
+		j.give(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl | tea.ModShift})
+		j.typed("zqzq")
+		eventually(t, 8*time.Second, "what A typed to show", func() bool { return len(j.typedInto("zqzq")) > 0 })
+		w, s := j.settle(250 * time.Millisecond)
+		if in := j.typedInto("zqzq"); w != s || !slices.Equal(in, []string{w.tab}) || slices.Contains([]string{j.ids["a2"], mine.Record.ID}, w.tab) {
+			t.Errorf("the window is at %+v, the server at %+v, and what A typed is in %v", w, s, in)
+		}
+		j.tidy()
+	}
 }

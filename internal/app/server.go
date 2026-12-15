@@ -117,10 +117,14 @@ func (m *Model) fromServer(msg protocol.Message) {
 				m.endBrowse()
 			}
 		}
-		if msg.Focused != "" && (m.reopenAsked != "" || m.forumAsked != "") {
-			// The window is there, or has been taken elsewhere.
-			m.cameAsk = cmp.Or(m.reopenAsked, m.forumAsked)
-			m.reopenAsked, m.forumAsked = "", ""
+		if msg.Focused != "" && m.reopenAsked != "" && !m.answersNew() && !m.reopenKnown[msg.Focused] {
+			m.cameAsk, m.reopenAsked = m.reopenAsked, ""
+		}
+		if t, ok := m.tabInfo(msg.Focused); ok && m.forumAsked != "" {
+			if t.Kind == m.forumKind && t.ProjectID == m.forumOf {
+				m.cameAsk, m.forumAsked = m.forumAsked, ""
+			}
+			m.forumTaken = true // else by something else: the tab it was on may have ended
 		}
 		if msg.Focused != "" && msg.Focused == m.focused {
 			// After a project A picked, or going back on it: either way the
@@ -160,7 +164,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeHistory:
 		m.historyReply(msg)
 	case protocol.TypeToast:
-		if msg.Name == "InOut" {
+		if msg.Name == "InOut" && m.reopenTab == "" {
 			m.reopenAsked = "" // how the server says there's nothing to open again
 		}
 		m.pluginToast(msg)

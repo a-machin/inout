@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	newTabLate  = "The new tab didn't open"
-	newTabEnded = "The new tab didn't stay open: its program ended at once"
+	newTabLate    = "The new tab didn't open"
+	newTabEnded   = "The new tab didn't stay open: its program ended at once"
+	reopenedLate  = "The closed tab didn't open again"
+	reopenedEnded = "The closed tab didn't stay open: its program ended at once"
 )
 
 // tabAsk is a new tab asked for with message id. The rest is what its record
@@ -73,7 +75,11 @@ func (m *Model) tabAsked(ask string) {
 // closed, and go to it.
 func (m *Model) askReopen(id string) {
 	m.askSeq++
-	m.reopenAsked, m.reopenAt = "reopen-"+strconv.Itoa(m.askSeq), m.now()
+	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
+	m.reopenKnown = map[string]bool{}
+	for _, t := range m.allTabs {
+		m.reopenKnown[t.ID] = true
+	}
 	m.send(protocol.Message{Type: protocol.TypeReopen, ID: m.reopenAsked, Tab: id})
 	m.keysToTab(m.reopenAsked)
 }
@@ -167,8 +173,12 @@ func (m *Model) tabAnswered(ask, id string) {
 		m.cameAsk = ask
 		return
 	}
+	if ask == m.reopenAsked {
+		m.reopenTab = id // the server takes the window there
+		return
+	}
 	if made := m.shell.projects.made; made != nil && ask == made.id {
-		made.tab = id // the server takes the window there
+		made.tab = id // as above
 		return
 	}
 	m.floatSpaceAnswered(ask, id)
@@ -206,10 +216,23 @@ func (m *Model) newTabsListed(added []string) string {
 	return on
 }
 
+// reopenHere follows the tab A asked to have open again, once the server has
+// said which it is.
+func (m *Model) reopenHere() {
+	switch {
+	case m.reopenAsked == "" || m.reopenTab == "":
+	case !m.isTab(m.reopenTab):
+		m.reopenAsked, m.notice = "", reopenedEnded
+	case m.focused == m.reopenTab && !m.nothingOpen():
+		m.cameAsk, m.reopenAsked = m.reopenAsked, ""
+	}
+}
+
 // syncTabTyped follows every message: what was typed for a tab is sent to it
 // once it's there, and dropped when it isn't coming.
 func (m *Model) syncTabTyped() {
 	m.giveUpLate()
+	m.reopenHere()
 	came := m.cameAsk
 	m.cameAsk = ""
 	m.asked = slices.DeleteFunc(m.asked, func(id string) bool { return !m.isComing(id) })
@@ -249,6 +272,9 @@ func (m *Model) giveUpLate() {
 	})
 	if m.reopenAsked != "" && late(m.reopenAt) {
 		m.reopenAsked = ""
+		if m.answersNew() {
+			m.notice = reopenedLate
+		}
 	}
 	if f := m.floatSpaceUp(); f != nil {
 		for _, a := range slices.Clone(f.asks) {

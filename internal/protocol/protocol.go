@@ -33,9 +33,9 @@ const (
 	// TypeNew asks for a new tab, with ID naming the ask. The server answers
 	// the window that asked, and no other, with {Type: new, ID: the ask's,
 	// Tab: the new tab's id}, after the list that has the tab. A tab that
-	// ended at once may be in no list. It answers a new-project in the
-	// same way, with the main agent's tab, before it moves the window
-	// there. One it can't do is answered with an error with that ID.
+	// ended at once may be in no list. It answers a new-project (with the
+	// main agent's tab) and a reopen in the same way, before it moves the
+	// window there. One it can't do is answered with an error with that ID.
 	// A server from before this never answers.
 	TypeNew      = "new"
 	TypeClose    = "close"
