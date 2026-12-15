@@ -1,0 +1,367 @@
+package app
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// shellBarRow is the bottom bar as drawn, plain.
+func shellBarRow(h *harness) string {
+	rows := strings.Split(h.plain(), "\n")
+	return rows[h.m.shellLayout().Bar.Y]
+}
+
+// shellBarText is the part of the bottom bar under the columns: the bar's own
+// row, without the terminal's border beside it.
+func shellBarText(h *harness) string {
+	bar := h.m.shellLayout().Bar
+	return ansi.Cut(shellBarRow(h), bar.X, bar.X+bar.W)
+}
+
+// shellWindow is a 200×50 window on beta two, in project Beta, so column
+// 2 lists the project's sessions and the Session block has one open.
+func shellWindow(t *testing.T) *harness {
+	t.Helper()
+	return listWindow(t, "b2")
+}
+
+func TestBarHintsFollowFocus(t *testing.T) {
+	h := shellWindow(t)
+	const list = "j/k move · h/l block · ⏎ open · esc back"
+	for _, c := range []struct {
+		focus BlockID
+		want  string
+	}{
+		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
+		{BlockEverything, list},
+		{BlockProjects, list},
+		{BlockList, list},
+		{BlockSession, list},
+	} {
+		h.m.Focus(c.focus)
+		if h.m.FocusedBlock() != c.focus {
+			t.Fatalf("focus didn't go to %d", c.focus)
+		}
+		if got := shellBarText(h); !strings.HasPrefix(got, c.want) {
+			t.Errorf("focus %d: the bar is %q, want it to start %q", c.focus, got, c.want)
+		}
+	}
+	// A block's own hints are what the bar draws.
+	h.m.shell.stand = map[BlockID]Block{BlockList: &hintBlock{hints: []Hint{{Key: "x", Label: "close"}, {Key: "o", Label: "record"}}}}
+	h.m.Focus(BlockList)
+	if got := shellBarText(h); !strings.HasPrefix(got, "x close · o record") {
+		t.Errorf("the bar doesn't draw the focused block's hints: %q", got)
+	}
+}
+
+// hintBlock is an empty block with hints of its own.
+type hintBlock struct {
+	emptyBlock
+	hints []Hint
+}
+
+func (*hintBlock) Title(m *Model) (left, right string) { return "HINTS", "" }
+func (*hintBlock) Rows(m *Model, w, avail int) int     { return 0 }
+func (b *hintBlock) Hints(m *Model) []Hint             { return b.hints }
+
+// withBadges gives the open tab (b2) strip decorations and the window
+// topbar decorations from two plugins, the decisions plugin's among them.
+func withBadges(h *harness) {
+	h.t.Helper()
+	tabs := slices.Clone(listTabs)
+	for i := range tabs {
+		if tabs[i].ID == "b2" {
+			tabs[i].Decorations = []protocol.Decoration{
+				{Plugin: "tally", Slot: "strip", Text: "4 turns", Style: "muted"},
+				{Plugin: "tally", Slot: "tab.badge", Text: "#4", Style: "muted"},
+				{Plugin: "decisions", Slot: "tab.badge", Text: "◆ 2", Style: "needs-you"},
+			}
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb",
+		Topbar: []protocol.Decoration{
+			{Plugin: "decisions", Slot: "topbar", Text: "◆3 ◇2", Style: "needs-you"},
+			{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent"},
+		}})
+}
+
+func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
+	h := shellWindow(t)
+	withBadges(h)
+	got := shellBarText(h)
+	if !strings.HasPrefix(got, "^b prefix · ^⌥p palette · ^⇧? help") {
+		t.Errorf("the hints don't lead the bar: %q", got)
+	}
+	if !strings.HasSuffix(got, "4 turns · rain 3pm") {
+		t.Errorf("the plugin badges aren't at the bar's right: %q", got)
+	}
+	if strings.Contains(got, "◆3") {
+		t.Errorf("the decisions plugin's topbar text is in the bar: %q", got)
+	}
+	if strings.Contains(got, "#4") {
+		t.Errorf("a tab badge is in the bar: %q", got)
+	}
+	x, y := at(t, h, "rain 3pm")
+	wantCell(t, screenOfView(h), "the weather badge", x, y, theme.Default().Accent, nil)
+
+	// With no room for all of them, the hints keep theirs and the badges
+	// go from the left: the rightmost stays.
+	hints := "^b prefix · ^⌥p palette · ^⇧? help"
+	// The notice and its two spaces, the hints, two spaces, then 10 columns
+	// for the badges: rain 3pm fits, 4 turns · rain 3pm doesn't.
+	room := 69 - ansi.StringWidth(hints) - 2 - 2
+	h.m.notice = strings.Repeat("n", room-10)
+	got = shellBarText(h)
+	if !strings.Contains(got, "^b prefix · ^⌥p palette · ^⇧? help") {
+		t.Errorf("the hints lost their room to the badges: %q", got)
+	}
+	if !strings.HasSuffix(got, "rain 3pm") || strings.Contains(got, "4 turns") {
+		t.Errorf("the badges weren't cut from the left: %q", got)
+	}
+	if w := ansi.StringWidth(got); w != 69 {
+		t.Errorf("the bar is %d wide, want 69", w)
+	}
+	// Five columns: the last badge loses its left end.
+	h.m.notice = strings.Repeat("n", room-5)
+	if got := shellBarText(h); !strings.HasSuffix(got, "  … 3pm") {
+		t.Errorf("the last badge wasn't cut from its left: %q", got)
+	}
+}
+
+// While the columns show, Everything counts what waits on A, so the bar
+// doesn't; with the columns hidden the bar keeps the count.
+func TestBarWaitingCountOnlyWithoutColumns(t *testing.T) {
+	h := shellWindow(t)
+	if got := shellBarText(h); strings.Contains(got, "waiting") {
+		t.Errorf("the bar counts waiting with the columns showing: %q", got)
+	}
+	h.press("ctrl+b", "z")
+	if got := shellBarRow(h); !strings.Contains(got, "● 1 waiting") {
+		t.Errorf("zoomed, the bar lost the waiting count: %q", got)
+	}
+}
+
+func TestPluginTopbarReadsDecisions(t *testing.T) {
+	h := shellWindow(t)
+	if got := h.m.PluginTopbar("decisions"); got != "" {
+		t.Errorf("PluginTopbar with none is %q", got)
+	}
+	withBadges(h)
+	if got := h.m.PluginTopbar("decisions"); got != "◆3 ◇2" {
+		t.Errorf("PluginTopbar(decisions) is %q, want ◆3 ◇2", got)
+	}
+	if got := h.m.PluginTopbar("weather"); got != "rain 3pm" {
+		t.Errorf("PluginTopbar(weather) is %q", got)
+	}
+	if got := h.m.PluginTopbar("tally"); got != "" {
+		t.Errorf("PluginTopbar(tally) is %q: its only decorations are a tab's", got)
+	}
+}
+
+func TestTabBadges(t *testing.T) {
+	h := shellWindow(t)
+	withBadges(h)
+	got := h.m.TabBadges("b2")
+	if len(got) != 2 || got[0].Text != "#4" || got[1].Text != "◆ 2" {
+		t.Errorf("TabBadges(b2) is %+v, want #4 then ◆ 2", got)
+	}
+	for _, d := range got {
+		if d.Slot != "tab.badge" {
+			t.Errorf("TabBadges gave a %s decoration", d.Slot)
+		}
+	}
+	// Another project's tab is read the same.
+	if got := h.m.TabBadges("a1"); len(got) != 0 {
+		t.Errorf("TabBadges(a1) is %+v, want none", got)
+	}
+	if got := h.m.TabBadges("nope"); got != nil {
+		t.Errorf("TabBadges of no tab is %+v", got)
+	}
+}
+
+func TestSetColumn1SwapsProjectsKeepsEverything(t *testing.T) {
+	h := shellWindow(t)
+	h.m.Focus(BlockEverything)
+	swap := &hintBlock{hints: []Hint{{Key: "q", Label: "query"}}}
+	h.m.SetColumn1(swap)
+	view := h.plain()
+	if !strings.Contains(view, "EVERYTHING") {
+		t.Errorf("Everything went with column 1 swapped:\n%s", view)
+	}
+	if strings.Contains(view, "PROJECTS") || !strings.Contains(view, "HINTS") {
+		t.Errorf("the swapped block didn't take Projects' place:\n%s", view)
+	}
+	if got := h.m.FocusedBlock(); got != BlockProjects {
+		t.Errorf("focus on Everything didn't move to the swapped block: %d", got)
+	}
+	if got := shellBarText(h); !strings.HasPrefix(got, "q query") {
+		t.Errorf("the bar doesn't show the swapped block's hints: %q", got)
+	}
+	if h.m.focusable(BlockEverything) {
+		t.Error("Everything takes focus with column 1 swapped")
+	}
+	h.m.Focus(BlockTerminal)
+	h.press("ctrl+shift+h") // to the list
+	h.press("ctrl+shift+h") // to column 1
+	h.press("ctrl+shift+k")
+	if got := h.m.FocusedBlock(); got != BlockProjects {
+		t.Errorf("up from the swapped block went to %d", got)
+	}
+	// It's drawn where Projects was, with the shell's blue border.
+	r, ok := h.m.blockRect(BlockProjects)
+	if !ok {
+		t.Fatal("the swapped block isn't drawn")
+	}
+	wantCell(t, screenOfView(h), "the swapped block's corner", r.X, r.Y, focusBorder, nil)
+
+	h.m.SetColumn1(nil)
+	view = h.plain()
+	if !strings.Contains(view, "PROJECTS") || strings.Contains(view, "HINTS") {
+		t.Errorf("nil didn't put Projects back:\n%s", view)
+	}
+	if !h.m.focusable(BlockEverything) {
+		t.Error("Everything can't take focus once column 1 is back")
+	}
+}
+
+// The frame at 200×50 with focus on each block, and at 140×40, the
+// narrowest window that shows both columns.
+func TestShellFocusGoldens(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		focus BlockID
+	}{
+		{"shell-focus-everything", BlockEverything},
+		{"shell-focus-projects", BlockProjects},
+		{"shell-focus-list", BlockList},
+		{"shell-focus-session", BlockSession},
+		{"shell-focus-terminal", BlockTerminal},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := shellWindow(t)
+			h.m.Focus(c.focus)
+			if h.m.FocusedBlock() != c.focus {
+				t.Fatalf("focus didn't go to %d", c.focus)
+			}
+			golden(t, h, c.name)
+			// The goldens are plain text, so the blue border is checked by
+			// colour: on the focused block's top-left corner, on no other.
+			buf := screenOfView(h)
+			for _, id := range []BlockID{BlockEverything, BlockProjects, BlockList, BlockSession, BlockTerminal} {
+				r := h.m.shellLayout().Term
+				if id != BlockTerminal {
+					r, _ = h.m.blockRect(id)
+				}
+				blue := sameColour(buf.CellAt(r.X, r.Y).Style.Fg, focusBorder)
+				if blue != (id == c.focus) {
+					t.Errorf("block %d's border blue: %v, with focus on %d", id, blue, c.focus)
+				}
+			}
+			if got := strings.Contains(h.plain(), "keys go to the program"); got != (c.focus == BlockTerminal) {
+				t.Errorf("the terminal says keys go to it: %v, with focus %d", got, c.focus)
+			}
+		})
+	}
+	t.Run("shell-140x40", func(t *testing.T) {
+		h := shellWindow(t)
+		h.update(tea.WindowSizeMsg{Width: 140, Height: 40})
+		golden(t, h, "shell-140x40")
+	})
+}
+
+// The bottom bar alone, with the list focused and with the terminal.
+func TestBarHintsGoldens(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		focus BlockID
+	}{{"bar-hints-list", BlockList}, {"bar-hints-terminal", BlockTerminal}} {
+		t.Run(c.name, func(t *testing.T) {
+			h := shellWindow(t)
+			withBadges(h)
+			h.m.Focus(c.focus)
+			barGolden(t, h, c.name)
+		})
+	}
+}
+
+// barGolden compares the bottom bar's row, under the columns, with
+// testdata/<name>.golden, or writes it with -update.
+func barGolden(t *testing.T, h *harness, name string) {
+	t.Helper()
+	got := shellBarText(h) + "\n"
+	path := "testdata/" + name + ".golden"
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run with -update to write it)", err)
+	}
+	if got != string(want) {
+		t.Errorf("%s differs from the golden bar:\n--- got\n%s--- want\n%s", name, got, want)
+	}
+}
+
+// A left press on a plugin's topbar badge in the bottom bar runs its
+// command, as the old top bar's items did, and focus stays where it was;
+// a strip badge has no command and does nothing.
+func TestClickTopbarBadgeRunsCommand(t *testing.T) {
+	h := shellWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withStrip(), Projects: listProjects, Project: "pb",
+		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent", Command: "weather.open"}}})
+	h.m.pluginsInfo(&protocol.PluginsInfo{Commands: []protocol.PluginCommand{{ID: "weather.open", Title: "Weather: open", Plugin: "weather", PluginName: "Weather"}}})
+	h.m.Focus(BlockList)
+	h.srv.take()
+	bar := h.m.shellLayout().Bar
+
+	x, _ := at(t, h, "4 turns")
+	h.clicked(x, bar.Y)
+	if cmds := commands(h); len(cmds) != 0 {
+		t.Errorf("a click on a strip badge sent %+v", cmds)
+	}
+	x, _ = at(t, h, "rain 3pm")
+	for _, cx := range []int{x, x + len("rain 3pm") - 1} {
+		h.clicked(cx, bar.Y)
+		if cmds := commands(h); len(cmds) != 1 || cmds[0].Name != "weather.open" {
+			t.Errorf("a click at %d on the topbar badge sent %+v", cx, cmds)
+		}
+	}
+	// The separator between the two badges is no badge's.
+	h.clicked(x-2, bar.Y)
+	if cmds := commands(h); len(cmds) != 0 {
+		t.Errorf("a click on the separator sent %+v", cmds)
+	}
+	if got := h.m.FocusedBlock(); got != BlockList {
+		t.Errorf("a click on a badge moved focus to %d", got)
+	}
+
+	// A badge with no command does nothing.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withStrip(), Projects: listProjects, Project: "pb",
+		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent"}}})
+	h.clicked(x, bar.Y)
+	if cmds := commands(h); len(cmds) != 0 {
+		t.Errorf("a badge with no command sent %+v", cmds)
+	}
+}
+
+// withStrip is listTabs with a tally strip decoration on beta two.
+func withStrip() []protocol.TabInfo {
+	tabs := slices.Clone(listTabs)
+	for i := range tabs {
+		if tabs[i].ID == "b2" {
+			tabs[i].Decorations = []protocol.Decoration{{Plugin: "tally", Slot: "strip", Text: "4 turns", Style: "muted"}}
+		}
+	}
+	return tabs
+}

@@ -136,6 +136,10 @@ func (c *client) goToForum(project string, id string) {
 		c.fail(id, "The forum couldn't be opened: "+err.Error())
 		return
 	}
+	// Opening the forum counts as having seen its posts.
+	if err := c.srv.markForumSeen(project); err != nil {
+		log.Printf("server: can't mark the forum of %q seen: %v", project, err)
+	}
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
 	c.goTo(tab)

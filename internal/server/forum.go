@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -10,11 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -86,6 +89,9 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	posted, err := pf.forum.Post(p, s.clock())
 	if err != nil {
 		return work.Post{}, err
+	}
+	if s.refreshForumFacts(project) {
+		s.resendTabs()
 	}
 	if posted.ID == "p1" || s.forumTabFailedFor(project) {
 		// The project's first post, or a later one when the tab couldn't
@@ -206,9 +212,13 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			tm.Paste(text)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		if _, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock()); err != nil {
+		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
+		if err != nil {
 			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
+			return
 		}
+		// In the history like any forum post, InOut's own included.
+		s.recordIn(r.ProjectID, protocol.NotifyForum, "", posted.Kind+": "+firstLineOf(posted.Text), "")
 	})
 	if !queued {
 		release()
@@ -521,4 +531,113 @@ func (s *Server) shownInWindow(id string) bool {
 		}
 	}
 	return false
+}
+
+// forumState is a project's forum as a tabs message says it: its latest
+// post and how many posts it has, with the file's time and size when they
+// were read, so the file is read again only when either changes.
+type forumState struct {
+	latest *protocol.ForumPost
+	count  int
+	mod    time.Time
+	size   int64
+}
+
+// forumFile is the file project's forum is kept in (see work.OpenForum).
+func forumFile(project string) string {
+	return filepath.Join(paths.ProjectDir(project), "forum.jsonl")
+}
+
+// forumFacts is project's latest forum post and how many posts it has, as
+// last read by refreshForumFacts: nil and 0 for a forum with none, or not
+// read yet. It does no I/O, so a tabs message can ask for it.
+func (s *Server) forumFacts(project string) (*protocol.ForumPost, int) {
+	s.factsMu.Lock()
+	defer s.factsMu.Unlock()
+	st := s.forumState[project]
+	return st.latest, st.count
+}
+
+// refreshForumFacts reads project's forum again when its file's time or
+// size has changed (a post from another process, say), and reports whether
+// its latest post or count is now different.
+func (s *Server) refreshForumFacts(project string) bool {
+	pf, err := s.forumFor(project)
+	if err != nil {
+		return false
+	}
+	var next forumState
+	switch fi, err := os.Stat(forumFile(project)); {
+	case err == nil:
+		next.mod, next.size = fi.ModTime(), fi.Size()
+	case !os.IsNotExist(err):
+		return false
+	}
+	s.factsMu.Lock()
+	old, known := s.forumState[project]
+	s.factsMu.Unlock()
+	if known && old.mod.Equal(next.mod) && old.size == next.size {
+		return false
+	}
+	posts, err := pf.forum.Read("", "")
+	if err != nil {
+		log.Printf("server: can't read the forum of %s for its latest post: %v", project, err)
+		return false
+	}
+	next.count = len(posts)
+	if n := len(posts); n > 0 {
+		last := forumPostInfo(posts[n-1])
+		next.latest = &last
+	}
+	s.factsMu.Lock()
+	s.forumState[project] = next
+	s.factsMu.Unlock()
+	return old.count != next.count || (old.latest == nil) != (next.latest == nil) ||
+		(old.latest != nil && old.latest.ID != next.latest.ID)
+}
+
+// watchForums checks every infoEvery that each open project's forum file
+// hasn't changed under it, and sends the windows the tab list when a
+// project's latest post or count has. It stops with the server.
+func (s *Server) watchForums() {
+	tick := time.NewTicker(infoEvery)
+	defer tick.Stop()
+	for {
+		changed := false
+		for _, p := range s.projects() {
+			if !p.Archived && s.refreshForumFacts(p.ID) {
+				changed = true
+			}
+		}
+		if changed {
+			s.resendTabs()
+		}
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// markForumSeen records that A has seen every post now in project's forum,
+// and tells the windows, which show how many are new.
+func (s *Server) markForumSeen(project string) error {
+	if s.work == nil {
+		return errors.New("projects aren't loaded")
+	}
+	s.refreshForumFacts(project)
+	_, count := s.forumFacts(project)
+	p, ok := s.work.Get(project)
+	if !ok {
+		return fmt.Errorf("no project %q", project)
+	}
+	if p.ForumSeen == count {
+		return nil
+	}
+	if err := s.work.SetForumSeen(project, count); err != nil {
+		return err
+	}
+	s.resendTabs()
+	return nil
 }

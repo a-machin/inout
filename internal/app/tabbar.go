@@ -124,7 +124,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 		name = name.Bold(true)
 	}
 	numW := m.numCols()
-	num := fmt.Sprintf("%*d", numW, m.barNumber(i, ""))
+	num := barNum(numW, m.barNumber(i, ""))
 	label := tab.Name
 	switch {
 	case tab.Offering:
@@ -231,7 +231,7 @@ func (m *Model) barProjectRows(id string, width int) (top, detail string) {
 	if m.projectPicked(id) {
 		mark = selectedMark
 	}
-	lead := strings.Repeat(" ", edgeCols) + mark + fmt.Sprintf("%*d ", numW, m.barNumber(-1, id)) + fit(foldShut, max(m.foldRoom(), 1))
+	lead := strings.Repeat(" ", edgeCols) + mark + barNum(numW, m.barNumber(-1, id)) + " " + fit(foldShut, max(m.foldRoom(), 1))
 	wait, waitW := "", 0
 	if waiting > 0 {
 		s := " ● " + strconv.Itoa(waiting)
@@ -551,4 +551,13 @@ func fit(s string, width int) string {
 	}
 	s = ansi.Truncate(s, width, "…")
 	return s + strings.Repeat(" ", width-ansi.StringWidth(s))
+}
+
+// barNum is n right-aligned in w columns, blank for a row column 2 doesn't
+// number (n is 0): the harness, a project, the forum and the main agent.
+func barNum(w, n int) string {
+	if n == 0 {
+		return strings.Repeat(" ", w)
+	}
+	return fmt.Sprintf("%*d", w, n)
 }
