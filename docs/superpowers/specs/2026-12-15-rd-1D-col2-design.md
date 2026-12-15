@@ -22,7 +22,7 @@ All in `internal/app/listblock.go` (0A's stub, now 1D's), with rows built by one
 
 ```go
 type listRowKind int
-const ( rowText listRowKind = iota; rowHarness; rowForum; rowHeading; rowSession; rowNote )
+const ( rowText listRowKind = iota; rowHarness; rowForum; rowBoard; rowHeading; rowSession; rowNote )
 type listRow struct {
 	Kind   listRowKind
 	Tab    string // session / forum / harness tab id; "" for text and headings
