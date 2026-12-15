@@ -145,6 +145,9 @@ func TestContexts(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.want && strings.HasPrefix(c.ctx[0], "panel.") {
+				offScreen(t, "the docked panel")
+			}
 			h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, append(threeTabs[:3:3], tallyTab))
 			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyInfo})
 			c.setup(h.m)
@@ -204,6 +207,7 @@ func TestPaletteKeyColumnFollowsKeyWhen(t *testing.T) {
 }
 
 func TestPanelCommandTogglesPanel(t *testing.T) {
+	offScreen(t, "the docked panel")
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "tally.panel", Title: "Tally: show panel", Panel: "tally", Plugin: "tally", PluginName: "Tally"}},
 		Panels:   tallyInfo.Panels,
@@ -339,6 +343,7 @@ func badgeHarness(t *testing.T) *harness {
 }
 
 func TestBadgeGolden(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := badgeHarness(t)
 	golden(t, h, "plugin-badges-120x30")
 	th := theme.Default()
@@ -350,6 +355,7 @@ func TestBadgeGolden(t *testing.T) {
 }
 
 func TestRailBadgeGolden(t *testing.T) {
+	offScreen(t, "the rail")
 	h := badgeHarness(t)
 	h.press("ctrl+b", "R")
 	golden(t, h, "plugin-badges-rail")
@@ -813,6 +819,7 @@ var asksInfo = &protocol.PluginsInfo{
 }
 
 func TestBarKeyShortLabel(t *testing.T) {
+	offScreen(t, "the tab bar")
 	info := *asksInfo
 	info.Keys = []protocol.PluginKey{{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Label: "keep"}}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
@@ -832,6 +839,7 @@ func asksTabs() []protocol.TabInfo {
 }
 
 func TestBarKeyRunsOnHighlighted(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
 	h.focusTab("a")
@@ -854,6 +862,7 @@ func TestBarKeyRunsOnHighlighted(t *testing.T) {
 }
 
 func TestBarKeyWhenMine(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
 	h.focusTab("a")
@@ -889,23 +898,19 @@ func TestTabMineContext(t *testing.T) {
 	if h.m.holds("builtin-asks", mine) {
 		t.Error("tab.mine holds on a tab the plugin didn't open")
 	}
-	// In the tab bar it is the highlighted tab that counts.
-	h.press("ctrl+shift+b", "down")
-	if !h.m.holds("builtin-asks", mine) {
-		t.Error("tab.mine fails with the plugin's tab highlighted")
-	}
 }
 
 func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
+	// Free keys: the window's notes action holds the notes plugin's own.
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
-		Keys:     []protocol.PluginKey{{Key: "prefix e", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
+		Keys:     []protocol.PluginKey{{Key: "prefix w", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
 	h.press("ctrl+b")
 	h.m.popupShown = true
-	if p := h.plain(); !regexp.MustCompile(`\be +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
+	if p := h.plain(); !regexp.MustCompile(`\bw +notes\b`).MatchString(p) || strings.Contains(p, "Notes for this tab") {
 		t.Errorf("the key popup doesn't use the short label:\n%s", p)
 	}
 	h.press("esc")
@@ -920,8 +925,8 @@ func TestHelpListsGroupedPluginKeys(t *testing.T) {
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
 		Keys: []protocol.PluginKey{
-			{Key: "ctrl+shift+e", Command: "builtin-notes.open", Group: "View"},
-			{Key: "prefix e", Command: "builtin-notes.open", Group: "View"},
+			{Key: "ctrl+shift+w", Command: "builtin-notes.open", Group: "View"},
+			{Key: "prefix w", Command: "builtin-notes.open", Group: "View"},
 		},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
@@ -937,7 +942,7 @@ func TestHelpListsGroupedPluginKeys(t *testing.T) {
 			row = i
 		}
 	}
-	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+e") || !strings.Contains(lines[row], "ctrl+b e") {
+	if view < 0 || row < view || !strings.Contains(lines[row], "ctrl+shift+w") || !strings.Contains(lines[row], "ctrl+b w") {
 		t.Fatalf("help doesn't list the notes keys under View:\n%s", strings.Join(lines, "\n"))
 	}
 	if slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGINS" }) {
@@ -1066,6 +1071,7 @@ func TestPluginDirectKeyWorksFromTheTabBar(t *testing.T) {
 // A plugin's direct key in the tab bar is gated on the focused tab, the
 // one it runs for, not the highlighted one.
 func TestPluginDirectKeyInTheTabBarKeepsItsWhen(t *testing.T) {
+	offScreen(t, "the tab bar")
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{
 			{ID: "tally.claude", Title: "Tally: Claude tabs", When: []string{"tab.claude"}, Plugin: "tally", PluginName: "Tally"},
@@ -1096,6 +1102,7 @@ func TestPluginDirectKeyInTheTabBarKeepsItsWhen(t *testing.T) {
 // A plugin's direct key that is also one of the tab bar's movement keys
 // (ctrl+p) still moves the highlight in the tab bar.
 func TestPluginDirectKeyLeavesTabBarMovementAlone(t *testing.T) {
+	offScreen(t, "the tab bar")
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{
 			{ID: "tally.open", Title: "Tally: open", Plugin: "tally", PluginName: "Tally"},

@@ -1,0 +1,380 @@
+package app
+
+// This file is the shell's block contract: the blocks in the two columns,
+// how the shell draws their borders and titles round what each block draws,
+// and the state the shell keeps for them. The terminal isn't a Block: it's
+// the shell's own, as its keys go to the program, but it has BlockTerminal
+// for focus. Each column block lives in its own file (everything.go,
+// projects.go, listblock.go, sessionblock.go), which the phase 1 workstream
+// that fills it owns.
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
+)
+
+// focusBorder is the canvas's focus blue; theme.Accent is purple, which means "you".
+var focusBorder = lipgloss.Color("#6cb6ff")
+
+// Rect is a rectangle of the window in cells, from its top-left corner.
+type Rect = layout.Rect
+
+// BlockID names the five places focus can be.
+type BlockID int
+
+const (
+	BlockNone       BlockID = iota
+	BlockEverything         // column 1, top
+	BlockProjects           // column 1, under it (or column 1's swapped content)
+	BlockList               // column 2: the project, the top level or Everything's lists
+	BlockSession            // column 2, under the list
+	BlockTerminal           // the open session
+)
+
+// Block is one of the blocks in the columns. The shell draws its border,
+// its title on the top edge and the blue border when it has focus; the
+// block draws what's inside.
+type Block interface {
+	// Title is the left and right text on the top border ("PROJECTS", "n new").
+	Title(m *Model) (left, right string)
+	// Rows is how tall the block wants to be, border included, in a
+	// column w wide with avail rows free; 0 takes what's left.
+	Rows(m *Model, w, avail int) int
+	// View draws the inside, w×h cells.
+	View(m *Model, w, h int, focused bool) string
+	// Key gets every key first while the block has focus (a search field
+	// takes everything); false lets the shell resolve it to an action.
+	Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd)
+	// Do runs a named action (list-down, list-open, rename...), n its count.
+	// false means "not mine here": for list-down/list-up at the end of the
+	// list, the shell moves focus to the block below/above.
+	Do(m *Model, a keys.Action, n int) (bool, tea.Cmd)
+	// Mouse gets a press, motion or release inside the block, X/Y relative
+	// to its inside. The shell focuses the block on a press first, and
+	// sends motion and release to the block the press went to.
+	Mouse(m *Model, e BlockMouse) tea.Cmd
+	// Wheel scrolls by delta rows (+ down) without moving focus.
+	Wheel(m *Model, delta int)
+	// Hints are the bottom bar's buttons while the block has focus.
+	Hints(m *Model) []Hint
+	// Focusable reports whether focus can land on it now.
+	Focusable(m *Model) bool
+	// Focused tells the block focus arrived, from (the block it came from)
+	// so it can put its highlight where the Keys page says.
+	Focused(m *Model, from BlockID)
+}
+
+// BlockMouseKind is what the mouse did: pressed, moved or let go.
+type BlockMouseKind int
+
+const (
+	MousePress BlockMouseKind = iota
+	MouseMotion
+	MouseRelease
+)
+
+type BlockMouse struct {
+	X, Y       int            // inside the block, 0-based (may be outside it while dragging)
+	WinX, WinY int            // in the window
+	Kind       BlockMouseKind // MousePress, MouseMotion, MouseRelease
+	Button     tea.MouseButton
+	Mod        tea.KeyMod
+}
+
+// Dragging something from one block to another (a session onto a project,
+// 1C): the block that got the press calls m.StartDrag once the mouse moves;
+// on release over another block that implements DropTarget, the shell calls
+// its Drop with X/Y inside it. A release anywhere else drops nothing.
+type Drag struct {
+	From BlockID
+	Tab  string // the tab being dragged, "" for none
+}
+
+// DropTarget is a block something dragged from another block can be let go on.
+type DropTarget interface {
+	Drop(m *Model, d Drag, x, y int) tea.Cmd
+}
+
+// Hint is one bottom bar button: it shows Key and Label and runs Action,
+// through the focused block's Do first, then the window's actions.
+type Hint struct {
+	Key, Label string
+	Action     keys.Action
+}
+
+// Scope is what column 2 shows: a project's (or the top level's) list, or
+// Everything's.
+type Scope int
+
+const (
+	ScopeProject    Scope = iota // a project (or the top level, Project "")
+	ScopeEverything              // Everything picked: column 2 shows Waiting / Working / Finished
+)
+
+// Selection is where the window is: what column 2 shows, the window's
+// project and the open session.
+type Selection struct {
+	Scope   Scope
+	Project string // the window's project, "" the top level
+	Tab     string // the open session (the terminal), "" none
+}
+
+// shellState is everything the shell keeps for its blocks. Each phase 1
+// workstream adds fields to its own block's struct, never here.
+type shellState struct {
+	focus      BlockID
+	everything *everythingBlock  // everything.go   -> 1C
+	projects   *projectsBlock    // projects.go     -> 1C
+	list       *listBlock        // listblock.go    -> 1D
+	session    *sessionBlock     // sessionblock.go -> 1E
+	col1       Block             // column 1's swapped content, nil for Everything + Projects (1H search, 2I strip)
+	float      Float             // the open float, nil for none (floatslot.go)
+	under      []Float           // the floats OpenFloatOver put it over, the last one under it
+	back       BlockID           // where focus goes when the last float closes
+	backTab    string            // and the tab the terminal showed then, to go back to
+	overlays   []Overlay         // over everything, drawn in order; never take keys
+	lastTab    map[string]string // each project's last open session, by project id ("" top level)
+	scope      Scope
+	drag       BlockID // the block a mouse press went to, until release
+	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
+	fold       bool    // a z typed in a list block, waiting for the a of za
+	// onSelect is who to tell when the selection changes (OnSelect), and
+	// told is the selection they were last told of.
+	onSelect []func(prev, now Selection)
+	told     Selection
+	// stand is a Block standing in for a slot's own, by id: tests put one
+	// there for behaviour the slot's own block doesn't have yet.
+	stand map[BlockID]Block
+}
+
+// newShellState is the shell as a window starts: the four column blocks,
+// and focus on the terminal, so keys go to the program as they always have.
+func newShellState() shellState {
+	return shellState{
+		focus:      BlockTerminal,
+		everything: newEverythingBlock(),
+		projects:   newProjectsBlock(),
+		list:       newListBlock(),
+		session:    newSessionBlock(),
+		lastTab:    map[string]string{},
+	}
+}
+
+// shellLayout is where each part of the window goes now: the columns go
+// while zoomed.
+func (m *Model) shellLayout() layout.Shell { return layout.ShellFor(m.w, m.h, m.zoomed) }
+
+// blockAt is the column block id names, nil for the terminal and none.
+// Column 1's swapped content (SetColumn1) is in the Projects slot.
+func (m *Model) blockAt(id BlockID) Block {
+	if id == BlockProjects && m.shell.col1 != nil {
+		return m.shell.col1
+	}
+	if b, ok := m.shell.stand[id]; ok {
+		return b
+	}
+	switch id {
+	case BlockEverything:
+		return m.shell.everything
+	case BlockProjects:
+		return m.shell.projects
+	case BlockList:
+		return m.shell.list
+	case BlockSession:
+		return m.shell.session
+	}
+	return nil
+}
+
+// SetColumn1 puts b in column 1 in place of the Projects block: it's
+// drawn under Everything with the shell's border and b's title, and takes
+// the Projects slot for focus (BlockProjects). Everything stays drawn but
+// can't take focus while b is there, so focus on it moves to b. nil puts
+// the Projects block back. 1H's search results; 2I's strip.
+func (m *Model) SetColumn1(b Block) {
+	m.shell.col1 = b
+	from := m.shell.focus
+	if from != BlockEverything && from != BlockProjects {
+		return
+	}
+	// Whatever had the Projects slot has gone, so the block there now is
+	// told focus arrived, as if it came from where focus was.
+	m.shell.focus = BlockProjects
+	m.nav.Reset()
+	m.shell.fold = false
+	if !m.focusable(BlockProjects) {
+		m.shell.focus = BlockTerminal
+		return
+	}
+	m.blockAt(BlockProjects).Focused(m, from)
+}
+
+// column is the blocks stacked in a column, top first.
+type column []BlockID
+
+// columnRects stacks the blocks of col down r: each block whose Rows isn't
+// 0 gets what it asks for (never more than is left), and the one asking 0
+// takes what remains.
+func (m *Model) columnRects(r Rect, col column) []Rect {
+	want := make([]int, len(col))
+	fixed, rest := 0, -1
+	for i, id := range col {
+		if n := m.blockAt(id).Rows(m, r.W, r.H-fixed); n > 0 {
+			want[i] = min(n, r.H-fixed)
+			fixed += want[i]
+		} else {
+			rest = i
+		}
+	}
+	if rest >= 0 {
+		want[rest] = r.H - fixed
+	}
+	out := make([]Rect, len(col))
+	y := r.Y
+	for i := range col {
+		out[i] = Rect{X: r.X, Y: y, W: r.W, H: want[i]}
+		y += want[i]
+	}
+	return out
+}
+
+// The columns: Everything above Projects in column 1, the list above the
+// Session block in column 2.
+var (
+	column1 = column{BlockEverything, BlockProjects}
+	column2 = column{BlockList, BlockSession}
+)
+
+// columnLayers draws both columns and column 1's foot as sh lays them out.
+func (m *Model) columnLayers(sh layout.Shell) []*lipgloss.Layer {
+	var layers []*lipgloss.Layer
+	for _, c := range []struct {
+		r   Rect
+		col column
+	}{{sh.Col1, column1}, {sh.Col2, column2}} {
+		for i, r := range m.columnRects(c.r, c.col) {
+			id := c.col[i]
+			if box := m.drawBlock(m.blockAt(id), r, m.shell.focus == id); box != "" {
+				layers = append(layers, lipgloss.NewLayer(box).X(r.X).Y(r.Y))
+			}
+		}
+	}
+	if sh.Foot.W > 0 {
+		layers = append(layers, lipgloss.NewLayer(m.footRow(sh.Foot.W)).X(sh.Foot.X).Y(sh.Foot.Y))
+	}
+	return layers
+}
+
+// footRow is column 1's foot, w wide: how to get help at the left and the
+// app's name at the right, the name left out when both don't fit.
+func (m *Model) footRow(w int) string {
+	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	help := " " + keyStyle.Render(shortKey(m.keymap.KeyFor(keys.Help))) + " " + muted.Render("help")
+	used, label := ansi.StringWidth(help), ansi.StringWidth(appLabel)
+	if used+2+label+1 > w {
+		return fit(help, w)
+	}
+	return help + strings.Repeat(" ", w-used-label-1) + muted.Render(appLabel) + " "
+}
+
+// drawBlock is block b drawn in r: its border, blue when focused and the
+// border colour otherwise, with its title's left text at the left of the
+// top edge and its right text at the right, and what the block draws
+// inside. A block too small for a border draws nothing.
+func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
+	if r.W < 2 || r.H < 2 {
+		return ""
+	}
+	colour := m.theme.Border
+	if focused {
+		colour = focusBorder
+	}
+	line := lipgloss.NewStyle().Foreground(colour)
+	left, right := b.Title(m)
+	inner := r.W - 2
+	rows := []string{line.Render(m.theme.Edge.TopLeft) + m.edgeTitle(left, right, inner, line) + line.Render(m.theme.Edge.TopRight)}
+	body := strings.Split(b.View(m, inner, r.H-2, focused), "\n")
+	side := line.Render(m.theme.Edge.Left)
+	for i := range r.H - 2 {
+		row := ""
+		if i < len(body) {
+			row = body[i]
+		}
+		rows = append(rows, side+fit(row, inner)+line.Render(m.theme.Edge.Right))
+	}
+	rows = append(rows, line.Render(m.theme.Edge.BottomLeft+strings.Repeat(m.theme.Edge.Bottom, inner)+m.theme.Edge.BottomRight))
+	return strings.Join(rows, "\n")
+}
+
+// edgeTitle is a top edge w cells wide between its corners, drawn in line,
+// with left at its left and right at its right, each with a space either
+// side and at least one edge cell between them, as the boards draw it
+// ("╭ PROJECTS ──── n new ╮"). When that doesn't fit, the two go tight
+// (" LEFT RIGHT", no edge cells), so a narrow column keeps its key hint;
+// only when even that doesn't fit is right left out, then left cut short.
+func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string {
+	e := m.theme.Edge.Top
+	text := lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true)
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	lw, rw := ansi.StringWidth(left), ansi.StringWidth(right)
+	if left != "" && right != "" {
+		if lw+rw+5 > w && 1+lw+1+rw <= w {
+			l, r := " "+left+" ", right
+			return text.Render(l) + muted.Render(r) + line.Render(strings.Repeat(e, w-ansi.StringWidth(l)-rw))
+		}
+	}
+	l, r := "", ""
+	if left != "" {
+		l = " " + left + " "
+	}
+	if right != "" {
+		r = " " + right + " "
+	}
+	if ansi.StringWidth(l)+1+ansi.StringWidth(r) > w {
+		r = ""
+	}
+	if ansi.StringWidth(l) > w {
+		l = ""
+		if w >= 3 {
+			l = " " + ansi.Truncate(left, w-2, "…") + " "
+		}
+	}
+	fill := w - ansi.StringWidth(l) - ansi.StringWidth(r)
+	return text.Render(l) + line.Render(strings.Repeat(e, max(fill, 0))) + muted.Render(r)
+}
+
+// listHints are the bottom bar's buttons in a list block. j/k and h/l
+// are two keys each, so clicking them does nothing.
+var listHints = []Hint{
+	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"},
+	{Key: "⏎", Label: "open", Action: keys.ListOpen}, {Key: "esc", Label: "back", Action: keys.ListBack},
+}
+
+// emptyBlock is a block with nothing inside that takes no keys, mouse or
+// actions, and can take focus whenever the columns show. The column blocks
+// start from it until their workstreams fill them; each overrides what it
+// needs.
+type emptyBlock struct{}
+
+func (emptyBlock) View(m *Model, w, h int, focused bool) string      { return "" }
+func (emptyBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd)   { return false, nil }
+func (emptyBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) { return false, nil }
+func (emptyBlock) Mouse(m *Model, e BlockMouse) tea.Cmd              { return nil }
+func (emptyBlock) Wheel(m *Model, delta int)                         {}
+func (emptyBlock) Hints(m *Model) []Hint                             { return listHints }
+func (emptyBlock) Focusable(m *Model) bool                           { return m.shellLayout().Mode == layout.ShellFull }
+func (emptyBlock) Focused(m *Model, from BlockID)                    {}
+
+// stubNotice is the bottom bar's note for something the redesign hasn't
+// built yet: what, and the workstream that builds it ("Search isn't built
+// yet (1H)").
+func stubNotice(what, workstream string) string {
+	return what + " isn't built yet (" + workstream + ")"
+}

@@ -40,12 +40,21 @@ func (h *history) add(n protocol.Notification) protocol.Notification {
 
 // record adds an entry of kind about tab id (or about none, with id "") to
 // the history, with the tab's name and emoji as they are now, and tells
-// every window. A float is its tab's.
+// every window. A float is its tab's. The entry's project is the tab's.
 func (s *Server) record(kind, id, text, plugin string) {
-	n := protocol.Notification{Kind: kind, Text: claude.OneLine(text), Plugin: plugin}
+	s.recordIn("", kind, id, text, plugin)
+}
+
+// recordIn is record for an entry about project, when it is known without
+// the tab ("" takes the tab's project, if there is a tab).
+func (s *Server) recordIn(project, kind, id, text, plugin string) {
+	n := protocol.Notification{Kind: kind, Text: claude.OneLine(text), Plugin: plugin, Project: project}
 	if id != "" {
 		if tab := s.tabs.Get(s.lookTab(id)); tab != nil {
 			n.Tab, n.Name, n.Emoji = tab.Record.ID, claude.OneLine(tab.Record.Name), tab.Record.Emoji
+			if n.Project == "" {
+				n.Project = tab.Record.ProjectID
+			}
 		} else {
 			n.Tab = id
 		}
@@ -60,6 +69,16 @@ func (s *Server) recordEntry(n protocol.Notification) {
 	for _, w := range s.windows() {
 		w.send(msg)
 	}
+}
+
+// firstLineOf is text's first line that isn't blank.
+func firstLineOf(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // offeredPath is path as an offer's entry shows it: relative to the tab's

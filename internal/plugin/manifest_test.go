@@ -927,11 +927,11 @@ func TestTallyManifestParses(t *testing.T) {
 	}
 	var keyed bool
 	for _, k := range m.Keys {
-		if k.Key == "ctrl+shift+l" && k.Command == "tally.peek" {
+		if k.Key == "ctrl+alt+y" && k.Command == "tally.peek" {
 			keyed = true
 		}
 	}
 	if !keyed {
-		t.Errorf("no ctrl+shift+l key for tally.peek in %+v", m.Keys)
+		t.Errorf("no ctrl+alt+y key for tally.peek in %+v", m.Keys)
 	}
 }
