@@ -1,0 +1,367 @@
+package app
+
+// This file builds column 2's rows: one list of listRow for the project
+// view (and, later, the top level and Everything), which the block's keys, mouse and
+// drawing (and the narrow strip, 2I) all read, so order, numbering and
+// what can be selected are worked out in one place.
+
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// listRowKind is what a listRow is.
+type listRowKind int
+
+// The kinds of row. (They carry an lr prefix: rowText and rowHeading are
+// already the settings page's and the old tab bar's.)
+const (
+	lrText    listRowKind = iota // plain text, never selected
+	lrHarness                    // ✳ Harness
+	lrForum                      // # Forum
+	lrBoard                      // ☐ Board
+	lrHeading                    // SESSIONS, WAITING ON YOU: folds
+	lrSession                    // a session (or an Everything row)
+	lrNote                       // a dim sentence
+)
+
+// listRow is one row of column 2.
+type listRow struct {
+	Kind                          listRowKind
+	Tab                           string // session / forum / harness tab id; "" for text and headings
+	Group                         string // heading id for folding: "sessions", "waiting", "working", "finished"
+	Num                           int    // 1-9 when numbered, else 0
+	Depth                         int    // nesting under a parent session
+	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ or ""
+	Left                          string // the text
+	Right                         string // time, context %, badges, key hint
+	Dim, Purple, Bold, Selectable bool
+}
+
+// listWidthDefault is the text width of column 2 (37 cells less its border)
+// when the shell isn't showing it.
+const listWidthDefault = 35
+
+// listWidth is how many cells wide column 2's text is.
+func (m *Model) listWidth() int {
+	if w := m.shellLayout().Col2.W; w > 0 {
+		return max(w-2, 10)
+	}
+	return listWidthDefault
+}
+
+// rows is what column 2 lists now: the window's project.
+func (b *listBlock) rows(m *Model) []listRow {
+	if m.project == "" {
+		return nil // the top level's rows come with the next task
+	}
+	return b.projectRows(m)
+}
+
+// projectRows is the project view: its name, where the harness is up to,
+// the counts, the Harness, Forum and Board rows, then SESSIONS.
+func (b *listBlock) projectRows(m *Model) []listRow {
+	now := m.now()
+	var proj protocol.ProjectInfo
+	if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.project }); i >= 0 {
+		proj = m.projects[i]
+	}
+	var harness *protocol.TabInfo
+	if proj.Main != "" {
+		if t, ok := m.tabInfo(proj.Main); ok {
+			harness = &t
+		}
+	}
+	list := sessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.project))
+
+	rows := []listRow{{Kind: lrText, Left: m.projectName(m.project), Bold: true}}
+	w := m.listWidth()
+	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
+		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
+	} else {
+		rows = append(rows, wrapRows(lrText, harnessLine(harness, now), w, 2, false)...)
+	}
+	if left := projectCounts(m, proj); left != "" {
+		rows = append(rows, listRow{Kind: lrText, Left: left})
+	}
+
+	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: "Harness", Selectable: true,
+		Right: shortKey(m.keymap.KeyFor(keys.Harness))}
+	if harness != nil {
+		hr.Tab = harness.ID
+		if _, right := stateRight(*harness, now); right != "" {
+			hr.Right += " " + right
+		}
+	}
+	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m))
+
+	rows = append(rows, listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)),
+		Right: "^t new", Selectable: true})
+	if len(list) == 0 {
+		return append(rows, wrapRows(lrNote, "Nothing yet. The harness starts the first ones.", w, 0, true)...)
+	}
+	return append(rows, sessionRows(m, list, now)...)
+}
+
+// sessionTabs is the tabs of rs that are sessions, in order: no board.
+func sessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
+	var out []protocol.TabInfo
+	for _, r := range rs {
+		if t, ok := m.tabInfo(r.Tab); ok && t.Kind != "board" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// hasRecordText reports whether a session's record says what it's doing.
+func hasRecordText(r *protocol.SessionRecord) bool {
+	return r != nil && (cleanLine(r.Now) != "" || cleanLine(r.Summary) != "")
+}
+
+// harnessLine is the "Harness: ..." text for the harness tab t before it's
+// wrapped: what its record says it's doing, else its state in words. nil
+// is no harness tab.
+func harnessLine(t *protocol.TabInfo, now time.Time) string {
+	if t == nil {
+		return "No harness running."
+	}
+	if r := t.Record; r != nil {
+		if s := cleanLine(r.Now); s != "" {
+			return "Harness: " + s
+		}
+		if s := cleanLine(r.Summary); s != "" {
+			return "Harness: " + s
+		}
+	}
+	switch {
+	case t.State == "needs_you" || t.NeedsYou != "":
+		return "Harness: waiting on you"
+	case t.State == "working":
+		if t.Since == 0 {
+			return "Harness: working"
+		}
+		return "Harness: working " + workingFor(now.Sub(time.Unix(t.Since, 0)))
+	case t.State == "done" && t.Since != 0:
+		return "Harness: idle, last spoke " + time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
+	}
+	return "Harness: idle"
+}
+
+// wrapRows is text wrapped to w cells as rows of kind, at most max of them
+// (0 for no limit), the last ending … when text is cut.
+func wrapRows(kind listRowKind, text string, w, max int, dim bool) []listRow {
+	lines := strings.Split(ansi.Wrap(text, w, ""), "\n")
+	if max > 0 && len(lines) > max {
+		rest := strings.Join(lines[max-1:], " ")
+		lines = append(lines[:max-1], ansi.Truncate(rest, w, "…"))
+	}
+	rows := make([]listRow, len(lines))
+	for i, l := range lines {
+		rows[i] = listRow{Kind: kind, Left: l, Dim: dim}
+	}
+	return rows
+}
+
+// decisionBadge is the decisions plugin's count badge: ◆ and a number.
+var decisionBadge = regexp.MustCompile(`◆ *(\d+)`)
+
+// decisionCount is the decisions the badges on tabs add up to.
+func decisionCount(m *Model, tabs []protocol.TabInfo) int {
+	n := 0
+	for _, t := range tabs {
+		for _, d := range m.TabBadges(t.ID) {
+			if sub := decisionBadge.FindStringSubmatch(d.Text); sub != nil {
+				v, _ := strconv.Atoi(sub[1])
+				n += v
+			}
+		}
+	}
+	return n
+}
+
+// countsLine is the counts row, zero counts left out; ✓ shows only when
+// nothing is working or waiting.
+func countsLine(working, waiting, flagged, done, decisions int) string {
+	var parts []string
+	for _, c := range []struct {
+		sym string
+		n   int
+	}{{"◌", working}, {"●", waiting}, {"✦", flagged}, {"✓", done}, {"◆", decisions}} {
+		if c.n == 0 || c.sym == "✓" && (working > 0 || waiting > 0) {
+			continue
+		}
+		parts = append(parts, c.sym+strconv.Itoa(c.n))
+	}
+	return strings.Join(parts, " ")
+}
+
+// projectCounts is the counts row of the window's project.
+func projectCounts(m *Model, p protocol.ProjectInfo) string {
+	var tabs []protocol.TabInfo
+	for _, t := range m.allTabs {
+		if t.ProjectID == m.project {
+			tabs = append(tabs, t)
+		}
+	}
+	return countsLine(p.Working, p.NeedsYou, p.Flagged, p.Done, decisionCount(m, tabs))
+}
+
+// forumRowOf is the # Forum row: the latest post's poster and words, and
+// how many are new, or – when the forum has no posts. The forum's tab may
+// not be open yet (enter opens it).
+func forumRowOf(m *Model, p protocol.ProjectInfo) listRow {
+	r := listRow{Kind: lrForum, Tab: m.forumTab(), Left: "# Forum", Selectable: true}
+	if post := p.ForumLatest; post != nil {
+		key, _, _ := strings.Cut(cleanLine(post.From), " ")
+		text := cleanLine(post.Text)
+		if text == "" {
+			text = cleanLine(post.Kind)
+		}
+		if key != "" && text != "" {
+			r.Left += " · " + key + ": " + text
+		}
+	}
+	switch {
+	case p.ForumNew > 0:
+		r.Right = strconv.Itoa(p.ForumNew) + " new"
+	case p.ForumLatest == nil:
+		r.Right = "–"
+	}
+	return r
+}
+
+// boardRowOf is the ☐ Board row under the forum. Its tab is the project's
+// board tab when one is open, else "". The count at the right (todo · doing)
+// comes with the board's server work; until then it's a dash.
+func boardRowOf(m *Model) listRow {
+	r := listRow{Kind: lrBoard, Symbol: "☐", Left: "Board", Right: "–", Selectable: true}
+	for _, t := range m.allTabs {
+		if t.ProjectID == m.project && t.Kind == "board" {
+			r.Tab = t.ID
+			break
+		}
+	}
+	return r
+}
+
+// sessionRows is tabs as numbered session rows: their key and title, the
+// badges, state and context at the right, and nesting under a parent.
+func sessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow {
+	depth := nesting(tabs)
+	rows := make([]listRow, len(tabs))
+	for i, t := range tabs {
+		sym, state := stateRight(t, now)
+		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
+			Left: tabLabel(t), Right: sessionRight(m, t, state), Selectable: true,
+			Purple: sym == "●" || sym == "✦", Dim: sym == "✓"}
+		if i < 9 {
+			r.Num = i + 1
+		}
+		rows[i] = r
+	}
+	return rows
+}
+
+// tabLabel is "<key> <title>" for a tab, its name when it has neither.
+func tabLabel(t protocol.TabInfo) string {
+	title := cleanLine(t.Title)
+	if title == "" {
+		title = cleanLine(t.Name)
+	}
+	if t.Key == "" {
+		return title
+	}
+	return strings.TrimSpace(cleanLine(t.Key) + " " + title)
+}
+
+// sessionRight is what is at the right of a session row: the plugins'
+// badges as they draw them, then the state with its time, then how full
+// the context is.
+func sessionRight(m *Model, t protocol.TabInfo, state string) string {
+	var parts []string
+	for _, d := range m.TabBadges(t.ID) {
+		if s := cleanLine(d.Text); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if state != "" {
+		parts = append(parts, state)
+	}
+	if t.ContextWindow > 0 && t.ContextUsed > 0 {
+		parts = append(parts, strconv.Itoa(t.ContextUsed*100/t.ContextWindow)+"%")
+	}
+	return strings.Join(parts, " ")
+}
+
+// nesting is how far each of tabs is indented. A session is nested only
+// when its parent is above it and everything between is under that parent
+// too, so it sits right under it (or under a sibling's tree): a working
+// child of a done parent, listed first, isn't indented, and sessions under
+// the main agent (not a row) are top level.
+func nesting(tabs []protocol.TabInfo) []int {
+	depth := make([]int, len(tabs))
+	for i, t := range tabs {
+		if t.Parent == "" {
+			continue
+		}
+		for j := i - 1; j >= 0; j-- {
+			if tabs[j].ID == t.Parent {
+				depth[i] = depth[j] + 1
+				break
+			}
+			if !under(tabs, j, t.Parent) {
+				break
+			}
+		}
+	}
+	return depth
+}
+
+// under reports whether tabs[j] is somewhere under the tab with id parent.
+func under(tabs []protocol.TabInfo, j int, parent string) bool {
+	for range tabs {
+		p := tabs[j].Parent
+		if p == "" {
+			return false
+		}
+		if p == parent {
+			return true
+		}
+		k := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == p })
+		if k < 0 {
+			return false
+		}
+		j = k
+	}
+	return false
+}
+
+// stateRight is what tab t's Claude is doing as a symbol and as the text
+// at the right of its row: ● for needing you, ◌ with how long for working,
+// ✦ for flagged, ✓ for done, nothing for none.
+func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
+	switch {
+	case t.State == "needs_you" || t.NeedsYou != "":
+		return "●", "●"
+	case t.State == "working":
+		if t.Since == 0 {
+			return "◌", "◌"
+		}
+		return "◌", "◌" + workingFor(now.Sub(time.Unix(t.Since, 0)))
+	case t.Look != "":
+		return "✦", "✦"
+	case t.State == "done":
+		return "✓", "✓"
+	}
+	return "", ""
+}

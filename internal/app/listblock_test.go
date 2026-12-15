@@ -1,0 +1,435 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// colNow is the clock the column 2 tests run on: 12:00 local.
+var colNow = time.Date(2026, 12, 15, 12, 0, 0, 0, time.Local)
+
+// colWindow is a 200×50 window on project (as the server says) with tabs
+// and projects, its clock stopped at colNow.
+func colWindow(t *testing.T, tabs []protocol.TabInfo, projects []protocol.ProjectInfo, project string) *harness {
+	t.Helper()
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	h := startWith(t, Options{Settings: testSettings(t), AppState: paths.AppState()}, 200, 50, nil)
+	h.m.now = func() time.Time { return colNow }
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: project})
+	h.srv.take()
+	return h
+}
+
+func colRows(h *harness) []listRow { return h.m.shell.list.rows(h.m) }
+
+// colLefts is each row's text, for failure messages and order checks.
+func colLefts(rows []listRow) []string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.Left)
+	}
+	return out
+}
+
+// rowWith is the first row whose Left starts with prefix.
+func rowWith(t *testing.T, rows []listRow, prefix string) listRow {
+	t.Helper()
+	for _, r := range rows {
+		if strings.HasPrefix(r.Left, prefix) {
+			return r
+		}
+	}
+	t.Fatalf("no row starts %q in %q", prefix, colLefts(rows))
+	return listRow{}
+}
+
+func sec(t time.Time) int64 { return t.Unix() }
+
+// planned is a project with a harness (main agent), a forum and three
+// sessions: A done, B working, C needing you.
+func planned() ([]protocol.TabInfo, []protocol.ProjectInfo) {
+	tabs := []protocol.TabInfo{
+		{ID: "f", Kind: "forum", ProjectID: "p"},
+		{ID: "m", Key: "main", ProjectID: "p", Kind: "claude", State: "working", Since: sec(colNow.Add(-4 * time.Minute)),
+			Record: &protocol.SessionRecord{Now: "fixing x"}},
+		{ID: "a", Key: "1A1", Name: "a", Title: "Sending", ProjectID: "p", Kind: "claude", State: "done", Since: sec(colNow.Add(-time.Hour))},
+		{ID: "b", Key: "1B1", Name: "b", Title: "Working one", ProjectID: "p", Kind: "claude", State: "working", Since: sec(colNow.Add(-7 * time.Minute)), ContextUsed: 41, ContextWindow: 100},
+		{ID: "c", Key: "1C1", Name: "c", Title: "Needs me", ProjectID: "p", Kind: "claude", State: "needs_you", NeedsYou: "ok?"},
+	}
+	projects := []protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp", Main: "m", Working: 1, NeedsYou: 1, Done: 1}}
+	return tabs, projects
+}
+
+func TestProjectRowsOrder(t *testing.T) {
+	tabs, projects := planned()
+	projects[0].ForumLatest = &protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}
+	h := colWindow(t, tabs, projects, "p")
+	rows := colRows(h)
+	if len(rows) < 8 {
+		t.Fatalf("rows: %q", colLefts(rows))
+	}
+	if r := rows[0]; r.Left != "Decisions revamp" || !r.Bold {
+		t.Errorf("first row %+v, want the project's name in bold", r)
+	}
+	i := 1
+	for ; rows[i].Kind == lrText && strings.HasPrefix(rows[i].Left, "Harness:"); i++ {
+	}
+	if i < 2 {
+		t.Fatalf("no harness text rows: %q", colLefts(rows))
+	}
+	if r := rows[i]; r.Left != "◌1 ●1" {
+		t.Errorf("counts row %+v, want ◌1 ●1", r)
+	}
+	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
+		t.Errorf("harness row %+v", r)
+	}
+	if r := rows[i+2]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
+		t.Errorf("forum row %+v", r)
+	}
+	// With no board the Board row is there with a dash.
+	if r := rows[i+3]; r.Kind != lrBoard || r.Left != "Board" {
+		t.Errorf("board row %+v", r)
+	}
+	if r := rows[i+4]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t new" || r.Group != "sessions" || !r.Selectable {
+		t.Errorf("sessions heading %+v", r)
+	}
+	var sessions []listRow
+	for _, r := range rows[i+5:] {
+		sessions = append(sessions, r)
+	}
+	// barorder.Rows: needs-you and working first (tree order), then done.
+	wantTabs := []string{"b", "c", "a"}
+	if len(sessions) != 3 {
+		t.Fatalf("session rows %q", colLefts(sessions))
+	}
+	for j, r := range sessions {
+		if r.Kind != lrSession || r.Tab != wantTabs[j] || r.Num != j+1 || !r.Selectable {
+			t.Errorf("session %d: %+v, want tab %s", j, r, wantTabs[j])
+		}
+	}
+	for _, r := range rows {
+		if r.Kind == lrSession && (r.Tab == "f" || r.Tab == "m") {
+			t.Errorf("the forum or harness is a session row: %+v", r)
+		}
+	}
+}
+
+func TestCountsDoneOnlyWhenIdle(t *testing.T) {
+	tabs, projects := planned()
+	projects[0].Working, projects[0].NeedsYou = 0, 0
+	h := colWindow(t, tabs, projects, "p")
+	var counts string
+	for _, r := range colRows(h) {
+		if strings.HasPrefix(r.Left, "✓") {
+			counts = r.Left
+		}
+	}
+	if counts != "✓1" {
+		t.Errorf("counts row %q, want ✓1", counts)
+	}
+}
+
+func TestHarnessLine(t *testing.T) {
+	cases := []struct {
+		name string
+		tab  *protocol.TabInfo
+		want string
+	}{
+		{"now", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x", Summary: "s"}}, "Harness: fixing x"},
+		{"summary", &protocol.TabInfo{Record: &protocol.SessionRecord{Summary: "s"}}, "Harness: s"},
+		{"working", &protocol.TabInfo{State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Harness: working 4m"},
+		{"empty record", &protocol.TabInfo{Record: &protocol.SessionRecord{}, State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Harness: working 4m"},
+		{"needs you", &protocol.TabInfo{State: "needs_you"}, "Harness: waiting on you"},
+		{"done", &protocol.TabInfo{State: "done", Since: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}, "Harness: idle, last spoke 11:42"},
+		{"none", nil, "No harness running."},
+	}
+	for _, c := range cases {
+		if got := harnessLine(c.tab, colNow); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// harnessTexts is the Harness: lines (and the "No harness"/"No plan" ones)
+// before the counts.
+func harnessTexts(rows []listRow) []listRow {
+	var out []listRow
+	for _, r := range rows[1:] {
+		if r.Kind != lrText || strings.HasPrefix(r.Left, "◌") || strings.HasPrefix(r.Left, "●") || strings.HasPrefix(r.Left, "✓") {
+			break
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func TestHarnessLineRows(t *testing.T) {
+	tabs, projects := planned()
+	// No record: the state in words.
+	tabs[1].Record = nil
+	h := colWindow(t, tabs, projects, "p")
+	if got := harnessTexts(colRows(h)); len(got) != 1 || got[0].Left != "Harness: working 4m" {
+		t.Errorf("%+v", got)
+	}
+	// Main isn't in the tabs, and Main empty.
+	for _, main := range []string{"gone", ""} {
+		projects[0].Main = main
+		h = colWindow(t, tabs, projects, "p")
+		rows := colRows(h)
+		if got := harnessTexts(rows); len(got) != 1 || got[0].Left != "No harness running." {
+			t.Errorf("Main %q: %+v", main, got)
+		}
+		for _, r := range rows {
+			if r.Kind == lrHarness && r.Tab != "" {
+				t.Errorf("Main %q: harness row has tab %q", main, r.Tab)
+			}
+		}
+	}
+}
+
+func TestHarnessLineWrapsToTwo(t *testing.T) {
+	tabs, projects := planned()
+	tabs[1].Record = &protocol.SessionRecord{Now: strings.Repeat("word ", 40)}
+	h := colWindow(t, tabs, projects, "p")
+	got := harnessTexts(colRows(h))
+	if len(got) != 2 || !strings.HasSuffix(got[1].Left, "…") {
+		t.Fatalf("rows %+v, want two, the second ending …", got)
+	}
+}
+
+func TestEmptyProjectNoPlan(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p"}, {ID: "f", Kind: "forum", ProjectID: "p"}}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
+	got := harnessTexts(colRows(h))
+	if len(got) != 1 || got[0].Left != "No plan yet" || !got[0].Dim {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestForumRow(t *testing.T) {
+	tabs, projects := planned()
+	cases := []struct {
+		latest      *protocol.ForumPost
+		fresh       int
+		left, right string
+	}{
+		{&protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}, 3, "# Forum · 5K1: text box contract", "3 new"},
+		{nil, 0, "# Forum", "–"},
+		{&protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}, 0, "# Forum · 5K1: text box contract", ""},
+		{&protocol.ForumPost{From: "5K1 Text box", Kind: "question"}, 0, "# Forum · 5K1: question", ""},
+	}
+	for _, c := range cases {
+		projects[0].ForumLatest, projects[0].ForumNew = c.latest, c.fresh
+		h := colWindow(t, tabs, projects, "p")
+		var forum listRow
+		for _, r := range colRows(h) {
+			if r.Kind == lrForum {
+				forum = r
+			}
+		}
+		if forum.Left != c.left || forum.Right != c.right {
+			t.Errorf("%+v %d: %q / %q, want %q / %q", c.latest, c.fresh, forum.Left, forum.Right, c.left, c.right)
+		}
+	}
+}
+
+func TestForumRowWithoutTab(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p"}}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P", Main: "m"}}, "p")
+	for _, r := range colRows(h) {
+		if r.Kind == lrForum {
+			if r.Tab != "" || !r.Selectable {
+				t.Errorf("forum row %+v", r)
+			}
+			return
+		}
+	}
+	t.Fatal("no forum row")
+}
+
+func TestSessionRowRight(t *testing.T) {
+	tabs, projects := planned()
+	tabs[3].Decorations = []protocol.Decoration{{Plugin: "decisions", Slot: "tab.badge", Text: "◆1"}}
+	tabs[4].Look = "look"
+	tabs = append(tabs, protocol.TabInfo{ID: "d", Key: "1D1", Title: "Flagged", ProjectID: "p", Kind: "claude", State: "done", Look: "see"})
+	h := colWindow(t, tabs, projects, "p")
+	rows := colRows(h)
+	w := rowWith(t, rows, "1B1")
+	if w.Right != "◆1 ◌7m 41%" || w.Symbol != "◌" || w.Purple || w.Dim {
+		t.Errorf("working row %+v", w)
+	}
+	if n := rowWith(t, rows, "1C1"); n.Right != "●" || n.Symbol != "●" || !n.Purple {
+		t.Errorf("needs-you row %+v", n)
+	}
+	if d := rowWith(t, rows, "1A1"); d.Right != "✓" || d.Symbol != "✓" || !d.Dim || d.Purple {
+		t.Errorf("done row %+v", d)
+	}
+	if f := rowWith(t, rows, "1D1"); f.Symbol != "✦" || !f.Purple {
+		t.Errorf("flagged row %+v", f)
+	}
+}
+
+func TestStateRight(t *testing.T) {
+	for _, c := range []struct {
+		t        protocol.TabInfo
+		sym, out string
+	}{
+		{protocol.TabInfo{State: "working", Since: sec(colNow.Add(-90 * time.Minute))}, "◌", "◌1h 30m"},
+		{protocol.TabInfo{State: "working"}, "◌", "◌"},
+		{protocol.TabInfo{}, "", ""},
+	} {
+		if s, r := stateRight(c.t, colNow); s != c.sym || r != c.out {
+			t.Errorf("%+v: %q %q, want %q %q", c.t, s, r, c.sym, c.out)
+		}
+	}
+}
+
+func TestDecisionCount(t *testing.T) {
+	tabs, projects := planned()
+	badge := func(text string) []protocol.Decoration {
+		return []protocol.Decoration{{Plugin: "decisions", Slot: "tab.badge", Text: text}}
+	}
+	tabs[2].Decorations = badge("◆ 2")
+	tabs[3].Decorations = badge("↗")
+	tabs[4].Decorations = badge("◆ 3")
+	h := colWindow(t, tabs, projects, "p")
+	var counts string
+	for _, r := range colRows(h) {
+		if strings.HasPrefix(r.Left, "◌") {
+			counts = r.Left
+		}
+	}
+	if counts != "◌1 ●1 ◆5" {
+		t.Errorf("counts %q, want ◌1 ●1 ◆5", counts)
+	}
+	if w := rowWith(t, colRows(h), "1B1"); !strings.HasPrefix(w.Right, "↗ ") {
+		t.Errorf("badge missing from its row: %+v", w)
+	}
+	tabs[2].Decorations, tabs[4].Decorations = badge("◆ 0"), nil
+	h = colWindow(t, tabs, projects, "p")
+	for _, r := range colRows(h) {
+		if strings.Contains(r.Left, "◆") {
+			t.Errorf("◆ shown for a sum of 0: %q", r.Left)
+		}
+	}
+}
+
+func TestNumbersStopAtNine(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p"}}
+	for i := 0; i < 11; i++ {
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprint("s", i), Key: fmt.Sprint("1A", i), ProjectID: "p"})
+	}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P", Main: "m"}}, "p")
+	var nums []int
+	for _, r := range colRows(h) {
+		if r.Kind == lrSession {
+			nums = append(nums, r.Num)
+		}
+	}
+	if fmt.Sprint(nums) != "[1 2 3 4 5 6 7 8 9 0 0]" {
+		t.Errorf("numbers %v", nums)
+	}
+}
+
+func TestNestingIndent(t *testing.T) {
+	tabs := []protocol.TabInfo{
+		{ID: "m", Key: "main", ProjectID: "p"},
+		{ID: "top", Key: "1A1", ProjectID: "p", Parent: "m", Depth: 1},
+		{ID: "kid", Key: "1A2", ProjectID: "p", Parent: "top", Depth: 2},
+		{ID: "grand", Key: "1A3", ProjectID: "p", Parent: "kid", Depth: 3},
+		{ID: "dad", Key: "1B1", ProjectID: "p", Parent: "m", Depth: 1, State: "done"},
+		{ID: "busy", Key: "1B2", ProjectID: "p", Parent: "dad", Depth: 2, State: "working"},
+	}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P", Main: "m"}}, "p")
+	got := map[string]int{}
+	var order []string
+	for _, r := range colRows(h) {
+		if r.Kind == lrSession {
+			got[r.Tab] = r.Depth
+			order = append(order, r.Tab)
+		}
+	}
+	// busy is working so it comes first, away from its done parent.
+	want := map[string]int{"busy": 0, "top": 0, "kid": 1, "grand": 2, "dad": 0}
+	for id, d := range want {
+		if got[id] != d {
+			t.Errorf("%s depth %d, want %d (order %v)", id, got[id], d, order)
+		}
+	}
+}
+
+func TestBoardRow(t *testing.T) {
+	tabs, projects := planned()
+	tabs = append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", ProjectID: "p", Name: "board"})
+	h := colWindow(t, tabs, projects, "p")
+	rows := colRows(h)
+	var board listRow
+	for i, r := range rows {
+		if r.Kind == lrBoard {
+			board = r
+			if rows[i-1].Kind != lrForum {
+				t.Errorf("the Board row isn't right under the forum: %q", colLefts(rows))
+			}
+		}
+		if r.Kind == lrSession && r.Tab == "bd" {
+			t.Errorf("the board tab is a session row")
+		}
+	}
+	if board.Symbol != "☐" || board.Left != "Board" || board.Right != "–" || board.Purple || board.Tab != "bd" || !board.Selectable {
+		t.Errorf("board row %+v", board)
+	}
+	// BoardTodo and BoardDoing, and TypeBoard, aren't in this branch yet:
+	// the "3 · 1" count and the TypeBoard send aren't tested here.
+	tabs = tabs[:len(tabs)-1]
+	h = colWindow(t, tabs, projects, "p")
+	for _, r := range colRows(h) {
+		if r.Kind == lrBoard && r.Tab != "" {
+			t.Errorf("board row has tab %q with no board tab", r.Tab)
+		}
+	}
+	h = colWindow(t, tabs, projects, "")
+	for _, r := range colRows(h) {
+		if r.Kind == lrBoard {
+			t.Errorf("a Board row at the top level")
+		}
+	}
+}
+
+func TestEmptyProject(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p"}, {ID: "f", Kind: "forum", ProjectID: "p"}}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
+	rows := colRows(h)
+	i := 0
+	for ; i < len(rows) && rows[i].Left != "SESSIONS 0"; i++ {
+	}
+	if i == len(rows) {
+		t.Fatalf("no SESSIONS 0: %q", colLefts(rows))
+	}
+	var note []string
+	for _, r := range rows[i+1:] {
+		if r.Kind != lrNote || !r.Dim || r.Selectable {
+			t.Errorf("after SESSIONS 0: %+v", r)
+		}
+		note = append(note, r.Left)
+	}
+	if got := strings.Join(note, " "); got != "Nothing yet. The harness starts the first ones." {
+		t.Errorf("note %q", got)
+	}
+}
+
+func TestNoHarnessNoPanic(t *testing.T) {
+	tabs, projects := planned()
+	for _, main := range []string{"", "nowhere"} {
+		projects[0].Main = main
+		h := colWindow(t, tabs, projects, "p")
+		_ = colRows(h)
+	}
+	// A project the window knows nothing of, and no projects at all.
+	h := colWindow(t, tabs, nil, "p")
+	_ = colRows(h)
+}

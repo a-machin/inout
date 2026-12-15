@@ -325,7 +325,7 @@ func TestOpenTabClosesWhileListFocused(t *testing.T) {
 	}
 	// The highlight is on the new open tab.
 	h.plain()
-	r, _ := h.m.shell.list.list.row(h.m.shell.list.rows(h.m))
+	r, _ := h.m.shell.list.list.row(h.m.shell.list.plainRows(h.m))
 	if r.key != tabRow(now) {
 		t.Fatalf("the highlight is on %q, want %q", r.key, tabRow(now))
 	}

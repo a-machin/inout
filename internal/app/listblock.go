@@ -45,12 +45,13 @@ const (
 // tabRow is the key of tab id's row.
 func tabRow(id string) string { return "t:" + id }
 
-// rows is what column 2 lists now. With Everything picked: every tab under
+// plainRows is what column 2 lists now, as a plain list (Tasks 5 and 6 of
+// 1D draw rows from rows instead). With Everything picked: every tab under
 // WAITING, WORKING or FINISHED by what its Claude is doing. In a project:
 // ✳ Harness, # Forum (there even before the project has a forum tab:
 // enter opens it), SESSIONS, then its sessions in barorder.Rows' order,
 // numbered. At the top level: its loose tabs, numbered.
-func (*listBlock) rows(m *Model) []row {
+func (*listBlock) plainRows(m *Model) []row {
 	if m.shell.scope == ScopeEverything {
 		var waiting, working, finished []row
 		for _, t := range m.allTabs {
@@ -118,7 +119,7 @@ func (*listBlock) current(m *Model) string {
 }
 
 func (b *listBlock) View(m *Model, w, h int, focused bool) string {
-	rows := b.rows(m)
+	rows := b.plainRows(m)
 	cur := b.current(m)
 	if focused {
 		b.list.sync(rows, cur)
@@ -137,7 +138,7 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 
 // Focused puts the cursor on the open session's row.
 func (b *listBlock) Focused(m *Model, from BlockID) {
-	b.list.find(b.rows(m), b.current(m))
+	b.list.find(b.plainRows(m), b.current(m))
 }
 
 // Do moves the cursor, opening the session or forum it lands on; enter on
@@ -146,7 +147,7 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 // The rest (close, rename, move) act on the open session, which is the
 // highlighted one, as from the terminal.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
-	rows := b.rows(m)
+	rows := b.plainRows(m)
 	b.list.sync(rows, b.current(m))
 	switch a {
 	case keys.ListDown, keys.ListUp, keys.ListTop, keys.ListBottom:
@@ -203,7 +204,7 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if m.shell.scope == ScopeProject && m.project != "" {
 		y-- // the project's name, above the rows
 	}
-	if !b.list.click(b.rows(m), e, y) {
+	if !b.list.click(b.plainRows(m), e, y) {
 		return nil
 	}
 	_, cmd := b.Do(m, keys.ListOpen, 1)
@@ -211,4 +212,4 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 }
 
 // Wheel scrolls the list, the cursor staying where it is.
-func (b *listBlock) Wheel(m *Model, delta int) { b.list.wheel(b.rows(m), delta) }
+func (b *listBlock) Wheel(m *Model, delta int) { b.list.wheel(b.plainRows(m), delta) }
