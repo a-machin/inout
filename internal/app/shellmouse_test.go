@@ -174,9 +174,9 @@ func TestHintClickActsWithoutFocus(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.press("ctrl+shift+b")
 	wantFocus(t, h, BlockList, "ctrl+shift+b")
-	// A hint with no action, j/k move, does nothing; focus stays.
-	h.clicked(barX(t, h, "move"), 49)
-	wantFocus(t, h, BlockList, "a click on j/k move")
+	// A hint with no action, j/k switch, does nothing; focus stays.
+	h.clicked(barX(t, h, "switch"), 49)
+	wantFocus(t, h, BlockList, "a click on j/k switch")
 	// esc back's action is to go back to the terminal.
 	h.clicked(barX(t, h, "back"), 49)
 	wantFocus(t, h, BlockTerminal, "a click on esc back")

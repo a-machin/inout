@@ -23,6 +23,9 @@ type listBlock struct {
 	top    int             // the first row drawn
 	away   bool            // the wheel scrolled the cursor out of sight
 	folded map[string]bool // the folded headings, by foldKey
+	// pressed is the session whose row the mouse is held down on, "" for
+	// none: moving it drags the session.
+	pressed string
 }
 
 func newListBlock() *listBlock { return &listBlock{} }
@@ -196,14 +199,24 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 	b.home(m, b.rows(m))
 }
 
-// Do moves the cursor, opening the session or forum it lands on; enter on
-// a session or the forum goes there and into the terminal, and on ✳
-// Harness drops down this project's harness; a number opens that session.
-// The rest (close, rename, move) act on the open session, which is the
-// highlighted one, as from the terminal.
+// listBlockHints are the bottom bar's buttons while column 2 has focus.
+// j/k is two keys, so a click on it does nothing.
+var listBlockHints = []Hint{
+	{Key: "j/k", Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
+	{Key: "r", Label: "rename", Action: keys.RenameTab}, {Key: "m", Label: "move", Action: keys.MoveTab},
+	{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
+}
+
+func (*listBlock) Hints(m *Model) []Hint { return listBlockHints }
+
+// Do moves the cursor, opening the session, forum or board it lands on
+// (land); enter opens its row (open); space folds the heading it's on; a
+// number opens that session. Close, rename and move are left to the shell,
+// which does them to the open session, so only while the cursor is on it.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	rows := b.rows(m)
 	b.sync(m, rows)
+	r, ok := b.row(rows)
 	switch a {
 	case keys.ListDown, keys.ListUp, keys.ListTop, keys.ListBottom:
 		if !b.move(rows, listStep(a, n, len(rows))) {
@@ -211,22 +224,17 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		return true, b.land(m, rows)
 	case keys.ListOpen:
-		r, ok := b.row(rows)
-		switch {
-		case !ok:
-		case r.Kind == lrHarness:
-			return true, m.do(keys.Harness)
-		case r.Kind == lrForum:
-			m.goToForum()
-			m.Focus(BlockTerminal)
-		case r.Kind == lrSession:
-			cmd := m.SelectTab(r.Tab)
-			m.Focus(BlockTerminal)
-			return true, cmd
+		return true, b.open(m, rows)
+	case keys.ListFold:
+		if ok && r.Kind == lrHeading {
+			b.fold(m, r.Group)
 		}
 		return true, nil
+	case keys.CloseTab, keys.RenameTab, keys.MoveTab:
+		return !ok || r.Kind != lrSession || r.Tab != m.Selection().Tab, nil
 	}
-	if num := a.TabNumber(); num > 0 && m.shell.scope == ScopeProject {
+	if num := a.TabNumber(); num > 0 {
+		// Everything's rows have no numbers, so there it opens nothing.
 		i := slices.IndexFunc(rows, func(r listRow) bool { return r.Num == num })
 		if i < 0 {
 			return true, nil
@@ -237,29 +245,115 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	return false, nil
 }
 
-// land opens the session the cursor landed on, or the forum when the
-// project has its tab open; any other row opens nothing (j/k never opens a
-// float).
+// land opens what the cursor landed on: a session, the forum (the server
+// opens its tab when it has none yet) or the board. Any other row opens
+// nothing: j/k never opens a float.
 func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
-	if r, ok := b.row(rows); ok && (r.Kind == lrSession || r.Kind == lrForum) {
+	r, _ := b.row(rows)
+	switch r.Kind {
+	case lrForum:
+		if r.Tab == "" {
+			m.goToForum()
+			return nil
+		}
 		return m.SelectTab(r.Tab)
+	case lrSession, lrBoard:
+		return m.SelectTab(r.Tab) // nothing for a board with no tab yet
 	}
 	return nil
 }
 
-// Mouse opens the row clicked, as enter does.
-func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
-	if e.Kind != MousePress || e.Button != tea.MouseLeft {
+// open is enter on the cursor's row: a heading folds, a harness drops
+// down, Floating space comes up, and a session, the forum or the board
+// opens in the terminal, which takes focus. With Everything picked column
+// 2 stays on Everything's lists.
+func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
+	r, ok := b.row(rows)
+	switch {
+	case !ok:
+		return nil
+	case r.Kind == lrHeading:
+		b.fold(m, r.Group)
+		return nil
+	case r.Kind == lrHarness:
+		project := m.project
+		if t, known := m.tabInfo(r.Tab); known {
+			project = t.ProjectID
+		}
+		return openHarnessOf(m, project)
+	case r.Kind == lrText:
+		return openFloatingSpace(m)
+	case r.Kind == lrBoard && r.Tab == "":
+		return nil // TypeBoard opens it once the board's server work is in
+	}
+	cmd := b.land(m, rows)
+	m.Focus(BlockTerminal)
+	return cmd
+}
+
+// fold folds heading group, or unfolds it. The cursor stays on it.
+func (b *listBlock) fold(m *Model, group string) {
+	if b.folded == nil {
+		b.folded = map[string]bool{}
+	}
+	k := foldKey(m, group)
+	b.folded[k] = !b.folded[k]
+}
+
+// openHarnessOf drops down project's harness ("" the top one), the window
+// and what column 2 lists staying as they are. 1F's OpenHarness replaces
+// it. The drop-down only knows the window's own project, so for another
+// one the window's project is that one while it asks.
+func openHarnessOf(m *Model, project string) tea.Cmd {
+	was := m.project
+	m.project = project
+	cmd := m.do(keys.Harness)
+	m.project = was
+	if m.harnessUp {
+		m.Focus(BlockTerminal) // keys go to the harness, not to the list behind it
+	}
+	return cmd
+}
+
+// openFloatingSpace shows the top harness's floating space. Today's
+// floating space is over the open tab, so the harness is opened first.
+func openFloatingSpace(m *Model) tea.Cmd {
+	floats := topFloatTabs(m)
+	if len(floats) == 0 {
 		return nil
 	}
+	cmd := m.SelectTab(floats[0].FloatOf)
+	m.Focus(BlockTerminal)
+	if m.floatShown {
+		return cmd
+	}
+	return tea.Batch(cmd, m.do(keys.Float))
+}
+
+// Mouse is a press on a row, which does what enter does there, and a
+// session dragged from its row, for column 1 to take (1C).
+func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	switch e.Kind {
+	case MouseMotion:
+		if b.pressed != "" {
+			m.StartDrag(Drag{From: BlockList, Tab: b.pressed})
+		}
+		return nil
+	case MouseRelease:
+		b.pressed = ""
+		return nil
+	}
+	b.pressed = ""
 	rows := b.rows(m)
 	i := b.top + e.Y
-	if e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
+	if e.Button != tea.MouseLeft || e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
 		return nil
 	}
+	if rows[i].Kind == lrSession {
+		b.pressed = rows[i].Tab
+	}
 	b.put(rows, i)
-	_, cmd := b.Do(m, keys.ListOpen, 1)
-	return cmd
+	return b.open(m, rows)
 }
 
 // Wheel scrolls the list, the cursor staying where it is.
