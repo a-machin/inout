@@ -1043,15 +1043,33 @@ func projectInfos(projects []work.Project, list []*Tab) []protocol.ProjectInfo {
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
 			Main: mainIn(list, p.ID)}
+		var rts []repoTab
 		for _, tab := range list {
 			r := tab.Record
-			if r.ProjectID != p.ID {
+			if r.ProjectID != p.ID || !r.InBar() {
 				continue
 			}
-			if r.InBar() && r.Claude != nil && (r.Claude.State == claude.NeedsYou || r.Claude.Look != "") {
+			rts = append(rts, repoTab{Repo: r.Repo, Git: tab.RepoGit, Main: r.Key == "main"})
+			if r.Claude == nil {
+				continue
+			}
+			switch r.Claude.State {
+			case claude.Working:
+				info.Working++
+			case claude.NeedsYou:
+				info.NeedsYou++
+			case claude.Done:
+				info.Done++
+			}
+			if r.Claude.Look != "" {
+				info.Flagged++
+			}
+			if r.Claude.State == claude.NeedsYou || r.Claude.Look != "" {
 				info.Waiting++
 			}
 		}
+		info.Repo, info.RepoUnsure, info.RepoSeen = guessRepo(p.Repo, rts)
+		info.RepoStored = p.Repo != ""
 		out = append(out, info)
 	}
 	return out

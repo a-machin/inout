@@ -1153,7 +1153,7 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 		t.Errorf("a2's role line %q, want %q", line, scribe.Describe())
 	}
 	wantProjects := []protocol.ProjectInfo{
-		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1},
+		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1, NeedsYou: 1},
 		{ID: "sd-901-reply", Name: "SD-901 Reply", Ticket: "SD-901"},
 		{ID: "sd-700", Name: "SD-700", Archived: true},
 	}

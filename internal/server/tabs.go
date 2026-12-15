@@ -76,6 +76,9 @@ type Tab struct {
 	Command string
 	// Colour is the repo's colour, "#rrggbb", once the repo is known.
 	Colour string
+	// RepoGit is whether Record.Repo is a git repo's root, and not just the
+	// folder the tab is in. Not saved.
+	RepoGit bool
 	// Gen counts the times reconnect attached the tab to a new Term while
 	// the server runs: 0 at first. Not saved; a new server starts again at 0.
 	Gen int
@@ -1318,8 +1321,8 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 		repo = root
 		colour, picked = ts.colours.For(root)
 	}
-	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour
-	e.tab.Record.Repo, e.tab.Colour = repo, colour
+	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour || e.tab.RepoGit != (root != "")
+	e.tab.Record.Repo, e.tab.Colour, e.tab.RepoGit = repo, colour, root != ""
 	if answered {
 		e.repoCwd = cwd // otherwise it is asked again at the next refresh
 	}
