@@ -94,7 +94,7 @@ func noteRows(in noteInput) []noteRow {
 		return n.Tab
 	}
 	projectOf := func(n protocol.Notification) string {
-		return byID[n.Tab].ProjectID
+		return byID[session(n)].ProjectID
 	}
 
 	var tabs, floats []protocol.TabInfo
@@ -180,13 +180,18 @@ func noteRows(in noteInput) []noteRow {
 			}
 		}
 		unread = min(unread, forumUnread(p))
-		for _, g := range [][]protocol.Notification{all[:unread], all[unread:]} {
+		groups := []struct {
+			entries []protocol.Notification
+			unread  bool
+		}{{all[:unread], true}, {all[unread:], false}}
+		for _, grp := range groups {
+			g := grp.entries
 			if len(g) == 0 {
 				continue
 			}
 			body = append(body, noteRow{
 				Glyph: "#", Kind: noteKindForum, Project: projectName(p), At: g[0].At,
-				Unread: &g[0] == &all[0] && unread > 0, ForumProject: p, Count: len(g),
+				Unread: grp.unread, ForumProject: p, Count: len(g),
 			})
 		}
 	}

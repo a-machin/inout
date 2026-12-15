@@ -171,3 +171,47 @@ func TestUnreadCount(t *testing.T) {
 		t.Errorf("unread %d, want 3", got)
 	}
 }
+
+func TestRowsPinnedFlagRow(t *testing.T) {
+	in := noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyLook, Tab: "t1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1", Name: "R1", Look: "check this", LookAt: 1234}},
+		Now:     noteNow,
+	}
+	r := noteRows(in)[1]
+	if r.What != "flagged you: check this" || r.Glyph != "✦" || r.At != 1234*1000 || !r.Unread {
+		t.Fatalf("row %+v", r)
+	}
+	in.Reads.visit("t1", rowAt(10, 30))
+	if noteRows(in)[1].Unread {
+		t.Error("visiting t1 should make its pinned row read")
+	}
+}
+
+func TestRowsFloatOnlyWaitingPinnedAsParent(t *testing.T) {
+	rows := noteRows(noteInput{
+		Tabs: []protocol.TabInfo{
+			{ID: "t1", Name: "5J1", ProjectID: "P"},
+			{ID: "f1", FloatOf: "t1", State: "needs_you", Since: 500, NeedsYou: "wants to run ls"},
+		},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
+		Now:      noteNow,
+	})
+	wantRows(t, rows, "NEEDS YOU", "● t1", "SINCE YOU LOOKED")
+	r := rows[1]
+	if r.Who != "5J1" || r.What != "wants to run ls" || r.At != 500*1000 || r.Project != "Proj" {
+		t.Errorf("row %+v", r)
+	}
+}
+
+func TestRowsFloatEntryUsesParentsProject(t *testing.T) {
+	rows := noteRows(noteInput{
+		History:  []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
+		Tabs:     []protocol.TabInfo{{ID: "t1", ProjectID: "P"}, {ID: "f1", FloatOf: "t1"}},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
+		Now:      noteNow,
+	})
+	if rows[1].Project != "Proj" {
+		t.Errorf("row %+v", rows[1])
+	}
+}
