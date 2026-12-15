@@ -595,3 +595,16 @@ func TestAForumAskedForFromColumn2GetsWhatsTyped(t *testing.T) {
 		})
 	}
 }
+
+// A who has gone to another column since asking isn't typing for the tab: its
+// refusal leaves their keys alone.
+func TestARefusedNewTabLeavesAColumnGoneToAlone(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.press("ctrl+t")
+	typeText(h, "ls")
+	h.m.Focus(BlockList)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(t, protocol.TypeNew).ID, Text: "no"})
+	h.press("x")
+	h.srv.last(t, protocol.TypeClose)
+	wantFocus(t, h, BlockList, "after the refusal")
+}

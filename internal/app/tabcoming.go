@@ -304,8 +304,8 @@ func (m *Model) askLost(came string) {
 	typed := slices.ContainsFunc(m.tabTyped, func(t typedForTab) bool { return t.ask == last.id })
 	if m.shell.focus == BlockTerminal {
 		m.Focus(last.block)
-	} else if !typed {
-		return
+	} else if !typed || m.shell.focus != last.block {
+		return // in a column, for something else
 	}
 	late := newTabLate
 	switch {
