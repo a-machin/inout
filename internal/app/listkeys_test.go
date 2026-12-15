@@ -478,7 +478,8 @@ func TestHints(t *testing.T) {
 }
 
 // r, m and x are for sessions: on any other row they do nothing, rather
-// than act on the open session from a row that isn't it.
+// than act on the open session from a row that isn't it. (x acts on any
+// session row now: TestXOnSessionRow.)
 func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
 		h := keysWindow(t, "b")
@@ -511,17 +512,6 @@ func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	if h.m.mode != modeRename {
 		t.Errorf("r on b: mode %v", h.m.mode)
 	}
-	// The open session went and the highlight is on another row: x closes
-	// neither the one highlighted nor the one open.
-	h = keysWindow(t, "c")
-	tabs, projects := planned()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs[:4], Projects: projects, Project: "p"})
-	if r := onRow(t, h); r.Tab == h.m.Selection().Tab {
-		t.Fatalf("the highlight is on the open session, %q: nothing to tell apart", r.Tab)
-	}
-	h.srv.take()
-	h.press("x")
-	h.srv.none(t, protocol.TypeClose)
 }
 
 // Enter on the Floating space row goes to the top harness with its
@@ -694,5 +684,165 @@ func TestFirstRowsAfterNone(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	if r := onRow(t, h); r.Tab != "l2" {
 		t.Fatalf("the cursor is on %+v, want the first row", r)
+	}
+}
+
+// x acts on the row the cursor is on, whichever tab is open.
+func TestXOnSessionRow(t *testing.T) {
+	tabs, projects := planned()
+	for i := range tabs {
+		tabs[i].Running = tabs[i].ID != "a" // a is done and its program has ended
+	}
+	win := func(on string) *harness {
+		h := colWindow(t, tabs, projects, "p")
+		h.m.SelectTab(on)
+		h.m.Focus(BlockList)
+		h.srv.take()
+		return h
+	}
+	// A running session asks first, the open one and another alike.
+	for _, row := range []struct{ prefix, tab string }{{"1B1", "b"}, {"1C1", "c"}} {
+		h := win("b")
+		cursorTo(t, h, row.prefix)
+		h.press("x")
+		if h.m.mode != modeConfirm || h.m.confirm == nil || !strings.Contains(h.m.confirm.title, row.tab) {
+			t.Fatalf("x on %q: mode %v, confirm %+v", row.prefix, h.m.mode, h.m.confirm)
+		}
+		h.srv.none(t, protocol.TypeClose)
+		h.arm()
+		h.press("y")
+		if c := h.srv.last(t, protocol.TypeClose); c.Tab != row.tab {
+			t.Errorf("y closed %q, want %q", c.Tab, row.tab)
+		}
+	}
+	// A done one closes at once, with another tab open.
+	h := win("b")
+	cursorTo(t, h, "1A1")
+	h.press("x")
+	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "a" || h.m.mode != modeTab {
+		t.Errorf("x on a done session closed %q in mode %v", c.Tab, h.m.mode)
+	}
+	// Nothing on the Harness, Forum, Board or a heading.
+	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+		h := win("b")
+		cursorTo(t, h, row)
+		h.press("x")
+		if sent := h.srv.take(); h.m.mode != modeTab || len(sent) != 0 {
+			t.Errorf("x on %s: mode %v, sent %+v", row, h.m.mode, sent)
+		}
+	}
+	// With Everything picked, a session of another project asks too.
+	every, everyProjects := everyTabs()
+	h = colWindow(t, every, everyProjects, "")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	var other string
+	for _, r := range colRows(h) {
+		if t0, ok := h.m.tabInfo(r.Tab); ok && r.Kind == lrSession && t0.ProjectID != h.m.project {
+			other = r.Tab
+			break
+		}
+	}
+	if other == "" {
+		t.Fatal("no session of another project in Everything")
+	}
+	h.m.shell.list.put(colRows(h), slices.IndexFunc(colRows(h), func(r listRow) bool { return r.Tab == other }))
+	h.srv.take()
+	h.press("x")
+	closed := h.srv.take()
+	if h.m.mode != modeConfirm && (len(closed) != 1 || closed[0].Tab != other) {
+		t.Errorf("x on %q in Everything: mode %v, sent %+v", other, h.m.mode, closed)
+	}
+}
+
+// With 1E's Session block, x goes to its AskClose. The block's field is its
+// own type here, so the lookup is tested on stand-ins.
+type askCloseFake struct{ asked []string }
+
+func (f *askCloseFake) AskClose(m *Model, tab string) tea.Cmd {
+	f.asked = append(f.asked, tab)
+	return nil
+}
+
+type openRecordFake struct{ opened []string }
+
+func (f *openRecordFake) OpenRecord(tab string) tea.Cmd { f.opened = append(f.opened, tab); return nil }
+
+type openRecordBareFake struct{ opened []string }
+
+func (f *openRecordBareFake) OpenRecord(tab string) { f.opened = append(f.opened, tab) }
+
+func TestAskCloseLookup(t *testing.T) {
+	f := &askCloseFake{}
+	ask, ok := askCloseOf(f)
+	if !ok {
+		t.Fatal("a value with AskClose wasn't found")
+	}
+	ask(nil, "b")
+	if len(f.asked) != 1 || f.asked[0] != "b" {
+		t.Errorf("AskClose got %v", f.asked)
+	}
+	if _, ok := askCloseOf(newSessionBlock()); ok {
+		t.Error("the Session block has no AskClose yet, but one was found")
+	}
+	if _, ok := askCloseOf(nil); ok {
+		t.Error("nil has an AskClose")
+	}
+}
+
+func TestOpenRecordLookup(t *testing.T) {
+	f := &openRecordFake{}
+	open, ok := openRecordOf(f)
+	if !ok {
+		t.Fatal("OpenRecord with a Cmd wasn't found")
+	}
+	open("b")
+	b := &openRecordBareFake{}
+	open2, ok := openRecordOf(b)
+	if !ok {
+		t.Fatal("OpenRecord without a Cmd wasn't found")
+	}
+	open2("c")
+	if fmt.Sprint(f.opened, b.opened) != "[b] [c]" {
+		t.Errorf("OpenRecord got %v and %v", f.opened, b.opened)
+	}
+	if _, ok := openRecordOf(struct{}{}); ok {
+		t.Error("a value with no OpenRecord was found")
+	}
+}
+
+// o and the keys the window handles itself aren't taken by column 2; o is
+// taken only once *Model has OpenRecord.
+func TestListLeavesOAndSearchAndArchive(t *testing.T) {
+	h := keysWindow(t, "b")
+	for _, a := range []keys.Action{keys.Archive, keys.Search, keys.Record} {
+		if _, ok := openRecordOf(h.m); ok && a == keys.Record {
+			continue
+		}
+		if took, cmd := h.m.shell.list.Do(h.m, a, 0); took || cmd != nil {
+			t.Errorf("%s on a session row: took %v, cmd %v", a, took, cmd != nil)
+		}
+	}
+}
+
+// After the wheel scrolls the cursor's row off screen, x shows it again.
+func TestXScrollsRowIntoView(t *testing.T) {
+	h := decisionsWindow(t, busySessions(), "1A1")
+	h.m.Focus(BlockList)
+	l := h.m.shell.list
+	h.press("G")
+	h.plain()
+	for range 6 {
+		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelUp})
+		h.plain()
+	}
+	row := l.cursor
+	if row >= l.top && row < l.top+36 {
+		t.Fatalf("the wheel left the cursor's row %d in view (top %d)", row, l.top)
+	}
+	h.press("x")
+	h.plain()
+	if row < l.top || row >= l.top+36 {
+		t.Errorf("after x the cursor's row %d is off screen (top %d)", row, l.top)
 	}
 }
