@@ -115,7 +115,7 @@ func (m *Model) dropInner() (int, bool) {
 	return limit - 4, true // the edges, and a space inside each
 }
 
-// dropMoves is how the footer names the moves.
+// dropMoves is how a footer or the bottom bar names the moves.
 func (m *Model) dropMoves() string {
 	if m.set.Vim {
 		return "j/k"

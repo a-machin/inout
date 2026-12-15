@@ -514,6 +514,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
+	case linkOpenedMsg:
+		m.linkOpened(msg)
 	case homeFoldersMsg:
 		m.homeFoldersCame(msg)
 	case toastGoneMsg:

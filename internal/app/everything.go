@@ -370,7 +370,7 @@ func (b *everythingBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 // Hints are the bottom bar's buttons.
 func (*everythingBlock) Hints(m *Model) []Hint {
 	return []Hint{
-		{Key: "j/k", Label: "move"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
+		{Key: m.dropMoves(), Label: "move"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
 		{Key: "esc", Label: "back to terminal", Action: keys.ListBack},
 	}
 }
