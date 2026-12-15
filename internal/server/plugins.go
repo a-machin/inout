@@ -475,6 +475,17 @@ func (s *Server) registerPluginMethods() {
 		}
 		return map[string]string{"text": lastLines(tab.Term, min(n, maxReadLines))}, nil
 	}
+	m["tab/links"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p tabParam
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		tab, _, err := s.barTab(p.Tab)
+		if err != nil {
+			return nil, err
+		}
+		return map[string][]tabLink{"links": tabLinks(tab.Term)}, nil
+	}
 	m["tab/open"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			Kind   string         `json:"kind"`

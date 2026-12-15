@@ -9,6 +9,7 @@ var MethodPermission = map[string]string{
 	"tabs/list":      "tabs.read",
 	"tab/get":        "tabs.read",
 	"tab/read":       "tabs.read-screen",
+	"tab/links":      "tabs.read-screen",
 	"tab/open":       "tabs.write",
 	"tab/update":     "tabs.write",
 	"tab/goto":       "tabs.write",

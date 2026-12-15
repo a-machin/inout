@@ -406,6 +406,45 @@ func (t *Term) PlainLines(from, count int) []Plain {
 	return t.plainLines(from, count)
 }
 
+// LinkTargets returns the OSC 8 hyperlink URLs held in the scrollback and on
+// the screen, oldest first, each once at its last appearance. The scrollback
+// keeps each cell's link, so history is covered as well as the screen.
+func (t *Term) LinkTargets() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var seen []string
+	add := func(line uv.Line) {
+		prev := ""
+		for i := range line {
+			u := line[i].Link.URL
+			if u != "" && u != prev {
+				seen = append(seen, u)
+			}
+			if u != "" || !line[i].IsZero() {
+				prev = u
+			}
+		}
+	}
+	sb := t.emu.Scrollback()
+	for i := 0; i < sb.Len(); i++ {
+		add(sb.Line(i))
+	}
+	for y := 0; y < t.emu.Height(); y++ {
+		add(t.screenLine(y))
+	}
+	last := make(map[string]int, len(seen))
+	for i, u := range seen {
+		last[u] = i
+	}
+	var out []string
+	for i, u := range seen {
+		if last[u] == i {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 // Page is rows read by line number (see View).
 type Page struct {
 	From    int // the first row's line number, after clamping to what is held

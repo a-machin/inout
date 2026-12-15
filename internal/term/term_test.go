@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -539,4 +540,19 @@ func TestLockModifiersDroppedForKittyTabs(t *testing.T) {
 	waitFor(t, tm, 2*time.Second, "the pushed flags", func() bool { return len(tm.Modes().Kitty) == 1 })
 	tm.SendKey(uv.Key{Code: uv.KeyEnter, Mod: uv.ModShift | uv.ModCapsLock | uv.ModNumLock})
 	waitFor(t, tm, 2*time.Second, "Shift+Enter as CSI u without lock bits", screenHas(tm, "^[[13;2u"))
+}
+
+func TestLinkTargets(t *testing.T) {
+	sock := startHolder(t, 40, 10, "sh", "-c",
+		`printf '\033]8;;https://a.b/c\033\\label\033]8;;\033\\\n\033]8;;https://d.e/f\033\\two\033]8;;\033\\ \033]8;;https://a.b/c\033\\again\033]8;;\033\\\n'; seq 1 30; exec sleep 60`)
+	tm, _ := attach(t, sock, 40, 10, store.Modes{})
+	waitFor(t, tm, 2*time.Second, "the output", screenHas(tm, "30"))
+	if tm.HistoryLen() == 0 {
+		t.Fatal("the links should have scrolled into history")
+	}
+	got := tm.LinkTargets()
+	want := []string{"https://d.e/f", "https://a.b/c"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("LinkTargets() = %q, want %q (each once, at its last appearance)", got, want)
+	}
 }

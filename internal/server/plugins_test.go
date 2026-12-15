@@ -3179,3 +3179,92 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		t.Errorf("tab/changed numbers b2 %v, list_tabs %d", changed["number"], want[ids["b2"]])
 	}
 }
+
+// tabLinksOf calls tab/links on tab id once want is true of what it returns.
+func tabLinksOf(t *testing.T, srv *Server, id string, want func([]tabLink) bool) []tabLink {
+	t.Helper()
+	var got []tabLink
+	eventually(t, 10*time.Second, "the links in the tab", func() bool {
+		out, err := callMethod(t, srv, "tab/links", map[string]any{"tab": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r struct {
+			Links []tabLink `json:"links"`
+		}
+		if err := json.Unmarshal(out, &r); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		got = r.Links
+		return want(got)
+	})
+	return got
+}
+
+func linkTexts(links []tabLink) []string {
+	var out []string
+	for _, l := range links {
+		out = append(out, l.Text)
+	}
+	return out
+}
+
+func TestTabLinksJoinsWrappedRows(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	long := "https://example.com/" + strings.Repeat("abcdefghij", 40)
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", "echo see " + long + "; exec sleep 60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) > 0 })
+	if len(got) != 1 || got[0].Text != long || got[0].Kind != "web" {
+		t.Fatalf("got %+v, want the whole URL once, as web", got)
+	}
+}
+
+func TestTabLinksWholeScrollback(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	set := testSettings
+	set.Scrollback = 5000 // the default 1000 would drop line 10
+	ts.setSettings(set)
+	script := `i=1; while [ $i -le 2000 ]; do case $i in 10) echo https://first.example/a;; 1990) echo https://last.example/b;; *) echo line $i;; esac; i=$((i+1)); done; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 })
+	if want := []string{"https://first.example/a", "https://last.example/b"}; !slices.Equal(linkTexts(got), want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	if got[0].Row != 9 || got[1].Row != 1989 {
+		t.Fatalf("rows %d and %d, want 9 and 1989", got[0].Row, got[1].Row)
+	}
+}
+
+func TestTabLinksDistinctLastAppearance(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	script := `i=1; while [ $i -le 60 ]; do case $i in 1|50) echo https://rep.example/x;; 20) echo https://once.example/y;; *) echo line $i;; esac; i=$((i+1)); done; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 })
+	if want := []string{"https://once.example/y", "https://rep.example/x"}; !slices.Equal(linkTexts(got), want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	if got[1].Row != 49 {
+		t.Fatalf("the repeated link's row is %d, want 49 (its last appearance)", got[1].Row)
+	}
+}
+
+func TestTabLinksNeedsReadScreen(t *testing.T) {
+	if perm := plugin.MethodPermission["tab/links"]; perm != "tabs.read-screen" {
+		t.Fatalf("tab/links needs %q, want tabs.read-screen", perm)
+	}
+	srv, _ := pluginServer(t)
+	_, err := callMethod(t, srv, "tab/links", map[string]any{"tab": "nope"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}

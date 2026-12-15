@@ -407,6 +407,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tabs/list` | none | tab records, in bar order | `tabs.read` |
 | `tab/get` | `tab` | a tab record | `tabs.read` |
 | `tab/read` | `tab`, `lines` (50 unless given, at most 500) | `text` | `tabs.read-screen` |
+| `tab/links` | `tab` | `links`: a list of `{text, kind, line, row}` for every link in the tab's scrollback and screen, oldest first, each once at its last appearance. `kind` is `pull request`, `artifact`, `web` or `file`; `line` is the number after a file path (0 when none); `row` is the line it was found on, counting from the top of the scrollback, with wrapped rows joined | `tabs.read-screen` |
 | `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`, then `-- <prompt>` when `prompt` is given too), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt=<s> --add-dir <d>... --model <m> -- <prompt>`, and gets them again whenever its Claude is resumed after a reload or a restart), `group`, `after` (a tab id: the new tab goes right after it, in its project), `first` (`true` keeps the tab first among its project's tabs, at the root, after the project's forum; several such tabs go by their places in the bar, so `tab/update` `position` 1 puts one first of them) | `tab` (its id) | `tabs.write` |
 | `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar), `note` (a note id, `YYYYMMDD-xxxx`, which another tab with it loses, or `""` for none) | `null` | `tabs.write` |
 | `tab/goto` | `tab` | `null` | `tabs.write` |
@@ -495,6 +496,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tabs/list` | method | `tabs.read` |
 | `tab/get` | method | `tabs.read` |
 | `tab/read` | method | `tabs.read-screen` |
+| `tab/links` | method | `tabs.read-screen` |
 | `tab/open` | method | `tabs.write` |
 | `tab/update` | method | `tabs.write` |
 | `tab/goto` | method | `tabs.write` |
