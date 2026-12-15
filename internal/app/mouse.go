@@ -2,7 +2,8 @@ package app
 
 // This file is the mouse outside the tab's terminal: clicking a tab in the
 // bar goes to it, dragging one up or down the bar moves it, and clicking a
-// row in an offer's pop-up or the found list picks it as its key would. The terminal's own clicks are copy mode's (selection.go).
+// row in an offer's pop-up or the found list picks it as its key would.
+// The terminal's own clicks are copy mode's (selection.go).
 
 import (
 	"image/color"

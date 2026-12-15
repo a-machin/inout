@@ -103,6 +103,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window says which float it shows, and a floating space that
 			// shows hides, as when A changes tab.
 			m.setFocus(msg.Focused)
+			m.floatBackTo(msg.Focused)
 			if m.browsing && !m.walkGoing {
 				// The list goes to the tab's project, the window's, as
 				// for a goto that moves the window's project.
@@ -239,8 +240,10 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
+		m.floatBackTo(added[len(added)-1])
 	case openOn != "" && has(m.allTabs, openOn):
 		m.setFocus(openOn)
+		m.floatBackTo(openOn)
 	case m.focused != "" && has(m.allTabs, m.focused):
 	default:
 		m.setFocus(m.neighbour(old))
@@ -260,6 +263,17 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()
+}
+
+// floatBackTo is the server having moved the window to tab id (a goto, a
+// new tab arriving, a tab opened on connect) with a float up: the window is
+// on id now, so closing the float goes back to id, and what the float runs
+// (a palette action) runs on id, not the tab the float was opened over. A
+// float closed with no such move still goes back to where it was opened.
+func (m *Model) floatBackTo(id string) {
+	if m.shell.float != nil {
+		m.shell.backTab = id
+	}
 }
 
 // neighbour is the tab to focus after the focused one went from old, the

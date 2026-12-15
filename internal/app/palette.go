@@ -338,9 +338,9 @@ func (m *Model) paletteProjects(q string) []palItem {
 }
 
 // paletteSessions are the session rows for q: every session of every project
-// (barorder.Rows leaves out the forum, main agent and harness), the window's project first, then
-// column 1's order, then the top level's. A session matches on its name,
-// key or its project's name or ticket.
+// (barorder.Rows leaves out the forum, main agent and harness), the
+// window's project first, then column 1's order, then the top level's. A
+// session matches on its name, key or its project's name or ticket.
 func (m *Model) paletteSessions(q string) []palItem {
 	number := -1
 	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
@@ -400,8 +400,9 @@ func (m *Model) paletteSessions(q string) []palItem {
 // paletteProjectActions are "Open P's harness" and "Open P's forum" for each
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
-// for the letters scattered in them. The harness row has the harness key only for the
-// window's project; another project's shows when it can be opened.
+// for the letters scattered in them. The harness row has the harness key
+// only for the window's project; another project's shows when it can be
+// opened.
 func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness bool) []palItem {
 	found := map[string]bool{}
 	for _, it := range projects {

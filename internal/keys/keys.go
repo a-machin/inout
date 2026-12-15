@@ -350,8 +350,8 @@ type Keymap struct {
 
 // pluginCommand is a plugin command's place in the keymap. afterKeys are its
 // keys after the prefix, and shown every direct and after-prefix key it
-// holds as the palette writes it, both in manifest order. barKeys are its keys in the tab bar, which the palette
-// doesn't show. shorts are the manifest's short labels, by key as the
+// holds as the palette writes it, both in manifest order. barKeys are its
+// keys in the tab bar, which the palette doesn't show. shorts are the manifest's short labels, by key as the
 // keymap holds it ("ctrl+shift+e", "prefix e", "bar p").
 type pluginCommand struct {
 	shorts    map[string]string
@@ -425,8 +425,9 @@ func Resolve(s settings.Settings) Keymap {
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
 // manifest ("prefix T", "ctrl+shift+y" or "bar p"), Command the command's id
-// ("tally.reset") and Label its title less "<plugin name>: ". Short is the key's short label from the manifest, shown in place
-// of Label wherever InOut shows a short label; "" keeps Label.
+// ("tally.reset") and Label its title less "<plugin name>: ". Short is the
+// key's short label from the manifest, shown in place of Label wherever
+// InOut shows a short label; "" keeps Label.
 type PluginKey struct{ Key, Command, Label, Short string }
 
 // barTaken are the keys the tab bar uses itself, besides the moves a Nav
