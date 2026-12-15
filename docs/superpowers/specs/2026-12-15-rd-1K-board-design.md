@@ -135,13 +135,18 @@ The paragraph added to `instructions.go`, after the forum's:
 
 `s` on a card in the board. The server finds the project's main agent (`mainOf(project)`, the live tab with key `main`) and:
 
-Nothing is sent, and the card stays where it is, unless the main agent's tab is running Claude and Claude is working or finished. Each refusal has its own status line on the board:
+The prompt is only ever typed while main's Claude has finished its turn. Enter typed while it works could approve a permission prompt: its state goes back to working when one of its subagents finishes a tool, even with a prompt still up, and a prompt can show a moment before Claude reports it. Each refusal leaves the card where it is and has its own status line on the board:
 
 - No tab with key `main` in the project: "No main agent is running in this project, so nothing was sent."
 - The tab is there but Claude isn't running in it (exited, suspended, still starting, or the tab is a shell): "The main agent isn't running Claude right now, so nothing was sent." Typing into a shell and pressing enter would run the card as commands.
 - Claude needs you (a prompt is up): "The main agent is waiting on you, so nothing was sent." Text and enter into a permission prompt could answer it.
 - A has half-typed something in its prompt (the forum's wake already tracks this as a draft, `internal/server/forum.go`): "You've started typing to the main agent, so nothing was sent." Otherwise enter would send A's half-message with the card.
-- Otherwise the prompt is typed into the main agent's tab with enter (`typeInto`, no permission check, as the plugin `tab/send` does). Claude queues it if it's busy. The card moves to doing with On "main".
+- Claude is working: the card waits, and the status line says "The main agent is working. It gets b12 when it stops." The card stays in its column, its muted line reads "to main when it stops", and it's sent when main's turn ends, by the same checks. If A has half-typed something by then, it waits for the next time main stops. One card is sent each time main stops, the one that has waited longest first, and before any forum post that would wake main.
+- Claude has finished: the prompt is typed into the main agent's tab with enter. The card moves to doing with On "main".
+
+A waiting card stops waiting if it's deleted, moved to another column, or someone else goes on it. Editing it doesn't stop it: main gets the new text. Waiting cards are kept in the server's memory only. After a server restart the card is still in its column, no longer marked as waiting, and A can send it again.
+
+Whether Claude has the terminal is read from the kernel at that moment, not from the holder's cached answer, so a Claude just suspended with ctrl+z never has the card typed into its shell.
 
 The prompt, with the card's id so main can move it:
 
