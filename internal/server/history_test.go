@@ -122,6 +122,57 @@ func TestHistorySurvivesARestart(t *testing.T) {
 	}
 }
 
+// A list that can't be read is moved aside, as tabs.json is, so no save
+// replaces it.
+func TestAnUnreadableListIsMovedAside(t *testing.T) {
+	setup(t)
+	for _, path := range []string{paths.Notifications(), paths.Closed()} {
+		if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHistory(paths.Notifications())
+	ts := newTabs(t)
+	h.add(protocol.Notification{Kind: protocol.NotifyLook, Text: "x"})
+	ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "a", Kind: "shell"}})
+	h.close()
+	ts.closedTabs.close()
+	for _, path := range []string{paths.Notifications(), paths.Closed()} {
+		if b, err := os.ReadFile(path + ".unreadable"); err != nil || string(b) != "{not json" {
+			t.Errorf("%s set aside: %q, %v", path, b, err)
+		}
+	}
+	if got := newHistory(paths.Notifications()).list(); len(got) != 1 || got[0].Text != "x" {
+		t.Errorf("the new history is %+v", got)
+	}
+	if got := closedIDs(newTabs(t)); len(got) != 1 || got[0] != "a" {
+		t.Errorf("the new closed tabs are %v", got)
+	}
+}
+
+// One that can't be moved aside either is left alone: the new list works
+// but isn't saved over it.
+func TestAnUnreadableListThatCantBeMovedIsLeft(t *testing.T) {
+	dir := setup(t)
+	path := paths.Notifications()
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A folder that isn't empty can't be renamed over.
+	if err := os.MkdirAll(path+".unreadable/x", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := newHistory(path)
+	h.add(protocol.Notification{Kind: protocol.NotifyLook, Text: "x"})
+	h.close()
+	if len(h.list()) != 1 {
+		t.Errorf("the list has %+v", h.list())
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "{not json" {
+		t.Errorf("%s in %s now has %q, %v", path, dir, b, err)
+	}
+}
+
 func TestHistoryIgnoresAFileThatIsntOne(t *testing.T) {
 	setup(t)
 	if err := os.WriteFile(paths.Notifications(), []byte("{not json"), 0o600); err != nil {
