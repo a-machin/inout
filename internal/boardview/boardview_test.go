@@ -1054,3 +1054,37 @@ func TestHintClickResetsDoubleClick(t *testing.T) {
 		t.Fatal("a click after a hint click counted as a double click")
 	}
 }
+
+// shown is whether the cursor's card is wholly inside the column's window.
+func shown(m *Model) bool {
+	start, end := m.span(m.col, m.row)
+	return start >= m.top[m.col] && end <= m.top[m.col]+m.bodyRows()
+}
+
+// A double click on the bottom-most card opens the box, which makes the
+// window shorter: the card is still shown.
+func TestDoubleClickBottomCardStaysShown(t *testing.T) {
+	cards := manyCards(12)
+	cards[3].Notes = "some notes" // the edit box is two lines, so shorter window
+	m := view(t, &fakeServer{cards: cards}, 60, 12)
+	m.View()
+	y := m.lay.bodyEnd - 1 // the last line of the bottom card
+	click(m, 5, y)
+	click(m, 5, y)
+	if m.box == nil {
+		t.Fatal("no edit box")
+	}
+	if !shown(m) {
+		t.Fatalf("the card is hidden: top %v rows %d", m.top, m.bodyRows())
+	}
+}
+
+func TestAddHintKeepsCursorCardShown(t *testing.T) {
+	m := view(t, &fakeServer{cards: manyCards(12)}, 60, 12)
+	press(m, "G")
+	m.View()
+	click(m, strings.Index(hints, "a add"), m.lay.hintY)
+	if m.box == nil || !shown(m) {
+		t.Fatalf("box %v, card shown %v", m.box != nil, shown(m))
+	}
+}

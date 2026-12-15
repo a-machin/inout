@@ -168,6 +168,9 @@ func (m *Model) press(x, y int) tea.Cmd {
 		m.pressID = ""
 		return m.key(tea.KeyPressMsg{Code: 'e', Text: "e"})
 	}
+	// A plain click doesn't scroll to its card, so a second click at the
+	// same place is still on the same card.
+	m.followed = m.cursorAt()
 	return nil
 }
 
