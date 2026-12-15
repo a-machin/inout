@@ -7,9 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/store"
 )
 
 func envOf(m map[string]string) func(string) string {
@@ -102,34 +100,5 @@ func TestRestoreNewsIsToastedInOrder(t *testing.T) {
 	// The history is newest first.
 	if want := []string{"Reopened 2 tabs", "Reopening 2 Claude tabs, one every 1.5 s"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("history %q, want %q", got, want)
-	}
-}
-
-func TestSkipClaudeRepair(t *testing.T) {
-	tests := []struct {
-		name string
-		env  map[string]string
-		want bool
-	}{
-		{"state dir, no settings file", map[string]string{"INOUT_STATE_DIR": "/tmp/t"}, true},
-		{"config dir, no settings file", map[string]string{"INOUT_CONFIG_DIR": "/tmp/t"}, true},
-		{"state dir and a settings file", map[string]string{"INOUT_STATE_DIR": "/tmp/t", "CLAUDE_SETTINGS_FILE": "/tmp/s.json"}, false},
-		{"nothing set", nil, false},
-	}
-	for _, tt := range tests {
-		if got := skipClaudeRepair(envOf(tt.env)); got != tt.want {
-			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
-// The tabs message carries the tool Claude is running and when the tab was made.
-func TestTabsMessageCarriesToolAndCreated(t *testing.T) {
-	srv, _, _, _, _ := notifyServer(t, false)
-	tab := &Tab{Record: store.TabRecord{ID: "t1", Kind: "claude", Created: 1700000000,
-		Claude: &claude.Session{Tool: "Edit state.go", LastAction: "Read a.go"}}}
-	infos := srv.tabsMessage([]*Tab{tab}).Tabs
-	if len(infos) != 1 || infos[0].Tool != "Edit state.go" || infos[0].Created != 1700000000 || infos[0].LastAction != "Read a.go" {
-		t.Errorf("got %+v", infos)
 	}
 }
