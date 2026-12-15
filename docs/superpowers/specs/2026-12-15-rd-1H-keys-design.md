@@ -29,7 +29,7 @@ Title row: blue `:` then the query on the left, `⏎ go · esc` dim on the right
 
 With an empty query every group shows unfiltered (projects and sessions first, so it doubles as a jump list). Typing filters every group with today's `fuzzy` (palette.go:165); a typed number still ranks that session first within the window's project. Empty groups hide their heading.
 
-Keys stay as today (d164, and today's `paletteKey`): typing edits the query (moving onto 1D's single-line text box, as search does); ↑/↓, ctrl+j/k and ctrl+n/p move; j/k move in the line editor's normal mode as today; tab / shift+tab jump group; enter goes or runs; ctrl+s runs the first typed row (Ask Claude); esc closes. Command mode (`:rename x`) keeps working.
+Keys stay as today (d164, and today's `paletteKey`): typing edits the query (moving onto 1D's `internal/textbox` with `SingleLine`, as search does); ↑/↓, ctrl+j/k and ctrl+n/p move; j/k move in the line editor's normal mode as today; tab / shift+tab jump group; enter goes or runs; ctrl+s runs the first typed row (Ask Claude); esc closes. Command mode (`:rename x`) keeps working.
 
 Enter on a project: `SelectProject(id)` and focus column 2. On a session: `SelectTab(id)`, focus the terminal. "Open P's harness": `m.OpenHarness(P)` (1F, p47). "Open P's forum": `TypeForum` for P. Action rows: `m.do(action)` as today. A click on a row is enter.
 
@@ -78,7 +78,7 @@ Prefix key changes (S14 and 0A): h does nothing (was Home); b focuses column 2 (
 
 New file `internal/app/findblock.go` (decided: not copy-mode's `search.go`). `findBlock` implements 0A's `Block`.
 
-Opening: / in column 1 (Everything or Projects) or column 2 reaches the window's `do(keys.Search)` (blocks return false for Search, so the shell falls through to window actions). That calls `m.openSearch()`, which remembers `Selection()` and the focused block, calls `SetColumn1(findBlock)` and focuses it. While set, Everything stays drawn above but isn't focusable (0A Task 7).
+Opening: / in column 1 (Everything or Projects) or column 2 reaches the window's `do(keys.Search)` (blocks return false for Search, so the shell falls through to window actions). That calls `m.openSearch()`, which remembers `Selection()` and the focused block, calls `SetColumn1(findBlock)` and focuses it. While set, Everything stays drawn above (W3 panel 4 draws it; p12 says col1 takes the BlockProjects slot) but isn't focusable (0A Task 7). 0A's spec text says SetColumn1 replaces both blocks; asked 0A to follow p12 (p59). If 0A keeps both, 1H draws a copy of nothing: the search block alone fills column 1, and the goldens show that.
 
 Contract for 1C and 1D: your `Do` returns false for `keys.Search` (or calls `m.openSearch()` itself).
 
@@ -103,7 +103,7 @@ RECORDS
 - An empty group shows its heading and a dim `no matches`. With an empty query, groups are empty and show nothing but the input row.
 - Group size: each group shows up to as many rows as fit when the space is shared; the selected row is kept in view by scrolling the whole list.
 
-Keys (d252): printable keys and the editing keys edit the query (1D's shared `textbox.go` in a single-line mode, asked in p52, so it behaves like Claude's prompt as decided.md's "From Decisions revamp" requires; today's `Input` until it lands); ↓/↑, ctrl+j/k, ctrl+n/p move the highlight over result rows (headings and "no matches" are skipped); tab / shift+tab jump to the first row of the next / previous non-empty group; enter goes; esc cancels. Bottom bar hints: `⏎ go · tab next group · esc clear`. With vim off nothing changes (search never used letters to move).
+Keys (d252): printable keys and the editing keys edit the query (1D's `internal/textbox` with `Opts{SingleLine: true, Prompt: "/ "}`, contract p54, so it behaves like Claude's prompt as decided.md's "From Decisions revamp" requires; today's `Input` until it lands); ↓/↑, ctrl+j/k, ctrl+n/p move the highlight over result rows (headings and "no matches" are skipped); tab / shift+tab jump to the first row of the next / previous non-empty group; enter goes; esc cancels. Bottom bar hints: `⏎ go · tab next group · esc clear`. With vim off nothing changes (search never used letters to move).
 
 Following the highlight (W3: "as with j/k"): landing on a project row calls `SelectProject`; on a session or record row `SelectTab` (its project follows); on a forum row `SelectProject` of its project. Column 2 and the terminal follow; focus stays in search.
 
@@ -154,6 +154,19 @@ Rewrite `## Keys` to follow the Keys page's groups (Harnesses, Moving between bl
 - Unit: palette grouping, ordering, filtering, per-project actions and keys, enter on each row kind; help covers every action; popup layout and remapped keys; search matching per group, tab between groups, follow, enter and esc restoring selection, forum-all reply refreshing results.
 - Goldens at 200x50 (`shellHarness`): `palette-grouped`, `help-blocks`, `prefix-popup`, `search-results`, `search-empty`.
 - Real run with seed-demo (0B): captures S09, S10, S14, W3-search in `evidence/1H/`.
+
+## Order and dependencies
+
+1H builds nothing until main posts that rd-shell is merged into redesign; then it merges redesign. Pieces needing other branches:
+
+- `OpenHarness` (1F): until rd-floats merges, "Open P's harness" runs today's `Harness` action for the current project, and rows for other projects are left out. Listed in evidence if 1F hasn't merged by the end.
+- 0B's counts, `Record`, `ForumLatest` (rd-facts): needed for state glyphs and RECORDS. If rd-facts hasn't merged when rd-shell does, those tasks wait.
+- forum-all: main's rule (p42) is that the asker adds what 0B didn't take, after rd-facts merges. So the plan has a server task (protocol type, handler in internal/server, a server test) that waits on rd-facts.
+- `internal/textbox` (1D, rd-col2): until it merges, today's `Input`; switching is one task at the end.
+
+## Key popup corner
+
+`settings.KeyPopup.Corner` stays. Bottom-left (the default) sits on the bottom bar at x=0 as S14 shows; the other three corners keep today's placement inside the terminal area. No settings change.
 
 ## Left to the builder
 
