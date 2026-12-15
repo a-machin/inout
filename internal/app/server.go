@@ -117,6 +117,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 				m.endBrowse()
 			}
 		}
+		if msg.Focused != "" && (m.reopenAsked != "" || m.forumAsked != "") {
+			m.reopenAsked = ""
+			m.tabCame()
+		}
 		if msg.Focused != "" {
 			m.forumAsked = "" // the window is there, or has been taken elsewhere
 		}
@@ -158,6 +162,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeHistory:
 		m.historyReply(msg)
 	case protocol.TypeToast:
+		if msg.Name == "InOut" {
+			m.reopenAsked = "" // how the server says there's nothing to open again
+		}
 		m.pluginToast(msg)
 	case protocol.TypeNotifications:
 		m.notesHistory(msg)
@@ -184,6 +191,12 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.notice = msg.Text
 		if strings.HasPrefix(msg.ID, "new-") && m.pendingNew > 0 {
 			m.pendingNew--
+		}
+		if msg.ID != "" && msg.ID == m.reopenAsked {
+			m.reopenAsked = ""
+		}
+		if made := m.shell.projects.made; made != nil && msg.ID == made.id {
+			m.shell.projects.made = nil
 		}
 		if msg.ID != "" && msg.ID == m.forumAsked {
 			m.forumAsked = ""
@@ -255,6 +268,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.pendingNew--
 		m.setFocus(added[len(added)-1])
 		m.wentTo(added[len(added)-1])
+		m.tabCame()
 	case start != "":
 		m.fallTo(start) // under a float A has opened already
 		m.wentTo(start)

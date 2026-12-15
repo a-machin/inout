@@ -182,9 +182,18 @@ type Model struct {
 	walkTo    string
 	walkGoing bool
 
-	pendingNew int // new tabs asked for and not yet seen, which take focus when they come
-	newSeq     int
-	notice     string
+	// reopenAsked is the message asking for a closed tab again, "" once it's
+	// answered, and reopenAt when it went. tabTyped is what A has typed for
+	// the tab they asked for, and tabHere that it has come (tabcoming.go).
+	reopenAsked   string
+	reopenAt      time.Time
+	tabTyped      []tea.Msg
+	tabTypedBytes int
+	tabHere       bool
+	tabLeft       bool // A has gone elsewhere since asking
+	pendingNew    int  // new tabs asked for and not yet seen, which take focus when they come
+	newSeq        int
+	notice        string
 
 	scroll      scrollback // how far the focused tab is scrolled back
 	copy        *copyMode  // copy mode, while it's on
@@ -355,6 +364,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
+	m.syncTabTyped()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -456,6 +466,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
 			}
+			if m.shell.float == nil && m.keepForTab(msg) {
+				break
+			}
 			m.toLive()
 			if !m.nothingOpenTerm() { // nothing open: never another project's session
 				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
@@ -501,6 +514,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.activeSent = time.Time{}
 		m.gen++
 		m.pendingNew, m.notesAsked = 0, false
+		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
 		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
 			f.set(m, f.back) // what it asked for isn't coming
@@ -702,7 +716,7 @@ func (m *Model) sendShow() {
 		m.toldTab = m.sentShown[0].Tab
 	}
 	if m.inputShow {
-		m.forumAsked = "" // A goes elsewhere
+		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
 	m.sentCovered = m.covered()
 	m.showMoves()

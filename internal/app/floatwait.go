@@ -69,10 +69,7 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 // new project that isn't made, or a forum or board whose tab doesn't answer,
 // is given up on.
 func (m *Model) onTheWay() bool {
-	if made := m.shell.projects.made; made != nil && m.now().Sub(made.at) <= madeWait {
-		return true
-	}
-	return m.picked || m.pendingNew > 0 || m.forumAsked != "" && m.now().Sub(m.forumAt) < awaitFor
+	return m.madeComing() || m.picked || m.pendingNew > 0 || m.forumAsked != "" && m.now().Sub(m.forumAt) < awaitFor
 }
 
 // syncPluginFloat opens the space or panel that waits, after every update,

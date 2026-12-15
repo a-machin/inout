@@ -507,10 +507,7 @@ func (m *Model) settingsEditFile() {
 	}
 	m.closeSettings()
 	argv := append(slices.Clone(edit), m.settingsFile)
-	m.newSeq++
-	m.pendingNew++
-	m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: "command",
-		Cwd: filepath.Dir(m.settingsFile), Argv: argv})
+	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(m.settingsFile), Argv: argv})
 }
 
 // settingsPaste is a paste while the page shows: into the text box, if one is up.

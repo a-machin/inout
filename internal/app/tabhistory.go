@@ -77,7 +77,7 @@ func (m *Model) reopenClosed(i int) {
 		return
 	}
 	m.closeTabHistory()
-	m.send(protocol.Message{Type: protocol.TypeReopen, Tab: m.closed[i].ID})
+	m.askReopen(m.closed[i].ID)
 }
 
 // tabHistoryBox draws the list, and where its top left goes: the top

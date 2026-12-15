@@ -6,6 +6,7 @@ package app
 // were.
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,12 +37,14 @@ type rowEdit struct {
 	back    BlockID // where focus goes after it, for a question asked from column 2
 }
 
-// pendingMade is a project asked for: its name, and the projects there
-// were, so the new one is known when it comes.
+// pendingMade is a project asked for with message id: its name, the
+// projects there were, so the new one is known when it comes, and the block
+// the keys went back to.
 type pendingMade struct {
-	name  string
-	known map[string]bool
-	at    time.Time
+	id, name string
+	known    map[string]bool
+	at       time.Time
+	from     BlockID
 }
 
 // madeWait is how long after asking a new project still opens when it
@@ -178,8 +181,10 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 	for _, p := range m.projects {
 		known[p.ID] = true
 	}
-	b.made = &pendingMade{name: name, known: known, at: m.now()}
-	m.send(protocol.Message{Type: protocol.TypeNewProject, Name: name})
+	m.askSeq++
+	m.tabLeft = false
+	b.made = &pendingMade{id: "made-" + strconv.Itoa(m.askSeq), name: name, known: known, at: m.now(), from: e.back}
+	m.send(protocol.Message{Type: protocol.TypeNewProject, ID: b.made.id, Name: name})
 }
 
 // projectMade opens the project A asked for once the server has made it and
@@ -206,6 +211,7 @@ func (m *Model) projectMade() tea.Cmd {
 		}
 		m.shell.scope = ScopeProject
 		b.list.find(cursorRows(m.col1Shown()), projectRow(p.ID))
+		m.tabCame()
 		return m.openHarness(p.ID)
 	}
 	return nil

@@ -90,7 +90,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
 			}
-			m.sendKey(msg)
+			if !m.keepForTab(msg) {
+				m.sendKey(msg)
+			}
 			return nil
 		}
 		if a == keys.Palette {
@@ -118,6 +120,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if a, ok := m.keymap.Direct(k); ok {
 		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(m.contextTab(), string(a), k) {
+			if m.keepForTab(msg) {
+				return nil
+			}
 			if blk != nil {
 				return m.listKey(blk, msg)
 			}
@@ -125,6 +130,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		return m.do(a)
+	}
+	if m.keepForTab(msg) {
+		return nil
 	}
 	if blk != nil {
 		return m.listKey(blk, msg)
@@ -237,6 +245,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			}
 		}()
 	}
+	if m.shell.float == nil && aboutOpenTab(a) && m.forTab() {
+		return nil // A has asked for another session since
+	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
@@ -270,9 +281,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		if a == keys.NewClaudeTab {
 			kind = "claude"
 		}
-		m.newSeq++
-		m.pendingNew++
-		m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind})
+		m.askNewTab(protocol.Message{Kind: kind})
 	case keys.NextTab:
 		return m.walk(1)
 	case keys.PrevTab:
@@ -349,7 +358,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Settings:
 		m.openSettings()
 	case keys.ReopenTab:
-		m.send(protocol.Message{Type: protocol.TypeReopen})
+		m.askReopen("")
 	case keys.Pins:
 		m.openPins()
 	case keys.PinCopied:
@@ -657,6 +666,7 @@ func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
 	m.askSeq++
 	m.forumAsked, m.forumAt = kind+"-"+strconv.Itoa(m.askSeq), m.now()
+	m.tabLeft = false
 	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
 }
 

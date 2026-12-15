@@ -132,7 +132,7 @@ func (m *Model) goingEmpty() bool {
 func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
 	m.picked, m.pickedTo = id != m.project, id
-	m.forumAsked, m.toldTab = "", ""
+	m.forumAsked, m.toldTab, m.tabLeft = "", "", true
 	m.askSeq++
 	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
 	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
