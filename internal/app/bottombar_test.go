@@ -312,3 +312,56 @@ func barGolden(t *testing.T, h *harness, name string) {
 		t.Errorf("%s differs from the golden bar:\n--- got\n%s--- want\n%s", name, got, want)
 	}
 }
+
+// A left press on a plugin's topbar badge in the bottom bar runs its
+// command, as the old top bar's items did, and focus stays where it was;
+// a strip badge has no command and does nothing.
+func TestClickTopbarBadgeRunsCommand(t *testing.T) {
+	h := shellWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withStrip(), Projects: listProjects, Project: "pb",
+		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent", Command: "weather.open"}}})
+	h.m.pluginsInfo(&protocol.PluginsInfo{Commands: []protocol.PluginCommand{{ID: "weather.open", Title: "Weather: open", Plugin: "weather", PluginName: "Weather"}}})
+	h.m.Focus(BlockList)
+	h.srv.take()
+	bar := h.m.shellLayout().Bar
+
+	x, _ := at(t, h, "4 turns")
+	h.clicked(x, bar.Y)
+	if cmds := commands(h); len(cmds) != 0 {
+		t.Errorf("a click on a strip badge sent %+v", cmds)
+	}
+	x, _ = at(t, h, "rain 3pm")
+	for _, cx := range []int{x, x + len("rain 3pm") - 1} {
+		h.clicked(cx, bar.Y)
+		if cmds := commands(h); len(cmds) != 1 || cmds[0].Name != "weather.open" {
+			t.Errorf("a click at %d on the topbar badge sent %+v", cx, cmds)
+		}
+	}
+	// The separator between the two badges is no badge's.
+	h.clicked(x-2, bar.Y)
+	if cmds := commands(h); len(cmds) != 0 {
+		t.Errorf("a click on the separator sent %+v", cmds)
+	}
+	if got := h.m.FocusedBlock(); got != BlockList {
+		t.Errorf("a click on a badge moved focus to %d", got)
+	}
+
+	// A badge with no command does nothing.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withStrip(), Projects: listProjects, Project: "pb",
+		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent"}}})
+	h.clicked(x, bar.Y)
+	if cmds := commands(h); len(cmds) != 0 {
+		t.Errorf("a badge with no command sent %+v", cmds)
+	}
+}
+
+// withStrip is listTabs with a tally strip decoration on beta two.
+func withStrip() []protocol.TabInfo {
+	tabs := slices.Clone(listTabs)
+	for i := range tabs {
+		if tabs[i].ID == "b2" {
+			tabs[i].Decorations = []protocol.Decoration{{Plugin: "tally", Slot: "strip", Text: "4 turns", Style: "muted"}}
+		}
+	}
+	return tabs
+}

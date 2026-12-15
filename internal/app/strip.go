@@ -278,23 +278,37 @@ func shortKey(k string) string {
 // the right end of the bottom bar while the columns are hidden.
 const appLabel = "InOut Term"
 
-// stripRow is the bottom bar as drawn, the shell's Bar wide: strip's
+// stripRow is the bottom bar as drawn (barRow).
+func (m *Model) stripRow() string {
+	row, _ := m.barRow()
+	return row
+}
+
+// barSpan is where a plugin badge is drawn in the bottom bar: from bar
+// column x, w columns wide, and the command a click on it runs.
+type barSpan struct {
+	x, w int
+	cmd  string
+}
+
+// barRow is the bottom bar as drawn, the shell's Bar wide, and where each
+// plugin badge in it is, so a click finds the badge drawn there: strip's
 // text at the left and, in the bar's usual state, the plugin badges at
 // the right in whatever room the text leaves them, two spaces clear of it
 // (badgesFitting cuts them from the left). While the columns are hidden
 // (the bar spans the window) the app's name goes at the right end, after
 // the badges, when there's room for it too; otherwise it's left out.
-func (m *Model) stripRow() string {
+func (m *Model) barRow() (string, []barSpan) {
 	sh := m.shellLayout()
 	s := m.strip()
 	w := sh.Bar.W
 	used := ansi.StringWidth(s)
 	if used+2 >= w {
-		return fit(s, w)
+		return fit(s, w), nil
 	}
-	right := ""
+	right, badges := "", []barBadge(nil)
 	if !m.stripSpecial() {
-		right = m.badgesFitting(w - used - 2)
+		right, badges = m.badgesFitting(w - used - 2)
 	}
 	if sh.Mode != layout.ShellFull {
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
@@ -307,9 +321,16 @@ func (m *Model) stripRow() string {
 		}
 	}
 	if right == "" {
-		return fit(s, w)
+		return fit(s, w), nil
 	}
-	return s + strings.Repeat(" ", w-used-ansi.StringWidth(right)) + right
+	x := w - ansi.StringWidth(right)
+	var spans []barSpan
+	for _, b := range badges {
+		bw := ansi.StringWidth(b.text)
+		spans = append(spans, barSpan{x: x, w: bw, cmd: b.cmd})
+		x += bw + ansi.StringWidth(hintSep)
+	}
+	return s + strings.Repeat(" ", w-used-ansi.StringWidth(right)) + right, spans
 }
 
 // terminalHints are the bottom bar's buttons while the terminal has focus:

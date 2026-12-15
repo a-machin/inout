@@ -78,6 +78,21 @@ func (m *Model) hintAt(x int) (Hint, bool) {
 	return Hint{}, false
 }
 
+// badgeCommandAt is the plugin command of the badge drawn at window
+// column x of the bottom bar, from the positions barRow drew them at;
+// false when x is on no badge or the badge has no command (a strip
+// decoration's).
+func (m *Model) badgeCommandAt(x int) (string, bool) {
+	bar := m.shellLayout().Bar
+	_, spans := m.barRow()
+	for _, sp := range spans {
+		if at := bar.X + sp.x; x >= at && x < at+sp.w {
+			return sp.cmd, sp.cmd != ""
+		}
+	}
+	return "", false
+}
+
 // runHint runs hint h's action, as its key would: through the focused
 // block's Do first, then the shell's and the window's actions. A hint with
 // no action (j/k move: two keys) does nothing. The click itself never

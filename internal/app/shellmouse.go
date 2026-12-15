@@ -116,7 +116,8 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 }
 
 // bottomPress is a left press on the bottom bar or column 1's foot: a hint
-// runs, and the foot's ^⇧? help opens help. Focus stays where it is.
+// runs, a plugin badge runs its command (as the old top bar's did), and
+// the foot's ^⇧? help opens help. Focus stays where it is.
 func (m *Model) bottomPress(c tea.MouseClickMsg) tea.Cmd {
 	if c.Button != tea.MouseLeft {
 		return nil
@@ -125,6 +126,9 @@ func (m *Model) bottomPress(c tea.MouseClickMsg) tea.Cmd {
 	if within(sh.Bar, c.X, c.Y) {
 		if h, ok := m.hintAt(c.X); ok {
 			return m.runHint(h)
+		}
+		if cmd, ok := m.badgeCommandAt(c.X); ok {
+			m.runPlugin(cmd)
 		}
 		return nil
 	}
