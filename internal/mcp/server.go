@@ -113,12 +113,13 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 	}
 	projectCreateArgs struct {
-		Name   string `json:"name" jsonschema:"the project's name, such as SD-901 Reply to Acme"`
-		Ticket string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
-		Shape  string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
-		Role   string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
-		Prompt string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
-		Cwd    string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+		Project string `json:"project,omitempty" jsonschema:"an existing project's id to carry on in instead of making a new one: its folder and forum carry over, it comes back if archived, and a main agent still open there goes under the new one"`
+		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as SD-901 Reply to Acme (not needed with project)"`
+		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
+		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
+		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
+		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
+		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
 	}
 	moveTabArgs struct {
 		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -200,7 +201,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
-	add(m, s, "project_create", "The harness only: makes a project and starts its first session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
+	add(m, s, "project_create", "The harness only: makes a project, or carries on in an existing one, and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)

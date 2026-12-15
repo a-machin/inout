@@ -64,13 +64,16 @@ type statusTab struct {
 // projectCreateArgs is what project-create is sent: shape is "single" (one
 // session in role) or "planned" (a main agent in the planner role). Prompt
 // is the first session's first prompt; cwd defaults to the project's folder.
+// Project, when set, is an existing project's id to carry on in rather than
+// making one; then name may be empty.
 type projectCreateArgs struct {
-	Name   string `json:"name"`
-	Ticket string `json:"ticket"`
-	Shape  string `json:"shape"`
-	Role   string `json:"role"`
-	Prompt string `json:"prompt"`
-	Cwd    string `json:"cwd"`
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Ticket  string `json:"ticket"`
+	Shape   string `json:"shape"`
+	Role    string `json:"role"`
+	Prompt  string `json:"prompt"`
+	Cwd     string `json:"cwd"`
 }
 
 // projectCreated is project-create's answer.
@@ -345,7 +348,8 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 // makeProject makes the project a asks for and starts its first session
 // there, at its root with key main, as the project's main agent, opened
 // by tab opener ("" when A makes it from a window: then no tab opened it).
-// Everything is checked before the project is made.
+// Everything is checked before the project is made. With a.Project it
+// carries on in that project instead (see carryOnIn).
 func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated, error) {
 	if s.work == nil {
 		return projectCreated{}, errors.New("projects aren't loaded")
@@ -353,7 +357,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	name := claude.OneLine(a.Name)
 	roleName := a.Role
 	switch {
-	case name == "":
+	case name == "" && a.Project == "":
 		return projectCreated{}, errors.New("a project needs a name")
 	case a.Shape == "planned" && a.Role != "" && a.Role != plannerRole:
 		return projectCreated{}, errors.New("a planned project's main agent is a planner")
@@ -372,6 +376,9 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		if fi, err := os.Stat(a.Cwd); err != nil || !fi.IsDir() {
 			return projectCreated{}, fmt.Errorf("no folder %s", a.Cwd)
 		}
+	}
+	if a.Project != "" {
+		return s.carryOnIn(opener, a, name, role)
 	}
 	p, err := s.work.Create(name, claude.OneLine(a.Ticket), time.Now())
 	if err != nil {
@@ -397,6 +404,87 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		s.openForumFor(p.ID)
 	}
 	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
+}
+
+// carryOnIn is makeProject for an existing project a.Project, already
+// checked but for the project itself: it comes back if archived, and its
+// new main agent, titled name or else the project's name, starts there as
+// for a new project when none is open, or above the one that is (see
+// putMainAbove). Its name and ticket stay as they are.
+func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role roles.Role) (projectCreated, error) {
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
+	p, err := s.project(a.Project)
+	if err != nil {
+		return projectCreated{}, err
+	}
+	if err := s.restoreProject(p.ID); err != nil {
+		return projectCreated{}, err
+	}
+	if name == "" {
+		name = p.Name
+	}
+	o := Opening{Cwd: a.Cwd, Prompt: a.Prompt, Title: name}
+	if o.Cwd == "" {
+		o.Cwd = paths.ProjectDir(p.ID)
+	}
+	var tab store.TabRecord
+	if old := s.tabs.Get(s.mainOf(p.ID)); old != nil {
+		if tab, err = s.putMainAbove(opener, p, old.Record, role, o); err != nil {
+			return projectCreated{}, err
+		}
+	} else {
+		o.Key, o.Project, o.Root = "main", p.ID, true
+		t, err := s.openSession(opener, role, o)
+		if err != nil {
+			return projectCreated{}, err
+		}
+		tab = t.Record
+		if err := s.work.SetMain(p.ID, tab.ID); err != nil {
+			return projectCreated{}, err
+		}
+	}
+	if err := s.work.Touch(p.ID, s.now()); err != nil {
+		log.Printf("server: can't mark %s active: %v", p.ID, err)
+	}
+	if a.Shape == "planned" {
+		s.openForumFor(p.ID)
+	}
+	return projectCreated{Project: p.ID, Tab: tab.ID}, nil
+}
+
+// putMainAbove opens project p's new main agent as role, as o says, above
+// old, its main agent until now, which becomes the new one's child, opened
+// by it, with key 0 (no key when another tab in p already has 0). The new
+// main agent has key main, sits at p's root, and no session opened it, so
+// the one under it can't type into or close it. The caller holds mainMu.
+func (s *Server) putMainAbove(caller string, p work.Project, old store.TabRecord, role roles.Role, o Opening) (store.TabRecord, error) {
+	key := "0"
+	for _, t := range s.tabs.List() {
+		if r := t.Record; r.ProjectID == p.ID && r.ID != old.ID && r.Key == "0" {
+			key = ""
+			break
+		}
+	}
+	// The old main agent gives up key main first, so the project never has
+	// two.
+	s.setKey(old.ID, key)
+	o.Key, o.Project, o.Root, o.Unowned = "main", p.ID, true, true
+	tab, err := s.openSession(caller, role, o)
+	if err != nil {
+		s.setKey(old.ID, old.Key)
+		return store.TabRecord{}, err
+	}
+	main := tab.Record
+	s.tabs.update(old.ID, func(rec *store.TabRecord) bool {
+		rec.Parent = main.ID
+		rec.OpenedBy = &store.Opener{Tab: main.ID, Session: main.ClaudeSession}
+		return true
+	})
+	if err := s.work.SetMain(p.ID, main.ID); err != nil {
+		return store.TabRecord{}, err
+	}
+	return main, nil
 }
 
 // projectGrow is project-grow: the session of a one-session project (its
@@ -436,23 +524,9 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The session gives up key main first, so the project never has two.
-	s.setKey(r.ID, "0")
-	// No session opened the planner, so the one under it can't type into or
-	// close its own main agent; the planner becomes the session's opener.
-	tab, err := s.openSession(caller, role, Opening{Cwd: paths.ProjectDir(p.ID), Prompt: a.Brief, Key: "main",
-		Title: p.Name, Root: true, Unowned: true})
+	planner, err := s.putMainAbove(caller, p, r, role, Opening{Cwd: paths.ProjectDir(p.ID), Prompt: a.Brief,
+		Title: p.Name})
 	if err != nil {
-		s.setKey(r.ID, r.Key)
-		return nil, err
-	}
-	planner := tab.Record
-	s.tabs.update(r.ID, func(rec *store.TabRecord) bool {
-		rec.Parent = planner.ID
-		rec.OpenedBy = &store.Opener{Tab: planner.ID, Session: planner.ClaudeSession}
-		return true
-	})
-	if err := s.work.SetMain(p.ID, planner.ID); err != nil {
 		return nil, err
 	}
 	s.openForumFor(p.ID) // its main agent, a planner, has started

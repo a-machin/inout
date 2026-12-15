@@ -531,6 +531,117 @@ func TestProjectGrowOnce(t *testing.T) {
 	}
 }
 
+// project-create with project carries on in that project rather than
+// making one: an archived project comes back, the new main agent goes above
+// the one still open there, which becomes its child with key 0, and a
+// planned project's forum opens.
+func TestProjectCreateCarriesOnInProject(t *testing.T) {
+	srv, ts, ids, _, argvFile := harnessServer(t)
+	var made projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "InOut redesign", "shape": "single",
+		"role": "builder", "prompt": "Draw it."}, &made)
+	designer := made.Tab
+	withState(ts, designer, "sess-designer", claude.Done)
+	if err := srv.work.Archive(made.Project); err != nil {
+		t.Fatal(err)
+	}
+	fakeClaudeArgv(t, argvFile)
+	os.Remove(argvFile)
+
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": made.Project, "shape": "planned",
+		"prompt": "Build it."}, &got)
+	if got.Project != made.Project {
+		t.Fatalf("carried on in %q, want %q", got.Project, made.Project)
+	}
+	p, _ := srv.work.Get(made.Project)
+	if p.Archived || p.Name != "InOut redesign" || p.Main != got.Tab {
+		t.Fatalf("project %+v", p)
+	}
+	planner := ts.Get(got.Tab).Record
+	if planner.Role != "planner" || planner.Key != "main" || planner.ProjectID != made.Project || planner.Parent != "" ||
+		planner.Title != "InOut redesign" || planner.Cwd != paths.ProjectDir(made.Project) || srv.mainOf(made.Project) != got.Tab {
+		t.Fatalf("planner %+v, mainOf %q", planner, srv.mainOf(made.Project))
+	}
+	if argv := fakeClaudeArgv(t, argvFile); argv[len(argv)-1] != "Build it." {
+		t.Fatalf("claude got %q", argv)
+	}
+	old := ts.Get(designer).Record
+	if old.Key != "0" || old.Parent != got.Tab || old.ProjectID != made.Project ||
+		old.OpenedBy == nil || old.OpenedBy.Tab != got.Tab {
+		t.Fatalf("the designer %+v", old)
+	}
+	if f := forumTabs(ts, made.Project); len(f) != 1 {
+		t.Fatalf("forum tabs %v", f)
+	}
+	if list := srv.work.List(); len(list) != 1 {
+		t.Fatalf("projects %+v", list)
+	}
+}
+
+// Carrying on in a project whose main agent has closed starts one as for a
+// new project, with no other tabs.
+func TestProjectCreateCarriesOnWithNoMain(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	p, err := srv.work.Create("SD-616", "SD-616", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "single",
+		"role": "builder", "prompt": "Carry on."}, &got)
+	if got.Project != p.ID {
+		t.Fatalf("carried on in %q", got.Project)
+	}
+	var in []store.TabRecord
+	for _, r := range recordsOf(ts) {
+		if r.ProjectID == p.ID {
+			in = append(in, r)
+		}
+	}
+	if len(in) != 1 || in[0].ID != got.Tab || in[0].Key != "main" || in[0].Role != "builder" || in[0].Title != "SD-616" {
+		t.Fatalf("project's tabs %+v", in)
+	}
+	if q, _ := srv.work.Get(p.ID); q.Main != got.Tab {
+		t.Fatalf("project %+v", q)
+	}
+	if list := srv.work.List(); len(list) != 1 {
+		t.Fatalf("projects %+v", list)
+	}
+}
+
+// When a tab in the project already has key 0, the old main agent goes
+// under the new one with no key, so no two tabs share one.
+func TestProjectCreateCarryOnKeyZeroTaken(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "z")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "main", "SD-616")
+	inProject(ts, ids["z"], p.ID, "builder", "0", "earlier")
+	srv.work.SetMain(p.ID, ids["a"])
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "planned"}, &got)
+	if a := ts.Get(ids["a"]).Record; a.Key != "" || a.Parent != got.Tab {
+		t.Fatalf("the old main agent %+v", a)
+	}
+	if z := ts.Get(ids["z"]).Record; z.Key != "0" {
+		t.Fatalf("the tab with key 0 %+v", z)
+	}
+	if srv.mainOf(p.ID) != got.Tab {
+		t.Fatalf("mainOf %q, want %q", srv.mainOf(p.ID), got.Tab)
+	}
+}
+
+// Carrying on in a project that doesn't exist fails, naming it.
+func TestProjectCreateUnknownProject(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	if _, fail := opCall(t, srv, "project-create", ids["harness"], map[string]any{"project": "nope", "shape": "planned"}); fail != `no project "nope"` {
+		t.Fatalf("project-create failed with %q", fail)
+	}
+	if list := srv.work.List(); len(list) != 0 {
+		t.Fatalf("projects %+v", list)
+	}
+}
+
 // recordsOf is every tab's record.
 func recordsOf(ts *Tabs) []store.TabRecord {
 	var out []store.TabRecord

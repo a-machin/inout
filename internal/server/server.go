@@ -390,7 +390,8 @@ type Server struct {
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex
 	lastSeen map[string]tabSeen
-	// mainMu is held by project-grow, move-tab and ensureMain (which also
+	// mainMu is held by project-grow, project-create carrying on in a
+	// project, move-tab and ensureMain (which also
 	// opens a session while holding it) from checking who is a project's
 	// main agent until they have changed it, so two calls at once can't
 	// both act on what the first changes. Never held with
