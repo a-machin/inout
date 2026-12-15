@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,7 +38,24 @@ func Run(args []string, getenv func(string) string) error {
 		return err
 	}
 	files := diskFiles{"project": project, "mine": mine}
-	_, err = tea.NewProgram(New(files, "project", "mine")).Run()
+	p := tea.NewProgram(New(files, "project", "mine"))
+	// The tab closing ends this program with a signal: save first.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGHUP, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		if _, ok := <-sig; !ok {
+			return
+		}
+		done := make(chan struct{})
+		p.Send(flushMsg{done})
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+		p.Quit()
+	}()
+	_, err = p.Run()
 	return err
 }
 
@@ -84,9 +103,34 @@ func (d diskFiles) Read(name string) (string, time.Time, error) {
 	return string(b), st.ModTime(), nil
 }
 
-func (d diskFiles) Write(name, text string) error {
-	if err := os.MkdirAll(filepath.Dir(d[name]), 0o755); err != nil {
-		return err
+// Write goes through a temporary file in the same folder and a rename, so
+// whoever reads the notes never sees half of them.
+func (d diskFiles) Write(name, text string) (time.Time, error) {
+	path := d[name]
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return time.Time{}, err
 	}
-	return os.WriteFile(d[name], []byte(text), 0o644)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".notes-*.tmp")
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer os.Remove(tmp.Name()) // gone already once renamed
+	if _, err := tmp.WriteString(text); err != nil {
+		tmp.Close()
+		return time.Time{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return time.Time{}, err
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		return time.Time{}, err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return time.Time{}, err
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return st.ModTime(), nil
 }

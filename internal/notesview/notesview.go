@@ -24,10 +24,10 @@ const (
 // Files is where the notes live. A name is "project" or "mine". Read gives
 // the text and when the file last changed (an empty text and the zero time
 // for a file that isn't there yet); Write replaces the text, making the
-// file's folder if it needs to.
+// file's folder if it needs to, and gives when the file now says it changed.
 type Files interface {
 	Read(name string) (string, time.Time, error)
-	Write(name, text string) error
+	Write(name, text string) (time.Time, error)
 }
 
 // Messages the model's timers and reads give back.
@@ -35,9 +35,13 @@ type (
 	readMsg struct {
 		texts  [2]string
 		mtimes [2]time.Time
+		errs   [2]error
 	}
-	saveMsg struct{ gen int }
-	pollMsg struct{}
+	// flushMsg is the program being told to end (by a signal): save what
+	// isn't saved, say so on done, and quit.
+	flushMsg struct{ done chan struct{} }
+	saveMsg  struct{ gen int }
+	pollMsg  struct{}
 )
 
 // note is one tab's text and cursor.
@@ -48,7 +52,12 @@ type note struct {
 	col   int // the cursor's place in that line
 	top   int // the first row (as wrapped) shown
 	dirty bool
-	mtime time.Time // when the file was last read or written
+	// loaded is whether a read has worked (a file that isn't there counts);
+	// until then the tab can't be typed in or saved, so a file that
+	// couldn't be read is never written over.
+	loaded bool
+	err    string    // why the tab's file couldn't be read or saved
+	mtime  time.Time // when the file was last read or written
 }
 
 func (n *note) text() string {
@@ -74,8 +83,7 @@ type Model struct {
 	tabs  [2]*note
 	cur   int // the tab shown
 	w, h  int
-	gen   int    // the last change's number; a save tick for an older one is stale
-	err   string // why a file couldn't be read or written
+	gen   int // the last change's number; a save tick for an older one is stale
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -98,17 +106,11 @@ func (m *Model) read() tea.Cmd {
 	return func() tea.Msg {
 		var r readMsg
 		for i, n := range m.tabs {
-			text, mt, err := m.files.Read(n.name)
-			if err != nil {
-				return errMsg{err}
-			}
-			r.texts[i], r.mtimes[i] = text, mt
+			r.texts[i], r.mtimes[i], r.errs[i] = m.files.Read(n.name)
 		}
 		return r
 	}
 }
-
-type errMsg struct{ err error }
 
 func (m *Model) pollTick() tea.Cmd {
 	return tea.Tick(pollEvery, func(time.Time) tea.Msg { return pollMsg{} })
@@ -121,13 +123,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 	case readMsg:
 		for i, n := range m.tabs {
-			if !n.dirty {
+			switch {
+			case msg.errs[i] != nil:
+				n.err = "can't read the notes: " + msg.errs[i].Error()
+			case !n.dirty:
 				n.set(msg.texts[i])
-				n.mtime = msg.mtimes[i]
+				n.mtime, n.loaded, n.err = msg.mtimes[i], true, ""
 			}
 		}
-	case errMsg:
-		m.err = "can't read the notes: " + msg.err.Error()
+	case flushMsg:
+		m.save()
+		close(msg.done)
+		return m, tea.Quit
+	case tea.InterruptMsg:
+		m.save()
+		return m, tea.Quit
 	case pollMsg:
 		m.reload()
 		cmd = m.pollTick()
@@ -136,8 +146,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.save()
 		}
 	case tea.PasteMsg:
-		m.insert(msg.Content)
-		cmd = m.changed()
+		if m.tabs[m.cur].loaded {
+			m.insert(msg.Content)
+			cmd = m.changed()
+		}
 	case tea.KeyPressMsg:
 		cmd = m.key(msg)
 	}
@@ -154,12 +166,12 @@ func (m *Model) reload() {
 		}
 		text, mt, err := m.files.Read(n.name)
 		if err != nil {
-			m.err = "can't read the notes: " + err.Error()
+			n.err = "can't read the notes: " + err.Error()
 			continue
 		}
-		if mt.After(n.mtime) {
+		if !n.loaded || mt.After(n.mtime) {
 			n.set(text)
-			n.mtime = mt
+			n.mtime, n.loaded, n.err = mt, true, ""
 		}
 	}
 }
@@ -167,16 +179,17 @@ func (m *Model) reload() {
 // save writes each tab that has changes.
 func (m *Model) save() {
 	for _, n := range m.tabs {
-		if !n.dirty {
+		if !n.dirty || !n.loaded {
 			continue
 		}
-		if err := m.files.Write(n.name, n.text()); err != nil {
-			m.err = "can't save the notes: " + err.Error()
+		mt, err := m.files.Write(n.name, n.text())
+		if err != nil {
+			n.err = "can't save the notes: " + err.Error()
 			continue
 		}
-		m.err = ""
+		n.err = ""
 		n.dirty = false
-		n.mtime = time.Now()
+		n.mtime = mt
 	}
 }
 
@@ -194,6 +207,16 @@ func (m *Model) bodyRows() int { return max(m.h-2, 1) }
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	n := m.tabs[m.cur]
 	line := n.lines[n.row]
+	if !n.loaded {
+		// Nothing to edit until the file has been read.
+		switch msg.String() {
+		case "ctrl+c":
+			return tea.Quit
+		case "tab":
+			m.cur = 1 - m.cur
+		}
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+c":
 		m.save()
@@ -355,9 +378,15 @@ func (m *Model) View() tea.View {
 			state = "saving"
 		}
 	}
+	if !n.loaded {
+		state = "loading"
+	}
 	foot := state + " · ^⇧e or esc close"
-	if m.err != "" {
-		foot = m.err + " · " + foot
+	for _, t := range m.tabs {
+		if t.err != "" {
+			foot = t.err + " · " + foot
+			break
+		}
 	}
 	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
 	v.AltScreen = true

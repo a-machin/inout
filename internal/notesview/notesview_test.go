@@ -28,10 +28,18 @@ func (f *fakeFiles) Read(name string) (string, time.Time, error) {
 	return f.text[name], f.mtime[name], nil
 }
 
-func (f *fakeFiles) Write(name, text string) error {
+func (f *fakeFiles) Write(name, text string) (time.Time, error) {
 	f.text[name] = text
 	f.writes = append(f.writes, name+"="+text)
-	return nil
+	f.mtime[name] = time.Now()
+	return f.mtime[name], nil
+}
+
+// failingRead is files whose reads fail.
+type failingRead struct{ *fakeFiles }
+
+func (failingRead) Read(string) (string, time.Time, error) {
+	return "", time.Time{}, errors.New("permission denied")
 }
 
 // editor is a notes editor on f, w by h, that has read its files.
@@ -308,11 +316,85 @@ func TestFilesReadWrite(t *testing.T) {
 	if err != nil || text != "" || !mt.IsZero() {
 		t.Fatalf("missing file: %q %v %v", text, mt, err)
 	}
-	if err := fs.Write("project", "hello"); err != nil {
+	wmt, err := fs.Write("project", "hello")
+	if err != nil {
 		t.Fatal(err)
 	}
 	text, mt, err = fs.Read("project")
-	if err != nil || text != "hello" || mt.IsZero() {
+	if err != nil || text != "hello" || mt.IsZero() || !mt.Equal(wmt) {
 		t.Fatalf("after write: %q %v %v", text, mt, err)
+	}
+}
+
+func TestNotesNoSaveBeforeLoad(t *testing.T) {
+	f := newFakeFiles()
+	f.text["project"] = "precious"
+	m := New(f, "project", "mine")
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+	if cmd := press(m, "x"); cmd != nil {
+		t.Fatal("typing before the first read was taken")
+	}
+	if got := footer(m); got != "loading · ^⇧e or esc close" {
+		t.Fatalf("footer = %q", got)
+	}
+	m.Update(saveMsg{gen: m.gen})
+	m.Update(flushMsg{done: make(chan struct{})})
+	if len(f.writes) != 0 {
+		t.Fatalf("wrote a tab never read: %v", f.writes)
+	}
+}
+
+func TestNotesNoSaveAfterReadError(t *testing.T) {
+	f := failingRead{newFakeFiles()}
+	m := New(f, "project", "mine")
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+	m.Update(m.read()())
+	press(m, "x")
+	m.Update(saveMsg{gen: m.gen})
+	m.Update(pollMsg{})
+	if len(f.writes) != 0 {
+		t.Fatalf("wrote over a file that couldn't be read: %v", f.writes)
+	}
+	if got := footer(m); !strings.Contains(got, "permission denied") {
+		t.Fatalf("footer = %q", got)
+	}
+}
+
+func TestNotesReadClearsError(t *testing.T) {
+	f := newFakeFiles()
+	m := New(f, "project", "mine")
+	m.Update(readMsg{errs: [2]error{errors.New("boom"), nil}})
+	m.Update(readMsg{})
+	if got := footer(m); got != "saved · ^⇧e or esc close" {
+		t.Fatalf("footer = %q", got)
+	}
+}
+
+func TestNotesFlushSavesAndQuits(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	press(m, "h", "i")
+	done := make(chan struct{})
+	_, cmd := m.Update(flushMsg{done})
+	select {
+	case <-done:
+	default:
+		t.Fatal("flush didn't report done")
+	}
+	if f.text["project"] != "hi" {
+		t.Fatalf("not saved: %q", f.text["project"])
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("flush didn't quit")
+	}
+}
+
+func TestNotesInterruptSaves(t *testing.T) {
+	f := newFakeFiles()
+	m := editor(t, f, 80, 10)
+	press(m, "h")
+	_, cmd := m.Update(tea.InterruptMsg{})
+	if f.text["project"] != "h" || cmd == nil {
+		t.Fatalf("saved %q, cmd %v", f.text["project"], cmd)
 	}
 }
