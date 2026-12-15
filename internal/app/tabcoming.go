@@ -109,13 +109,14 @@ func (m *Model) answersNew() bool {
 // asks for them too.
 func (m *Model) comingAsk() string {
 	for _, a := range slices.Backward(m.asked) {
-		if m.isComing(a.id) {
+		if m.isComing(a.id) && (a.id != m.forumAsked || m.shell.focus == BlockTerminal) {
 			return a.id
 		}
 	}
 	return ""
 }
 
+// isComing reports whether message ask is still waited on.
 func (m *Model) isComing(ask string) bool {
 	switch {
 	case slices.ContainsFunc(m.newAsks, func(a tabAsk) bool { return a.id == ask }):
@@ -123,7 +124,7 @@ func (m *Model) isComing(ask string) bool {
 	case ask == m.reopenAsked:
 		return m.now().Sub(m.reopenAt) < awaitFor
 	case ask == m.forumAsked:
-		return m.shell.focus == BlockTerminal && m.now().Sub(m.forumAt) < awaitFor
+		return m.now().Sub(m.forumAt) < awaitFor
 	}
 	return m.madeComing() && ask == m.shell.projects.made.id
 }
@@ -307,8 +308,13 @@ func (m *Model) askLost(came string) {
 		return
 	}
 	late := newTabLate
-	if strings.HasPrefix(last.id, "reopen-") {
+	switch {
+	case strings.HasPrefix(last.id, "reopen-"):
 		late = reopenedLate
+	case strings.HasPrefix(last.id, protocol.TypeForum+"-"):
+		late = "The forum didn't open"
+	case strings.HasPrefix(last.id, protocol.TypeBoard+"-"):
+		late = "The board didn't open"
 	}
 	m.stopTyping(cmp.Or(m.notice, late))
 }
@@ -359,6 +365,9 @@ func (m *Model) giveUpLate() {
 			m.notice = reopenedLate
 		}
 	}
+	if m.forumAsked != "" && late(m.forumAt) {
+		m.forumAsked = "" // the window still goes there if it comes after all
+	}
 	if f := m.floatSpaceUp(); f != nil {
 		for _, a := range slices.Clone(f.asks) {
 			if late(a.at) {
@@ -378,6 +387,9 @@ func (m *Model) lateTick() tea.Cmd {
 	}
 	if m.reopenAsked != "" {
 		ats = append(ats, m.reopenAt)
+	}
+	if m.forumAsked != "" {
+		ats = append(ats, m.forumAt)
 	}
 	if f := m.floatSpaceUp(); f != nil {
 		for _, a := range f.asks {

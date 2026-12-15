@@ -549,3 +549,49 @@ func TestARefusedNewTabGivesTheKeysBack(t *testing.T) {
 		}
 	}
 }
+
+// Highlighting Forum or Board in column 2 asks for its tab. What A types once
+// they've gone right, with the tab still to come, is for that.
+func TestAForumAskedForFromColumn2GetsWhatsTyped(t *testing.T) {
+	for row, tab := range map[string]protocol.TabInfo{
+		"# Forum": {ID: "fb", Name: "Forum", Kind: "forum", ProjectID: "pb"},
+		"Board":   {ID: "bb", Name: "Board", Kind: "board", ProjectID: "pb"},
+	} {
+		asked := func(t *testing.T) *harness {
+			h := columnWindow(t, BlockList)
+			next, key := "Board", "k" // from the row beside it
+			if row == "Board" {
+				next, key = "# Forum", "j"
+			}
+			cursorTo(t, h, next)
+			h.press(key)
+			h.srv.last(t, tab.Kind)
+			h.press("right")
+			wantFocus(t, h, BlockTerminal, "right")
+			typeText(h, "jj")
+			if to := typedFor(h.srv.take()); len(to) != 0 {
+				t.Fatalf("before it came, %v was sent", to)
+			}
+			return h
+		}
+		t.Run(row, func(t *testing.T) {
+			h := asked(t)
+			listOf(h, "", tab)
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: tab.ID, Focused: tab.ID})
+			typeText(h, "k")
+			if to := typedFor(h.srv.take()); len(to) != 1 || to[tab.ID] != "jjk" {
+				t.Errorf("what was typed went to %v, want jjk to %s", to, tab.ID)
+			}
+		})
+		t.Run(row+" never comes", func(t *testing.T) {
+			h := asked(t)
+			if !h.m.lateTicking {
+				t.Fatal("nothing will wake the window")
+			}
+			h.m.now = func() time.Time { return time.Now().Add(awaitFor + time.Second) }
+			h.update(tabLateMsg{})
+			wantFocus(t, h, BlockList, "once it's late")
+			h.stillTyping()
+		})
+	}
+}
