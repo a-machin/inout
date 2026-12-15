@@ -146,7 +146,26 @@ func (s *claudeSetup) calls() []string {
 	return strings.Split(strings.TrimRight(string(b), "\n"), "\n")
 }
 
-var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PostToolUse", "Stop", "SessionEnd"}
+var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
+
+// Both inout hook and inout plugin-hook are written under PreToolUse.
+func TestInstallWritesPreToolUse(t *testing.T) {
+	s := newClaudeSetup(t, nil)
+	if _, code := s.run(t); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var got []string
+	for _, g := range hooksOf(t, s.read(t))["PreToolUse"] {
+		for _, h := range g.Hooks {
+			got = append(got, h.Command)
+		}
+	}
+	for _, want := range []string{`"` + testInout + `" hook`, `"` + testInout + `" plugin-hook`} {
+		if !slices.Contains(got, want) {
+			t.Errorf("PreToolUse runs %q, want %q", got, want)
+		}
+	}
+}
 
 type hookCommand struct {
 	Type    string `json:"type"`
@@ -196,20 +215,19 @@ func TestInstallClaudeAddsTheHooksBesideTheFloatterms(t *testing.T) {
 				t.Errorf("%s: last group %+v, want the plugin-hook entry", e, last)
 			}
 		}
-		if len(groups) < after+1 {
-			t.Fatalf("%s: %d groups, want the floatterm's and ours", e, len(groups))
-		}
-		if c := groups[len(groups)-after-1].Hooks[0].Command; c != floattermHook {
-			t.Errorf("%s: the floatterm's entry is now %q", e, c)
+		// PreToolUse isn't one of the floatterm's: ours is the first group.
+		if e != "PreToolUse" {
+			if len(groups) < after+1 {
+				t.Fatalf("%s: %d groups, want the floatterm's and ours", e, len(groups))
+			}
+			if c := groups[len(groups)-after-1].Hooks[0].Command; c != floattermHook {
+				t.Errorf("%s: the floatterm's entry is now %q", e, c)
+			}
 		}
 		mine := groups[len(groups)-after]
 		if len(mine.Hooks) != 1 || mine.Hooks[0] != (hookCommand{"command", ours, 5}) {
 			t.Errorf("%s: our group %+v, want our hook", e, mine)
 		}
-	}
-	// PreToolUse isn't one of the floatterm's: only plugin-hook is on it.
-	if g := hooks["PreToolUse"]; len(g) != 1 || g[0].Hooks[0] != (hookCommand{"command", oursPlugin, 35}) {
-		t.Errorf("PreToolUse: %+v", g)
 	}
 	if hooks["Notification"][0].Matcher != "permission_prompt|idle_prompt" {
 		t.Errorf("the notify hook changed: %+v", hooks["Notification"][0])
@@ -224,7 +242,7 @@ func TestInstallClaudeAddsTheHooksBesideTheFloatterms(t *testing.T) {
 		t.Errorf("the events changed order:\n%s", got)
 	}
 
-	want := "Added inout hook for SessionStart.\nAdded inout hook for UserPromptSubmit.\nAdded inout hook for Notification.\n" +
+	want := "Added inout hook for SessionStart.\nAdded inout hook for UserPromptSubmit.\nAdded inout hook for Notification.\nAdded inout hook for PreToolUse.\n" +
 		"Added inout hook for PostToolUse.\nAdded inout hook for Stop.\nAdded inout hook for SessionEnd.\n" +
 		"Added inout plugin-hook for PreToolUse.\nAdded inout plugin-hook for Stop.\nAdded inout plugin-hook for SessionStart.\nRegistered the inout MCP server.\n"
 	if out != want {
@@ -274,7 +292,7 @@ func TestInstallClaudeUninstallLeavesTheOriginal(t *testing.T) {
 	if got := s.read(t); got != original {
 		t.Fatalf("uninstall left\n%s\nwant\n%s", got, original)
 	}
-	want := "Removed inout hook for SessionStart.\nRemoved inout hook for UserPromptSubmit.\nRemoved inout hook for Notification.\n" +
+	want := "Removed inout hook for SessionStart.\nRemoved inout hook for UserPromptSubmit.\nRemoved inout hook for Notification.\nRemoved inout hook for PreToolUse.\n" +
 		"Removed inout hook for PostToolUse.\nRemoved inout hook for Stop.\nRemoved inout hook for SessionEnd.\n" +
 		"Removed inout plugin-hook for PreToolUse.\nRemoved inout plugin-hook for Stop.\nRemoved inout plugin-hook for SessionStart.\nRemoved the inout MCP server.\n"
 	if out != want {
@@ -476,7 +494,7 @@ func TestInstallClaudeUpdatesAMovedInout(t *testing.T) {
 			t.Errorf("%s has %d hooks at the new path", e, n)
 		}
 	}
-	wantOut := "Updated inout hook for SessionStart.\nUpdated inout hook for UserPromptSubmit.\nUpdated inout hook for Notification.\n" +
+	wantOut := "Updated inout hook for SessionStart.\nUpdated inout hook for UserPromptSubmit.\nUpdated inout hook for Notification.\nAdded inout hook for PreToolUse.\n" +
 		"Updated inout hook for PostToolUse.\nUpdated inout hook for Stop.\nUpdated inout hook for SessionEnd.\n" +
 		"Added inout plugin-hook for PreToolUse.\nAdded inout plugin-hook for Stop.\nAdded inout plugin-hook for SessionStart.\nUpdated the inout MCP server.\n"
 	if out != wantOut {

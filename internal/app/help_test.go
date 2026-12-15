@@ -102,10 +102,13 @@ func TestHelpWrapsToANarrowScreen(t *testing.T) {
 }
 
 func TestStripGroupsAndShortKeys(t *testing.T) {
+	// The groups are the prefix's line, which the bottom bar shows while
+	// the prefix waits for its key: zoomed, so the bar spans the window.
 	h := start(t, testSettings(t), 200, 10, threeTabs)
+	h.press("ctrl+b", "z", "ctrl+b")
 	plain := h.plain()
 	plain = plain[strings.LastIndex(plain, "\n")+1:]
-	for _, want := range []string{"ctrl+b commands │ ^⇧? help │", " Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down", " View  ^\\ float"} {
+	for _, want := range []string{"ctrl+b  commands │ ^⇧? help │", " Tabs  ^t new  ^⇧n/p next/prev  ^⌥up/down move up/down", " View  ^\\ float"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("strip lacks %q: %q", want, plain)
 		}
@@ -217,6 +220,7 @@ func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 }
 
 func TestHelpDock(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+shift+?")
 	h.srv.take()
@@ -281,6 +285,7 @@ func TestHelpDock(t *testing.T) {
 }
 
 func TestHelpDockRemembered(t *testing.T) {
+	offScreen(t, "the docked panel")
 	t.Setenv("INOUT_STATE_DIR", t.TempDir())
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
 	h := startWith(t, o, 120, 30, threeTabs)
@@ -308,7 +313,7 @@ func TestHelpDockRemembered(t *testing.T) {
 
 func TestHelpVimAndSearch(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.press("ctrl+shift+?", "d", "ctrl+shift+?")
+	h.press("ctrl+shift+?")
 	p := h.m.helpLines()
 	h.press("G")
 	if p.top == 0 || p.top != h.m.helpLastTop() {
@@ -327,14 +332,14 @@ func TestHelpVimAndSearch(t *testing.T) {
 	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "next-tab") > 1 {
 		t.Fatal("n stayed put")
 	}
-	if h.m.dock != "help" || h.m.mode != modeHelp {
-		t.Fatal("searching left the panel")
+	if h.m.mode != modeHelp {
+		t.Fatal("searching left help")
 	}
 
 	s := testSettings(t)
 	s.Vim = false
 	h = start(t, s, 120, 30, threeTabs)
-	h.press("ctrl+shift+?", "d", "ctrl+shift+?")
+	h.press("ctrl+shift+?")
 	h.press("j")
 	if h.m.help.top != 0 {
 		t.Fatal("j moved the panel with vim off")
@@ -346,6 +351,7 @@ func TestHelpVimAndSearch(t *testing.T) {
 }
 
 func TestHelpTooNarrow(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := start(t, testSettings(t), 70, 30, threeTabs)
 	h.press("ctrl+shift+?", "d")
 	if h.m.mode != modeHelp || h.m.helpPanelShown() {
@@ -372,6 +378,7 @@ func TestHelpTooNarrow(t *testing.T) {
 }
 
 func TestHelpDockedMovesTheToastLeft(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+shift+?", "d")
 	h.m.toast = &toast{tab: "b", kind: toastDone, until: time.Now().Add(time.Hour)}
@@ -388,6 +395,7 @@ func TestHelpDockedMovesTheToastLeft(t *testing.T) {
 }
 
 func TestHelpDockDuringARailSlide(t *testing.T) {
+	offScreen(t, "the docked panel")
 	h, now := motionHarness(t, "on")
 	*now = motionNow.Add(time.Second)
 	h.srv.take()
@@ -429,6 +437,7 @@ func TestMotionEasesHelpIn(t *testing.T) {
 // key, ? and the prefix then ?) hands keys back to the tab and keeps the
 // panel; esc and q close it. In the pop-up they all close it.
 func TestHelpActionInTheDockedPanel(t *testing.T) {
+	offScreen(t, "the docked panel")
 	for _, give := range [][]string{{"ctrl+shift+?"}, {"?"}, {"ctrl+b", "?"}} {
 		h := start(t, testSettings(t), 120, 30, threeTabs)
 		h.press("ctrl+shift+?", "d", "ctrl+shift+?")

@@ -1225,9 +1225,10 @@ func TestListTabsListsEveryProject(t *testing.T) {
 		return got
 	}
 	line := func(n int, name, project string) string { return fmt.Sprintf("%d %s %s", n, ids[name], project) }
-	// Each numbered in its own list as the window shows it: p's main 1 and
-	// 1A1 2; the top level's harness 1, loose 2.
-	want := []string{line(1, "a", "p"), line(2, "loose", ""), line(2, "b", "p"), line(1, "harness", "")}
+	// Each numbered in column 2 as the window shows it: sessions only, so
+	// p's main has no number (0) and 1A1 is 1; the top level's harness has
+	// none (column 1 numbers it) and loose is 1.
+	want := []string{line(0, "a", "p"), line(1, "loose", ""), line(1, "b", "p"), line(0, "harness", "")}
 	for _, caller := range []string{"b", "loose", "harness"} {
 		if got := listOf(ids[caller]); !slices.Equal(got, want) {
 			t.Errorf("%s lists %q, want %q", caller, got, want)
@@ -1235,8 +1236,9 @@ func TestListTabsListsEveryProject(t *testing.T) {
 	}
 }
 
-// list numbers each tab as the window's list shows it: its place in its own
-// project's list, the top level's counting a row for each project.
+// list numbers each tab as column 2 shows it: its place among its own
+// project's sessions (or the top level's loose tabs), 0 for the forum, the
+// main agent and the harness.
 func TestListTabsNumbersMatchScreen(t *testing.T) {
 	srv, _, ids, _ := projectWindow(t)
 	var list []listedTab
@@ -1255,11 +1257,42 @@ func TestListTabsNumbersMatchScreen(t *testing.T) {
 			t.Errorf("%s is %d in list, %d on screen", l.ID, l.Number, want)
 		}
 	}
-	// harness 1, SD-616 2, SD-700 3, then the loose tab.
-	if got[ids["top"]] != 4 {
-		t.Errorf("the top-level tab after two projects is %d, want 4", got[ids["top"]])
+	// The harness and the projects aren't numbered at the top level, so the
+	// loose tab is 1.
+	if got[ids["top"]] != 1 {
+		t.Errorf("the top-level loose tab is %d, want 1", got[ids["top"]])
 	}
 	if got[ids["b2"]] != 2 {
 		t.Errorf("SD-700's second tab is %d, want 2", got[ids["b2"]])
+	}
+}
+
+// The tab numbers are worked out from each tab's Claude state as well, so
+// the numbering can sort or group by it.
+func TestNumberingSeesClaudeState(t *testing.T) {
+	tab := func(id string, c *claude.Session) *Tab {
+		return &Tab{Record: store.TabRecord{ID: id, Kind: "claude", Claude: c}}
+	}
+	all := []*Tab{
+		tab("a", &claude.Session{ID: "s1", State: claude.NeedsYou, NeedsYou: "which distro?"}),
+		tab("b", &claude.Session{ID: "s2", State: claude.Working}),
+		tab("c", nil),
+	}
+	tabs, _ := numberingInfos(all, nil)
+	if len(tabs) != 3 {
+		t.Fatalf("%d tabs", len(tabs))
+	}
+	byID := map[string]protocol.TabInfo{}
+	for _, i := range tabs {
+		byID[i.ID] = i
+	}
+	if a := byID["a"]; a.State != "needs_you" || a.NeedsYou != "which distro?" {
+		t.Errorf("a needs A: %+v", a)
+	}
+	if b := byID["b"]; b.State != "working" || b.NeedsYou != "" {
+		t.Errorf("b is working: %+v", b)
+	}
+	if c := byID["c"]; c.State != "" || c.NeedsYou != "" {
+		t.Errorf("c has no Claude: %+v", c)
 	}
 }

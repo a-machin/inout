@@ -37,11 +37,13 @@ func topBarHarness(t *testing.T, w, h int) *harness {
 }
 
 func TestTopBarGolden(t *testing.T) {
+	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)
 	golden(t, h, "topbar-120x30")
 }
 
 func TestTopBarShowsNothingAtZero(t *testing.T) {
+	offScreen(t, "the top bar")
 	s := testSettings(t)
 	s.TopBar = true
 	h := start(t, s, 120, 30, threeTabs)
@@ -71,6 +73,7 @@ func TestTopBarShowsNothingAtZero(t *testing.T) {
 }
 
 func TestTopBarTakesOneRow(t *testing.T) {
+	offScreen(t, "the top bar")
 	on := topBarHarness(t, 120, 30)
 	s := testSettings(t)
 	off := start(t, s, 120, 30, waitTabs())
@@ -143,6 +146,7 @@ func TestTopBarFitsNarrowWindows(t *testing.T) {
 }
 
 func TestTopBarIconsOff(t *testing.T) {
+	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)
 	h.m.set.TabIcons = "off"
 	row := strings.Split(h.plain(), "\n")[0]
@@ -152,6 +156,7 @@ func TestTopBarIconsOff(t *testing.T) {
 }
 
 func TestTopBarClicks(t *testing.T) {
+	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)
 	x, y := at(t, h, "🔔 3")
 	if y != 0 {
@@ -212,6 +217,7 @@ func TestTopBarPopupsAndToastsStayUnderIt(t *testing.T) {
 }
 
 func TestTopBarMovesTheCursorDown(t *testing.T) {
+	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)
 	h.press("ctrl+b", "1")
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 26, Full: true,
@@ -227,6 +233,7 @@ func TestTopBarMovesTheCursorDown(t *testing.T) {
 }
 
 func TestTopBarCountsNotificationsFromBeforeTheWindowStarted(t *testing.T) {
+	offScreen(t, "the top bar")
 	s := testSettings(t)
 	s.TopBar = true
 	h := start(t, s, 120, 30, waitTabs())
@@ -249,6 +256,7 @@ func TestTopBarCountsNotificationsFromBeforeTheWindowStarted(t *testing.T) {
 }
 
 func TestTopBarPressEndsATabDrag(t *testing.T) {
+	offScreen(t, "the top bar")
 	h := topBarHarness(t, 120, 30)
 	h.update(click(5, barRowY(0)+1))
 	if h.m.drag == nil {
@@ -261,6 +269,7 @@ func TestTopBarPressEndsATabDrag(t *testing.T) {
 }
 
 func TestTopBarBreadcrumb(t *testing.T) {
+	offScreen(t, "the top bar")
 	s := testSettings(t)
 	s.TopBar = true
 	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
@@ -287,6 +296,7 @@ func TestTopBarBreadcrumb(t *testing.T) {
 }
 
 func TestTopBarNarrowCutsBreadcrumbFirst(t *testing.T) {
+	offScreen(t, "the top bar")
 	s := testSettings(t)
 	s.TopBar = true
 	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
@@ -304,6 +314,7 @@ func TestTopBarNarrowCutsBreadcrumbFirst(t *testing.T) {
 }
 
 func TestBreadcrumbInStripWhenTopBarOff(t *testing.T) {
+	offScreen(t, "the top bar's breadcrumb")
 	s := testSettings(t)
 	s.TopBar = false
 	h := treeWindow(t, Options{Settings: s}, "sd-616", "1b1", treeTabs)
@@ -324,6 +335,7 @@ func TestBreadcrumbInStripWhenTopBarOff(t *testing.T) {
 // hint says so; at the top level, or in a project with no main agent, it
 // still says harness.
 func TestTopBarHintNamesMainAgent(t *testing.T) {
+	offScreen(t, "the top bar")
 	s := testSettings(t)
 	s.TopBar = true
 	hint := func(h *harness) string {

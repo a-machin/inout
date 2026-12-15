@@ -49,7 +49,7 @@ func indexOfRow(rows []string, sub string) int {
 }
 
 func TestPaletteListsTabsThenActions(t *testing.T) {
-	h := start(t, testSettings(t), 120, 64, threeTabs)
+	h := start(t, testSettings(t), 120, 70, threeTabs)
 	h.press("ctrl+alt+p")
 	if h.m.mode != modePalette {
 		t.Fatal("ctrl+alt+p should open the palette")
@@ -508,10 +508,11 @@ func TestPaletteFitsSmallWindows(t *testing.T) {
 	for grid[bottom][left] != '╰' {
 		bottom++
 	}
-	if w, ht := right-left+1, bottom-top+1; w != 100 || ht != 32 {
-		t.Fatalf("palette box %d wide, %d tall; want 100 and 70%% of the tab's 47", w, ht)
+	if w, ht := right-left+1, bottom-top+1; w != 100 || ht != 33 {
+		t.Fatalf("palette box %d wide, %d tall; want 100 and 70%% of the tab's 48", w, ht)
 	}
-	if mid := (left + right) / 2; mid < 29+(200-30)/2-2 || mid > 29+(200-30)/2+2 {
+	// The tab area is 129 wide from column 70, beside the two columns.
+	if mid := (left + right) / 2; mid < 70+129/2-2 || mid > 70+129/2+2 {
 		t.Fatalf("not centred over the tab area: %d", mid)
 	}
 }

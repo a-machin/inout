@@ -27,9 +27,9 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 	km := Resolve(defaults(t))
 	direct := map[string]Action{
 		"ctrl+t": NewTab, "ctrl+shift+n": NextTab, "ctrl+shift+p": PrevTab,
-		"ctrl+shift+k": MoveTabEarlier,
-		"ctrl+shift+j": MoveTabLater,
-		"ctrl+x":       CopyMode, "ctrl+shift+b": TabBar, "ctrl+alt+p": Palette,
+		"ctrl+alt+up":   MoveTabEarlier,
+		"ctrl+alt+down": MoveTabLater,
+		"ctrl+x":        CopyMode, "ctrl+shift+b": FocusList, "ctrl+alt+p": Palette,
 	}
 	for k, want := range direct {
 		if got, ok := km.Direct(k); !ok || got != want {
@@ -42,7 +42,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 	after := map[string]Action{
 		"t": NewTab, "c": NewClaudeTab, "n": NextTab, "p": PrevTab, "1": GoToTab(1), "9": GoToTab(9),
 		"<": MoveTabEarlier, ">": MoveTabLater, "x": CloseTab, "r": RenameTab, "[": CopyMode,
-		"b": TabBar, ":": Palette, "/": Palette, "R": Rail, "z": Zoom, "d": Detach, "Q": QuitAll,
+		":": Palette, "/": Palette, "R": Rail, "z": Zoom, "d": Detach, "Q": QuitAll,
 	}
 	for k, want := range after {
 		if got, ok := km.AfterPrefix(k); !ok || got != want {
@@ -119,8 +119,9 @@ func TestDirectKeyAfterPrefixGoesToTheTab(t *testing.T) {
 func TestStripGroups(t *testing.T) {
 	got := Resolve(defaults(t)).HintGroups()
 	want := []HintGroup{
-		{"Tabs", []Hint{{"ctrl+t", "new"}, {"ctrl+shift+n/p", "next/prev"}, {"ctrl+shift+k/j", "move up/down"}}},
-		{"View", []Hint{{`ctrl+\`, "float"}, {"ctrl+x", "copy"}, {"ctrl+shift+b", "tab bar"}, {"ctrl+alt+p", "palette"}}},
+		{"Tabs", []Hint{{"ctrl+t", "new"}, {"ctrl+shift+n/p", "next/prev"}, {"ctrl+alt+up/down", "move up/down"}}},
+		{"Claude", []Hint{{"ctrl+shift+o", "record"}}},
+		{"View", []Hint{{`ctrl+\`, "float"}, {"ctrl+x", "copy"}, {"ctrl+alt+p", "palette"}, {"ctrl+shift+e", "notes"}}},
 		{"", []Hint{{"ctrl+shift+?", "help"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -132,7 +133,7 @@ func TestStripPairsOnlyWhenBothHaveKeys(t *testing.T) {
 	s := defaults(t)
 	s.Keys = map[string]string{"prev-tab": "", "move-tab-later": "alt+j"}
 	got := Resolve(s).HintGroups()[0].Hints
-	want := []Hint{{"ctrl+t", "new"}, {"ctrl+shift+n", "next"}, {"ctrl+shift+k/alt+j", "move up/down"}}
+	want := []Hint{{"ctrl+t", "new"}, {"ctrl+shift+n", "next"}, {"ctrl+alt+up/alt+j", "move up/down"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tabs %+v\nwant %+v", got, want)
 	}
@@ -157,13 +158,13 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[0]), []string{"t", "", "n", "p", "1-9", "<", ">", "x", "r", "L", "H"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Tabs %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[1]), []string{"h", "o", "m", "f", "space", "S"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != Home || groups[1].Items[1].Action != ProjectPicker || groups[1].Items[2].Action != MoveTab || groups[1].Items[3].Action != Forum || groups[1].Items[4].Action != Harness || groups[1].Items[5].Action != TopHarness {
-		t.Errorf("Projects %v, want %v for home, the project picker, move tab, the forum, the harness and the top-level harness", got, want)
+	if got, want := keysOf(groups[1]), []string{"o", "m", "f", "space", "S"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != ProjectPicker || groups[1].Items[1].Action != MoveTab || groups[1].Items[2].Action != Forum || groups[1].Items[3].Action != Harness || groups[1].Items[4].Action != TopHarness {
+		t.Errorf("Projects %v, want %v for the project picker, move tab, the forum, the harness and the top-level harness", got, want)
 	}
 	if got, want := keysOf(groups[2]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
-	if got, want := keysOf(groups[3]), []string{"[", "P", "b", ": /", `\`, "R", "z", "d", "Q", "?", ",", "tab", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[3]), []string{"[", "P", ": /", `\`, "R", "z", "d", "Q", "?", ",", "e", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("View %v, want %v", got, want)
 	}
 	if groups[2].Items[0].Label != "New Claude tab" {
@@ -180,7 +181,7 @@ func TestPopupGroups(t *testing.T) {
 
 func TestHarnessDirectKeys(t *testing.T) {
 	km := Resolve(defaults(t))
-	for key, want := range map[string]Action{"ctrl+shift+h": Harness, "ctrl+alt+shift+h": TopHarness} {
+	for key, want := range map[string]Action{"ctrl+shift+s": Harness, "ctrl+space": TopHarness} {
 		if got, _ := km.Direct(key); got != want {
 			t.Errorf("%s is %q, want %q", key, got, want)
 		}
@@ -291,25 +292,6 @@ func TestValidName(t *testing.T) {
 	}
 }
 
-func TestFocusPanelAfterPrefix(t *testing.T) {
-	km := Resolve(defaults(t))
-	if a, ok := km.AfterPrefix("tab"); !ok || a != FocusPanel {
-		t.Fatalf("AfterPrefix(tab) = %q, %v", a, ok)
-	}
-	if !slices.Contains(All(), FocusPanel) {
-		t.Error("All() leaves out focus-panel")
-	}
-	view := km.Popup()[3]
-	var got []string
-	for _, it := range view.Items {
-		got = append(got, it.Key)
-	}
-	i := slices.Index(got, "tab")
-	if i < 0 || got[i+1] != km.Prefix() {
-		t.Errorf("View group %v: tab should sit just before the send-to-tab rows", got)
-	}
-}
-
 func TestReservedKeys(t *testing.T) {
 	s := defaults(t)
 	s.Keys = map[string]string{"next-tab": "ctrl+shift+m"}
@@ -324,7 +306,7 @@ func TestReservedKeys(t *testing.T) {
 		t.Error("DirectKeys still holds the replaced ctrl+shift+n")
 	}
 	prefix := km.PrefixKeys()
-	for _, k := range []string{"t", "5", "tab", "ctrl+b"} {
+	for _, k := range []string{"t", "5", "space", "ctrl+b"} {
 		if !slices.Contains(prefix, k) {
 			t.Errorf("PrefixKeys %v lacks %s", prefix, k)
 		}
@@ -702,7 +684,7 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 	s := defaults(t)
 	s.Keys = map[string]string{"next-tab": "", "move-tab-later": "alt+j"}
 	km := Resolve(s)
-	for _, k := range []string{"ctrl+shift+n", `ctrl+shift+\`, "ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"} {
+	for _, k := range []string{"ctrl+shift+n", `ctrl+shift+\`, "ctrl+alt+down", "ctrl+alt+right"} {
 		if a, ok := km.Direct(k); ok {
 			t.Errorf("%q still runs %q", k, a)
 		}
@@ -715,14 +697,15 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 	}
 }
 
-// notesKeys are a built-in's keys in InOut's own groups: one command with
+// notesKeys are a built-in's keys in InOut's own groups (as the notes
+// plugin's were before the window held them): one command with
 // a direct key and a key after the prefix in View, one with only a direct
 // key in Claude, and a tab bar key.
 func notesKeys() []PluginKey {
 	return []PluginKey{
-		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
-		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
-		{Key: "ctrl+shift+o", Command: "notes.record", Label: "Claude's record for this tab", Group: "Claude"},
+		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab", Group: "View"},
+		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Group: "View"},
+		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab", Group: "Claude"},
 		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Group: "Claude"},
 	}
 }
@@ -739,7 +722,7 @@ func TestPluginKeyInGroup(t *testing.T) {
 	}
 	view := pop[3].Items
 	last := view[len(view)-1]
-	if last != (PopupItem{Key: "e", Label: "Notes for this tab", Action: "notes.open"}) {
+	if last != (PopupItem{Key: "w", Label: "Notes for this tab", Action: "x.open"}) {
 		t.Errorf("View's last item = %+v, want the notes key after InOut's own", last)
 	}
 	if view[len(view)-2].Action != SendToTab {
@@ -747,7 +730,7 @@ func TestPluginKeyInGroup(t *testing.T) {
 	}
 	// A command with only a direct key is listed for help, with no key for the popup.
 	claude := pop[2].Items
-	if got := claude[len(claude)-1]; got != (PopupItem{Label: "Claude's record for this tab", Action: "notes.record"}) {
+	if got := claude[len(claude)-1]; got != (PopupItem{Label: "Claude's record for this tab", Action: "x.record"}) {
 		t.Errorf("Claude's last item = %+v", got)
 	}
 	for _, g := range pop {
@@ -776,10 +759,11 @@ func TestStripPluginKeyInGroup(t *testing.T) {
 		t.Fatalf("strip groups %v", titles)
 	}
 	view := byTitle["View"]
-	if got := view[len(view)-1]; got != (Hint{"ctrl+shift+e", "notes for this tab"}) {
+	if got := view[len(view)-1]; got != (Hint{"ctrl+shift+w", "notes for this tab"}) {
 		t.Errorf("View's last hint = %+v, want the notes key after InOut's own", got)
 	}
-	if got := byTitle["Claude"]; len(got) != 1 || got[0] != (Hint{"ctrl+shift+o", "claude's record for this tab"}) {
+	// After InOut's own record key.
+	if got := byTitle["Claude"]; len(got) != 2 || got[1] != (Hint{"ctrl+shift+r", "claude's record for this tab"}) {
 		t.Errorf("Claude's hints = %+v", got)
 	}
 	for _, g := range km.HintGroups() {
@@ -878,8 +862,8 @@ func TestBarKeyFree(t *testing.T) {
 
 func TestPluginKeyShortLabel(t *testing.T) {
 	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
-		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
-		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
+		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
+		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Short: "notes", Group: "View"},
 		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Short: "keep"},
 	})
 	var hint Hint
@@ -888,14 +872,156 @@ func TestPluginKeyShortLabel(t *testing.T) {
 			hint = g.Hints[len(g.Hints)-1]
 		}
 	}
-	if hint != (Hint{"ctrl+shift+e", "notes"}) {
+	if hint != (Hint{"ctrl+shift+w", "notes"}) {
 		t.Errorf("strip hint %+v, want the short label", hint)
 	}
 	view := km.Popup()[3].Items
-	if got := view[len(view)-1]; got.Key != "e" || got.Label != "notes" || got.Title != "Notes for this tab" {
+	if got := view[len(view)-1]; got.Key != "w" || got.Label != "notes" || got.Title != "Notes for this tab" {
 		t.Errorf("popup item %+v, want the short label", got)
 	}
 	if got := km.BarLabel("asks.keep", "p"); got != "keep" {
 		t.Errorf("BarLabel = %q", got)
+	}
+}
+
+// TestKeysPageBindings is every key the Keys page lists and the named
+// action it calls: the direct keys and the prefix keys from any block, and
+// the keys inside a list block (Keymap.List). The moves j/k, h/l, gg and G
+// are keys.Nav's, so they're in nav_test.go, not here.
+func TestKeysPageBindings(t *testing.T) {
+	km := Resolve(defaults(t))
+	direct := map[string]Action{
+		"ctrl+space":   TopHarness,
+		"ctrl+shift+s": Harness,
+		"ctrl+shift+h": FocusLeft, "ctrl+shift+left": FocusLeft,
+		"ctrl+shift+j": FocusDown, "ctrl+shift+down": FocusDown,
+		"ctrl+shift+k": FocusUp, "ctrl+shift+up": FocusUp,
+		"ctrl+shift+l": FocusRight, "ctrl+shift+right": FocusRight,
+		"ctrl+shift+b": FocusList,
+		"ctrl+alt+up":  MoveTabEarlier, "ctrl+alt+left": MoveTabEarlier,
+		"ctrl+alt+down": MoveTabLater, "ctrl+alt+right": MoveTabLater,
+		"ctrl+shift+n": NextTab, "ctrl+shift+p": PrevTab,
+		"ctrl+shift+g": GoToNeedsYou,
+		"ctrl+t":       NewTab, "ctrl+shift+t": ReopenTab,
+		"ctrl+alt+p": Palette, "ctrl+shift+?": Help,
+		`ctrl+\`: Float, "ctrl+x": CopyMode,
+	}
+	for k, want := range direct {
+		if got, ok := km.Direct(k); !ok || got != want {
+			t.Errorf("Direct(%q) = %q, %v; want %q", k, got, ok, want)
+		}
+	}
+	for _, k := range []string{"ctrl+alt+shift+h", "ctrl+h"} {
+		if a, ok := km.Direct(k); ok {
+			t.Errorf("Direct(%q) = %q; want nothing", k, a)
+		}
+	}
+	after := map[string]Action{"space": Harness, "S": TopHarness, "c": NewClaudeTab, ":": Palette}
+	for k, want := range after {
+		if got, ok := km.AfterPrefix(k); !ok || got != want {
+			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
+		}
+	}
+	// No prefix route to focus, no Home and no dock (the Keys page: one way to learn).
+	for _, k := range []string{"h", "b", "tab"} {
+		if a, ok := km.AfterPrefix(k); ok {
+			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
+		}
+	}
+	list := map[string]Action{
+		"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,
+		"1": GoToTab(1), "9": GoToTab(9),
+		"/": Search, "n": NewProject, "m": MoveTab, "a": Archive, "u": Restore,
+		"x": CloseTab, "r": RenameTab, "o": Record,
+		"tab": NextLink, "shift+tab": PrevLink,
+		"J": MoveTabLater, "K": MoveTabEarlier,
+	}
+	for k, want := range list {
+		if got, ok := km.List(k); !ok || got != want {
+			t.Errorf("List(%q) = %q, %v; want %q", k, got, ok, want)
+		}
+	}
+	for _, k := range []string{"0", "w", "z", "ctrl+shift+h"} {
+		if a, ok := km.List(k); ok {
+			t.Errorf("List(%q) = %q; want nothing", k, a)
+		}
+	}
+}
+
+// The tab bar, Home and the docked panel's actions are gone from what a
+// user can pick, and a settings file that still names them resolves with
+// those names set aside, as any unknown name is.
+func TestOldActionNamesInSettingsAreSetAside(t *testing.T) {
+	for _, a := range All() {
+		if a == TabBar || a == Home || a == FocusPanel {
+			t.Errorf("%q is still an action to pick", a)
+		}
+	}
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := defaults(t)
+	s.Keys = map[string]string{"tab-bar": "ctrl+y", "home": "ctrl+o", "focus-panel": "ctrl+e"}
+	km := Resolve(s).WithPlugins([]PluginKey{})
+	for _, k := range []string{"ctrl+y", "ctrl+o", "ctrl+e"} {
+		if a, ok := km.Direct(k); ok {
+			t.Errorf("%q runs %q", k, a)
+		}
+	}
+}
+
+// Tally's peek leaves ctrl+shift+l, which focuses the block to the right.
+func TestTallyPeekMoved(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "plugins", "tally", "inout-plugin.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(b); !strings.Contains(s, `key = "ctrl+alt+y"`) || strings.Contains(s, "ctrl+shift+l") {
+		t.Errorf("tally's manifest doesn't give peek ctrl+alt+y in place of ctrl+shift+l:\n%s", s)
+	}
+}
+
+// record-float and notes hold the notes plugin's keys and run its
+// commands; the manifest still names those keys, and setting its entries
+// aside says nothing, as nothing changed for A.
+func TestNotesKeysHeldByWindowActions(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
+		{Key: "ctrl+shift+e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
+		{Key: "prefix e", Command: "notes.open", Label: "Notes for this tab", Group: "View"},
+		{Key: "ctrl+shift+o", Command: "notes.record", Label: "Claude's record for this tab", Group: "Claude"},
+	})
+	for k, want := range map[string]Action{"ctrl+shift+e": Notes, "ctrl+shift+o": RecordFloat} {
+		if a, _ := km.Direct(k); a != want {
+			t.Errorf("Direct(%q) = %q, want %q", k, a, want)
+		}
+	}
+	if a, _ := km.AfterPrefix("e"); a != Notes {
+		t.Errorf("AfterPrefix(e) = %q, want notes", a)
+	}
+	if RecordFloat.Forward() != "notes.record" || Notes.Forward() != "notes.open" || NewTab.Forward() != "" {
+		t.Error("forwards")
+	}
+	if logged.Len() > 0 {
+		t.Errorf("logged %q", logged.String())
+	}
+}
+
+func TestCtrlSpaceAfterCtrlPrefixIsSpace(t *testing.T) {
+	km := Resolve(defaults(t))
+	if a, _ := km.AfterPrefix("ctrl+space"); a != Harness {
+		t.Errorf("AfterPrefix(ctrl+space) = %q, want harness", a)
+	}
+	s := defaults(t)
+	s.Prefix = "alt+a"
+	if a, _ := Resolve(s).AfterPrefix("ctrl+space"); a != SendToTab {
+		t.Errorf("after a prefix without ctrl, ctrl+space = %q, want send-to-tab (it's a direct key)", a)
+	}
+}
+
+func TestMoveItemIsMoveTab(t *testing.T) {
+	if MoveItem != MoveTab {
+		t.Fatalf("MoveItem = %q, want %q", MoveItem, MoveTab)
 	}
 }

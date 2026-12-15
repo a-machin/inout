@@ -33,7 +33,8 @@ type Context struct {
 
 // Session is a tab's Claude: its conversation, the process it runs as, and
 // what it is doing. NeedsYou is what it asked, on one line, while State is
-// NeedsYou. LastAction is the last tool it used ("Edit state.go"). Since is
+// NeedsYou. LastAction is the last tool it finished ("Edit state.go") and
+// Tool the one it is running now (set by PreToolUse, empty between tools). Since is
 // when it went into State, except that working counts from when the turn
 // started: Turn keeps that while it waits on A mid-turn, so the time working
 // carries on from there once A answers rather than starting again. LookAt
@@ -48,7 +49,9 @@ type Session struct {
 	Turn        time.Time `json:"turn,omitzero"`
 	NeedsYou    string    `json:"needsYou,omitempty"`
 	LastPrompt  string    `json:"lastPrompt,omitempty"`
+	PromptAt    time.Time `json:"promptAt,omitzero"`
 	LastAction  string    `json:"lastAction,omitempty"`
+	Tool        string    `json:"tool,omitempty"`
 	Context     Context   `json:"context,omitzero"`
 	Look        string    `json:"look,omitempty"`
 	LookAt      time.Time `json:"lookAt,omitzero"`
@@ -105,6 +108,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Model = e.Model
 		}
 	case "UserPromptSubmit":
+		s.Tool = ""
 		effect.FirstPrompt = s.LastPrompt == ""
 		s.Turn = time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
@@ -113,6 +117,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		// no prompt of A's: the last one stays.
 		if line := firstLine(e.Prompt); line != "" {
 			s.LastPrompt = line
+			s.PromptAt = now
 		}
 	case "Notification":
 		if e.NotificationType != "" && !asks[e.NotificationType] {
@@ -121,16 +126,23 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s = moveTo(s, NeedsYou, now)
 		s.NeedsYou = oneLine(e.Message)
 		effect.Became = NeedsYou
+	case "PreToolUse":
+		// Not a move to Working: a permission prompt comes after PreToolUse,
+		// so a Claude that needs A is still waiting.
+		s.Tool = toolLine(e)
 	case "PostToolUse":
 		// A tool only runs once the question was answered.
 		if s.State == NeedsYou {
 			s = moveTo(s, Working, now)
 		}
-		s.LastAction = e.ToolName
-		if e.ToolSummary != "" {
-			s.LastAction += " " + e.ToolSummary
+		s.LastAction = toolLine(e)
+		// Tools run in parallel: only the one that finished stops being the
+		// one running, so a later one that started stays.
+		if s.Tool == s.LastAction {
+			s.Tool = ""
 		}
 	case "Stop":
+		s.Tool = ""
 		// With background work still running, Claude starts another turn when
 		// it finishes, and the Stop after that one says done.
 		if e.Running > 0 {
@@ -141,10 +153,19 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		}
 		s.NeedsYou = ""
 	case "SessionEnd":
+		s.Tool = ""
 		effect.Ended = true
 		effect.EndedByUser = endedByUser[e.Reason]
 	}
 	return s, effect
+}
+
+// toolLine is the tool e is for with what it works on ("Edit state.go").
+func toolLine(e Event) string {
+	if e.ToolSummary == "" {
+		return e.ToolName
+	}
+	return e.ToolName + " " + e.ToolSummary
 }
 
 // Answered is s after a key was typed in its tab: answering an ask (approving,
