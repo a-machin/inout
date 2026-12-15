@@ -168,6 +168,15 @@ func TestLookColumn2(t *testing.T) {
 		h.press("r")
 		golden(t, h, "col2-W3-rename")
 	})
+	t.Run("W3 move", func(t *testing.T) {
+		h := moveWindow(t, "5K1")
+		cursorTo(t, h, "5J1")
+		h.press("m")
+		golden(t, h, "col2-W3-move")
+		// As the board has it, with the filter typed.
+		h.press("s", "d", "-")
+		golden(t, h, "col2-W3-move-filtered")
+	})
 	t.Run("top level", func(t *testing.T) {
 		h := colWindow(t, topTabs(), []protocol.ProjectInfo{{ID: "p", Name: "InOut"}}, "")
 		h.m.SelectTab("l1")

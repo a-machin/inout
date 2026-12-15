@@ -34,6 +34,9 @@ type listBlock struct {
 	// edit the box its new title is typed in.
 	editing string
 	edit    *textbox.Box
+	// pendingMove is the sessions to move to a project being made, by its
+	// name (movepicker.go).
+	pendingMove map[string]pendingMove
 	// forumAsked is the forum count the window last told the server it had
 	// seen (forumseen.go).
 	forumAsked forumAsk
@@ -333,9 +336,8 @@ func (b *listBlock) Paste(m *Model, text string) bool {
 // Do moves the cursor, opening the session, forum or board it lands on
 // (land); enter opens its row (open); space folds the heading it's on; a
 // number opens that session. x closes the session the cursor is on and o
-// opens its record; r renames it in its row. Move is left to the shell,
-// which does it to the open session, so only while the cursor is on it.
-// Search and archive are the window's own, so they're left too.
+// opens its record; r renames it in its row and m opens the move picker
+// beside it. Search and archive are the window's own, so they're left.
 //
 // During a rename the keys are Key's, so what comes here is a hint clicked.
 func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
@@ -389,7 +391,11 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case keys.MoveTab:
-		return !ok || r.Kind != lrSession || r.Tab != m.Selection().Tab, nil
+		if ok && r.Kind == lrSession {
+			b.reveal(m, rows)
+			return true, m.OpenMovePicker(r.Tab, b.rowY(m, r.Tab))
+		}
+		return true, nil
 	}
 	if num := a.TabNumber(); num > 0 {
 		// Everything's rows have no numbers, so there it opens nothing.

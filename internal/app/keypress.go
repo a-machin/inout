@@ -328,9 +328,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ProjectPicker:
 		m.openProjectPicker("")
 	case keys.MoveTab:
-		if at >= 0 {
-			m.openProjectPicker(m.tabs[at].ID)
-		}
+		return m.moveSession()
 	case keys.CloseTab:
 		m.closeTab(at, modeTab)
 	case keys.RenameTab:
