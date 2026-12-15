@@ -20,8 +20,8 @@ import (
 // pollEvery is how often the board is read for changes.
 const pollEvery = time.Second
 
-// queueMost is how many keys and pastes wait for a call to the server; any
-// more are dropped.
+// queueMost is how many keys and pastes are kept during a call to the server;
+// any more are dropped.
 const queueMost = 64
 
 // Server is how the view reaches the board. Send gives the card as it then
@@ -101,7 +101,7 @@ type Model struct {
 	confirm string       // the card the delete question is about, or ""
 	focus   string       // the card the cursor goes to at the next read
 	busy    bool         // a call to the server, or the read after it, is out
-	queue   []tea.Msg    // the keys and pastes that wait for it, oldest first
+	queue   []tea.Msg    // what was typed meanwhile that opens a box, and into it (see typed)
 
 	lay      layout    // where the last View drew things
 	pressID  string    // the card the left button went down on, until it comes up
@@ -160,8 +160,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case readMsg:
-		m.took(msg)
-		m.follow()
+		// While a call is out its own read is the one to show: an older one
+		// would use up focus.
+		if !m.busy {
+			m.took(msg)
+			m.follow()
+		}
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
 	case tickMsg:
 		return m, m.read()
@@ -201,31 +205,51 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// typed does what a key or a paste does, or has it wait while a call is out.
+// typed does what a key or a paste does. While a call is out it is dropped,
+// as the cursor may be on another card once the board is read again, but for
+// a key that opens a box on no card, and all that comes after that: those are
+// kept for runQueue.
 func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	key, isKey := msg.(tea.KeyPressMsg)
-	if m.busy && !(isKey && key.String() == "ctrl+c") {
-		if len(m.queue) < queueMost {
+	switch {
+	case isKey && key.String() == "ctrl+c":
+		return tea.Quit
+	case m.busy:
+		if len(m.queue) < queueMost && (len(m.queue) > 0 || opensBox(msg)) {
 			m.queue = append(m.queue, msg)
 		}
 		return nil
-	}
-	if isKey {
+	case isKey:
 		return m.key(key)
 	}
 	m.paste(msg)
 	return nil
 }
 
-// runQueue runs what waited for a call, in order, until one makes a call of
-// its own: the rest then wait for that.
+// opensBox reports whether msg is a key that opens a box that is about no
+// card: a new card's, or the search.
+func opensBox(msg tea.Msg) bool {
+	key, ok := msg.(tea.KeyPressMsg)
+	return ok && slices.Contains([]string{"a", "n", "/"}, key.String())
+}
+
+// runQueue runs what was kept during a call, now that it is done. With the
+// box closed again, what follows is dropped up to the next key that opens
+// one, so none of it acts on a card. Once it makes a call of its own, the
+// rest is as if typed during that.
 func (m *Model) runQueue() tea.Cmd {
-	for len(m.queue) > 0 {
-		msg := m.queue[0]
-		m.queue = m.queue[1:]
+	kept := m.queue
+	m.queue = nil
+	for i, msg := range kept {
+		if m.box == nil && !opensBox(msg) {
+			continue
+		}
 		cmd := m.typed(msg)
 		m.follow()
 		if cmd != nil {
+			for _, later := range kept[i+1:] {
+				m.typed(later)
+			}
 			return cmd
 		}
 	}
@@ -331,9 +355,6 @@ func (m *Model) selected() (board.Card, bool) {
 // question if one is up. Any key clears the status first.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
-	if k == "ctrl+c" {
-		return tea.Quit
-	}
 	m.status = ""
 	switch {
 	case m.box != nil:
