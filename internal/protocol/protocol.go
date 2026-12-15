@@ -193,6 +193,10 @@ const (
 	// if it shows: a plugin asked with space/hide. Its program keeps
 	// running.
 	TypeSpaceHide = "space-hide"
+	// TypeOpenSpace asks a window showing tab Tab to open plugin space
+	// Space (its id) over it, as if A had asked there: a program running in
+	// Tab asked with the space-open call.
+	TypeOpenSpace = "open-space"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).

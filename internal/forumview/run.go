@@ -47,9 +47,13 @@ func (s socketServer) Post(kind, text string, affects []string) error {
 	return client.Call(ctx, "forum-post", s.tab, map[string]any{"kind": kind, "text": text, "affects": affects}, nil)
 }
 
-// OpenSpace isn't available yet: the server has no call for it.
+// OpenSpace asks the server to open plugin's space over this tab, in the
+// window showing it. arg is sent for a space that takes one, though none does
+// yet (the decisions overlay opens as it is).
 func (s socketServer) OpenSpace(plugin, space, arg string) error {
-	return errors.New("space-open isn't available yet")
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	return client.Call(ctx, "space-open", s.tab, map[string]string{"plugin": plugin, "space": space, "arg": arg}, nil)
 }
 
 func (s socketServer) ProjectPath() (string, error) {

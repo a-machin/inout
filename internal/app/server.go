@@ -128,6 +128,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab)
+	case protocol.TypeOpenSpace:
+		m.openSpaceFromServer(msg.Tab, msg.Space)
 	case protocol.TypeListRows:
 		m.listRowsArrived(msg)
 	case protocol.TypeListClose:
