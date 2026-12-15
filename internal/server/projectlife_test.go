@@ -1,0 +1,230 @@
+package server
+
+import (
+	"os"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// lifeBase is the time lifeServer's clock starts at.
+var lifeBase = time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+
+// lifeServer is a server with a projects store, a clock at lifeBase plus
+// the returned minutes, tab "harness" in the harness's role and a tab for
+// each name, and project "SD-616" made. Its events aren't read: a test
+// hands noteActivity what it wants noticed.
+func lifeServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string, *atomic.Int64, work.Project) {
+	t.Helper()
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	var at atomic.Int64
+	srv.setClock(func() time.Time { return lifeBase.Add(time.Duration(at.Load()) * time.Minute) })
+	ids := map[string]string{}
+	for _, name := range append([]string{"harness"}, names...) {
+		ids[name] = mustNew(t, ts, "shell", dir, name)
+	}
+	inProject(ts, ids["harness"], "", roles.Harness, "", "")
+	withSession(ts, ids["harness"], "sess-harness")
+	p, err := ws.Create("SD-616", "", lifeBase.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.ProjectDir(p.ID), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return srv, ts, ids, dir, &at, p
+}
+
+// storedProject is project id as the store has it now.
+func storedProject(t *testing.T, srv *Server, id string) work.Project {
+	t.Helper()
+	p, ok := srv.work.Get(id)
+	if !ok {
+		t.Fatalf("no project %s", id)
+	}
+	return p
+}
+
+// A session changing state counts as activity in its project.
+func TestStateChangeTouchesProject(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.Working)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: id})
+	at.Store(60)
+	withState(ts, id, "s1", claude.Done)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: id})
+	if got, want := storedProject(t, srv, p.ID).LastActive(), lifeBase.Add(time.Hour); !got.Equal(want) {
+		t.Fatalf("last active %v, want %v", got, want)
+	}
+}
+
+// A change event that changes nothing the project cares about (a title, a
+// spinner) isn't activity.
+func TestUnchangedStateDoesNotTouch(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.Done)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: id})
+	before := storedProject(t, srv, p.ID).Active
+	at.Store(60)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: id})
+	if got := storedProject(t, srv, p.ID).Active; got != before {
+		t.Fatalf("active moved from %d to %d with nothing changed", before, got)
+	}
+}
+
+// A done session in an archived project that a post wakes, so it needs A,
+// brings the project back, active now.
+func TestWakeRestoresArchivedProject(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.Done)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: id})
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	at.Store(25 * 60)
+	withState(ts, id, "s1", claude.NeedsYou)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: id})
+	got := storedProject(t, srv, p.ID)
+	if got.Archived || !got.LastActive().Equal(lifeBase.Add(25*time.Hour)) {
+		t.Fatalf("project %+v, want restored and active at %v", got, lifeBase.Add(25*time.Hour))
+	}
+}
+
+// Tabs brought back when the server starts are what was seen before: a
+// session that needed A when InOut stopped doesn't bring its archived
+// project back, nor count as activity.
+func TestRestartDoesNotRestore(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	withState(ts, id, "s1", claude.NeedsYou)
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	before := storedProject(t, srv, p.ID).Active
+	at.Store(60)
+	srv.seedSeen()
+	srv.noteActivity(Event{Kind: EventAdded, Tab: id})
+	got := storedProject(t, srv, p.ID)
+	if !got.Archived || got.Active != before {
+		t.Fatalf("project %+v after a restart, want archived with active %d", got, before)
+	}
+}
+
+// project-restore, harness only, brings an archived project back.
+func TestRestoreOpAndMessage(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "main", "")
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	at.Store(60)
+	if _, fail := opCall(t, srv, "project-restore", ids["w"], map[string]any{"project": p.ID}); fail != "only the harness can restore a project" {
+		t.Fatalf("a builder's project-restore failed with %q", fail)
+	}
+	if !storedProject(t, srv, p.ID).Archived {
+		t.Fatal("a builder restored the project")
+	}
+	if _, fail := opCall(t, srv, "project-restore", ids["harness"], map[string]any{"project": "nope"}); fail != `no project "nope"` {
+		t.Fatalf("restoring an unknown project failed with %q", fail)
+	}
+	got, fail := opCall(t, srv, "project-restore", ids["harness"], map[string]any{"project": p.ID})
+	if fail != "" || got != "restored "+p.ID {
+		t.Fatalf("project-restore gave %q, %q", got, fail)
+	}
+	if q := storedProject(t, srv, p.ID); q.Archived || !q.LastActive().Equal(lifeBase.Add(time.Hour)) {
+		t.Fatalf("project %+v after project-restore", q)
+	}
+	// Restoring one that isn't archived does nothing.
+	if got, fail := opCall(t, srv, "project-restore", ids["harness"], map[string]any{"project": p.ID}); fail != "" || got != "restored "+p.ID {
+		t.Fatalf("project-restore again gave %q, %q", got, fail)
+	}
+}
+
+// A window's restore-project brings an archived project back.
+func TestRestoreProjectMessage(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	if err := srv.work.Archive("sd-700"); err != nil {
+		t.Fatal(err)
+	}
+	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "sd-700"})
+	eventually(t, 5*time.Second, "sd-700 to come back", func() bool {
+		p, _ := srv.work.Get("sd-700")
+		return !p.Archived
+	})
+	c.send(protocol.Message{Type: protocol.TypeRestoreProject, ID: "r1", Project: "nope"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r1" || e.Text != `no project "nope"` {
+		t.Fatalf("error %+v", e)
+	}
+}
+
+// A closed tab of an archived project comes back in it, and brings it
+// back.
+func TestReopenBringsArchivedProjectBack(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	id := ids["w"]
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	closeAndWait(t, ts, id)
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	at.Store(60)
+	var got struct {
+		ID string `json:"id"`
+	}
+	opAnswer(t, srv, "reopen-tab", ids["harness"], map[string]any{"index": 0}, &got)
+	if r := ts.Get(got.ID).Record; r.ProjectID != p.ID || r.Key != "1B1" {
+		t.Fatalf("the tab came back with project %q, key %q", r.ProjectID, r.Key)
+	}
+	if q := storedProject(t, srv, p.ID); q.Archived || !q.LastActive().Equal(lifeBase.Add(time.Hour)) {
+		t.Fatalf("project %+v after the reopen", q)
+	}
+}
+
+// A forum post is activity in its project.
+func TestForumPostTouchesProject(t *testing.T) {
+	srv, _, _, _, at, p := lifeServer(t)
+	at.Store(90)
+	if _, err := srv.postToForum(p.ID, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := storedProject(t, srv, p.ID).LastActive(), lifeBase.Add(90*time.Minute); !got.Equal(want) {
+		t.Fatalf("last active %v, want %v", got, want)
+	}
+}
+
+// A standing project is known by its name, ignoring case and spaces at
+// either end.
+func TestIsStanding(t *testing.T) {
+	srv, _, _, _, _, p := lifeServer(t)
+	if srv.isStanding(p) {
+		t.Fatal("SD-616 is standing with none set")
+	}
+	set := srv.tabs.cfg()
+	set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: " sd-616 "}}
+	srv.tabs.setSettings(set)
+	if !srv.isStanding(p) {
+		t.Fatal("SD-616 isn't standing")
+	}
+}

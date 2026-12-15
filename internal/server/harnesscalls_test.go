@@ -575,6 +575,8 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 		{"project-grow", ids["main"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
 		{"project-grow", ids["harness"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
 		{"project-grow", ids["othermain"], nil, "project-grow needs a brief"},
+		{"project-restore", ids["main"], map[string]any{"project": p.ID}, "only the harness can restore a project"},
+		{"project-restore", float.Record.ID, map[string]any{"project": p.ID}, "only the harness can restore a project"},
 	} {
 		if _, fail := opCall(t, srv, tc.op, tc.caller, tc.args); fail != tc.fail {
 			t.Errorf("%s from %s failed with %q, want %q", tc.op, tc.caller, fail, tc.fail)

@@ -159,6 +159,7 @@ func (s *Server) registerHarnessCalls() {
 		return r.Path, nil
 	}
 	s.calls["project-grow"] = s.projectGrow
+	s.calls["project-restore"] = s.projectRestoreCall
 	s.calls["harness-history"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Query string `json:"query"`

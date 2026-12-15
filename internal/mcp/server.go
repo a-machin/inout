@@ -131,6 +131,9 @@ type (
 	projectGrowArgs struct {
 		Brief string `json:"brief" jsonschema:"what this session has done and what the work now needs, as the planner's first prompt"`
 	}
+	projectRestoreArgs struct {
+		Project string `json:"project" jsonschema:"the archived project's id, from projects_list"`
+	}
 	historyArgs struct {
 		Query string `json:"query" jsonschema:"the words to look for, any case"`
 	}
@@ -212,6 +215,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a roleWriteArgs) (string, any) { return "role-write", a })
 	add(m, s, "project_grow", "The session of a one-session project only, once the user has said yes on its tab: starts a main agent in the planner role above this session with the brief, and gives its tab id.",
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
+	add(m, s, "project_restore", "The harness only: brings an archived project back into the project switcher.",
+		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},

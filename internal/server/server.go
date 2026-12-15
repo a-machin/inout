@@ -102,6 +102,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.ensureStanding(tabs.cfg().StandingProjects)
 		}
 	}()
+	// The tabs there now and those still to be brought back aren't new.
+	srv.seedSeen()
 	go srv.readEvents()
 	if srv.upd != nil {
 		go srv.runUpdater()
@@ -378,6 +380,10 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// lastSeen is each tab's project and Claude state as noteActivity
+	// last saw them, under seenMu.
+	seenMu   sync.Mutex
+	lastSeen map[string]tabSeen
 	// mainMu is held by project-grow, move-tab and ensureMain (which also
 	// opens a session while holding it) from checking who is a project's
 	// main agent until they have changed it, so two calls at once can't
@@ -723,6 +729,9 @@ func (s *Server) handle(e Event) {
 		}
 		return
 	}
+	// First, so the tab list this event sends shows a project it brought
+	// back.
+	s.noteActivity(e)
 	list, projects := s.tabs.List(), s.projects()
 	// The order is of tabs in the bar: a float or a panel is never moved to
 	// when another tab goes. A float that goes hands focus back to its owner.

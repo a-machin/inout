@@ -87,6 +87,11 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	if err != nil {
 		return work.Post{}, err
 	}
+	if s.work != nil {
+		// A post is activity in its project (a project that has gone has
+		// no clock to keep).
+		_ = s.work.Touch(project, s.now())
+	}
 	if posted.ID == "p1" || s.forumTabFailedFor(project) {
 		// The project's first post, or a later one when the tab couldn't
 		// be opened for an earlier post.

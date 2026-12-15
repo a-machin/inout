@@ -114,6 +114,9 @@ const (
 	// it. The window asks A first about tabs whose programs are running,
 	// as it does before closing a tab.
 	TypeArchiveProject = "archive-project"
+	// TypeRestoreProject brings archived project Project back into the
+	// project lists, as active now. Its tabs are as they were.
+	TypeRestoreProject = "restore-project"
 	// TypeProjectDetails asks for what the home page shows of project
 	// Project that the tabs message doesn't carry (ID pairs the reply). The
 	// reply has the same type and Project, with Text its main agent's now

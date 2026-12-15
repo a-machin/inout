@@ -325,7 +325,7 @@ func TestLeavingWakesWaitingPost(t *testing.T) {
 func TestPendingPostsStartWhenTabMade(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	var shift atomic.Int64
-	srv.clock = func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
+	srv.setClock(func() time.Time { return time.Now().Add(time.Duration(shift.Load())) })
 	sessionTab(t, ts, dir, "1B1", claude.Working)
 	shift.Store(int64(-time.Hour))
 	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "note", Text: "Old", Affects: []string{"1B"}}); err != nil {
@@ -518,7 +518,7 @@ func TestReopenedSessionKeepsItsPosts(t *testing.T) {
 		r.Kind, r.Claude, r.Created = "shell", nil, time.Now().Add(-2*time.Hour).Unix()
 		return true
 	})
-	srv.clock = func() time.Time { return time.Now().Add(-time.Hour) }
+	srv.setClock(func() time.Time { return time.Now().Add(-time.Hour) })
 	post := func(text string) work.Post {
 		t.Helper()
 		p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1B1"}, Kind: "status", Text: text, Affects: []string{"main"}})
