@@ -1,0 +1,208 @@
+package boardview
+
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/board"
+)
+
+const hints = "a add · e edit · H/L move · s send to main · / search · d delete"
+
+// headings are the column headings and the colour each is drawn in.
+var headings = [3]struct{ name, colour string }{
+	{"TODO", "text"}, {"IN PROGRESS", "working"}, {"DONE", "done"},
+}
+
+// colWidth is how wide each of the three columns is, with one space
+// between them.
+func (m *Model) colWidth() int { return max((m.w-2)/3, 1) }
+
+// bodyRows is the rows for cards: all but the heading and its rule, and the
+// rule and line at the bottom.
+func (m *Model) bodyRows() int { return max(m.h-4, 1) }
+
+// follow scrolls the selected column so the selected card shows, as far as
+// it fits. The other columns stay where they are.
+func (m *Model) follow() {
+	for i := range m.top {
+		m.top[i] = max(min(m.top[i], max(len(m.block(i, -1))-m.bodyRows(), 0)), 0)
+	}
+	start, end := m.span(m.col, m.row)
+	rows := m.bodyRows()
+	switch {
+	case start < m.top[m.col]:
+		m.top[m.col] = start
+	case end > m.top[m.col]+rows:
+		m.top[m.col] = max(end-rows, 0)
+		if m.top[m.col] > start {
+			m.top[m.col] = start
+		}
+	}
+}
+
+// span is the first line of card row in column col and the line after its
+// last, counting from the top of the column.
+func (m *Model) span(col, row int) (start, end int) {
+	idw := m.idWidth()
+	for i, c := range m.cols[col] {
+		n := len(m.cardLines(c, idw))
+		if i == row {
+			return start, start + n
+		}
+		start += n
+	}
+	return 0, 0
+}
+
+// idWidth is the width of the longest card id, so titles line up.
+func (m *Model) idWidth() int {
+	w := 0
+	for _, col := range m.cols {
+		for _, c := range col {
+			w = max(w, ansi.StringWidth(clean(c.ID)))
+		}
+	}
+	return w
+}
+
+// cardLines is a card as plain text lines: the id and the title wrapped to
+// the column, then who and how long. Only the first line has the id.
+type cardLine struct {
+	id, text string // id is only on the card's first line
+	meta     bool
+}
+
+func (m *Model) cardLines(c board.Card, idw int) []cardLine {
+	tw := max(m.colWidth()-idw-1, 1)
+	var out []cardLine
+	for i, l := range strings.Split(ansi.Wrap(clean(c.Title), tw, ""), "\n") {
+		cl := cardLine{text: l}
+		if i == 0 {
+			cl.id = clean(c.ID)
+		}
+		out = append(out, cl)
+	}
+	who := clean(c.On)
+	if who == "" {
+		who = clean(c.By.Key)
+	}
+	if who == "" {
+		who = "someone"
+	}
+	meta := ansi.Truncate(who+" · "+age(m.now().Sub(time.Unix(c.Moved, 0))), tw, "…")
+	return append(out, cardLine{text: meta, meta: true})
+}
+
+// age is how long ago, as now, 5m, 2h or 3d.
+func age(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+}
+
+// block is column col's lines, each as wide as the column, with the
+// selected card (card sel, or none for -1) on the selected background.
+func (m *Model) block(col, sel int) []string {
+	cw := m.colWidth()
+	idw := m.idWidth()
+	var out []string
+	for i, c := range m.cols[col] {
+		on := i == sel
+		text := lipgloss.NewStyle().Foreground(m.colour("text"))
+		muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
+		pad := lipgloss.NewStyle()
+		if on {
+			text, muted, pad = text.Background(m.colour("selected")), muted.Background(m.colour("selected")), pad.Background(m.colour("selected"))
+		}
+		for _, l := range m.cardLines(c, idw) {
+			var line string
+			switch {
+			case l.meta:
+				line = pad.Render(strings.Repeat(" ", idw+1)) + muted.Render(l.text)
+			case l.id != "":
+				line = muted.Render(l.id) + pad.Render(strings.Repeat(" ", idw-ansi.StringWidth(l.id)+1)) + text.Render(l.text)
+			default:
+				line = pad.Render(strings.Repeat(" ", idw+1)) + text.Render(l.text)
+			}
+			out = append(out, line+pad.Render(strings.Repeat(" ", max(cw-ansi.StringWidth(ansi.Strip(line)), 0))))
+		}
+	}
+	return out
+}
+
+// clean is s with escape sequences and control characters taken out, as a
+// card is anyone's text.
+func clean(s string) string {
+	s = strings.ReplaceAll(ansi.Strip(s), "\t", " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func (m *Model) View() tea.View {
+	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
+	border := lipgloss.NewStyle().Foreground(m.colour("border"))
+	text := lipgloss.NewStyle().Foreground(m.colour("text"))
+	cw, rows := m.colWidth(), m.bodyRows()
+
+	var blocks [3][]string
+	empty := m.loaded
+	for i := range m.cols {
+		sel := -1
+		if i == m.col {
+			sel = m.row
+		}
+		blocks[i] = m.block(i, sel)
+		empty = empty && len(m.cols[i]) == 0
+	}
+	if empty {
+		blocks[0] = []string{muted.Render("no cards yet · a to add")}
+	}
+
+	var heads, rules []string
+	for i, h := range headings {
+		head := lipgloss.NewStyle().Foreground(m.colour(h.colour)).Render(h.name) + muted.Render(fmt.Sprintf(" %d", len(m.cols[i])))
+		head = ansi.Truncate(head, cw, "")
+		heads = append(heads, head+strings.Repeat(" ", max(cw-ansi.StringWidth(ansi.Strip(head)), 0)))
+		rules = append(rules, border.Render(strings.Repeat("─", cw)))
+	}
+	lines := []string{strings.Join(heads, " "), strings.Join(rules, " ")}
+	for r := range rows {
+		var parts []string
+		for i := range blocks {
+			if at := m.top[i] + r; at < len(blocks[i]) {
+				l := ansi.Truncate(blocks[i][at], cw, "")
+				parts = append(parts, l+strings.Repeat(" ", max(cw-ansi.StringWidth(l), 0)))
+			} else {
+				parts = append(parts, strings.Repeat(" ", cw))
+			}
+		}
+		lines = append(lines, strings.Join(parts, " "))
+	}
+
+	bottom := muted.Render(hints)
+	if m.status != "" {
+		bottom = text.Render(m.status)
+	}
+	lines = append(lines, border.Render(strings.Repeat("─", max(m.w, 0))), ansi.Truncate(bottom, max(m.w, 1), "…"))
+
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = true
+	return v
+}
