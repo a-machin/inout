@@ -58,6 +58,7 @@ type fakeHost struct {
 	t      *testing.T
 	in     io.WriteCloser
 	claude string // the plugin's Claude projects folder, a temp dir
+	data   string // the plugin's data folder
 
 	mu     sync.Mutex
 	tabs   []fakeTab
@@ -83,7 +84,15 @@ func startHost(t *testing.T, data string, links map[string][]fakeLink, tabs ...f
 	testDirs(t)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	h := &fakeHost{t: t, in: inW, tabs: tabs, links: links}
+	// Files are listed only when they exist: a tab given no folder gets
+	// one holding threeLinks' file.
+	tabs = slices.Clone(tabs)
+	for i := range tabs {
+		if tabs[i].Cwd == "" {
+			tabs[i].Cwd = folderWith(t, "internal/app/app.go")
+		}
+	}
+	h := &fakeHost{t: t, in: inW, tabs: tabs, links: links, data: data}
 	p := newPlugin(logWriter{h})
 	h.claude = t.TempDir()
 	p.transcripts.root = h.claude
@@ -238,6 +247,46 @@ func texts(rows []map[string]any) []string {
 		out = append(out, r["text"].(string))
 	}
 	return out
+}
+
+// folderWith is a new folder holding empty files at the paths given.
+func folderWith(t *testing.T, files ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, f := range files {
+		path := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// waitCalls waits until the host has been called with method n times, and
+// returns those calls.
+func (h *fakeHost) waitCalls(method string, n int) []fakeCall {
+	h.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.mu.Lock()
+		var got []fakeCall
+		for _, c := range h.calls {
+			if c.Method == method {
+				got = append(got, c)
+			}
+		}
+		h.mu.Unlock()
+		if len(got) >= n {
+			return got
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("%d %s calls, want %d", len(got), method, n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func threeLinks() []fakeLink {
@@ -569,4 +618,118 @@ func TestRememberedBounded(t *testing.T) {
 	if _, ok := remembered["https://x.example/0"]; !ok {
 		t.Error("dropped the link on screen")
 	}
+}
+
+// Only files that exist are listed: a relative path is looked for in the
+// tab's folder.
+func TestFilesMustExist(t *testing.T) {
+	dir := folderWith(t, "a/b.go")
+	links := map[string][]fakeLink{"t1": {
+		{Text: "a/b.go", Kind: "file", Row: 1},
+		{Text: "a/missing.go", Kind: "file", Row: 2},
+		{Text: "a", Kind: "file", Row: 3}, // a folder, not a file
+		{Text: "https://example.com/", Kind: "web", Row: 4},
+	}}
+	h := startHost(t, t.TempDir(), links, fakeTab{ID: "t1", Cwd: dir})
+	if got := texts(h.open("t1")); !slices.Equal(got, []string{"example.com", "a/b.go"}) {
+		t.Fatalf("rows %v", got)
+	}
+}
+
+// A file is shown relative to the tab's folder when it's inside it, with ~
+// for the home folder when it's there, else absolute. Two ways of writing
+// one file are one row.
+func TestFileShownRelative(t *testing.T) {
+	dir := folderWith(t, "a/b.go")
+	home := folderWith(t, "notes/todo.md")
+	t.Setenv("HOME", home)
+	other := folderWith(t, "x.txt")
+	links := map[string][]fakeLink{"t1": {
+		{Text: "./a/b.go", Kind: "file", Row: 1},
+		{Text: filepath.Join(dir, "a/b.go"), Kind: "file", Line: 3, Row: 2},
+		{Text: filepath.Join(home, "notes/todo.md"), Kind: "file", Row: 3},
+		{Text: "~/notes/todo.md", Kind: "file", Line: 9, Row: 4},
+		{Text: filepath.Join(other, "x.txt"), Kind: "file", Row: 5},
+		{Text: "a/b.go", Kind: "file", Row: 6},
+	}}
+	h := startHost(t, t.TempDir(), links, fakeTab{ID: "t1", Cwd: dir})
+	rows := h.open("t1")
+	want := []string{"a/b.go", filepath.Join(other, "x.txt"), "~/notes/todo.md:9", "~/notes/todo.md", "a/b.go:3"}
+	if got := texts(rows); !slices.Equal(got, want) {
+		t.Fatalf("rows %v, want %v", got, want)
+	}
+	if id := rows[0]["id"]; id != "t1 "+filepath.Join(dir, "a/b.go") {
+		t.Fatalf("a/b.go's row id %v, want the tab then its absolute path", id)
+	}
+}
+
+// A pinned file stays listed when it's gone: pins are A's choice.
+func TestPinnedFileKeptWhenGone(t *testing.T) {
+	dir := folderWith(t, "a/b.go")
+	h := startHost(t, t.TempDir(), map[string][]fakeLink{"t1": {{Text: "a/b.go", Kind: "file", Line: 7, Row: 1}}}, fakeTab{ID: "t1", Cwd: dir})
+	rows := h.open("t1")
+	h.choose("t1", rows[0]["id"].(string), "p")
+	if err := os.Remove(filepath.Join(dir, "a/b.go")); err != nil {
+		t.Fatal(err)
+	}
+	rows = h.open("t1")
+	if got := texts(rows); !slices.Equal(got, []string{"a/b.go:7"}) || rows[0]["style"] != "accent" {
+		t.Fatalf("rows %v, first %v", got, rows)
+	}
+	// p on it unpins it, and then it's gone.
+	if rows = h.choose("t1", rows[0]["id"].(string), "p"); len(rows) != 0 {
+		t.Fatalf("rows after unpinning %v", texts(rows))
+	}
+}
+
+// Enter on a file writes it to open/<tab>.json and opens the tab's file
+// space, closing it first so its program starts on the new file.
+func TestEnterOnFileOpensSpace(t *testing.T) {
+	dir := folderWith(t, "a/b.go")
+	data := t.TempDir()
+	h := startHost(t, data, map[string][]fakeLink{"t1": {{Text: "a/b.go", Kind: "file", Line: 42, Row: 1}}}, fakeTab{ID: "t1", Cwd: dir})
+	rows := h.open("t1")
+	h.notify("list/chosen", map[string]any{"list": listID, "row": rows[0]["id"], "key": "enter", "tab": "t1", "window": "w1"})
+	opens := h.waitCalls("space/open", 1)
+	want := map[string]any{"tab": "t1", "space": "links.file"}
+	if !mapsEqual(opens[0].Params, want) {
+		t.Fatalf("space/open %v", opens[0].Params)
+	}
+	h.mu.Lock()
+	var order []string
+	for _, c := range h.calls {
+		if strings.HasPrefix(c.Method, "space/") {
+			order = append(order, c.Method)
+			if !mapsEqual(c.Params, want) {
+				t.Errorf("%s %v", c.Method, c.Params)
+			}
+		}
+	}
+	h.mu.Unlock()
+	if !slices.Equal(order, []string{"space/close", "space/open"}) {
+		t.Fatalf("calls %v", order)
+	}
+	b, err := os.ReadFile(filepath.Join(data, "open", "t1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Path string `json:"path"`
+		Line int    `json:"line"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Path != filepath.Join(dir, "a/b.go") || req.Line != 42 {
+		t.Fatalf("open file %s (%v)", b, err)
+	}
+}
+
+func mapsEqual(a map[string]any, b map[string]any) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range b {
+		if a[k] != v {
+			return false
+		}
+	}
+	return true
 }

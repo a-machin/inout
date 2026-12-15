@@ -17,17 +17,23 @@ type entry struct {
 	Text   string
 	Kind   linkscan.Kind
 	Line   int
+	Abs    string // a file's absolute path, when it could be worked out
 	Seen   time.Time
 	Pinned time.Time
 }
 
-// id is the link's id within a tab: its text, and the line number after
-// a # when it has one, so a file at two lines is two links.
+// id is the link's id within a tab: its text, or a file's absolute path
+// when it has one, so a/b.go and ./a/b.go are one link, and the line
+// number after a # when it has one, so a file at two lines is two links.
 func (e entry) id() string {
-	if e.Line > 0 {
-		return e.Text + "#" + strconv.Itoa(e.Line)
+	text := e.Text
+	if e.Abs != "" {
+		text = e.Abs
 	}
-	return e.Text
+	if e.Line > 0 {
+		return text + "#" + strconv.Itoa(e.Line)
+	}
+	return text
 }
 
 // order is es as the list shows them: pinned links first, the newest pin

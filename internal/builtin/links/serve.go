@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -183,8 +184,12 @@ func (p *plugin) refresh(id string) {
 	}
 	es, seen := seenNow(p.seen[id], p.found(id), said, p.now())
 	p.seen[id] = seen
+	home, _ := os.UserHomeDir()
+	es = existingFiles(es, t.Cwd, home)
 
 	for _, pin := range p.pins.pins(pinKey(t.ID, t.Session)) {
+		// A pinned file stays listed even when it's gone: pins are A's.
+		pin = placeFile(pin, t.Cwd, home)
 		if i := slices.IndexFunc(es, func(e entry) bool { return e.id() == pin.id() }); i >= 0 {
 			es[i].Pinned = pin.Pinned
 			continue
@@ -300,7 +305,7 @@ func (p *plugin) send() {
 }
 
 // chosen acts on a key on a row: p pins or unpins the link, Enter opens a
-// web link. Enter on a file does nothing yet.
+// web link in the browser and a file in the tab's floating space.
 func (p *plugin) chosen(rowID, key string) {
 	id, linkID, ok := strings.Cut(rowID, " ")
 	if !ok {
@@ -321,6 +326,8 @@ func (p *plugin) chosen(rowID, key string) {
 		switch e.Kind {
 		case linkscan.Web, linkscan.PR, linkscan.Artifact:
 			p.openURL(e.Text)
+		case linkscan.File:
+			p.openFile(id, e)
 		}
 	}
 }

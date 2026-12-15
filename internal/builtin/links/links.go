@@ -6,6 +6,7 @@ package links
 
 import (
 	_ "embed"
+	"io"
 
 	pluginapi "github.com/AaronMachin/inout/internal/plugin"
 )
@@ -19,6 +20,9 @@ func Builtin() pluginapi.Builtin {
 		ID:       "links",
 		Manifest: manifest,
 		Main:     Main,
+		Programs: map[string]func(args []string, stdin io.Reader, stdout, stderr io.Writer) int{
+			"file": fileProgram,
+		},
 	}
 }
 
