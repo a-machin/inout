@@ -258,6 +258,9 @@ func (m *Model) View() tea.View {
 	bottom := m.bottom()
 	m.record(len(lines), bottom, rows)
 	lines = append(lines, bottom...)
+	// Under 5 rows the headings, rules and a row of cards don't all fit: the
+	// top of the board is kept.
+	lines = lines[:max(min(len(lines), m.h), 0)]
 
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true

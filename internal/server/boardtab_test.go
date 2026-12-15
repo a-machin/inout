@@ -53,6 +53,9 @@ func TestOneBoardTabPerProject(t *testing.T) {
 		t.Fatalf("board tabs %v, answers %v", got, ids)
 	}
 	board := ts.Get(got[0]).Record
+	if board.Cwd != paths.ProjectDir(forumProject) {
+		t.Fatalf("board tab runs in %q, want the project folder %q", board.Cwd, paths.ProjectDir(forumProject))
+	}
 	if !board.InBar() || board.Parent != "" || board.OpenedBy != nil || board.Name != "Board" ||
 		!slices.Equal(board.Argv, boardArgv(forumProject)) || !slices.Contains(board.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
 		t.Fatalf("board tab %+v", board)
@@ -212,4 +215,20 @@ func TestWindowGoesToTheBoard(t *testing.T) {
 	c.next("the top level refused", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeError && m.ID == "b1" && strings.Contains(m.Text, "top level has no board")
 	})
+}
+
+// An archived project's board isn't opened: the window is told so and no
+// board tab is made.
+func TestWindowRefusedTheBoardOfAnArchivedProject(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	if err := srv.work.Archive("sd-700"); err != nil {
+		t.Fatal(err)
+	}
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "sd-700", ID: "b9"})
+	c.next("the archived project refused", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeError && m.ID == "b9" && strings.Contains(m.Text, "is archived, so its board can't be opened")
+	})
+	if got := boardTabs(ts, "sd-700"); len(got) != 0 {
+		t.Fatalf("a board tab for an archived project: %v", got)
+	}
 }

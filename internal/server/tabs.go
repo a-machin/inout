@@ -236,8 +236,8 @@ func (ts *Tabs) NewAfterFamily(after, kind, cwd, name string, argv []string) (*T
 // NewFromWindow is a tab A opened from a window on tab on: after on and
 // the tabs under it, in on's project. Inside a project it sits under on,
 // unless on is the project's main agent, its forum tab or its board tab,
-// when it sits at the project's root. At the top level it sits beside on, so opening a
-// few tabs in a row doesn't nest each under the last.
+// when it sits at the project's root. At the top level it sits beside on,
+// so opening a few tabs in a row doesn't nest each under the last.
 func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, error) {
 	rec, err := ts.newRecord(kind, cwd, name, "", argv)
 	if err != nil {
@@ -831,12 +831,11 @@ func family(records []store.TabRecord, id string) map[string]bool {
 
 // treeOrder is the bar tabs of project ("" for the top level) in tree
 // order: a project's forum (at the top level the harness) pinned first at
-// the root, then its board, then the tabs opened to be first (First, an Ask) at the root in
-// Order, then the roots (the
-// main agent, whose Key is "main", or at the top level the harness, first,
-// then tabs with no parent in Order, then
-// orphans whose parent is closed or in another project), each followed by
-// its children, depth first, in Order.
+// the root, then its board, then the tabs opened to be first (First, an
+// Ask) at the root in Order, then the roots (the main agent, whose Key is
+// "main", or at the top level the harness, first, then tabs with no parent
+// in Order, then orphans whose parent is closed or in another project),
+// each followed by its children, depth first, in Order.
 func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	var in []store.TabRecord
 	have := map[string]bool{}

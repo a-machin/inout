@@ -107,6 +107,23 @@ func TestTitleIsOneLine(t *testing.T) {
 	}
 }
 
+// A title cut where a space falls doesn't end in it.
+func TestTitleCutOnASpaceHasNoneAtTheEnd(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: strings.Repeat("x", 199) + " y"}, t0)
+	if want := strings.Repeat("x", 199); c.Title != want {
+		t.Fatalf("title ends %q, want %d x's and no space", c.Title[len(c.Title)-3:], len(want))
+	}
+	long := strings.Repeat("z", 199) + " w"
+	u, err := b.Update(c.ID, Change{Title: &long}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("z", 199); u.Title != want {
+		t.Fatalf("updated title ends %q, want no space", u.Title[len(u.Title)-3:])
+	}
+}
+
 func str(s string) *string { return &s }
 
 func TestUpdateMoves(t *testing.T) {
@@ -147,14 +164,49 @@ func TestUpdateMoves(t *testing.T) {
 	}
 }
 
+// Notes alone are an edit, and put the card nowhere else.
+func TestNotesOnlyUpdateSetsEdited(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: "one"}, t0)
+	t1 := t0.Add(time.Hour)
+	u, err := b.Update(c.ID, Change{Notes: str("more")}, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Notes != "more" || u.Edited != t1.Unix() || u.Moved != t0.Unix() {
+		t.Fatalf("after notes change: %+v", u)
+	}
+}
+
+// Moving a card to the column it is in isn't a move.
+func TestMoveToTheSameColumnLeavesMoved(t *testing.T) {
+	b, _ := open(t)
+	c := add(t, b, Card{Title: "one"}, t0)
+	t1 := t0.Add(time.Hour)
+	u, err := b.Update(c.ID, Change{Column: str(Todo)}, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Moved != t0.Unix() || u.Edited != 0 {
+		t.Fatalf("after moving todo to todo: %+v", u)
+	}
+	if _, err = b.Update(c.ID, Change{Column: str(Doing)}, t1); err != nil {
+		t.Fatal(err)
+	}
+	t2 := t1.Add(time.Hour)
+	if u, err = b.Update(c.ID, Change{Column: str(Doing)}, t2); err != nil || u.Moved != t1.Unix() {
+		t.Fatalf("after moving doing to doing: %+v, %v", u, err)
+	}
+}
+
 func TestListOrder(t *testing.T) {
 	b, _ := open(t)
 	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
 	d1 := add(t, b, Card{Title: "d1"}, at(1))
-	t1 := add(t, b, Card{Title: "t1"}, at(2))
+	add(t, b, Card{Title: "t1"}, at(2))
 	g1 := add(t, b, Card{Title: "g1"}, at(3))
 	d2 := add(t, b, Card{Title: "d2"}, at(4))
-	t2 := add(t, b, Card{Title: "t2"}, at(5))
+	add(t, b, Card{Title: "t2"}, at(5))
 	g2 := add(t, b, Card{Title: "g2"}, at(6))
 	mv := func(id, col string, n int) {
 		if _, err := b.Update(id, Change{Column: str(col)}, at(n)); err != nil {
@@ -181,7 +233,6 @@ func TestListOrder(t *testing.T) {
 	if len(only) != 2 || only[0].ID != d1.ID {
 		t.Fatalf("done column = %+v", only)
 	}
-	_, _ = t1, t2
 }
 
 func TestSearch(t *testing.T) {

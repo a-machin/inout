@@ -4,6 +4,7 @@
 package boardview
 
 import (
+	"errors"
 	"image/color"
 	"strings"
 	"time"
@@ -466,6 +467,10 @@ func (m *Model) send(id string) tea.Cmd {
 	m.busy = true
 	return func() tea.Msg {
 		c, err := m.srv.Send(id)
+		if errors.Is(err, errNoAnswer) {
+			// The card may be typed after the board gave up waiting.
+			err = errors.New("InOut didn't answer in time, so " + id + " may still be sent.")
+		}
 		status := "Sent " + id + " to the main agent."
 		if c.Waiting {
 			status = "The main agent is working. It gets " + id + " when it stops."

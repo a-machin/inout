@@ -689,6 +689,25 @@ func TestSend(t *testing.T) {
 	}
 }
 
+// A send the server doesn't answer in time may still be typed later, so the
+// status says so with the card's id. Other calls keep their own message.
+func TestSendNoAnswerSaysItMayStillBeSent(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	srv.sendErr = noAnswerError{errors.New("the server didn't answer board-send in time")}
+	press(m, "s")
+	if got := bottomLine(m); got != "InOut didn't answer in time, so b14 may still be sent." {
+		t.Fatalf("status %q", got)
+	}
+}
+
+func TestNoAnswerErrorKeepsItsMessage(t *testing.T) {
+	err := error(noAnswerError{errors.New("the server didn't answer board-add in time")})
+	if err.Error() != "the server didn't answer board-add in time" || !errors.Is(err, errNoAnswer) {
+		t.Fatalf("got %q, is errNoAnswer %v", err, errors.Is(err, errNoAnswer))
+	}
+}
+
 // A card sent while the main agent works says when it goes, on the status
 // line and under its title, until a read says it no longer waits.
 func TestSendWaits(t *testing.T) {
@@ -1117,5 +1136,21 @@ func TestAddHintKeepsCursorCardShown(t *testing.T) {
 	click(m, strings.Index(hints, "a add"), m.lay.hintY)
 	if m.box == nil || !shown(m) {
 		t.Fatalf("box %v, card shown %v", m.box != nil, shown(m))
+	}
+}
+
+// A window too small for the headings, rules and a row of cards still
+// draws, and never more rows than it has.
+func TestTinyWindowDrawsWithinItsRows(t *testing.T) {
+	for h := 1; h <= 5; h++ {
+		for w := 1; w <= 10; w++ {
+			m := view(t, &fakeServer{cards: sample()}, w, h)
+			got := plain(m)
+			if n := strings.Count(got, "\n") + 1; n > h {
+				t.Errorf("%dx%d window drew %d rows:\n%s", w, h, n, got)
+			}
+			press(m, "j", "l", "s")
+			m.View()
+		}
 	}
 }

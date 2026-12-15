@@ -316,9 +316,10 @@ func validColumn(c string) bool {
 }
 
 // oneLine turns every run of white space, new lines included, into one
-// space, and cuts the result to the title limit.
+// space, and cuts the result to the title limit, with no space left at the
+// end if the cut fell on one.
 func oneLine(s string) string {
-	return cut(strings.Join(strings.Fields(s), " "), maxTitle)
+	return strings.TrimSpace(cut(strings.Join(strings.Fields(s), " "), maxTitle))
 }
 
 // cut keeps at most n runes of s.

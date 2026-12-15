@@ -129,7 +129,7 @@ Agents can't delete; A can, from the board. All three go into `plugin.BuiltinToo
 
 The paragraph added to `instructions.go`, after the forum's:
 
-> In a project, the board (board_add, board_list, board_update) holds cards in todo, doing and done. Add a card for an idea or task you found but aren't doing now, or something A wants later. When you start one, move it to doing; when it's finished and checked, move it to done. Never move a card A added to done unless you did the work.
+> In a project, the board (board_add, board_list, board_update) holds cards in todo, doing and done. Add a card for an idea or task you found but aren't doing now, or something the user wants later. When you start one, move it to doing; when it's finished and checked, move it to done. Never move a card the user added (its "by" key is A) to done unless you did the work.
 
 ## Sending a card to the main agent
 
