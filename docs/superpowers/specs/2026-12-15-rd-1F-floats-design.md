@@ -159,4 +159,4 @@ seed-demo throwaway at 200x50, plugins built into the throwaway (the decisions p
 
 - Whether 0A's key order lets a float take ctrl+shift+h before the window's focus keys run (the harnesses need it). If not, I ask 0A or 1H in the forum.
 - Whether the main agent's live folder is always the project folder (it is when started by `openSession`, harnesscalls.go:442). If a project's main agent was started elsewhere, notes land in that folder; the plan checks this and falls back to `paths.ProjectDir` by passing the project id in the space's environment only if a server change is cheap (0B).
-- The decisions dashboard has no way in once g opens the board. Left for A.
+- The decisions dashboard: settled by 1L (p108, d44): it becomes a `decisions.dashboard` popover (200x60, so large here), opened by g on the board. From 15 Dec 1L owns the plugin branch rd-bigpicture; 1F makes no more commits there.
