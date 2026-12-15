@@ -117,7 +117,13 @@ func (m *Model) fromServer(msg protocol.Message) {
 				m.endBrowse()
 			}
 		}
+		if msg.Focused != "" {
+			m.forumAsked = "" // the window is there, or has been taken elsewhere
+		}
 		if msg.Focused != "" && msg.Focused == m.focused {
+			// After a project A picked, or going back on it: either way the
+			// window is on this tab, and waits to hear of nothing more.
+			m.picked = false
 			m.serverNamed()
 		}
 		if msg.Tab == m.termID() {
@@ -175,6 +181,12 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.notice = msg.Text
 		if strings.HasPrefix(msg.ID, "new-") && m.pendingNew > 0 {
 			m.pendingNew--
+		}
+		if msg.ID != "" && msg.ID == m.forumAsked {
+			m.forumAsked = ""
+		}
+		if msg.ID != "" && msg.ID == m.pickedID {
+			m.picked = false
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
 			m.floatSpaceRefused(msg.ID)

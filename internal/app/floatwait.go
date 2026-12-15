@@ -4,7 +4,9 @@ package app
 // in the palette, help or search. A float takes every key, so it waits until
 // that closes, as plugins' pop-ups and inputs do (holdsPopups). One A opens,
 // by its key or from the palette, never waits, and one that waits leaves a
-// float A goes to from the palette alone until that closes too.
+// float A goes to from the palette alone until that closes too. Nor does one
+// open while the server has yet to take the window where A asked to go: it
+// would be over the tab A is leaving.
 
 import (
 	"slices"
@@ -27,6 +29,13 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 	})
 }
 
+// onTheWay reports whether A has asked for a project with no tabs, a new tab
+// or a forum, and the window isn't there yet. A forum whose tab doesn't
+// answer is given up on.
+func (m *Model) onTheWay() bool {
+	return m.picked || m.pendingNew > 0 || m.forumAsked != "" && m.now().Sub(m.forumAt) < awaitFor
+}
+
 // syncPluginFloat opens the space or panel that waits, after every update,
 // once nothing else is up. Of several the last asked for opens and the rest
 // are let go, as each takes the last one's place when none waits. A space
@@ -42,7 +51,7 @@ func (m *Model) syncPluginFloat() {
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])
 	})
-	if len(m.pluginFloats) == 0 || m.shell.float != nil || m.mode != modeTab || m.holdsPopups() || m.awaiting || m.link != linkUp {
+	if len(m.pluginFloats) == 0 || m.shell.float != nil || m.mode != modeTab || m.holdsPopups() || m.awaiting || m.onTheWay() || m.link != linkUp {
 		return
 	}
 	owner := m.spaceOwner()

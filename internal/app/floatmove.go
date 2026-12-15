@@ -17,6 +17,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -125,7 +126,10 @@ func (m *Model) goingEmpty() bool {
 func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
 	m.picked, m.pickedTo = id != m.project, id
-	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
+	m.forumAsked = ""
+	m.askSeq++
+	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
+	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
 }
 
 // floatHasFocus reports whether the open float's tab is the server's focused

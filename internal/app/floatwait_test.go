@@ -6,6 +6,9 @@ package app
 import (
 	"slices"
 	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -211,5 +214,186 @@ func TestWaitingSpaceWaitsForItsTab(t *testing.T) {
 	wantFloat(t, h, "back on a1", pluginOpens["space"].float)
 	if shows := showsIn(h.srv.take()); !slices.Contains(shows, "a1+ov:ov") {
 		t.Fatalf("shows %q, want one of ov over a1", shows)
+	}
+}
+
+// onTheWay is each way A leaves for somewhere only the server can take
+// them, from what they type in: how, and the server's answer.
+var onTheWay = map[string]struct {
+	leave   func(h *harness)
+	waiting func(m *Model) bool
+	arrive  func(h *harness)
+}{
+	"an empty project from the palette": {
+		func(h *harness) { h.press("ctrl+alt+p"); typeText(h, "gamma"); h.waitOpen(); h.press("enter") },
+		func(m *Model) bool { return m.picked },
+		func(h *harness) { h.inProject("pc") },
+	},
+	"an empty project from search": {
+		func(h *harness) {
+			h.m.Focus(BlockProjects)
+			h.press("/")
+			typeText(h, "gamma")
+			h.waitOpen()
+			h.press("enter")
+		},
+		func(m *Model) bool { return m.picked },
+		func(h *harness) { h.inProject("pc") },
+	},
+	"a new tab from the palette": {
+		func(h *harness) { h.press("ctrl+alt+p"); typeText(h, "new tab"); h.waitOpen(); h.press("enter") },
+		func(m *Model) bool { return m.pendingNew > 0 },
+		func(h *harness) {
+			bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "n1", Name: "zsh", Kind: "shell", ProjectID: "pa"})
+		},
+	},
+	"a forum from the palette": {
+		func(h *harness) {
+			h.press("ctrl+alt+p")
+			typeText(h, "open alpha forum")
+			h.waitOpen()
+			h.press("enter")
+		},
+		func(m *Model) bool { return m.forumAsked != "" },
+		func(h *harness) { h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fa", Focused: "fa"}) },
+	},
+}
+
+// waitOpen has the plugin open its space or panel while A still types.
+func (h *harness) waitOpen() { h.server(h.opens) }
+
+// inProject is the server saying the window is in project, with the tabs as
+// they are.
+func (h *harness) inProject(project string) {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(h.m.allTabs), append(slices.Clone(h.m.floats), h.m.panelTabs...)...),
+		Projects: listProjects, Project: project})
+}
+
+// A leaves for somewhere while a space or panel waits: it doesn't open over
+// the tab they're leaving. The panel opens once they're there, and the space
+// waits for its tab.
+func TestPluginFloatWaitsWhileAIsOnTheWay(t *testing.T) {
+	for way, w := range onTheWay {
+		for kind, p := range pluginOpens {
+			t.Run(way+"/"+kind, func(t *testing.T) {
+				h := waitWindow(t)
+				h.opens = p.open
+				w.leave(h)
+				if h.m.holdsPopups() || !w.waiting(h.m) {
+					t.Fatalf("still typing %v, on the way %v", h.m.holdsPopups(), w.waiting(h.m))
+				}
+				h.srv.take()
+				h.press("x")
+				if f := h.m.OpenFloatNow(); f != nil {
+					t.Fatalf("%s opened before A got there", f.Name())
+				}
+				if to := keysTo(h.srv.take()); slices.Contains(to, "ov") || slices.Contains(to, "pt") {
+					t.Fatalf("keys went to %v", to)
+				}
+				w.arrive(h)
+				if w.waiting(h.m) {
+					t.Fatal("A has got there and is still on the way")
+				}
+				if kind == "panel" {
+					wantFloat(t, h, "there", p.float)
+					return
+				}
+				if f := h.m.OpenFloatNow(); f != nil {
+					t.Fatalf("%s opened off its tab", f.Name())
+				}
+				h.m.focusAsInput("a1")
+				h.inProject("pa")
+				wantFloat(t, h, "back on a1", p.float)
+			})
+		}
+	}
+}
+
+// Being on the way ends when the server refuses, when the connection goes,
+// when A goes elsewhere, when the server names the tab the window is on, and
+// for a forum whose tab never answers, in time.
+func TestOnTheWayEnds(t *testing.T) {
+	forum, project := func(h *harness) { h.m.goToForumOf("pa") }, func(h *harness) { h.m.landProject("pc") }
+	refused := func(typ string) func(h *harness) {
+		return func(h *harness) {
+			id := h.srv.last(h.t, typ).ID
+			if id == "" {
+				h.t.Fatalf("the %s message has no id to refuse", typ)
+			}
+			h.server(protocol.Message{Type: protocol.TypeError, ID: id, Text: "no"})
+		}
+	}
+	named := func(h *harness) { h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Focused: "a1"}) }
+	elsewhere := func(h *harness) { h.m.focusAsInput("a2"); h.m.focusAsInput("a1") }
+	for name, c := range map[string]struct{ leave, end func(h *harness) }{
+		"forum refused":           {forum, refused(protocol.TypeForum)},
+		"forum, then elsewhere":   {forum, elsewhere},
+		"forum, then named here":  {forum, named},
+		"forum never answers":     {forum, func(h *harness) { h.m.now = func() time.Time { return time.Now().Add(time.Minute) } }},
+		"project refused":         {project, refused(protocol.TypeProject)},
+		"project, then elsewhere": {project, elsewhere},
+		"project, named here":     {project, named},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := waitWindow(t)
+			c.leave(h)
+			h.server(pluginOpens["panel"].open)
+			h.m.syncPluginFloat()
+			h.press("ctrl+alt+p")
+			h.server(pluginOpens["panel"].open)
+			closeTyping(t, h)
+			if len(h.m.pluginFloats) == 0 {
+				t.Fatal("nothing waits while A is on the way")
+			}
+			c.end(h)
+			h.update(nil)
+			wantFloat(t, h, "after it", pluginOpens["panel"].float)
+		})
+	}
+	// The forum's tab already open and A on it: the server still names it.
+	h := waitWindow(t)
+	h.m.focusAsInput("fa")
+	h.m.goToForumOf("pa")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fa", Focused: "fa"})
+	if h.m.forumAsked != "" {
+		t.Error("on the forum, and still on the way to it")
+	}
+}
+
+// A new server starts its plugins afresh: what one asked for before that
+// doesn't open, nor is A still on the way anywhere.
+func TestNothingWaitsAfterConnectingAgain(t *testing.T) {
+	for kind, p := range pluginOpens {
+		h := waitWindow(t)
+		h.m.goToForumOf("pa")
+		h.press("ctrl+alt+p")
+		h.server(p.open)
+		h.update(reconnectedMsg{h.srv})
+		h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
+		bring(h, overlayOf("ov", "a1"), tallyPanelTab)
+		closeTyping(t, h)
+		h.update(nil)
+		if f := h.m.OpenFloatNow(); f != nil {
+			t.Errorf("%s: %s opened", kind, f.Name())
+		}
+		if h.m.forumAsked != "" {
+			t.Errorf("%s: still on the way to the forum", kind)
+		}
+	}
+}
+
+// A on b1 picks an empty project and the server goes back to b1 before it
+// says so: the window is on b1, and stays there when it's resized.
+func TestServerNamesTheTabAPickedFrom(t *testing.T) {
+	h := listWindow(t, "b1")
+	h.m.landProject("pc")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b1", Focused: "b1"})
+	if h.m.picked {
+		t.Fatal("still waiting for the project")
+	}
+	h.srv.take()
+	h.update(tea.WindowSizeMsg{Width: 180, Height: 45})
+	if shows := showsIn(h.srv.take()); h.m.nothingOpen() || !slices.Contains(shows, "b1:b1") {
+		t.Fatalf("nothing open %v, shows %q, want b1", h.m.nothingOpen(), shows)
 	}
 }

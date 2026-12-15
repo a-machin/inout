@@ -137,6 +137,7 @@ type harness struct {
 	// dropped is the lines that have left the top of tab a's history, and
 	// keep is how many history lines it holds before more drop (0: no limit).
 	dropped, keep int
+	opens         protocol.Message // what waitOpen has a plugin open
 }
 
 func start(t *testing.T, s settings.Settings, w, h int, tabs []protocol.TabInfo) *harness {

@@ -651,7 +651,9 @@ func (m *Model) goToForumOf(project string) {
 		return
 	}
 	m.leaveSearch()
-	m.send(protocol.Message{Type: protocol.TypeForum, Project: project})
+	m.askSeq++
+	m.forumAsked, m.forumAt = "forum-"+strconv.Itoa(m.askSeq), m.now()
+	m.send(protocol.Message{Type: protocol.TypeForum, ID: m.forumAsked, Project: project})
 }
 
 // goToRow goes to row r of a list: its tab, or into its project.

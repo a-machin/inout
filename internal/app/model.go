@@ -141,6 +141,10 @@ type Model struct {
 	showTo     string             // see showMoved
 	picked     bool               // the window asked for project pickedTo, and no list has said so yet
 	pickedTo   string             // see picked
+	pickedID   string             // the id of the message asking for it
+	askSeq     int                // numbers the messages asking for a project or a forum
+	forumAsked string             // the id of the message asking for a forum, while the window waits to be there
+	forumAt    time.Time          // when it was sent
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
@@ -477,6 +481,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
+		m.pluginFloats = nil // their plugins start afresh, and ask again
+		m.forumAsked = ""
 		m.plugInputs = nil // the server sends them again on the tab
 		m.screens = map[string]*screen{}
 		m.redock = m.openPanelFloat() != nil
@@ -639,6 +645,9 @@ func (m *Model) sendShow() {
 	m.leftTab = ""
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
 		m.leftTab = m.focused
+	}
+	if m.inputShow {
+		m.forumAsked = "" // A goes elsewhere
 	}
 	m.sentCovered = m.covered()
 	m.showMoves()
