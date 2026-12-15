@@ -79,6 +79,9 @@ type client struct {
 	// moves is closed once the last move the window asked for, and what
 	// waited for it, is done. Only the reader uses it (see afterMoves).
 	moves chan struct{}
+	// notMoved is when each tab the window asked to move was refused. Only
+	// what afterMoves runs uses it, one at a time.
+	notMoved map[string]time.Time
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
@@ -338,7 +341,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// After a move that's still going: the tab may be leaving the project.
 		c.afterMoves(false, func() {
-			if err := c.srv.archiveProject(m.Project); err != nil {
+			if c.keptIn(m.Project) {
+				p, _ := c.srv.project(m.Project)
+				c.fail(m.ID, p.Name+" wasn't archived, as a session couldn't be moved out of it.")
+			} else if err := c.srv.archiveProject(m.Project); err != nil {
 				c.fail(m.ID, err.Error())
 			}
 		})
@@ -1011,7 +1017,7 @@ func (c *client) remember(r store.TabRecord) {
 	if s.work == nil || r.ProjectID == "" {
 		return
 	}
-	if r.ID == mainIn(s.tabs.List(), r.ProjectID) {
+	if r.ID == mainIn(s.tabs.Listed(), r.ProjectID) {
 		return
 	}
 	s.rememberLastTab(r.ProjectID, r.ID)
@@ -1155,9 +1161,32 @@ func (c *client) afterMoves(slow bool, f func()) {
 // moveTab moves the tab m names. was is whether it was there when the window
 // asked: one that A has closed since isn't an error.
 func (c *client) moveTab(m protocol.Message, was bool) {
+	delete(c.notMoved, m.Tab)
 	if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
+		if c.notMoved == nil {
+			c.notMoved = map[string]time.Time{}
+		}
+		c.notMoved[m.Tab] = time.Now()
 		c.fail(m.ID, err.Error())
 	}
+}
+
+// refusedFor is how long after a move was refused A may not know of it yet,
+// and archive the project thinking the tab has left.
+const refusedFor = 10 * time.Second
+
+// keptIn reports whether a tab that the window asked to have moved out of
+// project a moment ago is still there. It says so once: asked to archive it
+// again, A knows.
+func (c *client) keptIn(project string) bool {
+	kept := false
+	for id, at := range c.notMoved {
+		if tab := c.srv.tabs.Get(id); tab != nil && tab.Record.ProjectID == project {
+			kept = kept || time.Since(at) < refusedFor
+			delete(c.notMoved, id)
+		}
+	}
+	return kept
 }
 
 // openNotes opens the notes of the project the tab m names is in. The window

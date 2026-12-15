@@ -104,7 +104,7 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
-	leaving        bool            // a project's notes, told to close: windows aren't sent them (see leave)
+	leaving        bool            // a project's notes, told to close: windows aren't sent them (see leaveLocked)
 	stuck          bool            // they never closed
 	reloading      bool            // a reload of the tab is going
 	restart        *pendingRestart // a reload ended the program: start it again when it exits

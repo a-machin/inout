@@ -123,6 +123,24 @@ func TestStuckNotesKeepTheOrder(t *testing.T) {
 			t.Fatal("b1 was closed with the project it had been moved out of")
 		}
 	})
+	t.Run("the project it couldn't leave archived", func(t *testing.T) {
+		srv, ts, shell := notesProjects(t)
+		b1 := shell("b1", "beta")
+		w := windowOn(t, srv, b1)
+		stopProcess(t, holderOf(t, readyNotes(t, ts, w, b1)))
+		w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
+		w.send(protocol.Message{Type: protocol.TypeArchiveProject, ID: "a1", Project: "beta"})
+		refused := w.next("the archiving refused", func(m protocol.Message) bool { return isError(m) && m.ID == "a1" })
+		if want := "Beta wasn't archived, as a session couldn't be moved out of it."; refused.Text != want {
+			t.Errorf("told %q, want %q", refused.Text, want)
+		}
+		if p, _ := srv.work.Get("beta"); p.Archived || ts.Get(b1) == nil {
+			t.Fatalf("archived %v, b1 %v, want neither archived nor closed", p.Archived, ts.Get(b1))
+		}
+		// Asked again, now that A knows, it's done.
+		w.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "beta"})
+		eventually(t, 10*time.Second, "beta to be archived", func() bool { p, _ := srv.work.Get("beta"); return p.Archived })
+	})
 	t.Run("closed", func(t *testing.T) {
 		ts, w, b1 := stuck(t)
 		w.send(protocol.Message{Type: protocol.TypeClose, Tab: b1})

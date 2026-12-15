@@ -257,3 +257,23 @@ func TestRestartOffersAgain(t *testing.T) {
 	eventually(t, 5*time.Second, "the offer", func() bool { return offered.Load() > 0 })
 	j.notePrograms()
 }
+
+// A project's last session is never its planner, though A is on it as the
+// server starts and it isn't back yet.
+func TestRestartOnThePlannerIsntTheLastSession(t *testing.T) {
+	j := join(t, false)
+	planner := j.extra("pb")
+	inProject(j.ts, planner, "pb", "planner", "main", "")
+	j.srv.rememberLastTab("pb", j.ids["b1"])
+	eventually(t, 5*time.Second, "b1 to be saved as the last", j.srv.lastTabs.idle)
+	was := j.conn.Load()
+	bringBack := j.replace(nil)
+	j.connectedTo(was)
+	eventually(t, 5*time.Second, "the last tabs to be saved", j.srv.lastTabs.idle)
+	if p, _ := j.srv.work.Get("pb"); p.LastTab != j.ids["b1"] {
+		t.Errorf("pb's last session is %q, want b1 (%s), and the planner is %s", p.LastTab, j.ids["b1"], planner)
+	}
+	bringBack()
+	j.back()
+	j.notePrograms()
+}
