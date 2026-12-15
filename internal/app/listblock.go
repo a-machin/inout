@@ -21,8 +21,10 @@ type listBlock struct {
 	on     rowID           // what that row stands for, to find it again when rows come and go
 	listed string          // what column 2 listed when the cursor was put there (listing)
 	top    int             // the first row drawn
-	away   bool            // the wheel scrolled the cursor out of sight
 	folded map[string]bool // the folded headings, by foldKey
+	// wheeled is whether the wheel scrolled the list since the cursor last
+	// moved: it stays where the wheel left it until the cursor moves.
+	wheeled bool
 	// pressed is the session whose row the mouse is held down on, "" for
 	// none: moving it drags the session.
 	pressed string
@@ -77,13 +79,16 @@ type rowID struct {
 // idOf is row r's identity: a session's tab, a heading's group. The
 // project's Harness, Forum and Board rows are one of a kind and are there
 // before their tabs are, so they go by kind alone; Everything's harness
-// rows (which have a group) go by tab.
+// rows (which have a group) go by tab. Floating space is named, so it isn't
+// the zero rowID, which is the cursor on no row.
 func idOf(r listRow) rowID {
 	switch {
 	case r.Kind == lrSession || r.Kind == lrHarness && r.Group != "":
 		return rowID{r.Kind, r.Tab}
 	case r.Kind == lrHeading:
 		return rowID{r.Kind, r.Group}
+	case r.Kind == lrText && r.Selectable:
+		return rowID{r.Kind, "floating space"}
 	}
 	return rowID{kind: r.Kind}
 }
@@ -95,7 +100,7 @@ func (b *listBlock) put(rows []listRow, i int) {
 		return
 	}
 	if id := idOf(rows[i]); id != b.on {
-		b.on, b.away = id, false
+		b.on, b.wheeled = id, false
 	}
 	b.cursor = i
 }
@@ -154,7 +159,7 @@ func (b *listBlock) home(m *Model, rows []listRow) {
 // without focus it follows the open session.
 func (b *listBlock) sync(m *Model, rows []listRow) {
 	if now := listing(m); now != b.listed {
-		b.listed, b.top, b.away = now, 0, false
+		b.listed, b.top, b.wheeled = now, 0, false
 		b.home(m, rows)
 		return
 	}
@@ -165,7 +170,7 @@ func (b *listBlock) sync(m *Model, rows []listRow) {
 		}
 	}
 	if i := slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable && idOf(r) == b.on }); i >= 0 {
-		b.cursor = i // the same row: it stays scrolled out of sight if the wheel put it there
+		b.cursor = i // the same row: the list stays where the wheel left it
 		return
 	}
 	b.put(rows, nearest(rows, b.cursor))
@@ -189,13 +194,17 @@ func (b *listBlock) move(rows []listRow, n int) bool {
 	}
 	was := b.cursor
 	b.put(rows, stops[max(min(at+n, len(stops)-1), 0)])
-	b.away = false
+	b.wheeled = false
 	return b.cursor != was
 }
 
-// Focused puts the cursor on the open session's row (see home).
+// Focused puts the cursor on the open session's row (see home). A list
+// that hasn't been drawn yet starts at its top.
 func (b *listBlock) Focused(m *Model, from BlockID) {
-	b.listed, b.away = listing(m), false
+	if now := listing(m); now != b.listed {
+		b.listed, b.top = now, 0
+	}
+	b.wheeled = false
 	b.home(m, b.rows(m))
 }
 
@@ -303,12 +312,23 @@ func (b *listBlock) fold(m *Model, group string) {
 // openHarnessOf drops down project's harness ("" the top one), the window
 // and what column 2 lists staying as they are. 1F's OpenHarness replaces
 // it. The drop-down only knows the window's own project, so for another
-// one the window's project is that one while it asks.
+// one the window's project is that one while it asks. Asking again would
+// put a harness that's down away, whoever's it is: this one only gets the
+// keys, and another (or one the server hasn't answered for yet, which
+// could be any) goes first.
 func openHarnessOf(m *Model, project string) tea.Cmd {
 	was := m.project
 	m.project = project
+	main := m.mainAgentID()
+	if down := m.shownHarness(); down != "" && (down == main || main == "" && m.harnessTop) {
+		m.project = was
+		m.Focus(BlockTerminal)
+		return nil
+	}
+	m.hideHarness()
 	cmd := m.do(keys.Harness)
 	m.project = was
+	m.syncShow() // the one put away, when this one didn't come down
 	if m.harnessUp {
 		m.Focus(BlockTerminal) // keys go to the harness, not to the list behind it
 	}
@@ -361,6 +381,7 @@ func (b *listBlock) Wheel(m *Model, delta int) {
 	rows := b.rows(m)
 	b.sync(m, rows)
 	h, _ := b.height(m)
+	was := b.top
 	b.top = max(min(b.top+delta, len(rows)-h), 0)
-	b.away = b.cursor < b.top || b.cursor >= b.top+h
+	b.wheeled = b.wheeled || b.top != was
 }

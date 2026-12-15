@@ -32,6 +32,7 @@ const (
 	lrHeading                    // SESSIONS, WAITING ON YOU: folds
 	lrSession                    // a session (or an Everything row)
 	lrNote                       // a dim sentence
+	lrCounts                     // how many are working, waiting and so on
 )
 
 // listRow is one row of column 2.
@@ -142,7 +143,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, wrapRows(lrText, harnessLine(harness, now), w, 2, false)...)
 	}
 	if left := projectCounts(m, proj); left != "" {
-		rows = append(rows, listRow{Kind: lrText, Left: left})
+		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
 
 	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: "Harness", Selectable: true,
@@ -538,7 +539,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		}
 	}
 	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {
-		rows = append(rows, listRow{Kind: lrText, Left: left})
+		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
 	for _, g := range []struct {
 		id, title string

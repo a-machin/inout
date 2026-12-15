@@ -5,7 +5,6 @@ package app
 
 import (
 	"image/color"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +20,7 @@ import (
 const listRightMin = 12
 
 // View draws the rows that fit in w×h cells, scrolled to keep the cursor
-// in sight unless the wheel moved it out. When they don't all fit, the last
+// in sight unless the wheel has scrolled them. When they don't all fit, the last
 // column is the scroll bar.
 func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 	if w <= 0 || h <= 0 {
@@ -51,10 +50,10 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 }
 
 // scroll moves the first row drawn so the cursor is among the h drawn,
-// unless the wheel scrolled it away. With the cursor on the first row it
-// can be on, the summary above it shows too.
+// unless the wheel scrolled the list since the cursor last moved. With the
+// cursor on the first row it can be on, the summary above it shows too.
 func (b *listBlock) scroll(rows []listRow, h int) {
-	if !b.away && b.cursor < len(rows) {
+	if !b.wheeled && b.cursor < len(rows) {
 		first := slices.IndexFunc(rows, func(r listRow) bool { return r.Selectable })
 		switch {
 		case b.cursor == first && b.cursor < h:
@@ -135,9 +134,6 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	return mark + fitStyled(left, room, base) + right
 }
 
-// countsRow is the text of a counts row: symbols with a number each.
-var countsRow = regexp.MustCompile(`^[◌●✦✓◆]\d+( [◌●✦✓◆]\d+)*$`)
-
 // listText is row r's text in its colour.
 func (m *Model) listText(r listRow, base lipgloss.Style) string {
 	switch {
@@ -145,7 +141,7 @@ func (m *Model) listText(r listRow, base lipgloss.Style) string {
 		return base.Foreground(m.theme.Muted).Render(r.Left)
 	case r.Bold:
 		return base.Bold(true).Foreground(m.listNameColour()).Render(r.Left)
-	case r.Kind == lrText && countsRow.MatchString(r.Left):
+	case r.Kind == lrCounts:
 		return m.stateText(r.Left, base)
 	}
 	return base.Foreground(m.theme.Text).Render(r.Left)

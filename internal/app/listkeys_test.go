@@ -87,9 +87,12 @@ func TestJKSwitchSessions(t *testing.T) {
 	h.srv.none(t, protocol.TypeHarness)
 	h.srv.none(t, protocol.TypeForum)
 	wantFocus(t, h, BlockList, "j and k")
-	// A count moves that many rows.
-	h.press("4", "j")
-	h.press("G")
+	// 2 is the second session, not a count: j then moves one row.
+	h.press("2", "j")
+	if s := h.m.Selection(); s.Tab != "a" {
+		t.Fatalf("2 j: %q open, want a, the row after c", s.Tab)
+	}
+	h.press("k", "G")
 	if s := h.m.Selection(); s.Tab != "a" {
 		t.Fatalf("G: %q open, want a", s.Tab)
 	}
@@ -538,4 +541,158 @@ func TestEnterOnFloatingSpace(t *testing.T) {
 	}
 	wantFocus(t, h, BlockTerminal, "enter on Floating space")
 	h.srv.none(t, protocol.TypeNew)
+}
+
+// wheelDown is n notches down over column 2, drawn after each as a window
+// does.
+func wheelDown(h *harness, n int) {
+	for range n {
+		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelDown})
+		h.plain()
+	}
+}
+
+// longWindow is Decisions revamp with 48 sessions: room to scroll by more
+// than four notches of the wheel.
+func longWindow(t *testing.T, on string) *harness {
+	t.Helper()
+	tabs := busySessions()
+	for i := range 16 {
+		extra := tabs[len(tabs)-1]
+		extra.ID = fmt.Sprint("7M", i)
+		extra.Key = extra.ID
+		tabs = append(tabs, extra)
+	}
+	return decisionsWindow(t, tabs, on)
+}
+
+// The wheel scrolls from the top of the list too, where the cursor is on
+// the first row it can be on and the summary is kept in sight.
+func TestWheelFromTheTop(t *testing.T) {
+	h := longWindow(t, "1A1")
+	l := h.m.shell.list
+	h.m.Focus(BlockList)
+	h.press("g", "g")
+	h.plain()
+	was := l.cursor
+	wheelDown(h, 1)
+	if l.top != wheelLines {
+		t.Fatalf("one notch from gg scrolled to %d, want %d", l.top, wheelLines)
+	}
+	wheelDown(h, 3)
+	if l.top != 4*wheelLines || l.cursor != was {
+		t.Fatalf("four notches from gg: top %d, cursor %d (was %d), want top %d", l.top, l.cursor, was, 4*wheelLines)
+	}
+	// The cursor moving brings the list back to it.
+	h.press("j")
+	h.plain()
+	if l.cursor < l.top || l.cursor >= l.top+36 {
+		t.Fatalf("j left the cursor on row %d with the list at %d", l.cursor, l.top)
+	}
+
+	// Without focus, the main agent open: its row is the first too.
+	h = longWindow(t, "m")
+	h.plain()
+	wheelDown(h, 4)
+	if l := h.m.shell.list; l.top != 4*wheelLines {
+		t.Fatalf("four notches without focus scrolled to %d, want %d", l.top, 4*wheelLines)
+	}
+	wantFocus(t, h, BlockTerminal, "the wheel")
+}
+
+// harnessDown answers the harness message the window waits on with tab, as the
+// server does once it's ready, and forgets what was sent.
+func harnessDown(t *testing.T, h *harness, tab string) {
+	t.Helper()
+	h.server(protocol.Message{Type: protocol.TypeHarness, ID: h.m.harnessAsk, Tab: tab})
+	if h.m.shownHarness() != tab {
+		t.Fatalf("%q is down, want %q", h.m.shownHarness(), tab)
+	}
+	h.srv.take()
+}
+
+// Enter on another project's waiting harness with one down swaps to it,
+// whether or not the first one's answer has come.
+func TestEnterOnSecondWaitingHarness(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		tabs, projects := harnessTabs()
+		tabs[2].State = "needs_you" // p2's main agent waits too
+		h := colWindow(t, tabs, projects, "p1")
+		h.m.SelectTab("s1")
+		h.m.SelectEverything()
+		h.m.Focus(BlockList)
+		h.srv.take()
+		cursorTo(t, h, "Harness · Three")
+		h.press("enter")
+		if answered {
+			harnessDown(t, h, "mn")
+		} else {
+			h.srv.take()
+		}
+		h.press("ctrl+shift+b")
+		wantFocus(t, h, BlockList, "ctrl+shift+b")
+		cursorTo(t, h, "Harness · Two")
+		h.press("enter")
+		if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "p2" {
+			t.Fatalf("enter on Two's harness asked for %+v", ask)
+		}
+		wantFocus(t, h, BlockTerminal, "enter on Two's harness")
+		harnessDown(t, h, "md")
+		if s := h.m.Selection(); s.Scope != ScopeEverything || s.Project != "p1" || s.Tab != "s1" {
+			t.Errorf("swapping harnesses moved the window: %+v", s)
+		}
+	}
+}
+
+// Enter on the row of the harness that is down keeps it down and gives it
+// the keys; nothing is asked for again.
+func TestEnterOnHarnessAlreadyDown(t *testing.T) {
+	h := keysWindow(t, "b")
+	cursorTo(t, h, "Harness")
+	h.press("enter")
+	harnessDown(t, h, "m")
+	h.press("ctrl+shift+b")
+	cursorTo(t, h, "Harness")
+	h.press("enter")
+	if h.m.shownHarness() != "m" {
+		t.Fatalf("enter on ✳ Harness with it down put it away (%q is down)", h.m.shownHarness())
+	}
+	wantFocus(t, h, BlockTerminal, "enter on ✳ Harness with it down")
+	h.srv.none(t, protocol.TypeHarness)
+}
+
+// Everything picked and focused before anything is drawn starts at its
+// top, however far the project's list was scrolled.
+func TestFocusOnAnotherListStartsAtTheTop(t *testing.T) {
+	h := decisionsWindow(t, busySessions(), "1A1")
+	h.plain()
+	wheelDown(h, 1)
+	l := h.m.shell.list
+	if l.top == 0 {
+		t.Fatal("the project's list didn't scroll")
+	}
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	h.plain()
+	if rows, height := len(colRows(h)), 36; rows <= height {
+		t.Fatalf("%d rows fit: nothing to see scrolled", rows)
+	}
+	if l.top != 0 {
+		t.Fatalf("Everything opened scrolled to %d", l.top)
+	}
+}
+
+// Rows arriving in an empty list put the cursor on the first of them.
+func TestFirstRowsAfterNone(t *testing.T) {
+	tabs := topTabs()
+	h := colWindow(t, tabs[:1], nil, "")
+	h.m.Focus(BlockList)
+	h.plain()
+	if rows := colRows(h); len(rows) != 0 {
+		t.Fatalf("rows before any: %q", colLefts(rows))
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	if r := onRow(t, h); r.Tab != "l2" {
+		t.Fatalf("the cursor is on %+v, want the first row", r)
+	}
 }

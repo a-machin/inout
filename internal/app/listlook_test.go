@@ -359,3 +359,21 @@ func TestLongTitleCut(t *testing.T) {
 		t.Errorf("row %q, want the title cut and ◌7m 41%% at the right edge", row)
 	}
 }
+
+// Only the counts row is drawn as counts: the harness's own words that
+// look like them are plain text.
+func TestCountsRowIsItsOwnKind(t *testing.T) {
+	h := decisionsWindow(t, boardSessions(), "5K1")
+	m, base := h.m, lipgloss.NewStyle()
+	if r := rowWith(t, colRows(h), "◌3"); r.Kind != lrCounts || m.listText(r, base) != m.stateText(r.Left, base) {
+		t.Errorf("the counts row: %+v", r)
+	}
+	words := listRow{Kind: lrText, Left: "◌3 ●1"}
+	if got, want := m.listText(words, base), base.Foreground(m.theme.Text).Render(words.Left); got != want {
+		t.Errorf("text like counts is drawn %q, want %q", got, want)
+	}
+	every := everythingWindow(t)
+	if r := rowWith(t, colRows(every), "◌4"); r.Kind != lrCounts {
+		t.Errorf("Everything's counts row: %+v", r)
+	}
+}
