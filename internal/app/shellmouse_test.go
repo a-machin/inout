@@ -46,7 +46,7 @@ func TestClickFocusesEachBlock(t *testing.T) {
 		x, y int
 		want BlockID
 	}{
-		{10, 2, BlockEverything}, // the empty row under All projects
+		{10, 0, BlockEverything}, // its title
 		{10, 30, BlockProjects},  // under the last project
 		{40, 30, BlockList},      // under the last session
 		{40, 45, BlockSession},
@@ -86,7 +86,7 @@ func TestBlockAt(t *testing.T) {
 // does, moves focus into column 2.
 func TestClickProjectRowSwitches(t *testing.T) {
 	h := listWindow(t, "a1")
-	h.clicked(10, 8) // Beta: ✳ Harness y 5, ⌂ Top level 6, Alpha 7, Beta 8
+	h.clicked(10, 9) // Beta: ✳ Harness y 5, ⌂ Top level 6, No repo 7, Alpha 8, Beta 9
 	h.follow(listTabs)
 	wantOn(t, h, "pb", "b3", "a click on Beta")
 	wantFocus(t, h, BlockList, "a click on Beta")

@@ -28,6 +28,10 @@ type appState struct {
 	// Folded is the tabs folded in the bar by the window that saved last,
 	// by id.
 	Folded []string `json:"folded,omitempty"`
+	// Col1Folded is the repo headings folded in column 1, by row id, and
+	// ArchivedOpen whether its Archived heading is open.
+	Col1Folded   []string `json:"col1Folded,omitempty"`
+	ArchivedOpen bool     `json:"archivedOpen,omitempty"`
 }
 
 // loadAppState reads the state at path. A missing file is the defaults; a
@@ -86,7 +90,8 @@ func (m *Model) rememberDock() {
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
 	reads.prune(m.now())
 	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: reads.Seen,
-		NotesVisited: reads.Visited, NotesShown: reads.Shown, Folded: m.foldedIDs()}
+		NotesVisited: reads.Visited, NotesShown: reads.Shown, Folded: m.foldedIDs(),
+		Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
 	if st.Panel == "" && m.dock == "" {
 		st.Panel = m.wantPanel
 	}

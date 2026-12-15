@@ -119,10 +119,14 @@ type Model struct {
 	projects []protocol.ProjectInfo
 	// folded is the tabs folded in the bar, their tabs under them hidden;
 	// foldKey is a z waiting for the a of za (vim).
-	folded  map[string]bool
-	foldKey bool
-	focused string // the tab: the float, when it shows, sits over it
-	screens map[string]*screen
+	folded map[string]bool
+	// col1Folded is the repo headings folded in column 1, by row id, and
+	// archivedOpen whether its Archived heading is open.
+	col1Folded   map[string]bool
+	archivedOpen bool
+	foldKey      bool
+	focused      string // the tab: the float, when it shows, sits over it
+	screens      map[string]*screen
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatShown bool               // the focused tab's float shows over it
@@ -308,6 +312,10 @@ func New(srv Server, o Options) *Model {
 	for _, id := range saved.Folded {
 		m.folded[id] = true
 	}
+	m.col1Folded, m.archivedOpen = map[string]bool{}, saved.ArchivedOpen
+	for _, id := range saved.Col1Folded {
+		m.col1Folded[id] = true
+	}
 	if saved.NotesSeen > 0 {
 		m.reads.Seen = saved.NotesSeen
 	}
@@ -439,6 +447,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.floatPaste(msg.Content) {
 				break // the float's tab's, or nowhere under a float
 			}
+			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
+				break // the block's own text box's
+			}
 			m.toLive()
 			if !m.nothingOpenTerm() { // nothing open: never another project's session
 				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
@@ -450,7 +461,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
-		cmds := []tea.Cmd{m.listen()}
+		cmds := []tea.Cmd{m.listen(), m.projectMade()}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
