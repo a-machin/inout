@@ -647,8 +647,7 @@ func (c *client) followMoved(id string) {
 
 // remember saves r as the tab its project was last on, when it is not the
 // project's main agent (which A reaches by other means) and it is a change.
-// It writes the work file, so callers must not hold a lock the reader loop
-// or tabsMessage takes.
+// The save happens on another goroutine (see lastTabs).
 func (c *client) remember(r store.TabRecord) {
 	s := c.srv
 	if s.work == nil || r.ProjectID == "" {
@@ -657,14 +656,7 @@ func (c *client) remember(r store.TabRecord) {
 	if r.ID == mainIn(s.tabs.List(), r.ProjectID) {
 		return
 	}
-	p, ok := s.work.Get(r.ProjectID)
-	if !ok || p.LastTab == r.ID {
-		return
-	}
-	if err := s.work.SetLastTab(r.ProjectID, r.ID); err != nil {
-		return
-	}
-	s.resendTabs()
+	s.rememberLastTab(r.ProjectID, r.ID)
 }
 
 // setProject puts the window in project, sending it the tab list that says
@@ -707,6 +699,10 @@ func (c *client) switchProject(m protocol.Message) {
 	}
 	land := order[0]
 	if p, err := c.srv.project(m.Project); err == nil && m.Project != "" {
+		// A last tab still being saved is the one A was last on.
+		if tab, ok := c.srv.lastTabs.queued(p.ID); ok {
+			p.LastTab = tab
+		}
 		if last := lastTabIn(p, c.srv.tabs.List()); last != "" {
 			c.goTo(last)
 			return

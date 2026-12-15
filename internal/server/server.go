@@ -300,6 +300,8 @@ type Server struct {
 	updaterDone chan struct{}
 	windowLeft  chan struct{}
 
+	lastTabs lastTabs // each project's last tab, still to be saved
+
 	// history is what would have shown as a toast or note, for the
 	// notification centre.
 	history *history

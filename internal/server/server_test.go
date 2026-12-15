@@ -1446,6 +1446,7 @@ func TestSwitchProjectLandsOnLastTab(t *testing.T) {
 	c.movedTo(ids["main"], "sd-616")
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
 	c.movedTo(ids["b2"], "sd-700")
+	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
 	if p, _ := srv.work.Get("sd-700"); p.LastTab != ids["b2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
 	}
@@ -1485,6 +1486,25 @@ func TestFocusedTabChangeKeepsProject(t *testing.T) {
 	}
 }
 
+// Last tabs chosen quickly one after another are saved in the order they
+// were chosen: the latest for each project is the one that stays, even when
+// it is the tab the projects file already held before the save.
+func TestLastTabLatestWins(t *testing.T) {
+	srv, _, ids, _ := projectWindow(t)
+	for i := 0; i < 50; i++ {
+		srv.rememberLastTab("sd-700", ids["b1"])
+		srv.rememberLastTab("sd-616", ids["a2"])
+		srv.rememberLastTab("sd-700", ids["b2"])
+	}
+	srv.rememberLastTab("sd-700", ids["b1"])
+	eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
+	for project, want := range map[string]string{"sd-700": ids["b1"], "sd-616": ids["a2"]} {
+		if p, _ := srv.work.Get(project); p.LastTab != want {
+			t.Fatalf("%s LastTab = %q, want %q", project, p.LastTab, want)
+		}
+	}
+}
+
 // The project's main agent is never the remembered tab.
 func TestLastTabNeverTheHarness(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
@@ -1505,6 +1525,7 @@ func TestLastTabGoneFallsBack(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["b2"], 80, 24, ids["b2"])
 	c.inProjectNow("sd-700")
+	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
 	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
 	p, _ := srv.work.Get("sd-700")
 	if p.LastTab != ids["b2"] {
