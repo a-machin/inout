@@ -86,6 +86,13 @@ func registerModeHandlers(emu *vt.Emulator, s *modeState) {
 	}
 	emu.RegisterCsiHandler(ansi.Command('?', 0, 'h'), track(true))
 	emu.RegisterCsiHandler(ansi.Command('?', 0, 'l'), track(false))
+	// A full reset (ESC c, which `reset` sends) turns x/vt's mouse modes
+	// off. Ours must follow, or the window would go on giving presses to a
+	// program that gets nothing, rather than selecting.
+	emu.RegisterEscHandler('c', func() bool {
+		clear(s.mouse)
+		return false
+	})
 }
 
 // restore puts saved modes back: the kitty stack directly, the alternate
