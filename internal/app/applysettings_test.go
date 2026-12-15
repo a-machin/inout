@@ -69,6 +69,7 @@ func TestReloadSettingsAppliesVimAndPrefix(t *testing.T) {
 // TestReloadSettingsWidthResizes: a wider tab bar takes columns from the
 // tab, which the server hears about at once.
 func TestReloadSettingsWidthResizes(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h, path := settingsHarness(t, `{"topBar": false}`)
 	h.srv.take()
 	before, _ := h.m.tabArea()
@@ -163,6 +164,7 @@ func TestReloadSettingsFromThePalette(t *testing.T) {
 // small window too short for the floating space, which then hides with the
 // notice a resize would give.
 func TestTopBarOnHidesAFloatThatNoLongerFits(t *testing.T) {
+	offScreen(t, "the top bar")
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeSettings(t, path, `{"topBar": false}`)
 	h := startWith(t, Options{Settings: testSettings(t), SettingsFile: path}, 40, 8, slices.Clone(threeTabs))

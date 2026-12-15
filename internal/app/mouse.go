@@ -242,34 +242,57 @@ func (m *Model) inBar(x, y int) bool {
 	return x >= 0 && x < m.barWidth() && y >= 0 && y < m.bodyRows()
 }
 
-// mouse handles a press, drag and release of the left button: in a pop-up
-// it picks a row, in the bar it goes to or drags a tab, and in the tab's
-// terminal it is copy mode's drag-select.
+// mouse handles a press, drag and release: in a pop-up it picks a row; a
+// press anywhere else is the shell's (shellPress: it focuses the block
+// it's in, runs a bottom bar hint); motion and the release go to the
+// block the press went to; and in the tab's terminal it is copy mode's
+// drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
-	if _, press := msg.(tea.MouseClickMsg); press {
-		m.drag = nil // its release never came: this is a new press
-	}
-	if m.mode == modeHome {
-		m.homeMouse(msg)
-		return nil
-	}
-	if m.drag != nil {
-		m.dragMouse(msg)
-		return nil
+	c, press := msg.(tea.MouseClickMsg)
+	if press {
+		// The last press's release never came: this is a new press.
+		m.drag = nil
+		m.shell.drag, m.shell.dragged = BlockNone, nil
+	} else if m.shell.drag != BlockNone {
+		return m.dragTo(msg)
 	}
 	e := msg.Mouse()
-	if c, ok := msg.(tea.MouseClickMsg); ok && e.Button == tea.MouseLeft {
+	if press && e.Button == tea.MouseLeft {
 		if cmd, handled := m.popupClick(c.X, c.Y); handled {
 			return cmd
-		}
-		if m.barPress(c.X, c.Y) {
-			return nil
 		}
 	}
 	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
-	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
+	var closed tea.Cmd
+	if cmd, handled := m.overlayMouse(msg); handled {
+		return cmd // an overlay's own, and the float under it stays
+	}
+	if m.shell.float != nil && press && c.Button == tea.MouseLeft && within(m.shellLayout().Bar, c.X, c.Y) {
+		// The bottom bar shows the float's hints: a click on one runs it,
+		// and the float stays up unless the action closes it.
+		return m.bottomPress(c)
+	}
+	if m.shell.float != nil {
+		cmd, handled := m.floatMouse(msg)
+		if handled {
+			return cmd
+		}
+		closed = cmd // a press outside closed it: on as if it weren't up
+	}
+	if press {
+		if id, _, _ := m.BlockAt(c.X, c.Y); m.harnessUp && (id == BlockList || id == BlockSession) {
+			// A click in column 2 puts the harness drop-down away and goes
+			// to the row, as a press outside any float does (decided.md, Floats).
+			m.hideHarness()
+			m.syncShow()
+		}
+		if cmd, handled := m.shellPress(c); handled {
+			return tea.Batch(closed, cmd)
+		}
+	}
+	if press && c.Button == tea.MouseLeft {
 		if id := m.spaceTabAt(c.X, c.Y); id != "" {
 			m.setPanelFocus(false)
 			m.pickSpaceTab(id)
@@ -278,7 +301,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.setPanelFocus(false) // a click on the tab takes the keys back
 	}
 	m.termMouse(msg)
-	return nil
+	return closed
 }
 
 // popupClick is a click while a pop-up or the docked help panel shows:

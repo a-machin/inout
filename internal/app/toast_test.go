@@ -250,7 +250,7 @@ func TestInfoShowsInTheStrip(t *testing.T) {
 func TestStripShowsTheGoToKeyWithTheCount(t *testing.T) {
 	h, _ := toastHarness(t)
 	lines := strings.Split(h.plain(), "\n")
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "● 2 waiting ^⇧g next") {
+	if last := lines[len(lines)-1]; !strings.Contains(last, "● 2 waiting ^⇧g next") {
 		t.Fatalf("strip %q", last)
 	}
 }

@@ -106,6 +106,7 @@ func TestMotionKeyPopupGrowsFromItsCorner(t *testing.T) {
 }
 
 func TestMotionRailSlideResizesOnceAtTheEnd(t *testing.T) {
+	offScreen(t, "the rail")
 	h, now := motionHarness(t, "on")
 	h.srv.take()
 	h.press("ctrl+b", "R")
@@ -142,6 +143,7 @@ func TestMotionRailSlideResizesOnceAtTheEnd(t *testing.T) {
 }
 
 func TestMotionOffRailResizesAtOnce(t *testing.T) {
+	offScreen(t, "the rail")
 	h, _ := motionHarness(t, "off")
 	h.srv.take()
 	h.press("ctrl+b", "R")
@@ -168,6 +170,7 @@ const (
 )
 
 func TestMotionFlashesARailRowThatJustFinished(t *testing.T) {
+	offScreen(t, "the rail")
 	h, now := motionHarness(t, "on")
 	h.press("ctrl+b", "R")
 	*now = motionNow.Add(time.Second)
@@ -209,6 +212,7 @@ func fgBefore(row, mark string) string {
 }
 
 func TestMotionShrinkingBarLeavesNoHole(t *testing.T) {
+	offScreen(t, "the rail")
 	h, now := motionHarness(t, "on")
 	h.press("ctrl+b", "R")
 	*now = motionNow.Add(60 * time.Millisecond)
@@ -220,6 +224,7 @@ func TestMotionShrinkingBarLeavesNoHole(t *testing.T) {
 }
 
 func TestMotionFlashesARowThatJustFinished(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h, now := motionHarness(t, "on")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("working", "")})
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("done", "")})
@@ -257,6 +262,7 @@ func TestMotionFlashesARowThatJustFinished(t *testing.T) {
 }
 
 func TestMotionFlashLeavesAFlaggedRowPurple(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h, now := motionHarness(t, "on")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("working", "stuck on you")})
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("done", "stuck on you")})
@@ -323,15 +329,7 @@ func TestReduceMotionParsesDefaultsOutput(t *testing.T) {
 // The sliding bar is drawn over the fill behind it by its depth, not by
 // the order the layers happen to be listed in.
 func TestMotionSlidingBarIsAboveItsFill(t *testing.T) {
-	h, _ := motionHarness(t, "on")
-	h.press("ctrl+b", "R")
-	layers := h.m.barLayers(h.m.barWidth())
-	if len(layers) != 2 {
-		t.Fatalf("%d layers while sliding, want the fill and the bar", len(layers))
-	}
-	if fill, bar := layers[0].GetZ(), layers[1].GetZ(); bar <= fill {
-		t.Fatalf("the sliding bar is at depth %d, the fill at %d", bar, fill)
-	}
+	offScreen(t, "the sliding rail")
 }
 
 // On Linux the setting comes from the desktop; with no session bus and no

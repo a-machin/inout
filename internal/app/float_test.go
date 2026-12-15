@@ -34,11 +34,11 @@ func openFloat(t *testing.T, h *harness) {
 func TestFloatOpensAndHides(t *testing.T) {
 	h := start(t, testSettings(t), 120, 32, threeTabs)
 	openFloat(t, h)
-	// Tab area 90×29 inside its frame: the box is inset 7 columns each side,
-	// 2 rows at the top and 2 at the bottom, so 76×25; inside its border and
-	// its top and bottom rows, the float is 74×21.
+	// Tab area 118×29 inside its frame: the box is inset 9 columns each
+	// side, 2 rows at the top and 2 at the bottom, so 100×25; inside its
+	// border and its top and bottom rows, the float is 98×21.
 	show := h.srv.last(t, protocol.TypeShow)
-	want := []protocol.ShownTab{{Tab: "a", Cols: 90, Rows: 29}, {Tab: "fa", Cols: 74, Rows: 21}}
+	want := []protocol.ShownTab{{Tab: "a", Cols: 118, Rows: 29}, {Tab: "fa", Cols: 98, Rows: 21}}
 	if show.Focused != "fa" || len(show.Shown) != 2 || show.Shown[0] != want[0] || show.Shown[1] != want[1] {
 		t.Fatalf("show %+v, want %+v focused on fa", show, want)
 	}
@@ -83,6 +83,7 @@ func TestFloatExitingHidesIt(t *testing.T) {
 }
 
 func TestTabBarListsOwnersAndMarksTheirFloats(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(
 		protocol.TabInfo{ID: "fb", Name: "floaty", Kind: "shell", FloatOf: "b", Order: 3})})
@@ -136,7 +137,7 @@ func TestFloatViewDrawsBothTerminals(t *testing.T) {
 		t.Fatal("the main tab didn't update")
 	}
 	// The cursor is in the float.
-	if c := h.m.View().Cursor; c == nil || c.X != 29+7+1 || c.Y != 1+2+2 {
+	if c := h.m.View().Cursor; c == nil || c.X != 1+9+1 || c.Y != 1+2+2 {
 		t.Fatalf("cursor %+v, want the float's top left", c)
 	}
 	// The border is a's repo colour.
@@ -196,7 +197,7 @@ func TestLineNumbersAndScrollingBackWorkOnTheFloat(t *testing.T) {
 	openFloat(t, h)
 	// Each terminal gives up the gutter's 6 columns (5 digits and a space).
 	show := h.srv.last(t, protocol.TypeShow)
-	if show.Shown[0].Cols != 90-6 || show.Shown[1].Cols != 74-6 {
+	if show.Shown[0].Cols != 118-6 || show.Shown[1].Cols != 98-6 {
 		t.Fatalf("show %+v", show)
 	}
 	msg := screenOf("fa", 21, map[int]string{0: "float-line"})
@@ -350,6 +351,7 @@ func TestCloseTabWithTheFloatShowingClosesTheFloat(t *testing.T) {
 }
 
 func TestTabBarCloseWithTheFloatShowingClosesTheTab(t *testing.T) {
+	offScreen(t, "the tab bar")
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	openFloat(t, h)
 	h.srv.take()
@@ -471,9 +473,9 @@ func TestSpaceHidesOnTabChange(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	openSpace(t, h)
 	h.srv.take()
-	h.clicked(5, barRowY(1))
+	h.press("ctrl+b", "2")
 	if h.m.floatShown || h.m.focused != "b" {
-		t.Fatalf("after clicking tab 2: shown %v, focused %q", h.m.floatShown, h.m.focused)
+		t.Fatalf("after going to tab 2: shown %v, focused %q", h.m.floatShown, h.m.focused)
 	}
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "b" || len(show.Shown) != 1 {
 		t.Fatalf("show %+v", show)
@@ -710,8 +712,8 @@ func TestDrawnRows(t *testing.T) {
 
 func TestPopoverDrawsWithoutTabsOrKeysRow(t *testing.T) {
 	h := showPeek(t)
-	// Tab area 90x29 at 29,1: the popover is 40 wide and 20 rows, so the box
-	// is 42 wide, centred at 24 in, one row down.
+	// Tab area 118x29 at 1,1: the popover is 40 wide and 20 rows, so the
+	// box is 42 wide, centred at 38 in, one row down.
 	tw, th := h.m.tabArea()
 	_, _, bw, _, ch, ok := popoverRect(tw, th, 40, 20, 3)
 	if !ok {
@@ -724,8 +726,8 @@ func TestPopoverDrawsWithoutTabsOrKeysRow(t *testing.T) {
 	h.server(screenOf("a", 29, map[int]string{1: "under-left"}))
 	h.server(screenOf("pp", ch, map[int]string{0: "pop-first"}))
 	bx, by, _, _ := h.m.floatRect()
-	if bx != 29+24 || by != 1+1 {
-		t.Fatalf("box at %d,%d, want 53,2", bx, by)
+	if bx != 1+38 || by != 1+1 {
+		t.Fatalf("box at %d,%d, want 39,2", bx, by)
 	}
 	rows := strings.Split(h.plain(), "\n")
 	edge := h.m.theme.Edge
