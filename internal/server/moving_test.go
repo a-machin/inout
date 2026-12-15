@@ -390,7 +390,7 @@ func TestJoinedHarnessDuringAMoveGivenUp(t *testing.T) {
 	}
 	j.ctrl(tea.KeySpace)
 	release()
-	if win, s := j.settle(250 * time.Millisecond); win != s || win != (standing{tab: a2, project: "pa"}) {
+	if win, s := j.agree(); win != s || win != (standing{tab: a2, project: "pa"}) {
 		t.Errorf("after it closed the window is at %+v, the server at %+v, want a2", win, s)
 	}
 	j.tidy()

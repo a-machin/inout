@@ -67,7 +67,7 @@ func TestTheNewTabIsTheOneAAsked(t *testing.T) {
 		})
 		eventually(t, 5*time.Second, "what A typed to show", func() bool { return len(j.typedInto("zqzq")) > 0 })
 		want := standing{tab: mine, project: "pa"}
-		if w, s := j.settle(250 * time.Millisecond); w != want || s != want {
+		if w, s := j.agree(); w != want || s != want {
 			t.Errorf("%v apart: the window is at %+v, the server at %+v, want %+v (the agent's is %s)", d, w, s, want, theirs)
 		}
 		if in := j.typedInto("zqzq"); !slices.Equal(in, []string{mine}) {
@@ -128,7 +128,7 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 		t.Error("none ended before it could be listed")
 	}
 	j.setShell("/bin/sh")
-	if w, s := j.settle(250 * time.Millisecond); w != on || s != on {
+	if w, s := j.agree(); w != on || s != on {
 		t.Fatalf("the window is at %+v, the server at %+v, want %+v", w, s, on)
 	}
 	if _, err := j.ts.Open(on.tab, Opening{Kind: "shell", Unowned: true}); err != nil {
@@ -136,7 +136,7 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 	}
 	j.typed("zqzq")
 	eventually(t, 5*time.Second, "what A typed to show", func() bool { return len(j.typedInto("zqzq")) > 0 })
-	if w, s := j.settle(250 * time.Millisecond); w != on || s != on {
+	if w, s := j.agree(); w != on || s != on {
 		t.Errorf("with another's tab open the window is at %+v, the server at %+v, want %+v", w, s, on)
 	}
 	if in := j.typedInto("zqzq"); !slices.Equal(in, []string{on.tab}) {
@@ -176,7 +176,7 @@ func TestAReopenedTabGetsWhatsTypedForIt(t *testing.T) {
 		j.give(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl | tea.ModShift})
 		j.typed("zqzq")
 		eventually(t, 8*time.Second, "what A typed to show", func() bool { return len(j.typedInto("zqzq")) > 0 })
-		w, s := j.settle(250 * time.Millisecond)
+		w, s := j.agree()
 		if in := j.typedInto("zqzq"); w != s || !slices.Equal(in, []string{w.tab}) || slices.Contains([]string{j.ids["a2"], mine.Record.ID}, w.tab) {
 			t.Errorf("the window is at %+v, the server at %+v, and what A typed is in %v", w, s, in)
 		}

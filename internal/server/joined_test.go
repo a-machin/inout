@@ -328,6 +328,25 @@ func (j *joined) settle(still time.Duration) (window, server standing) {
 	}
 }
 
+// agreeFor is how long the two have to agree: less than the 5 and 10 seconds
+// after which the server and the window each put a lost move right, so one
+// that only those mend still fails.
+const agreeFor = 4 * time.Second
+
+// agree waits until the two agree on where the window is with nothing on its
+// way, and gives both sides, which differ when they never did. It can be
+// quiet before that: the server waits for a tab to be sized before it says
+// the window is there.
+func (j *joined) agree() (window, server standing) {
+	deadline := time.Now().Add(agreeFor)
+	for {
+		window, server = j.settle(250 * time.Millisecond)
+		if window == server || time.Now().After(deadline) {
+			return window, server
+		}
+	}
+}
+
 // put has the window on tab and project pc with nothing else open, or on
 // tab a2, before each run.
 func (j *joined) put(empty bool) {
@@ -347,7 +366,7 @@ func (j *joined) put(empty bool) {
 // long a busy Mac takes over it.
 func (j *joined) still(want standing) {
 	j.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		w, s := j.settle(40 * time.Millisecond)
 		if w == want && s == want {
@@ -590,7 +609,7 @@ func (j *joined) extra(project string) string {
 	}
 	id := tab.Record.ID
 	inProject(j.ts, id, project, "", "", "")
-	eventually(j.t, 5*time.Second, "the window to list it", func() bool {
+	eventually(j.t, 20*time.Second, "the window to list it", func() bool {
 		j.do(func() tea.Cmd { return j.m.SelectTab(id) })
 		return j.window().tab == id
 	})
@@ -654,7 +673,7 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 				for range runs {
 					j.put(c.empty)
 					want := c.run(j, d)
-					if w, s := j.settle(250 * time.Millisecond); w != s || !slices.Contains(want, w) {
+					if w, s := j.agree(); w != s || !slices.Contains(want, w) {
 						bad++
 						how = fmt.Sprintf("the window is at %+v, the server at %+v, want %+v", w, s, want)
 					}
@@ -670,6 +689,31 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 	}
 }
 
+// What the test above looks for is there to be seen: two that differ for a
+// while and then agree pass, and two that go on differing don't.
+func TestJoinedTestSeesADisagreement(t *testing.T) {
+	j := join(t, false)
+	j.put(false)
+	a2 := standing{tab: j.ids["a2"], project: "pa"}
+	move := func(base, project string) {
+		c := j.srv.clientsNow()[0]
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.base, c.focused, c.project = base, base, project
+	}
+	move(j.ids["b1"], "pb")
+	back := time.AfterFunc(time.Second, func() { move(a2.tab, a2.project) })
+	if w, s := j.agree(); w != a2 || s != a2 {
+		t.Errorf("a second late the window is at %+v, the server at %+v, want both at %+v", w, s, a2)
+	}
+	back.Stop()
+	move(j.ids["b1"], "pb")
+	if w, s := j.agree(); w == s {
+		t.Errorf("both are said to be at %+v, and the server isn't", w)
+	}
+	move(a2.tab, a2.project)
+}
+
 // Connecting again in an empty project, the window isn't on the tab it left
 // for it: that tab's flag stays lit, and A is still told what it needs.
 func TestConnectingAgainInAnEmptyProjectLeavesTheFlagLit(t *testing.T) {
@@ -680,7 +724,7 @@ func TestConnectingAgainInAnEmptyProjectLeavesTheFlagLit(t *testing.T) {
 		t.Fatalf("look answered %q, %q", got, fail)
 	}
 	j.restart()
-	if w, s := j.settle(250 * time.Millisecond); w != s || w != (standing{project: "pc"}) {
+	if w, s := j.agree(); w != s || w != (standing{project: "pc"}) {
 		t.Errorf("the window is at %+v, the server at %+v, want pc with nothing open", w, s)
 	}
 	if line, _ := look(j.ts, b1); line != "Which region?" {

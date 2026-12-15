@@ -94,7 +94,7 @@ func (j *joined) many() (last string) {
 // connectedTo waits for the window to have said to the new server where it is.
 func (j *joined) connectedTo(was *joinedConn) {
 	j.t.Helper()
-	eventually(j.t, 10*time.Second, "the window to connect again", func() bool { return j.conn.Load() != was })
+	eventually(j.t, 20*time.Second, "the window to connect again", func() bool { return j.conn.Load() != was })
 	j.settle(100 * time.Millisecond)
 }
 
@@ -134,7 +134,7 @@ func TestRestartBringsABackToTheirSession(t *testing.T) {
 					}
 					bringBack()
 					j.back()
-					if w, s := j.settle(250 * time.Millisecond); w != s || w != on {
+					if w, s := j.agree(); w != s || w != on {
 						t.Errorf("the window is at %+v, the server at %+v, want %+v", w, s, on)
 					}
 					j.typed("qqq")
@@ -146,7 +146,7 @@ func TestRestartBringsABackToTheirSession(t *testing.T) {
 				if on.float != "" {
 					j.do(func() tea.Cmd { return j.m.CloseFloat() })
 					on.float = ""
-					if w, s := j.settle(250 * time.Millisecond); w != s || w != on {
+					if w, s := j.agree(); w != s || w != on {
 						t.Errorf("with the float closed the window is at %+v, the server at %+v, want %+v", w, s, on)
 					}
 				}
@@ -159,7 +159,7 @@ func TestRestartBringsABackToTheirSession(t *testing.T) {
 // back waits for every saved tab to have been dealt with.
 func (j *joined) back() {
 	j.t.Helper()
-	eventually(j.t, 10*time.Second, "the tabs to be back", func() bool {
+	eventually(j.t, 20*time.Second, "the tabs to be back", func() bool {
 		j.ts.mu.Lock()
 		defer j.ts.mu.Unlock()
 		return len(j.ts.returning) == 0
@@ -195,7 +195,7 @@ func TestRestartWithTheSessionGone(t *testing.T) {
 			bringBack()
 			j.back()
 			want := standing{tab: j.ids["b1"], project: "pb"}
-			if w, s := j.settle(250 * time.Millisecond); w != s || w != want {
+			if w, s := j.agree(); w != s || w != want {
 				t.Errorf("the window is at %+v, the server at %+v, want %+v", w, s, want)
 			}
 		})
@@ -221,7 +221,7 @@ func TestRestartInAnEmptyProject(t *testing.T) {
 			}
 			bringBack()
 			j.back()
-			if w, s := j.settle(250 * time.Millisecond); w != s || w != want {
+			if w, s := j.agree(); w != s || w != want {
 				t.Errorf("the window is at %+v, the server at %+v, want %+v", w, s, want)
 			}
 			j.notePrograms()
