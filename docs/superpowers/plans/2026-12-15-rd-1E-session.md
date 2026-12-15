@@ -165,8 +165,15 @@ Cross-workstream: Tasks 3-8 need 0A (rd-shell) and 0B (rd-facts) merged. Task 6'
 ### Task 8: Whole check, real run, evidence
 
 - [ ] **Step 1:** `make test` and `make lint` in the worktree -> both pass (server tests take about 8 minutes).
-- [ ] **Step 2:** `R=/Users/aaronmachin/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh; $R 1E /Users/aaronmachin/inout-rd-session start 200 50`, then `scripts/seed-demo` into the throwaway as 0B's README says. Capture `S05-session` (text and shot) with 5K1 open; `S11-focused-link` (ctrl+shift+h, j past the end, tab tab); `W3-1-record` (o) and `W3-1-overlay` (d) and `W3-1-back` (esc); `W3-2-close` (x); then n, and y on a done session. Try ctrl+shift+o from the terminal, enter on a PR link (browser opens) and on the branch (Finder opens), and a click on the block and on `◆ 1 decision`.
+- [ ] **Step 2:** Start and seed (0B, p150), in a shell with INOUT_SOCKET and INOUT_TAB_ID empty:
+```
+T=/private/tmp/inout-redesign/1E; R=/Users/aaronmachin/.local/share/inout/projects/inout-redesign-implementation/wt-run.sh
+PATH="$(scripts/seed-demo fakebin $T)":$PATH INOUT_DECISIONS_DIR=$T/decisions $R 1E $PWD start 200 50
+export INOUT_STATE_DIR=$T/state INOUT_CONFIG_DIR=$T/config INOUT_DECISIONS_DIR=$T/decisions
+scripts/seed-demo; scripts/seed-demo dump   # check 5K1 has a record, plan 3 of 5, branch, a tool
+```
+Add a link to 5K1's seeded record file under `$T/decisions` if seed-demo has none (S11 needs one to pick). Use `scripts/seed-demo state 5K1 done` for the done close. Capture `S05-session` (text and shot) with 5K1 open; `S11-focused-link` (ctrl+shift+h, j past the end, tab tab); `W3-1-record` (o) and `W3-1-overlay` (d) and `W3-1-back` (esc); `W3-2-close` (x); then n, and y on a done session. Try ctrl+shift+o from the terminal, enter on a PR link (browser opens) and on the branch (Finder opens), and a click on the block and on `◆ 1 decision`.
 - [ ] **Step 3:** Write `evidence/1E/README.md`: each capture beside its board, keys tried and their result, and the differences with why (overlay opens over the session, not on one decision; dossier fallback over the focused tab; record lists decisions as a count; NOW in the record).
-- [ ] **Step 4:** `$R 1E /Users/aaronmachin/inout-rd-session stop`.
+- [ ] **Step 4:** `$R 1E $PWD stop`, then `pgrep -fl "inout-rd-session/bin/inout server"` and kill any leftover by pid (p149).
 - [ ] **Step 5:** Fresh review subagent on `git diff redesign...rd-session` against this plan and the spec, for gaps not style; fix with superpowers:receiving-code-review; rerun `make test`.
 - [ ] **Step 6:** Final `status` to main: what's done, `make test` result line, the evidence README path, branch and last commit, that 1D's AskClose and 3J are unblocked, anything left with why.
