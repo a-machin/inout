@@ -66,7 +66,8 @@ func chosen(h *harness) []protocol.Message {
 func TestPluginListOpensWithoutServer(t *testing.T) {
 	h := listHarness(t, pickerRows(3))
 	openPicker(t, h)
-	if sent := h.srv.take(); len(sent) != 0 {
+	// It only tells the server it opened, and draws without waiting.
+	if sent := h.srv.take(); len(sent) != 1 || sent[0].Type != protocol.TypeListOpened {
 		t.Fatalf("opening the list sent %+v", sent)
 	}
 	if !strings.Contains(h.plain(), " Notes ") || !strings.Contains(h.plain(), "row 3") {
@@ -369,5 +370,148 @@ func TestPluginListDrawsNewRows(t *testing.T) {
 		{"plain", th.Text}, {"plain answer", th.Muted}} {
 		x, y := at(t, h, c.text)
 		wantCell(t, buf, c.text, x, y, c.fg.(color.Color), nil)
+	}
+}
+
+// A row for a tab shows only on that tab; a row with no tab shows on every
+// tab.
+func TestPluginListRowsForOtherTabHidden(t *testing.T) {
+	h := listHarness(t, []protocol.ListRow{
+		{ID: "mine", Text: "for a", Tab: "a"},
+		{ID: "all", Text: "for every tab"},
+	})
+	h.focusTab("b")
+	openPicker(t, h)
+	if p := h.plain(); strings.Contains(p, "for a") || !strings.Contains(p, "for every tab") {
+		t.Fatalf("on b:\n%s", p)
+	}
+	h.press("esc")
+	h.focusTab("a")
+	openPicker(t, h)
+	if p := h.plain(); !strings.Contains(p, "for a") || !strings.Contains(p, "for every tab") {
+		t.Fatalf("on a:\n%s", p)
+	}
+}
+
+// Dropping the list tells the server, with the tab it was dropped on, so
+// the plugin can bring that tab's rows up to date. Taking it down doesn't.
+func TestPluginListSendsOpened(t *testing.T) {
+	h := listHarness(t, pickerRows(2))
+	h.focusTab("b")
+	openPicker(t, h)
+	want := []protocol.Message{{Type: protocol.TypeListOpened, List: "x.picker", Tab: "b"}}
+	if got := h.srv.take(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %+v, want %+v", got, want)
+	}
+	h.press("ctrl+b", "O")
+	if got := h.srv.take(); len(got) != 0 {
+		t.Fatalf("closing sent %+v", got)
+	}
+}
+
+// markInfo is plugin x's list x.pins, whose rows have a mark that p (which
+// keeps the list open) picks when clicked.
+var markInfo = &protocol.PluginsInfo{
+	Commands: []protocol.PluginCommand{{ID: "x.pins", Title: "Links", List: "x.pins", Plugin: "x", PluginName: "X"}},
+	Keys:     []protocol.PluginKey{{Key: "prefix O", Command: "x.pins"}},
+	Lists: []protocol.PluginList{{ID: "x.pins", Title: "Links", MarkKey: "p",
+		Keys: []protocol.PluginListKey{{Key: "p", Label: "pin", Stay: true}}}},
+}
+
+// markHarness is a window on tab a with x.pins open on rows.
+func markHarness(t *testing.T, rows []protocol.ListRow) *harness {
+	t.Helper()
+	h := startTally(t, markInfo)
+	h.focusTab("a")
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: rows})
+	openPicker(t, h)
+	h.srv.take()
+	return h
+}
+
+// markAt finds glyph on the line that shows the row with text, as x, y.
+func markAt(t *testing.T, h *harness, text, glyph string) (int, int) {
+	t.Helper()
+	_, y := at(t, h, text)
+	l := strings.Split(h.plain(), "\n")[y]
+	i := strings.LastIndex(l, glyph)
+	if i < 0 {
+		t.Fatalf("no %q on %q", glyph, l)
+	}
+	return ansi.StringWidth(l[:i]), y
+}
+
+var markRows = []protocol.ListRow{
+	{ID: "l1", Text: "first link", Mark: "📌", MarkStyle: "accent"},
+	{ID: "l2", Text: "second link", Mark: "·"},
+	{ID: "l3", Text: "third link"},
+}
+
+func TestPluginListMarkClickSendsMarkKey(t *testing.T) {
+	h := markHarness(t, markRows)
+	x, y := markAt(t, h, "second link", "·")
+	h.clicked(x, y)
+	if got := chosen(h); len(got) != 1 || got[0].Row != "l2" || got[0].ListKey != "p" || got[0].Tab != "a" {
+		t.Fatalf("the click on the mark sent %+v", got)
+	}
+	if h.m.mode != modePluginList || h.m.plist.sel != 1 {
+		t.Fatalf("after the click: mode %v, list %+v", h.m.mode, h.m.plist)
+	}
+	// The column is the mark's whatever the row has there: a row with no
+	// mark is picked with p too.
+	_, y3 := at(t, h, "third link")
+	h.clicked(x+1, y3)
+	if got := chosen(h); len(got) != 1 || got[0].Row != "l3" || got[0].ListKey != "p" {
+		t.Fatalf("the click in the third row's mark column sent %+v", got)
+	}
+}
+
+func TestPluginListRowClickStillEnter(t *testing.T) {
+	h := markHarness(t, markRows)
+	x, y := at(t, h, "second link")
+	h.clicked(x+2, y)
+	if got := chosen(h); len(got) != 1 || got[0].Row != "l2" || got[0].ListKey != "enter" {
+		t.Fatalf("the click on the text sent %+v", got)
+	}
+	if h.m.mode != modeTab {
+		t.Fatalf("the click left mode %v", h.m.mode)
+	}
+}
+
+// A list with no MarkKey draws the marks but a click on one is Enter.
+func TestPluginListMarkClickWithoutMarkKey(t *testing.T) {
+	h := listHarness(t, []protocol.ListRow{{ID: "r1", Text: "row 1", Mark: "·"}})
+	openPicker(t, h)
+	x, y := markAt(t, h, "row 1", "·")
+	h.clicked(x, y)
+	if got := chosen(h); len(got) != 1 || got[0].ListKey != "enter" {
+		t.Fatalf("sent %+v", got)
+	}
+}
+
+func TestPluginListMarkDrawn(t *testing.T) {
+	h := markHarness(t, markRows)
+	box, _, _ := h.m.pluginListBox()
+	lines := strings.Split(ansi.Strip(box), "\n")
+	// The mark ends each row, a cell in from the box's right edge, padded
+	// to 2 cells: the pin is 2 wide, the dot 1 and a space.
+	for i, want := range []string{"📌 │", "·  │", "   │"} {
+		if l := lines[1+i]; !strings.HasSuffix(l, want) {
+			t.Errorf("row %d %q doesn't end %q", i, l, want)
+		}
+	}
+	h.press("j") // the selection off the first row, so its colours are its own
+	buf := screenOfView(h)
+	x, y := markAt(t, h, "first link", "📌")
+	wantCell(t, buf, "the pin", x, y, h.m.decorationColour("accent"), nil)
+	x, y = markAt(t, h, "second link", "·")
+	wantCell(t, buf, "the dot", x, y, h.m.theme.Text, nil)
+
+	// No row with a mark: no column, so the rows run to the edge as before.
+	plain := listHarness(t, []protocol.ListRow{{ID: "r1", Text: strings.Repeat("x", 200)}})
+	openPicker(t, plain)
+	box, _, _ = plain.m.pluginListBox()
+	if l := strings.Split(ansi.Strip(box), "\n")[1]; !strings.HasSuffix(l, "x… │") {
+		t.Fatalf("a row with no marks %q", l)
 	}
 }

@@ -134,6 +134,7 @@ inputSchema = "schemas/tally_send.json"
 | `lists.title` | string | yes | Shown at the top of the list |
 | `lists.empty` | string | no | What the list says when it has no rows |
 | `lists.keys` | array | no | Its keys besides Enter, which is always there. Each has `key` (a name the `keys` setting accepts, and not one the list moves or closes with: not `enter`, `esc`, the arrows, `j`, `k` or the other vim moves), `label` (shown in the list's footer) and `stay` (`true` keeps the list open after it) |
+| `lists.mark_key` | string | no | One of the list's `keys`: a click on a row's mark picks the row with that key instead of Enter. Left out, a click on a mark is Enter |
 | `[[selections]]` | array | no | Keys in copy mode that send one of its commands the selection |
 | `selections.key` | string | yes | One character copy mode doesn't use itself: not `q`, `v`, `V`, `o`, `y`, `p`, `/`, `[`, `]`, `n`, `N`, `i`, a digit, or a key copy mode moves with: `h`, `j`, `k`, `l`, `w`, `b`, `e`, `G`, `H`, `M`, `L`, `g`, `0`, `$`, `{`, `}`, `:`, `f`, `F`, `t` or `T` |
 | `selections.command` | string | yes | One of its own command ids. That command isn't listed in the palette |
@@ -288,6 +289,10 @@ A list is dropped from the top centre of the tab area by a command with `list`, 
 
 The plugin gives the rows with `list/set`, and gives them all again whenever they change. The server keeps the latest rows of each list and sends them to every window, and to a window that connects. Each row has an `id`, `text`, `detail` (drawn muted after the text), `when` (unix seconds, drawn as InOut's lists draw times, or 0 for none), `style` (one of the decoration styles, for the text, or empty) and `project` (when set, the row shows only on that project's tabs). `new`, an addition at API level 1, draws the whole row (its time, text and detail) in the text colour, as the notifications list draws an entry not yet seen. Give the read rows of such a list `style` `muted` and they're muted whole, as seen entries are. Text and detail are cut to one line, with escape codes taken out, cut to 200 characters. `note`, an addition at API level 1, goes after the list's title the way the notifications list shows its count (`Asks · 2 new`): one line, escape codes taken out, at most 30 characters. Each `list/set` gives it again, and leaving it out or `""` shows the title alone. A list has at most 500 rows, each with an id of its own; anything else is refused with `-32602`. Rows are cleared when the plugin stops or is removed.
 
+Three row fields are an addition at API level 1. `tab` (a tab id) shows the row only when the list is dropped on that tab, or on a floating space that belongs to it. `mark` is up to 2 cells (`📌`) drawn at the row's right edge, with escape codes taken out and anything wider cut. `markStyle` is one of the decoration styles for it, or empty for the text colour; another is refused with `-32602`. When any row that shows has a mark, every row keeps a column for one, so the marks line up. With the list's `mark_key`, a click on a row's mark picks the row with that key (and keeps the list open if the key has `stay`), while a click on the rest of the row is Enter as before.
+
+Dropping the list sends the plugin `list/opened`, an addition at API level 1, with the tab it was dropped on, so a plugin whose rows depend on the tab can bring them up to date. The list shows the rows it already has straight away and redraws when new ones arrive. A plugin that isn't running isn't started for it.
+
 Enter or a click on a row, or one of the list's keys, sends the plugin `list/chosen` with the row's id and the key (`enter` for Enter and a click), and closes the list unless the key has `stay`. A row that updates while the list shows keeps the highlight. `list/close` closes the list in every window showing it.
 
 ### Decorations
@@ -377,7 +382,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first ten are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first eleven are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -387,6 +392,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or the tab a floating space belongs to when the list was opened from one), `window` | none |
+| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
@@ -427,7 +433,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `space/open` | `tab`, `space` | `null` | none (its own) |
 | `space/close` | `tab`, `space` | `null` | none (its own) |
 | `space/hide` | `tab`, `space` | `null` | none (its own) |
-| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`), `note` (optional: shown after the list's title) | `null` | none (its own) |
+| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`, `tab`, `mark`, `markStyle`), `note` (optional: shown after the list's title) | `null` | none (its own) |
 | `list/close` | `list` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
 
@@ -478,6 +484,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/focused` | notification about its own | none |
 | `popup/answered` | notification about its own | none |
 | `list/chosen` | notification about its own | none |
+| `list/opened` | notification about its own | none |
 | `input/answered` | notification about its own | none |
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |

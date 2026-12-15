@@ -768,7 +768,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 				Kind: sp.Kind, Width: sp.Width, Height: sp.Height})
 		}
 		for _, l := range p.Lists {
-			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty)}
+			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty), MarkKey: l.MarkKey}
 			for _, k := range l.Keys {
 				pl.Keys = append(pl.Keys, protocol.PluginListKey{Key: k.Key, Label: pluginText(k.Label), Stay: k.Stay})
 			}

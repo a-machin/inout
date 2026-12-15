@@ -46,6 +46,7 @@ func (m *Model) togglePluginList(c protocol.PluginCommand) {
 	m.plist = &pluginList{dropList: newDropList(m.set.Vim), id: c.List, command: c.ID}
 	m.mode, m.popupShown = modePluginList, false
 	m.pluginListClamp()
+	m.send(protocol.Message{Type: protocol.TypeListOpened, List: c.List, Tab: m.focused})
 }
 
 // closePluginList takes the list down.
@@ -57,7 +58,8 @@ func (m *Model) closePluginList() {
 }
 
 // visibleRows is list id's rows that show on the focused tab: those with
-// no project, and those whose project is its repo (git root).
+// no project, and those whose project is its repo (git root), less those
+// for another tab. A floating space isn't m.focused: its tab still is.
 func (m *Model) visibleRows(id string) []protocol.ListRow {
 	project := ""
 	if tab, i := m.focusedTab(); i >= 0 {
@@ -65,7 +67,7 @@ func (m *Model) visibleRows(id string) []protocol.ListRow {
 	}
 	var out []protocol.ListRow
 	for _, r := range m.listRows[id] {
-		if r.Project == "" || r.Project == project {
+		if (r.Project == "" || r.Project == project) && (r.Tab == "" || r.Tab == m.focused) {
 			out = append(out, r)
 		}
 	}
@@ -159,11 +161,35 @@ func (m *Model) pluginListKey(k string) {
 }
 
 // pluginListClick is a click while the list shows: a row is Enter on it,
-// and anywhere outside the box closes the list.
+// or its mark key when the click is in the mark column and the list has
+// one, and anywhere outside the box closes the list.
 func (m *Model) pluginListClick(x, y int) {
 	l := m.plist
 	box, bx, by := m.pluginListBox()
-	m.dropClick(&l.dropList, box, bx, by, x, y, len(m.visibleRows(l.id)), m.acceptPluginRow, m.closePluginList)
+	accept := m.acceptPluginRow
+	if def, ok := m.pluginListDef(l.id); ok && def.MarkKey != "" && markedRows(m.visibleRows(l.id)) {
+		// The column is the last markW cells of the rows, which start
+		// inside the box's edge and a space.
+		if inner, ok := m.dropInner(); ok && x >= bx+2+inner-markW && x < bx+2+inner {
+			i := slices.IndexFunc(def.Keys, func(k protocol.PluginListKey) bool { return k.Key == def.MarkKey })
+			stay := i >= 0 && def.Keys[i].Stay
+			accept = func(i int) {
+				m.choosePluginRow(i, def.MarkKey, stay)
+				m.pluginListClamp()
+			}
+		}
+	}
+	m.dropClick(&l.dropList, box, bx, by, x, y, len(m.visibleRows(l.id)), accept, m.closePluginList)
+}
+
+// markW is the column a list's marks take at its rows' right edge: a space,
+// then the mark padded to 2 cells.
+const markW = 3
+
+// markedRows says whether any of rows has a mark, so the list draws the
+// mark column.
+func markedRows(rows []protocol.ListRow) bool {
+	return slices.ContainsFunc(rows, func(r protocol.ListRow) bool { return r.Mark != "" })
 }
 
 // acceptPluginRow is Enter on row i.
@@ -184,8 +210,9 @@ func (m *Model) choosePluginRow(i int, key string, stay bool) {
 }
 
 // pluginListBox draws the list as the tab history is drawn, and where its
-// top left goes. Each row has when (if any row has one), its text, and its
-// detail, muted. It is "" when the area has no room.
+// top left goes. Each row has when (if any row has one), its text, its
+// detail, muted, and its mark at the right edge (if any row has one). It
+// is "" when the area has no room.
 func (m *Model) pluginListBox() (box string, x, y int) {
 	l := m.plist
 	if l == nil {
@@ -204,6 +231,10 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 	all := m.visibleRows(l.id)
 	end := min(l.top+m.dropShown(len(all)), len(all))
 	timed := slices.ContainsFunc(all, func(r protocol.ListRow) bool { return r.When > 0 })
+	rowW := inner
+	if markedRows(all) {
+		rowW = inner - markW
+	}
 	detailed := false
 	textW := 0
 	for _, r := range all[l.top:end] {
@@ -245,7 +276,15 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		} else {
 			row = quiet.Render(lead) + st.Render(cleanLine(r.Text))
 		}
-		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
+		row = fitStyled(ansi.Truncate(row, rowW, "…"), rowW, bg)
+		if rowW < inner {
+			mark := bg.Foreground(t.Text)
+			if r.MarkStyle != "" {
+				mark = bg.Foreground(m.decorationColour(r.MarkStyle))
+			}
+			row += bg.Render(" ") + mark.Render(r.Mark) + bg.Render(strings.Repeat(" ", max(markW-1-ansi.StringWidth(r.Mark), 0)))
+		}
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		rows = []string{fitStyled(base.Foreground(t.Muted).Render(cleanLine(def.Empty)), inner, base)}

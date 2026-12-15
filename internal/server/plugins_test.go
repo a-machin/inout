@@ -1515,6 +1515,7 @@ command = ["sh", "-c", "sleep 1"]
 id = "fake.picker"
 title = "Notes"
 empty = "No notes yet"
+mark_key = "d"
 
 [[lists.keys]]
 key = "d"
@@ -1562,7 +1563,7 @@ default = "haiku"
 		},
 		Keys:       []protocol.PluginKey{{Key: "prefix e", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎"}},
-		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
+		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
 			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
