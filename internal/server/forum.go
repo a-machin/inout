@@ -191,7 +191,8 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 // typeWake types the prompt for p into r, claimed by claimWake, and says
 // so in the forum. It looks again just before typing, on the tab's input
 // goroutine: if a window has started showing the tab, A has started typing
-// in it, or its Claude is no longer done (something else started it),
+// in it, or its Claude is no longer done (something else started it) or
+// doesn't have the terminal (Ctrl+Z gave it to the shell),
 // nothing is typed and the claim is let go, so the post waits for the
 // hook, and a card that waited because of the claim is sent.
 func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
@@ -205,7 +206,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
+		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
 			release()
 			return
 		}

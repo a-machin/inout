@@ -389,14 +389,10 @@ const (
 	sentDraft     = "You've started typing to the main agent, so nothing was sent."
 )
 
-// mainTab is sd-616's main agent: a sessionTab whose program is the Claude
-// its record names.
+// mainTab is sd-616's main agent.
 func mainTab(t *testing.T, ts *Tabs, dir string, state claude.State) (string, string) {
 	t.Helper()
-	id, out := sessionTab(t, ts, dir, "main", state)
-	program := ts.Get(id).Term.ProgramPID()
-	changeClaude(ts, id, func(c *claude.Session) { c.PID = program })
-	return id, out
+	return sessionTab(t, ts, dir, "main", state)
 }
 
 // changeClaude changes what tab id's record says of its Claude.
@@ -609,6 +605,40 @@ func TestSendRefusesShell(t *testing.T) {
 	}
 }
 
+// claudeInShell is a Claude tab in sd-616 with key whose program is a shell,
+// and whose Claude, done, was typed into it: cat, writing to the file it
+// returns. It also gives that Claude's pid.
+func claudeInShell(t *testing.T, ts *Tabs, dir, key string) (id string, pid int, out string) {
+	t.Helper()
+	shell, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, out = shell.Record.ID, filepath.Join(dir, "typed-"+key)
+	program := shell.Term.ProgramPID()
+	typeInShell(t, ts, id, "cat > "+out)
+	eventually(t, 10*time.Second, "the program in the foreground", func() bool {
+		pid, _, _ = ts.Get(id).Term.Info()
+		return pid != 0 && pid != program
+	})
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Kind, r.ProjectID, r.Key = "claude", forumProject, key
+		r.Claude = &claude.Session{ID: "s", PID: pid, State: claude.Done}
+		return true
+	})
+	return id, pid, out
+}
+
+// suspend presses Ctrl+Z in tab id and waits for pid to stop.
+func suspend(t *testing.T, ts *Tabs, id string, pid int) {
+	t.Helper()
+	ts.Get(id).Term.SendKey(uv.Key{Code: 'z', Mod: uv.ModCtrl})
+	eventually(t, 10*time.Second, "the program to stop", func() bool {
+		state, _ := exec.Command("ps", "-o", "state=", "-p", fmt.Sprint(pid)).Output()
+		return strings.HasPrefix(string(state), "T")
+	})
+}
+
 // A Claude typed in a shell tab can be sent a card, but not once Ctrl+Z has
 // suspended it: its record still says it is done, and the shell has the
 // terminal. The second send comes as soon as it is suspended, while the
@@ -616,24 +646,7 @@ func TestSendRefusesShell(t *testing.T) {
 func TestSendRefusesSuspendedClaude(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	tab := boardTab(t, ts, dir)
-	shell, err := ts.New("shell", dir, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	main, out := shell.Record.ID, filepath.Join(dir, "typed-main")
-	foreground := func() int {
-		pid, _, _ := ts.Get(main).Term.Info()
-		return pid
-	}
-	program := shell.Term.ProgramPID()
-	typeInShell(t, ts, main, "cat > "+out)
-	eventually(t, 10*time.Second, "the program in the foreground", func() bool { pid := foreground(); return pid != 0 && pid != program })
-	pid := foreground()
-	ts.update(main, func(r *store.TabRecord) bool {
-		r.Kind, r.ProjectID, r.Key = "claude", forumProject, "main"
-		r.Claude = &claude.Session{ID: "s", PID: pid, State: claude.Done}
-		return true
-	})
+	main, pid, out := claudeInShell(t, ts, dir, "main")
 	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
 	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, nil); fail != "" {
 		t.Fatalf("a Claude typed in a shell: %q", fail)
@@ -642,12 +655,8 @@ func TestSendRefusesSuspendedClaude(t *testing.T) {
 
 	second := addCard(t, srv, tab, map[string]any{"title": "Another"})
 	time.Sleep(2 * time.Second) // so Info asks again, and its answer is new
-	foreground()
-	ts.Get(main).Term.SendKey(uv.Key{Code: 'z', Mod: uv.ModCtrl})
-	eventually(t, 10*time.Second, "the program to stop", func() bool {
-		state, _ := exec.Command("ps", "-o", "state=", "-p", fmt.Sprint(pid)).Output()
-		return strings.HasPrefix(string(state), "T")
-	})
+	ts.Get(main).Term.Info()
+	suspend(t, ts, main, pid)
 	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": second.ID}, nil); fail != sentNotClaude {
 		t.Fatalf("a suspended Claude gave %q", fail)
 	}
