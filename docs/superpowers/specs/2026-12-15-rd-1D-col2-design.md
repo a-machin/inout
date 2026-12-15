@@ -84,7 +84,7 @@ Each row `<symbol> <key> <title> · <project name>` with time on the right (minu
 
 "Since you looked": the window keeps `everythingSeen` (unix ms) in `appState` next to `notesSeen`, saved the same way. It's set to now when the Everything view stops being shown (scope moves to a project, or the window quits while it shows), so while you're looking nothing vanishes. First launch counts as never looked (0).
 
-**No projects (S13).** `Everything`, `No projects yet.`, then the wrapped sentence from the board. Title `EVERYTHING ⏎ open` (decided.md).
+**No projects (S13).** `Everything`, `No projects yet.`, then the wrapped sentence from the board. The sentence shows only when nothing is waiting, working or finished; with top-level sessions and no projects, the counts and groups show as usual. Title `EVERYTHING ⏎ open` (decided.md).
 
 ### Top level
 
@@ -160,7 +160,7 @@ What changes in internal/forumview, to follow S04 (decided.md: S04 wins over W4)
 - Header: time (`HH:MM` today, `Mon 14` + time before today) dim, the poster's key in accent (`From.Key`, or the title's first word, `you` → as stored), then kind and `→ <affects>` plain; `→ all` when the post has none. A decision link `→ d201` at the end of the header, dim.
 - Text wrapped under it, indented two cells. Oldest first, following the bottom (as today).
 - Rule line, then the composer: `> type to post · tab kind (note) · @1B to say who it affects` when idle; typing starts a post (today), tab changes the kind (today), enter posts (today).
-- Decision links: Claude's call, no post field. A post links a decision when its text mentions one (`d` and digits, as a word, `d201`); the first mention is shown as `→ d201`. When not writing, j/k move a cursor over posts (the selected one's header reversed); enter on a post with a link calls the server's new `space-open` tab call.
+- Decision links: Claude's call, no post field. A post links a decision when its text mentions one (`d` and digits, as a word, `d201`); the first mention is shown as `→ d201`. When not writing, up and down move a cursor over posts (the selected one's header reversed). Letters always start a post, j and k included, as the composer says "type to post"; enter on a post with a link calls the server's new `space-open` tab call.
 - `space-open` (main's decision p36: 1D adds it, after rd-facts merges, touching only these lines, and lists them in its status):
 
 ```diff
