@@ -49,6 +49,7 @@ type Session struct {
 	Turn        time.Time `json:"turn,omitzero"`
 	NeedsYou    string    `json:"needsYou,omitempty"`
 	LastPrompt  string    `json:"lastPrompt,omitempty"`
+	PromptAt    time.Time `json:"promptAt,omitzero"`
 	LastAction  string    `json:"lastAction,omitempty"`
 	Tool        string    `json:"tool,omitempty"`
 	Context     Context   `json:"context,omitzero"`
@@ -116,6 +117,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		// no prompt of A's: the last one stays.
 		if line := firstLine(e.Prompt); line != "" {
 			s.LastPrompt = line
+			s.PromptAt = now
 		}
 	case "Notification":
 		if e.NotificationType != "" && !asks[e.NotificationType] {

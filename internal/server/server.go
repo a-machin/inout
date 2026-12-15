@@ -1010,6 +1010,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 				info.Since = c.Since.Unix()
 			}
 			info.ContextUsed, info.ContextWindow = c.Context.Used, c.Context.Window
+			info.LastPrompt = c.LastPrompt
+			if !c.PromptAt.IsZero() {
+				info.PromptAt = c.PromptAt.Unix()
+			}
 			info.Look, info.Prompts = c.Look, slices.Clone(c.Prompts)
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()

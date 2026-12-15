@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,6 +39,40 @@ func TestReadRecord(t *testing.T) {
 	if rec.Title != "Text box" || rec.Now != "wiring vim keys" || rec.PlanDone != 3 || rec.PlanTotal != 5 ||
 		rec.UpdatedAt != want || !reflect.DeepEqual(rec.Links, links) {
 		t.Errorf("record %+v", rec)
+	}
+}
+
+// A record's plan gives its first 12 top-level items, in order, each cut to
+// one line of 80 characters with its status kept; the counts cover them all.
+func TestReadRecordPlanSteps(t *testing.T) {
+	var items []string
+	for i := 0; i < 14; i++ {
+		status := []string{"done", "active", "todo"}[i%3]
+		text := fmt.Sprintf("step %d", i)
+		if i == 1 {
+			text = "long\n" + strings.Repeat("x", 200)
+		}
+		items = append(items, fmt.Sprintf(`{"text":%s,"status":%q,"steps":[{"text":"sub","status":"todo"}]}`, jsonString(text), status))
+	}
+	path := filepath.Join(t.TempDir(), "session-s1.json")
+	if err := os.WriteFile(path, []byte(`{"plan":[`+strings.Join(items, ",")+`]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := readRecord(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Plan) != 12 || rec.PlanTotal != 14 || rec.PlanDone != 5 {
+		t.Fatalf("%d steps, total %d, done %d", len(rec.Plan), rec.PlanTotal, rec.PlanDone)
+	}
+	if got := rec.Plan[0]; got != (protocol.PlanStep{Text: "step 0", Status: "done"}) {
+		t.Errorf("first step %+v", got)
+	}
+	if got := rec.Plan[1]; len([]rune(got.Text)) != 80 || strings.Contains(got.Text, "\n") || !strings.HasSuffix(got.Text, "…") || got.Status != "active" {
+		t.Errorf("long step %+v (%d runes)", got, len([]rune(got.Text)))
+	}
+	if got := rec.Plan[11]; got != (protocol.PlanStep{Text: "step 11", Status: "todo"}) {
+		t.Errorf("last step %+v", got)
 	}
 }
 
@@ -184,5 +219,30 @@ func TestForcedFactsRefreshIsNotDropped(t *testing.T) {
 	ts.refreshFacts(id, false) // ends, then runs the remembered one
 	if s := ts.Get(id).Session; s == nil || s.Now != "on it" {
 		t.Fatalf("record %+v", s)
+	}
+}
+
+// A tab's last prompt and when it was given reach the tabs message.
+func TestTabsCarryTheLastPrompt(t *testing.T) {
+	srv, ts, _, id, _ := notifyServer(t, false)
+	pid := pidOf(ts, id)
+	info := func() protocol.TabInfo {
+		for _, i := range srv.tabsMessage(ts.List()).Tabs {
+			if i.ID == id {
+				return i
+			}
+		}
+		t.Fatal("tab missing")
+		return protocol.TabInfo{}
+	}
+	if got := info(); got.PromptAt != 0 || got.LastPrompt != "" {
+		t.Fatalf("before a prompt: %+v", got)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	before := time.Now().Unix()
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "ship it\nplease"})
+	got := info()
+	if got.LastPrompt != "ship it" || got.PromptAt < before || got.PromptAt > time.Now().Unix() {
+		t.Fatalf("after a prompt: %q at %d (from %d)", got.LastPrompt, got.PromptAt, before)
 	}
 }

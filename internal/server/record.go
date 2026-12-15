@@ -48,6 +48,7 @@ type recordFile struct {
 		Text string `json:"text"`
 	} `json:"now"`
 	Plan []struct {
+		Text   string `json:"text"`
 		Status string `json:"status"`
 	} `json:"plan"`
 	Links []struct {
@@ -60,7 +61,15 @@ type recordFile struct {
 }
 
 // readRecord reads the record file at path. The summary and now line are
-// cut to one line; the plan counts its top-level items, not their steps.
+// cut to one line; the plan counts its top-level items, not their steps, and
+// lists the first planSteps of them, each cut to one line.
+// planSteps is the most plan items a record gives, and planStepLength the
+// most characters of each.
+const (
+	planSteps      = 12
+	planStepLength = 80
+)
+
 func readRecord(path string) (*protocol.SessionRecord, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -72,9 +81,12 @@ func readRecord(path string) (*protocol.SessionRecord, error) {
 	}
 	rec := &protocol.SessionRecord{Title: claude.OneLine(f.Title), Summary: claude.OneLine(f.Summary),
 		Now: claude.OneLine(f.Now.Text), PlanTotal: len(f.Plan)}
-	for _, p := range f.Plan {
+	for i, p := range f.Plan {
 		if p.Status == "done" {
 			rec.PlanDone++
+		}
+		if i < planSteps {
+			rec.Plan = append(rec.Plan, protocol.PlanStep{Text: claude.Shorten(claude.OneLineWhole(p.Text), planStepLength), Status: p.Status})
 		}
 	}
 	for _, l := range f.Links {

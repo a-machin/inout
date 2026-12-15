@@ -512,9 +512,14 @@ type TabInfo struct {
 	// running now ("Edit pane/text.go"), "" between tools; LastAction is
 	// the last one that finished. Created is when the tab was made (unix
 	// seconds).
-	Branch  string `json:"branch,omitempty"`
-	Tool    string `json:"tool,omitempty"`
-	Created int64  `json:"created,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Tool   string `json:"tool,omitempty"`
+	// PromptAt is when A last prompted the tab's Claude (unix seconds), 0
+	// when it hasn't. LastPrompt is that prompt's first line, at most 80
+	// characters, for a session with no record.
+	PromptAt   int64  `json:"promptAt,omitempty"`
+	LastPrompt string `json:"lastPrompt,omitempty"`
+	Created    int64  `json:"created,omitempty"`
 	// Record is what the session has said about its own work, nil until
 	// it says anything.
 	Record *SessionRecord `json:"record,omitempty"`
@@ -530,8 +535,16 @@ type SessionRecord struct {
 	Now       string        `json:"now,omitempty"`
 	PlanDone  int           `json:"planDone,omitempty"`
 	PlanTotal int           `json:"planTotal,omitempty"`
+	Plan      []PlanStep    `json:"plan,omitempty"` // top-level items, in order
 	Links     []SessionLink `json:"links,omitempty"`
 	UpdatedAt int64         `json:"updatedAt,omitempty"`
+}
+
+// PlanStep is one top-level item of a session's plan: Status is done,
+// active or todo ("" when the record gives none).
+type PlanStep struct {
+	Text   string `json:"text"`
+	Status string `json:"status,omitempty"`
 }
 
 // SessionLink is one link in a session's record: URL, how to label it, its
