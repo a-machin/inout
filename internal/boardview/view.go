@@ -64,12 +64,12 @@ func (m *Model) follow() {
 		m.top[i] = max(min(m.top[i], max(len(m.block(i, -1))-m.bodyRows(), 0)), 0)
 	}
 	rows := m.bodyRows()
-	at := fmt.Sprint(m.col, m.row, m.cardID(), rows, m.colWidth())
+	at := m.cursorAt()
 	if at == m.followed {
 		return
 	}
 	m.followed = at
-	start, end := m.span(m.col, m.row)
+	start, end := at.start, at.end
 	switch {
 	case start < m.top[m.col]:
 		m.top[m.col] = start
@@ -79,6 +79,21 @@ func (m *Model) follow() {
 			m.top[m.col] = start
 		}
 	}
+}
+
+// cursorKey is the cursor's card, where it sits in its column and the size
+// of the window it is drawn in: follow scrolls when any of it changes.
+type cursorKey struct {
+	col, row   int
+	id         string
+	start, end int
+	rows, cw   int
+}
+
+// cursorAt is the cursorKey now.
+func (m *Model) cursorAt() cursorKey {
+	start, end := m.span(m.col, m.row)
+	return cursorKey{m.col, m.row, m.cardID(), start, end, m.bodyRows(), m.colWidth()}
 }
 
 // span is the first line of card row in column col and the line after its

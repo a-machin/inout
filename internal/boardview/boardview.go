@@ -96,7 +96,7 @@ type Model struct {
 	drag     int       // the column a dragged card is over, or -1
 	lastID   string    // the card the last press was on, for a double click
 	lastAt   time.Time // when
-	followed string    // where follow last took the cursor, so it only follows it when it moves
+	followed cursorKey // where follow last took the cursor, so it only follows it when it moves
 }
 
 // boxKind is what the text box at the bottom is for.
@@ -174,6 +174,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if _, ok := msg.(tea.MouseWheelMsg); ok {
 			return m, cmd
 		}
+		// A click doesn't scroll to its card, so a second click at the
+		// same place is still on the same card.
+		m.followed = m.cursorAt()
 		m.follow()
 		return m, cmd
 	case tea.PasteMsg:

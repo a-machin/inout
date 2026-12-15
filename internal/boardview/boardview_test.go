@@ -922,6 +922,11 @@ func TestClickHint(t *testing.T) {
 		t.Fatal("clicking / search didn't start the search")
 	}
 	press(m, "esc")
+	click(m, strings.Index(hints, "e edit"), 29)
+	if m.box == nil || m.boxKind != boxEdit {
+		t.Fatal("clicking e edit didn't open the edit box")
+	}
+	press(m, "esc")
 	click(m, strings.Index(hints, "d delete"), 29)
 	if m.confirm == "" {
 		t.Fatal("clicking d delete didn't ask")
@@ -985,5 +990,67 @@ func TestWheelScrollsColumnUnderPointer(t *testing.T) {
 	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelUp})
 	if m.top[1] != 16-3 {
 		t.Fatalf("wheel ignored with the box up: %v", m.top)
+	}
+}
+
+// manyCards is n cards in todo, "card 1" and so on, with ids b1...
+func manyCards(n int) []board.Card {
+	var cards []board.Card
+	for i := range n {
+		cards = append(cards, card("b"+strconv.Itoa(i+1), "card "+strconv.Itoa(i+1), board.Todo, "A", time.Hour))
+	}
+	return cards
+}
+
+// The cursor's own card grows (someone else edits its title) at the bottom
+// of the window: it is scrolled to still show.
+func TestFollowsWhenCursorCardGrows(t *testing.T) {
+	srv := &fakeServer{cards: manyCards(12)}
+	m := view(t, srv, 60, 12)
+	press(m, "G")
+	srv.cards[11].Title = strings.Repeat("grown ", 12)
+	m.Update(readMsg{cards: srv.cards})
+	_, end := m.span(m.col, m.row)
+	if end > m.top[0]+m.bodyRows() {
+		t.Fatalf("the cursor's card runs off the bottom: end %d, top %d", end, m.top[0])
+	}
+}
+
+// A card above the cursor grows, which pushes the cursor's card down out of
+// the window: it is scrolled back.
+func TestFollowsWhenCardAboveGrows(t *testing.T) {
+	srv := &fakeServer{cards: manyCards(12)}
+	m := view(t, srv, 60, 12)
+	press(m, "G")
+	srv.cards[10].Title = strings.Repeat("grown ", 12)
+	m.Update(readMsg{cards: srv.cards})
+	start, end := m.span(m.col, m.row)
+	if start < m.top[0] || end > m.top[0]+m.bodyRows() {
+		t.Fatalf("the cursor's card isn't shown: %d-%d, top %d", start, end, m.top[0])
+	}
+}
+
+// Clicking a card that is partly shown doesn't scroll, so the second click
+// of a double click is on the same card.
+func TestDoubleClickOnPartlyShownCard(t *testing.T) {
+	m := view(t, &fakeServer{cards: manyCards(12)}, 60, 12) // 8 rows, 2 lines a card
+	m.top[0] = 1                                            // card 1 has its id line cut off
+	m.View()
+	click(m, 5, 2) // card 1's meta line, the top line shown
+	click(m, 5, 2)
+	if m.box == nil || m.boxID != "b1" {
+		t.Fatalf("no edit box for b1: %v %q", m.box != nil, m.boxID)
+	}
+}
+
+// A click on a hint ends a double click in progress.
+func TestHintClickResetsDoubleClick(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	click(m, 5, 2)
+	click(m, strings.Index(hints, "/ search"), 29)
+	press(m, "esc")
+	click(m, 5, 2)
+	if m.box != nil {
+		t.Fatal("a click after a hint click counted as a double click")
 	}
 }

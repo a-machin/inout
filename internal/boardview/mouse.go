@@ -138,6 +138,7 @@ func (m *Model) mouse(msg tea.Msg) tea.Cmd {
 // the column.
 func (m *Model) press(x, y int) tea.Cmd {
 	if y == m.lay.hintY {
+		m.lastID = ""
 		for _, h := range m.lay.hints {
 			if x >= h.x0 && x < h.x1 {
 				return m.key(tea.KeyPressMsg{Code: rune(h.key[0]), Text: h.key})
