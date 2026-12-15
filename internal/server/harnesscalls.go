@@ -575,6 +575,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		return nil, errors.New("the harness stays at the top level")
 	case tab.Record.Kind == "forum":
 		return nil, errors.New("a forum tab stays with its project")
+	case tab.Record.Kind == "board":
+		return nil, errors.New("a board tab stays with its project")
 	}
 	if project != "" {
 		if _, err := s.project(project); err != nil {

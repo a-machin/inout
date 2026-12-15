@@ -470,6 +470,9 @@ func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error
 		}
 		return work.From{Key: aKey}, nil
 	}
+	if r.Kind == "board" {
+		return work.From{}, errors.New("the board doesn't post to the forum")
+	}
 	if strings.EqualFold(r.Key, aKey) {
 		return work.From{}, errors.New("only A posts as A")
 	}

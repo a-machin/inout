@@ -337,6 +337,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
 		go c.goToForum(m.Project, m.ID)
+	case protocol.TypeBoard:
+		c.srv.used(c)
+		// Opening the board tab starts a program: never on the reader.
+		go c.goToBoard(m.Project, m.ID)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.

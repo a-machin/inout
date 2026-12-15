@@ -387,6 +387,8 @@ type Server struct {
 	// reasons, to try again on their next post; under forumTabMu.
 	forumTabMu     sync.Mutex
 	forumTabFailed map[string]bool
+	// boardTabMu is the same for a project's board tab (see ensureBoardTab).
+	boardTabMu sync.Mutex
 	// wakeState is what is known of each tab for waking it (see
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex

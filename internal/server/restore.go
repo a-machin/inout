@@ -117,9 +117,9 @@ type restoreRun struct {
 // reopens reports whether restore starts rec's program again should it
 // have been lost: always with reopenTabs on, and with it off only for a tab
 // with a float whose program still runs, which would otherwise be closed
-// with it, and for a project's forum tab, which is InOut's own.
+// with it, and for a project's forum and board tabs, which are InOut's own.
 func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
-	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum"
+	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum" || rec.Kind == "board"
 }
 
 // ownersOfRunningFloats is the tabs among records with a float whose holder
@@ -424,6 +424,8 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		rec.Argv = append(resumeArgv(rec.Role, rec.ClaudeSession), rec.ClaudeArgs...)
 	case rec.Kind == "forum":
 		rec = asForum(rec)
+	case rec.Kind == "board":
+		rec = asBoard(rec)
 	case rec.Kind == "claude":
 		if rec.ClaudeSession != "" {
 			fresh = true
