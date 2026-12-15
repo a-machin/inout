@@ -161,7 +161,7 @@ func TestPopupGroups(t *testing.T) {
 	if got, want := keysOf(groups[1]), []string{"o", "m", "f", "space", "S"}; !reflect.DeepEqual(got, want) || groups[1].Items[0].Action != ProjectPicker || groups[1].Items[1].Action != MoveTab || groups[1].Items[2].Action != Forum || groups[1].Items[3].Action != Harness || groups[1].Items[4].Action != TopHarness {
 		t.Errorf("Projects %v, want %v for the project picker, move tab, the forum, the harness and the top-level harness", got, want)
 	}
-	if got, want := keysOf(groups[2]), []string{"c", "g", "N"}; !reflect.DeepEqual(got, want) {
+	if got, want := keysOf(groups[2]), []string{"c", "g", "N", "b"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude %v, want %v", got, want)
 	}
 	if got, want := keysOf(groups[3]), []string{"[", "P", ": /", `\`, "R", "z", "d", "Q", "?", ",", "e", "ctrl+b", "direct key"}; !reflect.DeepEqual(got, want) {
@@ -916,14 +916,14 @@ func TestKeysPageBindings(t *testing.T) {
 			t.Errorf("Direct(%q) = %q; want nothing", k, a)
 		}
 	}
-	after := map[string]Action{"space": Harness, "S": TopHarness, "c": NewClaudeTab, ":": Palette}
+	after := map[string]Action{"space": Harness, "S": TopHarness, "c": NewClaudeTab, ":": Palette, "b": FocusList}
 	for k, want := range after {
 		if got, ok := km.AfterPrefix(k); !ok || got != want {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
 		}
 	}
-	// No prefix route to focus, no Home and no dock (the Keys page: one way to learn).
-	for _, k := range []string{"h", "b", "tab"} {
+	// No prefix route to the blocks but b (column 2), no Home and no dock.
+	for _, k := range []string{"h", "tab"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
@@ -1027,9 +1027,10 @@ func TestMoveItemIsMoveTab(t *testing.T) {
 }
 
 // TestKeysPageMap is one row per key on the Keys page, read against the
-// page itself (canvas/Keys.dc.html) and not only the plan. The page says
-// there is no prefix route to focus ("one way to learn"), so prefix b and
-// prefix h are unbound, though the plan's task text lists b as focus-list.
+// page itself (canvas/Keys.dc.html) and not only the plan. The page
+// says there is no prefix route to focus ("one way to learn"), but the
+// plan, the spec and S14 name prefix b as focus-list (column 2) and those
+// outrank that line, so b is bound and h stays unbound.
 func TestKeysPageMap(t *testing.T) {
 	km := Resolve(defaults(t))
 	direct := []struct {
@@ -1066,7 +1067,7 @@ func TestKeysPageMap(t *testing.T) {
 	}{
 		{"space", Harness}, {"S", TopHarness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
 		{"o", ProjectPicker}, {":", Palette}, {"/", Palette}, {"?", Help}, {"R", Rail}, {`\`, Float},
-		{"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
+		{"b", FocusList}, {"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
 		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)},
 	}
 	for _, r := range prefix {
@@ -1074,7 +1075,7 @@ func TestKeysPageMap(t *testing.T) {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", r.key, got, ok, r.want)
 		}
 	}
-	for _, k := range []string{"h", "b", "tab"} {
+	for _, k := range []string{"h", "tab"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}

@@ -23,7 +23,7 @@
 │ r    Rename tab      c  New Claude tab            Q           Quit InOut             │                               │
 │ L    Reload tab      g  Go to what needs me       ?           Help                   │                               │
 │ H    Tab history     N  Notifications             ,           Settings               │                               │
-│                                                   e           Notes                  │                               │
+│                      b  Focus column 2            e           Notes                  │                               │
 │                                                   ctrl+b      Send ctrl+b to the tab │                               │
 │                                                   direct key  Send it to the tab     │                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────╯

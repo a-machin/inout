@@ -337,6 +337,7 @@ var afterPrefix = []struct {
 		{"c", []string{"c"}, NewClaudeTab},
 		{"g", []string{"g"}, GoToNeedsYou},
 		{"N", []string{"N"}, Notifications},
+		{"b", []string{"b"}, FocusList},
 	}},
 	{"View", []prefixItem{
 		{"[", []string{"["}, CopyMode},
