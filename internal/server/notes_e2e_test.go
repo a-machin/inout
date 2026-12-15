@@ -57,24 +57,11 @@ func notesServer(t *testing.T, fakeClaude string) (*Server, *Tabs) {
 	return srv, ts
 }
 
-// TestNotesE2EOpenNotesSpace: a window runs notes.open, and the tab's ✎
-// Notes space tab is inout builtin notes edit, which opens the tab's notes
-// file in the edit program.
+// TestNotesE2EOpenNotesSpace: a window opens the notes space, and its tab is
+// inout builtin notes notebook, the editor, which saves what's typed. At the
+// top level that's the main harness's notes file.
 func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	dir := setup(t)
-	repo := filepath.Join(dir, "work")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	edited := filepath.Join(dir, "edited")
-	edit := filepath.Join(dir, "fake-edit")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + edited + ".tmp && mv " + edited + ".tmp " + edited + "\nexec sleep 60\n"
-	if err := os.WriteFile(edit, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(paths.Settings(), []byte(`{"edit": ["`+edit+`", "-R"]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	srv, ts := notesServer(t, "")
 	for _, d := range srv.host.Catalogue().Dropped {
 		if d.Plugin == "notes" {
@@ -82,47 +69,35 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 		}
 	}
 
-	tab, err := ts.New("shell", repo, "", nil)
+	tab, err := ts.New("shell", dir, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	x := tab.Record.ID
 	w := windowOn(t, srv, x)
-	// What notes.open does in the window: the command's space, on its tab.
 	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: x, Space: "notes.notes"})
 	var f *Tab
 	eventually(t, 10*time.Second, "the Notes space tab", func() bool {
 		f = spaceTabOf(ts, x, "notes/notes.notes")
 		return f != nil
 	})
-	want := []string{os.Getenv("INOUT_BIN"), "builtin", "notes", "edit"}
+	want := []string{os.Getenv("INOUT_BIN"), "builtin", "notes", "notebook"}
 	if !slices.Equal(f.Record.Argv, want) || f.Record.Name != "Notes" {
 		t.Fatalf("the space tab runs %q, named %q; want %q", f.Record.Argv, f.Record.Name, want)
 	}
-
-	var args []string
+	screen := func() string { return lastLines(f.Term, 24) }
 	t.Cleanup(func() {
 		if t.Failed() {
-			if g := ts.Get(f.Record.ID); g != nil {
-				t.Logf("the Notes tab shows %q", lastLines(g.Term, 20))
-			} else {
-				t.Logf("the Notes tab has closed")
-			}
+			t.Logf("the Notes tab shows %q", screen())
 		}
 	})
-	eventually(t, 10*time.Second, "the edit program to start", func() bool {
-		b, err := os.ReadFile(edited)
-		args = strings.Fields(string(b))
-		return err == nil && len(args) > 0
+	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
+	w.send(protocol.Message{Type: protocol.TypePaste, Tab: f.Record.ID, Text: "ring the bank"})
+	path := filepath.Join(paths.Harness(), "notes.md")
+	eventually(t, 10*time.Second, "the notes to be saved in "+path, func() bool {
+		b, err := os.ReadFile(path)
+		return err == nil && strings.Contains(string(b), "ring the bank")
 	})
-	note := ts.Get(x).Record.NoteID
-	path := filepath.Join(repo, ".nvim", "fterm", "notes", note+".md")
-	if note == "" || !slices.Equal(args, []string{"-R", path}) {
-		t.Fatalf("the edit program was given %q; want -R and %s", args, path)
-	}
-	if b, err := os.ReadFile(path); err != nil || string(b) != "# "+ts.Get(x).Record.Name+"\n" {
-		t.Fatalf("the notes file holds %q (%v)", b, err)
-	}
 }
 
 // TestNotesE2ERecordAfterStop: a turn of a tab's Claude ends (its Stop
