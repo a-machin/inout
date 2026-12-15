@@ -137,6 +137,7 @@ type shellState struct {
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
+	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
 	fold       bool    // a z typed in a list block, waiting for the a of za
 	// onSelect is who to tell when the selection changes (OnSelect), and
 	// told is the selection they were last told of.
@@ -317,9 +318,11 @@ func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string
 	return text.Render(l) + line.Render(strings.Repeat(e, max(fill, 0))) + muted.Render(r)
 }
 
-// listHints are the bottom bar's buttons in a list block.
+// listHints are the bottom bar's buttons in a list block. j/k and h/l
+// are two keys each, so clicking them does nothing.
 var listHints = []Hint{
-	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"}, {Key: "⏎", Label: "open"}, {Key: "esc", Label: "back"},
+	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"},
+	{Key: "⏎", Label: "open", Action: keys.ListOpen}, {Key: "esc", Label: "back", Action: keys.ListBack},
 }
 
 // emptyBlock is a block with nothing inside that takes no keys, mouse or

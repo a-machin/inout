@@ -242,34 +242,35 @@ func (m *Model) inBar(x, y int) bool {
 	return x >= 0 && x < m.barWidth() && y >= 0 && y < m.bodyRows()
 }
 
-// mouse handles a press, drag and release of the left button: in a pop-up
-// it picks a row, in the bar it goes to or drags a tab, and in the tab's
-// terminal it is copy mode's drag-select.
+// mouse handles a press, drag and release: in a pop-up it picks a row; a
+// press anywhere else is the shell's (shellPress: it focuses the block
+// it's in, runs a bottom bar hint); motion and the release go to the
+// block the press went to; and in the tab's terminal it is copy mode's
+// drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
-	if _, press := msg.(tea.MouseClickMsg); press {
-		m.drag = nil // its release never came: this is a new press
-	}
-	if m.mode == modeHome {
-		m.homeMouse(msg)
-		return nil
-	}
-	if m.drag != nil {
-		m.dragMouse(msg)
-		return nil
+	c, press := msg.(tea.MouseClickMsg)
+	if press {
+		// The last press's release never came: this is a new press.
+		m.drag = nil
+		m.shell.drag, m.shell.dragged = BlockNone, nil
+	} else if m.shell.drag != BlockNone {
+		return m.dragTo(msg)
 	}
 	e := msg.Mouse()
-	if c, ok := msg.(tea.MouseClickMsg); ok && e.Button == tea.MouseLeft {
+	if press && e.Button == tea.MouseLeft {
 		if cmd, handled := m.popupClick(c.X, c.Y); handled {
 			return cmd
-		}
-		if m.barPress(c.X, c.Y) {
-			return nil
 		}
 	}
 	if m.mode == modeHelp || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
-	if c, ok := msg.(tea.MouseClickMsg); ok && c.Button == tea.MouseLeft {
+	if press {
+		if cmd, handled := m.shellPress(c); handled {
+			return cmd
+		}
+	}
+	if press && c.Button == tea.MouseLeft {
 		if id := m.spaceTabAt(c.X, c.Y); id != "" {
 			m.setPanelFocus(false)
 			m.pickSpaceTab(id)

@@ -68,3 +68,15 @@ func (b *everythingBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	}
 	return false, nil
 }
+
+// Mouse picks Everything on a click on All projects, as enter does.
+func (b *everythingBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	if !b.list.click(b.rows(m), e, e.Y) {
+		return nil
+	}
+	_, cmd := b.Do(m, keys.ListOpen, 1)
+	return cmd
+}
+
+// Wheel scrolls the list, the cursor staying where it is.
+func (b *everythingBlock) Wheel(m *Model, delta int) { b.list.wheel(b.rows(m), delta) }

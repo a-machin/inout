@@ -162,3 +162,19 @@ func listStep(a keys.Action, n, size int) int {
 	}
 	return size
 }
+
+// Mouse switches the screen to the project clicked and then does what
+// enter does there: focus moves into column 2, and a click on ✳ Harness
+// drops down the main harness.
+func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	rows := b.rows(m)
+	if !b.list.click(rows, e, e.Y) {
+		return nil
+	}
+	cmd := b.land(m, rows)
+	_, open := b.Do(m, keys.ListOpen, 1)
+	return tea.Batch(cmd, open)
+}
+
+// Wheel scrolls the list, the cursor staying where it is.
+func (b *projectsBlock) Wheel(m *Model, delta int) { b.list.wheel(b.rows(m), delta) }

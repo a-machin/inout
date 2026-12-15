@@ -368,20 +368,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.BlurMsg:
-		m.drag = nil // the release may never come
+		// The release may never come.
+		m.drag = nil
+		m.shell.drag, m.shell.dragged = BlockNone, nil
 	case tea.MouseWheelMsg:
 		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
-			return nil
-		}
-		if m.mode == modeHome {
-			// The wheel moves the highlight a row a notch, which scrolls
-			// the tree with it.
-			step := 1
-			if msg.Button == tea.MouseWheelUp {
-				step = -1
-			}
-			m.homeStep(step)
-			m.homeSync()
 			return nil
 		}
 		if m.mode == modePalette {
@@ -398,17 +389,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeHelp {
 			return nil
 		}
+		if m.blockWheel(msg) {
+			return nil // a column block scrolls; focus stays
+		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
 		if m.link != linkUp {
 			return nil
 		}
-		shifted, onBar := m.belowTopBar(msg)
-		if onBar {
-			m.drag = nil // a press here ends a tab drag, as any new press does
-			return m.topBarMouse(msg)
-		}
-		return m.mouse(shifted.(tea.MouseMsg))
+		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:

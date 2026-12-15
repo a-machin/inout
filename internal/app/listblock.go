@@ -194,3 +194,21 @@ func (b *listBlock) land(m *Model, rows []row) tea.Cmd {
 	}
 	return m.SelectTab(r.key[len("t:"):])
 }
+
+// Mouse opens the row clicked, as enter does: a session or the forum
+// opens in the terminal, which takes focus, and ✳ Harness drops down
+// this project's harness. A heading opens nothing.
+func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	y := e.Y
+	if m.shell.scope == ScopeProject && m.project != "" {
+		y-- // the project's name, above the rows
+	}
+	if !b.list.click(b.rows(m), e, y) {
+		return nil
+	}
+	_, cmd := b.Do(m, keys.ListOpen, 1)
+	return cmd
+}
+
+// Wheel scrolls the list, the cursor staying where it is.
+func (b *listBlock) Wheel(m *Model, delta int) { b.list.wheel(b.rows(m), delta) }

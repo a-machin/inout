@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -31,6 +32,11 @@ type rowList struct {
 	cur int    // the cursor's place
 	key string // the key of the row the cursor is on
 	top int    // the first row shown
+	// seen is the cursor's place when the list last scrolled to keep it
+	// in sight, and h how many rows were shown then, so the list scrolls
+	// to it only when it moves (or the list's height changes), and the
+	// wheel can scroll it out of sight.
+	seen, h int
 }
 
 // sync puts the cursor back on its row in rows, which may have moved or
@@ -91,18 +97,23 @@ func (l *rowList) row(rows []row) (row, bool) {
 // name, and the state right-aligned. The row keyed current (the project
 // or the session the screen is on) is marked with › at the left; the
 // cursor's row has the selected background, but only while the block has
-// focus. The list scrolls to keep the cursor in sight.
+// focus. The list scrolls to keep the cursor in sight when it has moved
+// or the list's height has changed.
 func (l *rowList) view(m *Model, rows []row, w, h int, focused bool, current string) string {
 	if h <= 0 || w <= 0 {
 		return ""
 	}
-	if l.cur < l.top {
-		l.top = l.cur
-	}
-	if l.cur >= l.top+h {
-		l.top = l.cur - h + 1
+	if l.cur != l.seen || h != l.h {
+		if l.cur < l.top {
+			l.top = l.cur
+		}
+		if l.cur >= l.top+h {
+			l.top = l.cur - h + 1
+		}
+		l.seen = l.cur
 	}
 	l.top = max(min(l.top, len(rows)-h), 0)
+	l.h = h
 	numW := 0
 	for _, r := range rows {
 		if r.num > 0 {
@@ -146,6 +157,32 @@ func (l *rowList) view(m *Model, rows []row, w, h int, focused bool, current str
 		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
+}
+
+// wheel scrolls the list delta rows (+ down) without moving the cursor,
+// kept between the top and the last row shown at the bottom.
+func (l *rowList) wheel(rows []row, delta int) {
+	l.top = max(min(l.top+delta, len(rows)-l.h), 0)
+}
+
+// rowAt is the place of the row drawn y rows down the list, and whether
+// a row is drawn there.
+func (l *rowList) rowAt(rows []row, y int) (int, bool) {
+	i := l.top + y
+	return i, y >= 0 && i < len(rows)
+}
+
+// click puts the cursor on the row drawn y rows down the list and reports
+// whether there's a row there to open. Only a left press counts.
+func (l *rowList) click(rows []row, e BlockMouse, y int) bool {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft {
+		return false
+	}
+	i, ok := l.rowAt(rows, y)
+	if ok {
+		l.at(rows, i)
+	}
+	return ok
 }
 
 // tabState is the short state at the right of tab t's row: ● needs you,

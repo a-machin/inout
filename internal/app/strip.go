@@ -15,18 +15,48 @@ import (
 // strip is the bottom row: what the app is waiting for, or the short hint
 // of the prefix and the direct keys.
 func (m *Model) strip() string {
+	if m.stripSpecial() {
+		return m.specialStrip()
+	}
+	return m.usualStrip()
+}
+
+// stripSpecial reports whether the bottom bar is in a special state, with
+// a text of its own in place of the hints: the server unreachable, copy
+// mode, a rename, a pop-up or the tab scrolled back.
+func (m *Model) stripSpecial() bool {
+	switch {
+	case m.link == linkReconnecting, m.link == linkUnreachable:
+		return true
+	}
+	switch m.mode {
+	case modeCopy, modeRename, modeHelp, modeHome, modePalette, modeOffer, modePluginPopup, modeFound, modeCommand, modeTabBar:
+		return true
+	}
+	return m.mode == modeTab && m.scrolledBack()
+}
+
+// stripStyles are the styles the bottom bar draws with, and hints, which
+// draws key and label pairs.
+func (m *Model) stripStyles() (keyStyle, muted, text, mode lipgloss.Style, hints func([][2]string) string) {
 	t := m.theme
-	keyStyle := lipgloss.NewStyle().Foreground(t.Accent)
-	muted := lipgloss.NewStyle().Foreground(t.Muted)
-	text := lipgloss.NewStyle().Foreground(t.Text)
-	mode := lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
-	hints := func(pairs [][2]string) string {
+	keyStyle = lipgloss.NewStyle().Foreground(t.Accent)
+	muted = lipgloss.NewStyle().Foreground(t.Muted)
+	text = lipgloss.NewStyle().Foreground(t.Text)
+	mode = lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
+	hints = func(pairs [][2]string) string {
 		var parts []string
 		for _, p := range pairs {
 			parts = append(parts, keyStyle.Render(p[0])+" "+muted.Render(p[1]))
 		}
 		return strings.Join(parts, "  ")
 	}
+	return
+}
+
+// specialStrip is the bottom bar in a special state (stripSpecial).
+func (m *Model) specialStrip() string {
+	_, muted, text, mode, hints := m.stripStyles()
 	switch {
 	case m.link == linkReconnecting:
 		return text.Render("Reconnecting…")
@@ -93,9 +123,13 @@ func (m *Model) strip() string {
 		}
 		return mode.Render("Tab bar") + "  " + hints(keys)
 	}
-	if m.mode == modeTab && m.scrolledBack() {
-		return text.Render(m.scrollHint())
-	}
+	return text.Render(m.scrollHint())
+}
+
+// usualStrip is the bottom bar in its usual state.
+func (m *Model) usualStrip() string {
+	t := m.theme
+	keyStyle, muted, text, _, hints := m.stripStyles()
 	// The bar reads: a notice, then the hints (the prefix's line while the
 	// prefix waits), how many tabs are waiting, and the open tab's plugin
 	// text. With keyHints off the focused block's hints go; the prefix's
@@ -128,12 +162,8 @@ func (m *Model) strip() string {
 			line += hints(pairs)
 		}
 		parts = append(parts, line)
-	} else if m.set.KeyHints {
-		var buttons []string
-		for _, h := range m.barHints() {
-			buttons = append(buttons, keyStyle.Render(h.Key)+" "+muted.Render(h.Label))
-		}
-		parts = append(parts, strings.Join(buttons, muted.Render(" · ")))
+	} else if m.hintsShown() {
+		parts = append(parts, m.hintsText())
 	}
 	if n := m.waiting(); n > 0 {
 		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
@@ -259,15 +289,6 @@ func (m *Model) stripRow() string {
 	}
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	return s + strings.Repeat(" ", w-used-label) + muted.Render(appLabel)
-}
-
-// barHints are the bottom bar's buttons in its usual state: the focused
-// block's, or the terminal's while it has focus.
-func (m *Model) barHints() []Hint {
-	if b := m.blockAt(m.shell.focus); b != nil {
-		return b.Hints(m)
-	}
-	return m.terminalHints()
 }
 
 // terminalHints are the bottom bar's buttons while the terminal has focus:
