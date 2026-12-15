@@ -46,8 +46,11 @@ func (m *Model) SelectProject(id string) tea.Cmd {
 // window stays where it is; there's no Session block while it's picked.
 func (m *Model) SelectEverything() tea.Cmd {
 	m.shell.scope = ScopeEverything
-	m.refocus()  // the Session block goes
-	m.syncShow() // a tab an empty project left out shows again
+	m.refocus() // the Session block goes
+	if !m.awaiting {
+		m.leftTab = "" // a tab an empty project left out shows again
+	}
+	m.syncShow()
 	m.selectionMoved()
 	return nil
 }
@@ -112,9 +115,13 @@ func (m *Model) serverMoved() {
 // project. The terminal then draws nothing, titles itself Nothing open,
 // and keys meant for its program go nowhere rather than to a session in
 // another project. With Everything picked the open tab is any project's,
-// so this never applies.
+// so that never applies. It also has nothing open after a float closed over
+// such a project, whatever has been made there since (leftBehind).
 func (m *Model) nothingOpen() bool {
-	if m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
+	if m.leftBehind() {
+		return true
+	}
+	if m.rejoining || m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
 		return false
 	}
 	tabs, _ := barorder.Tabs(m.allTabs, m.project)

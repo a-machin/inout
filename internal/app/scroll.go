@@ -132,7 +132,7 @@ func (m *Model) viewTop() int {
 // wheel, else the window scrolls its own view.
 func (m *Model) wheel(msg tea.MouseWheelMsg) {
 	id := m.termID()
-	if id == "" || m.link != linkUp || (m.mode != modeTab && m.mode != modeCopy) {
+	if id == "" || m.nothingOpenTerm() || m.link != linkUp || (m.mode != modeTab && m.mode != modeCopy) {
 		return
 	}
 	up := msg.Button == tea.MouseWheelUp

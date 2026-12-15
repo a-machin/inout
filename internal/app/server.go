@@ -109,6 +109,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 				m.endBrowse()
 			}
 		}
+		if msg.Focused != "" && msg.Focused == m.focused {
+			m.serverNamed()
+		}
 		if msg.Tab == m.termID() {
 			m.screenChanged()
 		}
@@ -201,9 +204,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
-	if m.project != was {
-		m.projectMoved()
-	}
+	m.projectMoved(was)
 	if m.browseGone() {
 		m.browseTo("") // the browsed project was archived or deleted
 	}
@@ -246,6 +247,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case openOn != "" && has(m.allTabs, openOn):
 		m.setFocus(openOn)
 	case m.focused != "" && has(m.allTabs, m.focused):
+	case m.awaiting || m.leftBehind(): // the server or A says which is next
 	default:
 		m.setFocus(m.neighbour(old))
 	}

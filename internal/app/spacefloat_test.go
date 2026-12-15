@@ -662,18 +662,17 @@ func TestPickingAnEmptyProjectDropsAFloat(t *testing.T) {
 	wantNotPulledTo(t, h.srv.take())
 }
 
-// The same when the server moves the window itself, to a project with tabs
-// (it names the one to land on next) or without.
-func TestServerMovingProjectDropsAFloat(t *testing.T) {
-	for _, project := range []string{"pc", "pb"} {
-		h := spaceWindow(t, "a1")
-		openOverlay(t, h)
-		moveTo(h, project, overlayOf("ov", "a1"))
-		if f := h.m.OpenFloatNow(); f != nil {
-			t.Fatalf("to %s: %s is still open", project, f.Name())
-		}
-		wantNotPulledTo(t, h.srv.take())
+// The same when the server moves the window itself to one (for a project
+// with tabs, see TestFloatWaitsForTheTabTheServerGoesTo).
+func TestServerMovingToAnEmptyProjectDropsAFloat(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openOverlay(t, h)
+	moveTo(h, "pc", overlayOf("ov", "a1"))
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s is still open", f.Name())
 	}
+	wantShows(t, h, "at the list", ":")
+	wantKeyTo(t, h, "at the list", "")
 }
 
 // From a float over an empty project, going to the tab focus was left on
@@ -696,6 +695,8 @@ func TestGoingToTheTabLeftBehindDropsAFloat(t *testing.T) {
 
 	h = over()
 	moveTo(h, "pb", overlayOf("ov", "h")) // the server moves it there
+	wantShows(t, h, "at the list")
+	land(h, "b1")
 	wantNoFloat(t, h, h.srv.take(), "ov", "b1")
 }
 
@@ -754,6 +755,52 @@ func TestRunCommandOverEndsWithItsCommand(t *testing.T) {
 	h.m.RunCommandOver("decisions", "decisions.overlay")
 	if h.m.notice != spaceNowhere || h.m.spaceOver != nil {
 		t.Fatalf("notice %q, over %v; want it forgotten", h.m.notice, h.m.spaceOver)
+	}
+}
+
+// A command run over a float that opens nothing lets go of that float after
+// a while, or once it closes, so a space its plugin opens later takes the
+// float's place. Within that time the space goes over it.
+func TestRunCommandOverLetsGoOfTheFloat(t *testing.T) {
+	info := *overlayInfo
+	info.Commands = append(slices.Clone(info.Commands), protocol.PluginCommand{ID: "decisions.go", Title: "Go", Plugin: "decisions"})
+	over := func() (*harness, *testFloat) {
+		h := spaceWindow(t, "a1")
+		h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
+		bring(h, overlayOf("ov", "a1"))
+		record := &testFloat{name: "record"}
+		h.m.OpenFloat(record)
+		return h, record
+	}
+	asks := protocol.Message{Type: protocol.TypeSpace, Tab: "ov"}
+
+	h, record := over()
+	if h.m.RunCommandOver("decisions", "decisions.go") == nil {
+		t.Fatal("nothing times the command")
+	}
+	first := spaceOverMsg{h.m.overSeq}
+	h.m.RunCommandOver("decisions", "decisions.go")
+	h.update(first) // the second command's time isn't up
+	h.server(asks)
+	if record.closed != 0 || spaceUp(h) != "ov" {
+		t.Fatalf("record closed %d times, %q up; want ov over it", record.closed, spaceUp(h))
+	}
+
+	h, record = over()
+	h.m.RunCommandOver("decisions", "decisions.go")
+	h.update(spaceOverMsg{h.m.overSeq})
+	h.server(asks)
+	if record.closed != 1 || spaceUp(h) != "ov" {
+		t.Fatalf("record closed %d times, %q up; want ov in its place", record.closed, spaceUp(h))
+	}
+
+	h, record = over()
+	h.m.RunCommandOver("decisions", "decisions.go")
+	h.m.CloseFloat()
+	h.m.OpenFloat(record) // the same one, opened again
+	h.server(asks)
+	if record.closed != 2 || spaceUp(h) != "ov" {
+		t.Fatalf("record closed %d times, %q up; want ov in its place", record.closed, spaceUp(h))
 	}
 }
 

@@ -133,7 +133,12 @@ type Model struct {
 	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
 	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
-	leftTab    string             // a tab of another project, kept out of the show once a float over it goes (see shown)
+	overSeq    int                // the last command that set it
+	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
+	awaiting   bool               // the server is about to name the tab it moves the window to; no show until then (floatmove.go)
+	awaitSeq   int                // the last such wait
+	awaitTimed int                // the last one with a timer
+	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
 	// harnessUp is the harness dropped down over the focused tab, which
@@ -461,7 +466,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.toastNew = false
 			cmds = append(cmds, tea.Tick(toastFor, func(time.Time) tea.Msg { return toastGoneMsg{} }))
 		}
-		cmds = append(cmds, m.startTick())
+		cmds = append(cmds, m.awaitTick(), m.startTick())
 		return tea.Batch(cmds...)
 	case serverGoneMsg:
 		if msg.gen != m.gen {
@@ -490,7 +495,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.plugInputs = nil // the server sends them again on the tab
 		m.screens = map[string]*screen{}
 		m.redock = m.dockedPanel() != ""
+		m.settled() // the new server was going nowhere
 		m.sendShow()
+		m.rejoining = true
 		return m.listen()
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
@@ -508,6 +515,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.startTick()
 	case spaceEscMsg:
 		return m.spaceEsc(msg)
+	case spaceOverMsg:
+		m.spaceOverDone(msg)
+	case awaitOverMsg:
+		m.awaitOver(msg)
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true
@@ -613,9 +624,10 @@ func (m *Model) syncShow() {
 	m.sendShow()
 }
 
-// sendShow tells the server what the window shows.
+// sendShow tells the server what the window shows, unless the server is
+// about to say which tab that is.
 func (m *Model) sendShow() {
-	if m.w == 0 || m.h == 0 {
+	if m.w == 0 || m.h == 0 || m.awaiting {
 		return
 	}
 	m.sentShrink = m.shrink()
@@ -658,8 +670,7 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 		over = m.termID()
 	}
 	base := m.focused
-	left := m.leftTab == m.focused && m.shell.scope == ScopeProject && m.projectOf(m.focused) != m.project
-	if !m.inputShow && (left || over != "" && m.nothingOpen()) {
+	if !m.inputShow && (m.leftBehind() || over != "" && m.nothingOpen()) {
 		base = ""
 	}
 	var shown []protocol.ShownTab
@@ -693,6 +704,7 @@ func (m *Model) setFocus(id string) {
 	}
 	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
+	m.settled()
 	m.leaveFloats()        // without going back to the tab under them
 	m.pluginListFollow()   // its project may show other rows
 	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
@@ -705,6 +717,7 @@ func (m *Model) setFocus(id string) {
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
+	m.settled()
 	m.leaveFloats() // even those over this very tab, which setFocus leaves
 	m.setFocus(id)
 	if m.inputShow {

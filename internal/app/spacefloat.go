@@ -306,11 +306,29 @@ func (m *Model) RunCommandOver(plugin, command string) tea.Cmd {
 	m.spaceOver = m.shell.float
 	if c.Space == "" {
 		m.runPlugin(command) // its plugin may open the space itself
-		return nil
+		if m.spaceOver == nil {
+			return nil
+		}
+		m.overSeq++
+		msg := spaceOverMsg{m.overSeq}
+		return tea.Tick(spaceOverFor, func(time.Time) tea.Msg { return msg })
 	}
 	m.toggleSpace(c.Space)
 	m.spaceOver = nil // whether or not it opened
 	return nil
+}
+
+// spaceOverFor is how long a plugin has to open a space over the float its
+// command was run from; one it opens later replaces the float.
+const spaceOverFor = 5 * time.Second
+
+// spaceOverMsg is that time being up for RunCommandOver's command seq.
+type spaceOverMsg struct{ seq int }
+
+func (m *Model) spaceOverDone(msg spaceOverMsg) {
+	if msg.seq == m.overSeq {
+		m.spaceOver = nil
+	}
 }
 
 // spaceFromServer opens space tab id, which its plugin asked for, when it

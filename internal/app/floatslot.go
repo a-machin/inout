@@ -101,8 +101,9 @@ func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 
 // keysMoved ends what belonged to whatever had the keys until now, as a
 // float opens or closes: copy mode and scrolling back, and keys held for a
-// tab still being made.
+// tab still being made, and the float a plugin's space would go over.
 func (m *Model) keysMoved() {
+	m.spaceOver = nil
 	m.leaveCopy()
 	m.dropHeld()
 }
@@ -200,30 +201,6 @@ func (m *Model) leaveFloats() {
 	m.closeEveryFloat()
 	m.shell.back, m.shell.backTab = BlockNone, ""
 	m.Focus(BlockTerminal)
-}
-
-// projectMoved closes every float as the server moves the window to another
-// project, unless the open one shows a tab of that project: opening it is
-// what moved the window (another project's harness). The caller's show then
-// leaves out the tab focus is still on, which would take the window back to
-// that tab's project (see shown).
-func (m *Model) projectMoved() {
-	if m.shell.float == nil {
-		return
-	}
-	if f := m.openTabFloat(); f != nil {
-		id := f.Tab()
-		if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 {
-			id = m.floats[i].FloatOf
-		} else if s := m.openSpaceFloat(); s != nil {
-			id = s.owner // its own tab isn't made yet
-		}
-		if m.isTab(id) && m.projectOf(id) == m.project {
-			return
-		}
-	}
-	m.leaveFloats()
-	m.leftTab = m.focused
 }
 
 // movesWindow reports whether action a moves the window to another tab or
