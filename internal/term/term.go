@@ -406,24 +406,34 @@ func (t *Term) PlainLines(from, count int) []Plain {
 	return t.plainLines(from, count)
 }
 
+// LinkTarget is an OSC 8 hyperlink URL and the row it was last seen on, in
+// the numbering PlainLines uses (the scrollback oldest first, then the screen).
+type LinkTarget struct {
+	URL string
+	Row int
+}
+
 // LinkTargets returns the OSC 8 hyperlink URLs held in the scrollback and on
-// the screen, oldest first, each once at its last appearance. The scrollback
-// keeps each cell's link, so history is covered as well as the screen.
-func (t *Term) LinkTargets() []string {
+// the screen, each once at its last appearance, ordered by that appearance
+// (oldest first). The scrollback keeps each cell's link, so history is
+// covered as well as the screen.
+func (t *Term) LinkTargets() []LinkTarget {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var seen []string
+	var seen []LinkTarget
+	row := 0
 	add := func(line uv.Line) {
 		prev := ""
 		for i := range line {
 			u := line[i].Link.URL
 			if u != "" && u != prev {
-				seen = append(seen, u)
+				seen = append(seen, LinkTarget{u, row})
 			}
 			if u != "" || !line[i].IsZero() {
 				prev = u
 			}
 		}
+		row++
 	}
 	sb := t.emu.Scrollback()
 	for i := 0; i < sb.Len(); i++ {
@@ -433,13 +443,13 @@ func (t *Term) LinkTargets() []string {
 		add(t.screenLine(y))
 	}
 	last := make(map[string]int, len(seen))
-	for i, u := range seen {
-		last[u] = i
+	for i, l := range seen {
+		last[l.URL] = i
 	}
-	var out []string
-	for i, u := range seen {
-		if last[u] == i {
-			out = append(out, u)
+	var out []LinkTarget
+	for i, l := range seen {
+		if last[l.URL] == i {
+			out = append(out, l)
 		}
 	}
 	return out

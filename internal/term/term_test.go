@@ -551,8 +551,8 @@ func TestLinkTargets(t *testing.T) {
 		t.Fatal("the links should have scrolled into history")
 	}
 	got := tm.LinkTargets()
-	want := []string{"https://d.e/f", "https://a.b/c"}
+	want := []LinkTarget{{"https://d.e/f", 1}, {"https://a.b/c", 1}}
 	if !slices.Equal(got, want) {
-		t.Fatalf("LinkTargets() = %q, want %q (each once, at its last appearance)", got, want)
+		t.Fatalf("LinkTargets() = %+v, want %+v (each once, at its last appearance)", got, want)
 	}
 }

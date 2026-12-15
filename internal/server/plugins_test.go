@@ -3251,7 +3251,8 @@ func TestTabLinksDistinctLastAppearance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 })
+	// Wait for the repeated link's later appearance, not just any two links.
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 && l[len(l)-1].Row == 49 })
 	if want := []string{"https://once.example/y", "https://rep.example/x"}; !slices.Equal(linkTexts(got), want) {
 		t.Fatalf("got %+v, want %v", got, want)
 	}
@@ -3267,4 +3268,25 @@ func TestTabLinksNeedsReadScreen(t *testing.T) {
 	srv, _ := pluginServer(t)
 	_, err := callMethod(t, srv, "tab/links", map[string]any{"tab": "nope"})
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}
+
+func TestTabLinksPlaceHyperlinkTargetsByRow(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	// Row 1 is an OSC 8 link, row 2 a plain URL after it; early.example is
+	// plain text on row 0 and an OSC 8 link again on row 3.
+	osc := func(u, label string) string { return `\033]8;;` + u + `\033\\` + label + `\033]8;;\033\\` }
+	script := `printf 'https://early.example/z\n` + osc("https://first.example/a", "a") + `\nhttps://plain.example/b\n` + osc("https://early.example/z", "z") + `\n'; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 3 })
+	want := []string{"https://first.example/a", "https://plain.example/b", "https://early.example/z"}
+	if !slices.Equal(linkTexts(got), want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	if got[2].Row != 3 {
+		t.Fatalf("early.example's row is %d, want 3 (the later, hyperlink appearance)", got[2].Row)
+	}
 }

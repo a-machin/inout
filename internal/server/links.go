@@ -1,7 +1,7 @@
 package server
 
 import (
-	"strings"
+	"sort"
 
 	"github.com/AaronMachin/inout/internal/linkscan"
 	"github.com/AaronMachin/inout/internal/term"
@@ -18,27 +18,15 @@ type tabLink struct {
 }
 
 // tabLinks is every link in tm's scrollback and screen, oldest first. Rows
-// that wrap are joined as lastLines joins them, so a long URL comes back
-// whole. The OSC 8 link targets follow, on the last row. A link seen more than
-// once (same text and line) appears once, where it last appeared.
+// that wrap are joined (see joinRows), so a long URL comes back whole. The
+// OSC 8 link targets are placed by the row they were last seen on. A link seen
+// more than once (same text and line) appears once, where it last appeared.
 func tabLinks(tm *term.Term) []tabLink {
-	// Read the rows and targets in one go each, then scan with the term's
-	// lock free.
+	// Read the rows and targets once each, then scan with the term's lock
+	// free.
 	rows := tm.PlainLines(0, 1<<30)
 	targets := tm.LinkTargets()
-
-	var lines []string
-	var line strings.Builder
-	for _, r := range rows {
-		line.WriteString(r.Text)
-		if !r.Wrapped {
-			lines = append(lines, strings.TrimRight(line.String(), " "))
-			line.Reset()
-		}
-	}
-	if line.Len() > 0 {
-		lines = append(lines, strings.TrimRight(line.String(), " "))
-	}
+	lines, rowLine := joinRows(rows)
 
 	var all []tabLink
 	for row, l := range lines {
@@ -46,10 +34,16 @@ func tabLinks(tm *term.Term) []tabLink {
 			all = append(all, tabLink{f.Text, string(f.Kind), f.Line, row})
 		}
 	}
-	last := max(len(lines)-1, 0)
-	for _, u := range targets {
-		all = append(all, tabLink{u, string(linkscan.Classify(u)), 0, last})
+	for _, tg := range targets {
+		row := max(len(lines)-1, 0)
+		if tg.Row >= 0 && tg.Row < len(rowLine) {
+			row = rowLine[tg.Row] // the two reads can differ a little if output arrived between
+		}
+		all = append(all, tabLink{tg.URL, string(linkscan.Classify(tg.URL)), 0, row})
 	}
+	// Stable, so on one row the links found in text keep their place and a
+	// target found on it follows them.
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Row < all[j].Row })
 
 	type key struct {
 		text string
