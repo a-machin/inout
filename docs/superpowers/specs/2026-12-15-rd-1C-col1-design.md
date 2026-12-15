@@ -13,7 +13,7 @@ EVERYTHING  ^⇧g what needs you
 All projects       ◌9 ●1 ✦1 ◆3
 ● 5J1 Esc back · Decisions  2m
 ✦ R1 release.sh · paas-code 9m
-◆3 ◇2                      ^⇧d
+◆ 3 decisions              ^⇧d
 🔔 24 new notifications   ^b N
 
 PROJECTS                 n new
@@ -91,7 +91,7 @@ Rows, top to bottom:
 
 - **All projects**, with counts across every tab in `m.allTabs`: ◌ working, ● needs you (`State == "needs_you"`), ✦ flagged (`Look != ""`), and ◆n taken from the decisions plugin's topbar text (the first `◆<digits>` in it; left out when there isn't one). No counts at all when everything is zero (S13).
 - **Waiting sessions**, longest first: every tab needing you or flagged, ordered by `Since` (needs you) or `LookAt` (flagged), oldest first. Each reads `<glyph> <key> <title> · <project>` truncated with `…`, and the age right-aligned (`2m`, `1h`, `3d`). Top-level tabs say `· Top level`. When none: one muted row, "Nothing waiting on you".
-- **◆ row**: the decisions plugin's `topbar` decoration text as the plugin wrote it (d216), with `^⇧d` muted at the right. Hidden when the plugin has no topbar decoration. Until 0A's `PluginTopbar` lands, it reads `m.topbar` filtered by `Plugin == "decisions"`.
+- **◆ row**: `◆ 3 decisions` (`◆ 1 decision` for one), the count being the ◆n parsed from the decisions plugin's `topbar` decoration text (`◆3 ◇2`), with `^⇧d` muted at the right. The plugin can't write S01's words itself, since InOut drops topbar text over 8 columns (1L, p113). Hidden when there's no decoration or ◆n is 0. Until 0A's `PluginTopbar` lands, it reads `m.topbar` filtered by `Plugin == "decisions"`.
 - **🔔 row**: `🔔 <n> new notifications` with `^b N`, n from `m.notesUnread()` (1G, p29; today's `notesUnseenCount` until 1G merges). Hidden at 0.
 
 The block's `Rows` is its row count plus the border, so it grows and shrinks with what's in it.
@@ -106,7 +106,7 @@ Keys (block `Do`):
 | ListOpen (Enter), click | All projects | `SelectEverything()` and focus column 2 |
 | | a waiting row | goes there: `SelectProject(<its project>)`, then `SelectTab(id)`, then `Focus(BlockTerminal)`. Column 2 shows that session's project with it highlighted (Claude's call: you're about to act on it, so you see its project around it; column 2's own Everything lists keep Everything scope, which is 1D's). |
 | | `+ n more` | `SelectEverything()` and focus column 2 |
-| | ◆ | runs the decoration's own `Command`, as clicking it in today's top bar does; this is how the plugin's ctrl+shift+d overlay opens |
+| | ◆ | runs the decoration's own `Command` (`decisions.overlay` from 1L, p113), as clicking it in today's top bar does, which opens the plugin's ctrl+shift+d overlay |
 | | 🔔 | `m.do(keys.Notifications)` (1G's list) |
 | ListTop / ListBottom | | first / last row |
 
