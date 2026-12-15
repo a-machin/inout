@@ -300,3 +300,7 @@ func drawCursor(row string, x int) string {
 // SetPrompt changes the prompt drawn before the first row; what has been
 // typed, and its images, stay.
 func (b *Box) SetPrompt(p string) { b.opts.Prompt = p }
+
+// SetImageDir changes where pasted image files are copied; "" pastes paths
+// as text.
+func (b *Box) SetImageDir(dir string) { b.opts.ImageDir = dir }

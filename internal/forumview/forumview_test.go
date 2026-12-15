@@ -28,8 +28,9 @@ type fakeServer struct {
 	posted []work.Post
 	fail   error
 
-	opened  [][3]string // plugin, space, arg of each OpenSpace
-	openErr error
+	opened   [][3]string // plugin, space, arg of each OpenSpace
+	openErr  error
+	pathWait chan struct{} // ProjectPath blocks until this is closed
 }
 
 func (f *fakeServer) OpenSpace(plugin, space, arg string) error {
@@ -39,7 +40,12 @@ func (f *fakeServer) OpenSpace(plugin, space, arg string) error {
 	return f.openErr
 }
 
-func (f *fakeServer) ProjectPath() (string, error) { return "", errors.New("no project") }
+func (f *fakeServer) ProjectPath() (string, error) {
+	if f.pathWait != nil {
+		<-f.pathWait
+	}
+	return "", errors.New("no project")
+}
 
 func (f *fakeServer) Read(since string) ([]work.Post, error) {
 	f.mu.Lock()
@@ -92,6 +98,12 @@ func run(m *Model, cmd tea.Cmd) {
 	}
 	switch msg := cmd().(type) {
 	case tickMsg, nil:
+	case tea.BatchMsg:
+		for _, c := range msg {
+			run(m, c)
+		}
+	case pathMsg:
+		m.Update(msg)
 	case readMsg, postedMsg:
 		_, next := m.Update(msg)
 		if _, isRead := msg.(readMsg); !isRead {
@@ -161,8 +173,8 @@ var samplePosts = []work.Post{
 	{ID: "p4", At: at(11, 30), From: work.From{Key: "A"}, Kind: "question", Text: "Does the sign-in page show why?", Affects: []string{"1B", "1C"}},
 }
 
-// Posts show newest last, each with its kind, who wrote it and who it
-// affects, then its text, above the line to write in.
+// Posts show oldest first, each as "time key kind → affects" then its
+// text indented, above the hint line or the box to write in.
 func TestForumViewGolden(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts)}
 	m := view(t, srv, 60, 16)
@@ -343,4 +355,87 @@ func TestOddPostsDraw(t *testing.T) {
 	if got := plain(m); !strings.Contains(got, "09:01 1B  note → all") {
 		t.Fatalf("got:\n%s", got)
 	}
+}
+
+func click(x, y int) tea.MouseClickMsg { return tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft} }
+
+// rowOf is the screen row of the first line of m's view that contains s.
+func rowOf(t *testing.T, m *Model, s string) int {
+	t.Helper()
+	for y, l := range strings.Split(plain(m), "\n") {
+		if strings.Contains(l, s) {
+			return y
+		}
+	}
+	t.Fatalf("no %q in:\n%s", s, plain(m))
+	return 0
+}
+
+func TestClickSelectsPost(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{
+		{ID: "p1", At: at(10, 0), From: work.From{Key: "main"}, Kind: "decision", Text: "first d201"},
+		{ID: "p2", At: at(10, 5), From: work.From{Key: "1B"}, Kind: "note", Text: "second"},
+	}}
+	m := view(t, srv, 60, 10)
+	m.Update(click(3, rowOf(t, m, "first d201")))
+	if m.cursor != 0 || len(srv.opened) != 0 {
+		t.Fatalf("a click on the text: cursor %d opened %v", m.cursor, srv.opened)
+	}
+	m.Update(click(3, rowOf(t, m, "10:05")))
+	if m.cursor != 1 {
+		t.Fatalf("a click on a header: cursor %d", m.cursor)
+	}
+	head := rowOf(t, m, "10:00")
+	m.Update(click(3, head))
+	if len(srv.opened) != 0 || m.cursor != 0 {
+		t.Fatalf("a click off the link opened %v", srv.opened)
+	}
+	x := strings.Index(strings.Split(plain(m), "\n")[head], "→ d201")
+	m.Update(click(x+1, head))
+	if len(srv.opened) != 1 || srv.opened[0] != [3]string{"decisions", "decisions.overlay", "d201"} {
+		t.Fatalf("opened %v", srv.opened)
+	}
+	// Writing with an empty box stops; with text it carries on.
+	press(m, "i")
+	m.Update(click(3, rowOf(t, m, "second")))
+	if m.writing || m.cursor != 1 {
+		t.Fatalf("writing %v cursor %d", m.writing, m.cursor)
+	}
+	press(m, "hello")
+	m.Update(click(3, rowOf(t, m, "10:00")))
+	if !m.writing || m.cursor != 0 {
+		t.Fatalf("with text: writing %v cursor %d", m.writing, m.cursor)
+	}
+}
+
+func TestClickComposerStartsWriting(t *testing.T) {
+	m := view(t, &fakeServer{posts: slices.Clone(samplePosts)}, 60, 10)
+	m.Update(click(5, 9))
+	if !m.writing {
+		t.Fatal("a click on the composer didn't start writing")
+	}
+}
+
+func TestWheelScrolls(t *testing.T) {
+	m := view(t, &fakeServer{posts: slices.Clone(samplePosts)}, 60, 6)
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if m.scroll != 3 {
+		t.Fatalf("scroll %d after wheel up", m.scroll)
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if m.scroll != 0 {
+		t.Fatalf("scroll %d after wheel down", m.scroll)
+	}
+}
+
+func TestNewDoesNotWaitForProjectPath(t *testing.T) {
+	srv := &fakeServer{pathWait: make(chan struct{})}
+	done := make(chan *Model)
+	go func() { done <- New(srv, Colours{}) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("New waited for ProjectPath")
+	}
+	close(srv.pathWait)
 }

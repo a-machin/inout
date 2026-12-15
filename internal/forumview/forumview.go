@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -70,6 +71,7 @@ type (
 		err        error
 	}
 	tickMsg struct{}
+	pathMsg struct{ dir string } // the project folder; "" if it can't be found
 )
 
 // Model is the forum tab's view.
@@ -94,14 +96,8 @@ type Model struct {
 
 // New is the view of the forum srv reaches, drawn in colours.
 func New(srv Server, colours Colours) *Model {
-	dir, err := srv.ProjectPath()
-	if err != nil || dir == "" {
-		dir = ""
-	} else {
-		dir = filepath.Join(dir, "images")
-	}
 	m := &Model{srv: srv, colours: colours, w: 80, h: 24, seen: map[string]bool{}, now: time.Now,
-		box: textbox.New(textbox.Opts{ImageDir: dir})}
+		box: textbox.New(textbox.Opts{})}
 	m.setKind(0)
 	return m
 }
@@ -112,7 +108,16 @@ func (m *Model) setKind(i int) {
 	m.box.SetPrompt(kinds[m.kind] + " › ")
 }
 
-func (m *Model) Init() tea.Cmd { return m.read() }
+func (m *Model) Init() tea.Cmd {
+	srv := m.srv
+	return tea.Batch(m.read(), func() tea.Msg {
+		dir, err := srv.ProjectPath()
+		if err != nil || dir == "" {
+			return pathMsg{}
+		}
+		return pathMsg{filepath.Join(dir, "images")}
+	})
+}
 
 // read asks for the posts after the newest the view has.
 func (m *Model) read() tea.Cmd {
@@ -135,6 +140,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
 	case tickMsg:
 		return m, m.read()
+	case pathMsg:
+		m.box.SetImageDir(msg.dir)
 	case postedMsg:
 		if msg.err != nil {
 			m.status = "Not posted: " + msg.err.Error()
@@ -158,10 +165,55 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.MouseWheelDown:
 			m.scrollBy(-3)
 		}
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.click(msg.X, msg.Y)
+		}
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	}
 	return m, nil
+}
+
+// click acts on a left click at column x, row y of the view: on the
+// composer it starts writing, on a post it selects it, and on the
+// " → d201" cells ending a linked post's header it opens the decision.
+func (m *Model) click(x, y int) {
+	rows := m.bodyRows()
+	if y > rows {
+		m.writing = true
+		m.box.Focus()
+		return
+	}
+	lines, starts := m.layout()
+	if y >= rows || len(starts) == 0 {
+		return
+	}
+	scroll := max(0, min(m.scroll, max(len(lines)-rows, 0)))
+	end := len(lines) - scroll
+	idx := max(end-rows, 0) + y - (rows - min(rows, end))
+	if idx < 0 || idx >= end {
+		return
+	}
+	post := sort.Search(len(starts), func(i int) bool { return starts[i] > idx }) - 1
+	if post < 0 {
+		return
+	}
+	m.cursor = post
+	if m.writing && m.box.Value() == "" {
+		m.writing = false
+	}
+	if idx != starts[post] {
+		return
+	}
+	if d := decisionLink(clean(m.posts[post].Text)); d != "" {
+		head := ansi.Strip(lines[idx])
+		if i := strings.LastIndex(head, " → "+d); i >= 0 && x >= ansi.StringWidth(head[:i]) && x < ansi.StringWidth(head) {
+			if err := m.srv.OpenSpace(decisionsPlugin, decisionsSpace, d); err != nil {
+				m.status = "open it with ^⇧d"
+			}
+		}
+	}
 }
 
 // took adds the posts a read gave that the view hasn't got. While A has
