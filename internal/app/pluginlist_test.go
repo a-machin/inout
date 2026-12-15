@@ -515,3 +515,25 @@ func TestPluginListMarkDrawn(t *testing.T) {
 		t.Fatalf("a row with no marks %q", l)
 	}
 }
+
+// A list opened and not yet moved keeps its highlight on the top row when
+// newer rows arrive at the top, so Enter straight away picks the newest.
+func TestPluginListUnmovedStaysOnTop(t *testing.T) {
+	h := listHarness(t, pickerRows(3))
+	openPicker(t, h)
+	newer := append([]protocol.ListRow{{ID: "r0", Text: "row 0"}}, pickerRows(3)...)
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.picker", ListRows: newer})
+	h.press("enter")
+	if got := chosen(h); len(got) != 1 || got[0].Row != "r0" {
+		t.Fatalf("sent %+v, want r0", got)
+	}
+	// Moved down and back up, it follows its row as before.
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.picker", ListRows: pickerRows(3)})
+	openPicker(t, h)
+	h.press("j", "k") // r1, moved
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.picker", ListRows: newer})
+	h.press("enter")
+	if got := chosen(h); len(got) != 1 || got[0].Row != "r1" {
+		t.Fatalf("after moving sent %+v, want r1", got)
+	}
+}

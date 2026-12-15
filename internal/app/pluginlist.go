@@ -17,11 +17,16 @@ import (
 )
 
 // pluginList is a plugin's list while it shows: which list, the command
-// that dropped it, whose key after the prefix closes it, and the id of the
-// row selected, which the selection follows when the rows that show change.
+// that dropped it, whose key after the prefix closes it, the id of the row
+// selected, and whether the person has moved the highlight or used one of
+// the list's keys since it opened. Until they have, the highlight stays on
+// the top row when the rows change, so rows arriving just after it opens
+// (newer ones at the top) don't push it off the newest; after, it follows
+// the row it's on.
 type pluginList struct {
 	dropList
 	id, command, on string
+	moved           bool
 }
 
 // pluginListDef is list id as the plugins declare it.
@@ -103,7 +108,9 @@ func (m *Model) pluginListFollow() {
 	if l == nil {
 		return
 	}
-	if i := slices.IndexFunc(m.visibleRows(l.id), func(r protocol.ListRow) bool { return r.ID == l.on }); i >= 0 {
+	if !l.moved {
+		l.sel, l.top = 0, 0
+	} else if i := slices.IndexFunc(m.visibleRows(l.id), func(r protocol.ListRow) bool { return r.ID == l.on }); i >= 0 {
 		l.sel = i
 	}
 	m.pluginListClamp()
@@ -151,12 +158,15 @@ func (m *Model) pluginListKey(k string) {
 	if def, ok := m.pluginListDef(l.id); ok && !l.prefixed && k != m.keymap.Prefix() {
 		if i := slices.IndexFunc(def.Keys, func(lk protocol.PluginListKey) bool { return lk.Key == k }); i >= 0 {
 			l.nav.Reset()
+			l.moved = true
 			m.choosePluginRow(l.sel, k, def.Keys[i].Stay)
 			m.pluginListClamp()
 			return
 		}
 	}
+	sel := l.sel
 	m.dropKey(&l.dropList, k, n, keys.Action(l.command), m.acceptPluginRow, m.closePluginList)
+	l.moved = l.moved || l.sel != sel
 	m.pluginListClamp()
 }
 
