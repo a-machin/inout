@@ -41,21 +41,18 @@ func (m *Model) toggleNotes() tea.Cmd {
 	return nil
 }
 
-// openNotes opens the notes of the window's project, or the top level's in a
-// project with no tabs, as a tab has to own them. With no tab for those
-// either the server is asked for the main harness first.
+// openNotes opens the notes of the window's project. A tab has to own them,
+// so a project with no tabs has none to open, and at the top level with no
+// tabs the server is asked for the main harness first.
 func (m *Model) openNotes() {
 	m.spaceOver = nil
 	owner := m.notesOwner(m.project)
+	if owner == "" && m.project != "" {
+		m.notice = m.projectName(m.project) + " has no sessions yet, so it has no notes to open."
+		return
+	}
 	m.openSpaceOf(owner, notesSpace)
-	f := m.openSpaceFloat()
-	if f == nil || f.kind != spaceNotes {
-		return // no room
-	}
-	if m.project != "" && m.projectOf(owner) != m.project {
-		m.notice = m.projectName(m.project) + " has no sessions yet, so these are the top level's notes."
-	}
-	if owner == "" {
+	if f := m.openSpaceFloat(); f != nil && f.kind == spaceNotes && owner == "" {
 		m.harnessSeq++
 		f.harness = "harness-" + strconv.Itoa(m.harnessSeq)
 		m.send(protocol.Message{Type: protocol.TypeHarness, ID: f.harness})
@@ -64,9 +61,10 @@ func (m *Model) openNotes() {
 
 // notesOwner is the tab project's notes belong to ("" for the top level):
 // the one that has them already, else the main agent or at the top level the
-// harness, else the open session or any other tab there, as the editor finds
-// the project's notes from any of its tabs. In a project with no tabs it's
-// the main harness, "" when there's none.
+// harness, else the first tab there, as the editor finds the project's notes
+// from any of its tabs. It's never the open one: asked for again before
+// their tab has come, from another session or window, they'd be in two
+// editors. It's "" in a project with no tabs.
 func (m *Model) notesOwner(project string) string {
 	if t, ok := m.notesTab(project); ok {
 		return t.FloatOf
@@ -75,14 +73,14 @@ func (m *Model) notesOwner(project string) string {
 	if project == "" {
 		main = m.topHarnessID()
 	}
-	tabs := []string{main, m.focused}
-	for _, t := range m.allTabs {
-		tabs = append(tabs, t.ID)
+	if main != "" {
+		return main
 	}
-	if i := slices.IndexFunc(tabs, func(id string) bool { return m.isTab(id) && m.projectOf(id) == project }); i >= 0 {
-		return tabs[i]
+	i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return m.projectOf(t.ID) == project })
+	if i < 0 {
+		return ""
 	}
-	return m.topHarnessID()
+	return m.allTabs[i].ID
 }
 
 // notesTab is the tab with project's notes open, whichever of the project's
@@ -97,9 +95,8 @@ func (m *Model) notesTab(project string) (protocol.TabInfo, bool) {
 	return m.floats[i], true
 }
 
-// notesTitle is the title of the notes that belong to tab owner.
-func (m *Model) notesTitle(owner string) string {
-	project := m.projectOf(owner)
+// notesTitle is the title of project's notes.
+func (m *Model) notesTitle(project string) string {
 	if project == "" {
 		return "Notes · ⌂ " + topLevelHeading
 	}
@@ -112,8 +109,9 @@ func (m *Model) notesKey() string { return shortPrefixKey(m.keymap.KeyFor(keys.N
 // keepTyped keeps what A typed in notes f as they close before their tab
 // has come.
 func (m *Model) keepTyped(f *spaceFloat) {
+	// The project is the one they opened for: their owner may have gone.
 	if f.tab == "" && len(m.floatHeld) > 0 {
-		m.notesTyped = append(m.notesTyped, typedNotes{project: m.projectOf(f.owner), harness: f.harness, msgs: m.floatHeld})
+		m.notesTyped = append(m.notesTyped, typedNotes{project: f.project, harness: f.harness, msgs: m.floatHeld})
 	}
 }
 

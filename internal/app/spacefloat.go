@@ -51,6 +51,7 @@ type spaceFloat struct {
 	panel    string // a panel's id, "" for a space
 	owner    string // the tab it belongs to
 	ask      string // the id of the new message that asked for it, "" when it was there
+	project  string // the project the notes are of, "" for the top level and any other space
 	harness  string // the id of the harness message its tab waits on, "" for none
 	kind     spaceKind
 	title    string
@@ -76,7 +77,8 @@ func newSpaceFloat(m *Model, t protocol.TabInfo, kind spaceKind) *spaceFloat {
 	}
 	_, f.closeKey = m.spaceCommand(f.space)
 	if kind == spaceNotes {
-		f.title, f.closeKey = m.notesTitle(f.owner), m.notesKey()
+		f.project = m.projectOf(f.owner)
+		f.title, f.closeKey = m.notesTitle(f.project), m.notesKey()
 	}
 	if w, h, pop := m.popoverSpace(f.space); pop {
 		f.size = Rect{W: w, H: h}

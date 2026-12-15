@@ -16,7 +16,8 @@ import (
 
 // typing reports whether A is typing in InOut itself, not in a tab or a
 // float's program: the palette, help, search, the move picker, a name in a
-// row of column 1 or 2, or any other text box of InOut's. What nobody asked
+// row of column 1 or 2, or any other text box of InOut's. The notes count
+// too, though a program has them, as they're open to be typed in. What nobody asked
 // for waits until that's done, as it would take the keys and the text be
 // lost. The question whether to archive a project counts, as its y or n is
 // typed in its row. A row under a float has no keys, so it doesn't.
@@ -29,9 +30,11 @@ func (m *Model) typing() bool {
 	case modeSettings:
 		return m.settingsPage != nil && m.settingsPage.input != nil
 	}
-	switch m.shell.float.(type) {
+	switch f := m.shell.float.(type) {
 	case paletteFloat, helpFloat, *movePicker:
 		return true
+	case *spaceFloat:
+		return f.kind == spaceNotes
 	}
 	switch {
 	case m.searching() != nil:
@@ -85,7 +88,7 @@ func (m *Model) syncPluginFloat() {
 			return !there || up != nil && up.panel == w.Name
 		}
 		if w.Type == protocol.TypeOpenSpace {
-			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.owner == w.Tab && up.space == w.Space
+			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.space == w.Space && (up.owner == w.Tab || w.Space == notesSpace)
 		}
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])

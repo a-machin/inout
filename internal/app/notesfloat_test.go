@@ -130,22 +130,51 @@ func TestNotesTopLevel(t *testing.T) {
 	}
 }
 
-// Beta has no main agent: its notes belong to one of its sessions, the open
-// one first, and stay that one's wherever A is in Beta. The editor finds the
-// project's file from any of them.
+// Beta has no main agent: its notes belong to its first session, whichever
+// is open. The editor finds the project's file from any of them.
 func TestNotesWithNoMainAgent(t *testing.T) {
 	h := notesWindow(t, "b2")
-	openNotesFloat(t, h, "b2")
+	openNotesFloat(t, h, "b1")
 	if top := notesTitle(h); !strings.HasPrefix(top, "╭ Notes · Beta ─") {
 		t.Fatalf("top border %q", top)
 	}
 	h.press("esc")
-	h.m.SelectTab("b1")
+	h.m.SelectTab("b3")
 	h.srv.take()
 	h.press("ctrl+shift+e")
 	h.srv.none(t, protocol.TypeNew)
 	if f := h.m.openSpaceFloat(); f == nil || f.Tab() != "nt" {
-		t.Fatalf("on b1 float %+v, want b2's notes tab", f)
+		t.Fatalf("on b3 float %+v, want b1's notes tab", f)
+	}
+}
+
+// Asked for again before their tab has come, from another session or in
+// another window, the notes are asked for of the same tab: the server has
+// one editor for it, where two would write the same file.
+func TestNotesHaveOneEditorAskedForTwice(t *testing.T) {
+	h := notesWindow(t, "b2")
+	first := askedNotes(t, h)
+	h.press("esc")
+	h.m.SelectTab("b1")
+	if again := askedNotes(t, h); again != first {
+		t.Fatalf("asked for the notes of %q, then of %q", first, again)
+	}
+	for _, on := range []string{"b1", "b2", "b3"} {
+		if other := askedNotes(t, notesWindow(t, on)); other != first {
+			t.Fatalf("a window on %s asked for the notes of %q, want %q", on, other, first)
+		}
+	}
+}
+
+// Once their tab is there it's used, though the project has a main agent now.
+func TestNotesKeepTheirEditor(t *testing.T) {
+	h := notesWindow(t, "a1")
+	bring(h, notesTabOf("nt", "a2"))
+	h.srv.take()
+	h.press("ctrl+shift+e")
+	h.srv.none(t, protocol.TypeNew)
+	if f := h.m.openSpaceFloat(); f == nil || f.Tab() != "nt" {
+		t.Fatalf("float %+v, want a2's notes tab", f)
 	}
 }
 
@@ -178,28 +207,39 @@ func TestNotesLeaveAnOldNotesTabAlone(t *testing.T) {
 	}
 }
 
-// Gamma has no tabs, so nothing in it can own its notes: the top level's
-// open, and say they are.
+// Gamma has no tabs, so nothing in it can own its notes: they don't open,
+// and nor do the top level's, where A could write in the wrong file.
 func TestNotesInAnEmptyProject(t *testing.T) {
 	h := notesWindow(t, "b1")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: "pc"})
-	openNotesFloat(t, h, "h")
-	if top := notesTitle(h); !strings.HasPrefix(top, "╭ Notes · ⌂ Top level ─") {
-		t.Fatalf("top border %q", top)
+	h.srv.take()
+	h.press("ctrl+shift+e")
+	sent := h.srv.take()
+	if f := h.m.OpenFloatNow(); f != nil || len(newsIn(sent)) != 0 {
+		t.Fatalf("float %v, asked for %+v, want neither", f, newsIn(sent))
 	}
-	h.press("esc", "ctrl+shift+e")
-	if want := "Gamma has no sessions yet, so these are the top level's notes."; h.m.notice != want {
+	if want := "Gamma has no sessions yet, so it has no notes to open."; h.m.notice != want {
 		t.Fatalf("notice %q, want %q", h.m.notice, want)
 	}
 }
 
-// With no main harness either, that's asked for first, and what's typed
-// meanwhile waits, whether or not A closes the notes before it comes.
+// emptyTop is a window at the top level with no tabs there.
+func emptyTop(t *testing.T) (h *harness, list func(extra ...protocol.TabInfo)) {
+	t.Helper()
+	h = notesWindow(t, "b1")
+	list = func(extra ...protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(listTabs[3:]), extra...), Projects: listProjects})
+	}
+	list()
+	return h, list
+}
+
+// The top level with no tabs: the main harness is asked for first, and
+// what's typed meanwhile waits, whether or not A closes the notes before it
+// comes.
 func TestNotesWithNoHarnessYet(t *testing.T) {
 	for _, closes := range []bool{false, true} {
-		h := notesWindow(t, "b1")
-		noTop := slices.Clone(listTabs[1:])
-		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: noTop, Projects: listProjects, Project: "pc"})
+		h, list := emptyTop(t)
 		ask := askedHarness(t, h, "ctrl+shift+e")
 		if ask.Project != "" || ask.ID == "" {
 			t.Fatalf("asked for %+v, want the main harness", ask)
@@ -207,12 +247,12 @@ func TestNotesWithNoHarnessYet(t *testing.T) {
 		h.srv.none(t, protocol.TypeNew)
 		wantFloat(t, h, "while the harness is made", "space:notes.project")
 		typeText(h, "milk")
-		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: noTop, Projects: listProjects, Project: "pc"})
+		list()
 		wantFloat(t, h, "after another list of tabs", "space:notes.project")
 		if closes {
 			h.press("esc")
 		}
-		bring(h)
+		list(listTabs[0])
 		h.srv.take()
 		answerHarness(h, ask, "h")
 		sent := h.srv.take()
@@ -222,7 +262,7 @@ func TestNotesWithNoHarnessYet(t *testing.T) {
 		if shows := showsIn(sent); len(shows) == 0 || strings.HasSuffix(shows[len(shows)-1], ":h") {
 			t.Fatalf("closed %v: shows %q, want the server told the harness isn't shown", closes, shows)
 		}
-		bring(h, notesTabOf("nt", "h"))
+		list(listTabs[0], notesTabOf("nt", "h"))
 		if got := typedTo(h.srv.take(), "nt"); got != "milk" {
 			t.Fatalf("closed %v: the notes got %q, want milk", closes, got)
 		}
@@ -233,8 +273,7 @@ func TestNotesWithNoHarnessYet(t *testing.T) {
 }
 
 func TestNotesHarnessRefused(t *testing.T) {
-	h := notesWindow(t, "b1")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs[1:], Projects: listProjects, Project: "pc"})
+	h, _ := emptyTop(t)
 	ask := askedHarness(t, h, "ctrl+shift+e")
 	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "the harness couldn't be opened"})
 	if f := h.m.OpenFloatNow(); f != nil {
@@ -343,6 +382,68 @@ func TestNotesKeepWhatWasTypedOverAReconnect(t *testing.T) {
 	bring(h, notesTabOf("top", "h"), notesTabOf("nt", "am"))
 	if got := typedTo(h.srv.take(), "nt"); got != "milk" {
 		t.Fatalf("the notes got %q, want milk", got)
+	}
+}
+
+// The tab they're asked for of closes before they come: what A typed is
+// still that project's, and waits for its notes to open again.
+func TestNotesKeepWhatWasTypedAsTheirOwnerGoes(t *testing.T) {
+	h := notesWindow(t, "a1")
+	askedNotes(t, h)
+	typeText(h, "milk")
+	list := func(extra ...protocol.TabInfo) {
+		tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "am" })
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, extra...), Projects: listProjects, Project: "pa"})
+	}
+	list()
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s is still up", f.Name())
+	}
+	top := notesTabOf("top", "h")
+	list(top)
+	if got := typedTo(h.srv.take(), "top"); got != "" {
+		t.Fatalf("the top level's notes got %q", got)
+	}
+	owner := askedNotes(t, h)
+	list(top, notesTabOf("nt", owner))
+	if got := typedTo(h.srv.take(), "nt"); got != "milk" {
+		t.Fatalf("Alpha's notes got %q, want milk", got)
+	}
+}
+
+// Opened by A while a plugin waited to open them, the notes have been
+// opened: closing them doesn't bring them back.
+func TestNotesThatWaitedOpenOnce(t *testing.T) {
+	h := notesWindow(t, "a1")
+	h.press("ctrl+alt+p")
+	h.server(protocol.Message{Type: protocol.TypeOpenSpace, Tab: "a1", Space: "notes.project"})
+	h.m.CloseFloat() // as picking its row does
+	h.m.do(keys.Notes)
+	h.update(nil)
+	wantFloat(t, h, "opened by A", "space:notes.project")
+	h.press("esc")
+	h.update(nil)
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("%s came back", f.Name())
+	}
+}
+
+// A session moves to another project with the notes open in its tab. The
+// editor found its file when it started, so it still writes the old
+// project's, and the window now takes it for the new one's.
+func TestNotesAfterTheirOwnerMovesProject(t *testing.T) {
+	t.Skip("the server has to start the notes tab again, or give it to another tab, when its owner moves; that change is asked for")
+	h := notesWindow(t, "b1")
+	bring(h, notesTabOf("nt", "b1"))
+	tabs := slices.Clone(listTabs)
+	for i := range tabs {
+		if tabs[i].ID == "b1" {
+			tabs[i].ProjectID = "pa"
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, notesTabOf("nt", "b1")), Projects: listProjects, Project: "pa"})
+	if of := askedNotes(t, h); of != "am" {
+		t.Fatalf("asked for notes of %q, want am's: nt still writes Beta's file", of)
 	}
 }
 
