@@ -132,7 +132,6 @@ type Model struct {
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
 	spaceLast  string             // the floating space's tab that showed last
-	handBack   handBack           // the server's focus going to an ended shell's owner
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
 	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
@@ -748,7 +747,7 @@ func (m *Model) showUnder() {
 // a palette pick): the show says so, even when the window was already on
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
-	m.inputShow, m.handBack = true, handBack{}
+	m.inputShow = true
 	m.settled()
 	m.leaveFloats() // even those over this very tab, which setFocus leaves
 	m.setFocus(id)

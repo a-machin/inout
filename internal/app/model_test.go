@@ -180,12 +180,10 @@ func (h *harness) answerMoves() {
 		if len(bar) == 0 {
 			continue
 		}
-		// From the focused tab the last show named, a float standing for
-		// the tab it floats over, as the server's lookTab has it.
-		for _, f := range h.m.floats {
-			if f.ID == from {
-				from = f.FloatOf
-			}
+		// From the focused tab the last show named, or the one under it for
+		// a float, as the server's onNow has it.
+		if tabIndex(h.m.floats, from) >= 0 {
+			from = h.m.sentShown[0].Tab
 		}
 		at := slices.IndexFunc(bar, func(t protocol.TabInfo) bool { return t.ID == from })
 		to := -1

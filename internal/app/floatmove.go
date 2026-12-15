@@ -15,7 +15,6 @@ package app
 // terminal has nothing open (see leftBehind).
 
 import (
-	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -63,7 +62,7 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if m.floatHere() {
 		return // opening it is what moved the window (another project's harness)
 	}
-	if m.openTabFloat() == nil && m.leftTab == "" && m.projectOf(m.focused) == m.project {
+	if f := m.openTabFloat(); (f == nil || !m.isTab(f.Tab())) && m.leftTab == "" && m.projectOf(m.focused) == m.project {
 		return // the tab itself moved, or the window is back on it
 	}
 	if tabs, _ := barorder.Tabs(m.allTabs, m.project); len(tabs) == 0 {
@@ -76,14 +75,15 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 }
 
 // showMoves notes where the show about to be sent takes the window: the
-// project of the tab it focuses (a space's is its owner's), as the server's
-// follow has it. The main harness only moves the window when it's the
-// session open, and a panel never does. One sent before an earlier move's
+// project of the tab it focuses, as the server's follow has it. For a float
+// or a panel that's the tab under it, whoever it belongs to, and with
+// nothing under it the window doesn't move. The main harness only moves the
+// window when it's the session open. One sent before an earlier move's
 // list has come counts even when it goes back to the window's project.
 func (m *Model) showMoves() {
 	id := m.sentFocused
-	if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 {
-		id = m.floats[i].FloatOf
+	if !m.isTab(id) && len(m.sentShown) > 0 {
+		id = m.sentShown[0].Tab
 	}
 	t, ok := m.tabInfo(id)
 	if !ok || t.Role == "harness" && m.sentShown[0].Tab != id {
@@ -100,7 +100,6 @@ func (m *Model) showMoves() {
 // waits on.
 func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
-	m.handBack = handBack{}
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
 }
 
@@ -112,20 +111,11 @@ func (m *Model) floatHasFocus() bool {
 	return f != nil && f.Tab() != ""
 }
 
-// floatHere reports whether the open float shows a tab of the window's
-// project, or of a tab there.
+// floatHere reports whether the open float is a harness of the window's
+// project. No other float moves the window.
 func (m *Model) floatHere() bool {
 	f := m.openTabFloat()
-	if f == nil {
-		return false
-	}
-	id := f.Tab()
-	if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 {
-		id = m.floats[i].FloatOf
-	} else if s := m.openSpaceFloat(); s != nil {
-		id = s.owner // its own tab isn't made yet
-	}
-	return m.isTab(id) && m.projectOf(id) == m.project
+	return f != nil && m.isTab(f.Tab()) && m.projectOf(f.Tab()) == m.project
 }
 
 // leftBehind reports whether the server is shown no tab although focus is

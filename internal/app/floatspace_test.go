@@ -273,53 +273,111 @@ func TestFloatSpaceStaysWhenTheSessionUnderItEnds(t *testing.T) {
 	wantSpace(t, h, "a1 ended with its shell", "s1")
 }
 
-// handsBack is what the server does as the shell the window is focused on
-// ends: the list without it, then, as it gives focus to the shell's owner,
-// the owner's project's list and the owner's screen saying so.
-func handsBack(h *harness, owner string, left ...protocol.TabInfo) {
+// endShell is what the server does as the shell the window is focused on
+// ends: the list without it, then focus on the tab under it, base, and
+// nothing more when base is "".
+func endShell(h *harness, base string, left ...protocol.TabInfo) {
 	h.t.Helper()
-	tabs := append(slices.Clone(listTabs), left...)
-	on := h.m.project
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: on})
-	if p := projectIn(owner); p != on {
-		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: p})
+	bring(h, left...)
+	if base != "" {
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: base, Focused: base})
 	}
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: owner, Focused: owner})
 }
 
-// A shell ending never takes the window to the tab that owns it.
+// A shell ending leaves the window on the tab under it and in its project.
 func TestFloatSpaceShellEndingLeavesTheWindow(t *testing.T) {
 	s1, s2 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "go", 21)
 	// The only one: the space closes, on the session under it.
 	h := listWindow(t, "a1")
 	toggled(t, h, s1)
 	h.srv.take()
-	handsBack(h, "h")
+	endShell(h, "a1")
 	if h.m.OpenFloatNow() != nil || h.m.focused != "a1" || h.m.project != "pa" {
 		t.Fatalf("%v open, on %q in %q; want a1 alone", h.m.OpenFloatNow(), h.m.focused, h.m.project)
 	}
 	wantShows(t, h, "the only one ended", "a1:a1")
 	wantKeyTo(t, h, "the only one ended", "a1")
 
-	// One of two: the next shows. The server put the window at the top
-	// level, and only showing a1 alone takes it back.
+	// One of two: the next shows, and stays.
 	h = listWindow(t, "a1")
 	toggled(t, h, s1, s2)
 	h.srv.take()
-	handsBack(h, "h", s2)
+	endShell(h, "a1", s2)
 	wantSpace(t, h, "one of two ended", "s2")
 	if h.m.focused != "a1" || h.m.project != "pa" || h.m.awaiting {
 		t.Fatalf("on %q in %q, waiting %v", h.m.focused, h.m.project, h.m.awaiting)
 	}
-	wantShows(t, h, "one of two ended", "a1+s2:s2", "a1:a1", "a1+s2:s2")
+	wantShows(t, h, "one of two ended", "a1+s2:s2")
+	wantKeyTo(t, h, "one of two ended", "s2")
 
-	// A itself going to the top level straight after still works.
-	h.press(`ctrl+\`)
-	h.m.askProject("")
+	// The server taking the window to the main harness straight after, as
+	// inout goto does, is obeyed.
 	moveTo(h, "", s2)
-	if h.m.project != "" {
-		t.Fatal("A couldn't go to the top level after a shell ended")
+	land(h, "h")
+	if h.m.project != "" || h.m.focused != "h" {
+		t.Fatalf("on %q in %q after going to the harness", h.m.focused, h.m.project)
 	}
+}
+
+// Shells and pins of sessions in other projects never take the window there:
+// not by opening, next and previous, closing or ending.
+func TestFloatSpaceOthersTabsKeepTheProject(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1, old := shellOf("s1", "h", "zsh", 20), shellOf("old", "b1", "zsh", 21)
+	pin := shellOf("p1", "b2", "a pin", 22)
+	pin.Pin, pin.Kind = "pin1", "command"
+	in := func(when, tab string) {
+		t.Helper()
+		wantSpace(t, h, when, tab)
+		if h.m.focused != "a1" || h.m.project != "pa" || h.m.showMoved || h.m.awaiting {
+			t.Fatalf("%s: on %q in %q, show moves to %q (%v), waiting %v; want a1 in pa", when, h.m.focused, h.m.project, h.m.showTo, h.m.showMoved, h.m.awaiting)
+		}
+	}
+	toggled(t, h, s1, old, pin)
+	in("opened", "s1")
+	h.press("ctrl+shift+n")
+	in("next, a shell of b1's", "old")
+	h.press("ctrl+shift+n")
+	in("next, a pin of b2's", "p1")
+	h.press("ctrl+b", "x")
+	in("the pin closed", "old")
+	bring(h, s1, old)
+	in("the pin gone", "old")
+	endShell(h, "a1", s1)
+	in("b1's shell ended", "s1")
+
+	// The server going to another project while one of its shells shows is
+	// the window moving: the window waits to hear which tab, and goes.
+	bring(h, s1, old)
+	h.press("ctrl+shift+n")
+	moveTo(h, "pb", s1, old)
+	if !h.m.awaiting {
+		t.Fatal("the window took going to pb for its shell's doing")
+	}
+	land(h, "b3")
+	if h.m.focused != "b3" || h.m.project != "pb" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("on %q in %q with %v open, want b3", h.m.focused, h.m.project, h.m.OpenFloatNow())
+	}
+}
+
+// The tab under the space moving project takes the window along, with the
+// space still up.
+func TestFloatSpaceStaysWhenTheTabUnderItMoves(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1 := shellOf("s1", "h", "zsh", 20)
+	toggled(t, h, s1)
+	tabs := append(slices.Clone(listTabs), s1)
+	for i := range tabs {
+		if tabs[i].ID == "a1" {
+			tabs[i].ProjectID = "pb"
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
+	wantSpace(t, h, "a1 moved", "s1")
+	if h.m.awaiting || h.m.focused != "a1" || h.m.project != "pb" {
+		t.Fatalf("on %q in %q, waiting %v; want a1 in pb", h.m.focused, h.m.project, h.m.awaiting)
+	}
+	wantKeyTo(t, h, "a1 moved", "s1")
 }
 
 // Opening a pin opens the space on it, and it keeps its own tab as owner.
@@ -496,10 +554,8 @@ func TestFloatSpaceShellEndingOverNothing(t *testing.T) {
 	moveTo(h, "pc", s1)
 	h.press(`ctrl+\`)
 	h.srv.take()
-	handsBack(h, "h")
-	if p := h.srv.last(t, protocol.TypeProject); p.Project != "pc" {
-		t.Fatalf("asked for project %q, want pc", p.Project)
-	}
+	endShell(h, "")
+	h.srv.none(t, protocol.TypeProject)
 	if h.m.OpenFloatNow() != nil || h.m.project != "pc" || !h.m.nothingOpen() || h.m.awaiting {
 		t.Fatalf("%v open, in %q, waiting %v; want pc with nothing open", h.m.OpenFloatNow(), h.m.project, h.m.awaiting)
 	}

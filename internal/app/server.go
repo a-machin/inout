@@ -69,17 +69,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
-		ended := m.shellEnded(msg)
-		if m.projectHandedBack(msg) {
-			msg.Project = m.project
-		}
 		was := m.project
 		moved := m.browsing && msg.Project != was
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
-		if ended {
-			m.stayPut()
-		}
 		if msg.Project == m.walkInto {
 			m.walkInto = ""
 		}
@@ -105,9 +98,6 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.screens[msg.Tab] = s
 		}
 		s.apply(msg)
-		if m.handedBack(msg.Focused) {
-			msg.Focused = "" // the window isn't going there
-		}
 		if msg.Focused != "" && (m.projectOf(msg.Focused) == m.project || m.projectOf(msg.Focused) != m.showTo) {
 			// The server's word for where the window is comes after any
 			// show's. A tab in the project the show goes to, with the
