@@ -66,6 +66,13 @@ func (m *Model) openLink(l sessionLink) tea.Cmd {
 		m.notice = "Can't open " + l.Label + ": not a web address or a path"
 		return nil
 	}
+	// A link to a file is judged and opened as the file it leads to: one
+	// named plan.md may lead to a script.
+	target, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		m.notice = "Can't open " + l.Label + ": it isn't there any more"
+		return nil
+	}
 	info, err := os.Stat(target)
 	switch {
 	case err != nil:

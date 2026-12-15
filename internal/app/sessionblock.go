@@ -27,6 +27,10 @@ const sessionRows = 11
 // closed again: the server has it, and takes the tab away soon.
 const closeAgainAfter = 5 * time.Second
 
+// closeRest is how long x rests after a close, from its last press: a
+// second press, or the key held down, would close the next session.
+const closeRest = 700 * time.Millisecond
+
 // sessionBlock is the Session block. Its picked link and its close
 // question are about tab, and go when another session opens or focus moves
 // off the block (sync).
@@ -38,6 +42,7 @@ type sessionBlock struct {
 	closeBack BlockID // where focus goes once it's answered
 	closed    string  // the last session it closed, and when
 	closedAt  time.Time
+	rest      time.Time // when x was last pressed in the rest after a close
 }
 
 func newSessionBlock() *sessionBlock { return &sessionBlock{} }
@@ -296,7 +301,7 @@ func closeBody(f sessionFacts) string {
 		span = " (" + s + ")"
 	}
 	switch {
-	case t.State == "needs_you" || t.NeedsYou != "":
+	case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
 		says = append(says, "It's waiting for you"+span+".")
 	case t.State == "working":
 		says = append(says, "It's working"+span+".")
@@ -328,18 +333,23 @@ func closeLines(m *Model, f sessionFacts, w int) []styledLine {
 // AskClose closes tab, asking first when its Claude is in the middle of
 // something or a program runs in it: in the Session block when that shows
 // the tab (focus goes there, and back once it's answered), else in a
-// pop-up. A finished session, or a tab with nothing running, closes
-// straight away. x on a row of column 2 and on the block both come here.
+// pop-up. A finished session with nothing waiting for A, or a tab with
+// nothing running, closes straight away. x on a row of column 2 and on the block both come here.
 func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 	t, ok := m.tabInfo(tab)
 	if !ok || tab == b.closed && m.now().Sub(b.closedAt) < closeAgainAfter {
 		return nil
 	}
-	if t.State == "done" && t.NeedsYou == "" || !t.Running {
+	if now := m.now(); now.Sub(b.rest) < closeRest {
+		b.rest = now
+		return nil
+	}
+	f := m.factsOf(t)
+	waiting := t.NeedsYou != "" || t.Look != "" || openDecisions(f.Badge) > 0
+	if t.State == "done" && !waiting || !t.Running {
 		return b.closeNow(m, tab)
 	}
 	if !b.Focusable(m) || m.Selection().Tab != tab {
-		f := m.factsOf(t)
 		m.ask("Close "+sessionName(t)+"?", closeBody(f), "close", "keep it", modeTab, func() tea.Cmd { return b.closeNow(m, tab) })
 		return nil
 	}
@@ -365,7 +375,7 @@ func (b *sessionBlock) answer(m *Model, yes bool) tea.Cmd {
 // closeNow closes tab. When it's the open session the terminal goes on to
 // the next row first, so the server never picks one of its own to land on.
 func (b *sessionBlock) closeNow(m *Model, tab string) tea.Cmd {
-	b.closed, b.closedAt = tab, m.now()
+	b.closed, b.closedAt, b.rest = tab, m.now(), m.now()
 	var cmd tea.Cmd
 	if m.Selection().Tab == tab {
 		cmd = m.SelectTab(nextRow(m, tab))

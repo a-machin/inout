@@ -104,6 +104,17 @@ func takeOpens(t *testing.T) *[]string {
 	return &got
 }
 
+// realDir is a temp folder by its real path: macOS gives one through a
+// symlink, which opening a link follows.
+func realDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // closes is how many times the window asked the server to close tab.
 func closes(sent []protocol.Message, tab string) int {
 	n := 0
@@ -223,7 +234,7 @@ func TestPickClampedOnUpdate(t *testing.T) {
 func TestLinkOpen(t *testing.T) {
 	opened := takeOpens(t)
 	tabs := sessionTabs()
-	tabs[3].Repo = t.TempDir()
+	tabs[3].Repo = realDir(t)
 	h := sessionWindow(t, "k", tabs)
 	h.m.Focus(BlockSession)
 	h.press("tab", "enter", "tab", "enter")
@@ -269,7 +280,7 @@ func TestOpenLinkRefuses(t *testing.T) {
 // a record's links are written by Claude.
 func TestOpenLinkFiles(t *testing.T) {
 	opened := takeOpens(t)
-	dir := t.TempDir()
+	dir := realDir(t)
 	app := filepath.Join(dir, "Evil.app")
 	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o755); err != nil {
 		t.Fatal(err)
@@ -312,7 +323,7 @@ func TestSessionBlockFocusFromListEnd(t *testing.T) {
 func TestSessionClicks(t *testing.T) {
 	opened := takeOpens(t)
 	tabs := sessionTabs()
-	tabs[3].Repo = t.TempDir()
+	tabs[3].Repo = realDir(t)
 	h := sessionWindow(t, "k", tabs)
 	clickSession(h, "Building")
 	wantFocus(t, h, BlockSession, "a click on the block")
@@ -515,5 +526,72 @@ func TestSessionBlockHiddenWithEverything(t *testing.T) {
 	}
 	if r, _ := h.m.blockRect(BlockList); r.H != h.m.shellLayout().Col2.H {
 		t.Errorf("the list is %d rows of the column's %d", r.H, h.m.shellLayout().Col2.H)
+	}
+}
+
+// A second x, or x held down, lands on the next row, which nobody asked to
+// close: after a close x rests until it's been let go for a moment.
+func TestHeldXClosesOne(t *testing.T) {
+	tabs := sessionTabs()
+	tabs[2].State, tabs[3].State, tabs[3].Decorations = "done", "done", nil
+	h := sessionWindow(t, "a", tabs)
+	at := sessionNow
+	h.m.now = func() time.Time { return at }
+	h.m.Focus(BlockSession)
+	for range 5 {
+		h.press("x")
+		at = at.Add(closeRest - time.Millisecond)
+	}
+	sent := h.srv.take()
+	if closes(sent, "a") != 1 || closes(sent, "k") != 0 || closes(sent, "f") != 0 {
+		t.Fatalf("x held down sent %+v, want only a's close", sent)
+	}
+	at = at.Add(closeRest)
+	h.press("x")
+	if n := closes(h.srv.take(), "k"); n != 1 {
+		t.Errorf("x after a rest sent %d closes of the next session, want 1", n)
+	}
+}
+
+// A finished session still asks when something in it waits for A.
+func TestAskCloseDoneWaiting(t *testing.T) {
+	for name, c := range map[string]struct {
+		set  func(*protocol.TabInfo)
+		want string
+	}{
+		"an open decision": {func(*protocol.TabInfo) {}, "It has 1 open"},
+		"flagged":          {func(t *protocol.TabInfo) { t.Decorations, t.Look = nil, "which colour?" }, "It's waiting for you"},
+	} {
+		tabs := sessionTabs()
+		tabs[3].State = "done"
+		c.set(&tabs[3])
+		h := sessionWindow(t, "k", tabs)
+		h.m.Focus(BlockSession)
+		h.press("x")
+		if n := closes(h.srv.take(), "k"); n != 0 {
+			t.Errorf("%s: x closed it without asking", name)
+		}
+		if got := sessionText(h); !strings.Contains(got, c.want) {
+			t.Errorf("%s: the question says:\n%s", name, got)
+		}
+	}
+}
+
+// A link named as a document but pointing at something that runs is shown,
+// not opened.
+func TestOpenLinkSymlink(t *testing.T) {
+	opened := takeOpens(t)
+	dir := realDir(t)
+	run, doc := filepath.Join(dir, "go.command"), filepath.Join(dir, "plan.md")
+	if err := os.WriteFile(run, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(run, doc); err != nil {
+		t.Fatal(err)
+	}
+	h := sessionWindow(t, "k", sessionTabs())
+	h.m.openLink(sessionLink{URL: doc})
+	if want := []string{"show " + run}; !slices.Equal(*opened, want) {
+		t.Errorf("opened %q, want %q", *opened, want)
 	}
 }

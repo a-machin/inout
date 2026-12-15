@@ -294,3 +294,47 @@ func TestRecordFloatFits(t *testing.T) {
 		}
 	}
 }
+
+// Until a plugin's space is a float, the terminal has to have focus for
+// the space to get the keys.
+func TestPluginSpaceGetsKeys(t *testing.T) {
+	for name, c := range map[string]struct {
+		on   string
+		open func(h *harness)
+	}{
+		"the badge":        {"k", func(h *harness) { clickSession(h, "1 decision") }},
+		"d in the record":  {"k", func(h *harness) { h.press("o", "d") }},
+		"o with no record": {"a", func(h *harness) { h.press("o") }},
+	} {
+		h := recordWindow(t, c.on, sessionTabs())
+		if _, ok := any(h.m).(commandOver); ok {
+			t.Skip("spaces are floats, which take the keys themselves")
+		}
+		h.m.Focus(BlockSession)
+		c.open(h)
+		wantFocus(t, h, BlockTerminal, name)
+	}
+}
+
+func TestRecordGoneNoDecisions(t *testing.T) {
+	h := recordWindow(t, "k", sessionTabs())
+	h.m.OpenRecord("k")
+	h.server(sessionMsg(slices.Delete(sessionTabs(), 3, 4)))
+	h.srv.take()
+	h.press("d")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeCommand {
+			t.Errorf("d in a closed session's record ran %q for another", m.Name)
+		}
+	}
+}
+
+func TestCtrlShiftONothingOpen(t *testing.T) {
+	h := recordWindow(t, "k", sessionTabs())
+	h.m.OpenRecord("")
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeCommand {
+			t.Errorf("with nothing open ctrl+shift+o ran %q", m.Name)
+		}
+	}
+}

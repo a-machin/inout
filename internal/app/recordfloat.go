@@ -34,11 +34,15 @@ type recordFloat struct {
 }
 
 // OpenRecord opens Claude's record of tab, or the notes plugin's account
-// of the open session when tab has no record.
+// of the open session when tab has no record. It does nothing when tab
+// isn't there.
 func (m *Model) OpenRecord(tab string) tea.Cmd {
-	if t, ok := m.tabInfo(tab); !ok || t.Record == nil {
-		m.closeFloats()
-		m.runPlugin(dossierCommand)
+	t, ok := m.tabInfo(tab)
+	if !ok {
+		return nil
+	}
+	if t.Record == nil {
+		m.openSpace(dossierCommand)
 		return nil
 	}
 	return m.OpenFloat(&recordFloat{tab: tab})
@@ -67,9 +71,19 @@ func (m *Model) openDecisions() tea.Cmd {
 	}
 	// Until 1F's floats are merged the overlay isn't one the record can be
 	// under, so the record goes.
-	m.closeFloats()
-	m.runPlugin(decisionsCommand)
+	m.openSpace(decisionsCommand)
 	return nil
+}
+
+// openSpace runs a plugin's command that opens its space. Until 1F's
+// floats are merged a space isn't a float, and only gets the keys when the
+// terminal has focus.
+func (m *Model) openSpace(command string) {
+	m.closeFloats()
+	if _, ok := any(m).(commandOver); !ok {
+		m.Focus(BlockTerminal)
+	}
+	m.runPlugin(command)
 }
 
 func (*recordFloat) Name() string                          { return "record" }
@@ -281,12 +295,24 @@ func (f *recordFloat) openPicked(m *Model, n int) tea.Cmd {
 	return m.openLink(links[n-1])
 }
 
+// decisions opens the overlay, which is about the open session, so only
+// while that's the one the record is of.
+func (f *recordFloat) decisions(m *Model) tea.Cmd {
+	if m.Selection().Tab != f.tab {
+		return nil
+	}
+	if _, ok := m.tabInfo(f.tab); !ok {
+		return nil
+	}
+	return m.openDecisions()
+}
+
 // Key is the record's keys. What it doesn't know (esc, the prefix, the
 // window's direct keys, ctrl+shift+o among them) is the shell's.
 func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	name := k.String()
 	if name == "d" {
-		return true, m.openDecisions()
+		return true, f.decisions(m)
 	}
 	if name == "esc" {
 		return false, nil
@@ -352,7 +378,7 @@ func (f *recordFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	switch act {
 	case actDecisions:
-		return m.openDecisions()
+		return f.decisions(m)
 	case actNextLink:
 		f.walk(m, 1)
 	case actOpen:

@@ -304,8 +304,8 @@ func linkLabel(l sessionLink) string {
 }
 
 // linkLine is the block's line for the session's links: the one picked
-// ("› PR open  2 of 3"), else its branch and how many links its record has.
-func linkLine(th theme.Theme, f sessionFacts) styledLine {
+// ("› PR open  2 of 3", its name cut to fit w), else its branch and how many links its record has.
+func linkLine(th theme.Theme, f sessionFacts, w int) styledLine {
 	links := sessionLinks(f.Tab)
 	if len(links) == 0 {
 		return nil
@@ -314,9 +314,10 @@ func linkLine(th theme.Theme, f sessionFacts) styledLine {
 	text := lipgloss.NewStyle().Foreground(th.Text)
 	if f.Pick > 0 && f.Pick <= len(links) {
 		blue := lipgloss.NewStyle().Foreground(focusBorder)
+		count := "  " + strconv.Itoa(f.Pick) + " of " + strconv.Itoa(len(links))
 		return styledLine{
-			{text: "› " + linkLabel(links[f.Pick-1]), style: blue, act: actLink},
-			{text: "  " + strconv.Itoa(f.Pick) + " of " + strconv.Itoa(len(links)), style: muted},
+			{text: ansi.Truncate("› "+linkLabel(links[f.Pick-1]), max(w-ansi.StringWidth(count), 0), "…"), style: blue, act: actLink},
+			{text: count, style: muted},
 		}
 	}
 	if f.Tab.Branch == "" {
@@ -386,7 +387,7 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 		if t.Cwd != "" {
 			add(styledLine{{text: wholeLine(folder(t.Cwd, f.Home, w)), style: text}})
 		}
-		add(linkLine(th, f))
+		add(linkLine(th, f, w))
 		return lines
 	}
 
@@ -404,7 +405,7 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 	} else {
 		labelled("Asked: ", t.LastPrompt, 2)
 	}
-	add(linkLine(th, f))
+	add(linkLine(th, f, w))
 
 	var last styledLine
 	if n := contextPercent(t); n > 0 {

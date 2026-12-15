@@ -205,3 +205,14 @@ func TestLinesFitWidth(t *testing.T) {
 		t.Errorf("wrap2 = %q, want two lines, the second ending …", got)
 	}
 }
+
+// A long link is cut, not the count after it.
+func TestLongLinkKeepsCount(t *testing.T) {
+	tab := withTab(textBoxTab(), func(t *protocol.TabInfo) {
+		t.Record.Links = []protocol.SessionLink{{URL: "https://example.test/1", Label: "PR 412 Vim keys in the decisions answer box"}}
+	})
+	got := strings.Join(lineTexts(sessionFacts{Tab: tab, Pick: 2, Now: sessionNow}, 33), "\n")
+	if !strings.Contains(got, "› PR 412 Vim") || !strings.Contains(got, "2 of 2") {
+		t.Errorf("the block says:\n%s", got)
+	}
+}
