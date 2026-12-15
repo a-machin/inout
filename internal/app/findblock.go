@@ -55,7 +55,18 @@ type findBlock struct {
 	hits  []findHit              // group by group
 	sel   int                    // the highlighted hit
 	posts []protocol.ProjectPost // every forum post, newest first
-	from  BlockID                // where focus was when / was pressed
+
+	// What esc puts back: where the screen and focus were when / was
+	// pressed, and column 1's cursors.
+	was                  Selection
+	from                 BlockID
+	everything, projects rowList
+
+	// sent is where the screen was last asked to go, until the server has
+	// moved it, and sentOn the tab the window was on once it was asked: if
+	// it's on another since, something else has moved it.
+	sent   *Selection
+	sentOn string
 
 	top int // the first line of the results shown
 	// seen is the highlighted line when the results last scrolled to it,
@@ -69,26 +80,108 @@ func (m *Model) searching() *findBlock {
 	return b
 }
 
-// openSearch puts search in column 1, with focus.
+// openSearch puts search in column 1, with focus. It stays until enter, esc
+// or focus going to another block (Focus closes it).
 func (m *Model) openSearch() tea.Cmd {
 	if m.searching() != nil || !m.focusable(BlockProjects) {
 		return nil
 	}
-	b := &findBlock{q: textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "}), from: m.shell.focus}
+	b := &findBlock{
+		q:   textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "}),
+		was: m.Selection(), from: m.shell.focus,
+		everything: m.shell.everything.list, projects: m.shell.projects.list,
+	}
 	m.SetColumn1(b)
 	m.Focus(BlockProjects)
 	return nil
 }
 
-// closeSearch puts column 1 back, and focus where it was.
-func (m *Model) closeSearch() tea.Cmd {
+// closeSearch puts column 1 back. With keep the screen stays where it is
+// and focus in column 1, for the caller to move; without, both go back to
+// where they were when / was pressed.
+func (m *Model) closeSearch(keep bool) tea.Cmd {
 	b := m.searching()
 	if b == nil {
 		return nil
 	}
 	m.SetColumn1(nil)
+	if keep {
+		return nil
+	}
+	cmd := b.restore(m)
 	m.Focus(b.from)
-	return nil
+	// Their rows as they were: the window's project is still the last hit's
+	// until the server answers, so the blocks can't tell.
+	switch b.from {
+	case BlockEverything:
+		m.shell.everything.list = b.everything
+	case BlockProjects:
+		m.shell.projects.list = b.projects
+	}
+	return cmd
+}
+
+// leaveSearch closes search, if it's up, because the window is going
+// somewhere else: focus goes to the terminal there.
+func (m *Model) leaveSearch() {
+	if m.searching() != nil {
+		m.Focus(BlockTerminal)
+	}
+}
+
+// restore puts the screen back where it was when / was pressed, if it has
+// moved: on the session that was open, or its project when that has gone.
+func (b *findBlock) restore(m *Model) tea.Cmd {
+	if b.sent == nil && m.Selection() == b.was {
+		return nil
+	}
+	m.shell.scope = b.was.Scope
+	switch {
+	case m.isTab(b.was.Tab):
+		return m.SelectTab(b.was.Tab)
+	case b.was.Scope == ScopeEverything:
+		return m.SelectEverything()
+	case b.was.Project == "" || slices.Contains(barorder.ProjectRows(m.projects), b.was.Project):
+		return m.SelectProject(b.was.Project)
+	}
+	return nil // its project has gone too
+}
+
+// searchCame is search's part after server message msg: what it lists may
+// have changed. The highlight stays on its hit; when that has gone it goes
+// to the first, and the screen with it, unless something over the screen
+// has the keys.
+func (m *Model) searchCame(msg protocol.Message) tea.Cmd {
+	b := m.searching()
+	if b == nil || msg.Type != protocol.TypeTabs {
+		return nil
+	}
+	if b.sent != nil && m.project == b.sent.Project && m.Selection().Tab == b.sent.Tab {
+		b.sent = nil // it's there
+	}
+	was, had := b.hit()
+	b.search(m)
+	b.sel = 0
+	if had {
+		i := slices.IndexFunc(b.hits, func(h findHit) bool { return h.same(was) && h.Text == was.Text })
+		if i < 0 {
+			i = slices.IndexFunc(b.hits, was.same)
+		}
+		if i >= 0 {
+			b.sel = i
+			return nil
+		}
+	}
+	if m.mode != modeTab || m.shell.float != nil || m.harnessUp || m.floatShown {
+		return nil
+	}
+	return b.land(m)
+}
+
+// same reports whether h and o are about the same thing: a session or a
+// line of its record, a post or a project.
+func (h findHit) same(o findHit) bool {
+	return h.Group == o.Group && h.Tab == o.Tab && h.Post == o.Post && (h.Tab != "" || h.Project == o.Project)
 }
 
 // ---- matching ----
@@ -203,7 +296,7 @@ func (b *findBlock) typed(m *Model) tea.Cmd {
 	}
 	b.sel, b.top = 0, 0
 	b.search(m)
-	return nil
+	return b.land(m)
 }
 
 // hit is the highlighted hit, if there is one.
@@ -214,7 +307,65 @@ func (b *findBlock) hit() (findHit, bool) {
 	return b.hits[b.sel], true
 }
 
-// ---- keys ----
+// ---- going to a hit ----
+
+// land moves the screen to the highlighted hit, as j/k does in the lists: a
+// session, or the project a post is in. Focus stays in search. What's open
+// already isn't asked for again.
+func (b *findBlock) land(m *Model) tea.Cmd {
+	h, ok := b.hit()
+	if !ok || h.Tab != "" && !m.isTab(h.Tab) {
+		return nil
+	}
+	if b.open(m, h) {
+		m.shell.scope = ScopeProject // from Everything: column 2 lists its project
+		m.selectionMoved()
+		return nil
+	}
+	var cmd tea.Cmd
+	if h.Tab != "" {
+		m.shell.scope = ScopeProject
+		cmd = m.SelectTab(h.Tab)
+	} else {
+		cmd = m.SelectProject(h.Project)
+	}
+	b.sent, b.sentOn = &Selection{Project: h.Project}, m.focused
+	if m.projectOf(m.focused) == h.Project {
+		b.sent.Tab = m.focused // else the project has no sessions
+	}
+	return cmd
+}
+
+// open reports whether hit h is what the screen is on, or on its way to.
+func (b *findBlock) open(m *Model, h findHit) bool {
+	at := m.Selection()
+	if b.sent != nil && b.sentOn == m.focused {
+		at = *b.sent
+	}
+	return at.Project == h.Project && (h.Tab == "" || at.Tab == h.Tab)
+}
+
+// enter goes to the highlighted hit and closes search: into column 2 for a
+// project, the terminal for a session, and the project's forum for a post.
+func (b *findBlock) enter(m *Model) tea.Cmd {
+	h, ok := b.hit()
+	if !ok {
+		return nil
+	}
+	cmd := b.land(m)
+	m.closeSearch(true)
+	if h.Group == findProjects {
+		m.Focus(BlockList)
+		return cmd
+	}
+	if h.Group == findForum {
+		m.goToForumOf(h.Project)
+	}
+	m.Focus(BlockTerminal)
+	return cmd
+}
+
+// ---- keys and the mouse ----
 
 // Key takes every key: the query has the ones that type or edit, and
 // search the ones that move and go.
@@ -240,8 +391,10 @@ func (b *findBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 // Do is the bottom bar's buttons, and the keys they stand for.
 func (b *findBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	switch a {
+	case keys.ListOpen:
+		return true, b.enter(m)
 	case keys.ListBack:
-		return true, m.closeSearch()
+		return true, m.closeSearch(false)
 	case keys.NextLink:
 		return true, b.nextGroup(m, 1)
 	case keys.PrevLink:
@@ -250,17 +403,18 @@ func (b *findBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// Paste puts text in the query.
+// Paste puts text in the query. (Selecting gives no command to run.)
 func (b *findBlock) Paste(m *Model, text string) bool {
 	b.q.Update(tea.PasteMsg{Content: text})
 	b.typed(m)
 	return true
 }
 
-// move puts the highlight on hit i, stopping at the ends.
+// move puts the highlight on hit i, stopping at the ends, and the screen
+// follows.
 func (b *findBlock) move(m *Model, i int) tea.Cmd {
 	b.sel = max(min(i, len(b.hits)-1), 0)
-	return nil
+	return b.land(m)
 }
 
 // nextGroup moves to the first hit of the next (or previous) group that has
@@ -276,6 +430,33 @@ func (b *findBlock) nextGroup(m *Model, step findGroup) tea.Cmd {
 			return b.move(m, i)
 		}
 	}
+}
+
+// Mouse goes to the hit clicked, as enter does; a click on "+ n more" opens
+// its group out, and one in the query puts the cursor there.
+func (b *findBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft {
+		return nil
+	}
+	if e.Y == 0 {
+		b.q.Click(e.X - 1)
+		return nil
+	}
+	lines := b.lines(b.h)
+	i := b.top + e.Y - 1
+	if i >= len(lines) || lines[i].hit < 0 {
+		return nil
+	}
+	if lines[i].text != "" {
+		return b.move(m, lines[i].hit)
+	}
+	b.sel = lines[i].hit
+	return b.enter(m)
+}
+
+// Wheel scrolls the results, the highlight staying where it is.
+func (b *findBlock) Wheel(m *Model, delta int) {
+	b.top = max(min(b.top+delta, len(b.lines(b.h))-b.h), 0)
 }
 
 // Hints are the bottom bar's buttons.

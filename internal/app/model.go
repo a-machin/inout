@@ -437,7 +437,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
-		cmds := []tea.Cmd{m.listen(), m.projectMade()}
+		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg)}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))

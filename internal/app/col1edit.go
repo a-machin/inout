@@ -200,8 +200,8 @@ func (m *Model) projectMade() tea.Cmd {
 			continue
 		}
 		b.made = nil
-		if b.edit != nil {
-			return nil // A is typing in another row: leave the keys there
+		if b.edit != nil || m.searching() != nil {
+			return nil // A is typing in another row, or in search: leave the keys there
 		}
 		if m.col1Folded[repoRow(p.Repo)] {
 			m.col1Fold(repoRow(p.Repo))

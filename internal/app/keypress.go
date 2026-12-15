@@ -250,6 +250,7 @@ func (m *Model) atPromptOrClaude(id string) bool {
 func (m *Model) do(a keys.Action) tea.Cmd {
 	if movesWindow(a) {
 		m.dropFloats()
+		m.leaveSearch()
 	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {

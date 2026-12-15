@@ -378,3 +378,438 @@ func TestLookSearchEmpty(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	golden(t, h, "search-empty")
 }
+
+// wantScreen checks the project and session the screen is on.
+func wantScreen(t *testing.T, h *harness, after string, want Selection) {
+	t.Helper()
+	if got := h.m.Selection(); got != want {
+		t.Fatalf("after %s the screen is on %+v, want %+v", after, got, want)
+	}
+}
+
+func inDec(tab string) Selection { return Selection{Project: "dec", Tab: tab} }
+
+// The screen follows the highlight, and focus stays in search.
+func TestSearchFollows(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	withPosts(h, findPostsNow())
+	typeText(h, "prompt") // a session in another project
+	h.answer()
+	wantScreen(t, h, "typing prompt", Selection{Project: "sd", Tab: "sd1"})
+	wantFocus(t, h, BlockProjects, "following")
+	h.press("super+backspace")
+	typeText(h, "dash")
+	h.answer()
+	wantScreen(t, h, "typing dash", inDec("2f1"))
+	h.press("super+backspace")
+	typeText(h, "cookies") // a post
+	h.answer()
+	wantScreen(t, h, "landing on a post", Selection{Project: "sd", Tab: "sd1"})
+	h.press("super+backspace")
+	typeText(h, "revamp")
+	h.answer()
+	if got := h.m.Selection().Project; got != "dec" {
+		t.Fatalf("landing on a project went to %q", got)
+	}
+	wantFocus(t, h, BlockProjects, "following")
+	if h.m.searching() == nil {
+		t.Fatal("following closed search")
+	}
+}
+
+func TestSearchOpenHitSendsNothing(t *testing.T) {
+	h := searchFrom(t, "2f1", BlockProjects)
+	withPosts(h, findPostsNow())
+	typeText(h, "dash")             // 2F1, already open
+	h.press("down", "down", "down") // a post in its project, then two lines of its record
+	if sent := h.srv.take(); len(sent) > 0 {
+		t.Errorf("landing on what's open sent %+v", sent)
+	}
+	wantScreen(t, h, "moving", inDec("2f1"))
+}
+
+// Quicker than the server's answers: back on what was open, the window
+// asks for it again, as what it last asked for is somewhere else.
+func TestSearchFollowsFasterThanTheServer(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Text empty"})
+	h := col1Window(t, projects, findTabsNow(), "5k1")
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	typeText(h, "text") // the empty project, then 5K1
+	if msg := h.srv.last(t, protocol.TypeProject); msg.Project != "empty" {
+		t.Fatalf("asked for project %q", msg.Project)
+	}
+	h.press("down") // 5K1, which the terminal still shows
+	if msg := h.srv.last(t, protocol.TypeShow); msg.Focused != "5k1" {
+		t.Fatalf("asked for %q", msg.Focused)
+	}
+	h.press("down", "up")
+	h.srv.none(t, protocol.TypeShow)
+}
+
+// From Everything picked, following goes to the hit's own project, so
+// column 2 shows what is round it.
+func TestSearchFollowsFromEverything(t *testing.T) {
+	h := findWindow(t, "2f1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockEverything)
+	h.press("/")
+	h.srv.take()
+	typeText(h, "dash")
+	wantScreen(t, h, "typing", inDec("2f1"))
+	if sent := h.srv.take(); len(sent) > 0 {
+		t.Errorf("the open session sent %+v", sent)
+	}
+}
+
+func TestSearchEnterSession(t *testing.T) {
+	for _, downs := range []int{0, 1} { // the session, then a line of its record
+		h := searchFrom(t, "5k1", BlockList)
+		typeText(h, "dash")
+		for range downs {
+			h.press("down")
+		}
+		h.press("enter")
+		h.answer()
+		if h.m.searching() != nil || !strings.Contains(h.plain(), "PROJECTS") {
+			t.Fatalf("enter left search up:\n%s", h.plain())
+		}
+		wantFocus(t, h, BlockTerminal, "enter on a session")
+		wantScreen(t, h, "enter", inDec("2f1"))
+	}
+}
+
+func TestSearchEnterProject(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "sd616")
+	h.press("enter")
+	h.answer()
+	wantFocus(t, h, BlockList, "enter on a project")
+	wantScreen(t, h, "enter", Selection{Project: "sd", Tab: "sd1"})
+	if h.m.searching() != nil {
+		t.Error("search is still up")
+	}
+}
+
+func TestSearchEnterForum(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	withPosts(h, findPostsNow())
+	typeText(h, "cookies")
+	h.srv.take()
+	h.press("enter")
+	if msg := h.srv.last(t, protocol.TypeForum); msg.Project != "sd" {
+		t.Fatalf("enter on a post asked for %q's forum", msg.Project)
+	}
+	wantFocus(t, h, BlockTerminal, "enter on a post")
+	if h.m.searching() != nil {
+		t.Error("search is still up")
+	}
+}
+
+// Esc puts back the session, the block and, in column 1, the row.
+func TestSearchEscRestores(t *testing.T) {
+	for _, from := range []BlockID{BlockEverything, BlockProjects, BlockList, BlockSession} {
+		h := searchFrom(t, "5k1", from)
+		typeText(h, "prompt")
+		h.answer()
+		wantScreen(t, h, "typing", Selection{Project: "sd", Tab: "sd1"})
+		h.press("esc")
+		wantFocus(t, h, from, "esc")
+		h.plain() // drawn before the server has answered
+		h.answer()
+		wantScreen(t, h, "esc", inDec("5k1"))
+		if h.m.searching() != nil || !strings.Contains(h.plain(), "PROJECTS") {
+			t.Fatalf("esc left search up:\n%s", h.plain())
+		}
+		switch from {
+		case BlockEverything:
+			if got := h.m.shell.everything.list.key; got != allProjectsRow {
+				t.Errorf("the cursor came back on %q", got)
+			}
+		case BlockProjects:
+			if got := cursorLabel(h); got != "Decisions revamp" {
+				t.Errorf("the cursor came back on %q", got)
+			}
+		case BlockList:
+			if got := h.m.shell.list.list.key; got != tabRow("5k1") {
+				t.Errorf("column 2's cursor came back on %q", got)
+			}
+		}
+	}
+}
+
+// Esc goes back to the row of column 1 it was on, though not the open
+// project's.
+func TestSearchEscKeepsTheRow(t *testing.T) {
+	h := findWindow(t, "5k1")
+	h.m.Focus(BlockProjects)
+	h.press("G") // Archived
+	h.press("/")
+	typeText(h, "prompt")
+	h.answer()
+	h.press("esc")
+	h.answer()
+	if got := cursorLabel(h); got != "Archived (1)" {
+		t.Errorf("the cursor came back on %q", got)
+	}
+}
+
+func TestSearchEscAfterNothingMoved(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockList)
+	typeText(h, "zzzz")
+	h.press("esc")
+	if sent := h.srv.take(); len(sent) > 0 {
+		t.Errorf("esc with nowhere to go back from sent %+v", sent)
+	}
+	wantFocus(t, h, BlockList, "esc")
+}
+
+func TestSearchEscBackToEverything(t *testing.T) {
+	h := findWindow(t, "5k1")
+	h.m.SelectEverything()
+	for _, from := range []BlockID{BlockEverything, BlockList} {
+		h.m.Focus(from)
+		h.press("/")
+		typeText(h, "prompt")
+		h.answer()
+		h.press("esc")
+		h.answer()
+		wantFocus(t, h, from, "esc")
+		wantScreen(t, h, "esc", Selection{Scope: ScopeEverything, Project: "dec", Tab: "5k1"})
+	}
+}
+
+// A project with no sessions has nothing open to go back to but itself,
+// and a session that has closed since goes back to its project.
+func TestSearchEscWithoutASession(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Empty one"})
+	h := col1Window(t, projects, findTabsNow(), "5k1")
+	h.m.SelectProject("empty")
+	h.answer()
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	typeText(h, "prompt")
+	h.answer()
+	h.press("esc")
+	h.answer()
+	wantScreen(t, h, "esc", Selection{Project: "empty"})
+
+	h = searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "prompt")
+	h.answer()
+	tabs := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "5k1" })
+	h.tabs(findProjectsNow(), tabs, "sd1")
+	h.press("esc")
+	h.answer()
+	if got := h.m.Selection().Project; got != "dec" {
+		t.Errorf("esc with its session gone went to %q", got)
+	}
+}
+
+// Leaving search any way but esc closes it where the screen is.
+func TestSearchClosesWhenFocusLeaves(t *testing.T) {
+	list := func(h *harness) { r, _ := h.m.blockRect(BlockSession); h.clicked(r.X+2, r.Y+2) }
+	term := func(h *harness) { r := termRect(h); h.clicked(r.X+5, r.Y+5) }
+	for _, c := range []struct {
+		name  string
+		leave func(h *harness)
+		focus BlockID
+		tab   string
+	}{
+		{"ctrl+shift+l", func(h *harness) { h.press("ctrl+shift+l") }, BlockList, "sd1"},
+		{"ctrl+shift+b", func(h *harness) { h.press("ctrl+shift+b") }, BlockList, "sd1"},
+		{"a click in the Session block", list, BlockSession, "sd1"},
+		{"a click in the terminal", term, BlockTerminal, "sd1"},
+		{"ctrl+shift+g", func(h *harness) { h.press("ctrl+shift+g") }, BlockTerminal, "5j1"},
+		{"zoom", func(h *harness) { h.press("ctrl+b", "z") }, BlockTerminal, "sd1"},
+		{"a narrow window", func(h *harness) { h.update(tea.WindowSizeMsg{Width: 100, Height: 40}) }, BlockTerminal, "sd1"},
+	} {
+		h := searchFrom(t, "5k1", BlockProjects)
+		typeText(h, "prompt")
+		h.answer()
+		c.leave(h)
+		h.answer()
+		if h.m.searching() != nil {
+			t.Errorf("%s left search up", c.name)
+			continue
+		}
+		wantFocus(t, h, c.focus, c.name)
+		if got := h.m.Selection().Tab; got != c.tab {
+			t.Errorf("%s: the screen is on %q, want %q", c.name, got, c.tab)
+		}
+	}
+}
+
+// Everything can't take focus while search is up, by key or by click.
+func TestSearchStaysUnderEverything(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	h.press("ctrl+shift+k")
+	x, y := at(t, h, "● 5J1 Esc back")
+	h.clicked(x, y)
+	wantFocus(t, h, BlockProjects, "going for Everything")
+	if h.m.searching() == nil {
+		t.Error("search closed")
+	}
+}
+
+// A float over search isn't leaving it.
+func TestSearchStaysUnderAFloat(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "dash")
+	h.press("ctrl+alt+p")
+	if h.m.searching() == nil {
+		t.Fatal("the palette closed search")
+	}
+	// Its hit goes while the palette is up: the palette stays.
+	tabs := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "2f1" })
+	tabs = append(tabs, protocol.TabInfo{ID: "new", Name: "dash two", Kind: "claude", ProjectID: "sd"})
+	h.tabs(findProjectsNow(), tabs, "5k1")
+	if !h.m.paletteUp() {
+		t.Fatal("a tabs message closed the palette")
+	}
+	h.press("esc", "esc") // out of its query's typing, then closed
+	if h.m.paletteUp() {
+		t.Fatal("the palette is still up")
+	}
+	wantFocus(t, h, BlockProjects, "closing the palette")
+	typeText(h, "x")
+	if b := h.m.searching(); b == nil || b.q.Value() != "dashx" {
+		t.Fatalf("search isn't as it was: %+v", b)
+	}
+	// Going somewhere from the palette is leaving.
+	h.press("ctrl+alt+p")
+	typeText(h, "text box")
+	h.press("enter")
+	if h.m.searching() != nil {
+		t.Error("the palette went to a session and left search up")
+	}
+	wantFocus(t, h, BlockTerminal, "the palette's enter")
+}
+
+func TestSearchClosesForThePalettesForum(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	h.press("ctrl+alt+p")
+	typeText(h, "open sd-616's forum")
+	h.press("enter")
+	h.srv.last(t, protocol.TypeForum)
+	if h.m.searching() != nil {
+		t.Error("search is still up over the forum")
+	}
+}
+
+func TestSearchTabsMessageKeepsSelection(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "dash")
+	h.press("down", "down") // the second line of 2F1's record
+	h.answer()
+	// Another session above it, saying dash too.
+	tabs := append(findTabsNow(), protocol.TabInfo{ID: "new", Name: "dash", Kind: "claude", ProjectID: "dec", State: "working"})
+	h.tabs(findProjectsNow(), tabs, "2f1")
+	if got := onHit(h); got != "Draw the dashboard" {
+		t.Fatalf("a tabs message moved the highlight to %q", got)
+	}
+	// Its line changes: another of the same session's.
+	tabs = findTabsNow()
+	tabs[6].Record.Plan = nil
+	h.tabs(findProjectsNow(), tabs, "2f1")
+	if got := onHit(h); got != "Dashboard of decisions" {
+		t.Fatalf("with its line gone the highlight is on %q", got)
+	}
+	// The session goes: the first hit, and the screen follows.
+	tabs = append(slices.Delete(findTabsNow(), 6, 7), protocol.TabInfo{ID: "new", Name: "dash two", Kind: "claude", ProjectID: "sd"})
+	h.tabs(findProjectsNow(), tabs, "5k1")
+	if got := onHit(h); got != "dash two" || h.m.focused != "new" {
+		t.Fatalf("with its session gone the highlight is on %q and the screen on %q", got, h.m.focused)
+	}
+}
+
+func TestSearchClickRow(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "dash")
+	for _, text := range []string{"RECORDS", "no matches"} {
+		x, y := at(t, h, text)
+		h.clicked(x, y)
+		if h.m.searching() == nil {
+			t.Fatalf("a click on %s closed search", text)
+		}
+	}
+	x, y := at(t, h, "Draw the dashboard")
+	h.clicked(x, y)
+	h.answer()
+	if h.m.searching() != nil {
+		t.Fatal("a click on a hit left search up")
+	}
+	wantFocus(t, h, BlockTerminal, "a click on a line of a record")
+	wantScreen(t, h, "the click", inDec("2f1"))
+}
+
+// A click on "+ n more" opens its group out, on the first one hidden.
+func TestSearchClickMore(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	withPosts(h, manyPosts(60))
+	typeText(h, "dash")
+	shown := strings.Count(strings.Join(searchRows(h), "\n"), " dash n")
+	x, y := at(t, h, " more")
+	h.clicked(x, y)
+	if got := onHit(h); got != manyPosts(60)[shown].Post.Text {
+		t.Errorf("a click on more went to %q", got)
+	}
+}
+
+func TestSearchClickQuery(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	typeText(h, "dash")
+	x, y := at(t, h, "/ dash")
+	h.clicked(x+3, y) // the a
+	typeText(h, "X")
+	if got := h.m.searching().q.Value(); got != "dXash" {
+		t.Errorf("typing after a click gave %q", got)
+	}
+}
+
+func TestSearchWheel(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockProjects)
+	withPosts(h, manyPosts(60))
+	typeText(h, "dash")
+	h.press("tab")
+	before := searchRows(h)
+	was := onHit(h)
+	r, _ := h.m.blockRect(BlockProjects)
+	h.update(tea.MouseWheelMsg{X: r.X + 3, Y: r.Y + 5, Button: tea.MouseWheelDown})
+	after := searchRows(h)
+	if after[1] != before[1+wheelLines] || after[0] != before[0] || onHit(h) != was {
+		t.Errorf("the wheel gave\n%s\nfrom\n%s", strings.Join(after, "\n"), strings.Join(before, "\n"))
+	}
+	for range 100 {
+		h.update(tea.MouseWheelMsg{X: r.X + 3, Y: r.Y + 5, Button: tea.MouseWheelDown})
+	}
+	if rows := searchRows(h); rows[len(rows)-1] != " Draw the dashboard · 2F1" {
+		t.Errorf("the wheel's end is %q", rows[len(rows)-1])
+	}
+	for range 100 {
+		h.update(tea.MouseWheelMsg{X: r.X + 3, Y: r.Y + 5, Button: tea.MouseWheelUp})
+	}
+	if rows := searchRows(h); rows[1] != " PROJECTS" {
+		t.Errorf("the wheel's top is %q", rows[1])
+	}
+}
+
+// A project made just before / opens when it comes, but not from under
+// what's being typed.
+func TestSearchKeepsKeysWhenAProjectComes(t *testing.T) {
+	h := findWindow(t, "5k1")
+	h.m.Focus(BlockProjects)
+	h.press("n")
+	typeText(h, "Fresh")
+	h.press("enter")
+	h.m.Focus(BlockList)
+	h.press("/")
+	tabs := append(findTabsNow(), protocol.TabInfo{ID: "fm", Name: "main", Key: "main", Kind: "claude", ProjectID: "fresh"})
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "fresh", Name: "Fresh", Main: "fm"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "fresh"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fm", Focused: "fm", Rows: 48})
+	wantFocus(t, h, BlockProjects, "the project coming")
+	if h.m.searching() == nil {
+		t.Error("the project coming closed search")
+	}
+}

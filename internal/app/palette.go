@@ -669,6 +669,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 			return open(it.project)
 		}
 	case palForum:
+		m.leaveSearch()
 		m.goToForumOf(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
