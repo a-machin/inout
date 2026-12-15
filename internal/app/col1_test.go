@@ -931,3 +931,21 @@ func TestEverythingCountsWaitingFloat(t *testing.T) {
 		t.Errorf("%d need A, want the float counted", n)
 	}
 }
+
+// With vim off j and k do nothing, so column 1's buttons name the arrows.
+func TestCol1HintsNameTheKeysThatWork(t *testing.T) {
+	for vim, want := range map[bool]string{true: "j/k", false: "↑/↓"} {
+		h := s01Window(t, "5j1")
+		h.m.set.Vim, h.m.archivedOpen = vim, true
+		p := h.m.shell.projects
+		for _, r := range cursorRows(h.m.col1Rows()) {
+			p.list.find(cursorRows(h.m.col1Rows()), r.key)
+			if got := p.Hints(h.m)[0].Key; got != want {
+				t.Errorf("vim %v on %q: the bar says %q, want %q", vim, r.key, got, want)
+			}
+		}
+		if got := h.m.shell.everything.Hints(h.m)[0].Key; got != want {
+			t.Errorf("vim %v in Everything: the bar says %q, want %q", vim, got, want)
+		}
+	}
+}

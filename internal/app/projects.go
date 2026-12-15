@@ -462,17 +462,17 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	r, _ := b.cursor(m.col1Rows())
 	switch r.Kind {
 	case col1Harness:
-		return []Hint{{Key: "j/k", Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}, back}
+		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}, back}
 	case col1Repo, col1Archived:
 		label := "fold"
 		if r.Folded {
 			label = "unfold"
 		}
-		return []Hint{{Key: "j/k", Label: "switch"}, {Key: "⏎", Label: label, Action: keys.ListOpen}, back}
+		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: label, Action: keys.ListOpen}, back}
 	case col1ArchivedProject:
-		return []Hint{{Key: "j/k", Label: "switch"}, {Key: "u", Label: "restore", Action: keys.Restore}, back}
+		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "u", Label: "restore", Action: keys.Restore}, back}
 	}
-	return []Hint{{Key: "j/k", Label: "switch"}, {Key: "⏎", Label: "into list", Action: keys.ListOpen}, back}
+	return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "into list", Action: keys.ListOpen}, back}
 }
 
 // openHarness opens project's harness, the main one for "".

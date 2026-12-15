@@ -121,7 +121,6 @@ func TestManifestParses(t *testing.T) {
 	for k, want := range map[string]key{
 		"ctrl+shift+e": {"notes.open", "View"},
 		"prefix e":     {"notes.open", "View"},
-		"ctrl+shift+o": {"notes.record", "Claude"},
 		"prefix C":     {"notes.record", "Claude"},
 		"prefix O":     {"notes.picker", "View"},
 		"prefix E":     {"notes.line", "View"},
@@ -133,7 +132,7 @@ func TestManifestParses(t *testing.T) {
 			t.Errorf("key %s is %+v, want %+v", k, keys[k], want)
 		}
 	}
-	if len(keys) != 9 {
+	if len(keys) != 8 { // ctrl+shift+o is InOut's own, for Claude's record
 		t.Errorf("keys %+v", m.Keys)
 	}
 	if !slices.Equal(m.Selections, []pluginapi.Selection{{Key: "Y", Command: "notes.selection", Label: "add to notes"}}) {

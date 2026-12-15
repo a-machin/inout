@@ -123,6 +123,7 @@ func (m *Model) serverMoved() {
 	if m.focused != "" && m.isTab(m.focused) && m.projectOf(m.focused) == m.project {
 		m.shell.lastTab[m.project] = m.focused
 	}
+	m.refocus()
 	m.selectionMoved()
 }
 

@@ -326,3 +326,29 @@ func TestRenameRules(t *testing.T) {
 		t.Fatalf("after reopen: %+v", p)
 	}
 }
+
+// LastRepo is kept apart from the repo A chose, survives a reopen, and goes
+// when the chosen repo is set or cleared.
+func TestLastRepo(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.SetLastRepo("one", "/r"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.LastRepo != "/r" || p.Repo != "" {
+		t.Fatalf("reopened = %+v", p)
+	}
+	if err := s2.SetRepo("one", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.LastRepo != "" {
+		t.Fatalf("after clearing the repo = %+v", p)
+	}
+	if s2.SetLastRepo("nope", "/r") == nil {
+		t.Fatal("unknown id should error")
+	}
+}
