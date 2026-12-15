@@ -2,7 +2,10 @@ package app
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -339,5 +342,27 @@ func TestSavingBeforeTheTabsComeKeepsVisits(t *testing.T) {
 	h.m.rememberDock()
 	if st := loadAppState(paths.AppState()); st.NotesVisited["a"] != old {
 		t.Fatalf("saved %v", st.NotesVisited)
+	}
+}
+
+// Two windows saving at once don't share a temporary file: every save works
+// and none leaves a file behind.
+func TestWindowsSavingAtOnceAllSave(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.json")
+	errs := make(chan error, 200)
+	var wg sync.WaitGroup
+	for range 200 {
+		wg.Go(func() { errs <- saveAppState(path, appState{NotesSeen: 1}) })
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Fatalf("%d files left, want only app.json", len(left))
 	}
 }

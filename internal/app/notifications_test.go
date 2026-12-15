@@ -1064,3 +1064,13 @@ func TestListColoursAndWeight(t *testing.T) {
 		}
 	}
 }
+
+// An empty reply can cross an entry the window has just heard: it stays.
+func TestEmptyHistoryReplyKeepsWhatTheWindowHas(t *testing.T) {
+	h := noteListHarness(t)
+	had := len(h.m.notesAll)
+	h.server(protocol.Message{Type: protocol.TypeNotifications})
+	if len(h.m.notesAll) != had || had == 0 {
+		t.Fatalf("%d entries after an empty reply, had %d", len(h.m.notesAll), had)
+	}
+}

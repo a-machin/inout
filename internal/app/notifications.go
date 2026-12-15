@@ -158,7 +158,7 @@ func (m *Model) notesHistory(msg protocol.Message) {
 	// Entries heard after the server made the reply stay in front of it.
 	var newer []protocol.Notification
 	for _, n := range m.notesAll {
-		if len(list) > 0 && n.At > list[0].At {
+		if len(list) == 0 || n.At > list[0].At {
 			newer = append(newer, n)
 		}
 	}
