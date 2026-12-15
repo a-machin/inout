@@ -168,7 +168,11 @@ func newShellState() shellState {
 func (m *Model) shellLayout() layout.Shell { return layout.ShellFor(m.w, m.h, m.zoomed) }
 
 // blockAt is the column block id names, nil for the terminal and none.
+// Column 1's swapped content (SetColumn1) is in the Projects slot.
 func (m *Model) blockAt(id BlockID) Block {
+	if id == BlockProjects && m.shell.col1 != nil {
+		return m.shell.col1
+	}
 	if b, ok := m.shell.stand[id]; ok {
 		return b
 	}
@@ -183,6 +187,29 @@ func (m *Model) blockAt(id BlockID) Block {
 		return m.shell.session
 	}
 	return nil
+}
+
+// SetColumn1 puts b in column 1 in place of the Projects block: it's
+// drawn under Everything with the shell's border and b's title, and takes
+// the Projects slot for focus (BlockProjects). Everything stays drawn but
+// can't take focus while b is there, so focus on it moves to b. nil puts
+// the Projects block back. 1H's search results; 2I's strip.
+func (m *Model) SetColumn1(b Block) {
+	m.shell.col1 = b
+	from := m.shell.focus
+	if from != BlockEverything && from != BlockProjects {
+		return
+	}
+	// Whatever had the Projects slot has gone, so the block there now is
+	// told focus arrived, as if it came from where focus was.
+	m.shell.focus = BlockProjects
+	m.nav.Reset()
+	m.shell.fold = false
+	if !m.focusable(BlockProjects) {
+		m.shell.focus = BlockTerminal
+		return
+	}
+	m.blockAt(BlockProjects).Focused(m, from)
 }
 
 // column is the blocks stacked in a column, top first.

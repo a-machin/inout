@@ -129,7 +129,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	blk := m.blockAt(m.shell.focus)
-	if blk != nil && !blk.Focusable(m) {
+	if blk != nil && !m.focusable(m.shell.focus) {
 		// The columns went (zoom, or a window too narrow for them): keys
 		// go to the terminal, not to a block nobody can see.
 		m.Focus(BlockTerminal)

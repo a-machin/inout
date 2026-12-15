@@ -50,10 +50,15 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 }
 
 // focusable reports whether focus can land on b now: the terminal always
-// can, a column block when it says so.
+// can, a column block when it says so, except Everything while column 1
+// is swapped (SetColumn1), when the block in the Projects slot is
+// column 1's only focus.
 func (m *Model) focusable(b BlockID) bool {
-	if b == BlockTerminal {
+	switch {
+	case b == BlockTerminal:
 		return true
+	case b == BlockEverything && m.shell.col1 != nil:
+		return false
 	}
 	blk := m.blockAt(b)
 	return blk != nil && blk.Focusable(m)

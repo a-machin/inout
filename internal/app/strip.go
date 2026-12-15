@@ -131,9 +131,11 @@ func (m *Model) usualStrip() string {
 	t := m.theme
 	keyStyle, muted, text, _, hints := m.stripStyles()
 	// The bar reads: a notice, then the hints (the prefix's line while the
-	// prefix waits), how many tabs are waiting, and the open tab's plugin
-	// text. With keyHints off the focused block's hints go; the prefix's
-	// line stays, as A has asked for it by pressing the prefix.
+	// prefix waits), and how many tabs are waiting while the columns are
+	// hidden (Everything counts them while they show). The plugin badges
+	// go at its right (stripRow). With keyHints off the focused block's
+	// hints go; the prefix's line stays, as A has asked for it by pressing
+	// the prefix.
 	var parts []string
 	if m.notice != "" {
 		parts = append(parts, text.Render(m.notice))
@@ -165,28 +167,30 @@ func (m *Model) usualStrip() string {
 	} else if m.hintsShown() {
 		parts = append(parts, m.hintsText())
 	}
-	if n := m.waiting(); n > 0 {
+	if n := m.waiting(); n > 0 && m.shellLayout().Mode != layout.ShellFull {
 		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && m.set.KeyHints {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("next")
 		}
 		parts = append(parts, count)
 	}
-	if extra := m.stripText(); extra != "" {
-		parts = append(parts, extra)
-	}
 	s := strings.Join(parts, "  ")
 	return strings.TrimRight(s, " ")
 }
 
-// stripText is the focused tab's plugin strip text, each cut to
-// stripTextWidth columns with "…", joined with " · ".
+// stripText is the focused tab's plugin strip text (stripBadges),
+// joined with " · ".
 func (m *Model) stripText() string {
+	return strings.Join(m.stripBadges(), lipgloss.NewStyle().Foreground(m.theme.Muted).Render(" · "))
+}
+
+// stripBadges are the focused tab's plugin strip decorations, each cut to
+// stripTextWidth columns with "…" and drawn in its plugin's colour.
+func (m *Model) stripBadges() []string {
 	tab, i := m.focusedTab()
 	if i < 0 {
-		return ""
+		return nil
 	}
-	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	var parts []string
 	for _, d := range tab.Decorations {
 		if d.Slot != "strip" {
@@ -198,7 +202,7 @@ func (m *Model) stripText() string {
 		}
 		parts = append(parts, lipgloss.NewStyle().Foreground(m.decorationColour(d.Style)).Render(text))
 	}
-	return strings.Join(parts, muted.Render(" · "))
+	return parts
 }
 
 // waiting is how many tabs are waiting on A: their Claude needs them, or
@@ -274,21 +278,38 @@ func shortKey(k string) string {
 // the right end of the bottom bar while the columns are hidden.
 const appLabel = "InOut Term"
 
-// stripRow is the bottom bar as drawn, the shell's Bar wide. While the
-// columns are hidden (the bar spans the window) the app's name goes at its
-// right end when there's room for it after the bar's own text and two
-// spaces; otherwise it's left out.
+// stripRow is the bottom bar as drawn, the shell's Bar wide: strip's
+// text at the left and, in the bar's usual state, the plugin badges at
+// the right in whatever room the text leaves them, two spaces clear of it
+// (badgesFitting cuts them from the left). While the columns are hidden
+// (the bar spans the window) the app's name goes at the right end, after
+// the badges, when there's room for it too; otherwise it's left out.
 func (m *Model) stripRow() string {
 	sh := m.shellLayout()
 	s := m.strip()
 	w := sh.Bar.W
 	used := ansi.StringWidth(s)
-	label := ansi.StringWidth(appLabel)
-	if sh.Mode == layout.ShellFull || used+2+label > w {
+	if used+2 >= w {
 		return fit(s, w)
 	}
-	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	return s + strings.Repeat(" ", w-used-label) + muted.Render(appLabel)
+	right := ""
+	if !m.stripSpecial() {
+		right = m.badgesFitting(w - used - 2)
+	}
+	if sh.Mode != layout.ShellFull {
+		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+		label := muted.Render(appLabel)
+		if right != "" {
+			label = "  " + label
+		}
+		if used+2+ansi.StringWidth(right+label) <= w {
+			right += label
+		}
+	}
+	if right == "" {
+		return fit(s, w)
+	}
+	return s + strings.Repeat(" ", w-used-ansi.StringWidth(right)) + right
 }
 
 // terminalHints are the bottom bar's buttons while the terminal has focus:

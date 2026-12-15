@@ -242,7 +242,8 @@ func TestSelectedFlaggedRowStillShowsTheCursor(t *testing.T) {
 }
 
 // With keyHints off the strip loses the general key hints for the tab but
-// keeps the waiting count, a notice, and what a mode shows once you are in it.
+// keeps a notice and what a mode shows once you are in it. (At 160 columns
+// the columns show, so the waiting count is Everything's, not the bar's.)
 func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 	h := claudeHarness(t, 160, 30)
 	last := func() string {
@@ -262,7 +263,7 @@ func TestKeyHintsOffHidesOnlyTheTabsKeyHints(t *testing.T) {
 			t.Errorf("strip still has %q: %q", hint, got)
 		}
 	}
-	for _, keep := range []string{"● 2 waiting", "something happened"} {
+	for _, keep := range []string{"something happened"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("strip lost %q: %q", keep, got)
 		}
