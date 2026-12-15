@@ -65,6 +65,8 @@ const (
 	actOpen
 	actRecord
 	actClose
+	actKeep
+	actNextLink
 )
 
 // lineSeg is a piece of a line in one style.
@@ -188,10 +190,11 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		l = styledLine{style(after("● needs you", sinceFor(t, f.Now)), purple)}
 	case t.State == "working":
-		l = styledLine{style(after("◌ working", sinceFor(t, f.Now)), lipgloss.NewStyle().Foreground(th.Working))}
+		s := after("◌ working", sinceFor(t, f.Now))
 		if tool := wholeLine(t.Tool); tool != "" {
-			l = append(l, style(" · "+tool, muted))
+			s += " · " + tool
 		}
+		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Working))}
 	case t.State == "done":
 		at := ""
 		if t.Since != 0 {
