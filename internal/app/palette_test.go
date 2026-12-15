@@ -657,7 +657,7 @@ var palTabs = []protocol.TabInfo{
 	{ID: "drf", Name: "Forum", Kind: "forum", ProjectID: "dr"},
 	{ID: "drm", Name: "main", Kind: "claude", ProjectID: "dr", Key: "main"},
 	{ID: "dr5k", Name: "5K Text box", Kind: "claude", ProjectID: "dr", Key: "5K", Title: "Text box", State: "needs_you"},
-	{ID: "dr5f", Name: "5F flagged one", Kind: "claude", ProjectID: "dr", Key: "5F", Title: "Flagged one", Look: "look at me"},
+	{ID: "dr5f", Name: "5F Flagged one", Kind: "claude", ProjectID: "dr", Key: "5F", Title: "Flagged one", Look: "look at me"},
 }
 
 // palWindow is a 200×50 window in project (palette closed), with the

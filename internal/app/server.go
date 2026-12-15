@@ -280,14 +280,19 @@ func (m *Model) floatBackTo(id string) {
 // window's project's tabs before: the next of the project's that's still
 // here, else the previous, else the first, else the first of any project's.
 func (m *Model) neighbour(old []protocol.TabInfo) string {
-	now := barTabs(m.allTabs, m.project)
+	return m.neighbourOf(m.focused, old, m.project)
+}
+
+// neighbourOf is neighbour for tab id of project, gone from old.
+func (m *Model) neighbourOf(id string, old []protocol.TabInfo, project string) string {
+	now := barTabs(m.allTabs, project)
 	if len(now) == 0 {
 		if len(m.allTabs) > 0 {
 			return m.allTabs[0].ID
 		}
 		return ""
 	}
-	at := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+	at := slices.IndexFunc(old, func(t protocol.TabInfo) bool { return t.ID == id })
 	if at < 0 {
 		return now[0].ID
 	}

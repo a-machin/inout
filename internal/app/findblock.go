@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -47,20 +48,74 @@ type findHit struct {
 	score              int
 }
 
+// findPost is a forum post as search has it, worked out once as it comes
+// so a key doesn't go through every post whole: its first line as a row
+// shows it, and what it's found by in lower case, its text and the key of
+// whoever posted it.
+type findPost struct {
+	project, id, line string
+	text, key         string
+}
+
+// findPosts is the posts of a forum-all reply as search has them.
+func findPosts(posts []protocol.ProjectPost) []findPost {
+	out := make([]findPost, len(posts))
+	for i, p := range posts {
+		text := strings.TrimSpace(noCodes(p.Post.Text))
+		line, _, _ := strings.Cut(text, "\n")
+		key, _, _ := strings.Cut(p.Post.From, " ")
+		out[i] = findPost{project: p.Project, id: p.Post.ID, line: claude.OneLineWhole(line),
+			text: strings.ToLower(text), key: strings.ToLower(key)}
+	}
+	return out
+}
+
+// noCodes is text without its colour codes. Stripping reads a long post
+// character by character, so one with no byte that starts a code is left as
+// it is.
+func noCodes(text string) string {
+	if strings.IndexByte(text, 0x1b) < 0 && strings.IndexByte(text, 0x9b) < 0 {
+		return text
+	}
+	return ansi.Strip(text)
+}
+
+// followPause is how long after the last edit to the query the screen goes
+// to the first hit, so typing a name doesn't open each session its first
+// letters find, nor put out their flags.
+const followPause = 200 * time.Millisecond
+
+// searchFollowMsg is followPause after edit seq of search b.
+type searchFollowMsg struct {
+	b   *findBlock
+	seq int
+}
+
 // findBlock is search while it's up.
 type findBlock struct {
 	emptyBlock
 	q     *textbox.Box
-	asked string                 // the query the hits are for
-	hits  []findHit              // group by group
-	sel   int                    // the highlighted hit
-	posts []protocol.ProjectPost // every forum post, newest first, once they come
+	typed string     // the query as it was last looked at
+	asked string     // it trimmed, which the hits are for
+	hits  []findHit  // group by group
+	sel   int        // the highlighted hit
+	posts []findPost // every forum post, newest first, once they come
+	came  bool       // whether they have
+
+	// edits counts the edits to the query, and ticked is the last one
+	// followPause is running for. waiting is set from an edit until the
+	// screen has followed it, and due once the pause ran out with
+	// something over the screen: the next key follows.
+	edits, ticked int
+	waiting, due  bool
 
 	// What esc puts back: where the screen and focus were when / was
-	// pressed, and column 1's cursors.
+	// pressed, and column 1's cursors. near is the tabs round the session
+	// that was open, as they were while it was there.
 	was                  Selection
 	from                 BlockID
 	everything, projects rowList
+	near                 []protocol.TabInfo
 
 	// sent is where the screen was last asked to go, until the server has
 	// moved it, and sentOn the tab the window was on once it was asked: if
@@ -69,9 +124,11 @@ type findBlock struct {
 	sentOn string
 
 	top int // the first line of the results shown
-	// seen is the highlighted line when the results last scrolled to it,
-	// and h how many lines showed then, as rowList has them.
-	seen, h int
+	// seen is the hit the results last scrolled to, the zero hit for them
+	// to scroll to the highlighted one again, and h how many lines showed
+	// then: tabs and posts coming leave the wheel's position alone.
+	seen findHit
+	h    int
 }
 
 // searching is search while it's up, else nil.
@@ -90,6 +147,7 @@ func (m *Model) openSearch() tea.Cmd {
 		q:   textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "}),
 		was: m.Selection(), from: m.shell.focus,
 		everything: m.shell.everything.list, projects: m.shell.projects.list,
+		near: barTabs(m.allTabs, m.project),
 	}
 	m.SetColumn1(b)
 	m.Focus(BlockProjects)
@@ -139,36 +197,50 @@ func (m *Model) leaveSearch() {
 }
 
 // restore puts the screen back where it was when / was pressed, if it has
-// moved: on the session that was open, or its project when that has gone.
+// moved: on the session that was open. When that has gone it's its project,
+// or from Everything the session closing it would have left the window on;
+// when the project has gone too the screen stays.
 func (b *findBlock) restore(m *Model) tea.Cmd {
 	if b.sent == nil && m.Selection() == b.was {
 		return nil
 	}
 	m.shell.scope = b.was.Scope
+	live := b.was.Project == "" || slices.Contains(barorder.ProjectRows(m.projects), b.was.Project)
 	switch {
 	case m.isTab(b.was.Tab):
 		return m.SelectTab(b.was.Tab)
+	case b.was.Scope == ScopeEverything && b.was.Tab != "" && live:
+		if next := m.neighbourOf(b.was.Tab, b.near, b.was.Project); next != "" {
+			return m.SelectTab(next)
+		}
+		return m.SelectEverything()
 	case b.was.Scope == ScopeEverything:
 		return m.SelectEverything()
-	case b.was.Project == "" || slices.Contains(barorder.ProjectRows(m.projects), b.was.Project):
+	case live:
 		return m.SelectProject(b.was.Project)
 	}
-	return nil // its project has gone too
+	return nil
 }
 
 // searchCame is search's part after server message msg, new tabs or the
-// forum's posts: what it lists may have changed. The highlight stays on its hit; when that has gone it goes
-// to the first, and the screen with it, unless something over the screen
-// has the keys.
+// forum's posts: what it lists may have changed. The highlight stays on its
+// hit, else goes to another about the same session, else to the first. The
+// screen stays where it is, as nothing was pressed, but for the first posts
+// to come giving a query that had found nothing its first hit.
 func (m *Model) searchCame(msg protocol.Message) tea.Cmd {
 	b := m.searching()
 	if b == nil {
 		return nil
 	}
+	first := false
 	switch msg.Type {
 	case protocol.TypeTabs:
+		if m.isTab(b.was.Tab) {
+			b.near = barTabs(m.allTabs, b.was.Project)
+		}
 	case protocol.TypeForumAll:
-		b.posts = msg.ForumAll
+		first, b.came = !b.came, true
+		b.posts = findPosts(msg.ForumAll)
 	default:
 		return nil
 	}
@@ -178,17 +250,53 @@ func (m *Model) searchCame(msg protocol.Message) tea.Cmd {
 	was, had := b.hit()
 	b.search(m)
 	b.sel = 0
-	if had {
-		i := slices.IndexFunc(b.hits, func(h findHit) bool { return h.same(was) && h.Text == was.Text })
-		if i < 0 {
-			i = slices.IndexFunc(b.hits, was.same)
+	if !had {
+		if first && !b.waiting && !m.screenCovered() {
+			return b.land(m)
 		}
-		if i >= 0 {
+		return nil // a pause still running follows when it's over
+	}
+	for _, alike := range []func(findHit) bool{
+		func(h findHit) bool { return h.same(was) && h.Text == was.Text },
+		was.same,
+		func(h findHit) bool { return was.Tab != "" && h.Tab == was.Tab },
+	} {
+		if i := slices.IndexFunc(b.hits, alike); i >= 0 {
 			b.sel = i
-			return nil
+			break
 		}
 	}
-	if m.mode != modeTab || m.shell.float != nil || m.harnessUp || m.floatShown {
+	return nil
+}
+
+// screenCovered reports whether something over the screen, or the prefix,
+// has the keys: the screen moving would take it away.
+func (m *Model) screenCovered() bool {
+	return m.mode != modeTab || m.shell.float != nil || m.harnessUp || m.floatShown
+}
+
+// searchPause starts followPause for an edit to the query it isn't running
+// for yet, after every update.
+func (m *Model) searchPause() tea.Cmd {
+	b := m.searching()
+	if b == nil || b.ticked == b.edits {
+		return nil
+	}
+	b.ticked = b.edits
+	tick := searchFollowMsg{b, b.edits}
+	return tea.Tick(followPause, func(time.Time) tea.Msg { return tick })
+}
+
+// searchFollow is followPause having run out: the screen goes to the
+// highlighted hit, unless the query has been edited since, or the screen
+// has followed already.
+func (m *Model) searchFollow(msg searchFollowMsg) tea.Cmd {
+	b := m.searching()
+	if b == nil || b != msg.b || b.edits != msg.seq || !b.waiting {
+		return nil
+	}
+	if m.screenCovered() {
+		b.due = true
 		return nil
 	}
 	return b.land(m)
@@ -207,7 +315,7 @@ func (h findHit) same(o findHit) bool {
 // posts (newest first, as they come) and lines of sessions' records that
 // have q in them in any case. Nothing for an empty q. Archived projects and
 // what's in them are left out.
-func (m *Model) findHits(q string, posts []protocol.ProjectPost) (out [findGroups][]findHit) {
+func (m *Model) findHits(q string, posts []findPost) (out [findGroups][]findHit) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return out
@@ -233,12 +341,12 @@ func (m *Model) findHits(q string, posts []protocol.ProjectPost) (out [findGroup
 			if !ok {
 				continue
 			}
-			if s := bestMatch(q, t.Name, t.Title, t.Key, t.RoleLabel); s >= 0 {
+			if s := bestMatch(q, t.Name, sessionTitle(t), t.Key, t.RoleLabel); s >= 0 {
 				add(findHit{Group: findSessions, Project: id, Tab: t.ID, Text: keyAndTitle(t), Of: short[id], score: s})
 			}
 			of := t.Key
 			if of == "" {
-				of = cleanLine(t.Name)
+				of = sessionTitle(t)
 			}
 			for _, line := range recordLines(t.Record) {
 				if has(line) {
@@ -248,14 +356,9 @@ func (m *Model) findHits(q string, posts []protocol.ProjectPost) (out [findGroup
 		}
 	}
 	for _, p := range posts {
-		of, live := short[p.Project]
-		if !live || p.Project == "" {
-			continue
-		}
-		key, _, _ := strings.Cut(p.Post.From, " ")
-		if has(p.Post.Text) || has(key) {
-			first, _, _ := strings.Cut(strings.TrimSpace(p.Post.Text), "\n")
-			add(findHit{Group: findForum, Project: p.Project, Post: p.Post.ID, Text: claude.OneLineWhole(first), Of: of})
+		of, live := short[p.project]
+		if live && p.project != "" && (strings.Contains(p.text, low) || strings.Contains(p.key, low)) {
+			add(findHit{Group: findForum, Project: p.project, Post: p.id, Text: p.line, Of: of})
 		}
 	}
 	for _, g := range []findGroup{findProjects, findSessions} {
@@ -266,11 +369,7 @@ func (m *Model) findHits(q string, posts []protocol.ProjectPost) (out [findGroup
 
 // keyAndTitle is a session's key and what it's called ("2F1 Dashboard").
 func keyAndTitle(t protocol.TabInfo) string {
-	name := t.Title
-	if name == "" {
-		name = t.Name
-	}
-	name = cleanLine(name)
+	name := sessionTitle(t)
 	if t.Key != "" && !strings.Contains(name, t.Key) {
 		name = t.Key + " " + name
 	}
@@ -289,7 +388,7 @@ func recordLines(r *protocol.SessionRecord) []string {
 	}
 	var out []string
 	for _, l := range strings.Split(strings.Join(texts, "\n"), "\n") {
-		if l = claude.OneLineWhole(l); l != "" && !slices.Contains(out, l) {
+		if l = claude.OneLineWhole(ansi.Strip(l)); l != "" && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
 	}
@@ -304,15 +403,20 @@ func (b *findBlock) search(m *Model) {
 	b.sel = max(min(b.sel, len(b.hits)-1), 0)
 }
 
-// typed searches again when the query has changed, with the highlight on
-// the first hit.
-func (b *findBlock) typed(m *Model) tea.Cmd {
-	if strings.TrimSpace(b.q.Value()) == b.asked {
-		return nil
+// edited is the query perhaps having changed: it's searched for again, with
+// the highlight on the first hit, and the screen follows after followPause.
+func (b *findBlock) edited(m *Model) {
+	if b.q.Value() == b.typed {
+		return
 	}
-	b.sel, b.top = 0, 0
+	b.typed = b.q.Value()
+	b.edits++
+	b.waiting, b.due = true, false
+	if strings.TrimSpace(b.typed) == b.asked {
+		return // only a space more or less: the highlight stays
+	}
+	b.sel, b.top, b.seen = 0, 0, findHit{}
 	b.search(m)
-	return b.land(m)
 }
 
 // hit is the highlighted hit, if there is one.
@@ -329,6 +433,7 @@ func (b *findBlock) hit() (findHit, bool) {
 // session, or the project a post is in. Focus stays in search. What's open
 // already isn't asked for again.
 func (b *findBlock) land(m *Model) tea.Cmd {
+	b.waiting, b.due = false, false
 	h, ok := b.hit()
 	if !ok || h.Tab != "" && !m.isTab(h.Tab) {
 		return nil
@@ -401,7 +506,11 @@ func (b *findBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, b.move(m, b.sel-1)
 	}
 	_, cmd := b.q.Update(k)
-	return true, tea.Batch(cmd, b.typed(m))
+	b.edited(m)
+	if b.due {
+		return true, tea.Batch(cmd, b.land(m))
+	}
+	return true, cmd
 }
 
 // Do is the bottom bar's buttons, and the keys they stand for.
@@ -419,16 +528,17 @@ func (b *findBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// Paste puts text in the query. (Selecting gives no command to run.)
+// Paste puts text in the query.
 func (b *findBlock) Paste(m *Model, text string) bool {
 	b.q.Update(tea.PasteMsg{Content: text})
-	b.typed(m)
+	b.edited(m)
 	return true
 }
 
-// move puts the highlight on hit i, stopping at the ends, and the screen
-// follows.
+// move puts the highlight on hit i, stopping at the ends and scrolling it
+// into sight, and the screen follows.
 func (b *findBlock) move(m *Model, i int) tea.Cmd {
+	b.seen = findHit{}
 	b.sel = max(min(i, len(b.hits)-1), 0)
 	return b.land(m)
 }
@@ -531,7 +641,7 @@ func (b *findBlock) lines(h int) []findLine {
 }
 
 // View is the query, then the results scrolled to keep the highlighted one
-// in sight when it has moved, its group's heading with the first of them.
+// in sight when that has changed, its group's heading with the first of them.
 func (b *findBlock) View(m *Model, w, h int, focused bool) string {
 	if h <= 0 || w <= 1 {
 		return ""
@@ -541,7 +651,9 @@ func (b *findBlock) View(m *Model, w, h int, focused bool) string {
 	h--
 	lines := b.lines(h)
 	at := slices.IndexFunc(lines, func(l findLine) bool { return l.text == "" && l.hit == b.sel })
-	if at >= 0 && (at != b.seen || h != b.h) {
+	on, _ := b.hit()
+	on.score = 0 // the same hit can score otherwise for another query
+	if at >= 0 && (on != b.seen || h != b.h) {
 		first := at
 		if lines[at-1].text != "" { // there's always its heading above the first
 			first--
@@ -549,7 +661,7 @@ func (b *findBlock) View(m *Model, w, h int, focused bool) string {
 		b.top = min(b.top, first)
 		b.top = max(b.top, at-h+1)
 	}
-	b.seen, b.h = at, h
+	b.seen, b.h = on, h
 	b.top = max(min(b.top, len(lines)-h), 0)
 	for _, l := range lines[b.top:min(b.top+h, len(lines))] {
 		row := col1Line{name: seg{text: l.text, fg: m.theme.Muted}}

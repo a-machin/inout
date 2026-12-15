@@ -55,7 +55,7 @@ func (m *Model) syncPluginInput() {
 	if m.mode == modePluginInput && m.plugInput.tab != m.focused {
 		m.putInputBack()
 	}
-	if m.mode != modeTab || m.paletteUp() || m.helpUp() || m.link != linkUp {
+	if m.mode != modeTab || m.holdsPopups() || m.link != linkUp {
 		return
 	}
 	i := slices.IndexFunc(m.plugInputs, func(p *pluginInput) bool { return p.tab == m.focused })

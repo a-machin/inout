@@ -191,7 +191,7 @@ Search. `/` in column 1 or 2 turns column 1 into a search. What you type is on i
 | FORUM | Forum posts, from every project, with what you typed in the text or in the key of whoever posted it |
 | RECORDS | Lines of a session's Claude record (its title, summary, what it's doing now and its plan) with what you typed in them |
 
-Archived projects, and what's in them, aren't searched. The screen follows the highlighted result: it moves to that session as you go down the list, or to the project for a project or a forum post. A group with more results than fit shows the first few and "+ n more". The keys in search:
+Archived projects, and what's in them, aren't searched. The screen follows the highlighted result: it moves to that session as you go down the list, or to the project for a project or a forum post. While you type it waits until you've stopped for a fifth of a second, so it doesn't open every session on the way to the one you want. A session's pop-ups wait until search closes. A group with more results than fit shows the first few and "+ n more". The keys in search:
 
 | Key | Action |
 | --- | --- |
@@ -201,7 +201,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 | `enter` | Go to the highlighted result and close search: into column 2 for a project, the terminal for a session, the project's forum for a post (a click does the same) |
 | `esc` | Close search and put the screen and focus back where they were when you pressed `/` |
 
-Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block, closes it and keeps you where the highlight had taken you.
+Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
 The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum". A project or session shows its state at the right.
 

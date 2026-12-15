@@ -155,6 +155,10 @@ func (m *Model) paletteUp() bool {
 	return up
 }
 
+// holdsPopups reports whether offers and plugins' pop-ups and inputs wait:
+// while the palette, help or search is up the keys being typed are its own.
+func (m *Model) holdsPopups() bool { return m.paletteUp() || m.helpUp() || m.searching() != nil }
+
 // ownKey reports whether k is action a's direct key, which closes a's own
 // float. A key that types something is typing, whatever it's bound to.
 func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
@@ -311,6 +315,26 @@ func projectTitle(p protocol.ProjectInfo) string {
 	return p.Ticket + " " + name
 }
 
+// sessionTitle is session t's title without its key: the one it started
+// with, or its name once it has been renamed, which changes only the name.
+// A session starts named "<key> <title>", or after its role when it has no
+// key, so any other name is a rename. It becomes 1D's tabTitle, which has
+// the same rules, when rd-col2 merges.
+func sessionTitle(t protocol.TabInfo) string {
+	key, title, name := cleanLine(t.Key), cleanLine(t.Title), cleanLine(t.Name)
+	given := strings.TrimSpace(key + " " + title)
+	if key == "" {
+		given = cleanLine(t.RoleLabel)
+	}
+	if title != "" && (name == "" || name == given) {
+		return title
+	}
+	if rest, ok := strings.CutPrefix(name, key+" "); ok && key != "" {
+		return rest
+	}
+	return name
+}
+
 // paletteProjects are the project rows for q, in column 1's order or best
 // match first.
 func (m *Model) paletteProjects(q string) []palItem {
@@ -368,7 +392,7 @@ func (m *Model) paletteSessions(q string) []palItem {
 			if !ok {
 				continue
 			}
-			s := bestMatch(q, t.Name, t.Title, t.Key)
+			s := bestMatch(q, t.Name, sessionTitle(t), t.Key)
 			if ps := bestMatch(q, ptexts...); ps >= 0 {
 				s = max(s, max(ps-300, 0)) // its project's name ranks below its own, never out
 			}
@@ -378,10 +402,7 @@ func (m *Model) paletteSessions(q string) []palItem {
 			if s < 0 {
 				continue
 			}
-			name := cleanLine(t.Name)
-			if t.Title != "" {
-				name = cleanLine(t.Title)
-			}
+			name := sessionTitle(t)
 			if t.Key != "" && !strings.Contains(name, t.Key) {
 				name += " " + t.Key
 			}
@@ -670,7 +691,6 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 			return open(it.project)
 		}
 	case palForum:
-		m.leaveSearch()
 		m.goToForumOf(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)

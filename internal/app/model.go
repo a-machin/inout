@@ -347,7 +347,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.scrollBar()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, m.motionTick())
+	return m, tea.Batch(cmd, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -494,6 +494,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case workingTickMsg:
 		m.ticking = false
 		return m.startTick()
+	case searchFollowMsg:
+		return m.searchFollow(msg)
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true

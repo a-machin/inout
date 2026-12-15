@@ -250,7 +250,13 @@ func (m *Model) atPromptOrClaude(id string) bool {
 func (m *Model) do(a keys.Action) tea.Cmd {
 	if movesWindow(a) {
 		m.dropFloats()
-		m.leaveSearch()
+		if was := m.focused; m.searching() != nil {
+			defer func() {
+				if m.focused != was {
+					m.leaveSearch() // with nowhere to go it stays up
+				}
+			}()
+		}
 	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
@@ -701,6 +707,7 @@ func (m *Model) goToForumOf(project string) {
 		m.hideHarness()
 		m.syncShow()
 	}
+	m.leaveSearch()
 	m.send(protocol.Message{Type: protocol.TypeForum, Project: project})
 }
 
