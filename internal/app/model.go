@@ -143,6 +143,7 @@ type Model struct {
 	pickedTo   string             // see picked
 	toldTab    string             // the tab the last show named, "" once the window has asked for a project since
 	pickedID   string             // the id of the message asking for it
+	rejoinID   string             // the pickedID sent on connecting again
 	askSeq     int                // numbers the messages asking for a project or a forum
 	forumAsked string             // the id of the message asking for a forum, while the window waits to be there
 	forumAt    time.Time          // when it was sent
@@ -454,10 +455,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.link = linkReconnecting
 		return m.reconnect()
 	case reconnectedMsg:
-		empty := "" // the empty project A is in
-		if m.nothingOpen() {
-			empty = m.project
-		}
+		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
 		m.activeSent = time.Time{}
 		m.gen++
@@ -489,11 +487,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
 		m.showMoved, m.picked = false, false
-		m.rejoining = true // before the show, which names the tab even in an empty project
+		m.rejoining = true
+		if empty {
+			m.leftTab = m.focused // so the show names no tab: A isn't on it
+		}
 		m.sendShow()
-		if empty != "" {
-			m.askProject(empty) // the show took the window to that tab's project
-			m.picked = true     // though the window has it as the project already
+		if empty {
+			m.askProject(in)
+			m.picked = true // though the window has it as the project already
+			m.rejoinID = m.pickedID
 		}
 		m.askForum() // search's posts may not have come
 		return m.listen()

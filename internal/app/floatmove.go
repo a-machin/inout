@@ -138,6 +138,21 @@ func (m *Model) askProject(id string) {
 	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
 }
 
+// projectRefused is the server not taking the window to the project asked
+// for. One that has just connected again is nowhere yet, so it goes to the
+// tab A left for the project, or another when that has gone too.
+func (m *Model) projectRefused() {
+	m.picked = false
+	if m.pickedID != m.rejoinID || !m.leftBehind() {
+		return
+	}
+	m.settled()
+	if !m.isTab(m.focused) {
+		m.fallTo(m.neighbour(nil, m.project))
+	}
+	m.syncShow()
+}
+
 // floatHasFocus reports whether the open float's tab is the server's focused
 // tab. With no float, one that shows no tab or one whose tab hasn't come
 // yet, that's the session in the terminal.

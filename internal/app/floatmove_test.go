@@ -206,25 +206,28 @@ func TestFloatsStayOverAReconnect(t *testing.T) {
 	wantShows(t, h, "with nothing at the top level")
 }
 
-// A new connection starts from the tab focus is on, though the old one was
-// shown nothing.
-func TestReconnectShowsTheTabLeftBehind(t *testing.T) {
+// With nothing open in an empty project, a new connection is shown no tab and
+// asked for the project: the window is on no tab, a restart included.
+// Waiting for the server's tab, it's shown the one focus is on.
+func TestReconnectWithNothingOpenShowsNoTab(t *testing.T) {
 	h := spaceWindow(t, "b1")
 	openFloatOverNothing(t, h)
 	h.m.CloseFloat()
 	h.srv.take()
 	h.update(reconnectedMsg{h.srv})
-	wantShows(t, h, "reconnecting", "b1:b1")
-	moveTo(h, "")
-	moveTo(h, "pb")
-	h.server(screenOf("b1", 48, map[int]string{0: "session b1"}))
-	wantShows(t, h, "after its lists")
-	if !strings.Contains(h.plain(), "session b1") {
-		t.Fatal("the terminal doesn't show b1")
+	sent := h.srv.take()
+	if got := showsIn(sent); !slices.Equal(got, []string{":"}) {
+		t.Fatalf("reconnecting: sent shows %q, want an empty one", got)
 	}
-	wantKeyTo(t, h, "after its lists", "b1")
+	if at := len(sent) - 1; sent[at].Type != protocol.TypeProject || sent[at].Project != "pc" {
+		t.Fatalf("reconnecting ended with %+v, want the project asked for", sent[at])
+	}
+	moveTo(h, "")
+	moveTo(h, "pc")
+	wantShows(t, h, "after its lists")
+	wantKeyTo(t, h, "after its lists", "")
 
-	// The same when it was waiting for the server's tab.
+	// Waiting for the server's tab, it has one to show.
 	h = spaceWindow(t, "a1")
 	openOverlay(t, h)
 	moveTo(h, "pb", overlayOf("ov", "a1"))
@@ -868,4 +871,98 @@ func TestBackOnATabBeforeTheServerAnswers(t *testing.T) {
 		t.Fatalf("the window is at %+v (waiting %v), want b1", at, h.m.awaiting)
 	}
 	wantKeyTo(t, h, "back on b1", "b1")
+}
+
+// Connecting again in an empty project, the show names no tab: naming the
+// one A left would put its flag out.
+func TestConnectingAgainInAnEmptyProjectNamesNoTab(t *testing.T) {
+	h := spaceWindow(t, "b1")
+	h.m.SelectProject("pc")
+	moveTo(h, "pc")
+	h.srv.take()
+	h.update(reconnectedMsg{h.srv})
+	wantShows(t, h, "connecting again", ":")
+	moveTo(h, "")
+	moveTo(h, "pc")
+	if at := h.m.Selection(); at.Project != "pc" || at.Tab != "" {
+		t.Fatalf("the window is at %+v, want nothing open in pc", at)
+	}
+}
+
+// Connecting again when the empty project can't be gone back to as it was:
+// the window always ends somewhere.
+func TestConnectingAgainWhenTheEmptyProjectChanged(t *testing.T) {
+	var noTop, noB1 []protocol.TabInfo
+	for _, tab := range listTabs {
+		if tab.ProjectID != "" {
+			noTop = append(noTop, tab)
+		}
+		if tab.ID != "b1" {
+			noB1 = append(noB1, tab)
+		}
+	}
+	again := func(project string, tabs []protocol.TabInfo) (*harness, string) {
+		h := spaceWindow(t, "b1")
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
+		h.m.landProject(project)
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: project})
+		if !h.m.nothingOpen() {
+			t.Fatalf("something is open in %q", project)
+		}
+		h.srv.take()
+		h.update(reconnectedMsg{h.srv})
+		sent := h.srv.take()
+		if got := showsIn(sent); !slices.Equal(got, []string{":"}) {
+			t.Fatalf("in %q: sent shows %q, want an empty one", project, got)
+		}
+		i := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject })
+		if i < 0 || sent[i].Project != project {
+			t.Fatalf("in %q: the project wasn't asked for: %+v", project, sent)
+		}
+		return h, sent[i].ID
+	}
+	list := func(h *harness, project string, tabs []protocol.TabInfo) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: project})
+	}
+
+	// The project has gone: to the tab A left for it, with tabs at the top
+	// level or none, or to another when that has gone too.
+	for name, c := range map[string]struct {
+		tabs []protocol.TabInfo
+		gone bool
+	}{"tabs at the top": {listTabs, false}, "none at the top": {noTop, false}, "b1 gone too": {noB1, true}} {
+		before := c.tabs
+		if c.gone {
+			before = listTabs
+		}
+		h, ask := again("pc", before)
+		list(h, "", c.tabs)
+		h.srv.take()
+		h.server(protocol.Message{Type: protocol.TypeError, ID: ask, Text: "no project pc"})
+		shows := showsIn(h.srv.take())
+		list(h, h.m.projectOf(h.m.focused), c.tabs) // the server's answer
+		if h.m.nothingOpen() || !h.m.isTab(h.m.focused) || c.gone == (h.m.focused == "b1") ||
+			len(shows) == 0 || shows[len(shows)-1] != h.m.focused+":"+h.m.focused {
+			t.Errorf("%s: on %q (nothing open %v), shows %q", name, h.m.focused, h.m.nothingOpen(), shows)
+		}
+	}
+
+	// It gained a tab: the server goes to that, and so does the window.
+	h, _ := again("pc", listTabs)
+	c1 := append(slices.Clone(listTabs), protocol.TabInfo{ID: "c1", Name: "gamma one", Kind: "shell", ProjectID: "pc"})
+	list(h, "", c1)
+	list(h, "pc", c1)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "c1", Focused: "c1"})
+	if h.m.focused != "c1" || h.m.nothingOpen() || h.m.awaiting {
+		t.Errorf("gained a tab: on %q, nothing open %v", h.m.focused, h.m.nothingOpen())
+	}
+	wantKeyTo(t, h, "gained a tab", "c1")
+
+	// Nothing open at the top level stays so.
+	h, _ = again("", noTop)
+	list(h, "", noTop)
+	if h.m.project != "" || !h.m.nothingOpen() || h.m.picked {
+		t.Errorf("at the top level: in %q, nothing open %v, picked %v", h.m.project, h.m.nothingOpen(), h.m.picked)
+	}
+	wantKeyTo(t, h, "at the top level", "")
 }

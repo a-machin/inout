@@ -647,3 +647,24 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 		})
 	}
 }
+
+// Connecting again in an empty project, the window isn't on the tab it left
+// for it: that tab's flag stays lit, and A is still told what it needs.
+func TestConnectingAgainInAnEmptyProjectLeavesTheFlagLit(t *testing.T) {
+	j := join(t, false)
+	j.put(true)
+	b1 := j.ids["b1"]
+	if got, fail := lookCall(t, j.srv, b1, "Which region?"); got != "flagged" || fail != "" {
+		t.Fatalf("look answered %q, %q", got, fail)
+	}
+	j.restart()
+	if w, s := j.settle(250 * time.Millisecond); w != s || w != (standing{project: "pc"}) {
+		t.Errorf("the window is at %+v, the server at %+v, want pc with nothing open", w, s)
+	}
+	if line, _ := look(j.ts, b1); line != "Which region?" {
+		t.Errorf("b1's line is %q after connecting again", line)
+	}
+	if got, _ := lookCall(t, j.srv, b1, "And which zone?"); got != "flagged" {
+		t.Errorf("look answered %q after connecting again", got)
+	}
+}

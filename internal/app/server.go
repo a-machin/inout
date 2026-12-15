@@ -186,7 +186,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.forumAsked = ""
 		}
 		if msg.ID != "" && msg.ID == m.pickedID {
-			m.picked = false
+			m.projectRefused()
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
 			m.floatSpaceRefused(msg.ID)
