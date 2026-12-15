@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/holder"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
@@ -140,9 +141,9 @@ func TestLegacyWhenNoFlags(t *testing.T) {
 }
 
 func TestModesSurviveReattach(t *testing.T) {
-	// 9 MB of output is more than the holder's 8 MB ring, so the push is
-	// gone from the replay by the time we attach again.
-	script := `printf '\033[>1u'; yes 0123456789012345678901234567890123456789012345678901234567890123456789 | head -c 9437184; echo; echo DO''NE; exec cat -v`
+	// 9 MB of output is more than the holder's 8 MB ring, so the push
+	// and the mouse modes are gone from the replay by the time we attach again.
+	script := `printf '\033[>1u\033[?1002h\033[?1006h'; yes 0123456789012345678901234567890123456789012345678901234567890123456789 | head -c 9437184; echo; echo DO''NE; exec cat -v`
 	sock := startHolder(t, 80, 24, "sh", "-c", script)
 	tm, _ := attach(t, sock, 80, 24, store.Modes{})
 	waitFor(t, tm, 60*time.Second, "the end of the output", screenHas(tm, "DONE"))
@@ -164,6 +165,11 @@ func TestModesSurviveReattach(t *testing.T) {
 	waitFor(t, tm2, 60*time.Second, "the replay", screenHas(tm2, "DONE"))
 	tm2.SendKey(uv.Key{Code: uv.KeyEnter, Mod: uv.ModShift})
 	waitFor(t, tm2, 2*time.Second, "Shift+Enter as CSI u after reattaching", screenHas(tm2, "^[[13;2u"))
+	if !tm2.WantsMouse() {
+		t.Fatal("WantsMouse() = false after reattaching")
+	}
+	tm2.Mouse(protocol.MouseEvent{X: 2, Y: 1, Button: int(uv.MouseLeft), Kind: protocol.MousePress})
+	waitFor(t, tm2, 2*time.Second, "a press after reattaching", screenHas(tm2, "^[[<0;3;2M"))
 }
 
 // With the whole output still in the ring, the replay sets the kitty flags

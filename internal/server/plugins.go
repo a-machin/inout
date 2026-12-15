@@ -209,6 +209,7 @@ type claudeHookParams struct {
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
+	s.claudeCleared(tab, e, rec)
 	if rec.PanelOf != "" {
 		return
 	}

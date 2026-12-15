@@ -45,6 +45,17 @@ func Alive(pid int) bool {
 	return len(f) > 0 && f[0] != "Z" && f[0] != "X"
 }
 
+// HasTerminal reports whether pid would get what is typed into its terminal
+// now: its process group is the terminal's foreground group, and it is
+// running, not stopped.
+func HasTerminal(pid int) bool {
+	f := stat(pid) // state, ppid, pgrp, session, tty_nr, tpgid
+	if len(f) < 6 || strings.Contains("TtZX", f[0]) {
+		return false
+	}
+	return f[2] != "0" && f[2] == f[5]
+}
+
 // Name is the name pid was started as (its argv[0], without the folder),
 // as on macOS: a shell started as sh is named sh, and a login shell's
 // "-zsh" is returned as it is. When the arguments are empty (kernel

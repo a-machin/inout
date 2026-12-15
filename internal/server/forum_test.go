@@ -31,7 +31,8 @@ func forumServer(t *testing.T) (*Server, *Tabs, string) {
 }
 
 // sessionTab is a Claude tab in sd-616 with key and state whose program is
-// cat writing what is typed into it to the file it returns.
+// cat, taken as its Claude, writing what is typed into it to the file it
+// returns.
 func sessionTab(t *testing.T, ts *Tabs, dir, key string, state claude.State) (string, string) {
 	t.Helper()
 	out := filepath.Join(dir, "typed-"+key)
@@ -39,10 +40,10 @@ func sessionTab(t *testing.T, ts *Tabs, dir, key string, state claude.State) (st
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := tab.Record.ID
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
 	ts.update(id, func(r *store.TabRecord) bool {
 		r.Kind, r.ProjectID, r.Key, r.Title = "claude", forumProject, key, "Work on "+key
-		r.Claude = &claude.Session{ID: "s-" + key, State: state}
+		r.Claude = &claude.Session{ID: "s-" + key, PID: pid, State: state}
 		return true
 	})
 	return id, out
@@ -297,6 +298,29 @@ func TestTwoPostsWakeOnce(t *testing.T) {
 	eventually(t, 10*time.Second, "the next wake", func() bool { return typed(out) == wakeText(p1)+"\n"+wakeText(p3)+"\n" })
 	if got := typed(out); strings.Contains(got, wakeText(p2)) {
 		t.Fatalf("the second post was typed too: %q", got)
+	}
+}
+
+// A Claude suspended with Ctrl+Z isn't woken: its shell would get the prompt
+// and run it. The post waits for its hook, once A has it going again.
+func TestSuspendedClaudeIsntWoken(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, pid, _ := claudeInShell(t, ts, dir, "1B1")
+	suspend(t, ts, id, pid)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drained(t, srv, id)
+	time.Sleep(200 * time.Millisecond)
+	if lines, _, _ := ts.Get(id).Term.Screen(); strings.Contains(strings.Join(lines, "\n"), "New forum post") {
+		t.Fatalf("the wake was typed into the shell: %q", lines)
+	}
+	if len(notes(t)) != 0 || srv.wakeFactsOf(id).Starting {
+		t.Fatalf("notes %v, starting %v", notes(t), srv.wakeFactsOf(id).Starting)
+	}
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("pendingPosts = %+v, want %s", got, p.ID)
 	}
 }
 

@@ -453,8 +453,14 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 			return nil
 		}
 		return m.SelectTab(r.Tab)
-	case lrSession, lrBoard:
-		return m.SelectTab(r.Tab) // nothing for a board with no tab yet
+	case lrBoard:
+		if r.Tab == "" {
+			m.goToBoard()
+			return nil
+		}
+		return m.SelectTab(r.Tab)
+	case lrSession:
+		return m.SelectTab(r.Tab)
 	}
 	return nil
 }
@@ -479,8 +485,6 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return openHarnessOf(m, project)
 	case r.Kind == lrText:
 		return openFloatingSpace(m)
-	case r.Kind == lrBoard && r.Tab == "":
-		return nil // TypeBoard opens it once the board's server work is in
 	}
 	cmd := b.land(m, rows)
 	m.Focus(BlockTerminal)

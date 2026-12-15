@@ -183,6 +183,7 @@ type Model struct {
 
 	scroll      scrollback // how far the focused tab is scrolled back
 	copy        *copyMode  // copy mode, while it's on
+	progPress   *progPress // a press a program got, until its release (progmouse.go)
 	gutter      int        // the line number gutter's width
 	sentShrink  int        // the columns the last show took off the tab for the gutter
 	clipboard   func(string) error
@@ -391,6 +392,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// The release may never come.
 		m.drag = nil
 		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endProgPress()
 	case tea.MouseWheelMsg:
 		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
 			return nil
@@ -413,6 +415,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
 		if m.link != linkUp {
+			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil
 		}
 		return m.mouse(msg.(tea.MouseMsg))
@@ -508,6 +511,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.screens = map[string]*screen{}
 		m.redock = m.dockedPanel() != ""
 		m.sendShow()
+		if m.progPress != nil && m.progPress.letGo {
+			m.endProgPress()
+		}
 		m.askForum() // search's posts may not have come
 		return m.listen()
 	case reconnectFailedMsg:

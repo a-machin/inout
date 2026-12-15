@@ -197,6 +197,15 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypeWheel:
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
+	case protocol.TypeMouse:
+		if m.Mouse == nil {
+			c.fail(m.ID, "a mouse message needs its event")
+			return true
+		}
+		if m.Mouse.Kind != protocol.MousePress && c.srv.tabs.Get(m.Tab) == nil {
+			return true // the press ended its tab (a click on quit, say)
+		}
+		c.input(m, "a mouse event", func(tm *term.Term) { tm.Mouse(*m.Mouse) })
 	case protocol.TypeHistory:
 		// A window left scrolled back on a busy tab asks for history on
 		// every screen, so asking isn't a sign A is there. What A does to
@@ -328,6 +337,10 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
 		go c.goToForum(m.Project, m.ID)
+	case protocol.TypeBoard:
+		c.srv.used(c)
+		// Opening the board tab starts a program: never on the reader.
+		go c.goToBoard(m.Project, m.ID)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.
@@ -819,7 +832,7 @@ func (v *view) redraw() {
 func (c *client) runView(v *view) {
 	var last []string
 	var lastCursor protocol.Cursor
-	var lastWheel bool
+	var lastWheel, lastMouse bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
 	for {
@@ -859,7 +872,7 @@ func (c *client) runView(v *view) {
 		v.full, v.focus = false, false
 		c.mu.Unlock()
 		m := protocol.Message{Type: protocol.TypeScreen, Tab: v.tab, Rows: len(lines), Full: full,
-			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, History: tv.History, Dropped: tv.Dropped}
+			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, History: tv.History, Dropped: tv.Dropped}
 		if focus {
 			m.Focused = v.tab
 		}
@@ -870,7 +883,7 @@ func (c *client) runView(v *view) {
 		}
 		// A line can scroll into history without the screen changing (a
 		// stream of the same line), and the app needs to know it moved.
-		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel &&
+		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel && tv.WantsMouse == lastMouse &&
 			tv.History == lastHistory && tv.Dropped == lastDropped {
 			continue
 		}
@@ -885,7 +898,7 @@ func (c *client) runView(v *view) {
 		case <-c.done:
 			return
 		}
-		last, lastCursor, lastWheel, sentAt = lines, cursor, wheel, time.Now()
+		last, lastCursor, lastWheel, lastMouse, sentAt = lines, cursor, wheel, tv.WantsMouse, time.Now()
 		lastHistory, lastDropped = tv.History, tv.Dropped
 	}
 }

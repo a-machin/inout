@@ -111,8 +111,12 @@ func (c *copyMode) highlight(row int, line string, t theme.Theme) string {
 
 // termMouse handles a press, drag and release of the left button in the
 // tab's terminal: a drag in the tab area selects, and letting go copies. A
-// press starts copy mode; a click that selects nothing ends it again.
+// press starts copy mode; a click that selects nothing ends it again. A
+// press on a program that tracks the mouse is the program's instead.
 func (m *Model) termMouse(msg tea.MouseMsg) {
+	if c, ok := msg.(tea.MouseClickMsg); ok && m.pressProgram(c) {
+		return
+	}
 	e := msg.Mouse()
 	if e.Button != tea.MouseLeft && !(m.copy != nil && m.copy.dragging) {
 		return

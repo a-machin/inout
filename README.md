@@ -257,7 +257,7 @@ In a Claude tab, `[` and `]` go to the previous and next of your own messages, i
 
 Relative line numbers show beside the terminal only (numbering the shell's lines), in copy mode and when scrolled back, with `›` on the lines where your messages to Claude start. `"lineNumbers": "always"` shows them all the time, `"off"` never.
 
-InOut turns on mouse reporting, so to select text with Warp's own drag-select hold a modifier key. A plain drag inside InOut selects in copy mode instead.
+InOut turns on mouse reporting, so to select text with Warp's own drag-select hold a modifier key. A plain drag inside InOut selects in copy mode instead. A program that tracks the mouse itself (vim with `mouse=a`, say) gets plain clicks and drags, so hold `shift` to select over one.
 
 ## Claude in a tab
 

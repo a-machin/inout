@@ -245,14 +245,18 @@ func (m *Model) inBar(x, y int) bool {
 // mouse handles a press, drag and release: in a pop-up it picks a row; a
 // press anywhere else is the shell's (shellPress: it focuses the block
 // it's in, runs a bottom bar hint); motion and the release go to the
-// block the press went to; and in the tab's terminal it is copy mode's
-// drag-select.
+// block the press went to; and in the tab's terminal it is the program's
+// when that tracks the mouse (progmouse.go), else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	c, press := msg.(tea.MouseClickMsg)
 	if press {
 		// The last press's release never came: this is a new press.
 		m.drag = nil
 		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endProgPress()
+	} else if m.progPress != nil {
+		m.progPressTo(msg)
+		return nil
 	} else if m.shell.drag != BlockNone {
 		return m.dragTo(msg)
 	}

@@ -575,6 +575,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		return nil, errors.New("the harness stays at the top level")
 	case tab.Record.Kind == "forum":
 		return nil, errors.New("a forum tab stays with its project")
+	case tab.Record.Kind == "board":
+		return nil, errors.New("a board tab stays with its project")
 	}
 	if project != "" {
 		if _, err := s.project(project); err != nil {
@@ -630,6 +632,7 @@ func (s *Server) archiveProject(id string) error {
 	if err := s.work.Archive(id); err != nil {
 		return err
 	}
+	s.dropHeld(id, "")
 	for _, tab := range s.tabs.List() {
 		if r := tab.Record; r.ProjectID == id && r.InBar() {
 			// Close writes to the holder, which a stuck tab may not read.

@@ -26,6 +26,12 @@ var errNoForumAtTop = errors.New("The top level has no forum")
 // forumArgv is the program a forum tab of project runs: this build's
 // `inout forum <project>`, which is INOUT_BIN when set.
 func forumArgv(project string) []string {
+	return []string{inoutBin(), "forum", project}
+}
+
+// inoutBin is this build's program, which is INOUT_BIN when set, for the
+// forum and board tabs to run.
+func inoutBin() string {
 	bin := os.Getenv("INOUT_BIN")
 	if bin == "" {
 		var err error
@@ -33,7 +39,7 @@ func forumArgv(project string) []string {
 			bin = "inout"
 		}
 	}
-	return []string{bin, "forum", project}
+	return bin
 }
 
 // asForum is rec, a forum tab's record, running this build's forum program
@@ -58,15 +64,21 @@ func (ts *Tabs) OpenForum(project string) (*Tab, error) {
 // forumOf is the id of project's forum tab, open or waiting to be brought
 // back, or "" when it has none.
 func (ts *Tabs) forumOf(project string) string {
+	return ts.tabOfKind("forum", project)
+}
+
+// tabOfKind is the id of project's tab of kind (a forum or board tab), open
+// or waiting to be brought back, or "" when it has none.
+func (ts *Tabs) tabOfKind(kind, project string) string {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for id, e := range ts.tabs {
-		if r := e.tab.Record; r.Kind == "forum" && r.ProjectID == project && !e.hungUp {
+		if r := e.tab.Record; r.Kind == kind && r.ProjectID == project && !e.hungUp {
 			return id
 		}
 	}
 	for id, r := range ts.pending {
-		if r.Kind == "forum" && r.ProjectID == project {
+		if r.Kind == kind && r.ProjectID == project {
 			return id
 		}
 	}

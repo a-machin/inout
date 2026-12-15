@@ -624,7 +624,7 @@ func TestProjectSetRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := func(id string) protocol.ProjectInfo {
-		for _, i := range projectInfos(srv.work.List(), ts.List(), nil) {
+		for _, i := range projectInfos(srv.work.List(), ts.List(), nil, nil) {
 			if i.ID == id {
 				return i
 			}

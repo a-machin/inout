@@ -313,8 +313,11 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	}
 	ts.mu.Unlock()
 	rec = withRole(rec)
-	if rec.Kind == "forum" {
+	switch rec.Kind {
+	case "forum":
 		rec = asForum(rec) // this build's forum program
+	case "board":
+		rec = asBoard(rec)
 	}
 	tm, err := ts.launch(rec, "reload")
 	if err != nil {
