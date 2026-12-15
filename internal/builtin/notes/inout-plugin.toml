@@ -76,12 +76,6 @@ title = "Claude's record for this tab"
 space = "notes.record"
 
 [[keys]]
-key = "ctrl+shift+o"
-command = "notes.record"
-group = "Claude"
-label = "record"
-
-[[keys]]
 key = "prefix C"
 command = "notes.record"
 group = "Claude"
