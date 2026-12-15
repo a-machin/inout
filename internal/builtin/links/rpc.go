@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"time"
 )
@@ -199,6 +200,13 @@ func (q *queue) push(j job) {
 	q.jobs = append(q.jobs, j)
 	q.mu.Unlock()
 	q.cond.Signal()
+}
+
+// waiting says whether a job waiting to be handled is one match says yes to.
+func (q *queue) waiting(match func(job) bool) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return slices.ContainsFunc(q.jobs, match)
 }
 
 func (q *queue) close() {

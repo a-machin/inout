@@ -6,7 +6,7 @@ description = "Every link seen in a tab: web links, pull requests, artifacts and
 api = 1
 
 activation = ["startup"]
-permissions = ["tabs.read", "tabs.read-screen"]
+permissions = ["tabs.read", "tabs.read-screen", "ui.notify"]
 
 [[spaces]]
 id = "links.file"

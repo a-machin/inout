@@ -39,13 +39,26 @@ func opener() string {
 // openURL opens a web link in the browser. Only http and https links are
 // opened, so a link can't run a program or open a local file.
 func (p *plugin) openURL(link string) {
+	short := linkscan.Short(linkscan.Link{Text: link, Kind: linkscan.Classify(link)})
 	u, err := url.Parse(link)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		p.log.Printf("not opening %q: only http and https links open", link)
+		p.openFailed(short, "only web links open")
 		return
 	}
 	if err := p.start(opener(), link); err != nil {
-		p.log.Printf("opening %s: %v", link, err)
+		p.openFailed(short, err.Error())
+	}
+}
+
+// openFailed logs that a link didn't open, and says so in a toast, so
+// Enter that seems to do nothing says why. The toast has no tab: one
+// about a tab doesn't show in the window on that tab, which is where the
+// person pressed Enter.
+func (p *plugin) openFailed(short, reason string) {
+	text := "Couldn't open " + short + ": " + reason
+	p.log.Print(text)
+	if err := p.c.call("toast/show", map[string]string{"text": text}, nil); err != nil {
+		p.log.Printf("showing a toast: %v", err)
 	}
 }
 
@@ -164,12 +177,13 @@ func existingFiles(es []entry, dir, home string) []entry {
 // already open on that file (at any line), it's only shown, so the editor
 // isn't hung up and its unsaved edits aren't lost.
 func (p *plugin) openFile(tab string, e entry) {
+	short := linkscan.Short(linkscan.Link{Text: e.Text, Kind: e.Kind, Line: e.Line})
 	if e.Abs == "" {
-		p.log.Printf("not opening %s: it isn't known where it is", e.Text)
+		p.openFailed(short, "it isn't known where it is")
 		return
 	}
 	if p.dataDir == "" {
-		p.log.Printf("not opening %s: there's no data folder", e.Text)
+		p.openFailed(short, "there's no data folder")
 		return
 	}
 	space := map[string]string{"tab": tab, "space": fileSpace}
@@ -177,7 +191,7 @@ func (p *plugin) openFile(tab string, e entry) {
 	if slices.Contains(p.tabRecord(tab).Spaces, fileSpace) {
 		if last, err := readRequest(reqFile); err == nil && last.Path == e.Abs {
 			if err := p.c.call("space/open", space, nil); err != nil {
-				p.log.Printf("showing %s: %v", e.Abs, err)
+				p.openFailed(short, err.Error())
 			}
 			return
 		}
@@ -190,12 +204,12 @@ func (p *plugin) openFile(tab string, e entry) {
 		err = writeAtomic(reqFile, b)
 	}
 	if err != nil {
-		p.log.Printf("opening %s: %v", e.Abs, err)
+		p.openFailed(short, err.Error())
 		return
 	}
 	_ = p.c.call("space/close", space, nil) // none open is fine
 	if err := p.c.call("space/open", space, nil); err != nil {
-		p.log.Printf("opening %s: %v", e.Abs, err)
+		p.openFailed(short, err.Error())
 	}
 }
 

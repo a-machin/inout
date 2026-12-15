@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -102,11 +103,11 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 			p.send()
 		}
 	case "window/focus":
-		var in struct {
-			Tab string `json:"tab"`
-		}
+		var in focus
 		json.Unmarshal(params, &in)
-		if in.Tab != "" {
+		// Switching tabs quickly queues a focus per tab passed through:
+		// only the one the window ends up on is refreshed.
+		if in.Tab != "" && !p.c.jobs.waiting(in.overtakenBy) {
 			p.refresh(in.Tab)
 			p.send()
 		}
@@ -130,6 +131,22 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 	}
 	// tab/opened and tab/changed need nothing yet: a tab's links are read
 	// when a window goes to it or drops the list on it.
+}
+
+// focus is a window/focus: the window, and the tab it went to.
+type focus struct {
+	Window string `json:"window"`
+	Tab    string `json:"tab"`
+}
+
+// overtakenBy says whether j is a later window/focus for the same window.
+func (f focus) overtakenBy(j job) bool {
+	if j.method != "window/focus" {
+		return false
+	}
+	var later focus
+	json.Unmarshal(j.params, &later)
+	return later.Window == f.Window
 }
 
 // tab is a tab record as InOut gives it, the parts the built-in reads.
@@ -218,8 +235,8 @@ const maxRemembered = 2000
 // opened a minute ago sorts above older links still on screen. A new link
 // only in the scrollback, or said on a transcript line with no time, is
 // seen now, the scrollback's a millisecond apart so its order holds.
-// Links that went are remembered, at most maxRemembered in all, the
-// oldest dropped first.
+// Links that went are remembered too, but at most maxRemembered (2,000)
+// of them, the oldest dropped first.
 func seenNow(old map[string]entry, found []linkscan.Link, said []entry, now time.Time) ([]entry, map[string]entry) {
 	known := make(map[string]entry, len(old)+len(found)+len(said))
 	for id, e := range old {
@@ -333,14 +350,18 @@ func (p *plugin) chosen(rowID, key string) {
 	}
 }
 
-// closed forgets a closed tab: its rows, when its links were seen, and
-// pins kept under its tab id.
+// closed forgets a closed tab: its rows, when its links were seen, pins
+// kept under its tab id, and the file its file space was to open.
 func (p *plugin) closed(id string) {
 	if id == "" {
 		return
 	}
 	delete(p.seen, id)
 	p.pins.forgetTab(id)
+	if p.dataDir != "" {
+		// The file its file space was to open.
+		os.Remove(filepath.Join(p.dataDir, openDir, filepath.Base(id)+".json"))
+	}
 	had := slices.Contains(p.recent, id)
 	delete(p.rows, id)
 	p.recent = slices.DeleteFunc(p.recent, func(x string) bool { return x == id })

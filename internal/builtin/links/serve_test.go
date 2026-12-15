@@ -61,12 +61,13 @@ type fakeHost struct {
 	claude string // the plugin's Claude projects folder, a temp dir
 	data   string // the plugin's data folder
 
-	mu     sync.Mutex
-	tabs   []fakeTab
-	links  map[string][]fakeLink // tab/links' answer, by tab
-	calls  []fakeCall
-	opened [][]string // commands the plugin ran
-	logs   strings.Builder
+	mu        sync.Mutex
+	tabs      []fakeTab
+	links     map[string][]fakeLink // tab/links' answer, by tab
+	calls     []fakeCall
+	opened    [][]string // commands the plugin ran
+	failStart error      // what starting a command returns, nil for it starting
+	logs      strings.Builder
 
 	shutdown func()
 }
@@ -111,7 +112,7 @@ func startHost(t *testing.T, data string, links map[string][]fakeLink, tabs ...f
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.opened = append(h.opened, append([]string{name}, args...))
-		return nil
+		return h.failStart
 	}
 	done := make(chan struct{})
 	go func() {
@@ -397,6 +398,7 @@ func TestEnterOpensWebLink(t *testing.T) {
 func TestOpenURLOnlyWeb(t *testing.T) {
 	var ran []string
 	p := newPlugin(io.Discard)
+	p.c, _ = offlineClient()
 	p.start = func(name string, args ...string) error { ran = append(ran, name); return nil }
 	for _, u := range []string{"file:///etc/passwd", "javascript:alert(1)", "-a Calculator", ""} {
 		p.openURL(u)
@@ -466,7 +468,7 @@ func TestPrefixLKeyDeclared(t *testing.T) {
 	if m.ID != "links" || m.Name != "Links" || !slices.Equal(m.Activation, []string{"startup"}) {
 		t.Fatalf("manifest %s %q activation %v", m.ID, m.Name, m.Activation)
 	}
-	if !slices.Equal(m.Permissions, []string{"tabs.read", "tabs.read-screen"}) {
+	if !slices.Equal(m.Permissions, []string{"tabs.read", "tabs.read-screen", "ui.notify"}) {
 		t.Errorf("permissions %v", m.Permissions)
 	}
 	found := false
@@ -787,4 +789,122 @@ func mapsEqual(a map[string]any, b map[string]any) bool {
 		}
 	}
 	return true
+}
+
+// offlineClient is a client whose host has gone: every call fails straight
+// away, and what was sent is in the buffer. Its queue isn't worked, so a
+// test can put notifications in it and call handle itself.
+func offlineClient() (*client, *strings.Builder) {
+	var out strings.Builder
+	c := &client{out: &out, jobs: newQueue(), closed: make(chan struct{}), pending: map[int64]chan message{}}
+	close(c.closed)
+	return c, &out
+}
+
+// A window going to a tab refreshes that tab's rows.
+func TestWindowFocusRefreshes(t *testing.T) {
+	h := startHost(t, t.TempDir(), map[string][]fakeLink{"t1": threeLinks()}, fakeTab{ID: "t1"})
+	n := h.sets()
+	h.notify("window/focus", map[string]any{"window": "w1", "tab": "t1"})
+	if got := texts(h.rowsAfter(n)); len(got) != 3 {
+		t.Fatalf("rows %v", got)
+	}
+}
+
+// Quick tab switching refreshes only the tab each window ends up on: a
+// window/focus with a later one for the same window waiting is skipped.
+// Another window's, and list/opened, are always refreshed.
+func TestWindowFocusCoalesced(t *testing.T) {
+	p := newPlugin(io.Discard)
+	c, out := offlineClient()
+	p.c = c
+	p.pins = loadPins(t.TempDir(), p.log)
+	focus := func(window, tab string) json.RawMessage {
+		b, _ := json.Marshal(map[string]string{"window": window, "tab": tab})
+		return b
+	}
+	c.jobs.push(job{"window/focus", focus("w1", "t2")})
+	read := func() string { s := out.String(); out.Reset(); return s }
+
+	p.handle("window/focus", focus("w1", "t1"))
+	if got := read(); strings.Contains(got, "tab/links") {
+		t.Fatalf("refreshed t1 with a later focus waiting: %s", got)
+	}
+	p.handle("window/focus", focus("w2", "t3"))
+	if got := read(); !strings.Contains(got, `"tab":"t3"`) {
+		t.Fatalf("another window's focus wasn't refreshed: %s", got)
+	}
+	b, _ := json.Marshal(map[string]string{"list": listID, "tab": "t1", "window": "w1"})
+	p.handle("list/opened", b)
+	if got := read(); !strings.Contains(got, `"tab":"t1"`) {
+		t.Fatalf("list/opened wasn't refreshed: %s", got)
+	}
+}
+
+// toasts waits for n toast/show calls and returns their texts.
+func (h *fakeHost) toasts(n int) []string {
+	h.t.Helper()
+	var out []string
+	for _, c := range h.waitCalls("toast/show", n) {
+		if _, ok := c.Params["tab"]; ok {
+			h.t.Errorf("toast with a tab %v: it wouldn't show in the window on that tab", c.Params)
+		}
+		out = append(out, fmt.Sprint(c.Params["text"]))
+	}
+	return out
+}
+
+// A web link that won't open says so in a toast.
+func TestFailedWebOpenToasts(t *testing.T) {
+	h := startHost(t, t.TempDir(), map[string][]fakeLink{"t1": threeLinks()}, fakeTab{ID: "t1"})
+	h.mu.Lock()
+	h.failStart = fmt.Errorf("no browser")
+	h.mu.Unlock()
+	rows := h.open("t1")
+	var web string
+	for _, r := range rows {
+		if r["detail"] == "pull request" {
+			web = r["id"].(string)
+		}
+	}
+	h.notify("list/chosen", map[string]any{"list": listID, "row": web, "key": "enter", "tab": "t1", "window": "w1"})
+	if got := h.toasts(1); got[0] != "Couldn't open o/r #41: no browser" {
+		t.Fatalf("toast %q", got)
+	}
+}
+
+// A file that won't open says so in a toast.
+func TestFailedFileOpenToasts(t *testing.T) {
+	dir := folderWith(t, "a/b.go")
+	// The data folder is a file, so open/<tab>.json can't be written.
+	data := filepath.Join(t.TempDir(), "data")
+	if err := os.WriteFile(data, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := startHost(t, data, map[string][]fakeLink{"t1": {{Text: "a/b.go", Kind: "file", Line: 42, Row: 1}}}, fakeTab{ID: "t1", Cwd: dir})
+	rows := h.open("t1")
+	h.notify("list/chosen", map[string]any{"list": listID, "row": rows[0]["id"], "key": "enter", "tab": "t1", "window": "w1"})
+	if got := h.toasts(1); !strings.HasPrefix(got[0], "Couldn't open a/b.go:42: ") {
+		t.Fatalf("toast %q", got)
+	}
+}
+
+// Closing a tab also removes the file its file space was to open.
+func TestClosedTabRemovesOpenFile(t *testing.T) {
+	data := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(data, "open"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	req := filepath.Join(data, "open", "t1.json")
+	if err := os.WriteFile(req, []byte(`{"path":"/x/b.go"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := startHost(t, data, map[string][]fakeLink{"t1": threeLinks()}, fakeTab{ID: "t1"})
+	h.open("t1")
+	n := h.sets()
+	h.notify("tab/closed", map[string]any{"id": "t1"})
+	h.rowsAfter(n)
+	if _, err := os.Stat(req); !os.IsNotExist(err) {
+		t.Fatalf("open/t1.json still there (%v)", err)
+	}
 }
