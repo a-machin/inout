@@ -138,6 +138,9 @@ const (
 	PrevLink   Action = "prev-link"   // shift+tab
 )
 
+// MoveItem is m in a list: the same move as MoveTab, from the highlighted row.
+const MoveItem = MoveTab // m
+
 // listKeys is the keys inside a list block that aren't moves. m, x and r
 // are today's move, close and rename; J and K move the tab, as
 // ctrl+alt+arrows do. 1-9 are added by List.

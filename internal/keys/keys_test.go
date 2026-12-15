@@ -1019,3 +1019,9 @@ func TestCtrlSpaceAfterCtrlPrefixIsSpace(t *testing.T) {
 		t.Errorf("after a prefix without ctrl, ctrl+space = %q, want send-to-tab (it's a direct key)", a)
 	}
 }
+
+func TestMoveItemIsMoveTab(t *testing.T) {
+	if MoveItem != MoveTab {
+		t.Fatalf("MoveItem = %q, want %q", MoveItem, MoveTab)
+	}
+}
