@@ -2,10 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -318,26 +318,27 @@ func TestBoardAddResendsTabs(t *testing.T) {
 		}
 		return false
 	})
-	// Tabs go out now and then for other reasons (a tab's program name
-	// refreshing), so each add has to be followed by its count quickly,
-	// and five in a row.
+	// The add sends the tabs before it returns, so a request the window
+	// makes after that is answered after them: the new count has to come
+	// before the answer. Tabs also go out now and then for other reasons (a
+	// tab's program name refreshing), so it has to hold five times in a row.
 	for n := 1; n <= 5; n++ {
 		if fail := boardCall(t, srv, "board-add", ids["a2"], map[string]any{"title": "card"}, nil); fail != "" {
 			t.Fatal(fail)
 		}
-		timeout := time.After(500 * time.Millisecond)
-	wait:
-		for {
-			select {
-			case m := <-c.msgs:
+		ask := fmt.Sprintf("h%d", n)
+		c.send(protocol.Message{Type: protocol.TypeHistory, ID: ask, Tab: ids["a2"], Count: 1, Plain: true})
+		told := false
+		c.next("the history reply", func(m protocol.Message) bool {
+			if m.Type == protocol.TypeTabs {
 				for _, p := range m.Projects {
-					if m.Type == protocol.TypeTabs && p.ID == "sd-616" && p.BoardTodo == n {
-						break wait
-					}
+					told = told || p.ID == "sd-616" && p.BoardTodo == n
 				}
-			case <-timeout:
-				t.Fatalf("no tabs message with %d cards to do within 500ms of the add", n)
 			}
+			return m.Type == protocol.TypeHistory && m.ID == ask
+		})
+		if !told {
+			t.Fatalf("no tabs message with %d cards to do came before the answer to a request made after the add", n)
 		}
 	}
 }
