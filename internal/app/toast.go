@@ -394,14 +394,7 @@ func (m *Model) toastView(t *toast, w int) string {
 	bg := lipgloss.NewStyle().Background(th.Raised)
 	title, goes := "", t.tab != "" && t.kind != toastNote
 	if i := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == t.tab }); i >= 0 {
-		tab := m.allTabs[i]
-		title = cleanLine(tab.Title)
-		if title == "" {
-			title = cleanLine(tab.Name)
-		}
-		if tab.Key != "" {
-			title = strings.TrimSpace(cleanLine(tab.Key) + " " + title)
-		}
+		title = tabWho(m.allTabs[i])
 	}
 	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
 	switch {

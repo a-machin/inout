@@ -58,7 +58,7 @@ Anti-goals: anything that takes keys from the terminal, dims, or moves the highl
 
 Sessions and floats: as the toast does today, an entry whose tab is a float (`FloatOf`) is treated as its parent session, for reading, pinning and going. An entry from a harness tab goes by opening that harness's float (1F's open call) rather than `SelectTab`. The count (`m.notesUnread()`, used by the title and 1C's 🔔 row) is the number of unread rows the list would show.
 
-**Going.** A row goes to its session: `m.SelectTab(id)` then `m.Focus(BlockTerminal)`, the list hides. That's 0A's call that switches column 1, column 2 and the terminal; going marks it visited so its rows go dim and the count drops. A forum row selects its project and opens its forum (1D's forum row action; until 1D merges, today's forum opener). A row whose session has closed says `That session has closed` in the bottom bar and stays; a row with no session does nothing.
+**Going.** A row goes to its session: `m.SelectTab(id)` then `m.Focus(BlockTerminal)`, the list hides. That's 0A's call that switches column 1, column 2 and the terminal; going marks it visited so its rows go dim and the count drops. A forum row goes to its project's forum, without opening or marking read any of the project's sessions on the way (1D's forum row action; until 1D merges, today's forum opener). A row whose session has closed says `That session has closed` in the bottom bar and stays; a row with no session does nothing.
 
 **ctrl+shift+g** (`goToNeedsYou`): toast showing (including fading) → its session; else list showing → the top unread NEEDS YOU row, else the session waiting longest; else the session waiting longest, as today.
 

@@ -174,6 +174,8 @@ func (m *Model) goToNote(r noteRow) tea.Cmd {
 		// changes when the server answers, so ask for the row's forum, not
 		// goToForum's.
 		m.dropFloats()
+		m.leaveCopy()
+		m.mode, m.popupShown = modeTab, false
 		m.shell.scope = ScopeProject
 		m.openForum(r.ForumProject)
 		m.Focus(BlockTerminal)

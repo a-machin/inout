@@ -299,7 +299,8 @@ func motionToastHarness(t *testing.T) (*harness, *time.Time) {
 // s07Tabs is waitTabs with tab a a workstream session, as S07 shows one.
 func s07Tabs() []protocol.TabInfo {
 	tabs := waitTabs()
-	tabs[1].Key, tabs[1].Title = "5J1", "Esc back to Claude"
+	// The server names a keyed session by its key and title.
+	tabs[1].Key, tabs[1].Title, tabs[1].Name = "5J1", "Esc back to Claude", "5J1 Esc back to Claude"
 	return tabs
 }
 

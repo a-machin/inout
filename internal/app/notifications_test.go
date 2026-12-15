@@ -198,7 +198,7 @@ func TestListRowsSayWhatHappened(t *testing.T) {
 		"✦ README flagged you: read the install steps",
 		"● access logs PR push the fix?",
 		"SINCE YOU LOOKED",
-		"◌ 5J1 ring buffer started · Decisions revamp",
+		"◌ 5J1 started · Decisions revamp",
 		"✓ 5J1 ring buffer finished · Decisions revamp",
 		"# 2 forum posts · Decisions revamp",
 		"· Tally build passed",
@@ -804,6 +804,66 @@ func TestEntriesOfAClosedSessionReadOnceShown(t *testing.T) {
 	buf = screenOfView(h)
 	if c := buf.CellAt(r.X+5, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
 		t.Fatalf("the closed session's row is still bold the second time: %+v", c)
+	}
+}
+
+// Closing a session A has been to since doesn't make its entries new again.
+func TestClosingAVisitedSessionKeepsItsEntriesRead(t *testing.T) {
+	in := noteInput{
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "t1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t2"}},
+		Reads:   noteReads{Visited: map[string]int64{"t1": rowAt(10, 5)}},
+		Now:     noteNow,
+	}
+	if rows := noteRows(in); len(rows) != 2 || !rows[1].Closed || rows[1].Unread {
+		t.Fatalf("rows %+v", rows)
+	}
+}
+
+// A session that closes while the list is up has been shown: its entry
+// isn't new the next time.
+func TestSessionClosingWhileTheListIsUpCountsAsShown(t *testing.T) {
+	h := noteListHarness(t)
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: noteAt(3, 13, 59), Tab: "b", Name: "ring buffer", Kind: protocol.NotifyDone, Text: "Claude has finished"}}})
+	h.press("ctrl+b", "N")
+	if h.m.reads.Shown >= noteAt(3, 13, 59) {
+		t.Fatal("an open session's entry counted as shown")
+	}
+	tabs := slices.DeleteFunc(noteTabs(), func(x protocol.TabInfo) bool { return x.ID == "b" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	if h.m.reads.Shown != noteAt(3, 13, 59) {
+		t.Fatalf("shown %d after the session closed under the list", h.m.reads.Shown)
+	}
+}
+
+// The prefix pressed before a click on a forum row doesn't stay pending.
+func TestForumRowLeavesThePrefix(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N", "ctrl+b")
+	if h.m.mode != modePrefix {
+		t.Fatalf("mode %v, want the prefix", h.m.mode)
+	}
+	h.m.goToNote(noteRow{ForumProject: "p"})
+	if h.m.mode != modeTab || h.m.popupShown {
+		t.Fatalf("mode %v, popup %v", h.m.mode, h.m.popupShown)
+	}
+}
+
+// The palette is drawn over the list, so its cursor shows there.
+func TestPaletteCursorShowsOverTheList(t *testing.T) {
+	h := noteStart(t, Options{Settings: testSettings(t)}, 80, 24, noteTabs())
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
+	h.m.set.Motion = "off"
+	h.press("ctrl+b", "N")
+	h.m.openPalette(false)
+	h.typed("abcdefghijklmnopqrstuvwxyz")
+	c := h.m.cursor()
+	if c == nil {
+		t.Fatal("no palette cursor over the list")
+	}
+	if r := noteListAt(h); !within(r, c.X, c.Y) {
+		t.Fatalf("the cursor, %d,%d, isn't over the list %+v: the test checks nothing", c.X, c.Y, r)
 	}
 }
 

@@ -70,6 +70,15 @@ func tabWho(t protocol.TabInfo) string {
 	return key + " " + name
 }
 
+// tabShort is who a session is where the row says what it wants or that it
+// started: its key alone, or its name when it has none.
+func tabShort(t protocol.TabInfo) string {
+	if key := cleanLine(t.Key); key != "" {
+		return key
+	}
+	return tabWho(t)
+}
+
 // noteRows builds the list: tabs waiting on A pinned oldest first, then
 // today's entries newest first.
 func noteRows(in noteInput) []noteRow {
@@ -145,7 +154,7 @@ func noteRows(in noteInput) []noteRow {
 				t = f
 			}
 		}
-		row := noteRow{Who: tabWho(byID[id]), Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabShort(byID[id]), Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {
@@ -196,17 +205,20 @@ func noteRows(in noteInput) []noteRow {
 		}
 		if t, ok := byID[tab]; ok {
 			who = tabWho(t)
+			if n.Kind == protocol.NotifyStarted {
+				who = tabShort(t)
+			}
 		}
 		row := noteRow{
 			Glyph: noteGlyph(n), Kind: n.Kind, Who: who, What: n.Text,
 			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
+			Unread: !reads.read(n, tab),
 		}
 		if closed(tab) {
-			// Nothing will visit it: it reads once shown, as one with no session.
+			// Nothing will visit it now: without a visit from before it
+			// closed, it reads once shown, as one with no session.
 			row.Closed = true
-			row.Unread = !reads.read(n, "")
-		} else {
-			row.Unread = !reads.read(n, tab)
+			row.Unread = row.Unread && !reads.read(n, "")
 		}
 		body = append(body, row)
 	}

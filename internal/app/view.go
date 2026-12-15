@@ -128,6 +128,10 @@ func (m *Model) cursor() *tea.Cursor {
 	if c == nil {
 		return nil
 	}
+	switch m.mode {
+	case modeRename, modePalette, modeHelp, modeSettings, modePluginInput, modeHome:
+		return c // in a box of their own, drawn over the overlays
+	}
 	for _, o := range m.shell.overlays {
 		if within(m.overlayRect(o), c.X, c.Y) {
 			return nil // under the toast or the list
