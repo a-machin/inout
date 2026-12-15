@@ -768,7 +768,7 @@ func (m *Model) homeEnter(r homeRow) {
 	case r.archived:
 	default:
 		m.closeHome()
-		m.send(protocol.Message{Type: protocol.TypeProject, Project: r.project})
+		m.askProject(r.project)
 	}
 }
 

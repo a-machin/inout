@@ -779,3 +779,93 @@ func TestHarnessGoldens(t *testing.T) {
 		check(t, h, "float-harness-swap")
 	})
 }
+
+// What's typed, pasted and clicked as a harness starts is never the
+// block's it was opened from.
+func TestStartingHarnessKeepsKeysFromTheList(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.Focus(BlockList)
+	h.plain()
+	cur := h.m.shell.list.list.key
+	ask := askedHarness(t, h, "ctrl+space")
+	h.press("j", "x", "r", "2", "enter")
+	h.update(tea.PasteMsg{Content: "pasted"})
+	h.clicked(50, 20)
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Fatalf("sent %+v while the harness starts", sent)
+	}
+	if h.m.focused != "a1" || h.m.mode != modeTab || h.m.shell.list.list.key != cur {
+		t.Fatalf("on %q in mode %v, the list on %q: the list had the keys", h.m.focused, h.m.mode, h.m.shell.list.list.key)
+	}
+	answerHarness(h, ask, "h")
+	sent := h.srv.take()
+	if got := strings.Join(keysTo(sent), ","); got != "h,h,h,h,h" {
+		t.Errorf("the keys went to %q, want all five to h", got)
+	}
+	if last := sent[len(sent)-1]; last.Type != protocol.TypePaste || last.Tab != "h" || last.Text != "pasted" {
+		t.Errorf("last sent %+v, want the paste", last)
+	}
+	h.press("ctrl+space")
+	wantFocus(t, h, BlockList, "closing it")
+}
+
+// Nor the box a project is being renamed in, which is as it was after.
+func TestStartingHarnessKeepsKeysFromARename(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.Focus(BlockProjects)
+	h.press("r")
+	b := h.m.shell.projects
+	if b.edit == nil {
+		t.Fatal("r opened no box")
+	}
+	ask := askedHarness(t, h, "ctrl+space")
+	h.press("x", "enter", "esc")
+	h.update(tea.PasteMsg{Content: "pasted"})
+	h.clicked(50, 20)
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Fatalf("sent %+v while the harness starts", sent)
+	}
+	answerHarness(h, ask, "h")
+	if got := strings.Join(keysTo(h.srv.take()), ","); got != "h,h,h" {
+		t.Errorf("the keys went to %q, want all three to h", got)
+	}
+	h.press("ctrl+space")
+	if b.edit == nil || b.edit.box.Value() != "Alpha" {
+		t.Fatalf("the box holds %+v, want Alpha", b.edit)
+	}
+	wantFocus(t, h, BlockProjects, "closing it")
+}
+
+// Every esc is Claude's when the first declined what it asked and it went
+// back to work before the second.
+func TestHarnessEscEscAsClaudeGoesBackToWork(t *testing.T) {
+	h := listWindow(t, "a1")
+	now := clocked(h)
+	openHarness(t, h, "h", "ctrl+space")
+	harnessState(h, "h", "needs_you")
+	h.srv.take()
+	h.press("esc")
+	harnessState(h, "h", "working")
+	*now = now.Add(100 * time.Millisecond)
+	h.press("esc")
+	wantHarness(t, h, "esc esc", "harness:main")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h", "h"}) {
+		t.Errorf("the escs went to %q, want both to h", got)
+	}
+}
+
+// The terminal says keys go to its program only while they do.
+func TestTerminalNoteGoesUnderAFloat(t *testing.T) {
+	h := listWindow(t, "a1")
+	if !strings.Contains(h.plain(), termFocusNote) {
+		t.Fatal("the terminal doesn't say keys go to it")
+	}
+	h.m.OpenFloat(&testFloat{name: "f"})
+	if strings.Contains(h.plain(), termFocusNote) {
+		t.Fatal("the terminal says keys go to it under a float")
+	}
+	h.m.CloseFloat()
+	if !strings.Contains(h.plain(), termFocusNote) {
+		t.Fatal("the note didn't come back")
+	}
+}

@@ -521,3 +521,39 @@ func TestFloatStaysWhenTheWaitEndsWithNoTab(t *testing.T) {
 	wantShows(t, h, "time up", "b1+h:h")
 	wantKeyTo(t, h, "time up", "h")
 }
+
+// The server can send one list for two moves, there and back. What the
+// window noted of them doesn't count for a later goto to the same project:
+// it waits for that tab.
+func TestOldMoveDoesntSkipALaterWait(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.focusAsInput("b1")
+	h.m.focusAsInput("a1")
+	moveTo(h, "pa") // one list for both
+	h.m.SelectProject("pc")
+	h.srv.last(t, protocol.TypeProject)
+	moveTo(h, "pc")
+	openHarness(t, h, "h", "ctrl+space")
+	moveTo(h, "pa") // a goto to a2
+	if !h.m.awaiting {
+		t.Fatal("the window didn't wait for the tab the goto names")
+	}
+	land(h, "a2")
+	wantHarness(t, h, "at a2", "")
+	wantKeyTo(t, h, "at a2", "a2")
+}
+
+// The same once the server has named the window's tab since.
+func TestServerNamingTheTabEndsAnOldMove(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.focusAsInput("b1")
+	h.m.focusAsInput("a1")
+	moveTo(h, "pa")
+	land(h, "a1")   // a goto to the tab it's on
+	moveTo(h, "pc") // the server's own move
+	openHarness(t, h, "h", "ctrl+space")
+	moveTo(h, "pa")
+	if !h.m.awaiting {
+		t.Fatal("the window didn't wait for the tab the server goes to")
+	}
+}

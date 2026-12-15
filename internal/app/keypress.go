@@ -688,7 +688,7 @@ func (m *Model) landProject(id string) {
 	}
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
+	m.askProject(id)
 }
 
 // walk goes delta (1 or -1) rows round the list the window is in
@@ -743,7 +743,7 @@ func (m *Model) walkStep(k string) int {
 // to the top level. With the tab bar open it stays open, its highlight on
 // the project's row; otherwise Home opens with that row highlighted.
 func (m *Model) goBack(project string) tea.Cmd {
-	m.send(protocol.Message{Type: protocol.TypeProject, Project: ""})
+	m.askProject("")
 	if m.mode == modeTabBar {
 		m.headInBar("")
 		m.barPick = barPick{project: project}

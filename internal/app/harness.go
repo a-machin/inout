@@ -67,14 +67,20 @@ func (m *Model) ToggleHarness(project string) tea.Cmd {
 	return m.OpenHarness(project)
 }
 
+// harnessOf is the project whose harness opens for project: its own, or ""
+// (the main one) when it has no main agent.
+func (m *Model) harnessOf(project string) string {
+	if m.mainAgentOf(project) == "" {
+		return ""
+	}
+	return project
+}
+
 // harnessIsUp reports whether the open float is what OpenHarness(project)
 // opens.
 func (m *Model) harnessIsUp(project string) bool {
-	if m.mainAgentOf(project) == "" {
-		project = ""
-	}
 	f := m.openHarnessFloat()
-	return f != nil && f.project == project
+	return f != nil && f.project == m.harnessOf(project)
 }
 
 // OpenHarness opens project's harness, the main one for "" or for a project
@@ -89,10 +95,7 @@ func (m *Model) OpenHarness(project string) tea.Cmd {
 		m.notice = harnessTooSmall
 		return nil
 	}
-	of := project
-	if m.mainAgentOf(project) == "" {
-		of = ""
-	}
+	of := m.harnessOf(project)
 	m.harnessSeq++
 	f := &harnessFloat{project: of, ask: "harness-" + strconv.Itoa(m.harnessSeq)}
 	cmd := m.OpenFloat(f)

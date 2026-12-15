@@ -168,28 +168,34 @@ func (m *Model) followHarness() {
 	m.takeDownHarness(func(f *harnessFloat) bool { return f.tab != "" && !m.isTab(f.tab) })
 }
 
+// harnessAsked is the harness waiting on the answer to harness message id,
+// wherever it is among the floats, nil for none.
+func (m *Model) harnessAsked(id string) *harnessFloat {
+	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
+		if hf, is := f.(*harnessFloat); is && id != "" && hf.ask == id {
+			return hf
+		}
+	}
+	return nil
+}
+
 // harnessArrived is the server's answer to a harness message: the harness
 // is ready, and is tab msg.Tab. An answer for a harness A has since closed
 // or swapped away from shows nothing.
 func (m *Model) harnessArrived(msg protocol.Message) {
-	came := false
-	m.takeDownHarness(func(f *harnessFloat) bool {
-		if f.ask == "" || f.ask != msg.ID {
-			return false
-		}
-		came = msg.Tab != ""
-		f.ask, f.tab = "", msg.Tab
-		if msg.Tab != "" && msg.Tab == m.topHarnessID() {
-			f.project = "" // the project's main agent has gone: what came is what it is
-		}
-		return msg.Tab == ""
-	})
-	if !came {
-		if msg.Tab != "" {
-			// The server counts it as shown from its answer: say it isn't.
-			m.sendShow()
-		}
+	if msg.Tab == "" {
+		m.harnessRefused(msg.ID) // nothing to show
 		return
+	}
+	f := m.harnessAsked(msg.ID)
+	if f == nil {
+		// The server counts it as shown from its answer: say it isn't.
+		m.sendShow()
+		return
+	}
+	f.ask, f.tab = "", msg.Tab
+	if msg.Tab == m.topHarnessID() {
+		f.project = "" // the project's main agent has gone: what came is what it is
 	}
 	m.syncShow()
 	m.sendHeld()
@@ -198,5 +204,7 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 // harnessRefused closes the harness asked for with id, which the server
 // couldn't open (the bottom bar says why).
 func (m *Model) harnessRefused(id string) {
-	m.takeDownHarness(func(f *harnessFloat) bool { return f.ask != "" && f.ask == id })
+	if asked := m.harnessAsked(id); asked != nil {
+		m.takeDownHarness(func(f *harnessFloat) bool { return f == asked })
+	}
 }

@@ -86,6 +86,15 @@ func (m *Model) showMoves() {
 	}
 }
 
+// askProject asks the server to take the window to project id, "" the top
+// level. Where an earlier show took the window no longer counts: the server
+// may have sent one list for a move there and back, which showMoved still
+// waits on.
+func (m *Model) askProject(id string) {
+	m.showMoved = false
+	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
+}
+
 // floatHere reports whether the open float shows a tab of the window's
 // project, or of a tab there.
 func (m *Model) floatHere() bool {

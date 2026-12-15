@@ -97,6 +97,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.screens[msg.Tab] = s
 		}
 		s.apply(msg)
+		if msg.Focused != "" {
+			m.showMoved = false // the server's word for where the window is comes after any show's
+		}
 		if msg.Focused != "" && msg.Focused != m.focused && m.isTab(msg.Focused) {
 			// The server moved this window on (from a tab that went, a goto,
 			// View/Edit from an offer). A float it names is ignored: the
