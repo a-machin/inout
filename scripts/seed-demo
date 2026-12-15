@@ -42,4 +42,14 @@ if [ ! -x "$bin/seed-demo" ] || [ ! -x "$bin/claude" ] ||
 	mv "$bin/claude.tmp" "$bin/claude"
 	mv "$bin/seed-demo.tmp" "$bin/seed-demo"
 fi
+# Straight after the runner's start the server may not be listening yet:
+# wait up to 30 seconds for its socket.
+if [ "${1:-}" != fakebin ]; then
+	sock=${INOUT_CONFIG_DIR:-}/inout.sock
+	n=0
+	while [ ! -S "$sock" ] && [ $n -lt 30 ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+fi
 exec "$bin/seed-demo" "$@"
