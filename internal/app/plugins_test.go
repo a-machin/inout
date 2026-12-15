@@ -999,7 +999,7 @@ func TestPaletteTypedRow(t *testing.T) {
 		h.press(k)
 	}
 	screen := h.plain()
-	if !strings.Contains(screen, "✳ Ask Claude: “why zq”") || !strings.Contains(screen, "ctrl+s") || strings.Contains(screen, "No matches") {
+	if !strings.Contains(screen, "✳ Ask Claude: “why zq”") || !strings.Contains(screen, "^s") || strings.Contains(screen, "No matches") {
 		t.Fatalf("no typed row:\n%s", screen)
 	}
 	h.press("enter")
@@ -1013,7 +1013,7 @@ func TestPaletteTypedRow(t *testing.T) {
 	h.press("ctrl+b", "/")
 	h.press("b")
 	res := h.m.paletteResults()
-	if len(res) < 2 || !res[len(res)-1].typed || res[h.m.palette.sel].typed {
+	if len(res) < 2 || res[len(res)-1].kind != palTyped || res[h.m.palette.sel].kind == palTyped {
 		t.Fatalf("rows %+v, highlighted %d", res, h.m.palette.sel)
 	}
 	h.press("ctrl+s")

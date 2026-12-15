@@ -1,19 +1,22 @@
 package app
 
 // This file is the command palette: a box over the tab area with a query
-// line, the open tabs, then every action, fuzzy matched on the query.
+// line, then the projects, the sessions of every project and the actions,
+// fuzzy matched on the query.
 
 import (
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -28,10 +31,28 @@ const (
 // tabNumberScore ranks a tab found by its number above any name match.
 const tabNumberScore = 100000
 
+// palKind is what a result row is, and so what entering it does.
+type palKind int
+
 const (
-	paletteTabs = iota
-	paletteActions
+	palProject palKind = iota // a project: go into it
+	palSession                // a session (a tab): open it
+	palAction                 // an action: run it
+	palTyped                  // a plugin command offered with what was typed
+	palHarness                // open a project's harness
+	palForum                  // open a project's forum
 )
+
+// The groups the rows are listed in, each under its heading.
+const (
+	paletteProjects = iota
+	paletteSessions
+	paletteActions
+	paletteGroups
+)
+
+// paletteHeadings are the groups' headings.
+var paletteHeadings = [paletteGroups]string{"PROJECTS", "SESSIONS", "ACTIONS"}
 
 // palette is the open palette's state.
 type palette struct {
@@ -50,14 +71,28 @@ type palette struct {
 
 // palItem is one result row.
 type palItem struct {
-	section int
-	tab     int // the tab's place in the tab list, or -1 for an action
+	kind    palKind
+	project string // the project a project, harness or forum row is for
+	tabID   string // the session's tab, for a session row
 	action  keys.Action
 	label   string
-	right   string // the repo for a tab, the key for an action
-	arg     string // what was typed after the action's name, or a typed row's whole query
-	score   int
-	typed   bool // a plugin command offered with what was typed (its typed row)
+	right   string // the state for a project or session, the key for an action
+	// mark is how right is coloured, for a project's or session's state;
+	// nil for the dim text of a key.
+	mark  *lipgloss.Style
+	arg   string // what was typed after the action's name, or a typed row's whole query
+	score int
+}
+
+// group is the heading the row is listed under.
+func (it palItem) group() int {
+	switch it.kind {
+	case palProject:
+		return paletteProjects
+	case palSession:
+		return paletteSessions
+	}
+	return paletteActions
 }
 
 // typedKey runs the first typed row from anywhere in the palette.
@@ -81,9 +116,30 @@ func (m *Model) closePalette() {
 	m.mode, m.palette = modeTab, nil
 }
 
-// paletteResults is the rows to show for the query: tabs, then actions, each
-// best match first.
+// harnessOpener is what 1F's window has: opening any project's harness, not
+// only the window's own.
+type harnessOpener interface {
+	OpenHarness(project string) tea.Cmd
+}
+
+// otherHarness is the way to open another project's harness, or nil while
+// the window can't. It becomes a plain m.OpenHarness when 1F merges.
+func (m *Model) otherHarness() func(project string) tea.Cmd {
+	if o, ok := any(m).(harnessOpener); ok {
+		return o.OpenHarness
+	}
+	return nil
+}
+
+// paletteResults is the rows to show for the query: the projects, the
+// sessions, then the actions, each best match first.
 func (m *Model) paletteResults() []palItem {
+	return m.paletteResultsWith(m.otherHarness() != nil)
+}
+
+// paletteResultsWith is paletteResults, told whether another project's
+// harness can be opened: its row only shows when it can.
+func (m *Model) paletteResultsWith(otherHarness bool) []palItem {
 	if m.palette == nil {
 		return nil
 	}
@@ -96,7 +152,7 @@ func (m *Model) paletteResults() []palItem {
 					continue
 				}
 				if s := fuzzy(first, a.Label()); s >= 0 {
-					out = append(out, palItem{section: paletteActions, tab: -1, action: a, label: a.Label(), right: rest, arg: rest, score: s})
+					out = append(out, palItem{kind: palAction, action: a, label: a.Label(), right: rest, arg: rest, score: s})
 				}
 			}
 			if len(out) > 0 {
@@ -105,25 +161,14 @@ func (m *Model) paletteResults() []palItem {
 			}
 		}
 	}
-	var tabs, actions []palItem
-	// A query that is a tab's number (as the tab bar shows it) puts that tab first.
-	number := -1
-	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
-		number = n
-	}
-	for i, t := range m.tabs {
-		s := fuzzy(q, t.Name)
-		if m.tabNumber(t.ID) == number {
-			s = max(s, tabNumberScore)
-		}
-		if s >= 0 {
-			tabs = append(tabs, palItem{section: paletteTabs, tab: i, label: strconv.Itoa(m.tabNumber(t.ID)) + "  " + t.Name,
-				right: repoName(t), score: s})
-		}
-	}
+	projects := m.paletteProjects(q)
+	sessions := m.paletteSessions(q)
+	var actions []palItem
+	actions = append(actions, m.paletteProjectActions(q, projects, otherHarness)...)
+	var others []palItem
 	for _, a := range keys.All() {
 		if a.TabNumber() > 0 {
-			continue // the tab section opens any tab
+			continue // the session group opens any session
 		}
 		if a == keys.FocusPanel && m.panelWidth() == 0 {
 			continue // nothing docked to focus
@@ -132,15 +177,266 @@ func (m *Model) paletteResults() []palItem {
 			continue // no mouse copy to pin
 		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
-			actions = append(actions, palItem{section: paletteActions, tab: -1, action: a, label: a.Label(),
+			others = append(others, palItem{kind: palAction, action: a, label: a.Label(),
 				right: m.keymap.KeyFor(a), score: s})
 		}
 	}
-	actions = append(actions, m.pluginPaletteItems(q)...)
-	sortByScore(tabs)
-	sortByScore(actions)
+	others = append(others, m.pluginPaletteItems(q)...)
+	sortByScore(others)
+	actions = append(actions, others...)
 	// The typed rows come last whatever else matches, as a button would.
-	return append(append(tabs, actions...), m.typedPaletteItems(q)...)
+	return append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
+}
+
+// ---- projects and sessions ----
+
+// squash is s in lower case with only its letters and digits, so "SD-616"
+// and "sd616" are the same.
+func squash(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// looseMatch is how well query matches text. tight is when the query is in
+// the text whole (ignoring case, spaces and dashes); the rest is scattered
+// letters, which only count when nothing in the group matches tight.
+func looseMatch(query, text string) (score int, tight bool) {
+	if query == "" {
+		return 0, true
+	}
+	if s := fuzzy(query, text); s >= 0 && strings.Contains(strings.ToLower(text), strings.ToLower(query)) {
+		return s, true
+	}
+	if at := strings.Index(squash(text), squash(query)); squash(query) != "" && at >= 0 {
+		score = 950 - at*10
+		if at == 0 {
+			score += 200
+		}
+		return score, true
+	}
+	return fuzzy(query, text), false
+}
+
+// bestMatch is the best of looseMatch over texts; a tight match anywhere
+// makes it tight.
+func bestMatch(query string, texts ...string) (score int, tight bool) {
+	score = -1
+	for _, t := range texts {
+		s, tt := looseMatch(query, t)
+		if tt && !tight || tt == tight && s > score {
+			score, tight = s, tt
+		}
+	}
+	return score, tight
+}
+
+// onlyTight leaves out the rows that matched loose when some matched tight,
+// so scattered letters never bury the real matches.
+func onlyTight(items []palItem, tight []bool) []palItem {
+	if !slices.Contains(tight, true) {
+		return items
+	}
+	var out []palItem
+	for i, it := range items {
+		if tight[i] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// projectShort is the short name of a project: its ticket, else its name.
+func projectShort(p protocol.ProjectInfo) string {
+	if p.Ticket != "" {
+		return p.Ticket
+	}
+	return cleanLine(p.Name)
+}
+
+// projectTitle is a project's name with its ticket in front, unless the
+// name has it already.
+func projectTitle(p protocol.ProjectInfo) string {
+	name := cleanLine(p.Name)
+	if p.Ticket == "" || strings.Contains(strings.ToLower(name), strings.ToLower(p.Ticket)) {
+		return name
+	}
+	return p.Ticket + " " + name
+}
+
+// paletteProjects are the project rows for q, in column 1's order or best
+// match first.
+func (m *Model) paletteProjects(q string) []palItem {
+	var items []palItem
+	var tight []bool
+	for _, id := range barorder.ProjectRows(m.projects) {
+		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
+		p := m.projects[i]
+		s, tt := bestMatch(q, p.Name, p.Ticket)
+		if s < 0 {
+			continue
+		}
+		label := projectTitle(p)
+		if p.Repo != "" {
+			label += " · " + filepath.Base(p.Repo)
+		}
+		mark, style := m.projectMark(p)
+		it := palItem{kind: palProject, project: p.ID, label: label, right: mark, score: s}
+		if mark != "" {
+			it.mark = &style
+		}
+		items, tight = append(items, it), append(tight, tt)
+	}
+	items = onlyTight(items, tight)
+	sortByScore(items)
+	return items
+}
+
+// notSession reports whether tab t is something else than a session: the
+// forum, a board, a main agent, a harness, or a float, space or panel.
+func notSession(t protocol.TabInfo) bool {
+	return t.Kind == "forum" || t.Kind == "board" || t.Key == "main" || t.Role == "harness" ||
+		t.FloatOf != "" || t.Space != "" || t.PanelOf != ""
+}
+
+// paletteSessions are the session rows for q: every session of every project
+// (not the forum, main agent or harness), the window's project first, then
+// column 1's order, then the top level's. A session matches on its name,
+// key or its project's name or ticket.
+func (m *Model) paletteSessions(q string) []palItem {
+	number := -1
+	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
+		number = n
+	}
+	order := []string{m.project}
+	for _, id := range barorder.ProjectRows(m.projects) {
+		if id != m.project {
+			order = append(order, id)
+		}
+	}
+	if m.project != "" {
+		order = append(order, "")
+	}
+	now := m.now()
+	var items []palItem
+	var tight []bool
+	for _, project := range order {
+		pname, ptexts := "Top level", []string(nil)
+		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == project }); project != "" && i >= 0 {
+			p := m.projects[i]
+			pname, ptexts = projectShort(p), []string{p.Name, p.Ticket}
+		}
+		for _, r := range barorder.Rows(m.allTabs, m.projects, project) {
+			t, ok := m.tabInfo(r.Tab)
+			if !ok || notSession(t) {
+				continue
+			}
+			s, tt := bestMatch(q, t.Name, t.Title, t.Key)
+			if ps, ptt := bestMatch(q, ptexts...); ps >= 0 && (ptt && !tt || ptt == tt && ps-300 > s) {
+				s, tt = ps-300, ptt // its project's name ranks below its own
+			}
+			if project == m.project && number > 0 && m.tabNumber(t.ID) == number {
+				s, tt = max(s, tabNumberScore), true
+			}
+			if s < 0 {
+				continue
+			}
+			name := cleanLine(t.Name)
+			if t.Title != "" {
+				name = cleanLine(t.Title)
+			}
+			if t.Key != "" && !strings.Contains(name, t.Key) {
+				name += " " + t.Key
+			}
+			mark, style := m.stateMark(t, now)
+			it := palItem{kind: palSession, project: project, tabID: t.ID, label: name + " · " + pname, right: mark, score: s}
+			if mark != "" {
+				it.mark = &style
+			}
+			items, tight = append(items, it), append(tight, tt)
+		}
+	}
+	items = onlyTight(items, tight)
+	sortByScore(items)
+	return items
+}
+
+// paletteProjectActions are "Open P's harness" and "Open P's forum" for each
+// project in projects (the project rows found) and for each project whose
+// row's own words match. The harness row has the harness key only for the
+// window's project; another project's shows when it can be opened.
+func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness bool) []palItem {
+	found := map[string]bool{}
+	for _, it := range projects {
+		found[it.project] = true
+	}
+	var items []palItem
+	var tight []bool
+	for _, id := range barorder.ProjectRows(m.projects) {
+		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
+		p := m.projects[i]
+		short := projectShort(p)
+		add := func(it palItem) {
+			s, tt := bestMatch(q, it.label)
+			if !tt && !found[id] {
+				return
+			}
+			it.score = max(s, 0)
+			items, tight = append(items, it), append(tight, tt || found[id])
+		}
+		if p.Main != "" && (id == m.project || otherHarness) {
+			right := ""
+			if id == m.project {
+				right = shortKey(m.keymap.KeyFor(keys.Harness))
+			}
+			add(palItem{kind: palHarness, project: id, label: "Open " + short + "'s harness", right: right})
+		}
+		add(palItem{kind: palForum, project: id, label: "Open " + short + "'s forum", right: shortKey(m.keymap.KeyFor(keys.Forum))})
+	}
+	items = onlyTight(items, tight)
+	return items
+}
+
+// stateMark is the state at the right of a session's row and the colour it
+// has: ✦ purple when it flagged you, ● purple when it needs you, ◌ amber
+// with the time it has worked while it does, ✓ green once done, nothing
+// otherwise. The style holds only the foreground.
+func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.Style) {
+	th := m.theme
+	switch {
+	case t.Look != "":
+		return "✦", lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case t.State == "needs_you" || t.NeedsYou != "":
+		return "●", lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case t.State == "working":
+		return "◌" + workingFor(now.Sub(time.Unix(t.Since, 0))), lipgloss.NewStyle().Foreground(th.Working)
+	case t.State == "done":
+		return "✓", lipgloss.NewStyle().Foreground(th.Done)
+	}
+	return "", lipgloss.NewStyle()
+}
+
+// projectMark is the state at the right of a project's row, from 0B's
+// counts: ●n purple when some session needs you, else ✦n purple for the
+// ones that flagged you, else ◌n amber for the working, else ✓ green when
+// all are done, else nothing.
+func (m *Model) projectMark(p protocol.ProjectInfo) (string, lipgloss.Style) {
+	th := m.theme
+	switch {
+	case p.NeedsYou > 0:
+		return "●" + strconv.Itoa(p.NeedsYou), lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case p.Flagged > 0:
+		return "✦" + strconv.Itoa(p.Flagged), lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case p.Working > 0:
+		return "◌" + strconv.Itoa(p.Working), lipgloss.NewStyle().Foreground(th.Working)
+	case p.Done > 0:
+		return "✓", lipgloss.NewStyle().Foreground(th.Done)
+	}
+	return "", lipgloss.NewStyle()
 }
 
 func sortByScore(items []palItem) {
@@ -212,7 +508,7 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) tea.Cmd {
 	case k == "ctrl+k":
 		m.paletteMove(res, keys.Up)
 	case k == typedKey:
-		if at := slices.IndexFunc(res, func(it palItem) bool { return it.typed }); at >= 0 {
+		if at := slices.IndexFunc(res, func(it palItem) bool { return it.kind == palTyped }); at >= 0 {
 			p.sel = at
 			return m.paletteAccept(res)
 		}
@@ -290,22 +586,25 @@ func (m *Model) paletteMove(res []palItem, move keys.Move) {
 	p.sel = max(min(p.sel, len(res)-1), 0)
 }
 
-// paletteSection jumps to the first row of the next (or previous) section
+// paletteSection jumps to the first row of the next (or previous) group
 // that has rows, wrapping round.
 func (m *Model) paletteSection(res []palItem, step int) {
 	p := m.palette
 	if len(res) == 0 {
 		return
 	}
-	cur := res[min(p.sel, len(res)-1)].section
-	s := (cur + step + 2) % 2 // there are two sections
-	if at := slices.IndexFunc(res, func(it palItem) bool { return it.section == s }); at >= 0 {
-		p.sel = at
+	cur := res[min(p.sel, len(res)-1)].group()
+	for range paletteGroups {
+		cur = (cur + step + paletteGroups) % paletteGroups
+		if at := slices.IndexFunc(res, func(it palItem) bool { return it.group() == cur }); at >= 0 {
+			p.sel = at
+			return
+		}
 	}
 }
 
-// paletteAccept opens the highlighted tab or runs the highlighted action,
-// as its key would.
+// paletteAccept goes to the highlighted project or session, opens its
+// harness or forum, or runs the highlighted action, as its key would.
 func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	sel := m.palette.sel
 	m.closePalette()
@@ -313,18 +612,36 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return nil
 	}
 	it := res[sel]
-	switch {
-	case it.tab >= 0:
-		if it.tab < len(m.tabs) {
-			m.focusAsInput(m.tabs[it.tab].ID)
+	switch it.kind {
+	case palProject:
+		cmd := m.SelectProject(it.project)
+		m.Focus(BlockList)
+		return cmd
+	case palSession:
+		if !m.isTab(it.tabID) {
+			return nil
 		}
-	case it.typed:
+		cmd := m.SelectTab(it.tabID)
+		m.Focus(BlockTerminal)
+		return cmd
+	case palHarness:
+		if it.project == m.project {
+			return m.do(keys.Harness)
+		}
+		if open := m.otherHarness(); open != nil {
+			return open(it.project)
+		}
+	case palForum:
+		m.goToForumOf(it.project)
+	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
-	case it.arg != "" && it.action == keys.RenameTab:
-		if m.focused != "" {
-			m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
-		}
 	default:
+		if it.arg != "" && it.action == keys.RenameTab {
+			if m.focused != "" {
+				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
+			}
+			return nil
+		}
 		return m.do(it.action)
 	}
 	return nil
@@ -365,12 +682,8 @@ type palLine struct {
 func paletteLines(res []palItem) []palLine {
 	var out []palLine
 	for i, it := range res {
-		if i == 0 || res[i-1].section != it.section {
-			title := "Tabs"
-			if it.section == paletteActions {
-				title = "Actions"
-			}
-			out = append(out, palLine{header: title, item: -1})
+		if i == 0 || res[i-1].group() != it.group() {
+			out = append(out, palLine{header: paletteHeadings[it.group()], item: -1})
 		}
 		out = append(out, palLine{item: i})
 	}
@@ -449,11 +762,14 @@ func (m *Model) paletteBox() string {
 		if l.item == p.sel {
 			bg := lipgloss.NewStyle().Background(t.Highlight)
 			leftStyle, rightStyle, gap = bg.Foreground(t.Text).Bold(true), bg.Foreground(t.Muted), bg
-			if it.section == paletteActions {
+			if it.group() == paletteActions {
 				rightStyle = bg.Foreground(t.Accent)
 			}
-		} else if it.section == paletteActions {
+		} else if it.group() == paletteActions {
 			rightStyle = accent
+		}
+		if it.mark != nil {
+			rightStyle = it.mark.Background(rightStyle.GetBackground())
 		}
 		right := ansi.Truncate(it.right, inner/2, "…")
 		left := ansi.Truncate(it.label, max(inner-ansi.StringWidth(right)-1, 1), "…")

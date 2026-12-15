@@ -5,11 +5,11 @@
 │                                                                                                                      │
 │⏺ Read(do╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
 │  ⎿ Read │ ❯                                                                                                │         │
-│         │ TABS                                                                                             │         │
-│         │ 1  zsh                                                                                     inout │         │
-│         │ 2  stage 1 plan                                                                            inout │         │
-│         │ 3  日本語のメモ                                                                            notes │         │
-│         │ 4  make test                                                                               notes │         │
+│         │ SESSIONS                                                                                         │         │
+│         │ zsh · Top level                                                                                  │         │
+│         │ stage 1 plan · Top level                                                                         │         │
+│         │ 日本語のメモ · Top level                                                                         │         │
+│         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
 │         │ New tab                                                                                   ctrl+t │         │
 │         │ New Claude tab                                                                          ctrl+b c │         │

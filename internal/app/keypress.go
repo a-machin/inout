@@ -691,8 +691,11 @@ const noForumHere = "The top level has no forum"
 // goToForum asks the server to move the window to its project's forum
 // tab, opening it when it isn't open. The harness, dropped down over the
 // tab, is put away first, as the window is leaving that tab.
-func (m *Model) goToForum() {
-	if m.project == "" {
+func (m *Model) goToForum() { m.goToForumOf(m.project) }
+
+// goToForumOf is goToForum for project, the window's or another.
+func (m *Model) goToForumOf(project string) {
+	if project == "" {
 		m.notice = noForumHere
 		return
 	}
@@ -700,7 +703,7 @@ func (m *Model) goToForum() {
 		m.hideHarness()
 		m.syncShow()
 	}
-	m.send(protocol.Message{Type: protocol.TypeForum, Project: m.project})
+	m.send(protocol.Message{Type: protocol.TypeForum, Project: project})
 }
 
 // goToRow goes to row r of a list: its tab, or into its project.

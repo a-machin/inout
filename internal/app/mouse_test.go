@@ -259,7 +259,7 @@ func TestClickPaletteRowPicksIt(t *testing.T) {
 
 	// A click on a section title, or outside the box, does nothing.
 	h.press("ctrl+b", ":")
-	x, y = inPalette(t, h, "TABS")
+	x, y = inPalette(t, h, "SESSIONS")
 	h.clicked(x, y)
 	h.clicked(1, 1)
 	if h.m.mode != modePalette {
