@@ -86,3 +86,52 @@ func TestBarColsWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestShellForWide(t *testing.T) {
+	s := ShellFor(200, 50, false)
+	want := Shell{
+		Mode: ShellFull,
+		Col1: Rect{0, 0, 32, 48},
+		Col2: Rect{32, 0, 37, 49},
+		Foot: Rect{0, 48, 32, 1},
+		Bar:  Rect{0, 49, 69, 1},
+		Term: Rect{69, 0, 131, 50},
+	}
+	if s != want {
+		t.Errorf("ShellFor(200, 50) = %+v, want %+v", s, want)
+	}
+}
+
+func TestShellForNarrower(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		cols         int
+		c1, c2, term int
+	}{
+		{"140", 140, 28, 32, 80},
+		{"132", 132, 24, 28, 80},
+		{"160", 160, 32, 37, 91},
+	} {
+		s := ShellFor(c.cols, 40, false)
+		if s.Mode != ShellFull || s.Col1.W != c.c1 || s.Col2.W != c.c2 || s.Term.W != c.term {
+			t.Errorf("ShellFor(%d): mode %v, col1 %d, col2 %d, term %d; want full, %d, %d, %d",
+				c.cols, s.Mode, s.Col1.W, s.Col2.W, s.Term.W, c.c1, c.c2, c.term)
+		}
+	}
+}
+
+func TestShellFor120(t *testing.T) {
+	s := ShellFor(120, 30, false)
+	if s.Mode != ShellTermOnly || s.Term != (Rect{0, 0, 120, 29}) || s.Bar != (Rect{0, 29, 120, 1}) {
+		t.Errorf("ShellFor(120, 30) = %+v", s)
+	}
+	if s.Col1 != (Rect{}) || s.Col2 != (Rect{}) || s.Foot != (Rect{}) {
+		t.Errorf("term-only shell should have no columns: %+v", s)
+	}
+}
+
+func TestShellForZoom(t *testing.T) {
+	if s := ShellFor(200, 50, true); s.Mode != ShellTermOnly || s.Term.W != 200 {
+		t.Errorf("zoomed ShellFor = %+v, want the terminal alone", s)
+	}
+}
