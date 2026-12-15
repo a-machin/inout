@@ -134,9 +134,10 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 
 // tab is a tab record as InOut gives it, the parts the built-in reads.
 type tab struct {
-	ID      string `json:"id"`
-	Cwd     string `json:"cwd"`
-	Session string `json:"session"`
+	ID      string   `json:"id"`
+	Cwd     string   `json:"cwd"`
+	Session string   `json:"session"`
+	Spaces  []string `json:"spaces"` // the built-in's space tabs it has open
 }
 
 // tabRecord is the tab's record, from tabs/list. A tab not found is one

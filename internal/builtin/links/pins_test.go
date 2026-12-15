@@ -46,3 +46,17 @@ func TestForgetTabKeepsSessionPins(t *testing.T) {
 		t.Errorf("tab pins kept on disk %+v", got)
 	}
 }
+
+// A file pinned by the path it was shown as, before pins kept absolute
+// paths, still unpins.
+func TestPinToggleUnpinsOlderRelativePin(t *testing.T) {
+	s := loadPins(t.TempDir(), nil)
+	now := time.Unix(1765000000, 0)
+	s.toggle("tab:t1", entry{Text: "a/b.go", Kind: linkscan.File, Line: 3}, now)
+	if s.toggle("tab:t1", entry{Text: "a/b.go", Abs: "/w/a/b.go", Kind: linkscan.File, Line: 3}, now) {
+		t.Fatal("it pinned again rather than unpinning")
+	}
+	if got := s.pins("tab:t1"); len(got) != 0 {
+		t.Fatalf("pins %+v", got)
+	}
+}

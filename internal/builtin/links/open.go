@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -146,7 +147,9 @@ func existingFiles(es []entry, dir, home string) []entry {
 
 // openFile opens a file link in the tab's floating space: it writes the
 // file to open/<tab>.json, then closes the tab's file space and opens it
-// again, so its program starts on the new file.
+// again, so its program starts on the new file. When the file space is
+// already open on that file (at any line), it's only shown, so the editor
+// isn't hung up and its unsaved edits aren't lost.
 func (p *plugin) openFile(tab string, e entry) {
 	if e.Abs == "" {
 		p.log.Printf("not opening %s: it isn't known where it is", e.Text)
@@ -156,18 +159,27 @@ func (p *plugin) openFile(tab string, e entry) {
 		p.log.Printf("not opening %s: there's no data folder", e.Text)
 		return
 	}
+	space := map[string]string{"tab": tab, "space": fileSpace}
+	reqFile := filepath.Join(p.dataDir, openDir, tab+".json")
+	if slices.Contains(p.tabRecord(tab).Spaces, fileSpace) {
+		if last, err := readRequest(reqFile); err == nil && last.Path == e.Abs {
+			if err := p.c.call("space/open", space, nil); err != nil {
+				p.log.Printf("showing %s: %v", e.Abs, err)
+			}
+			return
+		}
+	}
 	b, err := json.Marshal(openRequest{Path: e.Abs, Line: e.Line})
 	if err == nil {
 		err = os.MkdirAll(filepath.Join(p.dataDir, openDir), 0o700)
 	}
 	if err == nil {
-		err = writeAtomic(filepath.Join(p.dataDir, openDir, tab+".json"), b)
+		err = writeAtomic(reqFile, b)
 	}
 	if err != nil {
 		p.log.Printf("opening %s: %v", e.Abs, err)
 		return
 	}
-	space := map[string]string{"tab": tab, "space": fileSpace}
 	_ = p.c.call("space/close", space, nil) // none open is fine
 	if err := p.c.call("space/open", space, nil); err != nil {
 		p.log.Printf("opening %s: %v", e.Abs, err)
@@ -210,8 +222,13 @@ func readOpenRequest() (openRequest, error) {
 	if data == "" || owner == "" {
 		return openRequest{}, fmt.Errorf("not in a links space tab")
 	}
+	return readRequest(filepath.Join(data, openDir, filepath.Base(owner)+".json"))
+}
+
+// readRequest reads an open/<tab>.json.
+func readRequest(path string) (openRequest, error) {
 	var req openRequest
-	b, err := os.ReadFile(filepath.Join(data, openDir, filepath.Base(owner)+".json"))
+	b, err := os.ReadFile(path)
 	if err == nil {
 		err = json.Unmarshal(b, &req)
 	}

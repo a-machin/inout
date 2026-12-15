@@ -33,9 +33,10 @@ func testDirs(t *testing.T) {
 
 // fakeTab is a tab record as the fake host gives it.
 type fakeTab struct {
-	ID      string `json:"id"`
-	Cwd     string `json:"cwd"`
-	Session string `json:"session"`
+	ID      string   `json:"id"`
+	Cwd     string   `json:"cwd"`
+	Session string   `json:"session"`
+	Spaces  []string `json:"spaces"`
 }
 
 // fakeLink is one entry of tab/links.
@@ -719,6 +720,60 @@ func TestEnterOnFileOpensSpace(t *testing.T) {
 	}
 	if err := json.Unmarshal(b, &req); err != nil || req.Path != filepath.Join(dir, "a/b.go") || req.Line != 42 {
 		t.Fatalf("open file %s (%v)", b, err)
+	}
+}
+
+// Enter on a file while the tab's file space is open on that same file
+// (any line) only shows it, so the editor keeps its unsaved edits. Another
+// file replaces it.
+func TestEnterOnOpenFileOnlyShows(t *testing.T) {
+	for _, tc := range []struct {
+		name, last string
+		spaces     []string
+		want       []string
+	}{
+		{"same file open", "a/b.go", []string{"links.file"}, []string{"space/open"}},
+		{"another file open", "a/c.go", []string{"links.file"}, []string{"space/close", "space/open"}},
+		{"same file, space closed", "a/b.go", nil, []string{"space/close", "space/open"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := folderWith(t, "a/b.go", "a/c.go")
+			data := t.TempDir()
+			last := filepath.Join(dir, tc.last)
+			if err := os.MkdirAll(filepath.Join(data, "open"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			before := fmt.Sprintf(`{"path":%q,"line":5}`, last)
+			if err := os.WriteFile(filepath.Join(data, "open", "t1.json"), []byte(before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h := startHost(t, data, map[string][]fakeLink{"t1": {{Text: "a/b.go", Kind: "file", Line: 42, Row: 1}}},
+				fakeTab{ID: "t1", Cwd: dir, Spaces: tc.spaces})
+			rows := h.open("t1")
+			h.notify("list/chosen", map[string]any{"list": listID, "row": rows[0]["id"], "key": "enter", "tab": "t1", "window": "w1"})
+			h.waitCalls("space/open", 1)
+			h.mu.Lock()
+			var order []string
+			for _, c := range h.calls {
+				if strings.HasPrefix(c.Method, "space/") {
+					order = append(order, c.Method)
+				}
+			}
+			h.mu.Unlock()
+			if !slices.Equal(order, tc.want) {
+				t.Fatalf("calls %v, want %v", order, tc.want)
+			}
+			b, _ := os.ReadFile(filepath.Join(data, "open", "t1.json"))
+			var req openRequest
+			json.Unmarshal(b, &req)
+			if tc.want[0] == "space/open" {
+				if string(b) != before {
+					t.Fatalf("open file rewritten to %s", b)
+				}
+			} else if req.Path != filepath.Join(dir, "a/b.go") || req.Line != 42 {
+				t.Fatalf("open file %s", b)
+			}
+		})
 	}
 }
 

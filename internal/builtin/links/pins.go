@@ -74,13 +74,14 @@ func (s *pinStore) toggle(key string, e entry, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A file is kept by its absolute path, so its pin holds when the tab's
-	// folder changes.
+	// folder changes. A file pinned by the path it was shown as, before
+	// pins kept the absolute one, still unpins.
 	text := e.Text
 	if e.Abs != "" {
 		text = e.Abs
 	}
 	list := s.byKey[key]
-	if i := slices.IndexFunc(list, func(r pinRecord) bool { return r.Text == text && r.Line == e.Line }); i >= 0 {
+	if i := slices.IndexFunc(list, func(r pinRecord) bool { return (r.Text == text || r.Text == e.Text) && r.Line == e.Line }); i >= 0 {
 		list = slices.Delete(list, i, i+1)
 		if len(list) == 0 {
 			delete(s.byKey, key)
