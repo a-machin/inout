@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -164,7 +165,7 @@ func TestOutputWhileNobodyConnected(t *testing.T) {
 	}
 	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(dir, "said")); return err == nil }, "the program to print again")
 	c = dial(t, r.opts.Socket)
-	if got := readUntil(t, c, "three"); got != "two\r\nthree\r\n" {
+	if got := readUntil(t, c, "three\r\n"); got != "two\r\nthree\r\n" {
 		t.Fatalf("output after a gap %q, want two then three", got)
 	}
 }
@@ -477,7 +478,8 @@ func TestInfo(t *testing.T) {
 	r := start(t, dir, "sh")
 	c := dial(t, r.opts.Socket)
 	want, _ := filepath.EvalSymlinks(dir)
-	info := shInfo(t, c)
+	shUp(t, c)
+	info := requestInfo(t, c)
 	if info.Name != "sh" || info.Cwd != want || info.PID != c.Hello().PID {
 		t.Fatalf("info %+v, want sh in %s", info, want)
 	}
@@ -499,11 +501,18 @@ func TestInfo(t *testing.T) {
 // can be held up by a busy Mac, so it is the quickest that counts: running a
 // program for each would make every one of them slow.
 func TestInfoIsQuick(t *testing.T) {
+	oldLsof := lsofCwd
+	t.Cleanup(func() { lsofCwd = oldLsof }) // runs after the holder below has stopped
+	var lsofs atomic.Int32
+	lsofCwd = func(pid int) string {
+		lsofs.Add(1)
+		return oldLsof(pid)
+	}
 	dir := shortDir(t)
 	r := start(t, dir, "sh")
 	c := dial(t, r.opts.Socket)
 	want, _ := filepath.EvalSymlinks(dir)
-	shInfo(t, c)
+	shUp(t, c)
 	quickest := time.Hour
 	for range 5 {
 		at := time.Now()
@@ -512,6 +521,9 @@ func TestInfoIsQuick(t *testing.T) {
 		if info.Name != "sh" || info.Cwd != want {
 			t.Fatalf("info %+v, want sh in %s", info, want)
 		}
+	}
+	if n := lsofs.Load(); n > 0 {
+		t.Fatalf("lsof was run %d times, want the kernel asked instead", n)
 	}
 	if quickest > 100*time.Millisecond {
 		t.Fatalf("the quickest info took %v, want well under 100ms", quickest)
@@ -553,17 +565,12 @@ type infoReply struct {
 	Cwd  string `json:"cwd"`
 }
 
-// shInfo is the holder's info once its program, sh, goes by that name. macOS's
-// /bin/sh runs bash in its own place as it starts, and while it does the kernel
-// can't give its arguments, so for that moment it is called bash.
-func shInfo(t *testing.T, c *Conn) infoReply {
+// shUp waits for the prompt of the holder's program, sh. macOS's /bin/sh runs
+// bash in its own place as it starts, and while it does the kernel can't give
+// its arguments, so for that moment its name is bash. At the prompt it's sh.
+func shUp(t *testing.T, c *Conn) {
 	t.Helper()
-	var info infoReply
-	waitFor(t, func() bool {
-		info = requestInfo(t, c)
-		return info.Name == "sh"
-	}, "sh to be up")
-	return info
+	readUntil(t, c, "$ ")
 }
 
 func requestInfo(t *testing.T, c *Conn) infoReply {
@@ -681,6 +688,8 @@ func TestSurvivesParentExit(t *testing.T) {
 func TestNewestAcceptedWins(t *testing.T) {
 	t.Cleanup(func() { beforeAttach = nil }) // runs after the holder below has stopped
 	accepted, attach := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(attach) })
+	defer release()
 	beforeAttach = func(seq uint64) {
 		if seq == 1 {
 			close(accepted)
@@ -696,10 +705,14 @@ func TestNewestAcceptedWins(t *testing.T) {
 		}
 		older <- err
 	}()
-	<-accepted
+	select {
+	case <-accepted:
+	case err := <-older:
+		t.Fatalf("the older connection ended before it was accepted: %v", err)
+	}
 	newer := dial(t, r.opts.Socket)
 	nextOutput(t, newer) // replay: the newer one is attached
-	close(attach)
+	release()
 	if err := <-older; err == nil {
 		t.Fatal("the older connection attached after the newer one")
 	}
