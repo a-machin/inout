@@ -155,7 +155,7 @@ When a project with `RepoUnsure` is highlighted, the bottom bar says which folde
 
 ### Inline rows (W1)
 
-One edit row at a time; while it's up, the block's `Key` takes every key, and the bottom bar shows that row's own hints. The name field is 1D's shared one-line text box (internal/app/textbox.go, decided.md "From Decisions revamp"), so it edits like Claude's prompt; Enter submits, esc cancels. Until 1D's contract lands, a plain line editor with the same two keys.
+One edit row at a time; while it's up, the block's `Key` takes every key, and the bottom bar shows that row's own hints. The name field is 1D's shared text box, `textbox.New(textbox.Opts{SingleLine: true, Prompt: "New project: "})` from `internal/textbox` (1D, p54), so it edits like Claude's prompt; Enter submits, esc cancels (both come back with took=false).
 
 - **n, new project.** The edit row `New project: ▏` appears as the last row under No repo, indented (where it will land; No repo's heading is added if there isn't one), and the highlight moves onto it. Bottom bar: `⏎ create · esc cancel`. Enter with a name sends `TypeNewProject{Name}`. The server makes it, starts its harness and moves the window to that harness's tab (client.go:674), which puts the window in the new project. When the next `tabs` message carries a project whose `Main` is the tab the window is on and which wasn't there before, the block highlights it and calls `m.OpenHarness(id)` (1F, p47). Empty Enter or esc drops the row.
 - **a, archive.** The project's row becomes `Archive <name>? y / n`. When it has running sessions (tabs in it with `State == "working"` or needing you), the bottom bar names them: `stops 5J1, 1A1 · y archive · n keep`, otherwise `y archive · n keep`. y sends `TypeArchiveProject{Project}` (the server closes its tabs, as today). n, esc or any other key keeps it.
@@ -180,7 +180,7 @@ Folded repo ids and whether Archived is open are saved in `appState` (new fields
 | 0B | `ProjectInfo.Repo/RepoUnsure/RepoSeen/Working/NeedsYou/Done/Flagged`, `LastTab` | contract p7 |
 | 0B | `TypeRestoreProject`, `TypeRenameProject`, `Store.Restore`, `Store.Rename` | contract p23/p25; 0B or 1C adds them after rd-facts merges (p42) |
 | 1F | `OpenHarness(project)`, `FloatingSpaceTabs()` | contract p47; until 1F merges, today's `toggleHarness` and loose tabs only |
-| 1D | the shared text box in textbox.go | contract to come |
+| 1D | `internal/textbox` (SingleLine) | contract p54; built on rd-col2, so 1C's inline rows wait for it or merge rd-col2's textbox commit |
 | 1G | `m.notesUnread()` | p29; `notesUnseenCount` until then |
 | 1C itself | theme.NeedsYou to #c79bff | main, p51 |
 
