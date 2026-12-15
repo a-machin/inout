@@ -4,7 +4,7 @@ This document is for anyone writing a plugin for InOut. It covers what a plugin 
 
 ## What a plugin is
 
-A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel docked down the right, text on tab-bar rows, the strip and the top bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change.
+A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel that opens as a float over the screen, text on tab-bar rows, the strip and the top bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change.
 
 Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab.
 
@@ -119,9 +119,9 @@ inputSchema = "schemas/tally_send.json"
 | `panels.id` | string | yes | The plugin's `id`, or `<id>.<name>` |
 | `panels.title` | string | yes | Shown at the top of the panel's frame |
 | `panels.command` | list of strings | yes | The panel's program, looked up like `run.command` |
-| `panels.dock` | string | no | `right`, the only place for now |
-| `panels.width` | string | no | Columns (`48`) or a share of the window (`40%`, the default). Never narrower than 30 columns or wider than 60% |
-| `panels.perWindow` | bool | no | `true` runs the panel once for each window that docks it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
+| `panels.dock` | string | no | Not used now: a panel opens as a float |
+| `panels.width` | string | no | Not used now: a panel's float is about 100 by 30, or nearly the whole terminal area for the decisions panel |
+| `panels.perWindow` | bool | no | `true` runs the panel once for each window that opens it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge`, `tab.label`, `strip` or `topbar` |
 | `[[spaces]]` | array | no | Kinds of space tab it adds: its program runs as a float of a tab |
@@ -259,16 +259,16 @@ A `[[selections]]` key works in copy mode while something is selected: it sends 
 | `tab.needs-you` | The focused tab's Claude needs the person, or the tab is flagged |
 | `tab.mine` | The focused tab (in the tab bar, the highlighted one) was opened by this plugin |
 | `float` | The floating terminal is showing |
-| `panel.<id>.open` | That panel is docked in this window |
-| `panel.<id>.focused` | That panel has the keys |
+| `panel.<id>.open` | That panel's float is open in this window |
+| `panel.<id>.focused` | That panel has the keys, which is the same as open: a panel's float takes every key while it's up |
 
 ### Panels
 
-A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of the tab bar, the rail, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window undocks it and says so in the strip, and showing it again starts it again. That isn't a plugin crash.
+A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of the tab bar, the rail, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window closes its float and says so in the strip, and showing it again starts it again. That isn't a plugin crash.
 
-The window docks it down the right, where docked help goes. One thing is docked at a time, so showing a panel replaces docked help or another panel. While it has focus every key goes to it, Esc included. Showing it from a command gives it focus, and the person moves the keys between the tab and the panel with `focus-panel` (the prefix then `tab`) or a click. The plugin can do the same with `panel/focus`. Whether a panel is docked belongs to each window. A command or key shows it in the window it came from, and `panel/show`, `panel/hide` and `panel/focus` act on the window the person last typed in.
+The window opens it as a float, about 100 by 30 and centred, or nearly the whole terminal area for the decisions plugin's panel. It's up at once with a starting line and shows the panel's tab when the server has made it; keys typed before then are held. While it's up every key goes to it, Esc included: Esc goes to the panel's program first, and the window closes the float if it's still open 250 ms later. The command's key closes it, and so does showing another float, which closes this one. A panel that was open when the window last ran isn't opened again at start-up. Whether a panel is open belongs to each window. A command or key shows it in the window it came from, and `panel/show`, `panel/hide` and `panel/focus` act on the window the person last typed in. `panel/show` with `focus` true opens it (or leaves it open). `panel/show` with `focus` false, and `panel/focus` with `focused` false, close it if it's open. If it's shut they don't open it, as a float would take the person's keys while they type: the bottom bar says the panel wants to show itself and which key opens it. `panel/hide` closes it.
 
-A panel with `perWindow = true` gets a panel tab of its own in each window that docks it, so it can show what that window is on. Undocking it in that window, or the window closing, closes that window's tab, and docking it again starts a new one. A per-window panel usually doesn't carry over a server restart: window names are handed out afresh by each server, so once the new server has loaded the plugins it closes any per-window panel whose window isn't open, and docking it starts a new one. A window that reconnects under the same name before then (not always the window that had it before) keeps its tab.
+A panel with `perWindow = true` gets a panel tab of its own in each window that opens it, so it can show what that window is on. Closing it in that window, or the window closing, closes that window's tab, and opening it again starts a new one. A per-window panel usually doesn't carry over a server restart: window names are handed out afresh by each server, so once the new server has loaded the plugins it closes any per-window panel whose window isn't open, and opening it starts a new one. A window that reconnects under the same name before then (not always the window that had it before) keeps its tab.
 
 A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four plugin variables above, `INOUT_PANEL_ID`, `INOUT_PANEL_WINDOW` (the window's name, set for a per-window panel only), and InOut's theme colours as `#rrggbb` so it can match InOut's look: `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE`, `INOUT_COLOUR_LOOK` and `INOUT_COLOUR_RED`. Having `INOUT_SOCKET` means a panel can make the same calls any tab's program can, such as tally's `goto`.
 

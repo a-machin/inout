@@ -1,38 +1,20 @@
 package app
 
-// This file is the one thing a window docks down the right of the tab:
-// help, or a plugin's panel. Which one is Model.dock. A panel is a tab the
-// server runs for the plugin; the window shows it at the size inside its
-// frame, and while it has the keys they go to it.
+// This file is what a window docks down the right of the tab (help) and a
+// plugin's panels, which open as floats. A panel is a tab the server runs
+// for the plugin; its float is a spaceFloat of kind spacePanel, and the
+// window tells the server when it opens and closes (sendPanel).
 
 import (
 	"slices"
-	"strings"
+	"time"
 
-	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
-
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // dockHelp is Model.dock while help is docked.
 const dockHelp = "help"
-
-// panelsAreFloats is the strip's note for opening a plugin's panel, which
-// can't dock any more.
-const panelsAreFloats = "Plugin panels open as floats with 1F"
-
-// noPanelDocked is the strip's note for focus-panel with nothing docked.
-const noPanelDocked = "No panel is docked"
-
-// dockedPanel is the id of the plugin panel docked here, or "".
-func (m *Model) dockedPanel() string {
-	if m.dock == dockHelp {
-		return ""
-	}
-	return m.dock
-}
 
 // panelInfo is what the plugins message says of panel id.
 func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
@@ -43,72 +25,29 @@ func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
 	return m.panels[i], true
 }
 
-// panelWidth is the docked panel's width: none, as nothing docks in the
-// redesign (help is its pop-up, a plugin's panel a float with 1F). The
-// docking code stays until 3J deletes it.
+// panelWidth is the docked help's width: none, as nothing docks in the
+// redesign (help is its pop-up). The docking code stays until 3J deletes
+// it.
 func (m *Model) panelWidth() int { return 0 }
 
 // helpPanelShown reports whether help shows as a panel down the right.
 func (m *Model) helpPanelShown() bool { return m.dock == dockHelp && m.panelWidth() > 0 }
-
-// pluginPanelShown reports whether a plugin's panel shows down the right.
-func (m *Model) pluginPanelShown() bool { return m.dockedPanel() != "" && m.panelWidth() > 0 }
-
-// panelKeys reports whether keys go to the docked plugin panel's tab.
-func (m *Model) panelKeys() bool { return m.pluginPanelShown() && m.panelFocused }
-
-// panelTabID is the docked panel's tab: the one the tabs list holds for it,
-// else the one the server last named, else "".
-func (m *Model) panelTabID() string {
-	id := m.dockedPanel()
-	if id == "" {
-		return ""
-	}
-	if p, ok := m.panelInfo(id); ok {
-		if i := slices.IndexFunc(m.panelTabs, func(t protocol.TabInfo) bool { return t.PanelOf == p.Plugin+"/"+id }); i >= 0 {
-			return m.panelTabs[i].ID
-		}
-	}
-	return m.panelHint
-}
-
-// panelInner is the size inside the panel's frame.
-func (m *Model) panelInner() (w, h int) {
-	return max(m.panelWidth()-2, 1), max(m.bodyRows()-2, 1)
-}
 
 // sendPanel tells the server this window's state for panel id.
 func (m *Model) sendPanel(id string, open, focus bool) {
 	m.send(protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus})
 }
 
-// leaveDock empties the dock: help is dropped, a panel is closed here and
-// the server told. Callers go on to dock something else, so they send the
-// show.
+// leaveDock empties the dock: help is dropped. Callers go on to dock
+// something else, so they send the show.
 func (m *Model) leaveDock() {
-	m.wantPanel = ""
-	switch id := m.dockedPanel(); {
-	case m.dock == dockHelp:
+	if m.dock == dockHelp {
 		m.help = nil
 		if m.mode == modeHelp {
 			m.mode = modeTab
 		}
-	case id != "":
-		m.sendPanel(id, false, false)
 	}
-	m.dock, m.panelFocused, m.panelHint = "", false, ""
-}
-
-// togglePanel would dock panel id; nothing docks in the redesign, so it
-// says so (1F opens panels as floats). A panel the server docked here
-// (panelFromServer) is closed, as before.
-func (m *Model) togglePanel(id string) {
-	if m.dock == id {
-		m.leaveDock()
-		m.dockChanged()
-		return
-	}
-	m.notice = panelsAreFloats
+	m.dock = ""
 }
 
 // dockChanged follows a change of what is docked: it is remembered, and the
@@ -119,143 +58,146 @@ func (m *Model) dockChanged() {
 	m.syncShow()
 }
 
-// setPanelFocus gives the docked panel the keys, or takes them back, and
-// tells the server.
-func (m *Model) setPanelFocus(focus bool) {
-	if m.panelFocused == focus {
+// openPanelFloat is the open float when it's a plugin's panel, else nil.
+func (m *Model) openPanelFloat() *spaceFloat {
+	if f := m.openSpaceFloat(); f != nil && f.kind == spacePanel {
+		return f
+	}
+	return nil
+}
+
+// panelTabFor is the tab the tabs list holds for panel p, "" for none yet.
+func (m *Model) panelTabFor(p protocol.PluginPanel) string {
+	i := slices.IndexFunc(m.panelTabs, func(t protocol.TabInfo) bool { return t.PanelOf == p.Plugin+"/"+p.ID })
+	if i < 0 {
+		return ""
+	}
+	return m.panelTabs[i].ID
+}
+
+// panelTitle is panel p's title, its id when it has none.
+func panelTitle(p protocol.PluginPanel) string {
+	if t := cleanLine(p.Title); t != "" {
+		return t
+	}
+	return p.ID
+}
+
+// panelCommand is the command that opens panel id and its key as the bottom
+// bar writes keys, "" for none.
+func (m *Model) panelCommand(id string) (cmd, key string) {
+	i := slices.IndexFunc(m.plugins.Commands, func(c protocol.PluginCommand) bool { return c.Panel == id })
+	if i < 0 {
+		return "", ""
+	}
+	cmd = m.plugins.Commands[i].ID
+	return cmd, shortPrefixKey(m.keymap.KeyFor(keys.Action(cmd)))
+}
+
+// togglePanel runs a plugin's command that opens panel id: it closes when
+// it's the open float, and otherwise opens, over any other float.
+func (m *Model) togglePanel(id string) {
+	if f := m.openPanelFloat(); f != nil && f.panel == id {
+		m.CloseFloat()
 		return
 	}
-	m.panelFocused = focus
-	if id := m.dockedPanel(); id != "" {
-		m.sendPanel(id, true, focus)
-	}
+	m.openPanel(id, "")
 }
 
-// focusPanel is the focus-panel action: the keys move between the tab and
-// the docked panel (help or a plugin's).
-func (m *Model) focusPanel() {
-	switch {
-	case m.pluginPanelShown():
-		m.setPanelFocus(!m.panelFocused)
-	case m.helpPanelShown():
-		m.openHelp()
-	default:
-		m.notice = noPanelDocked
+// openPanel opens panel id's float at once, before its tab exists unless
+// the list or tab (the server's word for it) has it. The server is told
+// before the show that names the panel's tab, as it works out which tab the
+// panel was opened over from the one the window shows now. It's nil, with a
+// notice, when the terminal area is too small.
+func (m *Model) openPanel(id, tab string) *spaceFloat {
+	p, ok := m.panelInfo(id)
+	if !ok {
+		return nil
 	}
+	if t := m.panelTabFor(p); t != "" {
+		tab = t
+	}
+	f := newPanelFloat(m, p, tab)
+	if !f.fits(m) {
+		m.notice = floatTooSmall
+		m.sendPanel(id, false, false) // the server may have asked for it
+		return nil
+	}
+	m.sendPanel(id, true, true)
+	m.OpenFloat(f)
+	return f
 }
 
-// panelFromServer docks, undocks or focuses a panel as the server says. A
-// panel message the window acts on is answered with the window's state.
+// panelFromServer is a panel message from the server. Open with Focus opens
+// the panel's float (closing any other), or leaves it if it's up, and the
+// window answers with its state. Open without Focus is a plugin giving the
+// keys back (panel/focus with focused false): an open panel closes, and one
+// that's shut stays shut, as a float would take A's keys mid-typing, so
+// only the bottom bar says so. Not Open closes it.
 func (m *Model) panelFromServer(msg protocol.Message) {
 	id := msg.Name
-	if !msg.Open {
-		if m.dock == id {
-			m.leaveDock() // tells the server it is closed here
-			m.dockChanged()
-		} else if m.wantPanel == id {
-			m.wantPanel = ""
-			m.rememberDock()
+	up := m.openPanelFloat()
+	if up != nil && up.panel != id {
+		up = nil
+	}
+	switch {
+	case !msg.Open:
+		if up != nil {
+			m.CloseFloat()
 		}
-		return
+	case !msg.Focus:
+		if up != nil {
+			m.CloseFloat()
+			return
+		}
+		if p, ok := m.panelInfo(id); ok {
+			m.notice = panelTitle(p) + " wants to show its panel."
+			if _, key := m.panelCommand(id); key != "" {
+				m.notice += " " + key + " opens it."
+			}
+		}
+	case up != nil:
+		if msg.Tab != "" {
+			up.tab = msg.Tab
+		}
+		up.escAt = time.Time{} // opened again: an esc before this no longer closes it
+		m.syncShow()
+		m.sendHeld()
+		m.sendPanel(id, true, true)
+	default:
+		m.openPanel(id, msg.Tab)
 	}
-	if msg.Tab != "" {
-		m.panelHint = msg.Tab
-	}
-	if m.dock != id {
-		tab := m.panelHint
-		m.leaveDock()
-		m.dock, m.panelHint = id, tab
-	}
-	m.panelFocused = msg.Focus
-	m.dockChanged()
-	if !m.pluginPanelShown() {
-		m.panelFocused = false // too narrow: the keys stay with the tab
-	}
-	m.sendPanel(id, true, m.panelFocused)
 }
 
-// pluginsArrived takes the panels the plugins add. A panel docked when the
-// window last ran is docked again, unfocused, once it is named; one no
-// plugin has any more is forgotten. After a reconnect the new server is
-// told the panel is still docked here.
+// pluginsArrived takes the panels the plugins add. An open panel float no
+// plugin has any more closes; after a reconnect the new server is told the
+// panel is open here.
 func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 	m.panels = nil
 	if info != nil {
 		m.panels = slices.Clone(info.Panels)
 	}
-	if id := m.wantPanel; id != "" {
-		m.wantPanel = ""
-		p, ok := m.panelInfo(id)
-		switch {
-		case !ok:
-			m.rememberDock()
-		case m.dock == "":
-			m.dock, m.panelHint = id, p.Tab
-			m.sendPanel(id, true, false)
-			m.dockChanged()
+	if f := m.openPanelFloat(); f != nil {
+		if _, ok := m.panelInfo(f.panel); !ok {
+			f.panel = "" // the server has no such panel to tell
+			m.CloseFloat()
+		} else if m.redock {
+			m.sendPanel(f.panel, true, true)
 		}
 	}
-	if m.redock {
-		m.redock = false
-		id := m.dockedPanel()
-		if _, ok := m.panelInfo(id); ok && id != "" {
-			m.sendPanel(id, true, m.panelFocused)
-		} else if id != "" {
-			m.dock, m.panelFocused, m.panelHint = "", false, ""
-			m.dockChanged()
-		}
-	}
+	m.redock = false
 	m.syncShow()
 }
 
-// panelBox is the docked plugin panel: a frame titled with its title, in the
-// accent colour while the keys go to it and the border colour while they go
-// to the tab, with the panel's tab inside.
-func (m *Model) panelBox() string {
-	id := m.dockedPanel()
-	p, _ := m.panelInfo(id)
-	title := p.Title
-	if title == "" {
-		title = id
-	}
-	w, h := m.panelInner()
-	t := m.theme
-	colour := t.Border
-	footer := ""
-	if m.panelFocused {
-		colour = focusBorder
-	} else if pk := m.keymap.Prefix(); pk != "" {
-		footer = " " + shortKey(pk) + " tab to use "
-	}
-	edge := lipgloss.NewStyle().Foreground(colour)
-	e := t.Edge
-	line := func(left, label, right, fill string) string {
-		label = ansi.Truncate(label, w, "")
-		return edge.Render(left) + edge.Bold(true).Render(label) +
-			edge.Render(strings.Repeat(fill, w-ansi.StringWidth(label))+right)
-	}
-	rows := []string{line(e.TopLeft, " "+strings.ReplaceAll(strings.TrimSpace(title), "\n", " ")+" ", e.TopRight, e.Top)}
-	var lines []string
-	if s := m.screens[m.panelTabID()]; s != nil {
-		lines = s.lines
-	}
-	for y := range h {
-		row := ""
-		if y < len(lines) {
-			row = lines[y]
-		}
-		rows = append(rows, edge.Render(e.Left)+cut(row, w)+edge.Render(e.Right))
-	}
-	rows = append(rows, line(e.BottomLeft, footer, e.BottomRight, e.Bottom))
-	return strings.Join(rows, "\n")
-}
+// largePanels are the panels that open large rather than medium, by
+// "<plugin>/<panel>". The decisions plugin opens its old pane as this
+// panel (p on the overlay or the board).
+var largePanels = map[string]bool{"decisions/decisions": true}
 
-// panelCursor is where the focused panel's program has its cursor.
-func (m *Model) panelCursor() *tea.Cursor {
-	s := m.screens[m.panelTabID()]
-	w, h := m.panelInner()
-	if s == nil || s.cursor.Hidden || s.cursor.X >= w || s.cursor.Y >= h {
-		return nil
+// panelFloatRect is where a plugin's panel goes in the terminal area term.
+func panelFloatRect(term Rect, plugin, panel string) Rect {
+	if largePanels[plugin+"/"+panel] {
+		return FloatLarge(term)
 	}
-	return tea.NewCursor(m.w-m.panelWidth()+1+s.cursor.X, 1+s.cursor.Y)
+	return FloatMedium(term)
 }

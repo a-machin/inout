@@ -294,11 +294,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	if press && c.Button == tea.MouseLeft {
 		if id := m.spaceTabAt(c.X, c.Y); id != "" {
-			m.setPanelFocus(false)
 			m.pickSpaceTab(id)
 			return nil
 		}
-		m.setPanelFocus(false) // a click on the tab takes the keys back
 	}
 	m.termMouse(msg)
 	return closed
@@ -374,16 +372,7 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		}
 	}
 	if pw := m.panelWidth(); pw > 0 && x >= m.w-pw && y < m.bodyRows() {
-		// The docked panel: never the tab. Clicking a plugin's panel gives it the keys.
-		if m.pluginPanelShown() {
-			switch m.mode {
-			case modeTab, modePrefix, modeTabBar, modeCopy:
-				m.leaveCopy()
-				m.mode, m.popupShown = modeTab, false
-				m.setPanelFocus(true)
-			}
-		}
-		return nil, true
+		return nil, true // the docked help: never the tab
 	}
 	return nil, false
 }
@@ -466,7 +455,6 @@ func (m *Model) barPress(x, y int) bool {
 		// Out to the top level.
 		m.leaveCopy()
 		m.popupShown = false
-		m.setPanelFocus(false)
 		if m.mode != modeTabBar {
 			m.mode = modeTab
 		}
@@ -576,6 +564,5 @@ func (m *Model) barScrollsDown() bool {
 func (m *Model) clickTab(i int) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.setPanelFocus(false)
 	m.focusAsInput(m.tabs[i].ID)
 }

@@ -27,10 +27,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.drag = nil // the dragged tab stays where it was
 		return nil
 	}
-	if m.panelKeys() && m.mode == modeTab && k != m.keymap.Prefix() {
-		m.sendKey(msg) // the panel's: the tab's scrollback is left alone
-		return nil
-	}
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are.
@@ -124,10 +120,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if k == m.keymap.Prefix() {
 		return m.startPrefix()
 	}
-	if m.panelKeys() {
-		m.sendKey(msg) // every other key, Esc too, is the panel's
-		return nil
-	}
 	blk := m.blockAt(m.shell.focus)
 	if blk != nil && !m.focusable(m.shell.focus) {
 		// The columns went (zoom, or a window too narrow for them): keys
@@ -185,13 +177,11 @@ func (m *Model) keepsScroll(k string) bool {
 
 // sendKey sends a key to the focused terminal's program.
 func (m *Model) sendKey(msg tea.KeyPressMsg) {
-	if !m.panelKeys() && m.nothingOpenTerm() {
+	if m.nothingOpenTerm() {
 		return // nothing open: never another project's session
 	}
 	pk := protocol.KeyFrom(uv.Key(msg))
-	if !m.panelKeys() {
-		pk = m.alongTheLine(m.termID(), msg.String(), pk)
-	}
+	pk = m.alongTheLine(m.termID(), msg.String(), pk)
 	m.toTerm(protocol.Message{Type: protocol.TypeKey, Key: &pk})
 }
 
@@ -712,7 +702,6 @@ func (m *Model) goToRow(r barorder.Row) {
 func (m *Model) goToTab(id string) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.setPanelFocus(false)
 	m.focusAsInput(id)
 	m.revealTab(id)
 }
@@ -726,7 +715,6 @@ func (m *Model) landProject(id string) {
 	}
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.setPanelFocus(false)
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
 }
 

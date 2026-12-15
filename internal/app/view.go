@@ -166,9 +166,6 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
 		return nil
 	}
-	if m.panelKeys() {
-		return m.panelCursor()
-	}
 	if c := m.copy; c != nil && c.search != nil {
 		return tea.NewCursor(min(1+c.search.Cursor(), m.w-1), m.h-1)
 	}

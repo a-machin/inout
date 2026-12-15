@@ -136,18 +136,15 @@ func TestContexts(t *testing.T) {
 		{"no float", func(m *Model) {}, []string{"float"}, false},
 		{"float shows", func(m *Model) { m.floatShown = true }, []string{"float"}, true},
 		{"panel closed", func(m *Model) {}, []string{"panel.tally.open"}, false},
-		{"panel open unfocused", func(m *Model) { m.dock = "tally" }, []string{"panel.tally.open"}, true},
-		{"panel open not focused", func(m *Model) { m.dock = "tally" }, []string{"panel.tally.focused"}, false},
-		{"panel focused", func(m *Model) { m.dock, m.panelFocused = "tally", true }, []string{"panel.tally.open", "panel.tally.focused"}, true},
-		{"another panel", func(m *Model) { m.dock = "tally" }, []string{"panel.other.open"}, false},
+		{"panel open", func(m *Model) { m.openPanel("tally", "p") }, []string{"panel.tally.open"}, true},
+		{"panel has the keys", func(m *Model) { m.openPanel("tally", "p") }, []string{"panel.tally.focused"}, true},
+		{"panel float shut", func(m *Model) {}, []string{"panel.tally.focused"}, false},
+		{"another panel", func(m *Model) { m.openPanel("tally", "p") }, []string{"panel.other.open"}, false},
 		{"unknown context", func(m *Model) {}, []string{"nonsense"}, false},
 		{"every context must hold", func(m *Model) { m.setFocus("a") }, []string{"tab.shell", "tab.claude"}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if c.want && strings.HasPrefix(c.ctx[0], "panel.") {
-				offScreen(t, "the docked panel")
-			}
 			h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, append(threeTabs[:3:3], tallyTab))
 			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyInfo})
 			c.setup(h.m)
@@ -207,7 +204,6 @@ func TestPaletteKeyColumnFollowsKeyWhen(t *testing.T) {
 }
 
 func TestPanelCommandTogglesPanel(t *testing.T) {
-	offScreen(t, "the docked panel")
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "tally.panel", Title: "Tally: show panel", Panel: "tally", Plugin: "tally", PluginName: "Tally"}},
 		Panels:   tallyInfo.Panels,
@@ -225,8 +221,8 @@ func TestPanelCommandTogglesPanel(t *testing.T) {
 			panel = m.Name == "tally" && m.Open
 		}
 	}
-	if !panel || h.m.dock != "tally" {
-		t.Fatalf("panel not docked (dock %q)", h.m.dock)
+	if f := h.m.openPanelFloat(); !panel || f == nil || f.panel != "tally" {
+		t.Fatalf("panel not open (float %v)", h.m.OpenFloatNow())
 	}
 }
 
@@ -492,17 +488,6 @@ func TestToastTopCentreGolden(t *testing.T) {
 	h, _ := toastHarness(t)
 	toastWith(h, protocol.Message{Tab: "a", Name: "Setup", Text: "Test notification from the plugin build tab"})
 	golden(t, h, "toast-top-centre-120x30")
-}
-
-func TestToastBesideDockedPanelStaysClear(t *testing.T) {
-	h := startPlugins(t, Options{}, 120, 30)
-	h.m.togglePanel("tally")
-	h.serverDocks(true)
-	toastWith(h, protocol.Message{Name: "Tally", Text: "hello"})
-	box, x, _ := h.m.toastBox(h.m.toast)
-	if box == "" || x+lipgloss.Width(box) > 120-h.m.panelWidth() {
-		t.Fatalf("toast at %d wide %d over the panel at %d", x, lipgloss.Width(box), 120-h.m.panelWidth())
-	}
 }
 
 func popupMessage(tab, id string, open bool) protocol.Message {

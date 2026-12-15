@@ -145,10 +145,9 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {
-			case "open":
-				ok = found && m.dockedPanel() == id && m.panelWidth() > 0
-			case "focused":
-				ok = found && m.dockedPanel() == id && m.panelWidth() > 0 && m.panelFocused
+			case "open", "focused": // a panel's float has every key while it's up
+				f := m.openPanelFloat()
+				ok = found && f != nil && f.panel == id
 			}
 		}
 		if !ok {

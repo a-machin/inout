@@ -12,11 +12,10 @@ import (
 	"path/filepath"
 )
 
-// appState is app.json in the state folder: what was docked down the right,
-// help or a plugin's panel (by its id).
+// appState is app.json in the state folder: whether help was docked down
+// the right. A plugin's panel is a float and isn't remembered.
 type appState struct {
-	HelpDocked bool   `json:"helpDocked"`
-	Panel      string `json:"panel,omitempty"`
+	HelpDocked bool `json:"helpDocked"`
 	// NotesSeen is when the notification list was last closed in any
 	// window (unix ms).
 	NotesSeen int64 `json:"notesSeen,omitempty"`
@@ -72,16 +71,12 @@ func saveAppState(path string, s appState) error {
 }
 
 // rememberDock writes what is docked and what is folded, when the window
-// has a state file. A panel remembered from last time and not yet named by
-// the plugins stays.
+// has a state file.
 func (m *Model) rememberDock() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := appState{HelpDocked: m.dock == dockHelp, Panel: m.dockedPanel(), NotesSeen: m.notesSeen, Folded: m.foldedIDs(), Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
-	if st.Panel == "" && m.dock == "" {
-		st.Panel = m.wantPanel
-	}
+	st := appState{HelpDocked: m.dock == dockHelp, NotesSeen: m.notesSeen, Folded: m.foldedIDs(), Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
 	}

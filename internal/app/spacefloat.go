@@ -46,7 +46,8 @@ const spaceMinW, spaceMinH = 22, 5
 // spaceFloat is a plugin's space over the screen.
 type spaceFloat struct {
 	tab      string // its tab, "" until the server has made it
-	space    string // the space's id ("decisions.overlay")
+	space    string // the space's id ("decisions.overlay"), a panel's "<plugin>/<panel>"
+	panel    string // a panel's id, "" for a space
 	owner    string // the tab it belongs to
 	ask      string // the id of the new message that asked for it, "" when it was there
 	kind     spaceKind
@@ -96,10 +97,26 @@ func (m *Model) spaceCommand(space string) (id, key string) {
 	return id, shortPrefixKey(key)
 }
 
-func (f *spaceFloat) Name() string  { return "space:" + f.space }
-func (f *spaceFloat) Tab() string   { return f.tab }
-func (f *spaceFloat) Dims() bool    { return true }
-func (f *spaceFloat) Closed(*Model) {} // the show that follows no longer lists its tab, which hides it
+// newPanelFloat is the float for plugin panel p, whose tab is "" while the
+// server is still making it.
+func newPanelFloat(m *Model, p protocol.PluginPanel, tab string) *spaceFloat {
+	f := &spaceFloat{tab: tab, space: p.Plugin + "/" + p.ID, panel: p.ID, kind: spacePanel, title: panelTitle(p)}
+	_, f.closeKey = m.panelCommand(p.ID)
+	return f
+}
+
+func (f *spaceFloat) Name() string { return "space:" + f.space }
+func (f *spaceFloat) Tab() string  { return f.tab }
+func (f *spaceFloat) Dims() bool   { return true }
+
+// Closed tells the server a panel is shut here, whichever way it closed.
+// A space's tab just stops being listed by the show that follows, which
+// hides it.
+func (f *spaceFloat) Closed(m *Model) {
+	if f.kind == spacePanel && f.panel != "" {
+		m.sendPanel(f.panel, false, false)
+	}
+}
 
 // popoverFloatRect is where a popover's box w by h (its border included)
 // goes in the terminal area term: no larger than FloatLarge, centred across,
@@ -112,8 +129,12 @@ func popoverFloatRect(term Rect, w, h int) Rect {
 
 // full is the float's box in term with every row of its terminal.
 func (f *spaceFloat) full(term Rect) Rect {
-	if f.kind == spacePopover {
+	switch f.kind {
+	case spacePopover:
 		return popoverFloatRect(term, f.size.W+2, f.size.H+2)
+	case spacePanel:
+		plugin, panel, _ := strings.Cut(f.space, "/")
+		return panelFloatRect(term, plugin, panel)
 	}
 	return term
 }
@@ -218,6 +239,9 @@ func (f *spaceFloat) Hints(m *Model) []Hint {
 		return hints
 	}
 	id, _ := m.spaceCommand(f.space)
+	if f.kind == spacePanel {
+		id, _ = m.panelCommand(f.panel)
+	}
 	return append([]Hint{{Key: f.closeKey, Label: "close", Action: keys.Action(id)}}, hints...)
 }
 
@@ -334,7 +358,7 @@ func (m *Model) spaceOverDone(msg spaceOverMsg) {
 // spaceFromServer opens space tab id, which its plugin asked for, when it
 // belongs to the tab a space opened here would.
 func (m *Model) spaceFromServer(id string) {
-	if f := m.openSpaceFloat(); f != nil && f.tab == id {
+	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		f.escAt = time.Time{} // opened again: an esc before this no longer hides it
 		return
 	}
@@ -348,7 +372,7 @@ func (m *Model) spaceFromServer(id string) {
 // spaceHideFromServer closes the float on space tab id, which its plugin
 // asked for, when it's the open one.
 func (m *Model) spaceHideFromServer(id string) {
-	if f := m.openSpaceFloat(); f != nil && f.tab == id {
+	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		m.CloseFloat()
 	}
 }
@@ -362,6 +386,9 @@ func (m *Model) followSpaces() {
 		if !is {
 			return false
 		}
+		if s.kind == spacePanel {
+			return m.panelGone(s)
+		}
 		if s.tab != "" {
 			return !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == s.tab })
 		}
@@ -373,12 +400,27 @@ func (m *Model) followSpaces() {
 	})
 }
 
+// panelGone follows a new list of tabs for panel float s: it takes its tab
+// once there is one, and it's gone (true) when its tab has. A panel no
+// plugin has any more is closed by the plugins message instead.
+func (m *Model) panelGone(s *spaceFloat) bool {
+	p, ok := m.panelInfo(s.panel)
+	if !ok {
+		return false // the plugins message says so, and closes it
+	}
+	if s.tab == "" {
+		s.tab = m.panelTabFor(p)
+		return false
+	}
+	return !slices.ContainsFunc(m.panelTabs, func(t protocol.TabInfo) bool { return t.ID == s.tab })
+}
+
 // spaceRefused closes the space asked for with new message id, which the
 // server couldn't make (the bottom bar says why).
 func (m *Model) spaceRefused(id string) {
 	m.takeDownFloats(func(f Float) bool {
 		s, is := f.(*spaceFloat)
-		return is && s.tab == "" && s.ask == id
+		return is && s.kind != spacePanel && s.tab == "" && s.ask == id
 	})
 }
 

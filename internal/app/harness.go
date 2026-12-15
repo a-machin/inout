@@ -111,7 +111,6 @@ func (m *Model) toggleHarness(top bool) {
 		m.hideFloat() // one box over the tab at a time
 	}
 	m.leaveCopy()
-	m.setPanelFocus(false) // the keys are the harness's
 	m.harnessUp, m.harnessTop, m.harnessTab, m.escAt = true, isHarness, "", time.Time{}
 	m.harnessSeq++
 	m.harnessAsk = "harness-" + strconv.Itoa(m.harnessSeq)

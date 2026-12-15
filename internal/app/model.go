@@ -204,16 +204,12 @@ type Model struct {
 
 	palette *palette  // the command palette, while it's open
 	help    *helpPage // help, while it shows
-	// dock is what is docked down the right: "", "help" (as a panel rather
-	// than a pop-up, with keys going to it only in modeHelp) or the id of a
-	// plugin's panel. panelFocused is the keys going to that panel's tab.
+	// dock is what is docked down the right: "" or "help" (as a panel
+	// rather than a pop-up, with keys going to it only in modeHelp).
 	dock         string
-	panelFocused bool
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
-	panelHint    string                 // the docked panel's tab, as the server last named it
-	wantPanel    string                 // the panel docked when the window last ran, to dock when named
-	redock       bool                   // after a reconnect: tell the server the panel is docked
+	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
 
 	railChosen  bool                // the user chose the rail (for this window's life)
@@ -364,14 +360,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		panel, plugin := m.helpPanelShown(), m.pluginPanelShown()
+		panel := m.helpPanelShown()
 		m.w, m.winH = msg.Width, msg.Height
 		m.h = m.winH
 		if panel && !m.helpPanelShown() && m.mode == modeHelp {
 			m.mode = modeTab // the panel hid: too narrow for it
-		}
-		if plugin && !m.pluginPanelShown() {
-			m.setPanelFocus(false) // likewise: the keys go back to the tab
 		}
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
@@ -397,9 +390,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
 			m.helpWheel(msg.Button == tea.MouseWheelUp)
 			return nil
-		}
-		if m.pluginPanelShown() && msg.X >= m.w-m.panelWidth() {
-			return nil // the panel's program takes no wheel here
 		}
 		if m.mode == modeHelp {
 			return nil
@@ -505,7 +495,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pluginPops = nil
 		m.plugInputs = nil // the server sends them again on the tab
 		m.screens = map[string]*screen{}
-		m.redock = m.dockedPanel() != ""
+		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
 		m.sendShow()
 		m.rejoining = true
@@ -688,10 +678,6 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	if base != "" {
 		w, h := m.tabArea()
 		shown = append(shown, protocol.ShownTab{Tab: base, Cols: w - m.shrinkFor(w, h), Rows: h})
-		if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
-			pw, ph := m.panelInner()
-			shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
-		}
 	}
 	if over == "" {
 		return shown, base
@@ -716,9 +702,8 @@ func (m *Model) setFocus(id string) {
 	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
 	m.settled()
-	m.leaveFloats()        // without going back to the tab under them
-	m.pluginListFollow()   // its project may show other rows
-	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
+	m.leaveFloats()      // without going back to the tab under them
+	m.pluginListFollow() // its project may show other rows
 	m.leaveCopy()
 	m.sendShow()
 }
