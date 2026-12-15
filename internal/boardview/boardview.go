@@ -89,6 +89,14 @@ type Model struct {
 	confirm string       // the card the delete question is about, or ""
 	focus   string       // the card the cursor goes to at the next read
 	busy    bool         // a call to the server is out, and keys wait
+
+	lay      layout    // where the last View drew things
+	pressID  string    // the card the left button went down on, until it comes up
+	pressCol int       // the column that card is in
+	drag     int       // the column a dragged card is over, or -1
+	lastID   string    // the card the last press was on, for a double click
+	lastAt   time.Time // when
+	followed string    // where follow last took the cursor, so it only follows it when it moves
 }
 
 // boxKind is what the text box at the bottom is for.
@@ -103,7 +111,7 @@ const (
 // New is the view of the board srv reaches, drawn in colours; now says what
 // time it is, for the ages on the cards.
 func New(srv Server, colours Colours, now func() time.Time) *Model {
-	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24}
+	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1}
 }
 
 func (m *Model) Init() tea.Cmd { return m.read() }
@@ -159,6 +167,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.reread()
 	case tea.KeyPressMsg:
 		cmd := m.key(msg)
+		m.follow()
+		return m, cmd
+	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
+		cmd := m.mouse(msg)
+		if _, ok := msg.(tea.MouseWheelMsg); ok {
+			return m, cmd
+		}
 		m.follow()
 		return m, cmd
 	case tea.PasteMsg:
@@ -445,6 +460,9 @@ func (m *Model) change(id string, column, title, notes *string, take *bool) tea.
 		return id, err
 	})
 }
+
+// boardColumn is the name of column i.
+func boardColumn(i int) string { return board.Columns[i] }
 
 // toColumn moves the cursor to column i, if there is one, keeping its row
 // when the column has it and going to the last card when not.

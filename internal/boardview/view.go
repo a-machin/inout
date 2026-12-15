@@ -57,13 +57,19 @@ func (m *Model) bottom() []string {
 }
 
 // follow scrolls the selected column so the selected card shows, as far as
-// it fits. The other columns stay where they are.
+// it fits. The other columns stay where they are. It only does so when the
+// cursor or the window has changed since, so the wheel's scrolling stays.
 func (m *Model) follow() {
 	for i := range m.top {
 		m.top[i] = max(min(m.top[i], max(len(m.block(i, -1))-m.bodyRows(), 0)), 0)
 	}
-	start, end := m.span(m.col, m.row)
 	rows := m.bodyRows()
+	at := fmt.Sprint(m.col, m.row, m.cardID(), rows, m.colWidth())
+	if at == m.followed {
+		return
+	}
+	m.followed = at
+	start, end := m.span(m.col, m.row)
 	switch {
 	case start < m.top[m.col]:
 		m.top[m.col] = start
@@ -207,7 +213,11 @@ func (m *Model) View() tea.View {
 
 	var heads, rules []string
 	for i, h := range headings {
-		head := lipgloss.NewStyle().Foreground(m.colour(h.colour)).Render(h.name) + muted.Render(fmt.Sprintf(" %d", len(m.cols[i])))
+		hs := lipgloss.NewStyle().Foreground(m.colour(h.colour))
+		if i == m.drag {
+			hs = hs.Background(m.colour("selected"))
+		}
+		head := hs.Render(h.name) + muted.Render(fmt.Sprintf(" %d", len(m.cols[i])))
 		head = ansi.Truncate(head, cw, "")
 		heads = append(heads, head+strings.Repeat(" ", max(cw-ansi.StringWidth(ansi.Strip(head)), 0)))
 		rules = append(rules, border.Render(strings.Repeat("─", cw)))
@@ -227,9 +237,35 @@ func (m *Model) View() tea.View {
 	}
 
 	lines = append(lines, border.Render(strings.Repeat("─", max(m.w, 0))))
-	lines = append(lines, m.bottom()...)
+	bottom := m.bottom()
+	m.record(len(lines), bottom, rows)
+	lines = append(lines, bottom...)
 
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	return v
+}
+
+// record notes where View drew the cards and the hints, for the mouse.
+// bottomAt is the line the bottom lines start on.
+func (m *Model) record(bottomAt int, bottom []string, rows int) {
+	l := layout{colW: m.colWidth(), bodyTop: 2, bodyEnd: 2 + rows, hintY: -1}
+	for i := range m.cols {
+		if m.filter != "" && len(m.cols[i]) == 0 {
+			continue
+		}
+		for r := range m.cols[i] {
+			start, end := m.span(i, r)
+			y0, y1 := max(2+start-m.top[i], 2), min(2+end-m.top[i], 2+rows)
+			if y0 < y1 {
+				l.cards[i] = append(l.cards[i], drawn{m.cols[i][r].ID, r, y0, y1})
+			}
+		}
+	}
+	if m.box == nil && m.confirm == "" && m.status == "" && m.filter == "" && len(bottom) == 1 {
+		l.hintY = bottomAt
+		l.hints = hintsAt(m.w)
+	}
+	m.lay = l
 }

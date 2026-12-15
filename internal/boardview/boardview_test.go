@@ -777,3 +777,213 @@ func TestPasteClearsStatus(t *testing.T) {
 		t.Fatalf("status %q", m.status)
 	}
 }
+
+// mouse sends a mouse message to m after drawing it, as the program does
+// before it gets one, and runs what that gives back.
+func mouse(m *Model, msg tea.Msg) {
+	m.View()
+	_, cmd := m.Update(msg)
+	run(m, cmd)
+}
+
+func click(m *Model, x, y int) {
+	mouse(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	mouse(m, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+}
+
+func TestClickSelectsCard(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	click(m, 5, 4) // the second todo card's title line
+	if m.col != 0 || m.row != 1 {
+		t.Fatalf("at %d,%d, want 0,1", m.col, m.row)
+	}
+	click(m, 85, 5) // the meta line of done's second card
+	if m.col != 2 || m.row != 1 {
+		t.Fatalf("at %d,%d, want 2,1", m.col, m.row)
+	}
+	click(m, 45, 20) // empty space under in progress
+	if m.col != 1 || m.row != 0 {
+		t.Fatalf("at %d,%d, want 1,0", m.col, m.row)
+	}
+	click(m, 5, 20) // empty space under todo: its last card
+	if m.col != 0 || m.row != 1 {
+		t.Fatalf("at %d,%d, want 0,1", m.col, m.row)
+	}
+	press(m, "a")
+	click(m, 85, 2) // the box is up: a click does nothing
+	if m.col != 0 || m.box == nil {
+		t.Fatalf("a click acted with the box up: col %d", m.col)
+	}
+}
+
+func TestClickEmptyColumn(t *testing.T) {
+	srv := &fakeServer{cards: []board.Card{card("b1", "only", board.Todo, "A", time.Hour)}}
+	m := view(t, srv, 120, 30)
+	click(m, 85, 10)
+	if m.col != 2 || m.row != 0 {
+		t.Fatalf("at %d,%d, want 2,0", m.col, m.row)
+	}
+}
+
+func TestDoubleClickEdits(t *testing.T) {
+	now := clock
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	m.now = func() time.Time { return now }
+	click(m, 5, 4)
+	if m.box != nil {
+		t.Fatal("one click opened the box")
+	}
+	now = now.Add(300 * time.Millisecond)
+	click(m, 6, 5)
+	if m.box == nil || m.boxKind != boxEdit || m.boxID != "b15" {
+		t.Fatalf("two clicks didn't open the edit box for b15: %v %v", m.boxKind, m.boxID)
+	}
+
+	// Too slow, or on another card: no.
+	m = view(t, &fakeServer{cards: sample()}, 120, 30)
+	now = clock
+	m.now = func() time.Time { return now }
+	click(m, 5, 4)
+	now = now.Add(500 * time.Millisecond)
+	click(m, 5, 4)
+	click(m, 5, 2)
+	if m.box != nil {
+		t.Fatal("slow or different clicks opened the box")
+	}
+}
+
+func TestDragMovesCard(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	mouse(m, tea.MouseClickMsg{X: 5, Y: 2, Button: tea.MouseLeft})
+	mouse(m, tea.MouseMotionMsg{X: 60, Y: 3, Button: tea.MouseLeft})
+	mouse(m, tea.MouseMotionMsg{X: 90, Y: 8, Button: tea.MouseLeft})
+	golden(t, m, "drag")
+	head := strings.Split(m.View().Content, "\n")[0]
+	if n := strings.Count(head, "48;2;"); n != 1 || !strings.Contains(head[strings.Index(head, "48;2;"):], "DONE") {
+		t.Fatalf("only DONE's heading should be on a background: %q", head)
+	}
+	mouse(m, tea.MouseReleaseMsg{X: 90, Y: 8, Button: tea.MouseLeft})
+	if srv.last() != "Update(b14 column=done)" {
+		t.Fatalf("calls %v", srv.calls)
+	}
+	if strings.Contains(strings.Split(m.View().Content, "\n")[0], "48;2;") {
+		t.Fatal("the drag highlight stayed")
+	}
+}
+
+func TestDragWithoutMovingIsAClick(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	mouse(m, tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
+	mouse(m, tea.MouseReleaseMsg{X: 5, Y: 4, Button: tea.MouseLeft})
+	if len(srv.calls) != 0 || m.row != 1 {
+		t.Fatalf("calls %v row %d", srv.calls, m.row)
+	}
+}
+
+func TestDragBackOrOutsideDoesNothing(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	mouse(m, tea.MouseClickMsg{X: 5, Y: 2, Button: tea.MouseLeft})
+	mouse(m, tea.MouseMotionMsg{X: 90, Y: 8, Button: tea.MouseLeft})
+	mouse(m, tea.MouseMotionMsg{X: 10, Y: 8, Button: tea.MouseLeft})
+	if strings.Contains(strings.Split(m.View().Content, "\n")[0], "48;2;") {
+		t.Fatal("highlight stayed over the same column")
+	}
+	mouse(m, tea.MouseReleaseMsg{X: 10, Y: 8, Button: tea.MouseLeft})
+	mouse(m, tea.MouseClickMsg{X: 5, Y: 2, Button: tea.MouseLeft})
+	mouse(m, tea.MouseMotionMsg{X: 90, Y: 8, Button: tea.MouseLeft})
+	mouse(m, tea.MouseReleaseMsg{X: 90, Y: 29, Button: tea.MouseLeft}) // on the hints
+	if len(srv.calls) != 0 {
+		t.Fatalf("calls %v", srv.calls)
+	}
+	if strings.Contains(strings.Split(m.View().Content, "\n")[0], "48;2;") {
+		t.Fatal("highlight stayed after release outside")
+	}
+}
+
+func TestDragIgnoredWithBoxUp(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	press(m, "/")
+	mouse(m, tea.MouseClickMsg{X: 5, Y: 2, Button: tea.MouseLeft})
+	mouse(m, tea.MouseMotionMsg{X: 90, Y: 8, Button: tea.MouseLeft})
+	mouse(m, tea.MouseReleaseMsg{X: 90, Y: 8, Button: tea.MouseLeft})
+	if len(srv.calls) != 0 {
+		t.Fatalf("calls %v", srv.calls)
+	}
+}
+
+func TestClickHint(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	click(m, strings.Index(hints, "/ search")+2, 29)
+	if m.box == nil || m.boxKind != boxSearch {
+		t.Fatal("clicking / search didn't start the search")
+	}
+	press(m, "esc")
+	click(m, strings.Index(hints, "d delete"), 29)
+	if m.confirm == "" {
+		t.Fatal("clicking d delete didn't ask")
+	}
+	press(m, "n")
+	click(m, strings.Index(hints, "H/L move"), 29)
+	if m.col != 0 || m.box != nil || m.confirm != "" || len(m.status) != 0 {
+		t.Fatal("H/L move did something")
+	}
+	srv := &fakeServer{cards: sample()}
+	m = view(t, srv, 120, 30)
+	click(m, strings.Index(hints, "s send")+1, 29)
+	if srv.last() != "Send(b14)" {
+		t.Fatalf("calls %v", srv.calls)
+	}
+	m = view(t, &fakeServer{cards: sample()}, 120, 30)
+	click(m, strings.Index(hints, "a add"), 29)
+	if m.box == nil || m.boxKind != boxAdd {
+		t.Fatal("clicking a add didn't open the box")
+	}
+}
+
+func TestMouseModeOn(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	if m.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("mouse tracking isn't on")
+	}
+}
+
+func TestWheelScrollsColumnUnderPointer(t *testing.T) {
+	var cards []board.Card
+	for i := range 12 {
+		cards = append(cards, card("b"+strconv.Itoa(i+1), "card "+strconv.Itoa(i+1), board.Doing, "A", time.Hour))
+	}
+	m := view(t, &fakeServer{cards: cards}, 60, 12) // 8 body rows, 2 lines a card
+	m.View()
+	row := m.row
+	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelDown})
+	if m.top[1] != 3 || m.top[0] != 0 || m.row != row || m.col != 0 {
+		t.Fatalf("top %v, cursor %d,%d", m.top, m.col, m.row)
+	}
+	// The poll doesn't throw it back.
+	m.Update(tickMsg{})
+	m.Update(readMsg{cards: cards})
+	if m.top[1] != 3 {
+		t.Fatalf("a read scrolled back: %v", m.top)
+	}
+	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelUp})
+	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelUp})
+	if m.top[1] != 0 {
+		t.Fatalf("top %v", m.top)
+	}
+	for range 20 {
+		mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelDown})
+	}
+	if m.top[1] != 16 {
+		t.Fatalf("top %v, want the last page", m.top)
+	}
+	// The wheel works with a box up.
+	press(m, "/")
+	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelUp})
+	if m.top[1] != 16-3 {
+		t.Fatalf("wheel ignored with the box up: %v", m.top)
+	}
+}
