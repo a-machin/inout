@@ -685,13 +685,19 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	return append(shown, protocol.ShownTab{Tab: over, Cols: w - m.shrinkFor(w, h), Rows: h}), over
 }
 
+// toastSeen takes down the toast when it's about tab id, which the window
+// is going to.
+func (m *Model) toastSeen(id string) {
+	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
+		m.toast = nil
+	}
+}
+
 func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
 	}
-	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
-		m.toast = nil // it was about here
-	}
+	m.toastSeen(id)
 	if m.floatShown {
 		m.hideFloat() // the space belongs to the tab it opened on
 	}
@@ -701,6 +707,35 @@ func (m *Model) setFocus(id string) {
 	m.pluginListFollow() // its project may show other rows
 	m.leaveCopy()
 	m.sendShow()
+}
+
+// fallTo puts the window on tab id because the one it was on has gone:
+// nobody asked to move, so an open float stays up, with its keys, over the
+// new tab. The caller tells the server, once any float that went with the
+// old tab has closed.
+func (m *Model) fallTo(id string) {
+	if m.shell.float == nil {
+		m.setFocus(id)
+		return
+	}
+	if id == m.focused {
+		return
+	}
+	m.toastSeen(id)
+	m.focused = id
+	m.settled()
+	m.pluginListFollow() // its project may show other rows
+}
+
+// showUnder tells the server what's under the open float after fallTo. The
+// float's own tab is the same size as before, so copy mode and scrolling
+// back in it go on, which syncShow would end.
+func (m *Model) showUnder() {
+	if m.openTabFloat() != nil {
+		m.sendShow()
+		return
+	}
+	m.syncShow()
 }
 
 // focusAsInput goes to tab id because A asked for it here (a key, a click,

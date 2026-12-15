@@ -237,6 +237,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	}
 	openOn, first := m.openOn, m.homeFirst
 	m.openOn, m.homeFirst = "", false // only the first tabs after the window connected
+	fell := false
 	switch {
 	case m.pendingNew > 0 && len(added) > 0:
 		m.pendingNew--
@@ -246,7 +247,8 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
 	default:
-		m.setFocus(m.neighbour(old))
+		m.fallTo(m.neighbour(old))
+		fell = true
 	}
 	if m.homeShown() {
 		m.homeRebuild()
@@ -262,6 +264,9 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.flashDone(oldAll)
 	m.followSpaces()
 	m.followHarness()
+	if fell {
+		m.showUnder()
+	}
 	m.askFloat()
 	m.syncShow()
 	m.sendHeld()

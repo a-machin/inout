@@ -385,7 +385,7 @@ func (m *Model) followSpaces() {
 			return m.panelGone(s)
 		}
 		if s.tab != "" {
-			return !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == s.tab })
+			return s.owner != "" && !m.isTab(s.owner) || !slices.ContainsFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == s.tab })
 		}
 		if i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.FloatOf == s.owner && spaceID(t) == s.space }); i >= 0 {
 			s.tab = m.floats[i].ID

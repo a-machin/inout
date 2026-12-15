@@ -141,7 +141,8 @@ func (m *Model) awaitOver(msg awaitOverMsg) {
 	}
 	m.awaiting = false
 	if m.focused != "" && !m.isTab(m.focused) && !m.leftBehind() {
-		m.setFocus(m.neighbour(nil)) // it went while the window waited
+		m.fallTo(m.neighbour(nil)) // it went while the window waited
+		m.showUnder()
 		return
 	}
 	m.syncShow()

@@ -395,3 +395,129 @@ func TestHarnessOpenedAsTheWindowMovesBack(t *testing.T) {
 	wantHarness(t, h, "two moves", "harness:main")
 	wantShows(t, h, "two moves", "a1+h:h")
 }
+
+// without lists listTabs again less tab gone, with extra after them.
+func without(h *harness, gone string, extra ...protocol.TabInfo) {
+	h.t.Helper()
+	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == gone })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, extra...), Projects: listProjects, Project: h.m.project})
+}
+
+// The session under a float ends while A types to the float: it stays up
+// with the keys, over the session's neighbour, and closing it goes to that
+// and to the block it was opened from.
+func TestFloatStaysWhenTheSessionUnderItEnds(t *testing.T) {
+	tally := protocol.TabInfo{ID: "pt", Kind: "command", PanelOf: "tally/tally", Running: true}
+	other := overlayOf("ov", "a2")
+	for _, c := range []struct {
+		name, tab string
+		extra     []protocol.TabInfo
+		open      func(h *harness)
+	}{
+		{"main harness", "h", nil, func(h *harness) { openHarness(t, h, "h", "ctrl+space") }},
+		{"project harness", "am", nil, func(h *harness) { openHarness(t, h, "am", "ctrl+shift+s") }},
+		{"panel", "pt", []protocol.TabInfo{tally}, func(h *harness) {
+			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
+			bring(h, tally)
+			h.m.togglePanel("tally")
+		}},
+		{"another tab's popover", "ov", []protocol.TabInfo{other}, func(h *harness) {
+			bring(h, other)
+			h.m.showSpace(other)
+		}},
+	} {
+		for _, from := range []BlockID{BlockTerminal, BlockList} {
+			h := spaceWindow(t, "a1")
+			h.m.Focus(from)
+			c.open(h)
+			f := h.m.OpenFloatNow()
+			if f == nil || f.(TabFloat).Tab() != c.tab {
+				t.Fatalf("%s: %v is open", c.name, f)
+			}
+			h.srv.take()
+			without(h, "a1", c.extra...)
+			if h.m.OpenFloatNow() != f {
+				t.Fatalf("%s: %v is open once a1 ended", c.name, h.m.OpenFloatNow())
+			}
+			under := h.m.focused
+			if under == "a1" || !h.m.isTab(under) || h.m.projectOf(under) != "pa" {
+				t.Fatalf("%s: %q is under it, want a1's neighbour", c.name, under)
+			}
+			wantShows(t, h, c.name+": a1 ended", under+"+"+c.tab+":"+c.tab)
+			wantKeyTo(t, h, c.name+": a1 ended", c.tab)
+			h.m.CloseFloat()
+			wantFocus(t, h, from, c.name+" closed")
+			if h.m.focused != under || h.m.sentFocused != under {
+				t.Fatalf("%s closed: on %q, the server told %q, want %q", c.name, h.m.focused, h.m.sentFocused, under)
+			}
+		}
+	}
+}
+
+// Copy mode in a float goes on when the session under it ends, so its keys
+// don't turn into typing.
+func TestCopyModeInAFloatStaysWhenTheSessionUnderItEnds(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openHarness(t, h, "h", "ctrl+space")
+	h.server(screenOf("h", 46, map[int]string{0: "one"}))
+	h.m.startCopy()
+	without(h, "a1")
+	h.srv.take()
+	h.press("j")
+	if h.m.mode != modeCopy {
+		t.Fatal("copy mode ended")
+	}
+	h.srv.none(t, protocol.TypeKey)
+}
+
+// A space of the session that ended goes with it, even while the list still
+// has its tab.
+func TestSpaceGoesWithTheSessionThatEnds(t *testing.T) {
+	for _, extra := range [][]protocol.TabInfo{nil, {overlayOf("ov", "a1")}} {
+		h := spaceWindow(t, "a1")
+		openOverlay(t, h)
+		without(h, "a1", extra...)
+		under := h.m.focused
+		wantNoFloat(t, h, h.srv.take(), "ov", under)
+		wantKeyTo(t, h, "a1 ended", under)
+	}
+}
+
+// A float over a space that goes: the one under it goes too, and the top
+// one stays.
+func TestFloatOverASpaceThatGoes(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openOverlay(t, h)
+	h.m.OpenFloatOver(&testFloat{name: "top"})
+	without(h, "a1")
+	wantHarness(t, h, "a1 ended", "top")
+	h.m.CloseFloat()
+	wantHarness(t, h, "closing it", "")
+}
+
+// A harness whose own tab went closes, though it was what the terminal
+// showed too.
+func TestHarnessOverItselfEnds(t *testing.T) {
+	h := spaceWindow(t, "am")
+	openHarness(t, h, "am", "ctrl+shift+s")
+	without(h, "am")
+	wantHarness(t, h, "am ended", "")
+	wantKeyTo(t, h, "am ended", h.m.focused)
+}
+
+// The session under a harness ends while the window waits for the server's
+// tab, which never comes: the harness stays up over the neighbour.
+func TestFloatStaysWhenTheWaitEndsWithNoTab(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openHarness(t, h, "h", "ctrl+space")
+	moveTo(h, "pb")
+	if !h.m.awaiting {
+		t.Fatal("the window isn't waiting")
+	}
+	without(h, "a1")
+	h.srv.take()
+	h.update(awaitOverMsg{h.m.awaitSeq})
+	wantHarness(t, h, "time up", "harness:main")
+	wantShows(t, h, "time up", "b1+h:h")
+	wantKeyTo(t, h, "time up", "h")
+}
