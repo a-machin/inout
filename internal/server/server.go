@@ -673,6 +673,21 @@ func (s *Server) addClient(nc net.Conn) bool {
 	return true
 }
 
+// begin counts the calling goroutine among those close waits for, which it
+// leaves with s.wg.Done. It reports false once the server has stopped
+// serving.
+func (s *Server) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	s.wg.Add(1)
+	return true
+}
+
 // stop asks Run to stop. The first request wins.
 func (s *Server) stop(how int) {
 	select {
@@ -729,7 +744,13 @@ func (s *Server) clientsNow() []*client {
 
 // readEvents passes what happens to the tabs on to the clients. Events never
 // closes, so it stops with the server. Nothing it does waits on a Term.
+// close waits for the event it is on, so what that adds to the history is
+// saved.
 func (s *Server) readEvents() {
+	if !s.begin() {
+		return
+	}
+	defer s.wg.Done()
 	for {
 		select {
 		case <-s.done:
@@ -749,7 +770,7 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventAdded {
 		// A Claude session opening goes in the history only, not as a toast.
-		if tab := s.tabs.Get(e.Tab); tab != nil && isNewSession(tab.Record) {
+		if tab := s.tabs.Get(e.Tab); tab != nil && tab.NewSession {
 			s.record(protocol.NotifyStarted, e.Tab, tab.Record.Name, "")
 		}
 	}
@@ -963,10 +984,9 @@ func (s *Server) resendTabs() {
 	s.sendTabsTo(s.clientsNow())
 }
 
-// isNewSession says r is a Claude session just started in the bar: not a
-// float or panel, and not one brought back with --resume (a restart, or a
-// closed tab reopened), which would put a "started" in the history for
-// every session each time the server starts.
+// isNewSession says whether r, the record a tab is being opened with, is a
+// new Claude session in the bar: not a float or panel, and not a closed tab
+// reopened with --resume.
 func isNewSession(r store.TabRecord) bool {
 	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
 }

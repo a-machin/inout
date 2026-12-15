@@ -205,7 +205,7 @@ func TestHistoryRecordsAStoppedProgram(t *testing.T) {
 	mustTake(t, ts, other, opid, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: os.TempDir()})
 	mustTake(t, ts, other, opid, claude.Event{Name: "SessionEnd", SessionID: "s2", Reason: "prompt_input_exit"})
 	if n := len(srv.history.list()); n != 1 {
-		t.Fatalf("%d entries after A ended a session", n)
+		t.Fatalf("%d entries after A ended a session: %+v (other is %s)", n, srv.history.list(), other)
 	}
 }
 

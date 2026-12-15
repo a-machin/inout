@@ -85,6 +85,11 @@ type Tab struct {
 	// LastOutput is when its screen last changed, or when this server
 	// listed it if it hasn't since. Not saved.
 	LastOutput time.Time
+	// NewSession is whether A or a session opened the tab, while this server
+	// ran, as a new Claude session (see isNewSession). Settled when the tab
+	// is listed: its record turns into a Claude's when one is begun in a
+	// shell. Not saved, so false for a tab a restart brought back.
+	NewSession bool
 	// Branch is the git branch checked out in the tab's folder ("" when it
 	// isn't in a repo), and Session the decisions plugin's record of the
 	// tab's Claude session (nil when it has none). Both from the periodic
@@ -598,7 +603,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		// its record in pending, which DetachAll saves for the next server.
 		ts.mu.Unlock()
 		tm.Detach()
-		return nil, errStopping
+		return nil, errLeftRunning
 	case ts.closed:
 		delete(ts.pending, rec.ID)
 		ts.mu.Unlock()
@@ -607,6 +612,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	}
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
+	e.tab.NewSession = isNewSession(rec)
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
@@ -623,6 +629,10 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 }
 
 var errStopping = errors.New("the server is stopping")
+
+// errLeftRunning is the errStopping of a tab whose program did start, and
+// which the next server lists.
+var errLeftRunning = fmt.Errorf("%w", errStopping)
 
 // addLaunched lets tests hold add once its tab's program has started and
 // before it looks at whether the tabs closed meanwhile. Nil outside tests.
