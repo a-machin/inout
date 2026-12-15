@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -39,9 +40,8 @@ type joined struct {
 	m       *app.Model        // only touched on the window's goroutine (see do)
 	msgs    chan any          // a tea.Msg, or a func() to run there
 	done    chan struct{}
-	enc     *protocol.Encoder
-	send    sync.Mutex
-	in      chan protocol.Message
+	ln      net.Listener
+	conn    atomic.Pointer[joinedConn]
 	pids    []int        // every program a tab ran
 	harness atomic.Int32 // how many times the server has answered for a harness
 	listed  atomic.Bool  // whether the last tab list the window was sent has a harness
@@ -49,20 +49,86 @@ type joined struct {
 	crossed bool         // in this run the second side acted before it heard of the first (needsTheServer)
 }
 
-func (j *joined) Send(m protocol.Message) error {
-	j.send.Lock()
-	defer j.send.Unlock()
-	j.last.Store(time.Now().UnixNano())
-	return j.enc.Send(m)
+// joinedConn is one connection of the window's to the server.
+type joinedConn struct {
+	j    *joined
+	nc   net.Conn
+	send sync.Mutex
+	enc  *protocol.Encoder
+	in   chan protocol.Message
 }
 
-func (j *joined) Messages() <-chan protocol.Message { return j.in }
+func (c *joinedConn) Send(m protocol.Message) error {
+	c.send.Lock()
+	defer c.send.Unlock()
+	c.j.last.Store(time.Now().UnixNano())
+	return c.enc.Send(m)
+}
+
+func (c *joinedConn) Messages() <-chan protocol.Message { return c.in }
+
+// connect makes a new connection, once the server has let go of any before.
+func (j *joined) connect(ctx context.Context) (app.Server, error) {
+	for len(j.srv.clientsNow()) > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+	ours, err := net.Dial("unix", j.ln.Addr().String())
+	if err != nil {
+		return nil, err
+	}
+	theirs, err := j.ln.Accept()
+	if err != nil || !j.srv.addClient(theirs) {
+		ours.Close()
+		return nil, fmt.Errorf("the server didn't take the window: %v", err)
+	}
+	c := &joinedConn{j: j, nc: ours, enc: protocol.NewEncoder(ours), in: make(chan protocol.Message, 1000)}
+	dec := protocol.NewDecoder(ours)
+	c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+	if m, err := dec.Next(); err != nil || m.Type != protocol.TypeWelcome {
+		ours.Close()
+		return nil, fmt.Errorf("welcomed with %+v, %v", m, err)
+	}
+	go func() {
+		defer close(c.in)
+		for {
+			m, err := dec.Next()
+			if err != nil {
+				return
+			}
+			j.last.Store(time.Now().UnixNano())
+			switch m.Type {
+			case protocol.TypeHarness:
+				j.harness.Add(1)
+			case protocol.TypeTabs:
+				j.listed.Store(slices.ContainsFunc(m.Tabs, func(t protocol.TabInfo) bool { return t.Role == "harness" }))
+			}
+			c.in <- m
+		}
+	}()
+	j.conn.Store(c)
+	return c, nil
+}
+
+// restart is the server restarting as the window has it: the connection
+// goes, and the next one starts at the top level, knowing nothing of where
+// the window was.
+func (j *joined) restart() {
+	j.t.Helper()
+	was := j.conn.Load()
+	was.nc.Close()
+	eventually(j.t, 10*time.Second, "the window to connect again", func() bool { return j.conn.Load() != was })
+	eventually(j.t, 10*time.Second, "the server to hear where the window is", func() bool { return j.server().project != "" })
+}
 
 // join starts the two. With fresh the harness's Claude is started again each
 // time it's opened, so its answer takes a while.
 func join(t *testing.T, fresh bool) *joined {
 	t.Helper()
-	j := &joined{t: t, ids: map[string]string{}, msgs: make(chan any), done: make(chan struct{}), in: make(chan protocol.Message, 1000)}
+	j := &joined{t: t, ids: map[string]string{}, msgs: make(chan any), done: make(chan struct{})}
 	var dir string
 	t.Cleanup(func() { j.nothingLeft(dir) }) // first, so it looks last
 	dir = setup(t)
@@ -99,50 +165,22 @@ func join(t *testing.T, fresh bool) *joined {
 		inProject(ts, tab.Record.ID, project, "", "", "")
 	}
 
-	ln, err := net.Listen("unix", filepath.Join(dir, "joined.sock"))
+	j.ln, err = net.Listen("unix", filepath.Join(dir, "joined.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	ours, err := net.Dial("unix", ln.Addr().String())
+	t.Cleanup(func() { close(j.done); j.conn.Load().nc.Close(); j.ln.Close() })
+	first, err := j.connect(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := ln.Accept()
-	if err != nil || !srv.addClient(theirs) {
-		t.Fatalf("the server didn't take the window: %v", err)
-	}
-	t.Cleanup(func() { close(j.done); ours.Close() })
-	j.enc = protocol.NewEncoder(ours)
-	dec := protocol.NewDecoder(ours)
-	j.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
-	if m, err := dec.Next(); err != nil || m.Type != protocol.TypeWelcome {
-		t.Fatalf("welcomed with %+v, %v", m, err)
-	}
-	go func() {
-		defer close(j.in)
-		for {
-			m, err := dec.Next()
-			if err != nil {
-				return
-			}
-			j.last.Store(time.Now().UnixNano())
-			switch m.Type {
-			case protocol.TypeHarness:
-				j.harness.Add(1)
-			case protocol.TypeTabs:
-				j.listed.Store(slices.ContainsFunc(m.Tabs, func(t protocol.TabInfo) bool { return t.Role == "harness" }))
-			}
-			j.in <- m
-		}
-	}()
 
 	win, err := settings.Load(filepath.Join(dir, "none.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	win.Motion = "off"
-	j.m = app.New(j, app.Options{Settings: win, Home: dir, NeedsYou: j.ids["b1"]})
+	j.m = app.New(first, app.Options{Connect: j.connect, Settings: win, Home: dir, NeedsYou: j.ids["b1"]})
 	go func() {
 		for {
 			select {
@@ -252,7 +290,11 @@ func (j *joined) window() (w standing) {
 }
 
 func (j *joined) server() standing {
-	c := j.srv.clientsNow()[0]
+	now := j.srv.clientsNow()
+	if len(now) == 0 {
+		return standing{} // restarting
+	}
+	c := now[0]
 	c.mu.Lock()
 	s, focused := standing{tab: c.base, project: c.project}, c.focused
 	c.mu.Unlock()
@@ -328,6 +370,7 @@ type joinedCase struct {
 	name  string
 	empty bool
 	fresh bool          // see join
+	once  bool          // one run for each delay
 	under time.Duration // closer together than this fails for now (needsTheServer)
 	run   func(j *joined, d time.Duration) []standing
 }
@@ -435,6 +478,38 @@ var joinedCases = []joinedCase{
 		// Which of the two the server took last is down to chance.
 		return []standing{{tab: j.ids["b1"], project: "pb"}, {project: "pc"}}
 	}},
+	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.restart()
+		return []standing{{project: "pc"}}
+	}},
+	{name: "the server restarts under the harness", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.ctrl(tea.KeySpace)
+		j.opened()
+		j.restart()
+		time.Sleep(d)
+		j.do(func() tea.Cmd { return j.m.CloseFloat() })
+		return []standing{{project: "pc"}}
+	}},
+	{name: "the server restarts under a scratch shell", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.ctrl('\\')
+		j.opened()
+		j.restart()
+		time.Sleep(d)
+		j.do(func() tea.Cmd { return j.m.CloseFloat() })
+		return []standing{{project: "pc"}}
+	}},
+	{name: "a tab opened in an empty project, then the harness", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		tab, err := j.ts.New("command", j.t.TempDir(), "c1", []string{"sleep", "3000"})
+		if err != nil {
+			j.t.Fatal(err)
+		}
+		inProject(j.ts, tab.Record.ID, "pc", "", "", "")
+		time.Sleep(d)
+		j.ctrl(tea.KeySpace)
+		j.opened()
+		j.ctrl(tea.KeySpace)
+		return []standing{{project: "pc"}}
+	}},
 }
 
 // forum is A opening pc's forum, and forumIn where that takes them.
@@ -479,6 +554,9 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 			runs := 3 // so the whole takes about a minute
 			if c.fresh {
 				runs = 2 // a second or more each
+			}
+			if c.once {
+				runs = 1
 			}
 			j := join(t, c.fresh)
 			var counts []string

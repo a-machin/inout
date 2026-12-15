@@ -16,6 +16,7 @@ package app
 // with the window like any float, but stay up at the end of it (staysUp).
 
 import (
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,6 +39,9 @@ type awaitOverMsg struct{ seq int }
 func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if m.project != was {
 		m.fellAway = ""
+	}
+	if m.picked && m.project == m.pickedTo {
+		m.picked = false
 	}
 	if m.rejoining {
 		// The server starts a new connection at the top level, until the
@@ -80,7 +84,8 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 // or a panel that's the tab under it, whoever it belongs to, and with
 // nothing under it the window doesn't move. The main harness only moves the
 // window when it's the session open. One sent before an earlier move's
-// list has come counts even when it goes back to the window's project.
+// list has come, or that of a project asked for, counts even when it goes
+// back to the window's project: the server takes it last.
 func (m *Model) showMoves() {
 	id := m.sentFocused
 	if !m.isTab(id) && len(m.sentShown) > 0 {
@@ -90,9 +95,10 @@ func (m *Model) showMoves() {
 	if !ok || t.Role == "harness" && m.sentShown[0].Tab != id {
 		return
 	}
-	if t.ProjectID != m.project || m.showMoved {
+	if t.ProjectID != m.project || m.showMoved || m.picked {
 		m.showMoved, m.showTo = true, t.ProjectID
 	}
+	m.picked = false
 }
 
 // goingTo reports whether the last show took the window to tab id's project
@@ -101,12 +107,24 @@ func (m *Model) goingTo(id string) bool {
 	return m.showMoved && !m.leftBehind() && m.showTo == m.projectOf(id)
 }
 
+// goingEmpty reports whether the window has asked for a project with no
+// tabs and no list has said so yet: a show naming the tab it's on now would
+// undo that.
+func (m *Model) goingEmpty() bool {
+	if !m.picked || !slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.pickedTo }) {
+		return false
+	}
+	tabs, _ := barorder.Tabs(m.allTabs, m.pickedTo)
+	return len(tabs) == 0
+}
+
 // askProject asks the server to take the window to project id, "" the top
 // level. Where an earlier show took the window no longer counts: the server
 // may have sent one list for a move there and back, which showMoved still
 // waits on.
 func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
+	m.picked, m.pickedTo = id != m.project, id
 	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
 }
 

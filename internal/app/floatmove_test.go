@@ -723,3 +723,130 @@ func TestTerminalNoteGoesUnderTheSpace(t *testing.T) {
 		t.Fatal("the terminal says keys go to it under the space")
 	}
 }
+
+// The first show of a new connection names the tab left behind, which takes
+// the window to that tab's project. A window in an empty project asks to go
+// back there, with a float up or not, and stays.
+func TestReconnectStaysInAnEmptyProject(t *testing.T) {
+	asked := func(h *harness) []string {
+		var to []string
+		for _, m := range h.srv.take() {
+			switch m.Type {
+			case protocol.TypeShow:
+				to = append(to, "show")
+			case protocol.TypeProject:
+				to = append(to, m.Project)
+			}
+		}
+		return to
+	}
+	notOnB1 := func(when string, sent []protocol.Message) {
+		t.Helper()
+		for _, m := range sent {
+			if m.Type == protocol.TypeShow && len(m.Shown) > 0 && m.Shown[0].Tab == "b1" {
+				t.Fatalf("%s: show %+v takes the window back to b1", when, m)
+			}
+		}
+	}
+	for _, float := range []bool{false, true} {
+		h := spaceWindow(t, "b1")
+		h.m.SelectProject("pc")
+		moveTo(h, "pc")
+		if float {
+			openHarness(t, h, "h", "ctrl+space")
+		}
+		h.srv.take()
+		h.update(reconnectedMsg{h.srv})
+		if got := asked(h); !slices.Equal(got, []string{"show", "pc"}) {
+			t.Fatalf("float %v: reconnecting sent %q, want a show, then to go to pc", float, got)
+		}
+		moveTo(h, "")
+		moveTo(h, "pb")
+		moveTo(h, "pc")
+		h.m.CloseFloat()
+		notOnB1("after its lists", h.srv.take())
+		if at := h.m.Selection(); at.Project != "pc" || at.Tab != "" {
+			t.Fatalf("float %v: the window is at %+v, want nothing open in pc", float, at)
+		}
+		wantKeyTo(t, h, "back in pc", "")
+	}
+
+	// A float closed before the server has answered doesn't undo it, nor
+	// does a resize.
+	for name, act := range map[string]func(h *harness){
+		"close":  func(h *harness) { h.m.CloseFloat() },
+		"resize": func(h *harness) { h.update(tea.WindowSizeMsg{Width: 190, Height: 50}) },
+	} {
+		h := spaceWindow(t, "b1")
+		h.m.SelectProject("pc")
+		moveTo(h, "pc")
+		openHarness(t, h, "h", "ctrl+space")
+		h.update(reconnectedMsg{h.srv})
+		h.srv.take()
+		act(h)
+		notOnB1(name, h.srv.take())
+		moveTo(h, "")
+		moveTo(h, "pb")
+		moveTo(h, "pc")
+		if at := h.m.Selection(); at.Project != "pc" || at.Tab != "" || h.m.awaiting {
+			t.Fatalf("%s: the window is at %+v (waiting %v), want nothing open in pc", name, at, h.m.awaiting)
+		}
+		wantKeyTo(t, h, name, "")
+	}
+
+	// With a session open it asks for nothing.
+	h := spaceWindow(t, "b1")
+	h.update(reconnectedMsg{h.srv})
+	if got := asked(h); !slices.Equal(got, []string{"show"}) {
+		t.Fatalf("reconnecting on b1 sent %q, want only a show", got)
+	}
+}
+
+// Someone else opens a tab in the empty project A picked: nothing opens, and
+// a float coming and going over it leaves A there.
+func TestATabArrivingInAPickedEmptyProject(t *testing.T) {
+	h := spaceWindow(t, "b1")
+	h.server(screenOf("b1", 48, map[int]string{0: "session b1"}))
+	h.m.SelectProject("pc")
+	moveTo(h, "pc")
+	c1 := protocol.TabInfo{ID: "c1", Name: "gamma one", Kind: "shell", ProjectID: "pc"}
+	bring(h, c1)
+	if p := h.plain(); strings.Contains(p, "session b1") || !strings.Contains(p, "Nothing open") {
+		t.Fatalf("the terminal shows b1 in pc:\n%s", p)
+	}
+	wantKeyTo(t, h, "c1 there", "")
+	h.m.OpenHarness("")
+	h.m.CloseFloat()
+	wantNotPulledTo(t, h.srv.take())
+	wantKeyTo(t, h, "the harness closed", "")
+	h.m.focusAsInput("c1")
+	wantShows(t, h, "picking c1", "c1:c1")
+}
+
+// A picks an empty project just as the server takes the window to b1. The
+// server takes the pick first and the window's show of b1 after it, so that
+// is where both end up: the list for the pick, in between, doesn't leave
+// nothing open.
+func TestAShowSentAfterAnEmptyProjectIsPicked(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	moveTo(h, "pb") // the server's goto
+	h.m.SelectProject("pc")
+	land(h, "b1")
+	wantShows(t, h, "at b1's screen", "b1:b1")
+	moveTo(h, "pc") // the pick
+	wantShows(t, h, "at the pick's list")
+	moveTo(h, "pb") // the show
+	wantShows(t, h, "at the show's list")
+	wantKeyTo(t, h, "after both", "b1")
+
+	// A pick answered before any show leaves nothing behind.
+	h = spaceWindow(t, "b1")
+	h.m.SelectProject("pc")
+	moveTo(h, "pc")
+	h.m.focusAsInput("b1")
+	moveTo(h, "pb")
+	if h.m.showMoved {
+		t.Fatal("the window still expects a move")
+	}
+	wantKeyTo(t, h, "back on b1", "b1")
+}

@@ -139,6 +139,8 @@ type Model struct {
 	awaitTimed int                // the last one with a timer
 	showMoved  bool               // the last show takes the window to project showTo, and no list has said so yet
 	showTo     string             // see showMoved
+	picked     bool               // the window asked for project pickedTo, and no list has said so yet
+	pickedTo   string             // see picked
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
@@ -444,6 +446,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.link = linkReconnecting
 		return m.reconnect()
 	case reconnectedMsg:
+		empty := "" // the empty project A is in
+		if m.nothingOpen() {
+			empty = m.project
+		}
 		m.srv, m.link = msg.srv, linkUp
 		m.activeSent = time.Time{}
 		m.gen++
@@ -472,9 +478,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.screens = map[string]*screen{}
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
-		m.showMoved = false
+		m.showMoved, m.picked = false, false
 		m.rejoining = true // before the show, which names the tab even in an empty project
 		m.sendShow()
+		if empty != "" {
+			m.askProject(empty) // the show took the window to that tab's project
+			m.picked = true     // though the window has it as the project already
+		}
 		m.askForum() // search's posts may not have come
 		return m.listen()
 	case reconnectFailedMsg:
@@ -602,8 +612,12 @@ func (m *Model) syncShow() {
 		return
 	}
 	if len(shown) == 0 && len(m.sentShown) == 1 && m.sentShown[0].Tab == m.focused {
-		// The window has just gone to an empty project. The server knows, and
-		// a show now would undo a move of its own already on the way.
+		// The window has just gone to an empty project, or is about to. The
+		// server knows, and a show now would undo a move of its own already
+		// on the way. Nothing stays open when someone else opens a tab there.
+		if !m.picked {
+			m.leftTab = m.focused
+		}
 		return
 	}
 	// The program redraws at the new size, so a frozen or scrolled view is out of date.
@@ -658,7 +672,7 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	}
 	base := m.focused
 	told := m.leftBehind() || len(m.sentShown) > 0 && m.sentShown[0].Tab == base
-	if !m.inputShow && !m.goingTo(base) && (told || over != "") && m.nothingOpen() {
+	if !m.inputShow && !m.goingTo(base) && (told || over != "") && (m.nothingOpen() || m.goingEmpty()) {
 		base = ""
 	}
 	var shown []protocol.ShownTab
