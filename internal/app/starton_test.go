@@ -276,3 +276,49 @@ func TestGoToNeedsYouLeavesAFloatWithNothingWaiting(t *testing.T) {
 		t.Fatalf("%v is open, want the float", h.m.OpenFloatNow())
 	}
 }
+
+// With three waiting, ctrl+shift+g goes round all of them, longest first,
+// from the one A is on.
+func TestGoToNeedsYouGoesRound(t *testing.T) {
+	h := listWindow(t, "a1")
+	list := func(project string) {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: waiting("a2", "b1", "b3"), Projects: listProjects, Project: project})
+		h.m.toast = nil // the toast for what changed
+	}
+	list("pa")
+	for _, want := range []string{"a2", "b1", "b3", "a2", "b1"} {
+		h.press("ctrl+shift+g")
+		if h.m.focused != want {
+			t.Fatalf("went to %q, want %s", h.m.focused, want)
+		}
+		list(projectIn(want))
+	}
+}
+
+// Under a harness, whichever it is, the round goes on from the harness's
+// own tab, not the one under it.
+func TestGoToNeedsYouGoesRoundFromTheHarness(t *testing.T) {
+	for _, c := range []struct{ tab, key string }{{"am", "ctrl+shift+s"}, {"h", "ctrl+space"}} {
+		h := listWindow(t, "a1")
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: waiting("a1", c.tab, "b3"), Projects: listProjects, Project: "pa"})
+		h.m.toast = nil
+		openHarness(t, h, c.tab, c.key)
+		h.press("ctrl+shift+g")
+		wantHarness(t, h, "from "+c.tab, "")
+		if h.m.focused != "b3" {
+			t.Fatalf("from %s it went to %q, want b3", c.tab, h.m.focused)
+		}
+	}
+}
+
+// Under any other float the one A is on is the tab the terminal shows.
+func TestGoToNeedsYouGoesRoundUnderAnotherFloat(t *testing.T) {
+	h := listWindow(t, "b3")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: waiting("a1", "b3", "b1"), Projects: listProjects, Project: "pb"})
+	h.m.toast = nil
+	h.m.OpenFloat(&testFloat{name: "f", pass: map[string]bool{"ctrl+shift+g": true}})
+	h.press("ctrl+shift+g")
+	if h.m.focused != "b1" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("went to %q with %v open, want b1 and nothing", h.m.focused, h.m.OpenFloatNow())
+	}
+}

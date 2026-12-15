@@ -6,6 +6,7 @@ package app
 // never takes keys or dims anything, and has no key of its own.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -147,23 +148,28 @@ func (m *Model) shownToast() *toast {
 	return t
 }
 
-// goToNeedsYou goes to the toast's tab while one shows, else to the tab
-// waiting longest on A, other than the one A is on: the main harness when
-// its float is up, none under any other float (going to the tab under it
-// closes the float), else the open tab. With neither it does nothing.
+// goToNeedsYou goes to the toast's tab while one shows, else to the next
+// tab waiting on A, longest first, going round from the one A is on: the
+// open harness's, else the one the terminal shows. From a tab that isn't
+// waiting it's the one waiting longest. With no other it does nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
 	here := m.focused
-	if m.mainHarnessUp() {
-		here = m.topHarnessID()
-	} else if m.shell.float != nil {
+	if f := m.openHarnessFloat(); f != nil {
+		here = f.tab
+		if here == "" { // still starting
+			here = cmp.Or(m.mainAgentOf(f.project), m.topHarnessID())
+		}
+	} else if m.nothingOpen() {
 		here = ""
 	}
 	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.toast = nil
 		return m.goToWaitingTab(t.tab)
 	}
-	for _, id := range m.waitingOrder() {
-		if id != here {
+	order := m.waitingOrder()
+	at := slices.Index(order, here) // -1 starts from the first
+	for i := range order {
+		if id := order[(at+1+i)%len(order)]; id != here {
 			return m.goToWaitingTab(id)
 		}
 	}
