@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
@@ -111,6 +113,7 @@ func (s *Server) registerHarnessCalls() {
 		return s.projectsList(), nil
 	}
 	s.calls["project-status"] = s.projectStatusCall
+	s.calls["project-set-repo"] = s.projectSetRepo
 	s.calls["project-create"] = s.projectCreate
 	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -272,6 +275,108 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 	return s.projectStatus(p, time.Now()), nil
 }
 
+// projectSetRepoAnswer is what project-set-repo gives: the project and the
+// repo's folder now stored for it ("" when cleared).
+type projectSetRepoAnswer struct {
+	Project string `json:"project"`
+	Repo    string `json:"repo"`
+}
+
+// projectSetRepo is project-set-repo: the harness sets any project's repo,
+// a main agent its own. repo is "" to clear it, a full path to a folder in a
+// git repo, or a name matching exactly one repo the server knows.
+func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Project string `json:"project"`
+		Repo    string `json:"repo"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+	}
+	r, err := s.callerRecord("project-set-repo", caller)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case r.Role == roles.Harness:
+		if a.Project == "" {
+			return nil, errors.New("project-set-repo needs a project")
+		}
+	case r.ProjectID != "" && s.mainOf(r.ProjectID) == r.ID && (a.Project == "" || a.Project == r.ProjectID):
+		a.Project = r.ProjectID
+	default:
+		return nil, errors.New("only the harness or this project's main agent can set its repo")
+	}
+	p, err := s.project(a.Project)
+	if err != nil {
+		return nil, err
+	}
+	repo := strings.TrimSpace(a.Repo)
+	switch {
+	case repo == "":
+	case filepath.IsAbs(repo):
+		root, answered := repos.Root(repo)
+		switch {
+		case root != "":
+			repo = root
+		case answered:
+			return nil, fmt.Errorf("%s isn't in a git repo", repo)
+		default:
+			return nil, fmt.Errorf("git didn't say whether %s is in a repo, try again", repo)
+		}
+	default:
+		if repo, err = s.repoNamed(repo); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.work.SetRepo(p.ID, repo); err != nil {
+		return nil, err
+	}
+	s.resendTabs()
+	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
+}
+
+// repoNamed is the one repo known to the server whose folder is called
+// name: a git repo one of the tabs is in, one stored for a project, or one
+// in repos.json. It is an error when none or more than one is called that,
+// and the error lists the repos there are.
+func (s *Server) repoNamed(name string) (string, error) {
+	known := map[string]bool{}
+	for _, tab := range s.tabs.List() {
+		if tab.RepoGit && tab.Record.Repo != "" {
+			known[tab.Record.Repo] = true
+		}
+	}
+	for _, p := range s.work.List() {
+		if p.Repo != "" {
+			known[p.Repo] = true
+		}
+	}
+	for _, root := range repos.Load(paths.ReposFile()).Roots() {
+		known[root] = true
+	}
+	var match []string
+	for root := range known {
+		if filepath.Base(root) == name {
+			match = append(match, root)
+		}
+	}
+	if len(match) == 1 {
+		return match[0], nil
+	}
+	all := slices.Sorted(maps.Keys(known))
+	if len(match) == 0 {
+		if len(all) == 0 {
+			return "", fmt.Errorf("no repo called %q, and none is known: give the full path of a folder in it", name)
+		}
+		return "", fmt.Errorf("no repo called %q; the ones known are %s (or give the full path of a folder in it)", name, strings.Join(all, ", "))
+	}
+	slices.Sort(match)
+	return "", fmt.Errorf("more than one repo is called %q (%s): give the full path of the one meant", name, strings.Join(match, ", "))
+}
+
 // projectStatus is project p's tabs at now in tree order.
 func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 	st := projectStatus{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Tabs: []statusTab{}}
@@ -300,29 +405,13 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 }
 
 // sessionNow is the now line of Claude session sessionID's record in the
-// decisions plugin (~/.claude/decisions/<repo dir>/session-<id>.json), or
-// "" when it has none. The one place that knows where the plugin keeps it.
+// decisions plugin (see findRecord), or "" when it has none. A session can
+// have a record in more than one repo folder: the first with a now line
+// that can be read gives it.
 func sessionNow(sessionID string) string {
-	if sessionID == "" || strings.ContainsAny(sessionID, `/\*?[`) {
-		return ""
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	files, _ := filepath.Glob(filepath.Join(home, ".claude", "decisions", "*", "session-"+sessionID+".json"))
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		var rec struct {
-			Now struct {
-				Text string `json:"text"`
-			} `json:"now"`
-		}
-		if json.Unmarshal(data, &rec) == nil && rec.Now.Text != "" {
-			return claude.OneLine(rec.Now.Text)
+	for _, path := range recordFiles(decisionsDir(), sessionID) {
+		if rec, err := readRecord(path); err == nil && rec.Now != "" {
+			return rec.Now
 		}
 	}
 	return ""

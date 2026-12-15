@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -141,15 +142,24 @@ func TestProjectStatus(t *testing.T) {
 // sessionNow is the decisions session record's now line, or "" when there
 // is none or it can't be read.
 func TestSessionNow(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	dir := filepath.Join(home, ".claude", "decisions", "repo-1")
+	root := t.TempDir()
+	t.Setenv("INOUT_DECISIONS_DIR", root)
+	dir := filepath.Join(root, "repo-1")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "session-a.json"), []byte(`{"now":{"text":"Writing the brief"}}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "session-bad.json"), []byte(`not json`), 0o600)
-	for session, want := range map[string]string{"a": "Writing the brief", "bad": "", "missing": "", "": "", "*": ""} {
+	// A session with records in three repo folders: the first has no now
+	// line and the second can't be read, so the third's is used.
+	for i, body := range []string{`{"title":"no now line"}`, `not json`, `{"now":{"text":"In the third"}}`} {
+		d := filepath.Join(root, fmt.Sprintf("repo-2-%d", i))
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(d, "session-many.json"), []byte(body), 0o600)
+	}
+	for session, want := range map[string]string{"a": "Writing the brief", "bad": "", "missing": "", "": "", "*": "", "many": "In the third"} {
 		if got := sessionNow(session); got != want {
 			t.Errorf("sessionNow(%q) = %q, want %q", session, got, want)
 		}
@@ -585,5 +595,91 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 	}
 	if ts.Get(ids["builder"]).Record.ProjectID != p.ID {
 		t.Fatal("a refused move moved the tab")
+	}
+}
+
+// project-set-repo stores a project's repo for the harness or the project's
+// main agent: "" clears it, a full path gives that folder's git root, a name
+// must match exactly one repo the server knows.
+func TestProjectSetRepo(t *testing.T) {
+	srv, ts, ids, dir, _ := harnessServer(t, "main", "worker")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := srv.work.Create("Tidy up", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Expired sign-in")
+	// A git repo called control-plane, and a folder inside it.
+	repo := filepath.Join(dir, "control-plane")
+	if err := os.MkdirAll(filepath.Join(repo, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
+	repo, err = filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := func(id string) protocol.ProjectInfo {
+		for _, i := range projectInfos(srv.work.List(), ts.List(), nil) {
+			if i.ID == id {
+				return i
+			}
+		}
+		t.Fatalf("no project %s", id)
+		return protocol.ProjectInfo{}
+	}
+	set := func(caller string, args map[string]any) (projectSetRepoAnswer, string) {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		reply := srv.call(protocol.Message{Type: protocol.TypeCall, Op: "project-set-repo", Caller: caller, Args: raw})
+		var got projectSetRepoAnswer
+		if reply.Error == "" {
+			if err := json.Unmarshal(reply.Data, &got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return got, reply.Error
+	}
+
+	// The main agent, by a path inside the repo: the repo's root is stored.
+	got, fail := set(ids["main"], map[string]any{"repo": filepath.Join(repo, "sub")})
+	if fail != "" || got != (projectSetRepoAnswer{p.ID, repo}) {
+		t.Fatalf("by path gave %+v, %q", got, fail)
+	}
+	if i := info(p.ID); i.Repo != repo || !i.RepoStored || i.RepoUnsure {
+		t.Fatalf("after the path: %+v", i)
+	}
+	// The harness, by name: the repo the first project stores.
+	got, fail = set(ids["harness"], map[string]any{"project": other.ID, "repo": "control-plane"})
+	if fail != "" || got != (projectSetRepoAnswer{other.ID, repo}) {
+		t.Fatalf("by name gave %+v, %q", got, fail)
+	}
+	// Empty clears it.
+	got, fail = set(ids["main"], map[string]any{"repo": ""})
+	if fail != "" || got.Repo != "" || info(p.ID).RepoStored {
+		t.Fatalf("clearing gave %+v, %q, %+v", got, fail, info(p.ID))
+	}
+	for name, tc := range map[string]struct {
+		caller string
+		args   map[string]any
+		want   string
+	}{
+		"a folder outside git":     {ids["main"], map[string]any{"repo": dir}, dir + " isn't in a git repo"},
+		"an unknown name":          {ids["main"], map[string]any{"repo": "nowhere"}, `no repo called "nowhere"; the ones known are ` + repo},
+		"an ordinary session":      {ids["worker"], map[string]any{"repo": repo}, "only the harness or this project's main agent can set its repo"},
+		"the harness, no project":  {ids["harness"], map[string]any{"repo": repo}, "project-set-repo needs a project"},
+		"a main agent, another":    {ids["main"], map[string]any{"project": other.ID, "repo": repo}, "only the harness or this project's main agent can set its repo"},
+		"the harness, bad project": {ids["harness"], map[string]any{"project": "nope", "repo": repo}, `no project "nope"`},
+	} {
+		if _, fail := set(tc.caller, tc.args); !strings.HasPrefix(fail, tc.want) {
+			t.Errorf("%s: failed with %q, want %q", name, fail, tc.want)
+		}
+	}
+	if i := info(p.ID); i.RepoStored {
+		t.Errorf("a refused call stored %q", i.Repo)
 	}
 }

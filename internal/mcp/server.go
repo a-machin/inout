@@ -9,6 +9,7 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -112,6 +113,10 @@ type (
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 	}
+	projectSetRepoArgs struct {
+		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
+		Repo    string `json:"repo" jsonschema:"the repo's name, such as control-plane, or the full path of a folder in it; empty to go back to InOut's guess"`
+	}
 	projectCreateArgs struct {
 		Name   string `json:"name" jsonschema:"the project's name, such as SD-901 Reply to Acme"`
 		Ticket string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
@@ -197,6 +202,14 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
+	add(m, s, "project_set_repo", "The harness, or a project's main agent for its own: sets which git repo a project belongs in, when the user says which, and gives the repo's folder.",
+		func(a projectSetRepoArgs) (string, any) {
+			// A relative path is made full here, as the server isn't in this folder.
+			if strings.Contains(a.Repo, "/") {
+				a.Repo = absolute(a.Repo)
+			}
+			return "project-set-repo", a
+		})
 	add(m, s, "project_create", "The harness only: makes a project and starts its first session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
