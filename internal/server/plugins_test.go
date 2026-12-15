@@ -3091,9 +3091,9 @@ func TestTypingPopupEnds(t *testing.T) {
 	}
 }
 
-// Plugins number each tab as the window and list_tabs do: its place in its
-// own project's list, the top level's counting a row for each project, not
-// its place among all the tabs in the bar.
+// Plugins number each tab as the window and list_tabs do: its place in
+// column 2 (its project's sessions, or the top level's loose tabs), not its
+// place among all the tabs in the bar.
 func TestPluginTabNumbersMatchList(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
 	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"},
@@ -3108,8 +3108,8 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		want[l.ID] = l.Number
 	}
 	// Bar order is harness, main, a2, top, b1, b2; the window shows top as
-	// 4 (after the two project rows) and b2 as SD-700's 2.
-	if want[ids["top"]] != 4 || want[ids["b2"]] != 2 {
+	// 1 (the only loose tab) and b2 as SD-700's 2.
+	if want[ids["top"]] != 1 || want[ids["b2"]] != 2 {
 		t.Fatalf("list numbers %v", want)
 	}
 
@@ -3154,7 +3154,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	// tab/close's refusal names the tab as the window does.
 	for name, msg := range map[string]string{
 		"b2":  "tab 2 in SD-700 wasn't opened by this plugin",
-		"top": "tab 4 wasn't opened by this plugin",
+		"top": "tab 1 wasn't opened by this plugin",
 	} {
 		if _, err := callMethod(t, srv, "tab/close", map[string]string{"tab": ids[name]}); err == nil || !strings.Contains(err.Error(), msg) {
 			t.Errorf("closing %s: %v, want %q", name, err, msg)

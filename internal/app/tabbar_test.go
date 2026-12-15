@@ -175,15 +175,15 @@ func TestTabBarProjectTree(t *testing.T) {
 		" ‹ Back to top level",
 		" SD-616",
 		" PROJECT",
-		"▎ 1   main SD-616               Planner",
+		"▎     main SD-616               Planner",
 		"▎     ✓ done",
 		"",
 		" TABS",
-		"▎ 2 ▾ 1B1 Expired sign-in       Builder",
+		"▎ 1 ▾ 1B1 Expired sign-in       Builder",
 		"▎     ◌ working",
 		"▎ 3     zsh",
 		"▎       idle · ~/inout-1b",
-		"▎ 4   1C1 Session policy        Builder",
+		"▎ 2   1C1 Session policy        Builder",
 		"▎     ● needs you",
 	}
 	for i, w := range want {
@@ -196,9 +196,9 @@ func TestTabBarProjectTree(t *testing.T) {
 			t.Errorf("the bar shows %q from outside SD-616", gone)
 		}
 	}
-	// The numbers are the bar's, which the window follows itself while the
-	// bar is in sections.
-	h.press("ctrl+b", "4")
+	// The numbers are column 2's: sessions only, those working or waiting
+	// on A first, so 1C1 (waiting) is 2 though the bar draws it last.
+	h.press("ctrl+b", "2")
 	wantWindowSide(t, h, "1c1")
 }
 
@@ -206,12 +206,13 @@ func TestTabBarTopLevel(t *testing.T) {
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	golden(t, h, "tree-top-level")
 	bar := barText(h)
-	if bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎ 1   harness") || !strings.HasSuffix(bar[1], "Harness") {
+	if bar[0] != " Top level" || !strings.HasPrefix(bar[1], "▎     harness") || !strings.HasSuffix(bar[1], "Harness") {
 		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
 	}
-	// Each project is one row after the harness, numbered in turn, its tab
-	// count under it, and what waits on A at the right.
-	if !strings.HasPrefix(bar[3], "  2 ▸ SD-616") || !strings.HasSuffix(bar[3], "● 1") {
+	// Each project is one row after the harness, its tab count under it,
+	// and what waits on A at the right. Neither is numbered: column 2
+	// numbers sessions only.
+	if !strings.HasPrefix(bar[3], "    ▸ SD-616") || !strings.HasSuffix(bar[3], "● 1") {
 		t.Errorf("the SD-616 row is %q", bar[3])
 	}
 	if !strings.Contains(bar[4], "4 tabs") {
@@ -229,7 +230,7 @@ func TestTabBarTopLevel(t *testing.T) {
 	if !strings.Contains(bar[5], "▸ SD-700") || strings.Contains(bar[5], "●") || !strings.Contains(bar[6], "1 tab") {
 		t.Errorf("the SD-700 rows are %q, %q", bar[5], bar[6])
 	}
-	if !strings.HasPrefix(bar[7], "▎ 4   zsh") {
+	if !strings.HasPrefix(bar[7], "▎ 1   zsh") {
 		t.Errorf("the loose tab after the projects is %q", bar[7])
 	}
 	if bar[9] != "" {
@@ -265,7 +266,7 @@ func TestTabBarFolded(t *testing.T) {
 	h.press("-")
 	golden(t, h, "tree-folded")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[7], "▎▶2 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 4   1C1") {
+	if !strings.HasPrefix(bar[7], "▎▶1 ▸ 1B1 Expired sign-") || !strings.HasPrefix(bar[9], "▎ 2   1C1") {
 		t.Fatalf("1B1 folded:\n%s", strings.Join(bar, "\n"))
 	}
 	// Moving down skips the shell under 1B1.
@@ -333,14 +334,14 @@ func TestTabBarOrphanAtRoot(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "orphan", tabs)
 	golden(t, h, "tree-orphan")
 	bar := barText(h)
-	if !strings.HasPrefix(bar[13], "▎ 5   1D1 Left behind") {
+	if !strings.HasPrefix(bar[13], "▎ 4   1D1 Left behind") {
 		t.Fatalf("the orphan isn't at the root after the tree:\n%s", strings.Join(bar, "\n"))
 	}
 	// Folding 1B1 (the main agent shows alone, so it has nothing to fold)
 	// leaves the orphan showing.
 	h.press("ctrl+shift+b", "home", "j", "j", "-")
 	bar = barText(h)
-	if !strings.HasPrefix(bar[11], "▎ 5   1D1 Left behind") {
+	if !strings.HasPrefix(bar[11], "▎ 4   1D1 Left behind") {
 		t.Fatalf("folding 1B1 hid the orphan:\n%s", strings.Join(bar, "\n"))
 	}
 }
@@ -374,7 +375,7 @@ func TestTabBarForumPinnedFirst(t *testing.T) {
 	tabs := slices.Concat(treeTabs[:2], []protocol.TabInfo{forum}, treeTabs[2:])
 	h := treeWindow(t, Options{}, "sd-616", "main", tabs)
 	bar := barText(h)
-	if !strings.HasPrefix(bar[3], "▎ 1  ") || !strings.Contains(bar[3], "Forum") || strings.Contains(bar[3], "▾") {
+	if !strings.HasPrefix(bar[3], "▎     Forum") || !strings.Contains(bar[3], "Forum") || strings.Contains(bar[3], "▾") {
 		t.Fatalf("the forum isn't first at the root:\n%s", strings.Join(bar, "\n"))
 	}
 	if !strings.Contains(bar[5], "main SD-616") {
@@ -413,7 +414,7 @@ func TestTabBarFollowsTheWindowsProject(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: treeProjects, Project: "sd-700"})
 	bar := barText(h)
-	if bar[1] != " SD-700" || !strings.HasPrefix(bar[2], "▎ 1  SD-700 main") || bar[4] != "" {
+	if bar[1] != " SD-700" || !strings.HasPrefix(bar[2], "▎    SD-700 main") || bar[4] != "" {
 		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
 	}
 }
@@ -473,7 +474,7 @@ func TestTabBarMovingIntoAFoldUnfoldsIt(t *testing.T) {
 	if !h.m.folded["1b1"] {
 		t.Fatal("1B1 didn't fold")
 	}
-	h.press("ctrl+shift+n") // to the shell under 1B1
+	h.press("ctrl+shift+n", "ctrl+shift+n") // 1C1 (waiting), then the shell under 1B1
 	if h.m.focused != "sh" || h.m.folded["1b1"] || h.m.barSelection() != 2 {
 		t.Fatalf("on %q, folded %v, highlight %d; want sh, unfolded, 2", h.m.focused, h.m.folded, h.m.barSelection())
 	}
@@ -568,7 +569,7 @@ func TestTabBarDrawsLabelBeforeBadges(t *testing.T) {
 func TestTabBarBackRowInProject(t *testing.T) {
 	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
 	bar := barText(h)
-	if bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" || bar[2] != " PROJECT" || !strings.HasPrefix(bar[3], "▎ 1 ") {
+	if bar[0] != " ‹ Back to top level" || bar[1] != " SD-616" || bar[2] != " PROJECT" || !strings.Contains(bar[3], "main SD-616") {
 		t.Fatalf("bar:\n%s", strings.Join(bar, "\n"))
 	}
 	golden(t, h, "tree-back")
@@ -656,8 +657,8 @@ func TestTabBarDigitWhileBrowsing(t *testing.T) {
 			show = m
 		}
 	}
-	if show.Focused != "1b1" || !show.Input || h.m.focused != "1b1" {
-		t.Fatalf("on %q, sent %+v; want a show of 1b1 (SD-616's second tab)", h.m.focused, show)
+	if show.Focused != "1c1" || !show.Input || h.m.focused != "1c1" {
+		t.Fatalf("on %q, sent %+v; want a show of 1c1 (SD-616's second session, the waiting one after the working 1B1)", h.m.focused, show)
 	}
 }
 
@@ -1026,7 +1027,7 @@ func TestBarSectionsDrawn(t *testing.T) {
 	h := plannedWindow(t, "main", 0)
 	bar := barText(h)
 	// Each row after the one before it, the break right after planner's two.
-	want := [][]string{{"‹", "Back", "to", "top", "level"}, {"InOut"}, {"PROJECT"}, {"1", "Forum"}, {"2", "planner"}}
+	want := [][]string{{"‹", "Back", "to", "top", "level"}, {"InOut"}, {"PROJECT"}, {"Forum"}, {"planner"}}
 	at := -1
 	for _, w := range want {
 		i := rowIndex(bar[at+1:], w...)
@@ -1035,8 +1036,8 @@ func TestBarSectionsDrawn(t *testing.T) {
 		}
 		at += 1 + i
 	}
-	if bar[at+2] != "" || rowIndex(bar[at+3:at+4], "TABS") != 0 || rowIndex(bar[at+4:at+5], "3", "1B1") != 0 {
-		t.Fatalf("after planner, want the break, TABS and 3 1B1:\n%s", strings.Join(bar, "\n"))
+	if bar[at+2] != "" || rowIndex(bar[at+3:at+4], "TABS") != 0 || rowIndex(bar[at+4:at+5], "2", "1B1") != 0 {
+		t.Fatalf("after planner, want the break, TABS and 2 1B1:\n%s", strings.Join(bar, "\n"))
 	}
 }
 
@@ -1106,7 +1107,8 @@ func TestBarSectionsScroll(t *testing.T) {
 		t.Fatalf("G: on %q, want x11", got)
 	}
 	bar := barText(h)
-	if rowIndex(bar, fmt.Sprint(len(h.m.tabs)), "extra", "11") < 0 {
+	// The forum and the main agent have no number, so the last is two short.
+	if rowIndex(bar, fmt.Sprint(len(h.m.tabs)-2), "extra", "11") < 0 {
 		t.Fatalf("the last tab isn't drawn:\n%s", strings.Join(bar, "\n"))
 	}
 	// Stepping down one at a time from the top, with the headings in view,
@@ -1115,14 +1117,18 @@ func TestBarSectionsScroll(t *testing.T) {
 	for range len(h.m.tabs) {
 		h.press("j")
 		bar := barText(h)
-		if rowIndex(bar, fmt.Sprint(h.m.barSel+1)) < 0 {
+		words := []string{fmt.Sprint(h.m.tabNumber(h.m.tabs[h.m.barSel].ID))}
+		if words[0] == "0" { // the forum and the main agent have no number
+			words = strings.Fields(h.m.tabs[h.m.barSel].Name)[:1]
+		}
+		if rowIndex(bar, words...) < 0 {
 			t.Fatalf("on tab %d, not drawn:\n%s", h.m.barSel+1, strings.Join(bar, "\n"))
 		}
 	}
 	// And back to the top: the headings come back with the first tabs.
 	h.press("g", "g", "j")
 	bar = barText(h)
-	if rowIndex(bar, "PROJECT") != 2 || rowIndex(bar, "1", "Forum") != 3 {
+	if rowIndex(bar, "PROJECT") != 2 || rowIndex(bar, "Forum") != 3 {
 		t.Fatalf("at the top:\n%s", strings.Join(bar, "\n"))
 	}
 }
@@ -1178,7 +1184,7 @@ func TestNextTabFollowsSections(t *testing.T) {
 	h := plannedWindow(t, "main", 0)
 	h.srv.take()
 	h.press("ctrl+shift+n")
-	wantWindowSide(t, h, "1b1") // the server's own order would go to ask
+	wantWindowSide(t, h, "ask") // main isn't in column 2, so next goes to its first session
 }
 
 // Previous from a project's first tab goes round to its last, staying in
@@ -1193,14 +1199,14 @@ func TestPrevTabWrapsInTheProject(t *testing.T) {
 	}
 	wantWindowSide(t, h, last)
 	h.press("ctrl+shift+n")
-	wantWindowSide(t, h, "forum")
+	wantWindowSide(t, h, "ask") // the forum isn't in column 2, so next wraps to the first session
 }
 
 func TestNumberKeysFollowSections(t *testing.T) {
 	h := plannedWindow(t, "main", 0)
 	h.srv.take()
-	h.press("ctrl+b", "3")
-	wantWindowSide(t, h, "1b1") // the server's third is ask
+	h.press("ctrl+b", "2")
+	wantWindowSide(t, h, "1b1") // the forum and main aren't numbered: ask is 1
 	h.press("ctrl+b", "9")      // past the last: stays
 	if h.m.focused != "1b1" {
 		t.Fatalf("on %q after 9, want 1b1", h.m.focused)
@@ -1221,55 +1227,30 @@ func TestDragNotAcrossRealParent(t *testing.T) {
 	}
 }
 
-func TestTopLevelProjectRowsNumbered(t *testing.T) {
+// At the top level only the loose tabs are numbered (column 2's list): the
+// harness and the project rows are not.
+func TestTopLevelOnlyLooseTabsNumbered(t *testing.T) {
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	bar := barText(h)
-	if !strings.HasPrefix(bar[1], "▎ 1   harness") {
+	if !strings.HasPrefix(bar[1], "▎     harness") {
 		t.Errorf("harness row %q", bar[1])
 	}
-	if !strings.HasPrefix(bar[3], "  2 ▸ SD-616") {
+	if !strings.HasPrefix(bar[3], "    ▸ SD-616") {
 		t.Errorf("SD-616 row %q", bar[3])
 	}
-	if !strings.HasPrefix(bar[5], "  3 ▸ SD-700") {
+	if !strings.HasPrefix(bar[5], "    ▸ SD-700") {
 		t.Errorf("SD-700 row %q", bar[5])
 	}
-	if !strings.HasPrefix(bar[7], "▎ 4   zsh") {
+	if !strings.HasPrefix(bar[7], "▎ 1   zsh") {
 		t.Errorf("loose row %q", bar[7])
 	}
-}
-
-func TestNumberKeyIntoProject(t *testing.T) {
-	h := treeWindow(t, Options{}, "", "loose", treeTabs)
-	h.srv.take()
-	h.press("ctrl+b", "2")
-	wantWindowSide(t, h, "main")
 }
 
 func TestNumberKeyLooseTabAfterProjects(t *testing.T) {
 	h := treeWindow(t, Options{}, "", "h", treeTabs)
 	h.srv.take()
-	h.press("ctrl+b", "4")
+	h.press("ctrl+b", "1")
 	wantWindowSide(t, h, "loose")
-}
-
-func TestTabBarDigitOnProjectRow(t *testing.T) {
-	h := treeWindow(t, Options{}, "", "loose", treeTabs)
-	h.press("ctrl+shift+b")
-	h.srv.take()
-	h.press("3")
-	wantWindowSide(t, h, "other")
-}
-
-func TestEmptyProjectNumberSwitchesProject(t *testing.T) {
-	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
-	h.m.openOn = "h"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs[:2], Projects: []protocol.ProjectInfo{{ID: "e", Name: "Empty"}}})
-	h.srv.take()
-	h.press("ctrl+b", "2")
-	sent := h.srv.take()
-	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "e" }) {
-		t.Fatalf("sent %+v; want a switch to project e", sent)
-	}
 }
 
 // A click on Back goes out to the top level, Home open on the project's

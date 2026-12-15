@@ -38,7 +38,11 @@ func (m *Model) frameTitle(width int) string {
 	if i < 0 || width < 3 {
 		return ""
 	}
-	title := strconv.Itoa(m.tabNumber(tab.ID)) + " · " + tab.Name
+	// The forum, the main agent and the harness have no number in column 2.
+	title := tab.Name
+	if n := m.tabNumber(tab.ID); n > 0 {
+		title = strconv.Itoa(n) + " · " + title
+	}
 	if tab.Cwd != "" {
 		// The folder gets what is left, shortened from the left like the bar's.
 		if room := width - 2 - ansi.StringWidth(title) - 3; room >= 4 {

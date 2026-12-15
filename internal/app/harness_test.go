@@ -106,16 +106,17 @@ func TestHarnessKeysGoToHarness(t *testing.T) {
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "h" || k.Key.Code != '\\' {
 		t.Fatalf("prefix then ctrl+\\ sent %+v", k)
 	}
-	// Next tab steps from the tab under it (the server steps from the
+	// Column 2 lists the working 1B1 then the waiting 1C1 then the shell, so
+	// next tab steps from the tab under it (the server steps from the
 	// focused tab its last show named), puts it away, and keys go to the
 	// tab it lands on.
 	h.srv.take()
 	h.press("ctrl+shift+n")
-	if h.m.focused != "sh" || h.m.harnessUp {
+	if h.m.focused != "1c1" || h.m.harnessUp {
 		t.Fatalf("on %q, harness up %v", h.m.focused, h.m.harnessUp)
 	}
 	h.press("y")
-	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "sh" {
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "1c1" {
 		t.Fatalf("a key went to %q after moving on", k.Tab)
 	}
 	// Previous likewise, from the tab under it, not the bar's last.

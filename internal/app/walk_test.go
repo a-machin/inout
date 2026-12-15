@@ -79,14 +79,15 @@ func walkSeq(h *harness, key string, n int) []string {
 	return got
 }
 
-// Inside a project next goes round its tabs and nothing else: no Back,
-// no Home, no other project.
+// Inside a project next goes round its sessions (column 2's list, not the
+// forum or the main agent) and nothing else: no Back, no Home, no other
+// project. InOut has the one session, 1A1, so next and previous stay on it.
 func TestWalkInProjectGoesRound(t *testing.T) {
 	h := walkWindow(t, "inm")
-	if got, want := walkSeq(h, "ctrl+shift+n", 4), []string{"1a1", "inf", "inm", "1a1"}; !slices.Equal(got, want) {
+	if got, want := walkSeq(h, "ctrl+shift+n", 4), []string{"1a1", "1a1", "1a1", "1a1"}; !slices.Equal(got, want) {
 		t.Fatalf("next\n got %q\nwant %q", got, want)
 	}
-	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"inm", "inf", "1a1", "inm"}; !slices.Equal(got, want) {
+	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"1a1", "1a1", "1a1", "1a1"}; !slices.Equal(got, want) {
 		t.Fatalf("previous\n got %q\nwant %q", got, want)
 	}
 	if h.m.project != "in" {
@@ -94,7 +95,7 @@ func TestWalkInProjectGoesRound(t *testing.T) {
 	}
 }
 
-// Off a project's last tab, next never goes out to the top level.
+// Off a project's last session, next never goes out to the top level.
 func TestWalkNeverLeavesTheProject(t *testing.T) {
 	h := walkWindow(t, "1a1")
 	h.press("ctrl+shift+n")
@@ -103,25 +104,25 @@ func TestWalkNeverLeavesTheProject(t *testing.T) {
 			t.Fatalf("next from the last tab switched project: %+v", m)
 		}
 	}
-	if h.m.homeShown() || h.m.focused != "inf" {
-		t.Fatalf("home %v, on %q; want the forum, Home shut", h.m.homeShown(), h.m.focused)
+	if h.m.homeShown() || h.m.focused != "1a1" {
+		t.Fatalf("home %v, on %q; want 1A1 again, Home shut", h.m.homeShown(), h.m.focused)
 	}
 }
 
-// At the top level next goes round the top level's rows; a project row
-// goes into the project onto its forum, and from there next stays in it.
+// At the top level next goes round the loose tabs only: the harness and
+// the projects are column 1's, so next never goes into a project.
 func TestWalkTopLevel(t *testing.T) {
 	h := walkWindow(t, "h")
-	if got, want := walkSeq(h, "ctrl+shift+n", 2), []string{"inf", "inm"}; !slices.Equal(got, want) {
+	if got, want := walkSeq(h, "ctrl+shift+n", 2), []string{"scratch", "notes"}; !slices.Equal(got, want) {
 		t.Fatalf("next\n got %q\nwant %q", got, want)
 	}
 	h = walkWindow(t, "h")
-	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"notes", "scratch", "sdf", "sdm"}; !slices.Equal(got, want) {
+	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"notes", "scratch", "notes", "scratch"}; !slices.Equal(got, want) {
 		t.Fatalf("previous\n got %q\nwant %q", got, want)
 	}
 	h = walkWindow(t, "notes")
-	if got := walkSeq(h, "ctrl+shift+n", 1); got[0] != "h" {
-		t.Fatalf("next from the last top-level row: %q, want the harness", got)
+	if got := walkSeq(h, "ctrl+shift+n", 1); got[0] != "scratch" {
+		t.Fatalf("next from the last loose tab: %q, want the first, scratch", got)
 	}
 }
 
@@ -183,8 +184,8 @@ func TestWalkSendsNoServerSteps(t *testing.T) {
 			t.Fatalf("the server was asked to step: %+v", m)
 		}
 	}
-	if h.m.focused != "inf" {
-		t.Fatalf("on %q, want inf", h.m.focused)
+	if h.m.focused != "1a1" {
+		t.Fatalf("on %q, want 1a1, InOut's only session", h.m.focused)
 	}
 }
 
@@ -193,8 +194,8 @@ func TestWalkSendsNoServerSteps(t *testing.T) {
 func TestWalkAheadOfTheServer(t *testing.T) {
 	h := walkWindow(t, "h")
 	h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
-	if h.m.focused != "1a1" {
-		t.Fatalf("on %q, want 1a1", h.m.focused)
+	if h.m.focused != "scratch" {
+		t.Fatalf("on %q, want scratch (scratch, notes, scratch round the loose tabs)", h.m.focused)
 	}
 }
 
@@ -311,7 +312,7 @@ func TestBrowseThenGotoFromElsewhere(t *testing.T) {
 
 // A focused tab moved into another project (move_tab) doesn't take next
 // with it: the window is still at the top level, so next goes round
-// the top level's rows.
+// the top level's loose tabs.
 func TestWalkStaysInTheWindowsListWhenTheTabMoves(t *testing.T) {
 	h := walkWindow(t, "scratch")
 	tabs := slices.Clone(walkTabs)
@@ -319,7 +320,7 @@ func TestWalkStaysInTheWindowsListWhenTheTabMoves(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: walkProjects, Project: ""})
 	h.srv.take()
 	h.press("ctrl+shift+n")
-	if h.m.focused != "h" {
-		t.Fatalf("on %q, want the first top-level row, the harness", h.m.focused)
+	if h.m.focused != "notes" {
+		t.Fatalf("on %q, want the first top-level row, notes (the only loose tab left)", h.m.focused)
 	}
 }

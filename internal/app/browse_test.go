@@ -125,11 +125,11 @@ func TestTabBarClickTabEndsBrowse(t *testing.T) {
 	h := treeWindow(t, Options{}, "", "loose", treeTabs)
 	h.press("ctrl+shift+b")
 	h.m.browseTo("sd-616")
-	x, y := at(t, h, "main SD-616")
+	x, y := at(t, h, "1C1")
 	h.srv.take()
 	h.clicked(x, y)
-	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "main" {
-		t.Fatalf("sent %+v, want a show of main", s)
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "1c1" {
+		t.Fatalf("sent %+v, want a show of 1c1", s)
 	}
 	if h.m.browsing || h.m.mode != modeTab {
 		t.Fatalf("browsing %v, mode %v; want the tab, not browsing", h.m.browsing, h.m.mode)

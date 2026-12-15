@@ -571,9 +571,10 @@ func (s *Server) numberOf(id string) string {
 	return id
 }
 
-// numbering is a tab's number as the window's list shows it: its place in
-// its own project's list, the top level's counting a row for each project
-// (barorder.Number), 0 for a tab not in the bar.
+// numbering is a tab's number as column 2 shows it: its place in its own
+// project's list of sessions, or in the top level's loose tabs
+// (barorder.Number), 0 for a tab not in either (the forum, the main agent,
+// the harness, floats and panels).
 func (s *Server) numbering() func(id string) int { return numberingOf(s.tabs.List(), s.projects()) }
 
 // projects is the InOut projects, none when there is no store.
@@ -603,6 +604,11 @@ func numberingOf(all []*Tab, projects []work.Project) func(id string) int {
 	for i, tab := range list {
 		r := tab.Record
 		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
+		// Waiting and working tabs lead column 2, so the number depends on
+		// what each Claude is doing, as it does in the window.
+		if c := r.Claude; c != nil {
+			tabs[i].State, tabs[i].NeedsYou = string(c.State), c.NeedsYou
+		}
 	}
 	infos := make([]protocol.ProjectInfo, len(projects))
 	for i, p := range projects {

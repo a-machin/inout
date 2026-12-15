@@ -465,14 +465,17 @@ func homeLine(t *testing.T, h *harness, id string) string {
 	return ansi.Strip(h.m.homeTreeRow(h.m.homePage.rows[i], i, 60))
 }
 
+// TestHomeNumbers: the numbers follow column 2 (see barorder.Rows), so at
+// the top level only the loose tabs have one: the harness and the projects
+// do not.
 func TestHomeNumbers(t *testing.T) {
 	h := homeWindow(t, "loose")
-	for id, want := range map[string]string{"h": "1", "project:sd-616": "2", "project:sd-700": "3", "loose": "4"} {
+	for id, want := range map[string]string{"loose": "1"} {
 		if f := strings.Fields(strings.TrimPrefix(homeLine(t, h, id), "▶")); len(f) == 0 || f[0] != want {
 			t.Errorf("row %s is %q, want it numbered %s", id, homeLine(t, h, id), want)
 		}
 	}
-	for _, id := range []string{"main", "1b1", "top"} {
+	for _, id := range []string{"h", "project:sd-616", "project:sd-700", "main", "1b1", "top"} {
 		if f := strings.Fields(homeLine(t, h, id)); len(f) > 0 && strings.Trim(f[0], "0123456789") == "" {
 			t.Errorf("row %s is %q, want no number", id, homeLine(t, h, id))
 		}
@@ -480,15 +483,17 @@ func TestHomeNumbers(t *testing.T) {
 }
 
 func TestHomeDigitGoes(t *testing.T) {
-	h := homeWindow(t, "loose")
-	h.press("2")
+	h := homeWindow(t, "main")
+	h.press("1")
 	if h.m.homeShown() {
-		t.Fatal("home still open after 2")
+		t.Fatal("home still open after 1")
 	}
-	wantWindowSide(t, h, "main")
-	h.runAll(h.press("ctrl+b", "h"))
-	h.press("4")
 	wantWindowSide(t, h, "loose")
+	h.runAll(h.press("ctrl+b", "h"))
+	h.press("2") // no second loose tab, so no row 2
+	if !h.m.homeShown() {
+		t.Fatal("home closed after 2, which numbers no row")
+	}
 }
 
 func TestHomeClickTabGoes(t *testing.T) {

@@ -923,9 +923,9 @@ func (m *Model) homeView(w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// homeNumber is row r's number in the top level's list, as the bar shows
-// it there: a project that isn't archived, or a tab at the top level. 0
-// for any other row.
+// homeNumber is row r's number in the top level's list (barorder.Rows):
+// a tab at the top level, except the harness. 0 for any other row, a
+// project's among them.
 func (m *Model) homeNumber(r homeRow) int {
 	var want barorder.Row
 	switch {

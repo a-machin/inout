@@ -219,8 +219,7 @@ func (m *Model) atPromptOrClaude(id string) bool {
 func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
-		// The window numbers as its list does, project rows included at
-		// the top level (barorder.Rows).
+		// The window numbers as column 2 does: sessions only (barorder.Rows).
 		if rows := barorder.Rows(m.allTabs, m.projects, m.project); n <= len(rows) {
 			m.goToRow(rows[n-1])
 		}
@@ -670,9 +669,10 @@ func (m *Model) landProject(id string) {
 }
 
 // walk goes delta (1 or -1) rows round the list the window is in
-// (barorder.Rows), wrapping at the ends: a project's tabs, or at the top
-// level the harness, the project rows and the loose tabs, where a project
-// row goes into the project. It goes on from the focused tab. Until the
+// (barorder.Rows, column 2's), wrapping at the ends: a project's sessions
+// (not its forum or main agent), or at the top level the loose tabs (not
+// the harness or the projects, which column 1 numbers). It goes on from
+// the focused tab. Until the
 // server says the window is in a project a press went into (walkInto),
 // presses quicker than its answer go round that project's list; a tab
 // moved to another project some other way doesn't take them with it.
