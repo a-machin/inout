@@ -32,6 +32,36 @@ type demoProject struct {
 type demoSession struct {
 	Key, Title, Cwd, Scenario string
 	Record                    *demoRecord
+	// Auto is the summary InOut writes after each turn, for a session
+	// with no record, and Notes what its agent has put in its summary.
+	Auto  *demoAuto
+	Notes []string
+}
+
+// demoAuto is the summary InOut writes after each turn, as the notes
+// plugin writes it (its .claude.json).
+type demoAuto struct {
+	Title     string     `json:"title"`
+	Summary   string     `json:"summary"`
+	Now       string     `json:"now"`
+	Tasks     []demoTask `json:"tasks"`
+	Links     []demoLink `json:"links"`
+	Decisions []string   `json:"decisions"`
+	Details   []string   `json:"details"`
+	Session   string     `json:"session"`
+	At        int64      `json:"at"`
+}
+
+type demoTask struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Detail string `json:"detail"`
+}
+
+type demoLink struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	Note  string `json:"note"`
 }
 
 // demoRecord is a session record as the decisions plugin writes it.
@@ -90,8 +120,16 @@ var example = []demoProject{
 		Sessions: []demoSession{
 			{Key: "1A1", Title: "Sending you can see", Cwd: "repos/inout-dr-sending", Scenario: "demo:working:Bash go test ./pane/...:41",
 				Record: &demoRecord{Title: "Sending you can see", Summary: "Shows a send while it's on its way, with an undo line.",
-					Now: "the undo line after a send", Plan: plan(5, 4, "Step")}},
-			{Key: "1C1", Title: "Popover float", Scenario: "demo:working::22"},
+					Now: "the undo line after a send", Plan: plan(5, 4, "Step")},
+				Notes: []string{"Undo only covers the last send. Older ones would need a change on the server.",
+					"Check the 5 second wait feels right before this is merged."}},
+			{Key: "1C1", Title: "Popover float", Scenario: "demo:working::22",
+				Auto: &demoAuto{Title: "Popover float", Summary: "Moves the decisions popover into a float, so it keeps its size when the window changes.",
+					Now: "making esc put the keys back", Tasks: []demoTask{{"Float frame", "done", ""}, {"Keep its size", "done", ""},
+						{"Esc and focus", "in_progress", "keys go to the wrong block"}, {"Tests", "pending", ""}},
+					Links:     []demoLink{{"PR 398 popover float", "https://example.invalid/inout/pull/398", "Opened"}},
+					Decisions: []string{"The float uses the same frame as the others, so there is one size rule."},
+					Details:   []string{"Branch dr-popover, 4 commits."}}},
 			{Key: "5J1", Title: "Esc back to Claude", Scenario: "demo:working:Bash make test:27\nesc from the pane goes back to Claude"},
 			{Key: "5K1", Title: "Text box", Cwd: "repos/inout-dr-textbox", Scenario: "demo:working:Edit pane/text.go:38\nmake the text box take vim keys, as the palette's does",
 				Record: &demoRecord{Title: "Text box", Summary: "Building the answer box in the decisions pane, with vim keys.",
@@ -220,7 +258,10 @@ func seed(out io.Writer) error {
 		}
 	}
 	fmt.Fprintf(out, "Seeded %d projects. Waiting for the server to show every state and record...\n", len(example))
-	return s.settle()
+	if err := s.settle(); err != nil {
+		return err
+	}
+	return s.agentNotes()
 }
 
 // waitForHarness is the main harness's tab, once the throwaway has opened it.
@@ -382,7 +423,43 @@ func (s *seeder) session(p demoProject, main string, sess demoSession) error {
 	}
 	fmt.Fprintf(s.out, "  %-4s %-24s tab %s\n", sess.Key, sess.Title, tab)
 	if sess.Record != nil {
-		return s.writeRecord(tab, *sess.Record)
+		if err := s.writeRecord(tab, *sess.Record); err != nil {
+			return err
+		}
+	}
+	if sess.Auto != nil {
+		return s.writeAuto(tab, *sess.Auto)
+	}
+	return nil
+}
+
+// writeAuto writes tab's summary where InOut's own goes: beside the tab's
+// notes file, as .claude.json.
+func (s *seeder) writeAuto(tab string, a demoAuto) error {
+	var path string
+	if err := call("notes-path", tab, nil, &path); err != nil {
+		return err
+	}
+	a.Session, a.At = "demo-"+tab, time.Now().Unix()
+	b, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(strings.TrimSuffix(path, ".md")+".claude.json", b, 0o600)
+}
+
+// agentNotes puts each session's notes in its summary. It comes after
+// settle, as only a session whose Claude has started can have any.
+func (s *seeder) agentNotes() error {
+	for _, p := range example {
+		for _, sess := range p.Sessions {
+			if len(sess.Notes) == 0 {
+				continue
+			}
+			if err := call("session-notes", s.keys[sess.Key], map[string]any{"notes": sess.Notes}, nil); err != nil {
+				return fmt.Errorf("notes for %s: %w", sess.Key, err)
+			}
+		}
 	}
 	return nil
 }

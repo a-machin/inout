@@ -104,7 +104,7 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 | `u` | Restore (in Archived) |
 | `J` / `K` | Move the session down / up |
 | `o` | Claude's record for the highlighted session |
-| `tab` / `shift+tab` | Next / previous link in the Session block |
+| `tab` / `shift+tab` | Next / previous link in Claude's record |
 
 ### Sessions and attention
 
@@ -190,6 +190,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `c` | New Claude tab |
 | `x` | Close the session |
 | `r` | Rename the session |
+| `X` | Clear the notes Claude has put in this session's summary |
 | `m` | Move the tab (and the tabs under it) to another project |
 | `<` / `>` | Move the session up / down |
 | `L` | Reload the tab (asks first) |
@@ -332,7 +333,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's doing now, how far through its plan it is, its links and its branch. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is, the notes Claude has left and how full its context is. Its links and branch are in Claude's record. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
@@ -372,9 +373,9 @@ A tab's note is the floatterm's file (`<repo>/.nvim/fterm/notes/`), read and wri
 
 Neither Enter nor `d` in the picker touches the note of a tab that has a Notes tab from before notes were the project's, which has it open in nvim, perhaps with unsaved changes. The project's notes being open doesn't stop them. The bottom bar says the note is still open in the old editor, which closes with its session.
 
-`ctrl+shift+o` opens Claude's own record of the session over the terminal: what it's for, what it's doing, each step of its plan, its open decisions and its links. `tab` picks a link, Enter opens it, `d` opens the decisions and `esc` closes it. For a session that keeps no record it opens the notes plugin's account instead, which the prefix then `C` always opens.
+`ctrl+shift+o` (or the prefix then `R`) opens everything a session says about itself over the terminal, for any Claude session. It draws on the session's own record and on the summary InOut writes after each turn, taking each part from the agent's record first. It shows what the session is for (or an Ask's question and answer), what it's doing now, the notes the agent has left, each step of its plan with what it's doing or what blocks it, open decisions, links, what was decided and the details. `tab` picks a link, Enter opens it, `d` opens the decisions, `y` copies the record as text (each link with its URL) and `esc` closes it. A session with nothing written yet says so. Agents add notes to the Session block with the `session_notes` tool, up to 5 notes of 160 characters each, and the prefix then `X` clears them.
 
-That account is the `✳ Claude` tab. After each turn of the tab's own Claude (not one in its floating terminal), a small Claude reads the turn and updates the record, as the floatterm did. It holds a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. A tab with tabs under it also gets a Workstreams section, drawn from those tabs as they are. In the tab, `j`/`k` and the other moves scroll, `d` and `t` fold Decisions and Details, `tab` and `shift+tab` move between links and workstreams, Enter opens a link or goes to a workstream's tab, and `y` copies the whole record. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are. With no record yet it says "Claude's record appears after its next turn".
+The notes plugin's own view of the summary is the `✳ Claude` tab. After each turn of the tab's own Claude (not one in its floating terminal), a small Claude reads the turn and updates the record, as the floatterm did. It holds a title and what the session is about, what it's doing now, the plan as tasks with their state, links to the tickets and pull requests it worked on, decisions and details. A tab with tabs under it also gets a Workstreams section, drawn from those tabs as they are. In the tab, `j`/`k` and the other moves scroll, `d` and `t` fold Decisions and Details, `tab` and `shift+tab` move between links and workstreams, Enter opens a link or goes to a workstream's tab, and `y` copies the whole record. It follows the tab's current note, so attaching another note shows that note's record, and records the floatterm wrote are read as they are. With no record yet it says "Claude's record appears after its next turn".
 
 After a turn the record also gives the session a label (`done`, `review`, `blocked` or `parked`), which the Session block shows after its state, and lights the tab purple with a line for you when Claude was stuck on you and didn't flag it. "Refresh Claude's record" in the palette does a run now. If `claude` isn't there, fails or takes over 2 minutes, the record stays as it was and nothing shows. The small Claude's run never appears as a tab, a session to resume or a toast.
 
