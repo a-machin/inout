@@ -54,6 +54,17 @@ Files: new `pane/tab.go`, `pane/tab_test.go`, `dashmodel.go`, `dashload.go`, `ma
 - `manifest_test.go`, README.
 - Check: `go test ./...`, `go vet ./...`, `gofmt -l .`.
 
+## P5 What the review found (plugin)
+
+1. The tab goes by `space/shown`, not `window/focus`: owner and window from it, a new mark in the snapshot for each showing, placed once per mark. `p` opens the panel's view in that window.
+2. Any key or click stops placing, with or without a snapshot yet.
+3. A condition kept after esc shows under its option and is sent with it, and only with the option it was typed for.
+4. A failed store read sends no snapshot.
+5. A click on the tab's own hint row does nothing.
+6. A draft stays while its decision is being held, so `u` brings it back.
+7. A question for a closed session is refused before the box is cleared.
+8. "Waiting N" is the number on the ◆ row.
+
 ## I1 The manifest and the server's tab (InOut, needs 4Q)
 
 Files: `internal/plugin/manifest.go`, `internal/store/store.go`, `internal/protocol/protocol.go`, `internal/server/{spaces,client,plugins,calls,restore,tabs,harnesscalls}.go`.
@@ -69,6 +80,7 @@ Files: `internal/plugin/manifest.go`, `internal/store/store.go`, `internal/proto
 +TypeSpaceTab = "space-tab" // window to server: ID, Space, Project. Answer: the same with Tab
 ```
 
+- `space/shown {space, window, tab}` to the space's own plugin, needing `tabs.read`, each time a window comes to show a tab space, and for those showing as the plugin starts. `tab` is the session under the float.
 - `InBar()` and `InFloat()` know a record with `Space` and no `FloatOf`.
 - `OpenSpaceTab(project, pluginID, dir, sp, env)`: asks one at a time, finds the one there, refuses an archived project.
 - `closeStraySpaces` compares the kind as well.

@@ -63,11 +63,13 @@ command = ["bin/decisions", "tab"]
 
 ## Which session A was on
 
-The plugin's own process already gets `window/focus {window, tab}`, and under a float that's the session underneath. So the tab takes the last focused window's. No new call. The snapshot says which session that is, and the program follows it when it comes into view.
+InOut tells the plugin each time one of its tabs comes into view: `space/shown {space, window, tab}`, where `tab` is the session under the float. `window/focus` isn't enough, as it's only sent when a window changes tab. Going back to another window, or the plugin starting again, sends nothing, and it can come after the program has already drawn. A plugin that starts while its tab shows is told too.
+
+The plugin's process passes that on in its next snapshot with a mark that's new for each showing, and the program places itself once for each mark.
 
 - **From the same session as last time:** everything is as A left it: view, row, open decision, half-typed answer.
 - **From another session:** it's on the answering list, on that session's first decision. With none there, it's on the first row. A half-typed answer on another decision is kept, and that row says "draft".
-- `window/focus` can arrive just after the program hears it's in view. Until A presses a key, it moves to the right session when it comes.
+- `space/shown` can arrive just after the program hears it's in view. If A has pressed a key by then, nothing moves.
 
 ## The three views
 
@@ -75,7 +77,7 @@ One program with three views: **Waiting** (what the overlay was), **Big picture*
 
 ## Esc
 
-- In a text box, esc stops typing. The text stays and opening the box again has it. This is what the forum's and the board's boxes do.
+- In a text box, esc stops typing. The text stays and opening the box again has it. A condition shows under its option and goes with the answer. This is what the forum's and the board's boxes do.
 - Anywhere else, the program has no use for esc, so it calls `esc-unused` and the float closes. An open decision is still open on return. `b` is back to the list, as today.
 - So from a half-typed answer it's esc twice.
 - ctrl+c no longer ends the program, as that would lose what's typed.
