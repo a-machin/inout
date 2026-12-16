@@ -827,7 +827,7 @@ func TestListHintsFollowTheRow(t *testing.T) {
 		kind listRowKind
 		want string
 	}{
-		{lrHarness, open}, {lrForum, open}, {lrBoard, open},
+		{lrHarness, open}, {lrForum, open}, {lrBoard, open}, {lrNotes, open},
 		{lrSession, "⏎ open · x close · r rename · m move · j/k switch · esc back"},
 		{lrHeading, "⏎ fold · j/k switch · esc back"},
 	} {

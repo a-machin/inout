@@ -5,10 +5,10 @@
 ╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││                                                                                ▎──────────────────────────────────────────────╯ │
 ╭ PROJECTS ────────────────────╮│ # Forum                       ^b f││                                                                                                                                 │
 │ 1 ✳ Main harness     ^space ✓││ ☐ Board                       ^b B││                                                                                                                                 │
-│ ⌂ Top level                ◌1││ SESSIONS 2                  ^t new││                                                                                                                                 │
-│ ▾ inout                    ●1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
-│   2 InOut                  ◌1││▎2 1A1 Sending                    ◌││                                                                                                                                 │
-│▎  3 Decisions revamp    ◌3 ●1││                                   ││                                                                                                                                 │
+│ ⌂ Top level                ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ inout                    ●1││ SESSIONS 2                  ^t new││                                                                                                                                 │
+│   2 InOut                  ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
+│▎  3 Decisions revamp    ◌3 ●1││▎2 1A1 Sending                    ◌││                                                                                                                                 │
 │   4 InOut plugins          ◌1││                                   ││                                                                                                                                 │
 │   5 InOut redesign         ◌1││                                   ││                                                                                                                                 │
 │ ▾ control-plane              ││                                   ││                                                                                                                                 │

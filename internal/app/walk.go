@@ -9,8 +9,6 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/AaronMachin/inout/internal/barorder"
 )
 
 // stop reports whether next and previous stop at row r: one that opens
@@ -160,20 +158,13 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 	if m.shell.scope != ScopeEverything {
 		at = m.placeRow(rows) + 1
 	}
-	// With no loose tabs the top level shows the main harness: one place.
-	oneTop := m.topHarnessID() != "" && len(barorder.Rows(m.allTabs, m.projects, "")) == 0
 	for {
 		at = (at + delta + len(rows) + 1) % (len(rows) + 1)
 		if at == 0 {
 			return m.SelectEverything()
 		}
 		switch r := rows[at-1]; r.Kind {
-		case col1Top:
-			if oneTop {
-				continue
-			}
-			fallthrough
-		case col1Harness, col1Project:
+		case col1Harness, col1Top, col1Project:
 			b.lost = false
 			b.list.find(cursorRows(rows), r.key())
 			return b.land(m, rows)
@@ -185,7 +176,8 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 // heading it's folded under, -1 for none.
 func (m *Model) placeRow(rows []col1Row) int {
 	project, tab := m.headedFor(), m.Selection().Tab
-	onHarness := project == "" && (m.harnessComing() || tab != "" && tab == m.topHarnessID())
+	_, which, coming := m.fixedComing()
+	onHarness := project == "" && (which == "harness" || !coming && tab != "" && tab == m.topHarnessID())
 	find := func(key string) int {
 		return slices.IndexFunc(rows, func(r col1Row) bool { return r.key() == key })
 	}

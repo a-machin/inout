@@ -63,7 +63,7 @@ func keysWindow(t *testing.T, on string) *harness {
 	return h
 }
 
-// Planned's rows: ✳ Harness, # Forum, ☐ Board, SESSIONS, 1 b, 2 c, 3 a.
+// Planned's rows: ✳ Harness, # Forum, ☐ Board, ✎ Notes, SESSIONS, 1 b, 2 c, 3 a.
 func TestJKSwitchSessions(t *testing.T) {
 	h := keysWindow(t, "b")
 	h.press("j")
@@ -75,6 +75,13 @@ func TestJKSwitchSessions(t *testing.T) {
 		t.Fatalf("k onto SESSIONS: on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.srv.take()
+	h.press("k")
+	if r := onRow(t, h); r.Kind != lrNotes || h.m.Selection().Tab != "b" {
+		t.Fatalf("k onto ✎ Notes with none open: on %+v with %q open", r, h.m.Selection().Tab)
+	}
+	if ask := h.srv.last(t, protocol.TypeNotes); ask.Project != "p" {
+		t.Fatalf("k onto ✎ Notes asked for %+v", ask)
+	}
 	h.press("k")
 	if r := onRow(t, h); r.Kind != lrBoard || h.m.Selection().Tab != "b" {
 		t.Fatalf("k onto ☐ Board with no board: on %+v with %q open", r, h.m.Selection().Tab)
@@ -136,7 +143,7 @@ func TestBoardRowOpensItsTab(t *testing.T) {
 	h := colWindow(t, append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "p"}), projects, "p")
 	h.m.SelectTab("b")
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "SESSIONS")
+	cursorTo(t, h, "Notes")
 	h.press("k")
 	if s := h.m.Selection(); s.Tab != "bd" {
 		t.Fatalf("k onto ☐ Board: %q open", s.Tab)
@@ -158,7 +165,7 @@ func TestJOntoBoardWithoutTab(t *testing.T) {
 		want := BlockTerminal
 		switch k {
 		case "k":
-			cursorTo(t, h, "SESSIONS")
+			cursorTo(t, h, "Notes")
 			h.srv.take()
 			h.press("k")
 			want = BlockList
@@ -691,17 +698,19 @@ func TestFocusOnAnotherListStartsAtTheTop(t *testing.T) {
 	}
 }
 
-// Rows arriving in an empty list put the cursor on the first of them.
+// Rows arriving in a list with none to select put the cursor on the first.
 func TestFirstRowsAfterNone(t *testing.T) {
-	tabs := topTabs()
-	h := colWindow(t, tabs[:1], nil, "")
+	tabs := topTabs()[:2]
+	h := colWindow(t, tabs, nil, "")
+	h.m.SelectEverything()
 	h.m.Focus(BlockList)
 	h.plain()
-	if rows := colRows(h); len(rows) != 0 {
+	if rows := colRows(h); slices.ContainsFunc(rows, func(r listRow) bool { return r.Selectable }) {
 		t.Fatalf("rows before any: %q", colLefts(rows))
 	}
+	tabs[1].Look = "look"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	if r := onRow(t, h); r.Tab != "l2" {
+	if r := onRow(t, h); r.Left != "WAITING ON YOU" {
 		t.Fatalf("the cursor is on %+v, want the first row", r)
 	}
 }

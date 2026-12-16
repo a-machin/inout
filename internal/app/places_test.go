@@ -9,12 +9,15 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// placeTabs is listTabs with Beta's main agent and Alpha's board open too.
+// placeTabs is listTabs with Beta's main agent and Alpha's board open too, and
+// the notes of Alpha (na) and of the top level (nl).
 // Alpha's sessions are a2 then a1, as a2 is working. Beta has no forum open.
 func placeTabs() []protocol.TabInfo {
 	return append(slices.Clone(listTabs),
 		protocol.TabInfo{ID: "ba", Name: "board", Kind: "board", ProjectID: "pa"},
-		protocol.TabInfo{ID: "bm", Name: "planner", Kind: "claude", ProjectID: "pb", Key: "main"})
+		protocol.TabInfo{ID: "bm", Name: "planner", Kind: "claude", ProjectID: "pb", Key: "main"},
+		protocol.TabInfo{ID: "na", Name: "Notes", Kind: "notes", ProjectID: "pa"},
+		protocol.TabInfo{ID: "nl", Name: "Notes", Kind: "notes"})
 }
 
 // placesWindow is listWindow on tab on, with placeTabs.
@@ -175,6 +178,10 @@ func TestAnotherProjectsHarnessGoesToThatProject(t *testing.T) {
 	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "pb" {
 		t.Fatalf("asked for the board of %q, want Beta's", ask.Project)
 	}
+	h.palettePick("betanotes")
+	if ask := h.srv.last(t, protocol.TypeNotes); ask.Project != "pb" {
+		t.Fatalf("asked for the notes of %q, want Beta's", ask.Project)
+	}
 }
 
 func TestProjectWithNoHarness(t *testing.T) {
@@ -327,6 +334,7 @@ func TestLateAnswerDoesntMoveTheWindow(t *testing.T) {
 func TestFixedTabsDontClose(t *testing.T) {
 	for tab, want := range map[string]string{
 		"fa": "The forum is always there", "ba": "The board is always there",
+		"na": "The notes are always there", "nl": "The notes are always there",
 		"am": "The harness is always there", "h": "The harness is always there",
 	} {
 		for _, k := range []string{"x", "r", "m"} {
@@ -386,7 +394,7 @@ func TestFixedKeyForATabNotOpen(t *testing.T) {
 // Enter on it goes to its project.
 func TestHarnessRowInEverything(t *testing.T) {
 	tabs := placeTabs()
-	tabs[len(tabs)-1].State = "working"
+	tabs[slices.IndexFunc(tabs, func(tab protocol.TabInfo) bool { return tab.ID == "bm" })].State = "working"
 	h := placesWindow(t, "a1")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
 	h.m.SelectEverything()
@@ -518,9 +526,9 @@ func TestEverythingLetsTheMainHarnessGo(t *testing.T) {
 
 // In the columns too, the keys that close, rename and move say why they don't.
 func TestFixedRowsSayTheyStay(t *testing.T) {
-	for row, want := range map[string]string{"Project harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there"} {
+	for row, want := range map[string]string{"Project harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there", "Notes": "The notes are always there"} {
 		for _, k := range []string{"x", "r", "m"} {
-			h := keysWindow(t, "b") // whose board isn't open
+			h := keysWindow(t, "b") // whose board and notes aren't open
 			cursorTo(t, h, row)
 			h.m.notice = ""
 			h.srv.take()

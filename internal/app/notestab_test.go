@@ -136,9 +136,9 @@ func TestNotesAreNotASession(t *testing.T) {
 	if got := listSessionTabs(h.m, []barorder.Row{{Tab: "a1"}, {Tab: "nt"}}); len(got) != 1 {
 		t.Errorf("column 2's sessions are %+v, want a1 alone", got)
 	}
-	for _, r := range append(h.m.shell.list.everythingRows(h.m, 40), h.m.shell.list.topLevelRows(h.m)...) {
+	for _, r := range h.m.shell.list.everythingRows(h.m, 40) {
 		if r.Tab == "nt" {
-			t.Errorf("a list has the notes: %+v", r)
+			t.Errorf("Everything has the notes: %+v", r)
 		}
 	}
 	h.srv.take()
@@ -155,7 +155,7 @@ func TestNotesAreNotASession(t *testing.T) {
 // The notes key goes to the notes of the session A is on, and pressed again
 // goes back to that session.
 func TestNotesKeyGoesThereAndBack(t *testing.T) {
-	h := placesWindow(t, "l1")
+	h := listWindow(t, "l1")
 	h.press("ctrl+shift+e")
 	if n := h.srv.last(t, protocol.TypeNotes); n.Project != h.m.projectOf("l1") {
 		t.Fatalf("asked for the notes of %q", n.Project)
@@ -167,5 +167,80 @@ func TestNotesKeyGoesThereAndBack(t *testing.T) {
 	h.press("ctrl+shift+e")
 	if s := h.m.Selection(); s.Tab != "l1" {
 		t.Fatalf("on %+v, want back on l1", s)
+	}
+}
+
+// The notes have one row in column 2: under Board in a project, first at the
+// top level. It's there before they're open, isn't numbered, and isn't among
+// the sessions once they are.
+func TestNotesRow(t *testing.T) {
+	for on, c := range map[string]struct{ over, notes string }{"a1": {"Board", "na"}, "l1": {"", "nl"}} {
+		for _, open := range []bool{false, true} {
+			h := stepWindow(t, on)
+			notes := c.notes
+			if !open {
+				h = stepWindow(t, on, "na", "nl")
+				notes = ""
+			}
+			rows := colRows(h)
+			var at []int
+			for i, r := range rows {
+				if r.Kind == lrNotes || r.Tab != "" && r.Tab == notes {
+					at = append(at, i)
+				}
+			}
+			if len(at) != 1 {
+				t.Fatalf("on %s, open %v: %d rows for the notes in %q", on, open, len(at), colLefts(rows))
+			}
+			r := rows[at[0]]
+			if r.Tab != notes || r.Num != 0 || r.Left != "Notes" || r.Right != "^⇧e" {
+				t.Errorf("on %s, open %v: %+v", on, open, r)
+			}
+			over := ""
+			if at[0] > 0 {
+				over = rows[at[0]-1].Left
+			}
+			if over != c.over {
+				t.Errorf("on %s the notes are under %q, want %q", on, over, c.over)
+			}
+		}
+	}
+	h := keyedWindow(t, map[string]string{"notes": "ctrl+alt+y"}, nil)
+	if r := rowWith(t, colRows(h), "Notes"); r.Right != "^⌥y" {
+		t.Errorf("rebound, the row's key is %q", r.Right)
+	}
+}
+
+// Enter, a click and the key on the notes' row go there, opening them when
+// they aren't, and the key again goes back.
+func TestNotesRowGoesToTheNotes(t *testing.T) {
+	for how, do := range map[string]func(h *harness){
+		"enter": func(h *harness) { cursorTo(h.t, h, "Notes"); h.press("enter") },
+		"click": func(h *harness) { r, _ := h.m.blockRect(BlockList); h.clicked(r.X+3, rowY(h.t, h, "Notes")) },
+		"key":   func(h *harness) { h.press("ctrl+shift+e") },
+	} {
+		for on, want := range map[string]string{"a1": "na", "l1": "nl"} {
+			h := stepWindow(t, on)
+			h.m.Focus(BlockList)
+			do(h)
+			h.answerAll()
+			wantPlace(t, h, how, ScopeProject, h.m.projectOf(on), want, BlockTerminal)
+
+			h = stepWindow(t, on, want)
+			project := h.m.projectOf(on)
+			h.m.Focus(BlockList)
+			do(h)
+			if r := onRow(t, h); r.Kind != lrNotes {
+				t.Errorf("%s on %s: column 2 highlights %q as they open", how, on, r.Left)
+			}
+			h.press("x")
+			h.answerAll()
+			wantPlace(t, h, how+", not open", ScopeProject, project, "new-notes", BlockTerminal)
+			if how == "key" {
+				h.press("ctrl+shift+e")
+				h.answerAll()
+				wantPlace(t, h, "the key again", ScopeProject, project, on, BlockList)
+			}
+		}
 	}
 }

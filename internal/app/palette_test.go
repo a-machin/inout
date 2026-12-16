@@ -741,6 +741,7 @@ func TestPaletteQuery(t *testing.T) {
 		"Open SD-616's harness|^⇧s",
 		"Open SD-616's forum|^b f",
 		"Open SD-616's board|^b B",
+		"Open SD-616's notes|^⇧e",
 		"✳ Ask Claude: “sd616”|^s",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -1035,7 +1036,7 @@ func TestPaletteOwnKeyIsNotTyping(t *testing.T) {
 func TestPaletteClickOutsideCloses(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
-	h.clicked(34, 5) // column 2
+	h.clicked(34, 12) // column 2, under its rows
 	if h.m.OpenFloatNow() != nil || h.m.palette != nil {
 		t.Fatal("a click outside left the palette open")
 	}
@@ -1186,6 +1187,8 @@ func TestPaletteProjectThenForumOrHarness(t *testing.T) {
 		{"session policy forum", sd},
 		{"open session policy forum", sd},
 		{"sd616 harness", "Open SD-616's harness"},
+		{"sd616 notes", "Open SD-616's notes"},
+		{"plugins notes", "Open InOut plugins' notes"},
 	} {
 		h.m.palette.input = NewInput("", false)
 		typeText(h, c.query)
@@ -1194,7 +1197,7 @@ func TestPaletteProjectThenForumOrHarness(t *testing.T) {
 		ask := -1
 		for i, it := range res {
 			switch it.kind {
-			case palForum, palHarness:
+			case palForum, palHarness, palNotes:
 				got = append(got, it.label)
 				if ask >= 0 {
 					t.Errorf("%q lists %q under Ask Claude", c.query, it.label)

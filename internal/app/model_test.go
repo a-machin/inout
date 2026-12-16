@@ -331,7 +331,7 @@ func TestDirectKeys(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" || s.Shown[0].Tab != "b" {
 		t.Fatalf("ctrl+shift+n: show %+v", s)
 	}
-	h.press("ctrl+shift+p", "ctrl+shift+p")
+	h.press("ctrl+shift+p", "ctrl+shift+p", "ctrl+shift+p") // past the notes, the first row
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c" {
 		t.Fatalf("ctrl+shift+p wraps round: %+v", s)
 	}

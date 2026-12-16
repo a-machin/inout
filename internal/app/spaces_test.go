@@ -281,10 +281,12 @@ func TestPopoverPrefixTabKeysHideIt(t *testing.T) {
 	for _, c := range []struct {
 		key     string
 		focused string
-	}{{"n", "b"}, {"p", "c"}} {
+	}{{"n", "b"}, {"p", "nt"}} {
 		h := startTally(t, popInfo)
 		h.focusTab("a")
-		openPop(t, h, "x.pop", popOf("p1", "a", "x.pop", 3))
+		pop := popOf("p1", "a", "x.pop", 3)
+		openPop(t, h, "x.pop", pop)
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(withFloats(pop), notesTabOf("nt", ""))})
 		h.srv.take()
 		h.press("ctrl+b", c.key)
 		popHidden(t, h.srv.take(), c.focused)

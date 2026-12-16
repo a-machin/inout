@@ -98,6 +98,8 @@ func fixedRow(kind listRowKind) string {
 		return "forum"
 	case lrBoard:
 		return "board"
+	case lrNotes:
+		return "notes"
 	}
 	return ""
 }
@@ -141,7 +143,8 @@ func (m *Model) showFixed(project, which string) tea.Cmd {
 		return nil
 	}
 	tab := m.fixedTab(project, which)
-	if tab != "" && (project != "" || tab == m.Selection().Tab) {
+	startsFresh := project == "" && which == "harness"
+	if tab != "" && (!startsFresh || tab == m.Selection().Tab) {
 		return m.SelectTab(tab)
 	}
 	if p, w, ok := m.fixedComing(); !ok || p != project || w != which {

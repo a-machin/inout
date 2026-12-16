@@ -29,6 +29,7 @@ const (
 	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
 	lrForum                      // # Forum
 	lrBoard                      // ☐ Board
+	lrNotes                      // ✎ Notes
 	lrHeading                    // SESSIONS, WAITING ON YOU: folds
 	lrSession                    // a session (or an Everything row)
 	lrNote                       // a dim sentence
@@ -38,11 +39,11 @@ const (
 // listRow is one row of column 2.
 type listRow struct {
 	Kind                          listRowKind
-	Tab                           string // session / forum / harness tab id; "" for text and headings
+	Tab                           string // session / harness / forum / board / notes tab id; "" for text and headings
 	Group                         string // heading id for folding: "sessions", "waiting", "working", "finished"
 	Num                           int    // 1-9 when numbered, else 0
 	Depth                         int    // nesting under a parent session
-	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐, ▸ on a folded heading, or ""
+	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
 	Dim, Purple, Bold, Selectable bool
@@ -124,8 +125,8 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Project harness, Forum and Board rows, then SESSIONS.
-// Text is wrapped to w cells.
+// the counts, the Project harness, Forum, Board and Notes rows, then
+// SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
 	var proj protocol.ProjectInfo
@@ -162,7 +163,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			hr.Right = strings.TrimSpace(hr.Right + " " + right)
 		}
 	}
-	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m, proj))
+	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m, proj), notesRowOf(m, proj.ID))
 
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {
@@ -339,6 +340,12 @@ func boardRowOf(m *Model, p protocol.ProjectInfo) listRow {
 	return r
 }
 
+// notesRowOf is the ✎ Notes row of project, "" for the top level's: under the
+// board, or first. As with the others enter opens its tab when it isn't yet.
+func notesRowOf(m *Model, project string) listRow {
+	return listRow{Kind: lrNotes, Tab: m.fixedTab(project, "notes"), Symbol: "✎", Left: "Notes", Right: m.rowKey(keys.Notes), Selectable: true}
+}
+
 // listSessionRows is tabs as numbered session rows: their key and title, the
 // badges, state and context at the right, and nesting under a parent.
 func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow {
@@ -478,8 +485,8 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	return "", ""
 }
 
-// topLevelRows is the loose tabs, numbered, then Floating space when it has
-// any tabs.
+// topLevelRows is its notes, the loose tabs, numbered, then Floating space
+// when it has any tabs.
 func (b *listBlock) topLevelRows(m *Model) []listRow {
 	var tabs []protocol.TabInfo
 	for _, r := range barorder.Rows(m.allTabs, m.projects, "") {
@@ -487,7 +494,7 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 			tabs = append(tabs, t)
 		}
 	}
-	rows := listSessionRows(m, tabs, m.now())
+	rows := append([]listRow{notesRowOf(m, "")}, listSessionRows(m, tabs, m.now())...)
 	if shells := m.openSpaceTabs(); len(shells) > 0 {
 		r := listRow{Kind: lrText, Left: `\ Floating space`, Selectable: true}
 		for _, t := range shells {

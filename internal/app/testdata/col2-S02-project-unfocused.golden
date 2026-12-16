@@ -6,7 +6,8 @@
 │ 1 ✳ Main harness       ^space││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
 │ ⌂ Top level                  ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
 │ ▾ control-plane              ││ ☐ Board                       ^b B││                                                                                                                                 │
-│▎  2 SD-616 Session policy  ◌1││ SESSIONS 7                  ^t new││                                                                                                                                 │
+│▎  2 SD-616 Session policy  ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ SESSIONS 7                  ^t new││                                                                                                                                 │
 │                              ││▎1 Session policy prompt 1C     ◌3h││                                                                                                                                 │
 │                              ││ 2 Expired sign-in prompt 1B      ✓││                                                                                                                                 │
 │                              ││ 3 PR 65 approach review          ✓││                                                                                                                                 │
@@ -14,7 +15,6 @@
 │                              ││ 5 SD-887 forced reauth           ✓││                                                                                                                                 │
 │                              ││ 6 SD-494 integration prompt      ✓││                                                                                                                                 │
 │                              ││ 7 ADR notes                      ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

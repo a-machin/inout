@@ -3,10 +3,11 @@
 │ ● Esc back to Cl… · Decision ││ ✳ Project harness         ^⇧s ◌4m│││                                                                                                                                 │
 ╰──────────────────────────────╯│ # Forum · 5K1: text box co… 3 new│││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ☐ Board                      ^b B┃││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ SESSIONS 36                ^t new┃││                                                                                                                                 │
-│ ⌂ Top level                  ││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
-│ ▾ inout                    ●1││ 2 1C1 Popover float             ◌┃││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ 3 5J1 Esc back to Claude     ◆1 ●┃││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
+│ ⌂ Top level                  ││ SESSIONS 36                ^t new┃││                                                                                                                                 │
+│ ▾ inout                    ●1││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ 2 1C1 Popover float             ◌┃││                                                                                                                                 │
+│                              ││ 3 5J1 Esc back to Claude     ◆1 ●┃││                                                                                                                                 │
 │                              ││ 4 5K1 Text box         ◆1 ◌2m 38%┃││                                                                                                                                 │
 │                              ││ 5 1B1 Session records           ✓┃││                                                                                                                                 │
 │                              ││ 6 2D1 Overlay                   ✓┃││                                                                                                                                 │
@@ -36,9 +37,8 @@
 │                              ││   6L20 Follow-up 20             ✓┃││                                                                                                                                 │
 │                              ││   6L21 Follow-up 21             ✓┃││                                                                                                                                 │
 │                              ││   6L22 Follow-up 22             ✓┃││                                                                                                                                 │
-│                              ││   6L23 Follow-up 23             ✓┃││                                                                                                                                 │
-│                              ││   6L24 Follow-up 24             ✓┃││                                                                                                                                 │
-│                              ││   6L25 Follow-up 25             ✓│││                                                                                                                                 │
+│                              ││   6L23 Follow-up 23             ✓│││                                                                                                                                 │
+│                              ││   6L24 Follow-up 24             ✓│││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 2E1 Clarity check                 ││                                                                                                                                 │
