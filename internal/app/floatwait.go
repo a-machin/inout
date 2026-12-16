@@ -1,8 +1,8 @@
 package app
 
 // This file is a space or panel its plugin opens by itself while A is typing,
-// in InOut (typing) or in a float's program within the last few seconds
-// (midTyping). A float takes every key, so it waits until that's done, as
+// in InOut (typing) or in a float's program or a session within the last few
+// seconds (midSentence). A float takes every key, so it waits until that's done, as
 // plugins' pop-ups and inputs and the files Claude offers do in InOut. One A
 // opens, by its key or from the palette, never waits, and one that waits
 // leaves a float A goes to from the palette alone until that closes too. Nor
@@ -78,8 +78,8 @@ func (m *Model) onTheWay() bool {
 }
 
 // syncPluginFloat opens the space or panel that waits, after every update,
-// once nothing else is up, or A has stopped typing in the float that was up
-// as it asked, whose place it takes. Of several the last asked for opens and
+// once nothing else is up, or only the float that was up as it asked, whose
+// place it takes, and A has stopped typing. Of several the last asked for opens and
 // the rest are let go, as each takes the last one's place when none waits. A
 // space waits for the window to be on its tab. One that A has opened
 // meanwhile, or that has gone with its tab or its plugin, waits no more.
@@ -100,7 +100,7 @@ func (m *Model) syncPluginFloat() {
 		m.pausedFor = nil
 		return
 	}
-	if f := m.shell.float; f != nil && (f != m.pausedFor || m.midTyping()) || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
+	if f := m.shell.float; f != nil && f != m.pausedFor || m.midSentence() || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
 		return
 	}
 	owner := m.spaceOwner()

@@ -331,8 +331,8 @@ func (h *harness) inProject(project string) {
 }
 
 // A leaves for somewhere while a space or panel waits: it doesn't open over
-// the tab they're leaving. The panel opens once they're there, and the space
-// waits for its tab.
+// the tab they're leaving. The panel opens once they're there and have stopped
+// typing for it, and the space waits for its tab.
 func TestPluginFloatWaitsWhileAIsOnTheWay(t *testing.T) {
 	for way, w := range onTheWay {
 		for kind, p := range pluginOpens {
@@ -354,6 +354,13 @@ func TestPluginFloatWaitsWhileAIsOnTheWay(t *testing.T) {
 				w.arrive(h)
 				if w.waiting(h.m) {
 					t.Fatal("A has got there and is still on the way")
+				}
+				if h.m.midSentence() { // the x was for the tab that's come
+					if f := h.m.OpenFloatNow(); f != nil {
+						t.Fatalf("%s opened while A types for the tab", f.Name())
+					}
+					h.stoppedTyping()
+					h.update(typingOverMsg{})
 				}
 				if kind == "panel" {
 					wantFloat(t, h, "there", p.float)
@@ -637,6 +644,117 @@ func TestPluginFloatWaitsForTheTabAskedFor(t *testing.T) {
 			h.server(p.open)
 			if f := h.m.OpenFloatNow(); f != nil {
 				t.Errorf("%s, %s: %s opened before the tab came", ask, kind, f.Name())
+			}
+		}
+	}
+}
+
+// inSession are the three ways a plugin's float opens by itself over a1, and
+// the float each opens.
+var inSession = map[string]struct {
+	open  protocol.Message
+	float string
+}{
+	"space":      {pluginOpens["space"].open, pluginOpens["space"].float},
+	"panel":      {pluginOpens["panel"].open, pluginOpens["panel"].float},
+	"space-open": {protocol.Message{Type: protocol.TypeOpenSpace, Tab: "a1", Space: "decisions.overlay"}, pluginOpens["space"].float},
+}
+
+// A types in the session with no float up: a plugin's waits until they've
+// stopped for typingFor. Enter and then more is typing again.
+func TestPluginFloatWaitsWhileATypesInASession(t *testing.T) {
+	for kind, p := range inSession {
+		for _, first := range []string{"al", "yes\ral"} {
+			t.Run(kind, func(t *testing.T) {
+				h := waitWindow(t)
+				step := h.clock()
+				for _, r := range first {
+					if r == '\r' {
+						h.press("enter")
+						continue
+					}
+					typeText(h, string(r))
+				}
+				h.srv.take()
+				step(typingFor - time.Second)
+				h.server(p.open)
+				typeText(h, "pha")
+				if to := typedFor(h.srv.take()); len(to) != 1 || to["a1"] != "pha" {
+					t.Fatalf("what was typed went to %v, want pha to a1", to)
+				}
+				if !h.m.typingTicking {
+					t.Fatal("nothing will wake the window")
+				}
+				step(typingFor - time.Second)
+				h.update(typingOverMsg{})
+				if f := h.m.OpenFloatNow(); f != nil {
+					t.Fatalf("%s opened a moment after the last key", f.Name())
+				}
+				step(2 * time.Second)
+				h.update(typingOverMsg{})
+				wantFloat(t, h, "once A has stopped", p.float)
+			})
+		}
+	}
+}
+
+// What A asked for opens at once, however lately they typed in the session:
+// by a program they started there with enter, a plugin's key, its command in
+// the palette, or a click.
+func TestPluginFloatAAskedForOpensOverASession(t *testing.T) {
+	for how, ask := range map[string]func(h *harness){
+		"enter":     func(h *harness) { h.press("enter") },
+		"a command": func(h *harness) { h.m.runPlugin("decisions.go") },
+		"the palette": func(h *harness) {
+			h.press("ctrl+alt+p")
+			typeText(h, "zebra")
+			h.press("enter")
+		},
+		"a click": func(h *harness) { x, y := h.m.tabOrigin(); h.clicked(x+2, y+2) },
+	} {
+		for kind, p := range inSession {
+			h := waitWindow(t)
+			info := panelsInfo()
+			info.Commands = append(info.Commands, protocol.PluginCommand{ID: "decisions.go", Title: "Zebra crossing", Plugin: "decisions"})
+			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+			typeText(h, "al")
+			ask(h)
+			h.server(p.open)
+			wantFloat(t, h, how+", "+kind, p.float)
+		}
+	}
+	// And its own key, which opens it here.
+	h := waitWindow(t)
+	typeText(h, "al")
+	h.press("ctrl+shift+u")
+	wantFloat(t, h, "its key", pluginOpens["panel"].float)
+}
+
+// One waits and A leaves the session, or it ends: a panel opens, as it
+// belongs to none, and a space opens only over its own.
+func TestPluginFloatWaitsAndTheSessionIsLeft(t *testing.T) {
+	for how, leave := range map[string]func(h *harness){
+		"left": func(h *harness) { h.m.focusAsInput("a2"); h.update(nil) },
+		"ended": func(h *harness) {
+			tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "a1" })
+			h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pa", Tabs: append(tabs, tallyPanelTab)})
+		},
+	} {
+		for kind, p := range inSession {
+			h := waitWindow(t)
+			typeText(h, "al")
+			h.server(p.open)
+			leave(h)
+			f := h.m.OpenFloatNow()
+			if kind == "panel" {
+				wantFloat(t, h, how, p.float)
+			} else if f != nil {
+				t.Errorf("%s, %s: %s opened over %s", how, kind, f.Name(), h.m.focused)
+			}
+			h.srv.take()
+			typeText(h, "pha")
+			if to := typedFor(h.srv.take()); how == "ended" && len(to) != 0 {
+				t.Errorf("%s, %s: the rest went to %v", how, kind, to)
 			}
 		}
 	}

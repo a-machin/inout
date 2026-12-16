@@ -222,6 +222,13 @@ func (m *Model) midTyping() bool {
 	return !l.at.IsZero() && l.in == m.shell.float && m.now().Sub(l.at) < typingFor
 }
 
+// midSentence reports whether a plugin's float would take the rest of what A
+// is typing, in the open float or in the session with none. Enter as the last
+// key in a session isn't that: what comes next may be what it started.
+func (m *Model) midSentence() bool {
+	return m.midTyping() && (m.shell.float != nil || m.lastTyped.key != "enter")
+}
+
 // clickEndsTyping is a press at msg: one inside the open float goes with
 // typing in it, and any other is A doing something else.
 func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
@@ -235,10 +242,10 @@ func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
 // wait for A to stop typing.
 type typingOverMsg struct{}
 
-// typingTick wakes the window when A may have stopped typing in the float a
-// plugin's waits for, nil with none waiting or with that on its way already.
+// typingTick wakes the window when A may have stopped typing in what a
+// plugin's float waits for, nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
-	if m.typingTicking || len(m.pluginFloats) == 0 || m.shell.float == nil || !m.midTyping() {
+	if m.typingTicking || len(m.pluginFloats) == 0 || !m.midSentence() {
 		return nil
 	}
 	m.typingTicking = true
@@ -246,14 +253,14 @@ func (m *Model) typingTick() tea.Cmd {
 }
 
 // pluginFloatWaits reports whether the space or panel msg, which a plugin
-// opens by itself, is to wait: A is typing in InOut or in the float that's
-// open, or is on the way somewhere. From a plugin's own float its keys are
+// opens by itself, is to wait: A is typing in InOut, in the float that's open
+// or in the session with none, or is on the way somewhere. From a plugin's own float its keys are
 // commands, so one it opens for them doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
 	if m.typing() || m.awaiting || m.onTheWay() {
 		return true
 	}
-	return m.shell.float != nil && m.midTyping() && (m.pluginUp() == "" || m.pluginUp() != m.pluginAsking(msg))
+	return m.midSentence() && (m.pluginUp() == "" || m.pluginUp() != m.pluginAsking(msg))
 }
 
 // pluginUp is the plugin whose float is open, "" for none.
