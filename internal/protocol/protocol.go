@@ -149,6 +149,10 @@ const (
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open.
 	TypeBoard = "board"
+	// TypeNotes moves the window to project Project's notes tab ("" is the
+	// top level's), opening it when it isn't open; an error (ID pairs it)
+	// says why it couldn't.
+	TypeNotes = "notes"
 )
 
 // Message types, server to client.
@@ -459,7 +463,7 @@ type TabInfo struct {
 	// the pin's id.
 	Pin string `json:"pin,omitempty"`
 	// Space is set on a floating terminal that is a plugin's space tab:
-	// "<plugin id>/<space id>".
+	// "<plugin id>/<space id>". A notes tab has none.
 	Space string `json:"space,omitempty"`
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.

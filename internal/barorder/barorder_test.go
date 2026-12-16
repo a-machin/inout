@@ -197,3 +197,43 @@ func TestProjectRowsGroupedByRepo(t *testing.T) {
 		t.Errorf("ProjectRows = %v", got)
 	}
 }
+
+// The notes have no number, at the top level as in a project, and lead the
+// bar after the forum and the board, so next and previous stop there.
+func TestNotesHaveNoNumber(t *testing.T) {
+	all := []protocol.TabInfo{
+		{ID: "harness", Role: "harness"},
+		{ID: "top-notes", Kind: "notes"},
+		{ID: "top"},
+		{ID: "main", ProjectID: "p", Key: "main"},
+		{ID: "1a", ProjectID: "p", Depth: 1},
+		{ID: "notes", ProjectID: "p", Kind: "notes", State: "working"},
+		{ID: "board", ProjectID: "p", Kind: "board"},
+		{ID: "forum", ProjectID: "p", Kind: "forum"},
+	}
+	projects := []protocol.ProjectInfo{{ID: "p"}}
+	if got := rowsOf(Rows(all, projects, "")); got != "top" {
+		t.Errorf("the top level's rows %q", got)
+	}
+	if got := rowsOf(Rows(all, projects, "p")); got != "1a" {
+		t.Errorf("the project's rows %q", got)
+	}
+	for _, id := range []string{"notes", "top-notes"} {
+		if n := Number(all, projects, id); n != 0 {
+			t.Errorf("%s is %d, want 0", id, n)
+		}
+	}
+	ids := func(tabs []protocol.TabInfo) (out []string) {
+		for _, t := range tabs {
+			out = append(out, t.ID)
+		}
+		return out
+	}
+	tabs, own := Tabs(all, "p")
+	if got, want := ids(tabs), []string{"forum", "board", "notes", "main", "1a"}; !slices.Equal(got, want) || own != 4 {
+		t.Errorf("the bar is %v with %d leading, want %v with 4", got, own, want)
+	}
+	if top, _ := Tabs(all, ""); !slices.Equal(ids(top), []string{"harness", "top-notes", "top"}) {
+		t.Errorf("the top level's bar is %v", ids(top))
+	}
+}

@@ -1,7 +1,7 @@
 package app
 
 // This file is the time between A asking for a tab (a new one, a closed one
-// again, a new project, a forum) and the window being on it. What they type
+// again, a new project, a forum, the notes) and the window being on it. What they type
 // then is for that tab: it's kept here and sent once the tab is there, and
 // dropped if it never comes. It's never the session's or the row's they
 // asked from. The server says which tab each ask got (see protocol.TypeNew),
@@ -104,8 +104,8 @@ func (m *Model) answersNew() bool {
 	return m.answered || ok && s.AnswersNew()
 }
 
-// comingAsk is the last ask whose tab isn't here yet, "" for none. A forum or
-// board counts only with the keys in the terminal, as moving along column 2
+// comingAsk is the last ask whose tab isn't here yet, "" for none. A forum,
+// board or notes count only with the keys in the terminal, as moving along column 2
 // asks for them too.
 func (m *Model) comingAsk() string {
 	for _, a := range slices.Backward(m.asked) {
@@ -315,6 +315,8 @@ func (m *Model) askLost(came string) {
 		late = "The forum didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeBoard+"-"):
 		late = "The board didn't open"
+	case strings.HasPrefix(last.id, protocol.TypeNotes+"-"):
+		late = "The notes didn't open"
 	}
 	m.stopTyping(cmp.Or(m.notice, late))
 }

@@ -168,11 +168,12 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	return append(rows, listSessionRows(m, list, now)...)
 }
 
-// listSessionTabs is the tabs of rs that are sessions, in order: no board.
+// listSessionTabs is the tabs of rs that are sessions, in order: no board or
+// notes.
 func listSessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, r := range rs {
-		if t, ok := m.tabInfo(r.Tab); ok && t.Kind != "board" {
+		if t, ok := m.tabInfo(r.Tab); ok && t.Kind != "board" && t.Kind != "notes" {
 			out = append(out, t)
 		}
 	}
@@ -520,7 +521,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	var waiting, working, finished, all []protocol.TabInfo
 	seen := m.everythingSeen
 	for _, t := range m.allTabs {
-		if t.Kind == "forum" || t.Kind == "board" {
+		if t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 			continue
 		}
 		all = append(all, t)

@@ -480,9 +480,9 @@ func TestPickerAttachRefusedWhileOpen(t *testing.T) {
 	}
 	h.setTabs(func(tabs []fakeTab) { tabs[0].Project = one })
 
-	// Closed, Enter attaches it, off the tab that had it. The project's
-	// notes being open doesn't stop it: they're another file.
-	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces = []string{"notes.project"} })
+	// Closed, Enter attaches it, off the tab that had it. Another of its
+	// spaces being open doesn't stop it.
+	h.setTabs(func(tabs []fakeTab) { tabs[0].Spaces = []string{"notes.record"} })
 	chosen("To delete", "enter")
 	h.wait("the note to move", "tab/update", func(p map[string]any) bool { return p["tab"] == "t1" && p["note"] == "20261202-bbbb" })
 

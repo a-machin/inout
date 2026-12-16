@@ -577,6 +577,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		return nil, errors.New("a forum tab stays with its project")
 	case tab.Record.Kind == "board":
 		return nil, errors.New("a board tab stays with its project")
+	case tab.Record.Kind == "notes":
+		return nil, errors.New("a notes tab stays where it is")
 	}
 	if project != "" {
 		if _, err := s.project(project); err != nil {
@@ -600,10 +602,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 			return nil, fmt.Errorf("project %s already has a main agent", project)
 		}
 	}
-	moved, err := s.tabs.moveWithNotes(id, project)
-	if err != nil {
-		return nil, err
-	}
+	moved := s.tabs.MoveToProject(id, project)
 	for _, m := range mains {
 		if m.ProjectID != "" && s.mainOf(m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {

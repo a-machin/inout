@@ -138,11 +138,6 @@ func TestFloatGoldens(t *testing.T) {
 		}
 
 		openHarness(t, h, "h", "ctrl+space")
-		h.press("ctrl+shift+e")
-		h.withTabs(notesTabOf("nt", "dm"))
-		if n := h.m.openSpaceFloat(); n == nil || n.Tab() != "nt" {
-			t.Fatalf("open float %v, want the notes", h.m.OpenFloatNow())
-		}
 		openLookPopover(t, h)
 
 		if h.m.OpenFloatNow() == nil || len(h.m.shell.under) != 0 {
@@ -156,7 +151,7 @@ func TestFloatGoldens(t *testing.T) {
 		}
 		show := h.srv.last(t, protocol.TypeShow)
 		for _, s := range show.Shown {
-			if s.Tab == "h" || s.Tab == "nt" {
+			if s.Tab == "h" {
 				t.Errorf("the server is still told to show %q: %+v", s.Tab, show.Shown)
 			}
 		}

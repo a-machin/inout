@@ -331,7 +331,7 @@ var builtinNotes = &protocol.PluginsInfo{
 	Commands: []protocol.PluginCommand{
 		{ID: "notes.record", Title: "Claude's record for this tab", Space: "notes.record", Plugin: "notes", PluginName: "Notes", Builtin: true},
 	},
-	Spaces: []protocol.PluginSpace{{ID: "notes.project", Title: "Notes", Icon: "✎"}, {ID: "notes.notes", Title: "Notes", Icon: "✎"}, {ID: "notes.record", Title: "Claude", Icon: "✳"}},
+	Spaces: []protocol.PluginSpace{{ID: "notes.notes", Title: "Notes", Icon: "✎"}, {ID: "notes.record", Title: "Claude", Icon: "✳"}},
 	Keys: []protocol.PluginKey{
 		{Key: "prefix C", Command: "notes.record", Group: "Claude"},
 	},
@@ -354,16 +354,6 @@ func TestCtrlShiftORunsNotesRecord(t *testing.T) {
 	}
 	if space := askedSpace(t, h, "ctrl+shift+o"); space != "notes.record" {
 		t.Fatalf("ctrl+shift+o opened %q, want notes.record", space)
-	}
-}
-
-func TestCtrlShiftEOpensNotes(t *testing.T) {
-	for _, press := range [][]string{{"ctrl+shift+e"}, {"ctrl+b", "e"}} {
-		h := startTally(t, builtinNotes)
-		h.focusTab("a")
-		if space := askedSpace(t, h, press...); space != "notes.project" {
-			t.Fatalf("%v opened %q, want notes.project", press, space)
-		}
 	}
 }
 

@@ -104,8 +104,7 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
-	leaving        bool            // a project's notes, told to close: windows aren't sent them (see leaveLocked)
-	stuck          bool            // they never closed
+	leaving        bool            // a notes tab, told to close: windows aren't sent it (see leaveLocked)
 	reloading      bool            // a reload of the tab is going
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
@@ -131,14 +130,18 @@ type Tabs struct {
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
-	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
-	detaching bool                       // DetachAll began: a tab still starting is kept for the next server
-	saveTimer *time.Timer
-	emojiRand *mrand.Rand // under mu
+	// extraNotes is the old spaces with notes open that restore ends, as their
+	// project has another editor, by id, with whose notes they are (see
+	// oldNotes).
+	extraNotes map[string]string
+	closed     bool // after DetachAll or CloseAll began: nothing new, no timed saves
+	detaching  bool // DetachAll began: a tab still starting is kept for the next server
+	saveTimer  *time.Timer
+	emojiRand  *mrand.Rand // under mu
 
 	startMu    sync.Mutex            // held while Start brings back one record
 	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
-	notesMu    sync.Mutex            // held while a project's notes are found or opened, and while tabs with notes move
+	notesMu    sync.Mutex            // held while a notes tab is found or opened
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -249,7 +252,7 @@ func (ts *Tabs) NewAfterFamily(after, kind, cwd, name string, argv []string) (*T
 
 // NewFromWindow is a tab A opened from a window on tab on: after on and
 // the tabs under it, in on's project. Inside a project it sits under on,
-// unless on is the project's main agent, its forum tab or its board tab,
+// unless on is the project's main agent, or its forum, board or notes tab,
 // when it sits at the project's root. At the top level it sits beside on,
 // so opening a few tabs in a row doesn't nest each under the last.
 func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, error) {
@@ -258,7 +261,7 @@ func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, 
 		return nil, err
 	}
 	if t := ts.Get(on); t != nil {
-		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" {
+		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && r.Kind != "notes" {
 			rec.Parent = r.ID
 		}
 	}
@@ -462,7 +465,7 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	}
 	if !another {
 		for _, e := range ts.tabs {
-			if e.tab.Record.FloatOf == owner && !e.leaving {
+			if e.tab.Record.FloatOf == owner {
 				tab := e.tab
 				ts.mu.Unlock()
 				return &tab, nil
@@ -767,10 +770,12 @@ func (ts *Tabs) started(e *entry) {
 }
 
 // Close hangs up the tab's program, and its float's. The tab goes once the
-// program exits.
+// program exits. A notes editor that has only just started is first given
+// time to take what was typed at it (see hangUpNotes).
 func (ts *Tabs) Close(id string) {
 	ts.mu.Lock()
 	var terms []*term.Term
+	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
@@ -778,10 +783,17 @@ func (ts *Tabs) Close(id string) {
 			if e.restart != nil {
 				e.restart.closed = true // A closed it: no restart when it exits
 			}
-			terms = append(terms, e.tab.Term)
+			if runsNotes(e.tab.Record) {
+				notes[e] = e.tab.Term
+			} else {
+				terms = append(terms, e.tab.Term)
+			}
 		}
 	}
 	ts.mu.Unlock()
+	for e, tm := range notes {
+		go hangUpNotes(e, tm)
+	}
 	for _, tm := range terms {
 		tm.Close()
 	}
@@ -904,13 +916,15 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	}
 	slices.SortFunc(in, byOrder)
 	children := map[string][]store.TabRecord{}
-	var roots, orphans, forum, boards, first []store.TabRecord
+	var roots, orphans, forum, boards, notes, first []store.TabRecord
 	for _, r := range in {
 		switch {
 		case project != "" && r.Kind == "forum" && len(forum) == 0:
 			forum = append(forum, r) // pinned first, before the main agent
 		case project != "" && r.Kind == "board" && len(boards) == 0:
 			boards = append(boards, r) // right after the forum
+		case r.Kind == "notes" && len(notes) == 0:
+			notes = append(notes, r) // after both, and at the top level after the harness
 		case project == "" && r.Role == roles.Harness:
 			forum = append([]store.TabRecord{r}, forum...) // pinned first at the top level
 		case r.First:
@@ -938,7 +952,7 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 			walk(c)
 		}
 	}
-	for _, r := range slices.Concat(forum, boards, first, roots, orphans) {
+	for _, r := range slices.Concat(forum, boards, notes, first, roots, orphans) {
 		walk(r)
 	}
 	// Tabs that are each other's parents are reached from no root.
@@ -955,7 +969,7 @@ func treeDepths(order []store.TabRecord) map[string]int {
 	depth := map[string]int{}
 	for _, r := range order {
 		d := 0
-		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && !r.First {
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && r.Kind != "notes" && !r.First {
 			d = pd + 1
 		}
 		depth[r.ID] = d

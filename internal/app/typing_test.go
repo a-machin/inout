@@ -42,7 +42,6 @@ var midTypingIn = map[string]struct {
 }{
 	"the harness":        floatsTypedIn["the harness"],
 	"the floating space": floatsTypedIn["the floating space"],
-	"the notes":          {typingPlaces["the notes"], "nt"},
 	"the move picker":    {typingPlaces["the move picker"], ""},
 }
 
@@ -267,20 +266,6 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 	wantKeyTo(t, h, "another shows", "")
 	h.rests()
 	wantKeyTo(t, h, "after a pause", gone[0].ID)
-}
-
-// A project's last session ends with its notes up: what A types on goes
-// nowhere, not to the session in another project the window goes to.
-func TestTheNotesCloseWithTheLastSession(t *testing.T) {
-	h := notesWindow(t, "b1")
-	openNotesFloat(t, h, "b1")
-	typeText(h, "milk")
-	h.srv.take()
-	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
-	land(h, "a1")
-	h.stillTyping()
-	wantKeyTo(t, h, "after a pause", "a1")
 }
 
 // With A not typing, a session that ends leaves the keys as they are.
@@ -512,7 +497,7 @@ func TestQClosesAPluginsFloat(t *testing.T) {
 			t.Errorf("%s: hello went to %v, and it says %q", name, to, h.m.notice)
 		}
 	}
-	// The notes, a scratch shell and a harness aren't a plugin's to close.
+	// A scratch shell and a harness aren't a plugin's to close.
 	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"}
 	for name, c := range map[string]struct{ open, gone func(h *harness) }{
 		"the harness":     {floatsTypedIn["the harness"].open, func(h *harness) { listOf(h, "h") }},
@@ -525,13 +510,5 @@ func TestQClosesAPluginsFloat(t *testing.T) {
 		if h.m.stoppedAt.IsZero() {
 			t.Errorf("%s: typing goes on after q", name)
 		}
-	}
-	h := notesWindow(t, "b1")
-	openNotesFloat(t, h, "b1")
-	h.press("q")
-	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
-	if h.m.stoppedAt.IsZero() {
-		t.Error("the notes: typing goes on after q")
 	}
 }

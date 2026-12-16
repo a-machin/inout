@@ -17,8 +17,7 @@ import (
 
 // typing reports whether A is typing in InOut itself, not in a tab or a
 // float's program: the palette, help, search, the move picker, a name in a
-// row of column 1 or 2, or any other text box of InOut's. The notes count
-// too, though a program has them, as they're open to be typed in. What nobody asked
+// row of column 1 or 2, or any other text box of InOut's. What nobody asked
 // for waits until that's done, as it would take the keys and the text be
 // lost. The question whether to archive a project counts, as its y or n is
 // typed in its row. A row under a float has no keys, so it doesn't.
@@ -31,11 +30,9 @@ func (m *Model) typing() bool {
 	case modeSettings:
 		return m.settingsPage != nil && m.settingsPage.input != nil
 	}
-	switch f := m.shell.float.(type) {
+	switch m.shell.float.(type) {
 	case paletteFloat, helpFloat, *movePicker:
 		return true
-	case *spaceFloat:
-		return f.kind == spaceNotes
 	}
 	switch {
 	case m.searching() != nil:
@@ -69,9 +66,9 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 }
 
 // onTheWay reports whether A has asked for a project with no tabs, a new
-// project, a new tab, a closed one again or a forum or board, and the window
-// isn't there yet. A new project that isn't made, or a closed tab, forum or
-// board that doesn't come, is given up on.
+// project, a new tab, a closed one again or a forum, board or notes, and the
+// window isn't there yet. A new project that isn't made, or a closed tab,
+// forum, board or notes that don't come, is given up on.
 func (m *Model) onTheWay() bool {
 	reopening := m.reopenAsked != "" && m.now().Sub(m.reopenAt) < awaitFor
 	return m.madeComing() || m.picked || len(m.newAsks) > 0 || reopening || m.forumAsked != "" && !m.forumTaken && m.now().Sub(m.forumAt) < awaitFor
@@ -91,7 +88,7 @@ func (m *Model) syncPluginFloat() {
 			return !there || up != nil && up.panel == w.Name
 		}
 		if w.Type == protocol.TypeOpenSpace {
-			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.space == w.Space && (up.owner == w.Tab || w.Space == notesSpace)
+			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.space == w.Space && up.owner == w.Tab
 		}
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])
@@ -122,7 +119,7 @@ func (m *Model) syncPluginFloat() {
 		case protocol.TypePanel:
 			m.openPanel(w.Name, "") // the server answers with its tab
 		case protocol.TypeOpenSpace:
-			m.openSpaceFor(w.Tab, w.Space)
+			m.openSpaceOf(w.Tab, w.Space)
 		default:
 			m.showSpace(m.floats[tabIndex(m.floats, w.Tab)])
 		}

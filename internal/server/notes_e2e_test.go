@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	uv "github.com/charmbracelet/ultraviolet"
-
 	notesbuiltin "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -68,10 +66,10 @@ func notesServerWith(t *testing.T, fakeClaude string, projects *work.Store) (*Se
 	return srv, ts
 }
 
-// TestNotesE2EOpenNotesSpace: a window opens the notes space, and its tab is
-// inout builtin notes notebook, the editor, which saves what's typed. At the
-// top level that's the main harness's notes file.
-func TestNotesE2EOpenNotesSpace(t *testing.T) {
+// TestNotesE2EOpenNotes: a window opens the top level's notes, and their tab
+// is inout builtin notes notebook, the editor, which saves what's typed to
+// the main harness's notes file.
+func TestNotesE2EOpenNotes(t *testing.T) {
 	dir := setup(t)
 	srv, ts := notesServer(t, "")
 	for _, d := range srv.host.Catalogue().Dropped {
@@ -84,24 +82,12 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := tab.Record.ID
-	w := windowOn(t, srv, x)
-	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: x, Space: "notes.project"})
-	var f *Tab
-	eventually(t, 10*time.Second, "the Notes space tab", func() bool {
-		f = spaceTabOf(ts, x, "notes/notes.project")
-		return f != nil
-	})
+	w := windowOn(t, srv, tab.Record.ID)
+	f, screen := openNotes(t, ts, w, "")
 	want := []string{os.Getenv("INOUT_BIN"), "builtin", "notes", "notebook"}
 	if !slices.Equal(f.Record.Argv, want) || f.Record.Name != "Notes" {
-		t.Fatalf("the space tab runs %q, named %q; want %q", f.Record.Argv, f.Record.Name, want)
+		t.Fatalf("the notes tab runs %q, named %q; want %q", f.Record.Argv, f.Record.Name, want)
 	}
-	screen := func() string { return lastLines(f.Term, 24) }
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("the Notes tab shows %q", screen())
-		}
-	})
 	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
 	w.send(protocol.Message{Type: protocol.TypePaste, Tab: f.Record.ID, Text: "ring the bank"})
 	path := filepath.Join(paths.Harness(), "notes.md")
@@ -111,20 +97,22 @@ func TestNotesE2EOpenNotesSpace(t *testing.T) {
 	})
 }
 
-// openNotes has w open tab owner's notes, and gives their tab and what its
-// screen shows.
-func openNotes(t *testing.T, ts *Tabs, w *testClient, owner string) (*Tab, func() string) {
+// openNotes has w go to project's notes ("" is the top level's), and gives
+// their tab and what its screen shows.
+func openNotes(t *testing.T, ts *Tabs, w *testClient, project string) (*Tab, func() string) {
 	t.Helper()
-	w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: owner, Space: "notes.project"})
+	w.send(protocol.Message{Type: protocol.TypeNotes, Project: project})
 	var f *Tab
-	eventually(t, 10*time.Second, "the Notes space tab", func() bool {
-		f = spaceTabOf(ts, owner, "notes/notes.project")
+	eventually(t, 10*time.Second, "the notes tab", func() bool {
+		if ids := notesOfProject(ts, project); len(ids) == 1 {
+			f = ts.Get(ids[0])
+		}
 		return f != nil
 	})
 	screen := func() string { return lastLines(f.Term, 24) }
 	t.Cleanup(func() {
 		if t.Failed() {
-			t.Logf("the Notes tab shows %q", screen())
+			t.Logf("the notes tab shows %q", screen())
 		}
 	})
 	return f, screen
@@ -141,9 +129,8 @@ func typeKeys(w *testClient, tab, text string) {
 	}
 }
 
-// TestNotesE2EOpenAgain: A types in the notes, closes them at once (the
-// window then shows only the tab under them) and opens them again: the text
-// is there, and in the file though nothing showed the editor as it saved.
+// TestNotesE2EOpenAgain: A types in the notes, goes to another tab at once
+// and comes back to them: the text is there, and in the file though nothing showed the editor as it saved.
 func TestNotesE2EOpenAgain(t *testing.T) {
 	dir := setup(t)
 	srv, ts := notesServer(t, "")
@@ -153,8 +140,8 @@ func TestNotesE2EOpenAgain(t *testing.T) {
 	}
 	x := tab.Record.ID
 	w := windowOn(t, srv, x)
-	f, screen := openNotes(t, ts, w, x)
-	w.show(x, 80, 24, f.Record.ID)
+	f, screen := openNotes(t, ts, w, "")
+	w.show(f.Record.ID, 80, 24, f.Record.ID)
 	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
 	typeKeys(w, f.Record.ID, "ring the bank")
 	w.show(x, 80, 24, x)
@@ -163,7 +150,7 @@ func TestNotesE2EOpenAgain(t *testing.T) {
 		b, err := os.ReadFile(path)
 		return err == nil && string(b) == "ring the bank"
 	})
-	again, screen := openNotes(t, ts, w, x)
+	again, screen := openNotes(t, ts, w, "")
 	if again.Record.ID != f.Record.ID {
 		t.Fatalf("opening them again made tab %s, want %s", again.Record.ID, f.Record.ID)
 	}
@@ -182,7 +169,7 @@ func TestNotesE2ETypedAsTheyOpen(t *testing.T) {
 	}
 	x := tab.Record.ID
 	w := windowOn(t, srv, x)
-	f, _ := openNotes(t, ts, w, x)
+	f, _ := openNotes(t, ts, w, "")
 	long := strings.Repeat("a long line pasted ", 150) // past a terminal's 1024 bytes for a line
 	typeKeys(w, f.Record.ID, "one\ntwo\n")
 	w.send(protocol.Message{Type: protocol.TypePaste, Tab: f.Record.ID, Text: long + "\nend"})
@@ -241,7 +228,8 @@ func notesSaved(t *testing.T, project, want string) {
 	})
 }
 
-// notesTabs is every tab there is with a project's notes in it.
+// notesTabs is every tab there is with a project's notes in it, as a space
+// or a notes tab.
 func notesTabs(ts *Tabs) (ids []string) {
 	for _, tab := range ts.List() {
 		if tab.Record.Space == "notes/notes.project" {
@@ -249,161 +237,6 @@ func notesTabs(ts *Tabs) (ids []string) {
 		}
 	}
 	return ids
-}
-
-// TestNotesE2EOwnerMovesProject: b1 moves from Beta to Alpha with Beta's
-// notes open in it. What was typed is in Beta's file, and Alpha's notes,
-// opened from b1 after that, are Alpha's file.
-func TestNotesE2EOwnerMovesProject(t *testing.T) {
-	srv, ts, shell := notesProjects(t)
-	b1 := shell("b1", "beta")
-	w := windowOn(t, srv, b1)
-	f, screen := openNotes(t, ts, w, b1)
-	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
-	typeKeys(w, f.Record.ID, "milk")
-	eventually(t, 10*time.Second, "milk to show", func() bool { return strings.Contains(screen(), "milk") })
-	w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
-	eventually(t, 10*time.Second, "b1 to move", func() bool { return ts.Get(b1).Record.ProjectID == "alpha" })
-	notesSaved(t, "beta", "milk")
-
-	var alpha *Tab
-	eventually(t, 10*time.Second, "Alpha's notes to open", func() bool {
-		w.send(protocol.Message{Type: protocol.TypeNew, FloatOf: b1, Space: "notes.project"})
-		alpha = spaceTabOf(ts, b1, "notes/notes.project")
-		if alpha == nil {
-			return false
-		}
-		shows := lastLines(alpha.Term, 24)
-		return strings.Contains(shows, "saved") && !strings.Contains(shows, "milk")
-	})
-	typeKeys(w, alpha.Record.ID, "eggs")
-	notesSaved(t, "alpha", "eggs")
-	notesSaved(t, "beta", "milk")
-}
-
-// TestNotesE2EMoveSavesWhatWasJustTyped: the move comes right behind the
-// keys, before the editor has saved them, and even before it has started.
-func TestNotesE2EMoveSavesWhatWasJustTyped(t *testing.T) {
-	for name, ready := range map[string]bool{"the editor up": true, "the editor starting": false} {
-		t.Run(name, func(t *testing.T) {
-			srv, ts, shell := notesProjects(t)
-			b1 := shell("b1", "beta")
-			w := windowOn(t, srv, b1)
-			f, screen := openNotes(t, ts, w, b1)
-			if ready {
-				eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
-			}
-			want := "milk and eggs, and bread" // well inside the 1024 bytes a terminal holds unread
-			typeKeys(w, f.Record.ID, want)
-			w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
-			eventually(t, 10*time.Second, "b1 to move", func() bool { return ts.Get(b1).Record.ProjectID == "alpha" })
-			notesSaved(t, "beta", want)
-			if ids := notesTabs(ts); len(ids) != 0 {
-				t.Fatalf("moved with notes tabs %v still there", ids)
-			}
-		})
-	}
-}
-
-// TestNotesE2EOneEditorForAProject: whichever of a project's tabs the notes
-// are asked for of, and however many ask at once, they're in one editor. The
-// main agent the project gets later is given the same one, and another
-// project's, or the top level's, has its own.
-func TestNotesE2EOneEditorForAProject(t *testing.T) {
-	srv, ts, shell := notesProjects(t)
-	b1, b2, a1, top := shell("b1", "beta"), shell("b2", "beta"), shell("a1", "alpha"), shell("top", "")
-	open := func(owner string) string {
-		tab, err := srv.openSpace(owner, "notes.project")
-		if err != nil {
-			t.Errorf("opening %s's notes: %v", owner, err)
-			return ""
-		}
-		return tab.Record.ID
-	}
-	got := make(chan string, 8)
-	for i := range cap(got) {
-		go func() { got <- open([]string{b1, b2}[i%2]) }()
-	}
-	first := <-got
-	for range cap(got) - 1 {
-		if id := <-got; id != first {
-			t.Fatalf("asked at once, Beta's notes are in %s and %s", first, id)
-		}
-	}
-	main := shell("main", "beta")
-	inProject(ts, main, "beta", "planner", "main", "Beta")
-	if id := open(main); id != first {
-		t.Fatalf("the new main agent's notes are in %s, want %s", id, first)
-	}
-	if a, o := open(a1), open(top); a == first || o == first || a == o {
-		t.Fatalf("Beta's, Alpha's and the top level's notes are in %s, %s and %s", first, a, o)
-	}
-	if ids := notesTabs(ts); len(ids) != 3 {
-		t.Fatalf("notes tabs %v, want three", ids)
-	}
-}
-
-// TestNotesE2EOwnerEnds: the session the notes are open in ends. What was
-// typed is saved, and they open in the next session with it, once the first
-// editor has gone.
-func TestNotesE2EOwnerEnds(t *testing.T) {
-	srv, ts, shell := notesProjects(t)
-	b1, b2 := shell("b1", "beta"), shell("b2", "beta")
-	w := windowOn(t, srv, b2)
-	f, screen := openNotes(t, ts, w, b1)
-	eventually(t, 10*time.Second, "the editor to be ready", func() bool { return strings.Contains(screen(), "saved") })
-	typeKeys(w, f.Record.ID, "milk")
-	eventually(t, 10*time.Second, "milk to show", func() bool { return strings.Contains(screen(), "milk") })
-	ts.Close(b1)
-	next, err := srv.openSpace(b2, "notes.project")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ids := notesTabs(ts); len(ids) != 1 || ids[0] != next.Record.ID || next.Record.ID == f.Record.ID {
-		t.Fatalf("notes tabs %v, asked for %s after %s", ids, next.Record.ID, f.Record.ID)
-	}
-	eventually(t, 10*time.Second, "the text to show", func() bool { return strings.Contains(lastLines(next.Term, 24), "milk") })
-	notesSaved(t, "beta", "milk")
-}
-
-// TestNotesE2EGoesOnInTheNextSession: the session with the notes ends while A
-// is in the middle of them. The next editor has the cursor where it was, so
-// the rest of the sentence goes there, in A's own notes as in the project's.
-func TestNotesE2EGoesOnInTheNextSession(t *testing.T) {
-	srv, ts, shell := notesProjects(t)
-	owners := []string{shell("b1", "beta"), shell("b2", "beta"), shell("b3", "beta")}
-	w := windowOn(t, srv, owners[2])
-	key := func(tab string, code rune) {
-		w.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &protocol.Key{Code: code}})
-	}
-	var f *Tab
-	open := func(owner string, shows string) {
-		t.Helper()
-		var screen func() string
-		f, screen = openNotes(t, ts, w, owner)
-		eventually(t, 10*time.Second, "the editor to show "+shows, func() bool { return strings.Contains(screen(), shows) })
-	}
-	open(owners[0], "saved")
-	typeKeys(w, f.Record.ID, "buy milk\nend")
-	key(f.Record.ID, uv.KeyUp) // after "buy"
-	ts.Close(owners[0])
-	open(owners[1], "buy milk")
-	typeKeys(w, f.Record.ID, " oat")
-	notesSaved(t, "beta", "buy oat milk\nend")
-
-	key(f.Record.ID, uv.KeyTab)
-	typeKeys(w, f.Record.ID, "call mum\nend")
-	key(f.Record.ID, uv.KeyUp) // after "cal"
-	key(f.Record.ID, uv.KeyLeft)
-	ts.Close(owners[1])
-	open(owners[2], "call mum")
-	typeKeys(w, f.Record.ID, "!")
-	path := filepath.Join(paths.StateDir(), "notes", "beta.md")
-	eventually(t, 10*time.Second, "A's own notes to go on", func() bool {
-		b, _ := os.ReadFile(path)
-		return string(b) == "ca!ll mum\nend"
-	})
-	notesSaved(t, "beta", "buy oat milk\nend")
 }
 
 // TestNotesE2ERecordAfterStop: a turn of a tab's Claude ends (its Stop

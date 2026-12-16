@@ -65,6 +65,9 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 		t.mu.Unlock()
 		return nil
 	}
+	was := records
+	records, extra := oldNotes(was)
+	t.extraNotes = extraProjects(was, extra)
 	if t.cfg().TabIcons != "off" {
 		dedupeEmoji(records, t.rand())
 	}
@@ -139,9 +142,9 @@ type restoreRun struct {
 // reopens reports whether restore starts rec's program again should it
 // have been lost: always with reopenTabs on, and with it off only for a tab
 // with a float whose program still runs, which would otherwise be closed
-// with it, and for a project's forum and board tabs, which are InOut's own.
+// with it, and for the forum, board and notes tabs, which are InOut's own.
 func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
-	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum" || rec.Kind == "board"
+	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes"
 }
 
 // ownersOfRunningFloats is the tabs among records with a float whose holder
@@ -333,9 +336,16 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}
 	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
+	_, extra := ts.extraNotes[rec.ID]
 	ts.mu.Unlock()
 	ts.started(e)
-	if rec.FloatShell && ts.inArchived(rec.ProjectID) {
+	if extra {
+		// The project's notes are open in another editor too, or will be:
+		// this one saves what it has and ends.
+		log.Printf("server: tab %s has notes open that are open elsewhere too, so it's closed", rec.ID)
+		go ts.Close(rec.ID)
+	}
+	if (rec.FloatShell || rec.Kind == "notes") && ts.inArchived(rec.ProjectID) {
 		// Archived before it was back, so archiving didn't close it, and
 		// nothing shows it. On its own, as a stuck tab may not read.
 		go ts.Close(rec.ID)
@@ -400,7 +410,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
-	if rec.Space != "" {
+	if rec.Space != "" && rec.Kind != "notes" {
 		// A plugin's space tab runs its program again, never a shell, while
 		// its plugin is turned on and still declares its space.
 		if !plugin.SpaceInstalled(rec.Space) {
@@ -439,9 +449,9 @@ func forgetPrompts(r *store.TabRecord) {
 // restored is rec as it comes back after its program was lost: Claude tabs
 // resume their session (as their role again, for one started as a role),
 // as do shell tabs whose Claude stopped without being ended, a forum tab
-// runs this build's forum program and a board tab this build's board
-// program, every other tab is a shell, and a folder that no longer exists
-// becomes $HOME. What was known of the old program's Claude (its process,
+// runs this build's forum program, a board tab its board program and a notes
+// tab its notes editor, every other tab is a shell, and a folder that no
+// longer exists becomes $HOME. What was known of the old program's Claude (its process,
 // what it was doing) goes; what it was about stays. A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
 // instead, under a new session, and fresh says so.
@@ -468,6 +478,8 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		rec = asForum(rec)
 	case rec.Kind == "board":
 		rec = asBoard(rec)
+	case rec.Kind == "notes":
+		rec = asNotes(rec)
 	case rec.Kind == "claude":
 		if rec.ClaudeSession != "" {
 			fresh = true

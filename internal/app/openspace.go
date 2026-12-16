@@ -13,12 +13,12 @@ func (m *Model) openSpaceFromServer(tab, id string) {
 	if tab == "" || m.Selection().Tab != tab || m.spaceTitle(id) == "" {
 		return
 	}
-	if f := m.openSpaceFloat(); f != nil && f.space == id && (f.owner == tab || id == notesSpace) {
+	if f := m.openSpaceFloat(); f != nil && f.space == id && f.owner == tab {
 		return
 	}
 	if msg := (protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: id}); m.pluginFloatWaits(msg) {
 		m.floatWaits(msg)
 		return
 	}
-	m.openSpaceFor(tab, id)
+	m.openSpaceOf(tab, id)
 }

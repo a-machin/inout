@@ -114,7 +114,7 @@ func TestFailedSaveIsTriedAgain(t *testing.T) {
 	f.writeErr = nil
 	m.Update(pollMsg{})
 	wantOnly(t, dir, "!old")
-	if got := footer(m); got != "saved · ^⇧e or esc close" {
+	if got := footer(m); got != "saved" {
 		t.Fatalf("footer %q", got)
 	}
 }

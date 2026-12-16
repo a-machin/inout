@@ -290,7 +290,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.toggleRecord()
 	}
 	if a == keys.Notes {
-		return m.toggleNotes()
+		m.goToNotes()
+		return nil
 	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
@@ -538,7 +539,7 @@ func (m *Model) openForum(project string) {
 	m.askTab(protocol.TypeForum, project)
 }
 
-// askTab asks the server to move the window to project's forum or board tab,
+// askTab asks the server to move the window to project's forum, board or notes tab,
 // which kind says, and notes that A is on the way there.
 func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
@@ -557,6 +558,18 @@ func (m *Model) goToBoard() {
 		return
 	}
 	m.askTab(protocol.TypeBoard, m.project)
+}
+
+// goToNotes goes to the window's project's notes, or the top level's: the
+// server opens their tab when there isn't one. They're gone to to be typed
+// in, so what's typed from now is for them, wherever the keys were: an open
+// float closes and a column gives them up.
+func (m *Model) goToNotes() {
+	m.closeFloats()
+	m.askTab(protocol.TypeNotes, m.project)
+	if !m.typing() {
+		m.Focus(BlockTerminal)
+	}
 }
 
 // goToTab goes to tab id as a click on it does, from anywhere (the server

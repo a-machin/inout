@@ -265,7 +265,6 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.showUnder()
 	}
 	m.syncShow()
-	m.sendTyped() // before what was typed since they were opened again
 	m.sendHeld()
 	m.startOnHarness()
 }

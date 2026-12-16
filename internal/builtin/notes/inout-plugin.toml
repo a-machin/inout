@@ -27,14 +27,9 @@ slot = "tab.label"
 slot = "strip"
 
 # The project's notes, which InOut's own action opens (ctrl+shift+e).
-[[spaces]]
-id = "notes.project"
-title = "Notes"
-icon = "✎"
-command = ["notebook"]
-
-# Nothing opens this one now. Tabs from before the notes were the project's
-# have a note open in nvim in it, and InOut closes a tab whose space is gone.
+# The project's notes are a tab of InOut's own, not a space. Nothing opens this
+# one now. Tabs from before the notes were the project's have a note open in
+# nvim in it, and InOut closes a tab whose space is gone.
 [[spaces]]
 id = "notes.notes"
 title = "Notes"

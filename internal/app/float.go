@@ -26,7 +26,6 @@ func tooSmallFor(name string) string { return "The window is too small for " + n
 const (
 	theFloatSpace = "the floating space"
 	theHarness    = "the harness"
-	theNotes      = "the notes"
 )
 
 // termID is the focused terminal: the open float's tab when it shows one,

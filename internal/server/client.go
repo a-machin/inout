@@ -260,11 +260,6 @@ func (c *client) handle(m protocol.Message) bool {
 			c.opened(m.ID)(c.srv.tabs.NewFloatShell(m.Project, cwd))
 			return true
 		}
-		if m.FloatOf != "" && m.Space == notesSpaceID {
-			// An editor that's closing is waited for: never on the reader.
-			go c.openNotes(m)
-			return true
-		}
 		if m.FloatOf != "" && m.Space != "" {
 			if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil {
 				c.fail(m.ID, err.Error())
@@ -346,8 +341,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.goToNumber(m.Index)
 	case protocol.TypeMoveTab:
 		c.srv.used(c)
-		// Notes open in the tab close first, which can take seconds: never
-		// on the reader.
+		// Writes the projects store: never on the reader.
 		was := c.srv.tabs.Get(m.Tab)
 		c.afterMoves(true, func() { c.moveTab(m, was != nil) })
 	case protocol.TypeNewProject:
@@ -389,6 +383,11 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Opening the board tab starts a program: never on the reader.
 		go c.goToBoard(m.Project, m.ID)
+	case protocol.TypeNotes:
+		c.srv.used(c)
+		// Waits for an editor that's closing, and starts one: never on the
+		// reader.
+		go c.goToNotes(m.Project, m.ID)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.
@@ -1107,7 +1106,7 @@ func (c *client) setProject(project string) {
 // bar is the window's project's tabs in the bar, in tree order.
 func (c *client) bar() []string {
 	var ids []string
-	for _, r := range treeOrder(tabRecords(c.srv.tabs.Listed()), c.projectNow()) {
+	for _, r := range treeOrder(tabRecords(c.srv.tabs.forWindows()), c.projectNow()) {
 		ids = append(ids, r.ID)
 	}
 	return ids
@@ -1125,7 +1124,7 @@ func (c *client) switchProject(m protocol.Message) {
 			return
 		}
 	}
-	order := treeOrder(tabRecords(c.srv.tabs.Listed()), m.Project)
+	order := treeOrder(tabRecords(c.srv.tabs.forWindows()), m.Project)
 	if len(order) == 0 {
 		c.leaveTab(m.Project)
 		return
@@ -1143,7 +1142,7 @@ func (c *client) switchProject(m protocol.Message) {
 		if isQueued {
 			p.LastTab = queued
 		}
-		if last := lastTabIn(p, c.srv.tabs.Listed()); last != "" {
+		if last := lastTabIn(p, c.srv.tabs.forWindows()); last != "" {
 			c.goTo(last)
 			return
 		}
@@ -1256,15 +1255,6 @@ func (c *client) keptIn(project string) bool {
 		}
 	}
 	return kept
-}
-
-// openNotes opens the notes of the project the tab m names is in. The window
-// isn't told when that tab has moved or is going: the tab list says so, and
-// it then asks for them of the project's next tab.
-func (c *client) openNotes(m protocol.Message) {
-	if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil && !errors.Is(err, errNotesOwner) {
-		c.fail(m.ID, err.Error())
-	}
 }
 
 // harness opens the harness for the window's float (see openHarness)

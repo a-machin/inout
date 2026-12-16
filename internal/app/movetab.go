@@ -36,10 +36,11 @@ func (m *Model) moveAmongSiblings(at int, later bool) {
 }
 
 // pinned reports whether tab i keeps its place whatever its order: a
-// project's forum, board and main agent, and the harness at the top level.
+// project's forum, board, notes and main agent, and the harness and notes at
+// the top level.
 func (m *Model) pinned(i int) bool {
 	t := m.tabs[i]
-	return t.Kind == "forum" || t.Kind == "board" || t.Key == "main" || m.project == "" && t.Role == "harness"
+	return t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" || t.Key == "main" || m.project == "" && t.Role == "harness"
 }
 
 // parentOf is the tab that tab i is under, -1 at the root.

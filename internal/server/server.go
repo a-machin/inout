@@ -860,7 +860,7 @@ func (s *Server) handle(e Event) {
 
 	s.tabEvent(e, list, projects, slices.Contains(before, e.Tab), ownerChanged)
 	s.panelEvent(e, list)
-	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" }) {
+	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" && t.Record.Kind != "notes" }) {
 		s.closeStraySpaces() // brought back after its plugin went
 	}
 	if e.Kind == EventRemoved {
@@ -1047,7 +1047,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.RoleLabel, info.RoleLine = labels[r.Role].label, labels[r.Role].line
 		}
-		info.Pin, info.Pins, info.Space = r.Pin, pinInfos(r.Pins), r.Space
+		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
+		if r.Kind != "notes" { // a tab, whatever its record says for older builds
+			info.Space = r.Space
+		}
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""

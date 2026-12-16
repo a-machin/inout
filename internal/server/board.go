@@ -125,6 +125,9 @@ func boardActor(caller string, r store.TabRecord) (board.From, error) {
 		}
 		return board.From{Key: aKey}, nil
 	}
+	if r.Kind == "notes" {
+		return board.From{}, errors.New("the notes don't act on the board")
+	}
 	if strings.EqualFold(r.Key, aKey) {
 		return board.From{}, errors.New("only A acts as A")
 	}

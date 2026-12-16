@@ -297,10 +297,11 @@ func TestMoveTabActionOpensPicker(t *testing.T) {
 		wantFocus(t, h, c.focus, "moving")
 	}
 	// What the server won't move has no picker.
-	for _, tab := range []string{"f", "bd", "th"} {
+	for _, tab := range []string{"f", "bd", "nt", "th"} {
 		h := moveWindow(t, "5K1")
 		msg := moveTabs(h, moveProjects())
 		msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "dr"},
+			protocol.TabInfo{ID: "nt", Kind: "notes", Name: "Notes", ProjectID: "dr"},
 			protocol.TabInfo{ID: "th", Kind: "claude", Name: "harness", Role: "harness"})
 		h.server(msg)
 		h.m.Focus(BlockTerminal)

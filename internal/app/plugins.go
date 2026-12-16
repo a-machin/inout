@@ -195,13 +195,8 @@ func (m *Model) runPlugin(id string) {
 	m.sendCommand(id, m.focused)
 }
 
-// sendCommand sends command id, which A ran, for tab. The notes close first
-// when it was run from them: what it asks A for would wait for that
-// (typing), and A wants it now.
+// sendCommand sends command id, which A ran, for tab.
 func (m *Model) sendCommand(id, tab string) {
-	if f := m.openSpaceFloat(); f != nil && f.kind == spaceNotes {
-		m.CloseFloat()
-	}
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
 }
 

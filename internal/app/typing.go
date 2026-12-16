@@ -252,9 +252,8 @@ func (m *Model) keysGone(was keysAt) {
 	up := was.in != nil && slices.Contains(m.floatsUp(), was.in)
 	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box && m.now().Sub(was.typed.at) < typingFor
 	space, _ := was.in.(*spaceFloat)
-	plugins := space != nil && space.kind != spaceNotes
 	// Q is how A closes a plugin's float, and a letter anywhere else.
-	ended := typing && was.box.box == nil && (endedIt(was.typed.key) || plugins && was.typed.key == "q")
+	ended := typing && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
 	say := func(why string) {
 		if m.notice != "" && m.notice != was.notice {
 			why = m.notice // what took it away has said already
@@ -285,8 +284,8 @@ func (m *Model) keysGone(was keysAt) {
 		return
 	}
 	if gone {
-		if s, is := was.in.(*spaceFloat); closed || is && s.kind == spaceNotes && up {
-			return // A closed it, or it's the notes, which open again and have what's typed
+		if closed {
+			return // A closed it
 		}
 		switch {
 		case isNew:

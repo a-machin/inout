@@ -97,12 +97,12 @@ func (b *listBlock) projectRefused(id string) {
 }
 
 // OpenMovePicker opens the move picker on session tab, beside window row y.
-// The harness stays at the top level and a forum and a board stay with
-// their project, so for those, and a tab the window doesn't know, it opens
+// The harness stays at the top level and a forum, a board and notes stay
+// with their project, so for those, and a tab the window doesn't know, it opens
 // nothing.
 func (m *Model) OpenMovePicker(tab string, y int) tea.Cmd {
 	t, ok := m.tabInfo(tab)
-	if !ok || t.Role == roles.Harness || t.Kind == "forum" || t.Kind == "board" {
+	if !ok || t.Role == roles.Harness || t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 		return nil
 	}
 	return m.OpenFloat(&movePicker{tab: tab, y: y, filter: textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "})})

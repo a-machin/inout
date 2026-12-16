@@ -10,13 +10,14 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// A project's forum and board run in the project's own folder, so the
+// A project's forum, board and notes run in the project's own folder, so the
 // terminal's title and border go by the project's repo, as column 1 does.
 func TestFrameOfForumAndBoard(t *testing.T) {
 	tabs := []protocol.TabInfo{
 		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/src/inout", Colour: "#4fc1c9"},
 		{ID: "f", Kind: "forum", Name: "Forum", ProjectID: "p", Repo: "/state/projects/decisions-revamp", Colour: "#ff0000"},
 		{ID: "b", Kind: "board", Name: "Board", ProjectID: "p", Repo: "/state/projects/decisions-revamp", Colour: "#ff0000"},
+		{ID: "n", Kind: "notes", Name: "Notes", ProjectID: "p", Repo: "/state/projects/decisions-revamp", Colour: "#ff0000"},
 	}
 	for _, c := range []struct {
 		name, open, repo, title string
@@ -25,6 +26,7 @@ func TestFrameOfForumAndBoard(t *testing.T) {
 		{"a session", "a", "/src/inout", "inout › Decisions revamp › Build", "#4fc1c9"},
 		{"the forum", "f", "/src/inout", "inout › Decisions revamp › Forum", "#4fc1c9"},
 		{"the board", "b", "/src/inout", "inout › Decisions revamp › Board", "#4fc1c9"},
+		{"the notes", "n", "/src/inout", "inout › Decisions revamp › Notes", "#4fc1c9"},
 		{"the board of a repo with no tabs open", "b", "/src/other", "other › Decisions revamp › Board", ""},
 		{"the board with no repo", "b", "", "Decisions revamp › Board", ""},
 	} {

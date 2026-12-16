@@ -359,8 +359,8 @@ func (s *Server) pendingPosts(tab string) []work.Post {
 // markDelivered says the tab was given it.
 func (s *Server) unseenPosts(tab string) []work.Post {
 	t := s.tabs.Get(tab)
-	if t == nil || t.Record.ProjectID == "" || t.Record.Kind == "forum" || t.Record.Kind == "board" {
-		return nil // the forum tab shows every post itself, and the board has none
+	if t == nil || t.Record.ProjectID == "" || t.Record.Kind == "forum" || t.Record.Kind == "board" || t.Record.Kind == "notes" {
+		return nil // the forum tab shows every post itself, and the other two read none
 	}
 	rec := t.Record
 	pf, err := s.forumFor(rec.ProjectID)

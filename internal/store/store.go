@@ -25,9 +25,10 @@ type Modes struct {
 
 // TabRecord is one saved tab. Repo is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
-// "claude" or "command". FloatOf is set on a floating terminal's record to
-// the id of the tab it belongs to; a tab can have several. Claude is the tab's
-// Claude while one runs in it. Resume is set on a shell tab whose Claude
+// "claude" or "command", or for InOut's own tabs "forum", "board" or
+// "notes". FloatOf is set on a floating terminal's record to the id of the
+// tab it belongs to; a tab can have several. Claude is the tab's Claude while
+// one runs in it. Resume is set on a shell tab whose Claude
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude
 // session that opened this tab, if one did, or the plugin. PanelOf is set on
@@ -70,8 +71,10 @@ type TabRecord struct {
 	Env           []string        `json:"env,omitempty"`
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
-	Space         string          `json:"space,omitempty"`
-	ClaudeArgs    []string        `json:"claudeArgs,omitempty"`
+	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
+	// too, for an older build to find it by, so check the Kind first.
+	Space      string   `json:"space,omitempty"`
+	ClaudeArgs []string `json:"claudeArgs,omitempty"`
 	// First puts the tab first among its project's tabs, at the root,
 	// after the project's forum (a plugin's tab/open with first: an Ask).
 	First bool `json:"first,omitempty"`

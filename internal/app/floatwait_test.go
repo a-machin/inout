@@ -37,11 +37,6 @@ var typingPlaces = map[string]func(h *harness){
 	"a tab's new name":           func(h *harness) { h.m.do(keys.RenameTab); h.press("ctrl+u") },
 	"copy mode's search":         func(h *harness) { h.server(screenOf("a1", 48, map[int]string{0: "here"})); h.press("ctrl+x", "/") },
 	"a text box on settings":     openSettingsBox,
-	"the notes as they open":     func(h *harness) { h.press("ctrl+shift+e") },
-	"the notes": func(h *harness) {
-		h.press("ctrl+shift+e")
-		bring(h, overlayOf("ov", "a1"), tallyPanelTab, notesTabOf("nt", "am"))
-	},
 }
 
 // openSettingsBox opens the settings page with its first text box up, empty.
@@ -58,13 +53,8 @@ func openSettingsBox(h *harness) {
 	h.t.Fatal("no text box on the settings page")
 }
 
-// typedIn is what has been typed in the open place, in InOut's own box or,
-// for notes whose tab hasn't come, held for them. What the notes' tab got is
-// in what the window sent.
+// typedIn is what has been typed in the open place.
 func typedIn(m *Model) string {
-	if f := m.openSpaceFloat(); f != nil && f.kind == spaceNotes {
-		return typedTo(m.floatHeld, "")
-	}
 	p, _ := m.shell.float.(*movePicker)
 	switch b := m.searching(); {
 	case m.mode == modeRename:
@@ -117,14 +107,14 @@ func TestPluginFloatWaitsWhileATypes(t *testing.T) {
 				h := waitWindow(t)
 				open(h)
 				typeText(h, "al")
-				before := h.srv.take()
+				h.srv.take()
 				h.server(p.open)
 				typeText(h, "pha")
 				sent := h.srv.take()
-				if got := typedIn(h.m) + typedTo(append(before, sent...), "nt"); got != "alpha" {
+				if got := typedIn(h.m); got != "alpha" {
 					t.Fatalf("typed %q, want alpha", got)
 				}
-				if to := slices.DeleteFunc(keysTo(sent), func(tab string) bool { return tab == "nt" }); len(to) != 0 {
+				if to := keysTo(sent); len(to) != 0 {
 					t.Fatalf("keys went to %v", to)
 				}
 				if said := panelSent(sent, "tally"); len(said) != 0 {
@@ -469,7 +459,7 @@ func TestServerNamesTheTabAPickedFrom(t *testing.T) {
 // Plugins' pop-ups and inputs, and files Claude offers, wait for a name
 // being typed too, and show once it's done.
 func TestPopupsWaitForANameBeingTyped(t *testing.T) {
-	for _, place := range []string{"a session's new name", "a project's new name", "a new project's name", "the move picker", "the notes as they open", "the notes"} {
+	for _, place := range []string{"a session's new name", "a project's new name", "a new project's name", "the move picker"} {
 		for name, c := range map[string]struct {
 			msg protocol.Message
 			in  mode
@@ -485,7 +475,7 @@ func TestPopupsWaitForANameBeingTyped(t *testing.T) {
 				typeText(h, "al")
 				h.server(c.msg)
 				typeText(h, "pha")
-				if got := typedIn(h.m) + typedTo(h.srv.take(), "nt"); got != "alpha" || h.m.mode != modeTab {
+				if got := typedIn(h.m); got != "alpha" || h.m.mode != modeTab {
 					t.Fatalf("typed %q in mode %v, want alpha", got, h.m.mode)
 				}
 				h.press("esc")

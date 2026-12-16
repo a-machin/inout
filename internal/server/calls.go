@@ -488,6 +488,9 @@ func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error
 	if r.Kind == "board" {
 		return work.From{}, errors.New("the board doesn't post to the forum")
 	}
+	if r.Kind == "notes" {
+		return work.From{}, errors.New("the notes don't post to the forum")
+	}
 	if strings.EqualFold(r.Key, aKey) {
 		return work.From{}, errors.New("only A posts as A")
 	}
@@ -739,7 +742,8 @@ func lastLines(tm *term.Term, n int) string {
 // had asked there, so it shows; the server only checks the space is real and
 // that the plugin has it, and asks every window showing the tab. Arg is
 // accepted but nothing uses it: no plugin space takes an argument yet (the
-// decisions overlay opens as it is, not at the decision asked for).
+// decisions overlay opens as it is, not at the decision asked for). The
+// notes are a tab now and not a space: asked for as one, the windows go to it.
 func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Plugin string `json:"plugin"`
@@ -748,6 +752,12 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
+	}
+	if a.Plugin+"/"+a.Space == projectNotesSpace {
+		if err := s.openNotesFrom(caller); err != nil {
+			return nil, err
+		}
+		return "ok", nil
 	}
 	if p, _, ok := s.host.Catalogue().Space(a.Space); !ok || p.Manifest.ID != a.Plugin {
 		return nil, fmt.Errorf("plugin %q has no space %q", a.Plugin, a.Space)
