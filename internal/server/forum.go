@@ -535,12 +535,7 @@ func splitSession(key string) (string, int, bool) {
 func (s *Server) shownInWindow(id string) bool {
 	for _, c := range s.windows() {
 		c.mu.Lock()
-		shown := make([]string, 0, len(c.views)+1)
-		for v := range c.views {
-			if !c.covered {
-				shown = append(shown, v)
-			}
-		}
+		shown := c.inViewLocked()
 		if c.dropping != "" {
 			shown = append(shown, c.dropping)
 		}

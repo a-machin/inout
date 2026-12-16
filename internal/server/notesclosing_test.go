@@ -179,3 +179,26 @@ func TestNotesToldTwiceToClose(t *testing.T) {
 		t.Fatalf("listed %v after the second time", took)
 	}
 }
+
+// TestNotesWithAStuckHolderAreListedAgain: the holder reads nothing, and what
+// was sent to it before fills its socket, so telling it to close never
+// returns. The notes are still listed again after the wait.
+func TestNotesWithAStuckHolderAreListedAgain(t *testing.T) {
+	srv, ts, _ := notesProjects(t)
+	f := openedNotes(t, srv, "beta")
+	stopProcess(t, holderOf(t, f))
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		f.Term.Paste(strings.Repeat("milk ", 1<<20))
+	}()
+	select {
+	case <-sent:
+		t.Fatal("the socket took it all, so closing can't be held up")
+	case <-time.After(time.Second):
+	}
+	ts.Close(f.Record.ID)
+	eventually(t, 15*time.Second, "the notes to be listed again", func() bool {
+		return slices.ContainsFunc(ts.forWindows(), func(tab *Tab) bool { return tab.Record.ID == f.Record.ID })
+	})
+}

@@ -360,7 +360,7 @@ func (ts *Tabs) leaveLocked(e *entry) {
 	ts.events.push(Event{EventClosing, e.tab.Record.ID})
 }
 
-// stillHere lists e, a notes tab that has just been hung up, again if it
+// stillHere lists e, a notes tab that is about to be hung up, again if it
 // hasn't ended after notesEndWait, and it's used as before. That's counted
 // from the hangup and not from A closing it, as its holder counts the time to
 // killing it from there: keys typed in one about to be killed would be lost.
@@ -396,15 +396,23 @@ func (ts *Tabs) forWindows() []*Tab {
 }
 
 // hangUpNotes hangs up tm, the notes editor of e, once it has taken the
-// screen over, or has had notesDrawWait to.
+// screen over, or has had notesDrawWait to. When its holder is stuck and what
+// was sent to it has filled its socket, neither asking tm its modes nor closing
+// it returns, so nothing here waits for either.
 func (ts *Tabs) hangUpNotes(e *entry, tm *term.Term) {
-	for until := time.Now().Add(notesDrawWait); !tm.Modes().AltScreen && time.Now().Before(until); {
-		select {
-		case <-e.done:
-			return
-		case <-time.After(10 * time.Millisecond):
+	drawn := make(chan struct{})
+	go func() {
+		defer close(drawn)
+		for until := time.Now().Add(notesDrawWait); !tm.Modes().AltScreen && time.Now().Before(until); {
+			time.Sleep(10 * time.Millisecond)
 		}
+	}()
+	select {
+	case <-e.done:
+		return
+	case <-drawn:
+	case <-time.After(notesDrawWait):
 	}
+	ts.stillHere(e) // before Close, which may never return
 	tm.Close()
-	ts.stillHere(e)
 }

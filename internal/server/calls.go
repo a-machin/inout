@@ -784,7 +784,7 @@ func (s *Server) escUnused(caller string, _ json.RawMessage) (any, error) {
 	}
 	for _, w := range s.windows() {
 		w.mu.Lock()
-		showing := w.views[caller] != nil && !w.covered
+		showing := slices.Contains(w.inViewLocked(), caller)
 		w.mu.Unlock()
 		if showing {
 			w.send(protocol.Message{Type: protocol.TypeEscUnused, Tab: caller})

@@ -270,3 +270,66 @@ func TestEscUnusedReachesOnlyWindowsShowingIt(t *testing.T) {
 		t.Errorf("from outside InOut: %q", errText)
 	}
 }
+
+// Switching project goes by the tab under a float, not the one in it: the
+// window goes to a tab of the project's even with another of its tabs up.
+func TestSwitchingProjectUnderAFloatTab(t *testing.T) {
+	for _, tc := range []struct{ name, float, project, want string }{
+		{"a project's tab", "b1", "sd-700", "b2"},
+		{"the main harness", "harness", "", "harness"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _, ids, c := projectWindow(t)
+			c.show(ids["b2"], 80, 24, ids["b2"]) // sd-700's last tab
+			c.inProjectNow("sd-700")
+			c.show(ids["a2"], 80, 24, ids["a2"])
+			c.inProjectNow("sd-616")
+			c.over(srv, ids[tc.float], ids["a2"])
+			c.send(protocol.Message{Type: protocol.TypeProject, Project: tc.project})
+			c.movedTo(ids[tc.want], tc.project)
+			wantOn(t, srv, "after the switch", ids[tc.want], 80, 24, tc.project)
+		})
+	}
+
+	// With the tab under it in the project already, nothing moves.
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	c.over(srv, ids["b1"], ids["a2"])
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.none("a move to another tab", 200*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
+	if w := window(srv); w.focusedNow() != ids["b1"] || w.projectNow() != "sd-616" {
+		t.Fatalf("on %q in %q, want b1 still over a2 in sd-616", w.focusedNow(), w.projectNow())
+	}
+}
+
+// A tab that has ended, or notes that are closing, by the time the answer goes
+// is in no list, so the ask fails.
+func TestStayFailsForATabThatHasGone(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	if err := os.MkdirAll(paths.ProjectDir("sd-616"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.show(ids["a2"], 80, 24, ids["a2"])
+	c.inProjectNow("sd-616")
+	forum, err := srv.ensureForumTab("sd-616")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeAndWait(t, ts, forum)
+	notes, err := srv.ensureNotesTab("sd-616")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As leaveLocked leaves it, with its editor still to end.
+	ts.mu.Lock()
+	ts.tabs[notes].leaving = true
+	ts.mu.Unlock()
+	for kind, tab := range map[string]string{protocol.TypeForum: forum, protocol.TypeNotes: notes} {
+		window(srv).goToOrStay(protocol.Message{Type: kind, ID: kind + "-1", Project: "sd-616", Stay: true}, tab)
+		if got := c.stayedFor(kind + "-1"); got.Type != protocol.TypeError || got.Text == "" {
+			t.Errorf("%s: answered %+v, want it refused", kind, got)
+		}
+	}
+	wantOn(t, srv, "after asking", ids["a2"], 80, 24, "sd-616")
+}

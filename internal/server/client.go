@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"slices"
 	"sync"
@@ -891,17 +892,17 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	return n
 }
 
-// goTo moves the client's focus to tab id, at the size it shows the tab
-// it is on, or showed the one it left for a project with none.
+// goTo moves the client's focus to tab id, at the size it shows the tab it
+// is on (the one under any float), or showed the one it left for a project
+// with none.
 func (c *client) goTo(id string) {
-	on := c.onNow()
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return
 	}
 	cols, rows := defaultCols, defaultRows
-	if v := c.views[on]; v != nil {
+	if v := c.views[c.base]; v != nil {
 		cols, rows = v.cols, v.rows
 	} else if c.base == "" && c.leftCols > 0 {
 		cols, rows = c.leftCols, c.leftRows
@@ -924,6 +925,10 @@ func (c *client) goTo(id string) {
 func (c *client) goToOrStay(m protocol.Message, tab string) {
 	c.srv.sendTabsTo([]*client{c})
 	if m.Stay {
+		if !slices.ContainsFunc(c.srv.tabs.forWindows(), func(t *Tab) bool { return t.Record.ID == tab }) {
+			c.fail(m.ID, "The "+m.Type+" closed before it could be shown") // it has ended already, or is about to
+			return
+		}
 		c.send(protocol.Message{Type: m.Type, ID: m.ID, Project: m.Project, Tab: tab})
 		return
 	}
@@ -990,6 +995,15 @@ func (c *client) shows(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.views[id] != nil
+}
+
+// inViewLocked is the tabs A can see in the window: those it shows, or none
+// while a page of its own covers them. c.mu must be held.
+func (c *client) inViewLocked() []string {
+	if c.covered {
+		return nil
+	}
+	return slices.Collect(maps.Keys(c.views))
 }
 
 // projectNow is the project the window is in ("" the top level).
@@ -1124,7 +1138,8 @@ func (c *client) bar() []string {
 }
 
 // switchProject is A switching the window to project m.Project ("" the top
-// level): unless it is on one of the project's tabs already, it moves to
+// level): unless it is on one of the project's tabs already, which is the
+// one under any float whatever the float shows, it moves to
 // the first in tree order that wasn't opened to be first (an Ask), or to
 // the first when there's nothing else. A project's last tab (see remember)
 // comes before either.
@@ -1141,7 +1156,10 @@ func (c *client) switchProject(m protocol.Message) {
 		return
 	}
 	c.setProject(m.Project)
-	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
+	c.mu.Lock()
+	base := c.base
+	c.mu.Unlock()
+	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == base }) {
 		return
 	}
 	land := order[0]
