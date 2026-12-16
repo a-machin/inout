@@ -584,7 +584,7 @@ func (s *Server) registerTabCalls() {
 		}
 		// A asked for it in a tab of a float, which would stay over where it went.
 		if r, ok := s.tabs.listedRecord(caller); ok && r.SpaceTab() && w != nil {
-			w.send(protocol.Message{Type: protocol.TypeSpaceHide, Tab: caller})
+			w.send(protocol.Message{Type: protocol.TypeSpaceHide, Tab: caller, Focused: s.lookTab(a.ID)})
 		}
 		return "ok", nil
 	}

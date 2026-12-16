@@ -95,6 +95,7 @@ func init() {
 
 // scopeFloat is one of the two floats over the screen.
 type scopeFloat struct {
+	leaving string // the tab A is on the way to from a plugin's tab in it
 	scope   FloatScope
 	project string // "" for the global one
 	on      string // the tab showing: a permanent one's name, a shell's or pin's id, "" while one asked for is to come

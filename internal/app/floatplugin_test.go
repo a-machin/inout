@@ -223,7 +223,7 @@ func TestDecisionsTabGoesToASession(t *testing.T) {
 	wantScope(t, h, "the window moved", GlobalFloat, decisionsTabName)
 	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "other"})
 	wantScope(t, h, "another tab's", GlobalFloat, decisionsTabName)
-	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d"})
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d", Focused: "a2"})
 	wantNone(t, h, "its own goto")
 	if h.m.focused != "a2" {
 		t.Fatalf("the window is on %s, want a2", h.m.focused)
@@ -252,4 +252,31 @@ func TestDecisionsTabKeepsEscInTheBar(t *testing.T) {
 	if last := hs[len(hs)-1]; last.Key != "^|" {
 		t.Fatalf("while typing the last hint is %+v, want the float's key", last)
 	}
+}
+
+// The server's word to close the float can come before the window has moved:
+// the float goes as it moves, so nothing typed lands in the session it's
+// leaving.
+func TestDecisionsTabClosesAsTheWindowMoves(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	h.press("o")
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d", Focused: "a2"})
+	wantKeyTo(t, h, "before it has moved", "d")
+	land(h, "a2")
+	wantNone(t, h, "once it has")
+	wantKeyTo(t, h, "once it has", "a2")
+
+	// One that never came says nothing about a later move.
+	openDecisionsTabAgain(t, h)
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d", Focused: "a1"})
+	h.press("ctrl+shift+d", "ctrl+shift+d", "j")
+	land(h, "a1")
+	wantScope(t, h, "an agent's goto", GlobalFloat, decisionsTabName)
+}
+
+func openDecisionsTabAgain(t *testing.T, h *harness) {
+	t.Helper()
+	h.press("ctrl+shift+d")
+	wantScope(t, h, "the key", GlobalFloat, decisionsTabName)
 }

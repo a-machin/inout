@@ -140,7 +140,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeSpace:
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
-		m.spaceHideFromServer(msg.Tab)
+		m.spaceHideFromServer(msg.Tab, msg.Focused)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
 	case protocol.TypeEscUnused:

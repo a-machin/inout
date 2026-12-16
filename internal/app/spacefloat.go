@@ -393,12 +393,18 @@ func (m *Model) spaceFromServer(id string) {
 
 // spaceHideFromServer closes the float on space tab id, which its plugin
 // asked for, when it's the open one. One that waits to open never does. A
-// plugin's tab in a float closes that float, as A went elsewhere from it.
-func (m *Model) spaceHideFromServer(id string) {
+// plugin's tab in a float closes that float, as A went from it to tab to: now
+// when the window is there, else as it moves (movedUnder), so that nothing
+// typed lands in the tab it's leaving.
+func (m *Model) spaceHideFromServer(id, to string) {
 	m.dropWaiting(protocol.TypeSpace, id, "")
 	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		m.CloseFloat()
 	} else if f := m.openScope(); f != nil && id != "" && f.Tab() == id {
+		if to != "" && to != m.focused {
+			f.leaving = to
+			return
+		}
 		m.typedAway() // the key that took A there isn't part of a sentence
 		m.dropFloats()
 	}

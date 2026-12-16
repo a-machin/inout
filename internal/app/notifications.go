@@ -214,6 +214,7 @@ func (m *Model) notified(msg protocol.Message) {
 		}
 		m.notesAll = append([]protocol.Notification{n}, m.notesAll[:min(len(m.notesAll), notesKept-1)]...)
 	}
+	m.notesInView()
 	m.notesCame(msg.Notifications)
 }
 
@@ -353,10 +354,38 @@ func (notesPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	return m.goToNote(lines[i])
 }
 
-// Wheel scrolls the list and leaves the selection.
+// Wheel scrolls the list, and the selection comes along once it would go out
+// of view.
 func (notesPage) Wheel(m *Model, delta int) {
 	m.notes.moved = true
-	m.notes.scroll = notesTop(m.notes.scroll+delta, len(m.notesLines()), m.notesHeight())
+	lines, h := m.notesLines(), m.notesHeight()
+	top := notesTop(m.notes.scroll+delta, len(lines), h)
+	m.notes.scroll = top
+	at := m.notesSelected(lines)
+	if at < 0 || at >= top && at < top+h {
+		return
+	}
+	i, step := top, 1
+	if at >= top+h {
+		i, step = min(top+h, len(lines))-1, -1
+	}
+	for ; i >= top && i < min(top+h, len(lines)); i += step {
+		if lines[i].Heading == "" {
+			m.notes.sel, m.notes.at = keyOfNote(lines[i]), i
+			return
+		}
+	}
+}
+
+// notesInView has the selected entry in view after others came above it.
+func (m *Model) notesInView() {
+	if !m.notesShowing() {
+		return
+	}
+	lines := m.notesLines()
+	if i := m.notesSelected(lines); i >= 0 {
+		m.notesSelect(lines, i)
+	}
 }
 
 func (notesPage) Hints(m *Model) []Hint {

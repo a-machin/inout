@@ -51,7 +51,7 @@ command = ["bin/decisions", "tab"]
 - Its record has `Space` set, no `FloatOf`, and `ProjectID` for a project one. `InBar()` says no to it, so it's never a session: not in column 2, not in `list_tabs`, not in the tab events.
 - Its program gets `INOUT_SPACE_ID`, `INOUT_SPACE_SCOPE`, `INOUT_SPACE_DIR` (the project's folder, or the plugin's for a global one) and, for a project one, `INOUT_SPACE_PROJECT`. It doesn't get `INOUT_SPACE_OWNER`.
 - It closes when the plugin goes, stops declaring it, or its project is archived or removed. A space of the same id left running as the other kind (a popover from before the update) closes too.
-- If its program ends while A is on it, the float closes and the bottom bar says so. Opening it again starts it again.
+- If its program ends while A is on it, it starts again once. Ending again within 10 seconds closes the float, and the bottom bar says so.
 - `space/open`, `space/close` and `space/hide` refuse it: they're about a session's space. A program leaves by `esc-unused`.
 
 ## The tab in the window

@@ -293,7 +293,7 @@ func TestGotoFromASpaceTab(t *testing.T) {
 	if _, errText := opCall(t, srv, "goto", all, map[string]string{"id": ids["main"]}); errText != "" {
 		t.Fatal(errText)
 	}
-	if m := c.next("the float closing", isHide); m.Tab != all {
-		t.Fatalf("told to close %q, want %q", m.Tab, all)
+	if m := c.next("the float closing", isHide); m.Tab != all || m.Focused != ids["main"] {
+		t.Fatalf("told to close %q going to %q, want %q going to %q", m.Tab, m.Focused, all, ids["main"])
 	}
 }

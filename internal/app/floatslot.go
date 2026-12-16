@@ -213,6 +213,9 @@ func (m *Model) staysUp() bool {
 // but for one that stays up (staysUp), which then closes onto id. The
 // caller's show tells the server.
 func (m *Model) movedUnder(id string) {
+	if f := m.openScope(); f != nil && f.leaving == id {
+		m.typedAway() // A asked for this from the float
+	}
 	if m.staysUp() {
 		m.shell.backTab = id
 		return

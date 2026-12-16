@@ -1097,3 +1097,40 @@ func TestListTabIcons(t *testing.T) {
 		}
 	}
 }
+
+// The selected entry is always in view, as enter acts on it: with more
+// arriving above it, and after the wheel.
+func TestListSelectionStaysInView(t *testing.T) {
+	h := noteListHarness(t)
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: manyNotes(60)})
+	h.press("ctrl+b", "N")
+	r := noteListAt(h)
+	seen := func(when string) int {
+		t.Helper()
+		on := h.m.notesSelected(h.m.notesLines())
+		if top := h.m.notes.scroll; on < top || on >= top+r.H || h.m.notes.at != on {
+			t.Fatalf("%s: line %d (held as %d) is selected, and %d to %d show", when, on, h.m.notes.at, top, top+r.H-1)
+		}
+		return on
+	}
+	for h.m.notes.at < r.H-1 {
+		h.press("j")
+	}
+	was := h.m.notes.sel
+	for i := range 3 {
+		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+			{At: noteAt(3, 13, 50+i), Kind: protocol.NotifyInOut, Plugin: "InOut", Text: "more"}}})
+		seen("another came")
+	}
+	if h.m.notes.sel != was {
+		t.Fatal("another entry is selected")
+	}
+	for range 20 {
+		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
+		seen("the wheel down")
+	}
+	for range 60 {
+		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelUp})
+		seen("the wheel up")
+	}
+}

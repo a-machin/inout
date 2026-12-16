@@ -215,7 +215,7 @@ const (
 	// TypeSpaceHide asks every window to hide the popover on space tab Tab,
 	// if it shows: a plugin asked with space/hide. Its program keeps
 	// running. It also closes the float over a tab A went to from plugin
-	// tab Tab in it, in the window that went.
+	// tab Tab in it, in the window that went: Focused is where to.
 	TypeSpaceHide = "space-hide"
 	// TypeOpenSpace asks a window showing tab Tab to open plugin space
 	// Space (its id) over it, as if A had asked there: a program running in
