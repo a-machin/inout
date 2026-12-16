@@ -147,6 +147,38 @@ func TestArchivingClosesItsShells(t *testing.T) {
 	wantKept(t, ts, "archiving sd-616", others, global)
 }
 
+// A project archived while its shell is still to be brought back has it
+// closed once it is. A session brought back late stays, as it always has.
+func TestArchivingWhileAShellIsStillToComeBack(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	shell := func(id, project string) store.TabRecord {
+		return store.TabRecord{ID: id, Kind: "shell", Cwd: os.TempDir(), ProjectID: project, FloatShell: true, Order: 9}
+	}
+	session := shell("session", "sd-616")
+	session.FloatShell = false
+	records := prepareStart(ts, []store.TabRecord{shell("its", "sd-616"), session, shell("others", "sd-700"), shell("global", "")})
+	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "sd-616"})
+	eventually(t, 10*time.Second, "the project's open tabs to close", func() bool { return ts.Get(ids["main"]) == nil && ts.Get(ids["a2"]) == nil })
+	ts.restore(records)
+	eventually(t, 10*time.Second, "its shell to close", func() bool { return ts.Get("its") == nil })
+	wantKept(t, ts, "archiving sd-616", "session", "others", "global")
+}
+
+// One that couldn't be reached as its project was archived is brought back by
+// a later start, which closes it.
+func TestStartClosesAnArchivedProjectsShell(t *testing.T) {
+	setup(t)
+	first := newTabs(t)
+	its, others, global := floatShell(t, first, "sd-616"), floatShell(t, first, "sd-700"), floatShell(t, first, "")
+	pid := pidOf(first, its)
+	first.DetachAll()
+	next := newTabs(t)
+	next.onProjects(func(id string) bool { return id == "sd-700" })
+	Start(next, saved(t))
+	eventually(t, 10*time.Second, "the archived project's shell to end", func() bool { return next.Get(its) == nil && !isRunning(pid) })
+	wantKept(t, next, "the start", others, global)
+}
+
 func TestNewShellRefusedForAnArchivedProject(t *testing.T) {
 	srv, ts, _, c := projectWindow(t)
 	if err := srv.work.Archive("sd-700"); err != nil {
@@ -244,6 +276,53 @@ func TestOldShellsBecomeFloatShells(t *testing.T) {
 		if want := strings.HasPrefix(r.ID, "of"); r.FloatShell != want {
 			t.Errorf("a starting server has %s with floatShell %v", r.ID, r.FloatShell)
 		}
+	}
+}
+
+// When groups couldn't be made into projects, a shell's owner has no project
+// yet. Its shell stays the owner's, running, until a start that can tell.
+func TestOldShellsWaitForTheProjectsUpgrade(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	owner, err := first.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.update(owner.Record.ID, func(r *store.TabRecord) bool { r.Group = "Dev Env"; return true })
+	shell := shellOf(t, first, owner.Record.ID)
+	pid := pidOf(first, shell)
+	first.DetachAll()
+
+	// A project's folder can't be made.
+	if err := os.WriteFile(paths.Projects(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, records, err := loadState(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := newTabs(t)
+	Start(second, records)
+	tab := second.Get(shell)
+	if tab == nil || tab.Record.FloatShell || tab.Record.FloatOf != owner.Record.ID || pidOf(second, shell) != pid {
+		t.Fatalf("after the failed upgrade the shell is %+v", tab)
+	}
+	if again, err := second.NewFloat(owner.Record.ID, dir, false); err != nil || again.Record.ID != shell {
+		t.Fatalf("its owner's float opened as %+v, %v", again, err)
+	}
+	second.DetachAll()
+
+	if err := os.Remove(paths.Projects()); err != nil {
+		t.Fatal(err)
+	}
+	if _, records, err = loadState(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	third := newTabs(t)
+	Start(third, records)
+	tab = third.Get(shell)
+	if tab == nil || !tab.Record.FloatShell || tab.Record.ProjectID != "dev-env" || pidOf(third, shell) != pid {
+		t.Fatalf("after the upgrade the shell is %+v", tab)
 	}
 }
 
@@ -442,6 +521,10 @@ func TestWhoamiInAFloatShell(t *testing.T) {
 	if strings.Contains(string(raw), `"number"`) {
 		t.Fatalf("whoami gives a number: %s", raw)
 	}
+	// Everything else always has one, 0 or not.
+	if raw, err := json.Marshal(listedTab{}); err != nil || !strings.Contains(string(raw), `"number":0`) {
+		t.Fatalf("a listed tab is %s, %v", raw, err)
+	}
 }
 
 // What a shell's Claude opens is in the shell's project with nothing above
@@ -572,8 +655,15 @@ func TestPluginsToldTheStandIn(t *testing.T) {
 			}
 		}
 	}
-	// A tool call reaches the plugin whichever shell it's from.
-	for _, p := range []string{"Q", "P", ""} {
+	// A tool call reaches the plugin as the stand-in's, and with none is
+	// refused: the plugin's answer would have no tab to go to.
+	if _, fail := rawCall(t, srv, "plugin-tool", shells["Q"], map[string]any{"tool": "fake_get"}); !strings.Contains(fail, "this project has no main agent") {
+		t.Errorf("the tool call of a shell with no main agent: %q", fail)
+	}
+	if calls := heard(msgs, "mcp/call"); len(calls) != 0 {
+		t.Fatalf("the plugin was sent %v", calls)
+	}
+	for _, p := range []string{"P", ""} {
 		if _, fail := rawCall(t, srv, "plugin-tool", shells[p], map[string]any{"tool": "fake_get"}); fail != "" {
 			t.Fatal(fail)
 		}
@@ -581,6 +671,11 @@ func TestPluginsToldTheStandIn(t *testing.T) {
 		if got := calls[len(calls)-1]; got["tab"] != stands[p] || got["projectId"] != p {
 			t.Errorf("the tool call of %q's shell told as %v", p, got)
 		}
+	}
+	ts.Close(harness)
+	eventually(t, 5*time.Second, "the harness to close", func() bool { return ts.Get(harness) == nil })
+	if _, fail := rawCall(t, srv, "plugin-tool", shells[""], map[string]any{"tool": "fake_get"}); !strings.Contains(fail, "the main harness isn't open") {
+		t.Errorf("the tool call of a global shell with no harness: %q", fail)
 	}
 	for _, id := range shells {
 		ts.Close(id)

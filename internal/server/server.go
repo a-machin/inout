@@ -82,11 +82,11 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Every record is in pending before anything can restart or shut down
 	// the server, so a save made then keeps them all.
 	records = prepareStart(tabs, records)
-	restored := make(chan struct{})
-	go func() { tabs.restore(records); close(restored) }()
-
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
+	// Once the projects are there: restore closes the shells of archived ones.
+	restored := make(chan struct{})
+	go func() { tabs.restore(records); close(restored) }()
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -215,10 +215,11 @@ func listen(socket string) (net.Listener, error) {
 
 // loadState is what the server starts from: the projects, and the saved
 // tabs, upgraded the first time from groups to projects and with any shells
-// that belonged to a tab made their float's (asFloatShells). Only a store that
-// can't be read or moved aside stops the start: moving the old colours
-// file or the upgrade failing is logged, and both are tried again next
-// start.
+// that belonged to a tab made their float's (asFloatShells). The shells wait
+// for the upgrade, as until then their owners' projects aren't known. Only a
+// store that can't be read or moved aside stops the start: moving the old
+// colours file or the upgrade failing is logged, and both are tried again
+// next start.
 func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	// Before anything opens repos.json.
 	if err := paths.MoveOldReposFile(); err != nil {
@@ -235,7 +236,7 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	upgraded, err := upgradeOnce(records, ws, now)
 	if err != nil {
 		log.Printf("server: couldn't make the tabs' groups into projects, so it's tried again next start: %v", err)
-		return ws, asFloatShells(records), nil
+		return ws, records, nil
 	}
 	return ws, asFloatShells(upgraded), nil
 }

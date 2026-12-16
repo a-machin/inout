@@ -335,6 +335,11 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	e := ts.insertLocked(rec, tm, launched)
 	ts.mu.Unlock()
 	ts.started(e)
+	if rec.FloatShell && !ts.projectOpen(rec.ProjectID) {
+		// Archived before it was back, so archiving didn't close it, and
+		// nothing shows it. On its own, as a stuck tab may not read.
+		go ts.Close(rec.ID)
+	}
 	if launched && rec.InBar() {
 		run.reopened++
 		if fresh {

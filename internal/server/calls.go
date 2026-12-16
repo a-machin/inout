@@ -32,13 +32,13 @@ const (
 )
 
 // listedTab is one tab as whoami and list describe it. Number is its place
-// in the bar, from 1, left out for a float's own shell; State is its
-// Claude's (needs_you, working, done), or empty for a tab with no Claude.
+// in the bar, from 1; State is its Claude's (needs_you, working, done), or
+// empty for a tab with no Claude.
 // Project is the InOut project's id ("" at the top level), with its name and
 // its main agent's tab id; Repo is the tab's git root.
 type listedTab struct {
 	ID          string `json:"id"`
-	Number      int    `json:"number,omitempty"`
+	Number      int    `json:"number"`
 	Name        string `json:"name"`
 	Emoji       string `json:"emoji,omitempty"`
 	Project     string `json:"project,omitempty"`
@@ -58,6 +58,13 @@ type listedTab struct {
 	Notes       string `json:"notes,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	OpenedByMe  bool   `json:"openedByMe"`
+}
+
+// shellTab is a float's own shell as whoami describes it: a listedTab with no
+// number, as it's in no list. Number hides listedTab's and is never set.
+type shellTab struct {
+	listedTab
+	Number *int `json:"number,omitempty"`
 }
 
 // updateTabArgs is what update-tab is sent: a field left out isn't
@@ -109,12 +116,11 @@ func (s *Server) registerMCPCalls() {
 			return nil, err
 		}
 		if from.FloatShell {
-			// Its own, with no number, as it's in no list.
 			tab := s.tabs.Get(caller)
 			if tab == nil {
 				return nil, fmt.Errorf("no tab has the id %s", caller)
 			}
-			return s.describe(tab, from, s.mainOf, time.Now()), nil
+			return shellTab{listedTab: s.describe(tab, from, s.mainOf, time.Now())}, nil
 		}
 		// A tab's float isn't in the bar: it is its tab.
 		own := s.lookTab(caller)

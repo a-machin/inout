@@ -355,7 +355,14 @@ func (s *Server) registerPluginCalls() {
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
 			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
 		if rec.InFloat() {
-			call.Tab = s.standIn(rec) // plugins know a float as its tab, or as none
+			// Plugins know a float as its tab. With none, what the plugin
+			// answers or delivers later would have nowhere to go.
+			if call.Tab = s.standIn(rec); call.Tab == "" {
+				if rec.ProjectID == "" {
+					return nil, errors.New("the main harness isn't open, so a plugin's answer couldn't get back to you: ask from a session instead")
+				}
+				return nil, errors.New("this project has no main agent, so a plugin's answer couldn't get back to you: ask from one of its sessions")
+			}
 		}
 		if rec.Claude != nil && rec.Claude.ID != "" {
 			call.Session = rec.Claude.ID

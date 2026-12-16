@@ -491,11 +491,7 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
-	ts.mu.Lock()
-	live := ts.projectLive
-	ts.mu.Unlock()
-	open := func() bool { return project == "" || live == nil || live(project) }
-	if !open() {
+	if !ts.projectOpen(project) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
@@ -503,11 +499,20 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !open() {
+	if !ts.projectOpen(project) {
 		ts.Close(tab.Record.ID) // archived while it started, so nothing else closes it
 		return nil, errShellProject
 	}
 	return tab, nil
+}
+
+// projectOpen reports whether a float's shell may run in project: one that is
+// there and not archived, or "" for no project.
+func (ts *Tabs) projectOpen(project string) bool {
+	ts.mu.Lock()
+	live := ts.projectLive
+	ts.mu.Unlock()
+	return project == "" || live == nil || live(project)
 }
 
 // errShellProject is why a shell doesn't open for a project.
