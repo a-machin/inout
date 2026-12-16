@@ -6,84 +6,9 @@ package app
 // The terminal's own clicks are copy mode's (selection.go).
 
 import (
-	"slices"
-
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-
-	"github.com/AaronMachin/inout/internal/protocol"
 )
-
-// barDrag is a tab pressed in the bar, from the press until it is let go.
-// It is a click unless it is let go on another tab.
-type barDrag struct {
-	id   string // the pressed tab
-	over int    // the tab under the pointer: the dragged tab takes its place
-}
-
-type barLineKind int
-
-const (
-	rowName          barLineKind = iota // a tab's first row (its only row in the rail)
-	rowDetail                           // a tab's second row in the full bar
-	rowRule                             // the rail's rule before a new repo's first tab
-	rowDrop                             // where the dragged tab will land
-	rowHeading                          // the heading: the project's name, or "Top level"
-	rowBack                             // "Back to top level", above a project's heading
-	rowProject                          // a project's first row at the top level (its only row in the rail)
-	rowProjectDetail                    // a project's second row in the full bar: its tab count
-	rowSection                          // a section's heading, PROJECT or TABS, inside a project (full bar only)
-	rowBreak                            // the empty row ending the Project section
-)
-
-// barLine is one row inside the bar's border: what it shows, for a tab's
-// rows and a rule which tab (-1 for the heading, the Back row, a
-// project's rows, a section's heading and the break), for a project's rows
-// which project, and for a section's heading its words.
-type barLine struct {
-	tab     int
-	kind    barLineKind
-	project string
-	section string
-}
-
-// The section headings inside a project: the forum and main agent under
-// headingProject, everything else under headingTabs.
-const (
-	headingProject = "PROJECT"
-	headingTabs    = "TABS"
-)
-
-// sectionLines is the rows drawn before entries[k] when the bar shows a
-// project in sections (barOwn above 0) and top is the first entry shown:
-// PROJECT before the first tab, and before the first tab under Tabs the
-// break, then TABS. The break is left out when that tab is the first shown,
-// and the rail, with no room for words, has the break alone.
-func (m *Model) sectionLines(entries []barEntry, k, top int, rail bool) []barLine {
-	if m.barOwn <= 0 || entries[k].project != "" {
-		return nil
-	}
-	i := entries[k].tab
-	var out []barLine
-	switch {
-	case i < m.barOwn:
-		if k == 0 && !rail {
-			out = append(out, barLine{tab: -1, kind: rowSection, section: headingProject})
-		}
-	case k == 0 || entries[k-1].project != "" || entries[k-1].tab < m.barOwn:
-		if k > top {
-			out = append(out, barLine{tab: -1, kind: rowBreak})
-		}
-		if !rail {
-			out = append(out, barLine{tab: -1, kind: rowSection, section: headingTabs})
-		}
-	}
-	return out
-}
-
-func (m *Model) tabIndex(id string) int {
-	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == id })
-}
 
 // mouse handles a press, drag and release: in a pop-up it picks a row; a
 // press anywhere else is the shell's (shellPress: it focuses the block
@@ -94,7 +19,6 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	c, press := msg.(tea.MouseClickMsg)
 	if press {
 		// The last press's release never came: this is a new press.
-		m.drag = nil
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
 	} else if m.progPress != nil {
@@ -109,7 +33,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modePins {
 		return nil
 	}
 	var closed tea.Cmd
@@ -137,9 +61,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	return closed
 }
 
-// popupClick is a click while a pop-up shows: a row of an offer's pop-up or
-// the found list picks it, as Enter (or the row's key) would. handled is
-// false when the click is for a float, the bar or the tab.
+// popupClick is a click while a pop-up shows: a row of an offer's pop-up
+// picks it, as its key would. handled is false when the click is for a
+// float, the bottom bar or a block.
 func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	switch m.mode {
 	case modeOffer:
@@ -166,20 +90,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true // the field waits for its own keys, as the rename does
 	case modeSettings:
 		return m.settingsClick(x, y), true
-	case modeHome:
-		return nil, true // the home page is moved through with keys
-	case modeCommand:
-		m.commandClick(x, y)
-		return nil, true
 	case modePins:
 		m.pinsClick(x, y)
-		return nil, true
-	case modeFound:
-		box := m.foundBox()
-		bx, by := m.centred(box)
-		if j := y - by - 1; j >= 0 && j < len(m.found.items) && x > bx && x < bx+lipgloss.Width(box)-1 {
-			m.askOffer(m.found.tab, m.found.items[j])
-		}
 		return nil, true
 	case modePluginPopup:
 		if j := m.popupChoiceAt(x, y); j >= 0 {
@@ -197,14 +109,4 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	}
 	return nil, false
-}
-
-// dragKept reports whether a drag can go on in the mode the window is in:
-// one the bar takes presses in.
-func (m *Model) dragKept() bool {
-	switch m.mode {
-	case modeTab, modeTabBar, modePrefix, modeCopy:
-		return true
-	}
-	return false
 }

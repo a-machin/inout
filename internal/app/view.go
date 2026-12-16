@@ -123,7 +123,7 @@ func (m *Model) cursor() *tea.Cursor {
 		return nil
 	}
 	switch m.mode {
-	case modeRename, modeSettings, modePluginInput, modeHome:
+	case modeRename, modeSettings, modePluginInput:
 		return c // in a box of their own, drawn over the overlays
 	}
 	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
@@ -152,10 +152,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeHome {
-		return m.homeCursor()
-	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {
@@ -196,8 +193,7 @@ func (m *Model) termCursor() (x, y int, ok bool) {
 const behindDim = 0.3
 
 // overDimmed reports whether the screen is dimmed, as it is behind an
-// offer's pop-up, the found list, a plugin's popup, the command box and a
-// y/n question, and the box drawn over it. A float dims for itself
+// offer's pop-up, a plugin's popup and a y/n question, and the box drawn over it. A float dims for itself
 // (Float.Dims); the key popup and toasts never do.
 func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
@@ -206,18 +202,8 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
-	case modeFound:
-		box := m.foundBox()
-		x, y := m.centred(box)
-		box, x, y = m.easeIn(box, x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modePluginPopup:
 		box := m.pluginPopupBox()
-		x, y := m.centred(box)
-		box, x, y = m.easeIn(box, x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
-	case modeCommand:
-		box := m.commandBox()
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true

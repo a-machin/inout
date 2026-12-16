@@ -97,7 +97,7 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		return m.bottomPress(c), true
 	}
 	switch m.mode {
-	case modeTab, modeCopy, modePrefix, modeTabBar:
+	case modeTab, modeCopy, modePrefix:
 	default:
 		return nil, true // a rename in the bar waits for its keys
 	}

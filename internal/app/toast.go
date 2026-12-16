@@ -21,6 +21,9 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
+// edgeGlyph is the line down a toast's left edge.
+const edgeGlyph = "▎"
+
 // toastFor is how long a toast shows.
 const toastFor = 4 * time.Second
 

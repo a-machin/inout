@@ -605,3 +605,20 @@ func (b *listBlock) quit(m *Model) {
 		b.leftEverything(m)
 	}
 }
+
+// workingFor is how long a Claude has been working:
+// "45s", "4m", "1h 5m".
+func workingFor(d time.Duration) string {
+	d = max(d, 0)
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d/time.Second)) + "s"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + "m"
+	}
+	h, mins := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	if mins == 0 {
+		return strconv.Itoa(h) + "h"
+	}
+	return strconv.Itoa(h) + "h " + strconv.Itoa(mins) + "m"
+}

@@ -44,32 +44,6 @@ func TestShellListTitledByProject(t *testing.T) {
 	}
 }
 
-func TestNoTabBarTopBarHome(t *testing.T) {
-	h := shellHarness(t)
-	h.m.set.TopBar = true
-	if n := h.m.topRows(); n != 0 {
-		t.Errorf("topRows %d, want 0", n)
-	}
-	if n := h.m.barWidth(); n != 0 {
-		t.Errorf("barWidth %d, want 0", n)
-	}
-	if h.m.homeShown() {
-		t.Error("Home shows")
-	}
-	view := h.plain()
-	if strings.Contains(view, " Home ") {
-		t.Errorf("a Home title is on screen:\n%s", view)
-	}
-	// The tab bar listed each tab by name down the left, where column 1
-	// is now (column 2 lists them, further right).
-	for _, row := range strings.Split(view, "\n") {
-		if strings.Contains(ansi.Cut(row, 0, 32), "stage 1 plan") {
-			t.Errorf("the tab bar is on screen:\n%s", view)
-			break
-		}
-	}
-}
-
 func TestTabAreaIsTerminalInside(t *testing.T) {
 	h := shellHarness(t)
 	if w, ht := h.m.tabArea(); w != 129 || ht != 48 {

@@ -747,10 +747,10 @@ func TestSelectingASessionKeepsWhatAnotherWindowSaved(t *testing.T) {
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
 	h := noteStart(t, o, 120, 30, noteTabs())
 	// Another window saves its folds after this one started.
-	saveAppState(paths.AppState(), appState{Col1Folded: []string{"repo:x"}, ArchivedOpen: true, Folded: []string{"z"}})
+	saveAppState(paths.AppState(), appState{Col1Folded: []string{"repo:x"}, ArchivedOpen: true})
 	h.m.SelectTab("b")
 	st := loadAppState(paths.AppState())
-	if len(st.Col1Folded) != 1 || st.Col1Folded[0] != "repo:x" || !st.ArchivedOpen || len(st.Folded) != 1 {
+	if len(st.Col1Folded) != 1 || st.Col1Folded[0] != "repo:x" || !st.ArchivedOpen {
 		t.Fatalf("this window undid the other's state: %+v", st)
 	}
 	if st.NotesVisited["b"] == 0 {

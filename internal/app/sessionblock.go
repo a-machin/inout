@@ -385,7 +385,7 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 		return b.closeNow(m, tab)
 	}
 	if !b.Focusable(m) || m.Selection().Tab != tab {
-		m.ask("Close "+sessionName(t)+"?", closeBody(f), "close", "keep it", modeTab, func() tea.Cmd { return b.closeNow(m, tab) })
+		m.ask("Close "+sessionName(t)+"?", closeBody(f), "close", "keep it", func() tea.Cmd { return b.closeNow(m, tab) })
 		return nil
 	}
 	back := m.FocusedBlock()

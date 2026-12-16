@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,4 +86,26 @@ func pickerWindow(t *testing.T, on string) *harness {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: homeTabs, Projects: homeProjects, Project: projectOf(on)})
 	h.srv.take()
 	return h
+}
+
+// homeTabs is treeTabs with their Claudes running, as they are once started.
+var homeTabs = func() []protocol.TabInfo {
+	out := slices.Clone(treeTabs)
+	for i := range out {
+		out[i].Running = out[i].Kind == "claude"
+	}
+	return out
+}()
+
+// homeProjects is treeProjects with an archived project after them.
+var homeProjects = append(slices.Clone(treeProjects), protocol.ProjectInfo{ID: "old", Name: "SD-500 Old work", Archived: true})
+
+// projectOf is the project of treeTabs' tab id.
+func projectOf(id string) string {
+	for _, t := range treeTabs {
+		if t.ID == id {
+			return t.ProjectID
+		}
+	}
+	return ""
 }

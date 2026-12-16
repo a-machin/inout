@@ -492,7 +492,7 @@ func (m *Model) closeSpaceTab(f *spaceFloat) {
 		end()
 		return
 	}
-	m.ask("Close "+f.title+"?", "Its program stops.", "close", "keep it", modeTab, end)
+	m.ask("Close "+f.title+"?", "Its program stops.", "close", "keep it", end)
 }
 
 // spaceID is the space a plugin's space tab t is of, or "" for any other

@@ -106,19 +106,11 @@ func (m *Model) keyEntryHolds(tab protocol.TabInfo, c protocol.PluginCommand, en
 	return true
 }
 
-// contextTab is the tab the tab contexts are about: the one highlighted in
-// the tab bar while it has the keys, else the focused one. It is the zero
-// tab when there is none, as while the bar highlights its Back row.
+// contextTab is the tab the tab contexts are about: the focused one, the
+// zero tab when there is none.
 func (m *Model) contextTab() protocol.TabInfo {
-	if m.mode != modeTabBar {
-		tab, _ := m.focusedTab()
-		return tab
-	}
-	i := m.barSelection()
-	if i < 0 || i >= len(m.tabs) {
-		return protocol.TabInfo{}
-	}
-	return m.tabs[i]
+	tab, _ := m.focusedTab()
+	return tab
 }
 
 // holds reports whether every context holds for a command of plugin, as
@@ -197,38 +189,6 @@ func (m *Model) sendCommand(id, tab string) {
 		m.CloseFloat()
 	}
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
-}
-
-// runPluginOn runs command id for tab, from a key in the tab bar. A
-// command that shows a panel, space tab or list does that as runPlugin
-// does, for the window and its focused tab.
-func (m *Model) runPluginOn(id, tab string) {
-	c, ok := m.pluginCommand(id)
-	if !ok {
-		return
-	}
-	if c.Panel != "" || c.Space != "" || c.List != "" {
-		m.runPlugin(id)
-		return
-	}
-	m.sendCommand(id, tab)
-}
-
-// barPluginKey runs the plugin command key k has in the tab bar, for the
-// highlighted tab when its contexts hold there, reporting whether k is
-// such a key.
-func (m *Model) barPluginKey(k string) bool {
-	a, ok := m.keymap.Bar(k)
-	if !ok {
-		return false
-	}
-	if m.barSel >= 0 && m.barSel < len(m.tabs) {
-		tab := m.tabs[m.barSel]
-		if m.pluginKeyHolds(tab, string(a), "bar "+k) {
-			m.runPluginOn(string(a), tab.ID)
-		}
-	}
-	return true
 }
 
 // selectionCommand is the command a plugin's copy mode key k sends the

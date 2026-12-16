@@ -180,7 +180,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 	if got := fileValue(t, path, "tabBarWidth"); got != "30" {
 		t.Fatalf("file has tabBarWidth %q", got)
 	}
-	if got := h.m.fullBarWidth(); got != 30 {
+	if got := h.m.set.TabBarWidth; got != 30 {
 		t.Errorf("the bar is %d wide", got)
 	}
 	h.srv.last(t, protocol.TypeSettingsChanged)
@@ -198,8 +198,8 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 	if after, _ := os.ReadFile(path2); string(after) != string(before) {
 		t.Errorf("h at 16 wrote %s", after)
 	}
-	if h2.m.fullBarWidth() != 16 {
-		t.Errorf("width %d", h2.m.fullBarWidth())
+	if h2.m.set.TabBarWidth != 16 {
+		t.Errorf("width %d", h2.m.set.TabBarWidth)
 	}
 }
 
@@ -650,5 +650,19 @@ func TestSettingsPagePluginRowSaves(t *testing.T) {
 	h.press("enter")
 	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"claude":"/tmp/fake-claude"`) {
 		t.Fatalf("text wrote %s", v)
+	}
+}
+
+// The settings page covers the tab: the show says so while it's open, and
+// stops saying so when it closes.
+func TestShowSaysCoveredUnderSettings(t *testing.T) {
+	h := pickerWindow(t, "1b1")
+	h.press("ctrl+b", ",")
+	if s := h.srv.last(t, protocol.TypeShow); !s.Covered {
+		t.Fatalf("under settings: %+v", s)
+	}
+	h.press("esc")
+	if s := h.srv.last(t, protocol.TypeShow); s.Covered {
+		t.Fatalf("settings closed: %+v", s)
 	}
 }

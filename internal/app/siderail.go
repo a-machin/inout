@@ -190,7 +190,7 @@ func (m *Model) railPress(c tea.MouseClickMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	switch m.mode {
-	case modeTab, modeCopy, modePrefix, modeTabBar:
+	case modeTab, modeCopy, modePrefix:
 	default:
 		return nil, true // a rename in the bar waits for its keys
 	}

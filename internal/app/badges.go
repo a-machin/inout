@@ -6,6 +6,7 @@ package app
 // at its right.
 
 import (
+	"image/color"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -17,6 +18,10 @@ import (
 // decisionsPlugin is the decisions plugin's name. Its topbar text is
 // column 1's to draw (1C's ◆ row), so the bottom bar leaves it out.
 const decisionsPlugin = "decisions"
+
+// barBadgeWidth is the most columns a plugin's badge takes in the bottom
+// bar.
+const barBadgeWidth = 8
 
 // PluginTopbar is plugin's topbar decoration text, "" when it has none.
 // 1C reads the decisions plugin's ("◆3 ◇2") for the ◆ row.
@@ -67,7 +72,7 @@ func (m *Model) barBadges() []barBadge {
 		if d.Slot != "topbar" || d.Plugin == decisionsPlugin {
 			continue
 		}
-		if text := ansi.Truncate(cleanLine(d.Text), topBarItemWidth, ""); text != "" {
+		if text := ansi.Truncate(cleanLine(d.Text), barBadgeWidth, ""); text != "" {
 			out = append(out, barBadge{text: lipgloss.NewStyle().Foreground(m.decorationColour(d.Style)).Render(text), cmd: d.Command})
 		}
 	}
@@ -103,4 +108,23 @@ func (m *Model) badgesFitting(w int) (string, []barBadge) {
 		badges = badges[1:]
 	}
 	return "", nil
+}
+
+// decorationColour is the theme colour a decoration's style names; muted
+// for any other.
+func (m *Model) decorationColour(style string) color.Color {
+	t := m.theme
+	switch style {
+	case "accent":
+		return t.Accent
+	case "needs-you":
+		return t.NeedsYou
+	case "working":
+		return t.Working
+	case "done":
+		return t.Done
+	case "running":
+		return t.Running
+	}
+	return t.Muted
 }

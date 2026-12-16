@@ -11,6 +11,9 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 )
 
+// stripTextWidth is the most columns one plugin's strip text takes.
+const stripTextWidth = 40
+
 // strip is the bottom row: what the app is waiting for, or the short hint
 // of the prefix and the direct keys.
 func (m *Model) strip() string {
@@ -29,7 +32,7 @@ func (m *Model) stripSpecial() bool {
 		return true
 	}
 	switch m.mode {
-	case modeCopy, modeRename, modeHome, modeOffer, modePluginPopup, modeFound, modeCommand, modeTabBar:
+	case modeCopy, modeRename, modeOffer, modePluginPopup:
 		return true
 	}
 	return m.mode == modeTab && m.scrolledBack() && !m.paletteUp() && !m.helpUp()
@@ -71,46 +74,10 @@ func (m *Model) specialStrip() string {
 			s += "  " + muted.Render("normal")
 		}
 		return s
-	case modeHome:
-		return m.homeStrip(mode, muted, text, hints)
 	case modeOffer:
-		if m.offer.asked {
-			return mode.Render("Found") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n", "don't open"}, {"esc", "back"}})
-		}
 		return mode.Render("Offer") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n/esc", "don't open"}})
 	case modePluginPopup:
 		return mode.Render("Popup") + "  " + hints([][2]string{{"enter", "pick"}, {"↑/↓", "move"}, {"esc", "close"}})
-	case modeFound:
-		numbers := "1-" + strconv.Itoa(min(len(m.found.items), 9))
-		if len(m.found.items) == 10 {
-			numbers += ", 0"
-		}
-		return mode.Render("Found") + "  " + hints([][2]string{{numbers, "pick"}, {"esc", "back"}})
-	case modeCommand:
-		return mode.Render("Command") + "  " + hints([][2]string{{"y", "copy"}, {"c/esc", "close"}})
-	case modeTabBar:
-		move, moveTab := "↑/↓", "K/J"
-		if m.set.Vim {
-			move, moveTab = "j/k/h/l", "K/J/H/L"
-		}
-		keys := [][2]string{
-			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
-			{moveTab, "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"q/esc", "back"},
-		}
-		if !m.barOnTab() {
-			// The Back row or a project's row: only these act on it.
-			return mode.Render("Tab bar") + "  " + hints([][2]string{{move, "move"}, {"enter", "show"}, {"1-9", "open"}, {"q/esc", "back"}})
-		}
-		if m.foldRoom() > 0 {
-			fold := "-/+"
-			if m.set.Vim {
-				fold = "za -/+"
-			}
-			// In place of c, the whole command, which the popup's keys list
-			// on a tab running one, so q/esc still fits at 120 columns.
-			keys = slices.Insert(slices.Delete(keys, 6, 7), 5, [2]string{fold, "fold"})
-		}
-		return mode.Render("Tab bar") + "  " + hints(keys)
 	}
 	return text.Render(m.scrollHint())
 }

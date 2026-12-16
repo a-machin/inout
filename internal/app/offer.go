@@ -1,8 +1,7 @@
 package app
 
 // This file is the offer pop-up: a file Claude offered from a tab (inout
-// offer), shown over the dimmed screen while the window is on the tab, and
-// the tab's Found list, which f in the tab bar brings back.
+// offer), shown over the dimmed screen while the window is on the tab.
 
 import (
 	"image/color"
@@ -19,15 +18,11 @@ import (
 )
 
 // offerArm is how long after an offer's pop-up shows before its keys work,
-// so a key A was already typing in the tab doesn't pick something. A pop-up
-// A asked for (f) works at once.
+// so a key A was already typing in the tab doesn't pick something.
 const offerArm = 400 * time.Millisecond
 
-// offerTitle and foundTitle are on the boxes' top edges.
-const (
-	offerTitle = " Claude wants you to look at "
-	foundTitle = " Found on this tab "
-)
+// offerTitle is on the pop-up's top edge.
+const offerTitle = " Claude wants you to look at "
 
 // offerChoices are the pop-up's keys, what each sends, and its label.
 var offerChoices = []struct{ key, choice, label string }{
@@ -41,15 +36,7 @@ var offerChoices = []struct{ key, choice, label string }{
 type offerPopup struct {
 	tab, id, path string
 	line          int
-	was           string    // what the item had been picked as ("" for an offer waiting)
 	shown         time.Time // when it showed
-	asked         bool      // brought back with f: keys work at once, and Esc goes back to the bar
-}
-
-// foundList is the numbered list f shows for a tab with several found files.
-type foundList struct {
-	tab   string
-	items []protocol.FoundItem // newest first
 }
 
 // offerArrived takes an offer from the server: it waits its turn to show,
@@ -71,7 +58,7 @@ func (m *Model) offerPicked(msg protocol.Message) {
 	m.offerDone[msg.ID] = true
 	m.dropOffer(msg.ID)
 	if m.offer != nil && m.offer.id == msg.ID {
-		m.closeOffer(m.offer.asked)
+		m.closeOffer()
 	}
 }
 
@@ -90,8 +77,8 @@ func (m *Model) dropOffer(id string) {
 // offers them again when the window goes there), and an offer's pop-up
 // closes, still waiting, when the window is moved off its tab.
 func (m *Model) syncOffer() {
-	if m.mode == modeOffer && !m.offer.asked && m.offer.tab != m.focused {
-		m.closeOffer(false)
+	if m.mode == modeOffer && m.offer.tab != m.focused {
+		m.closeOffer()
 	}
 	kept := m.offers[:0]
 	for _, o := range m.offers {
@@ -110,34 +97,26 @@ func (m *Model) syncOffer() {
 	m.startEaseIn()
 }
 
-// closeOffer takes the pop-up down, back to the bar when it was asked for
-// from there.
-func (m *Model) closeOffer(toBar bool) {
+// closeOffer takes the pop-up down.
+func (m *Model) closeOffer() {
 	m.offer = nil
 	m.mode = modeTab
-	if toBar {
-		m.mode = modeTabBar
-	}
 }
 
 // offerKey is a key while an offer's pop-up shows.
 func (m *Model) offerKey(k string) tea.Cmd {
 	o := m.offer
-	if !o.asked && m.now().Sub(o.shown) < offerArm {
+	if m.now().Sub(o.shown) < offerArm {
 		return nil
 	}
 	if k == "esc" {
-		if o.asked {
-			m.closeOffer(true)
-			return nil
-		}
 		k = "n"
 	}
 	for _, c := range offerChoices {
 		if c.key != k {
 			continue
 		}
-		m.send(protocol.Message{Type: protocol.TypePick, Tab: o.tab, ID: o.id, Choice: c.choice, Text: o.was})
+		m.send(protocol.Message{Type: protocol.TypePick, Tab: o.tab, ID: o.id, Choice: c.choice})
 		m.offerDone[o.id] = true
 		m.dropOffer(o.id)
 		if c.choice == "copy" {
@@ -146,64 +125,10 @@ func (m *Model) offerKey(k string) tea.Cmd {
 			}
 		}
 		// View and Edit go to the tab they open.
-		m.closeOffer(o.asked && (c.choice == "copy" || c.choice == "no"))
+		m.closeOffer()
 		return nil
 	}
 	return nil
-}
-
-// showFound is f in the tab bar on tab at: its newest found file's pop-up,
-// or with several, the list to pick one from.
-func (m *Model) showFound(at int) {
-	if at < 0 || at >= len(m.tabs) {
-		return
-	}
-	tab := m.tabs[at]
-	n := len(tab.FoundItems)
-	switch n {
-	case 0:
-		m.notice = "Claude hasn't found anything on this tab."
-	case 1:
-		m.askOffer(tab.ID, tab.FoundItems[0])
-	default:
-		items := make([]protocol.FoundItem, n)
-		for i, f := range tab.FoundItems {
-			items[n-1-i] = f
-		}
-		m.found = &foundList{tab: tab.ID, items: items}
-		m.mode = modeFound
-		m.startEaseIn()
-	}
-}
-
-// askOffer shows found file f's pop-up, asked for from the bar.
-func (m *Model) askOffer(tab string, f protocol.FoundItem) {
-	m.found = nil
-	m.mode = modeOffer
-	m.offer = &offerPopup{tab: tab, id: f.ID, path: f.Path, line: f.Line, was: f.Picked, shown: m.now(), asked: true}
-	m.startEaseIn()
-}
-
-// foundKey is a key while the found list shows: a number picks one (0 is
-// the tenth), Esc goes back to the bar.
-func (m *Model) foundKey(k string) tea.Cmd {
-	if k == "esc" {
-		m.found = nil
-		m.mode = modeTabBar
-		return nil
-	}
-	for i, f := range m.found.items {
-		if foundNumber(i) == k {
-			m.askOffer(m.found.tab, f)
-			return nil
-		}
-	}
-	return nil
-}
-
-// foundNumber is the key for the found list's row i: 1 to 9, then 0.
-func foundNumber(i int) string {
-	return strconv.Itoa((i + 1) % 10)
 }
 
 // offerBox draws the offer's pop-up.
@@ -222,26 +147,10 @@ func (m *Model) offerBox() string {
 		rows = append(rows, keyStyle.Render(c.key)+base.Render("  ")+text.Render(c.label))
 	}
 	footer := ""
-	if n := len(m.offers); n > 0 && !o.asked {
+	if n := len(m.offers); n > 0 {
 		footer = " " + strconv.Itoa(n) + " more waiting "
 	}
 	return m.raisedBox(offerTitle, footer, rows)
-}
-
-// foundBox draws the found list.
-func (m *Model) foundBox() string {
-	t := m.theme
-	base := lipgloss.NewStyle().Background(t.Raised)
-	muted, text, keyStyle := base.Foreground(t.Muted), base.Foreground(t.Text), base.Foreground(t.Accent).Bold(true)
-	var rows []string
-	for i, f := range m.found.items {
-		row := keyStyle.Render(foundNumber(i)) + base.Render("  ") + text.Render(claude.OneLine(f.Path))
-		if f.Picked != "" {
-			row += muted.Render("  " + f.Picked)
-		}
-		rows = append(rows, row)
-	}
-	return m.raisedBox(foundTitle, " esc back ", rows)
 }
 
 // raisedBox puts rows in a box on the raised background, with title on its

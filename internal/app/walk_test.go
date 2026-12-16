@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -64,25 +65,20 @@ func follow(h *harness) {
 }
 
 // walkSeq presses key n times, the server answering each, and gives the
-// tab the window is on after each press ("home" while Home shows).
+// tab the window is on after each press.
 func walkSeq(h *harness, key string, n int) []string {
 	h.t.Helper()
 	var got []string
 	for range n {
 		h.press(key)
 		follow(h)
-		if h.m.homeShown() {
-			got = append(got, "home")
-			continue
-		}
 		got = append(got, h.m.focused)
 	}
 	return got
 }
 
 // Inside a project next goes round its sessions (column 2's list, not the
-// forum or the main agent) and nothing else: no Back, no Home, no other
-// project. InOut has the one session, 1A1, so next and previous stay on it.
+// forum or the main agent) and nothing else. InOut has the one session, 1A1, so next and previous stay on it.
 func TestWalkInProjectGoesRound(t *testing.T) {
 	h := walkWindow(t, "inm")
 	if got, want := walkSeq(h, "ctrl+shift+n", 4), []string{"1a1", "1a1", "1a1", "1a1"}; !slices.Equal(got, want) {
@@ -105,8 +101,8 @@ func TestWalkNeverLeavesTheProject(t *testing.T) {
 			t.Fatalf("next from the last tab switched project: %+v", m)
 		}
 	}
-	if h.m.homeShown() || h.m.focused != "1a1" {
-		t.Fatalf("home %v, on %q; want 1A1 again, Home shut", h.m.homeShown(), h.m.focused)
+	if h.m.focused != "1a1" {
+		t.Fatalf("on %q, want 1A1 again", h.m.focused)
 	}
 }
 
@@ -174,55 +170,6 @@ func TestWalkAheadOfTheServer(t *testing.T) {
 	}
 }
 
-func TestTabBarJKStillOnlyHighlight(t *testing.T) {
-	h := walkWindow(t, "inm")
-	h.press("ctrl+shift+b")
-	h.srv.take()
-	h.press("j")
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeShow && m.Input {
-			t.Fatalf("j moved the window: %+v", m)
-		}
-	}
-	if h.m.focused != "inm" {
-		t.Fatalf("on %q", h.m.focused)
-	}
-}
-
-// walkTabsDeep is walkTabs with 1A2 under 1A1.
-func walkTabsDeep() []protocol.TabInfo {
-	tabs := slices.Clone(walkTabs)
-	return slices.Insert(tabs, 6, protocol.TabInfo{ID: "1a2", Name: "1A2", Kind: "shell", Cwd: "/home/me", ProjectID: "in", Parent: "1a1", Depth: 2, Order: 9})
-}
-
-// Landing on a tab under a fold unfolds what hides it.
-func TestWalkUnfolds(t *testing.T) {
-	tabs := walkTabsDeep()
-	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
-	h.m.openOn = "1a1"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: walkProjects, Project: "in"})
-	h.m.folded["1a1"] = true
-	h.press("ctrl+shift+n")
-	if h.m.focused != "1a2" {
-		t.Fatalf("on %q, want 1a2", h.m.focused)
-	}
-	if h.m.folded["1a1"] {
-		t.Fatal("1A1 is still folded over the tab next landed on")
-	}
-}
-
-// Browsing a project, then a goto from elsewhere into it, ends browsing
-// with the highlight back on a tab, as before the walk.
-func TestBrowseThenGotoFromElsewhere(t *testing.T) {
-	h := walkWindow(t, "h")
-	h.press("ctrl+shift+b")
-	h.m.browseTo("sd")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "sd", Focused: "sdm"})
-	if h.m.browsing || !h.m.barOnTab() {
-		t.Fatalf("browsing %v, highlight %+v; want browsing over and the highlight on a tab, not left on Back", h.m.browsing, h.m.barPick)
-	}
-}
-
 // A focused tab moved into another project (move_tab) doesn't take next
 // with it: the window is still at the top level, so next goes round
 // the top level's loose tabs.
@@ -238,33 +185,134 @@ func TestWalkStaysInTheWindowsListWhenTheTabMoves(t *testing.T) {
 	}
 }
 
-// ctrl+alt+up and down move the open tab past its neighbour under the same
-// parent, which the server places by every tab's order, across projects. The
-// forum, the main agent and the harness keep their places.
-func TestMoveTabKeysStayAmongSiblings(t *testing.T) {
-	forum := protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "sd-616", Parent: "main", Order: 8}
-	tabs := slices.Concat(treeTabs[:2], []protocol.TabInfo{forum}, treeTabs[2:])
-	for _, c := range []struct {
-		project, on, key string
-		to               int // where the move goes, -1 for none
-	}{
-		{"sd-616", "1c1", "ctrl+alt+up", 3}, // 1B1's place
-		{"sd-616", "1c1", "ctrl+alt+down", -1},
-		{"sd-616", "1b1", "ctrl+alt+down", 5},
-		{"sd-616", "sh", "ctrl+alt+up", -1}, // under 1B1, with no sibling
-		{"sd-616", "sh", "ctrl+alt+down", -1},
-		{"sd-616", "forum", "ctrl+alt+down", -1},
-		{"", "loose", "ctrl+alt+up", -1}, // the harness is first
-	} {
-		h := treeWindow(t, Options{}, c.project, c.on, tabs)
-		h.srv.take()
-		h.press(c.key)
-		if c.to < 0 {
-			h.srv.none(t, protocol.TypeMove)
-			continue
-		}
-		if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != c.on || mv.To != c.to {
-			t.Errorf("%s on %s sent %+v, want it to %d", c.key, c.on, mv, c.to)
+// treeTabs is every tab, in the tree order the server sends: the
+// top level's (the harness first), then SD-616's (its main agent, 1B1
+// under it with a shell under that, and 1C1), then a tab in SD-700.
+var treeTabs = []protocol.TabInfo{
+	{ID: "h", Name: "harness", Kind: "claude", Cwd: "/home/me", Role: "harness", RoleLabel: "Harness", Order: 0},
+	{ID: "loose", Name: "zsh", Kind: "shell", Cwd: "/home/me", Order: 1},
+	{ID: "main", Name: "main SD-616", Kind: "claude", Cwd: "/home/me/inout", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Role: "planner", RoleLabel: "Planner", Key: "main", State: "done", Order: 2},
+	{ID: "1b1", Name: "1B1 Expired sign-in", Kind: "claude", Cwd: "/home/me/inout-1b", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", RoleLine: "Builder: Opus, all tools", Key: "1B1", Title: "Expired sign-in",
+		Parent: "main", Depth: 1, State: "working", Order: 3},
+	{ID: "sh", Name: "zsh", Kind: "shell", Cwd: "/home/me/inout-1b", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Parent: "1b1", Depth: 2, Order: 4},
+	{ID: "1c1", Name: "1C1 Session policy", Kind: "claude", Cwd: "/home/me/inout-1c", Repo: "/home/me/inout", Colour: "#ff7eb6",
+		ProjectID: "sd-616", Role: "builder", RoleLabel: "Builder", Key: "1C1", Title: "Session policy",
+		Parent: "main", Depth: 1, State: "needs_you", Order: 5},
+	{ID: "other", Name: "SD-700 main", Kind: "claude", Cwd: "/home/me", ProjectID: "sd-700", Role: "planner", RoleLabel: "Planner", Key: "main", Order: 6},
+}
+
+var treeProjects = []protocol.ProjectInfo{
+	{ID: "sd-616", Name: "SD-616", Main: "main", Waiting: 1},
+	{ID: "sd-700", Name: "SD-700", Main: "other"},
+}
+
+// treeWindow is a 120×30 window in project ("" the top level) with
+// treeTabs, on tab on.
+func treeWindow(t *testing.T, o Options, project, on string, tabs []protocol.TabInfo) *harness {
+	t.Helper()
+	if o.Settings.TabBarWidth == 0 {
+		o.Settings = testSettings(t)
+	}
+	h := startWith(t, o, 120, 30, nil)
+	h.m.openOn = on // as the window opening on a tab that needs A does
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: treeProjects, Project: project})
+	harnessAsTab(h, on)
+	if h.m.focused != on {
+		t.Fatalf("on %q, want %q", h.m.focused, on)
+	}
+	return h
+}
+
+// plannedTabs is a planned project, InOut, in the server's tree order: its
+// forum, a loose ask, the main agent "planner" with the sessions it started
+// (1B1 with a shell under it, and 2A1), and a zsh.
+func plannedTabs(extra int) []protocol.TabInfo {
+	tabs := []protocol.TabInfo{
+		{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "p1", Order: 0},
+		{ID: "ask", Name: "ask", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Order: 1},
+		{ID: "main", Name: "planner", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Role: "planner", RoleLabel: "Planner", Key: "main", Order: 2},
+		{ID: "1b1", Name: "1B1 Expired sign-in", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Key: "1B1", Parent: "main", Depth: 1, Order: 3},
+		{ID: "1b1x", Name: "claude", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Parent: "1b1", Depth: 2, Order: 4},
+		{ID: "2a1", Name: "2A1 Bar sections", Kind: "claude", Cwd: "/home/me", ProjectID: "p1", Key: "2A1", Parent: "main", Depth: 1, Order: 5},
+		{ID: "zsh", Name: "zsh", Kind: "shell", Cwd: "/home/me", ProjectID: "p1", Order: 6},
+	}
+	for i := range extra {
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprintf("x%d", i), Name: fmt.Sprintf("extra %d", i), Kind: "shell", Cwd: "/home/me", ProjectID: "p1", Order: 7 + i})
+	}
+	return tabs
+}
+
+// plannedWindow is treeWindow on plannedTabs, in project InOut.
+func plannedWindow(t *testing.T, on string, extra int, tabs ...protocol.TabInfo) *harness {
+	t.Helper()
+	if tabs == nil {
+		tabs = plannedTabs(extra)
+	}
+	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
+	h.m.openOn = on
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Project: "p1",
+		Projects: []protocol.ProjectInfo{{ID: "p1", Name: "InOut", Main: "main"}}})
+	if h.m.focused != on {
+		t.Fatalf("on %q, want %q", h.m.focused, on)
+	}
+	return h
+}
+
+// wantWindowSide wants the window to have gone to id itself, as a click
+// does, and not asked the server to step or number.
+func wantWindowSide(t *testing.T, h *harness, id string) {
+	t.Helper()
+	sent := h.srv.take()
+	for _, m := range sent {
+		switch m.Type {
+		case protocol.TypeNext, protocol.TypePrevious, protocol.TypeGoToNumber:
+			t.Fatalf("the server was asked to move: %+v", m)
 		}
 	}
+	if h.m.focused != id {
+		t.Fatalf("focused %q, want %q", h.m.focused, id)
+	}
+	if i := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeShow && m.Focused == id }); i < 0 || sent[i].Focused != id || !sent[i].Input {
+		t.Fatalf("no show of %q as input in %+v", id, sent)
+	}
+}
+
+func TestNextTabFollowsSections(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	h.srv.take()
+	h.press("ctrl+shift+n")
+	wantWindowSide(t, h, "ask") // main isn't in column 2, so next goes to its first session
+}
+
+// Previous from a project's first tab goes round to its last, staying in
+// the project, and next comes back.
+func TestPrevTabWrapsInTheProject(t *testing.T) {
+	h := plannedWindow(t, "forum", 0)
+	last := h.m.tabs[len(h.m.tabs)-1].ID
+	h.srv.take()
+	h.press("ctrl+shift+p")
+	wantWindowSide(t, h, last)
+	h.press("ctrl+shift+n")
+	wantWindowSide(t, h, "ask") // the forum isn't in column 2, so next wraps to the first session
+}
+
+func TestNumberKeysFollowSections(t *testing.T) {
+	h := plannedWindow(t, "main", 0)
+	h.srv.take()
+	h.press("ctrl+b", "2")
+	wantWindowSide(t, h, "1b1") // the forum and main aren't numbered: ask is 1
+	h.press("ctrl+b", "9")      // past the last: stays
+	if h.m.focused != "1b1" {
+		t.Fatalf("on %q after 9, want 1b1", h.m.focused)
+	}
+}
+
+func TestNumberKeyLooseTabAfterProjects(t *testing.T) {
+	h := treeWindow(t, Options{}, "", "h", treeTabs)
+	h.srv.take()
+	h.press("ctrl+b", "1")
+	wantWindowSide(t, h, "loose")
 }

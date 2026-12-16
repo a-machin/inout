@@ -88,7 +88,7 @@ func golden(t *testing.T, h *harness, name string) {
 
 // screenOfView draws the view into a 120×30 cell buffer, to read each cell's colours.
 func screenOfView(h *harness) uv.ScreenBuffer {
-	buf := uv.NewScreenBuffer(h.m.w, h.m.winH)
+	buf := uv.NewScreenBuffer(h.m.w, h.m.h)
 	uv.NewStyledString(h.m.View().Content).Draw(buf, buf.Bounds())
 	return buf
 }
