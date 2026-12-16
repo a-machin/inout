@@ -205,6 +205,9 @@ func (m *Model) takeSides() bool {
 		if id == m.focused && resizes && m.sideHeld() && !(st.closing != 0 && st.came == nil) {
 			if goes && st.asked && m.offLive() {
 				m.notice, st.asked = "The side view closes once you scroll back down", false
+				if m.copy != nil {
+					m.notice = "The side view closes once you leave copy mode"
+				}
 			}
 			continue
 		}

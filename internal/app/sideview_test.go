@@ -1888,6 +1888,30 @@ func TestSideCloseIsNotForTheOneListed(t *testing.T) {
 // The agent refreshes the view as A says yes to closing it, and the server
 // closes what it had by then. With the session scrolled back that waits, and
 // the bar says so, once.
+func TestSideCloseThatWaitsForCopyMode(t *testing.T) {
+	const want = "The side view closes once you leave copy mode"
+	h := inSide(t, 200, "the plan's text")
+	h.press("x")
+	h.arm()
+	h.press("y")
+	h.sideOpens("Plan", "the plan again", 2)
+	h.m.Focus(BlockTerminal)
+	h.press("ctrl+x")
+	h.sideCloses()
+	h.wantNotice("the close", want)
+	if b := h.bar(); !strings.Contains(b, want) {
+		t.Errorf("the bar is %q", b)
+	}
+	h.resize(90, 50)
+	h.m.startCopy()
+	h.m.notice = want
+	if b := h.bar(); !strings.Contains(b, want) {
+		t.Errorf("90 columns wide the bar is %q", b)
+	}
+	h.press("q")
+	h.wantSide("out of copy mode", "the plan again", false, true)
+}
+
 func TestSideCloseThatWaitsSaysSo(t *testing.T) {
 	const want = "The side view closes once you scroll back down"
 	h, _ := scrolledSide(t, "the plan's text")
