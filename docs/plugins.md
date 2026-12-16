@@ -443,7 +443,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `space/hide` hides a popover that shows and gives the keys back to the tab it was opened over. Its program keeps running, and gets a focus-out. It fails with `-32002` for a space that isn't the plugin's own popover, or a popover that isn't open on that tab.
 
-`claude/deliver` takes a float's id to mean its tab. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
+`claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. `tab/notes` takes a float's id to mean its tab.
 

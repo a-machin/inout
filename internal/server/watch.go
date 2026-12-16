@@ -93,11 +93,12 @@ func (c *client) watch(m protocol.Message) bool {
 	if cur := claudeSession(rec); cur != "" && cur != a.Session {
 		return refuse(notCurrent(a.Session, m.Caller))
 	}
+	// A float's own shell watches as itself, so it never replaces its main
+	// agent's watcher. Nothing is queued for it, but refusing it would have
+	// it try again for as long as its Claude runs.
 	tab := m.Caller
-	if rec.InFloat() {
-		if tab = s.standIn(rec); tab == "" {
-			return refuse("this shell has no main agent to take deliveries for")
-		}
+	if rec.FloatOf != "" {
+		tab = rec.FloatOf
 	}
 	w := &watcher{caller: m.Caller, session: a.Session, c: c}
 	c.mu.Lock()
@@ -251,8 +252,8 @@ func (s *Server) deliveriesAck(caller string, raw json.RawMessage) (any, error) 
 		return nil, err
 	}
 	tab := caller
-	if rec.InFloat() {
-		tab = s.standIn(rec)
+	if rec.FloatOf != "" {
+		tab = rec.FloatOf
 	}
 	s.watchers.mu.Lock()
 	sent := s.watchers.sent[tab]

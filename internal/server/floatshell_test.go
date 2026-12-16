@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -598,31 +599,97 @@ func TestPluginsToldTheStandIn(t *testing.T) {
 	}
 }
 
-// What a plugin delivers is its stand-in's, and a shell with none neither
-// watches nor takes anything.
-func TestDeliveriesOfAFloatShell(t *testing.T) {
-	srv, ts, _, _, main, shells := standInServer(t)
-	deliverTo := func(tab string) error {
-		raw, _ := json.Marshal(map[string]any{"tab": tab, "id": "d-" + tab, "text": "hello"})
-		_, err := srv.pluginMethods["claude/deliver"](plugin.Caller{Plugin: "fake"}, raw)
-		return err
+// A Claude in a shell runs hooks and watches for itself only: the main agent
+// (or for a global shell the main harness) keeps its watcher and its text.
+func TestFloatShellLeavesItsStandInsDeliveries(t *testing.T) {
+	for _, p := range []string{"P", ""} {
+		t.Run(cmp.Or(p, "global"), func(t *testing.T) {
+			srv, ts, msgs, harness, main, shells := standInServer(t)
+			stand, shell := main, shells[p]
+			if p == "" {
+				stand = harness
+			}
+			withSession(ts, stand, "m1")
+			c := watching(t, srv, stand, "m1")
+			deliver(t, srv, stand, "seen", "v", "m1", true)
+			deliveryTo(t, c) // sent to its watcher, and not yet acked
+			queue(t, srv, stand, "its", "for m1", "m1")
+			queue(t, srv, stand, "any", "for any", "")
+
+			for _, name := range []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"} {
+				got := hookReply(t, srv, shell, pidOf(ts, shell), claude.Event{Name: name, SessionID: "s1"})
+				if strings.Contains(got.Context+got.Block, "for ") {
+					t.Fatalf("the shell's %s was given %q", name, got.Context+got.Block)
+				}
+			}
+			own := watching(t, srv, shell, "s1")
+			if tryAck(srv, shell, "seen", true) == "" {
+				t.Fatal("the shell acked its stand-in's delivery")
+			}
+			quiet(t, c) // neither closed nor sent anything again
+			if got := deliver(t, srv, stand, "next", "w", "", true); got != `{"queued":true,"watching":true}` {
+				t.Fatalf("with the shell watching, the reply was %s", got)
+			}
+			if d := deliveryTo(t, c); d["id"] != "next" {
+				t.Fatalf("the stand-in's watcher got %v", d)
+			}
+			quiet(t, own)
+			ts.Close(shell)
+			closedBy(t, own)
+			ack(t, srv, stand, "seen", true)
+			ack(t, srv, stand, "next", true)
+			got := hookReply(t, srv, stand, pidOf(ts, stand), claude.Event{Name: "PostToolUse", SessionID: "m1"})
+			if got.Context != "for m1\n\nfor any" {
+				t.Fatalf("the stand-in's hook got %q", got.Context)
+			}
+			eventually(t, 5*time.Second, "claude/delivered for each", func() bool { return len(heard(msgs, "claude/delivered")) == 3 })
+			if back := heard(msgs, "claude/undelivered"); len(back) != 0 {
+				t.Fatalf("handed back as undelivered: %v", back)
+			}
+		})
 	}
+}
+
+// A plugin answering a shell's tool call has the stand-in's tab and the
+// shell's session. It's never given the shell's id, so its text can't reach
+// the shell: the stand-in's next hook hands it back.
+func TestTextForAFloatShellsSessionGoesBack(t *testing.T) {
+	srv, ts, msgs, _, main, shells := standInServer(t)
+	withSession(ts, main, "m1")
+	shell := shells["P"]
+	withSession(ts, shell, "s1")
+	c, own := watching(t, srv, main, "m1"), watching(t, srv, shell, "s1")
+	if _, fail := rawCall(t, srv, "plugin-tool", shell, map[string]any{"tool": "fake_get"}); fail != "" {
+		t.Fatal(fail)
+	}
+	call := heard(msgs, "mcp/call")[0]
+	if call["tab"] != main || call["session"] != "s1" {
+		t.Fatalf("the tool call was told as %v", call)
+	}
+	if got := deliver(t, srv, main, "a", "x", "s1", true); got != `{"queued":true,"watching":false}` {
+		t.Fatalf("the reply was %s", got)
+	}
+	quiet(t, c)
+	quiet(t, own)
+	for _, h := range []struct{ tab, session string }{{shell, "s1"}, {main, "m1"}} {
+		if got := hookReply(t, srv, h.tab, pidOf(ts, h.tab), claude.Event{Name: "PostToolUse", SessionID: h.session}); got.Context != "" {
+			t.Fatalf("%s's hook was given %q", h.session, got.Context)
+		}
+	}
+	eventually(t, 5*time.Second, "claude/undelivered", func() bool { return len(heard(msgs, "claude/undelivered")) == 1 })
+	if got := heard(msgs, "claude/undelivered")[0]; got["tab"] != main || got["reason"] != "session" {
+		t.Fatalf("claude/undelivered %v", got)
+	}
+
+	// Text left for the shell's own id is refused, not left for the main agent.
+	raw, _ := json.Marshal(map[string]any{"tab": shell, "id": "b", "text": "y"})
+	_, err := srv.pluginMethods["claude/deliver"](plugin.Caller{Plugin: "fake"}, raw)
 	var refused *plugin.Error
-	if err := deliverTo(shells["Q"]); !errors.As(err, &refused) || refused.Code != plugin.CodeNoSuchThing {
-		t.Fatalf("a delivery to a shell with no stand-in: %v", err)
+	if !errors.As(err, &refused) || refused.Code != plugin.CodeNoSuchThing {
+		t.Fatalf("text for the shell's id: %v", err)
 	}
-	if got := toldWhy(t, watchFrom(t, srv, shells["Q"], "s1")); !strings.Contains(got, "no main agent") {
-		t.Fatalf("its watcher was told %q", got)
-	}
-	if err := deliverTo(shells["P"]); err != nil {
-		t.Fatal(err)
-	}
-	q := hookReply(t, srv, shells["Q"], pidOf(ts, shells["Q"]), claude.Event{Name: "PostToolUse", SessionID: "q1"})
-	if q.Context != "" {
-		t.Fatalf("a shell with no stand-in was given %q", q.Context)
-	}
-	if got, _ := srv.deliveries.take(main, "m1"); len(got) != 1 {
-		t.Fatalf("the main agent's queue has %v, want the delivery", deliveryIDs(got))
+	if got, _ := srv.deliveries.take(main, "m1"); len(got) != 0 {
+		t.Fatalf("the main agent's queue has %v", deliveryIDs(got))
 	}
 }
 
