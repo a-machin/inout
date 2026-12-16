@@ -478,3 +478,60 @@ func TestAEndsItWithCtrlCOrEsc(t *testing.T) {
 		wantKeyTo(t, h, last+" in a new tab", "b1")
 	}
 }
+
+// Q in a plugin's float is A closing it, whether its plugin hides it or its
+// program ends: what they type next reaches the session. Anywhere else q is
+// a letter, and typing stops.
+func TestQClosesAPluginsFloat(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind string
+		gone func(h *harness)
+	}{
+		"a space hidden":  {"space", func(h *harness) { h.server(pluginOpens["space"].gone) }},
+		"a space's end":   {"space", func(h *harness) { bring(h, tallyPanelTab) }},
+		"a panel hidden":  {"panel", func(h *harness) { h.server(pluginOpens["panel"].gone) }},
+		"a panel's end":   {"panel", func(h *harness) { bring(h, overlayOf("ov", "a1")) }},
+		"a q in the text": {"", func(h *harness) { endsA1(h) }},
+	} {
+		h := waitWindow(t)
+		if c.kind != "" {
+			h.server(pluginOpens[c.kind].open)
+		}
+		h.press("q")
+		c.gone(h)
+		if f := h.m.OpenFloatNow(); f != nil {
+			t.Fatalf("%s: %s is up", name, f.Name())
+		}
+		if c.kind == "" {
+			h.stillTyping()
+			continue
+		}
+		h.srv.take()
+		typeText(h, "hello")
+		if to := typedFor(h.srv.take()); len(to) != 1 || to["a1"] != "hello" {
+			t.Errorf("%s: hello went to %v, and it says %q", name, to, h.m.notice)
+		}
+	}
+	// The notes, a scratch shell and a harness aren't a plugin's to close.
+	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"}
+	for name, c := range map[string]struct{ open, gone func(h *harness) }{
+		"the harness":     {floatsTypedIn["the harness"].open, func(h *harness) { listOf(h, "h") }},
+		"a scratch shell": {func(h *harness) { listOf(h, "", shell); h.press(`ctrl+\`) }, func(h *harness) { listOf(h, "") }},
+	} {
+		h := columnWindow(t, BlockTerminal)
+		c.open(h)
+		h.press("q")
+		c.gone(h)
+		if h.m.stoppedAt.IsZero() {
+			t.Errorf("%s: typing goes on after q", name)
+		}
+	}
+	h := notesWindow(t, "b1")
+	openNotesFloat(t, h, "b1")
+	h.press("q")
+	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	if h.m.stoppedAt.IsZero() {
+		t.Error("the notes: typing goes on after q")
+	}
+}

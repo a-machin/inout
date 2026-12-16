@@ -257,7 +257,10 @@ func (m *Model) keysGone(was keysAt) {
 	}
 	up := was.in != nil && slices.Contains(m.floatsUp(), was.in)
 	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box && m.now().Sub(was.typed.at) < typingFor
-	ended := typing && was.box.box == nil && endedIt(was.typed.key)
+	space, _ := was.in.(*spaceFloat)
+	plugins := space != nil && space.kind != spaceNotes
+	// Q is how A closes a plugin's float, and a letter anywhere else.
+	ended := typing && was.box.box == nil && (endedIt(was.typed.key) || plugins && was.typed.key == "q")
 	say := func(why string) {
 		if m.notice != "" && m.notice != was.notice {
 			why = m.notice // what took it away has said already
