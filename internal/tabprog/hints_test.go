@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,9 +26,10 @@ func (k *keyed) Hints() []protocol.TabHint { return []protocol.TabHint{{Key: k.k
 
 // hinted is a keyed view whose sends are kept, failing with fail.
 type hinted struct {
-	m    tea.Model
-	sent []string
-	fail error
+	m     tea.Model
+	sent  []string
+	fail  error
+	waits []time.Duration // before each try again, none of them waited out
 }
 
 func newHinted() *hinted {
@@ -36,6 +38,10 @@ func newHinted() *hinted {
 		h.sent = append(h.sent, hs[0].Key)
 		return h.fail
 	})
+	h.m.(*hintedView).after = func(d time.Duration, msg tea.Msg) tea.Cmd {
+		h.waits = append(h.waits, d)
+		return func() tea.Msg { return msg }
+	}
 	return h
 }
 
@@ -104,6 +110,68 @@ func TestHintsSentAgainAfterAFailure(t *testing.T) {
 	}
 	h.update(again())
 	if want := []string{"first", "a"}; !slices.Equal(h.sent, want) {
+		t.Errorf("sent %q, want %q", h.sent, want)
+	}
+}
+
+// A server that refuses every time (an older one, or the board run by hand
+// in a shell) is asked less and less often, and one that works is tried soon
+// again when it next fails.
+func TestHintsWaitLongerAfterEachFailure(t *testing.T) {
+	h := newHinted()
+	h.fail = errors.New("unknown call")
+	again := h.m.Init()
+	for range 7 {
+		again = h.update(h.update(again())())
+	}
+	secs := func(ns ...int) (out []time.Duration) {
+		for _, n := range ns {
+			out = append(out, time.Duration(n)*time.Second)
+		}
+		return out
+	}
+	if want := secs(1, 2, 4, 8, 16, 30, 30); !slices.Equal(h.waits, want) {
+		t.Errorf("waited %v, want %v", h.waits, want)
+	}
+	h.fail, h.waits = nil, nil
+	h.update(again())
+	h.fail = errors.New("no server")
+	h.update(h.press("a")())
+	if want := secs(1); !slices.Equal(h.waits, want) {
+		t.Errorf("after one that went it waited %v, want %v", h.waits, want)
+	}
+}
+
+// called is a call of the view's own being answered.
+type called struct{ failed bool }
+
+func (c called) Failed() bool { return c.failed }
+
+// A call of the view's own that fails may be the server going before it
+// saved the hints, so they're sent again though they're as they were.
+func TestHintsSentAgainAfterTheViewsCallFails(t *testing.T) {
+	h := newHinted()
+	h.update(h.m.Init()())
+	if h.update(called{}) != nil {
+		t.Error("a call that went sends the hints again")
+	}
+	again := h.update(called{failed: true})
+	if again == nil {
+		t.Fatal("a call that failed doesn't send the hints again")
+	}
+	if h.update(again()) != nil {
+		t.Error("they're sent more than once")
+	}
+	// One that fails with a send out may have failed after that went.
+	out := h.press("a")
+	h.update(called{failed: true})
+	if again = h.update(out()); again == nil {
+		t.Fatal("a call that failed during a send doesn't send the hints again")
+	}
+	if h.update(again()) != nil {
+		t.Error("they're sent more than once")
+	}
+	if want := []string{"first", "first", "a", "a"}; !slices.Equal(h.sent, want) {
 		t.Errorf("sent %q, want %q", h.sent, want)
 	}
 }

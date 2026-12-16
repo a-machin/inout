@@ -1498,7 +1498,7 @@ func TestFollowsWhenCardAboveGrows(t *testing.T) {
 // Clicking a card that is partly shown doesn't scroll, so the second click
 // of a double click is on the same card.
 func TestDoubleClickOnPartlyShownCard(t *testing.T) {
-	m := view(t, &fakeServer{cards: manyCards(12)}, 60, 12) // 8 rows, 2 lines a card
+	m := view(t, &fakeServer{cards: manyCards(12)}, 60, 12) // 9 rows, 2 lines a card
 	m.top[0] = 1                                            // card 1 has its id line cut off
 	m.View()
 	click(m, 5, 2) // card 1's meta line, the top line shown

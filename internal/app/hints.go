@@ -373,12 +373,14 @@ func (m *Model) runHint(h Hint) tea.Cmd {
 // pressInTab presses h's key in the program that sent h, while its tab still
 // has the keys. It's never one of the window's own keys there, whatever the
 // program says it is. The float it's in hears of it first, as some keys mean
-// something to it too (esc closes a popover whose program doesn't).
+// something to it too (esc closes a popover whose program doesn't). What the
+// key does may come late or leave the hints as they were, so presses wait a
+// moment from now: the second one of a double-click isn't another key.
 func (m *Model) pressInTab(h Hint) tea.Cmd {
 	if h.Press == "" || m.keysTab() != h.Tab {
 		return nil
 	}
-	m.notice, m.hintPressed = "", m.now()
+	m.notice, m.hintPressed, m.barChanged = "", m.now(), m.now()
 	m.toLive()
 	k := keyPress(h.Press)
 	if f := m.shell.float; f != nil {

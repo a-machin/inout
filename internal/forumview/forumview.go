@@ -77,6 +77,12 @@ type (
 	pathMsg struct{ dir string } // the project folder; "" if it can't be found
 )
 
+// Failed is for tabprog.WithHints, which sends the hints again after a call
+// that did.
+func (m readMsg) Failed() bool   { return m.err != nil }
+func (m reloadMsg) Failed() bool { return m.err != nil }
+func (m postedMsg) Failed() bool { return m.err != nil }
+
 // Model is the forum tab's view.
 type Model struct {
 	srv     Server

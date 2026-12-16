@@ -224,3 +224,49 @@ func TestProgramHintsDoubleClick(t *testing.T) {
 		t.Errorf("a click sent %q, want y", got)
 	}
 }
+
+// The second press of a double-click on a hint does nothing, though the
+// hints are as they were: "s send to main" sends the card once.
+func TestProgramHintDoubleClickPressesOnce(t *testing.T) {
+	h := hintedWindow(t, 120, protocol.TabHint{Key: "s", Label: "send to main", Press: "s"})
+	step := h.clock()
+	x, y := barHintX(t, h, "s send to main")
+	h.clicked(x, y)
+	step(100 * time.Millisecond)
+	h.clicked(x, y)
+	if got := keysSent(h); !slices.Equal(got, []string{"a:s"}) {
+		t.Errorf("a double-click sent %q, want s once", got)
+	}
+	step(doubleClick)
+	h.clicked(x, y)
+	if got := keysSent(h); !slices.Equal(got, []string{"a:s"}) {
+		t.Errorf("a click later sent %q, want s", got)
+	}
+}
+
+// A hint that opens a float leaves the float's own hint under the mouse,
+// which the second press of a double-click isn't for.
+func TestProgramHintDoubleClickThatOpensAFloat(t *testing.T) {
+	h := hintedWindow(t, 120, protocol.TabHint{Key: "⏎", Label: "open d201", Press: "enter"})
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: peekInfo})
+	peek := peekOf("pp", "a", 3)
+	for range 6 {
+		peek.Hints = append(peek.Hints, protocol.TabHint{Key: "y", Label: "agree with it", Press: "y"})
+	}
+	// Its program is running already, so no list comes as it opens.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: hinting("a", h.m.allTabs[0].Hints, peek)})
+	h.srv.take()
+	step := h.clock()
+	x, y := barHintX(t, h, "⏎ open d201")
+	h.clicked(x, y)
+	step(50 * time.Millisecond)
+	h.m.spaceFromServer("pp")
+	if under, ok := h.m.hintAt(x); spaceUp(h) != "pp" || !ok || under.Tab != "pp" {
+		t.Fatalf("the float's hint isn't under the mouse: %+v in %q", under, barNow(h))
+	}
+	step(50 * time.Millisecond)
+	h.clicked(x, y)
+	if got := keysSent(h); !slices.Equal(got, []string{"a:enter"}) {
+		t.Errorf("a double-click sent %q, want enter alone", got)
+	}
+}

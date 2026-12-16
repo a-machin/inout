@@ -1,13 +1,17 @@
 package forumview
 
 import (
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -120,5 +124,33 @@ func TestHintsPress(t *testing.T) {
 	m, _ = open(samplePosts, "up", "up", "up")
 	if press1(m, "end"); m.scroll != 0 {
 		t.Error("end didn't go to the newest")
+	}
+}
+
+// deaf is a forum whose reads fail with err.
+type deaf struct {
+	*fakeServer
+	err error
+}
+
+func (d deaf) Read(string) ([]work.Post, error) { return nil, d.err }
+
+// A read or a post the server didn't answer says so to WithHints, which then
+// sends the hints again.
+func TestFailedCallsAreAnswers(t *testing.T) {
+	for _, fail := range []error{nil, errors.New("no server")} {
+		m := view(t, &fakeServer{posts: slices.Clone(samplePosts), fail: fail}, 60, 8)
+		m.srv = deaf{m.srv.(*fakeServer), fail}
+		post := func() tea.Cmd {
+			m.writing = true
+			m.box.SetValue("hello")
+			_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			return cmd
+		}
+		for name, cmd := range map[string]tea.Cmd{"a read": m.read(false), "a read after a post": m.read(true), "a post": post()} {
+			if a, ok := cmd().(tabprog.Answer); !ok || a.Failed() != (fail != nil) {
+				t.Errorf("%s with the error %v: an answer %v", name, fail, ok)
+			}
+		}
 	}
 }

@@ -80,6 +80,12 @@ type (
 	reloadMsg readMsg
 )
 
+// Failed is for tabprog.WithHints, which sends the hints again after a call
+// that did.
+func (m readMsg) Failed() bool   { return m.err != nil }
+func (m reloadMsg) Failed() bool { return m.err != nil }
+func (m doneMsg) Failed() bool   { return m.err != nil }
+
 // Model is the board tab's view.
 type Model struct {
 	srv     Server
