@@ -119,10 +119,12 @@ func sideOpenedSays(a sideOpenAnswer) string {
 }
 
 // sideContent is the text and format to send for a: the text given, the
-// file read or the command's output. The server checks the title and format.
+// file read or the command's output. The title and format are checked
+// before anything is read or run, with the server's own rules and words.
 func sideContent(ctx context.Context, a openSideArgs) (body, format string, err error) {
+	path := strings.TrimSpace(a.Path)
 	given := 0
-	for _, has := range []bool{a.Text != "", strings.TrimSpace(a.Path) != "", len(a.Argv) > 0} {
+	for _, has := range []bool{a.Text != "", path != "", len(a.Argv) > 0} {
 		if has {
 			given++
 		}
@@ -130,33 +132,32 @@ func sideContent(ctx context.Context, a openSideArgs) (body, format string, err 
 	if given != 1 {
 		return "", "", errors.New("give one of text, path or argv")
 	}
+	if path != "" {
+		path = absolute(path)
+	}
 	format = a.Format
-	switch {
-	case a.Text != "":
-		body = a.Text
-		if format == "" {
+	if format == "" {
+		switch {
+		case a.Text != "":
 			format = string(side.Markdown)
-		}
-	case a.Path != "":
-		path := absolute(strings.TrimSpace(a.Path))
-		if body, err = readSideFile(path); err != nil {
-			return "", "", err
-		}
-		if format == "" {
-			format = string(side.Text)
-			if strings.EqualFold(filepath.Ext(path), ".md") {
-				format = string(side.Markdown)
-			}
-		}
-	default:
-		if body, err = runSideCommand(ctx, a.Argv); err != nil {
-			return "", "", err
-		}
-		if format == "" {
+		case strings.EqualFold(filepath.Ext(path), ".md"):
+			format = string(side.Markdown)
+		default:
 			format = string(side.Text)
 		}
 	}
-	return body, format, nil
+	if _, err := side.New(a.Title, "", side.Format(format), time.Now()); err != nil {
+		return "", "", err
+	}
+	switch {
+	case a.Text != "":
+		body = a.Text
+	case path != "":
+		body, err = readSideFile(path)
+	default:
+		body, err = runSideCommand(ctx, a.Argv)
+	}
+	return body, format, err
 }
 
 // readSideFile is the text of the regular file at path, cut at the limit.
@@ -192,26 +193,48 @@ func readSideFile(path string) (string, error) {
 		return "", fmt.Errorf("%s isn't a text file", path)
 	}
 	if len(data) > side.MaxText {
-		return cutText(data), nil
+		// The read limit stopped short of the file's end, which may have split
+		// a character.
+		return cutText(validText(withoutBrokenEnd(data))), nil
 	}
-	return string(data), nil
+	return fitText(data), nil
 }
 
-// cutText is data cut so that it and a last line saying so fit in
-// side.MaxText, without splitting a character.
-func cutText(data []byte) string {
-	data = data[:min(len(data), side.MaxText-len(cutLine)-1)]
-	// Drop a character the cut broke: its start is within utf8.UTFMax bytes
-	// of the end.
+// withoutBrokenEnd is data less a character cut short at its end.
+func withoutBrokenEnd(data []byte) []byte {
 	for i := 1; i <= utf8.UTFMax && i <= len(data); i++ {
 		if utf8.RuneStart(data[len(data)-i]) {
 			if !utf8.FullRune(data[len(data)-i:]) {
-				data = data[:len(data)-i]
+				return data[:len(data)-i]
 			}
 			break
 		}
 	}
-	return withLastLine(string(data), cutLine)
+	return data
+}
+
+// validText is data as UTF-8, each run of bytes that aren't becoming U+FFFD.
+// It is measured after this, as the server measures what it is sent as JSON,
+// where every bad byte is already three.
+func validText(data []byte) string {
+	return strings.ToValidUTF8(string(data), "\uFFFD")
+}
+
+// fitText is data as valid text, cut if it is over side.MaxText.
+func fitText(data []byte) string {
+	s := validText(data)
+	if len(s) > side.MaxText {
+		return cutText(s)
+	}
+	return s
+}
+
+// cutText is valid text s cut so that it and a last line saying so fit in
+// side.MaxText, without splitting a character.
+func cutText(s string) string {
+	s = s[:min(len(s), side.MaxText-len(cutLine)-1)]
+	s = string(withoutBrokenEnd([]byte(s)))
+	return withLastLine(s, cutLine)
 }
 
 // withLastLine is body with line as its own last line.
@@ -267,12 +290,22 @@ func runSideCommand(ctx context.Context, argv []string) (string, error) {
 	defer cancel()
 	out := &capped{over: cancel}
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
-	// Its own process group, so everything it started is stopped with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Its own session (so also its own process group, which everything it
+	// starts joins) and so no controlling terminal: it can't write over A's
+	// screen or ask for a password there.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = commandWindDown
-	cmd.Stdout, cmd.Stderr = out, out // the same writer: one stream, in order
+	// One pipe for both streams, so they stay in the order written, read here
+	// rather than by exec, so that Wait returns when the command itself does
+	// and not when the last thing it started lets go of the pipe.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return "", err
+	}
+	defer pr.Close()
+	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {
+		pw.Close()
 		if errors.Is(err, exec.ErrNotFound) {
 			return "", fmt.Errorf("%s isn't a command here (it isn't on the PATH)", argv[0])
 		}
@@ -282,7 +315,19 @@ func runSideCommand(ctx context.Context, argv []string) (string, error) {
 		}
 		return "", fmt.Errorf("can't run %s: %v", argv[0], err)
 	}
+	pw.Close()
+	drained := make(chan struct{})
+	go func() { io.Copy(out, pr); close(drained) }()
 	waitErr := cmd.Wait()
+	// Whatever it left running goes with it. That can fail (nothing left),
+	// which is fine.
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	select {
+	case <-drained:
+	case <-time.After(commandWindDown): // something left the group and holds the pipe
+		pr.Close()
+		<-drained
+	}
 	if ctx.Err() != nil {
 		return "", errors.New("the call was cancelled, so the command was stopped")
 	}
@@ -290,7 +335,7 @@ func runSideCommand(ctx context.Context, argv []string) (string, error) {
 	data := bytes.Clone(out.buf.Bytes())
 	out.mu.Unlock()
 	if len(data) > side.MaxText {
-		return cutText(data), nil
+		return cutText(validText(withoutBrokenEnd(data))), nil
 	}
 	var last string
 	var exit *exec.ExitError
@@ -304,15 +349,15 @@ func runSideCommand(ctx context.Context, argv []string) (string, error) {
 	case waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay):
 		return "", fmt.Errorf("can't run %s: %v", argv[0], waitErr)
 	}
-	body := string(data)
+	body := validText(data)
 	if body == "" {
 		body = "(no output)"
 	}
-	if last == "" {
-		return body, nil
+	if last != "" {
+		body = withLastLine(body, last)
 	}
-	if len(withLastLine(body, last)) > side.MaxText {
-		return cutText(data), nil
+	if len(body) > side.MaxText {
+		return cutText(validText(data)), nil
 	}
-	return withLastLine(body, last), nil
+	return body, nil
 }

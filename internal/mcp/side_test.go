@@ -1,11 +1,13 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,7 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/side"
 )
 
-// openArgs is what the server was given by the last side-open call.
+// sideOpened is what a side-open call carries to the server.
 type sideOpened struct {
 	Title  string `json:"title"`
 	Text   string `json:"text"`
@@ -467,4 +469,129 @@ func sideArgs(tool string, argv []string) map[string]any {
 		return nil
 	}
 	return map[string]any{"title": "t", "argv": argv}
+}
+
+// SideHelperProcess is a command for the tests to run: it says what session
+// and process it is.
+func TestSideHelperProcess(t *testing.T) {
+	if os.Getenv("INOUT_SIDE_HELPER") != "1" {
+		t.Skip("only run as a command by the tests")
+	}
+	sid, _ := syscall.Getsid(0)
+	os.Stdout.WriteString(strconv.Itoa(sid) + " " + strconv.Itoa(os.Getpid()) + "\n")
+	os.Exit(0)
+}
+
+func TestCommandHasNoTerminal(t *testing.T) {
+	f, cs := sideFake(t)
+	t.Setenv("INOUT_SIDE_HELPER", "1")
+	got := strings.Fields(sent(t, f, cs, os.Args[0], "-test.run=^TestSideHelperProcess$"))
+	mine, _ := syscall.Getsid(0)
+	if len(got) != 2 || got[0] != got[1] || got[0] == strconv.Itoa(mine) {
+		t.Fatalf("the command's session and process are %v; this test's session is %d, so it should be a session of its own", got, mine)
+	}
+}
+
+func TestBackgroundChildrenAreStopped(t *testing.T) {
+	f, cs := sideFake(t)
+	for secs, script := range map[string]string{
+		"4713": "sleep 4713 & echo hi",
+		"4714": "sleep 4714 >/dev/null 2>&1 & echo hi",
+	} {
+		start := time.Now()
+		if got := sent(t, f, cs, "sh", "-c", script); got != "hi\n" {
+			t.Errorf("%q gave %q", script, got)
+		}
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Errorf("%q took %v", script, d)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for running(secs) && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if running(secs) {
+			t.Errorf("%q left its sleep running", script)
+		}
+	}
+}
+
+// opensAtTheServer is whether text, sent as JSON and decoded, is what the
+// server would take.
+func opensAtTheServer(t *testing.T, f *fakeServer) (side.View, error) {
+	t.Helper()
+	last := f.got()[len(f.got())-1]
+	var a sideOpened
+	if err := json.Unmarshal(last.Args, &a); err != nil {
+		t.Fatal(err)
+	}
+	return side.New(a.Title, a.Text, side.Format(a.Format), time.Now())
+}
+
+func TestBadUTF8IsCutNotRefused(t *testing.T) {
+	f, cs := sideFake(t)
+	dir := t.TempDir()
+	scattered := bytes.Repeat([]byte("abcdefg\xff"), (side.MaxText-100)/8)
+	for name, body := range map[string][]byte{
+		"one Latin-1 byte in 300 KB": append(bytes.Repeat([]byte("a"), 300<<10), 0xe9),
+		"scattered, under the limit": scattered,
+		"all bad bytes":              bytes.Repeat([]byte{0xff}, side.MaxText),
+	} {
+		path := filepath.Join(dir, "x.txt")
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, isErr := callTool(t, cs, "open_side_view", map[string]any{"title": "t", "path": path}); isErr {
+			t.Fatalf("%s gave %q", name, got)
+		}
+		if _, err := opensAtTheServer(t, f); err != nil {
+			t.Errorf("file with %s: the server refuses it: %v", name, err)
+		}
+	}
+	// The same from a command.
+	for name, script := range map[string]string{
+		"endless bad bytes":  "head -c 300000 /dev/zero | tr '\\0' '\\377'",
+		"one bad byte":       "head -c 300000 /dev/zero | tr '\\0' 'a'; printf '\\351'",
+		"bad bytes and exit": "head -c 262000 /dev/zero | tr '\\0' '\\377'; exit 3",
+	} {
+		text := sent(t, f, cs, "sh", "-c", script)
+		if _, err := opensAtTheServer(t, f); err != nil {
+			t.Errorf("command with %s: the server refuses it: %v", name, err)
+		}
+		if lastLine(text) != "Cut at 256 KB." {
+			t.Errorf("%s: last line %q", name, lastLine(text))
+		}
+	}
+}
+
+func TestBadTitleOrFormatStopsBeforeTheCommand(t *testing.T) {
+	f, cs := sideFake(t)
+	mark := filepath.Join(t.TempDir(), "ran")
+	for name, args := range map[string]map[string]any{
+		"no title":   {"title": " ", "argv": []string{"touch", mark}},
+		"bad format": {"title": "t", "format": "html", "argv": []string{"touch", mark}},
+	} {
+		got, isErr := callTool(t, cs, "open_side_view", args)
+		if !isErr || got == "" {
+			t.Errorf("%s gave %q (error %v)", name, got, isErr)
+		}
+	}
+	if got, _ := callTool(t, cs, "open_side_view", map[string]any{"title": " ", "argv": []string{"true"}}); got != "give it a title" {
+		t.Errorf("an empty title gave %q, the server's words are %q", got, "give it a title")
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the command ran")
+	}
+	if len(f.got()) != 0 {
+		t.Errorf("the server was called: %+v", f.got())
+	}
+}
+
+func TestPathWithSpacesAndArgv(t *testing.T) {
+	f, cs := sideFake(t)
+	if got, isErr := callTool(t, cs, "open_side_view", map[string]any{"title": "t", "path": " ", "argv": []string{"echo", "a"}}); isErr {
+		t.Fatalf("gave %q", got)
+	}
+	if a := lastOpen(t, f); a.Text != "a\n" {
+		t.Fatalf("sent %+v", a)
+	}
 }
