@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -27,15 +28,20 @@ type keptList[T any] struct {
 	dirty   bool       // entries differ from the file
 	writing bool       // the writer is running
 	closed  bool       // nothing more is saved
+	closing chan struct{}
 	wg      sync.WaitGroup
 }
+
+// keptRetry is how long after a save that failed (a full disk) it's tried
+// again. Tests shorten it.
+var keptRetry = 5 * time.Second
 
 // loadKept loads path. A missing file gives an empty list. So does one that
 // can't be read or isn't a list of T, which is moved aside, as tabs.json
 // is, so the next save doesn't replace it. When it can't be moved either,
 // the list is never saved.
 func loadKept[T any](path, what string, kept int) *keptList[T] {
-	l := &keptList[T]{path: path, what: what, kept: kept}
+	l := &keptList[T]{path: path, what: what, kept: kept, closing: make(chan struct{})}
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return l
@@ -145,9 +151,12 @@ func (l *keptList[T]) changedLocked() {
 	}
 }
 
-// write saves the entries while any are unsaved, then ends.
+// write saves the entries while any are unsaved, then ends. A save that
+// fails is tried again after keptRetry, and a last time as the list closes.
+// Only the first of a run of failures is logged.
 func (l *keptList[T]) write() {
 	defer l.wg.Done()
+	failing := false
 	for {
 		l.mu.Lock()
 		if !l.dirty {
@@ -167,8 +176,24 @@ func (l *keptList[T]) write() {
 				err = store.WriteFile(l.path, b)
 			}
 		}
-		if err != nil {
+		if err == nil {
+			failing = false
+			continue
+		}
+		if !failing {
 			log.Printf("server: can't save the %s: %v", l.what, err)
+		}
+		failing = true
+		l.mu.Lock()
+		last := l.closed
+		l.dirty = !last
+		l.mu.Unlock()
+		if last {
+			continue
+		}
+		select {
+		case <-time.After(keptRetry):
+		case <-l.closing:
 		}
 	}
 }
@@ -176,7 +201,10 @@ func (l *keptList[T]) write() {
 // close waits for what is unsaved to be saved. Later changes aren't.
 func (l *keptList[T]) close() {
 	l.mu.Lock()
-	l.closed = true
+	if !l.closed {
+		l.closed = true
+		close(l.closing)
+	}
 	l.mu.Unlock()
 	l.wg.Wait()
 }
