@@ -92,6 +92,19 @@ func TestPopupShowsTheWholeMenu(t *testing.T) {
 				}
 				h := menuWindow(t, size[0], size[1], corner, info)
 				lines := popupLines(t, h)
+				inMenu := map[string]bool{h.m.keymap.Prefix(): true} // the last line has it
+				for _, g := range h.m.keymap.Menu() {
+					for _, it := range g.Items {
+						for _, k := range it.Keys {
+							inMenu[k] = true
+						}
+					}
+				}
+				for _, k := range h.m.keymap.PrefixKeys() {
+					if !inMenu[k] {
+						t.Errorf("%s: prefix %s works but isn't in the menu", name, k)
+					}
+				}
 				for _, g := range h.m.keymap.Menu() {
 					if !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, strings.ToUpper(string(g.Title))) }) {
 						t.Errorf("%s %v %s: no %s heading", name, size, corner, g.Title)
@@ -176,6 +189,23 @@ func TestPopupSaysWhatGoesThrough(t *testing.T) {
 	h.press("ctrl+a")
 	if lines := popupLines(t, h); !strings.HasPrefix(lines[len(lines)-1], "ctrl+a again") {
 		t.Errorf("with another prefix the last line is %q", lines[len(lines)-1])
+	}
+}
+
+// When every key fits but that line doesn't, a shorter one says it: "? has
+// every key" is only for a menu with rows cut.
+func TestPopupShortensTheLastLineWhenNothingIsCut(t *testing.T) {
+	h := menuWindow(t, 50, 60, "", builtinsOn(t))
+	lines := popupLines(t, h)
+	for _, g := range h.m.keymap.Menu() {
+		for _, it := range g.Items {
+			if !hasItem(lines, it) {
+				t.Fatalf("%q was cut, so this isn't the case to test:\n%s", it.Label, strings.Join(lines, "\n"))
+			}
+		}
+	}
+	if last := lines[len(lines)-1]; last != "ctrl+b again goes to the program" {
+		t.Errorf("the last line is %q", last)
 	}
 }
 

@@ -1,6 +1,9 @@
 package keys
 
 import (
+	"io"
+	"log"
+	"os"
 	"slices"
 	"testing"
 	"unicode/utf8"
@@ -198,6 +201,42 @@ func TestPaletteHasCmdK(t *testing.T) {
 	}
 	if got := km.KeyFor(Palette); got != "ctrl+alt+p" {
 		t.Errorf("KeyFor(palette) = %q", got)
+	}
+}
+
+// super+k is new as the palette's second key, so a plugin command the settings
+// already had on it keeps it. A manifest's own key doesn't take it, nor does
+// any plugin once the settings name the palette's key themselves.
+func TestSettingsKeyBeatsAnAddedDefault(t *testing.T) {
+	log.SetOutput(io.Discard) // the keys that clash are logged
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	reset := PluginKey{Key: "ctrl+shift+y", Command: "tally.reset", Label: "Reset"}
+	keyless := PluginCommand{ID: "tally.reset", Label: "Reset", Plugin: "tally"}
+	for name, c := range map[string]struct {
+		keys    map[string]string
+		pk      []PluginKey
+		want    Action
+		palette []string
+	}{
+		"settings give it to a plugin": {map[string]string{"tally.reset": "super+k"}, []PluginKey{reset}, "tally.reset", []string{"ctrl+alt+p"}},
+		"as cmd+k":                     {map[string]string{"tally.reset": "cmd+k"}, []PluginKey{reset}, "tally.reset", []string{"ctrl+alt+p"}},
+		"a command with no key":        {map[string]string{"tally.reset": "super+k"}, []PluginKey{}, "tally.reset", []string{"ctrl+alt+p"}},
+		"a manifest's own key":         {nil, []PluginKey{{Key: "super+k", Command: "tally.reset", Label: "Reset"}}, Palette, []string{"ctrl+alt+p", "super+k"}},
+		"settings name the palette":    {map[string]string{"tally.reset": "super+k", "palette": "super+k"}, []PluginKey{reset}, Palette, []string{"super+k"}},
+		"the palette's older key":      {map[string]string{"tally.reset": "ctrl+alt+p"}, []PluginKey{reset}, Palette, []string{"ctrl+alt+p", "super+k"}},
+	} {
+		s := defaults(t)
+		s.Keys = c.keys
+		km := Resolve(s).WithPlugins(c.pk, keyless)
+		if a, _ := km.Direct("super+k"); a != c.want {
+			t.Errorf("%s: super+k is %q, want %q", name, a, c.want)
+		}
+		if got := km.DirectKeysOf(Palette); !slices.Equal(got, c.palette) {
+			t.Errorf("%s: the palette's keys are %v, want %v", name, got, c.palette)
+		}
+		if want := c.want == "tally.reset"; (km.DirectKey("tally.reset") == "super+k") != want {
+			t.Errorf("%s: tally.reset's key is %q", name, km.DirectKey("tally.reset"))
+		}
 	}
 }
 

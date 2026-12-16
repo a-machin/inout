@@ -96,8 +96,11 @@ func (m *Model) popup() string {
 	cols, all := menuColumns(m.keymap.Menu(), w, h)
 	prefix := m.keymap.Prefix()
 	last := prefix + " again, or a direct key, goes to the program"
-	if !all || ansi.StringWidth(last) > w {
+	switch {
+	case !all:
 		last = strings.TrimPrefix(m.keymap.PrefixKeyFor(keys.Help), prefix+" ") + " has every key"
+	case ansi.StringWidth(last) > w:
+		last = prefix + " again goes to the program"
 	}
 
 	var body []string

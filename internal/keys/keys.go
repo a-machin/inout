@@ -224,6 +224,16 @@ func All() []Action {
 	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
+// addedKeys are the default keys marked added in defaultDirect.
+var addedKeys = map[string]bool{}
+
+// added marks k, in defaultDirect, as a second key InOut took after A could
+// have given it to a plugin's command in the settings: that command keeps it.
+func added(k string) string {
+	addedKeys[k] = true
+	return k
+}
+
 // defaultDirect is each action's direct keys, in the order the strip lists them.
 var defaultDirect = []struct {
 	action Action
@@ -243,7 +253,7 @@ var defaultDirect = []struct {
 	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "block above"},
 	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "block right"},
 	{FocusList, []string{"ctrl+shift+b"}, "column 2"},
-	{Palette, []string{"ctrl+alt+p", "super+k"}, "palette"},
+	{Palette, []string{"ctrl+alt+p", added("super+k")}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
@@ -363,6 +373,9 @@ type Keymap struct {
 	// order is the actions with direct keys, each with its keys, in strip order.
 	order []directKeys
 	after map[string]Action
+	// added is the action of each default key marked added, unless the
+	// settings gave that action a key.
+	added map[string]Action
 	// unknown is the settings' key names that aren't InOut's actions, set
 	// aside for WithPlugins to match against plugin command ids.
 	unknown map[string]string
@@ -399,13 +412,20 @@ type directKeys struct {
 // the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
 	km := Keymap{prefix: CanonKey(s.Prefix), direct: map[string]Action{}, after: map[string]Action{},
-		unknown: map[string]string{}, overridden: map[Action]bool{}}
+		added: map[string]Action{}, unknown: map[string]string{}, overridden: map[Action]bool{}}
 	known := map[Action]bool{}
 	for _, a := range All() {
 		known[a] = true
 	}
 	for _, d := range defaultDirect {
 		km.order = append(km.order, directKeys{d.action, d.keys, d.short})
+		if _, ok := s.Keys[string(d.action)]; !ok {
+			for _, k := range d.keys {
+				if addedKeys[k] {
+					km.added[k] = d.action
+				}
+			}
+		}
 	}
 	for name, key := range s.Keys {
 		a, key := Action(name), CanonKey(key)
@@ -495,9 +515,10 @@ type PluginCommand struct{ ID, Label, Plugin string }
 // otherwise pass through to the tab, stays with its holder and the later
 // entry goes without, logged once. A plugin never takes a key from an InOut
 // action, even one the settings name: it is free only once the settings move
-// the action off it. A settings name that is a plugin command's id replaces
-// that command's direct keys with the one given, or none when ""; its keys
-// after the prefix stay. A command id that is an InOut action's is logged
+// the action off it. The exception is a default key marked added, which goes
+// to the command the settings give it to. A settings name that is a plugin
+// command's id replaces that command's direct keys with the one given, or none
+// when ""; its keys after the prefix stay. A command id that is an InOut action's is logged
 // and skipped. commands are every plugin command there is: a settings name
 // that matches one binds its key even when the command has no entry in pk
 // (its manifest key was taken, and the settings gave it another).
@@ -518,9 +539,12 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.menu = slices.Clone(km.menu)
 	used := map[string]bool{}
 	skipped := map[string]bool{}
-	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string) {
+	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string, bySettings bool) {
 		a := Action(p.Command)
 		holder, held := out.direct[direct]
+		if bySettings && held && km.added[direct] == holder {
+			held = false
+		}
 		switch {
 		case direct == out.prefix:
 			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
@@ -550,7 +574,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
 		out.plugins = append(out.plugins, pluginCommand{action: a})
 		at[a] = len(out.plugins) - 1
-		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
+		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override, true)
 	}
 	// A settings key for a command that has no entry in pk is bound in its
 	// plugin's turn, after that plugin's own keys, so install order decides
@@ -600,7 +624,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		if overridden {
 			used[p.Command] = true
 			if !seen && override != "" {
-				bindDirect(p, pc, oi, override)
+				bindDirect(p, pc, oi, override, true)
 			}
 		}
 		if BarKey(p.Key) {
@@ -618,7 +642,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 				out.menu = append(out.menu, pluginMenuItem(p, k))
 			}
 		} else if !overridden { // the settings' key replaces the manifest's direct keys
-			bindDirect(p, pc, oi, CanonKey(p.Key))
+			bindDirect(p, pc, oi, CanonKey(p.Key), false)
 		}
 	}
 	flushUpTo(len(plugins))
