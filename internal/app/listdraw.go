@@ -157,7 +157,7 @@ func (m *Model) listLead(r listRow, numbered, open bool, base lipgloss.Style) (m
 		}
 		mark = base.Foreground(colour).Render("▎")
 	}
-	// The Floating space row is one of the numbered list's, with no number.
+	// The Global float row is one of the numbered list's, with no number.
 	if numbered && (r.Kind == lrSession || r.Kind == lrText && r.Selectable) {
 		num := " "
 		if r.Num > 0 {

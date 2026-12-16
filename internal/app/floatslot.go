@@ -86,8 +86,7 @@ func (m *Model) OpenFloat(f Float) tea.Cmd {
 }
 
 // OpenFloatOver puts f over the open float; closing f goes back to it.
-// The one use: d in Claude's record opens the decisions overlay. With no
-// float open it's OpenFloat.
+// With no float open it's OpenFloat.
 func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 	if m.shell.float == nil {
 		return m.OpenFloat(f)
@@ -289,10 +288,8 @@ func FloatMedium(term Rect) Rect {
 	return Rect{X: term.X + (term.W-w)/2, Y: term.Y + (term.H-h)/2, W: w, H: h}
 }
 
-// FloatLarge is term less 2 columns and 1 row each side.
-func FloatLarge(term Rect) Rect { return inset(term) }
-
-// FloatFrame is the frame of the project's and the global float in window: 8%
+// FloatFrame is the frame of the project's and the global float, and of a
+// plugin's panel or plain space, in window: 8%
 // of it shows on every side. Under 120 columns the sides shrink evenly, to 2
 // columns at 80, as the tab has to fit. The top and bottom are at least a row.
 func FloatFrame(window Rect) Rect {

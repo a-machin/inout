@@ -218,7 +218,7 @@ func TestNoKeyIsBoundTwice(t *testing.T) {
 func TestSettingsKeyBeatsTheGlobalFloats(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	all := []string{`ctrl+shift+\`, "ctrl+|", "ctrl+shift+|"}
+	all := []string{"ctrl+|", `ctrl+shift+\`, "ctrl+shift+|"}
 	for _, key := range all {
 		for _, nextTab := range []string{"", "ctrl+]"} {
 			s := defaults(t)

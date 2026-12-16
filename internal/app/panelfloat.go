@@ -96,7 +96,7 @@ func (m *Model) openPanel(id, tab string) *spaceFloat {
 		return nil
 	}
 	m.sendPanel(id, true, true)
-	m.OpenFloat(f)
+	m.openPluginFloat(f)
 	return f
 }
 
@@ -165,17 +165,4 @@ func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 	}
 	m.redock = false
 	m.syncShow()
-}
-
-// largePanels are the panels that open large rather than medium, by
-// "<plugin>/<panel>". The decisions plugin opens its old pane as this
-// panel (p on the overlay or the board).
-var largePanels = map[string]bool{"decisions/decisions": true}
-
-// panelFloatRect is where a plugin's panel goes in the terminal area term.
-func panelFloatRect(term Rect, plugin, panel string) Rect {
-	if largePanels[plugin+"/"+panel] {
-		return FloatLarge(term)
-	}
-	return FloatMedium(term)
 }

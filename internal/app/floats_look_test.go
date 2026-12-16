@@ -108,8 +108,8 @@ func TestFloatGoldens(t *testing.T) {
 		h := lookWindow(t, 200, 50)
 		f := openLookPanel(t, h)
 		window, term := h.m.floatAreas()
-		if got := f.Rect(h.m, window, term); got != FloatMedium(term) {
-			t.Errorf("rect %+v, want the medium size %+v", got, FloatMedium(term))
+		if got := f.Rect(h.m, window, term); got != FloatFrame(window) {
+			t.Errorf("rect %+v, want the floats' frame %+v", got, FloatFrame(window))
 		}
 		golden(t, h, "float-panel")
 		wantCell(t, screenOfView(h), "the panel's corner", f.Rect(h.m, window, term).X, f.Rect(h.m, window, term).Y, focusBorder, nil)
@@ -118,7 +118,7 @@ func TestFloatGoldens(t *testing.T) {
 		h := lookWindow(t, 200, 50)
 		f := openLookPopover(t, h)
 		window, term := h.m.floatAreas()
-		large := FloatLarge(term)
+		large := inset(term)
 		got := f.Rect(h.m, window, term)
 		if got.W != large.W || got.H != large.H {
 			t.Errorf("popover is %dx%d, want the large size %dx%d", got.W, got.H, large.W, large.H)
@@ -140,8 +140,8 @@ func TestFloatGoldens(t *testing.T) {
 		openHarness(t, h, "h", "ctrl+space")
 		openLookPopover(t, h)
 
-		if h.m.OpenFloatNow() == nil || len(h.m.shell.under) != 0 {
-			t.Errorf("slot has %v with %d under it, want one float", h.m.OpenFloatNow(), len(h.m.shell.under))
+		if h.m.OpenFloatNow() == nil || len(h.m.shell.under) != 1 {
+			t.Errorf("slot has %v with %d under it, want only the harness to go back to", h.m.OpenFloatNow(), len(h.m.shell.under))
 		}
 		if h.m.openScope() != nil {
 			t.Error("the harness is still up")

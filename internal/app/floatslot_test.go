@@ -254,7 +254,7 @@ func TestFloatSizes(t *testing.T) {
 	if got, want := FloatMedium(term), (Rect{X: 69 + 15, Y: 1 + 8, W: 100, H: 30}); got != want {
 		t.Errorf("FloatMedium(%v) = %v, want %v", term, got, want)
 	}
-	if got, want := FloatLarge(term), (Rect{X: 71, Y: 2, W: 126, H: 45}); got != want {
+	if got, want := inset(term), (Rect{X: 71, Y: 2, W: 126, H: 45}); got != want {
 		t.Errorf("FloatLarge(%v) = %v, want %v", term, got, want)
 	}
 	small := Rect{X: 0, Y: 1, W: 120, H: 28}
@@ -405,7 +405,7 @@ func TestOverlayNeverTakesKeys(t *testing.T) {
 	if !strings.Contains(h.plain(), "TOAST") {
 		t.Fatal("the overlay isn't drawn")
 	}
-	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return FloatLarge(term) }}
+	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return inset(term) }}
 	h.m.OpenFloat(f)
 	h.clicked(152, 3)
 	if len(o.mice) != 1 || o.mice[0].X != 2 || o.mice[0].Y != 1 {

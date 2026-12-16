@@ -380,7 +380,7 @@ func TestListWheelScrolls(t *testing.T) {
 func TestListWheelWithAFloatOpenStaysOnTheList(t *testing.T) {
 	h := noteListHarness(t)
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: manyNotes(60)})
-	h.m.OpenFloat(&testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return FloatLarge(term) }})
+	h.m.OpenFloat(&testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return inset(term) }})
 	h.press("ctrl+b", "N")
 	r := noteListAt(h)
 	h.srv.take()
@@ -468,7 +468,7 @@ func TestListShowingMergesWhatAnotherWindowSaved(t *testing.T) {
 
 func TestListDoesntCloseAFloat(t *testing.T) {
 	h := noteListHarness(t)
-	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return FloatLarge(term) }}
+	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return inset(term) }}
 	h.m.OpenFloat(f)
 	// With a float up the prefix still runs, and the list shows over it.
 	h.press("ctrl+b", "N")

@@ -195,7 +195,7 @@ type waitingSession struct {
 }
 
 // waitingSessions is every session that needs A, the longest waiting
-// first, the floating space's shells among them. A plugin's space stands for
+// first, the floats' shells among them. A plugin's space stands for
 // its tab.
 func (m *Model) waitingSessions() []waitingSession {
 	var out []waitingSession

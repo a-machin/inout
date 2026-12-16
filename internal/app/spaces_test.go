@@ -440,12 +440,10 @@ func TestPopoverCoversSpaceFloat(t *testing.T) {
 		t.Fatalf("held key went to %q", k.Tab)
 	}
 	h.m.runPlugin("x.pop.open")
-	popHidden(t, h.srv.take(), "a")
-	if h.m.OpenFloatNow() != nil {
-		t.Fatal("a float still shows")
+	// The float is as it was, on fa2.
+	if h.m.openScope() == nil {
+		t.Fatalf("closing it left %T, want the float it was over", h.m.OpenFloatNow())
 	}
-	// The space is as it was: it opens again on fa2, not the popover.
-	h.shells()
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fa2" {
 		t.Fatalf("the space opened on %+v, want fa2", show)
 	}

@@ -32,8 +32,8 @@ func (m *Model) barHints() []Hint {
 		return hs
 	}
 	program := m.programHints()
-	if f := m.popover(); f != nil {
-		return append(program, m.popoverHints(f)...)
+	if f := m.openSpaceFloat(); f != nil {
+		return append(program, m.spaceHints(f)...)
 	}
 	if len(program) > 0 {
 		if !m.set.KeyHints {
@@ -100,10 +100,10 @@ func (m *Model) popover() *spaceFloat {
 	return nil
 }
 
-// popoverHints are popover f's hints: the key that closes it, and with
+// spaceHints are plugin's float f's hints: the key that closes it, and with
 // keyHints on the window's. That's its own key, which f.Hints has first, or
-// esc at the end when it has none. Its box has no border text to say so.
-func (m *Model) popoverHints(f *spaceFloat) []Hint {
+// esc at the end when it has none. Nothing on its border says so.
+func (m *Model) spaceHints(f *spaceFloat) []Hint {
 	hs := f.Hints(m)
 	if f.closeKey == "" {
 		hs = append(hs, Hint{Key: "esc", Label: "close", Press: "esc"})
