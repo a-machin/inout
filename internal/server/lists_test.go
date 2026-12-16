@@ -62,6 +62,8 @@ func TestListSetSendsRows(t *testing.T) {
 	if err := setRows(t, srv, []map[string]any{
 		{"id": "n1", "text": "inout\x1b[31m red\nnotes", "detail": "~/inout", "when": 1733400000, "style": "accent", "project": "/home/me/inout", "new": true},
 		{"id": "n2", "text": long},
+		{"id": "n3", "text": "pinned", "tab": "t1", "mark": "📌", "markStyle": "accent"},
+		{"id": "n4", "text": "cut", "mark": "📌\x1b[31mx"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +71,8 @@ func TestListSetSendsRows(t *testing.T) {
 	want := []protocol.ListRow{
 		{ID: "n1", Text: "inout red notes", Detail: "~/inout", When: 1733400000000, Style: "accent", Project: "/home/me/inout", New: true},
 		{ID: "n2", Text: pluginText(long)},
+		{ID: "n3", Text: "pinned", Tab: "t1", Mark: "📌", MarkStyle: "accent"},
+		{ID: "n4", Text: "cut", Mark: "📌"}, // 3 cells cut to 2, with no escape codes
 	}
 	if !reflect.DeepEqual(got.ListRows, want) {
 		t.Fatalf("rows %+v\nwant %+v", got.ListRows, want)
@@ -92,6 +96,7 @@ func TestListSetSendsRows(t *testing.T) {
 	wantCode(t, setRows(t, srv, []map[string]any{{"text": "x"}}), plugin.CodeBadParams, "")
 	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a"}, {"id": "a"}}), plugin.CodeBadParams, "")
 	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a", "style": "loud"}}), plugin.CodeBadParams, "")
+	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a", "mark": "x", "markStyle": "loud"}}), plugin.CodeBadParams, "")
 
 	// list/close closes it in every window.
 	if _, err := callAs(t, srv, "fake", "list/close", map[string]any{"list": "fake.picker"}); err != nil {
@@ -144,6 +149,30 @@ func TestListChosenReachesPlugin(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("list/chosen %v\nwant %v", got, want)
+	}
+}
+
+// A window dropping a list tells its plugin, with the tab it was dropped on
+// (a float's own tab, as list/chosen does); a list nobody has is ignored.
+func TestListOpenedReachesPlugin(t *testing.T) {
+	dir := setup(t)
+	srv, ts, msgs := listServer(t, map[string]any{})
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	c.next("the rows", isRows("fake.picker"))
+	id := tab.Record.ID
+	c.send(protocol.Message{Type: protocol.TypeListOpened, List: "other.list", Tab: id})
+	c.send(protocol.Message{Type: protocol.TypeListOpened, List: "fake.picker", Tab: id})
+	eventually(t, 5*time.Second, "list/opened", func() bool { return len(heard(msgs, "list/opened")) >= 1 })
+	time.Sleep(200 * time.Millisecond)
+	got := heard(msgs, "list/opened")
+	want := []map[string]any{{"list": "fake.picker", "tab": id, "window": onlyWindow(t, srv)}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("list/opened %v\nwant %v", got, want)
 	}
 }
 

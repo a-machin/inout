@@ -46,16 +46,8 @@ type sessionBlock struct {
 }
 
 // highlighted is the tab of the row column 2's cursor is on, and whether
-// it's a harness's row: 1D's listBlock.Highlighted, once that's merged. A
-// variable so tests can say.
-var highlighted = func(m *Model) (tab string, harness bool) {
-	if l, ok := any(m.shell.list).(interface {
-		Highlighted(m *Model) (string, bool)
-	}); ok {
-		return l.Highlighted(m)
-	}
-	return "", false
-}
+// it's a harness's row. A variable so tests can say.
+var highlighted = func(m *Model) (tab string, harness bool) { return m.shell.list.Highlighted(m) }
 
 func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 
@@ -104,6 +96,11 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 	for _, d := range m.TabBadges(t.ID) {
 		if d.Plugin == decisionsPlugin {
 			f.Badge = d.Text
+		}
+	}
+	for _, d := range t.Decorations {
+		if d.Slot == "tab.label" { // the server keeps one a tab
+			f.Label = lineSeg{text: cleanLine(d.Text), style: lipgloss.NewStyle().Foreground(m.decorationColour(d.Style))}
 		}
 	}
 	return f
@@ -385,7 +382,7 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 		return b.closeNow(m, tab)
 	}
 	if !b.Focusable(m) || m.Selection().Tab != tab {
-		m.ask("Close "+sessionName(t)+"?", closeBody(f), "close", "keep it", modeTab, func() tea.Cmd { return b.closeNow(m, tab) })
+		m.ask("Close "+sessionName(t)+"?", closeBody(f), "close", "keep it", func() tea.Cmd { return b.closeNow(m, tab) })
 		return nil
 	}
 	back := m.FocusedBlock()

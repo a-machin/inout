@@ -273,6 +273,13 @@ func (h *fakeHost) setTabs(fn func(tabs []fakeTab)) {
 	h.mu.Unlock()
 }
 
+// addTab adds a tab the host didn't have when Main started.
+func (h *fakeHost) addTab(t fakeTab) {
+	h.mu.Lock()
+	h.tabs = append(h.tabs, t)
+	h.mu.Unlock()
+}
+
 // wait waits for a call of method that ok accepts, and returns it.
 func (h *fakeHost) wait(what, method string, ok func(p map[string]any) bool) map[string]any {
 	h.t.Helper()

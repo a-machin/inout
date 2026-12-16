@@ -110,3 +110,15 @@ func (m *Model) frameColour() color.Color {
 	}
 	return m.theme.Border
 }
+
+// repoColour is a tab's repo colour, or the muted colour before the
+// server has sent one.
+func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
+	if tab.Colour == "" {
+		return m.theme.Muted
+	}
+	return lipgloss.Color(tab.Colour)
+}
+
+// crumbSep is between the project and the session in the terminal's title.
+const crumbSep = " › "

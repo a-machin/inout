@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/theme"
 )
 
 var tallyCommands = &protocol.PluginsInfo{
@@ -339,37 +338,6 @@ func badgeHarness(t *testing.T) *harness {
 	return h
 }
 
-func TestBadgeGolden(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := badgeHarness(t)
-	golden(t, h, "plugin-badges-120x30")
-	th := theme.Default()
-	buf := screenOfView(h)
-	x, y := at(t, h, "#4")
-	wantCell(t, buf, "the muted badge", x, y, th.Muted, nil)
-	x, y = at(t, h, "◆ 2")
-	wantCell(t, buf, "the needs-you badge", x, y, th.NeedsYou, nil)
-}
-
-func TestRailBadgeGolden(t *testing.T) {
-	offScreen(t, "the rail")
-	h := badgeHarness(t)
-	h.press("ctrl+b", "R")
-	golden(t, h, "plugin-badges-rail")
-	// Tab a's rail symbol is its first badge's first character, in its colour.
-	x, y := at(t, h, "#")
-	wantCell(t, screenOfView(h), "the badge in the rail", x, y, theme.Default().Muted, nil)
-	// A tab with a Claude state keeps its own symbol.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: func() []protocol.TabInfo {
-		tabs := slices.Clone(h.m.tabs)
-		tabs[1].State = "working"
-		return tabs
-	}()})
-	if sym, _ := h.m.railSymbol(h.m.tabs[1]); sym != "◌" {
-		t.Fatalf("a working tab's rail symbol is %q", sym)
-	}
-}
-
 func TestStripTextGolden(t *testing.T) {
 	h := badgeHarness(t)
 	golden(t, h, "plugin-strip-120x30")
@@ -384,8 +352,8 @@ func TestStripTextGolden(t *testing.T) {
 	}
 }
 
-// Review Focus 5: nothing a plugin sends moves the bar's columns or the
-// strip's height.
+// Nothing a plugin sends moves the columns or the bottom bar, which cuts a
+// tab's strip text to stripTextWidth. The server has cut a row's badge.
 func TestBadgeCut(t *testing.T) {
 	cases := map[string]string{
 		"emoji":   "🎉🎉🎉🎉",
@@ -396,38 +364,27 @@ func TestBadgeCut(t *testing.T) {
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {
 			h := badgeHarness(t)
+			h.m.zoomed = false
+			h.resize(200, 50)
 			tabs := slices.Clone(h.m.tabs)
 			tabs[0].Decorations = []protocol.Decoration{
 				{Plugin: "tally", Slot: "tab.badge", Text: text, Style: "accent"},
 				{Plugin: "tally", Slot: "strip", Text: text + text, Style: "accent"},
 			}
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-			if texts, _ := h.m.badges(h.m.tabs[0]); len(texts) != 1 || ansi.StringWidth(texts[0]) > 6 || strings.ContainsAny(texts[0], "\n\x1b") {
-				t.Fatalf("badge %q", texts)
-			}
 			lines := strings.Split(h.plain(), "\n")
-			if len(lines) != 30 {
+			if len(lines) != 50 {
 				t.Fatalf("%d rows", len(lines))
 			}
-			for i, l := range lines[:29] {
-				if w := ansi.StringWidth(l); w != 120 {
+			for i, l := range lines {
+				if w := ansi.StringWidth(l); w != 200 || strings.ContainsAny(l, "\x1b\x07") {
 					t.Fatalf("row %d is %d wide: %q", i, w, l)
 				}
 			}
-			if last := lines[29]; ansi.StringWidth(last) > 120 || strings.ContainsAny(last, "\x1b\x07") {
-				t.Fatalf("strip %q", last)
-			}
-			if st := h.m.stripText(); ansi.StringWidth(ansi.Strip(st)) > 40 {
-				t.Fatalf("strip text %q is %d wide", st, ansi.StringWidth(ansi.Strip(st)))
+			if st := h.m.stripBadges(); len(st) != 1 || ansi.StringWidth(st[0]) > stripTextWidth {
+				t.Fatalf("strip text %q", st)
 			}
 		})
-	}
-	h := badgeHarness(t)
-	tabs := slices.Clone(h.m.tabs)
-	tabs[0].Decorations = []protocol.Decoration{{Slot: "tab.badge", Text: "🎉🎉🎉🎉", Style: "accent"}}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	if texts, _ := h.m.badges(h.m.tabs[0]); texts[0] != "🎉🎉🎉" {
-		t.Fatalf("cut to %q", texts[0])
 	}
 }
 
@@ -709,7 +666,7 @@ func TestPopupLongBodyKeepsChoicesOnScreen(t *testing.T) {
 // as they were.
 func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"topBar": true, "vim": false}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"keyHints": false, "vim": false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tabs := slices.Clone(threeTabs)
@@ -722,7 +679,7 @@ func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 
 	// inout plugin install saves the answer, then tells the server, which
 	// sends every window the plugins again.
-	if err := os.WriteFile(path, []byte(`{"topBar": true, "vim": false, "keys": {"tally.float": "ctrl+shift+u"}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"keyHints": false, "vim": false, "keys": {"tally.float": "ctrl+shift+u"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyCommands})
@@ -730,8 +687,8 @@ func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 	if a, ok := h.m.keymap.Direct("ctrl+shift+u"); !ok || a != "tally.float" {
 		t.Errorf("ctrl+shift+u is %q (%v), want tally.float", a, ok)
 	}
-	if h.m.set.TopBar || !h.m.set.Vim {
-		t.Errorf("other settings changed: topBar %v, vim %v", h.m.set.TopBar, h.m.set.Vim)
+	if !h.m.set.KeyHints || !h.m.set.Vim {
+		t.Errorf("other settings changed: keyHints %v, vim %v", h.m.set.KeyHints, h.m.set.Vim)
 	}
 
 	// A settings file that no longer reads keeps the keys the window has.
@@ -787,32 +744,6 @@ func TestPrefixLeavesAPluginPopup(t *testing.T) {
 	}
 }
 
-// asksInfo is a built-in's tab bar key: p keeps the highlighted tab, when
-// that tab is one the plugin opened.
-var asksInfo = &protocol.PluginsInfo{
-	Commands: []protocol.PluginCommand{
-		{ID: "builtin-asks.keep", Title: "Keep this Ask", When: []string{"tab.mine"}, Plugin: "builtin-asks", PluginName: "Asks", Builtin: true},
-		{ID: "builtin-asks.any", Title: "Anything", Plugin: "builtin-asks", PluginName: "Asks", Builtin: true},
-	},
-	Keys: []protocol.PluginKey{
-		{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Group: "Claude"},
-		{Key: "bar u", Command: "builtin-asks.any", Group: "Claude"},
-	},
-}
-
-func TestBarKeyShortLabel(t *testing.T) {
-	offScreen(t, "the tab bar")
-	info := *asksInfo
-	info.Keys = []protocol.PluginKey{{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Label: "keep"}}
-	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
-	h.focusTab("a")
-	h.press("ctrl+shift+b", "down")
-	if p := h.plain(); !strings.Contains(p, "p keep") || strings.Contains(p, "keep this ask") {
-		t.Errorf("the tab's box doesn't use the short label:\n%s", p)
-	}
-}
-
 // asksTabs are threeTabs with tab b opened by the asks plugin.
 func asksTabs() []protocol.TabInfo {
 	tabs := slices.Clone(threeTabs)
@@ -820,54 +751,8 @@ func asksTabs() []protocol.TabInfo {
 	return tabs
 }
 
-func TestBarKeyRunsOnHighlighted(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
-	h.focusTab("a")
-	h.press("ctrl+shift+b", "down", "down", "u")
-	got := commands(h)
-	if len(got) != 1 || got[0].Name != "builtin-asks.any" || got[0].Tab != "c" {
-		t.Fatalf("bar u sent %+v, want builtin-asks.any for the highlighted tab c", got)
-	}
-	if h.m.mode != modeTabBar {
-		t.Errorf("mode %v after a tab bar key, want the tab bar still", h.m.mode)
-	}
-	if h.m.focused != "a" {
-		t.Errorf("focus moved to %q", h.m.focused)
-	}
-	// Outside the tab bar, p and m are the tab's.
-	h.press("esc", "m")
-	if got := commands(h); len(got) != 0 {
-		t.Fatalf("m outside the tab bar sent %+v", got)
-	}
-}
-
-func TestBarKeyWhenMine(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
-	h.focusTab("a")
-	h.press("ctrl+shift+b", "p")
-	if got := commands(h); len(got) != 0 {
-		t.Fatalf("p on a tab the plugin didn't open sent %+v", got)
-	}
-	if strings.Contains(h.plain(), "p keep this ask") {
-		t.Errorf("the tab's box offers p on a tab it doesn't work on:\n%s", h.plain())
-	}
-	h.press("down")
-	if !strings.Contains(h.plain(), "p keep this ask") {
-		t.Errorf("the tab's box doesn't list p:\n%s", h.plain())
-	}
-	h.press("p")
-	if got := commands(h); len(got) != 1 || got[0].Name != "builtin-asks.keep" || got[0].Tab != "b" {
-		t.Fatalf("p on the plugin's tab sent %+v", got)
-	}
-}
-
 func TestTabMineContext(t *testing.T) {
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
 	mine := []string{"tab.mine"}
 	h.focusTab("b")
 	if !h.m.holds("builtin-asks", mine) {
@@ -1009,32 +894,10 @@ func TestPaletteTypedRow(t *testing.T) {
 	}
 }
 
-// A plugin's direct key, such as the decisions overlay's ctrl+shift+d,
-// works while the tab bar has the keys: it leaves the tab bar and runs for
-// the focused tab, as it would from the tab.
-func TestPluginDirectKeyWorksFromTheTabBar(t *testing.T) {
-	info := &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{
-			{ID: "tally.open", Title: "Tally: open", Plugin: "tally", PluginName: "Tally"},
-		},
-		Keys: []protocol.PluginKey{{Key: "ctrl+shift+u", Command: "tally.open"}},
-	}
-	h := startTally(t, info)
-	h.focusTab("a")
-	h.press("ctrl+shift+b", "down", "ctrl+shift+u")
-	got := commands(h)
-	if len(got) != 1 || got[0].Name != "tally.open" || got[0].Tab != "a" {
-		t.Fatalf("ctrl+shift+u in the tab bar sent %+v, want tally.open for the focused tab a", got)
-	}
-	if h.m.mode != modeTab {
-		t.Errorf("mode %v after a plugin's direct key in the tab bar, want back on the tab", h.m.mode)
-	}
-}
-
-// A plugin's direct key in the tab bar is gated on the focused tab, the
-// one it runs for, not the highlighted one.
-func TestPluginDirectKeyInTheTabBarKeepsItsWhen(t *testing.T) {
-	offScreen(t, "the tab bar")
+// A plugin's direct key pressed in a list runs for the open session when its
+// contexts hold there, and otherwise does nothing: it never reaches the
+// program.
+func TestPluginDirectKeyInAListKeepsItsWhen(t *testing.T) {
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{
 			{ID: "tally.claude", Title: "Tally: Claude tabs", When: []string{"tab.claude"}, Plugin: "tally", PluginName: "Tally"},
@@ -1042,45 +905,21 @@ func TestPluginDirectKeyInTheTabBarKeepsItsWhen(t *testing.T) {
 		Keys: []protocol.PluginKey{{Key: "ctrl+shift+u", Command: "tally.claude", When: []string{"tab.claude"}}},
 	}
 	h := startTally(t, info) // tab b is the Claude tab
+	h.m.zoomed = false
+	h.resize(200, 50)
 	h.focusTab("a")
-	h.press("ctrl+shift+b", "down", "ctrl+shift+u") // highlight b
+	h.m.Focus(BlockList)
+	h.press("ctrl+shift+u")
 	for _, m := range h.srv.take() {
 		if m.Type == protocol.TypeCommand || m.Type == protocol.TypeKey {
-			t.Fatalf("ctrl+shift+u for the shell tab a sent %+v from the tab bar", m)
+			t.Fatalf("ctrl+shift+u with the shell tab a open sent %+v", m)
 		}
 	}
-	if h.m.mode != modeTabBar {
-		t.Errorf("mode %v, want the tab bar still", h.m.mode)
-	}
+	wantFocus(t, h, BlockList, "the key")
 
-	h.press("esc")
 	h.focusTab("b")
-	h.press("ctrl+shift+b", "up", "ctrl+shift+u") // highlight a, focused b
-	got := commands(h)
-	if len(got) != 1 || got[0].Name != "tally.claude" || got[0].Tab != "b" {
-		t.Fatalf("ctrl+shift+u with Claude tab b focused sent %+v", got)
-	}
-}
-
-// A plugin's direct key that is also one of the tab bar's movement keys
-// (ctrl+p) still moves the highlight in the tab bar.
-func TestPluginDirectKeyLeavesTabBarMovementAlone(t *testing.T) {
-	offScreen(t, "the tab bar")
-	info := &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{
-			{ID: "tally.open", Title: "Tally: open", Plugin: "tally", PluginName: "Tally"},
-		},
-		Keys: []protocol.PluginKey{{Key: "ctrl+p", Command: "tally.open"}},
-	}
-	h := startTally(t, info)
-	h.focusTab("a")
-	h.press("ctrl+shift+b", "down", "down")
-	before := h.m.barSel
-	h.press("ctrl+p")
-	if got := commands(h); len(got) != 0 {
-		t.Fatalf("ctrl+p in the tab bar ran %+v, want it to move the highlight", got)
-	}
-	if h.m.mode != modeTabBar || h.m.barSel != before-1 {
-		t.Errorf("after ctrl+p: mode %v, highlight %d, want the tab bar with highlight %d", h.m.mode, h.m.barSel, before-1)
+	h.press("ctrl+shift+u")
+	if got := commands(h); len(got) != 1 || got[0].Name != "tally.claude" || got[0].Tab != "b" {
+		t.Fatalf("ctrl+shift+u with Claude tab b open sent %+v", got)
 	}
 }

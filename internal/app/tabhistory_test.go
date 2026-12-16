@@ -205,25 +205,6 @@ func TestReopenIsInHelpNotThePopup(t *testing.T) {
 	}
 }
 
-// While the tab history shows, the top bar still works: the bell closes it
-// and opens the notification list, and needs you closes it and goes.
-func TestTabHistoryAndTheTopBar(t *testing.T) {
-	offScreen(t, "the top bar")
-	h := topBarHarness(t, 120, 30)
-	h.press("ctrl+b", "H")
-	x, _ := at(t, h, "🔔 3")
-	h.clicked(x, 0)
-	if !h.m.notesShowing() || h.m.tabHist != nil {
-		t.Fatalf("the bell left the notifications %v, tab history %v", h.m.notesShowing(), h.m.tabHist)
-	}
-	h.press("esc", "ctrl+b", "H")
-	x, _ = at(t, h, "● 2")
-	h.clicked(x+1, 0)
-	if h.m.mode != modeTab || h.m.tabHist != nil || h.m.focused != "c" {
-		t.Fatalf("needs you left mode %v on %q", h.m.mode, h.m.focused)
-	}
-}
-
 // A list that changes underneath keeps the highlight on the same closed
 // tab, so Enter never reopens one A didn't pick.
 func TestTabHistoryKeepsTheHighlightOnItsTab(t *testing.T) {

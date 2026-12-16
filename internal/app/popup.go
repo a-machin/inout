@@ -24,20 +24,24 @@ type popupRow struct {
 // popup shows as "decisions float".
 const popupDecisionsPlugin = "decisions"
 
-// prefixPopupRows are S14's rows: five lines of two cells, then the dim
-// line. Each key is read from km, so a key that isn't bound drops its cell
-// (and a line with no cell left drops too). The decisions cell takes the
-// prefix key of the decisions plugin's command, whatever the command is
-// called, and is dropped when the plugin has none.
+// popupLinksPlugin is the id of the built-in whose prefix key the popup shows
+// as "links".
+const popupLinksPlugin = "links"
+
+// prefixPopupRows are S14's rows, five lines of two cells, then one for
+// the links list, which is newer than S14, then the dim line. Each key is read from km, so a key that isn't bound drops its cell
+// (and a line with no cell left drops too). The decisions and links cells take
+// the prefix key of their plugin's command, whatever the command is called,
+// and are dropped when the plugin has none.
 func prefixPopupRows(km keys.Keymap, plugins []protocol.PluginCommand) []popupRow {
-	return prefixPopupRowsFrom(km.Prefix(), km.PrefixKeyFor, decisionsKey(km, plugins))
+	return prefixPopupRowsFrom(km.Prefix(), km.PrefixKeyFor, pluginPrefixKey(km, plugins, popupDecisionsPlugin), pluginPrefixKey(km, plugins, popupLinksPlugin))
 }
 
-// decisionsKey is the key after the prefix of the decisions plugin's first
-// command that has one, "" when there is none.
-func decisionsKey(km keys.Keymap, plugins []protocol.PluginCommand) string {
+// pluginPrefixKey is the key after the prefix of plugin id's first command
+// that has one, "" when there is none.
+func pluginPrefixKey(km keys.Keymap, plugins []protocol.PluginCommand, id string) string {
 	for _, c := range plugins {
-		if c.Plugin != popupDecisionsPlugin {
+		if c.Plugin != id {
 			continue
 		}
 		for _, k := range km.PluginKeys(keys.Action(c.ID)) {
@@ -51,7 +55,7 @@ func decisionsKey(km keys.Keymap, plugins []protocol.PluginCommand) string {
 
 // prefixPopupRowsFrom builds the rows from prefixKey, which gives an
 // action's key as "<prefix> <key>" or "" when it has none after the prefix.
-func prefixPopupRowsFrom(prefix string, prefixKey func(keys.Action) string, decisions string) []popupRow {
+func prefixPopupRowsFrom(prefix string, prefixKey func(keys.Action) string, decisions, links string) []popupRow {
 	cell := func(a keys.Action, label string) popupCell {
 		k, ok := strings.CutPrefix(prefixKey(a), prefix+" ")
 		if !ok || k == "" {
@@ -68,6 +72,9 @@ func prefixPopupRowsFrom(prefix string, prefixKey func(keys.Action) string, deci
 	}
 	if decisions != "" {
 		pairs[2][0] = popupCell{decisions, "decisions float"}
+	}
+	if links != "" {
+		pairs = append(pairs, [2]popupCell{{links, "links"}})
 	}
 	var rows []popupRow
 	for _, p := range pairs {
@@ -129,7 +136,7 @@ func (m *Model) popup() string {
 		return keyStyle.Render(x.Key) + base.Render(pad) + label.Render(x.Label)
 	}
 	const gap = 3
-	room := m.w // bottom-left sits over the tab bar too
+	room := m.w // bottom-left sits over the columns too
 	if m.set.KeyPopup.Corner != "bottom-left" {
 		room, _ = m.tabArea()
 		room -= 2

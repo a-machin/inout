@@ -108,19 +108,15 @@ func (m *Model) OpenMovePicker(tab string, y int) tea.Cmd {
 	return m.OpenFloat(&movePicker{tab: tab, y: y, filter: textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "})})
 }
 
-// moveSession is the window's MoveTab action: the move picker on the row
-// the cursor is on in column 2, or on the open session from anywhere else.
-// With the picker up it puts it away.
+// moveSession is the window's MoveTab action: the move picker on the open
+// session, which rename and close act on too. With the picker up it puts it
+// away.
 func (m *Model) moveSession() tea.Cmd {
 	if _, up := m.shell.float.(*movePicker); up {
 		return m.CloseFloat()
 	}
 	b := m.shell.list
-	if m.shell.focus == BlockList && m.shell.float == nil {
-		b.stopRename()
-		_, cmd := b.Do(m, keys.MoveTab, 1)
-		return cmd
-	}
+	b.stopRename()
 	tab := m.Selection().Tab
 	return m.OpenMovePicker(tab, b.rowY(m, tab))
 }

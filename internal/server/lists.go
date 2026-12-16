@@ -7,6 +7,8 @@ import (
 	"math"
 	"slices"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -27,6 +29,9 @@ type listRows struct {
 
 // listNoteMax is the most characters of a list's note.
 const listNoteMax = 30
+
+// listMarkWidth is the most cells of a row's mark.
+const listMarkWidth = 2
 
 // rowsMessage is the list-rows message for list id.
 func rowsMessage(id string, rows []protocol.ListRow, note string) protocol.Message {
@@ -57,12 +62,16 @@ func cleanRows(rows []protocol.ListRow) ([]protocol.ListRow, error) {
 		if r.Style != "" && !slices.Contains(decorationStyles, r.Style) {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("style %q: want muted, accent, needs-you, working, done or running", r.Style)}
 		}
+		if r.MarkStyle != "" && !slices.Contains(decorationStyles, r.MarkStyle) {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("markStyle %q: want muted, accent, needs-you, working, done or running", r.MarkStyle)}
+		}
 		when := r.When // unix seconds from the plugin, as every time in the API
 		if when <= 0 || when > math.MaxInt64/1000 {
 			when = 0
 		}
 		out = append(out, protocol.ListRow{ID: r.ID, Text: pluginText(r.Text), Detail: pluginText(r.Detail),
-			When: when * 1000, Style: r.Style, Project: r.Project, New: r.New})
+			When: when * 1000, Style: r.Style, Project: r.Project, New: r.New,
+			Tab: r.Tab, Mark: ansi.Truncate(pluginText(r.Mark), listMarkWidth, ""), MarkStyle: r.MarkStyle})
 	}
 	return out, nil
 }
@@ -181,5 +190,22 @@ func (c *client) listChosen(m protocol.Message) {
 		"list": m.List, "row": m.Row, "key": m.ListKey, "tab": s.lookTab(m.Tab), "window": c.name,
 	}); err != nil {
 		log.Printf("server: plugin %s wasn't told row %s of %s was chosen: %v", kept.plugin, m.Row, m.List, err)
+	}
+}
+
+// listOpened is A dropping a plugin's list in window c: the list's plugin
+// is told, so it can bring the rows for that tab up to date. A list nobody
+// declares is ignored.
+func (c *client) listOpened(m protocol.Message) {
+	s := c.srv
+	p, _, ok := s.host.Catalogue().List(m.List)
+	if !ok {
+		return
+	}
+	// Plugins know a float as its tab.
+	if err := s.host.Send(p.Manifest.ID, "list/opened", map[string]string{
+		"list": m.List, "tab": s.lookTab(m.Tab), "window": c.name,
+	}); err != nil {
+		log.Printf("server: plugin %s wasn't told list %s was opened: %v", p.Manifest.ID, m.List, err)
 	}
 }
