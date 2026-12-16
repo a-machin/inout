@@ -152,9 +152,9 @@ func (m *Model) startPrefix() tea.Cmd {
 
 // keepsScroll reports whether k, pressed while scrolled back, leaves the
 // view where it is: [ and ] in a tab with prompts to jump between, the
-// copy-mode key, the prefix, the copy-mode key after the prefix, and any
-// key while the palette or help is open over the tab or the side view has the
-// keys.
+// copy-mode key and one that goes to the side view, the same two after the
+// prefix, the prefix itself, and any key while the palette or help is open
+// over the tab or the side view has the keys.
 func (m *Model) keepsScroll(k string) bool {
 	if m.paletteUp() || m.helpUp() || m.inSide() {
 		return true
@@ -164,10 +164,10 @@ func (m *Model) keepsScroll(k string) bool {
 		// [ and ] jump between A's prompts (see jumpPrompt), in a tab that has any.
 		a, ok := m.keymap.Direct(k)
 		jumps := (k == "[" || k == "]") && len(m.promptsOf(m.termID())) > 0
-		return k == m.keymap.Prefix() || jumps || ok && a == keys.CopyMode
+		return k == m.keymap.Prefix() || jumps || ok && (a == keys.CopyMode || m.toSide(a))
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
-		return ok && a == keys.CopyMode
+		return ok && (a == keys.CopyMode || m.toSide(a))
 	}
 	return false
 }

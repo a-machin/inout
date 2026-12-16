@@ -1657,6 +1657,72 @@ func TestSideKeysKeepTheSessionsPlace(t *testing.T) {
 	}
 }
 
+// Going to the view leaves a scrolled-back session where it was, however A goes
+// there, and so does coming back. With no view the keys do what they did.
+func TestSideGoingKeepsTheSessionsPlace(t *testing.T) {
+	mark := func(h *harness) { x, y := at(h.t, h, "◫"); h.clicked(x, y) }
+	for _, c := range []struct {
+		name  string
+		w     int
+		there func(h *harness)
+	}{
+		{"prefix v", 200, func(h *harness) { h.press("ctrl+b", "v") }},
+		{"the direct key", 200, func(h *harness) { h.press("ctrl+alt+v") }},
+		{"move right", 200, func(h *harness) { h.press("ctrl+shift+l") }},
+		{"move right, arrow", 200, func(h *harness) { h.press("ctrl+shift+right") }},
+		{"prefix right", 200, func(h *harness) { h.press("ctrl+b", "right") }},
+		{"a click", 200, func(h *harness) { h.clicked(190, 10) }},
+		{"prefix v, no room", 100, func(h *harness) { h.press("ctrl+b", "v") }},
+		{"a click on the mark", 100, mark},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := testSettings(t)
+			s.Keys = map[string]string{"side-view": "ctrl+alt+v"}
+			h := start(t, s, c.w, 50, lookTabs)
+			h.sideScreen(80)
+			h.sideOpens("Plan", "the plan's text", 1)
+			for range 4 {
+				h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+			}
+			top := h.m.scroll.top
+			if !h.m.scrolledBack() {
+				t.Fatal("not scrolled back")
+			}
+			c.there(h)
+			wantFocus(t, h, BlockSide, c.name)
+			if !h.m.scrolledBack() || h.m.scroll.top != top {
+				t.Fatalf("the session went from %d to %d, scrolled back %v", top, h.m.scroll.top, h.m.scrolledBack())
+			}
+			if got := topEdge(h); c.w == 200 && !strings.HasSuffix(got, " 12 lines back ╮") {
+				t.Errorf("the session's title is %q", got)
+			}
+			h.press("esc")
+			if !h.m.scrolledBack() || h.m.scroll.top != top {
+				t.Error("coming back moved the session")
+			}
+			// With no view they return to the live screen, as any key does.
+			h.sideCloses()
+			if c.name == "a click" || c.name == "a click on the mark" {
+				return
+			}
+			for range 4 {
+				h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+			}
+			h.press("a")
+			for range 4 {
+				h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+			}
+			if !h.m.scrolledBack() || h.m.sideInfo("a") != nil || h.m.openSide() != nil {
+				t.Fatal("it isn't scrolled back with no view")
+			}
+			c.there(h)
+			if h.m.scrolledBack() {
+				t.Error("with no view it stayed scrolled back")
+			}
+		})
+	}
+}
+
 // The bar has the view's buttons while the session is scrolled back, and they
 // work.
 func TestSideHintsWhileTheSessionIsBack(t *testing.T) {

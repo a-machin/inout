@@ -36,6 +36,18 @@ var neighbours = map[BlockID][4]BlockID{
 // can't take focus now is passed over for the next one that way; with none
 // that way, focus stays where it is.
 func (m *Model) moveFocus(d dir) tea.Cmd {
+	to := m.blockTowards(d)
+	switch {
+	case to != BlockNone:
+		m.Focus(to)
+	case d == dirLeft && m.shell.focus == BlockSide:
+		m.Focus(BlockTerminal) // zoomed, a view over the session has nothing else left of it
+	}
+	return nil
+}
+
+// blockTowards is the block moveFocus goes to, BlockNone for none.
+func (m *Model) blockTowards(d dir) BlockID {
 	to := neighbours[m.shell.focus][d]
 	// The table has no loop in any one direction, but a bound costs nothing.
 	for range len(neighbours) {
@@ -49,13 +61,10 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 	if d == dirLeft && to == BlockProjects && m.shell.scope == ScopeEverything && m.focusable(BlockEverything) {
 		to = BlockEverything
 	}
-	switch {
-	case to != BlockNone && m.reachable(to):
-		m.Focus(to)
-	case d == dirLeft && m.shell.focus == BlockSide:
-		m.Focus(BlockTerminal) // zoomed, a view over the session has nothing else left of it
+	if to != BlockNone && !m.reachable(to) {
+		return BlockNone
 	}
-	return nil
+	return to
 }
 
 // reachable is focusable for the focus keys, which go by what A can see:

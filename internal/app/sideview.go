@@ -336,18 +336,36 @@ func (m *Model) sideKeeps() bool {
 // goToSide gives the open session's view the keys, closing any float, or says
 // why it can't.
 func (m *Model) goToSide() {
-	st, info := m.sides[m.focused], m.sideInfo(m.focused)
-	switch {
-	case m.nothingOpen() || info == nil:
-		m.notice = "This session has no side view"
-	case st == nil || st.shown == nil && st.next(info) == nil:
-		m.notice = "The side view is still on its way"
-	case !m.framed():
-		m.notice = tooSmallFor("the side view")
-	default:
+	if m.notice = m.noSide(); m.notice == "" {
 		m.dropFloats()
 		m.Focus(BlockSide)
 	}
+}
+
+// noSide is why A can't go to the open session's view, "" when they can.
+func (m *Model) noSide() string {
+	st, info := m.sides[m.focused], m.sideInfo(m.focused)
+	switch {
+	case m.nothingOpen() || info == nil:
+		return "This session has no side view"
+	case st == nil || st.shown == nil && st.next(info) == nil:
+		return "The side view is still on its way"
+	case !m.framed():
+		return tooSmallFor("the side view")
+	}
+	return ""
+}
+
+// toSide reports whether action a takes A to the open session's view now: its
+// own key, or the one for the block to the right.
+func (m *Model) toSide(a keys.Action) bool {
+	switch a {
+	case keys.SideView:
+		return m.noSide() == ""
+	case keys.FocusRight:
+		return m.shell.float == nil && m.blockTowards(dirRight) == BlockSide
+	}
+	return false
 }
 
 // sideKey is the key that goes to the view, as the session's title shows it

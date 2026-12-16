@@ -95,7 +95,7 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		if c.Button == tea.MouseLeft && m.onSideMark(c.X, c.Y) {
 			switch m.mode {
 			case modeTab, modeCopy, modePrefix:
-				m.leaveCopy()
+				m.leaveCopyHere()
 				m.mode, m.popupShown = modeTab, false
 				m.goToSide()
 			}
