@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // Modes are the terminal modes the server restores before a replay.
@@ -86,6 +87,10 @@ type TabRecord struct {
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`
+	// Hints are the keys the tab's program has sent for the bottom bar. They
+	// are saved because it only sends them when they change, and it runs on
+	// through a server restart.
+	Hints []protocol.TabHint `json:"hints,omitempty"`
 }
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and

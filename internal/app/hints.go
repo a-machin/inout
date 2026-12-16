@@ -15,6 +15,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // hintSep goes between two hints in the bottom bar.
@@ -22,13 +25,24 @@ const hintSep = " · "
 
 // barHints are the bottom bar's buttons: the mode's while it has its own,
 // else the open float's, the focused block's, or the terminal's while it has
-// focus.
+// focus. Those of the program A's keys go to come before the window's own,
+// and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
 	if hs, ok := m.modeHints(); ok {
 		return hs
 	}
+	program := m.programHints()
 	if f := m.popover(); f != nil {
-		return m.popoverHints(f)
+		return append(program, m.popoverHints(f)...)
+	}
+	if len(program) > 0 {
+		if !m.set.KeyHints {
+			return program
+		}
+		if f := m.shell.float; f != nil {
+			return append(program, f.Hints(m)...)
+		}
+		return append(program, m.terminalHints()...)
 	}
 	if f := m.shell.float; f != nil {
 		return f.Hints(m)
@@ -37,6 +51,45 @@ func (m *Model) barHints() []Hint {
 		return b.Hints(m)
 	}
 	return m.terminalHints()
+}
+
+// programHints are the hints the program A's keys go to has sent, in a float
+// or the terminal: none for a program that sends none, or when the keys go
+// to no program. They're anyone's text, so they're made plain, and a click
+// presses only what the keymap can name.
+func (m *Model) programHints() []Hint {
+	id := m.keysTab()
+	if id == "" {
+		return nil
+	}
+	var out []Hint
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats, m.panelTabs} {
+		i := tabIndex(list, id)
+		if i < 0 {
+			continue
+		}
+		for _, h := range list[i].Hints {
+			hint := Hint{Key: cleanLine(h.Key), Label: cleanLine(h.Label), Tab: id}
+			if hint.Key == "" || hint.Label == "" {
+				continue
+			}
+			if keys.ValidName(h.Press) {
+				hint.Press = keys.CanonKey(h.Press)
+			}
+			out = append(out, hint)
+		}
+	}
+	return out
+}
+
+// keysTab is the tab whose program A's keys go to now, "" for none: a mode, a
+// block or a float of InOut's own has them, nothing is open, or they're kept
+// for a tab that's coming.
+func (m *Model) keysTab() string {
+	if m.mode != modeTab || !m.terminalKeys() || m.keysNowhere() || m.shell.float == nil && m.forTab() {
+		return ""
+	}
+	return m.termID()
 }
 
 // popover is the open float when it's a plugin's popover, else nil.
@@ -103,10 +156,11 @@ func fieldHints(do string) []Hint {
 }
 
 // hintsShown reports whether the bottom bar shows its hints now: it has no
-// text in their place (barText), and keyHints is on or they're ownHints.
+// text in their place (barText), and keyHints is on, they're ownHints or a
+// program's, which says them nowhere else.
 func (m *Model) hintsShown() bool {
 	_, instead := m.barText()
-	return !instead && (m.set.KeyHints || m.ownHints())
+	return !instead && (m.set.KeyHints || m.ownHints() || len(m.programHints()) > 0)
 }
 
 // ownHints reports whether the hints are those of something A has opened to
@@ -121,13 +175,27 @@ func (m *Model) ownHints() bool {
 }
 
 // fitHints is hs as they fit in room columns: they go from the right, but
-// for the last, the way out, which always stays.
+// for the last, the way out, which always stays. With a program's among them
+// the ones that work anywhere go before any of the rest.
 func fitHints(hs []Hint, room int) []Hint {
+	if fromProgram(hs) {
+		hs = slices.Clone(hs)
+		for i := len(hs) - 1; i >= 0 && hintsWidth(hs) > room; i-- {
+			if hs[i].Anywhere {
+				hs = slices.Delete(hs, i, i+1)
+			}
+		}
+	}
 	for len(hs) > 1 && hintsWidth(hs) > room {
 		n := len(hs)
 		hs = append(hs[:n-2:n-2], hs[n-1])
 	}
 	return hs
+}
+
+// fromProgram reports whether any of hs is a program's.
+func fromProgram(hs []Hint) bool {
+	return slices.ContainsFunc(hs, func(h Hint) bool { return h.Tab != "" })
 }
 
 // hintsWidth is how many columns hs take in the bottom bar.
@@ -147,7 +215,8 @@ func (h Hint) width() int { return ansi.StringWidth(h.Key + " " + h.Label) }
 // key) and the last (the way out): the counts go for those, then what comes
 // before is cut. How far the tab is scrolled back is only there when it fits
 // beside them all. The terminal's hints are keys that work anywhere, none of
-// them a way out, so a notice is only cut for the last of those.
+// them a way out, so a notice is only cut for the last of those, and for none
+// of them beside a program's.
 func (m *Model) barParts() (lead string, hints []Hint, counts string) {
 	lead, gap := m.barLead()
 	back := m.barScrolled()
@@ -159,7 +228,13 @@ func (m *Model) barParts() (lead string, hints []Hint, counts string) {
 	room := w // what's left for lead
 	if n := len(hints); n > 0 {
 		keep := hints[n-1:]
-		if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
+		if fromProgram(hints) {
+			own := slices.DeleteFunc(slices.Clone(hints), func(h Hint) bool { return h.Anywhere })
+			keep = own[:1]
+			if len(own) > 1 {
+				keep = []Hint{own[0], own[len(own)-1]}
+			}
+		} else if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
 			keep = []Hint{hints[0], hints[n-1]}
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
@@ -273,9 +348,13 @@ func (m *Model) badgeCommandAt(x int) (string, bool) {
 // or the open float handles it as if A typed it. One with an Action runs
 // through the focused block's Do first, then the shell's and the window's
 // actions; with a float open it's the window's, as the block under it isn't
-// asked. A hint with neither (j/k move: two keys) does nothing. The click
+// asked. A hint with neither (j/k move: two keys) does nothing. A program's is
+// pressed in its tab. The click
 // itself never moves focus; the action may (esc back goes to the terminal).
 func (m *Model) runHint(h Hint) tea.Cmd {
+	if h.Tab != "" {
+		return m.pressInTab(h)
+	}
 	if h.Press != "" {
 		return m.pressHint(h.Press)
 	}
@@ -289,6 +368,37 @@ func (m *Model) runHint(h Hint) tea.Cmd {
 		return m.listAction(b, h.Action, 1)
 	}
 	return m.do(h.Action)
+}
+
+// pressInTab presses h's key in the program that sent h, while its tab still
+// has the keys. It's never one of the window's own keys there, whatever the
+// program says it is. The float it's in hears of it first, as some keys mean
+// something to it too (esc closes a popover whose program doesn't). What the
+// key does may come late or leave the hints as they were, so presses wait a
+// moment from now: the second one of a double-click isn't another key.
+func (m *Model) pressInTab(h Hint) tea.Cmd {
+	if h.Press == "" || m.keysTab() != h.Tab {
+		return nil
+	}
+	m.notice, m.hintPressed, m.barChanged = "", m.now(), m.now()
+	m.toLive()
+	k := keyPress(h.Press)
+	if f := m.shell.float; f != nil {
+		if took, cmd := f.Key(m, k); took {
+			return cmd
+		}
+	}
+	m.sendKeyTo(h.Tab, k)
+	return nil
+}
+
+// programHintsChanged follows a list of tabs from the server, was being the
+// program's hints before it. New ones that come just after a click on an old
+// one are under the mouse, as in barPress, so presses wait a moment again.
+func (m *Model) programHintsChanged(was []Hint) {
+	if m.now().Sub(m.hintPressed) < doubleClick && !slices.Equal(m.programHints(), was) {
+		m.barChanged = m.now()
+	}
 }
 
 // pressHint presses the key called name. With vim on, the first esc in a

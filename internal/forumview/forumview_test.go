@@ -177,7 +177,7 @@ var samplePosts = []work.Post{
 }
 
 // Posts show oldest first, each as "time key kind → affects" then its
-// text indented, above the hint line or the box to write in.
+// text indented, above the box to write in.
 func TestForumViewGolden(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts)}
 	m := view(t, srv, 60, 16)
@@ -291,15 +291,14 @@ func TestForumViewS04(t *testing.T) {
 	for _, want := range []string{
 		"10:12 main  decision → all\n  Text box uses the palette's line editor; no second vim implementation.\n",
 		"10:40 Session  contract → 5J1 → d201\n",
-		"> type to post · tab kind (note) · @1B to say who it affects",
 	} {
 		if !strings.Contains(plain(m), want) {
 			t.Errorf("missing %q in:\n%s", want, plain(m))
 		}
 	}
 	press(m, "shift+tab")
-	if !strings.Contains(plain(m), "tab kind (challenge)") {
-		t.Errorf("hint doesn't show the kind:\n%s", plain(m))
+	if !strings.Contains(hintText(m), "tab kind (challenge)") {
+		t.Errorf("the hints don't show the kind: %q", hintText(m))
 	}
 }
 
@@ -445,11 +444,12 @@ func TestClickSelectsPost(t *testing.T) {
 	}
 }
 
+// The last line is the rule until A writes, and then the box.
 func TestClickComposerStartsWriting(t *testing.T) {
 	m := view(t, &fakeServer{posts: slices.Clone(samplePosts)}, 60, 10)
 	m.Update(click(5, 9))
 	if !m.writing {
-		t.Fatal("a click on the composer didn't start writing")
+		t.Fatal("a click on the last line didn't start writing")
 	}
 }
 

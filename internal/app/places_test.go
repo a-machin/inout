@@ -740,3 +740,65 @@ func TestHarnessFloatFillsOverTheWait(t *testing.T) {
 		t.Errorf("x went to %q, want the float's h", got)
 	}
 }
+
+// A's way back from a project they've since left for an empty one is gone: the
+// same key again doesn't take them out of the empty one to it.
+func TestFixedKeyOnTheWayToAnEmptyProjectForgetsTheWayBack(t *testing.T) {
+	h := placesWindow(t, "b1")
+	h.press(harnessKey) // Beta's harness, with b1 to go back to
+	if n := len(h.m.shell.places.left); n != 1 {
+		t.Fatalf("%d places to go back to, want b1", n)
+	}
+	h.press("ctrl+b", "J")
+	if !h.m.goingEmpty() {
+		t.Fatalf("not on the way to Gamma: %+v", h.m.Selection())
+	}
+	h.press(strings.Fields(forumKey)...)
+	if left := h.m.shell.places.left; len(left) != 0 {
+		t.Errorf("the way back is %+v, and Gamma has none", left)
+	}
+}
+
+// On the way to a project with no tabs, the list still has the window in the
+// one A left. The project's keys are for the one they picked.
+func TestFixedKeysOnTheWayToAnEmptyProject(t *testing.T) {
+	ways := map[string]func(*harness){
+		"the picker": func(h *harness) {
+			h.press("ctrl+b", "o")
+			h.m.pickProject(slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == "pc" }))
+		},
+		"the next place": func(h *harness) { h.press("ctrl+b", "J") },
+	}
+	for way, pick := range ways {
+		for key, asks := range map[string]string{harnessKey: "", forumKey: protocol.TypeForum, "ctrl+b B": protocol.TypeBoard} {
+			t.Run(way+"/"+key, func(t *testing.T) {
+				h := placesWindow(t, "b1") // Beta, the project above Gamma
+				pick(h)
+				if !h.m.goingEmpty() || h.m.pickedTo != "pc" {
+					t.Fatalf("not on the way to Gamma: %+v", h.m.Selection())
+				}
+				h.srv.take()
+				h.press(strings.Fields(key)...)
+				sent := h.srv.take()
+				wantNotPulledTo(t, sent)
+				var asked []string
+				for _, m := range sent {
+					switch m.Type {
+					case protocol.TypeForum, protocol.TypeBoard, protocol.TypeHarness:
+						asked = append(asked, m.Type+" "+m.Project)
+					}
+				}
+				if asks == "" {
+					if len(asked) != 0 || h.m.notice != "Gamma has no harness" {
+						t.Fatalf("asked for %q and said %q", asked, h.m.notice)
+					}
+				} else if !slices.Equal(asked, []string{asks + " pc"}) {
+					t.Fatalf("asked for %q, want Gamma's %s", asked, asks)
+				}
+				if n := len(h.m.shell.places.left); n != 0 {
+					t.Errorf("%d places to go back to, and Gamma has none", n)
+				}
+			})
+		}
+	}
+}

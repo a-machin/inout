@@ -294,6 +294,7 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Unlock()
+	ts.forgetHints(id)
 	rec := p.rec
 	// The old holder has written its exit file and is closing its socket.
 	socket := paths.HolderSocket(id)
