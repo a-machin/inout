@@ -53,7 +53,7 @@ There are two sources. The agent's own record is what it writes with `decisions_
 
 The block is as tall as what it says, between 7 rows and half of column 2 (never capped below today's 11). Column 2's list gets the rest.
 
-When it doesn't all fit, notes give way first: the last row says "+2 more notes" and the record has them all. Then the summary drops to 2 rows and 1, then Now to 1, and then rows go from the bottom. The close question takes over the block as it does now, and the block is never shorter than the question.
+When it doesn't all fit, notes give way first: the last row says "+2 more notes" and the record has them all, and with no room for even one note a row says "5 notes from Claude". Then the summary drops to 2 rows and 1, then Now to 1, then the notes row goes, and then rows go from the bottom. The close question takes over the block as it does now, and the block is never shorter than the question.
 
 ## The agent's notes
 

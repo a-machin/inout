@@ -43,7 +43,6 @@ type sessionBlock struct {
 	emptyBlock
 	tab       string
 	asking    bool    // the close question is up
-	measuring bool    // Rows is working out the height
 	closeBack BlockID // where focus goes once it's answered
 	closed    string  // the last session it closed, and when
 	closedAt  time.Time
@@ -66,14 +65,6 @@ func (b *sessionBlock) Rows(m *Model, w, avail int) int {
 	if !b.shows(m) {
 		return -1
 	}
-	// Which session it describes depends on column 2's highlighted row, and
-	// column 2's rows on the block's height, so asked again from inside,
-	// it says today's height.
-	if b.measuring {
-		return sessionUsualMax
-	}
-	b.measuring = true
-	defer func() { b.measuring = false }()
 	b.sync(m)
 	rows := min(max(len(b.summary(m, w-4, unbounded))+2, sessionMinRows), max(sessionUsualMax, avail/2))
 	if b.asking {

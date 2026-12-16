@@ -238,7 +238,10 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 // draw it answers for the row the cursor would be put on. It works with or
 // without focus.
 func (b *listBlock) Highlighted(m *Model) (tab string, harness bool) {
-	rows := b.rows(m)
+	// Which row it is doesn't depend on how the text wraps, so this doesn't
+	// ask for the list's height: that asks for the Session block's, which
+	// asks which row is highlighted, and the list would be built twice.
+	rows := b.foldRows(m, b.rowsAt(m, m.listWidth()))
 	c := *b // sync puts the cursor on a row; on a copy, so the real one stays
 	c.sync(m, rows)
 	r, ok := c.row(rows)

@@ -308,9 +308,15 @@ func TestSessionBlockGrows(t *testing.T) {
 	for range 5 {
 		long[3].AgentNotes = append(long[3].AgentNotes, strings.Repeat("a note that runs on ", 8)[:160])
 	}
+	long[3].Record.Summary = strings.Repeat("a long summary ", 20)
+	long[3].State, long[3].NeedsYou = "needs_you", strings.Repeat("a long question ", 20)
+	// Three rows of summary and question, a plan and five two-row notes: 23.
 	tall := sessionWindow(t, "k", long)
-	if got := rows(tall); got > 24 {
-		t.Errorf("five long notes are %d rows at 48 of column 2, want at most 24", got)
+	if got := rows(tall); got != 23 || got > 24 {
+		t.Errorf("a full block is %d rows at 48 of column 2, want 23, under its cap of 24", got)
+	}
+	if got := rows(sessionWindowSize(t, 200, 46, "k", long)); got != 22 {
+		t.Errorf("at 44 rows of column 2 the block is %d rows, want its cap of 22", got)
 	}
 	if got := rows(sessionWindowSize(t, 200, 22, "k", long)); got != 11 {
 		t.Errorf("at 20 rows of column 2 the block is %d rows, want 11", got)
@@ -387,6 +393,29 @@ func TestCloseQuestionFits(t *testing.T) {
 	if n := closes(h.srv.take(), "a"); n != 1 {
 		t.Errorf("a click on y close sent %d closes", n)
 	}
+}
+
+func TestCloseKeepClick(t *testing.T) {
+	h := sessionWindow(t, "k", sessionTabs())
+	h.m.Focus(BlockSession)
+	h.press("x")
+	if !strings.Contains(sessionText(h), "Close 5K1") {
+		t.Fatalf("no question:\n%s", sessionText(h))
+	}
+	clickSession(h, "n keep")
+	if strings.Contains(sessionText(h), "Close 5K1") {
+		t.Error("the question is still up")
+	}
+	if n := closes(h.srv.take(), "k"); n != 0 {
+		t.Errorf("n keep closed the session %d times", n)
+	}
+}
+
+func TestEnterInBlockGoesToTerminal(t *testing.T) {
+	h := sessionWindow(t, "k", sessionTabs())
+	h.m.Focus(BlockSession)
+	h.press("enter")
+	wantFocus(t, h, BlockTerminal, "enter in the Session block")
 }
 
 func TestSessionBlockNotASession(t *testing.T) {

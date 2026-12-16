@@ -360,6 +360,9 @@ func TestBlockLinesFit(t *testing.T) {
 				t.Errorf("h %d: name, state and context aren't all there:\n%s", h, all)
 			}
 		}
+		if h == 9 && !strings.Contains(all, "5 notes from Claude") {
+			t.Errorf("h 9: nothing says there are notes:\n%s", all)
+		}
 		if h == 5 && (texts[0] != "5K1 Text box · builder" || texts[len(texts)-1] != "Context 38% · ◆ 1 decision") {
 			t.Errorf("h 5:\n%s", all)
 		}
@@ -381,26 +384,34 @@ func TestBlockLinesFit(t *testing.T) {
 	// then Now to 1, then rows above the context.
 	f.Tab.Record.Summary = strings.Repeat("summary ", 30)
 	f.Tab.AgentNotes = f.Tab.AgentNotes[:1]
-	count := func(h int) (summary, now int, notes bool) {
+	count := func(h int) (summary, now int, notes string) {
 		for _, l := range blockLines(th, f, 33, h) {
 			switch tx := l.text(); {
 			case strings.Contains(tx, "summary"):
 				summary++
 			case strings.HasPrefix(tx, "Now") || strings.HasPrefix(tx, "語"):
 				now++
-			case strings.HasPrefix(tx, "Claude's notes"):
-				notes = true
+			case strings.HasPrefix(tx, "Claude's notes"), strings.HasSuffix(tx, "from Claude"):
+				notes = tx
 			}
 		}
 		return
 	}
 	for _, c := range []struct {
 		h, summary, now int
-		notes           bool
-	}{{unbounded, 3, 2, true}, {10, 3, 2, false}, {9, 3, 2, false}, {8, 2, 2, false}, {7, 1, 2, false}, {6, 1, 1, false}, {5, 1, 1, false}, {4, 1, 0, false}, {3, 0, 0, false}} {
+		notes           string
+	}{
+		{unbounded, 3, 2, "Claude's notes · 14:02"}, {12, 3, 2, "Claude's notes · 14:02"}, {11, 3, 2, "1 note from Claude"},
+		{10, 3, 2, "1 note from Claude"}, {9, 2, 2, "1 note from Claude"}, {8, 1, 2, "1 note from Claude"},
+		{7, 1, 1, "1 note from Claude"}, {6, 1, 1, ""}, {5, 1, 1, ""}, {4, 1, 0, ""}, {3, 0, 0, ""},
+	} {
 		if s, n, notes := count(c.h); s != c.summary || n != c.now || notes != c.notes {
-			t.Errorf("h %d: summary %d, now %d, notes %v; want %d, %d, %v", c.h, s, n, notes, c.summary, c.now, c.notes)
+			t.Errorf("h %d: summary %d, now %d, notes %q; want %d, %d, %q", c.h, s, n, notes, c.summary, c.now, c.notes)
 		}
+	}
+	f.Tab.AgentNotes = append(f.Tab.AgentNotes, "two")
+	if _, _, notes := count(10); notes != "2 notes from Claude" {
+		t.Errorf("two notes with no room: %q", notes)
 	}
 }
 

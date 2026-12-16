@@ -384,6 +384,7 @@ const (
 // notes, and its context and open decisions. When they don't all fit, the
 // notes give way first (the last row says how many are left out), then the
 // summary, then Now or the question, then rows from just above the context.
+// With no room for a note, one row says how many there are.
 func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	t := f.Tab
 	muted := lipgloss.NewStyle().Foreground(th.Muted)
@@ -535,35 +536,51 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return out
 	}
 
-	build := func(sum, now, keep int, body int) []styledLine {
+	// countRow is the one row that says there are notes when none fit.
+	countRow := func() []styledLine {
+		if len(notes) == 0 {
+			return nil
+		}
+		word := "notes"
+		if len(notes) == 1 {
+			word = "note"
+		}
+		return []styledLine{{{text: strconv.Itoa(len(notes)) + " " + word + " from Claude", style: muted}}}
+	}
+
+	// build is the block with sum rows of summary, now of Now or the
+	// question, and keep notes, or with none the row that counts them;
+	// body, when not negative, cuts what's between the head and the context.
+	build := func(sum, now, keep int, count bool, body int) []styledLine {
 		var mid []styledLine
 		mid = append(mid, summary[:min(sum, len(summary))]...)
 		mid = append(mid, doing[:min(now, len(doing))]...)
 		mid = append(mid, plan...)
 		mid = append(mid, notesAt(keep)...)
+		if keep <= 0 && count {
+			mid = append(mid, countRow()...)
+		}
 		if body >= 0 && body < len(mid) {
 			mid = mid[:body]
 		}
-		out := append(append(slices.Clone(head), mid...), tail...)
-		return out
+		return append(append(slices.Clone(head), mid...), tail...)
 	}
-	// The block gives rows up in this order until it fits.
-	for keep := len(notes); keep >= 0; keep-- {
-		if out := build(summaryRows, len(doing), keep, -1); len(out) <= h {
+	// The block gives rows up in this order until it fits: notes from the
+	// end down to the row that counts them, the summary, Now or the question,
+	// that row, then rows from just above the context.
+	for keep := len(notes); keep >= 1; keep-- {
+		if out := build(summaryRows, len(doing), keep, false, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
-	for _, sum := range []int{2, 1} {
-		if out := build(sum, len(doing), 0, -1); len(out) <= h {
+	for _, c := range []struct{ sum, now int }{{summaryRows, len(doing)}, {2, len(doing)}, {1, len(doing)}, {1, 1}} {
+		if out := build(c.sum, c.now, 0, true, -1); len(out) <= h {
 			return fit(out)
 		}
 	}
-	if out := build(1, 1, 0, -1); len(out) <= h {
-		return fit(out)
-	}
-	mid := len(build(1, 1, 0, -1)) - len(head) - len(tail)
-	for body := mid - 1; body >= 0; body-- {
-		if out := build(1, 1, 0, body); len(out) <= h {
+	mid := len(build(1, 1, 0, false, -1)) - len(head) - len(tail)
+	for body := mid; body >= 0; body-- {
+		if out := build(1, 1, 0, false, body); len(out) <= h {
 			return fit(out)
 		}
 	}
