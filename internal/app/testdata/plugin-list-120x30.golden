@@ -3,7 +3,7 @@
 │                             │ 10:04      deploy       ~/inout                          │                             │
 │                             │ yesterday  Plan review  ~/cp/docs                        │                             │
 │                             │ 01 Dec     logs         /var/log                         │                             │
-│                             ╰ enter open   j/k move   esc close ───────────────────────╯                             │
+│                             ╰──────────────────────────────────────────────────────────╯                             │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -27,4 +27,4 @@
 │                                                                                                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-^b prefix · ^⌥p palette · ^⇧? help  ● 2 waiting ^⇧g next                                                      InOut Term
+⏎ open · j/k move · esc close  ● 2 waiting                                                                    InOut Term

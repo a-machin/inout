@@ -153,6 +153,16 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 	return nil
 }
 
+// hints are the bottom bar's buttons while p shows. Each choice's own key is
+// on its row.
+func (p *pluginPopup) hints() []Hint {
+	out := []Hint{{Key: "esc", Label: "close", Press: "esc"}}
+	if len(p.choices) > 0 {
+		out = append([]Hint{{Key: "⏎", Label: "pick", Press: "enter"}, {Key: "↑/↓", Label: "move"}}, out...)
+	}
+	return out
+}
+
 // answerPopup sends the answer and takes the popup down.
 func (m *Model) answerPopup(choice string) {
 	p := m.pluginPop
@@ -259,6 +269,12 @@ func bodyRows(body string, text lipgloss.Style, wrap, room int) []string {
 		rows = append(rows, text.Render(l))
 	}
 	return append(rows, "")
+}
+
+// hints are the bottom bar's buttons while the question shows: its answers
+// and nothing else.
+func (c *confirmation) hints() []Hint {
+	return []Hint{{Key: "y", Label: c.yesLabel, Press: "y"}, {Key: "n/esc", Label: c.noLabel, Press: "n"}}
 }
 
 // confirmBox draws the showing y/n question: the same box as a plugin's

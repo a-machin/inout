@@ -35,16 +35,16 @@ func shellWindow(t *testing.T) *harness {
 
 func TestBarHintsFollowFocus(t *testing.T) {
 	h := shellWindow(t)
-	const back = " · ⏎ open · esc back to terminal"
+	const back = " · esc back to terminal"
 	const list = "j/k move · h/l block · ⏎ open · esc back"
 	for _, c := range []struct {
 		focus BlockID
 		want  string
 	}{
 		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
-		{BlockEverything, "j/k move" + back},
-		{BlockProjects, "j/k switch" + back},
-		{BlockList, "j/k switch · ⏎ open · r rename · m move · x close · esc back"},
+		{BlockEverything, "⏎ open · j/k move" + back},
+		{BlockProjects, "⏎ open · n new · j/k switch" + back},
+		{BlockList, "⏎ open · x close · r rename · m move · j/k switch · esc back"},
 		{BlockSession, "⏎ open · o record · x close · k back to list · esc terminal"},
 	} {
 		h.m.Focus(c.focus)
@@ -322,7 +322,7 @@ func TestClickTopbarBadgeRunsCommand(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withStrip(), Projects: listProjects, Project: "pb",
 		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent", Command: "weather.open"}}})
 	h.m.pluginsInfo(&protocol.PluginsInfo{Commands: []protocol.PluginCommand{{ID: "weather.open", Title: "Weather: open", Plugin: "weather", PluginName: "Weather"}}})
-	h.m.Focus(BlockProjects) // its few hints leave room for both badges
+	h.m.Focus(BlockEverything) // its few hints leave room for both badges
 	h.srv.take()
 	bar := h.m.shellLayout().Bar
 
@@ -343,7 +343,7 @@ func TestClickTopbarBadgeRunsCommand(t *testing.T) {
 	if cmds := commands(h); len(cmds) != 0 {
 		t.Errorf("a click on the separator sent %+v", cmds)
 	}
-	if got := h.m.FocusedBlock(); got != BlockProjects {
+	if got := h.m.FocusedBlock(); got != BlockEverything {
 		t.Errorf("a click on a badge moved focus to %d", got)
 	}
 
@@ -402,7 +402,7 @@ func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
 		if tc.want && !strings.HasSuffix(last, "InOut Term") {
 			t.Errorf("width %d: the app name isn't at the right end: %q", tc.w, last)
 		}
-		if !strings.HasPrefix(last, "^j/k move · tab next group") || strings.Contains(last, "…") && !tc.want && tc.w >= 50 {
+		if !strings.HasPrefix(last, "⏎ go · tab next group") || strings.Contains(last, "…") && !tc.want && tc.w >= 50 {
 			t.Errorf("width %d: the strip's own keys were cut: %q", tc.w, last)
 		}
 	}

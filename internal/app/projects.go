@@ -36,7 +36,7 @@ func (*projectsBlock) Title(m *Model) (left, right string) {
 	if m.col1Strip() {
 		return "", ""
 	}
-	return "PROJECTS", "n new"
+	return "PROJECTS", ""
 }
 
 // Rows is 0: Projects takes what Everything and the foot leave.
@@ -508,19 +508,18 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	if b.edit != nil {
 		return b.edit.hints()
 	}
-	back := m.backHint()
+	act := Hint{Key: "⏎", Label: "into list", Action: keys.ListOpen}
 	r, _ := b.cursor(m.col1Shown())
 	switch r.Kind {
 	case col1Harness:
-		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}, back}
+		act.Label = "open"
 	case col1Repo, col1Archived:
-		label := "fold"
+		act.Label = "fold"
 		if r.Folded {
-			label = "unfold"
+			act.Label = "unfold"
 		}
-		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: label, Action: keys.ListOpen}, back}
 	case col1ArchivedProject:
-		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "u", Label: "restore", Action: keys.Restore}, back}
+		act = Hint{Key: "u", Label: "restore", Action: keys.Restore}
 	}
-	return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "into list", Action: keys.ListOpen}, back}
+	return []Hint{act, {Key: "n", Label: "new", Action: keys.NewProject}, {Key: m.dropMoves(), Label: "switch"}, m.backHint()}
 }

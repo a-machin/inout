@@ -548,7 +548,7 @@ func TestSelectionKeySendsText(t *testing.T) {
 	h.srv.take()
 	h.fill(rows, protocol.Cursor{})
 	h.copyKeys("ctrl+x")
-	if !strings.Contains(h.plain(), "p pin  Y add the selection to the notes") {
+	if !strings.Contains(h.plain(), "p pin · Y add the selection to the notes") {
 		t.Errorf("copy mode's strip doesn't list Y after pin:\n%s", h.plain())
 	}
 	h.copyKeys("k", "k", "V", "j", "j", "j", "j", "Y")
@@ -583,7 +583,7 @@ func TestSelectionShortLabel(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &info})
 	h.fill(screenRows("one"), protocol.Cursor{})
 	h.copyKeys("ctrl+x")
-	if !strings.Contains(h.plain(), "p pin  Y add to notes  ") {
+	if !strings.Contains(h.plain(), "p pin · Y add to notes · ") {
 		t.Errorf("copy mode's strip doesn't use the short label:\n%s", h.plain())
 	}
 }

@@ -242,12 +242,12 @@ func (m *Model) focusList() {
 }
 
 // decisionsWaiting is the bottom bar's count of the decisions that wait on
-// A, with the key that shows them, "" for none.
-func (m *Model) decisionsWaiting(keyStyle lipgloss.Style) string {
+// A, with the key that shows them when withKey, "" for none.
+func (m *Model) decisionsWaiting(keyStyle lipgloss.Style, withKey bool) string {
 	row := ""
 	if _, _, _, n := m.everythingCounts(); n > 0 {
 		row = lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("◆ " + strconv.Itoa(n))
-		if k := m.keymap.KeyFor(keys.Action(m.decisionsCommand())); k != "" && m.set.KeyHints {
+		if k := m.keymap.KeyFor(keys.Action(m.decisionsCommand())); k != "" && withKey {
 			row += " " + keyStyle.Render(m.shortKeys(k))
 		}
 	}

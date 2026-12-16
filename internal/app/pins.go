@@ -177,6 +177,16 @@ func (m *Model) pinsKey(k string) tea.Cmd {
 	return nil
 }
 
+// pinsHints are the bottom bar's buttons while the list shows. The last mouse
+// copy isn't a pin yet: enter pins it, and there's nothing to delete.
+func (m *Model) pinsHints() []Hint {
+	rows := m.pinRows()
+	if sel := m.pins.sel; sel < len(rows) && rows[sel].copied {
+		return m.dropHints("pin", len(rows))
+	}
+	return m.dropHints("open", len(rows), Hint{Key: "d", Label: "delete", Press: "d"})
+}
+
 // pinsOpen acts on the selected row: the last mouse copy is pinned and the
 // list stays to show it; a pin opens in the floating space and the list
 // closes.
@@ -295,16 +305,7 @@ func (m *Model) pinsBox() (box string, x, y int) {
 			rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 		}
 	}
-	move := "↑/↓"
-	if m.set.Vim {
-		move = "j/k"
-	}
-	footer := " enter open   d delete   " + move + " move   esc close "
-	if ansi.StringWidth(footer) > inner {
-		footer = " enter open   esc close "
-	}
-	title, footer := ansi.Truncate(pinsTitle, inner, ""), ansi.Truncate(footer, inner, "")
-	box = m.raisedBox(title, footer, rows)
+	box = m.raisedBox(ansi.Truncate(pinsTitle, inner, ""), "", rows)
 	w := lipgloss.Width(box)
 	return box, ox + max((tabW-w)/2, 0), oy
 }

@@ -145,7 +145,8 @@ func (paletteFloat) Hints(m *Model) []Hint {
 	if m.palette.input.Normal() {
 		move = "j/k"
 	}
-	return []Hint{{Key: move, Label: "move"}, {Key: "tab", Label: "next group"}, {Key: "⏎", Label: "go"}, {Key: "esc", Label: "close"}}
+	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
+		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (paletteFloat) Closed(m *Model) { m.palette = nil }
@@ -840,13 +841,12 @@ func (m *Model) paletteWheel(delta int) {
 	}
 }
 
-// paletteHead is the right of the palette's title row in inner columns (its
-// keys, after "normal" while the query is in vim's normal mode), cut to what
-// leaves the query some room, and the columns the query has.
+// paletteHead is the right of the palette's title row in inner columns
+// ("normal" while the query is in vim's normal mode), left out when the query
+// needs the room, and the columns the query has.
 func (m *Model) paletteHead(inner int) (right string, room int) {
-	right = "⏎ go · esc"
 	if m.palette.input.Normal() {
-		right = "normal · " + right
+		right = "normal"
 	}
 	return headRoom(inner, right)
 }
@@ -911,11 +911,11 @@ const queryPrompt = 2
 // headedRows is the rows under the rule in a headed box h tall.
 func headedRows(h int) int { return max(h-headedBoxTop-1, 1) }
 
-// headRoom is right, dropped when inner columns can't hold it and a query
+// headRoom is right, left out when inner columns can't hold it and a query
 // worth typing in, and the columns a query has beside it.
 func headRoom(inner int, right string) (string, int) {
 	room := inner - queryPrompt - ansi.StringWidth(right) - 2
-	if room < 10 {
+	if right == "" || room < 10 {
 		return "", max(inner-queryPrompt, 1)
 	}
 	return right, room

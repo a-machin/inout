@@ -236,20 +236,17 @@ func TestPluginListPrefixKeyCloses(t *testing.T) {
 	}
 }
 
-func TestPluginListFooter(t *testing.T) {
+func TestPluginListRow(t *testing.T) {
 	h := listHarness(t, []protocol.ListRow{{ID: "r1", Text: "inout", Detail: "~/inout", When: noteAt(3, 10, 4)}})
 	openPicker(t, h)
 	p := h.plain()
-	if !strings.Contains(p, " enter open   d delete   a keep   j/k move   esc close ") {
-		t.Fatalf("footer in\n%s", p)
-	}
 	if !strings.Contains(p, "10:04      inout  ~/inout") {
 		t.Fatalf("row in\n%s", p)
 	}
 }
 
 // The box is the tab history's: given the same rows, it has the same edges,
-// colours, rows and footer layout, in the same place.
+// colours and rows, in the same place.
 func TestPluginListLooksLikeTabHistory(t *testing.T) {
 	h, _ := toastHarness(t)
 	h.m.home = "/home/me"
@@ -284,10 +281,6 @@ func TestPluginListLooksLikeTabHistory(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("%d lines, the tab history %d", len(got), len(want))
 	}
-	// The footer differs only in its word for Enter: "open" is two shorter
-	// than "reopen", so the edge runs two further.
-	last := len(want) - 1
-	want[last] = strings.Replace(strings.Replace(want[last], " enter reopen ", " enter open ", 1), "─", "───", 1)
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("line %d\n got %q\nwant %q", i, got[i], want[i])

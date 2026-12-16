@@ -180,7 +180,7 @@ func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 		}
 		x, y, w, ht := h.m.paletteRect()
 		rows := strings.Split(h.plain(), "\n")
-		if top := rows[y+1]; !strings.Contains(top, "HELP · every key") || !strings.Contains(top, "/ search · esc") || ansi.StringWidth(ansi.Cut(top, x, x+w)) != w {
+		if top := rows[y+1]; !strings.Contains(top, "HELP · every key") || ansi.StringWidth(ansi.Cut(top, x, x+w)) != w {
 			t.Errorf("%v: no help box at the palette's place: %q", open, top)
 		}
 		if bottom := ansi.Cut(rows[y+ht-1], x, x+w); !strings.HasPrefix(bottom, "╰") || !strings.HasSuffix(bottom, "╯") {
@@ -583,7 +583,7 @@ func TestHelpSlashSearch(t *testing.T) {
 	h.press("/")
 	typeText(h, "dock")
 	x, y, _, _ := h.m.paletteRect()
-	if row := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(row, "/ dock") || !strings.Contains(row, helpSearchKeys) {
+	if row := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(row, "/ dock") {
 		t.Fatalf("the search isn't in the title row: %q", row)
 	}
 	if c := h.m.View().Cursor; c == nil || c.X != x+2+len("/ dock") || c.Y != y+1 {

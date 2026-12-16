@@ -75,8 +75,8 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
-	if !strings.HasPrefix(rows[1], "│ : ") || !strings.Contains(rows[1], "⏎ go · esc") {
-		t.Fatalf("the title row isn't the query after a : and its keys: %q", rows[1])
+	if !strings.HasPrefix(rows[1], "│ : ") {
+		t.Fatalf("the title row isn't the query after a :: %q", rows[1])
 	}
 }
 
@@ -1142,7 +1142,7 @@ func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "^j/k move · tab next group · ⏎ go · esc close") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · esc close") {
 		t.Fatalf("bar %q", bar)
 	}
 }

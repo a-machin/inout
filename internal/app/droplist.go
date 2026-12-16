@@ -115,7 +115,7 @@ func (m *Model) dropInner() (int, bool) {
 	return limit - 4, true // the edges, and a space inside each
 }
 
-// dropMoves is how a footer or the bottom bar names the moves.
+// dropMoves is how the bottom bar names the moves.
 func (m *Model) dropMoves() string {
 	if m.set.Vim {
 		return "j/k"
@@ -123,17 +123,25 @@ func (m *Model) dropMoves() string {
 	return "↑/↓"
 }
 
+// dropHints are the bottom bar's buttons while a dropped list of n rows
+// shows: enter, doing what do says, then more, the list's own keys. With no
+// rows only esc does anything.
+func (m *Model) dropHints(do string, n int, more ...Hint) []Hint {
+	var out []Hint
+	if n > 0 {
+		out = append(out, Hint{Key: "⏎", Label: do, Press: "enter"})
+		out = append(append(out, more...), Hint{Key: m.dropMoves(), Label: "move"})
+	}
+	return append(out, Hint{Key: "esc", Label: "close", Press: "esc"})
+}
+
 // dropBox draws a dropped list's rows (already drawn to inner) in a raised
-// box with title and footer (short when footer doesn't fit), and says
-// where its top left goes: the top centre of the tab area, as a toast.
-func (m *Model) dropBox(title, footer, short string, inner int, rows []string) (box string, x, y int) {
+// box with title, and says where its top left goes: the top centre of the
+// tab area, as a toast. Its keys are in the bottom bar (dropHints).
+func (m *Model) dropBox(title string, inner int, rows []string) (box string, x, y int) {
 	tabW, _ := m.tabArea()
 	ox, oy := m.tabOrigin()
-	if ansi.StringWidth(footer) > inner {
-		footer = short
-	}
-	title, footer = ansi.Truncate(title, inner, ""), ansi.Truncate(footer, inner, "")
-	box = m.raisedBox(title, footer, rows)
+	box = m.raisedBox(ansi.Truncate(title, inner, ""), "", rows)
 	w := lipgloss.Width(box)
 	return box, ox + max((tabW-w)/2, 0), oy
 }

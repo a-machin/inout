@@ -8,7 +8,7 @@ import (
 )
 
 // peekModel is the test popover's Bubble Tea model: the turn counts it could
-// read, and a line saying how to close it.
+// read.
 type peekModel struct {
 	counts map[string]int
 }
@@ -38,7 +38,6 @@ func (m peekModel) View() tea.View {
 		}
 		lines = append(lines, plural(total, "turn")+" on "+plural(len(m.counts), "tab"))
 	}
-	lines = append(lines, "", "esc closes")
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v

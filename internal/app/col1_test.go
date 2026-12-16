@@ -952,11 +952,11 @@ func TestCol1HintsNameTheKeysThatWork(t *testing.T) {
 		p := h.m.shell.projects
 		for _, r := range cursorRows(h.m.col1Rows()) {
 			p.list.find(cursorRows(h.m.col1Rows()), r.key)
-			if got := p.Hints(h.m)[0].Key; got != want {
+			if got := hintLine(p.Hints(h.m)); !strings.Contains(got, want+" switch") {
 				t.Errorf("vim %v on %q: the bar says %q, want %q", vim, r.key, got, want)
 			}
 		}
-		if got := h.m.shell.everything.Hints(h.m)[0].Key; got != want {
+		if got := hintLine(h.m.shell.everything.Hints(h.m)); !strings.Contains(got, want+" move") {
 			t.Errorf("vim %v in Everything: the bar says %q, want %q", vim, got, want)
 		}
 	}

@@ -247,6 +247,7 @@ func (m *Model) projectMade() tea.Cmd {
 // draw is the row, w cells wide, on the selected background.
 func (e *rowEdit) draw(m *Model, w int) string {
 	if e.kind == editArchive {
+		// Its answers are part of the question, as in a yes/no box.
 		room := w - ansi.StringWidth(" Archive ? y / n")
 		l := col1Line{selected: true, name: seg{text: "Archive " + ansi.Truncate(e.name, max(room, 1), "…") + "? y / n", fg: m.theme.Text}}
 		return l.draw(m, w)
