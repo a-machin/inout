@@ -559,8 +559,8 @@ func TestStoppingWhileAReopenedTabStartsKeepsItOnce(t *testing.T) {
 	id := mustNew(t, ts, "shell", dir, "work")
 	closeAndWait(t, ts, id)
 	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
-	addLaunched = func(string) { ts.DetachAll() }
-	t.Cleanup(func() { addLaunched = nil })
+	launchedHook(func(string) { ts.DetachAll() })
+	t.Cleanup(func() { addLaunched.Store(nil) })
 	if _, err := ts.Reopen(id, 0, ""); !errors.Is(err, errStopping) {
 		t.Fatalf("reopening while stopping gave %v", err)
 	}
