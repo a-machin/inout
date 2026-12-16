@@ -112,6 +112,7 @@ func TestNextPassesClosingNotes(t *testing.T) {
 	if m.Focused != b1 {
 		t.Fatalf("next went to %s, want b1 (%s), and not the closing notes (%s)", m.Focused, b1, f.Record.ID)
 	}
+	eventually(t, 5*time.Second, "the move to be over", func() bool { return window(srv).movingTo() == "" })
 	w.show(a1, 80, 24, a1)
 	w.inProjectNow("alpha")
 	w.send(protocol.Message{Type: protocol.TypeProject, Project: "beta"})

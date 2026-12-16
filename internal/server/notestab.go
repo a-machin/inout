@@ -398,7 +398,7 @@ func (ts *Tabs) forWindows() []*Tab {
 // hangUpNotes hangs up tm, the notes editor of e, once it has taken the
 // screen over, or has had notesDrawWait to. When its holder is stuck and what
 // was sent to it has filled its socket, neither asking tm its modes nor closing
-// it returns, so nothing here waits for either.
+// it returns, so listing the editor again (stillHere) waits for neither.
 func (ts *Tabs) hangUpNotes(e *entry, tm *term.Term) {
 	drawn := make(chan struct{})
 	go func() {
