@@ -50,7 +50,8 @@ type sideState struct {
 	top, across int // the first line and column that show
 
 	// doc is docOf's text ready to lay out: formatted, or as it is when that
-	// couldn't be done. While it waits to be (wants) it's as it is too.
+	// couldn't be done. While it waits to be (wants), doc is the one before it
+	// with the same title, or the text as it is when there's none.
 	doc   *draw.Doc
 	docOf *side.View
 	wants bool
@@ -236,6 +237,7 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 		return false
 	case was == nil || was.Title != now.Title:
 		st.top, st.across, st.left = 0, 0, sideLeft{}
+		st.doc, st.lay, st.layOf = nil, nil, nil
 		st.asked = false
 	}
 	st.shown = now
@@ -456,7 +458,8 @@ type (
 )
 
 // ready has the text to lay out in doc. A long one is plain until it has been
-// formatted.
+// formatted, or what was there before when that had the same title, so a
+// refresh doesn't flicker.
 func (st *sideState) ready(m *Model) {
 	if st.docOf == st.shown {
 		return
@@ -466,7 +469,7 @@ func (st *sideState) ready(m *Model) {
 	if !st.wants {
 		doc, err := draw.Parse(context.Background(), *st.shown, m.sideStyles())
 		st.formatted(m, doc, err)
-	} else {
+	} else if st.doc == nil || !st.doc.Formatted() {
 		st.doc = draw.Plain(*st.shown, m.sideStyles(), "")
 	}
 }

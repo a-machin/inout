@@ -343,6 +343,17 @@ func TestPlaces(t *testing.T) {
 			}
 		}
 	}
+	// There and back is the same row, at every one of them.
+	for w := 10; w <= 120; w += 7 {
+		a, b := mustParse(md(text), testStyles).Lay(w), Plain(md(text), testStyles, "").Lay(w)
+		for _, l := range []*Layout{a, b} {
+			for n := range l.Lines {
+				if got := l.Line(l.Place(n)); got != n {
+					t.Fatalf("w=%d: row %d is found again at %d", w, n, got)
+				}
+			}
+		}
+	}
 	// In one long paragraph it's as far along.
 	long := mustParse(md(strings.Repeat("word ", 4000)), testStyles).Lay(40)
 	if got := long.Place(len(long.Lines) / 2); got < 9000 || got > 11000 {

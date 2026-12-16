@@ -153,18 +153,19 @@ func (d *Doc) Lay(w int) *Layout {
 }
 
 // Place is where in the text line n is from, in bytes. Between the lines that
-// say, it's as far along as the line is.
+// say, it's as far along as the line is. Line finds the same line by it, as one
+// rounds up and the other down, unless there are more lines than bytes.
 func (l *Layout) Place(n int) int {
 	i, _ := slices.BinarySearchFunc(l.places, n+1, func(p place, n int) int { return cmp.Compare(p.line, n) })
 	from, to := l.around(i)
-	return between(n, from.line, to.line, from.at, to.at)
+	return between(n, from.line, to.line, from.at, to.at, max(to.line-from.line-1, 0))
 }
 
 // Line is the line of the text's byte at, the other way round from Place.
 func (l *Layout) Line(at int) int {
 	i, _ := slices.BinarySearchFunc(l.places, at+1, func(p place, at int) int { return cmp.Compare(p.at, at) })
 	from, to := l.around(i)
-	return between(at, from.at, to.at, from.line, to.line)
+	return between(at, from.at, to.at, from.line, to.line, 0)
 }
 
 // around is the place before index i and the one at it, or the text's ends.
@@ -179,12 +180,13 @@ func (l *Layout) around(i int) (from, to place) {
 	return from, to
 }
 
-// between is the number as far from a to b as n is from n0 to n1.
-func between(n, n0, n1, a, b int) int {
+// between is the number as far from a to b as n is from n0 to n1. round is
+// added before dividing: 0 rounds down, and n1-n0-1 up.
+func between(n, n0, n1, a, b, round int) int {
 	if n1 <= n0 {
 		return a
 	}
-	return a + (min(max(n, n0), n1)-n0)*(b-a)/(n1-n0)
+	return a + ((min(max(n, n0), n1)-n0)*(b-a)+round)/(n1-n0)
 }
 
 // width is how many cells s takes. Most text is ASCII, where it's the length.

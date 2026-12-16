@@ -285,11 +285,14 @@ func TestSidePlaceKeptAsItsFormatted(t *testing.T) {
 	}
 	st().across = 12
 	h.plain()
+	// A refresh keeps what's drawn until the new text is ready, so nothing
+	// moves, and A can scroll meanwhile.
 	for rev := int64(2); rev < 6; rev++ {
+		was := h.plain()
 		f.opens("Plan", text+strings.Repeat("\nmore\n", int(rev)), rev)
 		f.starts("Plan")
-		if got, want := st().top, line(); got != want || st().across != 0 {
-			t.Fatalf("refresh %d, plain: at line %d and %d across, want %d and 0", rev, got, st().across, want)
+		if now := h.plain(); now != was {
+			t.Fatalf("refresh %d changed the window before it was formatted", rev)
 		}
 		f.finishes()
 		if got, want := st().top, line(); got != want || st().across != 12 {
@@ -302,6 +305,81 @@ func TestSidePlaceKeptAsItsFormatted(t *testing.T) {
 	if st().top != 0 || st().across != 0 {
 		t.Errorf("a new title starts at %d, %d", st().top, st().across)
 	}
+}
+
+// The same text sent again is at the same row after it, wherever A was.
+func TestSideSameTextSameRow(t *testing.T) {
+	f := formatHarness(t)
+	h := f.h
+	text := longText("The plan")
+	f.opens("Plan", text, 1)
+	f.starts("Plan")
+	f.finishes()
+	h.plain()
+	rows := len(h.m.sides["a"].lay.Lines)
+	_, shown := h.m.sideText()
+	if rows < 2*shown {
+		t.Fatalf("%d rows is too few to scroll through", rows)
+	}
+	for row := range rows - shown + 1 {
+		h.m.sides["a"].top = row
+		f.opens("Plan", text, int64(row)+2)
+		f.starts("Plan")
+		h.plain()
+		f.finishes()
+		h.plain()
+		if got := h.m.sides["a"].top; got != row {
+			t.Errorf("row %d went to %d", row, got)
+		}
+	}
+}
+
+// While a refresh is formatted the one before stays, and A scrolls it. When
+// its time is up the new text shows, plain. Another title, a close or another
+// session doesn't wait for it.
+func TestSideRefreshKeepsTheOneBefore(t *testing.T) {
+	drawn := func(t *testing.T) *formatter {
+		f := formatHarness(t)
+		f.opens("Plan", longText("The first"), 1)
+		f.starts("Plan")
+		f.finishes()
+		f.opens("Plan", longText("The second"), 2)
+		f.starts("Plan")
+		f.h.wantSide("a refresh", "The first", true, true)
+		f.h.wantSide("a refresh", "## ", false, true)
+		return f
+	}
+	f := drawn(t)
+	f.h.press("ctrl+b", "v", "j", "j")
+	f.h.plain()
+	if got := f.h.m.sides["a"].top; got != 2 {
+		t.Errorf("scrolled to %d, want 2", got)
+	}
+	f.h.press("g", "g")
+	// A third comes before the second is done: the first still shows, then the
+	// third.
+	f.opens("Plan", longText("The third"), 3)
+	f.finishes()
+	f.h.wantSide("the second's result", "The first", true, true)
+	f.starts("Plan")
+	f.timeUp()
+	f.h.wantSide("its time up", sideSlow, true, true)
+	f.h.wantSide("its time up", "## The third", true, true)
+
+	f = drawn(t)
+	f.opens("Diagram", longText("The diagram"), 3)
+	f.h.wantSide("another title", "## The diagram", true, true)
+
+	f = drawn(t)
+	f.h.sideCloses()
+	f.h.wantSide("closed", "The first", false, true)
+
+	f = drawn(t)
+	f.h.press("ctrl+b", "2")
+	f.h.wantSide("another session", "The first", false, true)
+	f.h.press("ctrl+b", "1")
+	f.finishes()
+	f.h.wantSide("back, and formatted", "The second", true, true)
 }
 
 // A text that stops the formatting some other way than by taking too long is

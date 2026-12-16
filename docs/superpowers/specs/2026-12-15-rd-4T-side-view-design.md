@@ -53,9 +53,10 @@ Not in this: a program A types into, live updates, Mermaid or images, editing th
 - Nesting is indented for at most 8 levels.
 - A table's last column has no spaces after its text. A table whose rows would be far longer than what was sent (over 4 MB for the view's tables together, or many more cells than the text has bytes) shows as its source. An address given once and used by many links (`[a]: https://...`) shows until it comes to 256 KB in all, then those links show without it.
 - A text is read once (parsed and styled) and kept, and a new width only wraps it again. The lines for a width are kept too, so typing in the session doesn't draw them again.
-- Some short markdown takes the parser many seconds: 244 KB of `[a](b` takes 24, and it can't be stopped. So only markdown of at most 3 KB is formatted as the window draws it. The slowest found at that size takes just under 50 ms, and at 8 KB it was 276 ms.
-- Longer markdown is formatted beside the window, one text at a time, and shows as it was sent until then, wrapped. For nearly all of it that's a few milliseconds. Over a second and it stays like that, with `Plain text: formatting took too long` as its first line. A text that waits for another to finish gets its own second. What comes too late, or for a view that has been replaced or closed, is dropped.
-- A stays on the part of the text they were reading when plain becomes formatted, and when a refresh makes it plain again for a moment.
+- Some short markdown takes the parser many seconds: 244 KB of `[a](b` takes 24, and some would take hours. So only markdown of at most 3 KB is formatted as the window draws it. The slowest found at that size takes just under 50 ms, and at 8 KB it was 276 ms.
+- Longer markdown is formatted beside the window, one text at a time, and shows as it was sent until then, wrapped. For nearly all of it that's a few milliseconds. After a second it's stopped and the text stays like that, with `Plain text: formatting took too long` as its first line. goldmark has no way to be stopped, so what it calls as it works (its reader, the inline parsers, the pairing of emphasis) checks the time. A text that breaks the formatting some other way says `Plain text: this couldn't be formatted`, and the app's log has why. A text that waits for another to finish gets its own second. What comes for a view that has been replaced or closed is dropped.
+- A refresh with the same title keeps the one before on screen until the new one is formatted or its time is up, so it doesn't flicker.
+- A stays on the part of the text they were reading when plain becomes formatted, and at the same row when the same text is sent again.
 
 ## Where it goes
 
@@ -73,7 +74,7 @@ While the view covers the session, the window tells the server the session is co
 
 Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 
-**When a view opens where there was none, or goes, while A is scrolled back, selecting or in copy mode**, it waits until that ends, because resizing the session would end it. Until then the title of one that waits to open shows `◫`. A view in place of the one that's drawn shows at once, with the same title or a new one, as the session keeps its size. A close followed by a new view while it waits is one in place of another too. Anything A does themselves happens at once, and A closing a view is only about the one they were asked about: a later one is the agent's. When the agent refreshes the view just as A closes it, that close waits too, and the bottom bar says "The side view closes once you scroll back down".
+**When a view opens where there was none, or goes, while A is scrolled back, selecting or in copy mode**, it waits until that ends, because resizing the session would end it. Until then the title of one that waits to open shows `◫`. A view in place of the one that's drawn shows at once, with the same title or a new one, as the session keeps its size. A close followed by a new view while it waits is one in place of another too. Anything A does themselves happens at once, and A closing a view is only about the one they were asked about: a later one is the agent's. When the agent refreshes the view just as A closes it, that close waits too, and the bottom bar says "The side view closes once you scroll back down", or "once you leave copy mode" there.
 
 **While the session is scrolled back and the keys aren't in it**, its title says `12 lines back` at the right, as the bottom bar has other hints then. The titles are cut first.
 
@@ -94,7 +95,7 @@ Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 - A project's harness can have one, seen when it's in the main area. With a float open on that harness, prefix `v` closes the float and goes to the harness in the main area with its view.
 - A shell in a float can't, and the tool says so.
 - A key with no meaning in the view is dropped. It never reaches the session.
-- No key, click, drag or button of the view moves a session A has scrolled back, as reading the two side by side is the point. Going back to the session leaves it where it was. A view the agent opens or closes still waits for the session to be live again, and A closing it doesn't. A press in the view ends copy mode, with the session left on the lines A was reading.
+- No key, click, drag or button of the view moves a session A has scrolled back, nor does going to the view, as reading the two side by side is the point. Going back to the session leaves it where it was. A view the agent opens or closes still waits for the session to be live again, and A closing it doesn't. A press in the view ends copy mode, with the session left on the lines A was reading.
 - Going back to the session when there's no room, or when the view was made bigger, shows the session again. The next visit is beside the session, when there's room. From column 2 a view that covers the session stays as it is.
 - Switching session leaves the view and gives the new session's terminal the keys.
 - If the view goes while it has the keys, the keys go to the session's terminal.
