@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Build only after `git -C /Users/aaronmachin/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds, then `git merge redesign`. The code this plan names is as `rd-integration` has it (`cleanWhole`, `titleOf`, `Label` in `sessionFacts`; `home.go` is gone).
-- Tasks 2, 3 and 6 touch files outside the brief's list. Wait for main's yes in the forum. The rest don't depend on it, except where they consume those fields.
+- Tasks 2, 3, 6 and 8 touch files outside the brief's list. Main said yes in p327, for the lines listed in p324 only: 4Q changes the same server files.
 - Limits: 5 notes, 160 characters each. Summary 3 rows, Now 2, a question 3, a note 2. Block height from 7 up to `max(11, avail/2)`.
 - Words exactly: `No summary yet`, `Now: `, `At 14:02: `, `As of 14:02`, `Claude's notes · 14:02`, `- `, `+2 more notes` (`+1 more note`), `No notes from Claude to clear`.
 - Agent text is made safe with `claude.OneLineWhole(ansi.Strip(s))` on the server and `cleanWhole` in the window.
@@ -54,7 +54,7 @@ Task 1, 2 and 3 can run in parallel (2 reads fields 1 writes, but its tests writ
 
 **Files:**
 - Modify: `internal/server/record.go`, `internal/protocol/protocol.go`
-- Modify (main's yes): `internal/server/tabs.go` (`refreshFacts`, `entry`, `Tab`), `internal/server/server.go` (`tabsMessage`)
+- Modify: `internal/server/tabs.go` (`refreshFacts`, `entry`, `Tab`), `internal/server/server.go` (`tabsMessage`)
 - Test: `internal/server/record_test.go`
 
 **Interfaces:**
@@ -77,7 +77,7 @@ Task 1, 2 and 3 can run in parallel (2 reads fields 1 writes, but its tests writ
 **Files:**
 - Create: `internal/server/sessionnotes.go`, `internal/server/sessionnotes_test.go`
 - Modify: `internal/mcp/server.go`, `internal/mcp/server_test.go`, `internal/mcp/instructions.go`, `internal/protocol/protocol.go`
-- Modify (main's yes): `internal/store/store.go`, `internal/server/server.go` (one line in `tabsMessage`, one to register), `internal/server/closed.go` (`closedRecord`), `internal/server/client.go` (one case), `internal/plugin/catalogue.go` (`BuiltinTools`)
+- Modify: `internal/store/store.go`, `internal/server/server.go` (one line in `tabsMessage`, one to register), `internal/server/closed.go` (`closedRecord`), `internal/server/client.go` (one case), `internal/plugin/catalogue.go` (`BuiltinTools`)
 
 **Interfaces:**
 - Produces:
@@ -151,8 +151,8 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 
 - [ ] **Step 1: Failing tests**
   - `TestAccountOf`, a table: record only; auto only; a record with only a title takes auto's summary, now and plan; a record's summary wins over auto's; a record's now from before PromptAt loses to a newer auto now; a record's now from after PromptAt wins; both from before PromptAt gives the newer with Old true; PromptAt 0 is never Old.
-  - `TestBlockLines`, at w 33: the spec's drawing line for line; NeedsYou set shows the question in purple and no Now; Look does the same when NeedsYou is empty; Old with no Now gives `As of 14:02`; neither source gives `No summary yet`; a running shell gives `$ make test`, an idle one no such row.
-  - `TestBlockNeverSaysWhatWent`: with a branch, a last prompt and links set, no row contains `Asked`, `Branch` or `link`.
+  - `TestBlockLines`, at w 33: the spec's drawing line for line; NeedsYou set shows the question in purple and no Now; Look does the same when NeedsYou is empty; Old with no Now gives `As of 14:02`; neither source gives LastPrompt as `"fix the login redirect"`, muted, at most 2 rows, and `No summary yet` with no LastPrompt; either source alone means no quoted prompt; a running shell gives `$ make test`, an idle one no such row.
+  - `TestBlockNeverSaysWhatWent`: with a summary, a branch, a last prompt and links set, no row contains `Asked`, `Branch`, `link` or the prompt.
   - `TestBlockLinesFit`: five 160-character notes and a long summary at h 22, 17, 9 and 5. Never more than h rows or w cells. At 9 and up the name, state and context rows are there. With notes left out the last note row is `+N more notes` with the right N.
 - [ ] **Step 2:** `go test ./internal/app -run 'TestAccountOf|TestBlock'` fails.
 - [ ] **Step 3:** Implement. To fit h: drop notes from the end (the "+N more" row counts as one, and the heading goes with the last note), then the summary to 2 and 1 rows, then Now or the question to 1, then cut rows from just above the context row.
@@ -173,6 +173,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
   - `TestSessionBlockGrows`: a bare session gives 7; the spec's drawing gives 14 at avail 48; five long notes give at most 24 at avail 48 and 11 at avail 20.
   - `TestSessionBlockHasNoHints`: no row of the View contains `o record`, `o notes`, `x close` or `⏎ open`, for each kind of session. `Hints` still has open, record or notes, `x close` (not for a harness), and `clear notes` only with notes.
   - `TestCloseQuestionFits`: with the question up on a bare session, its whole text and `y close · n keep` show, still so after a tabs message that adds five notes, and a click on `y close` sends one `TypeClose`.
+  - `TestSessionBlockNotASession`: with a tab of kind `notes`, `forum` or `board` open, the block says `Pick a session to see it here` and can't take focus.
   - `TestSessionBlockClicks`: in a block grown by notes, a click on the decisions text opens the decisions and one on a note does nothing.
 - [ ] **Step 2:** They fail.
 - [ ] **Step 3:** Implement: remove `pick`, `keyLine`, the link cases in `Do`, `Mouse` and `sync`, and the fixed `sessionRows`. The close question keeps its `y close · n keep`, as that's the question's answers and not a hint for a row.
@@ -181,7 +182,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 
 ### Task 6: A clears the notes
 
-**Files (main's yes, or 4R's):**
+**Files:**
 - Modify: `internal/keys/keys.go` (constant, label, `All`, prefix `X` in 4R's SESSION group), `internal/app/keypress.go` (one case), `internal/app/tabcoming.go` (`aboutOpenTab`)
 - Create: `internal/app/agentnotes.go`, `internal/app/agentnotes_test.go`
 
@@ -205,15 +206,15 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 - [ ] **Step 1: Failing tests**
   - `TestRecordShowsNotes`: `CLAUDE'S NOTES · 14:02` after NOW with every note uncut, and nothing when there are none.
   - `TestOpenRecordWhich`: a record opens the float; notes and no record opens the float with the built-in summary under PURPOSE; neither runs `notes.record`.
-  - `TestRecordHasNoHints`: no `tab links`, `o / esc close`, `d to answer` or right-hand `⏎`. A click on the bar's `tab links` picks the first link, and on `esc close` closes it. A click on a link still opens it.
+  - `TestRecordHasNoHints`: no `tab links`, `o / esc close`, `d to answer` or right-hand `⏎`. `Hints` has tab, ⏎, d and esc. A click on a link still opens it.
 - [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement. `recordChrome` becomes 2. NOW's heading is `NOW`, or `AT 14:02` when old. The bar's hints get actions: `NextLink`, `ListOpen` and the decisions command reach the float through its own `Key`, so a click feeds the hint's key to it.
+- [ ] **Step 3:** Implement. `recordChrome` becomes 2. NOW's heading is `NOW`, or `AT 14:02` when old. 4R makes a float's hints clickable (p325), so only the drawing changes here; check it works once that's merged.
 - [ ] **Step 4:** Passes, golden read. Commit `feat(app): Claude's record shows the agent's notes, and its keys are in the bottom bar`.
 
 ### Task 8: Seeds, docs, the real run and review
 
 **Files:**
-- Modify: `scripts/seeddemo/seed.go` (main's yes), `README.md` (the Session block and record paragraphs, the `session_notes` tool, and the `tab` row, which is the record's now), `internal/app/help.go` words only if 4R says so
+- Modify: `scripts/seeddemo/seed.go`, `README.md` (the Session block and record paragraphs, the `session_notes` tool, and the `tab` row, which is the record's now), `internal/app/help.go` words only if 4R says so
 
 - [ ] **Step 1:** Seed one session with a built-in summary and no record, and one with three notes, set through the `session-notes` call as that tab. `go test ./scripts/...` passes.
 - [ ] **Step 2:** README. `go test ./internal/app -run README` passes.

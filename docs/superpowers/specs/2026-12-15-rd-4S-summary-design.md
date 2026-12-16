@@ -36,7 +36,8 @@ It's done when a session that was never told to keep a record still shows a usef
 - "Asked", "Branch", the link count and the block's last row of keys go. `tab` no longer walks links in the block. The record still lists them, and prefix `l` has the links list.
 - Open decisions stay on the context line. They take no extra row and a click on them opens the decisions.
 - **Waiting on A:** what Claude asked (`NeedsYou`), or the line it flagged the tab with (`Look`), takes Now's place in purple.
-- **Nothing to say yet:** "No summary yet" in muted text where the summary goes. State, notes and context still show. That's also what A sees with "Claude's record" off and no record kept.
+- **Nothing to say yet:** A's last prompt in quotes, muted, up to 2 rows, where the summary goes: `"fix the login redirect"`. It goes as soon as there's a summary (main agreed this in p327: it fills a gap, where "Asked" was on every session all the time). With no prompt either, "No summary yet". This is also what A sees with "Claude's record" off and no record kept.
+- **The forum, the board and the notes tab** aren't sessions, so the block doesn't describe them.
 - **A shell:** its name, the command running in it (`$ make test`) when there is one, and its folder.
 
 ### Where the words come from
@@ -78,7 +79,7 @@ What tells an agent when to use it (the tool's description, as Claude Code can c
 
 - Claude's notes get their own section under Now, in full.
 - It opens for a session with a record or with notes. With notes and no record, the built-in summary fills Purpose, Now and the plan count. A session with neither still opens the notes plugin's account, which says more (tasks, decisions, details). That account stays on prefix `C`.
-- Its foot of keys, "o / esc close" on its border and "d to answer" go, as the bottom bar has them, and the bar's hints can be clicked. Clicks on a link or the decisions line stay.
+- Its foot of keys, "o / esc close" on its border and "d to answer" go, as the bottom bar has them. 4R makes hints in floats clickable (p325). Clicks on a link or the decisions line stay.
 
 ## Approaches considered
 
