@@ -106,8 +106,8 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 	}
 	// And once ended before any list could have it.
 	launched, unlisted := make(chan string, 20), 0
-	addLaunched = func(id string) { launched <- id }
-	t.Cleanup(func() { addLaunched = nil })
+	launchedHook(func(id string) { launched <- id })
+	t.Cleanup(func() { addLaunched.Store(nil) })
 	for range 5 {
 		j.srv.tabsMu.Lock()
 		j.ctrl('t')
@@ -124,7 +124,7 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 		j.srv.tabsMu.Unlock()
 		j.settle(60 * time.Millisecond)
 	}
-	addLaunched = nil
+	addLaunched.Store(nil)
 	if unlisted == 0 {
 		t.Error("none ended before it could be listed")
 	}

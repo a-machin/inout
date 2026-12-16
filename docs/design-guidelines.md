@@ -25,7 +25,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 ## Keys
 
-9. **Going somewhere and bringing something over are different.** A project's keys (harness, notes, forum, board) go there, in the main area, and the same key again goes back to where A was. The global keys (main harness, decisions, notifications) bring the global float over what A is doing, on that tab. If the float is already open on another tab, the key changes tab.
+9. **Going somewhere and bringing something over are different.** A project's keys (harness, notes, forum, board) go there, in the main area, and the same key again goes back to where A was. With the project float open, they change its tab instead. The global keys (main harness, decisions, notifications) bring the global float over what A is doing, on that tab. If the float is already open on another tab, the key changes tab.
 10. **The key that opens a float, or the tab it's showing, closes it.** esc closes it too, unless the tab is running a program that uses esc itself, such as Claude or a shell. Then esc goes to the program.
 11. **Everything that opens can be closed from the keyboard**, whether it was opened by a key or a click. Closing puts the keys back where they were.
 12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings and folded groups. `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project.

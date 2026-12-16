@@ -154,12 +154,6 @@ func (m *Model) textBoxNow() textBox {
 		if p := m.settingsPage; p != nil && p.input != nil {
 			return textBox{box: p.input, name: "The setting"}
 		}
-	case modeHome:
-		if p := m.homePage; p != nil && p.naming != nil {
-			return textBox{box: p.naming, name: "The new project's name"}
-		} else if p != nil && p.search != nil {
-			return textBox{box: p.search, name: "Search"}
-		}
 	}
 	if m.mode != modeTab {
 		return textBox{}

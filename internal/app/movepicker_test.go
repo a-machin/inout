@@ -266,15 +266,17 @@ func TestMovePickerSessionCloses(t *testing.T) {
 	}
 }
 
-// The window's MoveTab action, from the prefix: the highlighted row from
-// column 2, the open session from anywhere else (m in column 1 too).
+// The window's MoveTab action, from the prefix or the palette: the open
+// session, as rename and close act on, wherever focus is (m in column 1
+// too). m in column 2 is the highlighted row's.
 func TestMoveTabActionOpensPicker(t *testing.T) {
 	for _, c := range []struct {
 		focus BlockID
 		keys  []string
 		tab   string
 	}{
-		{BlockList, []string{"ctrl+b", "m"}, "5J1"},
+		{BlockList, []string{"ctrl+b", "m"}, "5K1"},
+		{BlockList, []string{"m"}, "5J1"},
 		{BlockTerminal, []string{"ctrl+b", "m"}, "5K1"},
 		{BlockProjects, []string{"m"}, "5K1"},
 	} {

@@ -276,6 +276,23 @@ func TestAskNotClosedWhileShown(t *testing.T) {
 	h.wait("the Ask left behind to close", "tab/close", func(p map[string]any) bool { return p["tab"] == "last" })
 }
 
+// InOut starts its plugins while it's still bringing tabs back. A tab that
+// comes back later gets its label and its Ask then, rather than the Ask
+// staying closed.
+func TestATabBackAfterTheStart(t *testing.T) {
+	data, project := dataDir(t), t.TempDir()
+	path := writeNote(t, project, "20261201-aaaa", "# Note\n", time.Now())
+	os.WriteFile(strings.TrimSuffix(path, ".md")+".claude.json", []byte(`{"mark":"review"}`), 0o644)
+	storeIn(t, data, asks.Ask{Tab: "late", Session: "s1", Question: "Q", AskedAt: 1, AnsweredAt: testNow.Unix(), Open: true})
+	h := startHostIn(t, data, map[string]any{}, fakeTab{ID: "t1", Kind: "shell"})
+	h.wait("the rows", "list/set", nil)
+	late := fakeTab{ID: "late", Kind: "claude", Mine: true, State: "done", Project: project, Note: "20261201-aaaa"}
+	h.addTab(late)
+	h.notify("tab/opened", map[string]any{"tab": late})
+	eventually(t, "its label", func() bool { text, _, _ := h.decorated("late", "tab.label"); return text == "review" })
+	eventually(t, "its Ask open again", func() bool { a, _ := stored(t, data, "late"); return a.Open })
+}
+
 func TestKeepToggles(t *testing.T) {
 	data := dataDir(t)
 	storeIn(t, data, asks.Ask{Tab: "a1", Session: "s1", Question: "Q", AskedAt: 1, AnsweredAt: 5, Open: true})

@@ -52,7 +52,7 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 	}
 	ownerTab := o.tab
 	for _, e := range ts.tabs {
-		if e.tab.Record.FloatOf == owner && e.tab.Record.Space == space {
+		if e.tab.Record.FloatOf == owner && e.tab.Record.Space == space && !e.closing() {
 			tab := e.tab
 			ts.mu.Unlock()
 			return &tab, nil
@@ -83,13 +83,24 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 }
 
 // spaceTab is owner's space tab of space ("<plugin id>/<space id>"), or nil.
+// One that has been closed and is going doesn't count.
 func (ts *Tabs) spaceTab(owner, space string) *Tab {
-	for _, tab := range ts.List() {
-		if tab.Record.FloatOf == owner && tab.Record.Space == space {
-			return tab
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, e := range ts.ordered() {
+		if e.tab.Record.FloatOf == owner && e.tab.Record.Space == space && !e.closing() {
+			tab := e.tab
+			return &tab
 		}
 	}
 	return nil
+}
+
+// closing says the tab has been closed and its program is going: hung up
+// with no restart to follow. A tab being reloaded is hung up too, but it
+// starts again, so it isn't closing. ts.mu must be held.
+func (e *entry) closing() bool {
+	return e.hungUp && (e.restart == nil || e.restart.closed)
 }
 
 // openSpace opens owner's space tab of space id, whichever plugin has it.

@@ -369,7 +369,7 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return nil
 	}
 	if m.isHarness(t) {
-		cmd := m.openHarness(t.ProjectID)
+		cmd := m.OpenHarness(t.ProjectID)
 		if m.openHarnessFloat() != nil {
 			m.hideNotifications()
 		}

@@ -88,7 +88,7 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 		running = append(running, name)
 	}
 	if len(running) > 0 {
-		// Leave room in the bar for the y and n after it.
+		// Leave room in the bottom bar for the y and n after it.
 		m.notice = ansi.Truncate("stops "+strings.Join(running, ", "), max(m.shellLayout().Bar.W-24, 10), "…")
 	}
 	return nil
@@ -238,7 +238,7 @@ func (m *Model) projectMade() tea.Cmd {
 		}
 		m.shell.scope = ScopeProject
 		b.list.find(cursorRows(m.col1Shown()), projectRow(p.ID))
-		return m.openHarness(p.ID)
+		return m.OpenHarness(p.ID)
 	}
 	return nil
 }

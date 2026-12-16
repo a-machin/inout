@@ -78,12 +78,8 @@ var inoutRows = []settingRow{
 		about: "h/j/k/l, gg and G in lists, copy mode and text fields." + appliesNow},
 	{key: "prefix", label: "Prefix", kind: rowKey,
 		about: "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt." + appliesNow},
-	{key: "tabBarWidth", label: "Tab bar width", kind: rowNumber, min: settings.MinTabBarWidth, max: settings.MaxTabBarWidth, step: 2,
-		about: "The full tab bar's width in columns, 16 to 60." + appliesNow},
 	{key: "reopenTabs", label: "Reopen tabs on start", kind: rowBool, choices: onOff("yes", "no"),
 		about: "Whether tabs whose program was lost (after a restart or a crash) start again. Applies the next time InOut's server starts."},
-	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
-		about: "The thin bar of counts across the top of the window." + appliesNow},
 	{key: "keyHints", label: "Key hints", kind: rowBool, choices: onOff("shown", "hidden"),
 		about: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show." + appliesNow},
 	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
@@ -95,7 +91,7 @@ var inoutRows = []settingRow{
 	{key: "keyPopup.delayMs", label: "Key popup delay (ms)", kind: rowNumber, min: 0, max: settings.MaxKeyPopupDelay, step: 100,
 		about: "How long after the prefix the list of keys shows, 0 to 2000 ms." + appliesNow},
 	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
-		about: "Whether the window moves (the rail sliding, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
+		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
 	{key: "notify", label: "Desktop notifications", kind: rowBool, choices: onOff("on", "off"),
 		about: "A notification when a Claude needs you, finishes or stops and no window is on its tab." + appliesNow},
 	{key: "shell", label: "Shell", kind: rowText,
@@ -240,12 +236,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.Vim
 	case "prefix":
 		return s.Prefix
-	case "tabBarWidth":
-		return s.TabBarWidth
 	case "reopenTabs":
 		return s.ReopenTabs
-	case "topBar":
-		return s.TopBar
 	case "keyHints":
 		return s.KeyHints
 	case "tabIcons":

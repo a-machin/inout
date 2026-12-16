@@ -678,8 +678,8 @@ func TestDetachWhileAddingKeepsTab(t *testing.T) {
 	launched, release := make(chan string, 1), make(chan struct{})
 	var releaseOnce sync.Once
 	letGo := func() { releaseOnce.Do(func() { close(release) }) }
-	addLaunched = func(id string) { launched <- id; <-release }
-	t.Cleanup(func() { addLaunched = nil })
+	launchedHook(func(id string) { launched <- id; <-release })
+	t.Cleanup(func() { addLaunched.Store(nil) })
 	t.Cleanup(letGo) // runs first, so a held add can't hold the cleanups
 	added := make(chan error, 1)
 	go func() {
@@ -1479,3 +1479,6 @@ func TestOpenForResumesAsTheSessionsRole(t *testing.T) {
 		t.Fatalf("Role %q, want builder", r)
 	}
 }
+
+// launchedHook sets addLaunched to f.
+func launchedHook(f func(id string)) { addLaunched.Store(&f) }

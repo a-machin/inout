@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -78,10 +77,10 @@ func TestWaysBackFromAnEmptyProject(t *testing.T) {
 		}, want: "b1"},
 		"Top level, from a session there": {on: "l1", back: func(h *harness, _ func()) { h.m.SelectProject("") }, want: "l1"},
 		"Top level":                       {back: func(h *harness, _ func()) { h.m.SelectProject("") }, want: "l1"},
-		"its row":                         {back: func(h *harness, _ func()) { h.m.goToRow(barorder.Row{Tab: "b1"}) }, want: "b1"},
+		"its row":                         {back: func(h *harness, _ func()) { h.m.goToTab("b1") }, want: "b1"},
 		"its project":                     {back: func(h *harness, _ func()) { h.m.SelectProject("pb") }, want: "b1"},
 		"a float closed":                  {back: func(h *harness, settled func()) { h.m.OpenHarness(""); settled(); h.m.CloseFloat() }},
-		"esc in the project picker":       {back: func(h *harness, _ func()) { h.m.openProjectPicker(""); h.press("esc") }},
+		"esc in the project picker":       {back: func(h *harness, _ func()) { h.m.openProjectPicker(); h.press("esc") }},
 		"esc in search": {back: func(h *harness, settled func()) {
 			h.m.Focus(BlockProjects)
 			h.press("/")

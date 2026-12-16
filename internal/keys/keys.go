@@ -37,17 +37,12 @@ const (
 	ReloadTab     Action = "reload-tab"
 	ReloadAllTabs Action = "reload-all-tabs"
 	CopyMode      Action = "copy-mode"
-	// TabBar, Home and FocusPanel have no keys and aren't in All: the tab
-	// bar, Home and the docked panel are off the screen in the redesign.
-	// Their code stays until 3J deletes it, and a settings file naming
-	// them has the names set aside as any unknown name is.
-	TabBar  Action = "tab-bar"
-	Palette Action = "palette"
-	Zoom    Action = "zoom"
-	Float   Action = "float"
-	Detach  Action = "detach"
-	QuitAll Action = "quit-all"
-	Help    Action = "help"
+	Palette       Action = "palette"
+	Zoom          Action = "zoom"
+	Float         Action = "float"
+	Detach        Action = "detach"
+	QuitAll       Action = "quit-all"
+	Help          Action = "help"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -57,9 +52,6 @@ const (
 	// the mouse last copied.
 	Pins      Action = "pins"
 	PinCopied Action = "pin-copied"
-	// FocusPanel moved focus between a tab and the panel docked beside it
-	// (no key in the redesign: see TabBar).
-	FocusPanel Action = "focus-panel"
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
@@ -72,15 +64,11 @@ const (
 	Harness Action = "harness"
 	// TopHarness drops down the top-level harness, inside a project too.
 	TopHarness Action = "top-harness"
-	// Home showed the home page: the top level and every project as one
-	// tree (no key in the redesign: see TabBar).
-	Home Action = "home"
 	// ProjectPicker drops the list of projects, to switch the window to one
 	// (or the top level).
 	ProjectPicker Action = "project-picker"
 	// MoveTab drops the list of projects, to move the tab (and every tab
-	// under it) to one, or to the top level. m does it in the tab bar and on
-	// the home page.
+	// under it) to one, or to the top level.
 	MoveTab Action = "move-tab"
 	// Forum goes to the window's project's forum tab, opening it when it
 	// isn't open. The top level has no forum.
@@ -109,7 +97,7 @@ const (
 // keys.Nav reads), given to the focused block's Do. A block that doesn't
 // take one leaves it to the shell: list-down and list-up at the end of a
 // list move focus to the block below or above, list-back goes back to the
-// terminal, and an action phase 1 hasn't built yet shows a notice saying so.
+// terminal, and another block's key does nothing.
 const (
 	ListDown   Action = "list-down"   // j, down (with a count)
 	ListUp     Action = "list-up"     // k, up
@@ -131,7 +119,7 @@ const (
 const MoveItem = MoveTab // m
 
 // listKeys is the keys inside a list block that aren't moves. m, x and r
-// are today's move, close and rename; J and K move the tab, as
+// are the move, close and rename of after the prefix; J and K move the tab, as
 // ctrl+alt+arrows do. 1-9 are added by List.
 var listKeys = map[string]Action{
 	"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,
@@ -170,7 +158,6 @@ var labels = map[Action]string{
 	ReloadTab:      "Reload tab",
 	ReloadAllTabs:  "Reload all tabs",
 	CopyMode:       "Copy mode",
-	TabBar:         "Tab bar",
 	Palette:        "Command palette",
 	Zoom:           "Zoom",
 	Float:          "Floating space",
@@ -182,12 +169,10 @@ var labels = map[Action]string{
 	Pins:           "Pins",
 	PinCopied:      "Pin copied text",
 	SendToTab:      "Send the key to the tab",
-	FocusPanel:     "Focus the panel",
 	ReloadSettings: "Reload settings",
 	Settings:       "Settings",
 	Harness:        "Harness",
 	TopHarness:     "Top-level harness",
-	Home:           "Home",
 	ProjectPicker:  "Switch project",
 	MoveTab:        "Move tab to project",
 	Forum:          "Forum",
@@ -331,22 +316,13 @@ type Keymap struct {
 	overridden map[Action]bool
 	// plugins are the plugin commands in install order.
 	plugins []pluginCommand
-	// bar is the plugins' keys in the tab bar, each without "bar ".
-	bar map[string]Action
 }
 
-// pluginCommand is a plugin command's place in the keymap. afterKeys are its
-// keys after the prefix, and shown every direct and after-prefix key it
-// holds as the palette writes it, both in manifest order. barKeys are its
-// keys in the tab bar, which the palette doesn't show. shorts are the manifest's short labels, by key as the
-// keymap holds it ("ctrl+shift+e", "prefix e", "bar p").
+// pluginCommand is a plugin command's place in the keymap. shown is
+// every key it holds as the palette writes it, in manifest order.
 type pluginCommand struct {
-	shorts    map[string]string
-	action    Action
-	label     string
-	afterKeys []string
-	shown     []string
-	barKeys   []string
+	action Action
+	shown  []string
 }
 
 type directKeys struct {
@@ -360,7 +336,7 @@ type directKeys struct {
 // the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
 	km := Keymap{prefix: s.Prefix, direct: map[string]Action{}, after: map[string]Action{},
-		unknown: map[string]string{}, overridden: map[Action]bool{}, bar: map[string]Action{}}
+		unknown: map[string]string{}, overridden: map[Action]bool{}}
 	known := map[Action]bool{}
 	for _, a := range All() {
 		known[a] = true
@@ -411,24 +387,23 @@ func Resolve(s settings.Settings) Keymap {
 }
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
-// manifest ("prefix T", "ctrl+shift+y" or "bar p"), Command the command's id
-// ("tally.reset") and Label its title less "<plugin name>: ". Short is the
-// key's short label from the manifest, shown in place of Label wherever
-// InOut shows a short label; "" keeps Label.
-type PluginKey struct{ Key, Command, Label, Short string }
+// manifest ("prefix T" or "ctrl+shift+y"), Command the command's id
+// ("tally.reset") and Label its title less "<plugin name>: ".
+type PluginKey struct{ Key, Command, Label string }
 
-// barTaken are the keys the tab bar uses itself, besides the moves a Nav
-// reads (see internal/app's tabBarKey).
-var barTaken = []string{"x", "r", "m", "f", "c", "q", "K", "J", "H", "L", "-", "+", "z", "h", "l", "j", "k", "g", "G"}
+// BarKey reports whether key is "bar <k>", a key of the tab bar InOut used to
+// have. Manifests and the keys setting may still name one, and it does
+// nothing.
+func BarKey(key string) bool { return strings.HasPrefix(key, "bar ") }
 
-// BarKeyFree reports whether k can be a plugin's key in the tab bar: one
-// printable character, not a space, that the tab bar doesn't use itself.
-func BarKeyFree(k string) bool {
-	r := []rune(k)
-	if len(r) != 1 || !unicode.IsPrint(r[0]) || unicode.IsSpace(r[0]) {
-		return false
+// override is the direct key the settings give plugin command id ("" for
+// none), and whether they give it one.
+func (km Keymap) override(id string) (string, bool) {
+	key, ok := km.unknown[id]
+	if BarKey(key) {
+		return "", false
 	}
-	return !slices.Contains(barTaken, k) && !IsNavKey(k, false)
+	return key, ok
 }
 
 // IsPlugin reports whether a is a plugin's command.
@@ -461,11 +436,9 @@ type PluginCommand struct{ ID, Label, Plugin string }
 // that matches one binds its key even when the command has no entry in pk
 // (its manifest key was taken, and the settings gave it another).
 //
-// A "bar <k>" key is the command's key in the tab bar, not a direct key. A
-// settings value "bar <k>" replaces the command's tab bar keys and leaves
-// its direct keys; a direct key replaces its direct keys and leaves its tab
-// bar keys; "" leaves it with neither. A key the tab bar uses itself, or one
-// an earlier plugin has there, is logged and left out.
+// A "bar <k>" key was the command's key in the tab bar, which InOut no longer
+// has (see BarKey). In pk or the settings it does nothing: the command keeps
+// its other keys.
 //
 // Names that match nothing are logged. With pk nil (no plugins message yet)
 // only names that can't be command ids (no dot) are; a non-nil pk, even
@@ -476,10 +449,6 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.after = maps.Clone(km.after)
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
-	out.bar = maps.Clone(km.bar)
-	if out.bar == nil {
-		out.bar = map[string]Action{}
-	}
 	used := map[string]bool{}
 	skipped := map[string]bool{}
 	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string) {
@@ -494,35 +463,12 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
-			pc.setShort(direct, p.Short)
 		}
-	}
-	bindBar := func(p PluginKey, pc *pluginCommand, k string) {
-		holder, held := out.bar[k]
-		switch {
-		case !BarKeyFree(k):
-			log.Printf("keys: %s can't have %q: the tab bar uses it itself", p.Command, "bar "+k)
-		case held:
-			log.Printf("keys: %s can't have %q: %s has it", p.Command, "bar "+k, holder)
-		default:
-			out.bar[k] = Action(p.Command)
-			pc.barKeys = append(pc.barKeys, k)
-			pc.setShort("bar "+k, p.Short)
-		}
-	}
-	// bindOverride binds the key the settings gave a command, in the tab
-	// bar or as a direct key.
-	bindOverride := func(p PluginKey, pc *pluginCommand, oi int, override string) {
-		if k, bar := strings.CutPrefix(override, "bar "); bar {
-			bindBar(p, pc, k)
-			return
-		}
-		bindDirect(p, pc, oi, override)
 	}
 	at := map[Action]int{} // a command's place in out.plugins
 	bindKeyless := func(c PluginCommand) {
 		a := Action(c.ID)
-		override, overridden := km.unknown[c.ID]
+		override, overridden := km.override(c.ID)
 		if _, seen := at[a]; seen || !overridden || skipped[c.ID] {
 			return
 		}
@@ -535,10 +481,9 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			return
 		}
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
-		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
+		out.plugins = append(out.plugins, pluginCommand{action: a})
 		at[a] = len(out.plugins) - 1
-		bindOverride(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
-
+		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
 	}
 	// A settings key for a command that has no entry in pk is bound in its
 	// plugin's turn, after that plugin's own keys, so install order decides
@@ -575,50 +520,42 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			skipped[p.Command] = true
 			continue
 		}
-		override, overridden := km.unknown[p.Command]
+		override, overridden := km.override(p.Command)
 		pi, seen := at[a]
 		if !seen {
 			out.order = append(out.order, directKeys{action: a, short: p.Label})
-			out.plugins = append(out.plugins, pluginCommand{action: a, label: p.Label})
+			out.plugins = append(out.plugins, pluginCommand{action: a})
 			pi = len(out.plugins) - 1
 			at[a] = pi
 		}
 		pc := &out.plugins[pi]
 		oi := out.indexOf(a)
-		// The settings' key replaces the manifest's keys of its kind; ""
-		// replaces direct and tab bar keys alike.
-		_, barOverride := strings.CutPrefix(override, "bar ")
-		directReplaced := overridden && !barOverride
-		barReplaced := overridden && (barOverride || override == "")
 		if overridden {
 			used[p.Command] = true
 			if !seen && override != "" {
-				bindOverride(p, pc, oi, override)
+				bindDirect(p, pc, oi, override)
 			}
 		}
-		if k, bar := strings.CutPrefix(p.Key, "bar "); bar {
-			if !barReplaced {
-				bindBar(p, pc, k)
-			}
-		} else if k, after := strings.CutPrefix(p.Key, "prefix "); after {
+		if BarKey(p.Key) {
+			continue
+		}
+		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
 			if _, taken := out.after[k]; taken {
 				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
 			} else if _, passes := out.direct[k]; passes {
 				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
 			} else {
 				out.after[k] = a
-				pc.afterKeys = append(pc.afterKeys, k)
-				pc.setShort("prefix "+k, p.Short)
 				pc.shown = append(pc.shown, out.prefix+" "+k)
 			}
-		} else if !directReplaced {
+		} else if !overridden { // the settings' key replaces the manifest's direct keys
 			bindDirect(p, pc, oi, p.Key)
 		}
 	}
 	flushUpTo(len(plugins))
 	names := make([]string, 0, len(km.unknown))
-	for name := range km.unknown {
-		if !used[name] && (pk != nil || !strings.Contains(name, ".")) {
+	for name, key := range km.unknown {
+		if !used[name] && !BarKey(key) && (pk != nil || !strings.Contains(name, ".")) {
 			names = append(names, name)
 		}
 	}
@@ -636,58 +573,6 @@ func (km Keymap) PluginKeys(a Action) []string {
 	for _, p := range km.plugins {
 		if p.action == a {
 			return slices.Clone(p.shown)
-		}
-	}
-	return nil
-}
-
-// setShort keeps key's short label, if it has one.
-func (pc *pluginCommand) setShort(key, short string) {
-	if short == "" {
-		return
-	}
-	if pc.shorts == nil {
-		pc.shorts = map[string]string{}
-	}
-	pc.shorts[key] = short
-}
-
-// labelFor is key's label where InOut shows a short one: its own short
-// label, else the command's label, in lower case when lower (as InOut's own
-// are in the strip).
-func (pc pluginCommand) labelFor(key string, lower bool) string {
-	if s := pc.shorts[key]; s != "" {
-		return s
-	}
-	if lower {
-		return strings.ToLower(pc.label)
-	}
-	return pc.label
-}
-
-// BarLabel is the label the tab bar's box gives command a's key k there:
-// its short label, else the command's label in lower case.
-func (km Keymap) BarLabel(a Action, k string) string {
-	for _, p := range km.plugins {
-		if p.action == a {
-			return p.labelFor("bar "+k, true)
-		}
-	}
-	return ""
-}
-
-// Bar is the plugin command key k runs in the tab bar, if any.
-func (km Keymap) Bar(k string) (Action, bool) {
-	a, ok := km.bar[k]
-	return a, ok
-}
-
-// BarKeys is every key plugin command a holds in the tab bar, each without
-// "bar ", in manifest order.
-func (km Keymap) BarKeys(a Action) []string {
-	for _, p := range km.plugins {
-		if p.action == a {
-			return slices.Clone(p.barKeys)
 		}
 	}
 	return nil

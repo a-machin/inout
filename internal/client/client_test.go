@@ -418,6 +418,55 @@ func TestRestartWithAWindowThatReconnectsAtOnce(t *testing.T) {
 	}
 }
 
+// An old server that's slow to stop holds the lock for longer than a new one
+// waits for it. The new one gives up, so Connect starts another.
+func TestConnectOutlastsAnOldServerSlowToStop(t *testing.T) {
+	dir := setup(t)
+	if err := os.MkdirAll(filepath.Dir(paths.Socket()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(paths.Socket()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	fd := int(lock.Fd())
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	// Longer than the 5 s a server waits (lockWait in internal/server).
+	released := make(chan struct{})
+	time.AfterFunc(6500*time.Millisecond, func() { syscall.Flock(fd, syscall.LOCK_UN); close(released) })
+	defer func() { <-released }()
+	c, err := Connect(ctx(t))
+	if err != nil {
+		log, _ := os.ReadFile(paths.ServerLog())
+		t.Fatalf("%v (state in %s); the server's log:\n%s", err, dir, log)
+	}
+	defer c.Close()
+	next(t, c, protocol.TypeTabs)
+}
+
+// A build that can't run at all isn't started over and over.
+func TestConnectStartsABrokenServerOnce(t *testing.T) {
+	dir := setup(t)
+	runs := filepath.Join(dir, "runs")
+	bin := filepath.Join(dir, "broken")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho run >> '"+runs+"'\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	short, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if c, err := Connect(short); err == nil {
+		c.Close()
+		t.Fatal("connected to a server that can't run")
+	}
+	if b, _ := os.ReadFile(runs); string(b) != "run\n" {
+		t.Fatalf("it was started %d times, want once", strings.Count(string(b), "run"))
+	}
+}
+
 // A busy Mac can take seconds to start the server; Connect waits for it.
 func TestServerStartLimitIsTenSeconds(t *testing.T) {
 	if startWait != 10*time.Second {

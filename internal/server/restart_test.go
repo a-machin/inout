@@ -87,7 +87,17 @@ func (j *joined) many() (last string) {
 	}
 	last = j.extra("pb")
 	j.ts.Rename(last, "last")
-	j.still(standing{tab: last, project: "pb"})
+	// Picked the moment it moved into pb, it can lose to pb's other tab, as
+	// the window goes into the project: picked again until it holds.
+	on := standing{tab: last, project: "pb"}
+	eventually(j.t, 20*time.Second, "the window to be on the last tab", func() bool {
+		if w, s := j.settle(40 * time.Millisecond); w == on && s == on {
+			return true
+		}
+		j.do(func() tea.Cmd { return j.m.SelectTab(last) })
+		return false
+	})
+	j.still(on)
 	return last
 }
 

@@ -1367,6 +1367,73 @@ func TestSearchEscToEverythingWithoutItsSession(t *testing.T) {
 	}
 }
 
+// The session on screen while a search runs is its project's only one, and
+// ends: esc still goes back to where / was pressed.
+func TestSearchEscAfterTheOnlySessionOnScreenEnds(t *testing.T) {
+	for _, everything := range []bool{false, true} {
+		for _, answered := range []bool{true, false} {
+			h := findWindow(t, "5k1")
+			want := inDec("5k1")
+			if everything {
+				h.m.SelectEverything()
+				want.Scope = ScopeEverything
+			}
+			h.m.Focus(BlockList)
+			h.press("/")
+			searchFor(h, "prompt") // sd1, which is all there is in sd
+			h.answer()
+			wantScreen(t, h, "searching", Selection{Project: "sd", Tab: "sd1"})
+			left := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" })
+			// The project with it has nothing left to show, so the server
+			// moves the window to another's session.
+			h.tabs(findProjectsNow(), left, "")
+			if answered {
+				h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "2f1", Focused: "2f1"})
+			}
+			h.press("esc")
+			h.answer()
+			wantFocus(t, h, BlockList, "esc")
+			wantScreen(t, h, "esc", want)
+		}
+	}
+}
+
+// A goto while search is up is somewhere A is now, so esc goes back there,
+// also after a session on screen ended.
+func TestSearchEscAfterAGotoPastAnEndedSession(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockList)
+	searchFor(h, "prompt")
+	h.answer()
+	h.tabs(findProjectsNow(), slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" }), "")
+	for _, id := range []string{"2f1", "5j1"} { // the server's own move, then the goto
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id})
+	}
+	h.press("esc")
+	h.answer()
+	if got := h.m.Selection().Tab; got != "5j1" {
+		t.Errorf("esc went to %q, want the goto's session", got)
+	}
+}
+
+// A project with nothing open picked while Everything was on screen: esc
+// goes back to Everything, on the session that was open.
+func TestSearchEscFromAnEmptyProjectToEverything(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Empty one"})
+	h := col1Window(t, projects, findTabsNow(), "5k1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockEverything)
+	h.press("/")
+	searchFor(h, "empty one")
+	h.answer()
+	if got := h.m.Selection().Project; got != "empty" {
+		t.Fatalf("searching is on %q", got)
+	}
+	h.press("esc")
+	h.answer()
+	wantFocus(t, h, BlockEverything, "esc")
+	wantScreen(t, h, "esc", Selection{Scope: ScopeEverything, Project: "dec", Tab: "5k1"})
+}
+
 func TestSearchEscWithTheProjectGone(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockList)
 	searchFor(h, "prompt")
