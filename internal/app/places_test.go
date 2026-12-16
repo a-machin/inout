@@ -658,8 +658,8 @@ func TestMainHarnessSaysItsStarting(t *testing.T) {
 	}
 }
 
-// However A leaves while a fixed tab is on its way, the wait for it ends: what they type goes to the tab they're on, and the late answer moves
-// nothing.
+// However A leaves while a fixed tab is on its way, the wait for it ends: what
+// they type goes to the tab they're on, and the late answer moves nothing.
 func TestLeavingEndsTheWaitForAFixedTab(t *testing.T) {
 	project := func(h *harness) {
 		h.m.Focus(BlockProjects)

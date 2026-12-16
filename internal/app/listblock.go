@@ -485,10 +485,9 @@ func (b *listBlock) behind(m *Model) bool {
 
 // land opens what the cursor landed on: a session, a harness, the forum,
 // the board or the notes (the server opens the last three when they have no tab
-// yet). Column
-// 2 goes on listing what it lists, so going through Everything's lists
-// doesn't end them at a harness. Any other row opens nothing: j/k never opens
-// a float.
+// yet). Column 2 goes on listing what it lists, so going through Everything's
+// lists doesn't end them at a harness. Any other row opens nothing: j/k never
+// opens a float.
 func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 	r, _ := b.row(rows)
 	switch r.Kind {

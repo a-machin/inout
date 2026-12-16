@@ -808,6 +808,69 @@ func TestTypingOnTheWayToAnEmptyProject(t *testing.T) {
 	}
 }
 
+// A asks for Gamma's notes, which has nothing open, then picks Gamma. The list
+// with the new notes may come before the server has answered the pick: what A
+// types then still doesn't go to the session they left, and a project's key is
+// for Gamma.
+func TestTypingAsAnEmptyProjectGetsATab(t *testing.T) {
+	begin := func() (*harness, []protocol.TabInfo) {
+		h := stepWindow(t, "b1")
+		h.m.GoToFixed("pc", "notes")
+		h.m.SelectProject("pc")
+		h.m.Focus(BlockTerminal)
+		h.srv.take()
+		tabs := append(placeTabs(), notesTabOf("nc", "pc"))
+		h.tabsIn(tabs, "pb")
+		return h, tabs
+	}
+	h, tabs := begin()
+	typed := func(when string) {
+		t.Helper()
+		h.press("x")
+		h.update(tea.PasteMsg{Content: "pasted"})
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste {
+				t.Errorf("%s, what's typed went to %q", when, h.m.termID())
+			}
+			if m.Type == protocol.TypeShow {
+				t.Errorf("%s the window sent %+v, which undoes the pick", when, m)
+			}
+		}
+	}
+	typed("before the pick is answered")
+	h.tabsIn(tabs, "pc")
+	typed("with Gamma listed and its tab not named yet")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "nc", Focused: "nc"})
+	h.srv.take()
+	h.press("y")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"nc"}) {
+		t.Errorf("on the notes, y went to %q", got)
+	}
+
+	h, _ = begin()
+	h.press("ctrl+b", "f")
+	if ask := h.srv.last(t, protocol.TypeForum); ask.Project != "pc" {
+		t.Errorf("f asked for the forum of %q, want Gamma's", ask.Project)
+	}
+
+	// A project with tabs: what's typed on the way goes to the one gone to.
+	h = stepWindow(t, "b1")
+	h.m.SelectProject("pa")
+	h.m.Focus(BlockTerminal)
+	on := h.m.focused
+	h.srv.take()
+	h.press("x")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{on}) || h.m.projectOf(on) != "pa" {
+		t.Errorf("on the way to Alpha x went to %q, want its %s", got, on)
+	}
+}
+
+// tabsIn is a list with the window in project.
+func (h *harness) tabsIn(tabs []protocol.TabInfo, project string) {
+	h.t.Helper()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: h.m.projects, Project: project})
+}
+
 // The main harness has no row at the top level, so next from it is the
 // first row, the notes, whichever A was on before.
 func TestNextFromTheMainHarness(t *testing.T) {

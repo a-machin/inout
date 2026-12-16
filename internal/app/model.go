@@ -129,7 +129,7 @@ type Model struct {
 	awaitTimed int                // the last one with a timer
 	showMoved  bool               // the last show takes the window to project showTo, and no list has said so yet
 	showTo     string             // see showMoved
-	picked     bool               // the window asked for project pickedTo, and no list has said so yet
+	picked     bool               // the window asked for project pickedTo, and the server hasn't said it's there yet
 	pickedTo   string             // see picked
 	toldTab    string             // the tab the last show named, "" once the window has asked for a project since
 	pickedID   string             // the id of the message asking for it

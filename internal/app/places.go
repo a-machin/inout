@@ -106,8 +106,8 @@ func fixedRow(kind listRowKind) string {
 
 // GoToFixed shows project's harness, forum, board or notes in the main area,
 // as which says, with the keys, and has column 2 list the project. The harness
-// and the notes of "" are the top level's. Going to one this way isn't a place to come back from: only a key
-// is (fixedKey).
+// and the notes of "" are the top level's. Going to one this way isn't a place
+// to come back from: only a key is (fixedKey).
 func (m *Model) GoToFixed(project, which string) tea.Cmd {
 	m.closeFloats()
 	if why := m.noFixed(project, which); why != "" {

@@ -249,9 +249,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if a.TabNumber() > 0 {
 		m.dropFloats()
 	}
-	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
+	if was, asked := m.focused, m.forumAsked; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
 		defer func() {
-			if m.focused != was {
+			if m.focused != was || m.forumAsked != "" && m.forumAsked != asked {
 				m.leaveSearch() // with nowhere to go it stays up
 			}
 		}()
@@ -546,7 +546,6 @@ func plural(n int, what string) string {
 // answers nothing: that counts as the tab being here (see TypeScreen in
 // fromServer). The id isn't one a float has (harnessSeq).
 func (m *Model) askTab(kind, project string) {
-	m.leaveSearch()
 	m.askSeq++
 	m.forumAsked, m.forumAt = kind+"-tab-"+strconv.Itoa(m.askSeq), m.now()
 	m.forumKind, m.forumOf, m.forumTaken = kind, project, false

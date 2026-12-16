@@ -41,8 +41,8 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if m.project != was {
 		m.fellAway = ""
 	}
-	if m.picked && m.project == m.pickedTo {
-		m.picked = false
+	if tabs, _ := barorder.Tabs(m.allTabs, m.project); m.picked && m.project == m.pickedTo && (len(tabs) == 0 || m.projectOf(m.focused) == m.project) {
+		m.picked = false // with a tab there since A picked it, the server names that next
 	}
 	if m.rejoining {
 		// The server starts a new connection at the top level, until the
@@ -113,15 +113,11 @@ func (m *Model) goingTo(id string) bool {
 	return m.showMoved && !m.leftBehind() && m.showTo == m.projectOf(id)
 }
 
-// goingEmpty reports whether the window has asked for a project with no
-// tabs and no list has said so yet: a show naming the tab it's on now would
-// undo that.
+// goingEmpty reports whether the window has asked for a project that had no
+// tabs, and the server hasn't answered: a show naming the tab it's on now would
+// undo that. One opened there since doesn't count, as the window isn't on it.
 func (m *Model) goingEmpty() bool {
-	if !m.picked || !slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.pickedTo }) {
-		return false
-	}
-	tabs, _ := barorder.Tabs(m.allTabs, m.pickedTo)
-	return len(tabs) == 0
+	return m.picked && slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.pickedTo })
 }
 
 // askProject asks the server to take the window to project id, "" the top
