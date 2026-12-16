@@ -929,10 +929,10 @@ func TestNoTabListYetDoesntMakeEverySessionLookClosed(t *testing.T) {
 	if len(closed) != 1 || closed[0] != "t1" {
 		t.Fatalf("closed %v, want just t1", closed)
 	}
-	// A float stands for its parent: its entries aren't closed while it's open.
+	// A plugin's space stands for its tab: its entries aren't closed while it's open.
 	rows = noteRows(noteInput{
 		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
-		Tabs:    []protocol.TabInfo{{ID: "t1"}, {ID: "f1", FloatOf: "t1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1"}, {ID: "f1", FloatOf: "t1", Space: "tally.main"}},
 		Now:     noteNow,
 	})
 	if rows[1].Closed || rows[1].Tab != "t1" {

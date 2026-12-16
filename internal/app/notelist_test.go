@@ -161,7 +161,7 @@ func TestRowsForumFoldsToOneRowAndSkipsProjectless(t *testing.T) {
 func TestRowsFloatEntryIsItsParent(t *testing.T) {
 	in := noteInput{
 		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
-		Tabs:    []protocol.TabInfo{{ID: "t1"}, {ID: "f1", FloatOf: "t1"}},
+		Tabs:    []protocol.TabInfo{{ID: "t1"}, {ID: "f1", FloatOf: "t1", Space: "tally.main"}},
 		Now:     noteNow,
 	}
 	rows := noteRows(in)
@@ -178,7 +178,7 @@ func TestRowsOpenSessionCountsAsVisited(t *testing.T) {
 	in := noteInput{
 		History: []protocol.Notification{{At: noteNow.UnixMilli() - 1, Kind: protocol.NotifyDone, Tab: "t1"}},
 		Tabs:    []protocol.TabInfo{{ID: "t1"}},
-		Open:    "t1",
+		Open:    []string{"t1"},
 		Now:     noteNow,
 	}
 	if noteRows(in)[1].Unread {
@@ -221,7 +221,7 @@ func TestRowsFloatOnlyWaitingPinnedAsParent(t *testing.T) {
 	rows := noteRows(noteInput{
 		Tabs: []protocol.TabInfo{
 			{ID: "t1", Name: "5J1", ProjectID: "P"},
-			{ID: "f1", FloatOf: "t1", State: "needs_you", Since: 500, NeedsYou: "wants to run ls"},
+			{ID: "f1", FloatOf: "t1", Space: "tally.main", State: "needs_you", Since: 500, NeedsYou: "wants to run ls"},
 		},
 		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
 		Now:      noteNow,
@@ -236,7 +236,7 @@ func TestRowsFloatOnlyWaitingPinnedAsParent(t *testing.T) {
 func TestRowsFloatEntryUsesParentsProject(t *testing.T) {
 	rows := noteRows(noteInput{
 		History:  []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
-		Tabs:     []protocol.TabInfo{{ID: "t1", ProjectID: "P"}, {ID: "f1", FloatOf: "t1"}},
+		Tabs:     []protocol.TabInfo{{ID: "t1", ProjectID: "P"}, {ID: "f1", FloatOf: "t1", Space: "tally.main"}},
 		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
 		Now:      noteNow,
 	})
@@ -284,5 +284,33 @@ func TestRowsPinnedWithItsEntryDroppedFromTheHistory(t *testing.T) {
 	in.Reads.visit("t1", asked.Add(time.Minute).UnixMilli())
 	if r := noteRows(in)[1]; r.Unread {
 		t.Fatalf("looked at since: %+v", r)
+	}
+}
+
+// A scratch shell's owner is only who it outlives, so its rows are its own.
+func TestRowsScratchShellIsItself(t *testing.T) {
+	in := noteInput{
+		History: []protocol.Notification{
+			{At: rowAt(10, 5), Kind: protocol.NotifyNeedsYou, Tab: "f1"},
+			{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"},
+		},
+		Tabs: []protocol.TabInfo{
+			{ID: "top", Name: "harness", Role: "harness"},
+			{ID: "f1", Name: "try a fix", FloatOf: "top", State: "needs_you", Since: 500, NeedsYou: "wants to run ls"},
+		},
+		Now: noteNow,
+	}
+	rows := noteRows(in)
+	wantRows(t, rows, "NEEDS YOU", "● f1", "SINCE YOU LOOKED", "✓ f1")
+	if rows[1].Who != "try a fix" || rows[1].What != "wants to run ls" || rows[3].Who != "try a fix" {
+		t.Errorf("rows %+v", rows)
+	}
+	in.Reads.visit("top", rowAt(10, 30))
+	if r := noteRows(in); !r[1].Unread || !r[3].Unread {
+		t.Error("looking at the harness read the shell's rows")
+	}
+	in.Reads.visit("f1", rowAt(10, 30))
+	if r := noteRows(in); r[1].Unread || r[3].Unread {
+		t.Error("looking at the shell left its rows unread")
 	}
 }

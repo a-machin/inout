@@ -153,6 +153,7 @@ type Model struct {
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
+	notesFloat   string               // what notesOnFloat last saw in the open float
 	spaceClosing map[string]time.Time // the floating space's tabs being closed, since when
 
 	harnessSeq int // numbers the harness messages
@@ -372,6 +373,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
 		m.selectionMoved()
+		m.notesOnFloat()
 		m.notesBack()
 	}()
 	switch msg.(type) {

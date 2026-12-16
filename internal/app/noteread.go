@@ -20,8 +20,8 @@ type noteReads struct {
 	Shown   int64            // when the list last showed entries with no session
 }
 
-// read says whether n is read. tab is the entry's session after a float is
-// mapped to its parent ("" for none).
+// read says whether n is read. tab is the entry's session after a plugin's
+// space is mapped to its tab ("" for none).
 func (r noteReads) read(n protocol.Notification, tab string) bool {
 	if n.At <= r.Seen {
 		return true
@@ -61,7 +61,7 @@ func (m *Model) saveReads() {
 	}
 	st := loadAppState(m.appStatePath)
 	reads := mergeReads(noteReads{Seen: st.NotesSeen, Visited: st.NotesVisited, Shown: st.NotesShown}, m.reads)
-	reads.prune(m.now(), m.allTabs)
+	reads.prune(m.now(), m.everyTab())
 	st.NotesSeen, st.NotesVisited, st.NotesShown = reads.Seen, reads.Visited, reads.Shown
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
@@ -102,30 +102,29 @@ func (r *noteReads) prune(now time.Time, tabs []protocol.TabInfo) {
 	}
 }
 
-// notesWatched records a visit to the open session when any of list is its
-// (or its float's), as A is watching it arrive. The visit is at the newest
-// of them when the server's clock is ahead of this one. It reports whether
-// there is a visit to save; the caller saves.
+// notesWatched records a visit to what A is looking at when any of list is
+// its (or its plugin space's), as A is watching it arrive. The visit is at
+// the newest of them when the server's clock is ahead of this one. It
+// reports whether there is a visit to save; the caller saves.
 func (m *Model) notesWatched(list []protocol.Notification) bool {
-	open := m.Selection().Tab
-	if open == "" {
-		return false
-	}
-	at := int64(0)
-	for _, n := range list {
-		tab := n.Tab
-		if i := slices.IndexFunc(m.floats, func(f protocol.TabInfo) bool { return f.ID == tab }); i >= 0 {
-			tab = m.floats[i].FloatOf
+	save := false
+	for _, open := range m.looking() {
+		at := int64(0)
+		for _, n := range list {
+			tab := n.Tab
+			if i := tabIndex(m.floats, tab); i >= 0 {
+				tab = standsFor(m.floats[i])
+			}
+			if tab == open {
+				at = max(at, n.At, m.now().UnixMilli())
+			}
 		}
-		if tab == open {
-			at = max(at, n.At, m.now().UnixMilli())
+		if at > m.reads.Visited[open] {
+			m.reads.visit(open, at)
+			save = true
 		}
 	}
-	if at <= m.reads.Visited[open] {
-		return false
-	}
-	m.reads.visit(open, at)
-	return true
+	return save
 }
 
 // notesOnSelect is told whenever the selection changes. When the open
@@ -145,4 +144,60 @@ func (m *Model) notesOnSelect(prev, now Selection) {
 	}
 	m.saveReads()
 	m.hideNotifications()
+}
+
+// looking is what A is looking at: the open session, and the harness or
+// scratch shell in the open float.
+func (m *Model) looking() []string {
+	var out []string
+	for _, id := range []string{m.Selection().Tab, m.floatSeen(m.shell.float)} {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// floatSeen is the tab A sees in float f: a harness or a scratch shell, ""
+// for any other. A session's notes or a plugin's space isn't the session.
+func (m *Model) floatSeen(f Float) string {
+	tf, is := f.(TabFloat)
+	if !is {
+		return ""
+	}
+	if t, ok := m.toastTab(tf.Tab()); ok {
+		return t.ID
+	}
+	return ""
+}
+
+// notesOnFloat counts the harness or scratch shell that has just come into
+// the open float, and the one that has just left it, as visited now: no
+// change of selection says so. It runs at the end of every Update.
+func (m *Model) notesOnFloat() {
+	prev, now := m.notesFloat, m.floatSeen(m.shell.float)
+	if now == prev {
+		return
+	}
+	m.notesFloat = now
+	at := m.now().UnixMilli()
+	for _, id := range []string{prev, now} {
+		if id != "" {
+			m.reads.visit(id, at)
+		}
+	}
+	m.saveReads()
+}
+
+// everyTab is every tab, the floating space's shells and plugins' spaces
+// included, less the shells being closed.
+func (m *Model) everyTab() []protocol.TabInfo {
+	out := slices.Clone(m.allTabs)
+	open := m.openSpaceTabs()
+	for _, t := range m.floats {
+		if t.Space != "" || tabIndex(open, t.ID) >= 0 {
+			out = append(out, t)
+		}
+	}
+	return out
 }
