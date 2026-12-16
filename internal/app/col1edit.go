@@ -238,7 +238,7 @@ func (m *Model) projectMade() tea.Cmd {
 		}
 		m.shell.scope = ScopeProject
 		b.list.find(cursorRows(m.col1Shown()), projectRow(p.ID))
-		return m.openHarness(p.ID)
+		return m.OpenHarness(p.ID)
 	}
 	return nil
 }

@@ -206,7 +206,7 @@ func (m *Model) railPress(c tea.MouseClickMsg) (tea.Cmd, bool) {
 	if i := top + y; y >= 0 && y < h && i < len(rows) && !arrow {
 		switch r := rows[i]; r.Kind {
 		case col1Harness:
-			return m.openHarness(""), true
+			return m.OpenHarness(""), true
 		case col1Top, col1Project:
 			cmd := m.SelectProject(r.Project)
 			m.Focus(BlockList)

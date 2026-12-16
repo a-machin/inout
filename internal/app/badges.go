@@ -1,8 +1,8 @@
 package app
 
-// This file is the plugins' badges: the accessors phase 1's blocks read
-// them through (1C draws the decisions plugin's topbar text on its ◆ row,
-// 1D draws each session's tab badges), and the badges the bottom bar draws
+// This file is the plugins' badges: the accessors the blocks read them
+// through (column 1 draws the decisions plugin's topbar text on its ◆ row,
+// column 2 each session's tab badges), and the badges the bottom bar draws
 // at its right.
 
 import (
@@ -16,7 +16,7 @@ import (
 )
 
 // decisionsPlugin is the decisions plugin's name. Its topbar text is
-// column 1's to draw (1C's ◆ row), so the bottom bar leaves it out.
+// column 1's to draw (its ◆ row), so the bottom bar leaves it out.
 const decisionsPlugin = "decisions"
 
 // barBadgeWidth is the most columns a plugin's badge takes in the bottom
@@ -24,7 +24,7 @@ const decisionsPlugin = "decisions"
 const barBadgeWidth = 8
 
 // PluginTopbar is plugin's topbar decoration text, "" when it has none.
-// 1C reads the decisions plugin's ("◆3 ◇2") for the ◆ row.
+// Column 1 reads the decisions plugin's ("◆3 ◇2") for the ◆ row.
 func (m *Model) PluginTopbar(plugin string) string {
 	for _, d := range m.topbar {
 		if d.Slot == "topbar" && d.Plugin == plugin {
@@ -35,7 +35,7 @@ func (m *Model) PluginTopbar(plugin string) string {
 }
 
 // TabBadges is tab id's tab.badge decorations, in the order the plugins
-// sent them; nil for a tab the window doesn't know. 1D draws them on rows.
+// sent them; nil for a tab the window doesn't know.
 func (m *Model) TabBadges(id string) []protocol.Decoration {
 	for _, t := range m.allTabs {
 		if t.ID != id {

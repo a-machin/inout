@@ -46,16 +46,8 @@ type sessionBlock struct {
 }
 
 // highlighted is the tab of the row column 2's cursor is on, and whether
-// it's a harness's row: 1D's listBlock.Highlighted, once that's merged. A
-// variable so tests can say.
-var highlighted = func(m *Model) (tab string, harness bool) {
-	if l, ok := any(m.shell.list).(interface {
-		Highlighted(m *Model) (string, bool)
-	}); ok {
-		return l.Highlighted(m)
-	}
-	return "", false
-}
+// it's a harness's row. A variable so tests can say.
+var highlighted = func(m *Model) (tab string, harness bool) { return m.shell.list.Highlighted(m) }
 
 func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 
