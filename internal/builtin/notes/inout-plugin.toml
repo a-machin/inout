@@ -35,12 +35,6 @@ title = "Notes"
 icon = "✎"
 command = ["notebook"]
 
-[[spaces]]
-id = "notes.record"
-title = "Claude"
-icon = "✳"
-command = ["record"]
-
 [[lists]]
 id = "notes.picker"
 title = "Notes"
@@ -54,17 +48,6 @@ empty = "No Asks yet. Prefix then a asks a question."
 keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
 
 # A key's label is what the prefix menu calls it. Help has the command's title.
-
-[[commands]]
-id = "notes.record"
-title = "Claude's record for this tab"
-space = "notes.record"
-
-[[keys]]
-key = "prefix C"
-command = "notes.record"
-group = "Session"
-label = "Claude's summary"
 
 [[commands]]
 id = "notes.picker"

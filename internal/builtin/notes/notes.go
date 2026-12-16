@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/AaronMachin/inout/internal/builtin/notes/view"
 	"github.com/AaronMachin/inout/internal/notesview"
 
 	pluginapi "github.com/AaronMachin/inout/internal/plugin"
@@ -33,9 +32,6 @@ func Builtin() pluginapi.Builtin {
 					return 1
 				}
 				return 0
-			},
-			"record": func([]string, io.Reader, io.Writer, io.Writer) int {
-				return view.Run(os.Getenv)
 			},
 		},
 	}

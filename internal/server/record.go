@@ -247,6 +247,7 @@ type detailFile struct {
 	Decisions []string `json:"decisions"`
 	Details   []string `json:"details"`
 	Question  string   `json:"question"`
+	FollowUps []string `json:"follow_ups"`
 	Session   string   `json:"session"`
 }
 
@@ -287,7 +288,7 @@ func readDetail(path, session string) (*protocol.RecordDetail, error) {
 		}
 		return out
 	}
-	d := &protocol.RecordDetail{Decided: strs(f.Decisions), Details: strs(f.Details), Question: clean(f.Question)}
+	d := &protocol.RecordDetail{Decided: strs(f.Decisions), Details: strs(f.Details), Question: clean(f.Question), FollowUps: strs(f.FollowUps)}
 	for _, t := range f.Tasks {
 		if len(d.Plan) < detailItems {
 			d.Plan = append(d.Plan, protocol.PlanStep{Text: clean(t.Name), Status: planStates[t.State], Note: clean(t.Detail)})
