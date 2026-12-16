@@ -568,7 +568,7 @@ func (s *Server) registerTabCalls() {
 		}
 		return tab.Record.ID, nil
 	}
-	s.calls["goto"] = func(_ string, raw json.RawMessage) (any, error) {
+	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`
 		}
@@ -578,8 +578,13 @@ func (s *Server) registerTabCalls() {
 		if s.tabs.Get(a.ID) == nil {
 			return nil, fmt.Errorf("no tab has the id %s", a.ID)
 		}
+		w := s.lastUsed()
 		if err := s.goTo(a.ID); err != nil {
 			return nil, err
+		}
+		// A asked for it in a tab of a float, which would stay over where it went.
+		if r, ok := s.tabs.listedRecord(caller); ok && r.SpaceTab() && w != nil {
+			w.send(protocol.Message{Type: protocol.TypeSpaceHide, Tab: caller})
 		}
 		return "ok", nil
 	}

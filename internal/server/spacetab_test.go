@@ -266,3 +266,34 @@ func TestSpaceTabStrays(t *testing.T) {
 		}
 	}
 }
+
+// A program in a float's tab that takes A to a session closes the float over
+// it. A goto from a session's own tab doesn't.
+func TestGotoFromASpaceTab(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	installFakeWith(t, "fake", []string{"tabs.read"}, []string{"startup"}, map[string]any{"subscribe": []string{"tab/opened"}}, tabsManifest)
+	srv.loadPlugins()
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	all, why := c.askTab("q1", "", "fake.all")
+	if all == "" {
+		t.Fatal(why)
+	}
+	c.show(all, 80, 24, ids["main"], all)
+	isHide := func(m protocol.Message) bool { return m.Type == protocol.TypeSpaceHide }
+	moved := func(id string) func(protocol.Message) bool {
+		return func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == id }
+	}
+	if _, errText := opCall(t, srv, "goto", ids["main"], map[string]string{"id": ids["a2"]}); errText != "" {
+		t.Fatal(errText)
+	}
+	c.next("the window on a2", moved(ids["a2"]))
+	c.none("a session's goto closing the float", 200*time.Millisecond, isHide)
+
+	c.show(all, 80, 24, ids["a2"], all)
+	if _, errText := opCall(t, srv, "goto", all, map[string]string{"id": ids["main"]}); errText != "" {
+		t.Fatal(errText)
+	}
+	if m := c.next("the float closing", isHide); m.Tab != all {
+		t.Fatalf("told to close %q, want %q", m.Tab, all)
+	}
+}

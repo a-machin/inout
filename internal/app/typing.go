@@ -347,8 +347,8 @@ func (m *Model) keysGone(was keysAt) {
 		}
 		return
 	}
-	if !typing || ended {
-		return
+	if !typing || ended || m.lastTyped.at.IsZero() {
+		return // the last is A's own key taking them elsewhere (typedAway)
 	}
 	switch {
 	case was.in == nil && m.shell.float == nil && m.focused != was.tab:

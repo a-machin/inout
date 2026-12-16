@@ -211,3 +211,22 @@ func TestHelpDecisionsTab(t *testing.T) {
 		t.Errorf("help's floats: %q", got)
 	}
 }
+
+// A goes to a decision's session from the tab: the server moves the window,
+// then closes the float over it. A goto that came from anywhere else leaves
+// the float up, as A may be typing in it.
+func TestDecisionsTabGoesToASession(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	h.press("o")
+	land(h, "a2")
+	wantScope(t, h, "the window moved", GlobalFloat, decisionsTabName)
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "other"})
+	wantScope(t, h, "another tab's", GlobalFloat, decisionsTabName)
+	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d"})
+	wantNone(t, h, "its own goto")
+	if h.m.focused != "a2" {
+		t.Fatalf("the window is on %s, want a2", h.m.focused)
+	}
+	wantKeyTo(t, h, "once it's closed", "a2")
+}
