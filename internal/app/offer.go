@@ -131,6 +131,14 @@ func (m *Model) offerKey(k string) tea.Cmd {
 	return nil
 }
 
+// offerHints are the bottom bar's buttons while an offer's pop-up shows.
+func offerHints() []Hint {
+	return []Hint{
+		{Key: "v", Label: "view", Press: "v"}, {Key: "e", Label: "edit", Press: "e"},
+		{Key: "y", Label: "copy path", Press: "y"}, {Key: "n/esc", Label: "don't open", Press: "n"},
+	}
+}
+
 // offerBox draws the offer's pop-up.
 func (m *Model) offerBox() string {
 	t := m.theme

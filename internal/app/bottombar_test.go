@@ -43,8 +43,8 @@ func TestBarHintsFollowFocus(t *testing.T) {
 	}{
 		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
 		{BlockEverything, "j/k move" + back},
-		{BlockProjects, "j/k switch" + back},
-		{BlockList, "j/k switch · ⏎ open · r rename · m move · x close · esc back"},
+		{BlockProjects, "j/k switch · ⏎ open · n new · esc back to terminal"},
+		{BlockList, "j/k switch · ⏎ open · x close · r rename · m move · esc back"},
 		{BlockSession, "⏎ open · o notes · k back to list · esc terminal"},
 	} {
 		h.m.Focus(c.focus)

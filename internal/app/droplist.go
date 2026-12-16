@@ -123,6 +123,18 @@ func (m *Model) dropMoves() string {
 	return "↑/↓"
 }
 
+// dropHints are the bottom bar's buttons while a dropped list of n rows
+// shows: enter, doing what do says, then more, the list's own keys. With no
+// rows only esc does anything.
+func (m *Model) dropHints(do string, n int, more ...Hint) []Hint {
+	var out []Hint
+	if n > 0 {
+		out = append(out, Hint{Key: "⏎", Label: do, Press: "enter"})
+		out = append(append(out, more...), Hint{Key: m.dropMoves(), Label: "move"})
+	}
+	return append(out, Hint{Key: "esc", Label: "close", Press: "esc"})
+}
+
 // dropBox draws a dropped list's rows (already drawn to inner) in a raised
 // box with title and footer (short when footer doesn't fit), and says
 // where its top left goes: the top centre of the tab area, as a toast.

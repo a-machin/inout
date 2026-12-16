@@ -184,6 +184,17 @@ func (m *Model) pluginListKey(k string) {
 	m.pluginListClamp()
 }
 
+// pluginListHints are the bottom bar's buttons while the list shows, its own
+// keys after enter.
+func (m *Model) pluginListHints() []Hint {
+	def, _ := m.pluginListDef(m.plist.id)
+	var own []Hint
+	for _, k := range def.Keys {
+		own = append(own, Hint{Key: shortKey(cleanLine(k.Key)), Label: cleanLine(k.Label), Press: k.Key})
+	}
+	return m.dropHints("open", len(m.visibleRows(m.plist.id)), own...)
+}
+
 // pluginListClick is a click while the list shows: a row is Enter on it,
 // or its mark key when the click is in the mark column and the list has
 // one, and anywhere outside the box closes the list.

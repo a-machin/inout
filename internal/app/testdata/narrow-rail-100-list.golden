@@ -47,4 +47,4 @@
 │                                   │                                                              │
 │                                   │                                                              │
 ╰───────────────────────────────────╯──────────────────────────────────────────────────────────────╯
-j/k switch · ⏎ open · x close · esc back  ● 2 waiting ^⇧g next                            InOut Term
+j/k switch · ⏎ open · x close · r rename · m move · esc back  ● 2 waiting ^⇧g next        InOut Term

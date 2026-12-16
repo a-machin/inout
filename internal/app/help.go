@@ -86,7 +86,7 @@ func (helpFloat) Cursor(m *Model) (x, y int, ok bool) {
 
 func (helpFloat) Hints(m *Model) []Hint {
 	if m.help.search != nil {
-		return []Hint{{Key: "⏎", Label: "find"}, {Key: "esc", Label: "cancel"}}
+		return fieldHints("find")
 	}
 	move := "↑/↓"
 	if m.set.Vim {
@@ -96,7 +96,8 @@ func (helpFloat) Hints(m *Model) []Hint {
 	if m.set.Vim {
 		hints = append(hints, Hint{Key: "^d/u", Label: "half"})
 	}
-	return append(hints, Hint{Key: "/", Label: "search"}, Hint{Key: "n/N", Label: "next"}, Hint{Key: "esc", Label: "close"})
+	return append(hints, Hint{Key: "/", Label: "search", Press: "/"}, Hint{Key: "n/N", Label: "next", Press: "n"},
+		Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 func (helpFloat) Closed(m *Model) { m.help = nil }

@@ -364,6 +364,32 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 	return cmd
 }
 
+// settingsHints are the bottom bar's buttons while the page shows: what the
+// keys do to the selected row, or those of the text box or the wait for a new
+// prefix.
+func (m *Model) settingsHints() []Hint {
+	p := m.settingsPage
+	if p.input != nil {
+		return fieldHints("save")
+	}
+	if p.capture {
+		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
+	}
+	side, enter := Hint{Key: m.settingsSideKeys(), Label: "change"}, Hint{Key: "⏎", Label: "edit", Press: "enter"}
+	var out []Hint
+	switch m.settingsRows()[p.sel].kind {
+	case rowChoice, rowBool:
+		enter.Label = "next"
+		out = []Hint{side, enter}
+	case rowNumber:
+		out = []Hint{side, enter}
+	case rowText, rowWords, rowKey:
+		out = []Hint{enter}
+	}
+	return append(out, Hint{Key: "e", Label: "settings.json", Press: "e"},
+		Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+}
+
 // settingsEnter is Enter on the selected row: a choice goes round, a
 // number or text opens the box, the prefix waits for a key.
 func (m *Model) settingsEnter() tea.Cmd {

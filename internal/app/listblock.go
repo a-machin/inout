@@ -278,28 +278,17 @@ func (b *listBlock) Hints(m *Model) []Hint {
 	if b.renaming(m) {
 		return renameHints
 	}
+	hints := []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}}
 	if m.narrow() {
 		left := "h"
 		if !m.set.Vim {
 			left = "←"
 		}
-		return []Hint{
-			{Key: m.dropMoves(), Label: "switch"}, {Key: left, Label: "strip", Action: keys.FocusLeft},
-			{Key: "esc", Label: "back", Action: keys.ListBack},
-		}
+		hints = append(hints, Hint{Key: left, Label: "strip", Action: keys.FocusLeft})
 	}
-	if m.shellLayout().Over != 0 {
-		// The bar also has what's waiting, so the less used ones go.
-		return []Hint{
-			{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
-			{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
-		}
-	}
-	return []Hint{
-		{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
-		{Key: "r", Label: "rename", Action: keys.RenameTab}, {Key: "m", Label: "move", Action: keys.MoveTab},
-		{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
-	}
+	return append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
+		Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab},
+		Hint{Key: "esc", Label: "back", Action: keys.ListBack})
 }
 
 // startRename turns session tab's row into a field holding its title. The

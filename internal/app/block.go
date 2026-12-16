@@ -108,11 +108,18 @@ type Paster interface {
 	Paste(m *Model, text string) bool
 }
 
-// Hint is one bottom bar button: it shows Key and Label and runs Action,
-// through the focused block's Do first, then the window's actions.
+// Hint is one bottom bar button: it shows Key and Label. A click on it runs
+// Action, for a key in the keymap: through the focused block's Do first, then
+// the window's actions. For a key a mode or a float handles itself it presses
+// Press instead, as if A typed it ("enter", "d", "shift+tab"). One with
+// neither is two keys that go opposite ways (j/k), and a click does nothing.
+//
+// A list of them has the most useful first and the way out last: short of
+// room, they go from the right but for the last (fitHints).
 type Hint struct {
 	Key, Label string
 	Action     keys.Action
+	Press      string
 }
 
 // Scope is what column 2 shows: a project's (or the top level's) list, or

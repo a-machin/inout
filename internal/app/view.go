@@ -144,7 +144,8 @@ func (m *Model) cursorAt() *tea.Cursor {
 		return nil
 	}
 	if m.mode == modeRename {
-		return tea.NewCursor(min(renamePrefixWidth+m.input.Cursor(), m.w-1), m.h-1)
+		_, at := m.barField(m.input, renamePrefixWidth)
+		return tea.NewCursor(min(renamePrefixWidth+at, m.w-1), m.h-1)
 	}
 	if m.mode == modeSettings {
 		return m.settingsCursor() // in the text box, as in the rename
@@ -156,7 +157,8 @@ func (m *Model) cursorAt() *tea.Cursor {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {
-		return tea.NewCursor(min(1+c.search.Cursor(), m.w-1), m.h-1)
+		_, at := m.barField(c.search, 1)
+		return tea.NewCursor(min(1+at, m.w-1), m.h-1)
 	}
 	if f := m.shell.float; f != nil {
 		return m.floatCursor(f) // the terminal's cursor is under it
