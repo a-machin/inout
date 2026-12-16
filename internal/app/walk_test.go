@@ -756,3 +756,73 @@ func TestNextFromTheMainHarness(t *testing.T) {
 		wantSteps(t, key, steps(h, key, 1, openTab), want)
 	}
 }
+
+// Seeing a flagged session that has finished moves its row down to FINISHED.
+// Next and previous go on from where it was, so nothing waiting is missed.
+func TestNextWhenTheRowMovesOnArrival(t *testing.T) {
+	// seen are the sessions whose flag has cleared.
+	main, a2 := "", "" // the main harness's state, and a2's
+	list := func(h *harness, on string, seen ...string) {
+		tabs := placeTabs()
+		for i := range tabs {
+			tab := &tabs[i]
+			tab.State, tab.Look = "", ""
+			switch tab.ID {
+			case "h":
+				tab.State = main
+			case "a2":
+				tab.State, tab.Since = a2, col1Now.Unix()
+			case "l1":
+				tab.State = "needs_you"
+			case "l2":
+				tab.State, tab.Since = "done", col1Now.Unix()
+			}
+			if (tab.ID == "l2" || tab.ID == "a1") && !slices.Contains(seen, tab.ID) {
+				tab.Look = "look"
+			}
+		}
+		h.tabs(stepProjects, tabs, on)
+		h.plain()
+		h.srv.take()
+	}
+	begin := func() *harness {
+		h := stepWindow(t, "a2")
+		list(h, "a2")
+		h.m.SelectEverything()
+		h.plain()
+		wantSteps(t, "next", steps(h, "ctrl+shift+n", 2, openTab), "l1", "l2")
+		list(h, "l2", "l2")
+		if r := onRow(t, h); r.Tab != "l2" || r.Group != "finished" {
+			t.Fatalf("the highlight is on %+v, want l2 under FINISHED", r)
+		}
+		return h
+	}
+	h := begin()
+	wantSteps(t, "next from l2", steps(h, "ctrl+shift+n", 1, openTab), "a1")
+	list(h, "a1", "l2", "a1")
+	wantSteps(t, "previous from a1", steps(h, "ctrl+shift+p", 1, openTab), "l1")
+
+	h = begin()
+	wantSteps(t, "previous from l2", steps(h, "ctrl+shift+p", 1, openTab), "l1")
+
+	// Come to any other way, l2 is where its row is: the last.
+	h = begin()
+	h.m.SelectTab("l1")
+	h.answerAll()
+	h.m.SelectTab("l2")
+	h.answerAll()
+	wantSteps(t, "next from l2, gone to by itself", steps(h, "ctrl+shift+n", 1, openTab), "l1")
+
+	// On the way to the main harness, it's the harness's row, wherever the last
+	// step's has gone: here a2, which has finished working since.
+	h = begin()
+	main, a2 = "needs_you", "working"
+	list(h, "l2", "l2", "a1")
+	h.m.SelectTab("l1")
+	h.answerAll()
+	wantSteps(t, "next from l1", steps(h, "ctrl+shift+n", 1, openTab), "a2")
+	a2 = "done"
+	list(h, "a2", "l2", "a1")
+	h.m.showFixed("", "harness")
+	wantSteps(t, "next on the way to the harness", steps(h, "ctrl+shift+n", 1, openTab), "l1")
+}

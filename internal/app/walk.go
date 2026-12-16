@@ -28,11 +28,62 @@ func (b *listBlock) stops(m *Model) []listRow {
 	})
 }
 
+// listStepped is a step onto a row of Everything's lists: its tab, its group,
+// and the tabs of the stops before and after it as they were drawn then, the
+// nearest first. Seeing a session can clear its flag and move its row to
+// another group, and the next step goes on from where it was.
+type listStepped struct {
+	tab, group    string
+	before, after []string
+}
+
+// steppedTo notes a step onto stops[i].
+func (b *listBlock) steppedTo(stops []listRow, i int) {
+	s := &listStepped{tab: stops[i].Tab, group: stops[i].Group}
+	for _, r := range stops[i+1:] {
+		s.after = append(s.after, r.Tab)
+	}
+	for _, r := range slices.Backward(stops[:i]) {
+		s.before = append(s.before, r.Tab)
+	}
+	b.step = s
+}
+
+// stepMoved forgets the last step once another tab opens than the one it was
+// to, or column 2 leaves Everything's lists. The open tab staying as it is
+// forgets nothing: the main harness may still be on its way.
+func (b *listBlock) stepMoved(prev, now Selection) {
+	if b.step != nil && (now.Tab != b.step.tab && now.Tab != prev.Tab || now.Scope != ScopeEverything) {
+		b.step = nil
+	}
+}
+
+// fromStep is the place in stops to go to from the last step's row, which was
+// at place at and has moved to another group since or gone (-1). ok is false
+// when it's still there, or A came to the open tab or is going on another way.
+func (b *listBlock) fromStep(m *Model, stops []listRow, at, delta int) (to int, ok bool) {
+	s := b.step
+	if s == nil || m.Selection().Tab != s.tab || at >= 0 && (stops[at].Tab != s.tab || stops[at].Group == s.group) {
+		return 0, false
+	}
+	near, end := s.after, 0
+	if delta < 0 {
+		near, end = s.before, len(stops)-1
+	}
+	for _, tab := range near {
+		if i := slices.IndexFunc(stops, func(r listRow) bool { return r.Tab == tab }); i >= 0 {
+			return i, true
+		}
+	}
+	return end, true
+}
+
 // walk goes delta (1 or -1) rows through column 2, wrapping at the ends, from
 // the row the window is on, or is waiting for (openRow). When that has gone
 // (a flag clears as A gets there) it goes from its place, which the cursor
-// has. From a tab that had no row in the list next goes to the first and
-// previous to the last. An open float closes.
+// has, or in Everything's lists the last step (fromStep). From a tab that had
+// no row in the list next goes to the first and previous to the last. An open
+// float closes.
 func (m *Model) walk(delta int) tea.Cmd {
 	m.closeFloats()
 	if m.shell.scope == ScopeProject && m.headedFor() != m.project {
@@ -47,6 +98,22 @@ func (m *Model) walk(delta int) tea.Cmd {
 	rows := b.rows(m)
 	b.sync(m, rows)
 	at := openRow(m, stops)
+	next, ok := b.fromStep(m, stops, at, delta)
+	if !ok {
+		next = b.beside(rows, stops, at, delta)
+	}
+	b.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return idOf(r) == idOf(stops[next]) }))
+	b.wheeled = false
+	cmd := b.land(m, rows)
+	if m.shell.scope == ScopeEverything {
+		b.steppedTo(stops, next) // now that the selection has moved, which forgets the last one
+	}
+	return cmd
+}
+
+// beside is the place in stops delta from at, or from the cursor's when the
+// open tab has no row (at -1) and the one the cursor was on has gone.
+func (b *listBlock) beside(rows, stops []listRow, at, delta int) int {
 	if at < 0 {
 		at = 0 // how many stops there are over its place
 		if b.gone {
@@ -60,10 +127,7 @@ func (m *Model) walk(delta int) tea.Cmd {
 			at-- // next is the one after those
 		}
 	}
-	to := idOf(stops[(at+delta+len(stops))%len(stops)])
-	b.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return idOf(r) == to }))
-	b.wheeled = false
-	return b.land(m, rows)
+	return (at + delta + len(stops)) % len(stops)
 }
 
 // headedFor is the project the window is going to when the server hasn't

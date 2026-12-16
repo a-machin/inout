@@ -116,6 +116,7 @@ func (m *Model) selectionMoved() {
 	}
 	m.shell.told = now
 	m.placesMoved(prev, now)
+	m.shell.list.stepMoved(prev, now)
 	for _, f := range m.shell.onSelect {
 		f(prev, now)
 	}

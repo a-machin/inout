@@ -27,6 +27,9 @@ type listBlock struct {
 	// gone is whether the row the cursor was on has gone, and it's on the one
 	// that took its place: with above the one over it, as it went from the end.
 	gone, above bool
+	// step is the last step next or previous took in Everything's lists, nil
+	// once A has gone anywhere another way (walk.go).
+	step *listStepped
 	// wheeled is whether the wheel scrolled the list since the cursor last
 	// moved: it stays where the wheel left it until the cursor moves.
 	wheeled bool
