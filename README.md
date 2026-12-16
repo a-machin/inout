@@ -120,7 +120,7 @@ An agent can open a side view beside its own session, with a plan or a diagram f
 | `x` | Close it (asks first). The agent can open it again |
 | `esc` / `q` | Back to the session |
 
-A session you've scrolled back stays where it is while you use the view beside it, with the keys or the mouse. A click in the view ends copy mode and leaves the session on the lines you were reading. `ctrl+shift+l` goes to it from the session when it's beside it, and `ctrl+shift+h` goes left from it: to the session, or to column 2 when the view is over the session. With `vim` off, only the arrows, `pgup`, `pgdown`, `home` and `end` move, without counts.
+A session you've scrolled back stays where it is while you use the view beside it, with the keys or the mouse. The session's title says how far back it is meanwhile. While it's scrolled back or in copy mode, or you're selecting in it, a view the agent opens or closes waits until you're done, as that changes the session's size. One that takes another's place shows at once, and so does closing it yourself. A click in the view ends copy mode and leaves the session on the lines you were reading. `ctrl+shift+l` goes to it from the session when it's beside it, and `ctrl+shift+h` goes left from it: to the session, or to column 2 when the view is over the session. With `vim` off, only the arrows, `pgup`, `pgdown`, `home` and `end` move, without counts.
 
 ### Sessions and attention
 

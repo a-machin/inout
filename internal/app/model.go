@@ -154,8 +154,10 @@ type Model struct {
 	prefixSeq  int  // which prefix press a popup timer belongs to
 	popupShown bool // the key popup is up
 	confirm    *confirmation
-	input      *Input // the rename field
-	renaming   string // the tab being renamed
+	clickedAt  time.Time // when a click last answered a y/n question
+	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
+	input      *Input    // the rename field
+	renaming   string    // the tab being renamed
 
 	// The tabs A has asked for and isn't on yet (tabcoming.go). newAsks are
 	// the new ones. reopenAsked is the message asking for a closed tab

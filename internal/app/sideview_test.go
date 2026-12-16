@@ -245,12 +245,14 @@ func TestSideReplacedAndClosedWhileHeldBack(t *testing.T) {
 	h.press("ctrl+x")
 	h.srv.take()
 	h.sideOpens("Plan", "the second", 2)
+	h.wantSide("the same title in copy mode", "the second", true, true)
 	h.sideOpens("Diagram", "the third", 3)
-	h.wantSide("two held back", "the first", true, true)
-	h.wantSide("two held back", "◫ Diagram", true, true)
+	h.wantSide("a new title in copy mode", "the third", true, true)
+	h.wantNoShow("two replacements")
+	if h.m.copy == nil || h.m.sideViewHidden("a") {
+		t.Fatalf("the replacements ended copy mode, or it says one waits")
+	}
 	h.press("q")
-	h.wantSide("after", "the third", true, true)
-	h.wantSide("after", "the first", false, true)
 
 	h.press("ctrl+x")
 	h.srv.take()
@@ -1538,6 +1540,7 @@ func TestSideHints(t *testing.T) {
 	h.arm()
 	h.clicked(75, 2)
 	wantFocus(t, h, BlockSide, "a click outside the question")
+	h.m.clickedAt = h.m.clickedAt.Add(-offerArm) // not a double click
 	h.clickHint("esc back")
 	wantFocus(t, h, BlockTerminal, "back clicked")
 }
@@ -1670,17 +1673,17 @@ func TestSideHintsWhileTheSessionIsBack(t *testing.T) {
 	}
 }
 
-// What the agent does still waits while the session is scrolled back, however
-// much A types in the view. A closing the view themselves doesn't.
+// The agent closing the view waits while the session is scrolled back, however
+// much A types in the view. One in its place doesn't, as the session keeps its
+// size, nor does A closing it.
 func TestSideChangesWhileTheSessionIsBack(t *testing.T) {
 	h, top := scrolledSide(t, "the plan's text")
 	h.sideOpens("Diagram", "the diagram", 2)
-	h.press("j", "k")
-	h.wantSide("a new view", "the plan's text", true, true)
+	h.wantSide("a new view", "the diagram", true, true)
 	h.wantNoShow("a new view")
 	h.sideCloses()
 	h.press("j")
-	h.wantSide("the agent closing it", "the plan's text", true, true)
+	h.wantSide("the agent closing it", "the diagram", true, true)
 	h.wantNoShow("the agent closing it")
 	wantFocus(t, h, BlockSide, "the agent closing it")
 	if h.m.scroll.top != top {
@@ -1696,13 +1699,162 @@ func TestSideChangesWhileTheSessionIsBack(t *testing.T) {
 	wantFocus(t, h, BlockTerminal, "A closing it")
 	h.wantSize("A closing it", "a", 129, 48)
 
-	// One put there since they said yes is the agent's, and waits.
+	// A saying yes once the agent has closed it has nothing to wait for either.
 	h, _ = scrolledSide(t, "the plan's text")
 	h.press("x")
+	h.sideCloses()
+	h.wantSide("the agent closing it first", "the plan's text", true, true)
 	h.arm()
 	h.press("y")
-	h.sideOpens("Diagram", "the diagram", 2)
-	h.wantSide("a new view after yes", "the plan's text", true, true)
+	h.wantSide("yes to one that has closed", "the plan's text", false, true)
+	h.srv.none(t, protocol.TypeSideClose)
+	h.press("o")
+	if got := typedTo(h.srv.take(), "a"); got != "o" {
+		t.Errorf("after A closed it the session got %q (%q)", got, h.m.notice)
+	}
+
+	// Closed and opened again, it's in place of what's drawn.
+	h, top = scrolledSide(t, "the plan's text")
+	h.sideCloses()
+	h.sideOpens("Plan", "the plan again", 2)
+	h.wantSide("closed and opened", "the plan again", true, true)
+	h.wantNoShow("closed and opened")
+	if h.m.scroll.top != top {
+		t.Error("the session moved")
+	}
+}
+
+// A's yes is about the view they asked to close. One that came in its place is
+// the agent's, so when that goes it waits for the session, and stops what A is
+// typing.
+func TestSideCloseIsOnlyForTheOneAsked(t *testing.T) {
+	yes := func(h *harness) { h.arm(); h.press("y") }
+	for name, steps := range map[string]func(h *harness){
+		"a new title before yes": func(h *harness) {
+			h.press("x")
+			h.sideOpens("Diagram", "the one left", 2)
+			yes(h)
+		},
+		"a new title after yes": func(h *harness) {
+			h.press("x")
+			yes(h)
+			h.sideOpens("Diagram", "the one left", 2)
+		},
+		"a new title listed after yes, its text later": func(h *harness) {
+			h.press("x")
+			yes(h)
+			h.sideNames(map[string]protocol.SideInfo{"a": {Title: "Diagram", Rev: 2}})
+			h.sideCame("a", "Diagram", "the one left", 2)
+		},
+		// The server sends the newest list only, so the close may never show.
+		"the same title opened again, in one list": func(h *harness) {
+			h.press("x")
+			yes(h)
+			h.sideOpens("Plan", "the one left", 2)
+		},
+	} {
+		h, top := scrolledSide(t, "the plan's text")
+		steps(h)
+		h.wantSide(name, "the one left", true, true)
+		h.press("j", "j")
+		h.sideCloses()
+		wantFocus(t, h, BlockSide, name+", then closed by the agent")
+		if !h.m.scroll.on || h.m.scroll.top != top {
+			t.Errorf("%s: the session lost its place", name)
+		}
+		// The session live again, the view goes.
+		for range 4 {
+			h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelDown})
+		}
+		wantFocus(t, h, BlockTerminal, name+", live again")
+
+		// And the same with the session live all along.
+		h = inSide(t, 200, "the plan's text")
+		steps(h)
+		h.press("j", "j")
+		h.sideCloses()
+		wantFocus(t, h, BlockTerminal, name+", closed by the agent")
+		h.srv.take()
+		h.press("j", "j")
+		if got := typedTo(h.srv.take(), "a"); got != "" {
+			t.Errorf("%s: the session got %q", name, got)
+		}
+	}
+
+	// Once A's close has gone through, the same title again is a new view.
+	h := inSide(t, 200, "the plan's text")
+	h.press("x")
+	yes(h)
+	h.sideCloses()
+	wantFocus(t, h, BlockTerminal, "A closing it")
+	h.sideOpens("Plan", "the one left", 2)
+	h.press("ctrl+b", "v", "j", "j")
+	h.sideCloses()
+	h.srv.take()
+	h.press("j", "j")
+	if got := typedTo(h.srv.take(), "a"); got != "" {
+		t.Errorf("the same title after A's close: the session got %q", got)
+	}
+}
+
+// topEdge is the top border of the session's box.
+func topEdge(h *harness) string {
+	r := h.m.mainSplit().Term
+	return ansi.Cut(strings.Split(h.plain(), "\n")[r.Y], r.X, r.X+r.W)
+}
+
+// The session's title says it's scrolled back while the keys are elsewhere,
+// as the bottom bar, which says it otherwise, has that place's hints.
+func TestSessionTitleSaysItsScrolledBack(t *testing.T) {
+	h, _ := scrolledSide(t, "the plan's text")
+	if got := topEdge(h); !strings.HasSuffix(got, " 12 lines back ╮") {
+		t.Errorf("in the view the title is %q", got)
+	}
+	h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelDown})
+	if got := topEdge(h); !strings.HasSuffix(got, " 9 lines back ╮") {
+		t.Errorf("less far back the title is %q", got)
+	}
+	h.press("esc")
+	if got := topEdge(h); !strings.HasSuffix(got, " "+termFocusNote+" ╮") || strings.Contains(got, "back") {
+		t.Errorf("in the session the title is %q", got)
+	}
+	h.m.Focus(BlockList)
+	if got := topEdge(h); !strings.HasSuffix(got, " 9 lines back ╮") {
+		t.Errorf("in column 2 the title is %q", got)
+	}
+	h.m.Focus(BlockTerminal)
+	h.press("o")
+	h.m.Focus(BlockSide)
+	if got := topEdge(h); strings.Contains(got, "back") {
+		t.Errorf("live, the title is %q", got)
+	}
+	h.wantSide("live", "the plan's text", true, true)
+
+	// With a hidden view named there too, the titles give way to it.
+	for _, w := range []int{122, 60, 40} {
+		h := sideHarness(t)
+		h.sideOpens("The whole plan for the side view", "the plan's text", 1)
+		h.resize(w, 50)
+		h.update(tea.MouseWheelMsg{X: w - 10, Y: 10, Button: tea.MouseWheelUp})
+		h.m.Focus(BlockList)
+		h.update(nil)
+		got := topEdge(h)
+		if h.m.shellLayout().Over != 0 {
+			got = strings.Split(ansi.Strip(h.m.frame()), "\n")[0]
+		}
+		if !strings.HasSuffix(got, " 3 lines back ╮") || !strings.Contains(got, "◫") || !strings.Contains(got, "^b v") {
+			t.Errorf("%d wide, the title is %q", w, got)
+		}
+	}
+	// The mark is still the button where it's drawn.
+	h = sideHarness(t)
+	h.sideOpens("The whole plan for the side view", "the plan's text", 1)
+	h.resize(122, 50)
+	h.update(tea.MouseWheelMsg{X: 100, Y: 10, Button: tea.MouseWheelUp})
+	h.m.Focus(BlockList)
+	x, y := at(t, h, "^b v")
+	h.clicked(x+3, y)
+	wantFocus(t, h, BlockSide, "a click on the end of the mark")
 }
 
 // A view made bigger is that size while A is in it, or in a column it can

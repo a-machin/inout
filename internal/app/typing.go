@@ -115,7 +115,7 @@ func (m *Model) sentTo(msg protocol.Message) {
 		delete(m.newFrom, msg.Tab)
 	case msg.Type == protocol.TypeSideClose:
 		if st := m.sides[msg.Tab]; st != nil && st.shown != nil && st.shown.Title == msg.Title {
-			st.closing = true
+			st.close(m.sideInfo(msg.Tab))
 		}
 	case msg.Type == protocol.TypeKey && msg.Key != nil && endsProgram(msg.Key.UV().String()):
 		delete(m.newFrom, msg.Tab)

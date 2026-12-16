@@ -69,7 +69,9 @@ While the view covers the session, the window tells the server the session is co
 
 Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 
-**When it opens or goes while A is scrolled back, selecting or in copy mode**, the change waits until that ends, because resizing the session would end it. Until then the title shows `◫`. Anything A does themselves happens at once.
+**When a view opens where there was none, or goes, while A is scrolled back, selecting or in copy mode**, it waits until that ends, because resizing the session would end it. Until then the title of one that waits to open shows `◫`. A view in place of the one that's drawn shows at once, with the same title or a new one, as the session keeps its size. A close followed by a new view while it waits is one in place of another too. Anything A does themselves happens at once, and A closing a view is only about the one they were asked about: a later one is the agent's.
+
+**While the session is scrolled back and the keys aren't in it**, its title says `12 lines back` at the right, as the bottom bar has other hints then. The titles are cut first.
 
 ## Keys
 
@@ -88,7 +90,7 @@ Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 - A project's harness can have one, seen when it's in the main area. With a float open on that harness, prefix `v` closes the float and goes to the harness in the main area with its view.
 - A shell in a float can't, and the tool says so.
 - A key with no meaning in the view is dropped. It never reaches the session.
-- No key, click, drag or button of the view moves a session A has scrolled back, as reading the two side by side is the point. Going back to the session leaves it where it was. What the agent changes still waits for the session to be live again, and A closing the view doesn't. A press in the view ends copy mode, with the session left on the lines A was reading.
+- No key, click, drag or button of the view moves a session A has scrolled back, as reading the two side by side is the point. Going back to the session leaves it where it was. A view the agent opens or closes still waits for the session to be live again, and A closing it doesn't. A press in the view ends copy mode, with the session left on the lines A was reading.
 - Going back to the session when there's no room, or when the view was made bigger, shows the session again. The next visit is beside the session, when there's room. From column 2 a view that covers the session stays as it is.
 - Switching session leaves the view and gives the new session's terminal the keys.
 - If the view goes while it has the keys, the keys go to the session's terminal.

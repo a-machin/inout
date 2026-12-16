@@ -34,7 +34,10 @@ type sideState struct {
 	// bigger, to cover the session at every width too. Both end as A goes back
 	// to the session or leaves the tab (settleSide).
 	in, big bool
-	closing bool // A has asked to have the one that's drawn closed
+	// closing is the Rev of the view A has asked to have closed, 0 for none.
+	// One that comes after it is the agent's, with the same title too, as the
+	// server's lists may skip the close between them.
+	closing int64
 
 	top, across int // the first line and column that show
 
@@ -86,6 +89,23 @@ func (m *Model) sideArrived(msg protocol.Message) {
 		m.sides[msg.Tab] = st
 	}
 	st.came = msg.Side
+	st.newest(msg.Side.Rev)
+}
+
+// newest is a view with rev having come or been listed: one later than A
+// asked to close isn't theirs to see go.
+func (st *sideState) newest(rev int64) {
+	if rev > st.closing {
+		st.closing = 0
+	}
+}
+
+// close notes that A has asked to have the view that's drawn closed.
+func (st *sideState) close(info *protocol.SideInfo) {
+	st.closing = st.shown.Rev
+	if info != nil {
+		st.closing = max(st.closing, info.Rev)
+	}
 }
 
 // sidesListed follows a tab list: a text that came before it is of a view
@@ -95,8 +115,10 @@ func (m *Model) sidesListed() {
 	for id, st := range m.sides {
 		if !m.isTab(id) {
 			delete(m.sides, id)
-		} else if m.sideInfo(id) == nil {
+		} else if info := m.sideInfo(id); info == nil {
 			st.came = nil
+		} else {
+			st.newest(info.Rev)
 		}
 	}
 }
@@ -134,7 +156,7 @@ func (m *Model) sideGone(was keysAt) {
 	drawn := st != nil && st.shown != nil
 	why := "The side view closed"
 	switch {
-	case !m.listed(was.focused) && was.closing, !drawn && was.side.closing:
+	case !m.listed(was.focused) && was.closing, !drawn && was.side.closing != 0:
 		return // A closed it, or its session
 	case !m.listed(was.focused):
 		why = was.name + " ended"
@@ -150,12 +172,14 @@ func (m *Model) sideGone(was keysAt) {
 }
 
 // takeSides has the window draw each tab's newest view, and reports whether
-// the open session's changed. That one waits while sideHeld, unless it's gone
-// because A closed it.
+// the open session's changed. While sideHeld that one waits to open or go, as
+// those change the session's size, unless A is who closed it. One in place of
+// another doesn't.
 func (m *Model) takeSides() bool {
 	changed := false
 	for id, st := range m.sides {
-		if id == m.focused && m.sideHeld() && !(st.closing && st.came == nil) {
+		resizes := (st.shown == nil) != (st.next(m.sideInfo(id)) == nil)
+		if id == m.focused && resizes && m.sideHeld() && !(st.closing != 0 && st.came == nil) {
 			continue
 		}
 		if m.takeSide(id, st) && id == m.focused {
@@ -181,11 +205,11 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 	case was == nil || was.Title != now.Title:
 		st.top, st.across = 0, 0
 	}
-	st.shown, st.closing = now, false
+	st.shown = now
 	return true
 }
 
-// sideHeld reports whether a change to the open session's view waits: A is
+// sideHeld reports whether the open session's view waits to open or go: A is
 // scrolled back, in copy mode or selecting, has rows of a selection still to
 // come, or holds the mouse in the program. Resizing the session would end
 // the first three and move what's under the pointer in the last.
@@ -266,16 +290,10 @@ func (m *Model) inFrame(r Rect) (w, h int) {
 // it has no room, it waits for A to be done (sideHeld), or the tab isn't
 // the open one.
 func (m *Model) sideViewHidden(tab string) bool {
-	info := m.sideInfo(tab)
-	if info == nil {
+	if m.sideInfo(tab) == nil {
 		return false
 	}
-	st := m.openSide()
-	if tab != m.focused || st == nil || m.mainSplit().Side.W == 0 {
-		return true
-	}
-	next := st.next(info)
-	return next != nil && next.Title != st.shown.Title
+	return tab != m.focused || m.openSide() == nil || m.mainSplit().Side.W == 0
 }
 
 // inSide reports whether the keys go to the side view: it has focus, with no
@@ -326,7 +344,7 @@ func (m *Model) onSideMark(x, y int) bool {
 	if !m.framed() || y != t.Y {
 		return false
 	}
-	head, mark := m.sideTitle(m.frameTitle(), t.W-4)
+	head, mark, _ := m.frameEdge(t.W - 2)
 	from := t.X + 2 + ansi.StringWidth(head) + 1 // after the corner and a space
 	return x >= from && x < min(from+ansi.StringWidth(mark), t.X+t.W-1)
 }
@@ -450,7 +468,8 @@ func (m *Model) growSide() {
 
 // askCloseSide asks before closing the open view. It's about the one A sees
 // now: by the time they answer it may have gone, and the server leaves one
-// with another title alone.
+// with another title alone. One that has gone already and was waiting for the
+// session (sideHeld) needn't wait any more.
 func (m *Model) askCloseSide() {
 	st, tab := m.openSide(), m.focused
 	if st == nil {
@@ -460,6 +479,8 @@ func (m *Model) askCloseSide() {
 	m.ask(`Close "`+cleanWhole(title)+`"?`, "The agent can open it again.", "close", "keep it", func() tea.Cmd {
 		if m.sideInfo(tab) != nil {
 			m.send(protocol.Message{Type: protocol.TypeSideClose, Tab: tab, Title: title})
+		} else if st := m.sides[tab]; st != nil && st.shown != nil {
+			st.close(nil)
 		}
 		return nil
 	})

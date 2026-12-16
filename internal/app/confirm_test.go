@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -301,4 +302,41 @@ func TestConfirmAnswersByClick(t *testing.T) {
 		t.Errorf("a click on a cut answer did nothing:\n%s", ansi.Strip(box))
 	}
 	h.srv.none(t, protocol.TypeSideClose)
+}
+
+// The second press of a double click on an answer, or outside the box, isn't a
+// press on what was under it, and nor is its release.
+func TestConfirmDoubleClick(t *testing.T) {
+	for _, where := range []string{"y close", "n / esc keep it", ""} {
+		h := sideHarness(t)
+		now := time.Date(2026, 12, 15, 14, 5, 0, 0, time.UTC)
+		h.m.now = func() time.Time { return now }
+		h.sideOpens("Plan", "the plan's text", 1)
+		h.tracking("a", true)
+		h.press("ctrl+b", "v", "x")
+		now = now.Add(offerArm)
+		x, y := 80, 4
+		if where != "" {
+			x, _, y = answerAt(t, h, where)
+		}
+		h.update(click(x, y))
+		if h.m.mode == modeConfirm {
+			t.Fatalf("a click on %q didn't answer", where)
+		}
+		h.update(release(x, y))
+		now = now.Add(200 * time.Millisecond)
+		h.update(click(x, y))
+		h.update(drag(x-3, y))
+		now = now.Add(offerArm) // a slow second press's release is its own
+		h.update(release(x-3, y))
+		if got := h.mouseSent(); len(got) != 0 || h.m.copy != nil {
+			t.Errorf("after %q the session got %+v", where, got)
+		}
+		wantFocus(t, h, BlockSide, "the second press on "+where)
+		h.clicked(80, 10)
+		wantFocus(t, h, BlockTerminal, "a click later")
+		if got := h.mouseSent(); len(got) != 2 {
+			t.Errorf("a click later sent %+v, want a press and a release", got)
+		}
+	}
 }
