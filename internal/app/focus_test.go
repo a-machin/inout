@@ -326,15 +326,15 @@ func TestZoomWithListFocusedGivesKeysToTheTerminal(t *testing.T) {
 	wantFocus(t, h, BlockTerminal, "a key while zoomed")
 }
 
-// builtinNotes is the notes plugin's spaces, and its command that the window
-// action record-float stands for, with the manifest's key.
+// builtinNotes is the notes plugin's space, with one of its commands and the
+// manifest's key for it.
 var builtinNotes = &protocol.PluginsInfo{
 	Commands: []protocol.PluginCommand{
-		{ID: "notes.record", Title: "Claude's record for this tab", Space: "notes.record", Plugin: "notes", PluginName: "Notes", Builtin: true},
+		{ID: "notes.ask", Title: "Ask a question", Plugin: "notes", PluginName: "Notes", Builtin: true},
 	},
-	Spaces: []protocol.PluginSpace{{ID: "notes.notes", Title: "Notes", Icon: "✎"}, {ID: "notes.record", Title: "Claude", Icon: "✳"}},
+	Spaces: []protocol.PluginSpace{{ID: "notes.notes", Title: "Notes", Icon: "✎"}},
 	Keys: []protocol.PluginKey{
-		{Key: "prefix C", Command: "notes.record", Group: "Claude"},
+		{Key: "prefix a", Command: "notes.ask", Group: "Session"},
 	},
 }
 

@@ -2241,67 +2241,6 @@ func TestSidePressEndsCopyMode(t *testing.T) {
 	h.wantSide("a new view", "the diagram", true, true)
 }
 
-// A session whose side view isn't on screen has ◫ on its row, before its
-// badges, which keep their colours.
-func TestSideMarkOnTheRow(t *testing.T) {
-	row := func(h *harness, name string) string {
-		for _, r := range h.m.shell.list.rows(h.m) {
-			if r.Kind == lrSession && strings.Contains(r.Left, name) {
-				return r.Right
-			}
-		}
-		t.Fatalf("no row %q", name)
-		return ""
-	}
-	h := sideHarness(t)
-	h.sideOpens("Plan", "the plan's text", 1)
-	if got := row(h, "zsh"); strings.Contains(got, "◫") {
-		t.Errorf("the view is on screen and its row says %q", got)
-	}
-	h.resize(130, 50)
-	if got := row(h, "zsh"); !strings.HasPrefix(got, "◫") {
-		t.Errorf("with no room for the view its row says %q", got)
-	}
-	h.resize(200, 50)
-	h.press("ctrl+b", "2")
-	if got := row(h, "zsh"); !strings.HasPrefix(got, "◫") {
-		t.Errorf("from another session its row says %q", got)
-	}
-	if got := row(h, "stage 1 plan"); strings.Contains(got, "◫") {
-		t.Errorf("a session with no view says %q", got)
-	}
-	for i := range h.m.allTabs {
-		if h.m.allTabs[i].ID == "a" {
-			h.m.allTabs[i].Decorations = []protocol.Decoration{{Slot: "tab.badge", Text: "◆2", Style: "accent"}}
-		}
-	}
-	if got := row(h, "zsh"); !strings.HasPrefix(got, "◫ ◆2") {
-		t.Errorf("with a badge its row says %q", got)
-	}
-	r := listRow{Kind: lrSession, Group: "sessions", Tab: "a", Right: "◫ ◆2"}
-	badge := lipgloss.NewStyle().Foreground(h.m.decorationColour("accent")).Render("◆2")
-	if got := h.m.listRight(r, lipgloss.NewStyle()); !strings.Contains(got, badge) {
-		t.Errorf("the badge lost its colour: %q", got)
-	}
-}
-
-// Column 2 has the fixed tabs in the order the project float does.
-func TestFixedRowsInTheFloatsOrder(t *testing.T) {
-	h := listWindow(t, "a1")
-	var rows, float []string
-	for _, r := range h.m.shell.list.rows(h.m) {
-		if w := fixedRow(r.Kind); w != "" {
-			rows = append(rows, w)
-		}
-	}
-	for _, p := range permanentTabs[ProjectFloat] {
-		float = append(float, p.Name)
-	}
-	if !slices.Equal(rows, float) {
-		t.Errorf("column 2 has %v, the project float %v", rows, float)
-	}
-}
-
 // floatSide names a side view on tab id in listWindow's list and has its text
 // come. With no title the list has none.
 func floatSide(h *harness, id, title string) {
@@ -2395,5 +2334,66 @@ func TestSideMarkOnAFloatsHarness(t *testing.T) {
 	h.m.OpenScope(ProjectFloat, "one")
 	if got := scopeTitle(h); strings.Contains(got, "◫") {
 		t.Fatalf("another tab of the float has the mark: %s", got)
+	}
+}
+
+// A session whose side view isn't on screen has ◫ on its row, before its
+// badges, which keep their colours.
+func TestSideMarkOnTheRow(t *testing.T) {
+	row := func(h *harness, name string) string {
+		for _, r := range h.m.shell.list.rows(h.m) {
+			if r.Kind == lrSession && strings.Contains(r.Left, name) {
+				return r.Right
+			}
+		}
+		t.Fatalf("no row %q", name)
+		return ""
+	}
+	h := sideHarness(t)
+	h.sideOpens("Plan", "the plan's text", 1)
+	if got := row(h, "zsh"); strings.Contains(got, "◫") {
+		t.Errorf("the view is on screen and its row says %q", got)
+	}
+	h.resize(130, 50)
+	if got := row(h, "zsh"); !strings.HasPrefix(got, "◫") {
+		t.Errorf("with no room for the view its row says %q", got)
+	}
+	h.resize(200, 50)
+	h.press("ctrl+b", "2")
+	if got := row(h, "zsh"); !strings.HasPrefix(got, "◫") {
+		t.Errorf("from another session its row says %q", got)
+	}
+	if got := row(h, "stage 1 plan"); strings.Contains(got, "◫") {
+		t.Errorf("a session with no view says %q", got)
+	}
+	for i := range h.m.allTabs {
+		if h.m.allTabs[i].ID == "a" {
+			h.m.allTabs[i].Decorations = []protocol.Decoration{{Slot: "tab.badge", Text: "◆2", Style: "accent"}}
+		}
+	}
+	if got := row(h, "zsh"); !strings.HasPrefix(got, "◫ ◆2") {
+		t.Errorf("with a badge its row says %q", got)
+	}
+	r := listRow{Kind: lrSession, Group: "sessions", Tab: "a", Right: "◫ ◆2"}
+	badge := lipgloss.NewStyle().Foreground(h.m.decorationColour("accent")).Render("◆2")
+	if got := h.m.listRight(r, lipgloss.NewStyle()); !strings.Contains(got, badge) {
+		t.Errorf("the badge lost its colour: %q", got)
+	}
+}
+
+// Column 2 has the fixed tabs in the order the project float does.
+func TestFixedRowsInTheFloatsOrder(t *testing.T) {
+	h := listWindow(t, "a1")
+	var rows, float []string
+	for _, r := range h.m.shell.list.rows(h.m) {
+		if w := fixedRow(r.Kind); w != "" {
+			rows = append(rows, w)
+		}
+	}
+	for _, p := range permanentTabs[ProjectFloat] {
+		float = append(float, p.Name)
+	}
+	if !slices.Equal(rows, float) {
+		t.Errorf("column 2 has %v, the project float %v", rows, float)
 	}
 }

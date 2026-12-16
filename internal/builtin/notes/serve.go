@@ -275,9 +275,8 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 	}
 }
 
-// command runs one of the manifest's commands. notes.record, notes.picker
-// and notes.asks never come here: the window opens their space tab or list
-// itself. A selection key's command comes with the
+// command runs one of the manifest's commands. notes.picker and notes.asks
+// never come here: the window opens their list itself. A selection key's command comes with the
 // selection as text and where it came from as source.
 func (p *plugin) command(id, tab, text, source string) {
 	switch id {
@@ -290,7 +289,12 @@ func (p *plugin) command(id, tab, text, source string) {
 	case "notes.ask":
 		// From the palette's typed row the question comes as text, so
 		// the Ask opens without asking for it again.
-		if q := strings.TrimSpace(text); q != "" {
+		q := strings.TrimSpace(text)
+		if q != "" && source == recordSource {
+			p.followUp(tab, q)
+			return
+		}
+		if q != "" {
 			p.openAsk(tab, q)
 			return
 		}
