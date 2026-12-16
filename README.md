@@ -312,7 +312,7 @@ The tabs are down the left, with their numbers and keys. Next and previous tab (
 
 New tab (`ctrl+t`, or `+ New shell` under the tabs) opens a shell in the float, and the prefix then `x` closes the one showing, asking first when something runs in it. The tabs above the shells can't be closed from here. A shell belongs to the float, not to a session, so it keeps running with the float closed, when sessions close, and after a restart. Archiving a project closes its shells, and says which have something running before it does. A note left open in nvim by an InOut from before notes were the project's shows beside the shells as `Notes (old)`. It closes with the session it was opened from.
 
-`esc` goes to the program in a harness, a shell or the notes. In the forum and board it first leaves a box you're typing in, and otherwise closes the float.
+`esc` goes to the program in a harness or a shell. In the notes it closes the float, and what you've typed is saved. In the forum and board it first leaves a box you're typing in, and otherwise closes the float.
 
 A plugin's panel or space opens in the same box with its own title and no tabs, and a pop-up at the size it asks for. Opened over one of the two floats, it goes back to that float when it closes.
 
