@@ -54,9 +54,13 @@ func cursorRows(rows []col1Row) []row {
 }
 
 // home puts the cursor on the screen's project, or on its repo's heading
-// while that's folded, and reports whether there was one.
+// while that's folded, and reports whether there was one. With the main
+// harness open that's ✳ Harness.
 func (b *projectsBlock) home(m *Model, rows []col1Row) bool {
 	keys := cursorRows(rows)
+	if m.onMainHarness() {
+		return b.list.find(keys, harnessRow)
+	}
 	if b.list.find(keys, projectRow(m.project)) {
 		return true
 	}
@@ -229,7 +233,7 @@ func (b *projectsBlock) cursor(rows []col1Row) (col1Row, bool) {
 
 // Do moves the cursor, switching the screen to a project it lands on;
 // enter on a project moves focus into column 2 (the project is already
-// open), on ✳ Harness opens the main harness and on a heading folds
+// open), on ✳ Harness moves it into the main harness and on a heading folds
 // it; a number goes to that row as column 1 numbers it.
 func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if b.edit != nil {
@@ -302,7 +306,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 	switch r.Kind {
 	case col1Harness:
-		return m.OpenHarness("")
+		return m.GoToFixed("", "harness")
 	case col1Repo, col1Archived:
 		m.col1Fold(r.ID)
 	case col1Project, col1Top:
@@ -325,7 +329,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 // the projects, unfolding the repo one is under.
 func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 	if num == 1 {
-		return m.OpenHarness("")
+		return m.GoToFixed("", "harness")
 	}
 	all := m.col1AllRows()
 	i := slices.IndexFunc(all, func(r col1Row) bool { return r.Num == num })
@@ -340,12 +344,16 @@ func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 	return b.land(m, rows)
 }
 
-// land switches the screen to the project the cursor landed on. ✳ Harness
-// opens nothing (j/k never opens a float), nor does a heading or an
-// archived project. Landing on a project whose repo is a guess says which
-// folders its sessions are in.
+// land switches the screen to the project the cursor landed on, or to the
+// main harness on ✳ Harness. A heading or an archived project opens nothing.
+// Landing on a project whose repo is a guess says which folders its sessions
+// are in.
 func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
 	r, ok := b.cursor(rows)
+	if ok && r.Kind == col1Harness {
+		m.shell.scope = ScopeProject
+		return m.showFixed("", "harness")
+	}
 	if !ok || r.Kind != col1Project && r.Kind != col1Top {
 		return nil
 	}

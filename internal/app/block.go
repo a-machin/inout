@@ -147,6 +147,7 @@ type shellState struct {
 	backTab    string            // and the tab the terminal showed then, to go back to
 	overlays   []Overlay         // over everything, drawn in order; never take keys
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
+	places     placesState       // the way back from a project's harness, forum or board (places.go)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
 	over       int     // the column that had slid out after the last Update (columnMoved)

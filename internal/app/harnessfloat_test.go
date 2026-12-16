@@ -128,20 +128,6 @@ func TestMainHarnessOpens(t *testing.T) {
 	}
 }
 
-func TestProjectHarnessOpens(t *testing.T) {
-	h := s01Window(t, "1a1")
-	ask := askedHarness(t, h, "ctrl+shift+s")
-	if ask.Project != "dec" {
-		t.Fatalf("asked for project %q, want dec", ask.Project)
-	}
-	answerHarness(h, ask, "dm")
-	wantHarness(t, h, "at the answer", "harness:dec")
-	title := harnessTitle(h)
-	if !strings.Contains(title, "╭ Decisions revamp › ✳ Harness ─") || !strings.Contains(title, "─ keys go to the harness · ^⇧s close ╮") {
-		t.Errorf("title row %q", title)
-	}
-}
-
 func TestHarnessSameKeyCloses(t *testing.T) {
 	for _, c := range []struct {
 		keys []string
@@ -149,8 +135,6 @@ func TestHarnessSameKeyCloses(t *testing.T) {
 	}{
 		{[]string{"ctrl+space"}, "h"},
 		{[]string{"ctrl+b", "space"}, "h"},
-		{[]string{"ctrl+shift+s"}, "am"},
-		{[]string{"ctrl+b", "S"}, "am"},
 	} {
 		h := listWindow(t, "a1")
 		openHarness(t, h, c.tab, c.keys...)
@@ -168,30 +152,28 @@ func TestHarnessSameKeyCloses(t *testing.T) {
 	}
 }
 
-func TestHarnessSwap(t *testing.T) {
+// The main harness comes up over the project's, which is in the main area. The
+// project's key then only puts it away, and the next press goes back.
+func TestHarnessOverTheProjects(t *testing.T) {
 	h := listWindow(t, "a1")
-	openHarness(t, h, "am", "ctrl+shift+s")
-	openHarness(t, h, "h", "ctrl+space")
-	wantHarness(t, h, "ctrl+space from the project's", "harness:main")
-	openHarness(t, h, "am", "ctrl+shift+s")
-	wantHarness(t, h, "ctrl+shift+s from the main one", "harness:pa")
 	h.press("ctrl+shift+s")
-	wantHarness(t, h, "closing after the swaps", "")
-	wantKeyTo(t, h, "closing after the swaps", "a1")
+	openHarness(t, h, "h", "ctrl+space")
+	h.press("ctrl+shift+s")
+	wantHarness(t, h, "ctrl+shift+s from the main one", "")
+	wantKeyTo(t, h, "ctrl+shift+s from the main one", "am")
+	h.press("ctrl+shift+s")
+	wantKeyTo(t, h, "and again", "a1")
 }
 
-// An answer to the harness swapped away from shows nothing.
-func TestHarnessSwapBeforeTheAnswer(t *testing.T) {
+// An answer to the main harness A left for the project's shows nothing.
+func TestHarnessLeftBeforeTheAnswer(t *testing.T) {
 	h := listWindow(t, "a1")
-	first := askedHarness(t, h, "ctrl+shift+s")
-	second := askedHarness(t, h, "ctrl+space")
-	answerHarness(h, first, "am")
-	if f := harnessUp(h); f.Tab() != "" {
-		t.Fatalf("the main harness took tab %q", f.Tab())
-	}
-	wantShows(t, h, "at the first answer", "a1:a1") // the server counted am as shown
-	answerHarness(h, second, "h")
-	wantShows(t, h, "at the second", "a1+h:h")
+	ask := askedHarness(t, h, "ctrl+space")
+	h.press("ctrl+shift+s")
+	h.srv.take()
+	answerHarness(h, ask, "h")
+	wantHarness(t, h, "at the answer", "")
+	wantShows(t, h, "at the answer", "am:am") // the server counted h as shown
 }
 
 // From the top level, the project highlighted in column 1 is the one whose
@@ -203,71 +185,38 @@ func TestHarnessTopLevelHighlighted(t *testing.T) {
 	if s := h.m.Selection(); s.Project != "pa" {
 		t.Fatalf("j j from the top level: %+v, want Alpha", s)
 	}
-	if ask := askedHarness(t, h, "ctrl+shift+s"); ask.Project != "pa" {
-		t.Fatalf("asked for %q, want Alpha", ask.Project)
-	}
-	wantHarness(t, h, "with Alpha highlighted", "harness:pa")
-}
-
-// With nothing highlighted ctrl+shift+s only says so, and an open main
-// harness stays.
-func TestHarnessTopLevelNone(t *testing.T) {
-	for _, everything := range []bool{false, true} {
-		on := "l1"
-		if everything {
-			on = "a1"
-		}
-		h := listWindow(t, on)
-		if everything {
-			h.m.SelectEverything()
-		}
-		for _, keys := range [][]string{{"ctrl+shift+s"}, {"ctrl+b", "S"}} {
-			h.srv.take()
-			h.press(keys...)
-			h.srv.none(t, protocol.TypeHarness)
-			wantHarness(t, h, "with nothing highlighted", "")
-			if !strings.Contains(h.plain(), "No project highlighted. Pick one in column 1 for its harness.") {
-				t.Fatalf("%v gave no notice:\n%s", keys, h.plain())
-			}
-		}
-		f := openHarness(t, h, "h", "ctrl+space")
-		h.srv.take()
-		h.press("ctrl+shift+s")
-		if harnessUp(h) != f || h.m.notice != harnessNoProject {
-			t.Fatalf("over the main harness: %v open, notice %q", h.m.OpenFloatNow(), h.m.notice)
-		}
-		h.srv.none(t, protocol.TypeHarness)
-	}
-}
-
-func TestHarnessNoMainAgent(t *testing.T) {
-	h := listWindow(t, "b1") // Beta has none
-	ask := askedHarness(t, h, "ctrl+shift+s")
-	if ask.Project != "" {
-		t.Fatalf("asked for %q, want the main harness", ask.Project)
-	}
-	const notice = "Beta has no harness yet, so this is the main one."
-	if !strings.Contains(h.plain(), notice) {
-		t.Fatalf("no notice:\n%s", h.plain())
-	}
-	answerHarness(h, ask, "h")
-	wantHarness(t, h, "in Beta", "harness:main")
 	h.press("ctrl+shift+s")
-	wantHarness(t, h, "the same key again", "")
-	if h.m.notice != "" {
-		t.Fatalf("closing it says %q", h.m.notice)
+	h.follow(listTabs)
+	wantOn(t, h, "pa", "am", "ctrl+shift+s with Alpha highlighted")
+}
+
+// At the top level ctrl+shift+s only says there's no project harness, and puts
+// an open main harness away.
+func TestHarnessTopLevelNone(t *testing.T) {
+	h := listWindow(t, "l1")
+	for _, keys := range [][]string{{"ctrl+shift+s"}, {"ctrl+b", "S"}} {
+		h.srv.take()
+		h.press(keys...)
+		h.srv.none(t, protocol.TypeHarness)
+		wantHarness(t, h, "at the top level", "")
+		if !strings.Contains(h.plain(), "The top level has no project harness") {
+			t.Fatalf("%v gave no notice:\n%s", keys, h.plain())
+		}
 	}
-	// The main one opened with its own key is the same harness.
 	openHarness(t, h, "h", "ctrl+space")
 	h.press("ctrl+shift+s")
-	wantHarness(t, h, "ctrl+shift+s over the main one", "")
+	wantHarness(t, h, "over the main harness", "")
+	if h.m.notice != "The top level has no project harness" {
+		t.Fatalf("over the main harness the notice is %q", h.m.notice)
+	}
 }
 
 // The project's main agent went as it was asked for, so the server gives
 // the main harness: the float is that.
 func TestHarnessIsWhatCame(t *testing.T) {
 	h := listWindow(t, "a1")
-	openHarness(t, h, "h", "ctrl+shift+s")
+	h.m.OpenHarness("pa")
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
 	wantHarness(t, h, "the main one came", "harness:main")
 	if title := harnessTitle(h); !strings.Contains(title, "╭ ✳ Harness ─") || !strings.Contains(title, "^space close") {
 		t.Errorf("title row %q", title)
@@ -472,7 +421,7 @@ func TestHarnessWithNoSessionOpen(t *testing.T) {
 // The harness opens over itself when it's what the terminal shows, at the
 // float's size, and what's under it stays inside the terminal.
 func TestHarnessOverItsOwnTab(t *testing.T) {
-	for _, c := range []struct{ on, key string }{{"h", "ctrl+space"}, {"am", "ctrl+shift+s"}} {
+	for _, c := range []struct{ on, key string }{{"h", "ctrl+space"}} {
 		h := listWindow(t, c.on)
 		f := openHarness(t, h, c.on, c.key)
 		shown, focused := h.m.shown()
@@ -519,10 +468,8 @@ func TestOpenHarnessOfAnotherProject(t *testing.T) {
 		if s := h.m.Selection(); s.Scope != scope || s.Project != "pa" {
 			t.Fatalf("selection %+v, want Alpha and the pick as it was", s)
 		}
-		// Its own key closes it, though Everything highlights no project.
 		h.srv.take()
-		h.press("ctrl+shift+s")
-		wantHarness(t, h, "its key again", "")
+		h.m.CloseFloat()
 		wantShows(t, h, "closing it", "b1:b1")
 		moveTo(h, "pb")
 		wantShows(t, h, "back in Beta")
@@ -546,7 +493,7 @@ func TestOpenHarnessTwice(t *testing.T) {
 }
 
 func TestHarnessClosesWhenItsTabGoes(t *testing.T) {
-	for _, c := range []struct{ tab, key string }{{"h", "ctrl+space"}, {"am", "ctrl+shift+s"}} {
+	for _, c := range []struct{ tab, key string }{{"h", "ctrl+space"}} {
 		h := listWindow(t, "a1")
 		openHarness(t, h, c.tab, c.key)
 		h.srv.take()
@@ -663,7 +610,7 @@ func TestHarnessRowIsOpen(t *testing.T) {
 	if h.m.col1Rows()[0].Open {
 		t.Fatal("✳ Harness is marked open with nothing up")
 	}
-	openHarness(t, h, "am", "ctrl+shift+s")
+	h.press("ctrl+shift+s")
 	if h.m.col1Rows()[0].Open {
 		t.Fatal("✳ Harness is marked open for a project's")
 	}
@@ -682,8 +629,8 @@ func TestTopHarnessID(t *testing.T) {
 	}
 }
 
-// mainScreen, projectScreen and sessionScreen are what the goldens' two
-// harnesses and the session under them show.
+// mainScreen and sessionScreen are what the golden's harness and the session
+// under it show.
 var mainScreen = []string{
 	"> what's everyone waiting on?",
 	"",
@@ -697,21 +644,6 @@ var mainScreen = []string{
 	"> tell R1 the tag is v2.4.1",
 	"",
 	"⏺ Sent. It has picked the release up again.",
-	"",
-	"────────────────────────────────────────",
-	"> ",
-	"────────────────────────────────────────",
-}
-
-var projectScreen = []string{
-	"> where are we with the revamp?",
-	"",
-	"⏺ Three builders are on it:",
-	"",
-	"  1A1 Sending            writing the tests for send",
-	"  5J1 Esc back to Claude waiting on you",
-	"",
-	"  Nothing is ready to merge yet.",
 	"",
 	"────────────────────────────────────────",
 	"> ",
@@ -765,18 +697,6 @@ func TestHarnessGoldens(t *testing.T) {
 		h := onSession(t, "1a1")
 		open(t, h, "h", "ctrl+space", mainScreen)
 		check(t, h, "float-harness-main")
-	})
-	t.Run("float-harness-project", func(t *testing.T) {
-		h := onSession(t, "1a1")
-		open(t, h, "dm", "ctrl+shift+s", projectScreen)
-		check(t, h, "float-harness-project")
-	})
-	// The main one swapped in over the project's, with 5J1 under both.
-	t.Run("float-harness-swap", func(t *testing.T) {
-		h := onSession(t, "5j1")
-		open(t, h, "dm", "ctrl+shift+s", projectScreen)
-		open(t, h, "h", "ctrl+space", mainScreen)
-		check(t, h, "float-harness-swap")
 	})
 }
 

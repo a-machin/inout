@@ -104,9 +104,9 @@ func (m *Model) answersNew() bool {
 	return m.answered || ok && s.AnswersNew()
 }
 
-// comingAsk is the last ask whose tab isn't here yet, "" for none. A forum or
-// board counts only with the keys in the terminal, as moving along column 2
-// asks for them too.
+// comingAsk is the last ask whose tab isn't here yet, "" for none. A forum,
+// board or the main harness counts only with the keys in the terminal, as
+// moving along the columns asks for them too.
 func (m *Model) comingAsk() string {
 	for _, a := range slices.Backward(m.asked) {
 		if m.isComing(a.id) && (a.id != m.forumAsked || m.shell.focus == BlockTerminal) {
@@ -315,6 +315,8 @@ func (m *Model) askLost(came string) {
 		late = "The forum didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeBoard+"-"):
 		late = "The board didn't open"
+	case strings.HasPrefix(last.id, protocol.TypeHarness+"-"):
+		late = "The harness didn't open"
 	}
 	m.stopTyping(cmp.Or(m.notice, late))
 }

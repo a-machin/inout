@@ -1,0 +1,434 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// placeTabs is listTabs with Beta's main agent and Alpha's board open too.
+// Alpha's sessions are a2 then a1, as a2 is working. Beta has no forum open.
+func placeTabs() []protocol.TabInfo {
+	return append(slices.Clone(listTabs),
+		protocol.TabInfo{ID: "ba", Name: "board", Kind: "board", ProjectID: "pa"},
+		protocol.TabInfo{ID: "bm", Name: "planner", Kind: "claude", ProjectID: "pb", Key: "main"})
+}
+
+// placesWindow is listWindow on tab on, with placeTabs.
+func placesWindow(t *testing.T, on string) *harness {
+	t.Helper()
+	h := listWindow(t, on)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: placeTabs(), Projects: listProjects, Project: h.m.project})
+	if h.m.focused != on {
+		h.m.SelectTab(on) // one listTabs doesn't have
+		h.follow(placeTabs())
+	}
+	h.srv.take()
+	return h
+}
+
+// goes presses keys and has the server answer each, as follow does.
+func (h *harness) goes(keys ...string) {
+	h.t.Helper()
+	for _, k := range keys {
+		h.press(strings.Fields(k)...)
+		h.follow(placeTabs())
+	}
+}
+
+// wantPlace checks where the window is, with no float up.
+func wantPlace(t *testing.T, h *harness, after string, scope Scope, project, tab string, focus BlockID) {
+	t.Helper()
+	if s := h.m.Selection(); s != (Selection{Scope: scope, Project: project, Tab: tab}) {
+		t.Fatalf("after %s the window is at %+v, want %s in %q, scope %v", after, s, tab, project, scope)
+	}
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Fatalf("after %s %s is up", after, f.Name())
+	}
+	wantFocus(t, h, focus, after)
+}
+
+// harnessKey is the project's harness's, and forumKey the forum's, which has
+// none without the prefix.
+const (
+	harnessKey = "ctrl+shift+s"
+	forumKey   = "ctrl+b f"
+)
+
+func TestHarnessKeyGoesToTheMainAreaAndBack(t *testing.T) {
+	for _, from := range []BlockID{BlockTerminal, BlockList, BlockSession, BlockProjects} {
+		h := placesWindow(t, "a1")
+		h.m.Focus(from)
+		h.goes(harnessKey)
+		h.srv.none(t, protocol.TypeHarness)
+		wantPlace(t, h, "S", ScopeProject, "pa", "am", BlockTerminal)
+		wantKeyTo(t, h, "S", "am")
+		h.goes(harnessKey)
+		wantPlace(t, h, "S again", ScopeProject, "pa", "a1", from)
+	}
+	// After the prefix too.
+	h := placesWindow(t, "a1")
+	h.goes("ctrl+b S")
+	wantPlace(t, h, "prefix S", ScopeProject, "pa", "am", BlockTerminal)
+	h.goes("ctrl+b S")
+	wantPlace(t, h, "prefix S again", ScopeProject, "pa", "a1", BlockTerminal)
+}
+
+func TestFixedKeysGoBackOneAtATime(t *testing.T) {
+	h := placesWindow(t, "a1")
+	h.goes(harnessKey, forumKey)
+	wantPlace(t, h, "S f", ScopeProject, "pa", "fa", BlockTerminal)
+	h.goes(forumKey)
+	wantPlace(t, h, "S f f", ScopeProject, "pa", "am", BlockTerminal)
+	h.goes(harnessKey)
+	wantPlace(t, h, "S f f S", ScopeProject, "pa", "a1", BlockTerminal)
+}
+
+func TestFixedKeysDontLoop(t *testing.T) {
+	h := placesWindow(t, "a1")
+	h.goes(harnessKey, forumKey, harnessKey)
+	wantPlace(t, h, "S f S", ScopeProject, "pa", "am", BlockTerminal)
+	h.goes(harnessKey)
+	wantPlace(t, h, "S f S S", ScopeProject, "pa", "a1", BlockTerminal)
+}
+
+func TestGoingElsewhereForgetsTheWayBack(t *testing.T) {
+	h := placesWindow(t, "a2")
+	h.goes(harnessKey)
+	h.goes("ctrl+b 2")
+	wantPlace(t, h, "S 2", ScopeProject, "pa", "a1", BlockTerminal)
+	h.goes(harnessKey, harnessKey)
+	wantPlace(t, h, "S 2 S S", ScopeProject, "pa", "a1", BlockTerminal)
+	if n := len(h.m.shell.places.left); n != 0 {
+		t.Fatalf("%d places still kept, want none", n)
+	}
+
+	// Stepped onto, the harness has no way back but the last session open.
+	h = placesWindow(t, "a1")
+	h.goes(harnessKey, forumKey)
+	h.m.Focus(BlockList)
+	h.goes("k")
+	wantPlace(t, h, "S f, k in column 2", ScopeProject, "pa", "am", BlockList)
+	h.goes(harnessKey)
+	wantPlace(t, h, "and S", ScopeProject, "pa", "a1", BlockTerminal)
+}
+
+func TestBackToASessionThatClosed(t *testing.T) {
+	h := placesWindow(t, "a1")
+	h.goes(harnessKey)
+	left := slices.DeleteFunc(placeTabs(), func(t protocol.TabInfo) bool { return t.ID == "a1" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: left, Projects: listProjects, Project: "pa"})
+	h.press(harnessKey)
+	wantPlace(t, h, "S, a1 closed, S", ScopeProject, "pa", "a2", BlockTerminal)
+
+	// With none left the key has nowhere to go.
+	h = placesWindow(t, "a1")
+	h.goes(harnessKey)
+	left = slices.DeleteFunc(left, func(t protocol.TabInfo) bool { return t.ID == "a2" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: left, Projects: listProjects, Project: "pa"})
+	h.press(harnessKey)
+	wantPlace(t, h, "S, every session closed, S", ScopeProject, "pa", "am", BlockTerminal)
+}
+
+func TestBackToEverything(t *testing.T) {
+	h := placesWindow(t, "a1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	h.goes(harnessKey)
+	wantPlace(t, h, "S from Everything", ScopeProject, "pa", "am", BlockTerminal)
+	h.goes(harnessKey)
+	wantPlace(t, h, "S again", ScopeEverything, "pa", "a1", BlockList)
+}
+
+// palettePick opens the palette, types query and picks the row it finds.
+func (h *harness) palettePick(query string) {
+	h.t.Helper()
+	h.press("ctrl+alt+p")
+	for _, r := range query {
+		if r == ' ' {
+			h.press("space")
+			continue
+		}
+		h.press(string(r))
+	}
+	h.press("enter")
+}
+
+func TestAnotherProjectsHarnessGoesToThatProject(t *testing.T) {
+	h := placesWindow(t, "a1")
+	projects := slices.Clone(listProjects)
+	projects[0].Main, projects[1].Main = "am", "bm"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: placeTabs(), Projects: projects, Project: "pa"})
+	h.m.SelectEverything()
+	h.srv.take()
+	h.palettePick("betaharness")
+	if sent := h.follow(placeTabs()); slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeHarness }) {
+		t.Error("asked for a harness that's open already")
+	}
+	wantPlace(t, h, "Open Beta's harness", ScopeProject, "pb", "bm", BlockTerminal)
+
+	// Its board has no tab yet, so the server is asked for it.
+	h.palettePick("betaboard")
+	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "pb" {
+		t.Fatalf("asked for the board of %q, want Beta's", ask.Project)
+	}
+}
+
+func TestProjectWithNoHarness(t *testing.T) {
+	h := listWindow(t, "b1") // listTabs has none for Beta
+	h.press(harnessKey)
+	if h.m.notice != "Beta has no harness" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+	h.srv.none(t, protocol.TypeHarness)
+	wantPlace(t, h, "S in Beta", ScopeProject, "pb", "b1", BlockTerminal)
+}
+
+func TestTopLevelHasNoForumOrBoard(t *testing.T) {
+	for which, want := range map[string]string{"forum": "The top level has no forum", "board": "The top level has no board"} {
+		h := placesWindow(t, "l1")
+		key := map[string]string{"forum": "f", "board": "B"}[which]
+		h.press("ctrl+b", key)
+		if h.m.notice != want {
+			t.Errorf("%s: notice %q, want %q", which, h.m.notice, want)
+		}
+		if sent := h.srv.take(); len(sent) != 0 {
+			t.Errorf("%s sent %+v", which, sent)
+		}
+		wantPlace(t, h, which, ScopeProject, "", "l1", BlockTerminal)
+	}
+}
+
+func TestTopLevelProjectHarnessKey(t *testing.T) {
+	h := placesWindow(t, "l1")
+	h.press(harnessKey)
+	if h.m.notice != "The top level has no project harness" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+	h.srv.none(t, protocol.TypeHarness)
+	wantPlace(t, h, "S at the top level", ScopeProject, "", "l1", BlockTerminal)
+}
+
+// The main harness's row shows it in the main area once the server has it
+// ready. What A types before that is kept for it, unless they only moved onto
+// the row.
+func TestMainHarnessRowShowsItInTheMainArea(t *testing.T) {
+	for how, c := range map[string]struct {
+		do    func(h *harness)
+		focus BlockID
+	}{
+		"enter": {func(h *harness) { h.press("k", "enter") }, BlockTerminal},
+		"click": {func(h *harness) { h.clicked(3, harnessRowY(h)) }, BlockTerminal},
+		"1":     {func(h *harness) { h.press("1") }, BlockTerminal},
+		"k":     {func(h *harness) { h.press("k") }, BlockProjects},
+	} {
+		t.Run(how, func(t *testing.T) {
+			h := placesWindow(t, "l1")
+			h.m.Focus(BlockProjects) // on ⌂ Top level, under ✳ Harness
+			h.plain()
+			c.do(h)
+			var asks []protocol.Message
+			for _, m := range h.srv.take() {
+				if m.Type == protocol.TypeHarness {
+					asks = append(asks, m)
+				}
+			}
+			if len(asks) != 1 || asks[0].Project != "" {
+				t.Fatalf("asked %+v, want the main harness once", asks)
+			}
+			wantPlace(t, h, how+", before the answer", ScopeProject, "", "l1", c.focus)
+			if c.focus == BlockTerminal {
+				h.press("x")
+				h.srv.none(t, protocol.TypeKey)
+			}
+			answerHarness(h, asks[0], "h")
+			wantPlace(t, h, how, ScopeProject, "", "h", c.focus)
+			sent := h.srv.take()
+			if got := showsIn(sent); len(got) == 0 || got[len(got)-1] != "h:h" {
+				t.Errorf("sent shows %q, want h alone", got)
+			}
+			if got := keysTo(sent); c.focus == BlockTerminal && !slices.Equal(got, []string{"h"}) {
+				t.Errorf("what was typed meanwhile went to %q, want h", got)
+			}
+			rows := h.m.col1Rows()
+			if !rows[0].Open || rows[1].Open {
+				t.Errorf("marked open: ✳ Harness %v, ⌂ Top level %v, want only the harness", rows[0].Open, rows[1].Open)
+			}
+			if !strings.Contains(col2Text(h), "TOP LEVEL") {
+				t.Errorf("column 2 doesn't list the top level:\n%s", col2Text(h))
+			}
+		})
+	}
+}
+
+// harnessRowY is the window row ✳ Harness of column 1 is drawn on.
+func harnessRowY(h *harness) int {
+	return slices.IndexFunc(strings.Split(h.plain(), "\n"), func(l string) bool { return strings.Contains(cutCells(l, 0, 32), "✳ Harness") })
+}
+
+// From the main harness, Top level's row goes to the loose tab A was on, as
+// the harness has a row of its own.
+func TestTopLevelRowFromTheMainHarness(t *testing.T) {
+	h := placesWindow(t, "l2")
+	h.m.Focus(BlockProjects)
+	h.press("k")
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
+	h.follow(placeTabs())
+	h.m.Focus(BlockTerminal)
+	h.m.Focus(BlockProjects)
+	if r := cursorLabel(h); r != "Harness" {
+		t.Fatalf("column 1's cursor is on %q, want the harness's row", r)
+	}
+	h.goes("j")
+	wantPlace(t, h, "j off the harness", ScopeProject, "", "l2", BlockProjects)
+}
+
+func TestMainHarnessRefused(t *testing.T) {
+	h := placesWindow(t, "l1")
+	h.m.Focus(BlockProjects)
+	h.press("k", "enter")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "the harness couldn't be opened"})
+	wantPlace(t, h, "a refusal", ScopeProject, "", "l1", BlockProjects)
+	if !strings.HasPrefix(h.m.notice, "the harness couldn't be opened") {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+// The server moves the window to a forum or board itself, so only the main
+// harness can be left unanswered.
+func TestLateAnswerDoesntMoveTheWindow(t *testing.T) {
+	for name, c := range map[string]struct {
+		away func(h *harness)
+		want Selection
+	}{
+		"session 2":  {func(h *harness) { h.press("ctrl+b", "2") }, Selection{Project: "", Tab: "l2"}},
+		"Everything": {func(h *harness) { h.m.SelectEverything() }, Selection{Scope: ScopeEverything, Tab: "l1"}},
+		"a float":    {func(h *harness) { h.press(`ctrl+\`) }, Selection{Tab: "l1"}},
+	} {
+		h := placesWindow(t, "l1")
+		h.m.GoToFixed("", "harness")
+		ask := h.srv.last(t, protocol.TypeHarness)
+		c.away(h)
+		up := h.m.OpenFloatNow()
+		h.srv.take()
+		answerHarness(h, ask, "h")
+		if s := h.m.Selection(); s != c.want || h.m.OpenFloatNow() != up {
+			t.Errorf("%s: a late answer moved the window to %+v, float %v", name, s, h.m.OpenFloatNow())
+		}
+		// The server counts the harness as shown from its answer.
+		h.srv.last(t, protocol.TypeShow)
+	}
+}
+
+func TestFixedTabsDontClose(t *testing.T) {
+	for tab, want := range map[string]string{
+		"fa": "The forum is always there", "ba": "The board is always there",
+		"am": "The harness is always there", "h": "The harness is always there",
+	} {
+		for _, k := range []string{"x", "r", "m"} {
+			h := placesWindow(t, tab)
+			h.srv.take()
+			h.press("ctrl+b", k)
+			if h.m.notice != want || h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
+				t.Errorf("%s on %s: notice %q, mode %v, float %v", k, tab, h.m.notice, h.m.mode, h.m.OpenFloatNow())
+			}
+			if sent := h.srv.take(); len(sent) != 0 {
+				t.Errorf("%s on %s sent %+v", k, tab, sent)
+			}
+		}
+	}
+}
+
+// A project key puts an open float away first, and the way back is to the
+// block the float was over.
+func TestFixedKeyClosesTheFloat(t *testing.T) {
+	h := placesWindow(t, "a1")
+	h.m.Focus(BlockList)
+	openHarness(t, h, "h", "ctrl+space")
+	h.goes(harnessKey)
+	wantPlace(t, h, "S over the main harness", ScopeProject, "pa", "am", BlockTerminal)
+	h.goes(harnessKey)
+	wantPlace(t, h, "S again", ScopeProject, "pa", "a1", BlockList)
+}
+
+// A forum that isn't open is asked for. The key again before it has come goes
+// back, and so it does once it has.
+func TestFixedKeyForATabNotOpen(t *testing.T) {
+	h := placesWindow(t, "b1")
+	h.press("ctrl+b", "f")
+	if ask := h.srv.last(t, protocol.TypeForum); ask.Project != "pb" {
+		t.Fatalf("asked for the forum of %q, want Beta's", ask.Project)
+	}
+	if p, which, ok := h.m.fixedComing(); !ok || p != "pb" || which != "forum" {
+		t.Fatalf("coming: %q %q %v", p, which, ok)
+	}
+	tabs := append(placeTabs(), protocol.TabInfo{ID: "fb", Name: "forum", Kind: "forum", ProjectID: "pb"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fb", Focused: "fb"})
+	wantPlace(t, h, "f", ScopeProject, "pb", "fb", BlockTerminal)
+	h.goes(forumKey)
+	wantPlace(t, h, "f again", ScopeProject, "pb", "b1", BlockTerminal)
+
+	h = placesWindow(t, "b1")
+	h.m.Focus(BlockList)
+	h.goes(forumKey, forumKey)
+	wantPlace(t, h, "f f before it came", ScopeProject, "pb", "b1", BlockList)
+	if _, _, ok := h.m.fixedComing(); ok {
+		t.Error("the forum is still waited for")
+	}
+}
+
+// Going through Everything's lists keeps them up, a harness's row among them.
+// Enter on it goes to its project.
+func TestHarnessRowInEverything(t *testing.T) {
+	tabs := placeTabs()
+	tabs[len(tabs)-1].State = "working"
+	h := placesWindow(t, "a1")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	cursorTo(t, h, "WORKING")
+	for range 5 {
+		if onRow(t, h).Tab == "bm" {
+			break
+		}
+		h.press("j")
+	}
+	h.follow(tabs)
+	wantPlace(t, h, "j onto Beta's harness", ScopeEverything, "pb", "bm", BlockList)
+	h.press("enter")
+	h.follow(tabs)
+	wantPlace(t, h, "enter on it", ScopeProject, "pb", "bm", BlockTerminal)
+}
+
+// Left for an empty project, the main harness is still the tab focus is on.
+// Its row shows it again.
+func TestMainHarnessRowFromAnEmptyProject(t *testing.T) {
+	h := listWindow(t, "h")
+	h.m.SelectProject("pc")
+	h.follow(listTabs)
+	if s := h.m.Selection(); s.Tab != "" {
+		t.Fatalf("%q is open in an empty project", s.Tab)
+	}
+	h.m.GoToFixed("", "harness")
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
+	h.follow(listTabs)
+	wantPlace(t, h, "the harness's row", ScopeProject, "", "h", BlockTerminal)
+}
+
+// A project's key ends search, as going anywhere does.
+func TestFixedKeyFromSearch(t *testing.T) {
+	h := placesWindow(t, "a1")
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	h.goes(harnessKey)
+	if h.m.searching() != nil {
+		t.Error("search is still up")
+	}
+	wantPlace(t, h, "S from search", ScopeProject, "pa", "am", BlockTerminal)
+	h.goes(harnessKey)
+	wantPlace(t, h, "S again", ScopeProject, "pa", "a1", BlockTerminal)
+}

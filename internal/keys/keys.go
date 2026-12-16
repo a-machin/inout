@@ -59,9 +59,8 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
-	// Harness drops down the harness for where you are, or puts it away:
-	// the project's main agent inside a project, the top-level harness
-	// otherwise.
+	// Harness goes to the project's harness, its main agent, in the main
+	// area, or from there back to where A was.
 	Harness Action = "harness"
 	// TopHarness drops down the top-level harness, inside a project too.
 	TopHarness Action = "top-harness"

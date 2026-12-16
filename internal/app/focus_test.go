@@ -239,10 +239,11 @@ func TestCtrlSpaceDropsMainHarness(t *testing.T) {
 	}
 }
 
-func TestCtrlShiftSDropsProjectHarness(t *testing.T) {
+func TestCtrlShiftSGoesToProjectHarness(t *testing.T) {
 	h := mainWindow(t, "sd-616")
-	if ask := askedHarness(t, h, "ctrl+shift+s"); ask.Project != "sd-616" {
-		t.Fatalf("ctrl+shift+s asked for project %q, want sd-616", ask.Project)
+	h.press("ctrl+shift+s")
+	if s := h.m.Selection(); s.Tab != "main" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("ctrl+shift+s went to %+v with %v up, want main alone", s, h.m.OpenFloatNow())
 	}
 }
 

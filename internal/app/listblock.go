@@ -71,15 +71,7 @@ func (m *Model) tabInfo(id string) (protocol.TabInfo, bool) {
 
 // forumTab is the window's project's forum tab, "" when it has none open.
 func (m *Model) forumTab() string {
-	if m.project == "" {
-		return ""
-	}
-	for _, t := range m.allTabs {
-		if t.ProjectID == m.project && t.Kind == "forum" {
-			return t.ID
-		}
-	}
-	return ""
+	return m.fixedTab(m.project, "forum")
 }
 
 // rowID is what a row stands for, whatever its place in the list.
@@ -462,34 +454,39 @@ func (b *listBlock) behind(m *Model) bool {
 	return m.picked && m.pickedTo != s.Project || m.isTab(s.Tab) && m.projectOf(s.Tab) != s.Project
 }
 
-// land opens what the cursor landed on: a session, the forum (the server
-// opens its tab when it has none yet) or the board. Any other row opens
-// nothing: j/k never opens a float.
+// land opens what the cursor landed on: a session, a harness, the forum or
+// the board (the server opens the last two when they have no tab yet). Column
+// 2 goes on listing what it lists, so going through Everything's lists
+// doesn't end them at a harness. Any other row opens nothing: j/k never opens
+// a float.
 func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 	r, _ := b.row(rows)
 	switch r.Kind {
+	case lrHarness:
+		return m.showFixed(b.harnessProject(m, r), "harness")
 	case lrForum:
-		if r.Tab == "" {
-			m.goToForum()
-			return nil
-		}
-		return m.SelectTab(r.Tab)
+		return m.showFixed(m.project, "forum")
 	case lrBoard:
-		if r.Tab == "" {
-			m.goToBoard()
-			return nil
-		}
-		return m.SelectTab(r.Tab)
+		return m.showFixed(m.project, "board")
 	case lrSession:
 		return m.SelectTab(r.Tab)
 	}
 	return nil
 }
 
-// open is enter on the cursor's row: a heading folds, a harness and
-// Floating space open as floats, and a session, the forum or the board
-// opens in the terminal, which takes focus. With Everything picked column
-// 2 stays on Everything's lists.
+// harnessProject is the project harness row r is of, "" for the main one: the
+// window's, or with Everything picked the tab's.
+func (b *listBlock) harnessProject(m *Model, r listRow) string {
+	if t, known := m.tabInfo(r.Tab); known {
+		return t.ProjectID
+	}
+	return m.project
+}
+
+// open is enter on the cursor's row: a heading folds, Floating space opens
+// as a float, and a session, a harness, the forum or the board opens in the
+// terminal, which takes focus. With Everything picked column 2 stays on
+// Everything's lists, but for a harness, whose project it goes to.
 func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	r, ok := b.row(rows)
 	switch {
@@ -499,11 +496,7 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		b.fold(m, r.Group)
 		return nil
 	case r.Kind == lrHarness:
-		project := m.project
-		if t, known := m.tabInfo(r.Tab); known {
-			project = t.ProjectID
-		}
-		return m.OpenHarness(project)
+		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrText:
 		return m.toggleFloatSpace()
 	}

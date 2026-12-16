@@ -33,8 +33,12 @@ func (m *Model) Selection() Selection {
 func (m *Model) SelectProject(id string) tea.Cmd {
 	m.dropFloats()
 	m.shell.scope = ScopeProject
-	if t := m.shell.lastTab[id]; t != "" && m.isTab(t) && m.projectOf(t) == id {
-		m.goToTab(t)
+	last := m.shell.lastTab[id]
+	if last != "" && last == m.topHarnessID() {
+		last = m.lastSession(id) // the main harness has a row of its own in column 1
+	}
+	if last != "" && m.isTab(last) && m.projectOf(last) == id {
+		m.goToTab(last)
 	} else if t := m.serverLastTab(id); t != "" {
 		m.goToTab(t)
 	} else if rows := barorder.Rows(m.allTabs, m.projects, id); len(rows) > 0 {
@@ -110,6 +114,7 @@ func (m *Model) selectionMoved() {
 		return
 	}
 	m.shell.told = now
+	m.placesMoved(prev, now)
 	for _, f := range m.shell.onSelect {
 		f(prev, now)
 	}
@@ -129,6 +134,7 @@ func (m *Model) serverMoved() {
 	}
 	if m.focused != "" && m.isTab(m.focused) && m.projectOf(m.focused) == m.project {
 		m.shell.lastTab[m.project] = m.focused
+		m.keepSession()
 	}
 	m.refocus()
 	m.selectionMoved()

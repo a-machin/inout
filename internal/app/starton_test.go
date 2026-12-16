@@ -295,14 +295,18 @@ func TestGoToNeedsYouGoesRound(t *testing.T) {
 	}
 }
 
-// Under a harness, whichever it is, the round goes on from the harness's
-// own tab, not the one under it.
+// From a harness, the main one's float or the project's in the main area, the
+// round goes on from its own tab.
 func TestGoToNeedsYouGoesRoundFromTheHarness(t *testing.T) {
 	for _, c := range []struct{ tab, key string }{{"am", "ctrl+shift+s"}, {"h", "ctrl+space"}} {
 		h := listWindow(t, "a1")
 		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: waiting("a1", c.tab, "b3"), Projects: listProjects, Project: "pa"})
 		h.m.toast = nil
-		openHarness(t, h, c.tab, c.key)
+		if c.tab == "h" {
+			openHarness(t, h, c.tab, c.key)
+		} else {
+			h.press(c.key)
+		}
 		h.press("ctrl+shift+g")
 		wantHarness(t, h, "from "+c.tab, "")
 		if h.m.focused != "b3" {

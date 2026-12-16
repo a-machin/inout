@@ -2,7 +2,7 @@
 
 InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, nvim) running in the background, so closing the window, installing a new build or a server crash doesn't stop what's running in them.
 
-The window has two columns beside the terminal. Column 1 has Everything (what needs you, across every project) over Projects, grouped by repo. Column 2 has the project you're in: where it's up to, its harness, forum and board, then its sessions, with the Session block under them about the highlighted one. The terminal is the open session. A bar along the bottom lists the keys for wherever you are. Anything else, such as a harness, notes or the palette, opens as a float over the terminal and closes back to where you were.
+The window has two columns beside the terminal. Column 1 has Everything (what needs you, across every project) over Projects, grouped by repo. Column 2 has the project you're in: where it's up to, its harness, forum and board, then its sessions, with the Session block under them about the highlighted one. The terminal is the open session, harness, forum or board. A bar along the bottom lists the keys for wherever you are. Anything else, such as the main harness from its key, notes or the palette, opens as a float over the terminal and closes back to where you were.
 
 ## Install
 
@@ -60,7 +60,7 @@ The tables are the keys as they come. A direct key you've remapped in `keys` is 
 | Key | Action |
 | --- | --- |
 | `ctrl+space` | The top-level harness as a float; again to put it away |
-| `ctrl+shift+s` | This project's harness (its main agent) as a float; at the top level, the highlighted project's |
+| `ctrl+shift+s` | Go to this project's harness (its main agent) in the main area; again to go back |
 
 The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
 
@@ -156,7 +156,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `o` | Switch project |
 | `m` | Move the tab (and the tabs under it) to another project |
 | `space` | The top-level harness as a float, inside a project too (again to put it away) |
-| `S` | This project's harness as a float (again to put it away) |
+| `S` | Go to this project's harness (again to go back) |
 | `f` | The project's forum |
 | `B` | The project's board |
 | `b` | Focus column 2 |
@@ -222,7 +222,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum". A project or session shows its state at the right.
+The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", and its board as "Open <project>'s board". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -361,7 +361,7 @@ Each project has a folder, `projects/<id>/` in the state folder, with its forum 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` opens that one the same way. Pressing the key for the other swaps to it. After the prefix, `space` and `S` do the same two things. Both are also the ✳ Harness rows in columns 1 and 2, opened with `enter` or a click. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. After the prefix, `space` and `S` do the same two things. Both are also the ✳ Harness rows in columns 1 and 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
 
 Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 

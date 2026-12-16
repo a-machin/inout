@@ -180,6 +180,9 @@ func (m *Model) harnessAsked(id string) *harnessFloat {
 // is ready, and is tab msg.Tab. An answer for a harness A has since closed
 // or swapped away from shows nothing.
 func (m *Model) harnessArrived(msg protocol.Message) {
+	if m.fixedCame(msg.ID, msg.Tab) {
+		return // it's in the main area
+	}
 	if msg.Tab == "" {
 		m.harnessRefused(msg.ID) // nothing to show
 		return
@@ -210,6 +213,9 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 // couldn't open (the bottom bar says why), or the floating space or the
 // notes waiting on it.
 func (m *Model) harnessRefused(id string) {
+	if m.fixedRefused(id) {
+		return
+	}
 	m.floatSpaceRefused(id)
 	m.notesHarnessRefused(id)
 	if asked := m.harnessAsked(id); asked != nil {
