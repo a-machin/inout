@@ -60,6 +60,7 @@ type tabLateMsg struct{}
 // float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
+	m.letHarnessGo()
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
 	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
@@ -87,6 +88,7 @@ func (m *Model) tabAsked(ask string) {
 // closed, and go to it. An open float closes first, as for a new tab.
 func (m *Model) askReopen(id string) {
 	m.closeFloats()
+	m.letHarnessGo()
 	m.askSeq++
 	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
 	m.reopenKnown = map[string]bool{}
@@ -105,8 +107,8 @@ func (m *Model) answersNew() bool {
 }
 
 // comingAsk is the last ask whose tab isn't here yet, "" for none. A forum,
-// board or notes count only with the keys in the terminal, as moving along column 2
-// asks for them too.
+// board, notes or the main harness counts only with the keys in the terminal, as
+// moving along the columns asks for them too.
 func (m *Model) comingAsk() string {
 	for _, a := range slices.Backward(m.asked) {
 		if m.isComing(a.id) && (a.id != m.forumAsked || m.shell.focus == BlockTerminal) {
@@ -124,9 +126,16 @@ func (m *Model) isComing(ask string) bool {
 	case ask == m.reopenAsked:
 		return m.now().Sub(m.reopenAt) < awaitFor
 	case ask == m.forumAsked:
-		return m.now().Sub(m.forumAt) < awaitFor
+		return !m.forumLate()
 	}
 	return m.madeComing() && ask == m.shell.projects.made.id
+}
+
+// forumLate reports whether the forum or board asked for has taken too long.
+// The main harness never has: starting it can take longer than a tab, and the
+// server always says when it's there or can't be.
+func (m *Model) forumLate() bool {
+	return m.forumKind != protocol.TypeHarness && m.now().Sub(m.forumAt) >= awaitFor
 }
 
 // madeComing reports whether a project A has just named is still being made.
@@ -317,6 +326,8 @@ func (m *Model) askLost(came string) {
 		late = "The board didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeNotes+"-"):
 		late = "The notes didn't open"
+	case strings.HasPrefix(last.id, protocol.TypeHarness+"-"):
+		late = "The harness didn't open"
 	}
 	m.stopTyping(cmp.Or(m.notice, late))
 }
@@ -367,8 +378,8 @@ func (m *Model) giveUpLate() {
 			m.notice = reopenedLate
 		}
 	}
-	if m.forumAsked != "" && late(m.forumAt) {
-		m.forumAsked = "" // the window still goes there if it comes after all
+	if m.forumAsked != "" && m.forumLate() {
+		m.forumAsked = "" // the server still moves the window to a forum or board that comes after all
 	}
 	if f := m.floatSpaceUp(); f != nil {
 		for _, a := range slices.Clone(f.asks) {
@@ -390,7 +401,7 @@ func (m *Model) lateTick() tea.Cmd {
 	if m.reopenAsked != "" {
 		ats = append(ats, m.reopenAt)
 	}
-	if m.forumAsked != "" {
+	if m.forumAsked != "" && !m.harnessComing() {
 		ats = append(ats, m.forumAt)
 	}
 	if f := m.floatSpaceUp(); f != nil {

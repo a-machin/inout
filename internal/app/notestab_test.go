@@ -151,3 +151,21 @@ func TestNotesAreNotASession(t *testing.T) {
 		t.Error("the move key opens the picker on the notes")
 	}
 }
+
+// The notes key goes to the notes of the session A is on, and pressed again
+// goes back to that session.
+func TestNotesKeyGoesThereAndBack(t *testing.T) {
+	h := placesWindow(t, "l1")
+	h.press("ctrl+shift+e")
+	if n := h.srv.last(t, protocol.TypeNotes); n.Project != h.m.projectOf("l1") {
+		t.Fatalf("asked for the notes of %q", n.Project)
+	}
+	notesCome(h, h.m.projectOf("l1"))
+	if s := h.m.Selection(); s.Tab != "nt" || s.Scope != ScopeProject {
+		t.Fatalf("on %+v, want the notes", s)
+	}
+	h.press("ctrl+shift+e")
+	if s := h.m.Selection(); s.Tab != "l1" {
+		t.Fatalf("on %+v, want back on l1", s)
+	}
+}

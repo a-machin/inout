@@ -325,15 +325,16 @@ func TestMoveTabActionOpensPicker(t *testing.T) {
 
 // The server allows a project one main agent, so moving one (or a session
 // with one under it) offers only where there's none: a new project comes
-// with its own.
+// with its own. The open one's key says it's always there.
 func TestMovePickerMainAgent(t *testing.T) {
 	h := moveWindow(t, "m")
 	msg := moveTabs(h, moveProjects())
 	msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "m2", Key: "main", Name: "main", Kind: "claude", ProjectID: "sd616"})
 	h.server(msg)
 	h.m.Focus(BlockTerminal)
-	h.press("ctrl+b", "m", "s", "d")
-	wantPicker(t, h, "m on a main agent", "/ sd▏", "control-plane", "SD-478 PR 65 review", "No repo", "SD-478/SD-887 tickets")
+	h.m.OpenMovePicker("m", 5)
+	h.press("s", "d")
+	wantPicker(t, h, "a main agent", "/ sd▏", "control-plane", "SD-478 PR 65 review", "No repo", "SD-478/SD-887 tickets")
 }
 
 // The window's own keys work over the picker, and a refusal shows as any

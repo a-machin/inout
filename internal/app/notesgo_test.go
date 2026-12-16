@@ -205,13 +205,14 @@ func TestGoingToAFloatEndsThePrefix(t *testing.T) {
 	}
 }
 
-// The list gives way to a harness opened from Everything's waiting row.
+// The list gives way to a harness gone to from Everything's waiting row.
 func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 	h := askingWindow(t, 160, 30)
 	h.press("ctrl+b", "N")
 	h.m.goToWaiting("top")
-	if harnessUp(h) == nil || h.m.notes != nil {
-		t.Errorf("float %+v, list up %v", h.m.OpenFloatNow(), h.m.notes != nil)
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "top")
+	if h.m.Selection().Tab != "top" || h.m.OpenFloatNow() != nil || h.m.notes != nil {
+		t.Errorf("on %+v, float %+v, list up %v", h.m.Selection(), h.m.OpenFloatNow(), h.m.notes != nil)
 	}
 }
 

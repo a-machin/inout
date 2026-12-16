@@ -118,6 +118,9 @@ func (m *Model) moveSession() tea.Cmd {
 	b := m.shell.list
 	b.stopRename()
 	tab := m.Selection().Tab
+	if m.staysPut(tab) {
+		return nil
+	}
 	return m.OpenMovePicker(tab, b.rowY(m, tab))
 }
 

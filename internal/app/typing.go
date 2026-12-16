@@ -220,7 +220,7 @@ func (m *Model) keysNow() keysAt {
 	if t, ok := m.tabInfo(about); ok {
 		was.name = sessionName(t)
 	}
-	if m.nothingOpenTerm() {
+	if m.keysNowhere() {
 		was.tab = ""
 	}
 	return was

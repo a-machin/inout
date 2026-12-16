@@ -552,6 +552,17 @@ var joinedCases = []joinedCase{
 		time.Sleep(d)
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
+	{name: "the main harness's row", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.GoToFixed("", "harness") })
+		eventually(j.t, 5*time.Second, "the harness in the main area", func() bool { w := j.window(); return w.tab != "" && w.tab == j.ts.harnessID() })
+		return []standing{{tab: j.ts.harnessID()}}
+	}},
+	{name: "the main harness's row, then b1", run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.GoToFixed("", "harness") })
+		time.Sleep(d)
+		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
+		return []standing{{tab: j.ids["b1"], project: "pb"}}
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}

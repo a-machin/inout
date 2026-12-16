@@ -287,9 +287,8 @@ func TestPaletteAndHelpCloseTheHarness(t *testing.T) {
 	}
 }
 
-// Enter on a project's harness in the palette opens it in the palette's
-// place, another project's too, whatever column 1 has picked. Closing it
-// goes back to the session A came from.
+// Enter on a project's harness in the palette goes to it in the main area,
+// another project's too, whatever column 1 has picked.
 func TestPaletteOpensAnyProjectsHarness(t *testing.T) {
 	for _, c := range []struct{ query, project, tab string }{
 		{"decisions revamp harness", "dr", "drm"},
@@ -302,20 +301,15 @@ func TestPaletteOpensAnyProjectsHarness(t *testing.T) {
 			}
 			h.press("ctrl+alt+p")
 			typeText(h, c.query)
-			ask := askedHarness(t, h, "enter")
-			if ask.Project != c.project {
-				t.Fatalf("%q asked for %q's harness, want %q's", c.query, ask.Project, c.project)
+			h.press("enter")
+			h.follow(palTabs)
+			if h.m.palette != nil || h.m.OpenFloatNow() != nil {
+				t.Fatalf("%q: %v is up", c.query, h.m.OpenFloatNow())
 			}
-			wantFloat(t, h, c.query, "harness:"+c.project)
-			if h.m.palette != nil || len(h.m.shell.under) != 0 {
-				t.Fatalf("%q: the palette is still there under the harness", c.query)
+			if s := h.m.Selection(); s != (Selection{Scope: ScopeProject, Project: c.project, Tab: c.tab}) {
+				t.Fatalf("%q went to %+v, want %s in %s", c.query, s, c.tab, c.project)
 			}
-			answerHarness(h, ask, c.tab)
 			wantKeyTo(t, h, c.query, c.tab)
-			h.m.CloseFloat()
-			if h.m.focused != "sd1c" {
-				t.Fatalf("%q: closed onto %q, want sd1c", c.query, h.m.focused)
-			}
 		}
 	}
 }

@@ -1,7 +1,8 @@
 package app
 
-// This file is opening and closing the harnesses, the main one and each
-// project's, which show as floats (harnessfloat.go). Opening one asks the
+// This file is opening and closing the main harness as a float
+// (harnessfloat.go). Its row, and a project's harness, show in the main area
+// (places.go). Opening one asks the
 // server for it: the server may start the main one fresh first, and only
 // says which tab it is once it's ready to show.
 
@@ -13,10 +14,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
-
-// harnessNoProject is the notice for a project's harness with no project
-// highlighted in column 1.
-const harnessNoProject = "No project highlighted. Pick one in column 1 for its harness."
 
 // mainAgentID is the window's project's main agent tab, "" outside a project
 // or when the project has none.
@@ -40,21 +37,6 @@ func (m *Model) topHarnessID() string {
 		return m.allTabs[i].ID
 	}
 	return ""
-}
-
-// projectHarnessKey is the key for the highlighted project's harness. It
-// closes any project's harness that's open, as that float's line says it
-// does. With no project highlighted it only says so.
-func (m *Model) projectHarnessKey() tea.Cmd {
-	if f := m.openHarnessFloat(); f != nil && f.project != "" {
-		return m.CloseFloat()
-	}
-	s := m.Selection()
-	if s.Scope == ScopeEverything || s.Project == "" {
-		m.notice = harnessNoProject
-		return nil
-	}
-	return m.ToggleHarness(s.Project)
 }
 
 // ToggleHarness closes project's harness ("" for the main one) when it's
