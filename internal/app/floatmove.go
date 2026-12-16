@@ -128,9 +128,24 @@ func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
 	m.picked, m.pickedTo = id != m.project, id
 	m.forumAsked, m.toldTab, m.tabLeft = "", "", true
+	m.pickedAt, m.pickedTwo = m.now(), false
 	m.askSeq++
 	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
 	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
+}
+
+// pickLate is the project picked having gone unanswered for too long. One with
+// a tab is asked for again, once: the tab may have opened just as the server
+// left the window there with nothing open, which it then never names. Otherwise
+// the wait ends, and the server is told the window is still where it was.
+func (m *Model) pickLate() {
+	if tabs, _ := barorder.Tabs(m.allTabs, m.pickedTo); len(tabs) > 0 && !m.pickedTwo {
+		m.pickedAt, m.pickedTwo = m.now(), true
+		m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: m.pickedTo})
+		return
+	}
+	m.picked, m.notice = false, m.projectName(m.pickedTo)+" didn't open"
+	m.sendShow()
 }
 
 // projectRefused is the server not taking the window to the project asked

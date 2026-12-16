@@ -796,3 +796,22 @@ func TestConnectingAgainInAnEmptyProjectLeavesTheFlagLit(t *testing.T) {
 		t.Errorf("look answered %q after connecting again", got)
 	}
 }
+
+// A tab that opens in a project the server has just left the window in with
+// nothing open isn't named. Asked for the project again, which the window does
+// when it has waited too long (pickLate in internal/app), the server names it.
+func TestAProjectAskedForAgainNamesItsTab(t *testing.T) {
+	j := join(t, false)
+	j.put(true)
+	tab, err := j.ts.New("command", t.TempDir(), "c1", []string{"sleep", "3000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(j.ts, tab.Record.ID, "pc", "", "", "")
+	if w, s := j.agree(); w != s || w.tab != "" {
+		t.Fatalf("the window is at %+v, the server at %+v, want nothing open", w, s)
+	}
+	j.conn.Load().Send(protocol.Message{Type: protocol.TypeProject, ID: "again", Project: "pc"})
+	want := standing{tab: tab.Record.ID, project: "pc"}
+	eventually(t, 5*time.Second, "both to be on the tab", func() bool { return j.window() == want && j.server() == want })
+}

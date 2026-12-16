@@ -361,8 +361,8 @@ func (m *Model) backFrom(id string) string {
 	}
 }
 
-// giveUpLate ends the wait for the tabs asked for too long ago, so the keys
-// work again, and says so. A new one's that may have come after all is gone
+// giveUpLate ends the wait for the tabs asked for too long ago, and for a
+// project picked (pickLate), so the keys work again, and says so. A new one's that may have come after all is gone
 // to (see newTabsListed).
 func (m *Model) giveUpLate() {
 	late := func(at time.Time) bool { return m.now().Sub(at) >= awaitFor }
@@ -387,6 +387,9 @@ func (m *Model) giveUpLate() {
 	if m.forumAsked != "" && m.forumLate() {
 		m.forumAsked = "" // its answer, should it still come, moves nothing
 	}
+	if m.picked && late(m.pickedAt) {
+		m.pickLate()
+	}
 	for _, f := range m.scopesUp() {
 		if f.coming != "" && late(f.askAt) {
 			f.goBack(m, newTabLate)
@@ -406,6 +409,9 @@ func (m *Model) lateTick() tea.Cmd {
 	}
 	if m.forumAsked != "" && !m.harnessComing() {
 		ats = append(ats, m.forumAt)
+	}
+	if m.picked {
+		ats = append(ats, m.pickedAt)
 	}
 	for _, f := range m.scopesUp() {
 		if f.coming != "" {

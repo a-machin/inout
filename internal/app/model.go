@@ -131,6 +131,8 @@ type Model struct {
 	showTo     string             // see showMoved
 	picked     bool               // the window asked for project pickedTo, and the server hasn't said it's there yet
 	pickedTo   string             // see picked
+	pickedAt   time.Time          // when it was last asked for
+	pickedTwo  bool               // it has been asked for twice (pickLate)
 	toldTab    string             // the tab the last show named, "" once the window has asked for a project since
 	pickedID   string             // the id of the message asking for it
 	rejoinID   string             // the pickedID sent on connecting again

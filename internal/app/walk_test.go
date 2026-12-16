@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -862,6 +863,110 @@ func TestTypingAsAnEmptyProjectGetsATab(t *testing.T) {
 	h.press("x")
 	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{on}) || h.m.projectOf(on) != "pa" {
 		t.Errorf("on the way to Alpha x went to %q, want its %s", got, on)
+	}
+}
+
+// A tab opening in Gamma just as the server leaves the window there with
+// nothing open is listed and never named. Once that has taken too long the
+// window asks for Gamma again, once, and what A types before the tab is named
+// doesn't go to the session they left. With no answer to that either the wait
+// ends, and so it does at the first limit with no tab to ask for.
+func TestPickedProjectWhoseTabIsNeverNamed(t *testing.T) {
+	var now *time.Time
+	begin := func() *harness {
+		h := stepWindow(t, "b1")
+		now = clocked(h)
+		h.m.SelectProject("pc")
+		h.m.Focus(BlockTerminal)
+		h.srv.last(t, protocol.TypeProject)
+		return h
+	}
+	tabs := append(placeTabs(), notesTabOf("nc", "pc"))
+	// sent is what the window sends after d: the projects it asks for, where
+	// its last show puts it, and where an x then typed goes.
+	sent := func(h *harness, d time.Duration) (asks []string, on string, keys []string) {
+		*now = now.Add(d)
+		h.update(tabLateMsg{})
+		h.press("x")
+		msgs := h.srv.take()
+		for _, m := range msgs {
+			switch m.Type {
+			case protocol.TypeProject:
+				asks = append(asks, m.Project)
+			case protocol.TypeShow:
+				on = baseOf(m)
+			}
+		}
+		return asks, on, keysTo(msgs)
+	}
+	nothing := func(when string, h *harness, d time.Duration) {
+		t.Helper()
+		if asks, on, keys := sent(h, d); len(asks)+len(keys) != 0 || on != "" {
+			t.Errorf("%s: asked for %q, showed %q, x went to %q", when, asks, on, keys)
+		}
+	}
+	const early = awaitFor - time.Second
+
+	// Asked again, the server names the tab.
+	h := begin()
+	h.tabsIn(tabs, "pc")
+	if !h.m.lateTicking {
+		t.Error("nothing wakes the window at the limit")
+	}
+	nothing("before the limit", h, early)
+	if asks, on, keys := sent(h, time.Second); !slices.Equal(asks, []string{"pc"}) || on != "" || len(keys) != 0 {
+		t.Fatalf("at the limit: asked for %q, showed %q, x went to %q", asks, on, keys)
+	}
+	nothing("asked again", h, early)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "nc", Focused: "nc"})
+	h.srv.take()
+	for range 2 {
+		if asks, _, keys := sent(h, awaitFor); len(asks) != 0 || !slices.Equal(keys, []string{"nc"}) {
+			t.Errorf("on Gamma's notes: asked for %q, x went to %q", asks, keys)
+		}
+	}
+
+	// No answer to that either.
+	gaveUp := func(when string, h *harness) {
+		t.Helper()
+		*now = now.Add(awaitFor)
+		h.update(tabLateMsg{})
+		if h.m.notice != "Gamma didn't open" {
+			t.Errorf("%s: the bar says %q", when, h.m.notice)
+		}
+		if asks, on, keys := sent(h, 0); len(asks) != 0 || on != "b1" || !slices.Equal(keys, []string{"b1"}) {
+			t.Errorf("%s: asked for %q, showed %q, x went to %q, want b1", when, asks, on, keys)
+		}
+		h.tabsIn(h.m.allTabs, "pb")
+		if asks, on, _ := sent(h, awaitFor); len(asks) != 0 || on != "" || h.m.notice != "" {
+			t.Errorf("%s, later: asked for %q, showed %q, the bar says %q", when, asks, on, h.m.notice)
+		}
+	}
+	h = begin()
+	h.tabsIn(tabs, "pc")
+	sent(h, awaitFor)
+	gaveUp("asked twice", h)
+	h = begin()
+	nothing("with no answer at all", h, 0)
+	gaveUp("with no answer at all", h)
+
+	// Picked again, it may be asked for again.
+	h.m.SelectProject("pc")
+	h.srv.take()
+	h.tabsIn(tabs, "pc")
+	if asks, _, _ := sent(h, awaitFor); !slices.Equal(asks, []string{"pc"}) {
+		t.Errorf("picked afresh, asked for %q", asks)
+	}
+
+	// Answered in time, with nothing open there or with a tab.
+	h = begin()
+	h.tabsIn(placeTabs(), "pc")
+	nothing("in Gamma with nothing open", h, 2*awaitFor)
+	h = begin()
+	h.tabsIn(tabs, "pc")
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "nc", Focused: "nc"})
+	if asks, _, keys := sent(h, 2*awaitFor); len(asks) != 0 || !slices.Equal(keys, []string{"nc"}) {
+		t.Errorf("named in time: asked for %q, x went to %q", asks, keys)
 	}
 }
 
