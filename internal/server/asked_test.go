@@ -98,6 +98,7 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 	if err := os.WriteFile(exits, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	answers, before := j.answers(), len(j.ts.List())
 	j.setShell(exits)
 	for range 25 {
 		j.ctrl('t')
@@ -127,6 +128,16 @@ func TestANewTabThatExitsAtOnce(t *testing.T) {
 	if unlisted == 0 {
 		t.Error("none ended before it could be listed")
 	}
+	// A busy server is some way behind: one it has yet to open would be a
+	// shell that stays.
+	for range 25 + 5 {
+		select {
+		case <-answers:
+		case <-time.After(20 * time.Second):
+			t.Fatal("a new tab was never answered")
+		}
+	}
+	eventually(t, 20*time.Second, "them all to end", func() bool { return len(j.ts.List()) == before })
 	j.setShell("/bin/sh")
 	if w, s := j.agree(); w != on || s != on {
 		t.Fatalf("the window is at %+v, the server at %+v, want %+v", w, s, on)
