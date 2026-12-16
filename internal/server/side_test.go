@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -498,10 +499,137 @@ func TestSideGoesWithATabThatCantComeBack(t *testing.T) {
 	if sideNow(srv, id) != "Plan" {
 		t.Fatal("the view of a tab still to come back wasn't read")
 	}
+	told := false
+	ts.onEnded(func(id string) {
+		told = true
+		if ts.startMu.TryLock() {
+			ts.startMu.Unlock()
+		} else {
+			t.Error("told of the tab ending with startMu held")
+		}
+		srv.sideTabEnded(id)
+	})
 	ts.restore(records)
+	if !told {
+		t.Error("not told of the tab ending")
+	}
 	if sideNow(srv, id) != "" || sideSaved(t, id) != "" {
 		t.Errorf("has %q, saved %q", sideNow(srv, id), sideSaved(t, id))
 	}
+}
+
+// idleClient is a window's server side that nothing is written from, so what
+// waits for it can be looked at. The server doesn't know of it.
+func idleClient(t *testing.T, srv *Server) *client {
+	t.Helper()
+	ours, theirs := net.Pipe()
+	t.Cleanup(func() { ours.Close(); theirs.Close() })
+	c := newClient(srv, theirs, "idle")
+	c.greeted = true
+	return c
+}
+
+// A tab list made before a view was set never reaches a window after the
+// view: without the view in it, it would say the view had closed.
+func TestSideNeverBeforeAnOlderList(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(srv *Server, id string, v side.View, w *client)
+	}{
+		{"set", func(srv *Server, id string, v side.View, _ *client) { srv.setSide(id, v) }},
+		{"arriving", func(srv *Server, id string, v side.View, w *client) {
+			srv.sides.set(id, v)
+			w.sideFor(id)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _, first, _, on, _, _ := offerServer(t)
+			w := srv.windowsOn(first)[0]
+			on.sidesUntilQuiet(first)
+			// The list is made once for every client, then queued for each in
+			// turn, which waits for that client's lock: so it waits, made, on
+			// either side of the window.
+			before, after := idleClient(t, srv), idleClient(t, srv)
+			before.mu.Lock()
+			after.mu.Lock()
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() { defer wg.Done(); srv.sendTabsTo([]*client{before, w, after}) }()
+			time.Sleep(200 * time.Millisecond) // for the list to be made
+			v, _ := side.New("Plan", "x", side.Text, time.Now())
+			go func() { defer wg.Done(); tc.send(srv, first, v, w) }()
+			time.Sleep(200 * time.Millisecond) // for the view to be sent, if it doesn't wait
+			before.mu.Unlock()
+			sent := false
+			on.next("the older list", func(m protocol.Message) bool {
+				sent = sent || m.Type == protocol.TypeSide
+				return m.Type == protocol.TypeTabs
+			})
+			if sent {
+				t.Error("the view was sent before a list made without it")
+			}
+			after.mu.Unlock()
+			wg.Wait()
+			if got := on.sidesUntilQuiet(first); !sent && !slices.Equal(got, []string{"Plan"}) {
+				t.Errorf("then sent %q", got)
+			}
+		})
+	}
+}
+
+// A view still waiting to be written as it closes is dropped: the list that
+// says it closed takes the place of one waiting ahead of it.
+func TestSideClosedWhileWaitingIsNotSent(t *testing.T) {
+	srv, _, first, second, _, _, _ := offerServer(t)
+	c := idleClient(t, srv)
+	for _, id := range []string{first, second} {
+		v, _ := side.New("Plan", "x", side.Text, time.Now())
+		srv.sides.set(id, v)
+		srv.sendTabsTo([]*client{c})
+		c.sideFor(id)
+	}
+	srv.sides.remove(first, nil)
+	srv.sendTabsTo([]*client{c})
+	var waiting []string
+	for _, m := range c.queue {
+		waiting = append(waiting, m.Type+" "+m.Tab)
+	}
+	if want := []string{"tabs ", "side " + second}; !slices.Equal(waiting, want) {
+		t.Errorf("waiting %q, want %q", waiting, want)
+	}
+}
+
+// A tab that has gone, and so is in no list, has no view sent, though its
+// view goes a moment after it does.
+func TestSideOfATabThatHasGoneIsNotSent(t *testing.T) {
+	srv, _, _, _, _, _, _ := offerServer(t)
+	c := idleClient(t, srv)
+	v, _ := side.New("Plan", "x", side.Text, time.Now())
+	gone := newID()
+	srv.sides.set(gone, v)
+	c.sideFor(gone)
+	if len(c.queue) != 0 {
+		t.Errorf("sent %+v", c.queue)
+	}
+}
+
+// What a window was sent for a tab is forgotten when the tab goes.
+func TestSideSentIsForgottenWithTheTab(t *testing.T) {
+	srv, ts, first, _, on, _, _ := offerServer(t)
+	w := srv.windowsOn(first)[0]
+	sent := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		_, ok := w.sentSide[first]
+		return ok
+	}
+	openSide(t, srv, first, "Plan", "x")
+	on.next("the side view", isType(protocol.TypeSide))
+	if !sent() {
+		t.Fatal("not noted as sent")
+	}
+	ts.Close(first)
+	eventually(t, 5*time.Second, "it to be forgotten", func() bool { return !sent() })
 }
 
 // Only an id InOut made names a file.

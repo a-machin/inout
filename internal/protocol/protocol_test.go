@@ -80,6 +80,24 @@ func TestRoundTripEveryType(t *testing.T) {
 	}
 }
 
+// The biggest side view fits in a line, whatever JSON and the cleaning make
+// of its text: "<" is written as six bytes, and a tab becomes four spaces.
+func TestBiggestSideViewFits(t *testing.T) {
+	for _, char := range []string{"<", "\t"} {
+		v, err := side.New("Plan", strings.Repeat(char, side.MaxText), side.Text, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := NewEncoder(&buf).Send(Message{Type: TypeSide, Tab: "a", Side: &v}); err != nil {
+			t.Fatalf("%q: %v", char, err)
+		}
+		if buf.Len() >= MaxLine {
+			t.Errorf("%q takes %d bytes, the most is %d", char, buf.Len(), MaxLine)
+		}
+	}
+}
+
 func TestEmptyShow(t *testing.T) {
 	got := roundTrip(t, Message{Type: TypeShow, Shown: []ShownTab{}})
 	if got.Type != TypeShow || len(got.Shown) != 0 {

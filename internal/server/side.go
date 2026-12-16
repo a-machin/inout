@@ -236,7 +236,7 @@ func sideRefused(r store.TabRecord) error {
 // setSide gives tab id the side view v, and sends it to the windows on the
 // tab before saving it, so a slow disk doesn't hold it up.
 func (s *Server) setSide(id string, v side.View) (sideOpened, error) {
-	was, v := s.sides.set(id, v)
+	was, _ := s.sides.set(id, v)
 	// Asked once the view is in: a tab that ends after this takes it along.
 	if s.tabs.ended(id) {
 		s.removeSide(id, nil)
@@ -244,9 +244,7 @@ func (s *Server) setSide(id string, v side.View) (sideOpened, error) {
 	}
 	// A window that goes to the tab from here on finds the view itself.
 	on := s.windowsOn(id)
-	for _, w := range on {
-		w.sendSide(id, v)
-	}
+	s.sendSideTo(on, id)
 	s.resendTabs()
 	s.sides.save(id)
 	return sideOpened{OnScreen: len(on) > 0, Replaced: was.Title}, nil
@@ -280,16 +278,42 @@ func (s *Server) sideSessionEnded(id string, e claude.Event) {
 	}
 }
 
+// sendSideTo sends clients tab id's side view as it is now, if it has one.
+// s.tabsMu is held from reading it until it is queued, as it is for a tab
+// list, so a list queued after the view was made after it was set, and one
+// that says it closed comes after it. No client's mu may be held.
+func (s *Server) sendSideTo(clients []*client, id string) {
+	s.tabsMu.Lock()
+	defer s.tabsMu.Unlock()
+	if _, listed := s.tabs.listedRecord(id); !listed {
+		return // it has gone, and its view is about to
+	}
+	if v, ok := s.sides.get(id); ok {
+		for _, c := range clients {
+			c.sendSide(id, v)
+		}
+	}
+}
+
 // sideFor sends the window tab id's side view, if it has one the window
 // hasn't been sent.
-func (c *client) sideFor(id string) {
-	if v, ok := c.srv.sides.get(id); ok {
-		c.sendSide(id, v)
-	}
+func (c *client) sideFor(id string) { c.srv.sendSideTo([]*client{c}, id) }
+
+// dropClosedSides drops the side views still waiting for the window whose
+// tabs have none in list, which is about to be queued: it may take the place
+// of a list ahead of them, and they would then come after it.
+func (c *client) dropClosedSides(list []protocol.TabInfo) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.queue = slices.DeleteFunc(c.queue, func(m protocol.Message) bool {
+		return m.Type == protocol.TypeSide &&
+			!slices.ContainsFunc(list, func(tab protocol.TabInfo) bool { return tab.ID == m.Tab && tab.Side != nil })
+	})
 }
 
 // sendSide queues tab id's side view v, unless the window has been sent that
 // revision or a newer one. It takes the place of an older one still waiting.
+// s.tabsMu must be held (see sendSideTo).
 func (c *client) sendSide(id string, v side.View) {
 	c.mu.Lock()
 	if c.closed || c.sentSide[id] >= v.Rev {

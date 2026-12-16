@@ -818,6 +818,7 @@ func (c *client) cameBack(focused string) {
 // left without a focused tab.
 func (c *client) vanished(gone, next string, left []string) {
 	c.mu.Lock()
+	delete(c.sentSide, gone)
 	v := c.views[gone]
 	if v != nil {
 		close(v.stop)

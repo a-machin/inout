@@ -225,9 +225,11 @@ const (
 
 // An agent's side view, shown beside its session.
 const (
-	// TypeSide is the side view of tab Tab (Side), for a window on it. It
-	// and the tab list that names the view come in either order: the view is
-	// there while the tab's TabInfo.Side is, and the higher Rev is the newer.
+	// TypeSide is the side view of tab Tab (Side), for a window on it. The
+	// tab list that names the view (TabInfo.Side, with the same Rev) can come
+	// before it or after it. Once the view has come, a list with no Side for
+	// the tab means it has closed, and the closed view never comes after that
+	// list. A view set later has a higher Rev.
 	TypeSide = "side"
 	// TypeSideClose, from a window, closes tab Tab's side view if it is
 	// still the one titled Title.

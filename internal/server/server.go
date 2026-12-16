@@ -342,8 +342,9 @@ type Server struct {
 	notices  map[string]*noticeBucket
 
 	// tabsMu is held while a tabs message is made and queued, so a list
-	// made earlier never replaces a newer one still waiting; pluginsMu the
-	// same for a plugins message.
+	// made earlier never replaces a newer one still waiting, and while a side
+	// view is read and queued (see sendSideTo); pluginsMu the same for a
+	// plugins message.
 	tabsMu    sync.Mutex
 	pluginsMu sync.Mutex
 
@@ -988,6 +989,7 @@ func (s *Server) sendTabsTo(clients []*client) {
 	for _, c := range clients {
 		m := msg
 		m.Project = c.projectNow()
+		c.dropClosedSides(m.Tabs)
 		c.sendTabs(m)
 	}
 }
