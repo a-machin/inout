@@ -73,7 +73,7 @@ While the view covers the session, the window tells the server the session is co
 
 Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 
-**When a view opens where there was none, or goes, while A is scrolled back, selecting or in copy mode**, it waits until that ends, because resizing the session would end it. Until then the title of one that waits to open shows `◫`. A view in place of the one that's drawn shows at once, with the same title or a new one, as the session keeps its size. A close followed by a new view while it waits is one in place of another too. Anything A does themselves happens at once, and A closing a view is only about the one they were asked about: a later one is the agent's.
+**When a view opens where there was none, or goes, while A is scrolled back, selecting or in copy mode**, it waits until that ends, because resizing the session would end it. Until then the title of one that waits to open shows `◫`. A view in place of the one that's drawn shows at once, with the same title or a new one, as the session keeps its size. A close followed by a new view while it waits is one in place of another too. Anything A does themselves happens at once, and A closing a view is only about the one they were asked about: a later one is the agent's. When the agent refreshes the view just as A closes it, that close waits too, and the bottom bar says "The side view closes once you scroll back down".
 
 **While the session is scrolled back and the keys aren't in it**, its title says `12 lines back` at the right, as the bottom bar has other hints then. The titles are cut first.
 

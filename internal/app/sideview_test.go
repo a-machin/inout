@@ -1798,6 +1798,64 @@ func TestSideCloseIsOnlyForTheOneAsked(t *testing.T) {
 	}
 }
 
+// The list can name the next view before its text comes. A's yes is still about
+// the one they saw, so when the agent closes the next one, what A is typing
+// stops and none of it reaches the session.
+func TestSideCloseIsNotForTheOneListed(t *testing.T) {
+	h := inSide(t, 200, "the plan's text")
+	h.press("x")
+	h.sideNames(map[string]protocol.SideInfo{"a": {Title: "Diagram", Rev: 2}})
+	h.arm()
+	h.press("y")
+	h.sideCame("a", "Diagram", "the diagram", 2)
+	h.wantSide("its text came", "the diagram", true, true)
+	h.press("j", "j")
+	h.sideCloses()
+	wantFocus(t, h, BlockTerminal, "the agent closing it")
+	h.srv.take()
+	h.press("j", "j")
+	if got := typedTo(h.srv.take(), "a"); got != "" {
+		t.Errorf("the session got %q", got)
+	}
+}
+
+// The agent refreshes the view as A says yes to closing it, and the server
+// closes what it had by then. With the session scrolled back that waits, and
+// the bar says so, once.
+func TestSideCloseThatWaitsSaysSo(t *testing.T) {
+	const want = "The side view closes once you scroll back down"
+	h, _ := scrolledSide(t, "the plan's text")
+	h.press("x")
+	h.arm()
+	h.press("y")
+	h.sideOpens("Plan", "the plan again", 2)
+	h.wantNotice("the refresh", "")
+	h.sideCloses()
+	h.wantSide("closed", "the plan again", true, true)
+	h.wantNotice("the close", want)
+	if b := h.bar(); !strings.Contains(b, want) {
+		t.Errorf("the bar is %q", b)
+	}
+	h.press("j")
+	h.wantNotice("a key", "")
+	for range 4 {
+		h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelDown})
+	}
+	h.wantSide("live again", "the plan again", false, true)
+
+	// The agent closing one A hasn't asked about says nothing, as before.
+	h, _ = scrolledSide(t, "the plan's text")
+	h.sideCloses()
+	h.wantNotice("the agent's close", "")
+	h, _ = scrolledSide(t, "the plan's text")
+	h.press("x")
+	h.arm()
+	h.press("y")
+	h.sideOpens("Diagram", "the diagram", 2)
+	h.sideCloses()
+	h.wantNotice("the agent closing another", "")
+}
+
 // topEdge is the top border of the session's box.
 func topEdge(h *harness) string {
 	r := h.m.mainSplit().Term

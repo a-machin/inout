@@ -39,6 +39,10 @@ type sideState struct {
 	// One that comes after it is the agent's, with the same title too, as the
 	// server's lists may skip the close between them.
 	closing int64
+	// asked is A having asked to close the view with this title. The agent may
+	// refresh it just then, and when it goes after that it can have to wait
+	// (sideHeld): the bar says so, once.
+	asked bool
 
 	top, across int // the first line and column that show
 
@@ -116,10 +120,12 @@ func (st *sideState) newest(rev int64) {
 	}
 }
 
-// close notes that A has asked to have the view that's drawn closed.
+// close notes that A has asked to have the view that's drawn closed. The list
+// may name a later one: with the same title the server closes that, and with
+// another it stays, so it isn't A's to see go.
 func (st *sideState) close(info *protocol.SideInfo) {
-	st.closing = st.shown.Rev
-	if info != nil {
+	st.closing, st.asked = st.shown.Rev, true
+	if info != nil && info.Title == st.shown.Title {
 		st.closing = max(st.closing, info.Rev)
 	}
 }
@@ -194,8 +200,12 @@ func (m *Model) sideGone(was keysAt) {
 func (m *Model) takeSides() bool {
 	changed := false
 	for id, st := range m.sides {
-		resizes := (st.shown == nil) != (st.next(m.sideInfo(id)) == nil)
+		goes := st.next(m.sideInfo(id)) == nil
+		resizes := (st.shown == nil) != goes
 		if id == m.focused && resizes && m.sideHeld() && !(st.closing != 0 && st.came == nil) {
+			if goes && st.asked && m.offLive() {
+				m.notice, st.asked = "The side view closes once you scroll back down", false
+			}
 			continue
 		}
 		if m.takeSide(id, st) && id == m.focused {
@@ -220,6 +230,7 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 		return false
 	case was == nil || was.Title != now.Title:
 		st.top, st.across, st.left = 0, 0, sideLeft{}
+		st.asked = false
 	}
 	st.shown = now
 	return true
