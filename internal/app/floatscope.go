@@ -514,7 +514,11 @@ func (m *Model) followScopes() {
 	m.followShells()
 	for _, f := range m.scopesUp() {
 		if f.ask == "" && f.page(m) == nil && !f.startsFresh() {
+			was := f.tab
 			f.tab = f.found(m)
+			if was != "" && f.tab != was && f == m.openScope() {
+				m.dropHeld() // it was for that one, which never came back
+			}
 		}
 	}
 	m.takeDownFloats(func(x Float) bool {

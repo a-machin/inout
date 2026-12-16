@@ -120,6 +120,8 @@ type Model struct {
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
 	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
+	backHeld   []protocol.Message // keys and pastes for tabs still being brought back (toTab)
+	unlisted   bool               // a new connection hasn't sent its list of tabs
 	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
@@ -530,7 +532,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
 		m.showMoved, m.picked = false, false
-		m.rejoining = true
+		m.rejoining, m.unlisted = true, true
 		if empty {
 			m.leftTab = m.focused // so the show names no tab: A isn't on it
 		}
@@ -542,7 +544,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.sendShow()
-		m.askKeptNotes()
+		m.askKeptNotes(func(keptNotes) bool { return true }) // the server that was asked has gone
 		if empty {
 			m.askProject(in)
 			m.picked = true // though the window has it as the project already

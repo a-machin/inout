@@ -96,7 +96,7 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 		body = strings.Split(boxed(f.page(m).View(m, in.W, in.H), in.W, in.H), "\n")
 	case why != "":
 		body = m.startingBody(why+".", in.W, in.H)
-	case f.tab != "":
+	case f.tab != "" && !m.comesBack(f.tab):
 		body = m.termBody(in.W, in.H)
 	case f.on == "harness":
 		body = m.startingBody(harnessStarting, in.W, in.H)

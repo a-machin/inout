@@ -68,6 +68,9 @@ type Tab struct {
 	Record   store.TabRecord
 	Term     *term.Term
 	LastUser string
+	// Returning is true for one Listed gives that's still to be brought back,
+	// which has only its Record.
+	Returning bool
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
@@ -997,7 +1000,7 @@ func (ts *Tabs) Listed() []*Tab {
 		out = append(out, &tab)
 	}
 	for id := range ts.returning {
-		out = append(out, &Tab{Record: ts.pending[id]})
+		out = append(out, &Tab{Record: ts.pending[id], Returning: true})
 	}
 	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
 	return out

@@ -191,8 +191,7 @@ func (m *Model) sendTo(id string, msg protocol.Message) {
 		m.toTerm(msg)
 		return
 	}
-	msg.Tab = id
-	m.send(msg)
+	m.toTab(id, msg)
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both

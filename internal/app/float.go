@@ -87,8 +87,7 @@ func (m *Model) isTab(id string) bool {
 // What's for a project's notes is kept whatever happens (keepNote).
 func (m *Model) toTerm(msg protocol.Message) {
 	if id := m.termID(); id != "" {
-		msg.Tab = id
-		m.send(msg)
+		m.toTab(id, msg)
 		return
 	}
 	starting := "The float"
@@ -101,7 +100,7 @@ func (m *Model) toTerm(msg protocol.Message) {
 			return
 		}
 		if f.onNotes() {
-			m.keepNote(f, msg)
+			m.keepNote(f.project, f.ask, msg)
 			return
 		}
 		starting = "The tab"
@@ -109,23 +108,38 @@ func (m *Model) toTerm(msg protocol.Message) {
 			starting = "The shell"
 		}
 	}
+	m.hold(starting, msg)
+}
+
+// stillStarting is the end of the notice that no more is held.
+const stillStarting = " is still starting, so typing past 4 KB was dropped"
+
+// heldSize is how much of heldMax msg, a key or a paste, takes.
+func heldSize(msg protocol.Message) int {
 	n := len(msg.Text) + 1
 	if msg.Key != nil {
 		n += len(msg.Key.Text)
 	}
+	return n
+}
+
+// hold holds msg for the open float, whose tab is called starting in the
+// notice when there's no room for it.
+func (m *Model) hold(starting string, msg protocol.Message) {
+	n := heldSize(msg)
 	if m.heldBytes+n > heldMax {
-		m.notice = starting + " is still starting, so typing past 4 KB was dropped"
+		m.notice = starting + stillStarting
 		return
 	}
 	m.floatHeld = append(m.floatHeld, msg)
 	m.heldBytes += n
 }
 
-// sendHeld sends what was typed while the float was being made, in order,
-// once it shows. Nothing is held once it has gone.
+// sendHeld sends what was typed while the float was being made, or its tab
+// brought back, in order, once it's there. Nothing is held once it has gone.
 func (m *Model) sendHeld() {
 	id := m.termID()
-	if id == "" || len(m.floatHeld) == 0 {
+	if id == "" || m.isReturning(id) || len(m.floatHeld) == 0 {
 		return
 	}
 	for _, msg := range m.floatHeld {
