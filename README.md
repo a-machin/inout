@@ -152,50 +152,73 @@ In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key,
 
 ### Prefix
 
-The prefix is `ctrl+b`. Press it, then one of these:
+The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab.
+
+#### Global
 
 | Key | Action |
 | --- | --- |
+| `space` | The top-level harness as a float, inside a project too (again to put it away) |
+| `N` | Notifications: the list of past toasts and notes |
+| `g` | Go to what needs me |
+| `:` or `/` | Command palette |
+| `J` / `K` | Next / previous in column 1 |
+| `o` | Switch project |
+| `?` | Help |
+| `,` | Settings: change `settings.json` from inside InOut |
+| `d` | Detach (leave the window, tabs keep running) |
+| `Q` | Quit InOut (closes every tab, asks first) |
+
+#### Project
+
+| Key | Action |
+| --- | --- |
+| `S` | Go to this project's harness (again to go back) |
+| `f` | The project's forum |
+| `B` | The project's board |
+| `e` | Notes for this project |
+| `\` | Floating space |
+| `O` | Notes picker: every note in the project |
+
+#### Session
+
+| Key | Action |
+| --- | --- |
+| `n` / `p` | Next / previous row in column 2 |
+| `1`-`9` | Go to that numbered session |
 | `t` | New shell in this project |
 | `c` | New Claude tab |
-| `g` | Go to what needs me |
-| `D` | Decisions, big picture, as a float |
-| `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous row in column 2 |
-| `J` / `K` | Next / previous in column 1 |
-| `1`-`9` | Go to that numbered session |
-| `<` / `>` | Move the session up / down |
 | `x` | Close the session |
 | `r` | Rename the session |
+| `m` | Move the tab (and the tabs under it) to another project |
+| `<` / `>` | Move the session up / down |
 | `L` | Reload the tab (asks first) |
 | `H` | Tab history: the tabs that closed recently, to reopen one |
 | `u` | Reopen the session that closed last |
 | `R` | Claude's record of this session |
-| `o` | Switch project |
-| `m` | Move the tab (and the tabs under it) to another project |
-| `space` | The top-level harness as a float, inside a project too (again to put it away) |
-| `S` | Go to this project's harness (again to go back) |
-| `f` | The project's forum |
-| `B` | The project's board |
+| `P` | Pins: the list of this tab's pinned text |
+| `l` | Links: every link seen in this tab |
+| `C` | Claude's record for this tab |
+| `E` | Add a line to this tab's notes |
+| `a` | Ask a question |
+| `A` | Asks: the list of open and earlier Asks |
+
+#### View
+
+| Key | Action |
+| --- | --- |
 | `b` | Focus column 2 |
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
-| `P` | Pins: the list of this tab's pinned text |
-| `l` | Links: every link seen in this tab |
-| `e` | Notes for this project |
-| `E` | Add a line to this tab's notes |
-| `O` | Notes picker: every note in the project |
-| `C` | Claude's record for this tab |
-| `a` | Ask a question |
-| `A` | Asks: the list of open and earlier Asks |
-| `:` or `/` | Command palette |
-| `\` | Floating space |
 | `z` | Zoom |
-| `d` | Detach (leave the window, tabs keep running) |
-| `Q` | Quit InOut (closes every tab, asks first) |
-| `?` | Help |
-| `,` | Settings: change `settings.json` from inside InOut |
-| `ctrl+b` | Send the prefix itself to the tab |
+
+#### Plugins
+
+The keys of plugins you've installed, unless they name one of the groups above. The decisions plugin has one:
+
+| Key | Action |
+| --- | --- |
+| `D` | Decisions, big picture, as a float |
 
 Any other direct key after the prefix is sent to the tab. While the floating space is showing, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 

@@ -1056,7 +1056,7 @@ func TestPaletteClickRowGoes(t *testing.T) {
 
 func TestBottomBarPaletteHint(t *testing.T) {
 	h := shellHarness(t)
-	h.clicked(barX(t, h, "^⌥p/⌘k palette"), 49)
+	h.clicked(barX(t, h, "^⌥p palette"), 49)
 	if !h.m.paletteUp() {
 		t.Fatalf("float %v, want the palette", h.m.OpenFloatNow())
 	}
@@ -1246,24 +1246,25 @@ func TestCmdKOpensThePalette(t *testing.T) {
 	}
 }
 
-// Wherever the palette's key shows, ctrl+alt+p is first with cmd+k beside it:
-// many terminals keep cmd+k for themselves, so it's never the only one.
+// Help and the palette show ctrl+alt+p first with cmd+k beside it, and the bar
+// only the first: many terminals keep cmd+k for themselves, so it's never the
+// only one.
 func TestPaletteKeysShowCmdKSecond(t *testing.T) {
 	for name, c := range map[string]struct {
-		own         map[string]string
-		short, help string
+		own              map[string]string
+		bar, short, help string
 	}{
-		"default keys":         {nil, "^⌥p/⌘k", "ctrl+alt+p / cmd+k"},
-		"on another key":       {map[string]string{"palette": "ctrl+alt+o"}, "^⌥o", "ctrl+alt+o"},
-		"ctrl+alt+p taken":     {map[string]string{"zoom": "ctrl+alt+p"}, "^b :/⌘k", "ctrl+b : / cmd+k"},
-		"cmd+k taken":          {map[string]string{"zoom": "cmd+k"}, "^⌥p", "ctrl+alt+p"},
-		"without a direct key": {map[string]string{"palette": ""}, "^b :", "ctrl+b :"},
+		"default keys":         {nil, "^⌥p", "^⌥p/⌘k", "ctrl+alt+p / cmd+k"},
+		"on another key":       {map[string]string{"palette": "ctrl+alt+o"}, "^⌥o", "^⌥o", "ctrl+alt+o"},
+		"ctrl+alt+p taken":     {map[string]string{"zoom": "ctrl+alt+p"}, "^b :", "^b :/⌘k", "ctrl+b : / cmd+k"},
+		"cmd+k taken":          {map[string]string{"zoom": "cmd+k"}, "^⌥p", "^⌥p", "ctrl+alt+p"},
+		"without a direct key": {map[string]string{"palette": ""}, "^b :", "^b :", "ctrl+b :"},
 	} {
 		s := noVim(t)
 		s.Keys = c.own
 		h := start(t, s, 200, 50, threeTabs)
-		if got := h.m.terminalHints()[1]; got.Key != c.short || got.Label != "palette" {
-			t.Errorf("%s: the bar's hint is %+v, want %q", name, got, c.short)
+		if got := h.m.terminalHints()[1]; got.Key != c.bar || got.Label != "palette" {
+			t.Errorf("%s: the bar's hint is %+v, want %q", name, got, c.bar)
 		}
 		_, by := helpGroups(helpKeyLines(h.m.keymap, nil, true))
 		if !slices.Contains(by["FLOATS"], helpRow{Keys: c.help, What: "palette"}) {

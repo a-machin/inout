@@ -174,7 +174,7 @@ func paletteKeys(km keys.Keymap) []string {
 	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
 }
 
-// shortPaletteKeys is paletteKeys as hints have them: "^⌥p/⌘k".
+// shortPaletteKeys is paletteKeys as the palette's own row has them: "^⌥p/⌘k".
 func (m *Model) shortPaletteKeys() string {
 	ks := paletteKeys(m.keymap)
 	for i, k := range ks {

@@ -28,7 +28,7 @@ func TestShellDrawsFiveBlocks(t *testing.T) {
 	if len(rows) != 50 {
 		t.Fatalf("%d rows, want 50", len(rows))
 	}
-	if !strings.HasPrefix(rows[49], "^b prefix · ^⌥p/⌘k palette · ^⇧? help") {
+	if !strings.HasPrefix(rows[49], "^b prefix · ^⌥p palette · ^⇧? help") {
 		t.Errorf("the bottom bar doesn't start with the terminal's hints: %q", rows[49])
 	}
 	if foot := ansi.Cut(rows[48], 0, 32); !strings.HasPrefix(foot, " ^⇧? help") || !strings.HasSuffix(foot, appLabel+" ") {
