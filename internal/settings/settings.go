@@ -59,21 +59,16 @@ type Settings struct {
 	// Notify is whether a Claude that needs A, finishes or stops on its own
 	// shows a macOS notification, when no window is on its tab.
 	Notify bool `json:"notify"`
-	// Motion is whether the window moves (the rail sliding, pop-ups easing
-	// in, a finished tab's row flashing): "auto" (on unless macOS Reduce
-	// motion is on), "on" or "off".
+	// Motion is whether the window moves (a column sliding out, pop-ups
+	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
+	// "off".
 	Motion string `json:"motion"`
-	// TopBar is whether the thin bar of counts shows across the top of the window.
-	TopBar bool `json:"topBar"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
 	// KeyHints is whether the strip along the bottom shows the keys you can
 	// press in the tab. Off, it keeps the waiting count, notices, plugins'
 	// text and the line of a mode you have entered.
 	KeyHints bool `json:"keyHints"`
-	// TabBarWidth is how many columns the full tab bar takes, from
-	// MinTabBarWidth to MaxTabBarWidth.
-	TabBarWidth int `json:"tabBarWidth"`
 	// ReopenTabs is whether a tab whose program was lost while no server ran
 	// (after a Mac restart, say) is started again when the server starts.
 	// Off, it waits in the tab history instead. A tab whose program still
@@ -85,13 +80,6 @@ type Settings struct {
 	// main agent, every launch. Never nil after Load.
 	StandingProjects []StandingProject `json:"standingProjects"`
 }
-
-// The narrowest, widest and usual width of the full tab bar, in columns.
-const (
-	MinTabBarWidth     = 16
-	MaxTabBarWidth     = 60
-	DefaultTabBarWidth = 28
-)
 
 // The fewest and most lines of scrollback, and the longest key popup delay
 // in milliseconds. A negative delay gets the default.
@@ -131,10 +119,8 @@ func defaults() Settings {
 		TabIcons:    "emoji",
 		Notify:      true,
 		Motion:      "auto",
-		TopBar:      true,
 		Harness:     Harness{FreshAfterMinutes: 30},
 		KeyHints:    true,
-		TabBarWidth: DefaultTabBarWidth,
 		ReopenTabs:  true,
 
 		ContextWindows:   map[string]int{},
@@ -192,6 +178,5 @@ func Load(path string) (Settings, error) {
 	if !motions[s.Motion] {
 		s.Motion = def.Motion
 	}
-	s.TabBarWidth = min(max(s.TabBarWidth, MinTabBarWidth), MaxTabBarWidth)
 	return s, nil
 }

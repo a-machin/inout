@@ -213,7 +213,7 @@ var treeProjects = []protocol.ProjectInfo{
 // treeTabs, on tab on.
 func treeWindow(t *testing.T, o Options, project, on string, tabs []protocol.TabInfo) *harness {
 	t.Helper()
-	if o.Settings.TabBarWidth == 0 {
+	if o.Settings.Shell == "" {
 		o.Settings = testSettings(t)
 	}
 	h := startWith(t, o, 120, 30, nil)

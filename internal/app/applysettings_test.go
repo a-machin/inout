@@ -32,7 +32,7 @@ func writeSettings(t *testing.T, path, text string) {
 // vim off at once, even in a list that was already open, and tells the
 // server.
 func TestReloadSettingsAppliesVimAndPrefix(t *testing.T) {
-	h, path := settingsHarness(t, `{"topBar": false}`)
+	h, path := settingsHarness(t, `{}`)
 	h.press("ctrl+b", "H")
 	if h.m.mode != modeTabHistory {
 		t.Fatalf("prefix H left the window in mode %v", h.m.mode)
@@ -40,7 +40,7 @@ func TestReloadSettingsAppliesVimAndPrefix(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeClosedTabs, ID: closedAsk, Closed: closedList()})
 	h.srv.take()
 
-	writeSettings(t, path, `{"topBar": false, "vim": false, "prefix": "ctrl+a"}`)
+	writeSettings(t, path, `{"vim": false, "prefix": "ctrl+a"}`)
 	if err := h.m.reloadSettings(true); err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +69,11 @@ func TestReloadSettingsAppliesVimAndPrefix(t *testing.T) {
 // TestSettingsChangedFromServerReloadsWithoutEcho: another window's save
 // applies here, and this window sends nothing back.
 func TestSettingsChangedFromServerReloadsWithoutEcho(t *testing.T) {
-	h, path := settingsHarness(t, `{"topBar": false}`)
+	h, path := settingsHarness(t, `{}`)
 	if !h.m.set.Vim {
 		t.Fatal("vim starts off")
 	}
-	writeSettings(t, path, `{"topBar": false, "vim": false, "prefix": "ctrl+a"}`)
+	writeSettings(t, path, `{"vim": false, "prefix": "ctrl+a"}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
 	if h.m.set.Vim || h.m.keymap.Prefix() != "ctrl+a" {
 		t.Errorf("not applied: vim %v, prefix %q", h.m.set.Vim, h.m.keymap.Prefix())
@@ -86,7 +86,7 @@ func TestSettingsChangedFromServerReloadsWithoutEcho(t *testing.T) {
 // TestBrokenSettingsKeepsCurrent: a file that doesn't read leaves the
 // window as it was, says why in the strip, and the server isn't told.
 func TestBrokenSettingsKeepsCurrent(t *testing.T) {
-	h, path := settingsHarness(t, `{"topBar": false}`)
+	h, path := settingsHarness(t, `{}`)
 	was := h.m.set
 	writeSettings(t, path, `{"vim": false, nope`)
 	if err := h.m.reloadSettings(true); err == nil {
@@ -105,7 +105,7 @@ func TestBrokenSettingsKeepsCurrent(t *testing.T) {
 	}
 
 	// Fixing the file clears the notice.
-	writeSettings(t, path, `{"topBar": false}`)
+	writeSettings(t, path, `{}`)
 	if err := h.m.reloadSettings(true); err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +117,8 @@ func TestBrokenSettingsKeepsCurrent(t *testing.T) {
 // TestReloadSettingsFromThePalette: "Reload settings" is in the palette and
 // does the reload and the telling.
 func TestReloadSettingsFromThePalette(t *testing.T) {
-	h, path := settingsHarness(t, `{"topBar": false}`)
-	writeSettings(t, path, `{"topBar": false, "vim": false}`)
+	h, path := settingsHarness(t, `{}`)
+	writeSettings(t, path, `{"vim": false}`)
 	h.press("ctrl+alt+p")
 	typeText(h, "reload settings")
 	rows := rowsOf(h)

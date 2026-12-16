@@ -666,7 +666,7 @@ func TestPopupLongBodyKeepsChoicesOnScreen(t *testing.T) {
 // as they were.
 func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"topBar": true, "vim": false}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"keyHints": false, "vim": false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tabs := slices.Clone(threeTabs)
@@ -679,7 +679,7 @@ func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 
 	// inout plugin install saves the answer, then tells the server, which
 	// sends every window the plugins again.
-	if err := os.WriteFile(path, []byte(`{"topBar": true, "vim": false, "keys": {"tally.float": "ctrl+shift+u"}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"keyHints": false, "vim": false, "keys": {"tally.float": "ctrl+shift+u"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: tallyCommands})
@@ -687,8 +687,8 @@ func TestPluginsMessageReadsTheKeysSettingAgain(t *testing.T) {
 	if a, ok := h.m.keymap.Direct("ctrl+shift+u"); !ok || a != "tally.float" {
 		t.Errorf("ctrl+shift+u is %q (%v), want tally.float", a, ok)
 	}
-	if h.m.set.TopBar || !h.m.set.Vim {
-		t.Errorf("other settings changed: topBar %v, vim %v", h.m.set.TopBar, h.m.set.Vim)
+	if !h.m.set.KeyHints || !h.m.set.Vim {
+		t.Errorf("other settings changed: keyHints %v, vim %v", h.m.set.KeyHints, h.m.set.Vim)
 	}
 
 	// A settings file that no longer reads keeps the keys the window has.
