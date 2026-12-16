@@ -129,18 +129,6 @@ const (
 	// not empty, and refused when another project that isn't archived has
 	// that name.
 	TypeRenameProject = "rename-project"
-	// TypeProjectDetails asks for what the home page shows of project
-	// Project that the tabs message doesn't carry (ID pairs the reply). The
-	// reply has the same type and Project, with Text its main agent's now
-	// line ("" when it has none) and Posts the last three posts in its
-	// forum, newest last. With Tab set it asks for that tab's own last
-	// three posts instead, and the reply has Tab and no Text.
-	TypeProjectDetails = "project-details"
-	// TypeOpenPR opens tab Tab's pull request in the browser: the first
-	// link in its Claude notes that looks like one, else their first link,
-	// else the pull request gh finds for the branch in its folder. An info
-	// says which was opened; an error (ID pairs it) says why none was.
-	TypeOpenPR = "open-pr"
 	// TypeHarness, from a window, opens the harness for its drop-down,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of
@@ -381,9 +369,6 @@ type Message struct {
 	// Topbar is the plugins' items in the top bar, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
-
-	// project-details: the project's last forum posts, newest last.
-	Posts []ForumPost `json:"posts,omitempty"`
 
 	// forum-all: every post of every project that isn't archived, newest
 	// first, at most 2000.

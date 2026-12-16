@@ -318,16 +318,11 @@ type Keymap struct {
 	plugins []pluginCommand
 }
 
-// pluginCommand is a plugin command's place in the keymap. afterKeys are its
-// keys after the prefix, and shown every key it holds as the palette writes
-// it, both in manifest order. shorts are the manifest's short labels, by key
-// as the keymap holds it ("ctrl+shift+e", "prefix e").
+// pluginCommand is a plugin command's place in the keymap. shown is
+// every key it holds as the palette writes it, in manifest order.
 type pluginCommand struct {
-	shorts    map[string]string
-	action    Action
-	label     string
-	afterKeys []string
-	shown     []string
+	action Action
+	shown  []string
 }
 
 type directKeys struct {
@@ -393,10 +388,8 @@ func Resolve(s settings.Settings) Keymap {
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
 // manifest ("prefix T" or "ctrl+shift+y"), Command the command's id
-// ("tally.reset") and Label its title less "<plugin name>: ". Short is the
-// key's short label from the manifest, shown in place of Label wherever
-// InOut shows a short label; "" keeps Label.
-type PluginKey struct{ Key, Command, Label, Short string }
+// ("tally.reset") and Label its title less "<plugin name>: ".
+type PluginKey struct{ Key, Command, Label string }
 
 // BarKey reports whether key is "bar <k>", a key of the tab bar InOut used to
 // have. Manifests and the keys setting may still name one, and it does
@@ -470,7 +463,6 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
-			pc.setShort(direct, p.Short)
 		}
 	}
 	at := map[Action]int{} // a command's place in out.plugins
@@ -489,7 +481,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			return
 		}
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
-		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
+		out.plugins = append(out.plugins, pluginCommand{action: a})
 		at[a] = len(out.plugins) - 1
 		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
 	}
@@ -532,7 +524,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		pi, seen := at[a]
 		if !seen {
 			out.order = append(out.order, directKeys{action: a, short: p.Label})
-			out.plugins = append(out.plugins, pluginCommand{action: a, label: p.Label})
+			out.plugins = append(out.plugins, pluginCommand{action: a})
 			pi = len(out.plugins) - 1
 			at[a] = pi
 		}
@@ -554,8 +546,6 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
 			} else {
 				out.after[k] = a
-				pc.afterKeys = append(pc.afterKeys, k)
-				pc.setShort("prefix "+k, p.Short)
 				pc.shown = append(pc.shown, out.prefix+" "+k)
 			}
 		} else if !overridden { // the settings' key replaces the manifest's direct keys
@@ -586,30 +576,6 @@ func (km Keymap) PluginKeys(a Action) []string {
 		}
 	}
 	return nil
-}
-
-// setShort keeps key's short label, if it has one.
-func (pc *pluginCommand) setShort(key, short string) {
-	if short == "" {
-		return
-	}
-	if pc.shorts == nil {
-		pc.shorts = map[string]string{}
-	}
-	pc.shorts[key] = short
-}
-
-// labelFor is key's label where InOut shows a short one: its own short
-// label, else the command's label, in lower case when lower (as InOut's own
-// are in the strip).
-func (pc pluginCommand) labelFor(key string, lower bool) string {
-	if s := pc.shorts[key]; s != "" {
-		return s
-	}
-	if lower {
-		return strings.ToLower(pc.label)
-	}
-	return pc.label
 }
 
 func (km Keymap) indexOf(a Action) int {

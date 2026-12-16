@@ -573,7 +573,7 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 	var commands []keys.PluginCommand
 	for _, p := range cat.Plugins {
 		for _, k := range p.Keys {
-			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: commandLabel(p.Manifest, k.Command), Short: k.Label})
+			pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Label: commandLabel(p.Manifest, k.Command)})
 		}
 		for _, cmd := range p.Commands {
 			commands = append(commands, keys.PluginCommand{ID: cmd.ID, Label: commandLabel(p.Manifest, cmd.ID), Plugin: p.Manifest.ID})

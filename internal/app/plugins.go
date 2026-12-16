@@ -45,7 +45,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 			continue
 		}
 		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command,
-			Label: pluginLabel(c), Short: k.Label})
+			Label: pluginLabel(c)})
 	}
 	m.pluginKeys = pk
 	m.reloadKeysSetting()

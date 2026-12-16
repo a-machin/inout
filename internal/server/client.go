@@ -371,13 +371,6 @@ func (c *client) handle(m protocol.Message) bool {
 		} else {
 			c.srv.resendTabs()
 		}
-	case protocol.TypeProjectDetails:
-		// Reads the forum and the decisions record: never on the reader.
-		go c.projectDetails(m)
-	case protocol.TypeOpenPR:
-		c.srv.used(c)
-		// Reads the tab's notes and may ask gh: never on the reader.
-		go c.openPR(m)
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
