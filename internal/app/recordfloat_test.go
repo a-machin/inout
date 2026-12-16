@@ -171,7 +171,7 @@ func TestRecordFloatCloses(t *testing.T) {
 func TestRecordFloatScrolls(t *testing.T) {
 	tabs := sessionTabs()
 	for i := range 20 {
-		tabs[3].Record.Links = append(tabs[3].Record.Links, protocol.SessionLink{URL: "https://a.test", Label: fmt.Sprint("link ", i+1)})
+		tabs[3].Record.Links = append(tabs[3].Record.Links, protocol.SessionLink{URL: fmt.Sprint("https://a.test/", i+1), Label: fmt.Sprint("link ", i+1)})
 	}
 	h := recordWindow(t, "k", tabs)
 	h.m.OpenRecord("k")
@@ -427,7 +427,7 @@ func TestOpenRecordAlways(t *testing.T) {
 			"o":                func(h *harness) { h.m.Focus(BlockSession); h.press("o") },
 			"ctrl+shift+o":     func(h *harness) { h.press("ctrl+shift+o") },
 			"from the list":    func(h *harness) { h.m.OpenRecord(c.on) },
-			"over another tab": func(h *harness) { h.m.OpenRecord(c.on) },
+			"over another tab": func(h *harness) { h.m.setFocus("z"); h.m.OpenRecord(c.on) },
 		} {
 			h := recordWindow(t, c.on, c.tabs)
 			open(h)
@@ -632,7 +632,7 @@ func TestRecordCopies(t *testing.T) {
 		t.Errorf("the copy has colour or borders:\n%q", got)
 	}
 	inOrder(t, got, "PURPOSE\nInOut's view of the box work.", "NOW\nreading the tests", "PLAN · 1 of 3\n✓ 1 Read the code · found the box",
-		"DECISIONS", "LINKS\nbranch dr-textbox", "DECIDED\n- keep the old keys", "DETAILS\n- the box is 5 rows", "STARTED")
+		"DECISIONS", "LINKS\nbranch dr-textbox\nTicket 7 open https://example.test/browse/T-7", "DECIDED\n- keep the old keys", "DETAILS\n- the box is 5 rows", "STARTED")
 	if !strings.HasPrefix(h.m.notice, "Copied ") {
 		t.Errorf("the bar says %q", h.m.notice)
 	}
@@ -710,4 +710,119 @@ func TestRecordOldNowHeading(t *testing.T) {
 	if want := "AT " + clockTime(ago(30*time.Minute), sessionNow); !strings.Contains(got, want+"\nwiring vim keys") || strings.Contains(got, "\nNOW\n") {
 		t.Errorf("want %q over the old Now:\n%s", want, got)
 	}
+}
+
+// An Ask's answer is InOut's, even when its Claude keeps a record with a
+// summary of its own.
+func TestRecordAskAnswerIsInOuts(t *testing.T) {
+	tabs := autoTab()
+	tabs[3].Record = &protocol.SessionRecord{Summary: "The agent's own purpose."}
+	tabs[3].Auto.Summary = "InOut's answer."
+	h := recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", &protocol.RecordDetail{Question: "Why?"})
+	body := strings.Join(recordBody(h), "\n")
+	inOrder(t, body, "QUESTION\nWhy?", "ANSWER\nInOut's answer.")
+	if strings.Contains(body, "own purpose") {
+		t.Errorf("the agent's purpose is shown as the answer:\n%s", body)
+	}
+}
+
+// linkTabs is autoTab with an agent's link or two.
+func linkTabs(links ...string) []protocol.TabInfo {
+	tabs := autoTab()
+	tabs[3].Record = &protocol.SessionRecord{}
+	for _, l := range links {
+		tabs[3].Record.Links = append(tabs[3].Record.Links, protocol.SessionLink{Label: l, URL: "https://example.test/" + l})
+	}
+	return tabs
+}
+
+// The picked link is the link, not its place in a list that changes.
+func TestRecordPickFollowsTheLink(t *testing.T) {
+	opened := takeOpens(t)
+	h := recordWindow(t, "k", linkTabs("a"))
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", &protocol.RecordDetail{Links: []protocol.SessionLink{{Label: "d", URL: "https://example.test/d"}}})
+	h.press("tab", "tab", "tab") // branch, a, d
+	// An agent link arrives before it.
+	later := linkTabs("a", "b")
+	later[3].Auto.UpdatedAt++
+	h.server(sessionMsg(later))
+	openLinks(h, h.press("enter"))
+	if want := []string{"https://example.test/d"}; !slices.Equal(*opened, want) {
+		t.Fatalf("after a link was added Enter opened %q, want %q", *opened, want)
+	}
+	if got := recordWords(h); !strings.Contains(got, "› d") {
+		t.Errorf("the picked link isn't marked:\n%s", got)
+	}
+	// The new detail has gone from the one picked: nothing is picked.
+	answerRecord(h, "k", &protocol.RecordDetail{Links: []protocol.SessionLink{{Label: "e", URL: "https://example.test/e"}}})
+	*opened = nil
+	openLinks(h, h.press("enter"))
+	if len(*opened) != 0 || strings.Contains(recordWords(h), "› ") {
+		t.Errorf("a link that has gone is still picked: %q\n%s", *opened, recordWords(h))
+	}
+	// The branch is picked by its folder.
+	h.press("tab")
+	later[3].Auto.UpdatedAt++
+	h.server(sessionMsg(later))
+	if got := recordWords(h); !strings.Contains(got, "› branch dr-textbox") {
+		t.Errorf("the branch lost its pick:\n%s", got)
+	}
+}
+
+// The agent's own links are shown once by URL too.
+func TestRecordAgentLinksOnce(t *testing.T) {
+	tabs := linkTabs("a")
+	tabs[3].Record.Links = append(tabs[3].Record.Links, protocol.SessionLink{Label: "a again", URL: "https://example.test/a"})
+	h := recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	if got := recordWords(h); strings.Contains(got, "a again") || strings.Count(got, "LINKS branch dr-textbox a ") != 1 {
+		t.Errorf("a repeated URL shows twice:\n%s", got)
+	}
+}
+
+// What A is reading stays where it is when the record grows above it.
+func TestRecordKeepsItsPlace(t *testing.T) {
+	tabs := autoTab()
+	h := recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	var details []string
+	for i := range 40 {
+		details = append(details, fmt.Sprint("detail number ", i))
+	}
+	answerRecord(h, "k", &protocol.RecordDetail{Details: details})
+	h.press("G")
+	top := func() string { return recordBody(h)[1] }
+	h.press("k", "k")
+	was := top()
+	if was == "PURPOSE" {
+		t.Fatal("didn't scroll")
+	}
+	more := autoTab()
+	more[3].AgentNotes = []string{"one note", "another note"}
+	more[3].Auto.UpdatedAt++
+	h.server(sessionMsg(more))
+	if got := top(); got != was {
+		t.Errorf("the top row moved from %q to %q", was, got)
+	}
+	// At the very top the record stays there.
+	h.press("g", "g")
+	more[3].AgentNotes = append(more[3].AgentNotes, "a third")
+	h.server(sessionMsg(more))
+	if got := top(); got != "PURPOSE" {
+		t.Errorf("at the top the record moved to %q", got)
+	}
+}
+
+// An ask the old connection never answered is made again after a reconnect.
+func TestRecordAsksAfterReconnect(t *testing.T) {
+	h := recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	h.srv.take()
+	h.update(reconnectedMsg{h.srv})
+	h.srv.take()
+	h.server(sessionMsg(autoTab()))
+	h.srv.last(t, protocol.TypeRecord)
 }

@@ -611,3 +611,41 @@ func TestRecordAnswer(t *testing.T) {
 		t.Errorf("for no tab: %+v", got)
 	}
 }
+
+// A field of an odd type is left out, and the rest is still read.
+func TestReadDetailOddFields(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.claude.json")
+	body := `{"decisions":"not a list","tasks":[{"name":5,"state":"done"},{"name":"ok","state":"pending","detail":["x"]}],
+	"links":{"a":1},"details":["kept",7],"question":42,"session":"s1"}`
+	os.WriteFile(p, []byte(body), 0o600)
+	got, err := readDetail(p, "s1")
+	if err != nil || got == nil || len(got.Details) != 1 || got.Details[0] != "kept" || len(got.Decided) != 0 {
+		t.Fatalf("odd fields: %+v %v", got, err)
+	}
+	found := false
+	for _, s := range got.Plan {
+		found = found || s.Text == "ok"
+	}
+	if !found {
+		t.Errorf("the good task was lost: %+v", got.Plan)
+	}
+	// readAuto has the same tolerance.
+	os.WriteFile(p, []byte(`{"summary":"S","now":["x"],"tasks":"no","at":"soon"}`), 0o600)
+	rec, _, err := readAuto(p)
+	if err != nil || rec == nil || rec.Summary != "S" || rec.Now != "" {
+		t.Errorf("readAuto with odd fields: %+v %v", rec, err)
+	}
+}
+
+// A window that asks again while a read runs starts no more reads: its
+// newest ask waits, and replaces any older one waiting.
+func TestRecordAsksOneAtATime(t *testing.T) {
+	c := &client{recBusy: true}
+	for i := range 20 {
+		c.record(protocol.Message{Type: protocol.TypeRecord, ID: fmt.Sprint("r", i), Tab: "t"})
+	}
+	if c.recNext == nil || c.recNext.ID != "r19" || !c.recBusy {
+		t.Fatalf("waiting: %+v", c.recNext)
+	}
+}

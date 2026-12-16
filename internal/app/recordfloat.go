@@ -27,8 +27,12 @@ const decisionsCommand = "decisions.overlay"
 // recordFloat is Claude's record of tab.
 type recordFloat struct {
 	tab    string
-	pick   int // the link picked with tab, from 1; 0 for none
-	scroll int // how many rows are off the top
+	pick   string // the link picked with tab (see linkKey), "" for none
+	scroll int    // how many rows are off the top
+	// top is the text of the row at the top of the view and topNth which of
+	// its twins that is (from 0), so a changed record can keep it there.
+	top    string
+	topNth int
 
 	// ask is the ID of the ask for the long parts that hasn't been answered,
 	// "" for none. asked says one was made, for the summary written at at
@@ -91,6 +95,14 @@ func (m *Model) recordArrived(msg protocol.Message) {
 	}
 }
 
+// recordReconnected forgets the asks the old connection never answered, so
+// the next tabs message asks again.
+func (m *Model) recordReconnected() {
+	for _, f := range m.recordFloats() {
+		f.ask, f.asked = "", false
+	}
+}
+
 // follow asks the server for the long parts of the tab's summary when it
 // hasn't yet, or when the summary has changed since. A tab with no summary
 // has no detail to ask for, and loses the one it had.
@@ -147,25 +159,59 @@ func (f *recordFloat) detailOf(t protocol.TabInfo) *protocol.RecordDetail {
 // the summary's that the agent's don't have (a link is its URL).
 func (f *recordFloat) links(m *Model) []sessionLink {
 	t, _ := m.tabInfo(f.tab)
-	out := sessionLinks(t)
+	var out []sessionLink
 	seen := map[string]bool{}
-	for _, l := range out {
-		seen[l.URL] = l.URL != ""
+	add := func(l sessionLink) {
+		if l.URL != "" {
+			if seen[l.URL] {
+				return
+			}
+			seen[l.URL] = true
+		}
+		out = append(out, l)
+	}
+	for _, l := range sessionLinks(t) {
+		add(l)
 	}
 	if d := f.detailOf(t); d != nil {
 		for _, l := range d.Links {
-			if l.URL != "" && !seen[l.URL] {
-				seen[l.URL] = true
-				out = append(out, linkOf(l))
+			if l.URL != "" {
+				add(linkOf(l))
 			}
 		}
 	}
 	return out
 }
 
+// linkKey is what says which link l is, whatever its place in the list: its
+// URL, or the folder a branch opens.
+func linkKey(l sessionLink) string {
+	switch {
+	case l.URL != "":
+		return "u:" + l.URL
+	case l.Path != "":
+		return "p:" + l.Path
+	}
+	return "l:" + l.Label
+}
+
+// picked is the place, from 1, of the link picked among links now, 0 when
+// none is picked or it has gone.
+func (f *recordFloat) picked(m *Model) int {
+	if f.pick == "" {
+		return 0
+	}
+	for i, l := range f.links(m) {
+		if linkKey(l) == f.pick {
+			return i + 1
+		}
+	}
+	return 0
+}
+
 // wrapSegs is segs on rows of at most w cells, broken between words, and
-// inside a word wider than a row. Rows after the first start with indent.
-func wrapSegs(segs []lineSeg, w int, indent string) []styledLine {
+// inside a word wider than a row.
+func wrapSegs(segs []lineSeg, w int) []styledLine {
 	type word struct {
 		text  string
 		style lipgloss.Style
@@ -182,16 +228,12 @@ func wrapSegs(segs []lineSeg, w int, indent string) []styledLine {
 			trailing = strings.HasSuffix(s.text, " ")
 		}
 	}
-	iw := ansi.StringWidth(indent)
 	var out []styledLine
 	var cur styledLine
 	used, atStart := 0, true
 	newRow := func() {
 		out = append(out, cur)
 		cur, used, atStart = nil, 0, true
-		if indent != "" {
-			cur, used = styledLine{{text: indent}}, iw
-		}
 	}
 	for _, wd := range words {
 		text := wd.text
@@ -238,7 +280,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	heading := func(s string) { add(styledLine{{text: s, style: muted}}) }
 	// hang is body after mark, its rows after the first under it.
 	hang := func(mark lineSeg, body []lineSeg) {
-		for i, l := range wrapSegs(body, w-ansi.StringWidth(mark.text), "") {
+		for i, l := range wrapSegs(body, w-ansi.StringWidth(mark.text)) {
 			lead := lineSeg{text: strings.Repeat(" ", ansi.StringWidth(mark.text))}
 			if i == 0 {
 				lead = mark
@@ -284,7 +326,8 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	a := accountOf(t)
 	if d != nil && d.Question != "" {
 		section("QUESTION", d.Question)
-		section("ANSWER", a.Summary)
+		// An Ask's answer is InOut's, whatever its agent's record says it is for.
+		section("ANSWER", t.Auto.Summary)
 	} else {
 		section("PURPOSE", a.Summary)
 	}
@@ -338,6 +381,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	}
 
 	if links := f.links(m); len(links) > 0 {
+		picked := f.picked(m)
 		heading("LINKS")
 		for i, l := range links {
 			if l.URL != "" {
@@ -346,10 +390,10 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 			// The one picked has "› " before it, and its rows after the first
 			// are under its text.
 			style, first, rest := text, "", ""
-			if i+1 == f.pick {
+			if i+1 == picked {
 				style, first, rest = lipgloss.NewStyle().Foreground(focusBorder), "› ", "  "
 			}
-			for j, row := range wrapSegs([]lineSeg{{text: linkLabel(l), style: style}}, max(w-2, 1), "") {
+			for j, row := range wrapSegs([]lineSeg{{text: linkLabel(l), style: style}}, max(w-2, 1)) {
 				lead := rest
 				if j == 0 {
 					lead = first
@@ -408,11 +452,48 @@ func planStep(m *Model, n int, s protocol.PlanStep, blocked color.Color) (lineSe
 // recordChrome is the rows the border takes.
 const recordChrome = 2
 
-// clamp keeps the pick on a link there is and the scroll inside rows, with
-// page of them showing.
-func (f *recordFloat) clamp(m *Model, rows, page int) {
-	f.pick = min(f.pick, len(f.links(m)))
-	f.scroll = max(min(f.scroll, rows-page), 0)
+// relocate moves the scroll so the row that was at the top still is, when
+// the record has changed above it. At the very top it stays there.
+func (f *recordFloat) relocate(rows []recordRow) {
+	if f.top == "" {
+		return
+	}
+	n := 0
+	for i, r := range rows {
+		if r.line.text() != f.top {
+			continue
+		}
+		if n == f.topNth {
+			f.scroll = i
+			return
+		}
+		n++
+	}
+}
+
+// settle keeps the scroll inside rows, with page of them showing, and notes
+// the row at the top.
+func (f *recordFloat) settle(rows []recordRow, page int) {
+	f.scroll = max(min(f.scroll, len(rows)-page), 0)
+	f.top, f.topNth = "", 0
+	if f.scroll == 0 || f.scroll >= len(rows) {
+		return
+	}
+	f.top = rows[f.scroll].line.text()
+	for _, r := range rows[:f.scroll] {
+		if r.line.text() == f.top {
+			f.topNth++
+		}
+	}
+}
+
+// move sets the scroll to to(current), with the record as it is now.
+func (f *recordFloat) move(m *Model, to func(rows []recordRow) int) {
+	in, page := f.size(m)
+	rows := f.rows(m, in)
+	f.relocate(rows)
+	f.scroll = to(rows)
+	f.settle(rows, page)
 }
 
 func (f *recordFloat) View(m *Model, w, h int) string {
@@ -421,7 +502,8 @@ func (f *recordFloat) View(m *Model, w, h int) string {
 	}
 	in, page := max(w-4, 0), max(h-recordChrome, 0)
 	rows := f.rows(m, in)
-	f.clamp(m, len(rows), page)
+	f.relocate(rows)
+	f.settle(rows, page)
 	line := lipgloss.NewStyle().Foreground(focusBorder)
 	e := m.theme.Edge
 	name := "Claude"
@@ -449,17 +531,23 @@ func (f *recordFloat) size(m *Model) (in, page int) {
 
 // Wheel scrolls the record, stopping at its ends.
 func (f *recordFloat) Wheel(m *Model, delta int) {
-	in, page := f.size(m)
-	f.scroll += delta
-	f.clamp(m, len(f.rows(m, in)), page)
+	f.move(m, func([]recordRow) int { return f.scroll + delta })
 }
 
 // text is the record as plain text, headings included, as long as its
-// rows need: for the clipboard.
+// rows need: for the clipboard. A link has its URL after its label.
 func (f *recordFloat) text(m *Model) string {
+	was := f.pick
+	f.pick = "" // no mark on the one picked
+	rows, links := f.rows(m, 1<<14), f.links(m)
+	f.pick = was
 	var out []string
-	for _, r := range f.rows(m, 1<<14) {
-		out = append(out, strings.TrimRight(r.line.text(), " "))
+	for _, r := range rows {
+		line := strings.TrimRight(r.line.text(), " ")
+		if r.link > 0 && links[r.link-1].URL != "" {
+			line += " " + links[r.link-1].URL
+		}
+		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
 }
@@ -467,16 +555,25 @@ func (f *recordFloat) text(m *Model) string {
 // walk picks the link d after the picked one, going through none picked
 // between the last and the first, and scrolls to it.
 func (f *recordFloat) walk(m *Model, d int) {
-	n := len(f.links(m)) + 1
-	f.pick = (f.pick + d + n) % n
-	in, page := f.size(m)
-	for i, r := range f.rows(m, in) {
-		if r.link == 0 || r.link != f.pick {
-			continue
-		}
-		f.scroll = min(f.scroll, i)
-		f.scroll = max(f.scroll, i-page+1)
+	links := f.links(m)
+	n := len(links) + 1
+	at := (f.picked(m) + d + n) % n
+	f.pick = ""
+	if at > 0 {
+		f.pick = linkKey(links[at-1])
 	}
+	_, page := f.size(m)
+	f.move(m, func(rows []recordRow) int {
+		scroll := f.scroll
+		for i, r := range rows {
+			if r.link == 0 || r.link != at {
+				continue
+			}
+			scroll = min(scroll, i)
+			scroll = max(scroll, i-page+1)
+		}
+		return scroll
+	})
 }
 
 // openPicked opens link n of the record, from 1; 0 opens nothing.
@@ -522,7 +619,7 @@ func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 			f.walk(m, -1)
 			return true, nil
 		case keys.ListOpen:
-			return true, f.openPicked(m, f.pick)
+			return true, f.openPicked(m, f.picked(m))
 		case keys.Record, keys.ListBack:
 			return true, m.CloseFloat()
 		}
@@ -542,11 +639,9 @@ func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case keys.HalfPageUp:
 		f.Wheel(m, -n*max(page/2, 1))
 	case keys.Top:
-		f.scroll = 0
+		f.move(m, func([]recordRow) int { return 0 })
 	case keys.Bottom:
-		in, _ := f.size(m)
-		f.scroll = len(f.rows(m, in))
-		f.Wheel(m, 0)
+		f.move(m, func(rows []recordRow) int { return len(rows) })
 	default:
 		return false, nil
 	}

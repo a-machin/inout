@@ -38,6 +38,12 @@ type client struct {
 	// showLate) and one just sent don't mix. It's taken before any other lock.
 	showing sync.Mutex
 
+	// recMu guards recNext, the newest ask for a tab's record that no read
+	// has taken yet, and recBusy, whether a read is running (see record).
+	recMu   sync.Mutex
+	recNext *protocol.Message
+	recBusy bool
+
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
 	build   string // the window's own build, from its hello ("" from an older window)

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -108,6 +109,19 @@ func readRecord(path string) (*protocol.SessionRecord, error) {
 	return rec, nil
 }
 
+// decodeLoose is json.Unmarshal that leaves out a field of another type
+// instead of failing: Unmarshal fills in the rest and reports the type error
+// last, so only a file that isn't JSON at all is an error. Older writers
+// wrote some fields in other shapes.
+func decodeLoose(data []byte, v any) error {
+	err := json.Unmarshal(data, v)
+	var odd *json.UnmarshalTypeError
+	if errors.As(err, &odd) {
+		return nil
+	}
+	return err
+}
+
 // autoFile is the shape of the file InOut writes after each turn of a Claude
 // session (<note>.claude.json): a dossier, or an Ask's card, which has an
 // answer where the dossier has a summary. Only what is shown is read.
@@ -137,7 +151,7 @@ func readAuto(path string) (rec *protocol.SessionRecord, session string, err err
 		return nil, "", err
 	}
 	var f autoFile
-	if err := json.Unmarshal(data, &f); err != nil {
+	if err := decodeLoose(data, &f); err != nil {
 		return nil, "", err
 	}
 	clean := func(s string) string { return claude.OneLineWhole(ansi.Strip(s)) }
@@ -253,7 +267,7 @@ func readDetail(path, session string) (*protocol.RecordDetail, error) {
 		return nil, err
 	}
 	var f detailFile
-	if err := json.Unmarshal(data, &f); err != nil {
+	if err := decodeLoose(data, &f); err != nil {
 		return nil, err
 	}
 	if f.Session != "" && session != "" && f.Session != session {
@@ -312,15 +326,36 @@ func (ts *Tabs) autoSource(id string) (path, session string) {
 // to that window only. The file is read off the reader goroutine, with no
 // lock held and git not asked. A tab with no summary, one with no session,
 // and a file that is missing, broken or another session's get an answer with
-// no detail.
+// no detail. A window has one read at a time: an ask that comes while one
+// runs waits, and a newer ask replaces it, so asking over and over starts no
+// more reads.
 func (c *client) record(m protocol.Message) {
+	c.recMu.Lock()
+	c.recNext = &m
+	if c.recBusy {
+		c.recMu.Unlock()
+		return
+	}
+	c.recBusy = true
+	c.recMu.Unlock()
 	go func() {
-		reply := protocol.Message{Type: protocol.TypeRecord, ID: m.ID, Tab: m.Tab}
-		if path, session := c.srv.tabs.autoSource(m.Tab); path != "" && session != "" {
-			if d, err := readDetail(path, session); err == nil {
-				reply.Detail = d
+		for {
+			c.recMu.Lock()
+			ask := c.recNext
+			c.recNext = nil
+			if ask == nil {
+				c.recBusy = false
+				c.recMu.Unlock()
+				return
 			}
+			c.recMu.Unlock()
+			reply := protocol.Message{Type: protocol.TypeRecord, ID: ask.ID, Tab: ask.Tab}
+			if path, session := c.srv.tabs.autoSource(ask.Tab); path != "" && session != "" {
+				if d, err := readDetail(path, session); err == nil {
+					reply.Detail = d
+				}
+			}
+			c.send(reply)
 		}
-		c.send(reply)
 	}()
 }
