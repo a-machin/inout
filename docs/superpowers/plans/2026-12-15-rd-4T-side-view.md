@@ -104,7 +104,7 @@ If `Message` has no `Title` already, add one.
 
 - [ ] **Step 1: Failing tests.** `TestSideReachesWindowsOnTheTab`: two windows, one on the tab, and only that one gets `TypeSide`; both get `TabInfo.Side`. `TestSideOnArriving`: the other window goes there and gets it once, and not again on coming back at the same revision. `TestSideChangesNoFocus`: the window's focused tab and the PTY's input are as before. `TestSideSurvivesARestart`. `TestSideGoes`, a table: tab closed goes; SessionEnd `prompt_input_exit` goes; `clear` stays; `other` stays. `TestSideCloseNamesIt`: `TypeSideClose` with an old title changes nothing. `TestSideRefusesAFloatShell`: error `a shell in a float can't have a side view`; a harness is allowed. `TestSideBadFile`: an unreadable file and one for a missing tab are both removed at start, and the server starts.
 - [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement with `map[string]side.View` under its own mutex, files in `paths.StateDir()/side`, and a per-client `sentSide map[string]int64`. Don't hold the mutex while writing or sending. No `lookTab`: the caller is the session.
+- [ ] **Step 3:** Implement with `map[string]side.View` under its own mutex, files in `paths.StateDir()/side`, and a per-client `sentSide map[string]int64`. Don't hold the mutex while writing or sending. No `lookTab`: the caller is the session. 4Q's shells belong to no tab once it merges, so use its test for a shell in a float, not `FloatOf`, when taking in that merge.
 - [ ] **Step 4:** `env -u INOUT_TAB_ID -u INOUT_SOCKET go test -race ./internal/server -run Side` passes.
 - [ ] **Step 5:** Commit `feat(server): a session's side view, kept and sent to its windows`.
 
@@ -153,6 +153,8 @@ func (m *Model) settleSide()                    // takes a new, changed or close
 **Files:** Modify `internal/app/sideview.go`, `sideview_test.go`, `shellmouse.go`, and 4R's new tables in `internal/keys` (`SideView Action = "side-view"`, prefix `v`, group Session), help and README
 
 **Consumes:** Task 5; 4R's key tables; `GoToFixed` and `ScopeOpen` (4R, 4Q). Without those two merged, leave the open-float case until they are.
+
+If 4Q merges first (agreed in p335), add two things in its `floatscope.go`: `◫` on a harness tab when `sideViewHidden` says so, and prefix `v` let through, which closes the float and goes to that harness in the main area with its view. Test both: `TestSideMarkOnAFloatsHarness` and `TestSideKeyFromAFloat`.
 
 - [ ] **Step 1: Failing tests.** A table of every row in the spec's Keys section. `TestSideKeysStay`: every printable key with the view focused sends the session nothing. `TestSideCloseAsks`: `x` shows `Close "Plan"?` with `The agent can open it again.`; `n` keeps it; `y` sends `TypeSideClose` with `Plan`. `TestSideReplacedWhileAsked`: the view becomes `Diagram`, `y` sends `Plan`, and `Diagram` is still drawn. `TestSideMouse`: a click focuses it, the wheel over it scrolls it and not the session, and the wheel over the session doesn't scroll it. `TestSideHints`: the bar has scroll, bigger, close and back, and the view's own text has none of them. `TestSideVimOff`: the arrows do what `hjkl` do.
 - [ ] **Step 2:** They fail.
