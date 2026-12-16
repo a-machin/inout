@@ -1,0 +1,242 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// keyedWindow is planned's project at 200×50 with the keys in over, and a
+// main harness.
+func keyedWindow(t *testing.T, over map[string]string, change func(tabs []protocol.TabInfo, p *protocol.ProjectInfo)) *harness {
+	t.Helper()
+	t.Setenv("INOUT_STATE_DIR", t.TempDir())
+	s := testSettings(t)
+	s.Keys = over
+	tabs, projects := planned()
+	tabs = append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "p"},
+		protocol.TabInfo{ID: "th", Role: "harness", Name: "harness", Kind: "claude"})
+	if change != nil {
+		change(tabs, &projects[0])
+	}
+	h := startWith(t, Options{Settings: s, AppState: paths.AppState()}, 200, 50, nil)
+	h.m.now = func() time.Time { return colNow }
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "p"})
+	h.m.SelectTab("b")
+	h.srv.take()
+	return h
+}
+
+// allStale marks every tab as on an older build.
+func allStale(tabs []protocol.TabInfo, _ *protocol.ProjectInfo) {
+	for i := range tabs {
+		tabs[i].Stale = true
+	}
+}
+
+// drawnRow is the first row of column 2 whose text starts with prefix, as
+// it's drawn w cells wide.
+func drawnRow(t *testing.T, h *harness, prefix string, w int) string {
+	t.Helper()
+	return ansi.Strip(h.m.drawListRow(rowWith(t, colRows(h), prefix), w, true, false, false))
+}
+
+// wantEnds fails unless row starts and ends with these, its spaces apart.
+func wantEnds(t *testing.T, what, row, start, end string) {
+	t.Helper()
+	got := strings.TrimSpace(row)
+	if !strings.HasPrefix(got, start) || !strings.HasSuffix(got, end) {
+		t.Errorf("%s: %q, want %q ... %q", what, row, start, end)
+	}
+}
+
+func lineWith(t *testing.T, lines []string, text string) string {
+	t.Helper()
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, text) })
+	if i < 0 {
+		t.Fatalf("no row has %q:\n%s", text, strings.Join(lines, "\n"))
+	}
+	return lines[i]
+}
+
+func TestHarnessRowsSayWhichTheyAre(t *testing.T) {
+	h := keyedWindow(t, nil, func(tabs []protocol.TabInfo, _ *protocol.ProjectInfo) { tabs[1].State = "" })
+	wantEnds(t, "column 1", strings.Trim(lineWith(t, h.col1(), "✳"), "│"), "1 ✳ Main harness", "^space")
+	if row := drawnRow(t, h, "Project harness", 24); strings.TrimSpace(row) != "✳ Project harness   ^⇧s" {
+		t.Errorf("column 2 at 24 cells: %q", row)
+	}
+	row := ansi.Strip(h.m.shell.projects.draw(h.m, h.m.col1Rows()[0], 24, false))
+	wantEnds(t, "column 1 at 24 cells", row, "1 ✳ Main harness", "^space")
+}
+
+// The project's name is cut before the word that says which harness it is.
+func TestListedHarnessesSayWhichTheyAre(t *testing.T) {
+	tabs, projects := harnessTabs()
+	h := colWindow(t, tabs, projects, "p1")
+	h.m.SelectEverything()
+	if got := drawnRow(t, h, "Project harness · Three", 24); !strings.Contains(got, "Project harness ·") {
+		t.Errorf("a project's harness at 24 cells: %q", got)
+	}
+	if got := rowWith(t, colRows(h), "Main harness").Left; got != "Main harness" {
+		t.Errorf("the main harness is listed as %q", got)
+	}
+
+	// Column 1's waiting rows.
+	stay := s01Tabs()
+	for i, tab := range stay {
+		if tab.ID == "dm" || i == 0 {
+			stay[i].State, stay[i].Since = "needs_you", col1Now.Unix()-3600
+		}
+	}
+	h = col1Window(t, s01Projects(), stay, "5j1")
+	wantEnds(t, "waiting in a project", strings.Trim(lineWith(t, h.col1(), "● Project"), "│"), "● Project harness · Decisi", "1h")
+	if row := lineWith(t, h.col1(), "● Main"); strings.Contains(row, "Top level") {
+		t.Errorf("the main harness waiting: %q", row)
+	}
+}
+
+func TestFixedRowsShowTheirKeys(t *testing.T) {
+	post := func(n int) func([]protocol.TabInfo, *protocol.ProjectInfo) {
+		return func(_ []protocol.TabInfo, p *protocol.ProjectInfo) {
+			p.ForumLatest, p.ForumNew = &protocol.ForumPost{From: "5K1", Text: "hi"}, n
+			p.BoardTodo = n
+		}
+	}
+	for _, c := range []struct {
+		what                  string
+		over                  map[string]string
+		change                func([]protocol.TabInfo, *protocol.ProjectInfo)
+		harness, forum, board string
+	}{
+		{"nothing in them", nil, nil, "^⇧s ◌4m", "^b f", "^b B"},
+		{"a post that isn't new", nil, post(0), "^⇧s ◌4m", "^b f", "^b B"},
+		{"something new", nil, post(3), "^⇧s ◌4m", "3 new", "3 · 0"},
+		{"keys of A's own", map[string]string{"harness": "", "forum": "ctrl+alt+f", "board": "ctrl+alt+b"}, nil, "^b S ◌4m", "^⌥f", "^⌥b"},
+	} {
+		rows := colRows(keyedWindow(t, c.over, c.change))
+		for _, w := range []struct{ row, want string }{{"Project harness", c.harness}, {"# Forum", c.forum}, {"Board", c.board}} {
+			if got := rowWith(t, rows, w.row).Right; got != w.want {
+				t.Errorf("%s: %s has %q, want %q", c.what, w.row, got, w.want)
+			}
+		}
+	}
+	h := keyedWindow(t, map[string]string{"top-harness": ""}, nil)
+	wantEnds(t, "the main harness with no direct key", strings.Trim(lineWith(t, h.col1(), "✳"), "│"), "1 ✳ Main harness", "^b space")
+}
+
+func TestNewHintFollowsTheKey(t *testing.T) {
+	for _, c := range []struct {
+		over map[string]string
+		want string
+	}{{nil, "^t new"}, {map[string]string{"new-tab": "ctrl+n"}, "^n new"}, {map[string]string{"new-tab": ""}, "^b t new"}} {
+		if got := rowWith(t, colRows(keyedWindow(t, c.over, nil)), "SESSIONS").Right; got != c.want {
+			t.Errorf("with %v: %q, want %q", c.over, got, c.want)
+		}
+	}
+}
+
+func TestStaleTabsAreMarked(t *testing.T) {
+	if h := keyedWindow(t, nil, nil); strings.Contains(h.plain(), staleMark) {
+		t.Errorf("a mark with no tab on an older build:\n%s", h.plain())
+	}
+	h := keyedWindow(t, nil, allStale)
+	col2 := columnText(h, 32, 37)
+	for _, want := range []string{"✳ ↻ Project harness", "# ↻ Forum", "☐ ↻ Board", "1 ↻ 1B1 Working one", "2 ↻ 1C1 Needs me", "3 ↻ 1A1 Sending"} {
+		lineWith(t, col2, want)
+	}
+	lineWith(t, h.col1(), "1 ✳ ↻ Main harness")
+
+	buf := screenOfView(h)
+	y := slices.IndexFunc(col2, func(l string) bool { return strings.Contains(l, "↻ 1B1") })
+	x := 32 + len([]rune(col2[y][:strings.Index(col2[y], "↻")]))
+	wantCell(t, buf, "the mark", x, y, theme.Default().Muted, nil)
+
+	h.m.SelectEverything()
+	lineWith(t, columnText(h, 32, 37), "◌ ↻ Project harness · Dec")
+
+	// The strip is as it was.
+	h.m.SelectProject("p")
+	h.resize(130, 50)
+	if strip := strings.Join(h.leftOf(10), "\n"); strings.Contains(strip, staleMark) || !strings.Contains(strip, "✳ Hns") {
+		t.Errorf("the strip:\n%s", strip)
+	}
+}
+
+// A row short of room gives up its badges, then the mark, then how full the
+// context is, and the state last.
+func TestStaleMarkGivesWayBeforeContext(t *testing.T) {
+	h := keyedWindow(t, nil, func(tabs []protocol.TabInfo, p *protocol.ProjectInfo) {
+		allStale(tabs, p)
+		tabs[3].Decorations = badge("◆1")
+	})
+	// The right is "◆1 ◌7m 41%", 10 cells, the mark 2, and the name keeps 12.
+	for _, c := range []struct {
+		w                           int
+		badge, mark, context, state bool
+	}{
+		{24, true, true, true, true},
+		{21, false, true, true, true},
+		{20, false, false, true, true},
+		{19, false, false, true, true},
+		{18, false, false, false, true},
+		{15, false, false, false, true},
+	} {
+		row := drawnRow(t, h, "1B1", c.w)
+		if got := ansi.StringWidth(row); got != c.w {
+			t.Errorf("at %d cells the row is %d wide: %q", c.w, got, row)
+		}
+		for _, p := range []struct {
+			text string
+			want bool
+		}{{"◆1", c.badge}, {staleMark, c.mark}, {"41%", c.context}, {"◌7m", c.state}} {
+			if strings.Contains(row, p.text) != p.want {
+				t.Errorf("at %d cells %q: %s shown is %v, want %v", c.w, row, p.text, !p.want, p.want)
+			}
+		}
+	}
+
+	// Column 1's row has no context figure: the mark goes before the name is cut.
+	first := h.m.col1Rows()[0]
+	for w, want := range map[int]bool{26: true, 25: false} {
+		row := ansi.Strip(h.m.shell.projects.draw(h.m, first, w, false))
+		if strings.Contains(row, staleMark) != want || !strings.Contains(row, "Main harness ") {
+			t.Errorf("column 1 at %d cells: %q", w, row)
+		}
+	}
+}
+
+func TestReloadAllSaysHowManyAreOlder(t *testing.T) {
+	label := func(tabs []protocol.TabInfo) string {
+		h := start(t, testSettings(t), 120, 30, tabs)
+		h.press("ctrl+alt+p")
+		typeText(h, "Reload all tabs")
+		for _, it := range h.m.paletteResults() {
+			if it.action == keys.ReloadAllTabs {
+				return it.label
+			}
+		}
+		t.Fatal("no row reloads every tab")
+		return ""
+	}
+	float := protocol.TabInfo{ID: "fa", Name: "zsh", Kind: "shell", FloatOf: "a", Stale: true}
+	for _, c := range []struct {
+		tabs []protocol.TabInfo
+		want string
+	}{
+		{staleTabs[:1], "Reload all tabs"},
+		{staleTabs, "Reload all tabs · 2 on an older build"},
+		{append(slices.Clone(staleTabs), float), "Reload all tabs · 3 on an older build"}, // it reloads floats too
+	} {
+		if got := label(c.tabs); got != c.want {
+			t.Errorf("%d tabs: %q, want %q", len(c.tabs), got, c.want)
+		}
+	}
+}

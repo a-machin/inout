@@ -163,11 +163,11 @@ func withDecisions(h *harness, text string) {
 func TestCol1RowsOrderAndNumbers(t *testing.T) {
 	h := s01Window(t, "5j1")
 	rows := h.m.col1Rows()
-	want := "Harness|Top level|inout|InOut|Decisions revamp|InOut plugins|InOut redesign|control-plane|SD-616 Session policy|ADR-117 Platform API|SD-478 PR 65 review|Dev Env tooling|factory-game-cyberpunk|Factory game|No repo|General|paas-code-dev catch-up|SD-430 runbook|SD-478/SD-887 tickets|Archived (3)"
+	want := "Main harness|Top level|inout|InOut|Decisions revamp|InOut plugins|InOut redesign|control-plane|SD-616 Session policy|ADR-117 Platform API|SD-478 PR 65 review|Dev Env tooling|factory-game-cyberpunk|Factory game|No repo|General|paas-code-dev catch-up|SD-430 runbook|SD-478/SD-887 tickets|Archived (3)"
 	if got := col1Labels(rows); got != want {
 		t.Fatalf("rows\n%s\nwant\n%s", got, want)
 	}
-	nums := map[string]int{"Harness": 1, "InOut": 2, "Decisions revamp": 3, "SD-616 Session policy": 6, "Dev Env tooling": 9}
+	nums := map[string]int{"Main harness": 1, "InOut": 2, "Decisions revamp": 3, "SD-616 Session policy": 6, "Dev Env tooling": 9}
 	for _, r := range rows {
 		if r.Num != nums[r.Label] && nums[r.Label] != 0 || nums[r.Label] == 0 && r.Num > 0 && r.Label != "InOut plugins" && r.Label != "InOut redesign" && r.Label != "ADR-117 Platform API" && r.Label != "SD-478 PR 65 review" {
 			t.Errorf("%s is numbered %d", r.Label, r.Num)
@@ -615,7 +615,7 @@ func TestCol1Drop(t *testing.T) {
 		return 0
 	}
 	d := Drag{From: BlockList, Tab: "1a1"}
-	for _, no := range []string{"Decisions revamp", "inout", "Archived (3)", "Harness"} {
+	for _, no := range []string{"Decisions revamp", "inout", "Archived (3)", "Main harness"} {
 		h.m.shell.projects.Drop(h.m, d, 3, at(no))
 		h.srv.none(t, protocol.TypeMoveTab)
 	}
@@ -783,13 +783,13 @@ func TestSelectProjectUsesServersLastTab(t *testing.T) {
 	}
 }
 
-// A harness waiting on A is listed as Harness, like its row, and enter on
+// A harness waiting on A is listed as Main harness, like its row, and enter on
 // it opens it as one.
 func TestEverythingHarnessWaiting(t *testing.T) {
 	tabs := s01Tabs()
 	tabs[0].State, tabs[0].Since = "needs_you", col1Now.Unix()-3600
 	h := col1Window(t, s01Projects(), tabs, "5j1")
-	if row := h.col1()[2]; !strings.Contains(row, "● Harness · Top level      1h") {
+	if row := h.col1()[2]; !strings.Contains(row, "● Main harness             1h") {
 		t.Errorf("the harness's row: %q", row)
 	}
 	h.m.Focus(BlockEverything)
@@ -797,14 +797,14 @@ func TestEverythingHarnessWaiting(t *testing.T) {
 	h.srv.last(t, protocol.TypeHarness)
 }
 
-// A project's main agent waiting on A is listed as main with its project,
+// A project's main agent waiting on A is listed as Project harness with its project,
 // as column 2 lists it, however its tab is named.
 func TestEverythingMainAgentWaiting(t *testing.T) {
 	tabs := s01Tabs()
 	i := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "dm" })
 	tabs[i].Name, tabs[i].State, tabs[i].Since = "main Decisions revamp", "needs_you", col1Now.Unix()-3600
 	h := col1Window(t, s01Projects(), tabs, "5j1")
-	if row := h.col1()[2]; !strings.Contains(row, "● main · Decisions revamp  1h") {
+	if row := h.col1()[2]; !strings.Contains(row, "● Project harness · Decisi 1h") {
 		t.Errorf("the main agent's row: %q", row)
 	}
 }

@@ -264,9 +264,9 @@ func TestMainHarnessRowShowsItInTheMainArea(t *testing.T) {
 	}
 }
 
-// harnessRowY is the window row ✳ Harness of column 1 is drawn on.
+// harnessRowY is the window row ✳ Main harness of column 1 is drawn on.
 func harnessRowY(h *harness) int {
-	return slices.IndexFunc(strings.Split(h.plain(), "\n"), func(l string) bool { return strings.Contains(cutCells(l, 0, 32), "✳ Harness") })
+	return slices.IndexFunc(strings.Split(h.plain(), "\n"), func(l string) bool { return strings.Contains(cutCells(l, 0, 32), "✳ Main harness") })
 }
 
 // From the main harness, Top level's row goes to the loose tab A was on, as
@@ -279,7 +279,7 @@ func TestTopLevelRowFromTheMainHarness(t *testing.T) {
 	h.follow(placeTabs())
 	h.m.Focus(BlockTerminal)
 	h.m.Focus(BlockProjects)
-	if r := cursorLabel(h); r != "Harness" {
+	if r := cursorLabel(h); r != "Main harness" {
 		t.Fatalf("column 1's cursor is on %q, want the harness's row", r)
 	}
 	h.goes("j")
@@ -518,7 +518,7 @@ func TestEverythingLetsTheMainHarnessGo(t *testing.T) {
 
 // In the columns too, the keys that close, rename and move say why they don't.
 func TestFixedRowsSayTheyStay(t *testing.T) {
-	for row, want := range map[string]string{"Harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there"} {
+	for row, want := range map[string]string{"Project harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there"} {
 		for _, k := range []string{"x", "r", "m"} {
 			h := keysWindow(t, "b") // whose board isn't open
 			cursorTo(t, h, row)

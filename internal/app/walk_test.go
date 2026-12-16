@@ -550,9 +550,9 @@ func TestPlacesStepThroughColumnOne(t *testing.T) {
 		h := stepWindow(t, "l2")
 		h.m.SelectEverything()
 		h.m.Focus(from)
-		wantSteps(t, "next", steps(h, nextPlaceKey, 7, col1Place), "Harness", "Top level", "Alpha", "Beta", "Gamma", "Everything", "Harness")
+		wantSteps(t, "next", steps(h, nextPlaceKey, 7, col1Place), "Main harness", "Top level", "Alpha", "Beta", "Gamma", "Everything", "Main harness")
 		wantFocus(t, h, from, "next")
-		wantSteps(t, "previous", steps(h, prevPlaceKey, 7, col1Place), "Everything", "Gamma", "Beta", "Alpha", "Top level", "Harness", "Everything")
+		wantSteps(t, "previous", steps(h, prevPlaceKey, 7, col1Place), "Everything", "Gamma", "Beta", "Alpha", "Top level", "Main harness", "Everything")
 		wantFocus(t, h, from, "previous")
 	}
 
@@ -566,7 +566,7 @@ func TestPlacesStepThroughColumnOne(t *testing.T) {
 	h.m.col1Fold(repoRow("/src/a"))
 	h.m.archivedOpen = true
 	h.m.SelectEverything()
-	wantSteps(t, "next with a repo folded", steps(h, nextPlaceKey, 4, col1Place), "Harness", "Top level", "Gamma", "Everything")
+	wantSteps(t, "next with a repo folded", steps(h, nextPlaceKey, 4, col1Place), "Main harness", "Top level", "Gamma", "Everything")
 	steps(h, prevPlaceKey, 1, col1Place)
 	if l := cursorLabel(h); l != "Gamma" {
 		t.Errorf("column 1's cursor is on %q, want Gamma", l)
@@ -597,8 +597,8 @@ func TestPlacesAheadOfTheServer(t *testing.T) {
 func TestPlacesWithNothingAtTopLevel(t *testing.T) {
 	h := stepWindow(t, "a1", "l1", "l2")
 	h.m.SelectEverything()
-	wantSteps(t, "next", steps(h, nextPlaceKey, 2, col1Place), "Harness", "Alpha")
-	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Harness", "Everything")
+	wantSteps(t, "next", steps(h, nextPlaceKey, 2, col1Place), "Main harness", "Alpha")
+	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Main harness", "Everything")
 }
 
 func TestPrefixJKStepPlaces(t *testing.T) {
@@ -629,7 +629,7 @@ func TestPlacesFromSearch(t *testing.T) {
 	h := stepWindow(t, "l1")
 	h.m.Focus(BlockProjects)
 	h.press("/")
-	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Harness", "Everything")
+	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Main harness", "Everything")
 	if h.m.searching() != nil {
 		t.Error("search is still up")
 	}

@@ -214,7 +214,13 @@ func (m *Model) paletteResults() []palItem {
 			continue // no mouse copy to pin
 		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
-			others = append(others, palItem{kind: palAction, action: a, label: a.Label(),
+			label := a.Label()
+			if a == keys.ReloadAllTabs {
+				if n := m.olderTabs(); n > 0 {
+					label += " · " + strconv.Itoa(n) + " on an older build"
+				}
+			}
+			others = append(others, palItem{kind: palAction, action: a, label: label,
 				right: shortKey(m.keymap.KeyFor(a)), score: s})
 		}
 	}

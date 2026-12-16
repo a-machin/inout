@@ -97,8 +97,8 @@ func (m *Model) listBar(n, h, top int) []string {
 
 // drawListRow is row r, w cells wide: the open session's mark (a blank
 // cell on the others), its number when any row in the list has one, its
-// text cut to fit, and what's at its right against the edge. cursor gives
-// it the selected background.
+// text cut to fit, after ↻ when its tab is on an older build, and what's at
+// its right against the edge. cursor gives it the selected background.
 func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) string {
 	base := lipgloss.NewStyle()
 	if cursor {
@@ -106,21 +106,31 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	}
 	muted := base.Foreground(m.theme.Muted)
 	mark, left := m.listLead(r, numbered, open, base)
-	right := m.listRight(r, base)
+	tab, _ := m.tabInfo(r.Tab)
+	room := max(w-listRightMin, 0)
+	right, stale := m.listRight(r, room, tab.Stale, base)
 	switch {
 	case r.Symbol == "" || r.Kind == lrSession && r.Group == "sessions":
 		// A session in a project or the top level has its state at the right.
 	case r.Kind == lrText:
-		right = m.stateText(r.Symbol, base)
+		right = ansi.Truncate(m.stateText(r.Symbol, base), room, "…")
 	case r.Kind == lrHeading:
 		left += muted.Render(r.Symbol + " ")
 	default:
 		left += base.Foreground(m.symbolColour(r.Symbol, m.theme.Text)).Render(r.Symbol) + base.Render(" ")
 	}
+	if stale {
+		// The forum's # is in its text: the mark goes after it, as it does
+		// after the others' symbols.
+		if name, ok := strings.CutPrefix(r.Left, "# "); ok && r.Kind == lrForum {
+			left += base.Foreground(m.theme.Text).Render("# ")
+			r.Left = name
+		}
+		left += muted.Render(staleMark + " ")
+	}
 	left += m.listText(r, base)
 
-	right = ansi.Truncate(right, max(w-listRightMin, 0), "…")
-	room := w - 1
+	room = w - 1
 	if n := ansi.StringWidth(right); n > 0 {
 		room -= n + 1
 		right = base.Render(" ") + right
@@ -204,10 +214,14 @@ func (m *Model) listNameColour() color.Color {
 	return m.theme.Text
 }
 
-// listRight is what's at the right of row r: a session's badges in the
-// colours their plugins gave them, then its state, time and context.
-func (m *Model) listRight(r listRow, base lipgloss.Style) string {
-	rest, out := r.Right, ""
+// listRight is what's at the right of row r in at most room cells: a
+// session's badges in the colours their plugins gave them, then its state,
+// time and context. stale is whether the row has ↻ to draw at its left,
+// which takes from the same room, and what comes back is whether it still
+// has. Short of room the badges are cut first, then ↻ goes, then the
+// context, and the state is cut last.
+func (m *Model) listRight(r listRow, room int, stale bool, base lipgloss.Style) (right string, mark bool) {
+	rest, badges := r.Right, ""
 	if r.Kind == lrSession && r.Group == "sessions" {
 		for _, d := range m.TabBadges(r.Tab) {
 			s := cleanLine(d.Text)
@@ -215,13 +229,29 @@ func (m *Model) listRight(r listRow, base lipgloss.Style) string {
 			if s == "" || !ok {
 				continue
 			}
-			out += base.Foreground(m.decorationColour(d.Style)).Render(s)
-			if rest = strings.TrimPrefix(after, " "); rest != after {
-				out += base.Render(" ")
+			if badges != "" {
+				badges += base.Render(" ")
 			}
+			badges += base.Foreground(m.decorationColour(d.Style)).Render(s)
+			rest = strings.TrimPrefix(after, " ")
 		}
 	}
-	return out + m.stateText(rest, base)
+	width := ansi.StringWidth(rest)
+	gap, markW := 0, 0
+	if badges != "" && rest != "" {
+		gap = 1
+	}
+	if stale {
+		markW = ansi.StringWidth(staleMark) + 1
+	}
+	if badges = ansi.Truncate(badges, max(room-markW-width-gap, 0), "…"); badges != "" && gap > 0 {
+		badges += base.Render(" ")
+	}
+	if width > room && r.Context != "" {
+		rest = strings.TrimSuffix(strings.TrimSuffix(rest, r.Context), " ")
+	}
+	rest = ansi.Truncate(rest, room, "…")
+	return badges + m.stateText(rest, base), stale && width+markW <= room
 }
 
 // stateText is s with each word that starts with a state's symbol in that

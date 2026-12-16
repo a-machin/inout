@@ -841,7 +841,7 @@ func TestAFlaggedShellIsNamedItself(t *testing.T) {
 		t.Fatalf("the toast doesn't name the shell:\n%s", s)
 	}
 	w := h.m.waitingSessions()
-	if len(w) != 1 || w[0].tab.ID != "s1" || w[0].glyph != "✦" || h.m.waitingName(w[0].tab) != "scratch claude" {
+	if len(w) != 1 || w[0].tab.ID != "s1" || w[0].glyph != "✦" || !strings.HasPrefix(h.m.waitingText(w[0].tab, 40), "scratch claude ·") {
 		t.Fatalf("NEEDS YOU lists %+v, want the shell alone, flagged", w)
 	}
 	h.m.toast = nil

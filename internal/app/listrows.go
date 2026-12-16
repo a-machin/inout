@@ -26,7 +26,7 @@ type listRowKind int
 // settings page's.)
 const (
 	lrText    listRowKind = iota // plain text; selected only when Selectable (the Floating space row)
-	lrHarness                    // ✳ Harness
+	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
 	lrForum                      // # Forum
 	lrBoard                      // ☐ Board
 	lrHeading                    // SESSIONS, WAITING ON YOU: folds
@@ -45,8 +45,13 @@ type listRow struct {
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
+	Context                       string // the context % Right ends with, "" for none
 	Dim, Purple, Bold, Selectable bool
 }
+
+// staleMark is before the name of a tab that runs on an older build of
+// InOut, which reloading it would move onto this one.
+const staleMark = "↻"
 
 // listWidthDefault is the text width of column 2 (37 cells less its border
 // and the cell the open row's mark goes in) when the shell isn't showing it.
@@ -120,8 +125,8 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Harness, Forum and Board rows, then SESSIONS. Text is
-// wrapped to w cells.
+// the counts, the Project harness, Forum and Board rows, then SESSIONS.
+// Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
 	var proj protocol.ProjectInfo
@@ -150,23 +155,45 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
 
-	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: "Harness", Selectable: true,
-		Right: shortKey(m.keymap.KeyFor(keys.Harness))}
+	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: projectHarnessName, Selectable: true,
+		Right: m.rowKey(keys.Harness)}
 	if harness != nil {
 		hr.Tab = harness.ID
 		if _, right := stateRight(*harness, now); right != "" {
-			hr.Right += " " + right
+			hr.Right = strings.TrimSpace(hr.Right + " " + right)
 		}
 	}
 	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m, proj))
 
-	rows = append(rows, listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)),
-		Right: "^t new", Selectable: true})
+	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
+	if k := m.rowKey(keys.NewTab); k != "" {
+		heading.Right = k + " new"
+	}
+	rows = append(rows, heading)
 	if len(list) == 0 {
 		return append(rows, wrapRows(lrNote, "Nothing yet. The harness starts the first ones.", w, 0, true)...)
 	}
 	return append(rows, listSessionRows(m, list, now)...)
 }
+
+// What the harnesses are called wherever both can show.
+const (
+	mainHarnessName    = "Main harness"
+	projectHarnessName = "Project harness"
+)
+
+// harnessName is what harness t is called in a list of every project's
+// tabs: the main one, or a project's with the project after it.
+func (m *Model) harnessName(t protocol.TabInfo) string {
+	if t.ProjectID == "" {
+		return mainHarnessName
+	}
+	return projectHarnessName + " · " + m.projectName(t.ProjectID)
+}
+
+// rowKey is the key that opens a row from anywhere, as it's drawn at the
+// row's right: "^⇧s", or "^b f" after the prefix.
+func (m *Model) rowKey(a keys.Action) string { return shortPrefixKey(m.keymap.KeyFor(a)) }
 
 // listSessionTabs is the tabs of rs that are sessions, in order: no board.
 func listSessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
@@ -273,8 +300,8 @@ func projectCounts(m *Model, p protocol.ProjectInfo) string {
 }
 
 // forumRowOf is the # Forum row: the latest post's poster and words, and
-// how many are new, or – when the forum has no posts. The forum's tab may
-// not be open yet (enter opens it).
+// how many are new, or its key when none are. The forum's tab may not be
+// open yet (enter opens it).
 func forumRowOf(m *Model, p protocol.ProjectInfo) listRow {
 	r := listRow{Kind: lrForum, Tab: m.forumTab(), Left: "# Forum", Selectable: true}
 	if post := p.ForumLatest; post != nil {
@@ -287,20 +314,19 @@ func forumRowOf(m *Model, p protocol.ProjectInfo) listRow {
 			r.Left += " · " + key + ": " + text
 		}
 	}
-	switch {
-	case p.ForumNew > 0:
+	r.Right = m.rowKey(keys.Forum)
+	if p.ForumNew > 0 {
 		r.Right = strconv.Itoa(p.ForumNew) + " new"
-	case p.ForumLatest == nil:
-		r.Right = "–"
 	}
 	return r
 }
 
 // boardRowOf is the ☐ Board row under the forum. Its tab is the project's
 // board tab when one is open, else "" (enter opens it). The count at the
-// right is the cards in todo · doing, or – when there are none of either.
+// right is the cards in todo · doing, or its key when there are none of
+// either.
 func boardRowOf(m *Model, p protocol.ProjectInfo) listRow {
-	r := listRow{Kind: lrBoard, Symbol: "☐", Left: "Board", Right: "–", Selectable: true}
+	r := listRow{Kind: lrBoard, Symbol: "☐", Left: "Board", Right: m.rowKey(keys.Board), Selectable: true}
 	if p.BoardTodo > 0 || p.BoardDoing > 0 {
 		r.Right = strconv.Itoa(p.BoardTodo) + " · " + strconv.Itoa(p.BoardDoing)
 	}
@@ -320,8 +346,9 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 	rows := make([]listRow, len(tabs))
 	for i, t := range tabs {
 		sym, state := stateRight(t, now)
+		context := contextRight(m, t)
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
-			Left: tabLabel(t), Right: sessionRight(m, t, state), Selectable: true,
+			Left: tabLabel(t), Right: sessionRight(m, t, state, context), Context: context, Selectable: true,
 			Purple: sym == "●" || sym == "✦", Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1
@@ -361,8 +388,8 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 
 // sessionRight is what is at the right of a session row: the plugins'
 // badges as they draw them, then the state with its time, then how full
-// the context is, which a narrow window has no room for.
-func sessionRight(m *Model, t protocol.TabInfo, state string) string {
+// the context is.
+func sessionRight(m *Model, t protocol.TabInfo, state, context string) string {
 	var parts []string
 	for _, d := range m.TabBadges(t.ID) {
 		if s := cleanLine(d.Text); s != "" {
@@ -372,10 +399,19 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	if state != "" {
 		parts = append(parts, state)
 	}
-	if t.ContextWindow > 0 && t.ContextUsed > 0 && !m.narrow() {
-		parts = append(parts, strconv.Itoa(t.ContextUsed*100/t.ContextWindow)+"%")
+	if context != "" {
+		parts = append(parts, context)
 	}
 	return strings.Join(parts, " ")
+}
+
+// contextRight is how full tab t's context is ("41%"), "" when it isn't
+// known or the window is narrow, which has no room for it.
+func contextRight(m *Model, t protocol.TabInfo) string {
+	if t.ContextWindow <= 0 || t.ContextUsed <= 0 || m.narrow() {
+		return ""
+	}
+	return strconv.Itoa(t.ContextUsed*100/t.ContextWindow) + "%"
 }
 
 // nesting is how far each of tabs is indented. A session is nested only
@@ -574,11 +610,8 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			if t.ProjectID == "" {
 				r.Left = tabLabel(t)
 			}
-			switch {
-			case isMain(t):
-				r.Kind, r.Left = lrHarness, "main · "+m.projectName(t.ProjectID)
-			case t.Role == "harness":
-				r.Kind, r.Left = lrHarness, "Harness · "+m.projectName(t.ProjectID)
+			if isMain(t) || t.Role == "harness" {
+				r.Kind, r.Left = lrHarness, m.harnessName(t)
 			}
 			switch {
 			case g.id == "finished":

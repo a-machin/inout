@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -176,11 +177,22 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	switch r.Kind {
 	case col1Harness:
 		l.name.text = "✳ " + r.Label
-		l.right = []seg{{text: shortKey(m.keymap.KeyFor(keys.TopHarness)), fg: t.Muted}}
+		if k := m.rowKey(keys.TopHarness); k != "" {
+			l.right = []seg{{text: k, fg: t.Muted}}
+		}
 		if state := m.countSegs(r.Counts); len(state) > 0 {
 			s := state[len(state)-1]
 			s.text = strings.TrimRight(s.text, "0123456789") // there's only the one
 			l.right = addSeg(l.right, s)
+		}
+		if tab, _ := m.tabInfo(m.topHarnessID()); tab.Stale {
+			// ↻ before the name, left out when the name would be cut for it.
+			marked := l
+			marked.lead = append(slices.Clone(l.lead), seg{text: "✳ ", fg: t.Text}, seg{text: staleMark + " ", fg: t.Muted})
+			marked.name.text = r.Label
+			if 1+segsWidth(marked.lead)+ansi.StringWidth(r.Label)+1+segsWidth(l.right) <= w {
+				l = marked
+			}
 		}
 	case col1Top:
 		l.name.text = "⌂ " + r.Label
