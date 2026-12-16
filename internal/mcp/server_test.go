@@ -182,6 +182,9 @@ func TestToolsAndInstructions(t *testing.T) {
 	if got := cs.InitializeResult().Instructions; got != Instructions {
 		t.Fatalf("instructions %q", got)
 	}
+	if !strings.Contains(Instructions, "\nTo put something beside this session for the user to look at (a flowchart, an overview, a plan to read), use open_side_view. To give them a file to open or edit, such as a plan to approve, use offer_file rather than opening it yourself.\n") {
+		t.Error("the instructions don't say when to use open_side_view and when offer_file")
+	}
 	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
 		t.Errorf("instructions lack the session_notes line after flag's")
 	}

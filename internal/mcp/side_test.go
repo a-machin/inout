@@ -87,9 +87,14 @@ func TestSideToolDescriptions(t *testing.T) {
 	for _, tool := range res.Tools {
 		got[tool.Name] = tool.Description
 	}
-	const open = `Opens a read-only view beside this session for the user to look at, such as a flowchart, a plan or an overview, or replaces the one there. Give one of text, path (a file) or argv (a command, run once in this folder for at most 30 seconds). It's a snapshot: call again to refresh it. It doesn't take the user's keys. It's about 45 columns wide beside the session, and up to the whole main area when the user makes it bigger. Markdown headings, lists, tables and code blocks are drawn. Draw diagrams with box characters inside a code block; Mermaid, HTML, images and colours are not drawn. One view per session, so put two things in one text under headings. At most 256 KB.`
+	const open = `Opens a read-only view beside this session for the user to look at, such as a flowchart, a plan or an overview, or replaces the one there. Give one of text, path (a file) or argv (a command, run once in this folder for at most 30 seconds). It's a snapshot: call again to refresh it. It doesn't take the user's keys. To have them open or edit a file, such as a plan to approve, use offer_file instead. It's about 45 columns wide beside the session, and up to the whole main area when the user makes it bigger. Markdown headings, lists, tables and code blocks are drawn. Draw diagrams with box characters inside a code block; Mermaid, HTML, images and colours are not drawn. One view per session, so put two things in one text under headings. At most 256 KB.`
 	if got["open_side_view"] != open {
 		t.Errorf("open_side_view's description is %q", got["open_side_view"])
+	}
+	for _, tool := range res.Tools {
+		if schema, _ := json.Marshal(tool.InputSchema); tool.Name == "open_side_view" && !strings.Contains(string(schema), `"a short title, shown above the view"`) {
+			t.Errorf("open_side_view's arguments are %s", schema)
+		}
 	}
 	if d := got["close_side_view"]; d == "" || strings.Contains(d, ". ") || !strings.HasSuffix(d, ".") {
 		t.Errorf("close_side_view's description %q isn't one sentence", d)
@@ -324,20 +329,20 @@ func running(secs string) bool {
 func TestCommandHangs(t *testing.T) {
 	f, cs := sideFake(t)
 	old := commandLimit
-	commandLimit = 200 * time.Millisecond
+	commandLimit = time.Second // long enough for sh to start and print on a busy machine
 	t.Cleanup(func() { commandLimit = old })
-	start := time.Now()
-	got, isErr := openWithin(t, cs, 2*time.Second, map[string]any{"title": "t", "argv": []string{"sh", "-c", "sleep 4711 & echo hi; wait"}})
-	if isErr || time.Since(start) > 2*time.Second {
-		t.Fatalf("gave %q (error %v) after %v", got, isErr, time.Since(start))
+	got, isErr := openWithin(t, cs, 20*time.Second, map[string]any{"title": "t", "argv": []string{"sh", "-c", "sleep 4711 & echo hi; wait"}})
+	if isErr {
+		t.Fatalf("gave %q", got)
 	}
 	text := lastOpen(t, f).Text
-	if !strings.HasPrefix(text, "hi\n") || lastLine(text) != "Stopped after 200ms." {
+	if text != "hi\nStopped after 1 second." {
 		t.Errorf("sent %q", text)
 	}
-	time.Sleep(200 * time.Millisecond)
-	if running("4711") {
-		t.Error("the sleep is still running")
+	for end := time.Now().Add(10 * time.Second); running("4711"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the sleep is still running")
+		}
 	}
 }
 

@@ -27,6 +27,7 @@ import (
 const openSideAbout = "Opens a read-only view beside this session for the user to look at, such as a flowchart, a plan or an overview, or replaces the one there. " +
 	"Give one of text, path (a file) or argv (a command, run once in this folder for at most 30 seconds). " +
 	"It's a snapshot: call again to refresh it. It doesn't take the user's keys. " +
+	"To have them open or edit a file, such as a plan to approve, use offer_file instead. " +
 	"It's about 45 columns wide beside the session, and up to the whole main area when the user makes it bigger. " +
 	"Markdown headings, lists, tables and code blocks are drawn. " +
 	"Draw diagrams with box characters inside a code block; Mermaid, HTML, images and colours are not drawn. " +
@@ -51,7 +52,7 @@ const textProbe = 8 << 10
 
 type (
 	openSideArgs struct {
-		Title  string   `json:"title" jsonschema:"a short title, shown above the view and on the session's row"`
+		Title  string   `json:"title" jsonschema:"a short title, shown above the view"`
 		Text   string   `json:"text,omitempty" jsonschema:"the text to show"`
 		Path   string   `json:"path,omitempty" jsonschema:"a file to show, read now"`
 		Argv   []string `json:"argv,omitempty" jsonschema:"a command and its arguments, run now (not in a shell)"`
