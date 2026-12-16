@@ -408,6 +408,34 @@ func TestForumInTheFloatCountsAsSeen(t *testing.T) {
 	news(h, 2, "p6")
 	want(h, "closed")
 
+	// A forum in the main area is still on show with another project's over it.
+	h = listWindow(t, "fa")
+	h.srv.take()
+	h.m.openScopeOf(ProjectFloat, "pb", "forum")
+	fb := fixedTabOf("fb", "forum", "pb")
+	answered := h.srv.last(t, "forum")
+	news(h, 1, "p1", fb)
+	answerFixed(h, answered, "fb")
+	want(h, "two forums", "pa", "pb")
+	news(h, 1, "p1", fb)
+	want(h, "the same news of two forums")
+	news(h, 1, "p2", fb)
+	want(h, "posts in both", "pb", "pa")
+
+	// One still being brought back has nothing to see until it's there.
+	for how, open := range map[string]func(h *harness){
+		"float":     func(h *harness) { h.m.openScopeOf(ProjectFloat, "pb", "forum") },
+		"main area": func(h *harness) { h.m.SelectTab("fb") },
+	} {
+		h = listWindow(t, "b1")
+		news(h, 1, "p1", comingBack(fb))
+		open(h)
+		news(h, 1, "p1", comingBack(fb))
+		want(h, how+", not back yet")
+		news(h, 1, "p1", fb)
+		want(h, how+", back", "pb")
+	}
+
 	// One that's still to come is seen once it's there.
 	h = listWindow(t, "b1")
 	news(h, 3, "p3")
@@ -619,7 +647,6 @@ func TestNotesCountAsTyping(t *testing.T) {
 func TestForumInTheFloatOpensASpace(t *testing.T) {
 	ask := protocol.Message{Type: protocol.TypeOpenSpace, Tab: "fa", Space: "decisions.overlay"}
 	h := spaceWindow(t, "a1")
-	step := h.clock()
 	h.press(`ctrl+\`, "ctrl+b", "f", "enter")
 	h.server(ask)
 	if f := h.m.openSpaceFloat(); f == nil || f.owner != "fa" {
@@ -628,7 +655,7 @@ func TestForumInTheFloatOpensASpace(t *testing.T) {
 
 	// A typing on is let finish.
 	h = spaceWindow(t, "a1")
-	step = h.clock()
+	step := h.clock()
 	h.press(`ctrl+\`, "ctrl+b", "f", "enter", "x")
 	h.server(ask)
 	wantScope(t, h, "as A types", ProjectFloat, "forum")

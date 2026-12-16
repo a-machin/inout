@@ -50,6 +50,8 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name}
 		if t.Pin != "" {
 			r.Mark = "📌"
+		} else if isOldNotes(t) {
+			r.Mark, r.Title = "✎", t.Name+" (old)"
 		}
 		if mark, _ := stateRight(t, m.now()); mark == "●" || mark == "✦" {
 			r.Mark, r.Waiting = mark, true
@@ -96,7 +98,7 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 		body = strings.Split(boxed(f.page(m).View(m, in.W, in.H), in.W, in.H), "\n")
 	case why != "":
 		body = m.startingBody(why+".", in.W, in.H)
-	case f.tab != "":
+	case f.tab != "" && !m.comesBack(f.tab):
 		body = m.termBody(in.W, in.H)
 	case f.on == "harness":
 		body = m.startingBody(harnessStarting, in.W, in.H)
@@ -186,6 +188,8 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 	t, shell := f.shellTab(m, f.on)
 	if shell && t.Pin != "" {
 		add(keys.CloseTab, "close pin")
+	} else if isOldNotes(t) {
+		add(keys.CloseTab, "close notes")
 	} else if shell {
 		add(keys.CloseTab, "close shell")
 	}

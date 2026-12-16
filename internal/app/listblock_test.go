@@ -892,7 +892,7 @@ func TestForumSeenNotRememberedUnsent(t *testing.T) {
 	withLatest(h, 1, "p1")
 	h.m.link = linkReconnecting
 	h.m.SelectTab("f")
-	if got := h.m.shell.list.forumAsked; got != (forumAsk{}) {
+	if got := h.m.shell.list.forumAsked; len(got) != 0 {
 		t.Errorf("remembers %+v, which was never sent", got)
 	}
 }

@@ -223,7 +223,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
 	// The list comes in tree order (see protocol.Message.Tabs), which is
 	// kept.
-	m.allTabs, m.floats, m.panelTabs = nil, nil, nil
+	m.allTabs, m.floats, m.panelTabs, m.unlisted = nil, nil, nil, false
 	for _, t := range list {
 		if t.PanelOf != "" {
 			m.panelTabs = append(m.panelTabs, t) // never an ordinary tab
@@ -279,6 +279,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.showUnder()
 	}
 	m.syncShow()
+	m.sendBackHeld() // first: A typed it before opening the float over it
 	m.sendHeld()
 	m.startOnHarness()
 }

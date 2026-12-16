@@ -50,6 +50,8 @@ func (m *Model) View() tea.View {
 	case m.nothingOpen():
 		// The window's project is empty: the tab focus was left on is
 		// another project's, and the terminal shows nothing.
+	case m.comesBack(m.focused):
+		layers = append(layers, lipgloss.NewLayer(strings.Join(m.startingBody(spaceStarting, tabW, 1), "\n")).X(ox).Y(oy))
 	case m.screens[m.focused] != nil || m.offLive():
 		if m.gutter > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.gutterRows(tabH)).X(ox).Y(oy))

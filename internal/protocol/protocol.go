@@ -601,6 +601,10 @@ type TabInfo struct {
 	// session, nil until there is one for the session it is in now. Only
 	// Title, Summary, Now, PlanDone, PlanTotal and UpdatedAt are set.
 	Auto *SessionRecord `json:"auto,omitempty"`
+	// Returning is set for a tab the server hasn't brought back yet after a
+	// restart. It has no program to take a key, so the window holds what's
+	// typed for it until a list without this, or without the tab.
+	Returning bool `json:"returning,omitempty"`
 	// Hints are the keys the tab's own program says work in it now (the
 	// tab-hints call), for the bottom bar, most useful first. None for a
 	// program that sends none.

@@ -32,21 +32,22 @@ import (
 // joined is a window and a server, with harness at the top level, a2 in
 // project pa, b1 in pb, and pc empty.
 type joined struct {
-	t       *testing.T
-	swap    sync.Mutex // held while srv is replaced (see replace)
-	srv     *Server
-	ts      *Tabs
-	ids     map[string]string // a2 and b1
-	m       *app.Model        // only touched on the window's goroutine (see do)
-	msgs    chan any          // a tea.Msg, or a func() to run there
-	done    chan struct{}
-	ln      net.Listener
-	conn    atomic.Pointer[joinedConn]
-	pids    []int                                  // every program a tab ran
-	harness atomic.Int32                           // how many times the server has answered for a harness
-	listed  atomic.Bool                            // whether the last tab list the window was sent has a harness
-	heard   atomic.Pointer[func(protocol.Message)] // told each message the window is sent
-	last    atomic.Int64                           // when a message last went either way
+	t        *testing.T
+	swap     sync.Mutex // held while srv is replaced (see replace)
+	srv      *Server
+	ts       *Tabs
+	ids      map[string]string // a2 and b1
+	m        *app.Model        // only touched on the window's goroutine (see do)
+	msgs     chan any          // a tea.Msg, or a func() to run there
+	done     chan struct{}
+	ln       net.Listener
+	programs net.Listener // where the tabs' programs find the server, nil for none (joinPrograms)
+	conn     atomic.Pointer[joinedConn]
+	pids     []int                                  // every program a tab ran
+	harness  atomic.Int32                           // how many times the server has answered for a harness
+	listed   atomic.Bool                            // whether the last tab list the window was sent has a harness
+	heard    atomic.Pointer[func(protocol.Message)] // told each message the window is sent
+	last     atomic.Int64                           // when a message last went either way
 }
 
 // joinedConn is one connection of the window's to the server.

@@ -17,6 +17,8 @@ import (
 	notesbuiltin "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
 // joinPrograms is join with the server where the programs of project pa's
@@ -27,15 +29,39 @@ func joinPrograms(t *testing.T) *joined {
 	if err := os.MkdirAll(paths.ProjectDir("pa"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ln, err := listen(paths.Socket())
-	if err != nil {
-		t.Fatal(err)
-	}
-	j.srv.wg.Add(1)
-	go j.srv.accept(ln)
-	t.Cleanup(func() { ln.Close() })
+	j.forPrograms()
+	t.Cleanup(func() { j.programs.Close() })
 	j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) })
 	j.still(standing{tab: j.ids["a2"], project: "pa"})
+	return j
+}
+
+// forPrograms has the server answer the programs of its tabs, as the window's
+// own connection is made apart from theirs.
+func (j *joined) forPrograms() {
+	j.t.Helper()
+	ln, err := listen(paths.Socket())
+	if err != nil {
+		j.t.Fatal(err)
+	}
+	j.programs = ln
+	j.srv.wg.Add(1)
+	go j.srv.accept(ln)
+}
+
+// joinNotes is joinPrograms with the notes' plugin running.
+func joinNotes(t *testing.T) *joined {
+	t.Helper()
+	j := joinPrograms(t)
+	plugin.RegisterBuiltin(notesbuiltin.Builtin())
+	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
+	// No claude, and never A's own floatterm's Asks.
+	none := filepath.Join(t.TempDir(), "none")
+	set := j.ts.cfg()
+	set.Plugins = map[string]json.RawMessage{"notes": fmt.Appendf(nil, `{"claude": %q, "floattermAsks": %q}`, none, none)}
+	j.ts.setSettings(set)
+	j.srv.loadPlugins()
+	waitPlugin(t, j.srv, "notes", plugin.StateRunning)
 	return j
 }
 
@@ -136,17 +162,7 @@ func TestHalfTypedCardSurvivesTheFloat(t *testing.T) {
 // What A types for notes that aren't open yet is in them, though A closed the
 // float before they came and the window never showed them.
 func TestTypedNotesReachTheirEditorWhenClosedEarly(t *testing.T) {
-	j := joinPrograms(t)
-	plugin.RegisterBuiltin(notesbuiltin.Builtin())
-	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
-	// No claude, and never A's own floatterm's Asks.
-	none := filepath.Join(t.TempDir(), "none")
-	set := j.ts.cfg()
-	set.Plugins = map[string]json.RawMessage{"notes": fmt.Appendf(nil, `{"claude": %q, "floattermAsks": %q}`, none, none)}
-	j.ts.setSettings(set)
-	j.srv.loadPlugins()
-	waitPlugin(t, j.srv, "notes", plugin.StateRunning)
-
+	j := joinNotes(t)
 	j.do(func() tea.Cmd { return j.m.OpenScope(app.ProjectFloat, "notes") })
 	j.typed("milk and eggs")
 	j.give(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -159,5 +175,84 @@ func TestTypedNotesReachTheirEditorWhenClosedEarly(t *testing.T) {
 	}
 	j.do(func() tea.Cmd { return j.m.OpenScope(app.ProjectFloat, "notes") })
 	j.sees("opened again", "milk and eggs", "pa › Notes")
+	j.notePrograms()
+}
+
+// restarted has a new server take over, as after a Mac restart when lost has
+// the holders of those tabs gone: it lists every tab and brings none back until
+// the func it gives is called.
+func (j *joined) restarted(lost ...string) (bringBack func()) {
+	j.t.Helper()
+	j.notePrograms()
+	was := j.conn.Load()
+	j.programs.Close() // the old server waits for it to be done with
+	bringBack = j.replace(func(recs []store.TabRecord) []store.TabRecord {
+		for _, id := range lost {
+			testprocs.KillContaining("hold --id " + id + " ")
+		}
+		return recs
+	})
+	j.forPrograms()
+	j.connectedTo(was)
+	return bringBack
+}
+
+// Notes a restarted server lists and hasn't brought back have no editor yet.
+// What A types for them meanwhile is in their file, wherever they were typed
+// and whatever A did next.
+func TestNotesTypedWhileTheyComeBackAreSaved(t *testing.T) {
+	inFloat := func(j *joined) { j.do(func() tea.Cmd { return j.m.OpenScope(app.ProjectFloat, "notes") }) }
+	for name, c := range map[string]struct {
+		open, then func(j *joined)
+		lost       bool
+	}{
+		"in the float":                  {open: inFloat, then: func(*joined) {}, lost: true},
+		"in the float, its editor kept": {open: inFloat, then: func(*joined) {}},
+		"in the float, then closed":     {open: inFloat, then: func(j *joined) { j.give(tea.KeyPressMsg{Code: tea.KeyEscape}) }, lost: true},
+		"in the main area": {
+			open: func(j *joined) { j.do(func() tea.Cmd { return j.m.GoToFixed("pa", "notes") }) },
+			then: func(j *joined) { j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) }) }, lost: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := joinNotes(t)
+			id := openedNotes(t, j.srv, "pa").Record.ID
+			var lost []string
+			if c.lost {
+				lost = []string{id}
+			}
+			bringBack := j.restarted(lost...)
+			c.open(j)
+			j.settle(200 * time.Millisecond)
+			if s := j.drawn(); !strings.Contains(s, "Starting") {
+				t.Error("nothing says the notes are starting")
+			}
+			j.typed("milk and eggs")
+			c.then(j)
+			j.settle(200 * time.Millisecond)
+			bringBack()
+			notesSaved(t, "pa", "milk and eggs")
+			j.notePrograms()
+		})
+	}
+}
+
+// Notes that couldn't be opened keep what A typed over the restart of InOut
+// that the bottom bar asks for, until their editor is back.
+func TestKeptNotesAreSavedAfterARestart(t *testing.T) {
+	j := joinNotes(t)
+	id := openedNotes(t, j.srv, "pa").Record.ID
+	j.notePrograms()
+	j.ts.holdAside(id, errNotesHeld)
+	j.settle(100 * time.Millisecond)
+	j.do(func() tea.Cmd { return j.m.OpenScope(app.ProjectFloat, "notes") })
+	j.typed("milk and eggs")
+	j.sees("refused", "their editor is running but")
+	if w := j.window(); w.float != "" {
+		t.Fatalf("the window is at %+v, want the float closed", w)
+	}
+	bringBack := j.restarted(id)
+	j.settle(200 * time.Millisecond)
+	bringBack()
+	notesSaved(t, "pa", "milk and eggs")
 	j.notePrograms()
 }

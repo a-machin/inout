@@ -1,0 +1,72 @@
+package app
+
+// This file is the time after a server restart when a tab is listed and has
+// no program yet. The server brings its tabs back one at a time, Claude's a
+// second and a half apart, and drops a key for one it hasn't got to. So what A
+// types for such a tab is held here until it's back. Over it a float holds
+// that itself, and drops it once A leaves (float.go), and a project's notes
+// are kept whatever happens (keepNote).
+
+import (
+	"slices"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// comesBack reports whether the server lists tab id and hasn't brought it back.
+func (m *Model) comesBack(id string) bool {
+	t, ok := m.tabInfo(id)
+	if i := tabIndex(m.floats, id); !ok && i >= 0 {
+		t = m.floats[i]
+	}
+	return t.Returning
+}
+
+// isReturning reports whether tab id can't be sent a key yet: it's still to be
+// brought back, or may be, with a new server's list still to come.
+func (m *Model) isReturning(id string) bool {
+	return m.unlisted && (m.isTab(id) || tabIndex(m.floats, id) >= 0) || m.comesBack(id)
+}
+
+// toTab sends msg, a key or a paste, to tab id, or holds it until the tab is
+// back.
+func (m *Model) toTab(id string, msg protocol.Message) {
+	msg.Tab = id
+	if !m.isReturning(id) {
+		m.send(msg)
+		return
+	}
+	if t, _ := m.tabInfo(id); t.Kind == protocol.TypeNotes {
+		m.keepNote(t.ProjectID, "", msg)
+		return
+	}
+	if m.openTabFloat() != nil && m.termID() == id {
+		m.hold("The tab", msg)
+		return
+	}
+	held := heldSize(msg)
+	for _, h := range m.backHeld {
+		held += heldSize(h)
+	}
+	if held > heldMax {
+		m.notice = "The tab" + stillStarting
+		return
+	}
+	m.backHeld = append(m.backHeld, msg)
+}
+
+// sendBackHeld follows a new list of tabs: one that's back gets what was held
+// for it, and what was for one that has gone is dropped.
+func (m *Model) sendBackHeld() {
+	m.backHeld = slices.DeleteFunc(m.backHeld, func(msg protocol.Message) bool {
+		switch {
+		case !m.listed(msg.Tab):
+			m.notice = "That tab didn't come back, so what you typed for it was dropped"
+		case m.isReturning(msg.Tab):
+			return false
+		default:
+			m.send(msg)
+		}
+		return true
+	})
+}
