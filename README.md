@@ -9,7 +9,7 @@ The window has two columns beside the terminal. Column 1 has Everything (what ne
 On a new machine (Mac or Linux), with `git` and `go` installed, one line sets InOut up:
 
 ```
-git clone https://github.com/AaronMachin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
+git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.local/share/inout/source/scripts/setup
 ```
 
 That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see Updates). If `go` isn't found it stops before building and says how to get it (`brew install go`; Bazzite ships Homebrew).
