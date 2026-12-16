@@ -231,8 +231,9 @@ func TestRecordFloatTabGone(t *testing.T) {
 // closes.
 func TestRecordDecisions(t *testing.T) {
 	for name, open := range map[string]func(h *harness){
-		"d":       func(h *harness) { h.press("d") },
-		"a click": func(h *harness) { clickRecord(h, "1 waiting") },
+		"d":        func(h *harness) { h.press("d") },
+		"a click":  func(h *harness) { clickRecord(h, "1 waiting") },
+		"its hint": func(h *harness) { clickHint(t, h, "d decision") },
 	} {
 		h := recordWindow(t, "k", sessionTabs())
 		h.m.OpenRecord("k")
@@ -825,4 +826,32 @@ func TestRecordAsksAfterReconnect(t *testing.T) {
 	h.srv.take()
 	h.server(sessionMsg(autoTab()))
 	h.srv.last(t, protocol.TypeRecord)
+}
+
+// Each of the record's hints does on a click what its key does.
+func TestRecordHintsClick(t *testing.T) {
+	opened := takeOpens(t)
+	h := recordWindow(t, "k", linkTabs("a"))
+	h.m.OpenRecord("k")
+	clickHint(t, h, "tab links") // the branch
+	clickHint(t, h, "tab links")
+	if got := recordWords(h); !strings.Contains(got, "› a") {
+		t.Fatalf("two clicks on tab links picked no link:\n%s", got)
+	}
+	x, y := barHintX(t, h, "⏎ open")
+	h.m.barChanged = time.Time{}
+	openLinks(h, h.update(click(x, y)))
+	openLinks(h, h.update(release(x, y)))
+	if want := []string{"https://example.test/a"}; !slices.Equal(*opened, want) {
+		t.Errorf("a click on open opened %q, want %q", *opened, want)
+	}
+	clickHint(t, h, "y copy")
+	if !strings.HasPrefix(h.m.notice, "Copied ") {
+		t.Errorf("a click on copy says %q", h.m.notice)
+	}
+	h.m.notice = ""
+	clickHint(t, h, "esc close")
+	if recordUp(h) {
+		t.Error("a click on esc close left the record up")
+	}
 }
