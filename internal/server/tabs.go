@@ -146,7 +146,7 @@ type Tabs struct {
 	emojiRand  *mrand.Rand // under mu
 
 	startMu    sync.Mutex            // held while Start brings back one record
-	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
+	floatLocks map[string]*floatLock // per owner, held while OpenPin or OpenSpace finds or makes its float
 	notesMu    sync.Mutex            // held while a notes tab is found or opened
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
@@ -455,49 +455,6 @@ func (ts *Tabs) sessionRole(session string) string {
 	return ""
 }
 
-// NewFloat returns owner's first floating terminal, starting one (a shell
-// in cwd) when owner has none. With another it always starts a new one, so
-// a tab's floating space can hold several. Asks for one owner are taken one
-// at a time, so two plain asks make one float; asks for different owners
-// don't wait for each other.
-func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
-	unlock := ts.lockFloat(owner)
-	defer unlock()
-	ts.mu.Lock()
-	o := ts.tabs[owner]
-	if o == nil || o.tab.Record.InFloat() {
-		ts.mu.Unlock()
-		return nil, errors.New("no such tab for a floating terminal")
-	}
-	if !another {
-		for _, e := range ts.tabs {
-			if e.tab.Record.FloatOf == owner {
-				tab := e.tab
-				ts.mu.Unlock()
-				return &tab, nil
-			}
-		}
-		for _, r := range ts.pending {
-			if r.FloatOf == owner {
-				ts.mu.Unlock()
-				return nil, errors.New("that tab's floating terminal is still being brought back")
-			}
-		}
-		for _, r := range ts.heldAside {
-			if r.FloatOf == owner {
-				ts.mu.Unlock()
-				return nil, errors.New("that tab's floating terminal is running but can't be reached")
-			}
-		}
-	}
-	ts.mu.Unlock()
-	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(), FloatOf: owner}, "", false)
-	if err == nil && ts.Get(owner) == nil {
-		ts.Close(tab.Record.ID) // the owner closed while it started
-	}
-	return tab, err
-}
-
 // NewFloatShell starts a shell in cwd that belongs to project's float, or
 // with project "" to the global one, and to no tab: it runs until A closes
 // it, its program exits or its project is archived. A project that isn't
@@ -579,16 +536,16 @@ func (ts *Tabs) findPanel(of string) (*Tab, int) {
 	return nil, panelNone
 }
 
-// floatLock is one owner's lock and how many NewFloat calls hold it or are
-// waiting for it. Both are kept under ts.mu.
+// floatLock is one owner's lock and how many OpenPin and OpenSpace calls
+// hold it or are waiting for it. Both are kept under ts.mu.
 type floatLock struct {
 	mu    sync.Mutex
 	users int
 }
 
-// lockFloat takes the lock NewFloat holds for owner, waiting for it if
-// another call has it. unlock lets it go; the last to let go removes it, so
-// asks for owners that never existed, or have gone, leave nothing behind.
+// lockFloat takes owner's lock, waiting for it if another call has it. unlock
+// lets it go; the last to let go removes it, so asks for owners that never
+// existed, or have gone, leave nothing behind.
 func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 	ts.mu.Lock()
 	l := ts.floatLocks[owner]

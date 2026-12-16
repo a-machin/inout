@@ -188,7 +188,7 @@ func (m *Model) pinsHints() []Hint {
 }
 
 // pinsOpen acts on the selected row: the last mouse copy is pinned and the
-// list stays to show it; a pin opens in the floating space and the list
+// list stays to show it; a pin opens in its project's float and the list
 // closes.
 func (m *Model) pinsOpen(rows []pinRow) {
 	l := m.pins

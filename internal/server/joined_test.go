@@ -272,10 +272,10 @@ func (j *joined) size(w, h int) { j.give(tea.WindowSizeMsg{Width: w, Height: h})
 
 func (j *joined) ctrl(code rune) { j.give(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl}) }
 
-// shells opens the floating space from the palette, its only way in.
+// shells opens the global float and a new shell in it.
 func (j *joined) shells() {
-	j.give(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl | tea.ModAlt})
-	j.typed("Floating space\r")
+	j.ctrl('|')
+	j.ctrl('t')
 }
 
 func (j *joined) typed(s string) {
@@ -411,8 +411,9 @@ var joinedCases = []joinedCase{
 		j.opened()
 		time.Sleep(d)
 		j.typed("exit\r")
-		eventually(j.t, 5*time.Second, "the shell to end", func() bool { return j.window().float == "" })
-		return []standing{{tab: j.ids["a2"], project: "pa"}}
+		h := j.ts.harnessID()
+		eventually(j.t, 5*time.Second, "the shell to end and the harness to show", func() bool { return j.window().float == h })
+		return []standing{{tab: j.ids["a2"], project: "pa", float: h}}
 	}},
 	{name: "a float closed, then goto", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
@@ -644,7 +645,9 @@ func (j *joined) newTab() []standing {
 	var id string
 	eventually(j.t, 5*time.Second, "the new tab", func() bool {
 		for _, tab := range j.ts.List() {
-			if !before[tab.Record.ID] && tab.Record.InBar() {
+			// The main harness may still have been starting, from a float
+			// opened and closed just before.
+			if !before[tab.Record.ID] && tab.Record.InBar() && tab.Record.ID != j.ts.harnessID() {
 				id = tab.Record.ID
 			}
 		}

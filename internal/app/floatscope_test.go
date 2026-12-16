@@ -867,17 +867,18 @@ func TestScopeHints(t *testing.T) {
 	h := listWindow(t, "a1")
 	window := h.m.terminalHints()
 	h.press("ctrl+|")
-	if got, want := h.m.barHints(), append([]Hint{{Key: `^⇧\`, Label: "close", Action: keys.GlobalFloat}}, window...); !slices.Equal(got, want) {
+	newShell := Hint{Key: "^t", Label: "new shell", Action: keys.NewTab}
+	if got, want := h.m.barHints(), append(append([]Hint{newShell}, window...), Hint{Key: `^⇧\`, Label: "close", Action: keys.GlobalFloat}); !slices.Equal(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)
 	}
 	addPages(t, ProjectFloat, "one")
 	h.m.OpenScope(ProjectFloat, "one")
-	want := append([]Hint{{Key: "p", Label: "page's"}, {Key: "^⇧n", Label: "next tab", Action: keys.NextTab},
-		{Key: "^⇧p", Label: "previous", Action: keys.PrevTab}, {Key: `^\`, Label: "close", Action: keys.Float}}, window...)
+	want := append(append([]Hint{{Key: "p", Label: "page's"}, newShell, {Key: "^⇧n", Label: "next tab", Action: keys.NextTab},
+		{Key: "^⇧p", Label: "previous", Action: keys.PrevTab}}, window...), Hint{Key: `^\`, Label: "close", Action: keys.Float})
 	if got := h.m.barHints(); !slices.Equal(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)
 	}
-	for _, r := range want[1:4] {
+	for _, r := range []Hint{want[2], want[3], want[len(want)-1]} {
 		h.m.OpenScope(ProjectFloat, "one")
 		h.m.runHint(r)
 		if r.Label == "close" {
@@ -908,20 +909,5 @@ func TestOpenScopeOnNoSuchTab(t *testing.T) {
 	wantNone(t, h, "a tab it doesn't have")
 	if h.m.notice != "The global float has no decisions" {
 		t.Errorf("notice %q", h.m.notice)
-	}
-}
-
-// The floating space is in the palette until the floats have the shells, and
-// either float's key puts it away.
-func TestFloatingSpaceFromThePalette(t *testing.T) {
-	for _, k := range []string{`ctrl+\`, "ctrl+|"} {
-		h := listWindow(t, "a1")
-		bring(h, shellOf("s1", "h", "zsh", 20))
-		h.press("ctrl+alt+p")
-		typeText(h, "floating space")
-		h.press("enter")
-		wantSpace(t, h, "from the palette", "s1")
-		h.press(k)
-		wantNone(t, h, k)
 	}
 }

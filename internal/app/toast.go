@@ -303,18 +303,16 @@ func (m *Model) inFloat(id string) bool {
 	return f != nil && id != "" && f.Tab() == id
 }
 
-// goToNeedsYou goes to the toast's tab while one is drawn, else (with the
-// list showing, which hides the toast) to the top unread row of its NEEDS
-// YOU, else to the next tab waiting on A, longest first, going round from
-// the one A is on: the open harness's, the one the floating space shows
-// while it's open, else the one the terminal shows. From a tab that isn't
-// waiting it's the one waiting longest. With no other it does nothing.
+// goToNeedsYou goes to the toast's tab while one is drawn, else (with the list
+// showing, which hides the toast) to the top unread row of its NEEDS YOU, else
+// to the next tab waiting on A, longest first, going round from the one A is
+// on: the one the open float shows, else the one the terminal shows. From a tab
+// that isn't waiting it's the one waiting longest. With no other it does
+// nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
 	here := m.Selection().Tab
 	if f := m.openScope(); f != nil {
 		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
-	} else if f := m.openFloatSpace(); f != nil {
-		here = f.shown
 	}
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
@@ -341,7 +339,7 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 }
 
 // standsFor is the tab A goes to for t: itself, or for a plugin's space the
-// tab it belongs to. A tab of the floating space is gone to there, as its
+// tab it belongs to. A shell or pin is gone to in its float, as its
 // owner, if it has one, is only who it outlives.
 func standsFor(t protocol.TabInfo) string {
 	if t.FloatOf != "" && t.Space != "" {
@@ -350,8 +348,8 @@ func standsFor(t protocol.TabInfo) string {
 	return t.ID
 }
 
-// toastTab is tab id when a toast can be about it: an ordinary one or one
-// of the floating space's.
+// toastTab is tab id when a toast can be about it: an ordinary one, or a
+// float's shell or pin.
 func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 	// Looked up for every waiting session on every draw, so neither list is
 	// copied.
@@ -363,8 +361,8 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 	return protocol.TabInfo{}, false
 }
 
-// goToWaitingTab goes to tab id: the main harness in the global float, and one of
-// the floating space's in the space. The notifications list gives way to
+// goToWaitingTab goes to tab id: the main harness in the global float, and a
+// shell or pin in its own float. The notifications list gives way to
 // it, unless the window is too small for the float.
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	m.leaveCopy()
@@ -376,7 +374,7 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 			return cmd
 		}
 	case tabIndex(m.FloatingSpaceTabs(), id) >= 0:
-		if m.goToShell(id); m.openFloatSpace() == nil {
+		if !m.goToShell(id) {
 			return nil
 		}
 	default:
@@ -396,8 +394,8 @@ func (m *Model) goTo(tab string) tea.Cmd {
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first: the floating space's too, by their own ids.
-// A plugin's space stands for its tab.
+// flagged the tab, oldest first: the floats' shells and pins too, by their own
+// ids. A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
 	return waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
 }

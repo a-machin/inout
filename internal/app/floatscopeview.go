@@ -4,6 +4,7 @@ package app
 // them: the one frame, the column of tabs down its left, a line, and the tab.
 
 import (
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -29,7 +30,8 @@ func (f *scopeFloat) Inner(m *Model) Rect {
 	return Rect{X: x, Y: col.Y, W: max(r.X+r.W-1-x, 1), H: col.H}
 }
 
-// rows is the tab column's rows.
+// rows is the tab column's rows: the permanent tabs, then the shells and
+// pins under their heading.
 func (f *scopeFloat) rows(m *Model) []floatRow {
 	var rows []floatRow
 	for i, t := range f.tabs() {
@@ -43,7 +45,18 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		}
 		rows = append(rows, r)
 	}
-	return rows
+	rows = append(rows, floatRow{}, floatRow{Title: "SHELLS"})
+	for i, t := range shellTabs(m, f.scope, f.project) {
+		r := floatRow{Key: t.ID, N: len(f.tabs()) + i + 1, Mark: "⌗", Title: t.Name}
+		if t.Pin != "" {
+			r.Mark = "📌"
+		}
+		if mark, _ := stateRight(t, m.now()); mark == "●" || mark == "✦" {
+			r.Mark, r.Waiting = mark, true
+		}
+		rows = append(rows, r)
+	}
+	return append(rows, floatRow{New: true})
 }
 
 // scroll has the row of the tab showing in view.
@@ -51,15 +64,24 @@ func (f *scopeFloat) scroll(m *Model) {
 	f.top = floatTop(f.rows(m), f.on, f.top, f.column(m).H)
 }
 
+// tabTitle is what the tab showing is called, or the one to come.
+func (f *scopeFloat) tabTitle(m *Model) string {
+	if t, ok := f.named(f.on); ok {
+		return t.Title
+	}
+	t, _ := f.shellTab(m, f.on)
+	return cmp.Or(cleanLine(t.Name), f.coming)
+}
+
 // title is "<project> › Project harness" or "Global › Main harness". With the
-// narrow column, which has no names, the tab's key follows.
+// narrow column, which has no names, a permanent tab's key follows.
 func (f *scopeFloat) title(m *Model) string {
 	t, _ := f.named(f.on)
 	of := "Global"
 	if f.scope == ProjectFloat {
 		of = m.projectName(f.project)
 	}
-	title := of + " › " + t.Title
+	title := of + " › " + f.tabTitle(m)
 	if k := m.rowKey(t.Key); k != "" && f.column(m).W == floatColNarrow {
 		title += "  " + k
 	}
@@ -78,6 +100,8 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 		body = m.termBody(in.W, in.H)
 	case f.on == "harness":
 		body = m.startingBody(harnessStarting, in.W, in.H)
+	case f.coming == newShellTitle:
+		body = m.startingBody(shellStarting, in.W, in.H)
 	default:
 		body = m.startingBody(spaceStarting, in.W, in.H)
 	}
@@ -88,14 +112,18 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 	return m.frameBox(f.title(m), "", w, h, strings.Join(body, "\n"), true)
 }
 
-// Mouse is a press on a tab in the column, which shows it, and otherwise the
-// page's or the terminal's. A drag that began in the terminal stays its own
-// over the column.
+// Mouse is a press on a tab in the column, which shows it, or on + New shell,
+// and otherwise the page's or the terminal's. A drag that began in the terminal
+// stays its own over the column.
 func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	col, in := f.column(m), f.Inner(m)
 	if e.Kind == MousePress && e.WinX < in.X {
 		r, ok := floatRowAt(f.rows(m), f.top, e.WinY-col.Y, col.H)
-		if ok && e.Button == tea.MouseLeft && within(col, e.WinX, e.WinY) {
+		switch {
+		case !ok || e.Button != tea.MouseLeft || !within(col, e.WinX, e.WinY):
+		case r.New:
+			f.newShell(m)
+		default:
 			f.show(m, r.Key)
 		}
 		return nil
@@ -138,8 +166,9 @@ func (f *scopeFloat) Cursor(m *Model) (x, y int, ok bool) {
 	return m.tabFloatCursor(f)
 }
 
-// Hints are the page's own, the keys about the float's tabs, then the
-// window's.
+// Hints are the page's own, the keys about the float's tabs, the window's,
+// then the key that closes the float, as the bar keeps the last one when it's
+// short of room.
 func (f *scopeFloat) Hints(m *Model) []Hint {
 	var hints []Hint
 	if p := f.page(); p != nil {
@@ -150,14 +179,25 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 			hints = append(hints, Hint{Key: k, Label: label, Action: a})
 		}
 	}
-	if len(f.tabs()) > 1 {
+	add(keys.NewTab, "new shell")
+	t, shell := f.shellTab(m, f.on)
+	if shell && t.Pin != "" {
+		add(keys.CloseTab, "close pin")
+	} else if shell {
+		add(keys.CloseTab, "close shell")
+	}
+	if len(f.tabs())+len(f.shells) > 1 {
 		add(keys.NextTab, "next tab")
 		add(keys.PrevTab, "previous")
 	}
+	if f.tab != "" {
+		add(keys.CopyMode, "copy mode")
+	}
+	hints = append(hints, m.terminalHints()...)
 	own := keys.Float
 	if f.scope == GlobalFloat {
 		own = keys.GlobalFloat
 	}
 	add(own, "close")
-	return append(hints, m.terminalHints()...)
+	return hints
 }

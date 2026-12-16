@@ -75,7 +75,11 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 		return // the tab itself moved, or the window is back on it
 	}
 	if tabs, _ := barorder.Tabs(m.allTabs, m.project); len(tabs) == 0 {
-		m.movedUnder(m.focused)
+		if f := m.openScope(); f != nil && f.project == m.project && f.scope == ProjectFloat {
+			m.shell.backTab = m.focused // A opened it for this project, on the way here
+		} else {
+			m.movedUnder(m.focused)
+		}
 		m.leftTab = m.focused
 		return
 	}

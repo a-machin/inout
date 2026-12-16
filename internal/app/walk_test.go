@@ -485,7 +485,7 @@ func TestNextSkipsAHarnessWithNoTab(t *testing.T) {
 
 func TestNextAtTopLevel(t *testing.T) {
 	h := stepWindow(t, "l1")
-	h.tabs(stepProjects, append(placeTabs(), protocol.TabInfo{ID: "s1", Name: "zsh", Kind: "shell", FloatOf: "h"}), "l1")
+	h.tabs(stepProjects, append(placeTabs(), protocol.TabInfo{ID: "s1", Name: "zsh", Kind: "shell", FloatShell: true}), "l1")
 	h.srv.take()
 	if r := rowWith(t, colRows(h), `\ Floating space`); !r.Selectable {
 		t.Fatalf("no floating space row to step over: %+v", r)

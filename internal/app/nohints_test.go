@@ -313,14 +313,15 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.press("ctrl+b", "D")
 			return h
 		}},
-		{name: "the main harness", owner: "4Q, harnessfloat.go", open: func(t *testing.T) *harness {
+		{name: "the main harness", bar: "^t new shell · " + terminal + " · ^⇧\\ close", open: func(t *testing.T) *harness {
 			h := mainWindow(t, "")
 			h.press("ctrl+space")
 			return h
 		}},
-		{name: "the floating space", owner: "4Q, floatspace.go", open: func(t *testing.T) *harness {
-			h := scratchWindow(t, testSettings(t), 120, 32)
-			h.press("ctrl+\\")
+		{name: "the project float, on a shell", bar: "^t new shell · ^b x close shell · ^⇧n next tab · ^\\ close", open: func(t *testing.T) *harness {
+			h := listWindow(t, "a1")
+			bring(h, ownShell("s1", "pa", "zsh", 20), pinOf("p1", "a1", "pin1", "panic: oops", 21))
+			h.m.goToShell("s1")
 			return h
 		}},
 		{name: "the notifications", owner: "5U, notifications.go", open: func(t *testing.T) *harness {

@@ -1,6 +1,7 @@
 package app
 
-// This file is a space or panel its plugin opens by itself while A is typing,
+// This file is a space or panel its plugin opens by itself, or the shell an
+// agent goes to (floatshells.go), while A is typing,
 // in InOut (typing) or in a float's program or a session within the last few
 // seconds (midSentence). A float takes every key, so it waits until that's done, as
 // plugins' pop-ups and inputs and the files Claude offers do in InOut. One A
@@ -47,8 +48,8 @@ func (m *Model) typing() bool {
 	return false
 }
 
-// floatWaits keeps msg, the server asking for a plugin's space or panel,
-// for syncPluginFloat to open, last in line.
+// floatWaits keeps msg, the server asking for a plugin's space or panel or
+// for a shell, for syncPluginFloat to open, last in line.
 func (m *Model) floatWaits(msg protocol.Message) {
 	m.dropWaiting(msg.Type, msg.Tab, msg.Name)
 	if !m.typing() {
@@ -87,6 +88,10 @@ func (m *Model) syncPluginFloat() {
 			_, there := m.panelInfo(w.Name)
 			return !there || up != nil && up.panel == w.Name
 		}
+		if w.Type == protocol.TypeShell {
+			scope := m.openScope()
+			return tabIndex(m.openSpaceTabs(), w.Tab) < 0 || scope != nil && scope.on == w.Tab
+		}
 		if w.Type == protocol.TypeOpenSpace {
 			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.space == w.Space && up.owner == w.Tab
 		}
@@ -103,7 +108,7 @@ func (m *Model) syncPluginFloat() {
 	owner := m.spaceOwner()
 	opens := func(w protocol.Message) bool {
 		switch w.Type {
-		case protocol.TypePanel:
+		case protocol.TypePanel, protocol.TypeShell:
 			return true
 		case protocol.TypeOpenSpace:
 			return w.Tab == m.Selection().Tab
@@ -118,6 +123,8 @@ func (m *Model) syncPluginFloat() {
 		switch w.Type {
 		case protocol.TypePanel:
 			m.openPanel(w.Name, "") // the server answers with its tab
+		case protocol.TypeShell:
+			m.toShell(w.Tab, false)
 		case protocol.TypeOpenSpace:
 			m.openSpaceOf(w.Tab, w.Space)
 		default:

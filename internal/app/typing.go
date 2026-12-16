@@ -44,7 +44,7 @@ const typeAgain = "Pause to type again"
 
 // cameFrom is where A asked for a new tab from: the session open then, with
 // empty when its project had none open, the block with the keys, and when
-// the new tab came. A floating shell has the one that showed before it.
+// the new tab came. A float's shell has the tab that showed before it.
 type cameFrom struct {
 	tab   string
 	empty bool
@@ -203,6 +203,7 @@ type keysAt struct {
 	plugin  string  // whose float in is, "" for no plugin's
 	program bool    // a tab has them, in a float or the terminal, or a page in a float
 	tab     string  // which, or the one under InOut's own; "" for none, or one still being made
+	on      string  // the tab a project's or the global float is on, as scopeFloat has it
 	missing bool    // in is a project's float that says there's no harness
 	box     textBox
 	typed   lastTyped
@@ -222,9 +223,11 @@ func (m *Model) keysNow() keysAt {
 	if t, ok := m.tabInfo(about); ok {
 		was.name = sessionName(t)
 	}
+	if scope != nil {
+		was.on = scope.on
+	}
 	if scope != nil && scope.tab != "" {
-		t, _ := scope.named(scope.on)
-		was.name = t.Title
+		was.name = scope.tabTitle(m)
 	}
 	was.missing = scope != nil && scope.missing(m) != ""
 	if m.keysNowhere() || scope != nil && scope.page() != nil {
@@ -285,7 +288,11 @@ func (m *Model) keysGone(was keysAt) {
 		}
 		return
 	}
-	if scope != nil && up && typing && scope.tab != was.tab && (was.missing || was.tab != "" && (!gone || scope.tab != "")) {
+	if scope != nil && up && typing && scope.on != was.on && was.tab != "" && !gone {
+		m.stopTyping(was.name + " isn't in this float any more") // a pin, with its session
+		return
+	}
+	if scope != nil && up && typing && scope.on == was.on && scope.tab != was.tab && (was.missing || was.tab != "" && (!gone || scope.tab != "")) {
 		// Its harness is another session now, or none. The old one may well go
 		// on, so whatever A pressed last didn't end it.
 		why := scope.missing(m)
@@ -303,7 +310,7 @@ func (m *Model) keysGone(was keysAt) {
 		return
 	}
 	if was.tab == "" {
-		if f, is := was.in.(TabFloat); is && !up && m.shell.float == nil && f.Tab() == "" {
+		if f, is := was.in.(TabFloat); is && !up && m.shell.float == nil && f.Tab() == "" && m.shellAfter == nil {
 			say(m.called(was.in) + " didn't open")
 		}
 		return
@@ -385,8 +392,6 @@ func (m *Model) called(f Float) string {
 	switch f := f.(type) {
 	case *scopeFloat:
 		name = f.scope.called()
-	case *floatSpace:
-		name = theFloatSpace
 	case *spaceFloat:
 		name = f.called()
 	}
@@ -429,21 +434,22 @@ func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
 // wait for A to stop typing.
 type typingOverMsg struct{}
 
-// typingTick wakes the window when A may have stopped typing in what a
-// plugin's float waits for, nil with none waiting or with that on its way already.
+// typingTick wakes the window when A may have stopped typing in what a plugin's
+// float or an agent's goto to a shell waits for, nil with none waiting or with
+// that on its way already.
 func (m *Model) typingTick() tea.Cmd {
-	if m.typingTicking || len(m.pluginFloats) == 0 || !m.midSentence() {
+	if m.typingTicking || len(m.pluginFloats) == 0 && m.shellAfter == nil || !m.midSentence() {
 		return nil
 	}
 	m.typingTicking = true
 	return tea.Tick(m.lastTyped.at.Add(typingFor).Sub(m.now())+time.Millisecond, func(time.Time) tea.Msg { return typingOverMsg{} })
 }
 
-// pluginFloatWaits reports whether the space or panel msg, which a plugin
-// opens by itself, is to wait: A is typing in InOut, in the float that's open
-// or in the session with none, or is on the way somewhere. From a plugin's
-// own float its keys are commands, so one it opens for them doesn't wait for
-// the typing.
+// pluginFloatWaits reports whether the space or panel msg, which a plugin opens
+// by itself, or the shell an agent goes to, is to wait: A is typing in InOut,
+// in the float that's open or in the session with none, or is on the way
+// somewhere. From a plugin's own float its keys are commands, so one it opens
+// for them doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
 	if m.typing() || m.awaiting || m.onTheWay() {
 		return true

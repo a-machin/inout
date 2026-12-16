@@ -278,7 +278,7 @@ func TestUnackedDeliveryComesBackWhenTheWatcherGoes(t *testing.T) {
 func TestDeliveryToAFloatGoesToItsOwnersWatcher(t *testing.T) {
 	srv, tab, _, dir := watchTab(t, "s1")
 	id := tab.Record.ID
-	float, err := srv.tabs.NewFloat(id, dir, false)
+	float, err := ownedShell(srv.tabs, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

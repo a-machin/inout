@@ -561,25 +561,22 @@ func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	}
 }
 
-// Enter on the Floating space row opens it over whatever is open, with the
-// keys.
+// Enter on the Floating space row opens the global float over whatever is open,
+// with the keys.
 func TestEnterOnFloatingSpace(t *testing.T) {
 	h := colWindow(t, topTabs(), nil, "")
 	h.m.SelectTab("l1")
 	h.m.Focus(BlockList)
 	h.srv.take()
 	h.press("G")
-	if r := onRow(t, h); r.Left != `\ Floating space` || h.m.Selection().Tab != "l1" || spaceShown(h) {
+	if r := onRow(t, h); r.Left != `\ Floating space` || h.m.Selection().Tab != "l1" || shellUp(h) {
 		t.Fatalf("G is on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.press("enter")
-	if spaceShows(h) != "fs" {
-		t.Fatalf("enter on Floating space shows %q", spaceShows(h))
-	}
+	wantScope(t, h, "enter on Floating space", GlobalFloat, "harness")
 	if h.m.Selection().Tab != "l1" {
 		t.Fatalf("enter on Floating space went to %q", h.m.Selection().Tab)
 	}
-	wantKeysTo(t, h, "fs", "enter on Floating space")
 	h.srv.none(t, protocol.TypeNew)
 }
 
@@ -1280,13 +1277,12 @@ func TestBoxesOverTheTabTakeFocus(t *testing.T) {
 	}
 }
 
-// A plugin's space, a pin and the plain floating space opened while column 2
+// A plugin's space, a pin and a shell opened while column 2
 // has focus take the keys: x there is the program's, and the finished session
 // the cursor is on, which closes without asking, stays open.
 func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
-	pin := shellOf("p1", "c", "panic: oops", 31)
-	pin.Pin, pin.Kind = "pin1", "command"
-	shell := shellOf("s1", "m", "zsh", 30)
+	pin := pinOf("p1", "c", "pin1", "panic: oops", 31)
+	shell := ownShell("s1", "", "zsh", 30)
 	for name, c := range map[string]struct {
 		tab   string
 		there []protocol.TabInfo
@@ -1295,7 +1291,7 @@ func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
 		"plugin space": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.m.toggleSpace("decisions.overlay") }},
 		"plugin's own": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "ov"}) }},
 		"pin":          {"p1", []protocol.TabInfo{pin}, func(h *harness) { h.m.openPin("pin1") }},
-		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.space() }},
+		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.shells() }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := keysWindow(t, "c")

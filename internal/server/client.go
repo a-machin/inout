@@ -277,12 +277,9 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.FloatOf != "" {
-			// In the folder of the tab the window named, else its owner's.
-			from := m.FloatOf
-			if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
-				from = m.Tab
-			}
-			c.opened(m.ID)(c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(from), m.Another))
+			// An older window's ask for a shell of that tab's, which no tab
+			// has now. Never a new tab, which is what it would be below.
+			c.fail(m.ID, "a shell belongs to a float now, not to a tab")
 			return true
 		}
 		// From the tab the window named (the one under the harness's

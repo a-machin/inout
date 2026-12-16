@@ -5,8 +5,8 @@
 ╰───────────────╭ Global › Main harness ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮               │
 ╭ PROJECTS ─────│ 1 ✳ Main harness    ^space │> what's everyone waiting on?                                                                                                            │               │
 │▎1 ✳ Main harne│                            │                                                                                                                                         │               │
-│ ⌂ Top level   │                            │⏺ Two sessions need you:                                                                                                                 │               │
-│ ▾ inout       │                            │                                                                                                                                         │               │
+│ ⌂ Top level   │ SHELLS                     │⏺ Two sessions need you:                                                                                                                 │               │
+│ ▾ inout       │ + New shell                │                                                                                                                                         │               │
 │   2 InOut     │                            │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.                                                                   │               │
 │▎  3 Decisions │                            │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                                                                    │               │
 │   4 InOut plug│                            │                                                                                                                                         │               │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-^⇧\ close · ^b prefix · ^⌥p palette · ^⇧? help                       ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+^t new shell · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧\ close    ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

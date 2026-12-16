@@ -126,14 +126,14 @@ func TestANewTabTakesTheKeysFromAFloat(t *testing.T) {
 	for name, way := range asksForATab {
 		for over, open := range map[string]func(h *harness){
 			"a harness": func(h *harness) { h.m.OpenScope(GlobalFloat, "harness") },
-			"the floating space": func(h *harness) {
+			"a shell in a float": func(h *harness) {
 				h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb",
-					Tabs: append(finished(), protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "hm"})})
-				h.space()
+					Tabs: append(finished(), protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatShell: true})})
+				h.shells()
 			},
 		} {
-			if name == "ctrl+t" && over == "the floating space" {
-				continue // another shell in the space
+			if name == "ctrl+t" {
+				continue // a shell in the float
 			}
 			t.Run(name+" over "+over, func(t *testing.T) {
 				h := columnWindow(t, BlockTerminal)
@@ -480,37 +480,24 @@ func TestANewProjectIsTheOneAsked(t *testing.T) {
 	}
 }
 
-// The floating space shows the shell A asked for, not one another window did.
+// The global float shows the shell A asked for, not one another window did.
 func TestAFloatingShellIsTheOneAsked(t *testing.T) {
 	shell := func(id string) protocol.TabInfo {
-		return protocol.TabInfo{ID: id, Name: "zsh", Kind: "shell", FloatOf: "h", Running: true}
+		return protocol.TabInfo{ID: id, Name: "zsh", Kind: "shell", FloatShell: true, Running: true}
 	}
-	for _, old := range []bool{false, true} {
-		h := listWindow(t, "b1")
-		h.srv.silent, h.srv.old = true, old
-		h.space()
-		ask := h.srv.last(t, protocol.TypeNew).ID
-		typeText(h, "ls")
-		bring(h, shell("other"))
-		if to := typedFor(h.srv.take()); len(to) != 0 {
-			t.Fatalf("with a shell of someone else's, %v was sent", to)
-		}
-		if old {
-			continue
-		}
-		bring(h, shell("other"), shell("mine"))
-		h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "mine"})
-		if to := typedFor(h.srv.take()); len(to) != 1 || to["mine"] != "ls" {
-			t.Errorf("what was typed went to %v, want ls to mine", to)
-		}
-	}
-	// One that ends at once closes the space, and says so.
 	h := listWindow(t, "b1")
 	h.srv.silent = true
-	h.space()
-	h.server(protocol.Message{Type: protocol.TypeNew, ID: h.srv.last(t, protocol.TypeNew).ID, Tab: "gone"})
-	if h.m.shell.float != nil || h.m.notice != newTabEnded+". "+typeAgain {
-		t.Errorf("float %v, saying %q", h.m.shell.float, h.m.notice)
+	h.shells()
+	ask := h.srv.last(t, protocol.TypeNew).ID
+	typeText(h, "ls")
+	bring(h, shell("other"))
+	if to := typedFor(h.srv.take()); len(to) != 0 {
+		t.Fatalf("with a shell of someone else's, %v was sent", to)
+	}
+	bring(h, shell("other"), shell("mine"))
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "mine"})
+	if to := typedFor(h.srv.take()); len(to) != 1 || to["mine"] != "ls" {
+		t.Errorf("what was typed went to %v, want ls to mine", to)
 	}
 }
 

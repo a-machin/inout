@@ -36,7 +36,7 @@ func TestSpaceCommandOpensAndHides(t *testing.T) {
 			asked = m
 		}
 	}
-	if asked.FloatOf != "a" || asked.Space != "x.notes" || !strings.HasPrefix(asked.ID, "float-") || asked.Kind != "" || asked.Another {
+	if asked.FloatOf != "a" || asked.Space != "x.notes" || !strings.HasPrefix(asked.ID, "float-") || asked.Kind != "" {
 		t.Fatalf("new %+v, want one for a's x.notes", asked)
 	}
 	if h.m.openSpaceFloat() == nil {
@@ -55,17 +55,17 @@ func TestSpaceCommandOpensAndHides(t *testing.T) {
 	}
 	h.srv.none(t, protocol.TypeNew)
 
-	// With the floating space showing, the command opens its own float in
+	// With a shell in a float showing, the command opens its own float in
 	// its place, on the tab already there.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 2), notesOf("fx", "a", 3))})
-	h.m.toggleFloatSpace()
-	if f := spaceShows(h); f != "fa" {
-		t.Fatalf("the floating space shows %q, want its terminal", f)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa", 2), notesOf("fx", "a", 3))})
+	h.shells()
+	if f := shellShows(h); f != "fa" {
+		t.Fatalf("the float shows %q, want its terminal", f)
 	}
 	h.srv.take()
 	h.m.runPlugin("x.notes.open")
-	if spaceShown(h) || spaceUp(h) != "fx" {
-		t.Fatalf("floating space %v, space %q; want only fx", spaceShown(h), spaceUp(h))
+	if shellUp(h) || spaceUp(h) != "fx" {
+		t.Fatalf("shell %v, space %q; want only fx", shellUp(h), spaceUp(h))
 	}
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fx" {
 		t.Fatalf("show %+v", show)
@@ -88,7 +88,7 @@ func TestSpaceCommandRefused(t *testing.T) {
 func TestSpaceShownByTheServer(t *testing.T) {
 	h := startTally(t, notesInfo)
 	h.focusTab("a")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 2), notesOf("fx", "a", 3), notesOf("fb", "b", 4))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa", 2), notesOf("fx", "a", 3), notesOf("fb", "b", 4))})
 	h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "fb"})
 	if h.m.OpenFloatNow() != nil {
 		t.Fatal("another tab's space tab showed")
@@ -370,10 +370,10 @@ func TestPopoverCloseAsksByManifestTitle(t *testing.T) {
 func TestPopoverProgramExitGivesKeysBack(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
-	openPop(t, h, "x.pop", floatOf("fa", "a", 3), popOf("p1", "a", "x.pop", 4))
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa", 3))})
+	openPop(t, h, "x.pop", globalShell("fa", 3), popOf("p1", "a", "x.pop", 4))
 	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa", 3))})
 	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "a" || len(show.Shown) != 1 {
 		t.Fatalf("show %+v, want a with nothing over it", show)
 	}
@@ -388,11 +388,11 @@ func TestPopoverProgramExitGivesKeysBack(t *testing.T) {
 func TestPopoverHiddenByPluginGivesKeysBack(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa", "a", 3))})
-	openPop(t, h, "x.pop", floatOf("fa", "a", 3), popOf("p1", "a", "x.pop", 4))
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa", 3))})
+	openPop(t, h, "x.pop", globalShell("fa", 3), popOf("p1", "a", "x.pop", 4))
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "p1"})
-	if h.m.OpenFloatNow() != nil || spaceShown(h) {
+	if h.m.OpenFloatNow() != nil || shellUp(h) {
 		t.Fatal("the popover still shows")
 	}
 	popHidden(t, h.srv.take(), "a")
@@ -418,9 +418,9 @@ func TestPopoverHideForAnotherLeavesItShowing(t *testing.T) {
 func TestPopoverCoversSpaceFloat(t *testing.T) {
 	h := startTally(t, popInfo)
 	h.focusTab("a")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4))})
-	h.m.toggleFloatSpace()
-	h.m.openFloatSpace().pick(h.m, "fa2")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa1", 3), globalShell("fa2", 4))})
+	h.shells()
+	h.m.openScope().show(h.m, "fa2")
 	h.srv.take()
 	h.m.runPlugin("x.pop.open")
 	// Until it comes nothing shows over the tab, and keys wait for it.
@@ -429,7 +429,7 @@ func TestPopoverCoversSpaceFloat(t *testing.T) {
 	}
 	h.press("q")
 	h.srv.none(t, protocol.TypeKey)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(floatOf("fa1", "a", 3), floatOf("fa2", "a", 4), popOf("p1", "a", "x.pop", 5))})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withFloats(globalShell("fa1", 3), globalShell("fa2", 4), popOf("p1", "a", "x.pop", 5))})
 	sent := h.srv.take()
 	if show := lastOf(t, sent, protocol.TypeShow); show.Focused != "p1" {
 		t.Fatalf("show %+v, want p1", show)
@@ -443,7 +443,7 @@ func TestPopoverCoversSpaceFloat(t *testing.T) {
 		t.Fatal("a float still shows")
 	}
 	// The space is as it was: it opens again on fa2, not the popover.
-	h.space()
+	h.shells()
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fa2" {
 		t.Fatalf("the space opened on %+v, want fa2", show)
 	}

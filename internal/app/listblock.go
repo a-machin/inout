@@ -527,7 +527,7 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	case r.Kind == lrHarness:
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrText:
-		return m.toggleFloatSpace()
+		return m.OpenScope(GlobalFloat, "")
 	}
 	cmd := b.land(m, rows)
 	m.Focus(BlockTerminal)

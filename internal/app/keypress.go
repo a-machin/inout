@@ -243,9 +243,6 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
-	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
-		return nil
-	}
 	if f := m.openScope(); f != nil && f.does(m, a) {
 		return nil
 	}
@@ -365,13 +362,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.zoomed = !m.zoomed
 		m.refocus() // zoomed, the columns go
 		m.syncShow()
-	case keys.Float, keys.GlobalFloat:
-		if m.openFloatSpace() != nil {
-			return m.CloseFloat() // it has no key of its own until the floats have the shells
-		}
-		if a == keys.GlobalFloat {
-			return m.ToggleScope(GlobalFloat, "")
-		}
+	case keys.GlobalFloat:
+		return m.ToggleScope(GlobalFloat, "")
+	case keys.Float:
 		return m.ToggleScope(ProjectFloat, "")
 	case keys.Harness:
 		return m.fixedKey("harness")
@@ -426,11 +419,16 @@ func (m *Model) closeTab(at int) {
 		close()
 		return
 	}
+	m.askClose(tab, close)
+}
+
+// askClose asks whether to close tab, which has something running in it.
+func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
 	}
-	m.ask("Close "+tab.Name+"?", body, "close", "keep it", close)
+	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
 // reloadTab moves tab at onto the build now installed, asking first. A

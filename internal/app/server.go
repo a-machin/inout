@@ -135,6 +135,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab)
+	case protocol.TypeShell:
+		m.shellFromServer(msg.Tab)
 	case protocol.TypeOpenSpace:
 		m.openSpaceFromServer(msg.Tab, msg.Space)
 	case protocol.TypeListRows:
@@ -190,10 +192,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.forumAsked = ""
 		}
 		if msg.ID != "" && msg.ID == m.pickedID {
+			m.shellAfter = nil // the window isn't going there
 			m.projectRefused()
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
-			m.floatSpaceRefused(msg.ID)
+			m.shellRefused(msg.ID)
 			m.spaceRefused(msg.ID)
 		}
 		if strings.HasPrefix(msg.ID, "harness-") {
@@ -207,7 +210,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 // one the server goes to takes it (see neighbour). was is the window's
 // project before this message, which may have moved it.
 func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
-	old, oldFloats := m.allTabs, m.floats
+	old := m.allTabs
 	oldGens := gens(m.allTabs, m.floats)
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
 	// The list comes in tree order (see protocol.Message.Tabs), which is
@@ -263,7 +266,6 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
 	m.followScopes()
-	m.followFloatSpace(oldFloats)
 	if fell {
 		m.showUnder()
 	}

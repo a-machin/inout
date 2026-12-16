@@ -3,13 +3,16 @@ package app
 // This file is the project's float and the global one: the same float with
 // different tabs, drawn in floatscopeview.go. Only one is open at a time, and
 // opening the other takes its place. Its tabs are the permanent ones in the
-// table below. One is either a server tab, whose program gets every key but
-// the window's own, or a page the window draws itself. The session under the
-// float stays the open one, and closing the float goes back to it.
+// table below, then its shells and pins (floatshells.go). A permanent one is
+// either a server tab, whose program gets every key but the window's own, or a
+// page the window draws itself. The session under the float stays the open one,
+// and closing the float goes back to it.
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -85,10 +88,17 @@ func init() {
 type scopeFloat struct {
 	scope   FloatScope
 	project string // "" for the global one
-	on      string // the tab showing, a permanent one's name
+	on      string // the tab showing: a permanent one's name, a shell's or pin's id, "" while one asked for is to come
 	tab     string // its server tab, "" for a page, or with none there (yet)
 	ask     string // the id of the message it waits on, "" for none
 	top     int    // the first row of the tab column that's drawn
+
+	// For a shell or pin asked for: what the title calls it, since when it's
+	// waited on, and the tab that showed before, "" for none.
+	coming string
+	askAt  time.Time
+	back   string
+	shells []protocol.TabInfo // its shells and pins as last seen, for what's next to one that goes
 }
 
 func (f *scopeFloat) Name() string {
@@ -125,7 +135,12 @@ func (f *scopeFloat) page() FloatPage {
 
 // found is the server tab of the tab showing, "" when it isn't there.
 func (f *scopeFloat) found(m *Model) string {
-	if t, _ := f.named(f.on); t.Find != nil {
+	t, permanent := f.named(f.on)
+	switch {
+	case !permanent:
+		shell, _ := f.shellTab(m, f.on)
+		return shell.ID
+	case t.Find != nil:
 		return t.Find(m, f.project)
 	}
 	return ""
@@ -152,10 +167,12 @@ func (f *scopeFloat) lastTabKey() string {
 	return f.project
 }
 
-// pick makes the tab called name the one showing, and works out which server
-// tab it is or what to ask for it with. arrive does the rest.
+// pick makes the tab called name (a shell or pin by its id) the one showing,
+// and works out which server tab it is or what to ask for it with. arrive does
+// the rest.
 func (f *scopeFloat) pick(m *Model, name string) {
-	f.on, f.tab, f.ask = name, "", ""
+	f.on, f.tab, f.ask, f.coming, f.back = name, "", "", "", ""
+	f.shells = shellTabs(m, f.scope, f.project)
 	if m.lastFloatTab == nil {
 		m.lastFloatTab = map[string]string{}
 	}
@@ -254,11 +271,20 @@ func (m *Model) ToggleScope(scope FloatScope, tab string) tea.Cmd {
 // can't open, the bottom bar says why and what's open stays.
 func (m *Model) OpenScope(scope FloatScope, tab string) tea.Cmd {
 	scope = m.scopeHere(scope, tab)
+	project := ""
+	if scope == ProjectFloat {
+		project = m.projectHere()
+	}
+	return m.openScopeOf(scope, project, tab)
+}
+
+// openScopeOf is OpenScope for the float of project, "" for the global one.
+func (m *Model) openScopeOf(scope FloatScope, project, tab string) tea.Cmd {
 	f := m.openScope()
 	if f == nil || f.scope != scope {
-		f = &scopeFloat{scope: scope}
+		f = &scopeFloat{scope: scope, project: project}
 	}
-	if _, ok := f.named(tab); tab != "" && !ok {
+	if tab != "" && !f.has(m, tab) {
 		m.notice = upperFirst(scope.called()) + " has no " + tab
 		return nil
 	}
@@ -269,7 +295,6 @@ func (m *Model) OpenScope(scope FloatScope, tab string) tea.Cmd {
 		return nil
 	}
 	if scope == ProjectFloat {
-		f.project = m.projectHere()
 		if f.project == "" {
 			m.notice = "The top level has no project " + tab
 			return nil
@@ -285,7 +310,7 @@ func (m *Model) OpenScope(scope FloatScope, tab string) tea.Cmd {
 	}
 	if tab == "" {
 		tab = m.lastFloatTab[f.lastTabKey()]
-		if _, ok := f.named(tab); !ok {
+		if !f.has(m, tab) {
 			tab = f.tabs()[0].Name
 		}
 	}
@@ -333,17 +358,23 @@ func (f *scopeFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 // does runs window action a when it's about the float's own tabs, reporting
 // whether it was: never about the session under it.
 func (f *scopeFloat) does(m *Model, a keys.Action) bool {
-	tabs := f.tabs()
-	at := slices.IndexFunc(tabs, func(t FloatTab) bool { return t.Name == f.on })
+	type tab struct{ name, title string }
+	var tabs []tab
+	for _, t := range f.tabs() {
+		tabs = append(tabs, tab{t.Name, t.Title})
+	}
+	for _, t := range shellTabs(m, f.scope, f.project) {
+		tabs = append(tabs, tab{t.ID, cleanLine(t.Name)})
+	}
 	if n := a.TabNumber(); n > 0 {
 		if n > len(tabs) {
 			m.notice = upperFirst(f.scope.called()) + " has no tab " + strconv.Itoa(n)
 			return true
 		}
-		if tabs[n-1].Name == f.on {
-			m.notice = "Already on " + tabs[n-1].Title
+		if tabs[n-1].name == f.on {
+			m.notice = "Already on " + tabs[n-1].title
 		}
-		f.show(m, tabs[n-1].Name)
+		f.show(m, tabs[n-1].name)
 		return true
 	}
 	switch a {
@@ -352,13 +383,22 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		if a == keys.PrevTab {
 			step = -1
 		}
-		if len(tabs) == 1 {
+		from := cmp.Or(f.on, f.back) // the one before, while one asked for is to come
+		at := slices.IndexFunc(tabs, func(t tab) bool { return t.name == from })
+		if len(tabs) == 1 && f.on != "" {
 			m.notice = upperFirst(f.scope.called()) + " has only this tab"
 		}
-		f.show(m, tabs[(at+step+len(tabs))%len(tabs)].Name)
+		f.show(m, tabs[(max(at, 0)+step+len(tabs))%len(tabs)].name)
 		return true
-	case keys.CloseTab: // a permanent tab stays, so it's the float that closes
-		m.CloseFloat()
+	case keys.NewTab:
+		f.newShell(m)
+		return true
+	case keys.CloseTab:
+		if t, ok := f.shellTab(m, f.on); ok {
+			f.closeShell(m, t)
+		} else {
+			m.CloseFloat() // a permanent tab stays, and one to come isn't there to close
+		}
 		return true
 	case keys.CopyMode:
 		if f.tab != "" {
@@ -370,7 +410,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		m.notice = "That key is for a session, not a tab of a float"
 		return true
 	}
-	for _, t := range tabs {
+	for _, t := range f.tabs() {
 		if t.Key == a {
 			m.ToggleScope(f.scope, t.Name)
 			return true
@@ -417,8 +457,9 @@ func (m *Model) scopeRefused(id string) {
 // followScopes follows a new list of tabs and projects. A project's float
 // shows its harness as it comes and goes. The global one closes as the main
 // harness ends, as only asking the server again gets another, and a project's
-// closes as the project is archived.
+// closes as the project is archived. Shells and pins are followShells'.
 func (m *Model) followScopes() {
+	m.followShells()
 	for _, f := range m.scopesUp() {
 		if f.ask == "" && f.page() == nil && !f.startsFresh() {
 			f.tab = f.found(m)

@@ -543,9 +543,9 @@ var floatsTypedIn = map[string]struct {
 		h.press("ctrl+space")
 		answerHarness(h, h.srv.last(h.t, protocol.TypeHarness), "h")
 	}, "h"},
-	"the floating space": {func(h *harness) {
-		bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"})
-		h.space()
+	"a shell in a float": {func(h *harness) {
+		bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatShell: true})
+		h.shells()
 	}, "fs"},
 }
 

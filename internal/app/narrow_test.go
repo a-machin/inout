@@ -418,7 +418,7 @@ func TestNoCursorThroughASlideOut(t *testing.T) {
 	}
 }
 
-// The harness and the floating space don't stay over a column
+// The harness and a shell in its float don't stay over a column
 // that slides out.
 func TestSlideOutPutsTheBoxesAway(t *testing.T) {
 	for _, w := range []int{100, 130} {
@@ -426,10 +426,10 @@ func TestSlideOutPutsTheBoxesAway(t *testing.T) {
 			h := narrowWindow(t, w)
 			h.m.OpenScope(GlobalFloat, "harness")
 			if up == "float" {
-				h.m.toggleFloatSpace()
+				h.press("ctrl+t")
 			}
 			h.update(nil)
-			if harnessUp(h) == nil && !spaceShown(h) {
+			if harnessUp(h) == nil && !shellUp(h) {
 				t.Fatalf("at %d no %s opened", w, up)
 			}
 			h.m.do(keys.Search)

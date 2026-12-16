@@ -19,12 +19,11 @@ import (
 const heldMax = 4 << 10
 
 // tooSmallFor is the notice when the window can't fit a float, which name
-// says ("the floating space").
+// says ("the project float").
 func tooSmallFor(name string) string { return "The window is too small for " + name }
 
 // What the floats of InOut's own are called in a notice.
 const (
-	theFloatSpace   = "the floating space"
 	theProjectFloat = "the project float"
 	theGlobalFloat  = "the global float"
 )
@@ -75,10 +74,6 @@ func (m *Model) hideFloatIfTooSmall() {
 		m.CloseFloat()
 		m.notice = tooSmallFor(f.called())
 	}
-	if f := m.floatSpaceUp(); f != nil && !m.floatSpaceFits() {
-		f.takeDown(m)
-		m.notice = tooSmallFor(theFloatSpace)
-	}
 	m.fitScopes()
 }
 
@@ -105,8 +100,9 @@ func (m *Model) toTerm(msg protocol.Message) {
 			return
 		}
 		starting = "The tab"
-	case *floatSpace:
-		starting = "The floating space"
+		if f.coming == newShellTitle {
+			starting = "The shell"
+		}
 	}
 	n := len(msg.Text) + 1
 	if msg.Key != nil {

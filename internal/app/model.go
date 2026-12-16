@@ -119,7 +119,7 @@ type Model struct {
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
-	spaceLast  string             // the floating space's tab that showed last
+	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
 	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
@@ -144,7 +144,7 @@ type Model struct {
 	heldBytes  int
 
 	notesFloat   string               // what notesOnFloat last saw in the open float
-	spaceClosing map[string]time.Time // the floating space's tabs being closed, since when
+	spaceClosing map[string]time.Time // the floats' shells and pins being closed, since when
 
 	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
 
@@ -250,7 +250,7 @@ type Model struct {
 
 	starting     bool   // no tabs have come yet (start.go)
 	startHarness bool   // the window opens on the main harness, once it has a size
-	startShell   string // or on this tab of the floating space
+	startShell   string // or on this shell or pin, in its float
 
 	readReduce    func() bool // reads macOS Reduce motion
 	reduceRead    bool        // Reduce motion has been read
@@ -504,19 +504,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
 		m.recordReconnected()
-		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
-			f.set(m, f.back) // what it asked for isn't coming
-		}
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
-				return s.ask != "" // it may have no tab to wait for
+				return s.ask != "" && s.coming == "" // it may have no tab to wait for
 			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
-		if f := m.floatSpaceUp(); f != nil {
-			f.asks, f.harness, f.wanted = nil, "", 0
-		}
 		if f := m.openPanelFloat(); f != nil {
 			// A per-window panel's tab belonged to the old connection. The
 			// float waits for the tab the new server names.
@@ -537,6 +531,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.rejoining = true
 		if empty {
 			m.leftTab = m.focused // so the show names no tab: A isn't on it
+		}
+		m.shellAfter = nil
+		for _, f := range m.scopesUp() {
+			if f.coming != "" {
+				f.goBack(m, newTabLate) // what it asked for isn't coming
+			}
 		}
 		m.sendShow()
 		if empty {

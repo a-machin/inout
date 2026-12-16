@@ -2,14 +2,14 @@ package app
 
 // This file is what a new window opens on: the tab it was asked to open on,
 // else the session that has waited on A longest, else the main harness. The
-// main harness opens in the global float, over another tab, whichever of those it
-// is. It happens once, with the first tabs the window gets: a reconnect or
+// main harness opens in the global float and a shell in its own, over another
+// tab. It happens once, with the first tabs the window gets: a reconnect or
 // a later list changes nothing.
 
 import "cmp"
 
 // startTab is the tab a new window opens on as its first tabs come, the one
-// under the main harness or the floating space when it opens on that. It's
+// under the float when it opens on the main harness or a shell. It's
 // "" for a later list, and when nothing waits on A and there's no main
 // harness yet.
 func (m *Model) startTab() string {
@@ -18,6 +18,8 @@ func (m *Model) startTab() string {
 	on := ""
 	if openOn != "" && m.isTab(openOn) {
 		on = m.waitingIn(openOn)
+	} else if openOn != "" && tabIndex(m.openSpaceTabs(), openOn) >= 0 {
+		on = openOn
 	} else if first {
 		on = m.topHarnessID()
 		if waiting := m.waitingOrder(); len(waiting) > 0 {
@@ -39,12 +41,12 @@ func (m *Model) startTab() string {
 }
 
 // waitingIn is what to open for tab id, which the server says waits on A:
-// the server counts a tab's floating shell as its owner, so it's the one of
-// the two waiting longest, else the tab itself.
+// the server counts a session's pin as the session, so it's the one of the
+// two waiting longest, else the tab itself.
 func (m *Model) waitingIn(id string) string {
-	shells := m.FloatingSpaceTabs()
+	pins := m.FloatingSpaceTabs()
 	for _, w := range m.waitingOrder() {
-		if i := tabIndex(shells, w); w == id || i >= 0 && shells[i].FloatOf == id {
+		if i := tabIndex(pins, w); w == id || i >= 0 && pins[i].FloatOf == id {
 			return w
 		}
 	}
@@ -70,10 +72,10 @@ func (m *Model) underHarness() string {
 	return cmp.Or(notes, m.topHarnessID())
 }
 
-// startOnHarness opens the main harness, or the floating space on a shell
-// waiting on A, when the window is to open on it and has a size, which can
-// come after the tabs. A window too small for it opens without it, and so
-// does one where A has opened something already.
+// startOnHarness opens the main harness, or the float of a shell waiting on A
+// (in its project, for a project's), when the window is to open on it and has a
+// size, which can come after the tabs. A window too small for it opens without
+// it, and so does one where A has opened something already.
 func (m *Model) startOnHarness() {
 	harness, shell := m.startHarness, m.startShell
 	if !harness && shell == "" || m.w == 0 || m.h == 0 {
@@ -85,7 +87,7 @@ func (m *Model) startOnHarness() {
 	}
 	if harness && m.scopeFits() {
 		m.OpenScope(GlobalFloat, "harness")
-	} else if tabIndex(m.openSpaceTabs(), shell) >= 0 && m.floatSpaceFits() {
-		m.showFloatSpace(shell)
+	} else if m.scopeFits() {
+		m.goToShell(shell)
 	}
 }

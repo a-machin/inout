@@ -77,7 +77,7 @@ func TestClosingAFloatOrPanelIsNotKept(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	owner := mustNew(t, ts, "shell", dir, "")
-	float, err := ts.NewFloat(owner, dir, false)
+	float, err := ownedShell(ts, owner, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

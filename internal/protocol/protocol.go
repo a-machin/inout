@@ -332,24 +332,20 @@ type Message struct {
 	Argv []string `json:"argv,omitempty"`
 	Cwd  string   `json:"cwd,omitempty"`
 	Name string   `json:"name,omitempty"`
-	// FloatOf, in new, asks for that tab's floating terminal: a shell in
-	// the tab's folder, made on first use. Asking again makes no second one,
-	// unless Another is set: then it always starts a new terminal in the
-	// tab's floating space.
+	// FloatOf, in new, is the tab whose Pin or Space is asked for.
 	FloatOf string `json:"floatOf,omitempty"`
-	Another bool   `json:"another,omitempty"`
 	// FloatShell, in new, asks for a shell that belongs to a float and to no
 	// tab: project Project's, in the project's folder, or with no Project a
 	// global one, in the folder of tab Tab (the one open). It's always a new
 	// one. The answer is new's.
 	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin, in new with FloatOf, asks for a space tab showing that pin of
-	// the tab (Another is then ignored): the one already open, if there is
-	// one. In unpin it is the pin to remove.
+	// the tab: the one already open, if there is one. In unpin it is the pin
+	// to remove.
 	Pin string `json:"pin,omitempty"`
 	// Space, in new with FloatOf, asks for a plugin's space tab of that
 	// tab: the space's id, as a command's Space names it. Asking again
-	// makes no second one (Another is then ignored).
+	// makes no second one.
 	Space string `json:"space,omitempty"`
 
 	// move: the new position.

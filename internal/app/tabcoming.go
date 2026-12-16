@@ -1,11 +1,12 @@
 package app
 
 // This file is the time between A asking for a tab (a new one, a closed one
-// again, a new project, a forum, the notes) and the window being on it. What they type
-// then is for that tab: it's kept here and sent once the tab is there, and
-// dropped if it never comes. It's never the session's or the row's they
-// asked from. The server says which tab each ask got (see protocol.TypeNew),
-// as another may be opened meanwhile by someone else.
+// again, a new project, a forum, the notes, a shell of another project) and the
+// window being on it. What they type then is for that tab: it's kept here and
+// sent once the tab is there, and dropped if it never comes. It's never the
+// session's or the row's they asked from. The server says which tab each ask
+// got (see protocol.TypeNew), as another may be opened meanwhile by someone
+// else.
 
 import (
 	"cmp"
@@ -127,6 +128,8 @@ func (m *Model) isComing(ask string) bool {
 		return m.now().Sub(m.reopenAt) < awaitFor
 	case ask == m.forumAsked:
 		return !m.forumLate()
+	case m.shellAfter != nil && ask == m.shellAfter.ask:
+		return true
 	}
 	return m.madeComing() && ask == m.shell.projects.made.id
 }
@@ -212,7 +215,7 @@ func (m *Model) tabAnswered(ask, id string) {
 		made.tab = id // as above
 		return
 	}
-	m.floatSpaceAnswered(ask, id)
+	m.shellAnswered(ask, id)
 }
 
 // askCame notes that the tab asked for with message ask is here, as tab. It's
@@ -270,6 +273,7 @@ func (m *Model) reopenHere() {
 func (m *Model) syncTabTyped() {
 	m.giveUpLate()
 	m.reopenHere()
+	m.followShellAfter()
 	came, tab := m.cameAsk, m.cameTab
 	m.cameAsk, m.cameTab = "", ""
 	m.askLost(came)
@@ -328,6 +332,8 @@ func (m *Model) askLost(came string) {
 		late = "The notes didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeHarness+"-"):
 		late = "The harness didn't open"
+	case strings.HasPrefix(last.id, projectAsk):
+		late = shellLate
 	}
 	m.stopTyping(cmp.Or(m.notice, late))
 }
@@ -381,12 +387,9 @@ func (m *Model) giveUpLate() {
 	if m.forumAsked != "" && m.forumLate() {
 		m.forumAsked = "" // the server still moves the window to a forum or board that comes after all
 	}
-	if f := m.floatSpaceUp(); f != nil {
-		for _, a := range slices.Clone(f.asks) {
-			if late(a.at) {
-				m.floatSpaceRefused(a.id)
-				m.notice = newTabLate
-			}
+	for _, f := range m.scopesUp() {
+		if f.coming != "" && late(f.askAt) {
+			f.goBack(m, newTabLate)
 		}
 	}
 }
@@ -404,10 +407,13 @@ func (m *Model) lateTick() tea.Cmd {
 	if m.forumAsked != "" && !m.harnessComing() {
 		ats = append(ats, m.forumAt)
 	}
-	if f := m.floatSpaceUp(); f != nil {
-		for _, a := range f.asks {
-			ats = append(ats, a.at)
+	for _, f := range m.scopesUp() {
+		if f.coming != "" {
+			ats = append(ats, f.askAt)
 		}
+	}
+	if m.shellAfter != nil {
+		ats = append(ats, m.shellAfter.at)
 	}
 	if len(ats) == 0 || m.lateTicking {
 		return nil

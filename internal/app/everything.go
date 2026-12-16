@@ -359,7 +359,7 @@ func (b *everythingBlock) open(m *Model, r evRow) tea.Cmd {
 
 // goToWaiting goes to session id in its own project, so column 2 shows what
 // is around it, and gives it the keys. A harness shows in the main
-// area, as from its own row, and a shell of the floating space in the space.
+// area, as from its own row, and a shell in its float.
 func (m *Model) goToWaiting(id string) tea.Cmd {
 	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
 		return m.goToWaitingTab(id)

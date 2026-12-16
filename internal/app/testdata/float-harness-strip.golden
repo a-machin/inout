@@ -4,8 +4,8 @@
 ╭────────╮╭ Global › Main harness ─────────────────────────────────────────────────────────────────────────────────────╮         │
 │▎✳ Hns ✓││ 1 ✳ Main harness    ^space │> what's everyone waiting on?                                                  │         │
 │ ⌂ Top ◌││                            │                                                                               │         │
-│        ││                            │⏺ Two sessions need you:                                                       │         │
-│ InOu  ◌││                            │                                                                               │         │
+│        ││ SHELLS                     │⏺ Two sessions need you:                                                       │         │
+│ InOu  ◌││ + New shell                │                                                                               │         │
 │▎DecR  ●││                            │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.         │         │
 │ InOP  ◌││                            │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.          │         │
 │ InOR  ◌││                            │                                                                               │         │
@@ -37,4 +37,4 @@
 │        │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │        ││                                   ││                                                                                 │
 ╰────────╯╰───────────────────────────────────╯│                                                                                 │
-^⇧\ close · ^b prefix · ^⌥p palette · ^⇧? help ╰─────────────────────────────────────────────────────────────────────────────────╯
+^t new shell · ^x copy mode · ^⇧\ close        ╰─────────────────────────────────────────────────────────────────────────────────╯

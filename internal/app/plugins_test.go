@@ -131,9 +131,9 @@ func TestContexts(t *testing.T) {
 		{"needs you by look", func(m *Model) { m.setFocus("a"); m.tabs[0].State, m.tabs[0].Look = "working", "see this" }, []string{"tab.needs-you"}, true},
 		{"not needing you", func(m *Model) { m.setFocus("a"); m.tabs[0].State = "working" }, []string{"tab.needs-you"}, false},
 		{"no float", func(m *Model) {}, []string{"float"}, false},
-		{"float shows", func(m *Model) { m.OpenFloat(&floatSpace{}) }, []string{"float"}, true},
+		{"float shows", func(m *Model) { m.OpenFloat(&scopeFloat{scope: GlobalFloat, on: "s1", tab: "s1"}) }, []string{"float"}, true},
 		{"a plugin's space shows", func(m *Model) { m.OpenFloat(&spaceFloat{kind: spacePlain}) }, []string{"float"}, true},
-		{"a panel isn't the floating space", func(m *Model) { m.openPanel("tally", "p") }, []string{"float"}, false},
+		{"a panel isn't a shell", func(m *Model) { m.openPanel("tally", "p") }, []string{"float"}, false},
 		{"a harness isn't either", func(m *Model) { m.OpenFloat(&scopeFloat{scope: GlobalFloat, on: "harness"}) }, []string{"float"}, false},
 		{"panel closed", func(m *Model) {}, []string{"panel.tally.open"}, false},
 		{"panel open", func(m *Model) { m.openPanel("tally", "p") }, []string{"panel.tally.open"}, true},
@@ -179,7 +179,7 @@ func TestPluginKeyWhenIsThePressedKeys(t *testing.T) {
 	if !h.m.pluginKeyHolds(h.m.contextTab(), "tally.reset", "prefix T") {
 		t.Fatal("prefix T should hold on a Claude tab")
 	}
-	h.m.OpenFloat(&floatSpace{})
+	h.m.OpenFloat(&scopeFloat{scope: GlobalFloat, on: "s1", tab: "s1"})
 	if !h.m.pluginKeyHolds(h.m.contextTab(), "tally.reset", "ctrl+shift+y") {
 		t.Fatal("float key should hold with a float")
 	}
@@ -299,7 +299,7 @@ func TestPaletteShowsTheSecondKeyWhenTheFirstsWhenFails(t *testing.T) {
 	if len(items) != 1 || items[0].right != "^b T" {
 		t.Fatalf("second key: %+v", items)
 	}
-	h.m.OpenFloat(&floatSpace{})
+	h.m.OpenFloat(&scopeFloat{scope: GlobalFloat, on: "s1", tab: "s1"})
 	items = h.m.pluginPaletteItems("")
 	if items[0].right != "^⇧y" {
 		t.Fatalf("first key: %+v", items)

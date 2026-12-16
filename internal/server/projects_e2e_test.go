@@ -189,7 +189,7 @@ func TestProjectPostsReachTheirSessions(t *testing.T) {
 
 	// A opens a float over 1B1 and looks at it there, so the main agent is
 	// shown in no window and 1B1 is shown through its float.
-	fl, err := ts.NewFloat(b1, dir, false)
+	fl, err := ownedShell(ts, b1, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

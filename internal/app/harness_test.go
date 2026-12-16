@@ -326,46 +326,15 @@ func TestHarnessClosesWhenItsTabGoes(t *testing.T) {
 	}
 }
 
-// The floating space and a harness never show together.
-func TestHarnessAndFloatTakeTurns(t *testing.T) {
-	h := listWindow(t, "a1")
-	openHarness(t, h, "h", "ctrl+space")
-	h.m.toggleFloatSpace()
-	if harnessUp(h) != nil || !spaceShown(h) {
-		t.Fatalf("harness %v, floating space %v", harnessUp(h), spaceShown(h))
-	}
-	openHarness(t, h, "h", "ctrl+space")
-	if spaceShown(h) {
-		t.Fatal("the floating space is still up under the harness")
-	}
-}
-
-// A floating space the window has no room for leaves the harness up.
-func TestFloatTooSmallLeavesTheHarness(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
-	h.update(tea.WindowSizeMsg{Width: 120, Height: 7})
-	openHarness(t, h, "h", "ctrl+space")
-	if h.m.floatSpaceFits() {
-		t.Fatal("want no room for the floating space")
-	}
-	h.srv.take()
-	h.m.toggleFloatSpace()
-	wantHarness(t, h, "the floating space", "global-float")
-	if h.m.notice != "The window is too small for the floating space" {
-		t.Errorf("notice %q", h.m.notice)
-	}
-	h.srv.none(t, protocol.TypeShow)
-}
-
-// A new tab opened from the harness closes it first, so the server opens it
+// A new session opened from the harness closes it first, so the server opens it
 // beside the tab under it rather than after the harness.
 func TestNewTabFromTheHarness(t *testing.T) {
 	h := listWindow(t, "a1")
 	openHarness(t, h, "h", "ctrl+space")
 	h.srv.take()
-	h.press("ctrl+b", "t")
+	h.press("ctrl+b", "c")
 	sent := h.srv.take()
-	if len(sent) != 2 || sent[0].Type != protocol.TypeShow || sent[0].Focused != "a1" || sent[1].Type != protocol.TypeNew || sent[1].Kind != "shell" {
+	if len(sent) != 2 || sent[0].Type != protocol.TypeShow || sent[0].Focused != "a1" || sent[1].Type != protocol.TypeNew || sent[1].Kind != "claude" {
 		t.Fatalf("sent %+v, want a1 shown and then the new tab", sent)
 	}
 	wantHarness(t, h, "a new tab", "")

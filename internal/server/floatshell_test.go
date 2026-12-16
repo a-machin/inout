@@ -358,9 +358,6 @@ func TestOldShellsWaitForTheProjectsUpgrade(t *testing.T) {
 	if tab == nil || tab.Record.FloatShell || tab.Record.FloatOf != owner.Record.ID || pidOf(second, shell) != pid {
 		t.Fatalf("after the failed upgrade the shell is %+v", tab)
 	}
-	if again, err := second.NewFloat(owner.Record.ID, dir, false); err != nil || again.Record.ID != shell {
-		t.Fatalf("its owner's float opened as %+v, %v", again, err)
-	}
 	second.DetachAll()
 
 	if err := os.Remove(paths.Projects()); err != nil {
@@ -613,8 +610,8 @@ func TestNoFloatOverAFloatShell(t *testing.T) {
 	setup(t)
 	ts := newTabs(t)
 	shell := floatShell(t, ts, "")
-	if _, err := ts.NewFloat(shell, os.TempDir(), true); err == nil {
-		t.Error("a floating terminal opened on a shell")
+	if _, err := ts.OpenPin(shell, "pin"); err == nil || !strings.Contains(err.Error(), "no such tab") {
+		t.Errorf("a pin opened on a shell: %v", err)
 	}
 	if _, err := ts.OpenSpace(shell, "fake", t.TempDir(), notesSpace, nil); err == nil {
 		t.Error("a space opened on a shell")

@@ -115,8 +115,8 @@ func (ts *Tabs) RemovePin(tab, id string) {
 // OpenPin returns owner's float showing its pin id, starting one when there
 // is none: the pin's text is written to its file and the view program run on
 // it, in a float named with the start of the pin's first line (the window
-// adds the 📌). Asks for one owner are taken one at a time with NewFloat's,
-// so two asks make one float.
+// adds the 📌). Asks for one owner are taken one at a time, so two asks
+// make one float.
 func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	unlock := ts.lockFloat(owner)
 	defer unlock()

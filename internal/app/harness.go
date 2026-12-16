@@ -59,10 +59,6 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 		m.harnessRefused(msg.ID) // nothing to show
 		return
 	}
-	if s := m.spaceWaitsOn(msg.ID); s != nil {
-		s.harnessCame(m, msg.Tab)
-		return
-	}
 	if !m.scopeArrived(msg.ID, msg.Tab) {
 		// The server counts it as shown from its answer: say it isn't.
 		m.sendShow()
@@ -70,12 +66,10 @@ func (m *Model) harnessArrived(msg protocol.Message) {
 }
 
 // harnessRefused closes the float that asked for the harness with id, which
-// the server couldn't open (the bottom bar says why), or the floating space
-// waiting on it.
+// the server couldn't open (the bottom bar says why).
 func (m *Model) harnessRefused(id string) {
 	if m.fixedRefused(id) {
 		return
 	}
-	m.floatSpaceRefused(id)
 	m.scopeRefused(id)
 }
