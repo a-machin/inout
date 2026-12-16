@@ -118,8 +118,14 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 		left += base.Foreground(m.symbolColour(r.Symbol, m.theme.Text)).Render(r.Symbol) + base.Render(" ")
 	}
 	most := max(w-listRightMin, 0) // what the right may take
-	if t, _ := m.tabInfo(r.Tab); t.Stale && ansi.StringWidth(right)+ansi.StringWidth(staleMark)+1 <= most {
-		// Short of room the mark goes before anything at the right is cut.
+	// Short of room the mark goes before anything at the right is cut, and on
+	// a project's own harness row before its name is, which says which it is.
+	taken := ansi.StringWidth(right) + ansi.StringWidth(staleMark) + 1
+	fits := taken <= most
+	if r.Kind == lrHarness && r.Group == "" {
+		fits = fits && 1+ansi.StringWidth(left)+ansi.StringWidth(r.Left)+1+taken <= w
+	}
+	if t, _ := m.tabInfo(r.Tab); t.Stale && fits {
 		// The forum's # is in its text: the mark goes after it, as it does
 		// after the others' symbols.
 		if name, ok := strings.CutPrefix(r.Left, "# "); ok && r.Kind == lrForum {

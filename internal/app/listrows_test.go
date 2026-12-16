@@ -77,6 +77,22 @@ func TestHarnessRowsSayWhichTheyAre(t *testing.T) {
 	wantEnds(t, "column 1 at 24 cells", row, "1 ✳ Main harness", "^space")
 }
 
+// With a state too, the project's harness row gives up its mark before its
+// name is cut, and the cut name still says which harness it is.
+func TestProjectHarnessRowShortOfRoom(t *testing.T) {
+	h := keyedWindow(t, nil, allStale)
+	for w, want := range map[int]string{
+		28: " ✳ ↻ Project harness ^⇧s ◌4m",
+		27: " ✳ Project harness  ^⇧s ◌4m",
+		26: " ✳ Project harness ^⇧s ◌4m",
+		24: " ✳ Project harn… ^⇧s ◌4m",
+	} {
+		if row := drawnRow(t, h, "Project harness", w); row != want {
+			t.Errorf("at %d cells: %q, want %q", w, row, want)
+		}
+	}
+}
+
 // The project's name is cut before the word that says which harness it is.
 func TestListedHarnessesSayWhichTheyAre(t *testing.T) {
 	tabs, projects := harnessTabs()
