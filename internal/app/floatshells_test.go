@@ -1077,3 +1077,31 @@ func TestShellHints(t *testing.T) {
 func newMessages(sent []protocol.Message) []protocol.Message {
 	return slices.DeleteFunc(slices.Clone(sent), func(m protocol.Message) bool { return m.Type != protocol.TypeNew })
 }
+
+// A note open in nvim from before the notes were the project's shows beside
+// the shells of its session's project, so A can save it. Closing it asks, as
+// what's in it may not be saved. Other plugins' spaces don't show.
+func TestOldNotesShowBesideTheShells(t *testing.T) {
+	old := protocol.TabInfo{ID: "on", Name: "Notes", Kind: "command", FloatOf: "a1", Space: "notes/notes.notes", Running: true, Order: 20}
+	asks := old
+	asks.ID, asks.Space = "as", "notes/notes.asks"
+	h := listWindow(t, "a1")
+	bring(h, ownShell("s1", "pa", "zsh", 30), old, asks)
+	h.press(`ctrl+\`, "ctrl+b", "5")
+	wantShell(t, h, "the old notes", ProjectFloat, "on")
+	if !strings.Contains(h.plain(), "5 ✎ Notes (old)") || !strings.Contains(h.plain(), "6 ⌗ zsh") {
+		t.Errorf("the column doesn't list them:\n%s", h.plain())
+	}
+	h.srv.take()
+	typeText(h, ":w")
+	if got := typedFor(h.srv.take())["on"]; got != ":w" {
+		t.Errorf("they got %q", got)
+	}
+	h.press("ctrl+b", "x")
+	h.srv.none(t, protocol.TypeClose)
+	h.arm()
+	h.press("y")
+	if m := h.srv.last(t, protocol.TypeClose); m.Tab != "on" {
+		t.Errorf("closed %q", m.Tab)
+	}
+}

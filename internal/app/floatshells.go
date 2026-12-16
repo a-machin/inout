@@ -32,12 +32,16 @@ const (
 // float. One still there after that didn't close.
 const spaceClosingFor = 5 * time.Second
 
+// isOldNotes reports whether t is a note open in nvim from before the notes
+// were the project's. Nothing opens one now, and what's in it may not be saved.
+func isOldNotes(t protocol.TabInfo) bool { return t.FloatOf != "" && t.Space == "notes/notes.notes" }
+
 // FloatingSpaceTabs is every shell and pin there is, in either float and of
-// any project, oldest first, but not plugins' spaces.
+// any project, oldest first, with the old notes but no other plugin's space.
 func (m *Model) FloatingSpaceTabs() []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, t := range m.floats {
-		if t.FloatShell || t.FloatOf != "" && t.Space == "" {
+		if t.FloatShell || t.FloatOf != "" && t.Space == "" || isOldNotes(t) {
 			out = append(out, t)
 		}
 	}
