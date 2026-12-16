@@ -121,6 +121,15 @@ func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.projectLive = live
 }
 
+// onArchived has archived say whether a project is there and archived, so its
+// float's shells are closed. One that can't be found isn't: the projects may
+// not have been readable, which mustn't end what runs in them.
+func (ts *Tabs) onArchived(archived func(id string) bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.projectArchived = archived
+}
+
 // onClosedTabs has f told whenever the closed tabs change.
 func (ts *Tabs) onClosedTabs(f func()) {
 	ts.mu.Lock()
@@ -387,6 +396,15 @@ func (s *Server) projectOpen(id string) bool {
 	}
 	p, ok := s.work.Get(id)
 	return ok && !p.Archived
+}
+
+// projectArchived is whether project id is there and archived.
+func (s *Server) projectArchived(id string) bool {
+	if s.work == nil {
+		return false
+	}
+	p, ok := s.work.Get(id)
+	return ok && p.Archived
 }
 
 // reopened carries what the forum knows of a reopened tab under its old

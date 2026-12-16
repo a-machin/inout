@@ -164,19 +164,70 @@ func TestArchivingWhileAShellIsStillToComeBack(t *testing.T) {
 	wantKept(t, ts, "archiving sd-616", "session", "others", "global")
 }
 
+// startAgain is a server starting as run starts one, from what is saved.
+func startAgain(t *testing.T) (*Server, *Tabs) {
+	t.Helper()
+	ws, records, err := loadState(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := newTabs(t)
+	records = prepareStart(ts, records)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	srv.work = ws
+	ts.restore(records)
+	return srv, ts
+}
+
 // One that couldn't be reached as its project was archived is brought back by
 // a later start, which closes it.
 func TestStartClosesAnArchivedProjectsShell(t *testing.T) {
 	setup(t)
+	ws, err := loadProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"SD-616", "SD-700"} {
+		if _, err := ws.Create(name, "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ws.Archive("sd-616"); err != nil {
+		t.Fatal(err)
+	}
 	first := newTabs(t)
 	its, others, global := floatShell(t, first, "sd-616"), floatShell(t, first, "sd-700"), floatShell(t, first, "")
 	pid := pidOf(first, its)
 	first.DetachAll()
-	next := newTabs(t)
-	next.onProjects(func(id string) bool { return id == "sd-700" })
-	Start(next, saved(t))
+	_, next := startAgain(t)
 	eventually(t, 10*time.Second, "the archived project's shell to end", func() bool { return next.Get(its) == nil && !isRunning(pid) })
 	wantKept(t, next, "the start", others, global)
+}
+
+// A projects store that can't be read leaves the server knowing no projects,
+// which is no reason to end what runs in them.
+func TestStartKeepsTheShellsOfProjectsItCantRead(t *testing.T) {
+	setup(t)
+	first := newTabs(t)
+	shell := floatShell(t, first, "sd-616")
+	pid := pidOf(first, shell)
+	first.DetachAll()
+	if err := os.WriteFile(paths.ProjectsFile(), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv, next := startAgain(t)
+	if got := srv.work.List(); len(got) != 0 {
+		t.Fatalf("the server has projects %+v, want none", got)
+	}
+	time.Sleep(time.Second) // a shell being closed would have gone by now
+	if !runs(next, shell) || pidOf(next, shell) != pid {
+		t.Fatal("the shell isn't listed and running the program it was")
+	}
+	// A new one is still refused, as its project isn't there.
+	if _, err := next.NewFloatShell("sd-616", os.TempDir()); err == nil {
+		t.Fatal("a new shell opened for a project that isn't there")
+	}
 }
 
 func TestNewShellRefusedForAnArchivedProject(t *testing.T) {

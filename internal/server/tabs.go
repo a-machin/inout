@@ -184,6 +184,9 @@ type Tabs struct {
 	// projectLive is the server's answer to whether a project is still
 	// open, under mu; nil (no server) takes every project as open.
 	projectLive func(id string) bool
+	// projectArchived is the server's answer to whether a project is there
+	// and archived, under mu; nil (no server) takes none as archived.
+	projectArchived func(id string) bool
 	// lostKept is how many tabs Start has put in the tab history because
 	// their programs were lost and reopenTabs is off; under mu.
 	lostKept int
@@ -491,7 +494,10 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 // it, its program exits or its project is archived. A project that isn't
 // there or is archived has none.
 func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
-	if !ts.projectOpen(project) {
+	ts.mu.Lock()
+	live := ts.projectLive
+	ts.mu.Unlock()
+	if project != "" && live != nil && !live(project) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
@@ -499,20 +505,20 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !ts.projectOpen(project) {
+	if ts.inArchived(project) {
 		ts.Close(tab.Record.ID) // archived while it started, so nothing else closes it
 		return nil, errShellProject
 	}
 	return tab, nil
 }
 
-// projectOpen reports whether a float's shell may run in project: one that is
-// there and not archived, or "" for no project.
-func (ts *Tabs) projectOpen(project string) bool {
+// inArchived reports whether project is one that's archived, so a float's
+// shell in it is to be closed.
+func (ts *Tabs) inArchived(project string) bool {
 	ts.mu.Lock()
-	live := ts.projectLive
+	archived := ts.projectArchived
 	ts.mu.Unlock()
-	return project == "" || live == nil || live(project)
+	return project != "" && archived != nil && archived(project)
 }
 
 // errShellProject is why a shell doesn't open for a project.
