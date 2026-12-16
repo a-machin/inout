@@ -394,7 +394,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	switch {
 	case o.Root:
 		rec.Parent = ""
-	case o.Under && !place.Record.FloatShell:
+	case o.Under && !place.Record.FloatShell && !place.Record.SpaceTab():
 		rec.Parent = place.Record.ID
 	}
 	if !o.Unowned {

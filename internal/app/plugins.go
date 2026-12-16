@@ -33,6 +33,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	if p := m.settingsPage; p != nil {
 		selected = m.settingsRows()[p.sel].key
 	}
+	shown := m.shownPluginTabs()
 	m.plugins = protocol.PluginsInfo{}
 	if info != nil {
 		m.plugins = *info
@@ -51,6 +52,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	m.reloadKeysSetting()
 	m.rebuildKeymap()
 	m.pluginListsChanged()
+	m.pluginTabsGone(shown)
 }
 
 // reloadKeysSetting reads the keys setting from settings.json again, as

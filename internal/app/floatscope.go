@@ -47,6 +47,10 @@ type FloatTab struct {
 	Page FloatPage
 	Find func(m *Model, project string) string
 	Ask  func(m *Model, project, id string)
+	// Count is how many things in it wait on A, after its name in the column,
+	// nil for a tab with no count. A plugin's is what it has in the top bar.
+	Count  func(m *Model) int
+	plugin string
 }
 
 // FloatPage is a tab the window draws itself.
@@ -125,8 +129,10 @@ func (f *scopeFloat) Dims() bool  { return true }
 // isn't shown, and the tab's program keeps running.
 func (f *scopeFloat) Closed(m *Model) {}
 
-// tabs is its permanent tabs.
-func (f *scopeFloat) tabs(m *Model) []FloatTab { return permanentTabs[f.scope] }
+// tabs is its permanent tabs: InOut's own, then the plugins'.
+func (f *scopeFloat) tabs(m *Model) []FloatTab {
+	return append(slices.Clip(permanentTabs[f.scope]), m.pluginFloatTabs(f.scope)...)
+}
 
 // named is its permanent tab called name.
 func (f *scopeFloat) named(m *Model, name string) (t FloatTab, ok bool) {
@@ -336,8 +342,15 @@ func (m *Model) openScopeOf(scope FloatScope, project, tab string) tea.Cmd {
 			tab = f.tabs(m)[0].Name
 		}
 	}
+	t, _ := f.named(m, tab)
+	over := t.plugin != "" && m.spaceOver != nil && m.spaceOver == m.shell.float // see RunCommandOver
 	f.pick(m, tab)
-	cmd := m.OpenFloat(f)
+	cmd := tea.Cmd(nil)
+	if over {
+		cmd = m.OpenFloatOver(f)
+	} else {
+		cmd = m.OpenFloat(f)
+	}
 	f.arrive(m)
 	return cmd
 }
@@ -482,7 +495,7 @@ func (m *Model) scopeArrived(id, tab string) bool {
 		switch {
 		case !f.waitsOn(id):
 			continue
-		case !m.isTab(tab):
+		case !m.isTab(tab) && tabIndex(m.floats, tab) < 0:
 			m.notice = f.tabTitle(m) + " didn't open"
 			m.scopeRefused(id)
 		default:

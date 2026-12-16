@@ -89,7 +89,7 @@ func (ts *Tabs) AddPin(tab, text string) error {
 // shell, which is no tab's and can't show a pin.
 func (ts *Tabs) pinOwner(tab string) string {
 	t := ts.Get(tab)
-	if t == nil || t.Record.FloatShell {
+	if t == nil || t.Record.FloatShell || t.Record.SpaceTab() {
 		return ""
 	}
 	if t.Record.FloatOf != "" {

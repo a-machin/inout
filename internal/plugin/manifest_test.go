@@ -346,7 +346,7 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"panel.Bad.open"}},
 		{"space kind unknown", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"drawer\"\ncommand = [\"bin/tally\", \"peek\"]\n"
-		}, []string{`space "tally.peek"`, `kind "drawer" must be "space" or "popover"`}},
+		}, []string{`space "tally.peek"`, `kind "drawer" must be "space", "popover" or "tab"`}},
 		{"popover width high", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 300\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
 		}, []string{`space "tally.peek"`, `width 300: must be 20 to 200`}},
@@ -546,7 +546,7 @@ func TestToolNamedLikeABuiltInPasses(t *testing.T) {
 }
 
 func TestEventsMatchEventPermission(t *testing.T) {
-	if len(Events) != 11 {
+	if len(Events) != 12 {
 		t.Fatalf("Events = %v", Events)
 	}
 	for _, e := range Events {
@@ -970,5 +970,26 @@ func TestTallyManifestParses(t *testing.T) {
 	}
 	if !keyed {
 		t.Errorf("no ctrl+alt+y key for tally.peek in %+v", m.Keys)
+	}
+}
+
+// A tab of a float says which float, and has an icon and no size.
+func TestSpaceTabKind(t *testing.T) {
+	const ok = "kind = \"tab\"\nscope = \"global\"\nicon = \"◆\"\n"
+	for body, want := range map[string]string{
+		ok: "",
+		"kind = \"tab\"\nscope = \"project\"\nicon = \"◆\"\n":              "",
+		"kind = \"tab\"\nicon = \"◆\"\n":                                   "scope",
+		"kind = \"tab\"\nscope = \"here\"\nicon = \"◆\"\n":                 "scope",
+		"kind = \"tab\"\nscope = \"global\"\n":                             "icon",
+		ok + "width = 40\nheight = 8\n":                                    "width and height",
+		"scope = \"global\"\nicon = \"◆\"\n":                               "only for a tab",
+		"kind = \"popover\"\nscope = \"global\"\nwidth = 40\nheight = 8\n": "only for a tab",
+	} {
+		_, err := Parse([]byte(tallyManifest+"\n[[spaces]]\nid = \"tally.all\"\ntitle = \"T\"\n"+body+"command = [\"bin/tally\"]\n"),
+			writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v, want %q", body, err, want)
+		}
 	}
 }

@@ -168,6 +168,12 @@ const (
 	// Opening the forum this way doesn't count as having seen it: the window
 	// says so when it shows it (TypeForumSeen).
 	TypeNotes = "notes"
+	// TypeSpaceTab asks for the tab of a plugin's space of kind "tab": ID,
+	// Space (the space's id) and, for one in a project's float, Project. It's
+	// opened when it isn't open. The answer, to that window only, has the same
+	// type and ID, with the tab's id in Tab, and comes after a list that has
+	// the tab; an error (ID pairs it) says why there's none.
+	TypeSpaceTab = "space-tab"
 )
 
 // Message types, server to client.
@@ -827,6 +833,11 @@ type PluginSpace struct {
 	Kind   string `json:"kind,omitempty"`
 	Width  int    `json:"width,omitempty"`
 	Height int    `json:"height,omitempty"`
+	// Scope is which float a space of kind "tab" is a tab of: "global" or
+	// "project". "" for any other kind.
+	Scope string `json:"scope,omitempty"`
+	// Plugin is the plugin's id, so that a tab's Space is Plugin + "/" + ID.
+	Plugin string `json:"plugin,omitempty"`
 }
 
 // PluginList is a list a plugin's command drops: Empty is what it says

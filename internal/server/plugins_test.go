@@ -1562,7 +1562,7 @@ default = "haiku"
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
 		Keys:       []protocol.PluginKey{{Key: "prefix w", Command: "fake.open", Group: "View", Label: "notes"}},
-		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎"}},
+		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
 		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{

@@ -42,17 +42,19 @@ func fixedFloatTab(kind, mark, title string, key keys.Action) FloatTab {
 // onNotes reports whether f shows the notes, there or still to come.
 func (f *scopeFloat) onNotes() bool { return f.scope == ProjectFloat && f.on == protocol.TypeNotes }
 
-// noClaude reports whether f shows the notes, the forum or the board: what
-// Claude or a plugin asks A over one of them has nothing to do with it.
-func (f *scopeFloat) noClaude() bool {
-	return f.onNotes() || f.scope == ProjectFloat && (f.on == protocol.TypeForum || f.on == protocol.TypeBoard)
+// noClaude reports whether f shows the notes, the forum, the board or a
+// plugin's tab: what Claude or a plugin asks A over one of them has nothing to
+// do with it.
+func (f *scopeFloat) noClaude(m *Model) bool {
+	t, _ := f.named(m, f.on)
+	return t.plugin != "" || f.onNotes() || f.scope == ProjectFloat && (f.on == protocol.TypeForum || f.on == protocol.TypeBoard)
 }
 
-// midNote reports whether A has typed in the notes, the forum or the board in
-// the float within typingFor, so that a pop-up waits: it would take the rest.
+// midNote reports whether A has typed in one of the tabs noClaude names in the
+// float within typingFor, so that a pop-up waits: it would take the rest.
 func (m *Model) midNote() bool {
 	f := m.openScope()
-	return f != nil && f.noClaude() && m.midTyping()
+	return f != nil && f.noClaude(m) && m.midTyping()
 }
 
 // keepNote keeps msg, a key or a paste, for project's notes, ask being the

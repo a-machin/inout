@@ -299,6 +299,14 @@ func (c *client) handle(m protocol.Message) bool {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
 		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+	case protocol.TypeSpaceTab:
+		tab, err := c.srv.openSpaceTab(m.Project, m.Space)
+		if err != nil {
+			c.fail(m.ID, err.Error())
+			return true
+		}
+		c.srv.sendTabsTo([]*client{c})
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Project: m.Project, Tab: tab.Record.ID})
 	case protocol.TypePin:
 		if err := c.srv.tabs.AddPin(m.Tab, m.Text); err != nil {
 			c.fail(m.ID, err.Error())
@@ -506,6 +514,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	}
 	first := !c.shown
 	c.shown = true
+	focusedWas := c.focused
 	c.focused = focused
 	baseWas := c.base
 	c.base = base
@@ -519,6 +528,9 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	}
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
+	if focused != focusedWas {
+		c.srv.spaceShown(c, focused)
+	}
 	c.follow(focused)
 	if first && focused != base {
 		// Connected again with a float up: the window is where the tab

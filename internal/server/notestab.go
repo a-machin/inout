@@ -325,7 +325,7 @@ func (s *Server) openNotesFrom(caller string) error {
 		return err
 	}
 	showing := s.windowsOn
-	if from.FloatShell {
+	if from.FloatShell || from.SpaceTab() {
 		showing = s.windowsIn // it's over a tab, and isn't that tab's
 	}
 	windows := showing(from.ID)

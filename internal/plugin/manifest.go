@@ -134,11 +134,14 @@ var oldKeyGroups = []string{"Tabs", "Claude"}
 // Space is a kind of space tab: its program runs as a float of a tab.
 // Title is its name in the space's row, Icon one character before it.
 // Kind is "" or "space" for a space tab, or SpaceKindPopover for a popover
-// float, which is Width columns by Height rows and has no icon.
+// float, which is Width columns by Height rows and has no icon, or
+// SpaceKindTab for a permanent tab of the float Scope names, which belongs to
+// no tab.
 type Space struct {
 	ID      string   `toml:"id"`
 	Title   string   `toml:"title"`
 	Kind    string   `toml:"kind"`
+	Scope   string   `toml:"scope"`
 	Width   int      `toml:"width"`
 	Height  int      `toml:"height"`
 	Icon    string   `toml:"icon"`
@@ -147,6 +150,19 @@ type Space struct {
 
 // SpaceKindPopover is the kind of a space that floats as a popover.
 const SpaceKindPopover = "popover"
+
+// SpaceKindTab is the kind of a space that is a permanent tab of one of the
+// two floats: the global one with the scope ScopeGlobal, each project's with
+// ScopeProject.
+const (
+	SpaceKindTab = "tab"
+	ScopeGlobal  = "global"
+	ScopeProject = "project"
+)
+
+// Tab reports whether the space is a permanent tab of a float rather than a
+// space of a tab.
+func (s Space) Tab() bool { return s.Kind == SpaceKindTab }
 
 // Popover reports whether the space is a popover rather than a space tab.
 func (s Space) Popover() bool { return s.Kind == SpaceKindPopover }
@@ -292,6 +308,7 @@ var EventPermission = map[string]string{
 	"tab/changed":             "tabs.read",
 	"tab/closed":              "tabs.read",
 	"window/focus":            "tabs.read",
+	"space/shown":             "tabs.read",
 	"claude/state":            "tabs.read",
 	"claude/sessionStart":     "claude.events",
 	"claude/userPromptSubmit": "claude.events",
@@ -563,8 +580,14 @@ func (m *Manifest) checkSpaces() error {
 		if utf8.RuneCountInString(s.Title) > maxSpaceTitle {
 			return fmt.Errorf("space %q: title %q: at most %d characters", s.ID, s.Title, maxSpaceTitle)
 		}
-		if s.Kind != "" && s.Kind != "space" && !s.Popover() {
-			return fmt.Errorf("space %q: kind %q must be \"space\" or \"popover\"", s.ID, s.Kind)
+		if s.Kind != "" && s.Kind != "space" && !s.Popover() && !s.Tab() {
+			return fmt.Errorf("space %q: kind %q must be \"space\", \"popover\" or \"tab\"", s.ID, s.Kind)
+		}
+		if s.Tab() && s.Scope != ScopeGlobal && s.Scope != ScopeProject {
+			return fmt.Errorf("space %q: scope %q: a tab's must be %q or %q", s.ID, s.Scope, ScopeGlobal, ScopeProject)
+		}
+		if !s.Tab() && s.Scope != "" {
+			return fmt.Errorf("space %q: scope is only for a tab", s.ID)
 		}
 		if s.Popover() {
 			if s.Width == 0 || s.Height == 0 {

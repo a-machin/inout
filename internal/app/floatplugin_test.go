@@ -1,0 +1,200 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// decisionsTab is what the decisions plugin adds with its tab in the global
+// float, and decisionsPopover what it added before that.
+func decisionsTab() *protocol.PluginsInfo {
+	return &protocol.PluginsInfo{
+		Spaces: []protocol.PluginSpace{{ID: "decisions.overlay", Title: "Decisions", Icon: "◆", Kind: "tab", Scope: "global", Plugin: "decisions"}},
+		Commands: []protocol.PluginCommand{{ID: "decisions.overlay", Title: "Decisions: answer", Space: "decisions.overlay",
+			Plugin: "decisions", PluginName: "Decisions"}},
+		Keys: []protocol.PluginKey{{Key: "ctrl+shift+d", Command: "decisions.overlay", Group: "Global"},
+			{Key: "prefix D", Command: "decisions.overlay", Group: "Global"}},
+	}
+}
+
+func decisionsPopover() *protocol.PluginsInfo {
+	info := decisionsTab()
+	info.Spaces[0] = protocol.PluginSpace{ID: "decisions.overlay", Title: "Decisions", Kind: "popover", Width: 92, Height: 30, Plugin: "decisions"}
+	return info
+}
+
+var decisionsTopbar = []protocol.Decoration{{Plugin: "decisions", Slot: "topbar", Text: "◆3 ◇2", Command: "decisions.overlay"}}
+
+const decisionsTabName = "decisions.overlay"
+
+// pluginTabOf is the plugin's tab of space, in project's float or "" for the
+// global one.
+func pluginTabOf(id, space, project string) protocol.TabInfo {
+	return protocol.TabInfo{ID: id, Name: "Decisions", Kind: "command", Space: space, ProjectID: project, Running: true}
+}
+
+// decisionsTabWindow is a window on session a1 with the plugin's tab, and what
+// its top bar says.
+func decisionsTabWindow(t *testing.T, info *protocol.PluginsInfo) *harness {
+	t.Helper()
+	h := listWindow(t, "a1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	h.m.topbar = decisionsTopbar
+	h.srv.take()
+	return h
+}
+
+// openDecisionsTab opens the global float on Decisions, which comes as d.
+func openDecisionsTab(t *testing.T, h *harness) {
+	t.Helper()
+	h.press("ctrl+shift+d")
+	wantScope(t, h, "the key", GlobalFloat, decisionsTabName)
+	ask := h.srv.last(t, protocol.TypeSpaceTab)
+	bring(h, pluginTabOf("d", "decisions/decisions.overlay", ""))
+	h.server(protocol.Message{Type: protocol.TypeSpaceTab, ID: ask.ID, Tab: "d"})
+	if got := h.m.openScope().Tab(); got != "d" {
+		t.Fatalf("the float shows %q, want d", got)
+	}
+	h.srv.take()
+}
+
+// Each of its keys, its row in column 1 and a click on that open the global
+// float on Decisions, and the key closes it.
+func TestDecisionsTabOpens(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	for name, open := range map[string]func(){
+		"ctrl+shift+d":  func() { h.press("ctrl+shift+d") },
+		"prefix D":      func() { h.press("ctrl+b", "D") },
+		"its row":       func() { h.m.shell.everything.open(h.m, evRow{kind: evDecisions}) },
+		"the session's": func() { h.m.openDecisions() },
+	} {
+		open()
+		wantScope(t, h, name, GlobalFloat, decisionsTabName)
+		ask := h.srv.last(t, protocol.TypeSpaceTab)
+		if ask.Space != decisionsTabName || ask.Project != "" || ask.ID == "" {
+			t.Fatalf("%s asked for %+v", name, ask)
+		}
+		h.press("ctrl+shift+d")
+		wantNone(t, h, name+", then its key")
+	}
+	h.srv.none(t, protocol.TypeNew)
+
+	openDecisionsTab(t, h)
+	wantKeyTo(t, h, "in the tab", "d")
+	h.press("esc")
+	wantScope(t, h, "esc is the program's", GlobalFloat, decisionsTabName)
+	h.server(protocol.Message{Type: protocol.TypeEscUnused, Tab: "d"})
+	wantNone(t, h, "esc it had no use for")
+	// There now, so nothing is asked for.
+	h.srv.take()
+	h.press("ctrl+shift+d")
+	wantScope(t, h, "again", GlobalFloat, decisionsTabName)
+	h.srv.none(t, protocol.TypeSpaceTab)
+	if got := h.m.openScope().Tab(); got != "d" {
+		t.Errorf("it shows %q, want d", got)
+	}
+}
+
+// Its row in the float says how many wait, in purple, with its key, and the
+// title names it. It isn't among the shells.
+func TestDecisionsTabRow(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	h.m.topbar = decisionsTopbar // as the list that brought it had none
+	var row floatRow
+	for _, r := range h.m.openScope().rows(h.m) {
+		if r.Key == decisionsTabName {
+			row = r
+		}
+		if r.Key == "d" {
+			t.Errorf("it's a shell too: %+v", r)
+		}
+	}
+	if row.Title != "Decisions 3" || !row.Waiting || row.Mark != "◆" || row.Hint != h.m.rowKey(keys.Action(decisionsTabName)) || row.Hint == "" {
+		t.Errorf("its row: %+v", row)
+	}
+	if got := scopeTitle(h); !strings.Contains(got, "Global › Decisions ") {
+		t.Errorf("the title: %s", got)
+	}
+	h.m.topbar = nil
+	if strings.Contains(h.plain(), "Decisions 3") {
+		t.Error("the count stays with nothing in the top bar")
+	}
+}
+
+// With the plugin as it was, its key opens the popover of the session, and
+// the float has no tab of it. With no plugin there's none either.
+func TestDecisionsPopoverStays(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsPopover())
+	h.press("ctrl+shift+d")
+	if f := h.m.openSpaceFloat(); f == nil || f.space != decisionsTabName || f.owner != "a1" {
+		t.Fatalf("the key opened %v", h.m.OpenFloatNow())
+	}
+	h.srv.last(t, protocol.TypeNew)
+	for _, info := range []*protocol.PluginsInfo{decisionsPopover(), {}} {
+		h := decisionsTabWindow(t, info)
+		h.press("ctrl+|")
+		for _, tab := range h.m.openScope().tabs(h.m) {
+			if tab.Name == decisionsTabName {
+				t.Error("the float has a Decisions tab")
+			}
+		}
+	}
+}
+
+// It closes, saying why, as its plugin goes while A is on it; another tab
+// of the float stays.
+func TestDecisionsTabPluginGone(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: decisionsTab()})
+	wantScope(t, h, "its plugin said the same again", GlobalFloat, decisionsTabName)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{}})
+	wantNone(t, h, "its plugin has gone")
+	if !strings.Contains(h.m.notice, "Decisions closed") {
+		t.Errorf("the notice: %q", h.m.notice)
+	}
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: decisionsTab()})
+	h.press("ctrl+|")
+	f := h.m.openScope()
+	f.show(h.m, "harness")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{}})
+	wantScope(t, h, "on the harness", GlobalFloat, "harness")
+}
+
+// What a program asks for (d12 in the forum) opens the tab and never closes
+// it, and d in the record opens it over the record, which comes back.
+func TestDecisionsTabFromElsewhere(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	ask := protocol.Message{Type: protocol.TypeOpenSpace, Tab: "a1", Space: decisionsTabName}
+	h.server(ask)
+	wantScope(t, h, "a program's ask", GlobalFloat, decisionsTabName)
+	h.server(ask)
+	wantScope(t, h, "asked again", GlobalFloat, decisionsTabName)
+	h.m.CloseFloat()
+
+	h.m.OpenFloat(&recordFloat{tab: "a1"})
+	h.press("d")
+	wantScope(t, h, "d in the record", GlobalFloat, decisionsTabName)
+	h.press("ctrl+shift+d")
+	if f := h.m.OpenFloatNow(); f == nil || f.Name() != "record" {
+		t.Errorf("then its key: %v is open, want the record", f)
+	}
+}
+
+// A plugin's tab of a project's float is the project's own.
+func TestProjectScopeTab(t *testing.T) {
+	info := decisionsTab()
+	info.Spaces[0].Scope = "project"
+	h := decisionsTabWindow(t, info)
+	bring(h, pluginTabOf("other", "decisions/decisions.overlay", "pb"))
+	h.srv.take()
+	h.press("ctrl+shift+d")
+	wantScope(t, h, "the key", ProjectFloat, decisionsTabName)
+	if ask := h.srv.last(t, protocol.TypeSpaceTab); ask.Project != "pa" {
+		t.Errorf("asked for %+v, want Alpha's", ask)
+	}
+}

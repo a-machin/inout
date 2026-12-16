@@ -20,11 +20,19 @@ func (m *Model) openSpaceFromServer(tab, id string) {
 	if !m.looksAt(tab) || m.spaceTitle(id) == "" {
 		return
 	}
+	scope, inScope := m.spaceScope(id)
+	if f := m.openScope(); inScope && f != nil && f.scope == scope && f.on == id {
+		return
+	}
 	if f := m.openSpaceFloat(); f != nil && f.space == id && f.owner == tab {
 		return
 	}
 	if msg := (protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: id}); m.pluginFloatWaits(msg) {
 		m.floatWaits(msg)
+		return
+	}
+	if inScope {
+		m.OpenScope(scope, id)
 		return
 	}
 	m.openSpaceOf(tab, id)

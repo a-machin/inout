@@ -261,6 +261,10 @@ func (m *Model) spaceOwner() string {
 // toggleSpace runs a plugin's command that opens space: it closes when
 // it's the open float, and otherwise opens for spaceOwner's tab.
 func (m *Model) toggleSpace(space string) {
+	if scope, is := m.spaceScope(space); is {
+		m.ToggleScope(scope, space)
+		return
+	}
 	if f := m.openSpaceFloat(); f != nil && f.space == space {
 		m.CloseFloat()
 		return

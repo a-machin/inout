@@ -435,7 +435,7 @@ func (m *Model) midSentence() bool {
 		return false
 	}
 	f := m.openScope()
-	ends := m.shell.float == nil || f != nil && f.noClaude() && !f.onNotes()
+	ends := m.shell.float == nil || f != nil && f.noClaude(m) && !f.onNotes()
 	return !ends || m.lastTyped.key != "enter"
 }
 
