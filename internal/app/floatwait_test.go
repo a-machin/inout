@@ -495,6 +495,8 @@ func TestPluginFloatOverANameUnderAFloat(t *testing.T) {
 	typingPlaces["a project's new name"](h)
 	h.m.OpenScope(GlobalFloat, "harness")
 	h.server(pluginOpens["panel"].open)
+	wantScope(t, h, "with the harness still to come", GlobalFloat, "harness")
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
 	wantFloat(t, h, "over the harness", pluginOpens["panel"].float)
 }
 

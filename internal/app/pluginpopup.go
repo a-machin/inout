@@ -78,7 +78,7 @@ func (m *Model) syncPluginPopup() {
 		m.pluginPops = append([]protocol.Message{m.pluginPop.message()}, m.pluginPops...)
 		m.closePluginPopup()
 	}
-	if m.mode != modeTab || m.typing() || m.link != linkUp {
+	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
 		return
 	}
 	i := slices.IndexFunc(m.pluginPops, func(p protocol.Message) bool { return p.Tab == m.focused })

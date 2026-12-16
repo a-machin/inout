@@ -34,7 +34,7 @@ func (f *scopeFloat) Inner(m *Model) Rect {
 // pins under their heading.
 func (f *scopeFloat) rows(m *Model) []floatRow {
 	var rows []floatRow
-	for i, t := range f.tabs() {
+	for i, t := range f.tabs(m) {
 		r := floatRow{Key: t.Name, N: i + 1, Mark: t.Mark, Title: t.Title, Hint: m.rowKey(t.Key)}
 		if t.Find != nil {
 			if tab, ok := m.tabInfo(t.Find(m, f.project)); ok {
@@ -47,7 +47,7 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 	}
 	rows = append(rows, floatRow{}, floatRow{Title: "SHELLS"})
 	for i, t := range shellTabs(m, f.scope, f.project) {
-		r := floatRow{Key: t.ID, N: len(f.tabs()) + i + 1, Mark: "⌗", Title: t.Name}
+		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name}
 		if t.Pin != "" {
 			r.Mark = "📌"
 		}
@@ -66,7 +66,7 @@ func (f *scopeFloat) scroll(m *Model) {
 
 // tabTitle is what the tab showing is called, or the one to come.
 func (f *scopeFloat) tabTitle(m *Model) string {
-	if t, ok := f.named(f.on); ok {
+	if t, ok := f.named(m, f.on); ok {
 		return t.Title
 	}
 	t, _ := f.shellTab(m, f.on)
@@ -76,7 +76,7 @@ func (f *scopeFloat) tabTitle(m *Model) string {
 // title is "<project> › Project harness" or "Global › Main harness". With the
 // narrow column, which has no names, a permanent tab's key follows.
 func (f *scopeFloat) title(m *Model) string {
-	t, _ := f.named(f.on)
+	t, _ := f.named(m, f.on)
 	of := "Global"
 	if f.scope == ProjectFloat {
 		of = m.projectName(f.project)
@@ -92,8 +92,8 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 	col, in := f.column(m), f.Inner(m)
 	var body []string
 	switch why := f.missing(m); {
-	case f.page() != nil:
-		body = strings.Split(boxed(f.page().View(m, in.W, in.H), in.W, in.H), "\n")
+	case f.page(m) != nil:
+		body = strings.Split(boxed(f.page(m).View(m, in.W, in.H), in.W, in.H), "\n")
 	case why != "":
 		body = m.startingBody(why+".", in.W, in.H)
 	case f.tab != "":
@@ -117,6 +117,9 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 // stays its own over the column.
 func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	col, in := f.column(m), f.Inner(m)
+	if e.Kind == MousePress {
+		f.esc = false
+	}
 	if e.Kind == MousePress && e.WinX < in.X {
 		r, ok := floatRowAt(f.rows(m), f.top, e.WinY-col.Y, col.H)
 		switch {
@@ -128,7 +131,7 @@ func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		}
 		return nil
 	}
-	if p := f.page(); p != nil {
+	if p := f.page(m); p != nil {
 		e.X, e.Y = e.WinX-in.X, e.WinY-in.Y
 		return p.Mouse(m, e)
 	}
@@ -152,15 +155,15 @@ func (f *scopeFloat) wheel(m *Model, msg tea.MouseWheelMsg) {
 	case within(col, msg.X, msg.Y):
 		f.top = floatTop(f.rows(m), "", f.top+delta, col.H)
 	case !within(f.Inner(m), msg.X, msg.Y):
-	case f.page() == nil:
+	case f.page(m) == nil:
 		m.wheel(msg)
 	case delta != 0:
-		f.page().Wheel(m, delta)
+		f.page(m).Wheel(m, delta)
 	}
 }
 
 func (f *scopeFloat) Cursor(m *Model) (x, y int, ok bool) {
-	if f.page() != nil {
+	if f.page(m) != nil {
 		return 0, 0, false
 	}
 	return m.tabFloatCursor(f)
@@ -171,7 +174,7 @@ func (f *scopeFloat) Cursor(m *Model) (x, y int, ok bool) {
 // short of room.
 func (f *scopeFloat) Hints(m *Model) []Hint {
 	var hints []Hint
-	if p := f.page(); p != nil {
+	if p := f.page(m); p != nil {
 		hints = p.Hints(m)
 	}
 	add := func(a keys.Action, label string) {
@@ -186,7 +189,7 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 	} else if shell {
 		add(keys.CloseTab, "close shell")
 	}
-	if len(f.tabs())+len(f.shells) > 1 {
+	if len(f.tabs(m))+len(f.shells) > 1 {
 		add(keys.NextTab, "next tab")
 		add(keys.PrevTab, "previous")
 	}

@@ -391,6 +391,12 @@ func (m *Model) giveUpLate() {
 		m.pickLate()
 	}
 	for _, f := range m.scopesUp() {
+		f.before = slices.DeleteFunc(f.before, func(a shellAsk) bool {
+			if late(a.at) {
+				m.notice = newTabLate
+			}
+			return late(a.at)
+		})
 		if f.coming != "" && late(f.askAt) {
 			f.goBack(m, newTabLate)
 		}
@@ -414,11 +420,14 @@ func (m *Model) lateTick() tea.Cmd {
 		ats = append(ats, m.pickedAt)
 	}
 	for _, f := range m.scopesUp() {
+		for _, a := range f.before {
+			ats = append(ats, a.at)
+		}
 		if f.coming != "" {
 			ats = append(ats, f.askAt)
 		}
 	}
-	if m.shellAfter != nil {
+	if m.shellAfter != nil && !m.thereFor(m.shellAfter) {
 		ats = append(ats, m.shellAfter.at)
 	}
 	if len(ats) == 0 || m.lateTicking {

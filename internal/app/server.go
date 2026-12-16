@@ -61,6 +61,9 @@ func (m *Model) reconnect() tea.Cmd {
 }
 
 func (m *Model) fromServer(msg protocol.Message) {
+	if msg.Type != protocol.TypeError && m.scopeArrived(msg.ID, msg.Tab) {
+		return
+	}
 	switch msg.Type {
 	case protocol.TypeTabs:
 		m.topbar = msg.Topbar
@@ -138,6 +141,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceHideFromServer(msg.Tab)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
+	case protocol.TypeEscUnused:
+		m.escUnused(msg.Tab)
 	case protocol.TypeOpenSpace:
 		m.openSpaceFromServer(msg.Tab, msg.Space)
 	case protocol.TypeListRows:
@@ -202,9 +207,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.shellRefused(msg.ID)
 			m.spaceRefused(msg.ID)
 		}
-		if strings.HasPrefix(msg.ID, "harness-") {
-			m.harnessRefused(msg.ID)
-		}
+		m.scopeRefused(msg.ID)
 	}
 }
 

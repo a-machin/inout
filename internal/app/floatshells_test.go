@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -123,7 +124,7 @@ func TestShellsOfAnotherProjectDontShow(t *testing.T) {
 		ownShell("sb", "pb", "make", 22), ownShell("sg", "", "top", 24), pinOf("pl", "l1", "p2", "a line", 19),
 		notesOf("n1", "a1", 18), ownShell("lost", "gone", "zsh", 25))
 	h.press(`ctrl+\`)
-	if got, want := columnKeys(h), []string{"harness", "sa1", "sa2", "pa1"}; !slices.Equal(got, want) {
+	if got, want := columnKeys(h), []string{"harness", "notes", "forum", "board", "sa1", "sa2", "pa1"}; !slices.Equal(got, want) {
 		t.Errorf("Alpha's float has %q, want %q", got, want)
 	}
 	h.press("ctrl+|")
@@ -137,21 +138,21 @@ func TestShellsOfAnotherProjectDontShow(t *testing.T) {
 	h.m.goToTab("b1")
 	h.follow(h.m.allWithFloats())
 	h.press(`ctrl+\`)
-	if got, want := columnKeys(h), []string{"harness", "sb"}; !slices.Equal(got, want) {
+	if got, want := columnKeys(h), []string{"harness", "notes", "forum", "board", "sb"}; !slices.Equal(got, want) {
 		t.Errorf("Beta's float has %q, want %q", got, want)
 	}
 	// Next, previous and the numbers go through them all.
-	for _, c := range [][]string{{"ctrl+shift+n", "sb"}, {"ctrl+shift+n", "harness"}, {"ctrl+shift+p", "sb"}} {
+	for _, c := range [][]string{{"ctrl+shift+p", "sb"}, {"ctrl+shift+p", "board"}, {"ctrl+shift+n", "sb"}, {"ctrl+shift+n", "harness"}} {
 		h.press(c[0])
 		wantScope(t, h, c[0], ProjectFloat, c[1])
 	}
 	h.press("ctrl+b", "1")
 	wantScope(t, h, "prefix 1", ProjectFloat, "harness")
-	h.press("ctrl+b", "2")
-	wantShell(t, h, "prefix 2", ProjectFloat, "sb")
-	h.press("ctrl+b", "2")
+	h.press("ctrl+b", "5")
+	wantShell(t, h, "prefix 5", ProjectFloat, "sb")
+	h.press("ctrl+b", "5")
 	if h.m.notice != "Already on make" {
-		t.Errorf("prefix 2 again: notice %q", h.m.notice)
+		t.Errorf("prefix 5 again: notice %q", h.m.notice)
 	}
 	// Closed and opened again it's on the shell it was last on.
 	h.press(`ctrl+\`, `ctrl+\`)
@@ -199,7 +200,7 @@ func TestKeysHeldForANewShell(t *testing.T) {
 		on   string // where the float is then, "-" for closed
 	}{
 		"another tab":  {func(h *harness) { h.press("ctrl+b", "1") }, "harness"},
-		"back to s1":   {func(h *harness) { clickRow(t, h, "2 ⌗") }, "s1"},
+		"back to s1":   {func(h *harness) { clickRow(t, h, "5 ⌗") }, "s1"},
 		"next":         {func(h *harness) { h.press("ctrl+shift+n") }, "harness"}, // from s1, where it was asked for
 		"closed":       {func(h *harness) { h.press(`ctrl+\`) }, "-"},
 		"prefix x":     {func(h *harness) { h.press("ctrl+b", "x") }, "-"},
@@ -222,20 +223,82 @@ func TestKeysHeldForANewShell(t *testing.T) {
 		}
 	}
 
-	// Two asked for one after the other: the last one shows, and only what was
-	// typed since goes to it.
-	h = open()
-	h.press("a", "ctrl+t", "b")
-	bring(h, s1, s2)
-	wantComing(t, h, "the first of two", ProjectFloat)
-	if got := keysTo(h.srv.take()); len(got) != 0 {
-		t.Fatalf("at the first of two a key went to %q", got)
+	// Two asked for one after the other: the last one shows, and each gets what
+	// was typed for it, whichever comes first.
+	for _, secondFirst := range []bool{false, true} {
+		h = open()
+		h.srv.silent = true
+		first := h.srv.last(t, protocol.TypeNew).ID
+		h.press("a", "ctrl+t", "b")
+		second := h.srv.last(t, protocol.TypeNew).ID
+		bring(h, s1, s2, s3)
+		answers := []protocol.Message{{Type: protocol.TypeNew, ID: first, Tab: "s2"}, {Type: protocol.TypeNew, ID: second, Tab: "s3"}}
+		if secondFirst {
+			slices.Reverse(answers)
+		}
+		h.srv.take()
+		h.server(answers[0])
+		if secondFirst {
+			wantShell(t, h, "the second came first", ProjectFloat, "s3")
+		} else {
+			wantComing(t, h, "the first of two", ProjectFloat)
+		}
+		h.server(answers[1])
+		wantShell(t, h, "both came", ProjectFloat, "s3")
+		if to := typedFor(h.srv.take()); len(to) != 2 || to["s2"] != "a" || to["s3"] != "b" {
+			t.Errorf("second first %v: what was typed went to %v, want a to s2 and b to s3", secondFirst, to)
+		}
+		wantKeyTo(t, h, "both came", "s3")
 	}
-	bring(h, s1, s2, s3)
-	wantShell(t, h, "the second", ProjectFloat, "s3")
-	sent = h.srv.take()
-	if got := keysTo(sent); !slices.Equal(got, []string{"s3"}) {
-		t.Fatalf("at the second the keys went to %q", got)
+
+	// One of the two refused, late, ended at once or cut off: what was typed
+	// for it goes nowhere, and the other still gets its own.
+	for name, c := range map[string]struct {
+		ends   func(h *harness, first, second string)
+		says   string
+		on     string
+		s2, s3 string
+	}{
+		"the first refused": {func(h *harness, first, second string) {
+			h.server(protocol.Message{Type: protocol.TypeError, ID: first, Text: "no room"})
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: second, Tab: "s3"})
+		}, "no room", "s3", "", "b"},
+		"the second refused": {func(h *harness, first, second string) {
+			h.server(protocol.Message{Type: protocol.TypeError, ID: second, Text: "no room"})
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "s2"})
+		}, "no room. " + typeAgain, "s1", "a", ""},
+		"the first ended": {func(h *harness, first, second string) {
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "gone"})
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: second, Tab: "s3"})
+		}, newTabEnded, "s3", "", "b"},
+		"the first late": {func(h *harness, first, second string) {
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: second, Tab: "s3"})
+			h.m.now = func() time.Time { return time.Now().Add(awaitFor) }
+			h.update(tabLateMsg{})
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "s2"})
+		}, newTabLate, "s3", "", "b"},
+		"a reconnect": {func(h *harness, first, second string) {
+			h.update(reconnectedMsg{h.srv})
+			bring(h, s1, s2, s3)
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: first, Tab: "s2"})
+		}, newTabLate + ". " + typeAgain, "s1", "", ""},
+	} {
+		h = open()
+		h.srv.silent = true
+		first := h.srv.last(t, protocol.TypeNew).ID
+		h.press("a", "ctrl+t", "b")
+		second := h.srv.last(t, protocol.TypeNew).ID
+		bring(h, s1, s2, s3)
+		h.srv.take()
+		c.ends(h, first, second)
+		to := typedFor(h.srv.take())
+		if to["s2"] != c.s2 || to["s3"] != c.s3 || to["s1"] != "" {
+			t.Errorf("%s: what was typed went to %v", name, to)
+		}
+		wantShell(t, h, name, ProjectFloat, c.on)
+		if h.m.notice != c.says {
+			t.Errorf("%s: notice %q, want %q", name, h.m.notice, c.says)
+		}
 	}
 
 	// Another window's shell isn't the one asked for.
@@ -434,7 +497,8 @@ func TestShellEndingShowsTheNext(t *testing.T) {
 		wantKeyTo(t, h, "ended with enter", "s2")
 	}
 
-	// A new one that ends at once goes back to where A asked from.
+	// A new one A never pressed enter in, that ends at once, goes back to where
+	// A asked from. One that has been there a while is like any other.
 	h := listWindow(t, "a1")
 	s1, s2 := ownShell("s1", "pa", "zsh", 20), ownShell("s2", "pa", "zsh", 21)
 	bring(h, s1)
@@ -446,6 +510,17 @@ func TestShellEndingShowsTheNext(t *testing.T) {
 	if h.m.notice != newTabEnded+". "+typeAgain {
 		t.Errorf("it ended at once: notice %q", h.m.notice)
 	}
+
+	h = listWindow(t, "a1")
+	step := h.clock()
+	s3 := ownShell("s3", "pa", "make", 22)
+	bring(h, s1)
+	h.press(`ctrl+\`, "ctrl+t")
+	bring(h, s1, s2)
+	bring(h, s1, s2, s3)
+	step(typingFor)
+	bring(h, s1, s3)
+	wantShell(t, h, "it ended later", ProjectFloat, "s3")
 
 	// A pin goes with its session when that moves to another project.
 	h = listWindow(t, "a1")
@@ -485,7 +560,11 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 		on      string
 		scope   FloatScope
 		project string
-	}{{"a1", ProjectFloat, "pa"}, {"l1", GlobalFloat, ""}} {
+		column  []string
+	}{
+		{"a1", ProjectFloat, "pa", []string{"harness", "notes", "forum", "board", "s1", "p1"}},
+		{"l1", GlobalFloat, "", []string{"harness", "s1", "p1"}},
+	} {
 		for _, over := range []string{"", `ctrl+\`, "ctrl+|"} {
 			h := listWindow(t, c.on)
 			s1, pin := ownShell("s1", c.project, "zsh", 30), pinOf("p1", c.on, "pin1", "panic: oops", 21)
@@ -510,8 +589,8 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 			if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"p1"}) {
 				t.Errorf("on %s: the key went to %q", c.on, got)
 			}
-			if got, want := columnKeys(h), []string{"harness", "s1", "p1"}; !slices.Equal(got, want) {
-				t.Errorf("on %s: the column has %q, want %q", c.on, got, want)
+			if got := columnKeys(h); !slices.Equal(got, c.column) {
+				t.Errorf("on %s: the column has %q, want %q", c.on, got, c.column)
 			}
 			h.press("ctrl+b", "2")
 			h.m.openPin("pin1")
@@ -615,6 +694,9 @@ func TestShellMessageOpensItsFloat(t *testing.T) {
 			if over != "" {
 				h.press(over)
 			}
+			if over == "ctrl+|" {
+				answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
+			}
 			goesToShell(h, c.id, c.project)
 			wantShell(t, h, "goto "+c.id, c.scope, c.id)
 			wantOn(t, h, "pa", "a1", "goto "+c.id)
@@ -624,6 +706,9 @@ func TestShellMessageOpensItsFloat(t *testing.T) {
 		bring(h, sa, sb, sg)
 		if over != "" {
 			h.press(over)
+		}
+		if over == "ctrl+|" {
+			answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
 		}
 		goesToShell(h, "sb", "pb")
 		if p := h.srv.last(t, protocol.TypeProject); p.Project != "pb" {
@@ -704,6 +789,28 @@ func TestShellMessageWaitsForTyping(t *testing.T) {
 	h.update(typingOverMsg{})
 	wantShell(t, h, "after the typing there", ProjectFloat, "sb")
 
+	// However long that is: the wait for the window was over when it landed.
+	h = listWindow(t, "a1")
+	step = h.clock()
+	bring(h, sb)
+	goesToShell(h, "sb", "pb")
+	moveTo(h, "pb", sb)
+	h.press("x")
+	land(h, "b1")
+	h.rests()
+	for range 5 {
+		h.press("y")
+		step(awaitFor / 4)
+		h.update(tabLateMsg{})
+		if cmd := h.m.lateTick(); cmd != nil {
+			t.Fatal("it wakes the window again and again for a shell that can't be late")
+		}
+		wantNone(t, h, "as A types on")
+	}
+	step(typingFor)
+	h.update(typingOverMsg{})
+	wantShell(t, h, "after the long typing there", ProjectFloat, "sb")
+
 	// One that has ended by then opens nothing.
 	h = listWindow(t, "a1")
 	step = h.clock()
@@ -715,6 +822,62 @@ func TestShellMessageWaitsForTyping(t *testing.T) {
 	h.update(typingOverMsg{})
 	wantNone(t, h, "it ended while A typed")
 	h.srv.none(t, protocol.TypeProject)
+}
+
+// A asks for a shell and types for it: an agent's goto, from before or after,
+// waits for the shell to come and for the typing in it.
+func TestShellMessageWaitsForANewShell(t *testing.T) {
+	s1, s2 := ownShell("s1", "pa", "zsh", 20), ownShell("s2", "pa", "zsh", 21)
+	sa, sb := ownShell("sa", "pa", "zsh", 30), ownShell("sb", "pb", "zsh", 31)
+	for _, to := range []struct{ id, project string }{{"sa", "pa"}, {"sb", "pb"}} {
+		for _, gotoFirst := range []bool{true, false} {
+			for _, slow := range []bool{false, true} { // the shell takes longer to come than A is typing for
+				for _, held := range []string{"rm", ""} { // typed before it came, or only after
+					t.Run(fmt.Sprintf("%s, goto first %v, slow %v, held %q", to.id, gotoFirst, slow, held), func(t *testing.T) {
+						h := listWindow(t, "a1")
+						step := h.clock()
+						bring(h, s1, sa, sb)
+						h.m.goToShell("s1")
+						h.srv.take()
+						typeText(h, "al")
+						if gotoFirst {
+							goesToShell(h, to.id, to.project)
+						}
+						h.press("ctrl+t")
+						if !gotoFirst {
+							goesToShell(h, to.id, to.project)
+						}
+						typeText(h, held)
+						wantComing(t, h, "before it came", ProjectFloat)
+						if slow {
+							step(typingFor)
+							h.update(typingOverMsg{})
+							wantComing(t, h, "still before it came", ProjectFloat)
+						}
+						bring(h, s1, s2, sa, sb)
+						wantShell(t, h, "it came", ProjectFloat, "s2")
+						step(typingFor - time.Second)
+						h.update(typingOverMsg{})
+						typeText(h, " -i")
+						sent := h.srv.take()
+						if got := typedFor(sent); len(got) != 2 || got["s1"] != "al" || got["s2"] != held+" -i" {
+							t.Fatalf("what A typed went to %v", got)
+						}
+						if slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject }) {
+							t.Fatal("the window set off as A typed")
+						}
+						step(typingFor)
+						h.update(typingOverMsg{})
+						if to.id == "sb" {
+							moveTo(h, "pb", s1, s2, sa, sb)
+							land(h, "b1")
+						}
+						wantShell(t, h, "once A has stopped", ProjectFloat, to.id)
+					})
+				}
+			}
+		}
+	}
 }
 
 // A project with nothing open in it has a float too.
@@ -865,7 +1028,7 @@ func TestWaitingShellHasItsMark(t *testing.T) {
 	bringQuiet(h, needsYou(ownShell("s1", "pa", "claude", 20), 1), lit, ownShell("s3", "pa", "zsh", 22))
 	h.press(`ctrl+\`)
 	p := h.plain()
-	for _, want := range []string{" SHELLS", "2 ● claude", "3 ✦ logs", "4 ⌗ zsh", "+ New shell"} {
+	for _, want := range []string{" SHELLS", "5 ● claude", "6 ✦ logs", "7 ⌗ zsh", "+ New shell"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the column doesn't say %q:\n%s", want, p)
 		}
@@ -891,7 +1054,7 @@ func TestShellHints(t *testing.T) {
 	if got, want := labels(), []string{"new shell", "next tab", "previous", "copy mode", "prefix", "palette", "help", "close"}; !slices.Equal(got, want) {
 		t.Errorf("on the harness the hints are %q, want %q", got, want)
 	}
-	h.press("ctrl+b", "2")
+	h.press("ctrl+b", "5")
 	if got, want := labels(), []string{"new shell", "close shell", "next tab", "previous", "copy mode", "prefix", "palette", "help", "close"}; !slices.Equal(got, want) {
 		t.Errorf("on a shell the hints are %q, want %q", got, want)
 	}

@@ -75,6 +75,12 @@ func (m *Model) onTheWay() bool {
 	return m.madeComing() || m.picked || len(m.newAsks) > 0 || reopening || m.forumAsked != "" && !m.forumTaken && !m.forumLate()
 }
 
+// scopeComing reports whether one of the two floats waits for a tab A asked
+// for in it: what they type, or typed, is for that one.
+func (m *Model) scopeComing() bool {
+	return slices.ContainsFunc(m.scopesUp(), func(f *scopeFloat) bool { return f.ask != "" || len(f.before) > 0 })
+}
+
 // syncPluginFloat opens the space or panel that waits, after every update,
 // once nothing else is up, or only the float that was up as it asked, whose
 // place it takes, and A has stopped typing. Of several the last asked for opens and
@@ -102,7 +108,7 @@ func (m *Model) syncPluginFloat() {
 		m.pausedFor = nil
 		return
 	}
-	if f := m.shell.float; f != nil && f != m.pausedFor || m.midSentence() || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
+	if f := m.shell.float; f != nil && f != m.pausedFor || m.midSentence() || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || m.link != linkUp {
 		return
 	}
 	owner := m.spaceOwner()
@@ -111,7 +117,7 @@ func (m *Model) syncPluginFloat() {
 		case protocol.TypePanel, protocol.TypeShell:
 			return true
 		case protocol.TypeOpenSpace:
-			return w.Tab == m.Selection().Tab
+			return m.looksAt(w.Tab)
 		}
 		return m.floats[tabIndex(m.floats, w.Tab)].FloatOf == owner
 	}

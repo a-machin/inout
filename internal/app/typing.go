@@ -230,7 +230,7 @@ func (m *Model) keysNow() keysAt {
 		was.name = scope.tabTitle(m)
 	}
 	was.missing = scope != nil && scope.missing(m) != ""
-	if m.keysNowhere() || scope != nil && scope.page() != nil {
+	if m.keysNowhere() || scope != nil && scope.page(m) != nil {
 		was.tab = ""
 	}
 	return was
@@ -288,6 +288,9 @@ func (m *Model) keysGone(was keysAt) {
 		}
 		return
 	}
+	if scope != nil && up && scope.onNotes() && was.on == scope.on {
+		return // they open again, and have what's typed meanwhile (keepNote)
+	}
 	if scope != nil && up && typing && scope.on != was.on && was.tab != "" && !gone {
 		m.stopTyping(was.name + " isn't in this float any more") // a pin, with its session
 		return
@@ -297,7 +300,7 @@ func (m *Model) keysGone(was keysAt) {
 		// on, so whatever A pressed last didn't end it.
 		why := scope.missing(m)
 		if why == "" {
-			t, _ := scope.named(scope.on)
+			t, _ := scope.named(m, scope.on)
 			why = t.Title + " is another session now"
 		}
 		m.stopTyping(why)
@@ -416,9 +419,15 @@ func (m *Model) midTyping() bool {
 
 // midSentence reports whether a plugin's float would take the rest of what A
 // is typing, in the open float or in the session with none. Enter as the last
-// key in a session isn't that: what comes next may be what it started.
+// key in a session, a forum or a board isn't that: what comes next may be what
+// it started.
 func (m *Model) midSentence() bool {
-	return m.midTyping() && (m.shell.float != nil || m.lastTyped.key != "enter")
+	if !m.midTyping() {
+		return false
+	}
+	f := m.openScope()
+	ends := m.shell.float == nil || f != nil && f.noClaude() && !f.onNotes()
+	return !ends || m.lastTyped.key != "enter"
 }
 
 // clickEndsTyping is a press at msg: one inside the open float goes with
@@ -435,10 +444,12 @@ func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
 type typingOverMsg struct{}
 
 // typingTick wakes the window when A may have stopped typing in what a plugin's
-// float or an agent's goto to a shell waits for, nil with none waiting or with
-// that on its way already.
+// float or an agent's goto to a shell waits for, or a pop-up over the notes,
+// nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
-	if m.typingTicking || len(m.pluginFloats) == 0 && m.shellAfter == nil || !m.midSentence() {
+	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
+	popUps := len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && m.midNote()
+	if m.typingTicking || !floats && !popUps {
 		return nil
 	}
 	m.typingTicking = true
@@ -448,10 +459,10 @@ func (m *Model) typingTick() tea.Cmd {
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens
 // by itself, or the shell an agent goes to, is to wait: A is typing in InOut,
 // in the float that's open or in the session with none, or is on the way
-// somewhere. From a plugin's own float its keys are commands, so one it opens
+// somewhere, or to a tab of a float that's still to come. From a plugin's own float its keys are commands, so one it opens
 // for them doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.typing() || m.awaiting || m.onTheWay() {
+	if m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() {
 		return true
 	}
 	return m.midSentence() && (m.pluginUp() == "" || m.pluginUp() != m.pluginAsking(msg))

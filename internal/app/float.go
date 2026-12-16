@@ -84,6 +84,7 @@ func (m *Model) isTab(id string) bool {
 
 // toTerm sends a key or paste to the focused terminal. While the float is
 // being made it is held, up to heldMax bytes, and sent once the float comes.
+// What's for a project's notes is kept whatever happens (keepNote).
 func (m *Model) toTerm(msg protocol.Message) {
 	if id := m.termID(); id != "" {
 		msg.Tab = id
@@ -97,6 +98,10 @@ func (m *Model) toTerm(msg protocol.Message) {
 	case *scopeFloat:
 		if why := f.missing(m); why != "" {
 			m.notice = why // and never kept for a harness that comes later
+			return
+		}
+		if f.onNotes() {
+			m.keepNote(f, msg)
 			return
 		}
 		starting = "The tab"

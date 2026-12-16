@@ -48,28 +48,17 @@ func (m *Model) mainHarnessUp() bool {
 	return ok && scope == GlobalFloat && tab == "harness"
 }
 
-// harnessArrived is the server's answer to a harness message: the harness
-// is ready, and is tab msg.Tab. An answer for a harness A has since closed
-// or swapped away from shows nothing.
+// harnessArrived is the server's answer to a harness message that the open
+// float doesn't wait on (that's scopeArrived's): the harness is ready, and is
+// tab msg.Tab. An answer for a harness A has since closed or swapped away
+// from shows nothing.
 func (m *Model) harnessArrived(msg protocol.Message) {
-	if m.fixedCame(msg.ID, msg.Tab) {
-		return // it's in the main area
-	}
-	if msg.Tab == "" {
-		m.harnessRefused(msg.ID) // nothing to show
-		return
-	}
-	if !m.scopeArrived(msg.ID, msg.Tab) {
+	switch {
+	case m.fixedCame(msg.ID, msg.Tab): // it's in the main area
+	case msg.Tab == "":
+		m.fixedRefused(msg.ID) // nothing to show
+	default:
 		// The server counts it as shown from its answer: say it isn't.
 		m.sendShow()
 	}
-}
-
-// harnessRefused closes the float that asked for the harness with id, which
-// the server couldn't open (the bottom bar says why).
-func (m *Model) harnessRefused(id string) {
-	if m.fixedRefused(id) {
-		return
-	}
-	m.scopeRefused(id)
 }

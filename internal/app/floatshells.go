@@ -103,7 +103,7 @@ func (f *scopeFloat) shellTab(m *Model, id string) (t protocol.TabInfo, ok bool)
 // has reports whether f has a tab called name: a permanent one, or a shell or
 // pin by its id.
 func (f *scopeFloat) has(m *Model, name string) bool {
-	if _, ok := f.named(name); ok {
+	if _, ok := f.named(m, name); ok {
 		return true
 	}
 	_, ok := f.shellTab(m, name)
@@ -111,26 +111,40 @@ func (f *scopeFloat) has(m *Model, name string) bool {
 }
 
 // onShell reports whether a shell or pin shows, or one asked for is to.
-func (f *scopeFloat) onShell() bool {
-	_, permanent := f.named(f.on)
+func (f *scopeFloat) onShell(m *Model) bool {
+	_, permanent := f.named(m, f.on)
 	return !permanent
 }
 
+// shellAsk is a shell or pin asked for with message id, with another asked for
+// since, and what was typed for it.
+type shellAsk struct {
+	id   string
+	at   time.Time
+	held []protocol.Message
+}
+
 // newShell asks for a shell in f. A project's starts in the project's folder
-// and a global one in that of the tab open in the window.
+// and a global one in that of the tab open in the window. Asking counts as
+// typing, as that's what A does next.
 func (f *scopeFloat) newShell(m *Model) {
 	msg := protocol.Message{Kind: "shell", FloatShell: true, Project: f.project}
 	if t, ok := m.openTab(); ok && f.scope == GlobalFloat {
 		msg.Tab = t.ID
 	}
 	f.await(m, msg, newShellTitle)
+	m.nowTyping("")
 }
 
 // await asks the server for a shell or pin with msg, a new message, and shows
 // nothing until it comes: what A types from now is for that one and not the
-// tab that was showing. title is what f's title calls it meanwhile.
+// tab that was showing, or one asked for before, which still gets its own.
+// title is what f's title calls it meanwhile.
 func (f *scopeFloat) await(m *Model, msg protocol.Message, title string) {
 	m.leaveCopy()
+	if f.coming != "" {
+		f.before = append(f.before, shellAsk{f.ask, f.askAt, m.floatHeld})
+	}
 	m.dropHeld()
 	if f.on != "" {
 		f.back = f.on
@@ -146,9 +160,21 @@ func (f *scopeFloat) await(m *Model, msg protocol.Message, title string) {
 
 // shellAnswered is the server saying that the shell or pin asked for with
 // message ask is tab id. One not in the list has ended already. An answer for
-// one A has since left shows nothing: it's in the column.
+// one A has since left shows nothing: it's in the column. So is one with
+// another asked for since, which gets what was typed for it.
 func (m *Model) shellAnswered(ask, id string) {
 	for _, f := range m.scopesUp() {
+		if a, ok := f.askedBefore(ask); ok {
+			if _, there := f.shellTab(m, id); !there {
+				m.notice = newTabEnded
+				return
+			}
+			for _, msg := range a.held {
+				msg.Tab = id
+				m.send(msg)
+			}
+			return
+		}
 		if ask == "" || f.ask != ask {
 			continue
 		}
@@ -157,17 +183,35 @@ func (m *Model) shellAnswered(ask, id string) {
 			return
 		}
 		m.openedFrom(id, cameFrom{tab: f.back})
+		before := f.before
 		f.pick(m, id)
+		f.before = before
+		if m.lastTyped.in == Float(f) {
+			m.lastTyped.at = m.now() // A has been waiting for it, and types on now
+		}
 		m.toastSeen(id)
 		m.syncShow()
 		m.sendHeld()
 	}
 }
 
+// askedBefore takes the ask with message id out of those before the last, and
+// gives it.
+func (f *scopeFloat) askedBefore(id string) (a shellAsk, ok bool) {
+	i := slices.IndexFunc(f.before, func(a shellAsk) bool { return a.id == id })
+	if i < 0 {
+		return shellAsk{}, false
+	}
+	a = f.before[i]
+	f.before = slices.Delete(f.before, i, i+1)
+	return a, true
+}
+
 // shellRefused is the server not making the shell or pin asked for with
 // message id, why being in the bottom bar.
 func (m *Model) shellRefused(id string) {
 	for _, f := range m.scopesUp() {
+		f.askedBefore(id)
 		if id != "" && f.ask == id {
 			f.goBack(m, m.notice)
 		}
@@ -181,7 +225,9 @@ func (f *scopeFloat) goBack(m *Model, why string) {
 	if f.back == "" {
 		m.takeDownFloats(func(x Float) bool { return x == Float(f) })
 	} else {
+		before := f.before
 		f.show(m, f.back)
+		f.before = before
 	}
 	m.stopTyping(cmp.Or(why, newTabLate))
 }
@@ -189,12 +235,12 @@ func (f *scopeFloat) goBack(m *Model, why string) {
 // after is what f shows once its shell or pin id has gone: the next one, else
 // the one before, else its first tab. before is its shells and pins with id.
 func (f *scopeFloat) after(m *Model, before []protocol.TabInfo, id string) string {
-	return cmp.Or(nextTo(before, shellTabs(m, f.scope, f.project), id), f.tabs()[0].Name)
+	return cmp.Or(nextTo(before, shellTabs(m, f.scope, f.project), id), f.tabs(m)[0].Name)
 }
 
 // followShells follows a new list of tabs: when the shell or pin showing has
-// gone the next one shows, or for one that ended as soon as it came, the tab
-// A asked for it from.
+// gone the next one shows, or for a new one A never pressed enter in, that
+// ended within typingFor, the tab they asked for it from.
 func (m *Model) followShells() {
 	maps.DeleteFunc(m.spaceClosing, func(id string, at time.Time) bool {
 		return tabIndex(m.floats, id) < 0 || m.now().Sub(at) >= spaceClosingFor
@@ -209,7 +255,7 @@ func (m *Model) followShells() {
 			continue
 		}
 		next := f.after(m, before, f.on)
-		if from, isNew := m.newFrom[f.on]; isNew && f.has(m, from.tab) {
+		if from, isNew := m.newFrom[f.on]; isNew && m.now().Sub(from.at) < typingFor && f.has(m, from.tab) {
 			next = from.tab
 		}
 		f.show(m, next)
@@ -337,8 +383,9 @@ func (m *Model) lastAsked() string {
 
 // followShellAfter opens the float on the shell the window is on its way to,
 // once the server has said which tab of its project the window is on. It's
-// given up on when the shell ends, when that takes too long, and when A goes
-// elsewhere meanwhile. An agent's waits for A to stop typing here as well.
+// given up on when the shell ends, when the window isn't there in time, and
+// when A goes elsewhere meanwhile. An agent's waits for A to stop typing here
+// as well, however long that is.
 func (m *Model) followShellAfter() {
 	a := m.shellAfter
 	if a == nil {
@@ -352,9 +399,11 @@ func (m *Model) followShellAfter() {
 		m.shellAfter, m.notice = nil, "That shell has ended"
 	case elsewhere:
 		m.shellAfter = nil
-	case m.now().Sub(a.at) >= awaitFor:
-		m.shellAfter, m.notice = nil, shellLate
-	case m.project != a.project || m.projectHere() != a.project || m.awaiting || m.onTheWay() || m.mode != modeTab || m.typing():
+	case !m.thereFor(a):
+		if m.now().Sub(a.at) >= awaitFor {
+			m.shellAfter, m.notice = nil, shellLate
+		}
+	case m.mode != modeTab || m.typing():
 	case !a.byA && m.midSentence():
 	default:
 		m.shellAfter = nil
@@ -362,6 +411,12 @@ func (m *Model) followShellAfter() {
 			m.askCame(a.ask, a.id)
 		}
 	}
+}
+
+// thereFor reports whether the window is in the project of the shell it's on
+// its way to.
+func (m *Model) thereFor(a *shellAfter) bool {
+	return m.project == a.project && m.projectHere() == a.project && !m.awaiting && !m.onTheWay()
 }
 
 // showIn opens scope's float of project on shell or pin id, and reports

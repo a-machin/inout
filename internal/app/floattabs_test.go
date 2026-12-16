@@ -15,7 +15,7 @@ func projectRows() []floatRow {
 		{Key: "harness", N: 1, Mark: "✳", Title: "Project harness", Hint: "^⇧s"},
 		{Key: "notes", N: 2, Mark: "✎", Title: "Notes", Hint: "^⇧e"},
 		{Key: "forum", N: 3, Mark: "#", Title: "Forum", Hint: "^bf"},
-		{Key: "board", N: 4, Mark: "▦", Title: "Board", Hint: "^bB"},
+		{Key: "board", N: 4, Mark: "☐", Title: "Board", Hint: "^bB"},
 		{},
 		{Title: "SHELLS"},
 		{Key: "s1", N: 5, Mark: "⌗", Title: "zsh"},
@@ -94,7 +94,7 @@ func TestDrawFloatRows(t *testing.T) {
 			" 1 ✳ Project harness    ^⇧s ",
 			" 2 ✎ Notes              ^⇧e ",
 			" 3 # Forum              ^bf ",
-			" 4 ▦ Board              ^bB ",
+			" 4 ☐ Board              ^bB ",
 			"                            ",
 			" SHELLS                     ",
 			" 5 ⌗ zsh                    ",
@@ -105,7 +105,7 @@ func TestDrawFloatRows(t *testing.T) {
 			"                            ",
 		},
 		floatColNarrow: {
-			" 1 ✳ ", " 2 ✎ ", " 3 # ", " 4 ▦ ", "     ", "     ", " 5 ⌗ ", " 6 ● ", " 7 📌", " +   ", "     ", "     ",
+			" 1 ✳ ", " 2 ✎ ", " 3 # ", " 4 ☐ ", "     ", "     ", " 5 ⌗ ", " 6 ● ", " 7 📌", " +   ", "     ", "     ",
 		},
 	} {
 		got := plainRows(m.drawFloatRows(projectRows(), "forum", 0, w, 12))
