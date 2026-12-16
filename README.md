@@ -18,7 +18,7 @@ For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/i
 
 InOut's own yes/no questions (quitting, reloading, closing a tab from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it, and a click outside the box says no.
 
-Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once. When the server starts and has to start tabs' programs again (after a Mac restart, say), Claude tabs start 1.5 s apart and a toast says how many tabs it reopened. A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once, and so does one reopened from the tab history.
+Reloading a tab (the prefix then `L`, or "Reload tab" or "Reload all tabs" in the palette) always asks first, then swaps its holder for the new build and the program keeps running. "Reload all tabs" does every tab, floating terminals included. A tab on an older build has a grey `↻` before its name in the columns, and "Reload all tabs" in the palette says how many there are. Tabs started before this build can't be swapped, so their program is started again instead, in the same folder, and the question says so. A Claude tab starts again with `claude --resume`, carrying on with the same conversation, only when its session id is known; otherwise it starts again with what it was first opened with. A shell tab a Claude left a session in resumes that session the same way. A program that ignores being hung up is stopped after 5 s. The first time, reload old tabs one at a time while they're idle rather than all at once. When the server starts and has to start tabs' programs again (after a Mac restart, say), Claude tabs start 1.5 s apart and a toast says how many tabs it reopened. A Claude tab whose conversation has gone (no transcript left in `~/.claude/projects`) starts a fresh `claude` in its folder rather than a resume that would exit at once, and so does one reopened from the tab history.
 
 Two things to check by hand after installing, as Warp can't be tested from here: Shift+Enter should reach Claude Code as a new line, and running `make install` while Claude is mid-answer in a tab should leave that tab carrying on.
 
@@ -134,59 +134,98 @@ The prefix then `c` opens a new Claude session, and the prefix then `D` shows th
 | `ctrl+shift+o` | Claude's record of this session |
 | `ctrl+shift+,` / `ctrl+<` | Settings |
 
+### cmd keys in iTerm2 and Warp
+
+A terminal can keep a cmd key for itself, and then InOut never sees it. `ctrl+alt+p` and the keys after the prefix work in every terminal: the prefix then `:` for the palette, and the prefix then `J` and `K` for next and previous in column 1. To use `cmd+k`, `cmd+ctrl+shift+n` and `cmd+ctrl+shift+p` as well, try the steps below. They come from each terminal's own documentation, and we haven't tried them.
+
+In iTerm2, go to Settings > Profiles > Keys > Key Mappings and add one mapping for each key: click "+", press the key, choose the action "Send Escape Sequence" and type the text from this table. iTerm2 sends the ESC character before it, so leave that out.
+
+| Key | Text |
+| --- | --- |
+| `cmd+k` | `[107;9u` |
+| `cmd+ctrl+shift+n` | `[110;14u` |
+| `cmd+ctrl+shift+p` | `[112;14u` |
+
+The iTerm2 page we read doesn't say whether a mapping wins over a menu shortcut on the same key.
+
+In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key, in Settings > Keyboard shortcuts. Warp's documentation doesn't say whether it passes cmd keys on to the program, so the three keys may still not reach InOut.
+
 ### Prefix
 
-The prefix is `ctrl+b`. Press it, then one of these:
+The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab.
+
+#### Global
 
 | Key | Action |
 | --- | --- |
+| `space` | The top-level harness as a float, inside a project too (again to put it away) |
+| `N` | Notifications: the list of past toasts and notes |
+| `g` | Go to what needs me |
+| `:` or `/` | Command palette |
+| `J` / `K` | Next / previous in column 1 |
+| `o` | Switch project |
+| `?` | Help |
+| `,` | Settings: change `settings.json` from inside InOut |
+| `d` | Detach (leave the window, tabs keep running) |
+| `Q` | Quit InOut (closes every tab, asks first) |
+
+#### Project
+
+| Key | Action |
+| --- | --- |
+| `S` | Go to this project's harness (again to go back) |
+| `f` | The project's forum |
+| `B` | The project's board |
+| `e` | Notes for this project |
+| `\` | Floating space |
+| `O` | Notes picker: every note in the project |
+
+#### Session
+
+| Key | Action |
+| --- | --- |
+| `n` / `p` | Next / previous row in column 2 |
+| `1`-`9` | Go to that numbered session |
 | `t` | New shell in this project |
 | `c` | New Claude tab |
-| `g` | Go to what needs me |
-| `D` | Decisions, big picture, as a float |
-| `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous row in column 2 |
-| `J` / `K` | Next / previous in column 1 |
-| `1`-`9` | Go to that numbered session |
-| `<` / `>` | Move the session up / down |
 | `x` | Close the session |
 | `r` | Rename the session |
 | `X` | Clear the notes Claude has put in this session's summary |
+| `m` | Move the tab (and the tabs under it) to another project |
+| `<` / `>` | Move the session up / down |
 | `L` | Reload the tab (asks first) |
 | `H` | Tab history: the tabs that closed recently, to reopen one |
 | `u` | Reopen the session that closed last |
 | `R` | Claude's record of this session |
-| `o` | Switch project |
-| `m` | Move the tab (and the tabs under it) to another project |
-| `space` | The top-level harness as a float, inside a project too (again to put it away) |
-| `S` | Go to this project's harness (again to go back) |
-| `f` | The project's forum |
-| `B` | The project's board |
+| `P` | Pins: the list of this tab's pinned text |
+| `l` | Links: every link seen in this tab |
+| `C` | Claude's record for this tab |
+| `E` | Add a line to this tab's notes |
+| `a` | Ask a question |
+| `A` | Asks: the list of open and earlier Asks |
+
+#### View
+
+| Key | Action |
+| --- | --- |
 | `b` | Focus column 2 |
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
-| `P` | Pins: the list of this tab's pinned text |
-| `l` | Links: every link seen in this tab |
-| `e` | Notes for this project |
-| `E` | Add a line to this tab's notes |
-| `O` | Notes picker: every note in the project |
-| `C` | Claude's record for this tab |
-| `a` | Ask a question |
-| `A` | Asks: the list of open and earlier Asks |
-| `:` or `/` | Command palette |
-| `\` | Floating space |
 | `z` | Zoom |
-| `d` | Detach (leave the window, tabs keep running) |
-| `Q` | Quit InOut (closes every tab, asks first) |
-| `?` | Help |
-| `,` | Settings: change `settings.json` from inside InOut |
-| `ctrl+b` | Send the prefix itself to the tab |
+
+#### Plugins
+
+The keys of plugins you've installed, unless they name one of the groups above. The decisions plugin has one:
+
+| Key | Action |
+| --- | --- |
+| `D` | Decisions, big picture, as a float |
 
 Any other direct key after the prefix is sent to the tab. While the floating space is showing, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 
 Wait after the prefix and a menu of every key that works after it pops up, in groups: Global, Project, Session, View, and Plugins when a plugin has one. `esc` cancels it, and the bar says `prefix › waiting for a key · esc cancel` while it's up. In a window too small for all of it, the menu's last line says `?` has every key. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
 
-Plugins' direct keys and their keys after the prefix are listed in help (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
+Help lists the keys after the prefix in the menu's groups and words. Plugins' direct keys and their keys after the prefix are listed there with their whole titles too (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
 
 ### Mouse
 
@@ -225,7 +264,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", and its board as "Open <project>'s board". A project or session shows its state at the right.
+The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", and its board as "Open <project>'s board". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -238,7 +277,7 @@ The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over 
 
 `home` and `end` move the cursor in the query, not the list. With vim on, `esc` puts the query in normal mode first, and `j`, `k`, `gg`, `G`, `ctrl+u` and `ctrl+d` then move the list; another `esc` closes it. Opened with `:`, the text after an action's name is its argument (`rename my tab`).
 
-Help opens as a pop-up over the terminal, and only as a pop-up (it doesn't dock). It lists every key by group, then this README. `/` searches it, `n` and `N` go to the next and previous match, and `q`, `esc`, the key that opened it or a click outside closes it.
+Help opens as a pop-up over the terminal, and only as a pop-up (it doesn't dock). It lists every direct key by group, then the keys after the prefix as the prefix menu has them, then this README. `/` searches it, `n` and `N` go to the next and previous match, and `q`, `esc`, the key that opened it or a click outside closes it.
 
 InOut keeps the last 50 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program exited while InOut's server wasn't running isn't in it either. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers and `inout tab reopen [n]` reopens one from a tab's shell.
 

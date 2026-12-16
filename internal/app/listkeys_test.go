@@ -230,7 +230,7 @@ func TestEnter(t *testing.T) {
 	}
 	wantFocus(t, h, BlockList, "enter on a heading")
 
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.press("enter")
 	if s := h.m.Selection(); s.Tab != "m" || h.m.OpenFloatNow() != nil {
 		t.Fatalf("enter on ✳ Harness is on %q with %v up, want m alone", s.Tab, h.m.OpenFloatNow())
@@ -266,7 +266,7 @@ func TestEnter(t *testing.T) {
 // behind it (where x would close the open session).
 func TestKeysGoToTheHarnessOpened(t *testing.T) {
 	h := keysWindow(t, "b")
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.press("enter")
 	h.srv.take()
 	h.press("x")
@@ -279,7 +279,7 @@ func TestKeysGoToTheHarnessOpened(t *testing.T) {
 // With Everything picked a waiting harness's row goes to that harness in the
 // main area and has column 2 list its project, whichever the window is in.
 func TestEnterOnWaitingHarness(t *testing.T) {
-	for _, c := range []struct{ row, project, tab string }{{"main · Three", "p3", "mn"}, {"Harness · Top level", "", "h"}} {
+	for _, c := range []struct{ row, project, tab string }{{"Project harness · Three", "p3", "mn"}, {"Main harness", "", "h"}} {
 		for _, how := range []string{"enter", "click"} {
 			tabs, projects := harnessTabs()
 			h := colWindow(t, tabs, projects, "p1")
@@ -467,7 +467,7 @@ func TestMouse(t *testing.T) {
 	}
 	h.update(release(30, y))
 	// Nothing else can be dragged, nor a session after its release.
-	for _, row := range []string{"SESSIONS", "# Forum", "Harness"} {
+	for _, row := range []string{"SESSIONS", "# Forum", "Project harness"} {
 		y := rowY(t, h, row)
 		h.update(click(40, y))
 		h.update(drag(30, y))
@@ -533,7 +533,7 @@ func TestHintsVimOff(t *testing.T) {
 // than act on the open session from a row that isn't it. (x acts on any
 // session row now: TestXOnSessionRow.)
 func TestSessionKeysOnlyOnSessions(t *testing.T) {
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := keysWindow(t, "b")
 		cursorTo(t, h, row)
 		for _, k := range []string{"r", "m", "x"} {
@@ -660,7 +660,7 @@ func wantKeysTo(t *testing.T, h *harness, tab, after string) {
 // nothing.
 func TestEnterOnHarnessAlreadyOpen(t *testing.T) {
 	h := keysWindow(t, "b")
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.press("enter", "ctrl+shift+b")
 	wantFocus(t, h, BlockList, "ctrl+shift+b")
 	if r := onRow(t, h); r.Kind != lrHarness {
@@ -755,7 +755,7 @@ func TestXOnSessionRow(t *testing.T) {
 		t.Errorf("x on a done session closed %q in mode %v", c.Tab, h.m.mode)
 	}
 	// Nothing on the Harness, Forum, Board or a heading.
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := win("b")
 		cursorTo(t, h, row)
 		h.press("x")
@@ -833,7 +833,7 @@ func TestOOnRows(t *testing.T) {
 	if !ok || rf.tab != "c" || h.m.Selection().Tab != "b" {
 		t.Fatalf("o on c: float %T %+v, %q open", h.m.shell.float, h.m.shell.float, h.m.Selection().Tab)
 	}
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := win()
 		cursorTo(t, h, row)
 		h.press("o")
@@ -854,7 +854,7 @@ func TestOOnRows(t *testing.T) {
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "main · Three")
+	cursorTo(t, h, "Project harness · Three")
 	h.press("o")
 	if h.m.shell.float != nil {
 		t.Errorf("o on a harness row opened %T", h.m.shell.float)
@@ -992,7 +992,7 @@ func TestListRename(t *testing.T) {
 		t.Errorf("renaming a tab with no key sent %+v", r)
 	}
 
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := keysWindow(t, "b")
 		cursorTo(t, h, row)
 		h.press("r")
@@ -1022,7 +1022,7 @@ func TestRenameInEverything(t *testing.T) {
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "Harness · ")
+	cursorTo(t, h, "Main harness")
 	h.press("r")
 	wantNotTyped(t, h, "r on a waiting harness")
 }
@@ -1234,7 +1234,7 @@ func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 
 	// Whatever row it's from and whatever is open, no key gets to a program.
 	for _, open := range []string{"a", "f"} {
-		for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+		for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 			h := keysWindow(t, open)
 			cursorTo(t, h, row)
 			h.press("ctrl+shift+j")
