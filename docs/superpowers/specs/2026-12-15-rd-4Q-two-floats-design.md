@@ -60,7 +60,7 @@ The global float is the same with the title `Global › Main harness` and one pe
 
 **The last tab** is remembered for each project and for the global float while the window runs. The first time, it's the harness.
 
-**esc.** In a harness or a shell it goes to the program, and esc twice no longer closes the harness. In Notes it closes the float. In the forum and the board it goes to the program, which calls `esc-unused` when it has no text box or filter to leave, and that closes the float. A window-drawn page says itself whether it used esc.
+**esc.** In a harness or a shell it goes to the program, and esc twice no longer closes the harness. In Notes it closes the float. In the forum and the board it goes to the program, which calls `esc-unused` when it has no text box or filter to leave, and that closes the float. If A has pressed anything since that esc, the float stays. A window-drawn page says itself whether it used esc.
 
 **A project with no harness** shows "Cloud Console has no harness." in that tab. Keys there go nowhere. The main harness is never shown in its place. Opening a project's harness from anywhere else goes to the project (4R's `GoToFixed`).
 
@@ -77,9 +77,12 @@ A shell in a float belongs to the float, not to a tab. The saved record gains `f
 - A project's shells survive any session or the main agent ending. Global ones survive the main harness ending.
 - A new project shell starts in the project's folder. A new global shell starts in the open tab's folder, as today.
 - A restart of InOut keeps them running, as today. If a shell's program was lost, it's started again when reopening tabs is on.
-- **Archiving a project closes its shells**, as it closes its sessions, after the same y/n question. That question doesn't say what's running today and this doesn't change it. Restoring a project doesn't bring them back, as with sessions.
+- **Archiving a project closes its shells**, as it closes its sessions. The question names each shell with something running in it, beside the Claudes it names today. Restoring a project doesn't bring them back, as with sessions.
 - **Shells from before this change** are converted as the server starts: one owned by the main harness becomes global, one owned by a session becomes its project's.
-- News from a shell (needs you, finished) is its own, as 1G made it. `inout goto` on one opens its float on it, going to its project first.
+- News from a shell (needs you, finished) is its own, as 1G made it. `inout goto` on one opens its float on it. From another project the window goes to the shell's project first, on the session last open there, and opens the float once it has arrived.
+- That waits while A is typing, by the same 5 second rule as a plugin's float, so an agent's `goto` can't take the rest of a sentence.
+- **Plugins see what they see today.** They're never told of a shell itself. What its Claude does is told as a stand-in tab: the project's main agent, or the main harness for a global shell. With no stand-in, nothing is told.
+- A Claude in a shell gets no forum posts handed to it, as today.
 
 **Pins** stay as they are: a tab owned by the session it was pinned in, closing with it. One shows after the shells in the float of that session's project, or in the global float for a Top level session.
 
@@ -91,7 +94,9 @@ Notes are a tab of kind `notes`, one per project and one for the top level, pinn
 - A closing editor is waited for before another opens, so two never write one file. Keys typed before the tab is there are held for it, and kept if A closes the float first.
 - If the editor ends while it's showing, it's asked for again, once in 10 seconds at most. After that the float closes and says why.
 - Archiving a project ends its editor, which saves first.
-- **A notes editor running from before this change** is converted in place as the server starts, so half-typed text isn't interrupted. If a project has two, the second is closed after saving.
+- **A notes editor running from before this change** is converted in place as the server starts, so half-typed text isn't interrupted. If a project has two, the first in tab order is kept; the other is reattached as it was and then asked to end, which saves it.
+- **Going back to the build before this one:** shells show as ordinary sessions. The notes tab shows as a session too, and the record keeps `space: "notes/notes.project"` so the older build doesn't start a second editor on the same file. Its notes key says the notes are still closing until A closes that tab. Nothing written is lost.
+- The editor's footer says only what state it's in (`saved`, `saving`, or what went wrong). Its keys go in the bottom bar.
 - The `notes.project` space leaves the notes plugin's manifest. A `space-open` for it opens the notes tab.
 - Top level notes aren't in a float. They're a row under Top level (p316).
 
@@ -104,7 +109,7 @@ A tab shown in a float no longer moves the window to that tab's project, and isn
 ## Plugins
 
 - A plugin's popover keeps its own size.
-- A plain space and a panel open in the one frame at the one size, dimmed, with no tab column. `FloatLarge`, `FloatHarness` and the list of large panels go.
+- A plain space and a panel open in the one frame at the one size, dimmed, with no tab column, and no key hint on the border. `FloatLarge`, `FloatHarness` and the list of large panels go.
 - Opening any of these closes the open float, as now.
 - Nothing in the plugin protocol changes.
 
