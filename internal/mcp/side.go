@@ -346,7 +346,7 @@ func runSideCommand(ctx context.Context, argv []string) (string, error) {
 		last = fmt.Sprintf("Exit code %d.", exit.ExitCode())
 	case errors.As(waitErr, &exit):
 		last = "Ended by " + exit.String() + "."
-	case waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay):
+	case waitErr != nil:
 		return "", fmt.Errorf("can't run %s: %v", argv[0], waitErr)
 	}
 	body := validText(data)

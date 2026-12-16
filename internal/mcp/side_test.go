@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sys/unix"
 
 	"github.com/AaronMachin/inout/internal/side"
 )
@@ -471,13 +472,13 @@ func sideArgs(tool string, argv []string) map[string]any {
 	return map[string]any{"title": "t", "argv": argv}
 }
 
-// SideHelperProcess is a command for the tests to run: it says what session
+// TestSideHelperProcess is a command for the tests to run: it says what session
 // and process it is.
 func TestSideHelperProcess(t *testing.T) {
 	if os.Getenv("INOUT_SIDE_HELPER") != "1" {
 		t.Skip("only run as a command by the tests")
 	}
-	sid, _ := syscall.Getsid(0)
+	sid, _ := unix.Getsid(0)
 	os.Stdout.WriteString(strconv.Itoa(sid) + " " + strconv.Itoa(os.Getpid()) + "\n")
 	os.Exit(0)
 }
@@ -486,7 +487,7 @@ func TestCommandHasNoTerminal(t *testing.T) {
 	f, cs := sideFake(t)
 	t.Setenv("INOUT_SIDE_HELPER", "1")
 	got := strings.Fields(sent(t, f, cs, os.Args[0], "-test.run=^TestSideHelperProcess$"))
-	mine, _ := syscall.Getsid(0)
+	mine, _ := unix.Getsid(0)
 	if len(got) != 2 || got[0] != got[1] || got[0] == strconv.Itoa(mine) {
 		t.Fatalf("the command's session and process are %v; this test's session is %d, so it should be a session of its own", got, mine)
 	}
@@ -532,7 +533,7 @@ func TestBadUTF8IsCutNotRefused(t *testing.T) {
 	dir := t.TempDir()
 	scattered := bytes.Repeat([]byte("abcdefg\xff"), (side.MaxText-100)/8)
 	for name, body := range map[string][]byte{
-		"one Latin-1 byte in 300 KB": append(bytes.Repeat([]byte("a"), 300<<10), 0xe9),
+		"one Latin-1 byte in 300 KB": append([]byte{0xe9}, bytes.Repeat([]byte("a"), 300<<10)...),
 		"scattered, under the limit": scattered,
 		"all bad bytes":              bytes.Repeat([]byte{0xff}, side.MaxText),
 	} {
@@ -550,7 +551,7 @@ func TestBadUTF8IsCutNotRefused(t *testing.T) {
 	// The same from a command.
 	for name, script := range map[string]string{
 		"endless bad bytes":  "head -c 300000 /dev/zero | tr '\\0' '\\377'",
-		"one bad byte":       "head -c 300000 /dev/zero | tr '\\0' 'a'; printf '\\351'",
+		"one bad byte":       "printf '\\351'; head -c 300000 /dev/zero | tr '\\0' 'a'",
 		"bad bytes and exit": "head -c 262000 /dev/zero | tr '\\0' '\\377'; exit 3",
 	} {
 		text := sent(t, f, cs, "sh", "-c", script)
