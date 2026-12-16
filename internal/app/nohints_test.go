@@ -337,7 +337,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.press("ctrl+b", "D")
 			return h
 		}},
-		{name: "the main harness", bar: "^t new shell · " + terminal + " · ^⇧\\ close", open: func(t *testing.T) *harness {
+		{name: "the main harness", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · " + terminal + " · ^⇧\\ close", open: func(t *testing.T) *harness {
 			h := mainWindow(t, "")
 			h.press("ctrl+space")
 			return h
@@ -351,7 +351,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^\\ close", open: onFixed("notes")},
 		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("forum")},
 		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("board")},
-		{name: "the notifications", owner: "5U, notifications.go", open: func(t *testing.T) *harness {
+		{name: "the notifications", bar: "⏎ go · j/k move · esc close · ^t new shell", open: func(t *testing.T) *harness {
 			h := noteListHarness(t)
 			h.press("ctrl+b", "N")
 			return h

@@ -58,7 +58,9 @@ func (m *Model) pluginFloatTabs(scope FloatScope) []FloatTab {
 }
 
 // isSpaceTab reports whether t is a plugin's permanent tab of a float.
-func isSpaceTab(t protocol.TabInfo) bool { return t.Space != "" && t.FloatOf == "" && t.Kind != "notes" }
+func isSpaceTab(t protocol.TabInfo) bool {
+	return t.Space != "" && t.FloatOf == "" && t.Kind != "notes"
+}
 
 // pluginTabsGone closes a float on a plugin's tab that no plugin has now,
 // titles being what each was called (shownPluginTabs).

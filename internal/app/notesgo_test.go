@@ -54,7 +54,7 @@ func TestListGoesToAScratchShell(t *testing.T) {
 		if shellShows(h) != "fa" || h.m.Selection().Tab != "a" {
 			t.Fatalf("%d wide: the space shows %q with %q behind it", w, shellShows(h), h.m.Selection().Tab)
 		}
-		if h.m.notes != nil {
+		if h.m.notesShowing() {
 			t.Errorf("%d wide: the list stayed over the shell", w)
 		}
 		if got := unreadTabs(h); !slices.Equal(got, []string{"top"}) {
@@ -77,7 +77,7 @@ func TestListOpensTheMainHarnessAsAFloat(t *testing.T) {
 		if f := harnessUp(h); f == nil || f.Tab() != "top" || h.m.Selection().Tab != "a" {
 			t.Fatalf("%d wide: open float %+v with %q behind it", w, h.m.OpenFloatNow(), h.m.Selection().Tab)
 		}
-		if h.m.notes != nil {
+		if h.m.notesShowing() {
 			t.Errorf("%d wide: the list stayed over the harness", w)
 		}
 		if got := unreadTabs(h); !slices.Equal(got, []string{"fa"}) {
@@ -92,8 +92,8 @@ func TestCtrlShiftGFromAReadListHidesItForAFloat(t *testing.T) {
 	h := askingWindow(t, 160, 30)
 	h.m.reads.Seen = claudeNow.UnixMilli()
 	h.press("ctrl+b", "N", "ctrl+shift+g")
-	if harnessUp(h) == nil || h.m.notes != nil {
-		t.Fatalf("float %+v, list up %v", h.m.OpenFloatNow(), h.m.notes != nil)
+	if harnessUp(h) == nil || h.m.notesShowing() {
+		t.Fatalf("float %+v, list up %v", h.m.OpenFloatNow(), h.m.notesShowing())
 	}
 }
 
@@ -178,20 +178,6 @@ func TestRowsStayReadOnceTheFloatCloses(t *testing.T) {
 	}
 }
 
-// A window too small for a float says so, and the list stays.
-func TestListStaysWhenTheFloatDoesntFit(t *testing.T) {
-	for _, tab := range []string{"top", "fa"} {
-		h := askingWindow(t, 160, 30)
-		h.press("ctrl+b", "N")
-		h.resize(24, 6)
-		h.m.notice = ""
-		h.m.goToNote(noteRow{Tab: tab})
-		if h.m.OpenFloatNow() != nil || h.m.notice == "" || h.m.notes == nil {
-			t.Errorf("%s: float %+v, notice %q, list up %v", tab, h.m.OpenFloatNow(), h.m.notice, h.m.notes != nil)
-		}
-	}
-}
-
 // A click on a row or the toast after ctrl+b ends the prefix, so the next
 // key is typed into the float.
 func TestGoingToAFloatEndsThePrefix(t *testing.T) {
@@ -200,8 +186,8 @@ func TestGoingToAFloatEndsThePrefix(t *testing.T) {
 	h.clicked(noteListAt(h).X+4, noteListRowAt(t, h, "run ls?"))
 	h.srv.take()
 	h.press("N")
-	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fa" || h.m.notes != nil {
-		t.Errorf("the key went to %q, list up %v", k.Tab, h.m.notes != nil)
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fa" || h.m.notesShowing() {
+		t.Errorf("the key went to %q, list up %v", k.Tab, h.m.notesShowing())
 	}
 }
 
@@ -211,8 +197,8 @@ func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 	h.press("ctrl+b", "N")
 	h.m.goToWaiting("top")
 	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "top")
-	if h.m.Selection().Tab != "top" || h.m.OpenFloatNow() != nil || h.m.notes != nil {
-		t.Errorf("on %+v, float %+v, list up %v", h.m.Selection(), h.m.OpenFloatNow(), h.m.notes != nil)
+	if h.m.Selection().Tab != "top" || h.m.OpenFloatNow() != nil || h.m.notesShowing() {
+		t.Errorf("on %+v, float %+v, list up %v", h.m.Selection(), h.m.OpenFloatNow(), h.m.notesShowing())
 	}
 }
 
@@ -222,7 +208,7 @@ func TestGoingToTheShellShowingEndsCopyMode(t *testing.T) {
 	h := askingWindow(t, 160, 30)
 	h.shells()
 	h.server(screenOf("fa", 5, map[int]string{0: "some text"}))
-	h.press("ctrl+b", "N", "ctrl+b", "[")
+	h.press("ctrl+b", "[")
 	if h.m.copy == nil {
 		t.Fatal("not in copy mode")
 	}

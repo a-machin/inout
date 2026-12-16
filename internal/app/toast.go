@@ -87,7 +87,7 @@ func toastRect(term Rect) Rect {
 }
 
 // Rect is empty, so nothing is drawn and the mouse goes past, with no toast
-// to show or the notification list in its corner.
+// to show or the notifications in view, which have what it says.
 func (toastOverlay) Rect(m *Model, _, term Rect) Rect {
 	if m.shownToast() == nil || m.notesShowing() {
 		return Rect{}
@@ -362,8 +362,7 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 }
 
 // goToWaitingTab goes to tab id: the main harness in the global float, and a
-// shell or pin in its own float. The notifications list gives way to
-// it, unless the window is too small for the float.
+// shell or pin in its own float.
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
@@ -380,9 +379,6 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	default:
 		cmd = m.goTo(id)
 	}
-	// Going to the session already open changes no selection, and neither
-	// does a float, so the list is hidden here.
-	m.hideNotifications()
 	return cmd
 }
 

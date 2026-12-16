@@ -363,8 +363,7 @@ func TestFloatWheelScrollsTheFloat(t *testing.T) {
 	}
 }
 
-// A click on one of a float's hints in the bottom bar runs it, and the
-// float stays up.
+// A click on one of a float's hints in the bottom bar runs it.
 func TestClickFloatHintRunsIt(t *testing.T) {
 	h := shellHarness(t)
 	f := &testFloat{name: "f", hints: []Hint{{Key: "^b N", Label: "notifications", Action: keys.Notifications}}}
@@ -373,8 +372,8 @@ func TestClickFloatHintRunsIt(t *testing.T) {
 	if !h.m.notesShowing() {
 		t.Fatal("clicking the float's hint didn't show the notifications")
 	}
-	if h.m.OpenFloatNow() != f || f.closed != 0 {
-		t.Fatal("clicking the float's hint closed the float")
+	if f.closed != 1 {
+		t.Fatalf("the float it took the place of closed %d times, want 1", f.closed)
 	}
 }
 

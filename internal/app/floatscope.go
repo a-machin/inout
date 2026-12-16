@@ -88,6 +88,7 @@ func init() {
 				Ask: func(m *Model, _, id string) {
 					m.send(protocol.Message{Type: protocol.TypeHarness, ID: id})
 				}},
+			{Name: notesTab, Mark: "🔔", Title: "Notifications", Key: keys.Notifications, Page: notesPage{}, Count: (*Model).notesUnread},
 		},
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -118,22 +117,6 @@ func TestClosingNoLongerMovesSeen(t *testing.T) {
 	h.press("ctrl+b", "N")
 	if h.m.reads.Seen != 1234 {
 		t.Fatalf("closing moved the floor to %d", h.m.reads.Seen)
-	}
-}
-
-func TestListHidesWhenYouGoSomewhere(t *testing.T) {
-	h := noteListHarness(t)
-	h.press("ctrl+b", "N")
-	if !h.m.notesShowing() {
-		t.Fatal("the list isn't showing")
-	}
-	before := h.m.Selection().Tab
-	h.press("ctrl+shift+p")
-	if h.m.Selection().Tab == before {
-		t.Fatalf("ctrl+shift+p stayed on %q", before)
-	}
-	if h.m.notesShowing() || strings.Contains(h.plain(), "NOTIFICATIONS") {
-		t.Fatalf("the list stayed after going to %q", h.m.Selection().Tab)
 	}
 }
 
