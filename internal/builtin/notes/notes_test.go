@@ -115,18 +115,18 @@ func TestManifestParses(t *testing.T) {
 		}
 	}
 
-	// The keys (d71) and their groups.
-	type key struct{ command, group string }
+	// The keys (d71), with their group and label in the prefix menu.
+	type key struct{ command, group, label string }
 	keys := map[string]key{}
 	for _, k := range m.Keys {
-		keys[k.Key] = key{k.Command, k.Group}
+		keys[k.Key] = key{k.Command, k.Group, k.Label}
 	}
 	for k, want := range map[string]key{
-		"prefix C": {"notes.record", "Claude"},
-		"prefix O": {"notes.picker", "View"},
-		"prefix E": {"notes.line", "View"},
-		"prefix a": {"notes.ask", "Claude"},
-		"prefix A": {"notes.asks", "Claude"},
+		"prefix C": {"notes.record", "Session", "Claude's summary"},
+		"prefix O": {"notes.picker", "Project", "all notes"},
+		"prefix E": {"notes.line", "Session", "add a note"},
+		"prefix a": {"notes.ask", "Session", "ask a question"},
+		"prefix A": {"notes.asks", "Session", "asks"},
 	} {
 		if keys[k] != want {
 			t.Errorf("key %s is %+v, want %+v", k, keys[k], want)

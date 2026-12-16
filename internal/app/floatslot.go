@@ -230,7 +230,7 @@ func (m *Model) leaveFloats() {
 // itself, as it may have nowhere to go.
 func movesWindow(a keys.Action) bool {
 	switch a {
-	case keys.NextTab, keys.PrevTab, keys.Forum:
+	case keys.NextTab, keys.PrevTab, keys.Forum, keys.Board:
 		return true
 	}
 	return a.TabNumber() > 0

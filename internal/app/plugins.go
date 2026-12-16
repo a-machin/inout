@@ -45,7 +45,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 			continue
 		}
 		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command,
-			Label: pluginLabel(c)})
+			Label: pluginLabel(c), Group: menuGroup(c, k.Group), Short: k.Label})
 	}
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
@@ -68,6 +68,20 @@ func (m *Model) reloadKeysSetting() {
 		return
 	}
 	m.set.Keys = s.Keys
+}
+
+// menuGroup is the group of the prefix menu a key of command c shows in: the
+// one its manifest names, if it's one of the menu's, else Session for a
+// built-in and Plugins for anyone else's.
+func menuGroup(c protocol.PluginCommand, named string) keys.Group {
+	switch g := keys.Group(named); g {
+	case keys.GroupGlobal, keys.GroupProject, keys.GroupSession, keys.GroupView:
+		return g
+	}
+	if c.Builtin {
+		return keys.GroupSession
+	}
+	return keys.GroupPlugins
 }
 
 // pluginLabel is c's title less "<plugin name>: ", as its keys show it.

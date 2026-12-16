@@ -9,22 +9,22 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-╭───────────────────────────────────────────╮                                                                          │
-│ PREFIX                         esc cancel │                                                                          │
-│                                           │                                                                          │
-│ c      new Claude       f  forum          │                                                                          │
-│ space  harness float    S  main harness   │                                                                          │
-│                         g  what needs me  │                                                                          │
-│ 1–9    session          o  switch project │                                                                          │
-│ \      floating space   N  notifications  │                                                                          │
-│ x close · r rename · L reload · ? help    │                                                                          │
-╰───────────────────────────────────────────╯──────────────────────────────────────────────────────────────────────────╯
-prefix › waiting for a key                                                                                    InOut Term
+╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
+│ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
+│ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
+│ N      notifications    f  forum             1-9  go to session     arrows  focus a block │                          │
+│ g      what needs me    B  board             t    new shell         [       copy mode     │                          │
+│ : /    palette          e  notes             c    new Claude        z       zoom          │                          │
+│ o      switch project   \  project float     x    close                                   │                          │
+│ ?      help                                  r    rename                                  │                          │
+│ ,      settings                              m    move to project                         │                          │
+│ d      detach                                < >  move up, down                           │                          │
+│ Q      quit                                  L    reload                                  │                          │
+│                                              H    closed tabs                             │                          │
+│                                              u    reopen closed                           │                          │
+│                                              R    record                                  │                          │
+│                                              P    pins                                    │                          │
+│                                                                                           │                          │
+│ ctrl+b again, or a direct key, goes to the program                                        │                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────╯
+prefix › waiting for a key · esc cancel                                                                       InOut Term

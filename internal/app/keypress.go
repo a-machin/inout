@@ -362,6 +362,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.ToggleHarness("")
 	case keys.Forum:
 		m.goToForum()
+	case keys.Board:
+		m.goToBoard()
 	case keys.Help:
 		return m.openHelp()
 	case keys.Search:
@@ -514,6 +516,9 @@ func plural(n int, what string) string {
 // noForumHere is the notice for the forum key at the top level.
 const noForumHere = "The top level has no forum"
 
+// noBoardHere is the same for the board key.
+const noBoardHere = "The top level has no board"
+
 // goToForum asks the server to move the window to its project's forum
 // tab, opening it when it isn't open.
 func (m *Model) goToForum() { m.goToForumOf(m.project) }
@@ -548,6 +553,7 @@ func (m *Model) askTab(kind, project string) {
 // forum: the server opens the board tab when there isn't one.
 func (m *Model) goToBoard() {
 	if m.project == "" {
+		m.notice = noBoardHere
 		return
 	}
 	m.askTab(protocol.TypeBoard, m.project)

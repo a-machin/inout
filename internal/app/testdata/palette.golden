@@ -15,8 +15,9 @@
 │         │ Switch project                                                                              ^b o │         │
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
-│         │ Harness                                                                                      ^⇧s │         │
-│         │ Top-level harness                                                                         ^space │         │
+│         │ Board                                                                                       ^b B │         │
+│         │ Project harness                                                                              ^⇧s │         │
+│         │ Main harness                                                                              ^space │         │
 │         │ Notifications                                                                               ^b N │         │
 │         │ Tab history                                                                                 ^b H │         │
 │         │ Next tab                                                                                     ^⇧n │         │
@@ -24,7 +25,6 @@
 │         │ Move tab up                                                                                 ^⌥up │         │
 │         │ Move tab down                                                                             ^⌥down │         │
 │         │ Close tab                                                                                   ^b x │         │
-│         │ Rename tab                                                                                  ^b r │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^j/k move · tab next group · ⏎ go · esc close                                                                 InOut Term
