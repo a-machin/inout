@@ -69,10 +69,11 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
-		was := m.project
+		was, on := m.project, m.focused
 		moved := m.browsing && msg.Project != was
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
+		m.searchTabEnded(on)
 		if msg.Project == m.walkInto {
 			m.walkInto = ""
 		}
@@ -104,13 +105,16 @@ func (m *Model) fromServer(msg protocol.Message) {
 			// window not there yet, has that project's list still to come.
 			m.showMoved = false
 		}
+		itsOwn := msg.Focused != "" && m.searchTabsMove()
 		if msg.Focused != "" && msg.Focused != m.focused && m.isTab(msg.Focused) {
 			// The server moved this window on (from a tab that went, a goto,
 			// View/Edit from an offer). A float it names is ignored: the
 			// window says which float it shows, and an open one closes, as
 			// when A changes tab.
 			m.setFocus(msg.Focused)
-			m.wentTo(msg.Focused)
+			if !itsOwn {
+				m.wentTo(msg.Focused)
+			}
 			if m.browsing && !m.walkGoing {
 				// The list goes to the tab's project, the window's, as
 				// for a goto that moves the window's project.

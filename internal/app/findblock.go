@@ -123,6 +123,9 @@ type findBlock struct {
 	// it's on another since, something else has moved it.
 	sent   *Selection
 	sentOn string
+	// ended is set when the session a hit showed has ended: the server
+	// then moves the window on by itself, which isn't A going anywhere.
+	ended bool
 
 	top int // the first line of the results shown
 	// seen is the hit the results last scrolled to, the zero hit for them
@@ -211,6 +214,26 @@ func (m *Model) searchBackTo(project, tab string) {
 	b.was = Selection{Scope: b.was.Scope, Project: project, Tab: tab}
 	b.near = barTabs(m.allTabs, project)
 	b.sent = nil
+}
+
+// searchTabEnded notes that tab on, which the window was on, has gone with
+// search up. The one that was open when / was pressed is restore's.
+func (m *Model) searchTabEnded(on string) {
+	if b := m.searching(); b != nil && on != "" && on != b.was.Tab && !m.isTab(on) {
+		b.ended = true
+	}
+}
+
+// searchTabsMove reports whether the server naming the window's tab is it
+// moving the window on from the session a search was showing, which ended.
+// It's asked once for each time one ends.
+func (m *Model) searchTabsMove() bool {
+	b := m.searching()
+	if b == nil || !b.ended {
+		return false
+	}
+	b.ended, b.sent = false, nil
+	return true
 }
 
 // restore puts the screen back where it was when / was pressed, if it has
@@ -467,6 +490,7 @@ func (b *findBlock) land(m *Model) tea.Cmd {
 	} else {
 		cmd = m.SelectProject(h.Project)
 	}
+	b.ended = false
 	b.sent, b.sentOn = &Selection{Project: h.Project}, m.focused
 	if m.projectOf(m.focused) == h.Project {
 		b.sent.Tab = m.focused // else the project has no sessions

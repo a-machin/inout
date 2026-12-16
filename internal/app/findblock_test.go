@@ -1384,15 +1384,34 @@ func TestSearchEscAfterTheOnlySessionOnScreenEnds(t *testing.T) {
 			h.answer()
 			wantScreen(t, h, "searching", Selection{Project: "sd", Tab: "sd1"})
 			left := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" })
+			// The project with it has nothing left to show, so the server
+			// moves the window to another's session.
 			h.tabs(findProjectsNow(), left, "")
 			if answered {
-				h.answer()
+				h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "2f1", Focused: "2f1"})
 			}
 			h.press("esc")
 			h.answer()
 			wantFocus(t, h, BlockList, "esc")
 			wantScreen(t, h, "esc", want)
 		}
+	}
+}
+
+// A goto while search is up is somewhere A is now, so esc goes back there,
+// also after a session on screen ended.
+func TestSearchEscAfterAGotoPastAnEndedSession(t *testing.T) {
+	h := searchFrom(t, "5k1", BlockList)
+	searchFor(h, "prompt")
+	h.answer()
+	h.tabs(findProjectsNow(), slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" }), "")
+	for _, id := range []string{"2f1", "5j1"} { // the server's own move, then the goto
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id})
+	}
+	h.press("esc")
+	h.answer()
+	if got := h.m.Selection().Tab; got != "5j1" {
+		t.Errorf("esc went to %q, want the goto's session", got)
 	}
 }
 
