@@ -10,7 +10,7 @@
 │ N      notifications     t    new shell          [       copy mode     │                         │
 │ g      what needs me     c    new Claude         z       zoom          │                         │
 │ : /    palette           x    close                                    │                         │
-│ J K    next, prev left   r    rename                                   │                         │
+│ J K    step projects     r    rename                                   │                         │
 │ o      switch project    X    clear notes                              │                         │
 │ ?      help              m    move to project                          │                         │
 │ ,      settings          < >  move up, down                            │                         │

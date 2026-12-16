@@ -480,7 +480,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // escUnused tells InOut of an esc with nothing to leave: no box, question or
-// search, and no box coming with the keys kept for it. One that failed is let go, as an older InOut doesn't know the call.
+// search, and no box coming with the keys kept for it. One that failed is let
+// go, as an older InOut doesn't know the call.
 func (m *Model) escUnused() tea.Cmd {
 	if m.box != nil || m.confirm != "" || m.filter != "" || len(m.queue) > 0 {
 		return nil

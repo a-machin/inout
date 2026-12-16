@@ -93,7 +93,7 @@ One table in `internal/keys` has every prefix key, its group and a short label o
  D      decisions        c      new Claude        z      zoom
  g      what needs me    x      close
  : /    palette          r      rename            PLUGINS
- J K    next, prev left  m      move to project   T      reset the count
+ J K    step projects    m      move to project   T      reset the count
  o      switch project   < >    move up, down
  ?      help             L      reload
  ,      settings         H      closed tabs

@@ -79,6 +79,7 @@ func TestMenuItemsWithSeveralKeys(t *testing.T) {
 	km := Resolve(defaults(t))
 	for k, want := range map[string]MenuItem{
 		"p":  {"n p", []string{"n", "p"}, "next, previous"},
+		"K":  {"J K", []string{"J", "K"}, "step projects"},
 		"<":  {"< >", []string{"<", ">"}, "move up, down"},
 		"/":  {": /", []string{":", "/"}, "palette"},
 		"7":  {"1-9", []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, "go to session"},

@@ -293,7 +293,10 @@ func TestHelpGroups(t *testing.T) {
 		},
 		"HARNESSES": {
 			{Keys: "ctrl+space", What: "main harness (again: back)"},
-			{Keys: "ctrl+shift+s", What: "this project's harness"},
+			{Keys: "ctrl+shift+s", What: "this project's harness (again: back)"},
+			{Keys: "ctrl+b f", What: "its forum (again: back)"},
+			{Keys: "ctrl+b B", What: "its board (again: back)"},
+			{Keys: "ctrl+shift+e", What: "its notes (again: back)"},
 		},
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
@@ -321,7 +324,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+b D", What: "decisions, big picture"},
 			{Keys: `ctrl+\`, What: "project float"},
 			{Keys: `ctrl+shift+\`, What: "global float"},
-			{Keys: "ctrl+shift+e / o", What: "notes / Claude's record"},
+			{Keys: "ctrl+shift+o", What: "Claude's record"},
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},

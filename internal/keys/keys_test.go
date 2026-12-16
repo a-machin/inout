@@ -943,3 +943,33 @@ func TestCtrlSpaceAfterPrefix(t *testing.T) {
 		t.Errorf("AfterPrefix(ctrl+space) = %q, want top-harness", a)
 	}
 }
+
+// The README lists every action the keys setting can name, and no others.
+func TestReadmeNamesEveryAction(t *testing.T) {
+	b, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, ok := strings.Cut(string(b), " The names are `new-tab`")
+	if list, _, _ = strings.Cut(list, ". "); !ok {
+		t.Fatal("the README has no list of action names")
+	}
+	named := map[Action]bool{NewTab: true} // in the words cut away
+	for i, name := range strings.Split(list, "`") {
+		if i%2 == 1 {
+			named[Action(name)] = true
+		}
+	}
+	for _, a := range All() {
+		if n := a.TabNumber(); n > 1 && n < 9 {
+			continue // go-to-tab-1 to go-to-tab-9
+		}
+		if !named[a] {
+			t.Errorf("the README's action names leave out %s", a)
+		}
+		delete(named, a)
+	}
+	for a := range named {
+		t.Errorf("the README names %s, which isn't an action", a)
+	}
+}

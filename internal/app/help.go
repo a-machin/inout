@@ -152,6 +152,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		shown[k] = true
 		return k
 	}
+	keyOf := func(a keys.Action) string { return cmp.Or(direct(a), km.PrefixKeyFor(a)) }
 	list := func(a keys.Action) string { return firstKey(km.ListKeys(a)) }
 	group := func(heading string, rows ...helpRow) {
 		var keep []helpRow
@@ -218,7 +219,11 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 
 	group("HARNESSES",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
-		helpRow{Keys: direct(keys.Harness), What: "this project's harness"})
+		helpRow{Keys: direct(keys.Harness), What: "this project's harness (again: back)"},
+		// With no direct key they have the one after the prefix.
+		helpRow{Keys: keyOf(keys.Forum), What: "its forum (again: back)"},
+		helpRow{Keys: keyOf(keys.Board), What: "its board (again: back)"},
+		helpRow{Keys: keyOf(keys.Notes), What: "its notes (again: back)"})
 
 	// The lists' keys are a fixed table (the moves are keys.Nav's), and 1-9
 	// are the numbered rows.
@@ -286,7 +291,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: bigPicture, What: "decisions, big picture"},
 		helpRow{Keys: direct(keys.Float), What: "project float"},
 		helpRow{Keys: direct(keys.GlobalFloat), What: "global float"},
-		pair(keys.Notes, keys.RecordFloat, "notes", "Claude's record", ""),
+		helpRow{Keys: direct(keys.RecordFloat), What: "Claude's record"},
 		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
 		helpRow{Keys: direct(keys.Help), What: "help"})
 

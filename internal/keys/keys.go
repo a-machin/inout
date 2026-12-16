@@ -308,7 +308,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("N", "notifications", Notifications),
 		on("g", "what needs me", GoToNeedsYou),
 		on(": /", "palette", Palette),
-		on("J K", "next, prev left", NextPlace, PrevPlace),
+		on("J K", "step projects", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),
 		on("?", "help", Help),
 		on(",", "settings", Settings),

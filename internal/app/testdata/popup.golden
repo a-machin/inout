@@ -8,23 +8,23 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-╭────────────────────────────────────────────────────────────────────────────────────────────╮                         │
-│ GLOBAL                   PROJECT              SESSION                VIEW                  │                         │
-│ space  main harness      S  project harness   n p  next, previous    b       column 2      │                         │
-│ |      global float      f  forum             1-9  go to session     arrows  focus a block │                         │
-│ N      notifications     B  board             t    new shell         [       copy mode     │                         │
-│ g      what needs me     e  notes             c    new Claude        z       zoom          │                         │
-│ : /    palette           \  project float     x    close                                   │                         │
-│ J K    next, prev left                        r    rename                                  │                         │
-│ o      switch project                         X    clear notes                             │                         │
-│ ?      help                                   m    move to project                         │                         │
-│ ,      settings                               < >  move up, down                           │                         │
-│ d      detach                                 L    reload                                  │                         │
-│ Q      quit                                   H    closed tabs                             │                         │
-│                                               u    reopen closed                           │                         │
-│                                               R    record                                  │                         │
-│                                               P    pins                                    │                         │
-│                                                                                            │                         │
-│ ctrl+b again, or a direct key, goes to the program                                         │                         │
-╰────────────────────────────────────────────────────────────────────────────────────────────╯─────────────────────────╯
+╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
+│ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
+│ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
+│ |      global float     f  forum             1-9  go to session     arrows  focus a block │                          │
+│ N      notifications    B  board             t    new shell         [       copy mode     │                          │
+│ g      what needs me    e  notes             c    new Claude        z       zoom          │                          │
+│ : /    palette          \  project float     x    close                                   │                          │
+│ J K    step projects                         r    rename                                  │                          │
+│ o      switch project                        X    clear notes                             │                          │
+│ ?      help                                  m    move to project                         │                          │
+│ ,      settings                              < >  move up, down                           │                          │
+│ d      detach                                L    reload                                  │                          │
+│ Q      quit                                  H    closed tabs                             │                          │
+│                                              u    reopen closed                           │                          │
+│                                              R    record                                  │                          │
+│                                              P    pins                                    │                          │
+│                                                                                           │                          │
+│ ctrl+b again, or a direct key, goes to the program                                        │                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────╯
 prefix › waiting for a key · esc cancel                                                                       InOut Term
