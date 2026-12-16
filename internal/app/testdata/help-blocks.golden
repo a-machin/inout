@@ -1,9 +1,9 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ All projects                 ││▎1 zsh                             ││                                                                                                                                 │
-│ Nothing waiting on you       ││ 2 stage 1 plan                    ││                                                                                                                                 │
-╰──────────────────────────────╯│ 3 日本語のメモ                    ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ 4 make test                       ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ All projects                 ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ Nothing waiting on you       ││▎1 zsh                             ││                                                                                                                                 │
+╰──────────────────────────────╯│ 2 stage 1 plan                    ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ 3 日本語のメモ                    ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ 4 make test                       ││                                                                                                                                 │
 │▎⌂ Top level                  ││                                   ││                                                                                                                                 │
 │ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -19,7 +19,10 @@
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ HARNESSES                                                                                        │               │
 │                              ││                                   ││              │ ctrl+space                    main harness (again: back)                                         │               │
-│                              ││                                   ││              │ ctrl+shift+s                  this project's harness                                             │               │
+│                              ││                                   ││              │ ctrl+shift+s                  this project's harness (again: back)                               │               │
+│                              ││                                   ││              │ ctrl+b f                      its forum (again: back)                                            │               │
+│                              ││                                   ││              │ ctrl+b B                      its board (again: back)                                            │               │
+│                              ││                                   ││              │ ctrl+shift+e                  its notes (again: back)                                            │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ IN COLUMNS 1 AND 2                                                                               │               │
 │                              ││                                   ││              │ j k / arrows                  move (into the next block at the end)                              │               │
@@ -34,9 +37,6 @@
 │                              ││                                   ││              │ o                             Claude's record                                                    │               │
 │                              ││                                   ││              │ tab / shift+tab               links in Claude's record                                           │               │
 │                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │ SESSIONS                                                                                         │               │
-│                              ││                                   ││              │ ctrl+shift+n / p              next / previous in column 2                                        │               │
-│                              ││                                   ││              │ cmd+ctrl+shift+n / p          next / previous in column 1                                        │               │
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │

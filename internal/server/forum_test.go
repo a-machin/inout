@@ -376,7 +376,7 @@ func TestPendingPostsStartWhenTabMade(t *testing.T) {
 func TestShownCountsFloats(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	owner, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
-	fl, err := ts.NewFloat(owner, dir, false)
+	fl, err := ownedShell(ts, owner, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

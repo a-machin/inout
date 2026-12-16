@@ -1,0 +1,30 @@
+╭──╮╭ ◫ How sign-in works ──────────────────────────────────────── from the agent, 14:02 ╮
+│ ✳││ Sign-in                                                                            │
+│▎⌂││                                                                                    │
+│  ││ The browser asks the console for a session, and the console asks the provider.     │
+│  ││                                                                                    │
+│  ││ ┌─────────┐    ┌─────────┐    ┌──────────┐    ┌─────────┐                          │
+│  ││ │ browser │───▶│ console │───▶│ provider │───▶│ account │                          │
+│  ││ └─────────┘    └─────────┘    └──────────┘    └─────────┘                          │
+│  ││                                                                                    │
+│  ││ • The cookie is only for this site                                                 │
+│  ││ • It ends after an hour                                                            │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+│  ││                                                                                    │
+╰──╯╰────────────────────────────────────────────────────────────────────────────────────╯
+j/k scroll · x close · esc back                                                 InOut Term

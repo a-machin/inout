@@ -56,7 +56,7 @@ func cursorRows(rows []col1Row) []row {
 
 // home puts the cursor on the screen's project, or on its repo's heading
 // while that's folded, and reports whether there was one. With the main
-// harness open that's ✳ Harness.
+// harness open that's ✳ Main harness.
 func (b *projectsBlock) home(m *Model, rows []col1Row) bool {
 	keys := cursorRows(rows)
 	if m.onMainHarness() {
@@ -252,13 +252,13 @@ func (b *projectsBlock) place(rows []col1Row) int {
 
 // cursor is the row the cursor is on.
 func (b *projectsBlock) cursor(rows []col1Row) (col1Row, bool) {
-	r := rows[b.place(rows)] // there's always ✳ Harness
+	r := rows[b.place(rows)] // there's always ✳ Main harness
 	return r, r.key() == b.list.key
 }
 
 // Do moves the cursor, switching the screen to a project it lands on;
 // enter on a project moves focus into column 2 (the project is already
-// open), on ✳ Harness moves it into the main harness and on a heading folds
+// open), on ✳ Main harness moves it into the main harness and on a heading folds
 // it; a number goes to that row as column 1 numbers it.
 func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if b.edit != nil {
@@ -370,7 +370,7 @@ func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 }
 
 // land switches the screen to the project the cursor landed on, or to the
-// main harness on ✳ Harness. A heading or an archived project opens nothing.
+// main harness on its own row. A heading or an archived project opens nothing.
 // Landing on a project whose repo is a guess says which folders its sessions
 // are in.
 func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
@@ -521,5 +521,12 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	case col1ArchivedProject:
 		act = Hint{Key: "u", Label: "restore", Action: keys.Restore}
 	}
-	return []Hint{act, {Key: "n", Label: "new", Action: keys.NewProject}, {Key: m.dropMoves(), Label: "switch"}, m.backHint()}
+	back := m.backHint()
+	hs := []Hint{act, {Key: "n", Label: "new", Action: keys.NewProject}}
+	if r.Kind == col1Project {
+		hs = append(hs, Hint{Key: "r", Label: "rename", Action: keys.RenameTab, Spare: true},
+			Hint{Key: "a", Label: "archive", Action: keys.Archive, Spare: true})
+		back.Label = "back" // as column 2's: the bar under whole columns has room for them all then
+	}
+	return append(hs, Hint{Key: m.dropMoves(), Label: "switch"}, back)
 }

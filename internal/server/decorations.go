@@ -256,7 +256,7 @@ func (s *Server) registerDecorationMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
 		}
 		// A float's id is its tab's, as for inout look.
-		id := s.lookTab(p.Tab)
+		id := s.toldTab(p.Tab)
 		if _, _, err := s.barTab(id); err != nil {
 			return nil, err
 		}

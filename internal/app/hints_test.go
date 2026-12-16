@@ -15,7 +15,13 @@ import (
 )
 
 // barText is what the bottom bar shows of its hints, plain.
-func barText(h *harness) string { return ansi.Strip(h.m.hintsText()) }
+func barText(h *harness) string { return ansi.Strip(drawnHints(h)) }
+
+// drawnHints is the bottom bar's hints as it draws them.
+func drawnHints(h *harness) string {
+	_, hints, _ := h.m.barParts()
+	return h.m.drawHints(hints)
+}
 
 // barHintX is where hint "<key> <label>" starts in the bottom bar as drawn,
 // and the bar's row.
@@ -528,9 +534,28 @@ func TestRenameKeepsItsTextAndItsWayOut(t *testing.T) {
 func TestProjectsHintsHaveNew(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockProjects)
-	if got := barText(h); got != "⏎ into list · n new · j/k switch · esc back to terminal" {
+	if got := barText(h); got != "⏎ into list · n new · r rename · a archive · j/k switch · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
+	// Short of room archive goes, then rename, before any of the rest.
+	all := h.m.shell.projects.Hints(h.m)
+	for _, c := range []struct {
+		room int
+		want string
+	}{
+		{65, "⏎ into list · n new · r rename · j/k switch · esc back"},
+		{53, "⏎ into list · n new · j/k switch · esc back"},
+		{42, "⏎ into list · n new · esc back"},
+	} {
+		if got := hintLine(fitHints(all, c.room)); got != c.want {
+			t.Errorf("in %d columns %q, want %q", c.room, got, c.want)
+		}
+	}
+	h.press("g", "g")
+	if got := barText(h); strings.Contains(got, "rename") || strings.Contains(got, "archive") {
+		t.Errorf("on %s the hints are %q", cursorLabel(h), got)
+	}
+	h.press("G")
 	clickHint(t, h, "n new")
 	if e := h.m.shell.projects.edit; e == nil || e.kind != editNew {
 		t.Fatal("a click on n new didn't start a project")
@@ -827,7 +852,7 @@ func TestListHintsFollowTheRow(t *testing.T) {
 		kind listRowKind
 		want string
 	}{
-		{lrHarness, open}, {lrForum, open}, {lrBoard, open},
+		{lrHarness, open}, {lrForum, open}, {lrBoard, open}, {lrNotes, open},
 		{lrSession, "⏎ open · x close · r rename · m move · j/k switch · esc back"},
 		{lrHeading, "⏎ fold · j/k switch · esc back"},
 	} {

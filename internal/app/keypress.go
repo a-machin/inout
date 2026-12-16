@@ -34,10 +34,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.typedAway() // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
-		// there, except copy mode's keys: copy mode starts where you are.
+		// there, except copy mode's keys: copy mode starts where you are. A
+		// key for the side view leaves the session beside it as it is.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
+	if m.scrolledBack() && m.mode == modeTab && !m.inSide() && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
@@ -87,7 +88,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
 			}
-			if !m.keepForTab(msg) {
+			if !m.keepForTab(msg) && !m.sideKeeps() {
 				m.sendKey(msg)
 			}
 			return nil
@@ -151,10 +152,11 @@ func (m *Model) startPrefix() tea.Cmd {
 
 // keepsScroll reports whether k, pressed while scrolled back, leaves the
 // view where it is: [ and ] in a tab with prompts to jump between, the
-// copy-mode key, the prefix, the copy-mode key after the prefix, and any
-// key while the palette or help is open over the tab.
+// copy-mode key and one that goes to the side view, the same two after the
+// prefix, the prefix itself, and any key while the palette or help is open
+// over the tab or the side view has the keys.
 func (m *Model) keepsScroll(k string) bool {
-	if m.paletteUp() || m.helpUp() {
+	if m.paletteUp() || m.helpUp() || m.inSide() {
 		return true
 	}
 	switch m.mode {
@@ -162,10 +164,10 @@ func (m *Model) keepsScroll(k string) bool {
 		// [ and ] jump between A's prompts (see jumpPrompt), in a tab that has any.
 		a, ok := m.keymap.Direct(k)
 		jumps := (k == "[" || k == "]") && len(m.promptsOf(m.termID())) > 0
-		return k == m.keymap.Prefix() || jumps || ok && a == keys.CopyMode
+		return k == m.keymap.Prefix() || jumps || ok && (a == keys.CopyMode || m.toSide(a))
 	case modePrefix:
 		a, ok := m.keymap.AfterPrefix(k)
-		return ok && a == keys.CopyMode
+		return ok && (a == keys.CopyMode || m.toSide(a))
 	}
 	return false
 }
@@ -191,8 +193,7 @@ func (m *Model) sendTo(id string, msg protocol.Message) {
 		m.toTerm(msg)
 		return
 	}
-	msg.Tab = id
-	m.send(msg)
+	m.toTab(id, msg)
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both
@@ -243,15 +244,15 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
-	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
+	if f := m.openScope(); f != nil && f.does(m, a) {
 		return nil
 	}
 	if a.TabNumber() > 0 {
 		m.dropFloats()
 	}
-	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
+	if was, asked := m.focused, m.forumAsked; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
 		defer func() {
-			if m.focused != was {
+			if m.focused != was || m.forumAsked != "" && m.forumAsked != asked {
 				m.leaveSearch() // with nowhere to go it stays up
 			}
 		}()
@@ -292,7 +293,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.toggleRecord()
 	}
 	if a == keys.Notes {
-		return m.toggleNotes()
+		return m.fixedKey("notes")
 	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
@@ -343,6 +344,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.FocusList:
 		m.dropFloats()
 		m.focusList()
+	case keys.SideView:
+		if m.inSide() {
+			m.Focus(BlockTerminal)
+		} else {
+			m.goToSide()
+		}
 	case keys.Detach:
 		m.shell.list.quit(m)
 		return tea.Quit
@@ -360,14 +367,17 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
-		m.refocus() // zoomed, the columns go
+		m.refocus()   // zoomed, the columns go
+		m.takeSides() // as for a resize
 		m.syncShow()
+	case keys.GlobalFloat:
+		return m.ToggleScope(GlobalFloat, "")
 	case keys.Float:
-		return m.toggleFloatSpace()
+		return m.ToggleScope(ProjectFloat, "")
 	case keys.Harness:
 		return m.fixedKey("harness")
 	case keys.TopHarness:
-		return m.ToggleHarness("")
+		return m.ToggleScope(GlobalFloat, "harness")
 	case keys.Forum:
 		return m.fixedKey("forum")
 	case keys.Board:
@@ -417,11 +427,16 @@ func (m *Model) closeTab(at int) {
 		close()
 		return
 	}
+	m.askClose(tab, close)
+}
+
+// askClose asks whether to close tab, which has something running in it.
+func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
 	}
-	m.ask("Close "+tab.Name+"?", body, "close", "keep it", close)
+	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
 // reloadTab moves tab at onto the build now installed, asking first. A
@@ -533,16 +548,17 @@ func plural(n int, what string) string {
 	return strconv.Itoa(n) + " " + what + "s"
 }
 
-// askTab asks the server to move the window to project's forum or board tab,
-// or to have the main harness ready to go to, as kind says, and notes that A
-// is on the way there. The id isn't one a harness's float has (harnessSeq).
+// askTab asks the server to have project's forum, board or notes tab, or the
+// main harness, ready to go to, as kind says, and remembers that A is on the
+// way there. An older server moves the window to the first three itself, and
+// answers nothing: that counts as the tab being here (see TypeScreen in
+// fromServer). The id isn't one a float has (harnessSeq).
 func (m *Model) askTab(kind, project string) {
-	m.leaveSearch()
 	m.askSeq++
 	m.forumAsked, m.forumAt = kind+"-tab-"+strconv.Itoa(m.askSeq), m.now()
 	m.forumKind, m.forumOf, m.forumTaken = kind, project, false
 	m.tabAsked(m.forumAsked)
-	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
+	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project, Stay: kind != protocol.TypeHarness})
 }
 
 // goToTab goes to tab id as a click on it does, from anywhere (the server

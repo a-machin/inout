@@ -23,6 +23,7 @@ func keyedWindow(t *testing.T, over map[string]string, change func(tabs []protoc
 	s.Keys = over
 	tabs, projects := planned()
 	tabs = append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "p"},
+		protocol.TabInfo{ID: "nt", Kind: "notes", Name: "Notes", ProjectID: "p"},
 		protocol.TabInfo{ID: "th", Role: "harness", Name: "harness", Kind: "claude"})
 	if change != nil {
 		change(tabs, &projects[0])
@@ -127,18 +128,18 @@ func TestFixedRowsShowTheirKeys(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		what                  string
-		over                  map[string]string
-		change                func([]protocol.TabInfo, *protocol.ProjectInfo)
-		harness, forum, board string
+		what                         string
+		over                         map[string]string
+		change                       func([]protocol.TabInfo, *protocol.ProjectInfo)
+		harness, forum, board, notes string
 	}{
-		{"nothing in them", nil, nil, "^⇧s ◌4m", "^b f", "^b B"},
-		{"a post that isn't new", nil, post(0), "^⇧s ◌4m", "^b f", "^b B"},
-		{"something new", nil, post(3), "^⇧s ◌4m", "3 new", "3 · 0"},
-		{"keys of A's own", map[string]string{"harness": "", "forum": "ctrl+alt+f", "board": "ctrl+alt+b"}, nil, "^b S ◌4m", "^⌥f", "^⌥b"},
+		{"nothing in them", nil, nil, "^⇧s ◌4m", "^b f", "^b B", "^⇧e"},
+		{"a post that isn't new", nil, post(0), "^⇧s ◌4m", "^b f", "^b B", "^⇧e"},
+		{"something new", nil, post(3), "^⇧s ◌4m", "3 new", "3 · 0", "^⇧e"},
+		{"keys of A's own", map[string]string{"harness": "", "forum": "ctrl+alt+f", "board": "ctrl+alt+b", "notes": ""}, nil, "^b S ◌4m", "^⌥f", "^⌥b", "^b e"},
 	} {
 		rows := colRows(keyedWindow(t, c.over, c.change))
-		for _, w := range []struct{ row, want string }{{"Project harness", c.harness}, {"# Forum", c.forum}, {"Board", c.board}} {
+		for _, w := range []struct{ row, want string }{{"Project harness", c.harness}, {"# Forum", c.forum}, {"Board", c.board}, {"Notes", c.notes}} {
 			if got := rowWith(t, rows, w.row).Right; got != w.want {
 				t.Errorf("%s: %s has %q, want %q", c.what, w.row, got, w.want)
 			}
@@ -165,7 +166,7 @@ func TestStaleTabsAreMarked(t *testing.T) {
 	}
 	h := keyedWindow(t, nil, allStale)
 	col2 := columnText(h, 32, 37)
-	for _, want := range []string{"✳ ↻ Project harness", "# ↻ Forum", "☐ ↻ Board", "1 ↻ 1B1 Working one", "2 ↻ 1C1 Needs me", "3 ↻ 1A1 Sending"} {
+	for _, want := range []string{"✳ ↻ Project harness", "# ↻ Forum", "☐ ↻ Board", "✎ ↻ Notes", "1 ↻ 1B1 Working one", "2 ↻ 1C1 Needs me", "3 ↻ 1A1 Sending"} {
 		lineWith(t, col2, want)
 	}
 	lineWith(t, h.col1(), "1 ✳ ↻ Main harness")

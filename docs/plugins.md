@@ -404,7 +404,7 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since`, `float` | `tabs.read` |
 | `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
-Events come in the order they happen for each tab, with no promise of order between tabs. `tab/changed` can come often, so treat it as "look again", not something to count. Screen output is never an event: a plugin that wants a tab's text asks with `tab/read`. A Claude in a floating terminal is reported as its tab's, with `float` the floating terminal's id (left out for the tab's own Claude), and a Claude in a panel isn't reported at all.
+Events come in the order they happen for each tab, with no promise of order between tabs. `tab/changed` can come often, so treat it as "look again", not something to count. Screen output is never an event: a plugin that wants a tab's text asks with `tab/read`. A Claude in a floating terminal is reported as its tab's, with `float` the floating terminal's id (left out for the tab's own Claude), and a Claude in a panel isn't reported at all. A float's own shell belongs to no tab: its Claude is reported as the project's main agent's, or the main harness's for a global shell, with `float` the shell's id, and isn't reported at all when there's neither. A tool call from a shell with neither is refused before it reaches the plugin.
 
 ### Methods a plugin calls
 
@@ -443,7 +443,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `space/hide` hides a popover that shows and gives the keys back to the tab it was opened over. Its program keeps running, and gets a focus-out. It fails with `-32002` for a space that isn't the plugin's own popover, or a popover that isn't open on that tab.
 
-`claude/deliver` takes a float's id to mean its tab. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
+`claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
 `tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. `tab/notes` takes a float's id to mean its tab.
 
@@ -453,7 +453,7 @@ The last five are an addition at API level 1 (an older plugin ignores them). `pr
 
 `shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
-`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.project"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
+`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.record"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
 
 What a few messages look like:
 

@@ -111,7 +111,7 @@ func TestFloatClosedWhileTheServerMovesTheWindow(t *testing.T) {
 // of b1's project: the show waits there too.
 func TestFloatWaitsForATabInItsOwnProject(t *testing.T) {
 	h := spaceWindow(t, "b1")
-	f := &testTabFloat{testFloat: testFloat{name: "harness:pa"}, tab: "am", inner: Rect{X: 80, Y: 5, W: 50, H: 20}}
+	f := &testTabFloat{testFloat: testFloat{name: "project-float"}, tab: "am", inner: Rect{X: 80, Y: 5, W: 50, H: 20}}
 	h.m.OpenFloat(f)
 	wantShows(t, h, "opening it", "b1+am:am")
 	moveTo(h, "pa")
@@ -361,7 +361,7 @@ func TestHarnessOpenedAsTheWindowMoves(t *testing.T) {
 			answerHarness(h, ask, "h")
 		}
 		wantShows(t, h, "once both have come", "b1+h:h")
-		wantHarness(t, h, "once both have come", "harness:main")
+		wantHarness(t, h, "once both have come", "global-float")
 		wantKeyTo(t, h, "once both have come", "h")
 		// Only that move: the server's own next one is waited for.
 		moveTo(h, "pa")
@@ -375,33 +375,19 @@ func TestHarnessOpenedAsTheWindowMoves(t *testing.T) {
 	}
 }
 
-// The same on the way back from another project's harness, and with two
-// moves on their way.
+// The same with two moves on their way, there and back.
 func TestHarnessOpenedAsTheWindowMovesBack(t *testing.T) {
-	h := listWindow(t, "b1")
-	h.m.OpenHarness("pa")
-	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "am")
-	moveTo(h, "pa")
-	h.m.CloseFloat() // the window asks for b1 again
-	ask := askedHarness(t, h, "ctrl+space")
-	moveTo(h, "pb")
-	if h.m.awaiting {
-		t.Fatal("the window waits for a screen that won't come")
-	}
-	answerHarness(h, ask, "h")
-	wantShows(t, h, "back in Beta", "b1+h:h")
-
-	h = listWindow(t, "a1")
+	h := listWindow(t, "a1")
 	h.m.focusAsInput("b1")
 	h.m.focusAsInput("a1")
-	ask = askedHarness(t, h, "ctrl+space")
+	ask := askedHarness(t, h, "ctrl+space")
 	moveTo(h, "pb")
 	moveTo(h, "pa")
 	if h.m.awaiting {
 		t.Fatal("two moves: the window waits for a screen that won't come")
 	}
 	answerHarness(h, ask, "h")
-	wantHarness(t, h, "two moves", "harness:main")
+	wantHarness(t, h, "two moves", "global-float")
 	wantShows(t, h, "two moves", "a1+h:h")
 }
 
@@ -525,7 +511,7 @@ func TestFloatStaysWhenTheWaitEndsWithNoTab(t *testing.T) {
 	without(h, "a1")
 	h.srv.take()
 	h.update(awaitOverMsg{h.m.awaitSeq})
-	wantHarness(t, h, "time up", "harness:main")
+	wantHarness(t, h, "time up", "global-float")
 	wantShows(t, h, "time up", "b1+h:h")
 	wantKeyTo(t, h, "time up", "h")
 }
@@ -617,7 +603,7 @@ func TestFloatStaysOverTheServersNextTab(t *testing.T) {
 		{"another project", "c1", "pc", "b3", "pb"},
 	} {
 		for _, order := range []string{"list then screen", "screen then list", "one list", "goto at once"} {
-			for _, float := range []string{"record", "harness:main"} {
+			for _, float := range []string{"record", "global-float"} {
 				when := c.name + ", " + order + ", " + float
 				h := askWindow(t, c.on, c.in)
 				var ask protocol.Message
@@ -691,16 +677,17 @@ func TestLastSessionEndsUnderTheHarness(t *testing.T) {
 	}
 }
 
-// Another project's harness is over a session that ends: what's next is
-// that session's neighbour, where A was, not one in the harness's project.
-func TestSessionEndsUnderAnotherProjectsHarness(t *testing.T) {
-	h := listWindow(t, "b1")
-	h.m.OpenHarness("pa")
-	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "am")
-	moveTo(h, "pa")
+// Another project's float, left up as A was typing in it, is over a session
+// that ends: what's next is that session's neighbour, where the window is, not
+// one in the float's project.
+func TestSessionEndsUnderAnotherProjectsFloat(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.press(`ctrl+\`, "x")
+	moveTo(h, "pb")
+	land(h, "b1")
 	h.srv.take()
 	without(h, "b1")
-	wantHarness(t, h, "b1 ended", "harness:pa")
+	wantHarness(t, h, "b1 ended", "project-float")
 	wantShows(t, h, "b1 ended", "b2+am:am")
 	h.m.CloseFloat()
 	wantShows(t, h, "closing it", "b2:b2")
@@ -718,20 +705,6 @@ func TestNoTabsRepeatsNoShow(t *testing.T) {
 	h.srv.take()
 	h.server(only)
 	wantShows(t, h, "the same list again")
-}
-
-// The floating space has the keys, so the terminal under it doesn't say
-// they go to it.
-func TestTerminalNoteGoesUnderTheSpace(t *testing.T) {
-	h := listWindow(t, "a1")
-	h.m.Focus(BlockTerminal)
-	if !strings.Contains(h.m.frame(), termFocusNote) {
-		t.Fatal("no note with the terminal focused")
-	}
-	h.m.OpenFloat(&floatSpace{})
-	if strings.Contains(h.m.frame(), termFocusNote) {
-		t.Fatal("the terminal says keys go to it under the space")
-	}
 }
 
 // The first show of a new connection names the tab left behind, which takes
@@ -825,7 +798,7 @@ func TestATabArrivingInAPickedEmptyProject(t *testing.T) {
 		t.Fatalf("the terminal shows b1 in pc:\n%s", p)
 	}
 	wantKeyTo(t, h, "c1 there", "")
-	h.m.OpenHarness("")
+	h.m.OpenScope(GlobalFloat, "harness")
 	h.m.CloseFloat()
 	wantNotPulledTo(t, h.srv.take())
 	wantKeyTo(t, h, "the harness closed", "")

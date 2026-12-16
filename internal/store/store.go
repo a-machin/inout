@@ -26,9 +26,10 @@ type Modes struct {
 
 // TabRecord is one saved tab. Repo is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
-// "claude" or "command". FloatOf is set on a floating terminal's record to
-// the id of the tab it belongs to; a tab can have several. Claude is the tab's
-// Claude while one runs in it. Resume is set on a shell tab whose Claude
+// "claude" or "command", or for InOut's own tabs "forum", "board" or
+// "notes". FloatOf is set on a floating terminal's record to the id of the
+// tab it belongs to; a tab can have several. Claude is the tab's Claude while
+// one runs in it. Resume is set on a shell tab whose Claude
 // stopped without being ended (killed, crashed, the Mac shut down): restore
 // brings it back as that session resumed. OpenedBy is the tab and Claude
 // session that opened this tab, if one did, or the plugin. PanelOf is set on
@@ -72,11 +73,17 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
-	Space         string          `json:"space,omitempty"`
-	ClaudeArgs    []string        `json:"claudeArgs,omitempty"`
+	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
+	// too, for an older build to find it by, so check the Kind first.
+	Space      string   `json:"space,omitempty"`
+	ClaudeArgs []string `json:"claudeArgs,omitempty"`
 	// First puts the tab first among its project's tabs, at the root,
 	// after the project's forum (a plugin's tab/open with first: an Ask).
 	First bool `json:"first,omitempty"`
+	// FloatShell marks a shell in a float that belongs to no tab, so no tab
+	// closing ends it: it is ProjectID's, or with none the global float's.
+	// FloatOf is then empty.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`
@@ -110,8 +117,12 @@ type AgentNotes struct {
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating
-// terminal nor a plugin's panel.
-func (r TabRecord) InBar() bool { return r.FloatOf == "" && r.PanelOf == "" }
+// terminal, whether a tab's or a float's own shell, nor a plugin's panel.
+func (r TabRecord) InBar() bool { return r.FloatOf == "" && r.PanelOf == "" && !r.FloatShell }
+
+// InFloat reports whether the tab is a floating terminal: a tab's (FloatOf),
+// or a float's own shell.
+func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell }
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
 // or the plugin that did (tab/open), whose id is Plugin.

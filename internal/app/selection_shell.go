@@ -28,7 +28,8 @@ func (m *Model) Selection() Selection {
 // window, else as the server remembers from before it started), else the
 // first column 2 lists (not the forum, the main agent or the top level's
 // harness, which have rows of their own), else as landProject does (a
-// project with only those, or none: the server switches the window).
+// project with only those, or none: the server switches the window). The top
+// level with no loose tabs shows its notes, as its harness is another place.
 // Column 2 goes back to listing a project.
 func (m *Model) SelectProject(id string) tea.Cmd {
 	m.dropFloats()
@@ -43,6 +44,8 @@ func (m *Model) SelectProject(id string) tea.Cmd {
 		m.goToTab(t)
 	} else if rows := barorder.Rows(m.allTabs, m.projects, id); len(rows) > 0 {
 		m.goToTab(rows[0].Tab)
+	} else if id == "" {
+		m.showFixed(id, "notes")
 	} else {
 		m.landProject(id)
 	}
@@ -65,7 +68,7 @@ func (m *Model) serverLastTab(id string) string {
 // SelectEverything picks the Everything block's view for column 2. The
 // window stays where it is; there's no Session block while it's picked.
 func (m *Model) SelectEverything() tea.Cmd {
-	m.letHarnessGo()
+	m.letFixedGo()
 	m.shell.scope = ScopeEverything
 	m.refocus() // the Session block goes
 	if !m.awaiting {

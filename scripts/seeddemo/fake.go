@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // fakeModel is the model the fake says it runs: a 200k window, so a
@@ -302,8 +305,9 @@ func (f *fake) flag(text string) {
 }
 
 // listen acts on the control file seed-demo state writes, every pollEvery,
-// for ever: `needs-you [text]`, `flagged [text]`, `working [tool]` or
-// `done`. The file is removed once read.
+// for ever: `needs-you [text]`, `flagged [text]`, `working [tool]`, `done`
+// or `tool <name> <json>` (call an inout mcp tool). The file is removed once
+// read.
 func (f *fake) listen() {
 	path := filepath.Join(f.dir, f.s.Tab+".cmd")
 	for {
@@ -337,9 +341,107 @@ func (f *fake) command(line string) {
 	case "done":
 		f.fire(f.s.stop())
 		f.say("● Done for now.")
+	case "tool":
+		f.callTool(text)
 	default:
 		f.say("(seed-demo: no such command " + verb + ")")
 	}
+}
+
+// toolWait is the longest the fake gives one tool call: a command in
+// open_side_view runs for up to 30 seconds.
+const toolWait = time.Minute
+
+// toolNameOK is whether name could be a tool's: lower case letters, digits
+// and underscores.
+func toolNameOK(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// toolCommand is the control file line for calling tool name with args, a
+// JSON object ("" for none). It is one line: whatever layout args had is
+// closed up, and a newline inside a string stays the escape \n.
+func toolCommand(name, args string) (string, error) {
+	if !toolNameOK(name) {
+		return "", fmt.Errorf("%q isn't a tool name: lower case letters, digits and underscores", name)
+	}
+	if strings.TrimSpace(args) == "" {
+		args = "{}"
+	}
+	var obj map[string]any
+	dec := json.NewDecoder(strings.NewReader(args))
+	if err := dec.Decode(&obj); err != nil || obj == nil {
+		return "", fmt.Errorf("the arguments aren't a JSON object: %v", cmp.Or(err, errors.New("null")))
+	}
+	if dec.More() {
+		return "", errors.New("the arguments are more than one JSON value")
+	}
+	var one bytes.Buffer
+	if err := json.Compact(&one, []byte(args)); err != nil {
+		return "", err
+	}
+	return name + " " + one.String(), nil
+}
+
+// parseToolCommand is toolCommand's line taken apart.
+func parseToolCommand(text string) (string, map[string]any, error) {
+	name, raw, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if !toolNameOK(name) {
+		return "", nil, fmt.Errorf("%q isn't a tool name", name)
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(raw), &args); err != nil || args == nil {
+		return "", nil, fmt.Errorf("the arguments aren't a JSON object: %q", raw)
+	}
+	return name, args, nil
+}
+
+// callTool has the fake do what Claude Code would: start a real `inout mcp`
+// in this tab (it has the tab's INOUT_TAB_ID and INOUT_SOCKET, and its
+// folder), call the tool over MCP and print its answer. text is
+// toolCommand's line. It runs only here, after runFake's checks that this
+// is a throwaway's tab.
+func (f *fake) callTool(text string) {
+	name, args, err := parseToolCommand(text)
+	if err != nil {
+		f.say("(seed-demo: " + err.Error() + ")")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), toolWait)
+	defer cancel()
+	cmd := exec.Command(f.inout, "mcp")
+	cmd.Stderr = io.Discard
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "seed-demo", Version: "0"}, nil).Connect(ctx, &sdk.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		f.say("(seed-demo: can't start inout mcp: " + err.Error() + ")")
+		return
+	}
+	defer cs.Close()
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		f.say("(seed-demo: " + name + " failed: " + err.Error() + ")")
+		return
+	}
+	var parts []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*sdk.TextContent); ok {
+			parts = append(parts, tc.Text)
+		}
+	}
+	answer := strings.Join(parts, "\n")
+	if res.IsError {
+		answer = "Error: " + answer
+	}
+	f.say("")
+	f.say("● " + strings.ReplaceAll(answer, "\n", "\n  "))
 }
 
 // fire runs `inout hook` with e on its stdin, as this program's own child,

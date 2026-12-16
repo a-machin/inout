@@ -59,7 +59,6 @@ func TestManifestParses(t *testing.T) {
 		t.Errorf("run %v", m.Run.Command)
 	}
 	wantSpaces := []pluginapi.Space{
-		{ID: "notes.project", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
 		{ID: "notes.notes", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
 		{ID: "notes.record", Title: "Claude", Icon: "✳", Command: append(slices.Clone(run), "record")},
 	}

@@ -1,40 +1,40 @@
 ╭──╮╭ Decisions revamp › 1A1 Sending ──────────────────────────────────────────────────────────────╮
-│ ╭ ✳ Harness ──────────────────────────────────────────── keys go to the harness · ^space close ╮ │
-│ │> what's everyone waiting on?                                                                 │ │
-│ │                                                                                              │ │
-│ │⏺ Two sessions need you:                                                                      │ │
-│▎│                                                                                              │ │
-│ │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.                        │ │
-│ │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                         │ │
-│ │                                                                                              │ │
-│ │  Eleven others are working and don't need anything.                                          │ │
-│ │                                                                                              │ │
-│ │> tell R1 the tag is v2.4.1                                                                   │ │
-│ │                                                                                              │ │
-│ │⏺ Sent. It has picked the release up again.                                                   │ │
-│ │                                                                                              │ │
-│ │────────────────────────────────────────                                                      │ │
-│ │>                                                                                             │ │
-│ │────────────────────────────────────────                                                      │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-│ │                                                                                              │ │
-╰─╰──────────────────────────────────────────────────────────────────────────────────────────────╯─╯
-^b prefix · ^⌥p palette · ^⇧? help  ● 2 waiting ^⇧g next                                  InOut Term
+│▎✳││> send the ready answers with s                                                               │
+│ ⌂││                                                                                              │
+│ ━││╭ Global › Main harness  ^space ─────────────────────────────────────────────────────────╮    │
+│ ◌│││ 1 ✳ │> what's everyone waiting on?                                                     │    │
+│▎●│││     │                                                                                  │    │
+│ ◌│││     │⏺ Two sessions need you:                                                          │    │
+│ ◌│││ +   │                                                                                  │    │
+│ ━│││     │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.            │    │
+│ ◌│││     │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.             │    │
+│ ◌│││     │                                                                                  │    │
+│ ◌│││     │  Eleven others are working and don't need anything.                              │    │
+│ ✓│││     │                                                                                  │    │
+│ ━│││     │> tell R1 the tag is v2.4.1                                                       │    │
+│ ◌│││     │                                                                                  │    │
+│ ━│││     │⏺ Sent. It has picked the release up again.                                       │    │
+│ ✓│││     │                                                                                  │    │
+│ ✦│││     │────────────────────────────────────────                                          │    │
+│ ✓│││     │>                                                                                 │    │
+│ ✓│││     │────────────────────────────────────────                                          │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  │││     │                                                                                  │    │
+│  ││╰────────────────────────────────────────────────────────────────────────────────────────╯    │
+│  ││                                                                                              │
+╰──╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+^t new shell · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^⇧\ close  ● 2 waiting ^⇧g next

@@ -113,7 +113,7 @@ func (j *joined) connectedTo(was *joinedConn) {
 // reaches another.
 func TestRestartBringsABackToTheirSession(t *testing.T) {
 	for _, when := range []string{"before any is back", "as they come back"} {
-		for _, over := range []string{"nothing", "the harness", "the floating space"} {
+		for _, over := range []string{"nothing", "the harness", "a shell in a float"} {
 			t.Run(when+", under "+over, func(t *testing.T) {
 				j := join(t, false)
 				on := standing{tab: j.many(), project: "pb"}
@@ -121,8 +121,8 @@ func TestRestartBringsABackToTheirSession(t *testing.T) {
 				case "the harness":
 					j.ctrl(tea.KeySpace)
 					on.float = j.opened()
-				case "the floating space":
-					j.ctrl('\\')
+				case "a shell in a float":
+					j.shells()
 					on.float = j.opened()
 				}
 				for range 3 {

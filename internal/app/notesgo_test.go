@@ -9,7 +9,7 @@ import (
 )
 
 // Going from the notifications list to what isn't a tab: the main harness
-// and the floating space's shells, which open as floats.
+// and the floats' shells, which open as floats.
 
 // askingWindow is a w×hh window on tab a, with the main harness (top) and a
 // scratch shell (fa) both waiting on A, the harness longest, and the history
@@ -18,7 +18,7 @@ func askingWindow(t *testing.T, w, hh int) *harness {
 	t.Helper()
 	h := start(t, testSettings(t), w, hh, threeTabs)
 	h.m.now = func() time.Time { return claudeNow }
-	tabs := withShells(floatOf("fa", "top", 3))
+	tabs := withShells(globalShell("fa", 3))
 	i, j := tabIndex(tabs, "top"), tabIndex(tabs, "fa")
 	tabs[i].State, tabs[i].NeedsYou, tabs[i].Since = "needs_you", "start 2A?", claudeNow.Unix()-120
 	tabs[j].Name, tabs[j].State, tabs[j].NeedsYou, tabs[j].Since = "try a fix", "needs_you", "run ls?", claudeNow.Unix()-60
@@ -51,8 +51,8 @@ func TestListGoesToAScratchShell(t *testing.T) {
 		h := askingWindow(t, w, 30)
 		h.press("ctrl+b", "N")
 		h.clicked(noteListAt(h).X+4, noteListRowAt(t, h, "run ls?"))
-		if spaceShows(h) != "fa" || h.m.Selection().Tab != "a" {
-			t.Fatalf("%d wide: the space shows %q with %q behind it", w, spaceShows(h), h.m.Selection().Tab)
+		if shellShows(h) != "fa" || h.m.Selection().Tab != "a" {
+			t.Fatalf("%d wide: the space shows %q with %q behind it", w, shellShows(h), h.m.Selection().Tab)
 		}
 		if h.m.notes != nil {
 			t.Errorf("%d wide: the list stayed over the shell", w)
@@ -109,8 +109,8 @@ func TestWhatComesFromAnOpenFloatIsRead(t *testing.T) {
 	if got := unreadTabs(h); len(got) != 0 {
 		t.Fatalf("unread %v with the shell open", got)
 	}
-	h.press(`ctrl+\`)
-	if got := unreadTabs(h); spaceShown(h) || len(got) != 0 {
+	h.shells()
+	if got := unreadTabs(h); shellUp(h) || len(got) != 0 {
 		t.Fatalf("unread %v after closing it", got)
 	}
 }
@@ -119,10 +119,10 @@ func TestWhatComesFromAnOpenFloatIsRead(t *testing.T) {
 func TestAPluginsSpaceDoesntReadItsSession(t *testing.T) {
 	h := askingWindow(t, 160, 30)
 	h.m.floats = append(h.m.floats, protocol.TabInfo{ID: "sp", FloatOf: "top", Space: "tally.main"})
-	if id := h.m.floatSeen(&floatSpace{shown: "sp"}); id != "" {
+	if id := h.m.floatSeen(&spaceFloat{tab: "sp"}); id != "" {
 		t.Errorf("a plugin's space counts as seeing %q", id)
 	}
-	if id := h.m.floatSeen(&floatSpace{shown: "fa"}); id != "fa" {
+	if id := h.m.floatSeen(&scopeFloat{scope: GlobalFloat, on: "fa", tab: "fa"}); id != "fa" {
 		t.Errorf("the shell counts as seeing %q", id)
 	}
 }
@@ -137,8 +137,8 @@ func TestAShellBeingClosedIsntInNeedsYou(t *testing.T) {
 		}
 	}
 	h.m.goToNote(noteRow{Tab: "fa"})
-	if h.m.notice != "That session has closed" || spaceShown(h) {
-		t.Fatalf("notice %q, space open %v", h.m.notice, spaceShown(h))
+	if h.m.notice != "That session has closed" || shellUp(h) {
+		t.Fatalf("notice %q, space open %v", h.m.notice, shellUp(h))
 	}
 }
 
@@ -160,20 +160,20 @@ func TestPluginToastAboutAScratchShellShows(t *testing.T) {
 		t.Fatal("no toast")
 	}
 	h.press("ctrl+shift+g")
-	if spaceShows(h) != "fa" {
-		t.Errorf("the space shows %q", spaceShows(h))
+	if shellShows(h) != "fa" {
+		t.Errorf("the space shows %q", shellShows(h))
 	}
 }
 
 // Looking at a shell reads its rows for good, not just while it's open.
 func TestRowsStayReadOnceTheFloatCloses(t *testing.T) {
 	h := askingWindow(t, 160, 30)
-	h.press(`ctrl+\`)
-	if spaceShows(h) != "fa" {
-		t.Fatalf("the space shows %q", spaceShows(h))
+	h.shells()
+	if shellShows(h) != "fa" {
+		t.Fatalf("the space shows %q", shellShows(h))
 	}
-	h.press(`ctrl+\`)
-	if got := unreadTabs(h); spaceShown(h) || !slices.Equal(got, []string{"top"}) {
+	h.shells()
+	if got := unreadTabs(h); shellUp(h) || !slices.Equal(got, []string{"top"}) {
 		t.Fatalf("unread %v after closing the shell", got)
 	}
 }
@@ -220,7 +220,7 @@ func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 // anywhere does.
 func TestGoingToTheShellShowingEndsCopyMode(t *testing.T) {
 	h := askingWindow(t, 160, 30)
-	h.press(`ctrl+\`)
+	h.shells()
 	h.server(screenOf("fa", 5, map[int]string{0: "some text"}))
 	h.press("ctrl+b", "N", "ctrl+b", "[")
 	if h.m.copy == nil {

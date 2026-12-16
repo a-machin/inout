@@ -1,11 +1,12 @@
 package app
 
 // This file is the time between A asking for a tab (a new one, a closed one
-// again, a new project, a forum) and the window being on it. What they type
-// then is for that tab: it's kept here and sent once the tab is there, and
-// dropped if it never comes. It's never the session's or the row's they
-// asked from. The server says which tab each ask got (see protocol.TypeNew),
-// as another may be opened meanwhile by someone else.
+// again, a new project, a forum, the notes, a shell of another project) and the
+// window being on it. What they type then is for that tab: it's kept here and
+// sent once the tab is there, and dropped if it never comes. It's never the
+// session's or the row's they asked from. The server says which tab each ask
+// got (see protocol.TypeNew), as another may be opened meanwhile by someone
+// else.
 
 import (
 	"cmp"
@@ -60,7 +61,7 @@ type tabLateMsg struct{}
 // float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
-	m.letHarnessGo()
+	m.letFixedGo()
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
 	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
@@ -88,7 +89,7 @@ func (m *Model) tabAsked(ask string) {
 // closed, and go to it. An open float closes first, as for a new tab.
 func (m *Model) askReopen(id string) {
 	m.closeFloats()
-	m.letHarnessGo()
+	m.letFixedGo()
 	m.askSeq++
 	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
 	m.reopenKnown = map[string]bool{}
@@ -107,7 +108,7 @@ func (m *Model) answersNew() bool {
 }
 
 // comingAsk is the last ask whose tab isn't here yet, "" for none. A forum,
-// board or the main harness counts only with the keys in the terminal, as
+// board, notes or the main harness counts only with the keys in the terminal, as
 // moving along the columns asks for them too.
 func (m *Model) comingAsk() string {
 	for _, a := range slices.Backward(m.asked) {
@@ -127,13 +128,15 @@ func (m *Model) isComing(ask string) bool {
 		return m.now().Sub(m.reopenAt) < awaitFor
 	case ask == m.forumAsked:
 		return !m.forumLate()
+	case m.shellAfter != nil && ask == m.shellAfter.ask:
+		return true
 	}
 	return m.madeComing() && ask == m.shell.projects.made.id
 }
 
-// forumLate reports whether the forum or board asked for has taken too long.
-// The main harness never has: starting it can take longer than a tab, and the
-// server always says when it's there or can't be.
+// forumLate reports whether the forum, board or notes asked for have taken too
+// long. The main harness never has: starting it can take longer than a tab, and
+// any server says when it's there or can't be.
 func (m *Model) forumLate() bool {
 	return m.forumKind != protocol.TypeHarness && m.now().Sub(m.forumAt) >= awaitFor
 }
@@ -212,7 +215,7 @@ func (m *Model) tabAnswered(ask, id string) {
 		made.tab = id // as above
 		return
 	}
-	m.floatSpaceAnswered(ask, id)
+	m.shellAnswered(ask, id)
 }
 
 // askCame notes that the tab asked for with message ask is here, as tab. It's
@@ -270,6 +273,7 @@ func (m *Model) reopenHere() {
 func (m *Model) syncTabTyped() {
 	m.giveUpLate()
 	m.reopenHere()
+	m.followShellAfter()
 	came, tab := m.cameAsk, m.cameTab
 	m.cameAsk, m.cameTab = "", ""
 	m.askLost(came)
@@ -324,8 +328,12 @@ func (m *Model) askLost(came string) {
 		late = "The forum didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeBoard+"-"):
 		late = "The board didn't open"
+	case strings.HasPrefix(last.id, protocol.TypeNotes+"-"):
+		late = "The notes didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeHarness+"-"):
 		late = "The harness didn't open"
+	case strings.HasPrefix(last.id, projectAsk):
+		late = shellLate
 	}
 	m.stopTyping(cmp.Or(m.notice, late))
 }
@@ -353,8 +361,8 @@ func (m *Model) backFrom(id string) string {
 	}
 }
 
-// giveUpLate ends the wait for the tabs asked for too long ago, so the keys
-// work again, and says so. A new one's that may have come after all is gone
+// giveUpLate ends the wait for the tabs asked for too long ago, and for a
+// project picked (pickLate), so the keys work again, and says so. A new one's that may have come after all is gone
 // to (see newTabsListed).
 func (m *Model) giveUpLate() {
 	late := func(at time.Time) bool { return m.now().Sub(at) >= awaitFor }
@@ -377,14 +385,20 @@ func (m *Model) giveUpLate() {
 		}
 	}
 	if m.forumAsked != "" && m.forumLate() {
-		m.forumAsked = "" // the server still moves the window to a forum or board that comes after all
+		m.forumAsked = "" // its answer, should it still come, moves nothing
 	}
-	if f := m.floatSpaceUp(); f != nil {
-		for _, a := range slices.Clone(f.asks) {
+	if m.picked && late(m.pickedAt) {
+		m.pickLate()
+	}
+	for _, f := range m.scopesUp() {
+		f.before = slices.DeleteFunc(f.before, func(a shellAsk) bool {
 			if late(a.at) {
-				m.floatSpaceRefused(a.id)
 				m.notice = newTabLate
 			}
+			return late(a.at)
+		})
+		if f.coming != "" && late(f.askAt) {
+			f.goBack(m, newTabLate)
 		}
 	}
 }
@@ -402,10 +416,19 @@ func (m *Model) lateTick() tea.Cmd {
 	if m.forumAsked != "" && !m.harnessComing() {
 		ats = append(ats, m.forumAt)
 	}
-	if f := m.floatSpaceUp(); f != nil {
-		for _, a := range f.asks {
+	if m.picked {
+		ats = append(ats, m.pickedAt)
+	}
+	for _, f := range m.scopesUp() {
+		for _, a := range f.before {
 			ats = append(ats, a.at)
 		}
+		if f.coming != "" {
+			ats = append(ats, f.askAt)
+		}
+	}
+	if m.shellAfter != nil && !m.thereFor(m.shellAfter) {
+		ats = append(ats, m.shellAfter.at)
 	}
 	if len(ats) == 0 || m.lateTicking {
 		return nil

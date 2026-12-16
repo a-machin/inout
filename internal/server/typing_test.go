@@ -15,12 +15,12 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// A goto while A types in the floating space goes to its tab under it, and
+// A goto while A types in a float's shell goes to its tab under it, and
 // the two agree on both.
 func TestAGotoUnderAFloatAIsTypingIn(t *testing.T) {
 	j := join(t, false)
 	j.put(false)
-	j.ctrl('\\')
+	j.shells()
 	float := j.opened()
 	j.typed("zq")
 	j.goTo(j.ids["b1"])
@@ -33,7 +33,7 @@ func TestAGotoUnderAFloatAIsTypingIn(t *testing.T) {
 	if in := j.typedInto("zq"); !slices.Equal(in, []string{float}) {
 		t.Errorf("what A typed is in %v, want only %s", in, float)
 	}
-	j.ctrl('\\')
+	j.ctrl('|')
 	want.float = ""
 	if w, s := j.agree(); w != want || s != want {
 		t.Fatalf("once it's hidden the window is at %+v, the server at %+v, want %+v", w, s, want)
@@ -171,22 +171,24 @@ func TestANewShellThatEndsInAnEmptyProject(t *testing.T) {
 	j.tidy()
 }
 
-// The floating space's first shell ends as it starts: nothing typed for it
-// is in the session under it.
+// A float's only shell ends as it starts: its harness shows, and nothing typed
+// for the shell is in that or in the session under it.
 func TestAFloatingShellThatEndsAsATypes(t *testing.T) {
 	j := join(t, false)
 	on := j.withNext()
 	answers := j.answers()
 	for _, wait := range []string{"0", "0.3"} {
 		j.setShell(exiting(t, wait))
-		j.ctrl('\\')
+		j.shells()
 		j.keepTyping(func() { j.shellEnds(answers) })
+		on.float = j.ts.harnessID()
 		if w, s := j.agree(); w != on || s != on {
 			t.Fatalf("after %s, the window is at %+v, the server at %+v, want %+v", wait, w, s, on)
 		}
 		if in := j.typedInto("q"); len(in) != 0 {
 			t.Fatalf("what A typed for it is in %v, with A on %s", in, on.tab)
 		}
+		j.ctrl('|')
 	}
 	j.tidy()
 }

@@ -1027,11 +1027,54 @@ func TestSearchHoldsBackPopups(t *testing.T) {
 	}
 }
 
+// Top level picked with search up leaves it up, with loose tabs or with only
+// the notes to go to, open or not. Esc then goes back to the top level.
+func TestSearchStaysPickingTopLevel(t *testing.T) {
+	for _, without := range [][]string{nil, {"l1", "l2"}, {"l1", "l2", "nl"}} {
+		h := stepWindow(t, "a1", without...)
+		h.m.Focus(BlockProjects)
+		h.press("/")
+		typeText(h, "da")
+		h.m.openProjectPicker()
+		h.m.pickProject(slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == "" }))
+		typeText(h, "s")
+		h.answerAll()
+		typeText(h, "h")
+		if b := h.m.searching(); b == nil || b.q.Value() != "dash" {
+			t.Fatalf("without %v: search is up %v", without, b != nil)
+		}
+		if got := keysTo(h.srv.take()); len(got) != 0 {
+			t.Errorf("without %v: what's typed went to %q", without, got)
+		}
+		on := openTab(h)
+		if h.m.projectOf(on) != "" || on == "h" || on == "" {
+			t.Errorf("without %v: the window is on %q", without, on)
+		}
+		h.press("esc")
+		h.answerAll()
+		if h.m.searching() != nil || openTab(h) != on {
+			t.Errorf("without %v: esc is on %q, want %q", without, openTab(h), on)
+		}
+	}
+
+	// Next to a forum that isn't open is A going somewhere, as to one that is.
+	for _, without := range [][]string{nil, {"fa"}} {
+		h := stepWindow(t, "am", without...)
+		h.m.Focus(BlockProjects)
+		h.press("/")
+		h.press("ctrl+shift+n")
+		h.answerAll()
+		if tab, _ := h.m.tabInfo(openTab(h)); h.m.searching() != nil || tab.Kind != "forum" {
+			t.Errorf("without %v: next from search is on %q, search up %v", without, tab.ID, h.m.searching() != nil)
+		}
+		wantFocus(t, h, BlockTerminal, "next from search")
+	}
+}
+
 // Keys that go somewhere else leave search alone when there's nowhere to go.
 func TestSearchStaysWithNowhereToGo(t *testing.T) {
 	for _, c := range []struct{ on, key string }{
-		{"5j1", "ctrl+shift+g"},                              // the only one waiting
-		{"loose", "ctrl+shift+n"}, {"loose", "ctrl+shift+p"}, // the only row at the top level
+		{"5j1", "ctrl+shift+g"}, // the only one waiting
 	} {
 		h := searchFrom(t, c.on, BlockProjects)
 		typeText(h, "da")

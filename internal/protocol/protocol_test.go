@@ -7,7 +7,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -40,6 +42,9 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeScreen, Tab: "a", Rows: 1, Lines: map[int]string{0: "x"}, WantsMouse: true},
 		{Type: TypeHistory, ID: "h1", Tab: "a", From: 10, Count: 50, Plain: true},
 		{Type: TypeNew, Kind: "shell", Argv: []string{"zsh", "-l"}, Cwd: "/tmp", Name: "x"},
+		{Type: TypeNew, ID: "f1", Kind: "shell", FloatShell: true, Project: "sd-616", Tab: "a"},
+		{Type: TypeShell, Tab: "s", Project: "sd-616"},
+		{Type: TypeTabs, Tabs: []TabInfo{{ID: "s", Name: "zsh", Kind: "shell", ProjectID: "sd-616", FloatShell: true}}},
 		{Type: TypeClose, Tab: "a"},
 		{Type: TypeRename, Tab: "a", Name: "renamed"},
 		{Type: TypeMove, Tab: "a", To: 2},
@@ -66,10 +71,32 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeArchiveProject, Project: "sd-616"},
 		{Type: TypeHarness, ID: "h3"},
 		{Type: TypeHarness, ID: "h3", Tab: "h"},
+		{Type: TypeSide, Tab: "a", Side: &side.View{Title: "Plan", Text: "# Plan\n", Format: side.Markdown,
+			Rev: 1<<62 + 1, At: time.Date(2026, 12, 16, 14, 2, 0, 0, time.UTC)}},
+		{Type: TypeSideClose, Tab: "a", Title: "Plan"},
+		{Type: TypeTabs, Tabs: []TabInfo{{ID: "a", Side: &SideInfo{Title: "Plan", Rev: 1<<62 + 1}}}},
 	}
 	for _, m := range msgs {
 		if got := roundTrip(t, m); !reflect.DeepEqual(got, m) {
 			t.Errorf("%s: got %+v want %+v", m.Type, got, m)
+		}
+	}
+}
+
+// The biggest side view fits in a line, whatever JSON and the cleaning make
+// of its text: "<" is written as six bytes, and a tab becomes four spaces.
+func TestBiggestSideViewFits(t *testing.T) {
+	for _, char := range []string{"<", "\t"} {
+		v, err := side.New("Plan", strings.Repeat(char, side.MaxText), side.Text, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := NewEncoder(&buf).Send(Message{Type: TypeSide, Tab: "a", Side: &v}); err != nil {
+			t.Fatalf("%q: %v", char, err)
+		}
+		if buf.Len() >= MaxLine {
+			t.Errorf("%q takes %d bytes, the most is %d", char, buf.Len(), MaxLine)
 		}
 	}
 }

@@ -4,11 +4,11 @@
 ╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ # Forum                       ^b f││                                                                                                                                 │
 │ 1 ✳ Main harness     ^space ✓││ ☐ Board                       ^b B││                                                                                                                                 │
-│ ⌂ Top level                  ││ SESSIONS 3                  ^t new││                                                                                                                                 │
-│ ▾ No repo                    ││ 1 beta three                     ●││                                                                                                                                 │
-│   2 Alpha                    ││ 2 beta one                        ││                                                                                                                                 │
-│▎  3 Beta                     ││▎3 beta two                       ✓││                                                                                                                                 │
-│   4 Gamma                    ││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ No repo                    ││ SESSIONS 3                  ^t new││                                                                                                                                 │
+│   2 Alpha                    ││ 1 beta three                     ●││                                                                                                                                 │
+│▎  3 Beta                     ││ 2 beta one                        ││                                                                                                                                 │
+│   4 Gamma                    ││▎3 beta two                       ✓││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-⏎ into list · n new · j/k switch · esc back to terminal              ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+⏎ into list · n new · r rename · a archive · j/k switch · esc back   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

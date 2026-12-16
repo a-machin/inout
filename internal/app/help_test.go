@@ -279,7 +279,7 @@ func helpGroups(rows []helpRow) (order []string, by map[string][]helpRow) {
 func TestHelpGroups(t *testing.T) {
 	km, cmds := decisionsHelpKeymap(t, testSettings(t))
 	order, by := helpGroups(helpKeyLines(km, cmds, true))
-	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS",
+	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "SIDE VIEW", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS",
 		"AFTER ctrl+b · GLOBAL", "AFTER ctrl+b · PROJECT", "AFTER ctrl+b · SESSION", "AFTER ctrl+b · VIEW", "AFTER ctrl+b · PLUGINS"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("headings %v, want %v", order, want)
@@ -293,7 +293,10 @@ func TestHelpGroups(t *testing.T) {
 		},
 		"HARNESSES": {
 			{Keys: "ctrl+space", What: "main harness (again: back)"},
-			{Keys: "ctrl+shift+s", What: "this project's harness"},
+			{Keys: "ctrl+shift+s", What: "this project's harness (again: back)"},
+			{Keys: "ctrl+b f", What: "its forum (again: back)"},
+			{Keys: "ctrl+b B", What: "its board (again: back)"},
+			{Keys: "ctrl+shift+e", What: "its notes (again: back)"},
 		},
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
@@ -316,11 +319,19 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+shift+t", What: "reopen the last closed"},
 			{Keys: "ctrl+alt+arrows", What: "move a session"},
 		},
+		"SIDE VIEW": {
+			{Keys: "j k / arrows", What: "scroll"},
+			{Keys: "h l / arrows", What: "sideways, when it's cut off"},
+			{Keys: "z", What: "bigger, and back"},
+			{Keys: "x", What: "close (asks first)"},
+			{Keys: "esc / q", What: "back to the session"},
+		},
 		"FLOATS": {
 			{Keys: "ctrl+shift+d", What: "decisions overlay"},
 			{Keys: "ctrl+b D", What: "decisions, big picture"},
-			{Keys: `ctrl+\`, What: "floating space"},
-			{Keys: "ctrl+shift+e / o", What: "notes / Claude's record"},
+			{Keys: `ctrl+\`, What: "project float"},
+			{Keys: `ctrl+shift+\`, What: "global float"},
+			{Keys: "ctrl+shift+o", What: "Claude's record"},
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},
@@ -353,7 +364,7 @@ func TestHelpGroups(t *testing.T) {
 		t.Fatalf("EVERYTHING ELSE opens %+v", rest)
 	}
 	// So are the spare ways to press a key the headings have.
-	for _, w := range []helpRow{{Keys: `ctrl+shift+\`, What: "Next tab"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
+	for _, w := range []helpRow{{Keys: "ctrl+| / ctrl+shift+|", What: "Global float"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
 		{Keys: "ctrl+shift+, / ctrl+<", What: "Settings"}} {
 		if !slices.Contains(rest, w) {
 			t.Errorf("EVERYTHING ELSE lacks %+v: %+v", w, rest)
@@ -515,6 +526,10 @@ func TestHelpVimOff(t *testing.T) {
 			{Keys: "arrows", What: "move (into the next block at the end)"},
 			{Keys: "enter / space", What: "fold a group"},
 			{Keys: "J K", What: "move a session"},
+		},
+		"SIDE VIEW": {
+			{Keys: "up down", What: "scroll"},
+			{Keys: "left right", What: "sideways, when it's cut off"},
 		},
 	} {
 		for _, w := range want {

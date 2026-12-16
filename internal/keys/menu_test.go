@@ -61,6 +61,8 @@ func TestPrefixLetters(t *testing.T) {
 	}{
 		"space": {TopHarness, GroupGlobal}, "S": {Harness, GroupProject}, "B": {Board, GroupProject},
 		"f": {Forum, GroupProject}, "e": {Notes, GroupProject}, "u": {ReopenTab, GroupSession}, "R": {RecordFloat, GroupSession},
+		`\`: {Float, GroupProject}, "|": {GlobalFloat, GroupGlobal},
+		"v":    {"side-view", GroupSession},
 		"left": {FocusLeft, GroupView}, "down": {FocusDown, GroupView}, "up": {FocusUp, GroupView}, "right": {FocusRight, GroupView},
 	} {
 		if a, _ := km.AfterPrefix(k); a != want.action {
@@ -78,6 +80,7 @@ func TestMenuItemsWithSeveralKeys(t *testing.T) {
 	km := Resolve(defaults(t))
 	for k, want := range map[string]MenuItem{
 		"p":  {"n p", []string{"n", "p"}, "next, previous"},
+		"K":  {"J K", []string{"J", "K"}, "step projects"},
 		"<":  {"< >", []string{"<", ">"}, "move up, down"},
 		"/":  {": /", []string{":", "/"}, "palette"},
 		"7":  {"1-9", []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, "go to session"},

@@ -63,7 +63,7 @@ func keysWindow(t *testing.T, on string) *harness {
 	return h
 }
 
-// Planned's rows: ✳ Harness, # Forum, ☐ Board, SESSIONS, 1 b, 2 c, 3 a.
+// Planned's rows: ✳ Harness, # Forum, ☐ Board, ✎ Notes, SESSIONS, 1 b, 2 c, 3 a.
 func TestJKSwitchSessions(t *testing.T) {
 	h := keysWindow(t, "b")
 	h.press("j")
@@ -75,6 +75,13 @@ func TestJKSwitchSessions(t *testing.T) {
 		t.Fatalf("k onto SESSIONS: on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.srv.take()
+	h.press("k")
+	if r := onRow(t, h); r.Kind != lrNotes || h.m.Selection().Tab != "b" {
+		t.Fatalf("k onto ✎ Notes with none open: on %+v with %q open", r, h.m.Selection().Tab)
+	}
+	if ask := h.srv.last(t, protocol.TypeNotes); ask.Project != "p" {
+		t.Fatalf("k onto ✎ Notes asked for %+v", ask)
+	}
 	h.press("k")
 	if r := onRow(t, h); r.Kind != lrBoard || h.m.Selection().Tab != "b" {
 		t.Fatalf("k onto ☐ Board with no board: on %+v with %q open", r, h.m.Selection().Tab)
@@ -136,7 +143,7 @@ func TestBoardRowOpensItsTab(t *testing.T) {
 	h := colWindow(t, append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "p"}), projects, "p")
 	h.m.SelectTab("b")
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "SESSIONS")
+	cursorTo(t, h, "Notes")
 	h.press("k")
 	if s := h.m.Selection(); s.Tab != "bd" {
 		t.Fatalf("k onto ☐ Board: %q open", s.Tab)
@@ -158,7 +165,7 @@ func TestJOntoBoardWithoutTab(t *testing.T) {
 		want := BlockTerminal
 		switch k {
 		case "k":
-			cursorTo(t, h, "SESSIONS")
+			cursorTo(t, h, "Notes")
 			h.srv.take()
 			h.press("k")
 			want = BlockList
@@ -561,25 +568,22 @@ func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	}
 }
 
-// Enter on the Floating space row opens it over whatever is open, with the
-// keys.
+// Enter on the Floating space row opens the global float over whatever is open,
+// with the keys.
 func TestEnterOnFloatingSpace(t *testing.T) {
 	h := colWindow(t, topTabs(), nil, "")
 	h.m.SelectTab("l1")
 	h.m.Focus(BlockList)
 	h.srv.take()
 	h.press("G")
-	if r := onRow(t, h); r.Left != `\ Floating space` || h.m.Selection().Tab != "l1" || spaceShown(h) {
+	if r := onRow(t, h); r.Left != `\ Floating space` || h.m.Selection().Tab != "l1" || shellUp(h) {
 		t.Fatalf("G is on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.press("enter")
-	if spaceShows(h) != "fs" {
-		t.Fatalf("enter on Floating space shows %q", spaceShows(h))
-	}
+	wantScope(t, h, "enter on Floating space", GlobalFloat, "harness")
 	if h.m.Selection().Tab != "l1" {
 		t.Fatalf("enter on Floating space went to %q", h.m.Selection().Tab)
 	}
-	wantKeysTo(t, h, "fs", "enter on Floating space")
 	h.srv.none(t, protocol.TypeNew)
 }
 
@@ -694,17 +698,19 @@ func TestFocusOnAnotherListStartsAtTheTop(t *testing.T) {
 	}
 }
 
-// Rows arriving in an empty list put the cursor on the first of them.
+// Rows arriving in a list with none to select put the cursor on the first.
 func TestFirstRowsAfterNone(t *testing.T) {
-	tabs := topTabs()
-	h := colWindow(t, tabs[:1], nil, "")
+	tabs := topTabs()[:2]
+	h := colWindow(t, tabs, nil, "")
+	h.m.SelectEverything()
 	h.m.Focus(BlockList)
 	h.plain()
-	if rows := colRows(h); len(rows) != 0 {
+	if rows := colRows(h); slices.ContainsFunc(rows, func(r listRow) bool { return r.Selectable }) {
 		t.Fatalf("rows before any: %q", colLefts(rows))
 	}
+	tabs[1].Look = "look"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	if r := onRow(t, h); r.Tab != "l2" {
+	if r := onRow(t, h); r.Left != "WAITING ON YOU" {
 		t.Fatalf("the cursor is on %+v, want the first row", r)
 	}
 }
@@ -1246,17 +1252,17 @@ func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 	}
 }
 
-// A harness or the floating space coming up takes the keys, whichever
+// A harness coming up in its float takes the keys, whichever
 // block had them: x typed then isn't the list's. The block has them again
 // once it closes.
 func TestBoxesOverTheTabTakeFocus(t *testing.T) {
-	for _, key := range []string{"ctrl+space", `ctrl+\`} {
+	for _, key := range []string{"ctrl+space", "ctrl+|"} {
 		for _, from := range []BlockID{BlockProjects, BlockList, BlockSession} {
 			h := keysWindow(t, "a")
 			h.m.Focus(from)
 			h.plain()
 			h.press(key)
-			if harnessUp(h) == nil && !spaceShown(h) {
+			if harnessUp(h) == nil {
 				t.Fatalf("%s from %v brought nothing up (%q)", key, from, h.m.notice)
 			}
 			h.srv.take()
@@ -1280,13 +1286,12 @@ func TestBoxesOverTheTabTakeFocus(t *testing.T) {
 	}
 }
 
-// A plugin's space, a pin and the plain floating space opened while column 2
+// A plugin's space, a pin and a shell opened while column 2
 // has focus take the keys: x there is the program's, and the finished session
 // the cursor is on, which closes without asking, stays open.
 func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
-	pin := shellOf("p1", "c", "panic: oops", 31)
-	pin.Pin, pin.Kind = "pin1", "command"
-	shell := shellOf("s1", "m", "zsh", 30)
+	pin := pinOf("p1", "c", "pin1", "panic: oops", 31)
+	shell := ownShell("s1", "", "zsh", 30)
 	for name, c := range map[string]struct {
 		tab   string
 		there []protocol.TabInfo
@@ -1295,7 +1300,7 @@ func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
 		"plugin space": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.m.toggleSpace("decisions.overlay") }},
 		"plugin's own": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "ov"}) }},
 		"pin":          {"p1", []protocol.TabInfo{pin}, func(h *harness) { h.m.openPin("pin1") }},
-		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.press(`ctrl+\`) }},
+		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.shells() }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := keysWindow(t, "c")

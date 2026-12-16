@@ -743,7 +743,7 @@ func TestLookOnTheTabYoureOnShowsTheNote(t *testing.T) {
 // A window on a tab's float is on the tab.
 func TestLookOnATabWhoseFloatShows(t *testing.T) {
 	srv, ts, _, id, c := lookServer(t)
-	f, err := ts.NewFloat(id, os.TempDir(), false)
+	f, err := ownedShell(ts, id, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1029,7 +1029,7 @@ func TestOfferEditCopyAndDontOpen(t *testing.T) {
 // joins the tab's Found and the window on the tab shows it.
 func TestOfferFromAFloat(t *testing.T) {
 	srv, ts, first, _, c, _, real := offerServer(t)
-	f, err := ts.NewFloat(first, os.TempDir(), false)
+	f, err := ownedShell(ts, first, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1307,7 +1307,7 @@ func TestPromptLineFromAFloat(t *testing.T) {
 	ts := newTabs(t)
 	id, _ := promptTab(t, ts, dir, 100, 0)
 	eventually(t, 10*time.Second, "100 lines printed", func() bool { return ts.Get(id).Term.CursorLine() == 100 })
-	f, err := ts.NewFloat(id, dir, false)
+	f, err := ownedShell(ts, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

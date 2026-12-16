@@ -93,15 +93,18 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[i+2]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
 		t.Errorf("forum row %+v", r)
 	}
-	// With no board the Board row is still there.
+	// With no board or notes open their rows are still there.
 	if r := rows[i+3]; r.Kind != lrBoard || r.Left != "Board" {
 		t.Errorf("board row %+v", r)
 	}
-	if r := rows[i+4]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t new" || r.Group != "sessions" || !r.Selectable {
+	if r := rows[i+4]; r.Kind != lrNotes || r.Symbol != "✎" || r.Left != "Notes" || r.Right != "^⇧e" || r.Tab != "" || !r.Selectable {
+		t.Errorf("notes row %+v", r)
+	}
+	if r := rows[i+5]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t new" || r.Group != "sessions" || !r.Selectable {
 		t.Errorf("sessions heading %+v", r)
 	}
 	var sessions []listRow
-	for _, r := range rows[i+5:] {
+	for _, r := range rows[i+6:] {
 		sessions = append(sessions, r)
 	}
 	// barorder.Rows: needs-you and working first (tree order), then done.
@@ -656,7 +659,7 @@ func TestTopLevelRows(t *testing.T) {
 	}
 	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "")
 	rows := colRows(h)
-	if len(rows) != 2 || rows[0].Num != 1 || rows[1].Num != 2 || rows[0].Tab != "l1" {
+	if len(rows) != 3 || rows[0].Kind != lrNotes || rows[1].Num != 1 || rows[2].Num != 2 || rows[1].Tab != "l1" {
 		t.Fatalf("rows %q %+v", colLefts(rows), rows)
 	}
 	// A floating space over the top harness; a working one lights ◌.
@@ -668,7 +671,7 @@ func TestTopLevelRows(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, floats...), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
 	rows = colRows(h)
 	last := rows[len(rows)-1]
-	if len(rows) != 3 || last.Left != `\ Floating space` || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
+	if len(rows) != 4 || last.Left != `\ Floating space` || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
 		t.Fatalf("rows %q, last %+v", colLefts(rows), last)
 	}
 	for _, r := range rows {
@@ -889,7 +892,7 @@ func TestForumSeenNotRememberedUnsent(t *testing.T) {
 	withLatest(h, 1, "p1")
 	h.m.link = linkReconnecting
 	h.m.SelectTab("f")
-	if got := h.m.shell.list.forumAsked; got != (forumAsk{}) {
+	if got := h.m.shell.list.forumAsked; len(got) != 0 {
 		t.Errorf("remembers %+v, which was never sent", got)
 	}
 }

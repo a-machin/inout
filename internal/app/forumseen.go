@@ -4,26 +4,31 @@ package app
 // the server when the forum is on show, and the server stops counting.
 
 import (
+	"slices"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// forumAsk is what the window last told the server it had seen: the
-// project, and the id of its forum's newest post then. It's the post and
-// not how many are new, as the server may drop the answer (0 new) for a
-// newer tabs message with the same count.
-type forumAsk struct {
-	project string
-	post    string
-}
+// forumAsk is what the window last told the server it had seen: the newest
+// post there was then, by its forum's project. It's the post and not how many
+// are new, as the server may drop the answer (0 new) for a newer tabs message
+// with the same count.
+type forumAsk map[string]string
 
-// shownForum is the project whose forum is the shown tab, ok false when
-// another tab is.
-func (m *Model) shownForum() (project string, ok bool) {
-	t, known := m.tabInfo(m.Selection().Tab)
-	if !known || t.Kind != "forum" {
-		return "", false
+// shownForums is the projects whose forums are on show: in the project's
+// float, and in the main area, which a float doesn't hide. One still being
+// brought back has nothing to see.
+func (m *Model) shownForums() (projects []string) {
+	on := []string{m.Selection().Tab}
+	if f := m.openScope(); f != nil {
+		on = []string{f.tab, on[0]}
 	}
-	return t.ProjectID, true
+	for _, id := range on {
+		if t, ok := m.tabInfo(id); ok && t.Kind == "forum" && !t.Returning && !slices.Contains(projects, t.ProjectID) {
+			projects = append(projects, t.ProjectID)
+		}
+	}
+	return projects
 }
 
 // forumNews is how many posts of project's forum the server counts as new,
@@ -50,13 +55,16 @@ func (b *listBlock) tellForumSeen(m *Model, project string) {
 	}
 	m.send(protocol.Message{Type: protocol.TypeForumSeen, Project: project})
 	_, latest := m.forumNews(project)
-	b.forumAsked = forumAsk{project, latest}
+	if b.forumAsked == nil {
+		b.forumAsked = forumAsk{}
+	}
+	b.forumAsked[project] = latest
 }
 
 // reconnected is the window having a new server connection: what was asked
 // on the old one may never have got there, so it's asked again, and no
 // session waits for a project asked for on it.
-func (b *listBlock) reconnected() { b.forumAsked, b.pendingMove = forumAsk{}, nil }
+func (b *listBlock) reconnected() { b.forumAsked, b.pendingMove = nil, nil }
 
 // forumSelected is the selection moving: when it lands on a forum tab,
 // that forum is seen.
@@ -64,8 +72,8 @@ func (b *listBlock) forumSelected(m *Model, prev, now Selection) {
 	if now.Tab == prev.Tab {
 		return
 	}
-	if project, ok := m.shownForum(); ok {
-		b.tellForumSeen(m, project)
+	if t, _ := m.tabInfo(now.Tab); t.Kind == "forum" && !t.Returning {
+		b.tellForumSeen(m, t.ProjectID)
 	}
 }
 
@@ -73,15 +81,14 @@ func (b *listBlock) forumSelected(m *Model, prev, now Selection) {
 // that came in since the last ask are seen too. A count of 0 is the server
 // having cleared it, so the next post is news again.
 func (b *listBlock) forumTabs(m *Model) {
-	project, ok := m.shownForum()
-	if !ok {
-		return
-	}
-	n, latest := m.forumNews(project)
-	switch {
-	case n == 0:
-		b.forumAsked = forumAsk{}
-	case b.forumAsked != forumAsk{project, latest}:
-		b.tellForumSeen(m, project)
+	for _, project := range m.shownForums() {
+		n, latest := m.forumNews(project)
+		seen, told := b.forumAsked[project]
+		switch {
+		case n == 0:
+			delete(b.forumAsked, project)
+		case !told || seen != latest:
+			b.tellForumSeen(m, project)
+		}
 	}
 }

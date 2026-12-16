@@ -1,7 +1,6 @@
 package server
 
 import (
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -30,7 +29,7 @@ func (c *testClient) over(srv *Server, float, base string) {
 // shellOf opens a floating shell of owner's.
 func shellOf(t *testing.T, ts *Tabs, owner string) string {
 	t.Helper()
-	f, err := ts.NewFloat(owner, t.TempDir(), true)
+	f, err := ownedShell(ts, owner, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,26 +240,9 @@ func TestShellOfTheHarnessIsNotTheHarness(t *testing.T) {
 	}
 }
 
-// A new shell starts in the folder of the tab the window names, else in its
-// owner's, and a new tab opened from a shell goes by the tab under it.
-func TestNewShellStartsInTheNamedTabsFolder(t *testing.T) {
+// A new tab opened from a shell goes by the tab under it.
+func TestNewTabFromAShellGoesUnderTheTabUnderIt(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	real := func(dir string) string { d, _ := filepath.EvalSymlinks(dir); return d }
-	named, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c2 := range []struct{ name, tab, want string }{
-		{"named", named.Record.ID, named.Record.ID},
-		{"none named", "", ids["harness"]},
-		{"one that has gone", "gone", ids["harness"]},
-	} {
-		got := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "shell", FloatOf: ids["harness"], Another: true, Tab: c2.tab})
-		if r, want := ts.Get(got).Record, ts.Get(c2.want).Record.Cwd; real(r.Cwd) != real(want) || r.FloatOf != ids["harness"] {
-			t.Errorf("%s: the shell %+v, want one of the harness's in %s", c2.name, r, want)
-		}
-	}
-
 	shell := shellOf(t, ts, ids["harness"])
 	c.over(srv, shell, ids["a2"])
 	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}})

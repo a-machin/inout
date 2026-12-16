@@ -152,6 +152,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		shown[k] = true
 		return k
 	}
+	keyOf := func(a keys.Action) string { return cmp.Or(direct(a), km.PrefixKeyFor(a)) }
 	list := func(a keys.Action) string { return firstKey(km.ListKeys(a)) }
 	group := func(heading string, rows ...helpRow) {
 		var keep []helpRow
@@ -218,7 +219,11 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 
 	group("HARNESSES",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
-		helpRow{Keys: direct(keys.Harness), What: "this project's harness"})
+		helpRow{Keys: direct(keys.Harness), What: "this project's harness (again: back)"},
+		// With no direct key they have the one after the prefix.
+		helpRow{Keys: keyOf(keys.Forum), What: "its forum (again: back)"},
+		helpRow{Keys: keyOf(keys.Board), What: "its board (again: back)"},
+		helpRow{Keys: keyOf(keys.Notes), What: "its notes (again: back)"})
 
 	// The lists' keys are a fixed table (the moves are keys.Nav's), and 1-9
 	// are the numbered rows.
@@ -259,6 +264,19 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed"},
 		helpRow{Keys: arrowsOf(moves), What: "move a session"})
 
+	// The view's own keys are sideBlock's: the moves, and z, x and esc.
+	scroll, across := "up down", "left right"
+	if vim {
+		scroll, across = "j k / arrows", "h l / arrows"
+	}
+	group("SIDE VIEW",
+		helpRow{Keys: direct(keys.SideView), What: "go to it, and back to the session"},
+		helpRow{Keys: scroll, What: "scroll"},
+		helpRow{Keys: across, What: "sideways, when it's cut off"},
+		helpRow{Keys: "z", What: "bigger, and back"},
+		helpRow{Keys: list(keys.CloseTab), What: "close (asks first)"},
+		helpRow{Keys: joinKeys(" / ", km.ListKeys(keys.ListBack)...), What: "back to the session"})
+
 	// The decisions plugin's two keys: its overlay on a direct key, its big
 	// picture after the prefix. The plugin is matched by name because S10
 	// lists its two floats with InOut's own; any other plugin's keys go
@@ -284,8 +302,9 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	group("FLOATS",
 		helpRow{Keys: overlay, What: "decisions overlay"},
 		helpRow{Keys: bigPicture, What: "decisions, big picture"},
-		helpRow{Keys: direct(keys.Float), What: "floating space"},
-		pair(keys.Notes, keys.RecordFloat, "notes", "Claude's record", ""),
+		helpRow{Keys: direct(keys.Float), What: "project float"},
+		helpRow{Keys: direct(keys.GlobalFloat), What: "global float"},
+		helpRow{Keys: direct(keys.RecordFloat), What: "Claude's record"},
 		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
 		helpRow{Keys: direct(keys.Help), What: "help"})
 

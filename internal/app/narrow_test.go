@@ -418,18 +418,18 @@ func TestNoCursorThroughASlideOut(t *testing.T) {
 	}
 }
 
-// The harness and the floating space don't stay over a column
+// The harness and a shell in its float don't stay over a column
 // that slides out.
 func TestSlideOutPutsTheBoxesAway(t *testing.T) {
 	for _, w := range []int{100, 130} {
 		for _, up := range []string{"harness", "float"} {
 			h := narrowWindow(t, w)
-			h.m.OpenHarness("")
+			h.m.OpenScope(GlobalFloat, "harness")
 			if up == "float" {
-				h.m.toggleFloatSpace()
+				h.press("ctrl+t")
 			}
 			h.update(nil)
-			if harnessUp(h) == nil && !spaceShown(h) {
+			if harnessUp(h) == nil && !shellUp(h) {
 				t.Fatalf("at %d no %s opened", w, up)
 			}
 			h.m.do(keys.Search)
@@ -542,5 +542,40 @@ func TestResizeKeepsThePaletteOverAColumn(t *testing.T) {
 	}
 	if !h.m.paletteUp() || h.m.palette.input.Value() != "al" {
 		t.Fatalf("after the resize palette up %v, want it up with al typed", h.m.paletteUp())
+	}
+}
+
+// Stepping through column 1 shows where it has got to with the columns
+// hidden, or as the strip: the rail and the strip mark what column 1 does.
+func TestStepsShowWithoutTheColumns(t *testing.T) {
+	for _, c := range []struct{ w, left int }{{100, 4}, {120, 10}} {
+		h := stepWindow(t, "a1")
+		h.resize(c.w, 50)
+		marked := func() string {
+			var at []string
+			for _, l := range h.leftOf(c.left) {
+				if strings.HasPrefix(l, "│▎") {
+					at = append(at, strings.Trim(l, "│▎ "))
+				}
+			}
+			return strings.Join(at, ",")
+		}
+		was := marked() + shellBarText(h)
+		for i, want := range []string{"·", "·", "", "✳", "⌂", "·"} { // Beta, Gamma, Everything, ..., Alpha
+			h.press(nextPlaceKey)
+			h.answerAll()
+			got, bar := marked(), shellBarText(h)
+			if c.w == 100 && got != want {
+				t.Errorf("%d wide, step %d (%s): the rail marks %q, want %q", c.w, i+1, col1Place(h), got, want)
+			}
+			if everything := col1Place(h) == "Everything"; strings.Contains(bar, "Everything") != (everything && c.w == 100) {
+				t.Errorf("%d wide, on %s: the bar is %q", c.w, col1Place(h), bar)
+			}
+			now := strings.Join(h.leftOf(c.left), "\n") + bar
+			if now == was {
+				t.Errorf("%d wide: step %d, to %s, changes nothing drawn", c.w, i+1, col1Place(h))
+			}
+			was = now
+		}
 	}
 }

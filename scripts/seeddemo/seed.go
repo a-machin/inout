@@ -551,9 +551,9 @@ func writeCommand(tab, state, text string) error {
 		return errors.New("no tab to send a command to")
 	}
 	switch state {
-	case "needs-you", "flagged", "working", "done":
+	case "needs-you", "flagged", "working", "done", "tool":
 	default:
-		return fmt.Errorf("%q isn't a state: needs-you, flagged, working or done", state)
+		return fmt.Errorf("%q isn't a state: needs-you, flagged, working, done or tool", state)
 	}
 	dir := filepath.Join(paths.StateDir(), "demo")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -581,6 +581,29 @@ func flipState(out io.Writer, target, state, text string) error {
 		return err
 	}
 	fmt.Fprintf(out, "Told tab %s: %s %s\n", tab, state, text)
+	return nil
+}
+
+// callTool is seed-demo tool: target is a session key or a tab id. The
+// fake in that tab calls tool name with args (a JSON object) through a real
+// inout mcp.
+func callTool(out io.Writer, target, name, args string) error {
+	line, err := toolCommand(name, args)
+	if err != nil {
+		return err
+	}
+	m, err := snapshot()
+	if err != nil {
+		return err
+	}
+	tab, err := findTab(m, target)
+	if err != nil {
+		return err
+	}
+	if err := writeCommand(tab, "tool", line); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Told tab %s: call %s\n", tab, name)
 	return nil
 }
 

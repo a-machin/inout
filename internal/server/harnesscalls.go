@@ -577,6 +577,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		return nil, errors.New("a forum tab stays with its project")
 	case tab.Record.Kind == "board":
 		return nil, errors.New("a board tab stays with its project")
+	case tab.Record.Kind == "notes":
+		return nil, errors.New("a notes tab stays where it is")
 	}
 	if project != "" {
 		if _, err := s.project(project); err != nil {
@@ -600,10 +602,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 			return nil, fmt.Errorf("project %s already has a main agent", project)
 		}
 	}
-	moved, err := s.tabs.moveWithNotes(id, project)
-	if err != nil {
-		return nil, err
-	}
+	moved := s.tabs.MoveToProject(id, project)
 	for _, m := range mains {
 		if m.ProjectID != "" && s.mainOf(m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {
@@ -619,8 +618,8 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	return fmt.Sprintf("moved %d tabs", len(moved)), nil
 }
 
-// archiveProject archives project id and closes its tabs (the window
-// asked A first about the running ones). Its folder stays, and so does the
+// archiveProject archives project id and closes its tabs and its float's
+// shells (the window asked A first about the running ones). Its folder stays, and so does the
 // repo its tabs were in, for when it is restored without them.
 func (s *Server) archiveProject(id string) error {
 	p, err := s.project(id)
@@ -637,7 +636,7 @@ func (s *Server) archiveProject(id string) error {
 	}
 	s.dropHeld(id, "")
 	for _, tab := range s.tabs.List() {
-		if r := tab.Record; r.ProjectID == id && r.InBar() {
+		if r := tab.Record; r.ProjectID == id && (r.InBar() || r.FloatShell) {
 			// Close writes to the holder, which a stuck tab may not read.
 			go s.tabs.Close(r.ID)
 		}

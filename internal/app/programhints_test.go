@@ -184,7 +184,7 @@ func TestProgramHintsArePlain(t *testing.T) {
 	if got, want := barNow(h), "x red line · any thing · g go · r raw · "+terminalBar; got != want {
 		t.Errorf("the bar %q, want %q", got, want)
 	}
-	if raw := h.m.hintsText(); strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\x1b[2J") || strings.ContainsAny(raw, "\x07\n") {
+	if raw := drawnHints(h); strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\x1b[2J") || strings.ContainsAny(raw, "\x07\n") {
 		t.Errorf("escape codes reached the bar: %q", raw)
 	}
 	for hint, want := range map[string][]string{"any thing": nil, "r raw": nil, "g go": {"a:ctrl+shift+g"}} {

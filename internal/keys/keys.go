@@ -44,10 +44,13 @@ const (
 	CopyMode      Action = "copy-mode"
 	Palette       Action = "palette"
 	Zoom          Action = "zoom"
-	Float         Action = "float"
-	Detach        Action = "detach"
-	QuitAll       Action = "quit-all"
-	Help          Action = "help"
+	// Float is the project's float, and GlobalFloat the one for what
+	// belongs to no project.
+	Float       Action = "float"
+	GlobalFloat Action = "global-float"
+	Detach      Action = "detach"
+	QuitAll     Action = "quit-all"
+	Help        Action = "help"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -98,6 +101,10 @@ const (
 	// the notes of its project.
 	RecordFloat Action = "record-float"
 	Notes       Action = "notes"
+
+	// SideView goes to the open session's side view, and from it back to the
+	// session.
+	SideView Action = "side-view"
 )
 
 // The actions of the keys inside a list block (Keymap.List and the moves
@@ -174,7 +181,8 @@ var labels = map[Action]string{
 	CopyMode:       "Copy mode",
 	Palette:        "Command palette",
 	Zoom:           "Zoom",
-	Float:          "Floating space",
+	Float:          "Project float",
+	GlobalFloat:    "Global float",
 	Detach:         "Detach",
 	QuitAll:        "Quit InOut",
 	Help:           "Help",
@@ -212,6 +220,7 @@ var labels = map[Action]string{
 	PrevLink:       "Previous link",
 	RecordFloat:    "Claude's record",
 	Notes:          "Notes for this project",
+	SideView:       "Side view",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -231,7 +240,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -250,10 +259,13 @@ var defaultDirect = []struct {
 	keys   []string
 	short  string // the strip's label
 }{
-	{Float, []string{`ctrl+\`}, "float"},
+	{Float, []string{`ctrl+\`}, "project float"},
+	// Terminals name ctrl+shift+\ differently, as they do help's key. It was
+	// next tab's, so A may have moved that and given it to a plugin's command.
+	{GlobalFloat, []string{added(`ctrl+shift+\`), added("ctrl+|"), added("ctrl+shift+|")}, "global float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
-	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
+	{NextTab, []string{"ctrl+shift+n"}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
 	{NextPlace, []string{added("ctrl+shift+super+n")}, "next in column 1"},
 	{PrevPlace, []string{added("ctrl+shift+super+p")}, "previous in column 1"},
@@ -297,10 +309,11 @@ var groups = []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupPl
 var afterPrefix = map[Group][]prefixItem{
 	GroupGlobal: {
 		on("space", "main harness", TopHarness),
+		on("|", "global float", GlobalFloat),
 		on("N", "notifications", Notifications),
 		on("g", "what needs me", GoToNeedsYou),
 		on(": /", "palette", Palette),
-		on("J K", "next, prev left", NextPlace, PrevPlace),
+		on("J K", "step projects", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),
 		on("?", "help", Help),
 		on(",", "settings", Settings),
@@ -330,6 +343,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("u", "reopen closed", ReopenTab),
 		on("R", "record", RecordFloat),
 		on("P", "pins", Pins),
+		on("v", "side view", SideView),
 	},
 	GroupView: {
 		on("b", "column 2", FocusList),

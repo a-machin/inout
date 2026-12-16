@@ -84,6 +84,8 @@ func (s socketServer) Send(id string) (board.Sent, error) {
 	return card, err
 }
 
+func (s socketServer) EscUnused() error { return s.call("esc-unused", nil, nil) }
+
 // updateArgs are the arguments of board-update: the id and only the fields
 // that are set, so the server leaves the others as they are.
 func updateArgs(id string, column, title, notes *string, take *bool) map[string]any {

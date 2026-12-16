@@ -105,13 +105,13 @@ func TestClickHarnessRowDropsMainHarness(t *testing.T) {
 func TestClickSessionRowOpens(t *testing.T) {
 	h := listWindow(t, "a1")
 	// Alpha's list: its name y 1, its harness's line 2, ✳ Harness 3, # Forum
-	// 4, ☐ Board 5, SESSIONS 6, a2 7, a1 8.
-	h.clicked(40, 7)
+	// 4, ☐ Board 5, ✎ Notes 6, SESSIONS 7, a2 8, a1 9.
+	h.clicked(40, 8)
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a2", "a click on alpha two")
 	wantFocus(t, h, BlockTerminal, "a click on a session")
 	// SESSIONS is a heading: nothing opens.
-	h.clicked(40, 6)
+	h.clicked(40, 7)
 	if s := h.follow(listTabs); shown(s) != "" {
 		t.Fatalf("a click on SESSIONS showed %q", shown(s))
 	}

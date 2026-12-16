@@ -155,20 +155,86 @@ func TestKeyForShowsTheKeysAsTheUserHasThem(t *testing.T) {
 	}
 }
 
+// Each float has a direct key and one after the prefix. A terminal names
+// ctrl+shift+\ as typed, or by the | it makes, with or without the shift.
 func TestFloatKeys(t *testing.T) {
 	km := Resolve(defaults(t))
-	if a, ok := km.Direct(`ctrl+\`); !ok || a != Float {
-		t.Fatalf(`ctrl+\ does %q`, a)
+	for k, want := range map[string]Action{
+		`ctrl+\`: Float, `ctrl+shift+\`: GlobalFloat, "ctrl+|": GlobalFloat, "ctrl+shift+|": GlobalFloat,
+	} {
+		if a, _ := km.Direct(k); a != want {
+			t.Errorf("%s is %q, want %q", k, a, want)
+		}
+		// After the prefix, the key itself goes to the terminal.
+		if a, _ := km.AfterPrefix(k); a != SendToTab {
+			t.Errorf("prefix %s is %q, want it sent to the tab", k, a)
+		}
 	}
-	if a, ok := km.AfterPrefix(`\`); !ok || a != Float {
-		t.Fatalf(`prefix \ does %q`, a)
+	for k, want := range map[string]Action{`\`: Float, "|": GlobalFloat} {
+		if a, _ := km.AfterPrefix(k); a != want {
+			t.Errorf("prefix %s is %q, want %q", k, a, want)
+		}
 	}
-	// The prefix then ctrl+\ sends a real ctrl+\ to the terminal.
-	if a, ok := km.AfterPrefix(`ctrl+\`); !ok || a != SendToTab {
-		t.Fatalf(`prefix ctrl+\ does %q`, a)
+	if got := km.DirectKeysOf(NextTab); !slices.Equal(got, []string{"ctrl+shift+n"}) {
+		t.Errorf("next tab is on %v, want only ctrl+shift+n", got)
 	}
-	if Float.Label() != "Floating space" {
-		t.Fatalf("label %q", Float.Label())
+	if Float != "float" || GlobalFloat != "global-float" {
+		t.Errorf("the settings call them %q and %q", Float, GlobalFloat)
+	}
+	if Float.Label() != "Project float" || GlobalFloat.Label() != "Global float" {
+		t.Errorf("labels %q and %q", Float.Label(), GlobalFloat.Label())
+	}
+	if !slices.Contains(All(), GlobalFloat) {
+		t.Error("the palette doesn't list the global float")
+	}
+}
+
+// A key is given to one action only: a second one would silently take it.
+func TestNoKeyIsBoundTwice(t *testing.T) {
+	direct, after := map[string]Action{}, map[string]Action{}
+	for _, d := range defaultDirect {
+		for _, k := range d.keys {
+			if had, ok := direct[k]; ok {
+				t.Errorf("%s is both %q and %q", k, had, d.action)
+			}
+			direct[k] = d.action
+		}
+	}
+	for _, items := range afterPrefix {
+		for _, it := range items {
+			for i, k := range it.keys {
+				if had, ok := after[k]; ok {
+					t.Errorf("prefix %s is both %q and %q", k, had, it.actions[i])
+				}
+				after[k] = it.actions[i]
+			}
+		}
+	}
+}
+
+// A plugin's command A's settings put on one of the global float's keys keeps
+// it: two are new to InOut, and ctrl+shift+\ was next tab's, which A may have
+// moved to free it. The float has the others.
+func TestSettingsKeyBeatsTheGlobalFloats(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	all := []string{`ctrl+shift+\`, "ctrl+|", "ctrl+shift+|"}
+	for _, key := range all {
+		for _, nextTab := range []string{"", "ctrl+]"} {
+			s := defaults(t)
+			s.Keys = map[string]string{"tally.reset": key}
+			if nextTab != "" {
+				s.Keys["next-tab"] = nextTab
+			}
+			km := Resolve(s).WithPlugins([]PluginKey{{Key: "ctrl+shift+y", Command: "tally.reset", Label: "Reset"}})
+			if a, _ := km.Direct(key); a != "tally.reset" {
+				t.Errorf("%s given to a plugin's command, next tab on %q, is %q", key, nextTab, a)
+			}
+			want := slices.DeleteFunc(slices.Clone(all), func(k string) bool { return k == key })
+			if got := km.DirectKeysOf(GlobalFloat); !slices.Equal(got, want) {
+				t.Errorf("without %s the global float is on %v, want %v", key, got, want)
+			}
+		}
 	}
 }
 
@@ -571,7 +637,7 @@ func TestReopenAndTabHistoryKeys(t *testing.T) {
 func TestDefaultKeyAliases(t *testing.T) {
 	km := Resolve(defaults(t))
 	for k, want := range map[string]Action{
-		`ctrl+shift+\`: NextTab,
+		`ctrl+shift+\`: GlobalFloat,
 		"ctrl+alt+up":  MoveTabEarlier, "ctrl+alt+left": MoveTabEarlier,
 		"ctrl+alt+down": MoveTabLater, "ctrl+alt+right": MoveTabLater,
 		"ctrl+shift+,": Settings, "ctrl+<": Settings,
@@ -587,9 +653,9 @@ func TestDefaultKeyAliases(t *testing.T) {
 
 func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 	s := defaults(t)
-	s.Keys = map[string]string{"next-tab": "", "move-tab-later": "alt+j"}
+	s.Keys = map[string]string{"global-float": "", "move-tab-later": "alt+j"}
 	km := Resolve(s)
-	for _, k := range []string{"ctrl+shift+n", `ctrl+shift+\`, "ctrl+alt+down", "ctrl+alt+right"} {
+	for _, k := range []string{`ctrl+shift+\`, "ctrl+|", "ctrl+shift+|", "ctrl+alt+down", "ctrl+alt+right"} {
 		if a, ok := km.Direct(k); ok {
 			t.Errorf("%q still runs %q", k, a)
 		}
@@ -875,5 +941,35 @@ func TestCtrlSpaceAfterPrefix(t *testing.T) {
 	}
 	if a, _ := km.AfterPrefix("ctrl+space"); a != TopHarness {
 		t.Errorf("AfterPrefix(ctrl+space) = %q, want top-harness", a)
+	}
+}
+
+// The README lists every action the keys setting can name, and no others.
+func TestReadmeNamesEveryAction(t *testing.T) {
+	b, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, ok := strings.Cut(string(b), " The names are `new-tab`")
+	if list, _, _ = strings.Cut(list, ". "); !ok {
+		t.Fatal("the README has no list of action names")
+	}
+	named := map[Action]bool{NewTab: true} // in the words cut away
+	for i, name := range strings.Split(list, "`") {
+		if i%2 == 1 {
+			named[Action(name)] = true
+		}
+	}
+	for _, a := range All() {
+		if n := a.TabNumber(); n > 1 && n < 9 {
+			continue // go-to-tab-1 to go-to-tab-9
+		}
+		if !named[a] {
+			t.Errorf("the README's action names leave out %s", a)
+		}
+		delete(named, a)
+	}
+	for a := range named {
+		t.Errorf("the README names %s, which isn't an action", a)
 	}
 }

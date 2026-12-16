@@ -256,10 +256,10 @@ func TestPressGoesToTheTerminalOnTop(t *testing.T) {
 // cell. Shift+drag selects the float's text instead.
 func TestPressInAFloatIsItsPrograms(t *testing.T) {
 	for name, open := range map[string]func(h *harness) string{
-		"harness":        func(h *harness) string { openHarness(t, h, "h", "ctrl+space"); return "h" },
-		"floating space": func(h *harness) string { toggled(t, h, shellOf("s1", "h", "zsh", 20)); return "s1" },
+		"harness":            func(h *harness) string { openHarness(t, h, "h", "ctrl+space"); return "h" },
+		"a shell in a float": func(h *harness) string { toggled(t, h, ownShell("s1", "", "zsh", 20)); return "s1" },
 		"two shells": func(h *harness) string {
-			toggled(t, h, shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "lazygit", 21))
+			toggled(t, h, ownShell("s1", "", "zsh", 20), ownShell("s2", "", "lazygit", 21))
 			return "s1"
 		},
 	} {

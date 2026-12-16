@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -69,6 +70,10 @@ func drawnBoxes(h *harness) []drawnBox {
 		if r.W > 0 {
 			blocks(r, []column{column1, column2}[i])
 		}
+	}
+	if text := m.drawBlock(m.shell.side, m.mainSplit().Side, m.shell.focus == BlockSide); text != "" {
+		left, _ := m.shell.side.Title(m)
+		out = append(out, drawnBox{"the side view", left, text})
 	}
 	if f := m.shell.float; f != nil {
 		title := ""
@@ -133,8 +138,9 @@ func (b drawnBox) edgeText() []string {
 }
 
 // onEdges is all there is on a box's edges beside its title: the key that goes
-// to what needs A from anywhere, and the palette's vim mode.
-var onEdges = []string{"^⇧g what needs you", "normal"}
+// to what needs A from anywhere, the palette's vim mode, and when a side view
+// is from.
+var onEdges = []string{"^⇧g what needs you", "normal", "from the agent, 14:02"}
 
 // hintsAbove are the hints drawn in the window above the bottom bar: any of
 // hints, any hintKeys, and anything on a box's edge but onEdges. but is what's
@@ -234,7 +240,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 	}
 	const (
 		everything = "⏎ open · j/k move · esc back to terminal"
-		projects   = "⏎ into list · n new · j/k switch · esc back to terminal"
+		projects   = "⏎ into list · n new · r rename · a archive · j/k switch · esc back"
+		noProjects = "⏎ into list · n new · j/k switch · esc back to terminal"
 		session    = "⏎ open · x close · r rename · m move · j/k switch · esc back"
 		terminal   = "^b prefix · ^⌥p palette · ^⇧? help"
 		back       = "↑ 3 lines back  "
@@ -250,7 +257,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "a project being renamed", open: focused(BlockProjects, "r"), bar: "⏎ rename · esc cancel"},
 		// Its y and n are the question's answers, as in a yes/no box.
 		{name: "a project to archive", open: focused(BlockProjects, "a"), bar: "y archive · n keep", but: []string{"? y / n"}},
-		{name: "no projects", open: topLevel(BlockProjects), bar: projects},
+		{name: "no projects", open: topLevel(BlockProjects), bar: noProjects},
 		{name: "a project's list", open: focused(BlockList), bar: session},
 		{name: "a session being renamed", open: focused(BlockList, "r"), bar: "⏎ save · esc cancel"},
 		{name: "the top level's list", open: topLevel(BlockList), bar: session},
@@ -284,7 +291,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		}, bar: "⏎ ", but: session5J1},
 
 		{name: "Everything, vim off", open: vimOff(focused(BlockEverything)), bar: "⏎ open · ↑/↓ move · esc back to terminal"},
-		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ into list · n new · ↑/↓ switch · esc back to terminal"},
+		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ into list · n new · r rename · a archive · ↑/↓ switch · esc back"},
 		{name: "a project's list, vim off", open: vimOff(focused(BlockList)), bar: "⏎ open · x close · r rename · m move · ↑/↓ switch · esc back"},
 		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · x close · ↑ back to list · esc terminal"},
 		{name: "pins, vim off", open: vimOff(pinsOpen), bar: "⏎ open · d delete · ↑/↓ move · esc close"},
@@ -293,8 +300,26 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 
 		{name: "scrolled back, the terminal", open: scrolled(BlockTerminal), bar: "↑ 3 lines back · any key returns"},
 		{name: "scrolled back, Everything", open: scrolled(BlockEverything), bar: back + everything},
-		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · esc back to terminal"},
+		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · j/k switch · esc back"},
 		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · x close · r rename · m move · esc back"},
+
+		{name: "the side view", open: func(t *testing.T) *harness { return inSide(t, 200, sideWide) },
+			bar: "j/k scroll · x close · z bigger · h left · l right · esc back"},
+		{name: "the side view over the session", open: func(t *testing.T) *harness { return inSide(t, 130, "the plan") },
+			bar: "j/k scroll · x close · esc back"},
+		// The session's title has ^b v beside the view's name: it opens the
+		// view from anywhere, as ^⇧g does what needs A.
+		{name: "a hidden side view", open: func(t *testing.T) *harness {
+			h := sideHarness(t)
+			h.resize(130, 40)
+			h.sideOpens("Plan", "the plan", 1)
+			at(t, h, "◫ Plan ^b v")
+			return h
+		}, bar: terminal},
+		{name: "scrolled back, the side view", open: func(t *testing.T) *harness {
+			h, _ := scrolledSide(t, "the plan")
+			return h
+		}, bar: "j/k scroll · x close · z bigger · esc back"},
 
 		{name: "keyHints off, the terminal", open: unhinted(focused(BlockTerminal))},
 		{name: "keyHints off, Projects", open: unhinted(focused(BlockProjects))},
@@ -312,21 +337,20 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.press("ctrl+b", "D")
 			return h
 		}},
-		{name: "the notes", owner: "4Q, spacefloat.go", open: func(t *testing.T) *harness {
-			h := notesWindow(t, "am")
-			openNotesFloat(t, h, "am")
-			return h
-		}},
-		{name: "the main harness", owner: "4Q, harnessfloat.go", open: func(t *testing.T) *harness {
+		{name: "the main harness", bar: "^t new shell · " + terminal + " · ^⇧\\ close", open: func(t *testing.T) *harness {
 			h := mainWindow(t, "")
 			h.press("ctrl+space")
 			return h
 		}},
-		{name: "the floating space", owner: "4Q, floatspace.go", open: func(t *testing.T) *harness {
-			h := scratchWindow(t, testSettings(t), 120, 32)
-			h.press("ctrl+\\")
+		{name: "the project float, on a shell", bar: "^t new shell · ^b x close shell · ^⇧n next tab · ^\\ close", open: func(t *testing.T) *harness {
+			h := listWindow(t, "a1")
+			bring(h, ownShell("s1", "pa", "zsh", 20), pinOf("p1", "a1", "pin1", "panic: oops", 21))
+			h.m.goToShell("s1")
 			return h
 		}},
+		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^\\ close", open: onFixed("notes")},
+		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("forum")},
+		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("board")},
 		{name: "the notifications", owner: "5U, notifications.go", open: func(t *testing.T) *harness {
 			h := noteListHarness(t)
 			h.press("ctrl+b", "N")
@@ -366,5 +390,23 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 				t.Errorf("drawn above the bar: %q\nthe bar: %q\n%s", found, row, h.plain())
 			}
 		})
+	}
+}
+
+// onFixed opens the project's float on its tab called name. The forum's and
+// the board's programs say which of their keys work, and the notes' doesn't.
+func onFixed(name string) func(t *testing.T) *harness {
+	return func(t *testing.T) *harness {
+		h := listWindow(t, "b1")
+		tab := fixedTabOf("x", name, "pb")
+		if name != "notes" {
+			tab.Hints = []protocol.TabHint{{Key: "n", Label: "new post", Press: "n"}, {Key: "esc", Label: "back", Press: "esc"}}
+		}
+		bring(h, tab)
+		h.m.OpenScope(ProjectFloat, name)
+		if hints := h.m.barHints(); hints[len(hints)-1] != (Hint{Key: `^\`, Label: "close", Action: keys.Float}) {
+			t.Errorf("the last hint is %+v, want the key that closes the float", hints[len(hints)-1])
+		}
+		return h
 	}
 }

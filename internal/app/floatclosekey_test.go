@@ -16,13 +16,12 @@ func TestTabKeysLeaveTheSessionBehindAFloatAlone(t *testing.T) {
 			answerHarness(h, h.srv.last(h.t, protocol.TypeHarness), "h")
 		},
 		"a project's harness": func(h *harness) {
-			h.m.OpenHarness("pa")
-			answerHarness(h, h.srv.last(h.t, protocol.TypeHarness), "am")
+			h.m.OpenScope(ProjectFloat, "harness")
 		},
 		"a harness still starting": func(h *harness) { h.press("ctrl+space") },
-		"the floating space": func(h *harness) {
-			bring(h, protocol.TabInfo{ID: "sh", Name: "zsh", Kind: "shell", FloatOf: "h", Running: true})
-			h.press("ctrl+\\")
+		"a shell in a float": func(h *harness) {
+			bring(h, protocol.TabInfo{ID: "sh", Name: "zsh", Kind: "shell", FloatShell: true, Running: true})
+			h.shells()
 		},
 		"the decisions overlay": func(h *harness) { openOverlay(h.t, h) },
 		"the record": func(h *harness) {
@@ -44,7 +43,7 @@ func TestTabKeysLeaveTheSessionBehindAFloatAlone(t *testing.T) {
 					if f == nil {
 						t.Fatal("no float is up")
 					}
-					own := name == "the floating space" || name == "the decisions overlay"
+					own := name == "a shell in a float" || name == "the decisions overlay"
 					if own && k == "x" {
 						t.Skip("it closes its own tab, which has tests of its own")
 					}

@@ -9,8 +9,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// shape parses "id:depth" words into tabs; forum, board and main are the
-// project's forum, board and main agent.
+// shape parses "id:depth" words into tabs; forum, board, notes and main
+// are the project's forum, board, notes and main agent.
 func shape(s string) []protocol.TabInfo {
 	var tabs []protocol.TabInfo
 	for _, w := range strings.Fields(s) {
@@ -19,7 +19,7 @@ func shape(s string) []protocol.TabInfo {
 		fmt.Sscan(d, &depth)
 		t := protocol.TabInfo{ID: id, Depth: depth}
 		switch id {
-		case "forum", "board":
+		case "forum", "board", "notes":
 			t.Kind = id
 		case "main":
 			t.Key = "main"
@@ -29,10 +29,10 @@ func shape(s string) []protocol.TabInfo {
 	return tabs
 }
 
-// The forum, the board and the main agent keep their places.
+// The forum, the board, the notes and the main agent keep their places.
 func TestForumBoardAndMainArePinned(t *testing.T) {
 	m := &Model{project: "p"}
-	for _, tb := range shape("forum:0 board:0 main:0 a:1 zsh:0") {
+	for _, tb := range shape("forum:0 board:0 notes:0 main:0 a:1 zsh:0") {
 		tb.ProjectID = "p"
 		m.allTabs = append(m.allTabs, tb)
 	}
@@ -43,8 +43,8 @@ func TestForumBoardAndMainArePinned(t *testing.T) {
 			pinned = append(pinned, tb.ID)
 		}
 	}
-	if got := strings.Join(pinned, " "); got != "forum board main" {
-		t.Errorf("pinned %q, want forum, board and main", got)
+	if got := strings.Join(pinned, " "); got != "forum board notes main" {
+		t.Errorf("pinned %q, want forum, board, notes and main", got)
 	}
 }
 

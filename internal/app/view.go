@@ -16,16 +16,19 @@ func (m *Model) View() tea.View {
 		return v
 	}
 	sh := m.shellLayout()
-	tabW, tabH := m.tabArea()
-	ox, oy := m.tabOrigin()
+	split, covered := m.mainSplit(), m.sideCovers()
+	tabW, tabH := m.sessionArea()
+	ox, oy := m.sessionOrigin()
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
-	// the tab, then what sits over it (a float, the bottom bar), then
-	// toasts and pop-ups.
+	// the tab and its side view, then what sits over it (a float, the bottom
+	// bar), then toasts and pop-ups.
 	layers := m.columnLayers(sh)
-	if m.framed() {
-		layers = append(layers, lipgloss.NewLayer(m.frame()).X(sh.Term.X).Y(sh.Term.Y))
+	if m.framed() && !covered {
+		layers = append(layers, lipgloss.NewLayer(m.frame()).X(split.Term.X).Y(split.Term.Y))
 	}
 	switch {
+	case covered:
+		// The side view is over all of it.
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
@@ -37,9 +40,9 @@ func (m *Model) View() tea.View {
 				layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(m.focused, g, tabH)).X(ox).Y(oy))
 			}
 			lines := strings.Join(s.lines[:min(tabH, len(s.lines))], "\n")
-			if m.termID() == m.focused {
-				// The float shows the same tab, at its own size: keep what's
-				// under it inside the terminal.
+			if m.termID() == m.focused || split.Beside {
+				// The float shows the same tab, at its own size, or a side view
+				// has just opened: keep what's under it inside the terminal.
 				lines = boxed(lines, tabW-g, tabH)
 			}
 			layers = append(layers, lipgloss.NewLayer(lines).X(ox+g).Y(oy))
@@ -47,12 +50,21 @@ func (m *Model) View() tea.View {
 	case m.nothingOpen():
 		// The window's project is empty: the tab focus was left on is
 		// another project's, and the terminal shows nothing.
+	case m.comesBack(m.focused):
+		layers = append(layers, lipgloss.NewLayer(strings.Join(m.startingBody(spaceStarting, tabW, 1), "\n")).X(ox).Y(oy))
 	case m.screens[m.focused] != nil || m.offLive():
 		if m.gutter > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.gutterRows(tabH)).X(ox).Y(oy))
 		}
-		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
+		lines := strings.Join(m.tabRows(tabH), "\n")
+		if split.Beside {
+			// The program's last screen is from before the side view opened
+			// until it draws again, and wider than it has room for now.
+			lines = boxed(lines, tabW-m.gutter, tabH)
+		}
+		layers = append(layers, lipgloss.NewLayer(lines).X(ox+m.gutter).Y(oy))
 	}
+	layers = m.sideLayer(layers)
 	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
@@ -129,6 +141,11 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
 		return nil // under the column that has slid out
 	}
+	if m.mode == modePrefix && m.popupShown {
+		if x, y, w, h := m.popupRect(); within(Rect{X: x, Y: y, W: w, H: h}, c.X, c.Y) {
+			return nil // under the prefix menu
+		}
+	}
 	for _, o := range m.shell.overlays {
 		if within(m.overlayRect(o), c.X, c.Y) {
 			return nil // under the toast or the list
@@ -163,7 +180,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if f := m.shell.float; f != nil {
 		return m.floatCursor(f) // the terminal's cursor is under it
 	}
-	if m.nothingOpenTerm() {
+	if m.nothingOpenTerm() || m.sideCovers() {
 		return nil
 	}
 	if x, y, ok := m.termCursor(); ok {

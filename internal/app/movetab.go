@@ -11,10 +11,10 @@ import (
 
 // moveAmongSiblings moves tab at (of m.tabs) before the tab before it with the
 // same parent, or after the one after it, with every tab under it; a tab
-// with no such neighbour stays. The server orders tabs by one list across
+// with no such neighbour stays, and so does a fixed tab, saying so. The server orders tabs by one list across
 // every project, so the place sent is the neighbour's in that.
 func (m *Model) moveAmongSiblings(at int, later bool) {
-	if at < 0 || at >= len(m.tabs) {
+	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
 		return
 	}
 	depth := m.tabs[at].Depth
@@ -36,10 +36,11 @@ func (m *Model) moveAmongSiblings(at int, later bool) {
 }
 
 // pinned reports whether tab i keeps its place whatever its order: a
-// project's forum, board and main agent, and the harness at the top level.
+// project's forum, board, notes and main agent, and the harness and notes at
+// the top level.
 func (m *Model) pinned(i int) bool {
 	t := m.tabs[i]
-	return t.Kind == "forum" || t.Kind == "board" || t.Key == "main" || m.project == "" && t.Role == "harness"
+	return t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" || t.Key == "main" || m.project == "" && t.Role == "harness"
 }
 
 // parentOf is the tab that tab i is under, -1 at the root.
