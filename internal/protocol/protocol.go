@@ -531,6 +531,10 @@ type TabInfo struct {
 	// Record is what the session has said about its own work, nil until
 	// it says anything.
 	Record *SessionRecord `json:"record,omitempty"`
+	// Auto is the account InOut writes after each turn of the tab's Claude
+	// session, nil until there is one for the session it is in now. Only
+	// Title, Summary, Now, PlanDone, PlanTotal and UpdatedAt are set.
+	Auto *SessionRecord `json:"auto,omitempty"`
 }
 
 // SessionRecord is what a session has said about its own work: Title and

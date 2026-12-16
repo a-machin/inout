@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 func TestReadRecord(t *testing.T) {
@@ -303,5 +304,171 @@ func TestTabsCarryTheLastPrompt(t *testing.T) {
 	got := info()
 	if got.LastPrompt != "ship it" || got.PromptAt < before || got.PromptAt > time.Now().Unix() {
 		t.Fatalf("after a prompt: %q at %d (from %d)", got.LastPrompt, got.PromptAt, before)
+	}
+}
+
+func TestReadAuto(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	p := write("a.claude.json", `{"title":"T","summary":"S","now":"N","tasks":[{"name":"a","state":"done"},{"name":"b","state":"pending"}],"session":"s1","at":1797390000}`)
+	rec, session, err := readAuto(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &protocol.SessionRecord{Title: "T", Summary: "S", Now: "N", PlanDone: 1, PlanTotal: 2, UpdatedAt: 1797390000}
+	if !reflect.DeepEqual(rec, want) || session != "s1" {
+		t.Errorf("got %+v session %q, want %+v session s1", rec, session, want)
+	}
+
+	// With no at, the file's mod time says when.
+	p = write("b.claude.json", `{"summary":"S"}`)
+	mod := time.Unix(1797000000, 0)
+	os.Chtimes(p, mod, mod)
+	rec, session, err = readAuto(p)
+	if err != nil || rec.UpdatedAt != 1797000000 || session != "" {
+		t.Errorf("no at: %+v %q %v", rec, session, err)
+	}
+
+	// An Ask's card has its answer where a dossier has a summary.
+	rec, _, err = readAuto(write("c.claude.json", `{"question":"q","answer":"Yes: done"}`))
+	if err != nil || rec.Summary != "Yes: done" {
+		t.Errorf("card: %+v %v", rec, err)
+	}
+
+	// Text is made safe, and a long summary is not cut.
+	long := strings.Repeat("word ", 100)
+	rec, _, err = readAuto(write("d.claude.json", `{"summary":"\u001b[31mred\u001b[0m\n`+long+`","now":"a\nb"}`))
+	if err != nil || !strings.HasPrefix(rec.Summary, "red word") || strings.ContainsAny(rec.Summary, "\x1b\n") || len(rec.Summary) < 400 || rec.Now != "a b" {
+		t.Errorf("clean: %+v %v", rec, err)
+	}
+
+	if _, _, err := readAuto(write("e.claude.json", `{`)); err == nil {
+		t.Error("a broken file gave no error")
+	}
+	if _, _, err := readAuto(filepath.Join(dir, "missing.claude.json")); err == nil {
+		t.Error("a missing file gave no error")
+	}
+}
+
+// The tab shows the account InOut wrote for its note, for the session it is in
+// now: a rewrite replaces it, a broken file leaves it, and one from another
+// session, or a tab that has changed session, shows none.
+func TestAutoFollowsTheTab(t *testing.T) {
+	setup(t)
+	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	repo := gitRepo(t, "b1")
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	tab, err := ts.New("command", repo, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: repo})
+	ts.update(id, func(r *store.TabRecord) bool { r.NoteID, r.Repo = "20261215-ab12", repo; return true })
+
+	auto := func() *protocol.SessionRecord {
+		for _, info := range srv.tabsMessage(ts.List()).Tabs {
+			if info.ID == id {
+				return info.Auto
+			}
+		}
+		t.Fatal("tab missing")
+		return nil
+	}
+	file := filepath.Join(repo, ".nvim", "fterm", "notes", "20261215-ab12.claude.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mtime := time.Now()
+	put := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mtime = mtime.Add(time.Minute)
+		os.Chtimes(file, mtime, mtime)
+		ts.refreshFacts(id, false)
+	}
+
+	ts.refreshFacts(id, false)
+	if got := auto(); got != nil {
+		t.Fatalf("with no file %+v", got)
+	}
+	put(`{"summary":"first","session":"s1","at":5}`)
+	if got := auto(); got == nil || got.Summary != "first" || got.UpdatedAt != 5 {
+		t.Fatalf("after a write %+v", got)
+	}
+	put(`{"summary":"second","session":"s1","at":6}`)
+	if got := auto(); got == nil || got.Summary != "second" {
+		t.Fatalf("after a rewrite %+v", got)
+	}
+	put(`{"summ`)
+	if got := auto(); got == nil || got.Summary != "second" {
+		t.Fatalf("after a broken file %+v", got)
+	}
+	put(`{"summary":"old","session":"s0"}`)
+	if got := auto(); got != nil {
+		t.Fatalf("a file from another session %+v", got)
+	}
+	put(`{"summary":"third","session":"s1"}`)
+	if got := auto(); got == nil || got.Summary != "third" {
+		t.Fatalf("after a rewrite %+v", got)
+	}
+
+	// The tab starts a new session: the file is the same, and no longer its.
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: repo})
+	ts.refreshFacts(id, false)
+	if got := auto(); got != nil {
+		t.Fatalf("after a new session %+v", got)
+	}
+
+	// A file that doesn't say its session shows for any.
+	put(`{"summary":"no session"}`)
+	if got := auto(); got == nil || got.Summary != "no session" {
+		t.Fatalf("with no session in the file %+v", got)
+	}
+
+	// Without its note the tab has none.
+	ts.update(id, func(r *store.TabRecord) bool { r.NoteID = ""; return true })
+	ts.refreshFacts(id, false)
+	if got := auto(); got != nil {
+		t.Fatalf("with no note %+v", got)
+	}
+}
+
+// The file is read again only when its path or mod time changes.
+func TestAutoIsReadOnlyWhenItChanges(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "n.claude.json")
+	os.WriteFile(file, []byte(`{"summary":"S"}`), 0o600)
+	a := autoState{}.refresh(file)
+	if a.rec == nil || a.rec.Summary != "S" {
+		t.Fatalf("not read: %+v", a.rec)
+	}
+	// New content under the same mod time is not looked at.
+	os.WriteFile(file, []byte(`{"summary":"other"}`), 0o600)
+	os.Chtimes(file, a.mod, a.mod)
+	if b := a.refresh(file); b.rec != a.rec {
+		t.Errorf("read again with the same mod time: %+v", b.rec)
+	}
+	// A new mod time is.
+	later := a.mod.Add(time.Minute)
+	os.Chtimes(file, later, later)
+	if b := a.refresh(file); b.rec == a.rec || b.rec.Summary != "other" {
+		t.Errorf("not read after a change: %+v", b.rec)
+	}
+	// No path, or no file, is nothing.
+	if b := a.refresh(""); b.rec != nil {
+		t.Errorf("with no path: %+v", b.rec)
+	}
+	if b := a.refresh(file + "x"); b.rec != nil {
+		t.Errorf("with no file: %+v", b.rec)
 	}
 }
