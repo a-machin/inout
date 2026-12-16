@@ -60,6 +60,7 @@ type tabLateMsg struct{}
 // float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
+	m.letHarnessGo()
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
 	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
@@ -87,6 +88,7 @@ func (m *Model) tabAsked(ask string) {
 // closed, and go to it. An open float closes first, as for a new tab.
 func (m *Model) askReopen(id string) {
 	m.closeFloats()
+	m.letHarnessGo()
 	m.askSeq++
 	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
 	m.reopenKnown = map[string]bool{}

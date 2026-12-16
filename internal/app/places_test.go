@@ -625,3 +625,119 @@ func TestMainHarnessSaysItsStarting(t *testing.T) {
 		}
 	}
 }
+
+// However A leaves while the main harness is on its way, the wait for it
+// ends: what they type goes to the tab they're on, and the late answer moves
+// nothing.
+func TestLeavingEndsTheWaitForTheMainHarness(t *testing.T) {
+	project := func(h *harness) {
+		h.m.Focus(BlockProjects)
+		h.press("n")
+		typeText(h, "Delta")
+		h.press("enter")
+	}
+	for name, c := range map[string]struct {
+		leave func(h *harness)
+		on    string // the tab A is on then
+	}{
+		"a new tab": {func(h *harness) {
+			h.press("ctrl+b", "c")
+			ask := h.srv.last(t, protocol.TypeNew)
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(placeTabs(), protocol.TabInfo{ID: "new"}), Projects: listProjects})
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "new"})
+		}, "new"},
+		"a reopened tab": {func(h *harness) {
+			h.press("ctrl+shift+t")
+			ask := h.srv.last(t, protocol.TypeReopen)
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(placeTabs(), protocol.TabInfo{ID: "again"}), Projects: listProjects})
+			h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "again"})
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "again", Focused: "again"})
+		}, "again"},
+		"a project that can't be made": {func(h *harness) {
+			project(h)
+			h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(t, protocol.TypeNewProject).ID, Text: "no"})
+			h.m.Focus(BlockTerminal)
+		}, "l1"},
+		"the notes, opened and closed":        {func(h *harness) { h.press("ctrl+shift+e", "ctrl+shift+e") }, "l1"},
+		"the harness's float, opened, closed": {func(h *harness) { h.press("ctrl+space", "ctrl+space") }, "l1"},
+		"Claude's record, opened and closed":  {func(h *harness) { h.m.OpenFloat(&recordFloat{tab: "l1"}); h.m.CloseFloat() }, "l1"},
+		"search, then esc":                    {func(h *harness) { h.m.openSearch(); h.press("esc") }, "l1"},
+		"stepping on":                         {func(h *harness) { h.press("ctrl+shift+n") }, "l2"},
+		"stepping back to the open tab":       {func(h *harness) { h.press("ctrl+shift+super+n") }, "l1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := placesWindow(t, "l1")
+			h.m.GoToFixed("", "harness")
+			ask := h.srv.last(t, protocol.TypeHarness)
+			c.leave(h)
+			if h.m.OpenFloatNow() != nil || h.m.searching() != nil || h.m.shell.focus != BlockTerminal {
+				t.Fatalf("not back on the terminal: float %v, focus %v", h.m.OpenFloatNow(), h.m.shell.focus)
+			}
+			h.srv.take()
+			h.press("x")
+			answerHarness(h, ask, "h")
+			if got := keysTo(h.srv.take()); !slices.Equal(got, []string{c.on}) {
+				t.Errorf("x went to %q, want %s", got, c.on)
+			}
+			if s := h.m.Selection(); s.Tab != c.on {
+				t.Errorf("the late answer moved the window to %+v, want %s", s, c.on)
+			}
+		})
+	}
+}
+
+// The answer coming while a float is up ends nothing more than the float's
+// opening did: the float stays, and closing it is back on the tab under it,
+// with nothing said. The palette and help are no leaving.
+func TestMainHarnessAnswersUnderAFloat(t *testing.T) {
+	for name, c := range map[string]struct {
+		open func(h *harness)
+		on   string
+	}{
+		"the notes":       {func(h *harness) { h.press("ctrl+shift+e") }, "l1"},
+		"Claude's record": {func(h *harness) { h.m.OpenFloat(&recordFloat{tab: "l1"}) }, "l1"},
+		"help":            {func(h *harness) { h.press("ctrl+b", "?") }, "h"},
+		"the palette":     {func(h *harness) { h.press("super+k") }, "h"},
+	} {
+		h := placesWindow(t, "l1")
+		h.m.GoToFixed("", "harness")
+		ask := h.srv.last(t, protocol.TypeHarness)
+		c.open(h)
+		if up := h.m.harnessComing(); up != (c.on == "h") {
+			t.Errorf("%s: waiting for the harness is %v", name, up)
+		}
+		up := h.m.OpenFloatNow()
+		answerHarness(h, ask, "h")
+		if up == nil || h.m.OpenFloatNow() == nil {
+			t.Fatalf("%s: float %v then %v", name, up, h.m.OpenFloatNow())
+		}
+		h.m.CloseFloat()
+		h.srv.take()
+		h.press("x")
+		if got := keysTo(h.srv.take()); !slices.Equal(got, []string{c.on}) || h.m.Selection().Tab != c.on || h.m.notice != "" {
+			t.Errorf("%s: x went to %q on %q with notice %q, want %s", name, got, h.m.Selection().Tab, h.m.notice, c.on)
+		}
+	}
+}
+
+// The main harness's own float over the wait for it still fills, from its own
+// answer and not the main area's.
+func TestHarnessFloatFillsOverTheWait(t *testing.T) {
+	h := placesWindow(t, "l1")
+	h.m.GoToFixed("", "harness")
+	first := h.srv.last(t, protocol.TypeHarness)
+	own := askedHarness(t, h, "ctrl+space")
+	if own.ID == first.ID {
+		t.Fatalf("both asks are %q", own.ID)
+	}
+	h.press("x")
+	answerHarness(h, first, "h")
+	answerHarness(h, own, "h")
+	f := h.m.openTabFloat()
+	if f == nil || f.Tab() != "h" || h.m.Selection().Tab != "l1" {
+		t.Fatalf("float %v over %q, want the harness over l1", f, h.m.Selection().Tab)
+	}
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h"}) {
+		t.Errorf("x went to %q, want the float's h", got)
+	}
+}

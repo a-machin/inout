@@ -178,18 +178,12 @@ func (m *Model) fixedComing() (project, which string, ok bool) {
 
 // fixedCame is the server's answer to harness message id, tab being ready.
 // It reports whether the window went there. It doesn't when the message
-// wasn't askFixed's, or A has gone elsewhere since: to another tab, to
-// Everything, or to something brought up over this one.
+// wasn't askFixed's, or A has gone elsewhere since (letHarnessGo).
 func (m *Model) fixedCame(id, tab string) bool {
 	if id == "" || id != m.forumAsked || tab == "" {
 		return false
 	}
 	m.forumAsked = ""
-	switch m.shell.float.(type) {
-	case nil, paletteFloat, helpFloat:
-	default:
-		return false
-	}
 	if m.shell.scope != m.shell.places.asked {
 		return false
 	}
@@ -333,6 +327,17 @@ type harnessSlowMsg struct{}
 // main area, and the server hasn't answered.
 func (m *Model) harnessComing() bool {
 	return m.forumAsked != "" && m.forumKind == protocol.TypeHarness
+}
+
+// letHarnessGo ends the main area's wait for the main harness, as A has gone
+// elsewhere: what they type isn't for it, and its answer moves nothing. A show
+// for another tab ends it too (sendShow). It leaves the harness's float, the
+// floating space and the notes waiting for theirs.
+func (m *Model) letHarnessGo() {
+	if m.harnessComing() {
+		m.forgetAsk(m.forumAsked)
+		m.forumAsked = ""
+	}
 }
 
 // slowTick wakes the window when the main harness has taken long enough to
