@@ -275,3 +275,21 @@ func TestDropOnOtherBlock(t *testing.T) {
 		t.Fatalf("a release with no drag dropped %+v", to.dropped[1:])
 	}
 }
+
+// A press whose release never came doesn't hold the next one: that goes to
+// the block it's on.
+func TestNextPressEndsAStaleOne(t *testing.T) {
+	h := shellHarness(t)
+	col1, col2 := &mouseBlock{}, &mouseBlock{}
+	stand(h, BlockProjects, col1)
+	stand(h, BlockList, col2)
+	h.update(click(10, 20))
+	col1.got = nil
+	h.clicked(40, 20)
+	if len(col1.got) != 0 || len(col2.got) != 2 {
+		t.Fatalf("Projects got %+v and the list %+v; want the press and release on the list", col1.got, col2.got)
+	}
+	if h.m.shell.drag != BlockNone {
+		t.Fatal("a press is still held")
+	}
+}

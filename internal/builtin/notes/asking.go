@@ -68,18 +68,35 @@ func (p *plugin) startAsks(tabs []tab, read bool) {
 	if err := asks.Import(st, p.options().FloattermAsks); err != nil {
 		p.log.Printf("reading the floatterm's Asks: %v", err)
 	}
+	away := map[string]bool{}
 	if read {
 		for _, a := range st.Open() {
 			if !hasTab(tabs, a.Tab) {
+				away[a.Tab] = true
 				st.Update(a.Tab, func(a *asks.Ask) { a.Open = false })
 			}
 		}
 	}
 	p.askMu.Lock()
-	p.asks = st
+	p.asks, p.away = st, away
 	p.askMu.Unlock()
 	p.listenAsks(data)
 	go p.tickAsks(askTick)
+}
+
+// cameBack is a tab opening. InOut starts its plugins while it's still
+// bringing tabs back, so one that wasn't there at the start gets its label
+// and its Ask now.
+func (p *plugin) cameBack(t tab) {
+	p.askMu.Lock()
+	st, away := p.asks, p.away[t.ID]
+	delete(p.away, t.ID)
+	p.askMu.Unlock()
+	if away {
+		st.Reopen(t.ID)
+	}
+	p.putLabelsBack([]tab{t})
+	p.putAnswersBack([]tab{t})
 }
 
 func hasTab(tabs []tab, id string) bool {

@@ -127,13 +127,12 @@ func TestManifestParses(t *testing.T) {
 		"prefix E": {"notes.line", "View"},
 		"prefix a": {"notes.ask", "Claude"},
 		"prefix A": {"notes.asks", "Claude"},
-		"bar p":    {"notes.keep", "Claude"},
 	} {
 		if keys[k] != want {
 			t.Errorf("key %s is %+v, want %+v", k, keys[k], want)
 		}
 	}
-	if len(keys) != 6 { // ctrl+shift+e and ctrl+shift+o are InOut's own, for the notes and Claude's record
+	if len(keys) != 5 { // ctrl+shift+e and ctrl+shift+o are InOut's own, for the notes and Claude's record
 		t.Errorf("keys %+v", m.Keys)
 	}
 	if !slices.Equal(m.Selections, []pluginapi.Selection{{Key: "Y", Command: "notes.selection", Label: "add to notes"}}) {

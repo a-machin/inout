@@ -559,8 +559,8 @@ func TestStoppingWhileAReopenedTabStartsKeepsItOnce(t *testing.T) {
 	id := mustNew(t, ts, "shell", dir, "work")
 	closeAndWait(t, ts, id)
 	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
-	addLaunched = func(string) { ts.DetachAll() }
-	t.Cleanup(func() { addLaunched = nil })
+	launchedHook(func(string) { ts.DetachAll() })
+	t.Cleanup(func() { addLaunched.Store(nil) })
 	if _, err := ts.Reopen(id, 0, ""); !errors.Is(err, errStopping) {
 		t.Fatalf("reopening while stopping gave %v", err)
 	}
@@ -594,5 +594,63 @@ func TestAFullListKeepsATabBeingReopened(t *testing.T) {
 	l.close()
 	if got := loadKept[int](path, "list", 3).list(); len(got) != 3 || !slices.Contains(got, 3) || slices.Contains(got, 1) {
 		t.Fatalf("saved %v once 3 is back, want it kept and 1 gone", got)
+	}
+}
+
+// A save that fails is tried again, with nothing more changing, and once
+// more as the list closes.
+func TestAFailedSaveIsTriedAgain(t *testing.T) {
+	was := keptRetry
+	t.Cleanup(func() { keptRetry = was })
+	blocked := func(t *testing.T) (l *keptList[int], path string, unblock func()) {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "state")
+		// A file where the folder goes, so no save can work.
+		if err := os.WriteFile(dir, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		path = filepath.Join(dir, "list.json")
+		l = &keptList[int]{path: path, what: "list", kept: 3, closing: make(chan struct{})}
+		return l, path, func() {
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	keptRetry = 10 * time.Millisecond
+	l, path, unblock := blocked(t)
+	l.push(1)
+	time.Sleep(50 * time.Millisecond)
+	unblock()
+	eventually(t, 5*time.Second, "the save to be tried again", func() bool {
+		b, err := os.ReadFile(path)
+		return err == nil && string(b) == "[1]"
+	})
+	l.close()
+
+	keptRetry = time.Hour
+	l, path, unblock = blocked(t)
+	l.push(2)
+	eventually(t, 5*time.Second, "the save to fail", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.dirty && l.writing // also before the first try: closing while one fails still gets a last
+	})
+	unblock()
+	l.close()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "[2]" {
+		t.Fatalf("after close the file is %q, %v", b, err)
+	}
+
+	// With the disk still full, close ends all the same.
+	l, _, _ = blocked(t)
+	l.push(3)
+	done := make(chan struct{})
+	go func() { l.close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("close never ended")
 	}
 }

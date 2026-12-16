@@ -1622,31 +1622,9 @@ func TestDoctorDroppedKeyIsNotAFailure(t *testing.T) {
 	})
 }
 
-func TestKeyClashInTheTabBar(t *testing.T) {
-	pluginEnv(t)
-	if code, out, errOut := runPlugin(t, "", "install", keyFiles("tally", "Tally", "bar p").folder(t), "--yes"); code != 0 {
-		t.Fatalf("tally: %d %s %s", code, out, errOut)
-	}
-	// Tally holds p in the tab bar; asked for another, x is the tab bar's own.
-	code, out, _ := runPlugin(t, "y\nx\nu\n", "install", keyFiles("decisions", "Decisions", "bar p").folder(t))
-	if code != 0 {
-		t.Fatalf("exit %d:\n%s", code, out)
-	}
-	if !strings.Contains(out, "Decisions wants bar p for Show panel, which is Tally's Show panel.") {
-		t.Errorf("the clash isn't said:\n%s", out)
-	}
-	if !strings.Contains(out, "in the tab bar") || !strings.Contains(out, "The tab bar uses x itself") {
-		t.Errorf("the question or the refusal isn't about the tab bar:\n%s", out)
-	}
-	if k := settingsKeys(t); k["decisions.show"] != "bar u" {
-		t.Errorf("keys setting %v, want decisions.show: bar u", k)
-	}
-	if a, _ := appKeymap(t).Bar("u"); a != "decisions.show" {
-		t.Errorf("bar u is %q after install", a)
-	}
-}
-
-func TestDoctorTabBarKeys(t *testing.T) {
+// A key in the tab bar InOut used to have is no key: install doesn't list it
+// or ask about a clash over it, and doctor says nothing of it.
+func TestTabBarKeysArentMentioned(t *testing.T) {
 	t.Setenv("FAKEPLUGIN", `{}`)
 	pluginEnv(t)
 	first := fakeFiles(t, "aaa")
@@ -1654,15 +1632,29 @@ func TestDoctorTabBarKeys(t *testing.T) {
 	installFake(t, first)
 	second := fakeFiles(t, "bbb")
 	second.extra = fmt.Sprintf(keyPlugin, "bbb", "Bbb", "bar p")
-	if code, out, errOut := runPlugin(t, "y\n\n", "install", second.folder(t)); code != 0 {
-		t.Fatalf("install: %s%s", out, errOut)
+	code, out, errOut := runPlugin(t, "y\n", "install", second.folder(t))
+	if code != 0 || strings.Contains(out, "bar p") || strings.Contains(out, "Another key") {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 	}
-	// Its own tab bar key isn't a clash.
-	if _, out, _ := runPlugin(t, "", "doctor", "aaa"); strings.Contains(out, "bar p is") {
-		t.Errorf("doctor says aaa's own key is taken:\n%s", out)
+	for _, args := range [][]string{{"doctor", "bbb"}, {"list"}} {
+		if code, out, _ := runPlugin(t, "", args...); code != 0 || strings.Contains(out, "bar p") {
+			t.Errorf("%v: exit %d:\n%s", args, code, out)
+		}
 	}
-	want := "    bar p is Aaa's Show panel, so Show panel has no key\n"
-	if _, out, _ := runPlugin(t, "", "doctor", "bbb"); !strings.Contains(out, want) {
-		t.Errorf("stdout lacks %q:\n%s", want, out)
+}
+
+// One in the keys setting doesn't give the command a key, so a clash over the
+// command's own key is still asked about.
+func TestTabBarKeyInTheSettingsIsNoKey(t *testing.T) {
+	pluginEnv(t)
+	if err := os.WriteFile(paths.Settings(), []byte(`{"keys": {"decisions.show": "bar u"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runPlugin(t, "y\nctrl+shift+y\n", "install", keyFiles("decisions", "Decisions", "ctrl+shift+g").folder(t))
+	if code != 0 || strings.Contains(out, "bar u") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if k := settingsKeys(t); k["decisions.show"] != "ctrl+shift+y" {
+		t.Errorf("keys setting %v, want decisions.show: ctrl+shift+y\n%s", k, out)
 	}
 }

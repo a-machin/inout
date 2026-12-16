@@ -217,6 +217,15 @@ func (m *Model) sourceOf(id string) string {
 	return ""
 }
 
+// runningCommand is the whole command a tab runs, or "" when nothing runs
+// in it (an idle shell) or the server hasn't said.
+func runningCommand(tab protocol.TabInfo) string {
+	if !tab.Running {
+		return ""
+	}
+	return cleanWhole(tab.Command)
+}
+
 // takeJob takes job's region and leaves copy mode. Rows on the frozen
 // screen are taken straight away; history rows are asked for first.
 func (m *Model) takeJob(job *copyJob) {

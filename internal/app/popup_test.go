@@ -58,7 +58,7 @@ func TestPrefixPopupRemapped(t *testing.T) {
 			return km.PrefixKeyFor(a)
 		}
 	}
-	rows := prefixPopupRowsFrom(km.Prefix(), lookup(map[keys.Action]string{keys.Forum: "F", keys.Notifications: ""}), "D")
+	rows := prefixPopupRowsFrom(km.Prefix(), lookup(map[keys.Action]string{keys.Forum: "F", keys.Notifications: ""}), "D", "")
 	if got := rows[0].Right; got != (popupCell{"F", "forum"}) {
 		t.Errorf("forum cell %+v", got)
 	}
@@ -67,7 +67,7 @@ func TestPrefixPopupRemapped(t *testing.T) {
 		t.Errorf("notifications cell isn't dropped: %+v", last)
 	}
 	// every cell of a row gone drops the row
-	rows = prefixPopupRowsFrom(km.Prefix(), lookup(map[keys.Action]string{keys.Float: "", keys.Notifications: ""}), "D")
+	rows = prefixPopupRowsFrom(km.Prefix(), lookup(map[keys.Action]string{keys.Float: "", keys.Notifications: ""}), "D", "")
 	if len(rows) != 5 {
 		t.Errorf("%d rows, want 5 (the empty line dropped): %+v", len(rows), rows)
 	}
@@ -85,6 +85,18 @@ func TestPrefixPopupNoDecisionsPlugin(t *testing.T) {
 	other := []protocol.PluginCommand{{ID: "decisions.open", Plugin: "tally"}}
 	if rows := prefixPopupRows(km, other); rows[2].Left != (popupCell{}) {
 		t.Errorf("another plugin's command took the D cell: %+v", rows[2])
+	}
+}
+
+// The links built-in's key has its own line under S14's, from its manifest.
+func TestPrefixPopupLinks(t *testing.T) {
+	km := keys.Resolve(testSettings(t)).WithPlugins([]keys.PluginKey{{Key: "prefix l", Command: "links.show"}}, keys.PluginCommand{ID: "links.show", Label: "Links", Plugin: "links"})
+	rows := prefixPopupRows(km, []protocol.PluginCommand{{ID: "links.show", Title: "Links", Plugin: "links"}})
+	if got := rows[5]; got != (popupRow{Left: popupCell{"l", "links"}}) {
+		t.Errorf("the line after S14's is %+v, want l links", got)
+	}
+	if rows[6].Dim == "" {
+		t.Errorf("the dim line isn't last: %+v", rows)
 	}
 }
 

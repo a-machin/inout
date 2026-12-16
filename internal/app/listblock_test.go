@@ -948,3 +948,18 @@ func TestHighlighted(t *testing.T) {
 		t.Errorf("a waiting harness row: Highlighted is %q, %v, want mn, true", tab, hn)
 	}
 }
+
+// How long a session has been working goes up as the tick comes, with
+// nothing from the server.
+func TestWorkingTimeGoesUpWithTheTick(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	if !strings.Contains(col2Text(h), "◌7m") {
+		t.Fatalf("no 7m on the working session:\n%s", col2Text(h))
+	}
+	h.m.now = func() time.Time { return colNow.Add(5 * time.Minute) }
+	h.update(workingTickMsg{})
+	if !strings.Contains(col2Text(h), "◌12m") {
+		t.Errorf("the working time isn't 12m five minutes later:\n%s", col2Text(h))
+	}
+}

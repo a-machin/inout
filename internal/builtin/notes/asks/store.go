@@ -87,6 +87,11 @@ func (st *Store) Update(tab string, f func(*Ask)) (bool, error) {
 	return st.update(func(a Ask) bool { return a.Open && a.Tab == tab }, f)
 }
 
+// Reopen has the closed Ask in tab open again, and says whether there was one.
+func (st *Store) Reopen(tab string) (bool, error) {
+	return st.update(func(a Ask) bool { return !a.Open && a.Tab == tab }, func(a *Ask) { a.Open = true })
+}
+
 // UpdateSession changes the Ask with Claude session with f, and says
 // whether there was one.
 func (st *Store) UpdateSession(session string, f func(*Ask)) (bool, error) {

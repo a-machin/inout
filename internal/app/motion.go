@@ -1,15 +1,13 @@
 package app
 
 // This file is the window's small motion: a column sliding out over the
-// terminal, pop-ups easing in, and the bar row of a tab that
-// just finished flashing. Frames come from a tick every motionFrame that
-// runs only while something moves. With motion off (the motion setting
+// terminal, and pop-ups easing in. Frames come from a tick every motionFrame
+// that runs only while something moves. With motion off (the motion setting
 // "off", or "auto" with macOS Reduce motion on) every view is its final
 // state at once.
 
 import (
 	"context"
-	"image/color"
 	"math"
 	"os"
 	"os/exec"
@@ -22,7 +20,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/desktop"
-	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 const (
@@ -34,10 +31,6 @@ const (
 	// size to all of it.
 	easeInFor = 120 * time.Millisecond
 	easeFrom  = 0.6
-	// flashFor is how long a tab that just finished has its bar row in the
-	// done colour; it fades back to the usual one over the last flashFade.
-	flashFor  = 600 * time.Millisecond
-	flashFade = 300 * time.Millisecond
 	// reduceMotionWait is the longest the macOS Reduce motion setting is
 	// waited for before it counts as off.
 	reduceMotionWait = 500 * time.Millisecond
@@ -125,19 +118,7 @@ func (m *Model) moving() bool {
 	if m.slide != nil {
 		return true
 	}
-	if !m.motionOn() {
-		return false
-	}
-	now := m.now()
-	if m.easing(now) {
-		return true
-	}
-	for _, at := range m.flashes {
-		if now.Sub(at) < flashFor {
-			return true
-		}
-	}
-	return false
+	return m.motionOn() && m.easing(m.now())
 }
 
 // motionTick schedules the next frame while something moves and none is
@@ -150,18 +131,11 @@ func (m *Model) motionTick() tea.Cmd {
 	return tea.Tick(motionFrame, func(time.Time) tea.Msg { return motionTickMsg{} })
 }
 
-// motionFrameCame ends what has finished moving: a slide that has run its
-// time, and flashes that are over are forgotten.
+// motionFrameCame ends a slide that has run its time.
 func (m *Model) motionFrameCame() {
 	m.motionTicking = false
-	now := m.now()
-	if m.slide != nil && now.Sub(m.slide.start) >= slideFor {
+	if m.slide != nil && m.now().Sub(m.slide.start) >= slideFor {
 		m.slide = nil
-	}
-	for id, at := range m.flashes {
-		if now.Sub(at) >= flashFor {
-			delete(m.flashes, id)
-		}
 	}
 }
 
@@ -277,68 +251,4 @@ func shrinkBox(box string, w, nw, nh int) string {
 		lines[i] = ansi.Truncate(l, nw-1, "") + ansi.Cut(l, w-1, w)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// ---- a finished tab's row flashing ----
-
-// flashDone starts the flash of each tab that has just become done, from
-// the tab list before, old. A tab new to the list doesn't flash.
-func (m *Model) flashDone(old []protocol.TabInfo) {
-	if !m.motionOn() {
-		return
-	}
-	was := map[string]string{}
-	for _, t := range old {
-		was[t.ID] = t.State
-	}
-	for _, t := range m.allTabs {
-		if before, ok := was[t.ID]; ok && t.State == "done" && before != "done" {
-			if m.flashes == nil {
-				m.flashes = map[string]time.Time{}
-			}
-			m.flashes[t.ID] = m.now()
-		}
-	}
-}
-
-// flashed is the background for a tab's bar row whose usual one is usual:
-// the done colour at full strength just after it finished, fading back to
-// usual over the end of the flash. A tab Claude flagged keeps its own.
-func (m *Model) flashed(tab protocol.TabInfo, usual color.Color) color.Color {
-	return m.flashMix(tab, m.theme.Done, usual)
-}
-
-// flashedText is the colour for what a tab's bar row draws in the done
-// colour (its "✓ done", the rail's ✓), whose usual one is usual: the bar's
-// background while the row is the done colour at full strength, so it can
-// still be read, fading back to usual with the row.
-func (m *Model) flashedText(tab protocol.TabInfo, usual color.Color) color.Color {
-	return m.flashMix(tab, m.theme.Surface, usual)
-}
-
-// flashMix is during a tab's flash: at the flash's full strength, then
-// fading back to usual; usual when the tab isn't flashing.
-func (m *Model) flashMix(tab protocol.TabInfo, during, usual color.Color) color.Color {
-	at, ok := m.flashes[tab.ID]
-	if !ok || tab.Look != "" || !m.motionOn() {
-		return usual
-	}
-	e := m.now().Sub(at)
-	switch {
-	case e < 0 || e >= flashFor:
-		return usual
-	case e < flashFor-flashFade:
-		return during
-	}
-	return blend(during, usual, float64(e-(flashFor-flashFade))/float64(flashFade))
-}
-
-// blend is a mixed with b: f of b, the rest a.
-func blend(a, b color.Color, f float64) color.Color {
-	ar, ag, ab, _ := a.RGBA()
-	br, bg, bb, _ := b.RGBA()
-	mix := func(x, y uint32) uint8 {
-		return uint8(math.Round((float64(x>>8)*(1-f) + float64(y>>8)*f)))
-	}
-	return color.RGBA{R: mix(ar, br), G: mix(ag, bg), B: mix(ab, bb), A: 0xff}
 }
