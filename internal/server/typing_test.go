@@ -11,6 +11,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // A goto while A types in the floating space goes to its tab under it, and
@@ -69,18 +71,33 @@ func (j *joined) keepTyping(during func()) {
 	<-stopped
 }
 
-// shellEnds waits for the shell just asked for to have come and gone: there
-// are the tabs there were, before, and the harness at most.
-func (j *joined) shellEnds(before []string) {
-	time.Sleep(400 * time.Millisecond)
-	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		if j.window().float != "starting" && !slices.ContainsFunc(openIDs(j.ts), func(id string) bool {
-			return id != j.ts.harnessID() && !slices.Contains(before, id)
-		}) {
-			return
+// answers is the tabs the server says the window's asks got, from here on.
+func (j *joined) answers() chan string {
+	ids := make(chan string, 100)
+	heard := func(m protocol.Message) {
+		if m.Type == protocol.TypeNew {
+			ids <- m.Tab
 		}
 	}
-	j.t.Error("the shell didn't end")
+	j.heard.Store(&heard)
+	return ids
+}
+
+// shellEnds waits for the shell just asked for to have been answered, then
+// to have gone. A busy Mac may take a while over either, and until then the
+// two sides agree on where they are.
+func (j *joined) shellEnds(answers chan string) {
+	select {
+	case id := <-answers:
+		for end := time.Now().Add(20 * time.Second); j.ts.Get(id) != nil; time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(end) {
+				j.t.Error("the shell didn't end")
+				return
+			}
+		}
+	case <-time.After(20 * time.Second):
+		j.t.Error("the shell was never answered")
+	}
 }
 
 // withNext puts a shell after tab a2 in its project, then another, and
@@ -113,11 +130,11 @@ func TestANewShellThatEndsAsATypes(t *testing.T) {
 		t.Run(wait, func(t *testing.T) {
 			j := join(t, false)
 			on := j.withNext()
+			answers := j.answers()
 			j.setShell(exiting(t, wait))
 			for range 4 {
-				before := openIDs(j.ts)
 				j.ctrl('t')
-				j.keepTyping(func() { j.shellEnds(before) })
+				j.keepTyping(func() { j.shellEnds(answers) })
 				if w, s := j.agree(); w != on || s != on {
 					t.Fatalf("the window is at %+v, the server at %+v, want %+v", w, s, on)
 				}
@@ -139,11 +156,11 @@ func TestANewShellThatEndsInAnEmptyProject(t *testing.T) {
 	j := join(t, false)
 	j.put(true)
 	on := standing{project: "pc"}
+	answers := j.answers()
 	for _, wait := range []string{"0", "0.3"} {
 		j.setShell(exiting(t, wait))
-		before := openIDs(j.ts)
 		j.ctrl('t')
-		j.keepTyping(func() { j.shellEnds(before) })
+		j.keepTyping(func() { j.shellEnds(answers) })
 		if w, s := j.agree(); w != on || s != on {
 			t.Fatalf("after %s, the window is at %+v, the server at %+v, want %+v", wait, w, s, on)
 		}
@@ -159,11 +176,11 @@ func TestANewShellThatEndsInAnEmptyProject(t *testing.T) {
 func TestAFloatingShellThatEndsAsATypes(t *testing.T) {
 	j := join(t, false)
 	on := j.withNext()
+	answers := j.answers()
 	for _, wait := range []string{"0", "0.3"} {
 		j.setShell(exiting(t, wait))
-		before := openIDs(j.ts)
 		j.ctrl('\\')
-		j.keepTyping(func() { j.shellEnds(before) })
+		j.keepTyping(func() { j.shellEnds(answers) })
 		if w, s := j.agree(); w != on || s != on {
 			t.Fatalf("after %s, the window is at %+v, the server at %+v, want %+v", wait, w, s, on)
 		}

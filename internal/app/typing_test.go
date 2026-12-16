@@ -244,6 +244,11 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 			if h.m.notice != c.says {
 				t.Errorf("it says %q, want %q", h.m.notice, c.says)
 			}
+			// The server's word on a key that was on its way when it went.
+			h.server(protocol.Message{Type: protocol.TypeError, Text: "no such tab"})
+			if h.m.notice != c.says {
+				t.Errorf("then it says %q, want %q", h.m.notice, c.says)
+			}
 			h.stillTyping()
 			wantKeyTo(t, h, "after a pause", h.m.focused)
 		})

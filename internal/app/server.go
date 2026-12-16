@@ -194,7 +194,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		log.Printf("app: the server says: %s", msg.Text)
 		m.historyFailed(msg.ID)
 		m.shell.list.projectRefused(msg.ID)
-		m.notice = msg.Text
+		if msg.ID != "" || m.stoppedAt.IsZero() {
+			m.notice = msg.Text // else it's about a key for what has gone, and the bar says what did
+		}
 		m.newAsks = slices.DeleteFunc(m.newAsks, func(a tabAsk) bool { return a.id == msg.ID })
 		if msg.ID != "" && msg.ID == m.reopenAsked {
 			m.reopenAsked = ""
