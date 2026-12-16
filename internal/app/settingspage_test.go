@@ -67,24 +67,30 @@ func goToRow(t *testing.T, h *harness, label string) {
 	t.Fatalf("no row %q", label)
 }
 
-// fileValue is key's value in the settings file, as JSON.
+// fileValue is key's value in the settings file, as JSON, "" when it has
+// none. A dot goes into an object.
 func fileValue(t *testing.T, path, key string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatalf("%v in %s", err, data)
+	for _, k := range strings.Split(key, ".") {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatalf("%v in %s", err, data)
+		}
+		if data = m[k]; data == nil {
+			return ""
+		}
 	}
-	return strings.Join(strings.Fields(string(m[key])), "")
+	return strings.Join(strings.Fields(string(data)), "")
 }
 
 func TestSettingsPageRows(t *testing.T) {
-	h, _ := settingsPageHarness(t, `{"topBar": false}`)
+	h, _ := settingsPageHarness(t, `{}`)
 	want := []string{
-		"Vim keys", "Prefix", "Tab bar width", "Reopen tabs on start", "Top bar", "Key hints", "Tab icons",
+		"Vim keys", "Prefix", "Reopen tabs on start", "Key hints", "Tab icons",
 		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Desktop notifications",
 		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Keys", "Context windows", "Plugins' settings",
 	}
@@ -129,27 +135,28 @@ func TestSettingsPageRows(t *testing.T) {
 	if r := pageRow(t, h, "Vim keys"); !strings.Contains(r, "‹ on ›  off") {
 		t.Errorf("vim row %q", r)
 	}
-	if r := pageRow(t, h, "Tab bar width"); strings.Contains(r, "‹") || !strings.Contains(r, "28") {
+	if r := pageRow(t, h, "Key popup delay (ms)"); strings.Contains(r, "‹") || !strings.Contains(r, "300") {
 		t.Errorf("an unselected number row %q", r)
 	}
-	goToRow(t, h, "Tab bar width")
-	if r := pageRow(t, h, "Tab bar width"); !strings.Contains(r, "‹ 28 ›") {
-		t.Errorf("selected tab bar width %q", r)
+	goToRow(t, h, "Key popup delay (ms)")
+	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 300 ›") {
+		t.Errorf("selected key popup delay %q", r)
 	}
 	if !strings.Contains(text, "h/l change   enter edit   e settings.json   j/k move   esc close") {
 		t.Errorf("footer in\n%s", text)
 	}
 	// The selected row's sentence, under a rule.
 	text = strings.Join(pageLines(t, h), "\n")
-	if !strings.Contains(text, "The full tab bar's width in columns, 16 to 60.") || !strings.Contains(text, "──────") {
+	if !strings.Contains(text, "How long after the prefix the list of keys shows, 0 to 2000 ms.") || !strings.Contains(text, "──────") {
 		t.Errorf("description in\n%s", text)
 	}
 }
 
 func TestSettingsPageAt100x30(t *testing.T) {
-	h, _ := settingsHarness(t, `{"topBar": false}`)
+	h, _ := settingsHarness(t, `{}`)
 	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	h.press("ctrl+b", ",", "j", "j")
+	h.press("ctrl+b", ",")
+	goToRow(t, h, "Key popup delay (ms)")
 	box, _, _ := h.m.settingsBox()
 	tabW, _ := h.m.tabArea()
 	lines := strings.Split(ansi.Strip(box), "\n")
@@ -162,8 +169,8 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if want := "│ Vim keys                ‹ on ›  off"; !strings.HasPrefix(lines[1], want) {
 		t.Errorf("first row %q, want it to start %q", lines[1], want)
 	}
-	if want := "│ Tab bar width           ‹ 28 ›"; !strings.HasPrefix(lines[3], want) {
-		t.Errorf("selected row %q, want it to start %q", lines[3], want)
+	if want := "│ Key popup delay (ms)    ‹ 300 ›"; !strings.HasPrefix(lines[8], want) {
+		t.Errorf("selected row %q, want it to start %q", lines[8], want)
 	}
 	if want := "╰ h/l change   enter edit   e settings.json   j/k move   esc close ─"; !strings.HasPrefix(lines[len(lines)-1], want) {
 		t.Errorf("footer %q, want it to start %q", lines[len(lines)-1], want)
@@ -174,37 +181,37 @@ func TestSettingsPageAt100x30(t *testing.T) {
 }
 
 func TestSettingsChangeWritesFile(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
-	goToRow(t, h, "Tab bar width")
+	h, path := settingsPageHarness(t, `{"topBar": false, "tabBarWidth": 40}`)
+	goToRow(t, h, "Key popup delay (ms)")
 	h.press("l")
-	if got := fileValue(t, path, "tabBarWidth"); got != "30" {
-		t.Fatalf("file has tabBarWidth %q", got)
+	if got := fileValue(t, path, "keyPopup.delayMs"); got != "400" {
+		t.Fatalf("file has keyPopup.delayMs %q", got)
 	}
-	if got := h.m.fullBarWidth(); got != 30 {
-		t.Errorf("the bar is %d wide", got)
+	if got := h.m.set.KeyPopup.DelayMs; got != 400 {
+		t.Errorf("the window has %d", got)
 	}
 	h.srv.last(t, protocol.TypeSettingsChanged)
-	if r := pageRow(t, h, "Tab bar width"); !strings.Contains(r, "‹ 30 ›") {
+	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 400 ›") {
 		t.Errorf("row %q", r)
 	}
-	if fileValue(t, path, "topBar") != "false" {
-		t.Error("another key changed")
+	if fileValue(t, path, "topBar") != "false" || fileValue(t, path, "tabBarWidth") != "40" {
+		t.Error("the settings of the old layout weren't kept")
 	}
 
-	h2, path2 := settingsPageHarness(t, `{"topBar": false, "tabBarWidth": 16}`)
-	goToRow(t, h2, "Tab bar width")
+	h2, path2 := settingsPageHarness(t, `{"keyPopup": {"delayMs": 0}}`)
+	goToRow(t, h2, "Key popup delay (ms)")
 	before, _ := os.ReadFile(path2)
 	h2.press("h")
 	if after, _ := os.ReadFile(path2); string(after) != string(before) {
-		t.Errorf("h at 16 wrote %s", after)
+		t.Errorf("h at 0 wrote %s", after)
 	}
-	if h2.m.fullBarWidth() != 16 {
-		t.Errorf("width %d", h2.m.fullBarWidth())
+	if h2.m.set.KeyPopup.DelayMs != 0 {
+		t.Errorf("delay %d", h2.m.set.KeyPopup.DelayMs)
 	}
 }
 
 func TestSettingsChoiceStopsAtEnds(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Tab icons")
 	h.press("h")
 	if v := fileValue(t, path, "tabIcons"); v != "" {
@@ -232,7 +239,7 @@ func TestSettingsChoiceStopsAtEnds(t *testing.T) {
 }
 
 func TestSettingsEnterCyclesChoice(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false, "tabIcons": "off"}`)
+	h, path := settingsPageHarness(t, `{"tabIcons": "off"}`)
 	goToRow(t, h, "Tab icons")
 	h.press("enter")
 	if v := fileValue(t, path, "tabIcons"); v != `"emoji"` {
@@ -250,32 +257,32 @@ func TestSettingsEnterCyclesChoice(t *testing.T) {
 }
 
 func TestSettingsTypedNumberOutOfRange(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
-	goToRow(t, h, "Tab bar width")
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Key popup delay (ms)")
 	h.press("enter")
-	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "28" {
-		t.Fatalf("the box isn't open on 28: %+v", p.input)
+	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "300" {
+		t.Fatalf("the box isn't open on 300: %+v", p.input)
 	}
 	before, _ := os.ReadFile(path)
 	h.press("ctrl+u")
-	typeText(h, "99")
+	typeText(h, "2001")
 	h.press("enter")
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
-		t.Errorf("99 wrote %s", after)
+		t.Errorf("2001 wrote %s", after)
 	}
-	if !strings.Contains(h.plain(), "Tab bar width must be 16 to 60") {
+	if !strings.Contains(h.plain(), "Key popup delay (ms) must be 0 to 2000") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")
 	typeText(h, "wide")
 	h.press("enter")
-	if !strings.Contains(h.plain(), "Tab bar width must be a number") {
+	if !strings.Contains(h.plain(), "Key popup delay (ms) must be a number") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")
 	typeText(h, "40")
 	h.press("enter")
-	if v := fileValue(t, path, "tabBarWidth"); v != "40" {
+	if v := fileValue(t, path, "keyPopup.delayMs"); v != "40" {
 		t.Fatalf("40 wrote %s", v)
 	}
 	if h.m.settingsPage.input != nil {
@@ -284,7 +291,7 @@ func TestSettingsTypedNumberOutOfRange(t *testing.T) {
 }
 
 func TestSettingsPrefixCapture(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Prefix")
 	h.press("enter")
 	if r := pageRow(t, h, "Prefix"); !strings.Contains(r, "Press the new prefix") {
@@ -317,7 +324,7 @@ func TestSettingsPrefixCapture(t *testing.T) {
 }
 
 func TestSettingsTextRow(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Edit program")
 	h.press("enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "nvim" {
@@ -351,7 +358,7 @@ func TestSettingsTextRow(t *testing.T) {
 }
 
 func TestSettingsShownRowDoesNothing(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false, "keys": {"tab-bar": "ctrl+s", "zoom": "ctrl+z"}}`)
+	h, path := settingsPageHarness(t, `{"keys": {"copy-mode": "ctrl+s", "zoom": "ctrl+z"}}`)
 	goToRow(t, h, "Keys")
 	if r := pageRow(t, h, "Keys"); !strings.Contains(r, "2 set") {
 		t.Fatalf("row %q", r)
@@ -367,9 +374,9 @@ func TestSettingsShownRowDoesNothing(t *testing.T) {
 }
 
 func TestSettingsBrokenFile(t *testing.T) {
-	h, path := settingsHarness(t, `{"topBar": false, "tabBarWidth": 40`)
+	h, path := settingsHarness(t, `{"scrollback": 2000`)
 	h.press("ctrl+b", ",")
-	if r := pageRow(t, h, "Tab bar width"); !strings.Contains(r, "28") {
+	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "300") {
 		t.Errorf("not the default: %q", r)
 	}
 	text := strings.Join(pageLines(t, h), "\n")
@@ -377,7 +384,7 @@ func TestSettingsBrokenFile(t *testing.T) {
 		t.Errorf("description in\n%s", text)
 	}
 	before, _ := os.ReadFile(path)
-	goToRow(t, h, "Tab bar width")
+	goToRow(t, h, "Key popup delay (ms)")
 	h.press("l")
 	goToRow(t, h, "Vim keys")
 	h.press("enter")
@@ -390,7 +397,7 @@ func TestSettingsBrokenFile(t *testing.T) {
 }
 
 func TestSettingsEOpensFile(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false, "edit": ["hx"]}`)
+	h, path := settingsPageHarness(t, `{"edit": ["hx"]}`)
 	h.press("e")
 	got := h.srv.last(t, protocol.TypeNew)
 	if got.Kind != "command" || !slices.Equal(got.Argv, []string{"hx", path}) {
@@ -402,7 +409,7 @@ func TestSettingsEOpensFile(t *testing.T) {
 }
 
 func TestSettingsPrefixCommaToggles(t *testing.T) {
-	h, _ := settingsPageHarness(t, `{"topBar": false}`)
+	h, _ := settingsPageHarness(t, `{}`)
 	h.press("ctrl+b", ",")
 	if h.m.mode != modeTab || h.m.settingsPage != nil {
 		t.Fatalf("prefix , left mode %v", h.m.mode)
@@ -419,7 +426,7 @@ func TestSettingsPrefixCommaToggles(t *testing.T) {
 }
 
 func TestSettingsIsInThePalette(t *testing.T) {
-	h, _ := settingsHarness(t, `{"topBar": false}`)
+	h, _ := settingsHarness(t, `{}`)
 	h.press("ctrl+alt+p")
 	h.m.palette.input.Insert("settings")
 	found := false
@@ -436,7 +443,7 @@ func TestSettingsIsInThePalette(t *testing.T) {
 }
 
 func TestSettingsVimOff(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false, "vim": false}`)
+	h, path := settingsPageHarness(t, `{"vim": false}`)
 	h.press("j")
 	if h.m.settingsPage.sel != 0 {
 		t.Fatalf("j moved to %d with vim off", h.m.settingsPage.sel)
@@ -445,13 +452,15 @@ func TestSettingsVimOff(t *testing.T) {
 	if h.m.settingsPage.sel != 1 {
 		t.Fatalf("down left row %d", h.m.settingsPage.sel)
 	}
-	h.press("down")
+	for range 6 {
+		h.press("down")
+	}
 	h.press("l")
-	if v := fileValue(t, path, "tabBarWidth"); v != "" {
+	if v := fileValue(t, path, "keyPopup.delayMs"); v != "" {
 		t.Errorf("l changed it with vim off: %s", v)
 	}
 	h.press("right")
-	if v := fileValue(t, path, "tabBarWidth"); v != "30" {
+	if v := fileValue(t, path, "keyPopup.delayMs"); v != "400" {
 		t.Errorf("right wrote %s", v)
 	}
 	if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, "←/→ change") || !strings.Contains(text, "↑/↓ move") {
@@ -460,7 +469,7 @@ func TestSettingsVimOff(t *testing.T) {
 }
 
 func TestSettingsClickPicksChoice(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	h, path := settingsPageHarness(t, `{}`)
 	box, bx, by := h.m.settingsBox()
 	lines := strings.Split(ansi.Strip(box), "\n")
 	row := slices.IndexFunc(h.m.settingsRows(), func(r settingRow) bool { return r.label == "Tab icons" })
@@ -487,7 +496,7 @@ func TestSettingsClickPicksChoice(t *testing.T) {
 
 // ctrl+d and ctrl+u page by half the rows the page shows.
 func TestSettingsHalfPage(t *testing.T) {
-	h, _ := settingsPageHarness(t, `{"topBar": false}`)
+	h, _ := settingsPageHarness(t, `{}`)
 	half := h.m.settingsShown() / 2
 	h.press("ctrl+d")
 	if h.m.settingsPage.sel != half {
@@ -501,22 +510,22 @@ func TestSettingsHalfPage(t *testing.T) {
 
 // Another window saved: the open page steps from the file's new value.
 func TestSettingsChangedElsewhereRereads(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
-	goToRow(t, h, "Tab bar width")
-	writeSettings(t, path, `{"topBar": false, "tabBarWidth": 40}`)
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Key popup delay (ms)")
+	writeSettings(t, path, `{"keyPopup": {"delayMs": 500}}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	if r := pageRow(t, h, "Tab bar width"); !strings.Contains(r, "‹ 40 ›") {
+	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 500 ›") {
 		t.Errorf("row %q", r)
 	}
 	h.press("l")
-	if v := fileValue(t, path, "tabBarWidth"); v != "42" {
-		t.Fatalf("l wrote %s, want 42", v)
+	if v := fileValue(t, path, "keyPopup.delayMs"); v != "600" {
+		t.Fatalf("l wrote %s, want 600", v)
 	}
 }
 
 // A prefix that is already an action's direct key is refused, naming it.
 func TestSettingsPrefixTaken(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Prefix")
 	h.press("enter", "ctrl+t")
 	if v := fileValue(t, path, "prefix"); v != "" {
@@ -528,7 +537,7 @@ func TestSettingsPrefixTaken(t *testing.T) {
 }
 
 func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"topBar": false}`)
+	h, path := settingsPageHarness(t, `{}`)
 	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "shown") {
 		t.Fatalf("row %q", r)
 	}
@@ -559,7 +568,7 @@ var notesSettings = &protocol.PluginsInfo{Settings: []protocol.PluginSetting{
 // before Keys, drawn as InOut's own rows of the same kind, each showing its
 // default until set.
 func TestSettingsPageShowsPluginRows(t *testing.T) {
-	h, _ := settingsPageHarness(t, `{"topBar": false, "plugins": {"notes": {"recordModel": "sonnet"}}}`)
+	h, _ := settingsPageHarness(t, `{"plugins": {"notes": {"recordModel": "sonnet"}}}`)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
 	var got []string
 	for _, r := range h.m.settingsRows() {
@@ -650,5 +659,19 @@ func TestSettingsPagePluginRowSaves(t *testing.T) {
 	h.press("enter")
 	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"claude":"/tmp/fake-claude"`) {
 		t.Fatalf("text wrote %s", v)
+	}
+}
+
+// The settings page covers the tab: the show says so while it's open, and
+// stops saying so when it closes.
+func TestShowSaysCoveredUnderSettings(t *testing.T) {
+	h := pickerWindow(t, "1b1")
+	h.press("ctrl+b", ",")
+	if s := h.srv.last(t, protocol.TypeShow); !s.Covered {
+		t.Fatalf("under settings: %+v", s)
+	}
+	h.press("esc")
+	if s := h.srv.last(t, protocol.TypeShow); s.Covered {
+		t.Fatalf("settings closed: %+v", s)
 	}
 }

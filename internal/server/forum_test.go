@@ -779,3 +779,29 @@ func TestForumAllAnswersOneWindow(t *testing.T) {
 		break
 	}
 }
+
+// A show saying a page of the window's own covers its tab (the settings page)
+// stops the tab counting as shown, so a post that waited for it wakes it,
+// and the tab under the page keeps its view.
+func TestCoveredTabIsWoken(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "the window to show 1B1", func() bool { return srv.shownInWindow(id) })
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := typed(out); got != "" {
+		t.Fatalf("a shown tab was woken: %q", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: id, Cols: 80, Rows: 24}}, Focused: id, Covered: true})
+	eventually(t, 10*time.Second, "1B1 to be woken under the page", func() bool { return typed(out) == wakeText(p)+"\n" })
+	if srv.shownInWindow(id) {
+		t.Fatal("a covered tab still counts as shown")
+	}
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "1B1 to count as shown again", func() bool { return srv.shownInWindow(id) })
+}

@@ -315,7 +315,7 @@ func barGolden(t *testing.T, h *harness, name string) {
 }
 
 // A left press on a plugin's topbar badge in the bottom bar runs its
-// command, as the old top bar's items did, and focus stays where it was;
+// command, and focus stays where it was;
 // a strip badge has no command and does nothing.
 func TestClickTopbarBadgeRunsCommand(t *testing.T) {
 	h := shellWindow(t)
@@ -365,4 +365,54 @@ func withStrip() []protocol.TabInfo {
 		}
 	}
 	return tabs
+}
+
+// Whatever a plugin sends for the bar is one line, with no escape codes, and
+// no wider than a badge.
+func TestBarPluginTextIsCutAndOneLine(t *testing.T) {
+	h := shellWindow(t)
+	for _, text := range []string{strings.Repeat("🎉", 5000), "ab\ncd\x1b[31mefghijkl", "a\x1b]0;x\x07b", strings.Repeat("x", 10<<10)} {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: "pb",
+			Topbar: []protocol.Decoration{{Plugin: "p", Slot: "topbar", Text: text, Style: "muted"}}})
+		lines := strings.Split(h.plain(), "\n")
+		if len(lines) != 50 || ansi.StringWidth(lines[49]) != 200 {
+			t.Fatalf("%.20q: %d rows, the last %d columns", text, len(lines), ansi.StringWidth(lines[len(lines)-1]))
+		}
+		if b := h.m.barBadges(); len(b) != 1 || ansi.StringWidth(b[0].text) > barBadgeWidth {
+			t.Fatalf("%.20q: badges %q", text, b)
+		}
+	}
+}
+
+func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
+	for _, tc := range []struct {
+		w    int
+		want bool
+	}{{120, true}, {80, true}, {57, true}, {56, false}, {40, false}} {
+		h := start(t, testSettings(t), tc.w, 30, lookTabs)
+		h.press("ctrl+alt+p")
+		if !h.m.paletteUp() {
+			t.Fatalf("mode %v, want the palette", h.m.mode)
+		}
+		lines := strings.Split(h.plain(), "\n")
+		last := lines[len(lines)-1]
+		if got := strings.Contains(last, "InOut Term"); got != tc.want {
+			t.Errorf("width %d: app name shown %v, want %v: %q", tc.w, got, tc.want, last)
+		}
+		if tc.want && !strings.HasSuffix(last, "InOut Term") {
+			t.Errorf("width %d: the app name isn't at the right end: %q", tc.w, last)
+		}
+		if !strings.HasPrefix(last, "^j/k move · tab next group") || strings.Contains(last, "…") && !tc.want && tc.w >= 50 {
+			t.Errorf("width %d: the strip's own keys were cut: %q", tc.w, last)
+		}
+	}
+}
+
+func TestAppNameIsLeftOutWhenTheKeysFillTheStrip(t *testing.T) {
+	h := lookHarness(t)
+	h.m.notice = strings.Repeat("a notice that fills the bar ", 4)
+	lines := strings.Split(h.plain(), "\n")
+	if strings.Contains(lines[len(lines)-1], "InOut Term") {
+		t.Errorf("the app name was squeezed in beside a full strip: %q", lines[len(lines)-1])
+	}
 }

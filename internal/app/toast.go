@@ -21,6 +21,9 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
+// edgeGlyph is the line down a toast's left edge.
+const edgeGlyph = "▎"
+
 // toastFor is how long a toast shows.
 const toastFor = 4 * time.Second
 
@@ -352,9 +355,11 @@ func standsFor(t protocol.TabInfo) string {
 // toastTab is tab id when a toast can be about it: an ordinary one or one
 // of the floating space's.
 func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
-	for _, t := range append(slices.Clone(m.allTabs), m.openSpaceTabs()...) {
-		if t.ID == id {
-			return t, true
+	// Looked up for every waiting session on every draw, so neither list is
+	// copied.
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.openSpaceTabs()} {
+		if i := tabIndex(list, id); i >= 0 {
+			return list[i], true
 		}
 	}
 	return protocol.TabInfo{}, false

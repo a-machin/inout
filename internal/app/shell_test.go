@@ -44,32 +44,6 @@ func TestShellListTitledByProject(t *testing.T) {
 	}
 }
 
-func TestNoTabBarTopBarHome(t *testing.T) {
-	h := shellHarness(t)
-	h.m.set.TopBar = true
-	if n := h.m.topRows(); n != 0 {
-		t.Errorf("topRows %d, want 0", n)
-	}
-	if n := h.m.barWidth(); n != 0 {
-		t.Errorf("barWidth %d, want 0", n)
-	}
-	if h.m.homeShown() {
-		t.Error("Home shows")
-	}
-	view := h.plain()
-	if strings.Contains(view, " Home ") {
-		t.Errorf("a Home title is on screen:\n%s", view)
-	}
-	// The tab bar listed each tab by name down the left, where column 1
-	// is now (column 2 lists them, further right).
-	for _, row := range strings.Split(view, "\n") {
-		if strings.Contains(ansi.Cut(row, 0, 32), "stage 1 plan") {
-			t.Errorf("the tab bar is on screen:\n%s", view)
-			break
-		}
-	}
-}
-
 func TestTabAreaIsTerminalInside(t *testing.T) {
 	h := shellHarness(t)
 	if w, ht := h.m.tabArea(); w != 129 || ht != 48 {
@@ -119,20 +93,6 @@ func TestZoomHidesTheColumns(t *testing.T) {
 	}
 	if !strings.Contains(h.plain(), "PROJECTS") {
 		t.Errorf("unzoomed, the columns are gone:\n%s", h.plain())
-	}
-}
-
-// Home and the tab bar's keys open nothing: neither is on screen.
-// ctrl+shift+b focuses column 2 now (focus_test.go).
-func TestHomeAndTabBarKeysOpenNothing(t *testing.T) {
-	h := shellHarness(t)
-	h.press("ctrl+b", "h")
-	if h.m.mode != modeTab {
-		t.Errorf("prefix h: mode %v, want the tab", h.m.mode)
-	}
-	h.press("ctrl+b", "b")
-	if h.m.mode != modeTab {
-		t.Errorf("prefix b: mode %v, want the tab", h.m.mode)
 	}
 }
 

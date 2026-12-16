@@ -1515,6 +1515,7 @@ command = ["sh", "-c", "sleep 1"]
 id = "fake.picker"
 title = "Notes"
 empty = "No notes yet"
+mark_key = "d"
 
 [[lists.keys]]
 key = "d"
@@ -1562,7 +1563,7 @@ default = "haiku"
 		},
 		Keys:       []protocol.PluginKey{{Key: "prefix w", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎"}},
-		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
+		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
 			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
@@ -3177,5 +3178,156 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	}
 	if changed["number"] != float64(want[ids["b2"]]) {
 		t.Errorf("tab/changed numbers b2 %v, list_tabs %d", changed["number"], want[ids["b2"]])
+	}
+}
+
+// tabLinksOf calls tab/links on tab id once want is true of what it returns.
+func tabLinksOf(t *testing.T, srv *Server, id string, want func([]tabLink) bool) []tabLink {
+	t.Helper()
+	var got []tabLink
+	eventually(t, 10*time.Second, "the links in the tab", func() bool {
+		out, err := callMethod(t, srv, "tab/links", map[string]any{"tab": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r struct {
+			Links []tabLink `json:"links"`
+		}
+		if err := json.Unmarshal(out, &r); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		got = r.Links
+		return want(got)
+	})
+	return got
+}
+
+func linkTexts(links []tabLink) []string {
+	var out []string
+	for _, l := range links {
+		out = append(out, l.Text)
+	}
+	return out
+}
+
+func TestTabLinksJoinsWrappedRows(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	long := "https://example.com/" + strings.Repeat("abcdefghij", 40)
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", "echo see " + long + "; exec sleep 60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) > 0 })
+	if len(got) != 1 || got[0].Text != long || got[0].Kind != "web" {
+		t.Fatalf("got %+v, want the whole URL once, as web", got)
+	}
+}
+
+func TestTabLinksWholeScrollback(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	set := testSettings
+	set.Scrollback = 5000 // the default 1000 would drop line 10
+	ts.setSettings(set)
+	script := `i=1; while [ $i -le 2000 ]; do case $i in 10) echo https://first.example/a;; 1990) echo https://last.example/b;; *) echo line $i;; esac; i=$((i+1)); done; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 })
+	if want := []string{"https://first.example/a", "https://last.example/b"}; !slices.Equal(linkTexts(got), want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	if got[0].Row != 9 || got[1].Row != 1989 {
+		t.Fatalf("rows %d and %d, want 9 and 1989", got[0].Row, got[1].Row)
+	}
+}
+
+func TestTabLinksDistinctLastAppearance(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	script := `i=1; while [ $i -le 60 ]; do case $i in 1|50) echo https://rep.example/x;; 20) echo https://once.example/y;; *) echo line $i;; esac; i=$((i+1)); done; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Wait for the repeated link's later appearance, not just any two links.
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 && l[len(l)-1].Row == 49 })
+	if want := []string{"https://once.example/y", "https://rep.example/x"}; !slices.Equal(linkTexts(got), want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	if got[1].Row != 49 {
+		t.Fatalf("the repeated link's row is %d, want 49 (its last appearance)", got[1].Row)
+	}
+}
+
+func TestTabLinksNeedsReadScreen(t *testing.T) {
+	if perm := plugin.MethodPermission["tab/links"]; perm != "tabs.read-screen" {
+		t.Fatalf("tab/links needs %q, want tabs.read-screen", perm)
+	}
+	srv, _ := pluginServer(t)
+	_, err := callMethod(t, srv, "tab/links", map[string]any{"tab": "nope"})
+	wantCode(t, err, plugin.CodeNoSuchThing, "")
+}
+
+func TestTabLinksPlaceHyperlinkTargetsByRow(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	// Row 1 is an OSC 8 link, row 2 a plain URL after it; early.example is
+	// plain text on row 0 and an OSC 8 link again on row 3.
+	osc := func(u, label string) string { return `\033]8;;` + u + `\033\\` + label + `\033]8;;\033\\` }
+	script := `printf 'https://early.example/z\n` + osc("https://first.example/a", "a") + `\nhttps://plain.example/b\n` + osc("https://early.example/z", "z") + `\n'; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Wait for the last row too: a printf split across reads can show three
+	// links before row 3's hyperlink is in.
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 3 && l[len(l)-1].Row == 3 })
+	want := []string{"https://first.example/a", "https://plain.example/b", "https://early.example/z"}
+	if !slices.Equal(linkTexts(got), want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	if got[2].Row != 3 {
+		t.Fatalf("early.example's row is %d, want 3 (the later, hyperlink appearance)", got[2].Row)
+	}
+}
+
+func TestHyperlinkTargetKinds(t *testing.T) {
+	for _, c := range []struct {
+		url, text, kind string
+		ok              bool
+	}{
+		{"https://example.com/a", "https://example.com/a", "web", true},
+		{"http://example.com/a", "http://example.com/a", "web", true},
+		{"https://github.com/o/r/pull/7", "https://github.com/o/r/pull/7", "pull request", true},
+		{"file:///Users/me/notes%20one.md", "/Users/me/notes one.md", "file", true},
+		{"file://localhost/tmp/a.go", "/tmp/a.go", "file", true},
+		{"file://otherhost/tmp/a.go", "", "", false},
+		{"file:///", "/", "file", true},
+		{"mailto:me@example.com", "", "", false},
+		{"ssh://host/x", "", "", false},
+		{"%zz", "", "", false},
+	} {
+		text, kind, ok := hyperlinkTarget(c.url)
+		if text != c.text || kind != c.kind || ok != c.ok {
+			t.Errorf("hyperlinkTarget(%q) = %q, %q, %v; want %q, %q, %v", c.url, text, kind, ok, c.text, c.kind, c.ok)
+		}
+	}
+}
+
+func TestTabLinksFileHyperlinks(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	osc := func(u, label string) string { return `\033]8;;` + u + `\033\\` + label + `\033]8;;\033\\` }
+	script := `printf '` + osc("file:///tmp/some%%20dir/a.go", "a.go") + `\n` + osc("mailto:me@example.com", "me") + `\n` + osc("https://last.example/b", "b") + `\n'; exec sleep 60`
+	a, err := ts.New("command", dir, "", []string{"sh", "-c", script})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 && l[len(l)-1].Row == 2 })
+	if len(got) != 2 || got[0].Text != "/tmp/some dir/a.go" || got[0].Kind != "file" || got[1].Text != "https://last.example/b" || got[1].Kind != "web" {
+		t.Fatalf("got %+v, want the file path as file and the web link, no mailto", got)
 	}
 }

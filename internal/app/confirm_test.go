@@ -76,7 +76,7 @@ func askFor(t *testing.T, c confirmCase) *harness {
 	h := start(t, testSettings(t), 120, 30, c.tabs)
 	h.srv.take()
 	if c.keys == nil {
-		h.m.reloadAll(modeTab) // no key of its own: the palette's "Reload all tabs"
+		h.m.reloadAll() // no key of its own: the palette's "Reload all tabs"
 	} else {
 		h.press(c.keys...)
 	}

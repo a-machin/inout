@@ -95,14 +95,16 @@ const MaxTyped = 30
 
 // Key binds a key to one of the plugin's commands. Group is accepted but
 // ignored: every plugin key shows under "Plugins". It is still checked
-// against KeyGroups so an old manifest keeps loading as it did.
+// against KeyGroups so an old manifest keeps loading as it did. A key
+// "bar <k>", from when InOut had a tab bar, is checked and then left out of
+// Manifest.Keys: it does nothing.
 type Key struct {
 	Key     string `toml:"key"`
 	Command string `toml:"command"`
 	When    When   `toml:"when"`
 	Group   string `toml:"group"`
-	// Label is the key's short label where InOut shows one (the strip, the
-	// key popup, the tab bar's box), "" for the command's title.
+	// Label is the key's short label. Nothing shows it since the tab bar went;
+	// it is still accepted. "" for none.
 	Label string `toml:"label"`
 }
 
@@ -153,12 +155,14 @@ const (
 )
 
 // List is a list the window drops, with rows the plugin sets. Empty is what
-// it says with no rows, and Keys are its keys besides Enter.
+// it says with no rows, and Keys are its keys besides Enter. MarkKey is the
+// key (one of Keys) a click on a row's mark picks the row with.
 type List struct {
-	ID    string    `toml:"id"`
-	Title string    `toml:"title"`
-	Empty string    `toml:"empty"`
-	Keys  []ListKey `toml:"keys"`
+	ID      string    `toml:"id"`
+	Title   string    `toml:"title"`
+	Empty   string    `toml:"empty"`
+	Keys    []ListKey `toml:"keys"`
+	MarkKey string    `toml:"mark_key"`
 }
 
 // ListKey is a key in a dropped list. Stay keeps the list open after it.
@@ -197,8 +201,8 @@ var SettingTypes = []string{"bool", "choice", "number", "text"}
 // Limits on a space.
 const maxSpaceTitle = 20
 
-// Panel is a program docked beside a tab. PerWindow runs it once for each
-// window that docks it, rather than once shared by every window.
+// Panel is a program shown in a float. PerWindow runs it once for each
+// window that opens it, rather than once shared by every window.
 type Panel struct {
 	ID        string   `toml:"id"`
 	Title     string   `toml:"title"`
@@ -625,6 +629,9 @@ func (m *Manifest) checkLists() error {
 				return fmt.Errorf("list %q: key %q: label is missing", l.ID, k.Key)
 			}
 		}
+		if l.MarkKey != "" && !seen[l.MarkKey] {
+			return fmt.Errorf("list %q: mark_key %q must be one of the list's keys", l.ID, l.MarkKey)
+		}
 	}
 	return nil
 }
@@ -715,8 +722,8 @@ func (m *Manifest) checkCommands() error {
 func (m *Manifest) checkKeys() error {
 	for _, k := range m.Keys {
 		if bar, ok := strings.CutPrefix(k.Key, "bar "); ok {
-			if err := checkBarKey(k.Key, bar); err != nil {
-				return err
+			if !oneKey(bar) {
+				return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", k.Key)
 			}
 		} else {
 			name, after := strings.CutPrefix(k.Key, "prefix ")
@@ -742,6 +749,7 @@ func (m *Manifest) checkKeys() error {
 			return err
 		}
 	}
+	m.Keys = slices.DeleteFunc(m.Keys, func(k Key) bool { return keys.BarKey(k.Key) })
 	return nil
 }
 
@@ -750,22 +758,10 @@ func (m *Manifest) checkKeys() error {
 var copyTaken = []string{"q", "v", "V", "o", "y", "p", "/", "[", "]", "n", "N", "i"}
 
 // oneKey reports whether k is one printable character other than a space,
-// as a key in the tab bar or copy mode must be.
+// as a key in copy mode must be.
 func oneKey(k string) bool {
 	r := []rune(k)
 	return len(r) == 1 && unicode.IsPrint(r[0]) && !unicode.IsSpace(r[0])
-}
-
-// checkBarKey checks key, "bar " and k: one character the tab bar doesn't
-// use.
-func checkBarKey(key, k string) error {
-	if !oneKey(k) {
-		return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", key)
-	}
-	if !keys.BarKeyFree(k) {
-		return fmt.Errorf("key %q: the tab bar uses %s itself", key, k)
-	}
-	return nil
 }
 
 func (m *Manifest) checkSelections() error {

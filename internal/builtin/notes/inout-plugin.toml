@@ -60,8 +60,7 @@ empty = "No Asks yet. Prefix then a asks a question."
 keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
 
 # Keys after the prefix have no label, so the key popup shows the whole
-# title as it does for InOut's own; direct and tab bar keys get the strip's
-# short lower-case word.
+# title as it does for InOut's own.
 
 [[commands]]
 id = "notes.record"
@@ -121,12 +120,6 @@ group = "Claude"
 id = "notes.keep"
 title = "Keep this Ask"
 when = "tab.mine"
-
-[[keys]]
-key = "bar p"
-command = "notes.keep"
-group = "Claude"
-label = "keep"
 
 [[commands]]
 id = "notes.selection"

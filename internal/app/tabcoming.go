@@ -330,7 +330,7 @@ func (m *Model) backFrom(id string) string {
 		switch {
 		case !ok:
 			return ""
-		case from.empty && m.isTab(from.tab) && len(barTabs(m.allTabs, m.project)) == 0:
+		case from.empty && m.isTab(from.tab) && len(tabsOf(m.allTabs, m.project)) == 0:
 			m.leftTab, m.focused = from.tab, from.tab
 			return from.tab
 		case from.empty:

@@ -46,7 +46,8 @@ func (m *Model) OpenRecord(tab string) tea.Cmd {
 			m.notice = "Open it first to see its notes"
 			return nil
 		}
-		m.openSpace(dossierCommand)
+		m.closeFloats()
+		m.runPlugin(dossierCommand)
 		return nil
 	}
 	return m.OpenFloat(&recordFloat{tab: tab})
@@ -61,33 +62,10 @@ func (m *Model) toggleRecord() tea.Cmd {
 	return m.OpenRecord(m.Selection().Tab)
 }
 
-// commandOver is 1F's RunCommandOver: it runs a plugin's command and opens
-// the space it shows over the open float, which comes back when that closes.
-type commandOver interface {
-	RunCommandOver(plugin, command string) tea.Cmd
-}
-
 // openDecisions opens the decisions overlay over the open session, and
 // over the record when that's where it was asked for.
 func (m *Model) openDecisions() tea.Cmd {
-	if c, ok := any(m).(commandOver); ok {
-		return c.RunCommandOver(decisionsPlugin, decisionsCommand)
-	}
-	// Until 1F's floats are merged the overlay isn't one the record can be
-	// under, so the record goes.
-	m.openSpace(decisionsCommand)
-	return nil
-}
-
-// openSpace runs a plugin's command that opens its space. Until 1F's
-// floats are merged a space isn't a float, and only gets the keys when the
-// terminal has focus.
-func (m *Model) openSpace(command string) {
-	m.closeFloats()
-	if _, ok := any(m).(commandOver); !ok {
-		m.Focus(BlockTerminal)
-	}
-	m.runPlugin(command)
+	return m.RunCommandOver(decisionsPlugin, decisionsCommand)
 }
 
 func (*recordFloat) Name() string                          { return "record" }
@@ -122,7 +100,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	add := func(l styledLine) { out = append(out, recordRow{line: l.fit(w)}) }
 	heading := func(s string) { add(styledLine{{text: s, style: muted}}) }
 	section := func(title, s string) {
-		if s = wholeLine(s); s == "" || w <= 0 {
+		if s = cleanWhole(s); s == "" || w <= 0 {
 			return
 		}
 		heading(title)
@@ -194,7 +172,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 func planStep(m *Model, n int, s protocol.PlanStep) styledLine {
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	say := strconv.Itoa(n) + " " + wholeLine(s.Text)
+	say := strconv.Itoa(n) + " " + cleanWhole(s.Text)
 	switch s.Status {
 	case "done":
 		return styledLine{{text: "✓ ", style: lipgloss.NewStyle().Foreground(m.theme.Done)}, {text: say, style: text}}

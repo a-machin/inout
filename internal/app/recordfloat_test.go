@@ -236,9 +236,8 @@ func TestRecordFloatTabGone(t *testing.T) {
 	}
 }
 
-// d opens the decisions overlay. With 1F's RunCommandOver it opens over
-// the record, which comes back when it closes; until that's merged the
-// record closes and the overlay opens as ctrl+shift+d does.
+// d opens the decisions overlay over the record, which comes back when it
+// closes.
 func TestRecordDecisions(t *testing.T) {
 	for name, open := range map[string]func(h *harness){
 		"d":       func(h *harness) { h.press("d") },
@@ -249,9 +248,6 @@ func TestRecordDecisions(t *testing.T) {
 		open(h)
 		if c := h.srv.last(t, protocol.TypeCommand); c.Name != "decisions.overlay" {
 			t.Errorf("%s ran %q", name, c.Name)
-		}
-		if _, ok := any(h.m).(commandOver); !ok && recordUp(h) {
-			t.Errorf("%s leaves the record over the overlay", name)
 		}
 	}
 }
@@ -297,24 +293,27 @@ func TestRecordFloatFits(t *testing.T) {
 	}
 }
 
-// Until a plugin's space is a float, the terminal has to have focus for
-// the space to get the keys.
-func TestPluginSpaceGetsKeys(t *testing.T) {
+// What opens a plugin's space runs its command, over the record when it was
+// asked for from there.
+func TestPluginSpaceOpens(t *testing.T) {
 	for name, c := range map[string]struct {
-		on   string
-		open func(h *harness)
+		on, command string
+		record      bool
+		open        func(h *harness)
 	}{
-		"the badge":        {"k", func(h *harness) { clickSession(h, "1 decision") }},
-		"d in the record":  {"k", func(h *harness) { h.press("o", "d") }},
-		"o with no record": {"a", func(h *harness) { h.press("o") }},
+		"the badge":        {"k", "decisions.overlay", false, func(h *harness) { clickSession(h, "1 decision") }},
+		"d in the record":  {"k", "decisions.overlay", true, func(h *harness) { h.press("o", "d") }},
+		"o with no record": {"a", "notes.record", false, func(h *harness) { h.press("o") }},
 	} {
 		h := recordWindow(t, c.on, sessionTabs())
-		if _, ok := any(h.m).(commandOver); ok {
-			t.Skip("spaces are floats, which take the keys themselves")
-		}
 		h.m.Focus(BlockSession)
 		c.open(h)
-		wantFocus(t, h, BlockTerminal, name)
+		if m := h.srv.last(t, protocol.TypeCommand); m.Name != c.command {
+			t.Errorf("%s ran %q, want %q", name, m.Name, c.command)
+		}
+		if recordUp(h) != c.record {
+			t.Errorf("%s: the record is up %v, want %v", name, !c.record, c.record)
+		}
 	}
 }
 

@@ -115,6 +115,7 @@ type plugin struct {
 	asks      *asks.Store       // nil until the built-in has started
 	lastFocus string            // the tab a window last went to
 	answers   map[string]answer // each open Ask's answer, as its strip shows it
+	away      map[string]bool   // the Asks startAsks closed as their tab wasn't there
 }
 
 // Main is `inout builtin notes`: it speaks the plugin API over stdin and
@@ -195,7 +196,14 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 		}
 		json.Unmarshal(params, &in)
 		p.focused(in.Tab)
-	case "tab/opened", "tab/changed":
+	case "tab/opened":
+		var in struct {
+			Tab tab `json:"tab"`
+		}
+		json.Unmarshal(params, &in)
+		p.cameBack(in.Tab)
+		p.refreshSoon()
+	case "tab/changed":
 		p.refreshSoon()
 	case "tab/closed":
 		var in struct {

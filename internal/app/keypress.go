@@ -2,12 +2,13 @@ package app
 
 import (
 	"cmp"
-	"github.com/AaronMachin/inout/internal/barorder"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/barorder"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -30,10 +31,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.stoppedAt = time.Time{}
 	m.notice = ""
 	m.typedAway() // until the key turns out to be typing
-	if m.drag != nil && k == "esc" {
-		m.drag = nil // the dragged tab stays where it was
-		return nil
-	}
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are.
@@ -48,8 +45,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.copyKey(msg)
 	case modeOffer:
 		return m.offerKey(k)
-	case modeFound:
-		return m.foundKey(k)
 	case modeTabHistory:
 		m.tabHistoryKey(k)
 		return nil
@@ -61,11 +56,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case modeSettings:
 		return m.settingsKey(k, msg.Text)
-	case modeHome:
-		return m.homeKey(k, msg.Text)
-	case modeCommand:
-		m.commandKey(k)
-		return nil
 	case modePins:
 		return m.pinsKey(k)
 	case modePluginPopup:
@@ -80,9 +70,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			if name := strings.TrimSpace(m.input.Value()); name != "" {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.renaming, Name: name})
 			}
-			m.mode, m.input = m.back, nil
+			m.mode, m.input = modeTab, nil
 		case Cancelled:
-			m.mode, m.input = m.back, nil
+			m.mode, m.input = modeTab, nil
 		}
 		return nil
 	case modePrefix:
@@ -108,8 +98,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil // keys after the prefix never reach the tab
 		}
 		return m.do(a)
-	case modeTabBar:
-		return m.tabBarKey(k)
 	}
 	if f := m.shell.float; f != nil {
 		return m.floatKey(f, msg)
@@ -290,7 +278,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
 		if rows := barorder.Rows(m.allTabs, m.projects, m.project); n <= len(rows) {
-			m.goToRow(rows[n-1])
+			m.goToTab(rows[n-1].Tab)
 		}
 		return nil
 	}
@@ -318,17 +306,17 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
 	case keys.ProjectPicker:
-		m.openProjectPicker("")
+		m.openProjectPicker()
 	case keys.MoveTab:
 		return m.moveSession()
 	case keys.CloseTab:
-		m.closeTab(at, modeTab)
+		m.closeTab(at)
 	case keys.RenameTab:
-		m.renameTab(at, modeTab)
+		m.renameTab(at)
 	case keys.ReloadTab:
-		m.reloadTab(at, modeTab)
+		m.reloadTab(at)
 	case keys.ReloadAllTabs:
-		m.reloadAll(modeTab)
+		m.reloadAll()
 	case keys.FocusLeft:
 		// A focus move from a float puts every float away first (and does
 		// not go back to the earlier block), so the move isn't made
@@ -352,7 +340,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return tea.Quit
 	case keys.QuitAll:
 		m.ask("Close every tab and stop InOut?", "Every tab's program stops, and InOut's server with them.",
-			"stop everything", "cancel", modeTab, func() tea.Cmd {
+			"stop everything", "cancel", func() tea.Cmd {
 				m.send(protocol.Message{Type: protocol.TypeShutdown})
 				m.shell.list.quit(m)
 				return tea.Quit
@@ -405,7 +393,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 func hasClaude(tab protocol.TabInfo) bool { return tab.Kind == "claude" || tab.State != "" }
 
 // closeTab closes tab at, asking first when something runs in it.
-func (m *Model) closeTab(at int, back mode) {
+func (m *Model) closeTab(at int) {
 	if at < 0 || at >= len(m.tabs) {
 		return
 	}
@@ -422,13 +410,13 @@ func (m *Model) closeTab(at int, back mode) {
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
 	}
-	m.ask("Close "+tab.Name+"?", body, "close", "keep it", back, close)
+	m.ask("Close "+tab.Name+"?", body, "close", "keep it", close)
 }
 
 // reloadTab moves tab at onto the build now installed, asking first. A
 // holder too old to swap itself has its program started again, and the
 // question says so.
-func (m *Model) reloadTab(at int, back mode) {
+func (m *Model) reloadTab(at int) {
 	if at < 0 || at >= len(m.tabs) {
 		return
 	}
@@ -440,7 +428,7 @@ func (m *Model) reloadTab(at int, back mode) {
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
 	}
-	m.ask("Reload tab "+n+"?", body, "reload", "keep it", back, func() tea.Cmd {
+	m.ask("Reload tab "+n+"?", body, "reload", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -448,7 +436,7 @@ func (m *Model) reloadTab(at int, back mode) {
 
 // reloadAll moves every tab, floating terminals included, onto the build
 // now installed, asking first.
-func (m *Model) reloadAll(back mode) {
+func (m *Model) reloadAll() {
 	all := append(slices.Clone(m.allTabs), m.floats...)
 	if len(all) == 0 {
 		return
@@ -468,25 +456,25 @@ func (m *Model) reloadAll(back mode) {
 	if n := len(m.floats); n > 0 {
 		count += " and " + plural(n, "floating terminal")
 	}
-	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "cancel", back, func() tea.Cmd {
+	m.ask("Reload "+count+"?", upperFirst(what)+".", "reload", "cancel", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})
 }
 
-func (m *Model) renameTab(at int, back mode) {
+func (m *Model) renameTab(at int) {
 	if at < 0 || at >= len(m.tabs) {
 		return
 	}
-	m.mode, m.back = modeRename, back
+	m.mode = modeRename
 	m.renaming = m.tabs[at].ID
 	m.input = NewInput(m.tabs[at].Name, m.set.Vim)
 }
 
 // ask puts a y/n question in a popup over the dimmed screen: title and body
 // say what will happen, yesLabel and noLabel what the keys do.
-func (m *Model) ask(title, body, yesLabel, noLabel string, back mode, yes func() tea.Cmd) {
-	m.mode, m.back = modeConfirm, back
+func (m *Model) ask(title, body, yesLabel, noLabel string, yes func() tea.Cmd) {
+	m.mode = modeConfirm
 	m.confirm = &confirmation{title: title, body: body, yesLabel: yesLabel, noLabel: noLabel, yes: yes, shown: m.now()}
 	m.startEaseIn()
 }
@@ -507,154 +495,10 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 	switch k {
 	case "y":
 		c := m.confirm
-		m.mode, m.confirm = m.back, nil
+		m.mode, m.confirm = modeTab, nil
 		return c.yes()
 	case "n", "esc":
-		m.mode, m.confirm = m.back, nil
-	}
-	return nil
-}
-
-// enterTabBar gives the tab bar the keys, the selection on the focused tab
-// (or the folded tab it is under).
-func (m *Model) enterTabBar() {
-	if m.zoomed {
-		m.zoomed = false // there's no bar to move through while zoomed
-		m.syncShow()
-	}
-	m.mode, m.barSel, m.barPick, m.foldKey = modeTabBar, m.shownTab(max(m.focusedIndex(), 0)), barPick{}, false
-	m.nav.Reset()
-}
-
-// tabOnlyBarKeys is the tab bar's keys that act on the selected tab, which
-// do nothing while the selection is a row that isn't one.
-var tabOnlyBarKeys = []string{"x", "r", "m", "f", "c", "K", "J", "H", "L", "-", "+"}
-
-// tabBarKey handles a key in tab bar mode.
-func (m *Model) tabBarKey(k string) tea.Cmd {
-	if d := m.walkStep(k); d != 0 {
-		// Next and previous move the highlight here, as ctrl+n/p do.
-		m.foldKey = false
-		m.barStep(d)
-		return nil
-	}
-	if fold := m.foldKey; fold || k == "z" && m.set.Vim {
-		// z waits for the a of za, which folds or unfolds the highlighted tab.
-		m.foldKey = !fold
-		if fold && k == "a" && m.barOnTab() && m.barSel < len(m.tabs) {
-			m.setFold(m.barSel, !m.folded[m.tabs[m.barSel].ID])
-		}
-		if fold && k != "a" {
-			return m.tabBarKey(k)
-		}
-		return nil
-	}
-	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
-		m.mode = modeTab
-		n := int(k[0] - '0')
-		// The number A can see: the browsed list's while browsing.
-		if rows := m.numberedRows(); n <= len(rows) {
-			m.goToRow(rows[n-1])
-		}
-		return nil
-	}
-	if a, ok := m.keymap.Direct(k); ok && a == keys.TabBar {
-		m.mode = modeTab
-		return nil
-	}
-	if a, ok := m.keymap.Direct(k); ok && m.keymap.IsPlugin(a) && !keys.IsNavKey(k, false) {
-		// A plugin's direct key (the decisions overlay's ctrl+shift+d)
-		// leaves the tab bar and runs for the focused tab, as from the tab.
-		// The tab bar's own movement keys (ctrl+n/p) stay its own, and a
-		// key whose contexts don't hold falls through to the tab bar.
-		if tab, _ := m.focusedTab(); m.pluginKeyHolds(tab, string(a), k) {
-			m.mode = modeTab
-			return m.do(a)
-		}
-	}
-	if !m.barOnTab() {
-		if _, ok := m.keymap.Bar(k); ok || slices.Contains(tabOnlyBarKeys, k) {
-			return nil // they act on a tab, and the selection isn't one
-		}
-	}
-	if m.barPluginKey(k) {
-		return nil
-	}
-	switch k {
-	case "x":
-		m.closeTab(m.barSel, modeTabBar)
-		return nil
-	case "r":
-		m.renameTab(m.barSel, modeTabBar)
-		return nil
-	case "m":
-		if m.barSel >= 0 && m.barSel < len(m.tabs) {
-			m.openProjectPicker(m.tabs[m.barSel].ID)
-		}
-		return nil
-	case "f":
-		m.showFound(m.barSel)
-		return nil
-	case "c":
-		m.showCommand(m.barSel)
-		return nil
-	case "q":
-		m.mode = modeTab
-		return nil
-	case "K":
-		m.moveAmongSiblings(m.barSel, false)
-		return nil
-	case "J":
-		m.moveAmongSiblings(m.barSel, true)
-		return nil
-	case "H", "L":
-		if m.set.Vim {
-			m.moveAmongSiblings(m.barSel, k == "L")
-		}
-		return nil
-	case "-", "+":
-		m.setFold(m.barSel, k == "-")
-		return nil
-	case "h", "l":
-		if !m.set.Vim {
-			return nil
-		}
-		// The floatterm's previous and next: up and down, counts included.
-		k = map[string]string{"h": "k", "l": "j"}[k]
-	}
-	move, count, ok := m.nav.Feed(k)
-	if !ok {
-		return nil
-	}
-	page := max(m.barRows()/4, 1)
-	all := len(m.tabs) + len(m.projects) + 1 // more than the rows: a step to either end
-	switch move {
-	case keys.Up:
-		m.barStep(-count)
-	case keys.Down:
-		m.barStep(count)
-	case keys.HalfPageUp:
-		m.barStep(-page * count)
-	case keys.HalfPageDown:
-		m.barStep(page * count)
-	case keys.Top:
-		m.barStep(-all)
-	case keys.Bottom:
-		m.barStep(all)
-	case keys.Accept:
-		if m.barPick.back {
-			return m.goBack(m.barProject()) // as clicking it does
-		}
-		if !m.barOnTab() {
-			m.browseTo(m.barPick.project) // the screen stays on the tab
-			return nil
-		}
-		m.mode = modeTab
-		if m.barSel >= 0 && m.barSel < len(m.tabs) {
-			m.focusAsInput(m.tabs[m.barSel].ID)
-		}
-	case keys.Cancel:
-		m.mode = modeTab
+		m.mode, m.confirm = modeTab, nil
 	}
 	return nil
 }
@@ -709,26 +553,16 @@ func (m *Model) goToBoard() {
 	m.askTab(protocol.TypeBoard, m.project)
 }
 
-// goToRow goes to row r of a list: its tab, or into its project.
-func (m *Model) goToRow(r barorder.Row) {
-	if r.Project != "" {
-		m.landProject(r.Project)
-		return
-	}
-	m.goToTab(r.Tab)
-}
-
 // goToTab goes to tab id as a click on it does, from anywhere (the server
-// moves the window into the tab's project), unfolding what hides it.
+// moves the window into the tab's project).
 func (m *Model) goToTab(id string) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
 	m.focusAsInput(id)
-	m.revealTab(id)
 }
 
-// landProject goes into project id, onto its first tab in the bar's
-// order; a project with no tabs has the server switch the window to it.
+// landProject goes into project id, onto the first of its tabs in
+// their order; a project with no tabs has the server switch the window to it.
 func (m *Model) landProject(id string) {
 	if tabs, _ := barorder.Tabs(m.allTabs, id); len(tabs) > 0 {
 		m.goToTab(tabs[0].ID)
@@ -743,18 +577,10 @@ func (m *Model) landProject(id string) {
 // (barorder.Rows, column 2's), wrapping at the ends: a project's sessions
 // (not its forum or main agent), or at the top level the loose tabs (not
 // the harness or the projects, which column 1 numbers). It goes on from
-// the focused tab. Until the
-// server says the window is in a project a press went into (walkInto),
-// presses quicker than its answer go round that project's list; a tab
-// moved to another project some other way doesn't take them with it.
-// From no row of the list next goes to the first and previous to the
-// last. A project with no tabs has nothing to go round.
+// the focused tab. From no row of the list next goes to the first and
+// previous to the last. A project with no tabs has nothing to go round.
 func (m *Model) walk(delta int) tea.Cmd {
-	project := m.project
-	if m.walkInto != "" && m.projectOf(m.focused) == m.walkInto {
-		project = m.walkInto
-	}
-	rows := barorder.Rows(m.allTabs, m.projects, project)
+	rows := barorder.Rows(m.allTabs, m.projects, m.project)
 	if len(rows) == 0 {
 		return nil
 	}
@@ -767,52 +593,6 @@ func (m *Model) walk(delta int) tea.Cmd {
 	default:
 		at = len(rows) - 1
 	}
-	r := rows[at]
-	m.goToRow(r)
-	if r.Project != "" {
-		m.walkInto = r.Project
-	}
+	m.goToTab(rows[at].Tab)
 	return nil
-}
-
-// walkStep is 1 for next tab's key, -1 for previous tab's, else 0. In
-// the tab bar and on Home they move the highlight.
-func (m *Model) walkStep(k string) int {
-	switch a, _ := m.keymap.Direct(k); a {
-	case keys.NextTab:
-		return 1
-	case keys.PrevTab:
-		return -1
-	}
-	return 0
-}
-
-// goBack is clicking Back, or Enter on it in the tab bar: out of project
-// to the top level. With the tab bar open it stays open, its highlight on
-// the project's row; otherwise Home opens with that row highlighted.
-func (m *Model) goBack(project string) tea.Cmd {
-	m.askProject("")
-	if m.mode == modeTabBar {
-		m.headInBar("")
-		m.barPick = barPick{project: project}
-		return nil
-	}
-	m.openHome()
-	m.homeSelectProject(project)
-	m.homeSync()
-	return m.homeFolders()
-}
-
-// headInBar shows project's list in the tab bar for the window going
-// there (Back with the bar open). Until the server says the window is in
-// it, the bar browses it and the server's answers on the way are let pass
-// (see walkTo).
-func (m *Model) headInBar(project string) {
-	m.browseTo(project)
-	if project == m.project {
-		m.browsing, m.browse = false, ""
-		m.walkTo, m.walkGoing = "", false
-		return
-	}
-	m.walkTo, m.walkGoing = project, true
 }

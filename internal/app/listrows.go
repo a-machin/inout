@@ -2,7 +2,7 @@ package app
 
 // This file builds column 2's rows: one list of listRow for the project
 // view, the top level and Everything, which the block's keys, mouse and
-// drawing (and the narrow strip, 2I) all read, so order, numbering and
+// drawing (and the narrow strip) all read, so order, numbering and
 // what can be selected are worked out in one place.
 
 import (
@@ -22,8 +22,8 @@ import (
 // listRowKind is what a listRow is.
 type listRowKind int
 
-// The kinds of row. (They carry an lr prefix: rowText and rowHeading are
-// already the settings page's and the old tab bar's.)
+// The kinds of row. (They carry an lr prefix: rowHeading is already the
+// settings page's.)
 const (
 	lrText    listRowKind = iota // plain text; selected only when Selectable (the Floating space row)
 	lrHarness                    // ✳ Harness
@@ -336,15 +336,19 @@ func tabLabel(t protocol.TabInfo) string {
 	return strings.TrimSpace(cleanLine(t.Key) + " " + tabTitle(t))
 }
 
-// tabTitle is tab t's title without its key: the one its session started
+// tabTitle is tab t's title without its key, as one short line.
+func tabTitle(t protocol.TabInfo) string { return titleOf(t, cleanLine) }
+
+// titleOf is tab t's title without its key: the one its session started
 // with, or its name once it has been renamed, which changes only the name.
 // A session starts named "<key> <title>", or after its role when it has no
-// key (openSession in the server), so any other name is a rename.
-func tabTitle(t protocol.TabInfo) string {
-	key, title, name := cleanLine(t.Key), cleanLine(t.Title), cleanLine(t.Name)
+// key (openSession in the server), so any other name is a rename. line is
+// cleanLine or cleanWhole, which makes each part safe to draw.
+func titleOf(t protocol.TabInfo, line func(string) string) string {
+	key, title, name := line(t.Key), line(t.Title), line(t.Name)
 	given := strings.TrimSpace(key + " " + title)
 	if key == "" {
-		given = cleanLine(t.RoleLabel)
+		given = line(t.RoleLabel)
 	}
 	if title != "" && (name == "" || name == given) {
 		return title
@@ -604,4 +608,21 @@ func (b *listBlock) quit(m *Model) {
 	if m.shell.scope == ScopeEverything {
 		b.leftEverything(m)
 	}
+}
+
+// workingFor is how long a Claude has been working:
+// "45s", "4m", "1h 5m".
+func workingFor(d time.Duration) string {
+	d = max(d, 0)
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d/time.Second)) + "s"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + "m"
+	}
+	h, mins := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	if mins == 0 {
+		return strconv.Itoa(h) + "h"
+	}
+	return strconv.Itoa(h) + "h " + strconv.Itoa(mins) + "m"
 }
