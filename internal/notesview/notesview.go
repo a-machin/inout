@@ -44,6 +44,10 @@ type Files interface {
 	Leave(name, text string, read time.Time) (string, error)
 	Left(name string) []Unsaved
 	Drop(path string) error
+	// SetPlace keeps where the cursor is in name's, for the next editor, and
+	// Place gives it, nil when none is kept.
+	SetPlace(name string, p Place) error
+	Place(name string) *Place
 }
 
 // Messages the model's timers and reads give back.
@@ -52,6 +56,7 @@ type (
 		texts  [2]string
 		mtimes [2]time.Time
 		left   [2][]Unsaved
+		places [2]*Place
 		errs   [2]error
 	}
 	saveMsg struct{ gen int }
@@ -74,17 +79,21 @@ type note struct {
 	// loaded is whether a read has worked (a file that isn't there counts);
 	// until then the tab can't be saved, so a file that couldn't be read is
 	// never written over, and what's typed or pasted waits in held.
-	loaded bool
-	held   []tea.Msg
-	err    string    // why the tab's file couldn't be read or saved
-	mtime  time.Time // when the file was last read or written
-	base   string    // the file as it was then
-	failed bool      // the last save failed
-	waits  bool      // the file was written over and A's text in the tab is still to be kept
-	typed  bool      // A's text has been saved since a change elsewhere was last taken in
-	left   []string  // paths of unsaved text taken up, to go once it's saved
-	said   string    // where a version was kept, for the footer
-	saidAt time.Time
+	loaded  bool
+	held    []tea.Msg
+	err     string    // why the tab's file couldn't be read or saved
+	mtime   time.Time // when the file was last read or written
+	base    string    // the file as it was then
+	failed  bool      // the last save failed
+	waits   bool      // the file was written over and A's text in the tab is still to be kept
+	typed   bool      // A's text has been saved since a change elsewhere was last taken in
+	left    []string  // paths of unsaved text taken up, to go once it's saved
+	said    string    // where a version was kept, for the footer
+	saidAt  time.Time
+	under   bool  // the last line is only there for A to type on (see toEnd)
+	placed  bool  // the cursor has been put where it belongs, so it's worth keeping
+	kept    Place // where the cursor was last kept as being, once wasKept
+	wasKept bool
 }
 
 func (n *note) text() string {
@@ -92,10 +101,17 @@ func (n *note) text() string {
 	for i, l := range n.lines {
 		parts[i] = string(l)
 	}
+	if n.under {
+		parts = parts[:len(parts)-1]
+	}
 	return strings.Join(parts, "\n")
 }
 
 func (n *note) set(text string) {
+	if n.placed && n.place().AtEnd {
+		defer n.toEnd() // A goes on at the end of this too, joining no line of it
+	}
+	n.under = false
 	n.lines = nil
 	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		n.lines = append(n.lines, []rune(l))
@@ -115,6 +131,7 @@ type Model struct {
 	now   func() time.Time
 	hung  time.Time // when the tab began to close, zero while it's open
 	typed time.Time // when a key or a paste last came
+	chose bool      // the tab to show is settled: the last editor's, or one A has gone to
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -147,6 +164,7 @@ func (m *Model) read() tea.Cmd {
 		for i, n := range m.tabs {
 			r.texts[i], r.mtimes[i], r.errs[i] = m.files.Read(n.name)
 			r.left[i] = m.files.Left(n.name)
+			r.places[i] = m.files.Place(n.name)
 		}
 		return r
 	}
@@ -170,8 +188,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case !n.dirty:
 				n.onDisk(msg.texts[i], msg.mtimes[i])
 				m.takeLeft(n, msg.left[i])
+				n.goTo(msg.places[i])
 			}
 		}
+		m.showLast(msg.places)
 		cmd = m.typeHeld()
 	case tea.InterruptMsg:
 		m.save()
@@ -180,11 +200,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.asked { // until then the first read is still on its way
 			m.retry()
 			m.reload()
+			if !m.chose {
+				m.showLast([2]*Place{m.files.Place(m.tabs[0].name), m.files.Place(m.tabs[1].name)})
+			}
+			m.keepPlaces()
 		}
 		cmd = tea.Batch(m.typeHeld(), m.pollTick())
 	case saveMsg:
 		if msg.gen == m.gen {
 			m.save()
+			m.keepPlaces()
 		}
 	case hangUpMsg:
 		if m.hung.IsZero() {
@@ -229,7 +254,7 @@ func (m *Model) click(x, y int) {
 		for i, t := range m.tabs {
 			w := ansi.StringWidth(tabLabel(t))
 			if x >= 0 && x < w {
-				m.cur = i
+				m.cur, m.chose = i, true
 			}
 			x -= w + len(tabBetween)
 		}
@@ -339,7 +364,8 @@ func (m *Model) reloadNote(n *note) {
 		return
 	}
 	var left []Unsaved // taken up as the notes open, so only at the first read
-	if !n.loaded {
+	first := !n.loaded
+	if first {
 		left = m.files.Left(n.name)
 	}
 	err = m.takeIn(n, text, mt)
@@ -349,6 +375,9 @@ func (m *Model) reloadNote(n *note) {
 		return // it's only here now: tried again at the next check
 	}
 	m.takeLeft(n, left)
+	if first {
+		n.goTo(m.files.Place(n.name))
+	}
 }
 
 // FlushNow writes each tab that has unsaved changes and was read, and gives
@@ -358,6 +387,14 @@ func (m *Model) reloadNote(n *note) {
 // Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
 	err := m.save()
+	defer m.keepPlaces()
+	if other := 1 - m.cur; !m.chose && len(m.tabs[m.cur].held) > 0 {
+		// What A typed is put by for the note they were in. Only the other's
+		// place matters, and asking for one can take a while.
+		var places [2]*Place
+		places[other] = m.files.Place(m.tabs[other].name)
+		m.showLast(places)
+	}
 	for _, n := range m.tabs {
 		if n.loaded && !n.dirty {
 			m.reloadNote(n)
@@ -411,7 +448,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case "ctrl+c":
 			return tea.Quit
 		case "tab":
-			m.cur = 1 - m.cur
+			m.cur, m.chose = 1-m.cur, true
 		default:
 			n.held = append(n.held, msg)
 		}
@@ -422,7 +459,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.save()
 		return tea.Quit
 	case "tab":
-		m.cur = 1 - m.cur
+		m.cur, m.chose = 1-m.cur, true
 	case "left":
 		if n.col > 0 {
 			n.col, _ = glyphAt(line, n.col-1)
@@ -452,6 +489,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter", "ctrl+j":
 		// An Enter typed before the program has the terminal comes as ctrl+j,
 		// and so does a line break pasted then.
+		n.useUnder()
 		rest := append([]rune(nil), line[n.col:]...)
 		n.lines[n.row] = line[:n.col:n.col]
 		n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)
@@ -459,6 +497,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		n.col = 0
 		return m.changed()
 	case "backspace":
+		n.useUnder() // it goes
 		switch {
 		case n.col > 0:
 			from, _ := glyphAt(line, n.col-1)
@@ -480,6 +519,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			_, to := glyphAt(line, n.col)
 			n.lines[n.row] = append(line[:n.col:n.col], line[to:]...)
 		case n.row < len(n.lines)-1:
+			n.under = n.under && n.row+1 < len(n.lines)-1
 			n.lines[n.row] = append(line[:len(line):len(line)], n.lines[n.row+1]...)
 			n.lines = append(n.lines[:n.row+1], n.lines[n.row+2:]...)
 		default:
@@ -509,6 +549,7 @@ func (m *Model) moveRows(d int) {
 // insert puts text (which may have line breaks) at the cursor.
 func (m *Model) insert(text string) {
 	n := m.tabs[m.cur]
+	n.useUnder()
 	for _, r := range strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n") {
 		line := n.lines[n.row]
 		if r == '\n' {

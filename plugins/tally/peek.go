@@ -63,6 +63,6 @@ func readPeekCounts(dir string) map[string]int {
 
 // runPeek is `tally peek`.
 func runPeek(getenv func(string) string) error {
-	_, err := tea.NewProgram(newPeek(readPeekCounts(getenv("INOUT_PLUGIN_DATA")))).Run()
+	_, err := newProgram(newPeek(readPeekCounts(getenv("INOUT_PLUGIN_DATA")))).Run()
 	return err
 }

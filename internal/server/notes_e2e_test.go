@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	notesbuiltin "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -362,6 +364,46 @@ func TestNotesE2EOwnerEnds(t *testing.T) {
 	}
 	eventually(t, 10*time.Second, "the text to show", func() bool { return strings.Contains(lastLines(next.Term, 24), "milk") })
 	notesSaved(t, "beta", "milk")
+}
+
+// TestNotesE2EGoesOnInTheNextSession: the session with the notes ends while A
+// is in the middle of them. The next editor has the cursor where it was, so
+// the rest of the sentence goes there, in A's own notes as in the project's.
+func TestNotesE2EGoesOnInTheNextSession(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	owners := []string{shell("b1", "beta"), shell("b2", "beta"), shell("b3", "beta")}
+	w := windowOn(t, srv, owners[2])
+	key := func(tab string, code rune) {
+		w.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &protocol.Key{Code: code}})
+	}
+	var f *Tab
+	open := func(owner string, shows string) {
+		t.Helper()
+		var screen func() string
+		f, screen = openNotes(t, ts, w, owner)
+		eventually(t, 10*time.Second, "the editor to show "+shows, func() bool { return strings.Contains(screen(), shows) })
+	}
+	open(owners[0], "saved")
+	typeKeys(w, f.Record.ID, "buy milk\nend")
+	key(f.Record.ID, uv.KeyUp) // after "buy"
+	ts.Close(owners[0])
+	open(owners[1], "buy milk")
+	typeKeys(w, f.Record.ID, " oat")
+	notesSaved(t, "beta", "buy oat milk\nend")
+
+	key(f.Record.ID, uv.KeyTab)
+	typeKeys(w, f.Record.ID, "call mum\nend")
+	key(f.Record.ID, uv.KeyUp) // after "cal"
+	key(f.Record.ID, uv.KeyLeft)
+	ts.Close(owners[1])
+	open(owners[2], "call mum")
+	typeKeys(w, f.Record.ID, "!")
+	path := filepath.Join(paths.StateDir(), "notes", "beta.md")
+	eventually(t, 10*time.Second, "A's own notes to go on", func() bool {
+		b, _ := os.ReadFile(path)
+		return string(b) == "ca!ll mum\nend"
+	})
+	notesSaved(t, "beta", "buy oat milk\nend")
 }
 
 // TestNotesE2ERecordAfterStop: a turn of a tab's Claude ends (its Stop

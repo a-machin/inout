@@ -12,13 +12,12 @@ import (
 	"runtime"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	inout "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/tabprog"
 )
 
 // callWait is the longest one call to InOut waits.
@@ -35,7 +34,7 @@ func Run(env func(string) string) int {
 	o := Options{Owner: owner, DataDir: env("INOUT_PLUGIN_DATA"), Settings: currentSettings}
 	o.Vim, o.AskHours = currentSettings()
 	src := socketSource{tab: tab, owner: owner, data: o.DataDir}
-	if _, err := tea.NewProgram(New(src, ColoursFrom(env), o)).Run(); err != nil {
+	if _, err := tabprog.New(New(src, ColoursFrom(env), o)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

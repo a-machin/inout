@@ -5,10 +5,9 @@ import (
 	"errors"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/tabprog"
 )
 
 // callWait is the longest one call waits for the server.
@@ -29,7 +28,7 @@ func Run(args []string, getenv func(string) string) error {
 	if tab == "" {
 		return errors.New("inout board runs in a project's board tab, which InOut opens")
 	}
-	_, err := tea.NewProgram(New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)).Run()
+	_, err := tabprog.New(New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)).Run()
 	return err
 }
 

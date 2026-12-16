@@ -263,9 +263,15 @@ func unsavedDir() string { return filepath.Join(paths.StateDir(), "notes", "unsa
 // leftAt is where Leave puts name's text, the first choice first. The one in
 // unsavedDir has a sum of the notes' path in it, as many are notes.md.
 func (d diskFiles) leftAt(name string) []string {
+	return []string{d[name] + unsavedEnd, d.inState(name, "unsaved", unsavedEnd)}
+}
+
+// inState is the path of a file about name's in folder dir of InOut's own for
+// the notes.
+func (d diskFiles) inState(name, dir, end string) string {
 	path := d[name]
 	file := fmt.Sprintf("%s-%s-%x", filepath.Base(filepath.Dir(path)), filepath.Base(path), sha256.Sum256([]byte(path)))
-	return []string{path + unsavedEnd, filepath.Join(unsavedDir(), file[:len(file)-48]+unsavedEnd)}
+	return filepath.Join(paths.StateDir(), "notes", dir, file[:len(file)-48]+end)
 }
 
 // newFile writes text to the first of the paths path gives (with "", "-2"

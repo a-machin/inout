@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/tabprog"
 )
 
 // callWait is the longest the editor waits for the server to say where the
@@ -50,7 +51,7 @@ func Run(args []string, getenv func(string) string) error {
 		return diskFiles{"project": project, "mine": mine}, err
 	}}
 	m := New(files, "project", "mine")
-	p := tea.NewProgram(m)
+	p := tabprog.New(m)
 	// The tab closing hangs the program up. Bubble Tea doesn't listen for
 	// that, so the editor is told; the save happens once it has ended.
 	sig := make(chan os.Signal, 1)
