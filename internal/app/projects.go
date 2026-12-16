@@ -176,24 +176,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	}
 	switch r.Kind {
 	case col1Harness:
-		l.name.text = "✳ " + r.Label
-		if k := m.rowKey(keys.TopHarness); k != "" {
-			l.right = []seg{{text: k, fg: t.Muted}}
-		}
-		if state := m.countSegs(r.Counts); len(state) > 0 {
-			s := state[len(state)-1]
-			s.text = strings.TrimRight(s.text, "0123456789") // there's only the one
-			l.right = addSeg(l.right, s)
-		}
-		if tab, _ := m.tabInfo(m.topHarnessID()); tab.Stale {
-			// ↻ before the name, left out when the name would be cut for it.
-			marked := l
-			marked.lead = append(slices.Clone(l.lead), seg{text: "✳ ", fg: t.Text}, seg{text: staleMark + " ", fg: t.Muted})
-			marked.name.text = r.Label
-			if 1+segsWidth(marked.lead)+ansi.StringWidth(r.Label)+1+segsWidth(l.right) <= w {
-				l = marked
-			}
-		}
+		l = m.mainHarnessLine(l, r, w)
 	case col1Top:
 		l.name.text = "⌂ " + r.Label
 		l.right = m.countSegs(r.Counts)
@@ -219,6 +202,36 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 		l.name.fg = t.Muted
 	}
 	return l.draw(m, w)
+}
+
+// mainHarnessLine is l as the main harness's row r, w cells wide: its name,
+// key and state, and ↻ before the name when it's on an older build. Short
+// of room ↻ goes, then the key, before the name is cut.
+func (m *Model) mainHarnessLine(l col1Line, r col1Row, w int) col1Line {
+	muted := m.theme.Muted
+	l.lead = append(l.lead, seg{text: "✳ ", fg: m.theme.Text})
+	var state []seg
+	if s := m.countSegs(r.Counts); len(s) > 0 {
+		state = s[len(s)-1:]
+		state[0].text = strings.TrimRight(state[0].text, "0123456789") // there's only the one
+	}
+	l.right = state
+	if k := m.rowKey(keys.TopHarness); k != "" {
+		l.right = []seg{{text: k, fg: muted}}
+		if len(state) > 0 {
+			l.right = addSeg(l.right, state[0])
+		}
+	}
+	// What's left once the name, the open mark and a space have theirs.
+	spare := w - 2 - segsWidth(l.lead) - ansi.StringWidth(r.Label) - segsWidth(l.right)
+	mark := seg{text: staleMark + " ", fg: muted}
+	if t, _ := m.tabInfo(m.topHarnessID()); t.Stale && spare >= ansi.StringWidth(mark.text) {
+		l.lead = append(l.lead, mark)
+	}
+	if spare < 0 {
+		l.right = state
+	}
+	return l
 }
 
 // Focused puts the cursor on the window's project (⌂ Top level at the top

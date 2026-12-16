@@ -45,7 +45,6 @@ type listRow struct {
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐, ▸ on a folded heading, or ""
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
-	Context                       string // the context % Right ends with, "" for none
 	Dim, Purple, Bold, Selectable bool
 }
 
@@ -346,9 +345,8 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 	rows := make([]listRow, len(tabs))
 	for i, t := range tabs {
 		sym, state := stateRight(t, now)
-		context := contextRight(m, t)
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
-			Left: tabLabel(t), Right: sessionRight(m, t, state, context), Context: context, Selectable: true,
+			Left: tabLabel(t), Right: sessionRight(m, t, state), Selectable: true,
 			Purple: sym == "●" || sym == "✦", Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1
@@ -388,8 +386,8 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 
 // sessionRight is what is at the right of a session row: the plugins'
 // badges as they draw them, then the state with its time, then how full
-// the context is.
-func sessionRight(m *Model, t protocol.TabInfo, state, context string) string {
+// the context is, which a narrow window has no room for.
+func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
 	for _, d := range m.TabBadges(t.ID) {
 		if s := cleanLine(d.Text); s != "" {
@@ -399,19 +397,10 @@ func sessionRight(m *Model, t protocol.TabInfo, state, context string) string {
 	if state != "" {
 		parts = append(parts, state)
 	}
-	if context != "" {
-		parts = append(parts, context)
+	if t.ContextWindow > 0 && t.ContextUsed > 0 && !m.narrow() {
+		parts = append(parts, strconv.Itoa(t.ContextUsed*100/t.ContextWindow)+"%")
 	}
 	return strings.Join(parts, " ")
-}
-
-// contextRight is how full tab t's context is ("41%"), "" when it isn't
-// known or the window is narrow, which has no room for it.
-func contextRight(m *Model, t protocol.TabInfo) string {
-	if t.ContextWindow <= 0 || t.ContextUsed <= 0 || m.narrow() {
-		return ""
-	}
-	return strconv.Itoa(t.ContextUsed*100/t.ContextWindow) + "%"
 }
 
 // nesting is how far each of tabs is indented. A session is nested only

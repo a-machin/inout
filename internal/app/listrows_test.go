@@ -170,45 +170,46 @@ func TestStaleTabsAreMarked(t *testing.T) {
 	}
 }
 
-// A row short of room gives up its badges, then the mark, then how full the
-// context is, and the state last.
-func TestStaleMarkGivesWayBeforeContext(t *testing.T) {
-	h := keyedWindow(t, nil, func(tabs []protocol.TabInfo, p *protocol.ProjectInfo) {
-		allStale(tabs, p)
-		tabs[3].Decorations = badge("◆1")
-	})
-	// The right is "◆1 ◌7m 41%", 10 cells, the mark 2, and the name keeps 12.
-	for _, c := range []struct {
-		w                           int
-		badge, mark, context, state bool
-	}{
-		{24, true, true, true, true},
-		{21, false, true, true, true},
-		{20, false, false, true, true},
-		{19, false, false, true, true},
-		{18, false, false, false, true},
-		{15, false, false, false, true},
-	} {
-		row := drawnRow(t, h, "1B1", c.w)
-		if got := ansi.StringWidth(row); got != c.w {
-			t.Errorf("at %d cells the row is %d wide: %q", c.w, got, row)
-		}
-		for _, p := range []struct {
-			text string
-			want bool
-		}{{"◆1", c.badge}, {staleMark, c.mark}, {"41%", c.context}, {"◌7m", c.state}} {
-			if strings.Contains(row, p.text) != p.want {
-				t.Errorf("at %d cells %q: %s shown is %v, want %v", c.w, row, p.text, !p.want, p.want)
+// A row short of room gives up its mark first. Its right is then cut from
+// the end, as on a row with no mark: the decisions at its start stay longest.
+func TestStaleMarkGivesWayFirst(t *testing.T) {
+	window := func(stale bool) *harness {
+		return keyedWindow(t, nil, func(tabs []protocol.TabInfo, p *protocol.ProjectInfo) {
+			tabs[3].Decorations = badge("◆1")
+			if stale {
+				allStale(tabs, p)
 			}
+		})
+	}
+	h, plain := window(true), window(false)
+	// The right is "◆1 ◌7m 41%", 10 cells, the mark 2, and the left keeps 12.
+	if row := drawnRow(t, h, "1B1", 24); !strings.Contains(row, staleMark) || !strings.HasSuffix(row, " ◆1 ◌7m 41%") {
+		t.Errorf("at 24 cells: %q, want the mark and all of the right", row)
+	}
+	for w, right := range map[int]string{23: " ◆1 ◌7m 41%", 22: " ◆1 ◌7m 41%", 21: " ◆1 ◌7m 4…", 18: " ◆1 ◌7…", 15: " ◆1…"} {
+		row := drawnRow(t, h, "1B1", w)
+		if !strings.HasSuffix(row, right) || row != drawnRow(t, plain, "1B1", w) {
+			t.Errorf("at %d cells: %q, want it to end %q, as with no mark", w, row, right)
 		}
 	}
+}
 
-	// Column 1's row has no context figure: the mark goes before the name is cut.
-	first := h.m.col1Rows()[0]
-	for w, want := range map[int]bool{26: true, 25: false} {
-		row := ansi.Strip(h.m.shell.projects.draw(h.m, first, w, false))
-		if strings.Contains(row, staleMark) != want || !strings.Contains(row, "Main harness ") {
-			t.Errorf("column 1 at %d cells: %q", w, row)
+// Column 1's main harness row gives up the mark, then its key, and its
+// state stays with its whole name.
+func TestMainHarnessRowShortOfRoom(t *testing.T) {
+	h := keyedWindow(t, nil, func(tabs []protocol.TabInfo, p *protocol.ProjectInfo) {
+		allStale(tabs, p)
+		tabs[len(tabs)-1].State = "done"
+	})
+	for w, want := range map[int]string{
+		28: " 1 ✳ ↻ Main harness ^space ✓",
+		27: " 1 ✳ Main harness  ^space ✓",
+		26: " 1 ✳ Main harness ^space ✓",
+		25: " 1 ✳ Main harness       ✓",
+		19: " 1 ✳ Main harness ✓",
+	} {
+		if row := ansi.Strip(h.m.shell.projects.draw(h.m, h.m.col1Rows()[0], w, false)); row != want {
+			t.Errorf("at %d cells: %q, want %q", w, row, want)
 		}
 	}
 }
