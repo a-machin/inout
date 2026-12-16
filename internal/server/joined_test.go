@@ -570,6 +570,19 @@ var joinedCases = []joinedCase{
 		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
+	{name: "next past a forum not open to the board", run: func(j *joined, d time.Duration) []standing {
+		return j.nexts(d, 2, "board")
+	}},
+	{name: "next past a forum, board and notes not open", run: func(j *joined, d time.Duration) []standing {
+		j.nexts(d, 4, "forum", "board", "notes")
+		return []standing{{tab: j.ids["a2"], project: "pa"}}
+	}},
+	{name: "a forum not open, then b1", run: func(j *joined, d time.Duration) []standing {
+		j.nexts(d, 1)
+		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
+		j.paTabs("forum")
+		return []standing{{tab: j.ids["b1"], project: "pb"}}
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}
@@ -602,6 +615,35 @@ var joinedCases = []joinedCase{
 		j.ctrl(tea.KeySpace)
 		return []standing{{project: "pc"}}
 	}},
+}
+
+// nexts is A pressing next n times d apart from a2, whose project has no other
+// session, harness or open tab, and gives where the last of kinds is once they
+// all have their tabs.
+func (j *joined) nexts(d time.Duration, n int, kinds ...string) []standing {
+	for range n {
+		j.ctrl('b')
+		j.typed("n")
+		time.Sleep(d)
+	}
+	return []standing{{tab: j.paTabs(kinds...), project: "pa"}}
+}
+
+// paTabs waits for pa to have a tab of each of kinds, and gives the last's.
+func (j *joined) paTabs(kinds ...string) (id string) {
+	j.t.Helper()
+	for _, kind := range kinds {
+		eventually(j.t, 5*time.Second, "pa's "+kind, func() bool {
+			id = ""
+			for _, tab := range j.ts.List() {
+				if tab.Record.Kind == kind && tab.Record.ProjectID == "pa" {
+					id = tab.Record.ID
+				}
+			}
+			return id != ""
+		})
+	}
+	return id
 }
 
 // forum is A opening pc's forum, and forumIn where that takes them.

@@ -155,9 +155,8 @@ func (m *Model) showFixed(project, which string) tea.Cmd {
 	return nil
 }
 
-// askFixed asks the server for a fixed tab. For the main harness it answers
-// with the tab, and the window goes there (fixedCame). To a forum, board or notes
-// the server moves the window itself.
+// askFixed asks the server for a fixed tab. It answers with the tab, and the
+// window goes there (fixedCame).
 func (m *Model) askFixed(project, which string) {
 	m.shell.places.asked = m.shell.scope
 	switch which {
@@ -181,9 +180,9 @@ func (m *Model) fixedComing() (project, which string, ok bool) {
 	return m.forumOf, m.forumKind, true
 }
 
-// fixedCame is the server's answer to harness message id, tab being ready.
-// It reports whether the window went there. It doesn't when the message
-// wasn't askFixed's, or A has gone elsewhere since (letHarnessGo).
+// fixedCame is the server's answer to message id, tab being ready. It reports
+// whether the window went there. It doesn't when the message wasn't askFixed's,
+// or A has gone elsewhere since (letFixedGo).
 func (m *Model) fixedCame(id, tab string) bool {
 	if id == "" || id != m.forumAsked || tab == "" {
 		return false
@@ -198,7 +197,7 @@ func (m *Model) fixedCame(id, tab string) bool {
 	return true
 }
 
-// fixedRefused is the server not opening the harness asked for with id, and
+// fixedRefused is the server not opening the main harness asked for with id, and
 // reports whether askFixed asked.
 func (m *Model) fixedRefused(id string) bool {
 	if id == "" || id != m.forumAsked {
@@ -338,12 +337,11 @@ func (m *Model) harnessComing() bool {
 	return m.forumAsked != "" && m.forumKind == protocol.TypeHarness
 }
 
-// letHarnessGo ends the main area's wait for the main harness, as A has gone
+// letFixedGo ends the main area's wait for a fixed tab, as A has gone
 // elsewhere: what they type isn't for it, and its answer moves nothing. A show
-// for another tab ends it too (sendShow). It leaves the global float, the
-// floating space and the notes waiting for theirs.
-func (m *Model) letHarnessGo() {
-	if m.harnessComing() {
+// for another tab ends it too (sendShow). It leaves a float waiting for its own.
+func (m *Model) letFixedGo() {
+	if m.forumAsked != "" {
 		m.forgetAsk(m.forumAsked)
 		m.forumAsked = ""
 	}

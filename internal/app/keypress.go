@@ -540,17 +540,18 @@ func plural(n int, what string) string {
 	return strconv.Itoa(n) + " " + what + "s"
 }
 
-// askTab asks the server to move the window to project's forum, board or
-// notes tab, or to have the main harness ready to go to, as kind says, and
-// remembers that A is on the way there. The id isn't one a float has
-// (harnessSeq).
+// askTab asks the server to have project's forum, board or notes tab, or the
+// main harness, ready to go to, as kind says, and remembers that A is on the
+// way there. An older server moves the window to the first three itself, and
+// answers nothing: that counts as the tab being here (see TypeScreen in
+// fromServer). The id isn't one a float has (harnessSeq).
 func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
 	m.askSeq++
 	m.forumAsked, m.forumAt = kind+"-tab-"+strconv.Itoa(m.askSeq), m.now()
 	m.forumKind, m.forumOf, m.forumTaken = kind, project, false
 	m.tabAsked(m.forumAsked)
-	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
+	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project, Stay: kind != protocol.TypeHarness})
 }
 
 // goToTab goes to tab id as a click on it does, from anywhere (the server

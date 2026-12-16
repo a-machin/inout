@@ -197,7 +197,7 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 		m.send(protocol.Message{Type: protocol.TypeRenameProject, Project: e.project, Name: name})
 		return
 	}
-	m.letHarnessGo()
+	m.letFixedGo()
 	known := map[string]bool{}
 	for _, p := range m.projects {
 		known[p.ID] = true

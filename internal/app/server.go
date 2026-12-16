@@ -173,6 +173,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
+	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
+		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeError:

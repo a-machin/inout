@@ -363,9 +363,26 @@ func (h *harness) answerAll() {
 	h.t.Fatal("the window never stops sending")
 }
 
-// answerFixed opens the forum, board or notes ask is for and moves the window
-// there, as the server does.
+// answerFixed opens the forum, board or notes ask is for, as the server does,
+// and answers with the tab. A server from before Stay, or asked without it,
+// moves the window there instead (movedFixed).
 func (h *harness) answerFixed(ask protocol.Message) {
+	h.t.Helper()
+	if !ask.Stay {
+		h.movedFixed(ask)
+		return
+	}
+	id := h.m.fixedTab(ask.Project, ask.Type)
+	if id == "" {
+		id = "new-" + ask.Type
+		h.server(protocol.Message{Type: protocol.TypeTabs, Projects: h.m.projects, Project: h.m.project,
+			Tabs: append(slices.Clone(h.m.allTabs), protocol.TabInfo{ID: id, Name: ask.Type, Kind: ask.Type, ProjectID: ask.Project})})
+	}
+	h.server(protocol.Message{Type: ask.Type, ID: ask.ID, Project: ask.Project, Tab: id})
+}
+
+// movedFixed is an older server's answer: it only moves the window.
+func (h *harness) movedFixed(ask protocol.Message) {
 	h.t.Helper()
 	id := h.m.fixedTab(ask.Project, ask.Type)
 	tabs := h.m.allTabs
@@ -444,44 +461,59 @@ func TestNextFromTheSessionBlock(t *testing.T) {
 	}
 }
 
-// The forum isn't waited for: next again goes on from its row to the board,
-// and with the forum answered first that's where the window ends and what's
-// typed goes. The server opens the two at once and may answer the board first,
-// which still leaves the window on the forum, as each answer moves it.
+// The forum isn't waited for: next again goes on from its row to the board.
+// The server opens the two at once and may answer either first, and the window
+// ends on the board, with what was typed, whichever it is.
 func TestNextTwiceWhileTheForumOpens(t *testing.T) {
-	h := stepWindow(t, "am", "fa", "ba")
-	h.press("ctrl+shift+n")
-	if r := onRow(t, h); r.Kind != lrForum {
-		t.Fatalf("column 2 highlights %q while the forum opens", r.Left)
-	}
-	h.press("ctrl+shift+n")
-	var asked []string
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeForum || m.Type == protocol.TypeBoard {
-			asked = append(asked, m.Type+" "+m.Project)
+	for _, boardFirst := range []bool{false, true} {
+		h := stepWindow(t, "am", "fa", "ba")
+		h.press("ctrl+shift+n")
+		if r := onRow(t, h); r.Kind != lrForum {
+			t.Fatalf("column 2 highlights %q while the forum opens", r.Left)
 		}
-	}
-	wantSteps(t, "asked for", asked, "forum pa", "board pa")
-	h.press("x")
-
-	tabs := h.m.allTabs
-	for _, kind := range []string{"forum", "board"} {
+		h.press("ctrl+shift+n")
+		asks := fixedAsks(h.srv.take())
+		if len(asks) != 2 || asks[0].Type != protocol.TypeForum || asks[1].Type != protocol.TypeBoard {
+			t.Fatalf("asked for %+v, want the forum then the board", asks)
+		}
+		h.press("x")
 		if r := onRow(t, h); r.Kind != lrBoard {
-			t.Fatalf("before the %s comes column 2 highlights %q, want the board", kind, r.Left)
+			t.Fatalf("column 2 highlights %q as they open, want the board", r.Left)
 		}
-		tabs = append(slices.Clone(tabs), protocol.TabInfo{ID: "new-" + kind, Name: kind, Kind: kind, ProjectID: "pa"})
-		h.tabs(stepProjects, tabs, "am")
-		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "new-" + kind, Focused: "new-" + kind})
-	}
-	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"new-board"}) {
-		t.Errorf("x went to %q, want the board", got)
-	}
-	wantPlace(t, h, "both answers", ScopeProject, "pa", "new-board", BlockTerminal)
+		if boardFirst {
+			slices.Reverse(asks)
+		}
+		var keys []string
+		for _, ask := range asks {
+			h.answerFixed(ask)
+			keys = append(keys, keysTo(h.srv.take())...)
+		}
+		if !slices.Equal(keys, []string{"new-board"}) {
+			t.Errorf("x went to %q, want the board", keys)
+		}
+		h.answerAll()
+		wantPlace(t, h, "both answers", ScopeProject, "pa", "new-board", BlockTerminal)
 
-	// Two more go on past the notes to the first session.
-	h = stepWindow(t, "am", "fa", "ba")
-	h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
-	wantPlace(t, h, "n n n n", ScopeProject, "pa", "a2", BlockTerminal)
+		// Two more go on past the notes to the first session, and stay there.
+		h = stepWindow(t, "am", "fa", "ba", "na")
+		h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
+		asks = fixedAsks(h.srv.take())
+		if boardFirst {
+			slices.Reverse(asks)
+		}
+		for _, ask := range asks {
+			h.answerFixed(ask)
+		}
+		h.answerAll()
+		wantPlace(t, h, "n n n n", ScopeProject, "pa", "a2", BlockTerminal)
+	}
+}
+
+// fixedAsks is the messages of sent that ask for a forum, board or notes.
+func fixedAsks(sent []protocol.Message) []protocol.Message {
+	return slices.DeleteFunc(sent, func(m protocol.Message) bool {
+		return m.Type != protocol.TypeForum && m.Type != protocol.TypeBoard && m.Type != protocol.TypeNotes
+	})
 }
 
 func TestNextSkipsFoldedSessions(t *testing.T) {
@@ -629,9 +661,8 @@ func TestPlacesWithNothingAtTopLevel(t *testing.T) {
 	// Pressed again before the notes are open it goes on from Top level.
 	h := stepWindow(t, "h", "l1", "l2", "nl")
 	h.press(nextPlaceKey, nextPlaceKey)
-	if p := h.m.projectOf(h.m.focused); p != "pa" {
-		t.Errorf("next twice goes to %q in %q, want Alpha", h.m.focused, p)
-	}
+	h.answerAll()
+	wantSteps(t, "next twice", []string{col1Place(h)}, "Alpha")
 }
 
 func TestPrefixJKStepPlaces(t *testing.T) {

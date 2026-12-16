@@ -61,7 +61,7 @@ type tabLateMsg struct{}
 // float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
-	m.letHarnessGo()
+	m.letFixedGo()
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
 	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
@@ -89,7 +89,7 @@ func (m *Model) tabAsked(ask string) {
 // closed, and go to it. An open float closes first, as for a new tab.
 func (m *Model) askReopen(id string) {
 	m.closeFloats()
-	m.letHarnessGo()
+	m.letFixedGo()
 	m.askSeq++
 	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
 	m.reopenKnown = map[string]bool{}
@@ -134,9 +134,9 @@ func (m *Model) isComing(ask string) bool {
 	return m.madeComing() && ask == m.shell.projects.made.id
 }
 
-// forumLate reports whether the forum or board asked for has taken too long.
-// The main harness never has: starting it can take longer than a tab, and the
-// server always says when it's there or can't be.
+// forumLate reports whether the forum, board or notes asked for have taken too
+// long. The main harness never has: starting it can take longer than a tab, and
+// any server says when it's there or can't be.
 func (m *Model) forumLate() bool {
 	return m.forumKind != protocol.TypeHarness && m.now().Sub(m.forumAt) >= awaitFor
 }
@@ -385,7 +385,7 @@ func (m *Model) giveUpLate() {
 		}
 	}
 	if m.forumAsked != "" && m.forumLate() {
-		m.forumAsked = "" // the server still moves the window to a forum or board that comes after all
+		m.forumAsked = "" // its answer, should it still come, moves nothing
 	}
 	for _, f := range m.scopesUp() {
 		if f.coming != "" && late(f.askAt) {

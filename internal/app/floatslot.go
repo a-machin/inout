@@ -103,12 +103,12 @@ func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 // float opens or closes: copy mode and scrolling back, and keys held for a
 // tab still being made, and the float a plugin's space would go over. A float
 // that shows a tab also ends a rename in column 2. Any but the palette and
-// help is A leaving the main harness they were waiting for.
+// help is A leaving the fixed tab they were waiting for.
 func (m *Model) keysMoved() {
 	switch m.shell.float.(type) {
 	case nil, paletteFloat, helpFloat:
 	default:
-		m.letHarnessGo()
+		m.letFixedGo()
 	}
 	if m.openTabFloat() != nil {
 		m.shell.list.stopRename() // as focus leaving column 2 does
