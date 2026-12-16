@@ -111,7 +111,7 @@ One table in `internal/keys` has every prefix key, its group and a short label o
  ctrl+b again, or a direct key, goes to the program
 ```
 
-- The groups fill columns in order, each as tall as the window allows, and the popup takes as many columns as fit. That's three at 100x30.
+- The groups fill columns in order, and the menu is as short as the width allows. So they sit side by side at 200x50, and share columns at 100x30.
 - When even that doesn't fit, rows are cut from the end and the last line says `? has every key`.
 - A plugin's key goes in the group its manifest names (`Global`, `Project`, `Session`, `View`). A built-in's goes in Session if it names none, and anyone else's in Plugins. The old names `Tabs` and `Claude` still load, and mean Session for a built-in.
 - The decisions plugin's `D` needs `group = "Global"` in its manifest, which is 5U's. Until then it shows under Plugins.

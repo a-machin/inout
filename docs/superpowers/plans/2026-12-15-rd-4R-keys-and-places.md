@@ -128,7 +128,7 @@ func TestPopupSaysWhatGoesThrough(t *testing.T)
 
 Plus goldens `prefix-menu-100x30` and `prefix-menu-200x50`.
 
-- [ ] **Step 7: Implement `popup()`.** Fill columns with whole groups in order, starting a new column when the next group wouldn't fit the height (bar row less borders and the last line). Try the fewest columns that hold everything; if their width doesn't fit the room, cut rows from the end and draw the small-window line. Delete `prefixPopupRows`, `prefixPopupRowsFrom`, `pluginPrefixKey` and `popupRow`. The bar's prefix line becomes `prefix › waiting for a key · esc cancel`.
+- [ ] **Step 7: Implement `popup()`.** Fill columns with whole groups in order, starting a new column when the next group wouldn't fit the height (bar row less borders and the last line). Use the shortest height whose columns fit the room's width, so the groups sit side by side when there's width for it. If no height up to the window's fits, cut rows from the end and draw the small-window line. Delete `prefixPopupRows`, `prefixPopupRowsFrom`, `pluginPrefixKey` and `popupRow`. The bar's prefix line becomes `prefix › waiting for a key · esc cancel`.
 - [ ] **Step 8: `do` gets `case keys.Board`** (`goToBoard`, which says "The top level has no board" there), `shortKey` draws super as `⌘`. Test both.
 - [ ] **Step 9: Run** `go test ./internal/keys/ ./internal/plugin/ ./internal/app/ ./internal/cli/` and `make lint`. PASS.
 - [ ] **Step 10: Commit** `feat(keys): the prefix menu has every key, by level`, then post to main that it's ready to merge, with the test lines.
@@ -213,7 +213,8 @@ type place struct { scope Scope; project, tab string; block BlockID }
 **Files:** `listrows.go`, `projects.go`, `listrows_test.go`
 
 - [ ] **Step 1: Tests.** Column 1's row reads "Main harness", column 2's "Project harness" where both can show (guideline 19) and fits 24 columns. Forum, Board and Notes rows show their keys at the right when there's no count. `^t new` follows a remapped `new-tab`.
-- [ ] **Step 2: Implement, run, commit** `feat(app): harness rows say which they are, and fixed rows show their keys`.
+- [ ] **Step 2: The older build mark** (main, p347). A muted `↻` before the name on session, harness, forum, board and notes rows when `TabInfo.Stale`. In a narrow row it goes after the state and before the context figure. The palette's "Reload all tabs" says how many are on an older build. Tests: `TestStaleTabsAreMarked`, `TestStaleMarkGivesWayBeforeContext`, `TestReloadAllSaysHowManyAreOlder`.
+- [ ] **Step 3: Implement, run, commit** `feat(app): harness rows say which they are, and fixed rows show their keys`.
 
 ### Task 6: The bottom bar covers every state
 
