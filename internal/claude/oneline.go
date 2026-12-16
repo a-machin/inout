@@ -70,10 +70,18 @@ func plain(r rune) rune {
 	switch {
 	case r == '\t' || r == '\r':
 		return ' '
-	case r < 0x20 || (r >= 0x7f && r < 0xa0) || invisible(r):
+	case Unsafe(r):
 		return -1
 	}
 	return r
+}
+
+// Unsafe reports whether r is a control character (the C0 ones, delete and
+// the 8-bit C1 ones) or an invisible one that moves text about: the
+// characters text from Claude never keeps. A tab and a newline are controls
+// too, so a caller that keeps them handles them first.
+func Unsafe(r rune) bool {
+	return r < 0x20 || (r >= 0x7f && r < 0xa0) || invisible(r)
 }
 
 // Shorten is text cut to n characters (as the terminal counts them), the
