@@ -10,7 +10,7 @@ Each plugin runs in its own process, so a crash in one never takes the server do
 
 A key the person using InOut presses for a plugin goes from the app (which looks the key up) to the server (a `command` message) to the plugin (a `command/run` notification). A Claude tool call goes from Claude to `inout mcp` to the server to the plugin (an `mcp/call` request) and back the same way.
 
-A plugin's panel is a separate program again: a hidden tab the server opens through a holder, like a floating terminal, so it survives the window closing and a server restart. The panel and the plugin's main process talk to each other however the plugin likes. Tally uses a socket in its data folder.
+A plugin's panel is a separate program again: a hidden tab the server opens through a holder, like a shell in a float, so it survives the window closing and a server restart. The panel and the plugin's main process talk to each other however the plugin likes. Tally uses a socket in its data folder.
 
 ## The manifest
 
@@ -259,7 +259,7 @@ A `[[selections]]` key works in copy mode while something is selected: it sends 
 | `tab.shell` | The focused tab is a shell with no Claude |
 | `tab.needs-you` | The focused tab's Claude needs the person, or the tab is flagged |
 | `tab.mine` | The focused tab was opened by this plugin |
-| `float` | The floating space, or a plugin's own space tab, is showing. Not a panel or a harness |
+| `float` | A shell or pin in the project float or the global float, or a plugin's own space tab, is showing. Not a panel, or another tab of the two floats |
 | `panel.<id>.open` | That panel's float is open in this window |
 | `panel.<id>.focused` | That panel has the keys, which is the same as open: a panel's float takes every key while it's up |
 
@@ -275,7 +275,7 @@ A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four
 
 ### Space tabs
 
-A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float over the terminal area, with the space's title on its top border, and isn't in the floating space with the shells and pins. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of column 2, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
+A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float the size of the project float and the global float, with the space's title on its top border, and isn't one of their tabs. A panel opens the same way. Opened over one of those two, it goes back to it when it closes. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of column 2, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
 
 It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float. When its plugin is removed or turned off, or no longer has that space, it closes, and isn't started again after a restart.
 
@@ -289,7 +289,7 @@ A list is dropped from the top centre of the tab area by a command with `list`, 
 
 The plugin gives the rows with `list/set`, and gives them all again whenever they change. The server keeps the latest rows of each list and sends them to every window, and to a window that connects. Each row has an `id`, `text`, `detail` (drawn muted after the text), `when` (unix seconds, drawn as InOut's lists draw times, or 0 for none), `style` (one of the decoration styles, for the text, or empty) and `project` (when set, the row shows only on that project's tabs). `new`, an addition at API level 1, draws the whole row (its time, text and detail) in the text colour, as the notifications list draws an entry not yet seen. Give the read rows of such a list `style` `muted` and they're muted whole, as seen entries are. Text and detail are cut to one line, with escape codes taken out, cut to 200 characters. `note`, an addition at API level 1, goes after the list's title the way the notifications list shows its count (`Asks · 2 new`): one line, escape codes taken out, at most 30 characters. Each `list/set` gives it again, and leaving it out or `""` shows the title alone. A list has at most 500 rows, each with an id of its own; anything else is refused with `-32602`. Rows are cleared when the plugin stops or is removed.
 
-Three row fields are an addition at API level 1. `tab` (a tab id) shows the row only when the list is dropped on that tab, or on a floating space that belongs to it. `mark` is up to 2 cells (`📌`) drawn at the row's right edge, with escape codes taken out and anything wider cut. `markStyle` is one of the decoration styles for it, or empty for the text colour; another is refused with `-32602`. When any row that shows has a mark, every row keeps a column for one, so the marks line up. With the list's `mark_key`, a click on a row's mark picks the row with that key (and keeps the list open if the key has `stay`), while a click on the rest of the row is Enter as before.
+Three row fields are an addition at API level 1. `tab` (a tab id) shows the row only when the list is dropped on that tab, or on a plugin's space that belongs to it. `mark` is up to 2 cells (`📌`) drawn at the row's right edge, with escape codes taken out and anything wider cut. `markStyle` is one of the decoration styles for it, or empty for the text colour; another is refused with `-32602`. When any row that shows has a mark, every row keeps a column for one, so the marks line up. With the list's `mark_key`, a click on a row's mark picks the row with that key (and keeps the list open if the key has `stay`), while a click on the rest of the row is Enter as before.
 
 Dropping the list sends the plugin `list/opened`, an addition at API level 1, with the tab it was dropped on, so a plugin whose rows depend on the tab can bring them up to date. The list shows the rows it already has straight away and redraws when new ones arrive. A plugin that isn't running isn't started for it.
 
@@ -391,7 +391,7 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
-| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, under the floating space when the list was opened from that), `window` | none |
+| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window` | none |
 | `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |

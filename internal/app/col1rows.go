@@ -141,8 +141,9 @@ func (m *Model) col1Build(all bool) []col1Row {
 		if i < 8 {
 			r.Num = i + 2
 		}
-		rows[heading].Counts.NeedsYou += p.NeedsYou
-		rows[heading].Counts.Flagged += p.Flagged
+		m.countShells(&r.Counts, id)
+		rows[heading].Counts.NeedsYou += r.Counts.NeedsYou
+		rows[heading].Counts.Flagged += r.Counts.Flagged
 		if all || !rows[heading].Folded {
 			rows = append(rows, r)
 		}
@@ -225,8 +226,7 @@ func (m *Model) topHarnessCounts() (c col1Counts) {
 }
 
 // topLevelCounts counts the tabs in no project, the harness apart, and the
-// floating space's shells, whichever tab each was opened over, as there's
-// one floating space: one with a program running is working, unless its
+// global float's shells: one with a program running is working, unless its
 // Claude needs A.
 func (m *Model) topLevelCounts() (c col1Counts) {
 	for _, t := range m.allTabs {
@@ -234,7 +234,7 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 			c.countTab(t)
 		}
 	}
-	for _, t := range m.FloatingSpaceTabs() {
+	for _, t := range shellTabs(m, GlobalFloat, "") {
 		switch {
 		case t.State == "needs_you":
 			c.NeedsYou++
@@ -246,6 +246,20 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 		}
 	}
 	return c
+}
+
+// countShells adds to c what waits on A in the shells in project's float. One
+// that's only running isn't counted, as a dev server left on isn't work under
+// way.
+func (m *Model) countShells(c *col1Counts, project string) {
+	for _, t := range shellTabs(m, ProjectFloat, project) {
+		if t.State == "needs_you" {
+			c.NeedsYou++
+		}
+		if t.Look != "" {
+			c.Flagged++
+		}
+	}
 }
 
 // decisionsCount finds how many decisions wait on A in the decisions

@@ -538,7 +538,7 @@ func TestNextAtTopLevel(t *testing.T) {
 	h := stepWindow(t, "l1")
 	h.tabs(stepProjects, append(placeTabs(), protocol.TabInfo{ID: "s1", Name: "zsh", Kind: "shell", FloatShell: true}), "l1")
 	h.srv.take()
-	if r := rowWith(t, colRows(h), `\ Floating space`); !r.Selectable {
+	if r := rowWith(t, colRows(h), globalFloatRow); !r.Selectable {
 		t.Fatalf("no floating space row to step over: %+v", r)
 	}
 	wantSteps(t, "next", steps(h, "ctrl+shift+n", 4, openTab), "l2", "nl", "l1", "l2")

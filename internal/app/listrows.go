@@ -25,7 +25,7 @@ type listRowKind int
 // The kinds of row. (They carry an lr prefix: rowHeading is already the
 // settings page's.)
 const (
-	lrText    listRowKind = iota // plain text; selected only when Selectable (the Floating space row)
+	lrText    listRowKind = iota // plain text; selected only when Selectable (the Global float row)
 	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
 	lrForum                      // # Forum
 	lrBoard                      // ☐ Board
@@ -485,8 +485,12 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	return "", ""
 }
 
-// topLevelRows is its notes, the loose tabs, numbered, then Floating space
-// when it has any tabs.
+// globalFloatRow is Top level's row that opens the global float, with its key
+// after the prefix.
+const globalFloatRow = "| Global float"
+
+// topLevelRows is its notes, the loose tabs, numbered, then Global float when
+// it has any shells or pins.
 func (b *listBlock) topLevelRows(m *Model) []listRow {
 	var tabs []protocol.TabInfo
 	for _, r := range barorder.Rows(m.allTabs, m.projects, "") {
@@ -495,8 +499,8 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 		}
 	}
 	rows := append([]listRow{notesRowOf(m, "")}, listSessionRows(m, tabs, m.now())...)
-	if shells := m.openSpaceTabs(); len(shells) > 0 {
-		r := listRow{Kind: lrText, Left: `\ Floating space`, Selectable: true}
+	if shells := shellTabs(m, GlobalFloat, ""); len(shells) > 0 {
+		r := listRow{Kind: lrText, Left: globalFloatRow, Selectable: true}
 		for _, t := range shells {
 			if t.State == "working" {
 				r.Symbol = "◌"

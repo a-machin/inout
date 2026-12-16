@@ -1,8 +1,8 @@
 package app
 
 // This file is a plugin's space as a float: a popover, at the size it asks
-// for near the top of the terminal, or a plain space over the whole
-// terminal area. Every key but the window's own goes to its program, esc
+// for near the top of the terminal, or a plain space in the frame the
+// project's and the global float have (FloatFrame). Every key but the window's own goes to its program, esc
 // included. Closing it only hides it: its program keeps running, and the
 // next open shows it as it was left.
 
@@ -115,30 +115,26 @@ func (f *spaceFloat) Closed(m *Model) {
 }
 
 // popoverFloatRect is where a popover's box w by h (its border included)
-// goes in the terminal area term: no larger than FloatLarge, centred across,
+// goes in the terminal area term: some of term shows round it, centred across,
 // one row down from the top.
 func popoverFloatRect(term Rect, w, h int) Rect {
-	large := FloatLarge(term)
+	large := inset(term)
 	w, h = min(w, large.W), min(h, large.H)
 	return Rect{X: term.X + (term.W-w)/2, Y: term.Y + 1, W: w, H: h}
 }
 
-// full is the float's box in term with every row of its terminal.
-func (f *spaceFloat) full(term Rect) Rect {
-	switch f.kind {
-	case spacePopover:
+// full is the float's box with every row of its terminal.
+func (f *spaceFloat) full(window, term Rect) Rect {
+	if f.kind == spacePopover {
 		return popoverFloatRect(term, f.size.W+2, f.size.H+2)
-	case spacePanel:
-		plugin, panel, _ := strings.Cut(f.space, "/")
-		return panelFloatRect(term, plugin, panel)
 	}
-	return term
+	return FloatFrame(window)
 }
 
 // Rect is the box: a popover's is only as tall as its program has drawn,
 // or all its rows while scrolled back or in copy mode.
 func (f *spaceFloat) Rect(m *Model, window, term Rect) Rect {
-	r := f.full(term)
+	r := f.full(window, term)
 	if f.kind == spacePopover && !m.offLive() {
 		var lines []string
 		if s := m.screens[f.tab]; s != nil {
@@ -152,15 +148,13 @@ func (f *spaceFloat) Rect(m *Model, window, term Rect) Rect {
 // Inner is the terminal inside the border at its full size, however few of
 // its rows a popover's box shows.
 func (f *spaceFloat) Inner(m *Model) Rect {
-	_, term := m.floatAreas()
-	r := f.full(term)
+	r := f.full(m.floatAreas())
 	return Rect{X: r.X + 1, Y: r.Y + 1, W: max(r.W-2, 1), H: max(r.H-2, 1)}
 }
 
-// fits reports whether the terminal area has room for it.
+// fits reports whether there's room for it.
 func (f *spaceFloat) fits(m *Model) bool {
-	_, term := m.floatAreas()
-	r := f.full(term)
+	r := f.full(m.floatAreas())
 	return r.W >= spaceMinW && r.H >= spaceMinH
 }
 
@@ -180,11 +174,7 @@ func (f *spaceFloat) View(m *Model, w, h int) string {
 		}
 		return lipgloss.NewStyle().Border(m.theme.Edge).BorderForeground(border).Render(text)
 	}
-	key := f.closeKey
-	if key == "" {
-		key = "esc"
-	}
-	return m.frameBox(f.title, key+" close", w, h, text, true)
+	return m.frameBox(f.title, "", w, h, text, true)
 }
 
 // Key sends every key to the space's program but the window's own: the
@@ -230,7 +220,7 @@ func (f *spaceFloat) Cursor(m *Model) (x, y int, ok bool) { return m.tabFloatCur
 func (f *spaceFloat) Hints(m *Model) []Hint {
 	hints := m.terminalHints()
 	if f.closeKey == "" {
-		return hints
+		return hints // the bar adds esc (spaceHints)
 	}
 	id, _ := m.spaceCommand(f.space)
 	if f.kind == spacePanel {
@@ -314,9 +304,25 @@ func (m *Model) showSpace(t protocol.TabInfo) *spaceFloat {
 	if over {
 		m.OpenFloatOver(f)
 	} else {
-		m.OpenFloat(f)
+		m.openPluginFloat(f)
 	}
 	return f
+}
+
+// openPluginFloat opens f, a plugin's space or panel, in place of the open
+// float, but over the project's or the global one, which A comes back to when
+// f closes.
+func (m *Model) openPluginFloat(f *spaceFloat) {
+	if n := len(m.shell.under); n > 0 && m.openSpaceFloat() != nil {
+		if _, over := m.shell.under[n-1].(*scopeFloat); over {
+			m.CloseFloat()
+		}
+	}
+	if m.openScope() != nil {
+		m.OpenFloatOver(f)
+		return
+	}
+	m.OpenFloat(f)
 }
 
 // RunCommandOver runs plugin's command as its key would, but the space it
@@ -365,7 +371,7 @@ func (m *Model) spaceFromServer(id string) {
 	}
 	owner := m.spaceOwner()
 	harness := "" // a file link picked from its links, say
-	if f := m.openScope(); f != nil {
+	for _, f := range m.scopesUp() {
 		harness = f.tab
 	}
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool {
