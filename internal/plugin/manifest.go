@@ -93,9 +93,10 @@ type Command struct {
 // MaxTyped is how many characters a command's typed row title may have.
 const MaxTyped = 30
 
-// Key binds a key to one of the plugin's commands. Group is accepted but
-// ignored: every plugin key shows under "Plugins". It is still checked
-// against KeyGroups so an old manifest keeps loading as it did. A key
+// Key binds a key to one of the plugin's commands. Group is the group of the
+// prefix menu a key after the prefix shows in, one of KeyGroups, or "" for
+// Session for a built-in and Plugins for any other. The names in oldKeyGroups
+// still load, and mean the same as "". A key
 // "bar <k>", from when InOut had a tab bar, is checked and then left out of
 // Manifest.Keys: it does nothing.
 type Key struct {
@@ -103,8 +104,8 @@ type Key struct {
 	Command string `toml:"command"`
 	When    When   `toml:"when"`
 	Group   string `toml:"group"`
-	// Label is the key's short label. Nothing shows it since the tab bar went;
-	// it is still accepted. "" for none.
+	// Label is the key's short label in the prefix menu, "" for the command's
+	// title.
 	Label string `toml:"label"`
 }
 
@@ -123,8 +124,12 @@ func checkKeyLabel(label string) error {
 	return nil
 }
 
-// KeyGroups are InOut's groups a plugin's key can show in.
-var KeyGroups = []string{"Tabs", "Claude", "View"}
+// KeyGroups are the groups of the prefix menu a plugin's key can show in.
+var KeyGroups = []string{string(keys.GroupGlobal), string(keys.GroupProject), string(keys.GroupSession), string(keys.GroupView)}
+
+// oldKeyGroups are the groups from before the menu went by level, which a
+// manifest may still name.
+var oldKeyGroups = []string{"Tabs", "Claude"}
 
 // Space is a kind of space tab: its program runs as a float of a tab.
 // Title is its name in the space's row, Icon one character before it.
@@ -606,7 +611,7 @@ func oneSymbol(s string) bool {
 }
 
 func (m *Manifest) checkLists() error {
-	for _, l := range m.Lists {
+	for li, l := range m.Lists {
 		if err := m.checkOwnID("list", l.ID); err != nil {
 			return err
 		}
@@ -614,10 +619,12 @@ func (m *Manifest) checkLists() error {
 			return fmt.Errorf("list %q: title is missing", l.ID)
 		}
 		seen := map[string]bool{}
-		for _, k := range l.Keys {
+		for i, k := range l.Keys {
 			if !keys.ValidName(k.Key) {
 				return fmt.Errorf("list %q: key %q isn't a key name the keys setting accepts", l.ID, k.Key)
 			}
+			k.Key = keys.CanonKey(k.Key)
+			l.Keys[i].Key = k.Key
 			if keys.IsNavKey(k.Key, false) {
 				return fmt.Errorf("list %q: key %q moves through the list or closes it, so a plugin can't have it", l.ID, k.Key)
 			}
@@ -629,6 +636,8 @@ func (m *Manifest) checkLists() error {
 				return fmt.Errorf("list %q: key %q: label is missing", l.ID, k.Key)
 			}
 		}
+		l.MarkKey = keys.CanonKey(l.MarkKey)
+		m.Lists[li].MarkKey = l.MarkKey
 		if l.MarkKey != "" && !seen[l.MarkKey] {
 			return fmt.Errorf("list %q: mark_key %q must be one of the list's keys", l.ID, l.MarkKey)
 		}
@@ -720,7 +729,7 @@ func (m *Manifest) checkCommands() error {
 }
 
 func (m *Manifest) checkKeys() error {
-	for _, k := range m.Keys {
+	for i, k := range m.Keys {
 		if bar, ok := strings.CutPrefix(k.Key, "bar "); ok {
 			if !oneKey(bar) {
 				return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", k.Key)
@@ -735,11 +744,13 @@ func (m *Manifest) checkKeys() error {
 					return err
 				}
 			}
+			// As a key press is named, for whatever compares the two.
+			m.Keys[i].Key = strings.TrimSuffix(k.Key, name) + keys.CanonKey(name)
 		}
 		if !m.hasCommand(k.Command) {
 			return fmt.Errorf("key %q: command %q isn't its own", k.Key, k.Command)
 		}
-		if k.Group != "" && !slices.Contains(KeyGroups, k.Group) {
+		if k.Group != "" && !slices.Contains(KeyGroups, k.Group) && !slices.Contains(oldKeyGroups, k.Group) {
 			return fmt.Errorf("key %q: group %q: want one of %s, or leave it out for Plugins", k.Key, k.Group, strings.Join(KeyGroups, ", "))
 		}
 		if err := checkKeyLabel(k.Label); err != nil {
@@ -853,7 +864,7 @@ func CheckDirectKey(key string) error {
 	if key == "ctrl+c" {
 		return fmt.Errorf("key %q stops what runs in a tab; a plugin can't have it", key)
 	}
-	parts := strings.Split(key, "+")
+	parts := strings.Split(keys.CanonKey(key), "+")
 	for _, mod := range parts[:len(parts)-1] {
 		if mod == "ctrl" || mod == "alt" || mod == "super" {
 			return nil

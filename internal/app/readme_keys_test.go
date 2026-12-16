@@ -50,7 +50,7 @@ func readmeKeyTables(t *testing.T) map[string][]string {
 // app has by default: every direct key and every key in a list block has a
 // row outside the Prefix table, and every key after the prefix has one in
 // it. A key is a whole token of its own, so `ctrl+shift+n` doesn't stand
-// for `ctrl+shift+n/p` or `n` for `next`.
+// for `ctrl+shift+n/p` or `n` for `next`. The README calls super cmd.
 func TestReadmeKeysMatchKeymap(t *testing.T) {
 	km := keys.Resolve(testSettings(t))
 	tables := readmeKeyTables(t)
@@ -84,7 +84,7 @@ func TestReadmeKeysMatchKeymap(t *testing.T) {
 		{"prefix", km.PrefixKeys(), prefixed},
 	} {
 		for _, k := range c.want {
-			if !slices.Contains(c.in, k) {
+			if !slices.ContainsFunc(c.in, func(in string) bool { return keys.CanonKey(in) == k }) {
 				t.Errorf("the README's Keys section has no row for the %s key %q", c.kind, k)
 			}
 		}

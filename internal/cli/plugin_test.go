@@ -351,6 +351,15 @@ func TestInstallAsksForAnotherKey(t *testing.T) {
 			t.Error("the taken key went to the plugin as well")
 		}
 	})
+	t.Run("a new key is saved as a key press is named", func(t *testing.T) {
+		dir := setup(t)
+		if code, _, errOut := runPlugin(t, "y\nshift+cmd+y\n", "install", dir); code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		if got := settingsKeys(t)["tally.show"]; got != "shift+super+y" {
+			t.Errorf("keys[tally.show] = %q", got)
+		}
+	})
 	t.Run("Enter writes nothing", func(t *testing.T) {
 		dir := setup(t)
 		code, _, errOut := runPlugin(t, "y\n\n", "install", dir)

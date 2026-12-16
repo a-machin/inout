@@ -3,6 +3,7 @@
 package keys
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"slices"
@@ -73,6 +74,9 @@ const (
 	// Forum goes to the window's project's forum tab, opening it when it
 	// isn't open. The top level has no forum.
 	Forum Action = "forum"
+	// Board goes to the window's project's board tab, as Forum does to its
+	// forum.
+	Board Action = "board"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -171,11 +175,12 @@ var labels = map[Action]string{
 	SendToTab:      "Send the key to the tab",
 	ReloadSettings: "Reload settings",
 	Settings:       "Settings",
-	Harness:        "Harness",
-	TopHarness:     "Top-level harness",
+	Harness:        "Project harness",
+	TopHarness:     "Main harness",
 	ProjectPicker:  "Switch project",
 	MoveTab:        "Move tab to project",
 	Forum:          "Forum",
+	Board:          "Board",
 	FocusLeft:      "Focus the block left",
 	FocusDown:      "Focus the block below",
 	FocusUp:        "Focus the block above",
@@ -212,7 +217,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -238,68 +243,117 @@ var defaultDirect = []struct {
 	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "block above"},
 	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "block right"},
 	{FocusList, []string{"ctrl+shift+b"}, "column 2"},
-	{Palette, []string{"ctrl+alt+p"}, "palette"},
+	{Palette, []string{"ctrl+alt+p", "super+k"}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
 	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
-	{Harness, []string{"ctrl+shift+s"}, "harness"},
-	{TopHarness, []string{"ctrl+space"}, "top harness"},
+	{Harness, []string{"ctrl+shift+s"}, "project harness"},
+	{TopHarness, []string{"ctrl+space"}, "main harness"},
 	{Notes, []string{"ctrl+shift+e"}, "notes"},
 	{RecordFloat, []string{"ctrl+shift+o"}, "record"},
 }
 
-// afterPrefix is the keys after the prefix, grouped as the popup shows them.
-// A popup item may stand for several keys ("1-9", ": /").
-var afterPrefix = []struct {
-	title string
-	items []prefixItem
-}{
-	{"Tabs", []prefixItem{
-		{"t", []string{"t"}, NewTab},
-		{"", nil, ReopenTab}, // a direct key only: listed in help, not the popup
-		{"n", []string{"n"}, NextTab},
-		{"p", []string{"p"}, PrevTab},
-		{"1-9", nil, ""}, // go-to-tab-1 … 9
-		{"<", []string{"<"}, MoveTabEarlier},
-		{">", []string{">"}, MoveTabLater},
-		{"x", []string{"x"}, CloseTab},
-		{"r", []string{"r"}, RenameTab},
-		{"L", []string{"L"}, ReloadTab},
-		{"H", []string{"H"}, TabHistory},
-	}},
-	{"Projects", []prefixItem{
-		{"o", []string{"o"}, ProjectPicker},
-		{"m", []string{"m"}, MoveTab},
-		{"f", []string{"f"}, Forum},
-		{"space", []string{"space"}, Harness},
-		{"S", []string{"S"}, TopHarness},
-	}},
-	{"Claude", []prefixItem{
-		{"c", []string{"c"}, NewClaudeTab},
-		{"g", []string{"g"}, GoToNeedsYou},
-		{"N", []string{"N"}, Notifications},
-		{"b", []string{"b"}, FocusList},
-	}},
-	{"View", []prefixItem{
-		{"[", []string{"["}, CopyMode},
-		{"P", []string{"P"}, Pins},
-		{": /", []string{":", "/"}, Palette},
-		{`\`, []string{`\`}, Float},
-		{"z", []string{"z"}, Zoom},
-		{"d", []string{"d"}, Detach},
-		{"Q", []string{"Q"}, QuitAll},
-		{"?", []string{"?"}, Help},
-		{",", []string{","}, Settings},
-		{"e", []string{"e"}, Notes},
-		{"", nil, SendToTab}, // the prefix key itself, and any direct key
-	}},
+// Group is a level in the prefix menu.
+type Group string
+
+const (
+	GroupGlobal  Group = "Global"
+	GroupProject Group = "Project"
+	GroupSession Group = "Session"
+	GroupView    Group = "View"
+	GroupPlugins Group = "Plugins"
+)
+
+// groups are the menu's groups, in its order.
+var groups = []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupPlugins}
+
+// afterPrefix is every key after the prefix, in the order the prefix menu
+// shows them. The keymap and the menu are both built from it, so a key is
+// added by putting one on line in its group. The prefix itself isn't here:
+// pressed again, it goes to the tab.
+var afterPrefix = map[Group][]prefixItem{
+	GroupGlobal: {
+		on("space", "main harness", TopHarness),
+		on("N", "notifications", Notifications),
+		on("g", "what needs me", GoToNeedsYou),
+		on(": /", "palette", Palette),
+		on("o", "switch project", ProjectPicker),
+		on("?", "help", Help),
+		on(",", "settings", Settings),
+		on("d", "detach", Detach),
+		on("Q", "quit", QuitAll),
+	},
+	GroupProject: {
+		on("S", "project harness", Harness),
+		on("f", "forum", Forum),
+		on("B", "board", Board),
+		on("e", "notes", Notes),
+		on(`\`, "project float", Float),
+	},
+	GroupSession: {
+		on("n p", "next, previous", NextTab, PrevTab),
+		on("1 2 3 4 5 6 7 8 9", "go to session", GoToTab(1), GoToTab(2), GoToTab(3), GoToTab(4), GoToTab(5),
+			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9"),
+		on("t", "new shell", NewTab),
+		on("c", "new Claude", NewClaudeTab),
+		on("x", "close", CloseTab),
+		on("r", "rename", RenameTab),
+		on("m", "move to project", MoveTab),
+		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
+		on("L", "reload", ReloadTab),
+		on("H", "closed tabs", TabHistory),
+		on("u", "reopen closed", ReopenTab),
+		on("R", "record", RecordFloat),
+		on("P", "pins", Pins),
+	},
+	GroupView: {
+		on("b", "column 2", FocusList),
+		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows"),
+		on("[", "copy mode", CopyMode),
+		on("z", "zoom", Zoom),
+	},
 }
 
+// prefixItem is one line of the prefix menu: its keys, what each does
+// (actions is as long as keys), and how the menu writes it.
 type prefixItem struct {
-	shown  string
-	keys   []string
-	action Action
+	shown   string
+	keys    []string
+	actions []Action
+	label   string
+}
+
+// on is the menu line for keys, separated by spaces, with an action for each,
+// or one action that they all do. The label is at most menuLabel characters.
+func on(keys, label string, actions ...Action) prefixItem {
+	it := prefixItem{shown: keys, keys: strings.Fields(keys), actions: actions, label: label}
+	for len(it.actions) < len(it.keys) {
+		it.actions = append(it.actions, actions[0])
+	}
+	return it
+}
+
+// as is it with its keys written as shown ("1-9").
+func (it prefixItem) as(shown string) prefixItem {
+	it.shown = shown
+	return it
+}
+
+// menuLabel is how many characters a label in the prefix menu may have.
+const menuLabel = 16
+
+// MenuItem is one line of the prefix menu.
+type MenuItem struct {
+	Shown string   // "n p", "1-9", ": /"
+	Keys  []string // every key after the prefix it stands for
+	Label string   // at most 16 characters
+}
+
+// MenuGroup is a group of the prefix menu with its lines.
+type MenuGroup struct {
+	Title Group
+	Items []MenuItem
 }
 
 // Keymap is the resolved keys: the defaults with the settings' overrides.
@@ -316,6 +370,9 @@ type Keymap struct {
 	overridden map[Action]bool
 	// plugins are the plugin commands in install order.
 	plugins []pluginCommand
+	// menu is the plugins' lines in the prefix menu, each with its group, in
+	// the order they were bound.
+	menu []pluginItem
 }
 
 // pluginCommand is a plugin command's place in the keymap. shown is
@@ -323,6 +380,12 @@ type Keymap struct {
 type pluginCommand struct {
 	action Action
 	shown  []string
+}
+
+// pluginItem is a plugin's line in the prefix menu.
+type pluginItem struct {
+	group Group
+	item  MenuItem
 }
 
 type directKeys struct {
@@ -335,7 +398,7 @@ type directKeys struct {
 // action's direct keys with the one given, or leaves it without one when
 // the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
-	km := Keymap{prefix: s.Prefix, direct: map[string]Action{}, after: map[string]Action{},
+	km := Keymap{prefix: CanonKey(s.Prefix), direct: map[string]Action{}, after: map[string]Action{},
 		unknown: map[string]string{}, overridden: map[Action]bool{}}
 	known := map[Action]bool{}
 	for _, a := range All() {
@@ -345,7 +408,7 @@ func Resolve(s settings.Settings) Keymap {
 		km.order = append(km.order, directKeys{d.action, d.keys, d.short})
 	}
 	for name, key := range s.Keys {
-		a := Action(name)
+		a, key := Action(name), CanonKey(key)
 		if !known[a] {
 			km.unknown[name] = key // a plugin's command, maybe; WithPlugins logs it if not
 			continue
@@ -372,24 +435,27 @@ func Resolve(s settings.Settings) Keymap {
 			}
 		}
 	}
-	for _, g := range afterPrefix {
-		for _, it := range g.items {
-			for _, k := range it.keys {
-				km.after[k] = it.action
+	for _, items := range afterPrefix {
+		for _, it := range items {
+			for i, k := range it.keys {
+				km.after[k] = it.actions[i]
 			}
 		}
 	}
-	for n := 1; n <= 9; n++ {
-		km.after[strconv.Itoa(n)] = GoToTab(n)
-	}
-	km.after[s.Prefix] = SendToTab
+	km.after[km.prefix] = SendToTab
 	return km
 }
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
 // manifest ("prefix T" or "ctrl+shift+y"), Command the command's id
-// ("tally.reset") and Label its title less "<plugin name>: ".
-type PluginKey struct{ Key, Command, Label string }
+// ("tally.reset") and Label its title less "<plugin name>: ". Group is where
+// the prefix menu shows a key after the prefix (Plugins when it isn't one of
+// the menu's groups), and Short its label there, "" for Label.
+type PluginKey struct {
+	Key, Command, Label string
+	Group               Group
+	Short               string
+}
 
 // BarKey reports whether key is "bar <k>", a key of the tab bar InOut used to
 // have. Manifests and the keys setting may still name one, and it does
@@ -449,6 +515,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.after = maps.Clone(km.after)
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
+	out.menu = slices.Clone(km.menu)
 	used := map[string]bool{}
 	skipped := map[string]bool{}
 	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string) {
@@ -540,6 +607,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			continue
 		}
 		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
+			k = CanonKey(k)
 			if _, taken := out.after[k]; taken {
 				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
 			} else if _, passes := out.direct[k]; passes {
@@ -547,9 +615,10 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			} else {
 				out.after[k] = a
 				pc.shown = append(pc.shown, out.prefix+" "+k)
+				out.menu = append(out.menu, pluginMenuItem(p, k))
 			}
 		} else if !overridden { // the settings' key replaces the manifest's direct keys
-			bindDirect(p, pc, oi, p.Key)
+			bindDirect(p, pc, oi, CanonKey(p.Key))
 		}
 	}
 	flushUpTo(len(plugins))
@@ -562,6 +631,42 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	sort.Strings(names)
 	for _, name := range names {
 		log.Printf("keys: settings name an action %q that doesn't exist", name)
+	}
+	return out
+}
+
+// pluginMenuItem is p's line in the prefix menu, for key k after the prefix.
+// A label too long for the menu is cut.
+func pluginMenuItem(p PluginKey, k string) pluginItem {
+	group := p.Group
+	if !slices.Contains(groups, group) {
+		group = GroupPlugins
+	}
+	label := []rune(cmp.Or(p.Short, p.Label, p.Command))
+	if len(label) > menuLabel {
+		label = append(label[:menuLabel-1:menuLabel-1], '…')
+	}
+	return pluginItem{group, MenuItem{Shown: k, Keys: []string{k}, Label: string(label)}}
+}
+
+// Menu is the prefix menu: every key after the prefix, by group, each
+// group's own keys before the plugins'. A group with nothing in it is left
+// out.
+func (km Keymap) Menu() []MenuGroup {
+	var out []MenuGroup
+	for _, g := range groups {
+		var items []MenuItem
+		for _, it := range afterPrefix[g] {
+			items = append(items, MenuItem{Shown: it.shown, Keys: slices.Clone(it.keys), Label: it.label})
+		}
+		for _, p := range km.menu {
+			if p.group == g {
+				items = append(items, p.item)
+			}
+		}
+		if len(items) > 0 {
+			out = append(out, MenuGroup{g, items})
+		}
 	}
 	return out
 }
@@ -592,7 +697,7 @@ func (km Keymap) Prefix() string { return km.prefix }
 
 // Direct is the action key k does on its own, if any.
 func (km Keymap) Direct(k string) (Action, bool) {
-	a, ok := km.direct[k]
+	a, ok := km.direct[CanonKey(k)]
 	return a, ok
 }
 
@@ -623,6 +728,7 @@ func (km Keymap) ListKeys(a Action) []string {
 // AfterPrefix is the action key k does after the prefix, if any. A direct
 // key after the prefix is sent to the tab, so a program can still get it.
 func (km Keymap) AfterPrefix(k string) (Action, bool) {
+	k = CanonKey(k)
 	if a, ok := km.after[k]; ok {
 		return a, true
 	}
@@ -668,20 +774,17 @@ func (km Keymap) KeyFor(a Action) string {
 	if k := km.DirectKey(a); k != "" {
 		return k
 	}
-	if n := a.TabNumber(); n > 0 {
-		return km.prefix + " " + strconv.Itoa(n)
-	}
 	return km.PrefixKeyFor(a)
 }
 
-// PrefixKeyFor is action a's key after the prefix as the key popup shows it
+// PrefixKeyFor is action a's key after the prefix, with the prefix before it
 // ("ctrl+b space"), whether or not a has a direct key too, or "" when it
 // has none after the prefix.
 func (km Keymap) PrefixKeyFor(a Action) string {
-	for _, g := range afterPrefix {
-		for _, it := range g.items {
-			if it.action == a && len(it.keys) > 0 {
-				return km.prefix + " " + it.keys[0]
+	for _, g := range groups {
+		for _, it := range afterPrefix[g] {
+			if i := slices.Index(it.actions, a); i >= 0 {
+				return km.prefix + " " + it.keys[i]
 			}
 		}
 	}
@@ -713,7 +816,43 @@ func (km Keymap) DirectKey(a Action) string {
 	return ""
 }
 
-var modifiers = map[string]bool{"ctrl": true, "alt": true, "shift": true, "super": true, "meta": true, "hyper": true}
+// modifiers are the names of the modifiers, in the order the decoder writes
+// them.
+var modifiers = []string{"ctrl", "alt", "shift", "meta", "hyper", "super"}
+
+// cutModifier is k's first modifier, with cmd read as super, and what comes
+// after it. ok is false when k starts with none.
+func cutModifier(k string) (mod, rest string, ok bool) {
+	mod, rest, found := strings.Cut(k, "+")
+	if mod == "cmd" {
+		mod = "super"
+	}
+	if !found || rest == "" || !slices.Contains(modifiers, mod) {
+		return "", k, false
+	}
+	return mod, rest, true
+}
+
+// CanonKey is k as a key press is named: its modifiers in the decoder's order
+// (ctrl, alt, shift, meta, hyper, super), cmd read as super. Settings and
+// manifests may have them in any order.
+func CanonKey(k string) string {
+	has := map[string]bool{}
+	for {
+		mod, rest, ok := cutModifier(k)
+		if !ok {
+			break
+		}
+		has[mod], k = true, rest
+	}
+	out := ""
+	for _, mod := range modifiers {
+		if has[mod] {
+			out += mod + "+"
+		}
+	}
+	return out + k
+}
 
 var namedKeys = func() map[string]bool {
 	m := map[string]bool{}
@@ -727,13 +866,14 @@ var namedKeys = func() map[string]bool {
 }()
 
 // ValidName reports whether k is a key name the keys setting accepts: any
-// modifiers (ctrl, alt, shift, super, meta, hyper, each once) joined with "+",
+// modifiers (ctrl, alt, shift, super or cmd, meta, hyper, each once, in any
+// order) joined with "+",
 // then one printable character or a named key such as "tab" or "f12".
 func ValidName(k string) bool {
 	seen := map[string]bool{}
 	for {
-		mod, rest, found := strings.Cut(k, "+")
-		if !found || !modifiers[mod] || rest == "" {
+		mod, rest, ok := cutModifier(k)
+		if !ok {
 			break
 		}
 		if seen[mod] {

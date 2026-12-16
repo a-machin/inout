@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ──────────────── ⏎ open ╮╭ Top level › zsh ──────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
+╭────────────────────────────────────────────────────╮              ││                                                                                                                                 │
+│ GLOBAL                                             │              ││                                                                                                                                 │
+│ space   main harness                               │              ││                                                                                                                                 │
+│ N       notifications                              │              ││                                                                                                                                 │
+│ g       what needs me                              │              ││                                                                                                                                 │
+│ : /     palette                                    │              ││                                                                                                                                 │
+│ o       switch project                             │              ││                                                                                                                                 │
+│ ?       help                                       │              ││                                                                                                                                 │
+│ ,       settings                                   │              ││                                                                                                                                 │
+│ d       detach                                     │              ││                                                                                                                                 │
+│ Q       quit                                       │              ││                                                                                                                                 │
+│                                                    │              ││                                                                                                                                 │
+│ PROJECT                                            │              ││                                                                                                                                 │
+│ S       project harness                            │              ││                                                                                                                                 │
+│ f       forum                                      │              ││                                                                                                                                 │
+│ B       board                                      │              ││                                                                                                                                 │
+│ e       notes                                      │              ││                                                                                                                                 │
+│ \       project float                              │              ││                                                                                                                                 │
+│ O       all notes                                  │              ││                                                                                                                                 │
+│                                                    │              ││                                                                                                                                 │
+│ SESSION                                            │              ││                                                                                                                                 │
+│ n p     next, previous                             │              ││                                                                                                                                 │
+│ 1-9     go to session                              │              ││                                                                                                                                 │
+│ t       new shell                                  │              ││                                                                                                                                 │
+│ c       new Claude                                 │              ││                                                                                                                                 │
+│ x       close                                      │              ││                                                                                                                                 │
+│ r       rename                                     │              ││                                                                                                                                 │
+│ m       move to project                            │              ││                                                                                                                                 │
+│ < >     move up, down                              │              ││                                                                                                                                 │
+│ L       reload                                     │              ││                                                                                                                                 │
+│ H       closed tabs                                │              ││                                                                                                                                 │
+│ u       reopen closed                              │              ││                                                                                                                                 │
+│ R       record                                     │              ││                                                                                                                                 │
+│ P       pins                                       │              ││                                                                                                                                 │
+│ l       links                                      │              ││                                                                                                                                 │
+│ C       Claude's summary                           │              ││                                                                                                                                 │
+│ E       add a note                                 │──────────────╯│                                                                                                                                 │
+│ a       ask a question                             │──────────────╮│                                                                                                                                 │
+│ A       asks                                       │              ││                                                                                                                                 │
+│                                                    │              ││                                                                                                                                 │
+│ VIEW                                               │              ││                                                                                                                                 │
+│ b       column 2                                   │              ││                                                                                                                                 │
+│ arrows  focus a block                              │              ││                                                                                                                                 │
+│ [       copy mode                                  │              ││                                                                                                                                 │
+│ z       zoom                                       │              ││                                                                                                                                 │
+│                                                    │              ││                                                                                                                                 │
+│ ctrl+b again, or a direct key, goes to the program │              ││                                                                                                                                 │
+╰────────────────────────────────────────────────────╯──────────────╯│                                                                                                                                 │
+prefix › waiting for a key · esc cancel                              ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -62,7 +62,7 @@ The tables are the keys as they come. A direct key you've remapped in `keys` is 
 | `ctrl+space` | The top-level harness as a float; again to put it away |
 | `ctrl+shift+s` | This project's harness (its main agent) as a float; at the top level, the highlighted project's |
 
-The prefix then `S` also brings up the top-level harness, and the prefix then `space` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
+The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
 
 ### Moving between blocks
 
@@ -125,7 +125,7 @@ The prefix then `c` opens a new Claude session, and the prefix then `D` shows th
 
 | Key | Action |
 | --- | --- |
-| `ctrl+alt+p` | Command palette |
+| `ctrl+alt+p` / `cmd+k` | Command palette |
 | `ctrl+shift+?` / `ctrl+?` / `ctrl+shift+/` | Help (terminals name the same key differently) |
 | `ctrl+\` | Floating space |
 | `ctrl+x` | Copy mode |
@@ -151,12 +151,16 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `r` | Rename the session |
 | `L` | Reload the tab (asks first) |
 | `H` | Tab history: the tabs that closed recently, to reopen one |
+| `u` | Reopen the session that closed last |
+| `R` | Claude's record of this session |
 | `o` | Switch project |
 | `m` | Move the tab (and the tabs under it) to another project |
+| `space` | The top-level harness as a float, inside a project too (again to put it away) |
+| `S` | This project's harness as a float (again to put it away) |
 | `f` | The project's forum |
-| `space` | This project's harness as a float (again to put it away) |
-| `S` | The top-level harness, inside a project too |
+| `B` | The project's board |
 | `b` | Focus column 2 |
+| `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
 | `l` | Links: every link seen in this tab |
@@ -177,7 +181,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 
 Any other direct key after the prefix is sent to the tab. While the floating space is showing, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 
-Wait after the prefix and a `PREFIX` pop-up lists the keys you'll want most: new Claude session, forum, the two harnesses, decisions, what needs me, `1`-`9` for a session, switch project, floating space and notifications, then a dim line of close, rename, reload and help. `esc` cancels it, and the bar says `prefix › waiting for a key` while it's up. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away. Every key, the pop-up's or not, is in help.
+Wait after the prefix and a menu of every key that works after it pops up, in groups: Global, Project, Session, View, and Plugins when a plugin has one. `esc` cancels it, and the bar says `prefix › waiting for a key · esc cancel` while it's up. In a window too small for all of it, the menu's last line says `?` has every key. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
 
 Plugins' direct keys and their keys after the prefix are listed in help (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
 
@@ -357,7 +361,7 @@ Each project has a folder, `projects/<id>/` in the state folder, with its forum 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` opens that one the same way. Pressing the key for the other swaps to it. After the prefix, `S` and `space` do the same two things. Both are also the ✳ Harness rows in columns 1 and 2, opened with `enter` or a click. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` opens that one the same way. Pressing the key for the other swaps to it. After the prefix, `space` and `S` do the same two things. Both are also the ✳ Harness rows in columns 1 and 2, opened with `enter` or a click. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
 
 Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
