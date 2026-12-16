@@ -191,3 +191,26 @@ func TestListStaysWhenTheFloatDoesntFit(t *testing.T) {
 		}
 	}
 }
+
+// A click on a row or the toast after ctrl+b ends the prefix, so the next
+// key is typed into the float.
+func TestGoingToAFloatEndsThePrefix(t *testing.T) {
+	h := askingWindow(t, 160, 30)
+	h.press("ctrl+b", "N", "ctrl+b")
+	h.clicked(noteListAt(h).X+4, noteListRowAt(t, h, "run ls?"))
+	h.srv.take()
+	h.press("N")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "fa" || h.m.notes != nil {
+		t.Errorf("the key went to %q, list up %v", k.Tab, h.m.notes != nil)
+	}
+}
+
+// The list gives way to a harness opened from Everything's waiting row.
+func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
+	h := askingWindow(t, 160, 30)
+	h.press("ctrl+b", "N")
+	h.m.goToWaiting("top")
+	if harnessUp(h) == nil || h.m.notes != nil {
+		t.Errorf("float %+v, list up %v", h.m.OpenFloatNow(), h.m.notes != nil)
+	}
+}
