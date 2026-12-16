@@ -466,7 +466,10 @@ func TestSideGoesWhileFocused(t *testing.T) {
 	if got := typedTo(h.srv.take(), "a"); got != "" {
 		t.Errorf("the session got %q, typed in the view", got)
 	}
+	wantFocus(t, h, BlockSide, "a key in the view")
+	h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelDown})
 	wantFocus(t, h, BlockTerminal, "the close")
+	h.rests()
 
 	// Under a float, the keys go to the session as the float closes.
 	h.sideOpens("Plan", "the plan's text", 3)
@@ -551,7 +554,7 @@ func TestSideOtherSession(t *testing.T) {
 	h.press("ctrl+b", "1")
 	wantFocus(t, h, BlockTerminal, "coming back")
 	h.wantSide("back on a", "from the agent, 14:02", true, true)
-	if st := h.m.sides["a"]; !st.big || st.across != 3 {
+	if st := h.m.sides["a"]; st.big || st.across != 3 {
 		t.Errorf("the view's own state went: %+v", st)
 	}
 	// From a session with a view to another with one.
@@ -760,11 +763,11 @@ func TestSideBackOnTheSession(t *testing.T) {
 				t.Errorf("%+v: the show says the session is covered: %+v", c, s)
 			}
 		}
-		if h.m.sides["a"].big != c.big {
-			t.Errorf("%+v: big is now %v", c, !c.big)
+		if h.m.sides["a"].big {
+			t.Errorf("%+v: it's still bigger", c)
 		}
 		h.m.Focus(BlockSide)
-		h.wantSide("in the view again", "the plan's text", true, false)
+		h.wantSide("in the view again", "the plan's text", true, c.w == 200)
 	}
 }
 
@@ -789,6 +792,7 @@ func TestSideGoingStopsTyping(t *testing.T) {
 			h.sideCloses()
 			wantFocus(h.t, h, BlockSide, "a close held back")
 			h.press("j")
+			h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelDown})
 		}, "a", "The side view closed. " + typeAgain},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -1080,20 +1084,17 @@ func TestSideWaysBack(t *testing.T) {
 					return
 				}
 				h.wantSide("back", "Top level › zsh", true, true)
-				if h.m.sides["a"].big != c.big {
-					t.Error("going back changed its size")
+				if h.m.sides["a"].big {
+					t.Error("it's still bigger after going back")
 				}
 				h.srv.take()
 				h.press("k")
 				if got := typedTo(h.srv.take(), "a"); got != "k" {
 					t.Errorf("the session got %q, want k", got)
 				}
-				// Bigger, it's bigger again.
+				// The next visit is beside the session again, with room for both.
 				h.press("ctrl+b", "v")
-				h.wantSide("in it again", "the plan's text", true, h.m.mainSplit().Beside)
-				if c.big && h.m.mainSplit().Beside {
-					t.Error("it came back beside the session")
-				}
+				h.wantSide("in it again", "the plan's text", true, h.m.sideCanGrow())
 			})
 		}
 	}
@@ -1139,7 +1140,7 @@ func TestSideBigger(t *testing.T) {
 		h := inSide(t, 130, "the plan's text")
 		h.m.sides["a"].big = big
 		h.press("z")
-		h.wantNotice("z with no room", "The side view already fills the main area")
+		h.wantNotice("z with no room", "")
 		if h.m.sides["a"].big != big {
 			t.Error("z changed the size for when there's room")
 		}
@@ -1433,7 +1434,7 @@ func TestSideMouse(t *testing.T) {
 		t.Errorf("over the session the wheel scrolled it %v, the view to %d", h.m.scroll.on, st.top)
 	}
 	wantFocus(t, h, BlockSide, "the wheel over the session")
-	h.press("j")
+	wheel(80, tea.MouseWheelDown)
 
 	// A click there is never the session's, nor is a drag: one stays with
 	// where it began.
@@ -1500,7 +1501,7 @@ func TestSideMarkIsAButton(t *testing.T) {
 
 func TestSideHints(t *testing.T) {
 	h := inSide(t, 200, "the plan's text")
-	if b := strings.TrimSpace(h.bar()[:60]); !strings.HasPrefix(b, "j/k scroll · z bigger · x close · esc back") {
+	if b := strings.TrimSpace(h.bar()[:60]); !strings.HasPrefix(b, "j/k scroll · esc back · x close · z bigger") {
 		t.Errorf("the bar is %q", b)
 	}
 	r := h.m.mainSplit().Side
@@ -1518,7 +1519,7 @@ func TestSideHints(t *testing.T) {
 
 	// All of it by the mouse alone, going back included.
 	h = inSide(t, 200, sideWide)
-	if !strings.Contains(h.bar(), "j/k scroll · h left · l right · z bigger") {
+	if !strings.Contains(h.bar(), "j/k scroll · esc back · x close · z bigger · h left · l right") {
 		t.Errorf("with a line cut off the bar is %q", h.bar())
 	}
 	st := h.m.sides["a"]
@@ -1597,4 +1598,206 @@ func TestSideCloseLooks(t *testing.T) {
 	h.sideOpens("How sign-in works", sideText, 1)
 	h.press("ctrl+b", "v", "x")
 	golden(t, h, "side-close-200x50")
+}
+
+// scrolledSide is inSide with the session 12 lines back, by the wheel, and
+// A's prompts above and below the rows that show.
+func scrolledSide(t *testing.T, text string) (h *harness, top int) {
+	t.Helper()
+	h = inSide(t, 200, text)
+	h.m.allTabs[0].Prompts = []int{20, 80, 95}
+	for range 4 {
+		h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+	}
+	if !h.m.scrolledBack() || h.m.scroll.top != 88 {
+		t.Fatalf("the session is at %d, scrolled back %v", h.m.scroll.top, h.m.scrolledBack())
+	}
+	wantFocus(t, h, BlockSide, "the wheel over the session")
+	h.srv.take()
+	return h, h.m.scroll.top
+}
+
+// No key in the view moves a session A has scrolled back to read beside it,
+// [ and ] for its prompts included, and nor do the ones that go back to it.
+func TestSideKeysKeepTheSessionsPlace(t *testing.T) {
+	for _, keys := range [][]string{
+		{"["}, {"]"}, {"j"}, {"k"}, {"G"}, {"g", "g"}, {"3", "l"}, {"ctrl+d"}, {"z"}, {"z", "z"}, {"a"}, {"enter"},
+		{"ctrl+b", "!"}, {"ctrl+b", "ctrl+b"},
+		{"esc"}, {"q"}, {"ctrl+b", "v"}, {"ctrl+shift+h"}, {"z", "ctrl+shift+h"},
+	} {
+		h, top := scrolledSide(t, sideWide+sideLines(200))
+		h.press(keys...)
+		if !h.m.scrolledBack() || h.m.scroll.top != top {
+			t.Errorf("%v took the session from %d to %d, scrolled back %v", keys, top, h.m.scroll.top, h.m.scrolledBack())
+		}
+		if got := typedTo(h.srv.take(), "a"); got != "" {
+			t.Errorf("%v sent the session %q", keys, got)
+		}
+	}
+	// The answer to x's question doesn't either, when it's no.
+	h, top := scrolledSide(t, "the plan's text")
+	h.press("x")
+	h.arm()
+	h.press("n")
+	if h.m.scroll.top != top {
+		t.Errorf("x then n took the session to %d", h.m.scroll.top)
+	}
+	// Back in the session its own keys are as they were.
+	h.press("esc", "]")
+	if h.m.scroll.top != 95 {
+		t.Errorf("] in the session went to %d, want 95", h.m.scroll.top)
+	}
+	h.press("o")
+	if h.m.scrolledBack() || typedTo(h.srv.take(), "a") != "o" {
+		t.Error("a key in the session didn't return it to its live screen")
+	}
+}
+
+// The bar has the view's buttons while the session is scrolled back, and they
+// work.
+func TestSideHintsWhileTheSessionIsBack(t *testing.T) {
+	h, top := scrolledSide(t, "the plan's text")
+	if b := h.bar(); !strings.HasPrefix(b, "j/k scroll · esc back · x close · z bigger") || strings.Contains(b, "any key") {
+		t.Errorf("the bar is %q", b)
+	}
+	h.clickHint("esc back")
+	wantFocus(t, h, BlockTerminal, "back clicked")
+	if !h.m.scrolledBack() || h.m.scroll.top != top {
+		t.Error("the back button moved the session")
+	}
+	if b := h.bar(); !strings.Contains(b, "12 lines back · any key returns") {
+		t.Errorf("in the session the bar is %q", b)
+	}
+}
+
+// What the agent does still waits while the session is scrolled back, however
+// much A types in the view. A closing the view themselves doesn't.
+func TestSideChangesWhileTheSessionIsBack(t *testing.T) {
+	h, top := scrolledSide(t, "the plan's text")
+	h.sideOpens("Diagram", "the diagram", 2)
+	h.press("j", "k")
+	h.wantSide("a new view", "the plan's text", true, true)
+	h.wantNoShow("a new view")
+	h.sideCloses()
+	h.press("j")
+	h.wantSide("the agent closing it", "the plan's text", true, true)
+	h.wantNoShow("the agent closing it")
+	wantFocus(t, h, BlockSide, "the agent closing it")
+	if h.m.scroll.top != top {
+		t.Error("the session moved")
+	}
+
+	h, _ = scrolledSide(t, "the plan's text")
+	h.press("x")
+	h.arm()
+	h.press("y")
+	h.sideCloses()
+	h.wantSide("A closing it", "the plan's text", false, true)
+	wantFocus(t, h, BlockTerminal, "A closing it")
+	h.wantSize("A closing it", "a", 129, 48)
+
+	// One put there since they said yes is the agent's, and waits.
+	h, _ = scrolledSide(t, "the plan's text")
+	h.press("x")
+	h.arm()
+	h.press("y")
+	h.sideOpens("Diagram", "the diagram", 2)
+	h.wantSide("a new view after yes", "the plan's text", true, true)
+}
+
+// A view made bigger is that size while A is in it, or in a column it can
+// still be seen from. Back in the session it's beside it again.
+func TestSideBiggerUntilABack(t *testing.T) {
+	for name, back := range map[string]func(h *harness){
+		"esc": func(h *harness) { h.press("esc") }, "prefix v": func(h *harness) { h.press("ctrl+b", "v") },
+		"the button":      func(h *harness) { h.clickHint("esc back") },
+		"another session": func(h *harness) { h.press("ctrl+b", "2", "ctrl+b", "1") },
+	} {
+		h := inSide(t, 200, "the plan's text")
+		h.press("z")
+		h.press("ctrl+shift+h")
+		wantFocus(t, h, BlockList, "left of a view that's bigger")
+		h.wantSide("from column 2", "the plan's text", true, false)
+		h.press("ctrl+shift+l")
+		wantFocus(t, h, BlockSide, "right of column 2")
+		h.wantSide("back from column 2", "the plan's text", true, false)
+		back(h)
+		wantFocus(t, h, BlockTerminal, name)
+		h.wantSide(name, "the plan's text", true, true)
+		h.clicked(170, 10)
+		wantFocus(t, h, BlockSide, "a click on it after "+name)
+		h.wantSide("clicked after "+name, "the plan's text", true, true)
+		h.clicked(80, 10)
+		wantFocus(t, h, BlockTerminal, "a click on the session")
+		h.sideOpens("Diagram", "the diagram", 2)
+		h.clicked(170, 10)
+		h.wantSide("a new one clicked after "+name, "the diagram", true, true)
+	}
+}
+
+// The way back by mouse is whole on the bar at every width, however wide the
+// text is.
+func TestSideBackButtonAtEveryWidth(t *testing.T) {
+	for _, w := range []int{40, 122, 130, 200} {
+		h := sideHarness(t)
+		h.resize(w, 50)
+		h.update(tea.MouseWheelMsg{X: w - 20, Y: 10, Button: tea.MouseWheelUp}) // so it's hidden at 200 too
+		h.sideOpens("Plan", sideWide, 1)
+		h.clicked(at(t, h, "◫"))
+		wantFocus(t, h, BlockSide, "a click on the mark at "+strconv.Itoa(w))
+		h.wantSide("shown", "0123456789", true, w == 200)
+		h.clickHint("esc back")
+		wantFocus(t, h, BlockTerminal, "back clicked at "+strconv.Itoa(w))
+		h.wantSide("back", "Top level › zsh", true, true)
+	}
+}
+
+// mouseSeen is the view's block, noting what the mouse did in it.
+type mouseSeen struct {
+	sideBlock
+	kinds *[]BlockMouseKind
+}
+
+func (b mouseSeen) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	*b.kinds = append(*b.kinds, e.Kind)
+	return nil
+}
+
+// Over the session, the view has all of a press and what follows it, whether
+// or not the session's program would take the mouse at the same cells.
+func TestSideMouseOverTheSession(t *testing.T) {
+	for _, w := range []int{200, 130} {
+		for _, tracks := range []bool{true, false} {
+			h := inSide(t, w, "the plan's text")
+			h.m.sides["a"].big = true
+			h.tracking("a", tracks)
+			h.srv.take()
+			var kinds []BlockMouseKind
+			h.m.shell.stand = map[BlockID]Block{BlockSide: mouseSeen{kinds: &kinds}}
+			for _, steps := range [][]tea.Msg{
+				{click(100, 10), release(100, 10)},
+				{click(100, 10), drag(105, 12), release(105, 12)},
+				{click(100, 10), drag(20, 12), release(20, 12)}, // out over a column
+			} {
+				kinds = nil
+				for _, msg := range steps {
+					h.update(msg)
+					if h.m.copy != nil || h.m.progPress != nil {
+						t.Errorf("at %d, tracking %v, %T went to the session under it", w, tracks, msg)
+					}
+				}
+				want := []BlockMouseKind{MousePress, MouseMotion, MouseRelease}
+				if len(steps) == 2 {
+					want = []BlockMouseKind{MousePress, MouseRelease}
+				}
+				if !slices.Equal(kinds, want) {
+					t.Errorf("at %d, tracking %v, the view saw %v, want %v", w, tracks, kinds, want)
+				}
+			}
+			if got := h.mouseSent(); len(got) != 0 {
+				t.Errorf("at %d, tracking %v, the session got %+v", w, tracks, got)
+			}
+			wantFocus(t, h, BlockSide, "the mouse in the view")
+		}
+	}
 }

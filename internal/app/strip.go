@@ -25,7 +25,8 @@ func (m *Model) strip() string {
 
 // stripSpecial reports whether the bottom bar is in a special state, with
 // a text of its own in place of the hints: the server unreachable, copy
-// mode, a rename, a pop-up or the tab scrolled back.
+// mode, a rename, a pop-up or the tab scrolled back, unless the keys are in
+// the side view beside it.
 func (m *Model) stripSpecial() bool {
 	switch {
 	case m.link == linkReconnecting, m.link == linkUnreachable:
@@ -35,7 +36,7 @@ func (m *Model) stripSpecial() bool {
 	case modeCopy, modeRename, modeOffer, modePluginPopup:
 		return true
 	}
-	return m.mode == modeTab && m.scrolledBack() && !m.paletteUp() && !m.helpUp()
+	return m.mode == modeTab && m.scrolledBack() && !m.paletteUp() && !m.helpUp() && !m.inSide()
 }
 
 // stripStyles are the styles the bottom bar draws with, and hints, which

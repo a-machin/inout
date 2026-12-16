@@ -29,10 +29,11 @@ type sideState struct {
 	came  *side.View // the last one the server sent, nil once a list says it closed
 	shown *side.View // the one the window draws, nil for none
 
-	big bool // A has made it bigger: it covers the main area at every width
-	// in is A having been in it last, not in the session: it still covers
-	// the session with the keys in a column, until A leaves the tab.
-	in      bool
+	// in is A having been in it last, not in the session: one over the
+	// session stays there with the keys in a column. big is A having made it
+	// bigger, to cover the session at every width too. Both end as A goes back
+	// to the session or leaves the tab (settleSide).
+	in, big bool
 	closing bool // A has asked to have the one that's drawn closed
 
 	top, across int // the first line and column that show
@@ -115,7 +116,7 @@ func (m *Model) settleSide() {
 	}
 	for id, st := range m.sides {
 		if id != m.focused || m.shell.focus == BlockTerminal {
-			st.in = false // coming back to a session shows the session
+			st.in, st.big = false, false // coming back to a session shows the session
 		}
 	}
 }
@@ -149,11 +150,12 @@ func (m *Model) sideGone(was keysAt) {
 }
 
 // takeSides has the window draw each tab's newest view, and reports whether
-// the open session's changed. That one waits while sideHeld.
+// the open session's changed. That one waits while sideHeld, unless it's gone
+// because A closed it.
 func (m *Model) takeSides() bool {
 	changed := false
 	for id, st := range m.sides {
-		if id == m.focused && m.sideHeld() {
+		if id == m.focused && m.sideHeld() && !(st.closing && st.came == nil) {
 			continue
 		}
 		if m.takeSide(id, st) && id == m.focused {
@@ -276,10 +278,14 @@ func (m *Model) sideViewHidden(tab string) bool {
 	return next != nil && next.Title != st.shown.Title
 }
 
+// inSide reports whether the keys go to the side view: it has focus, with no
+// float over it.
+func (m *Model) inSide() bool { return m.shell.float == nil && m.shell.focus == BlockSide }
+
 // sideKeeps reports whether a key or paste for the session goes nowhere: its
 // view has the keys, or covers it.
 func (m *Model) sideKeeps() bool {
-	return m.shell.float == nil && (m.shell.focus == BlockSide || m.sideCovers())
+	return m.inSide() || m.shell.float == nil && m.sideCovers()
 }
 
 // goToSide gives the open session's view the keys, closing any float, or says
@@ -435,14 +441,9 @@ func (m *Model) moveSide(down, right int) {
 func (m *Model) sideCanGrow() bool { return layout.SplitMain(m.shellLayout().Term, false).Beside }
 
 // growSide makes the open view fill the main area, or go back beside the
-// session.
+// session. With no room there it fills it already.
 func (m *Model) growSide() {
-	st := m.openSide()
-	switch {
-	case st == nil:
-	case !m.sideCanGrow():
-		m.notice = "The side view already fills the main area"
-	default:
+	if st := m.openSide(); st != nil && m.sideCanGrow() {
 		st.big = !st.big
 	}
 }
@@ -564,9 +565,9 @@ func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 
 func (sideBlock) Wheel(m *Model, delta int) { m.moveSide(delta, 0) }
 
-// Hints are the bottom bar's buttons while the view has focus. Left and right
-// are one each, as there's no wheel for them, and show when the text is wider
-// than the view.
+// Hints are the bottom bar's buttons while the view has focus, the way back
+// early as a narrow bar cuts the last ones. Left and right are one each, as
+// there's no wheel for them, and show when the text is wider than the view.
 func (sideBlock) Hints(m *Model) []Hint {
 	st := m.openSide()
 	w, h := m.sideText()
@@ -574,13 +575,9 @@ func (sideBlock) Hints(m *Model) []Hint {
 		return nil
 	}
 	st.fit(m, w, h)
-	hints := []Hint{{Key: m.dropMoves(), Label: "scroll"}}
-	if st.wide > w {
-		left, right := "h", "l"
-		if !m.set.Vim {
-			left, right = "←", "→"
-		}
-		hints = append(hints, Hint{Key: left, Label: "left", Action: keys.ListLeft}, Hint{Key: right, Label: "right", Action: keys.ListRight})
+	hints := []Hint{
+		{Key: m.dropMoves(), Label: "scroll"}, {Key: "esc", Label: "back", Action: keys.ListBack},
+		{Key: "x", Label: "close", Action: keys.CloseTab},
 	}
 	if m.sideCanGrow() {
 		label := "bigger"
@@ -589,7 +586,14 @@ func (sideBlock) Hints(m *Model) []Hint {
 		}
 		hints = append(hints, Hint{Key: "z", Label: label, Action: keys.Zoom})
 	}
-	return append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
+	if st.wide > w {
+		left, right := "h", "l"
+		if !m.set.Vim {
+			left, right = "←", "→"
+		}
+		hints = append(hints, Hint{Key: left, Label: "left", Action: keys.ListLeft}, Hint{Key: right, Label: "right", Action: keys.ListRight})
+	}
+	return hints
 }
 
 // Paste drops what's pasted, which is still A typing here.

@@ -80,7 +80,7 @@ Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 | Session, no room | a click on `◫` in the title | Goes to the view |
 | View | `j` `k`, half page, `gg` `G`, wheel | Scrolls |
 | View | `h` `l`, arrows | Moves sideways |
-| View | `z` | Makes it fill the main area, and back |
+| View | `z` | Makes it fill the main area, and back, until A goes back to the session. With no room beside the session it does nothing and has no button |
 | View | `x` | Asks `Close "How sign-in works"?`, then closes it |
 | View | `esc` | Back to the session |
 | View | `ctrl+shift+h` | Left: the session, or column 2 when the view covers the session |
@@ -88,11 +88,12 @@ Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 - A project's harness can have one, seen when it's in the main area. With a float open on that harness, prefix `v` closes the float and goes to the harness in the main area with its view.
 - A shell in a float can't, and the tool says so.
 - A key with no meaning in the view is dropped. It never reaches the session.
-- Going back to the session when there's no room, or when the view was made bigger, shows the session again.
+- No key in the view moves a session A has scrolled back, as reading the two side by side is the point. Going back to the session leaves it where it was. What the agent changes still waits for the session to be live again, and A closing the view doesn't.
+- Going back to the session when there's no room, or when the view was made bigger, shows the session again. The next visit is beside the session, when there's room. From column 2 a view that covers the session stays as it is.
 - Switching session leaves the view and gives the new session's terminal the keys.
 - If the view goes while it has the keys, the keys go to the session's terminal.
 - The close question names the view. If the agent has replaced it with a different title by the time A says yes, the new one stays. Closing stops nothing running, so the question says "The agent can open it again."
-- The hints show in the bottom bar only, and they're buttons, so the mouse can do all of it.
+- The hints show in the bottom bar only, and they're buttons, so the mouse can do all of it. A narrow bar cuts the last ones, so they go: scroll, back, close, bigger or smaller, then left and right when a line is cut off.
 
 ## When it goes
 

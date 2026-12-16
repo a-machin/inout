@@ -33,10 +33,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.typedAway() // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
-		// there, except copy mode's keys: copy mode starts where you are.
+		// there, except copy mode's keys: copy mode starts where you are. A
+		// key for the side view leaves the session beside it as it is.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
+	if m.scrolledBack() && m.mode == modeTab && !m.inSide() && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
@@ -151,9 +152,10 @@ func (m *Model) startPrefix() tea.Cmd {
 // keepsScroll reports whether k, pressed while scrolled back, leaves the
 // view where it is: [ and ] in a tab with prompts to jump between, the
 // copy-mode key, the prefix, the copy-mode key after the prefix, and any
-// key while the palette or help is open over the tab.
+// key while the palette or help is open over the tab or the side view has the
+// keys.
 func (m *Model) keepsScroll(k string) bool {
-	if m.paletteUp() || m.helpUp() {
+	if m.paletteUp() || m.helpUp() || m.inSide() {
 		return true
 	}
 	switch m.mode {
@@ -340,7 +342,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		m.focusList()
 	case keys.SideView:
-		if m.shell.float == nil && m.shell.focus == BlockSide {
+		if m.inSide() {
 			m.Focus(BlockTerminal)
 		} else {
 			m.goToSide()
