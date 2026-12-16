@@ -210,6 +210,7 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
+	s.sideSessionEnded(tab, e)
 	if rec.PanelOf != "" {
 		return
 	}

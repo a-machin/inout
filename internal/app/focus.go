@@ -1,6 +1,6 @@
 package app
 
-// This file is focus: which of the five blocks has it, how the focus keys
+// This file is focus: which of the six blocks has it, how the focus keys
 // move it between them, and how keys pressed in a list block become the
 // named actions the block is given.
 
@@ -28,17 +28,30 @@ var neighbours = map[BlockID][4]BlockID{
 	BlockProjects:   {BlockNone, BlockNone, BlockEverything, BlockList},
 	BlockList:       {BlockProjects, BlockSession, BlockNone, BlockTerminal},
 	BlockSession:    {BlockProjects, BlockNone, BlockList, BlockTerminal},
-	BlockTerminal:   {BlockList, BlockNone, BlockNone, BlockNone},
+	BlockTerminal:   {BlockList, BlockNone, BlockNone, BlockSide},
+	BlockSide:       {BlockTerminal, BlockNone, BlockNone, BlockNone},
 }
 
 // moveFocus moves focus to the block d of the focused one. A block that
 // can't take focus now is passed over for the next one that way; with none
 // that way, focus stays where it is.
 func (m *Model) moveFocus(d dir) tea.Cmd {
+	to := m.blockTowards(d)
+	switch {
+	case to != BlockNone:
+		m.Focus(to)
+	case d == dirLeft && m.shell.focus == BlockSide:
+		m.Focus(BlockTerminal) // zoomed, a view over the session has nothing else left of it
+	}
+	return nil
+}
+
+// blockTowards is the block moveFocus goes to, BlockNone for none.
+func (m *Model) blockTowards(d dir) BlockID {
 	to := neighbours[m.shell.focus][d]
 	// The table has no loop in any one direction, but a bound costs nothing.
 	for range len(neighbours) {
-		if to == BlockNone || m.focusable(to) {
+		if to == BlockNone || m.reachable(to) {
 			break
 		}
 		to = neighbours[to][d]
@@ -48,14 +61,27 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 	if d == dirLeft && to == BlockProjects && m.shell.scope == ScopeEverything && m.focusable(BlockEverything) {
 		to = BlockEverything
 	}
-	if to != BlockNone && m.focusable(to) {
-		m.Focus(to)
+	if to != BlockNone && !m.reachable(to) {
+		return BlockNone
 	}
-	return nil
+	return to
+}
+
+// reachable is focusable for the focus keys, which go by what A can see:
+// never the terminal under a side view that covers it, nor a side view that
+// isn't on screen.
+func (m *Model) reachable(b BlockID) bool {
+	switch b {
+	case BlockTerminal:
+		return !m.sideCovers()
+	case BlockSide:
+		return m.mainSplit().Side.W > 0
+	}
+	return m.focusable(b)
 }
 
 // focusable reports whether focus can land on b now: the terminal always
-// can, a column block when it says so, except Everything while column 1
+// can, any other block when it says so, except Everything while column 1
 // is swapped (SetColumn1), when the block in the Projects slot is
 // column 1's only focus.
 func (m *Model) focusable(b BlockID) bool {
@@ -99,6 +125,9 @@ func (m *Model) FocusedBlock() BlockID { return m.shell.focus }
 // none of them takes is dropped: it never reaches the program while a
 // list block has focus.
 func (m *Model) listKey(blk Block, msg tea.KeyPressMsg) tea.Cmd {
+	if m.shell.focus == BlockSide {
+		m.nowTyping(msg.String()) // the next key would go to the session if the view went (sideGone)
+	}
 	if took, cmd := blk.Key(m, msg); took {
 		return cmd
 	}

@@ -15,6 +15,7 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06
+	github.com/yuin/goldmark v1.8.2
 	golang.org/x/sys v0.47.0
 	gopkg.in/yaml.v3 v3.0.1
 )

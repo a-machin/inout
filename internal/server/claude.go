@@ -640,10 +640,11 @@ func (c *client) note(id, line string) {
 
 // arrived is a window's focus going to focused (a tab, or a float over
 // one): the tab A is on, if lit up, is put out, and the window shown its
-// line, offered every file still waiting there and shown a plugin's popup
-// and the plugins' inputs waiting there (the window shows each offer, popup
-// and input once, however often it is sent). A scratch shell puts out its
-// own flag, and leaves its owner's for when A goes there.
+// line, offered every file still waiting there and shown a plugin's popup,
+// the plugins' inputs waiting there and the tab's side view (the window
+// shows each offer, popup and input once, however often it is sent). A
+// scratch shell puts out its own flag, and leaves its owner's for when A
+// goes there.
 func (c *client) arrived(focused string) {
 	if focused == "" {
 		return
@@ -666,6 +667,7 @@ func (c *client) arrived(focused string) {
 	}
 	c.popupFor(id)
 	c.inputsFor(id)
+	c.sideFor(id)
 }
 
 // offerArgs is what inout offer sends with the offer op.

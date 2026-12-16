@@ -301,6 +301,7 @@ type Server struct {
 	updaterDone chan struct{}
 	windowLeft  chan struct{}
 
+	sides    sides    // the side view of each tab that has one
 	lastTabs lastTabs // each project's last tab, still to be saved
 
 	// history is what would have shown as a toast or note, for the
@@ -341,8 +342,9 @@ type Server struct {
 	notices  map[string]*noticeBucket
 
 	// tabsMu is held while a tabs message is made and queued, so a list
-	// made earlier never replaces a newer one still waiting; pluginsMu the
-	// same for a plugins message.
+	// made earlier never replaces a newer one still waiting, and while a side
+	// view is read and queued (see sendSideTo); pluginsMu the same for a
+	// plugins message.
 	tabsMu    sync.Mutex
 	pluginsMu sync.Mutex
 
@@ -517,7 +519,10 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
 	tabs.onRestoreNews(s.toastWhenSeen)
+	tabs.onEnded(s.sideTabEnded)
+	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.registerClaudeCalls()
+	s.registerSideCalls()
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.registerNotesCalls()
@@ -986,6 +991,7 @@ func (s *Server) sendTabsTo(clients []*client) {
 	for _, c := range clients {
 		m := msg
 		m.Project = c.projectNow()
+		c.dropClosedSides(m.Tabs)
 		c.sendTabs(m)
 	}
 }
@@ -1012,6 +1018,7 @@ func isNewSession(r store.TabRecord) bool {
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
+	sides := s.sides.infos()
 	var projects []work.Project
 	if s.work != nil {
 		projects = s.work.List()
@@ -1029,7 +1036,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Hints: r.Hints}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}

@@ -22,7 +22,6 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 ╭────────────────────────────────────────────────────────────────────────╮                                                                                                                             │
 │ GLOBAL                   SESSION                 VIEW                  │                                                                                                                             │
 │ space  main harness      n p  next, previous     b       column 2      │                                                                                                                             │
@@ -39,10 +38,11 @@
 │ PROJECT                  u    reopen closed                            │                                                                                                                             │
 │ S      project harness   R    record                                   │                                                                                                                             │
 │ f      forum             P    pins                                     │                                                                                                                             │
-│ B      board             l    links                                    │                                                                                                                             │
-│ e      notes             C    Claude's summary                         │                                                                                                                             │
-│ \      project float     E    add a note                               │                                                                                                                             │
-│ O      all notes         a    ask a question                           │                                                                                                                             │
+│ B      board             v    side view                                │                                                                                                                             │
+│ e      notes             l    links                                    │                                                                                                                             │
+│ \      project float     C    Claude's summary                         │                                                                                                                             │
+│ O      all notes         E    add a note                               │                                                                                                                             │
+│                          a    ask a question                           │                                                                                                                             │
 │                          A    asks                                     │                                                                                                                             │
 │                                                                        │                                                                                                                             │
 │ ctrl+b again, or a direct key, goes to the program                     │                                                                                                                             │

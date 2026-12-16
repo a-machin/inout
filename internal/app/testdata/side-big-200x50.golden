@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ ◫ How sign-in works ───────────────────────────────────────────────────────────────────────────────────── from the agent, 14:02 ╮
+│ All projects                 ││▎1 zsh                             ││ Sign-in                                                                                                                         │
+│ Nothing waiting on you       ││ 2 stage 1 plan                    ││                                                                                                                                 │
+╰──────────────────────────────╯│ 3 日本語のメモ                    ││ The browser asks the console for a session, and the console asks the provider.                                                  │
+╭ PROJECTS ────────────────────╮│ 4 make test                       ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││                                   ││ ┌─────────┐    ┌─────────┐    ┌──────────┐    ┌─────────┐                                                                       │
+│▎⌂ Top level                  ││                                   ││ │ browser │───▶│ console │───▶│ provider │───▶│ account │                                                                       │
+│ No projects yet.             ││                                   ││ └─────────┘    └─────────┘    └──────────┘    └─────────┘                                                                       │
+│                              ││                                   ││                                                                                                                                 │
+│ Tell the harness what you're ││                                   ││ • The cookie is only for this site                                                                                              │
+│ working on ("I want to do    ││                                   ││ • It ends after an hour                                                                                                         │
+│ SD-901") and it makes one.   ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│                                                                                                                                 │
+│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
+│                              ││ 1 zsh · shell                     ││                                                                                                                                 │
+│                              ││ ~/inout                           ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+ ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
+j/k scroll · x close · z smaller · esc back                          ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

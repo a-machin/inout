@@ -70,6 +70,10 @@ func drawnBoxes(h *harness) []drawnBox {
 			blocks(r, []column{column1, column2}[i])
 		}
 	}
+	if text := m.drawBlock(m.shell.side, m.mainSplit().Side, m.shell.focus == BlockSide); text != "" {
+		left, _ := m.shell.side.Title(m)
+		out = append(out, drawnBox{"the side view", left, text})
+	}
 	if f := m.shell.float; f != nil {
 		title := ""
 		if p, ok := f.(*movePicker); ok {
@@ -133,8 +137,9 @@ func (b drawnBox) edgeText() []string {
 }
 
 // onEdges is all there is on a box's edges beside its title: the key that goes
-// to what needs A from anywhere, and the palette's vim mode.
-var onEdges = []string{"^⇧g what needs you", "normal"}
+// to what needs A from anywhere, the palette's vim mode, and when a side view
+// is from.
+var onEdges = []string{"^⇧g what needs you", "normal", "from the agent, 14:02"}
 
 // hintsAbove are the hints drawn in the window above the bottom bar: any of
 // hints, any hintKeys, and anything on a box's edge but onEdges. but is what's
@@ -295,6 +300,24 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "scrolled back, Everything", open: scrolled(BlockEverything), bar: back + everything},
 		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · esc back to terminal"},
 		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · x close · r rename · m move · esc back"},
+
+		{name: "the side view", open: func(t *testing.T) *harness { return inSide(t, 200, sideWide) },
+			bar: "j/k scroll · x close · z bigger · h left · l right · esc back"},
+		{name: "the side view over the session", open: func(t *testing.T) *harness { return inSide(t, 130, "the plan") },
+			bar: "j/k scroll · x close · esc back"},
+		// The session's title has ^b v beside the view's name: it opens the
+		// view from anywhere, as ^⇧g does what needs A.
+		{name: "a hidden side view", open: func(t *testing.T) *harness {
+			h := sideHarness(t)
+			h.resize(130, 40)
+			h.sideOpens("Plan", "the plan", 1)
+			at(t, h, "◫ Plan ^b v")
+			return h
+		}, bar: terminal},
+		{name: "scrolled back, the side view", open: func(t *testing.T) *harness {
+			h, _ := scrolledSide(t, "the plan")
+			return h
+		}, bar: "j/k scroll · x close · z bigger · esc back"},
 
 		{name: "keyHints off, the terminal", open: unhinted(focused(BlockTerminal))},
 		{name: "keyHints off, Projects", open: unhinted(focused(BlockProjects))},

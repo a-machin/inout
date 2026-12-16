@@ -16,16 +16,19 @@ func (m *Model) View() tea.View {
 		return v
 	}
 	sh := m.shellLayout()
-	tabW, tabH := m.tabArea()
-	ox, oy := m.tabOrigin()
+	split, covered := m.mainSplit(), m.sideCovers()
+	tabW, tabH := m.sessionArea()
+	ox, oy := m.sessionOrigin()
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
-	// the tab, then what sits over it (a float, the bottom bar), then
-	// toasts and pop-ups.
+	// the tab and its side view, then what sits over it (a float, the bottom
+	// bar), then toasts and pop-ups.
 	layers := m.columnLayers(sh)
-	if m.framed() {
-		layers = append(layers, lipgloss.NewLayer(m.frame()).X(sh.Term.X).Y(sh.Term.Y))
+	if m.framed() && !covered {
+		layers = append(layers, lipgloss.NewLayer(m.frame()).X(split.Term.X).Y(split.Term.Y))
 	}
 	switch {
+	case covered:
+		// The side view is over all of it.
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
@@ -37,9 +40,9 @@ func (m *Model) View() tea.View {
 				layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(m.focused, g, tabH)).X(ox).Y(oy))
 			}
 			lines := strings.Join(s.lines[:min(tabH, len(s.lines))], "\n")
-			if m.termID() == m.focused {
-				// The float shows the same tab, at its own size: keep what's
-				// under it inside the terminal.
+			if m.termID() == m.focused || split.Beside {
+				// The float shows the same tab, at its own size, or a side view
+				// has just opened: keep what's under it inside the terminal.
 				lines = boxed(lines, tabW-g, tabH)
 			}
 			layers = append(layers, lipgloss.NewLayer(lines).X(ox+g).Y(oy))
@@ -51,8 +54,15 @@ func (m *Model) View() tea.View {
 		if m.gutter > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.gutterRows(tabH)).X(ox).Y(oy))
 		}
-		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
+		lines := strings.Join(m.tabRows(tabH), "\n")
+		if split.Beside {
+			// The program's last screen is from before the side view opened
+			// until it draws again, and wider than it has room for now.
+			lines = boxed(lines, tabW-m.gutter, tabH)
+		}
+		layers = append(layers, lipgloss.NewLayer(lines).X(ox+m.gutter).Y(oy))
 	}
+	layers = m.sideLayer(layers)
 	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
@@ -163,7 +173,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if f := m.shell.float; f != nil {
 		return m.floatCursor(f) // the terminal's cursor is under it
 	}
-	if m.nothingOpenTerm() {
+	if m.nothingOpenTerm() || m.sideCovers() {
 		return nil
 	}
 	if x, y, ok := m.termCursor(); ok {

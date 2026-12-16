@@ -254,6 +254,12 @@ func (ts *Tabs) claudesToStart(run *restoreRun) int {
 // order, for the tab history should its program have been lost. It reports
 // false once the Tabs is finished with.
 func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) bool {
+	ended := false
+	defer func() { // once startMu is released, as what it tells writes to disk
+		if ended {
+			ts.tellEnded(saved.ID)
+		}
+	}()
 	ts.startMu.Lock()
 	defer ts.startMu.Unlock()
 	if ts.isClosed() {
@@ -294,6 +300,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			removePinFile(rec)
 		}
 		gone()
+		ended = true
 		return true
 	case err != nil:
 		ts.reachedLocked(rec.ID)
@@ -303,6 +310,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			log.Printf("server: tab %s can't be brought back, dropping it: %v", rec.ID, err)
 		}
 		gone()
+		ended = true
 		return true
 	case ts.closed:
 		// DetachAll or CloseAll came while this one was starting: leave its
