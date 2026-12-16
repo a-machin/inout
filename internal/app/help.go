@@ -277,17 +277,26 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: list(keys.CloseTab), What: "close (asks first)"},
 		helpRow{Keys: joinKeys(" / ", km.ListKeys(keys.ListBack)...), What: "back to the session"})
 
-	// The decisions plugin's two keys: its overlay on a direct key, its big
-	// picture after the prefix. The plugin is matched by name because S10
+	// The decisions plugin's two keys. Both open its tab of the global float,
+	// and in a plugin from before that, the direct one opens its overlay and the
+	// one after the prefix its big picture. The plugin is matched by name because S10
 	// lists its two floats with InOut's own; any other plugin's keys go
 	// under PLUGIN KEYS.
-	var overlay, bigPicture string
+	var overlay, bigPicture, tab string
 	for _, c := range plugins {
 		if c.Plugin != "decisions" {
 			continue
 		}
-		for _, k := range km.PluginKeys(keys.Action(c.ID)) {
+		ks := km.PluginKeys(keys.Action(c.ID))
+		inTab := len(ks) > 1
+		if inTab {
+			tab = joinKeys(" / ", ks...)
+		}
+		for _, k := range ks {
 			shown[k] = true
+			if inTab {
+				continue
+			}
 			if strings.HasPrefix(k, km.Prefix()+" ") {
 				bigPicture = cmp.Or(bigPicture, k)
 			} else {
@@ -300,6 +309,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		shown[k] = true
 	}
 	group("FLOATS",
+		helpRow{Keys: tab, What: "decisions"},
 		helpRow{Keys: overlay, What: "decisions overlay"},
 		helpRow{Keys: bigPicture, What: "decisions, big picture"},
 		helpRow{Keys: direct(keys.Float), What: "project float"},

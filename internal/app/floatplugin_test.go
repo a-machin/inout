@@ -198,3 +198,16 @@ func TestProjectScopeTab(t *testing.T) {
 		t.Errorf("asked for %+v, want Alpha's", ask)
 	}
 }
+
+// Help says both of its keys open the one thing.
+func TestHelpDecisionsTab(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	_, by := helpGroups(helpKeyLines(h.m.keymap, h.m.plugins.Commands, true))
+	var got []string
+	for _, r := range by["FLOATS"] {
+		got = append(got, r.Keys+": "+r.What)
+	}
+	if len(got) == 0 || got[0] != "ctrl+shift+d / ctrl+b D: decisions" || strings.Contains(strings.Join(got, "\n"), "big picture") {
+		t.Errorf("help's floats: %q", got)
+	}
+}
