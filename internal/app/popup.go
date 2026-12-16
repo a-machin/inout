@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -26,51 +27,57 @@ const (
 	menuColumnGap = 3
 )
 
-// menuColumns lays groups out in columns at most h lines tall, filling each
-// with whole groups in order, so in as few columns as hold them all. When w
-// hasn't room for that, columns come off the end, and so do the last lines of
-// a group taller than h; all is then false. The first column always stays,
-// however narrow w is.
+// menuColumns lays groups out in columns that fit in w by h, as short as the
+// width allows. When no height up to h is wide enough for all of them, columns
+// come off the end and all is false. The first column always stays, however
+// narrow w is.
 func menuColumns(groups []keys.MenuGroup, w, h int) (cols []menuColumn, all bool) {
-	all = true
-	var lines [][]menuLine
+	if h < 1 {
+		return nil, false
+	}
+	tallest := 1
 	for _, g := range groups {
-		group := []menuLine{{Title: strings.ToUpper(string(g.Title))}}
-		for _, it := range g.Items {
-			group = append(group, menuLine{Key: it.Shown, Label: it.Label})
+		tallest = max(tallest, 1+len(g.Items))
+	}
+	for at := min(tallest, h); at <= h; at++ {
+		if cols = fillColumns(groups, at); columnsWidth(cols) <= w {
+			return cols, true
 		}
-		if last := len(lines) - 1; last >= 0 && len(lines[last])+1+len(group) <= h {
-			lines[last] = append(append(lines[last], menuLine{}), group...)
+	}
+	for len(cols) > 1 && columnsWidth(cols) > w {
+		cols = cols[:len(cols)-1]
+	}
+	return cols, false
+}
+
+// fillColumns fills columns of at most h lines with groups in order. A group
+// is kept whole, unless it is taller than h by itself: then it goes on into
+// the next column.
+func fillColumns(groups []keys.MenuGroup, h int) []menuColumn {
+	var cols []menuColumn
+	for _, g := range groups {
+		lines := []menuLine{{Title: strings.ToUpper(string(g.Title))}}
+		for _, it := range g.Items {
+			lines = append(lines, menuLine{Key: it.Shown, Label: it.Label})
+		}
+		if n := len(cols); n > 0 && len(cols[n-1].lines)+1+len(lines) <= h {
+			cols[n-1].lines = append(append(cols[n-1].lines, menuLine{}), lines...)
 			continue
 		}
-		if len(group) > h {
-			group, all = group[:max(h, 0)], false
-		}
-		if len(group) > 0 {
-			lines = append(lines, group)
+		for part := range slices.Chunk(lines, h) {
+			cols = append(cols, menuColumn{lines: part})
 		}
 	}
-	used := 0
-	for i, ls := range lines {
-		c := menuColumn{lines: ls}
-		for _, l := range ls {
+	for i := range cols {
+		c := &cols[i]
+		for _, l := range c.lines {
 			c.keyW = max(c.keyW, ansi.StringWidth(l.Key))
 		}
-		for _, l := range ls {
+		for _, l := range c.lines {
 			c.w = max(c.w, ansi.StringWidth(l.Title), c.keyW+menuKeyGap+ansi.StringWidth(l.Label))
 		}
-		if i > 0 {
-			used += menuColumnGap
-		}
-		if used += c.w; used > w {
-			all = false
-			if i > 0 {
-				break
-			}
-		}
-		cols = append(cols, c)
 	}
-	return cols, all
+	return cols
 }
 
 // popup draws the prefix menu on the raised background: every key after the

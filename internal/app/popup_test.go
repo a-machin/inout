@@ -111,9 +111,42 @@ func TestPopupShowsTheWholeMenu(t *testing.T) {
 	}
 }
 
+// The menu is as short as the width allows: side by side at 200x50, no taller
+// than the tallest group, and sharing columns at 100x30.
+func TestPopupIsAsShortAsTheWidthAllows(t *testing.T) {
+	info := builtinsOn(t)
+	h := menuWindow(t, 200, 50, "", info)
+	tallest := 0
+	for _, g := range h.m.keymap.Menu() {
+		tallest = max(tallest, 1+len(g.Items)) // its title too
+	}
+	const frame = 2 + 2 // the borders, and the last line with the empty one over it
+	if _, _, _, ht := h.m.popupRect(); ht > tallest+frame {
+		t.Errorf("at 200x50 the popup is %d rows, want at most %d:\n%s", ht, tallest+frame, strings.Join(popupLines(t, h), "\n"))
+	}
+	h = menuWindow(t, 100, 30, "", info)
+	lines := popupLines(t, h) // it's above the bar
+	if last := lines[len(lines)-1]; strings.Contains(last, "has every key") {
+		t.Errorf("at 100x30 the menu is cut:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// Only a group taller than the window goes on into the next column.
+func TestPopupSplitsAGroupTallerThanTheWindow(t *testing.T) {
+	h := menuWindow(t, 200, 18, "", builtinsOn(t))
+	lines := popupLines(t, h)
+	for _, g := range h.m.keymap.Menu() {
+		for _, it := range g.Items {
+			if !hasItem(lines, it) {
+				t.Errorf("%q %q isn't in the popup:\n%s", it.Shown, it.Label, strings.Join(lines, "\n"))
+			}
+		}
+	}
+}
+
 func TestPopupTooSmallSaysWhereTheRestIs(t *testing.T) {
 	info := builtinsOn(t)
-	for _, size := range [][2]int{{70, 24}, {100, 18}, {30, 30}, {24, 12}, {20, 6}} {
+	for _, size := range [][2]int{{70, 24}, {80, 18}, {30, 30}, {24, 12}, {20, 6}} {
 		h := menuWindow(t, size[0], size[1], "", info)
 		lines := popupLines(t, h)
 		if last := lines[len(lines)-1]; last != "? has every key" {
