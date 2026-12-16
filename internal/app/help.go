@@ -280,7 +280,8 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	group("FLOATS",
 		helpRow{Keys: overlay, What: "decisions overlay"},
 		helpRow{Keys: bigPicture, What: "decisions, big picture"},
-		helpRow{Keys: direct(keys.Float), What: "floating space"},
+		helpRow{Keys: direct(keys.Float), What: "project float"},
+		helpRow{Keys: direct(keys.GlobalFloat), What: "global float"},
 		pair(keys.Notes, keys.RecordFloat, "notes", "Claude's record", ""),
 		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
 		helpRow{Keys: direct(keys.Help), What: "help"})

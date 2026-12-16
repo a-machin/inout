@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -88,6 +89,42 @@ func TestFloatOpensAndHides(t *testing.T) {
 	}
 	if s := sent[len(sent)-1]; s.Type != protocol.TypeShow || s.Focused != "fa" || len(s.Shown) != 2 {
 		t.Fatalf("showing it again: %+v", sent)
+	}
+}
+
+// The global float's keys as terminals send them, decoded as Bubble Tea does:
+// kitty's protocol names the key with the modifiers held, or sends the | that
+// shift makes, and xterm's modifyOtherKeys sends the |. Until there's a global
+// float, each opens the floating space and puts it away.
+func TestGlobalFloatKeysReachTheWindow(t *testing.T) {
+	for raw, name := range map[string]string{
+		"\x1b[92;6u":     `ctrl+shift+\`,
+		"\x1b[92:124;6u": `ctrl+shift+\`,
+		"\x1b[124;5u":    "ctrl+|",
+		"\x1b[124;6u":    "ctrl+shift+|",
+		"\x1b[27;5;124~": "ctrl+|",
+		"\x1b[27;6;124~": "ctrl+shift+|",
+	} {
+		var dec uv.EventDecoder
+		n, ev := dec.Decode([]byte(raw))
+		press, ok := ev.(uv.KeyPressEvent)
+		if n != len(raw) || !ok || press.String() != name {
+			t.Errorf("%q is %v, want %s", raw, ev, name)
+			continue
+		}
+		h := scratchWindow(t, testSettings(t), 120, 32)
+		h.update(tea.KeyPressMsg(press))
+		if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "top" {
+			t.Errorf("%q sent %+v, want new with floatOf top", raw, n)
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
+		if !spaceShown(h) {
+			t.Errorf("%q didn't open the floating space", raw)
+		}
+		h.update(tea.KeyPressMsg(press))
+		if spaceShown(h) {
+			t.Errorf("%q didn't put the floating space away", raw)
+		}
 	}
 }
 

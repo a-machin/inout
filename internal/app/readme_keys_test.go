@@ -41,7 +41,8 @@ func readmeKeyTables(t *testing.T) map[string][]string {
 		if !strings.HasPrefix(line, "|") {
 			continue
 		}
-		first := strings.Split(line, "|")[1]
+		// A | in a table's cell is written \|.
+		first := strings.ReplaceAll(strings.Split(strings.ReplaceAll(line, `\|`, "\x00"), "|")[1], "\x00", "|")
 		if strings.Contains(first, "`1`-`9`") {
 			for d := '1'; d <= '9'; d++ {
 				out[group] = append(out[group], string(d))

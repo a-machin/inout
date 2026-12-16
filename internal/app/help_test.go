@@ -319,7 +319,8 @@ func TestHelpGroups(t *testing.T) {
 		"FLOATS": {
 			{Keys: "ctrl+shift+d", What: "decisions overlay"},
 			{Keys: "ctrl+b D", What: "decisions, big picture"},
-			{Keys: `ctrl+\`, What: "floating space"},
+			{Keys: `ctrl+\`, What: "project float"},
+			{Keys: `ctrl+shift+\`, What: "global float"},
 			{Keys: "ctrl+shift+e / o", What: "notes / Claude's record"},
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
 			{Keys: "ctrl+shift+?", What: "help"},
@@ -353,7 +354,7 @@ func TestHelpGroups(t *testing.T) {
 		t.Fatalf("EVERYTHING ELSE opens %+v", rest)
 	}
 	// So are the spare ways to press a key the headings have.
-	for _, w := range []helpRow{{Keys: `ctrl+shift+\`, What: "Next tab"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
+	for _, w := range []helpRow{{Keys: "ctrl+| / ctrl+shift+|", What: "Global float"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
 		{Keys: "ctrl+shift+, / ctrl+<", What: "Settings"}} {
 		if !slices.Contains(rest, w) {
 			t.Errorf("EVERYTHING ELSE lacks %+v: %+v", w, rest)

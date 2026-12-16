@@ -155,20 +155,78 @@ func TestKeyForShowsTheKeysAsTheUserHasThem(t *testing.T) {
 	}
 }
 
+// Each float has a direct key and one after the prefix. A terminal names
+// ctrl+shift+\ as typed, or by the | it makes, with or without the shift.
 func TestFloatKeys(t *testing.T) {
 	km := Resolve(defaults(t))
-	if a, ok := km.Direct(`ctrl+\`); !ok || a != Float {
-		t.Fatalf(`ctrl+\ does %q`, a)
+	for k, want := range map[string]Action{
+		`ctrl+\`: Float, `ctrl+shift+\`: GlobalFloat, "ctrl+|": GlobalFloat, "ctrl+shift+|": GlobalFloat,
+	} {
+		if a, _ := km.Direct(k); a != want {
+			t.Errorf("%s is %q, want %q", k, a, want)
+		}
+		// After the prefix, the key itself goes to the terminal.
+		if a, _ := km.AfterPrefix(k); a != SendToTab {
+			t.Errorf("prefix %s is %q, want it sent to the tab", k, a)
+		}
 	}
-	if a, ok := km.AfterPrefix(`\`); !ok || a != Float {
-		t.Fatalf(`prefix \ does %q`, a)
+	for k, want := range map[string]Action{`\`: Float, "|": GlobalFloat} {
+		if a, _ := km.AfterPrefix(k); a != want {
+			t.Errorf("prefix %s is %q, want %q", k, a, want)
+		}
 	}
-	// The prefix then ctrl+\ sends a real ctrl+\ to the terminal.
-	if a, ok := km.AfterPrefix(`ctrl+\`); !ok || a != SendToTab {
-		t.Fatalf(`prefix ctrl+\ does %q`, a)
+	if got := km.DirectKeysOf(NextTab); !slices.Equal(got, []string{"ctrl+shift+n"}) {
+		t.Errorf("next tab is on %v, want only ctrl+shift+n", got)
 	}
-	if Float.Label() != "Floating space" {
-		t.Fatalf("label %q", Float.Label())
+	if Float != "float" || GlobalFloat != "global-float" {
+		t.Errorf("the settings call them %q and %q", Float, GlobalFloat)
+	}
+	if Float.Label() != "Project float" || GlobalFloat.Label() != "Global float" {
+		t.Errorf("labels %q and %q", Float.Label(), GlobalFloat.Label())
+	}
+	if !slices.Contains(All(), GlobalFloat) {
+		t.Error("the palette doesn't list the global float")
+	}
+}
+
+// A key is given to one action only: a second one would silently take it.
+func TestNoKeyIsBoundTwice(t *testing.T) {
+	direct, after := map[string]Action{}, map[string]Action{}
+	for _, d := range defaultDirect {
+		for _, k := range d.keys {
+			if had, ok := direct[k]; ok {
+				t.Errorf("%s is both %q and %q", k, had, d.action)
+			}
+			direct[k] = d.action
+		}
+	}
+	for _, items := range afterPrefix {
+		for _, it := range items {
+			for i, k := range it.keys {
+				if had, ok := after[k]; ok {
+					t.Errorf("prefix %s is both %q and %q", k, had, it.actions[i])
+				}
+				after[k] = it.actions[i]
+			}
+		}
+	}
+}
+
+// ctrl+| became InOut's after A could have given it to a plugin's command,
+// which keeps it.
+func TestSettingsKeyBeatsTheGlobalFloats(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	for _, key := range []string{"ctrl+|", "ctrl+shift+|"} {
+		s := defaults(t)
+		s.Keys = map[string]string{"tally.reset": key}
+		km := Resolve(s).WithPlugins([]PluginKey{{Key: "ctrl+shift+y", Command: "tally.reset", Label: "Reset"}})
+		if a, _ := km.Direct(key); a != "tally.reset" {
+			t.Errorf("%s given to a plugin's command is %q", key, a)
+		}
+		if got := km.DirectKey(GlobalFloat); got != `ctrl+shift+\` {
+			t.Errorf("the global float is then on %q", got)
+		}
 	}
 }
 
@@ -571,7 +629,7 @@ func TestReopenAndTabHistoryKeys(t *testing.T) {
 func TestDefaultKeyAliases(t *testing.T) {
 	km := Resolve(defaults(t))
 	for k, want := range map[string]Action{
-		`ctrl+shift+\`: NextTab,
+		`ctrl+shift+\`: GlobalFloat,
 		"ctrl+alt+up":  MoveTabEarlier, "ctrl+alt+left": MoveTabEarlier,
 		"ctrl+alt+down": MoveTabLater, "ctrl+alt+right": MoveTabLater,
 		"ctrl+shift+,": Settings, "ctrl+<": Settings,
@@ -587,9 +645,9 @@ func TestDefaultKeyAliases(t *testing.T) {
 
 func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 	s := defaults(t)
-	s.Keys = map[string]string{"next-tab": "", "move-tab-later": "alt+j"}
+	s.Keys = map[string]string{"global-float": "", "move-tab-later": "alt+j"}
 	km := Resolve(s)
-	for _, k := range []string{"ctrl+shift+n", `ctrl+shift+\`, "ctrl+alt+down", "ctrl+alt+right"} {
+	for _, k := range []string{`ctrl+shift+\`, "ctrl+|", "ctrl+shift+|", "ctrl+alt+down", "ctrl+alt+right"} {
 		if a, ok := km.Direct(k); ok {
 			t.Errorf("%q still runs %q", k, a)
 		}

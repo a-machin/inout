@@ -358,7 +358,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.zoomed = !m.zoomed
 		m.refocus() // zoomed, the columns go
 		m.syncShow()
-	case keys.Float:
+	case keys.Float, keys.GlobalFloat:
 		return m.toggleFloatSpace()
 	case keys.Harness:
 		return m.fixedKey("harness")

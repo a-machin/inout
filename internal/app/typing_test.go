@@ -268,6 +268,20 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 	wantKeyTo(t, h, "after a pause", gone[0].ID)
 }
 
+// A float's key opens something new for A to type in, so it works while what
+// they type is ignored, and ends that.
+func TestFloatKeysWorkWhileTypingIsStopped(t *testing.T) {
+	for _, k := range []string{`ctrl+\`, `ctrl+shift+\`} {
+		h := columnWindow(t, BlockTerminal)
+		listOf(h, "", protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"})
+		h.m.stopTyping("It ended")
+		h.press(k)
+		if !spaceShown(h) || !h.m.stoppedAt.IsZero() {
+			t.Errorf("%s: shown %v, typing stopped %v", k, spaceShown(h), !h.m.stoppedAt.IsZero())
+		}
+	}
+}
+
 // With A not typing, a session that ends leaves the keys as they are.
 func TestASessionEndsWithANotTyping(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)
