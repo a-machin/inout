@@ -2299,6 +2299,8 @@ func TestFixedRowsInTheFloatsOrder(t *testing.T) {
 	}
 	if !slices.Equal(rows, float) {
 		t.Errorf("column 2 has %v, the project float %v", rows, float)
+	}
+}
 
 // floatSide names a side view on tab id in listWindow's list and has its text
 // come. With no title the list has none.
