@@ -1030,8 +1030,8 @@ func TestSearchHoldsBackPopups(t *testing.T) {
 // Keys that go somewhere else leave search alone when there's nowhere to go.
 func TestSearchStaysWithNowhereToGo(t *testing.T) {
 	for _, c := range []struct{ on, key string }{
-		{"5j1", "ctrl+shift+g"},                          // the only one waiting
-		{"sd1", "ctrl+shift+n"}, {"sd1", "ctrl+shift+p"}, // the only session
+		{"5j1", "ctrl+shift+g"},                              // the only one waiting
+		{"loose", "ctrl+shift+n"}, {"loose", "ctrl+shift+p"}, // the only row at the top level
 	} {
 		h := searchFrom(t, c.on, BlockProjects)
 		typeText(h, "da")

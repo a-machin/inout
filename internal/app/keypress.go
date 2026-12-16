@@ -245,7 +245,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
 		return nil
 	}
-	if movesWindow(a) {
+	if a.TabNumber() > 0 {
 		m.dropFloats()
 	}
 	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
@@ -303,6 +303,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walk(1)
 	case keys.PrevTab:
 		return m.walk(-1)
+	case keys.NextPlace:
+		return m.walkPlaces(1)
+	case keys.PrevPlace:
+		return m.walkPlaces(-1)
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
 	case keys.ProjectPicker:
@@ -544,28 +548,4 @@ func (m *Model) landProject(id string) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
 	m.askProject(id)
-}
-
-// walk goes delta (1 or -1) rows round the list the window is in
-// (barorder.Rows, column 2's), wrapping at the ends: a project's sessions
-// (not its forum or main agent), or at the top level the loose tabs (not
-// the harness or the projects, which column 1 numbers). It goes on from
-// the focused tab. From no row of the list next goes to the first and
-// previous to the last. A project with no tabs has nothing to go round.
-func (m *Model) walk(delta int) tea.Cmd {
-	rows := barorder.Rows(m.allTabs, m.projects, m.project)
-	if len(rows) == 0 {
-		return nil
-	}
-	at := slices.Index(rows, barorder.Row{Tab: m.focused})
-	switch {
-	case at >= 0:
-		at = (at + delta + len(rows)) % len(rows)
-	case delta > 0:
-		at = 0
-	default:
-		at = len(rows) - 1
-	}
-	m.goToTab(rows[at].Tab)
-	return nil
 }

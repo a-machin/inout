@@ -110,8 +110,9 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 
 | Key | Action |
 | --- | --- |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous session in this project |
-| `ctrl+shift+\` | Next session, as `ctrl+shift+n` |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, forum and board, then its sessions |
+| `ctrl+shift+\` | Next row in column 2, as `ctrl+shift+n` |
+| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | Decisions overlay |
 | `ctrl+t` | New shell in this project |
@@ -144,7 +145,8 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `g` | Go to what needs me |
 | `D` | Decisions, big picture, as a float |
 | `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous session in this project |
+| `n` / `p` | Next / previous row in column 2 |
+| `J` / `K` | Next / previous in column 1 |
 | `1`-`9` | Go to that numbered session |
 | `<` / `>` | Move the session up / down |
 | `x` | Close the session |

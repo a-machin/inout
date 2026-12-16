@@ -556,13 +556,13 @@ func TestFloatTooSmallLeavesTheHarness(t *testing.T) {
 
 // Next and previous go on from the tab under the harness, which closes.
 func TestHarnessClosesAsTheWindowMovesOn(t *testing.T) {
-	// Column 2 lists the working a2, then a1.
-	for _, key := range []string{"ctrl+shift+n", "ctrl+shift+p"} {
+	// Column 2 lists the forum, the board, the working a2, then a1.
+	for key, want := range map[string]string{"ctrl+shift+n": "fa", "ctrl+shift+p": "a2"} {
 		h := listWindow(t, "a1")
 		openHarness(t, h, "h", "ctrl+space")
 		h.press(key)
 		wantHarness(t, h, key, "")
-		wantKeyTo(t, h, key, "a2")
+		wantKeyTo(t, h, key, want)
 	}
 }
 

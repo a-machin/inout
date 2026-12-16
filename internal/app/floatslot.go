@@ -226,8 +226,8 @@ func (m *Model) leaveFloats() {
 }
 
 // movesWindow reports whether action a moves the window to another tab or
-// project, which drops any float first. keys.GoToNeedsYou and a project's
-// keys (fixedKey) close them themselves, as they may have nowhere to go.
+// project, which ends search once it has. A project's keys (fixedKey) and
+// stepping through column 1 (walkPlaces) end it themselves.
 func movesWindow(a keys.Action) bool {
 	switch a {
 	case keys.NextTab, keys.PrevTab:
