@@ -1,11 +1,9 @@
 package boardview
 
 import (
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // doubleClick is how soon the second press on a card must come to edit it.
@@ -21,8 +19,6 @@ type layout struct {
 	bodyTop    int // the first line of cards
 	bodyEnd    int // the line after the last line of cards
 	cards      [3][]drawn
-	hintY      int // the line the hints are on, or -1
-	hints      []hintAt
 }
 
 // drawn is a card as drawn: its row in its column, and its lines y0 to y1.
@@ -30,31 +26,6 @@ type drawn struct {
 	id     string
 	row    int
 	y0, y1 int
-}
-
-// hintAt is a hint as drawn, columns x0 to x1, and the key that runs it.
-type hintAt struct {
-	x0, x1 int
-	key    string
-}
-
-// hintKeys is the key each hint on the hints line runs, "" for none.
-var hintKeys = map[string]string{
-	"a add": "a", "e edit": "e", "s send to main": "s", "/ search": "/", "d delete": "d",
-}
-
-// hintsAt is where each hint of the hints line is, given its width.
-func hintsAt(w int) []hintAt {
-	var out []hintAt
-	x := 0
-	for _, h := range strings.Split(hints, " · ") {
-		end := min(x+ansi.StringWidth(h), w)
-		if key := hintKeys[h]; key != "" && x < end {
-			out = append(out, hintAt{x, end, key})
-		}
-		x += ansi.StringWidth(h) + ansi.StringWidth(" · ")
-	}
-	return out
 }
 
 // colAt is the column x is over, or -1 between and beside them.
@@ -133,19 +104,9 @@ func (m *Model) mouse(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-// press is a left press at x, y: a hint runs, a card is selected (and a
-// quick second press on it edits it), the empty space of a column selects
-// the column.
+// press is a left press at x, y: a card is selected (and a quick second
+// press on it edits it), the empty space of a column selects the column.
 func (m *Model) press(x, y int) tea.Cmd {
-	if y == m.lay.hintY {
-		m.lastID = ""
-		for _, h := range m.lay.hints {
-			if x >= h.x0 && x < h.x1 {
-				return m.key(tea.KeyPressMsg{Code: rune(h.key[0]), Text: h.key})
-			}
-		}
-		return nil
-	}
 	col, id := m.cardAt(x, y)
 	if col < 0 {
 		return nil

@@ -28,7 +28,8 @@ func Run(args []string, getenv func(string) string) error {
 	if tab == "" {
 		return errors.New("inout board runs in a project's board tab, which InOut opens")
 	}
-	_, err := tabprog.New(New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)).Run()
+	m := New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)
+	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
 	return err
 }
 
