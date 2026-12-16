@@ -230,7 +230,7 @@ func TestEnter(t *testing.T) {
 	}
 	wantFocus(t, h, BlockList, "enter on a heading")
 
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.press("enter")
 	if s := h.m.Selection(); s.Tab != "m" || h.m.OpenFloatNow() != nil {
 		t.Fatalf("enter on ✳ Harness is on %q with %v up, want m alone", s.Tab, h.m.OpenFloatNow())
@@ -266,7 +266,7 @@ func TestEnter(t *testing.T) {
 // behind it (where x would close the open session).
 func TestKeysGoToTheHarnessOpened(t *testing.T) {
 	h := keysWindow(t, "b")
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.press("enter")
 	h.srv.take()
 	h.press("x")
@@ -279,7 +279,7 @@ func TestKeysGoToTheHarnessOpened(t *testing.T) {
 // With Everything picked a waiting harness's row goes to that harness in the
 // main area and has column 2 list its project, whichever the window is in.
 func TestEnterOnWaitingHarness(t *testing.T) {
-	for _, c := range []struct{ row, project, tab string }{{"main · Three", "p3", "mn"}, {"Harness · Top level", "", "h"}} {
+	for _, c := range []struct{ row, project, tab string }{{"Project harness · Three", "p3", "mn"}, {"Main harness", "", "h"}} {
 		for _, how := range []string{"enter", "click"} {
 			tabs, projects := harnessTabs()
 			h := colWindow(t, tabs, projects, "p1")
@@ -467,7 +467,7 @@ func TestMouse(t *testing.T) {
 	}
 	h.update(release(30, y))
 	// Nothing else can be dragged, nor a session after its release.
-	for _, row := range []string{"SESSIONS", "# Forum", "Harness"} {
+	for _, row := range []string{"SESSIONS", "# Forum", "Project harness"} {
 		y := rowY(t, h, row)
 		h.update(click(40, y))
 		h.update(drag(30, y))
@@ -488,7 +488,7 @@ func TestListWheel(t *testing.T) {
 		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelDown})
 		h.plain()
 	}
-	if l.top != 2*wheelLines && l.top != len(colRows(h))-36 {
+	if l.top != 2*wheelLines && l.top != len(colRows(h))-listHeight(h) {
 		t.Fatalf("two notches scrolled to %d", l.top)
 	}
 	if l.cursor != was || h.m.Selection().Tab != "1A1" {
@@ -508,7 +508,7 @@ func TestHints(t *testing.T) {
 	for _, hint := range newListBlock().Hints(keysWindow(t, "b").m) {
 		got = append(got, hint.Key+" "+hint.Label)
 	}
-	want := "[j/k switch ⏎ open r rename m move x close esc back]"
+	want := "[⏎ open x close r rename m move j/k switch esc back]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("hints %v, want %s", got, want)
 	}
@@ -518,8 +518,8 @@ func TestHints(t *testing.T) {
 func TestHintsVimOff(t *testing.T) {
 	h := moveWindow(t, "5K1")
 	h.m.set.Vim = false
-	if got := h.m.barHints()[0]; got != (Hint{Key: "↑/↓", Label: "switch"}) {
-		t.Errorf("column 2's first hint is %+v", got)
+	if got := hintLine(h.m.barHints()); !strings.Contains(got, "↑/↓ switch") || strings.Contains(got, "j/k") {
+		t.Errorf("column 2's hints are %q", got)
 	}
 	h.press("m")
 	for _, hint := range h.m.barHints() {
@@ -533,7 +533,7 @@ func TestHintsVimOff(t *testing.T) {
 // than act on the open session from a row that isn't it. (x acts on any
 // session row now: TestXOnSessionRow.)
 func TestSessionKeysOnlyOnSessions(t *testing.T) {
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := keysWindow(t, "b")
 		cursorTo(t, h, row)
 		for _, k := range []string{"r", "m", "x"} {
@@ -592,7 +592,7 @@ func wheelDown(h *harness, n int) {
 	}
 }
 
-// longWindow is Decisions revamp with 48 sessions: room to scroll by more
+// longWindow is Decisions revamp with 52 sessions: room to scroll by more
 // than four notches of the wheel.
 func longWindow(t *testing.T, on string) *harness {
 	t.Helper()
@@ -626,7 +626,7 @@ func TestWheelFromTheTop(t *testing.T) {
 	// The cursor moving brings the list back to it.
 	h.press("j")
 	h.plain()
-	if l.cursor < l.top || l.cursor >= l.top+36 {
+	if l.cursor < l.top || l.cursor >= l.top+listHeight(h) {
 		t.Fatalf("j left the cursor on row %d with the list at %d", l.cursor, l.top)
 	}
 
@@ -660,7 +660,7 @@ func wantKeysTo(t *testing.T, h *harness, tab, after string) {
 // nothing.
 func TestEnterOnHarnessAlreadyOpen(t *testing.T) {
 	h := keysWindow(t, "b")
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.press("enter", "ctrl+shift+b")
 	wantFocus(t, h, BlockList, "ctrl+shift+b")
 	if r := onRow(t, h); r.Kind != lrHarness {
@@ -682,10 +682,11 @@ func TestFocusOnAnotherListStartsAtTheTop(t *testing.T) {
 	if l.top == 0 {
 		t.Fatal("the project's list didn't scroll")
 	}
+	height := listHeight(h)
 	h.m.SelectEverything()
 	h.m.Focus(BlockList)
 	h.plain()
-	if rows, height := len(colRows(h)), 36; rows <= height {
+	if rows := len(colRows(h)); rows <= height {
 		t.Fatalf("%d rows fit: nothing to see scrolled", rows)
 	}
 	if l.top != 0 {
@@ -754,7 +755,7 @@ func TestXOnSessionRow(t *testing.T) {
 		t.Errorf("x on a done session closed %q in mode %v", c.Tab, h.m.mode)
 	}
 	// Nothing on the Harness, Forum, Board or a heading.
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := win("b")
 		cursorTo(t, h, row)
 		h.press("x")
@@ -832,7 +833,7 @@ func TestOOnRows(t *testing.T) {
 	if !ok || rf.tab != "c" || h.m.Selection().Tab != "b" {
 		t.Fatalf("o on c: float %T %+v, %q open", h.m.shell.float, h.m.shell.float, h.m.Selection().Tab)
 	}
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := win()
 		cursorTo(t, h, row)
 		h.press("o")
@@ -853,7 +854,7 @@ func TestOOnRows(t *testing.T) {
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "main · Three")
+	cursorTo(t, h, "Project harness · Three")
 	h.press("o")
 	if h.m.shell.float != nil {
 		t.Errorf("o on a harness row opened %T", h.m.shell.float)
@@ -882,12 +883,12 @@ func TestXScrollsRowIntoView(t *testing.T) {
 		h.plain()
 	}
 	row := l.cursor
-	if row >= l.top && row < l.top+36 {
+	if row >= l.top && row < l.top+listHeight(h) {
 		t.Fatalf("the wheel left the cursor's row %d in view (top %d)", row, l.top)
 	}
 	h.press("x")
 	h.plain()
-	if row < l.top || row >= l.top+36 {
+	if row < l.top || row >= l.top+listHeight(h) {
 		t.Errorf("after x the cursor's row %d is off screen (top %d)", row, l.top)
 	}
 }
@@ -928,7 +929,7 @@ func TestListRename(t *testing.T) {
 	if h.m.mode != modeTab {
 		t.Fatalf("r went to mode %v", h.m.mode)
 	}
-	if got := fmt.Sprint(h.m.barHints()); got != fmt.Sprint([]Hint{{"⏎", "save", keys.ListOpen}, {"esc", "cancel", keys.ListBack}}) {
+	if got := fmt.Sprint(h.m.barHints()); got != fmt.Sprint([]Hint{{Key: "⏎", Label: "save", Action: keys.ListOpen}, {Key: "esc", Label: "cancel", Action: keys.ListBack}}) {
 		t.Errorf("hints %s", got)
 	}
 	// Every key types, the list's own ones too.
@@ -991,7 +992,7 @@ func TestListRename(t *testing.T) {
 		t.Errorf("renaming a tab with no key sent %+v", r)
 	}
 
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := keysWindow(t, "b")
 		cursorTo(t, h, row)
 		h.press("r")
@@ -1021,7 +1022,7 @@ func TestRenameInEverything(t *testing.T) {
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "Harness · ")
+	cursorTo(t, h, "Main harness")
 	h.press("r")
 	wantNotTyped(t, h, "r on a waiting harness")
 }
@@ -1159,12 +1160,12 @@ func TestRenameScrollsRowIntoView(t *testing.T) {
 		h.plain()
 	}
 	h.press("r")
-	wantTyped(t, h, "r", "6L22 Follow-up 22▏")
+	wantTyped(t, h, "r", "6L26 Follow-up 26▏")
 	for range 6 {
 		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelUp})
 		h.plain()
 	}
-	wantTyped(t, h, "the wheel", "6L22 Follow-up 22▏")
+	wantTyped(t, h, "the wheel", "6L26 Follow-up 26▏")
 }
 
 // The server keeps the title a session started with and changes only its
@@ -1202,31 +1203,26 @@ func onHarness(t *testing.T) *harness {
 }
 
 // A click into the Session block takes focus from column 2, and the block
-// stays about the highlighted harness: the click does what was drawn there
-// and never closes the open session.
+// stays about the highlighted harness: the click never closes the open
+// session.
 func TestClicksUnderHighlightedHarness(t *testing.T) {
 	h := onHarness(t)
-	clickSession(h, "record")
+	h.plain()
+	r, _ := h.m.blockRect(BlockSession)
+	h.update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	h.srv.none(t, protocol.TypeClose)
-	if f := h.m.OpenFloatNow(); f == nil || h.m.mode != modeTab {
-		t.Errorf("clicking record opened %v, mode %v", f, h.m.mode)
+	wantFocus(t, h, BlockSession, "a click on the block")
+	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · k back to list") {
+		t.Errorf("the block isn't about the harness, the bar is %q", got)
 	}
-
-	h = onHarness(t)
-	clickSession(h, "⏎ open")
-	h.srv.none(t, protocol.TypeClose)
-	if s := h.m.Selection(); s.Tab != "m" {
-		t.Errorf("clicking open is on %q, want the harness", s.Tab)
-	}
-	wantFocus(t, h, BlockTerminal, "clicking open")
 }
 
 func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 	h := onHarness(t)
 	h.press("ctrl+shift+j")
 	wantFocus(t, h, BlockSession, "ctrl+shift+j")
-	if text := sessionText(h); !strings.Contains(text, "⏎ open") || strings.Contains(text, "x close") {
-		t.Fatalf("the block isn't about the harness:\n%s", text)
+	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · k back to list") {
+		t.Fatalf("the block isn't about the harness, the bar is %q:\n%s", got, sessionText(h))
 	}
 	h.press("x")
 	h.srv.none(t, protocol.TypeClose)
@@ -1238,7 +1234,7 @@ func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 
 	// Whatever row it's from and whatever is open, no key gets to a program.
 	for _, open := range []string{"a", "f"} {
-		for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+		for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 			h := keysWindow(t, open)
 			cursorTo(t, h, row)
 			h.press("ctrl+shift+j")
@@ -1324,4 +1320,11 @@ func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+// listHeight is how many rows column 2's list has room for, which follows
+// the Session block's height.
+func listHeight(h *harness) int {
+	n, _ := h.m.shell.list.height(h.m)
+	return n
 }

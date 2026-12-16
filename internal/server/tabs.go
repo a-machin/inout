@@ -98,6 +98,10 @@ type Tab struct {
 	// place, so a copy of the Tab can keep reading it.
 	Branch  string
 	Session *protocol.SessionRecord
+	// Auto is the account InOut writes after each turn of the tab's Claude
+	// session (see readAuto), nil when there is none for the session it is in
+	// now. Replaced, never changed in place, like Session. Not saved.
+	Auto *protocol.SessionRecord
 }
 
 type entry struct {
@@ -115,6 +119,7 @@ type entry struct {
 	recordPath     string          // the session record file found for the tab's Claude, "" when none
 	recordMod      time.Time       // the record file's mod time when it was last read
 	recordLook     time.Time       // when the folder was last searched for the record file
+	auto           autoState       // the account InOut writes after each turn, as last read
 	factsBusy      bool            // a read of the tab's branch and record is going
 	factsForce     bool            // a forced read was asked for while one was going
 	stop           chan struct{}   // closed to stop watch
@@ -1278,6 +1283,7 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 		session = r.Claude.ID
 	}
 	path, mod, look := e.recordPath, e.recordMod, e.recordLook
+	auto := e.auto
 	ts.mu.Unlock()
 	defer func() {
 		ts.mu.Lock()
@@ -1291,6 +1297,8 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 	}()
 
 	branch := factsBranch(cwd)
+	auto = auto.refresh(ts.autoPath(r))
+	shown := auto.shownFor(session)
 	if session == "" || (path != "" && filepath.Base(path) != "session-"+session+".json") {
 		path, mod = "", time.Time{} // another session's file, or none
 	}
@@ -1334,6 +1342,9 @@ func (ts *Tabs) refreshFacts(id string, force bool) {
 		e.tab.Session = nil
 	}
 	e.recordPath, e.recordMod, e.recordLook = path, mod, look
+	e.auto = auto
+	changed = changed || !reflect.DeepEqual(e.tab.Auto, shown)
+	e.tab.Auto = shown
 	ts.mu.Unlock()
 	if changed {
 		ts.events.push(Event{EventChanged, id})

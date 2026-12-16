@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -35,7 +36,7 @@ func (*projectsBlock) Title(m *Model) (left, right string) {
 	if m.col1Strip() {
 		return "", ""
 	}
-	return "PROJECTS", "n new"
+	return "PROJECTS", ""
 }
 
 // Rows is 0: Projects takes what Everything and the foot leave.
@@ -175,13 +176,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	}
 	switch r.Kind {
 	case col1Harness:
-		l.name.text = "✳ " + r.Label
-		l.right = []seg{{text: shortKey(m.keymap.KeyFor(keys.TopHarness)), fg: t.Muted}}
-		if state := m.countSegs(r.Counts); len(state) > 0 {
-			s := state[len(state)-1]
-			s.text = strings.TrimRight(s.text, "0123456789") // there's only the one
-			l.right = addSeg(l.right, s)
-		}
+		l = m.mainHarnessLine(l, r, w)
 	case col1Top:
 		l.name.text = "⌂ " + r.Label
 		l.right = m.countSegs(r.Counts)
@@ -207,6 +202,36 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 		l.name.fg = t.Muted
 	}
 	return l.draw(m, w)
+}
+
+// mainHarnessLine is l as the main harness's row r, w cells wide: its name,
+// key and state, and ↻ before the name when it's on an older build. Short
+// of room ↻ goes, then the key, before the name is cut.
+func (m *Model) mainHarnessLine(l col1Line, r col1Row, w int) col1Line {
+	muted := m.theme.Muted
+	l.lead = append(l.lead, seg{text: "✳ ", fg: m.theme.Text})
+	var state []seg
+	if s := m.countSegs(r.Counts); len(s) > 0 {
+		state = s[len(s)-1:]
+		state[0].text = strings.TrimRight(state[0].text, "0123456789") // there's only the one
+	}
+	l.right = state
+	if k := m.rowKey(keys.TopHarness); k != "" {
+		l.right = []seg{{text: k, fg: muted}}
+		if len(state) > 0 {
+			l.right = addSeg(l.right, state[0])
+		}
+	}
+	// What's left once the name, the open mark and a space have theirs.
+	spare := w - 2 - segsWidth(l.lead) - ansi.StringWidth(r.Label) - segsWidth(l.right)
+	mark := seg{text: staleMark + " ", fg: muted}
+	if t, _ := m.tabInfo(m.topHarnessID()); t.Stale && spare >= ansi.StringWidth(mark.text) {
+		l.lead = append(l.lead, mark)
+	}
+	if spare < 0 {
+		l.right = state
+	}
+	return l
 }
 
 // Focused puts the cursor on the window's project (⌂ Top level at the top
@@ -483,19 +508,18 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	if b.edit != nil {
 		return b.edit.hints()
 	}
-	back := m.backHint()
+	act := Hint{Key: "⏎", Label: "into list", Action: keys.ListOpen}
 	r, _ := b.cursor(m.col1Shown())
 	switch r.Kind {
 	case col1Harness:
-		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}, back}
+		act.Label = "open"
 	case col1Repo, col1Archived:
-		label := "fold"
+		act.Label = "fold"
 		if r.Folded {
-			label = "unfold"
+			act.Label = "unfold"
 		}
-		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: label, Action: keys.ListOpen}, back}
 	case col1ArchivedProject:
-		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "u", Label: "restore", Action: keys.Restore}, back}
+		act = Hint{Key: "u", Label: "restore", Action: keys.Restore}
 	}
-	return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "into list", Action: keys.ListOpen}, back}
+	return []Hint{act, {Key: "n", Label: "new", Action: keys.NewProject}, {Key: m.dropMoves(), Label: "switch"}, m.backHint()}
 }

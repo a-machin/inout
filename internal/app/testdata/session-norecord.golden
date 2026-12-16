@@ -1,10 +1,10 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ inout › Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────── keys go to the program ╮
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
 │ Nothing waiting on you       ││ Harness: esc back to Claude       ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◆1                                ││                                                                                                                                 │
-╭ PROJECTS ───────────── n new ╮│ ✳ Harness                  ^⇧s ◌4m││                                                                                                                                 │
-│ 1 ✳ Harness            ^space││ # Forum                          –││                                                                                                                                 │
-│ ⌂ Top level                  ││ ☐ Board                          –││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ # Forum                       ^b f││                                                                                                                                 │
+│ ⌂ Top level                  ││ ☐ Board                       ^b B││                                                                                                                                 │
 │ ▾ No repo                    ││ SESSIONS 4                  ^t new││                                                                                                                                 │
 │▎  2 Decisions revamp         ││▎1 1A1 Sending                  ◌7m││                                                                                                                                 │
 │                              ││ 2 5K1 Text box         ◆ 1 ◌2m 38%││                                                                                                                                 │
@@ -35,16 +35,16 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 1A1 Sending                       ││                                                                                                                                 │
 │                              ││ ◌ working 7m                      ││                                                                                                                                 │
-│                              ││ Asked: fix the race in the ack    ││                                                                                                                                 │
-│                              ││ test                              ││                                                                                                                                 │
-│                              ││ Branch dr-sending                 ││                                                                                                                                 │
+│                              ││ "fix the race in the ack test"    ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│ o notes · x close                 ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
 ^b prefix · ^⌥p palette · ^⇧? help                                   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

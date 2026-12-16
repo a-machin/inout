@@ -565,8 +565,8 @@ func (sideBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// Do is going back, closing, and what the bottom bar's buttons do. Any other
-// list key has no meaning here and is dropped.
+// Do is going back and closing. Any other list key has no meaning here and is
+// dropped.
 func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	switch a {
 	case keys.ListBack:
@@ -574,12 +574,6 @@ func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		m.Focus(BlockTerminal)
 	case keys.CloseTab:
 		m.askCloseSide()
-	case keys.Zoom:
-		m.growSide()
-	case keys.ListLeft:
-		m.moveSide(0, -sideStep)
-	case keys.ListRight:
-		m.moveSide(0, sideStep)
 	}
 	return true, nil
 }
@@ -587,8 +581,8 @@ func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 func (sideBlock) Wheel(m *Model, delta int) { m.moveSide(delta, 0) }
 
 // Hints are the bottom bar's buttons while the view has focus, the way back
-// early as a narrow bar cuts the last ones. Left and right are one each, as
-// there's no wheel for them, and show when the text is wider than the view.
+// last, as a narrow bar keeps that. Left and right are one each, as there's no
+// wheel for them, and show when the text is wider than the view.
 func (sideBlock) Hints(m *Model) []Hint {
 	st := m.openSide()
 	w, h := m.sideText()
@@ -597,24 +591,23 @@ func (sideBlock) Hints(m *Model) []Hint {
 	}
 	st.fit(m, w, h)
 	hints := []Hint{
-		{Key: m.dropMoves(), Label: "scroll"}, {Key: "esc", Label: "back", Action: keys.ListBack},
-		{Key: "x", Label: "close", Action: keys.CloseTab},
+		{Key: m.dropMoves(), Label: "scroll"}, {Key: "x", Label: "close", Press: "x"},
 	}
 	if m.sideCanGrow() {
 		label := "bigger"
 		if st.big {
 			label = "smaller"
 		}
-		hints = append(hints, Hint{Key: "z", Label: label, Action: keys.Zoom})
+		hints = append(hints, Hint{Key: "z", Label: label, Press: "z"})
 	}
 	if st.wide > w {
 		left, right := "h", "l"
 		if !m.set.Vim {
 			left, right = "←", "→"
 		}
-		hints = append(hints, Hint{Key: left, Label: "left", Action: keys.ListLeft}, Hint{Key: right, Label: "right", Action: keys.ListRight})
+		hints = append(hints, Hint{Key: left, Label: "left", Press: "left"}, Hint{Key: right, Label: "right", Press: "right"})
 	}
-	return hints
+	return append(hints, Hint{Key: "esc", Label: "back", Press: "esc"})
 }
 
 // Paste drops what's pasted, which is still A typing here.

@@ -1,10 +1,10 @@
-╭────────╮╭ PROJECT ───────── ⏎ open ╮╭ Decisions revamp › 1A1 Sending ────────────────────────────────────────────────╮
+╭────────╮╭ PROJECT ─────────────────╮╭ Decisions revamp › 1A1 Sending ────────────────────────────────────────────────╮
 │ All   ●││ Decisions revamp         ││                                                                                │
 ╰────────╯│ Idle                     ││                                                                                │
 ╭────────╮│ ◌3 ●1                    ││                                                                                │
-│ ✳ Hns ✓││ ✳ Harness             ^⇧s││                                                                                │
-│ ⌂ Top ◌││ # Forum                 –││                                                                                │
-│        ││ ☐ Board                 –││                                                                                │
+│ ✳ Hns ✓││ ✳ Project harness     ^⇧s││                                                                                │
+│ ⌂ Top ◌││ # Forum              ^b f││                                                                                │
+│        ││ ☐ Board              ^b B││                                                                                │
 │ InOu  ◌││ SESSIONS 2         ^t new││                                                                                │
 │▎DecR  ●││ 1 5J1 Esc back to Clau… ●││                                                                                │
 │ InOP  ◌││▎2 1A1 Sending           ◌││                                                                                │
@@ -47,4 +47,4 @@
 │        ││                          ││                                                                                │
 │        ││                          ││                                                                                │
 ╰────────╯╰──────────────────────────╯│                                                                                │
-j/k switch · h strip · esc back       ╰────────────────────────────────────────────────────────────────────────────────╯
+⏎ open · x close · r rename · esc back╰────────────────────────────────────────────────────────────────────────────────╯

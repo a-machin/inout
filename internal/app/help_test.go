@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +145,7 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+y"); !strings.Contains(l, "what needs you") || strings.Contains(l, "ctrl+shift+g") {
 		t.Errorf("what needs you doesn't show its new key: %q", l)
 	}
-	if l := helpLine(t, h, "ctrl+b g"); !strings.Contains(l, "Go to what needs me") {
+	if l := helpLine(t, h, "g"); !strings.Contains(l, "what needs me") {
 		t.Errorf("what needs you doesn't show its prefix key: %q", l)
 	}
 	// Joined with spaces, as the README's paragraphs are wrapped to the width.
@@ -181,7 +180,7 @@ func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 		}
 		x, y, w, ht := h.m.paletteRect()
 		rows := strings.Split(h.plain(), "\n")
-		if top := rows[y+1]; !strings.Contains(top, "HELP · every key") || !strings.Contains(top, "/ search · esc") || ansi.StringWidth(ansi.Cut(top, x, x+w)) != w {
+		if top := rows[y+1]; !strings.Contains(top, "HELP · every key") || ansi.StringWidth(ansi.Cut(top, x, x+w)) != w {
 			t.Errorf("%v: no help box at the palette's place: %q", open, top)
 		}
 		if bottom := ansi.Cut(rows[y+ht-1], x, x+w); !strings.HasPrefix(bottom, "╰") || !strings.HasSuffix(bottom, "╯") {
@@ -280,14 +279,14 @@ func helpGroups(rows []helpRow) (order []string, by map[string][]helpRow) {
 func TestHelpGroups(t *testing.T) {
 	km, cmds := decisionsHelpKeymap(t, testSettings(t))
 	order, by := helpGroups(helpKeyLines(km, cmds, true))
-	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "SIDE VIEW", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS"}
+	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "SIDE VIEW", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS",
+		"AFTER ctrl+b · GLOBAL", "AFTER ctrl+b · PROJECT", "AFTER ctrl+b · SESSION", "AFTER ctrl+b · VIEW", "AFTER ctrl+b · PLUGINS"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("headings %v, want %v", order, want)
 	}
 	rows := map[string][]helpRow{
 		"MOVING BETWEEN BLOCKS": {
 			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
-			{Keys: "ctrl+b arrows", What: "the same, after the prefix"},
 			{Keys: "h j k l / arrows (in a list)", What: "the same, without ctrl+shift"},
 			{Keys: "esc / q (in a list)", What: "back to the terminal"},
 			{Keys: "ctrl+shift+b", What: "column 2, or the projects when they're hidden"},
@@ -295,7 +294,6 @@ func TestHelpGroups(t *testing.T) {
 		"HARNESSES": {
 			{Keys: "ctrl+space", What: "main harness (again: back)"},
 			{Keys: "ctrl+shift+s", What: "this project's harness"},
-			{Keys: "ctrl+b space / ctrl+b S", What: "the same two"},
 		},
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
@@ -308,20 +306,17 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "u", What: "restore (Archived)"},
 			{Keys: "J K", What: "move a session"},
 			{Keys: "o", What: "Claude's record"},
-			{Keys: "tab / shift+tab", What: "links in the Session block"},
+			{Keys: "tab / shift+tab", What: "links in Claude's record"},
 		},
 		"SESSIONS": {
 			{Keys: "ctrl+shift+n / p", What: "next / previous in column 2"},
-			{Keys: "ctrl+shift+super+n / p", What: "next / previous in column 1"},
-			{Keys: "ctrl+b 1-9", What: "that session in this project"},
+			{Keys: "cmd+ctrl+shift+n / p", What: "next / previous in column 1"},
 			{Keys: "ctrl+shift+g", What: "go to what needs you"},
 			{Keys: "ctrl+t", What: "new session (shell) in this project"},
-			{Keys: "ctrl+b c", What: "new Claude session"},
 			{Keys: "ctrl+shift+t", What: "reopen the last closed"},
 			{Keys: "ctrl+alt+arrows", What: "move a session"},
 		},
 		"SIDE VIEW": {
-			{Keys: "ctrl+b v", What: "go to it, and back to the session"},
 			{Keys: "j k / arrows", What: "scroll"},
 			{Keys: "h l / arrows", What: "sideways, when it's cut off"},
 			{Keys: "z", What: "bigger, and back"},
@@ -333,10 +328,24 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+b D", What: "decisions, big picture"},
 			{Keys: `ctrl+\`, What: "floating space"},
 			{Keys: "ctrl+shift+e / o", What: "notes / Claude's record"},
-			{Keys: "ctrl+alt+p / ctrl+b :", What: "palette"},
-			{Keys: "ctrl+shift+? / ctrl+b ?", What: "help"},
+			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
+			{Keys: "ctrl+shift+?", What: "help"},
 		},
 		"PLUGIN KEYS": {{Keys: "ctrl+b w", What: "reset"}},
+		"AFTER ctrl+b · PROJECT": {
+			{Keys: "S", What: "project harness"},
+			{Keys: "f", What: "forum"},
+			{Keys: "B", What: "board"},
+			{Keys: "e", What: "notes"},
+			{Keys: `\`, What: "project float"},
+		},
+		"AFTER ctrl+b · VIEW": {
+			{Keys: "b", What: "column 2"},
+			{Keys: "arrows", What: "focus a block"},
+			{Keys: "[", What: "copy mode"},
+			{Keys: "z", What: "zoom"},
+		},
+		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "w", What: "reset"}},
 	}
 	for heading, w := range rows {
 		got := by[heading]
@@ -350,15 +359,17 @@ func TestHelpGroups(t *testing.T) {
 	if len(rest) < 3 || rest[0] != (helpRow{Keys: "ctrl+x", What: "copy mode"}) || rest[1] != (helpRow{Keys: "ctrl+b", What: "prefix (ctrl+b twice sends it)"}) {
 		t.Fatalf("EVERYTHING ELSE opens %+v", rest)
 	}
-	for _, k := range []string{"ctrl+b b", "ctrl+b t", "ctrl+b H", "ctrl+b ,"} {
-		if !slices.ContainsFunc(rest, func(r helpRow) bool { return r.Keys == k }) {
-			t.Errorf("EVERYTHING ELSE lacks %s: %+v", k, rest)
+	// So are the spare ways to press a key the headings have.
+	for _, w := range []helpRow{{Keys: `ctrl+shift+\`, What: "Next tab"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
+		{Keys: "ctrl+shift+, / ctrl+<", What: "Settings"}} {
+		if !slices.Contains(rest, w) {
+			t.Errorf("EVERYTHING ELSE lacks %+v: %+v", w, rest)
 		}
 	}
 	// No plugin keys, no heading.
 	order, _ = helpGroups(helpKeyLines(keys.Resolve(testSettings(t)), nil, true))
-	if slices.Contains(order, "PLUGIN KEYS") {
-		t.Error("PLUGIN KEYS with no plugin keys")
+	if slices.Contains(order, "PLUGIN KEYS") || slices.Contains(order, "AFTER ctrl+b · PLUGINS") {
+		t.Errorf("a heading for plugins' keys with no plugin keys: %v", order)
 	}
 }
 
@@ -367,7 +378,7 @@ func TestHelpRemapped(t *testing.T) {
 	s.Keys = map[string]string{"palette": "ctrl+alt+o", "notes": ""}
 	km, cmds := decisionsHelpKeymap(t, s)
 	_, by := helpGroups(helpKeyLines(km, cmds, true))
-	if !slices.Contains(by["FLOATS"], helpRow{Keys: "ctrl+alt+o / ctrl+b :", What: "palette"}) {
+	if !slices.Contains(by["FLOATS"], helpRow{Keys: "ctrl+alt+o", What: "palette"}) {
 		t.Errorf("palette isn't on ctrl+alt+o: %+v", by["FLOATS"])
 	}
 	if !slices.Contains(by["FLOATS"], helpRow{Keys: "ctrl+shift+o", What: "Claude's record"}) {
@@ -420,49 +431,35 @@ func TestHelpThenReadme(t *testing.T) {
 	}
 }
 
-// helpKeysShown is every whole key help's rows show: a row writes the
+// helpKeysShown is every whole direct key help's rows show: a row writes the
 // modifiers its keys share once ("ctrl+shift+n / p", "ctrl+alt+arrows").
-func helpKeysShown(km keys.Keymap, rows []helpRow) map[string]bool {
+func helpKeysShown(rows []helpRow) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range rows {
 		mods := ""
-		for _, part := range strings.Split(strings.TrimSuffix(r.Keys, " (in a list)"), " / ") {
-			if strings.HasPrefix(part, km.Prefix()+" ") {
-				out[part], mods = true, ""
-				if part == km.Prefix()+" 1-9" {
-					for n := 1; n <= 9; n++ {
-						out[km.Prefix()+" "+strconv.Itoa(n)] = true
-					}
-				}
-				if part == km.Prefix()+" arrows" {
-					for _, n := range []string{"up", "down", "left", "right"} {
-						out[km.Prefix()+" "+n] = true
-					}
-				}
-				continue
+		for _, word := range strings.Fields(strings.ReplaceAll(strings.TrimSuffix(r.Keys, " (in a list)"), " / ", " ")) {
+			name := word
+			if m, n, ok := cutLastPlus(word); ok {
+				mods, name = m, n
 			}
-			for _, word := range strings.Fields(part) {
-				name := word
-				if m, n, ok := cutLastPlus(word); ok {
-					mods, name = m, n
-				}
-				names := []string{name}
-				if name == "arrows" {
-					names = []string{"up", "down", "left", "right"}
-				}
-				for _, n := range names {
-					out[mods+n] = true
-				}
+			names := []string{name}
+			if name == "arrows" {
+				names = []string{"up", "down", "left", "right"}
+			}
+			for _, n := range names {
+				out[keys.CanonKey(mods+n)] = true
 			}
 		}
 	}
 	return out
 }
 
-func TestHelpCoversEveryAction(t *testing.T) {
+// Every line of the prefix menu is in help under its group, in the menu's
+// order and words, and every direct key is in help too, plugins' included.
+func TestHelpListsEveryMenuKey(t *testing.T) {
 	remapped := map[string]string{"palette": "ctrl+alt+o", "help": "f1", "new-tab": "ctrl+n", "next-tab": "alt+.",
 		"focus-left": "alt+h", "notes": "", "go-to-needs-you": "ctrl+shift+y", "move-tab-later": "ctrl+shift+m",
-		"go-to-tab-3": "ctrl+shift+3"}
+		"go-to-tab-3": "ctrl+shift+3", "tally.reset": "ctrl+shift+r"}
 	for name, own := range map[string]map[string]string{"default keys": nil, "remapped": remapped} {
 		s := testSettings(t)
 		s.Keys = own
@@ -470,21 +467,33 @@ func TestHelpCoversEveryAction(t *testing.T) {
 			s.Prefix = "ctrl+a"
 		}
 		km, cmds := decisionsHelpKeymap(t, s)
-		shown := helpKeysShown(km, helpKeyLines(km, cmds, true))
 		for action, k := range own {
-			if got := km.DirectKey(keys.Action(action)); got != k {
+			if got := km.DirectKeysOf(keys.Action(action)); k != "" && !slices.Equal(got, []string{k}) {
 				t.Fatalf("%s is on %q, want %q: the remap isn't tested", action, got, k)
 			}
 		}
-		for _, a := range keys.All() {
-			after := km.PrefixKeyFor(a)
-			if n := a.TabNumber(); n > 0 {
-				after = km.Prefix() + " " + strconv.Itoa(n)
+		rows := helpKeyLines(km, cmds, true)
+		_, by := helpGroups(rows)
+		for _, g := range km.Menu() {
+			var want []helpRow
+			for _, it := range g.Items {
+				want = append(want, helpRow{Keys: it.Shown, What: it.Label})
 			}
-			for _, k := range []string{km.DirectKey(a), after} {
-				if k != "" && !shown[k] {
-					t.Errorf("%s: %s: help doesn't show %q", name, a, k)
-				}
+			heading := "AFTER " + km.Prefix() + " · " + strings.ToUpper(string(g.Title))
+			if !slices.Equal(by[heading], want) {
+				t.Errorf("%s: %s:\n got  %+v\n want %+v", name, heading, by[heading], want)
+			}
+		}
+		var direct []helpRow
+		for heading, rs := range by {
+			if !strings.HasPrefix(heading, "AFTER ") {
+				direct = append(direct, rs...)
+			}
+		}
+		shown := helpKeysShown(direct)
+		for _, k := range km.DirectKeys() {
+			if !shown[k] {
+				t.Errorf("%s: help doesn't show the direct key %q", name, k)
 			}
 		}
 	}
@@ -506,7 +515,6 @@ func TestHelpVimOff(t *testing.T) {
 	for heading, want := range map[string][]helpRow{
 		"MOVING BETWEEN BLOCKS": {
 			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
-			{Keys: "ctrl+b arrows", What: "the same, after the prefix"},
 			{Keys: "arrows (in a list)", What: "the same, without ctrl+shift"},
 			{Keys: "esc / q (in a list)", What: "back to the terminal"},
 		},
@@ -586,7 +594,7 @@ func TestHelpSlashSearch(t *testing.T) {
 	h.press("/")
 	typeText(h, "dock")
 	x, y, _, _ := h.m.paletteRect()
-	if row := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(row, "/ dock") || !strings.Contains(row, helpSearchKeys) {
+	if row := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(row, "/ dock") {
 		t.Fatalf("the search isn't in the title row: %q", row)
 	}
 	if c := h.m.View().Cursor; c == nil || c.X != x+2+len("/ dock") || c.Y != y+1 {

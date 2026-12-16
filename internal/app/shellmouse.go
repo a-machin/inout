@@ -146,13 +146,7 @@ func (m *Model) bottomPress(c tea.MouseClickMsg) tea.Cmd {
 	}
 	sh := m.shellLayout()
 	if within(sh.Bar, c.X, c.Y) {
-		if h, ok := m.hintAt(c.X); ok {
-			return m.runHint(h)
-		}
-		if cmd, ok := m.badgeCommandAt(c.X); ok {
-			m.runPlugin(cmd)
-		}
-		return nil
+		return m.barPress(c.X)
 	}
 	if within(sh.Foot, c.X, c.Y) && m.mode == modeTab {
 		// The foot reads " ^⇧? help": the key and the word are the button.

@@ -95,7 +95,7 @@ Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 - Switching session leaves the view and gives the new session's terminal the keys.
 - If the view goes while it has the keys, the keys go to the session's terminal.
 - The close question names the view. If the agent has replaced it with a different title by the time A says yes, the new one stays. Closing stops nothing running, so the question says "The agent can open it again."
-- The hints show in the bottom bar only, and they're buttons, so the mouse can do all of it. A narrow bar cuts the last ones, so they go: scroll, back, close, bigger or smaller, then left and right when a line is cut off.
+- The hints show in the bottom bar only, and they're buttons, so the mouse can do all of it. They go: scroll, close, bigger or smaller, left and right when a line is cut off, then back. A narrow bar keeps the first and the last, so there's always a way back.
 
 ## When it goes
 

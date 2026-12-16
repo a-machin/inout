@@ -1,16 +1,16 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ EVERYTHING ─────────────── ⏎ open ╮╭ Top level › harness ──────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
+╭ EVERYTHING ^⇧g what needs you╮╭ EVERYTHING ───────────────────────╮╭ Top level › harness ──────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │▎All projects                 ││ Everything                        ││                                                                                                                                 │
 │ Nothing waiting on you       ││ No projects yet.                  ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Once there is work, this lists    ││                                                                                                                                 │
-╭ PROJECTS ───────────── n new ╮│ what is waiting on you, what is   ││                                                                                                                                 │
-│ 1 ✳ Harness          ^space ✓││ working and what finished since   ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ what is waiting on you, what is   ││                                                                                                                                 │
+│ 1 ✳ Main harness     ^space ✓││ working and what finished since   ││                                                                                                                                 │
 │ ⌂ Top level                  ││ you last looked.                  ││                                                                                                                                 │
 │ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │ Tell the harness what you're ││                                   ││                                                                                                                                 │
 │ working on ("I want to do    ││                                   ││                                                                                                                                 │
-│ SD-901") and it makes one,   ││                                   ││                                                                                                                                 │
-│ or press n here.             ││                                   ││                                                                                                                                 │
+│ SD-901") and it makes one.   ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

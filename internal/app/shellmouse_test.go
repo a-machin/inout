@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -70,7 +71,7 @@ func TestBlockAt(t *testing.T) {
 		{10, 20, BlockProjects, 9, 15},
 		{0, 4, BlockProjects, -1, -1}, // its top-left corner
 		{40, 5, BlockList, 7, 4},
-		{40, 40, BlockSession, 7, 1},
+		{40, 45, BlockSession, 7, 2},
 		{70, 1, BlockTerminal, 0, 0},
 		{10, 48, BlockNone, 0, 0}, // the foot
 		{10, 49, BlockNone, 0, 0}, // the bottom bar
@@ -180,6 +181,7 @@ func TestHintClickActsWithoutFocus(t *testing.T) {
 	// esc back's action is to go back to the terminal.
 	h.clicked(barX(t, h, "back"), 49)
 	wantFocus(t, h, BlockTerminal, "a click on esc back")
+	h.m.barChanged = time.Time{} // some time later
 	h.clicked(barX(t, h, "palette"), 49)
 	if !h.m.paletteUp() {
 		t.Fatalf("a click on the palette hint opened %v", h.m.OpenFloatNow())

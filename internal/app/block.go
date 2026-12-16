@@ -41,7 +41,8 @@ const (
 // its title on the top edge and the blue border when it has focus; the
 // block draws what's inside.
 type Block interface {
-	// Title is the left and right text on the top border ("PROJECTS", "n new").
+	// Title is the left and right text on the top border ("EVERYTHING", "^⇧g what needs you").
+	// The right has no hints for what's selected: those are Hints'.
 	Title(m *Model) (left, right string)
 	// Rows is how tall the block wants to be, border included, in a
 	// column w wide with avail rows free; 0 takes what's left, and less
@@ -109,11 +110,19 @@ type Paster interface {
 	Paste(m *Model, text string) bool
 }
 
-// Hint is one bottom bar button: it shows Key and Label and runs Action,
-// through the focused block's Do first, then the window's actions.
+// Hint is one bottom bar button: it shows Key and Label. A click on it runs
+// Action, for a key in the keymap: through the focused block's Do first, then
+// the window's actions. For a key a mode or a float handles itself it presses
+// Press instead, as if A typed it ("enter", "d", "shift+tab"). One with
+// neither is two keys that go opposite ways (j/k), and a click does nothing.
+//
+// A list of them has what does something first, then the moves, and the way
+// out last: short of room, they go from the right but for the last (fitHints),
+// and beside narrow columns only two or three are left.
 type Hint struct {
 	Key, Label string
 	Action     keys.Action
+	Press      string
 }
 
 // Scope is what column 2 shows: a project's (or the top level's) list, or
@@ -369,7 +378,7 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 // edgeTitle is a top edge w cells wide between its corners, drawn in line,
 // with left at its left and right at its right, each with a space either
 // side and at least one edge cell between them, as the boards draw it
-// ("╭ PROJECTS ──── n new ╮"). When that doesn't fit, the two go tight
+// ("╭ EVERYTHING ── ^⇧g what needs you ╮"). When that doesn't fit, the two go tight
 // (" LEFT RIGHT", no edge cells), so a narrow column keeps its key hint;
 // only when even that doesn't fit is right left out, then left cut short.
 func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string {
@@ -406,8 +415,8 @@ func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string
 // listHints are the bottom bar's buttons in a list block. j/k and h/l
 // are two keys each, so clicking them does nothing.
 var listHints = []Hint{
-	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"},
-	{Key: "⏎", Label: "open", Action: keys.ListOpen}, {Key: "esc", Label: "back", Action: keys.ListBack},
+	{Key: "⏎", Label: "open", Action: keys.ListOpen},
+	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"}, {Key: "esc", Label: "back", Action: keys.ListBack},
 }
 
 // emptyBlock is a block with nothing inside that takes no keys, mouse or

@@ -1503,7 +1503,7 @@ func TestSideMarkIsAButton(t *testing.T) {
 
 func TestSideHints(t *testing.T) {
 	h := inSide(t, 200, "the plan's text")
-	if b := strings.TrimSpace(h.bar()[:60]); !strings.HasPrefix(b, "j/k scroll · esc back · x close · z bigger") {
+	if b := strings.TrimSpace(h.bar()[:60]); !strings.HasPrefix(b, "j/k scroll · x close · z bigger · esc back") {
 		t.Errorf("the bar is %q", b)
 	}
 	r := h.m.mainSplit().Side
@@ -1521,7 +1521,7 @@ func TestSideHints(t *testing.T) {
 
 	// All of it by the mouse alone, going back included.
 	h = inSide(t, 200, sideWide)
-	if !strings.Contains(h.bar(), "j/k scroll · esc back · x close · z bigger · h left · l right") {
+	if !strings.Contains(h.bar(), "j/k scroll · x close · z bigger · h left · l right · esc back") {
 		t.Errorf("with a line cut off the bar is %q", h.bar())
 	}
 	st := h.m.sides["a"]
@@ -1552,6 +1552,7 @@ func (h *harness) clickHint(text string) {
 	if !ok {
 		h.t.Fatalf("the bar has no %q: %q", text, h.bar())
 	}
+	h.m.barChanged = time.Time{} // the last click was long enough ago (barPress)
 	h.clicked(ansi.StringWidth(before), h.m.h-1)
 }
 
@@ -1660,7 +1661,7 @@ func TestSideKeysKeepTheSessionsPlace(t *testing.T) {
 // work.
 func TestSideHintsWhileTheSessionIsBack(t *testing.T) {
 	h, top := scrolledSide(t, "the plan's text")
-	if b := h.bar(); !strings.HasPrefix(b, "j/k scroll · esc back · x close · z bigger") || strings.Contains(b, "any key") {
+	if b := h.bar(); !strings.HasPrefix(b, "j/k scroll · x close · z bigger · esc back") || strings.Contains(b, "any key") {
 		t.Errorf("the bar is %q", b)
 	}
 	h.clickHint("esc back")
@@ -1845,6 +1846,15 @@ func TestSessionTitleSaysItsScrolledBack(t *testing.T) {
 		if !strings.HasSuffix(got, " 3 lines back ╮") || !strings.Contains(got, "◫") || !strings.Contains(got, "^b v") {
 			t.Errorf("%d wide, the title is %q", w, got)
 		}
+	}
+	// A view over the session leaves nothing to say it about, in column 2 too.
+	h, _ = scrolledSide(t, "the plan's text")
+	h.press("z")
+	h.m.Focus(BlockList)
+	h.update(nil)
+	h.wantSide("column 2, the session covered", "the plan's text", true, false)
+	if !h.m.scrolledBack() || strings.Contains(h.plain(), "lines back") {
+		t.Errorf("with the session covered the window says it's scrolled back:\n%s", h.plain())
 	}
 	// The mark is still the button where it's drawn.
 	h = sideHarness(t)

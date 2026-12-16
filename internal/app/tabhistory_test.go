@@ -97,8 +97,8 @@ func TestTabHistoryRowsAreFormatted(t *testing.T) {
 			t.Errorf("row %d is %q, want %q", i, rows[1+i], w)
 		}
 	}
-	if !strings.Contains(rows[len(rows)-1], "enter reopen   j/k move   esc close") {
-		t.Errorf("footer %q", rows[len(rows)-1])
+	if last := rows[len(rows)-1]; strings.Trim(last, "╰─╯") != "" {
+		t.Errorf("under the rows is %q, want only the box's edge", last)
 	}
 }
 
@@ -196,7 +196,7 @@ func TestReopenIsInHelpAndTheMenu(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
 		t.Errorf("help: %q", l)
 	}
-	if l := helpLine(t, h, "ctrl+b H"); !strings.Contains(l, "Tab history") {
+	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed tabs") {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")

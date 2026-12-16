@@ -24,7 +24,7 @@ import (
 type col1Kind int
 
 const (
-	col1Harness         col1Kind = iota // ✳ Harness, the main one
+	col1Harness         col1Kind = iota // ✳ Main harness
 	col1Top                             // ⌂ Top level
 	col1Repo                            // a repo's heading, or No repo's
 	col1Project                         // a project that isn't archived
@@ -43,7 +43,7 @@ type col1Row struct {
 	Kind    col1Kind
 	ID      string      // project id, "repo:<path>" ("repo:" = No repo), "archived", "harness", "top"
 	Project string      // project id; "" for Top level and headings
-	Label   string      // project name, repo base name, "Harness", "Top level"
+	Label   string      // project name, repo base name, "Main harness", "Top level"
 	Num     int         // 1 Harness, 2-9 projects, 0 none
 	Repo    string      // repo root path, "" = No repo
 	Colour  color.Color // repo colour, nil when unknown
@@ -107,7 +107,7 @@ func (m *Model) col1Build(all bool) []col1Row {
 	onHarness := m.onMainHarness()
 	here := func(id string) bool { return m.shell.scope == ScopeProject && m.project == id && !onHarness }
 	rows := []col1Row{
-		{Kind: col1Harness, ID: harnessRow, Label: "Harness", Num: 1, Counts: m.topHarnessCounts(), Open: onHarness || m.mainHarnessUp()},
+		{Kind: col1Harness, ID: harnessRow, Label: mainHarnessName, Num: 1, Counts: m.topHarnessCounts(), Open: onHarness || m.mainHarnessUp()},
 		{Kind: col1Top, ID: topLevelRow, Label: "Top level", Counts: m.topLevelCounts(), Open: here("")},
 	}
 	byID := map[string]protocol.ProjectInfo{}
@@ -177,7 +177,7 @@ func emptyColumn(w int) []string {
 	out := []string{"No projects yet.", ""}
 	line := ""
 	// By words: wrapping at hyphens would split SD-901.
-	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do SD-901\") and it makes one, or press n here.") {
+	for _, word := range strings.Fields("Tell the harness what you're working on (\"I want to do SD-901\") and it makes one.") {
 		if line != "" && ansi.StringWidth(line+" "+word) > w {
 			out = append(out, line)
 			line = ""

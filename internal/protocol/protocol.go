@@ -83,6 +83,13 @@ const (
 	// tab it belongs to). TypeUnpin removes pin Pin from tab Tab.
 	TypePin   = "pin"
 	TypeUnpin = "unpin"
+	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
+	TypeClearAgentNotes = "clear-agent-notes"
+	// TypeRecord asks for the long parts of tab Tab's record, which the
+	// tabs list leaves out: Message{ID, Tab}. The server answers the window
+	// that asked, and no other, with the same ID and Tab and the Detail
+	// (none when the tab has no summary from InOut to read).
+	TypeRecord = "record"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -402,6 +409,9 @@ type Message struct {
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
 
+	// record: what InOut's summary of the tab says in full.
+	Detail *RecordDetail `json:"detail,omitempty"`
+
 	// screen
 	Rows       int            `json:"rows,omitempty"`
 	Lines      map[int]string `json:"lines,omitempty"` // row -> styled string (also history reply)
@@ -475,6 +485,10 @@ type TabInfo struct {
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.
 	Pins []PinInfo `json:"pins,omitempty"`
+	// AgentNotes are the notes Claude put in its session's summary, and
+	// AgentNotesAt when it set them (unix seconds).
+	AgentNotes   []string `json:"agentNotes,omitempty"`
+	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
@@ -556,6 +570,10 @@ type TabInfo struct {
 	Record *SessionRecord `json:"record,omitempty"`
 	// Side is the tab's side view, nil when it has none.
 	Side *SideInfo `json:"side,omitempty"`
+	// Auto is the account InOut writes after each turn of the tab's Claude
+	// session, nil until there is one for the session it is in now. Only
+	// Title, Summary, Now, PlanDone, PlanTotal and UpdatedAt are set.
+	Auto *SessionRecord `json:"auto,omitempty"`
 }
 
 // SessionRecord is what a session has said about its own work: Title and
@@ -574,10 +592,24 @@ type SessionRecord struct {
 }
 
 // PlanStep is one top-level item of a session's plan: Status is done,
-// active or todo ("" when the record gives none).
+// active, todo or blocked ("" when the record gives none).
 type PlanStep struct {
 	Text   string `json:"text"`
 	Status string `json:"status,omitempty"`
+	// Note is what the step is doing, or what blocks it, which Status
+	// "blocked" says.
+	Note string `json:"note,omitempty"`
+}
+
+// RecordDetail is what InOut's own summary of a session says that the tabs
+// list doesn't carry: every plan step with its note, the links, what was
+// decided and the details, and an Ask's question.
+type RecordDetail struct {
+	Plan     []PlanStep    `json:"plan,omitempty"`
+	Links    []SessionLink `json:"links,omitempty"`
+	Decided  []string      `json:"decided,omitempty"`
+	Details  []string      `json:"details,omitempty"`
+	Question string        `json:"question,omitempty"`
 }
 
 // SessionLink is one link in a session's record: URL, how to label it, its

@@ -149,7 +149,7 @@ func TestHelpHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+shift+?")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "j/k scroll") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "/ search · j/k scroll") {
 		t.Fatalf("bar %q", bar)
 	}
 }
@@ -177,7 +177,7 @@ func TestPalettePromptAndNormalTag(t *testing.T) {
 		t.Fatalf("insert mode's title row: %q", got)
 	}
 	h.press("esc")
-	if got := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(got, "normal · ⏎ go · esc") {
+	if got := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(got, "normal │") {
 		t.Fatalf("normal mode's title row has no tag: %q", got)
 	}
 }

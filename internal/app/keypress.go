@@ -29,6 +29,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	m.stoppedAt = time.Time{}
+	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.notice = ""
 	m.typedAway() // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
@@ -272,6 +273,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		case a == keys.CloseTab:
 			return m.CloseFloat()
 		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
 		}
@@ -319,6 +321,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.closeTab(at)
 	case keys.RenameTab:
 		m.renameTab(at)
+	case keys.ClearAgentNotes:
+		return m.clearAgentNotes(m.aboutTab())
 	case keys.ReloadTab:
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:
@@ -476,6 +480,17 @@ func (m *Model) reloadAll() {
 		m.send(protocol.Message{Type: protocol.TypeReloadAll})
 		return nil
 	})
+}
+
+// olderTabs is how many of the tabs reloadAll moves are on an older build.
+func (m *Model) olderTabs() int {
+	n := 0
+	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
+		if t.Stale {
+			n++
+		}
+	}
+	return n
 }
 
 func (m *Model) renameTab(at int) {

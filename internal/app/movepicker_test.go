@@ -149,7 +149,7 @@ func TestMovePicker(t *testing.T) {
 		wantFocus(t, h, BlockList, fmt.Sprint(ks))
 	}
 
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := moveWindow(t, "5K1")
 		cursorTo(t, h, row)
 		h.press("m")
@@ -468,7 +468,7 @@ func TestMovePickerScrolls(t *testing.T) {
 		h.plain()
 	}
 	h.press("m")
-	if l := h.m.shell.list; l.cursor < l.top || l.cursor >= l.top+36 {
+	if l := h.m.shell.list; l.cursor < l.top || l.cursor >= l.top+listHeight(h) {
 		t.Errorf("m left its row %d off screen (top %d)", l.cursor, l.top)
 	}
 	if r := h.m.slotRect(h.m.OpenFloatNow()); r.H != 14 || r.Y+r.H > 50 {

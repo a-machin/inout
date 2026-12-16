@@ -1,16 +1,16 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ──────────────── ⏎ open ╮╭ Top level › zsh ───────────────────────────────────────────────────────────────╮╭ ◫ How sign-in works ─── from the agent, 14:02 ╮
+╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ───────────────────────────────────────────────────────────────╮╭ ◫ How sign-in works ─── from the agent, 14:02 ╮
 │ All projects                 ││▎1 zsh                             ││> draw me how sign-in works                                                     ││ Sign-in                                       │
 │ Nothing waiting on you       ││ 2 stage 1 plan                    ││⏺ I've put a flowchart beside this.                                             ││                                               │
 ╰──────────────────────────────╯│ 3 日本語のメモ                    ││                                                                                ││ The browser asks the console for a session,   │
-╭ PROJECTS ───────────── n new ╮│ 4 make test                       ││================================================================================││ and the console asks the provider.            │
-│ 1 ✳ Harness            ^space││                                   ││                                                                                ││                                               │
+╭ PROJECTS ────────────────────╮│ 4 make test                       ││================================================================================││ and the console asks the provider.            │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                ││                                               │
 │▎⌂ Top level                  ││                                   ││                                                                                ││ ┌─────────┐    ┌─────────┐    ┌──────────┐  … │
 │ No projects yet.             ││                                   ││                                                                                ││ │ browser │───▶│ console │───▶│ provider │──… │
 │                              ││                                   ││                                                                                ││ └─────────┘    └─────────┘    └──────────┘  … │
 │ Tell the harness what you're ││                                   ││                                                                                ││                                               │
 │ working on ("I want to do    ││                                   ││                                                                                ││ • The cookie is only for this site            │
-│ SD-901") and it makes one,   ││                                   ││                                                                                ││ • It ends after an hour                       │
-│ or press n here.             ││                                   ││                                                                                ││                                               │
+│ SD-901") and it makes one.   ││                                   ││                                                                                ││ • It ends after an hour                       │
+│                              ││                                   ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
@@ -35,16 +35,16 @@
 │                              ││                                   ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
+│                              ││                                   ││                                                                                ││                                               │
+│                              ││                                   ││                                                                                ││                                               │
+│                              ││                                   ││                                                                                ││                                               │
+│                              ││                                   ││                                                                                ││                                               │
 │                              │╰───────────────────────────────────╯│                                                                                ││                                               │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                ││                                               │
 │                              ││ 1 zsh · shell                     ││                                                                                ││                                               │
 │                              ││ ~/inout                           ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
 │                              ││                                   ││                                                                                ││                                               │
-│                              ││                                   ││                                                                                ││                                               │
-│                              ││                                   ││                                                                                ││                                               │
-│                              ││                                   ││                                                                                ││                                               │
-│                              ││                                   ││                                                                                ││                                               │
-╰──────────────────────────────╯│ x close                           ││                                                                                ││                                               │
+╰──────────────────────────────╯│                                   ││                                                                                ││                                               │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                ││                                               │
-j/k scroll · esc back · x close · z bigger · h left · l right        ╰────────────────────────────────────────────────────────────────────────────────╯╰───────────────────────────────────────────────╯
+y close · n/esc keep it                                              ╰────────────────────────────────────────────────────────────────────────────────╯╰───────────────────────────────────────────────╯

@@ -6,6 +6,7 @@ package app
 // search.go.
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -147,6 +148,28 @@ func (m *Model) rowText(row int) protocol.PlainLine {
 		return protocol.PlainLine{}
 	}
 	return m.scroll.plain[row]
+}
+
+// copyHints are the bottom bar's buttons in copy mode, the plugins' selection
+// keys after pin as copy mode's own. A key that is several does its first.
+func (m *Model) copyHints() []Hint {
+	if m.copy.search != nil {
+		return fieldHints("find")
+	}
+	hints := []Hint{
+		{Key: "y", Label: "copy", Press: "y"}, {Key: "v V ctrl+v", Label: "select", Press: "v"},
+		{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
+		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "q", Label: "leave", Press: "q"},
+	}
+	if !m.set.Vim {
+		hints = []Hint{
+			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "shift+arrows", Label: "select"},
+			{Key: "p", Label: "pin", Press: "p"}, {Key: "/", Label: "search", Press: "/"},
+			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
+		}
+	}
+	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" })
+	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }
 
 // copyKey handles a key in copy mode.

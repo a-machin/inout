@@ -3,8 +3,8 @@
 │ ✦ R1 release.sh · paas-cod 9m│
 │ ● 5J1 Esc back… · Decision 2m│
 ╰──────────────────────────────╯
-╭ PROJECTS ───────────── n new ╮
-│ 1 ✳ Harness          ^space ✓│
+╭ PROJECTS ────────────────────╮
+│ 1 ✳ Main harness     ^space ✓│
 │ ⌂ Top level                ◌1│
 │ ▾ inout                    ●1│
 │   2 InOut                  ◌1│
@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-folders seen: inout, paas-code-dev  j/k switch · ⏎ into list · esc b…
+folders seen: inout, paas-code-d…  ⏎ into list · esc back to terminal

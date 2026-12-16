@@ -82,13 +82,13 @@ func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
 // closedRecord is the part of r the closed tabs keep: what reopening it
 // needs (its project, the role it was started as among it, and its place
 // in the tree: its parent, who opened it and when it was made), what the
-// list shows, and what is A's own (its notes file and its pins).
+// list shows, and what is A's own (its notes file, its pins and Claude's notes).
 func closedRecord(r store.TabRecord) store.TabRecord {
 	return store.TabRecord{
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins,
+		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
 	}
 }
 

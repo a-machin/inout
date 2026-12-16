@@ -1,10 +1,10 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││╭ Floating space · zsh ──────────────────────────────────────────────────────────────────────────────────────────────── ^\ hide ╮│
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     │││ ⌗ 1 zsh │ ⌗ 2 lazygit                                                                                        ~/code/decisions ││
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             │││~/code/decisions $ go test ./pane                                                                                              ││
-╰──────────────────────────────╯│ ✳ Harness                      ^⇧s│││ok      github.com/AaronMachin/decisions/pane   0.412s                                                                         ││
-╭ PROJECTS ───────────── n new ╮│ # Forum                          –│││~/code/decisions $ git status --short                                                                                          ││
-│ 1 ✳ Harness          ^space ✓││ ☐ Board                          –│││ M pane/send.go                                                                                                                ││
+╰──────────────────────────────╯│ ✳ Project harness              ^⇧s│││ok      github.com/AaronMachin/decisions/pane   0.412s                                                                         ││
+╭ PROJECTS ────────────────────╮│ # Forum                       ^b f│││~/code/decisions $ git status --short                                                                                          ││
+│ 1 ✳ Main harness     ^space ✓││ ☐ Board                       ^b B│││ M pane/send.go                                                                                                                ││
 │ ⌂ Top level                ◌1││ SESSIONS 2                  ^t new│││ M pane/send_test.go                                                                                                           ││
 │ ▾ inout                    ●1││ 1 5J1 Esc back to Claude         ●│││~/code/decisions $                                                                                                             ││
 │   2 InOut                  ◌1││▎2 1A1 Sending                    ◌│││                                                                                                                               ││
@@ -35,16 +35,16 @@
 │                              ││                                   │││                                                                                                                               ││
 │                              ││                                   │││                                                                                                                               ││
 │                              ││                                   │││                                                                                                                               ││
+│                              ││                                   │││                                                                                                                               ││
+│                              ││                                   │││                                                                                                                               ││
+│                              ││                                   │││                                                                                                                               ││
+│                              ││                                   │││                                                                                                                               ││
 │                              │╰───────────────────────────────────╯││                                                                                                                               ││
 │                              │╭ SESSION ──────────────────────────╮││                                                                                                                               ││
 │                              ││ 1A1 Sending                       │││                                                                                                                               ││
 │                              ││ ◌ working                         │││                                                                                                                               ││
+│                              ││ No summary yet                    │││                                                                                                                               ││
 │                              ││                                   │││                                                                                                                               ││
-│                              ││                                   │││                                                                                                                               ││
-│                              ││                                   │││                                                                                                                               ││
-│                              ││                                   │││                                                                                                                               ││
-│                              ││                                   │││                                                                                                                               ││
-│                              ││                                   │││                                                                                                                               ││
-╰──────────────────────────────╯│ o notes · x close                 │││                                                                                                                               ││
+╰──────────────────────────────╯│                                   │││                                                                                                                               ││
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯│
 ^b prefix · ^⌥p palette · ^⇧? help                                   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -1,10 +1,10 @@
-╭ PROJECT ────────────────── ⏎ open ╮──────────────────────────────────────────────────────────────╮
+╭ PROJECT ──────────────────────────╮──────────────────────────────────────────────────────────────╮
 │ Decisions revamp                  │                                                              │
 │ Harness: idle                     │                                                              │
 │ ◌3 ●1                             │                                                              │
-│ ✳ Harness                      ^⇧s│                                                              │
-│ # Forum                          –│                                                              │
-│ ☐ Board                          –│                                                              │
+│ ✳ Project harness              ^⇧s│                                                              │
+│ # Forum                       ^b f│                                                              │
+│ ☐ Board                       ^b B│                                                              │
 │ SESSIONS 2                  ^t new│                                                              │
 │ 1 5J1 Esc back to Claude         ●│                                                              │
 │▎2 1A1 Sending                    ◌│                                                              │
@@ -47,4 +47,4 @@
 │                                   │                                                              │
 │                                   │                                                              │
 ╰───────────────────────────────────╯──────────────────────────────────────────────────────────────╯
-j/k switch · ⏎ open · x close · esc back  ● 2 waiting ^⇧g next                            InOut Term
+⏎ open · x close · r rename · m move · j/k switch · esc back  ● 2 waiting ^⇧g next        InOut Term

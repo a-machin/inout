@@ -216,18 +216,18 @@ func (m *Model) selectionCommand(k string) (protocol.PluginCommand, bool) {
 	return protocol.PluginCommand{}, false
 }
 
-// selectionHints is the plugins' copy mode keys as the copy mode strip
-// lists them: the selection's label, else the command's title in lower
+// selectionHints is the plugins' copy mode keys as the bottom bar lists them
+// in copy mode: the selection's label, else the command's title in lower
 // case as its own are.
-func (m *Model) selectionHints() [][2]string {
-	var out [][2]string
+func (m *Model) selectionHints() []Hint {
+	var out []Hint
 	for _, s := range m.plugins.Selections {
 		if c, ok := m.pluginCommand(s.Command); ok && m.holds(c.Plugin, c.When) {
 			label := s.Label
 			if label == "" {
 				label = strings.ToLower(pluginLabel(c))
 			}
-			out = append(out, [2]string{s.Key, label})
+			out = append(out, Hint{Key: shortKey(s.Key), Label: label, Press: s.Key})
 		}
 	}
 	return out

@@ -56,11 +56,18 @@ func Run(ctx context.Context, env func(string) string) error {
 	return err
 }
 
+// sessionNotesAbout is session_notes' description: the tool has to say what
+// counts as a note, as Claude Code can cut long server instructions.
+const sessionNotesAbout = "Puts up to 5 short notes in your session's summary in the user's window: what they need to know about this session and can't see elsewhere, such as a choice you made that they may want to change, something you left out on purpose, a risk, or what to check first. Each call replaces the whole list, so send every note that's still true; an empty list clears them. Not for progress, what you're doing now, your plan, links or questions: those have their own places. Main session only, not a subagent."
+
 // The tools' arguments. A field marked omitempty may be left out.
 type (
 	noArgs   struct{}
 	flagArgs struct {
 		Text string `json:"text" jsonschema:"one short line saying what you're stuck on"`
+	}
+	sessionNotesArgs struct {
+		Notes []string `json:"notes" jsonschema:"every note that's still true, at most 5 of up to 160 characters each; an empty list clears them"`
 	}
 	offerArgs struct {
 		Path string `json:"path" jsonschema:"the file to offer"`
@@ -181,6 +188,14 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "list", nil })
 	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
 		func(a flagArgs) (string, any) { return "look", a })
+	add(m, s, "session_notes", sessionNotesAbout,
+		func(a sessionNotesArgs) (string, any) {
+			if a.Notes == nil {
+				a.Notes = []string{} // an empty list, not null
+			}
+			return "session-notes", a
+		})
+	s.addSideTools(m)
 	add(m, s, "new_tab", "Opens a Claude, shell or command tab in a folder (with a first prompt for Claude), optionally in a group you name, without moving the user's focus.",
 		func(a newTabArgs) (string, any) {
 			if a.Kind == "" {
@@ -263,7 +278,6 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
-	s.addSideTools(m)
 	s.addPluginTools(ctx, m)
 	return m
 }

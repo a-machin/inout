@@ -5,8 +5,8 @@
 │ ◆ 3 decisions             ^⇧d│
 │ 🔔 24 new notifications  ^b N│
 ╰──────────────────────────────╯
-╭ PROJECTS ───────────── n new ╮
-│ 1 ✳ Harness          ^space ✓│
+╭ PROJECTS ────────────────────╮
+│ 1 ✳ Main harness     ^space ✓│
 │ ⌂ Top level                ◌1│
 │ ▾ inout                    ●1│
 │   2 InOut                  ◌1│
@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-j/k switch · ⏎ into list · esc back to terminal
+⏎ into list · n new · j/k switch · esc back to terminal

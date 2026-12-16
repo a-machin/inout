@@ -1,10 +1,10 @@
-╭────────╮╭ PROJECT ───────── ⏎ open ╮╭ Decisions revamp › 1A1 Sending ──────────────────────── keys go to the program ╮
+╭────────╮╭ PROJECT ─────────────────╮╭ Decisions revamp › 1A1 Sending ──────────────────────── keys go to the program ╮
 │ All   ●││ Decisions revamp         ││                               ▎──────────────────────────────────────────────╮ │
 ╰────────╯│ Idle                     ││                               ▎ ● 5J1 Esc back to Claude · needs you         │ │
 ╭────────╮│ ◌3 ●1                    ││                               ▎ Allow Bash(make test)?                ^⇧g go │ │
-│ ✳ Hns ✓││ ✳ Harness             ^⇧s││                               ▎──────────────────────────────────────────────╯ │
-│ ⌂ Top ◌││ # Forum                 –││                                                                                │
-│        ││ ☐ Board                 –││                                                                                │
+│ ✳ Hns ✓││ ✳ Project harness     ^⇧s││                               ▎──────────────────────────────────────────────╯ │
+│ ⌂ Top ◌││ # Forum              ^b f││                                                                                │
+│        ││ ☐ Board              ^b B││                                                                                │
 │ InOu  ◌││ SESSIONS 2         ^t new││                                                                                │
 │▎DecR  ●││ 1 5J1 Esc back to Clau… ●││                                                                                │
 │ InOP  ◌││▎2 1A1 Sending           ◌││                                                                                │

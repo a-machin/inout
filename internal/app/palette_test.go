@@ -75,8 +75,8 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
-	if !strings.HasPrefix(rows[1], "│ : ") || !strings.Contains(rows[1], "⏎ go · esc") {
-		t.Fatalf("the title row isn't the query after a : and its keys: %q", rows[1])
+	if !strings.HasPrefix(rows[1], "│ : ") {
+		t.Fatalf("the title row isn't the query after a :: %q", rows[1])
 	}
 }
 
@@ -1142,7 +1142,7 @@ func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "^j/k move · tab next group · ⏎ go · esc close") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · esc close") {
 		t.Fatalf("bar %q", bar)
 	}
 }
@@ -1232,4 +1232,48 @@ func TestPaletteForumFocusesTheTerminal(t *testing.T) {
 		t.Fatalf("asked for %q's forum", msg.Project)
 	}
 	wantFocus(t, h, BlockTerminal, "opening a forum")
+}
+
+func TestCmdKOpensThePalette(t *testing.T) {
+	h := shellHarness(t)
+	h.press("super+k")
+	if !h.m.paletteUp() {
+		t.Fatalf("float %v, want the palette", h.m.OpenFloatNow())
+	}
+	h.press("super+k")
+	if h.m.OpenFloatNow() != nil {
+		t.Fatalf("cmd+k again left %v open", h.m.OpenFloatNow())
+	}
+}
+
+// Help and the palette show ctrl+alt+p first with cmd+k beside it, and the bar
+// only the first: many terminals keep cmd+k for themselves, so it's never the
+// only one.
+func TestPaletteKeysShowCmdKSecond(t *testing.T) {
+	for name, c := range map[string]struct {
+		own              map[string]string
+		bar, short, help string
+	}{
+		"default keys":         {nil, "^⌥p", "^⌥p/⌘k", "ctrl+alt+p / cmd+k"},
+		"on another key":       {map[string]string{"palette": "ctrl+alt+o"}, "^⌥o", "^⌥o", "ctrl+alt+o"},
+		"ctrl+alt+p taken":     {map[string]string{"zoom": "ctrl+alt+p"}, "^b :", "^b :/⌘k", "ctrl+b : / cmd+k"},
+		"cmd+k taken":          {map[string]string{"zoom": "cmd+k"}, "^⌥p", "^⌥p", "ctrl+alt+p"},
+		"without a direct key": {map[string]string{"palette": ""}, "^b :", "^b :", "ctrl+b :"},
+	} {
+		s := noVim(t)
+		s.Keys = c.own
+		h := start(t, s, 200, 50, threeTabs)
+		if got := h.m.terminalHints()[1]; got.Key != c.bar || got.Label != "palette" {
+			t.Errorf("%s: the bar's hint is %+v, want %q", name, got, c.bar)
+		}
+		_, by := helpGroups(helpKeyLines(h.m.keymap, nil, true))
+		if !slices.Contains(by["FLOATS"], helpRow{Keys: c.help, What: "palette"}) {
+			t.Errorf("%s: help lacks %q: %+v", name, c.help, by["FLOATS"])
+		}
+		h.press("ctrl+b", ":")
+		row := slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.action == keys.Palette })
+		if row < 0 || h.m.paletteResults()[row].right != c.short {
+			t.Errorf("%s: the palette's own row (%d) doesn't show %q", name, row, c.short)
+		}
+	}
 }

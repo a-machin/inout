@@ -347,8 +347,8 @@ func (m *Model) tabRows(tabH int) []string {
 	return rows
 }
 
-// scrollHint is the strip while scrolled back.
-func (m *Model) scrollHint() string { return "↑ " + m.linesBack() + " · any key returns" }
+// scrolledText is how far the view is scrolled back, as the bottom bar says it.
+func (m *Model) scrolledText() string { return "↑ " + m.linesBack() }
 
 // linesBack is how far back the view is: "12 lines back".
 func (m *Model) linesBack() string {

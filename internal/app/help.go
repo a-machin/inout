@@ -79,24 +79,28 @@ func (helpFloat) Cursor(m *Model) (x, y int, ok bool) {
 		return 0, 0, false
 	}
 	w, _ := m.helpInner()
-	_, room := headRoom(w, helpSearchKeys)
+	_, room := headRoom(w, "")
 	at, _ := queryView(s, room)
 	return headedBoxX + queryPrompt + at, headedBoxY, !m.floatEasing(m.help.eased)
 }
 
 func (helpFloat) Hints(m *Model) []Hint {
 	if m.help.search != nil {
-		return []Hint{{Key: "⏎", Label: "find"}, {Key: "esc", Label: "cancel"}}
+		return fieldHints("find")
 	}
 	move := "↑/↓"
 	if m.set.Vim {
 		move = "j/k"
 	}
-	hints := []Hint{{Key: move, Label: "scroll"}}
+	hints := []Hint{{Key: "/", Label: "search", Press: "/"}}
+	if m.help.query != "" {
+		hints = append(hints, Hint{Key: "n/N", Label: "next", Press: "n"})
+	}
+	hints = append(hints, Hint{Key: move, Label: "scroll"})
 	if m.set.Vim {
 		hints = append(hints, Hint{Key: "^d/u", Label: "half"})
 	}
-	return append(hints, Hint{Key: "/", Label: "search"}, Hint{Key: "n/N", Label: "next"}, Hint{Key: "esc", Label: "close"})
+	return append(hints, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 func (helpFloat) Closed(m *Model) { m.help = nil }
@@ -131,23 +135,20 @@ type helpRow struct {
 	Keys, What string
 }
 
-// helpKeyLines is help's key list, grouped by block (S10). Each key is read
-// from km, so a remapped key shows its new one and an unbound one drops its
-// row; the keys after the prefix are a fixed table, so those never change.
-// An action with several keys shows its first: the others are other ways a
-// terminal sends the same key (ctrl+? for ctrl+shift+?), or spares. With vim
-// off the keys it adds in a list (h j k l and za) are left out.
-// plugins are the plugin commands, for the decisions keys and PLUGIN KEYS.
+// helpKeyLines is help's key list: the direct keys grouped by block (S10),
+// then the keys after the prefix as the prefix menu has them (km.Menu). Each
+// key is read from km, so a remapped key shows its new one and an unbound one
+// drops its row. An action with several direct keys shows its first in its
+// group and the others under EVERYTHING ELSE: they're other ways a terminal
+// sends the same key (ctrl+? for ctrl+shift+?), or spares. With vim off the
+// keys it adds in a list (h j k l and za) are left out. plugins are the
+// plugin commands, for the decisions keys and PLUGIN KEYS: those rows have a
+// plugin's keys after the prefix too, as the menu's labels are short.
 func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []helpRow {
 	var out []helpRow
-	shown := map[string]bool{} // the keys the groups before EVERYTHING ELSE show
+	shown := map[string]bool{} // the direct keys already in a row
 	direct := func(a keys.Action) string {
 		k := km.DirectKey(a)
-		shown[k] = true
-		return k
-	}
-	prefix := func(a keys.Action) string {
-		k := km.PrefixKeyFor(a)
 		shown[k] = true
 		return k
 	}
@@ -161,7 +162,10 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		}
 		if len(keep) > 0 {
 			out = append(out, helpRow{Heading: true, What: heading})
-			out = append(out, keep...)
+			for _, r := range keep {
+				r.Keys = cmdNames(r.Keys)
+				out = append(out, r)
+			}
 		}
 	}
 	// pair is a's key and b's as one ("ctrl+shift+n / p") with their whats
@@ -195,15 +199,6 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	if len(arrows) > 0 {
 		between = joinKeys(" / ", between, "arrows")
 	}
-	// The arrows after the prefix do the same.
-	allArrows := true
-	for _, a := range []keys.Action{keys.FocusLeft, keys.FocusDown, keys.FocusUp, keys.FocusRight} {
-		allArrows = isArrowKey(strings.TrimPrefix(prefix(a), km.Prefix()+" ")) && allArrows
-	}
-	arrowsAfter := ""
-	if allArrows {
-		arrowsAfter = km.Prefix() + " arrows"
-	}
 	inList := ""
 	if between != "" {
 		inList = "arrows (in a list)"
@@ -217,15 +212,13 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	}
 	group("MOVING BETWEEN BLOCKS",
 		helpRow{Keys: between, What: "the block in that direction"},
-		helpRow{Keys: arrowsAfter, What: "the same, after the prefix"},
 		helpRow{Keys: inList, What: "the same, without ctrl+shift"},
 		helpRow{Keys: back, What: "back to the terminal"},
 		helpRow{Keys: direct(keys.FocusList), What: "column 2, or the projects when they're hidden"})
 
 	group("HARNESSES",
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
-		helpRow{Keys: direct(keys.Harness), What: "this project's harness"},
-		helpRow{Keys: joinKeys(" / ", prefix(keys.TopHarness), prefix(keys.Harness)), What: "the same two"})
+		helpRow{Keys: direct(keys.Harness), What: "this project's harness"})
 
 	// The lists' keys are a fixed table (the moves are keys.Nav's), and 1-9
 	// are the numbered rows.
@@ -249,7 +242,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: list(keys.Restore), What: "restore (Archived)"},
 		helpRow{Keys: joinKeys(" ", list(keys.MoveTabLater), list(keys.MoveTabEarlier)), What: "move a session"},
 		helpRow{Keys: list(keys.Record), What: "Claude's record"},
-		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links in the Session block"})
+		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links in Claude's record"})
 
 	var moves []string
 	for _, a := range []keys.Action{keys.MoveTabEarlier, keys.MoveTabLater} {
@@ -258,20 +251,11 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	for _, k := range moves {
 		shown[k] = true
 	}
-	byNumber := ""
-	if p := km.Prefix(); p != "" {
-		byNumber = p + " 1-9"
-	}
-	for n := 1; n <= 9; n++ {
-		prefix(keys.GoToTab(n)) // byNumber has them
-	}
 	group("SESSIONS",
 		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in column 2"),
 		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in column 1"),
-		helpRow{Keys: byNumber, What: "that session in this project"},
 		helpRow{Keys: direct(keys.GoToNeedsYou), What: "go to what needs you"},
 		helpRow{Keys: direct(keys.NewTab), What: "new session (shell) in this project"},
-		helpRow{Keys: prefix(keys.NewClaudeTab), What: "new Claude session"},
 		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed"},
 		helpRow{Keys: arrowsOf(moves), What: "move a session"})
 
@@ -281,7 +265,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		scroll, across = "j k / arrows", "h l / arrows"
 	}
 	group("SIDE VIEW",
-		helpRow{Keys: joinKeys(" / ", direct(keys.SideView), prefix(keys.SideView)), What: "go to it, and back to the session"},
+		helpRow{Keys: direct(keys.SideView), What: "go to it, and back to the session"},
 		helpRow{Keys: scroll, What: "scroll"},
 		helpRow{Keys: across, What: "sideways, when it's cut off"},
 		helpRow{Keys: "z", What: "bigger, and back"},
@@ -306,42 +290,72 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 			}
 		}
 	}
+	palette := paletteKeys(km)
+	for _, k := range palette {
+		shown[k] = true
+	}
 	group("FLOATS",
 		helpRow{Keys: overlay, What: "decisions overlay"},
 		helpRow{Keys: bigPicture, What: "decisions, big picture"},
 		helpRow{Keys: direct(keys.Float), What: "floating space"},
 		pair(keys.Notes, keys.RecordFloat, "notes", "Claude's record", ""),
-		helpRow{Keys: joinKeys(" / ", direct(keys.Palette), prefix(keys.Palette)), What: "palette"},
-		helpRow{Keys: joinKeys(" / ", direct(keys.Help), prefix(keys.Help)), What: "help"})
+		helpRow{Keys: joinKeys(" / ", palette...), What: "palette"},
+		helpRow{Keys: direct(keys.Help), What: "help"})
 
-	// Copy mode and the prefix, then every key not shown above (a direct key
-	// or one after the prefix) with its action's name.
-	var rest []helpRow
-	if k := direct(keys.CopyMode); k != "" {
-		rest = append(rest, helpRow{Keys: k, What: "copy mode"})
-	}
-	if p := km.Prefix(); p != "" {
-		shown[p] = true
-		rest = append(rest, helpRow{Keys: p, What: "prefix (" + p + " twice sends it)"})
-	}
-	for _, a := range keys.All() {
-		for _, k := range []string{km.DirectKey(a), km.PrefixKeyFor(a)} {
-			if k != "" && !shown[k] {
+	// unshown is a's direct keys that no row has yet.
+	unshown := func(a keys.Action) string {
+		var ks []string
+		for _, k := range km.DirectKeysOf(a) {
+			if !shown[k] {
 				shown[k] = true
-				rest = append(rest, helpRow{Keys: k, What: a.Label()})
+				ks = append(ks, k)
 			}
 		}
+		return joinKeys(" / ", ks...)
+	}
+	// Copy mode and the prefix, then every direct key of InOut's not shown
+	// above, with its action's name.
+	prefix := km.Prefix()
+	rest := []helpRow{{Keys: direct(keys.CopyMode), What: "copy mode"}}
+	if prefix != "" {
+		rest = append(rest, helpRow{Keys: prefix, What: "prefix (" + prefix + " twice sends it)"})
+	}
+	for _, a := range keys.All() {
+		rest = append(rest, helpRow{Keys: unshown(a), What: a.Label()})
 	}
 	group("EVERYTHING ELSE", rest...)
 
 	var plug []helpRow
 	for _, c := range plugins {
-		if ks := km.PluginKeys(keys.Action(c.ID)); c.Plugin != "decisions" && len(ks) > 0 {
-			plug = append(plug, helpRow{Keys: joinKeys(" / ", ks...), What: pluginLabel(c)})
+		if c.Plugin != "decisions" {
+			plug = append(plug, helpRow{Keys: joinKeys(" / ", km.PluginKeys(keys.Action(c.ID))...), What: pluginLabel(c)})
 		}
 	}
 	group("PLUGIN KEYS", plug...)
+
+	if prefix == "" {
+		return out
+	}
+	for _, g := range km.Menu() {
+		var rows []helpRow
+		for _, it := range g.Items {
+			rows = append(rows, helpRow{Keys: it.Shown, What: it.Label})
+		}
+		group("AFTER "+prefix+" · "+strings.ToUpper(string(g.Title)), rows...)
+	}
 	return out
+}
+
+// cmdNames is a row's keys with super written as cmd, first as the README
+// has it: ctrl+shift+super+n / p is cmd+ctrl+shift+n / p.
+func cmdNames(ks string) string {
+	words := strings.Split(ks, " ")
+	for i, k := range words {
+		if mods, name, ok := cutLastPlus(k); ok && strings.HasSuffix(mods, "super+") {
+			words[i] = "cmd+" + strings.TrimSuffix(mods, "super+") + name
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // isArrowKey reports whether key k ends in an arrow's name.
@@ -683,13 +697,6 @@ func (m *Model) helpFind(forward bool) {
 	m.notice = "Not found: " + p.query
 }
 
-// The keys at the right of help's title row: as it's read, and while a
-// search is being typed there.
-const (
-	helpKeys       = "/ search · esc"
-	helpSearchKeys = "⏎ find · esc"
-)
-
 // helpBox draws help at its full size: its title, or the search being
 // typed, then its lines with the one the last search found marked.
 func (m *Model) helpBox() string {
@@ -699,11 +706,11 @@ func (m *Model) helpBox() string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
 	text := base.Foreground(t.Text)
-	left, right := text.Render("HELP · every key"), helpKeys
+	left := text.Render("HELP · every key")
 	if p.search != nil {
-		keys, room := headRoom(inner, helpSearchKeys)
+		_, room := headRoom(inner, "")
 		_, query := queryView(p.search, room)
-		left, right = base.Foreground(focusBorder).Render("/")+text.Render(" "+query), keys
+		left = base.Foreground(focusBorder).Render("/") + text.Render(" "+query)
 	}
 	var rows []string
 	for at := p.top; at < min(p.top+shown, len(p.lines)); at++ {
@@ -713,5 +720,5 @@ func (m *Model) helpBox() string {
 		}
 		rows = append(rows, mark+p.lines[at])
 	}
-	return m.headedBox(left, right, rows, w, h)
+	return m.headedBox(left, "", rows, w, h)
 }

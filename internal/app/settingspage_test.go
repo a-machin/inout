@@ -142,9 +142,6 @@ func TestSettingsPageRows(t *testing.T) {
 	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 300 ›") {
 		t.Errorf("selected key popup delay %q", r)
 	}
-	if !strings.Contains(text, "h/l change   enter edit   e settings.json   j/k move   esc close") {
-		t.Errorf("footer in\n%s", text)
-	}
 	// The selected row's sentence, under a rule.
 	text = strings.Join(pageLines(t, h), "\n")
 	if !strings.Contains(text, "How long after the prefix the list of keys shows, 0 to 2000 ms.") || !strings.Contains(text, "──────") {
@@ -171,9 +168,6 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	}
 	if want := "│ Key popup delay (ms)    ‹ 300 ›"; !strings.HasPrefix(lines[8], want) {
 		t.Errorf("selected row %q, want it to start %q", lines[8], want)
-	}
-	if want := "╰ h/l change   enter edit   e settings.json   j/k move   esc close ─"; !strings.HasPrefix(lines[len(lines)-1], want) {
-		t.Errorf("footer %q, want it to start %q", lines[len(lines)-1], want)
 	}
 	if testing.Verbose() {
 		t.Log("\n" + h.plain())
@@ -463,8 +457,8 @@ func TestSettingsVimOff(t *testing.T) {
 	if v := fileValue(t, path, "keyPopup.delayMs"); v != "400" {
 		t.Errorf("right wrote %s", v)
 	}
-	if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, "←/→ change") || !strings.Contains(text, "↑/↓ move") {
-		t.Errorf("footer in\n%s", text)
+	if got := barText(h); !strings.Contains(got, "←/→ change") || !strings.Contains(got, "↑/↓ move") {
+		t.Errorf("the hints are %q", got)
 	}
 }
 

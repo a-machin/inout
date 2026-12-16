@@ -55,11 +55,11 @@ func newListBlock() *listBlock { return &listBlock{} }
 func (*listBlock) Title(m *Model) (left, right string) {
 	switch {
 	case m.shell.scope == ScopeEverything:
-		return "EVERYTHING", "⏎ open"
+		return "EVERYTHING", ""
 	case m.project == "":
-		return "TOP LEVEL", "⏎ open"
+		return "TOP LEVEL", ""
 	}
-	return "PROJECT", "⏎ open"
+	return "PROJECT", ""
 }
 
 // Rows is 0: the list takes what the Session block leaves.
@@ -247,7 +247,10 @@ func (b *listBlock) Focused(m *Model, from BlockID) {
 // draw it answers for the row the cursor would be put on. It works with or
 // without focus.
 func (b *listBlock) Highlighted(m *Model) (tab string, harness bool) {
-	rows := b.rows(m)
+	// Which row it is doesn't depend on how the text wraps, so this doesn't
+	// ask for the list's height: that asks for the Session block's, which
+	// asks which row is highlighted, and the list would be built twice.
+	rows := b.foldRows(m, b.rowsAt(m, m.listWidth()))
 	c := *b // sync puts the cursor on a row; on a copy, so the real one stays
 	c.sync(m, rows)
 	r, ok := c.row(rows)
@@ -272,34 +275,39 @@ var renameHints = []Hint{
 	{Key: "⏎", Label: "save", Action: keys.ListOpen}, {Key: "esc", Label: "cancel", Action: keys.ListBack},
 }
 
-// Hints are the bottom bar's buttons while column 2 has focus. j/k (↑/↓
-// with vim off) is two keys, so a click on it does nothing.
+// Hints are the bottom bar's buttons while column 2 has focus: what the keys
+// do on the cursor's row. A heading folds, and only a session can be closed,
+// renamed or moved. j/k (↑/↓ with vim off) is two keys, so a click on it does
+// nothing.
 func (b *listBlock) Hints(m *Model) []Hint {
 	if b.renaming(m) {
 		return renameHints
+	}
+	rows := b.rows(m)
+	b.sync(m, rows)
+	var hints []Hint
+	if r, ok := b.row(rows); ok {
+		act := Hint{Key: "⏎", Label: "open", Action: keys.ListOpen}
+		if r.Kind == lrHeading {
+			act.Label = "fold"
+			if b.folded[foldKey(m, r.Group)] {
+				act.Label = "unfold"
+			}
+		}
+		hints = append(hints, act)
+		if r.Kind == lrSession {
+			hints = append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
+				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
+		}
 	}
 	if m.narrow() {
 		left := "h"
 		if !m.set.Vim {
 			left = "←"
 		}
-		return []Hint{
-			{Key: m.dropMoves(), Label: "switch"}, {Key: left, Label: "strip", Action: keys.FocusLeft},
-			{Key: "esc", Label: "back", Action: keys.ListBack},
-		}
+		hints = append(hints, Hint{Key: left, Label: "strip", Action: keys.FocusLeft})
 	}
-	if m.shellLayout().Over != 0 {
-		// The bar also has what's waiting, so the less used ones go.
-		return []Hint{
-			{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
-			{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
-		}
-	}
-	return []Hint{
-		{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen},
-		{Key: "r", Label: "rename", Action: keys.RenameTab}, {Key: "m", Label: "move", Action: keys.MoveTab},
-		{Key: "x", Label: "close", Action: keys.CloseTab}, {Key: "esc", Label: "back", Action: keys.ListBack},
-	}
+	return append(hints, Hint{Key: m.dropMoves(), Label: "switch"}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
 }
 
 // startRename turns session tab's row into a field holding its title. The

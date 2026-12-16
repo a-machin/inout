@@ -145,7 +145,8 @@ func (paletteFloat) Hints(m *Model) []Hint {
 	if m.palette.input.Normal() {
 		move = "j/k"
 	}
-	return []Hint{{Key: move, Label: "move"}, {Key: "tab", Label: "next group"}, {Key: "⏎", Label: "go"}, {Key: "esc", Label: "close"}}
+	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
+		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (paletteFloat) Closed(m *Model) { m.palette = nil }
@@ -161,6 +162,26 @@ func (m *Model) paletteUp() bool {
 func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
 	got, ok := m.keymap.Direct(k.String())
 	return ok && got == a && k.Text == ""
+}
+
+// paletteKeys is the keys the palette is shown with: its direct keys, so cmd+k
+// is beside ctrl+alt+p. Many terminals keep the cmd keys for themselves, so
+// with no other direct key the one after the prefix goes first.
+func paletteKeys(km keys.Keymap) []string {
+	ks := km.DirectKeysOf(keys.Palette)
+	if slices.ContainsFunc(ks, func(k string) bool { return !strings.Contains(k, "super+") }) {
+		return ks
+	}
+	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
+}
+
+// shortPaletteKeys is paletteKeys as the palette's own row has them: "^⌥p/⌘k".
+func (m *Model) shortPaletteKeys() string {
+	ks := paletteKeys(m.keymap)
+	for i, k := range ks {
+		ks[i] = shortKey(k)
+	}
+	return strings.Join(ks, "/")
 }
 
 // openPalette opens the palette in place of any other float; viaColon is
@@ -214,8 +235,18 @@ func (m *Model) paletteResults() []palItem {
 			continue // no mouse copy to pin
 		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
-			others = append(others, palItem{kind: palAction, action: a, label: a.Label(),
-				right: shortKey(m.keymap.KeyFor(a)), score: s})
+			label := a.Label()
+			if a == keys.ReloadAllTabs {
+				if n := m.olderTabs(); n > 0 {
+					label += " · " + strconv.Itoa(n) + " on an older build"
+				}
+			}
+			right := shortKey(m.keymap.KeyFor(a))
+			if a == keys.Palette {
+				right = m.shortPaletteKeys()
+			}
+			others = append(others, palItem{kind: palAction, action: a, label: label,
+				right: right, score: s})
 		}
 	}
 	others = append(others, m.pluginPaletteItems(q)...)
@@ -810,13 +841,12 @@ func (m *Model) paletteWheel(delta int) {
 	}
 }
 
-// paletteHead is the right of the palette's title row in inner columns (its
-// keys, after "normal" while the query is in vim's normal mode), cut to what
-// leaves the query some room, and the columns the query has.
+// paletteHead is the right of the palette's title row in inner columns
+// ("normal" while the query is in vim's normal mode), left out when the query
+// needs the room, and the columns the query has.
 func (m *Model) paletteHead(inner int) (right string, room int) {
-	right = "⏎ go · esc"
 	if m.palette.input.Normal() {
-		right = "normal · " + right
+		right = "normal"
 	}
 	return headRoom(inner, right)
 }
@@ -881,11 +911,11 @@ const queryPrompt = 2
 // headedRows is the rows under the rule in a headed box h tall.
 func headedRows(h int) int { return max(h-headedBoxTop-1, 1) }
 
-// headRoom is right, dropped when inner columns can't hold it and a query
+// headRoom is right, left out when inner columns can't hold it and a query
 // worth typing in, and the columns a query has beside it.
 func headRoom(inner int, right string) (string, int) {
 	room := inner - queryPrompt - ansi.StringWidth(right) - 2
-	if room < 10 {
+	if right == "" || room < 10 {
 		return "", max(inner-queryPrompt, 1)
 	}
 	return right, room

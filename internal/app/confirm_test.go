@@ -340,3 +340,39 @@ func TestConfirmDoubleClick(t *testing.T) {
 		}
 	}
 }
+
+// The bottom bar has the question's answers as buttons too, with the same wait
+// as the box's and the same rest after one.
+func TestConfirmAnswersOnTheBar(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		yes  bool
+	}{{"y close", true}, {"n/esc keep it", false}} {
+		h := sideHarness(t)
+		h.sideOpens("Plan", "the plan's text", 1)
+		h.press("ctrl+b", "v", "x")
+		h.srv.take()
+		h.clickHint(c.text)
+		if h.m.mode != modeConfirm {
+			t.Fatalf("%q answered before the wait was over", c.text)
+		}
+		h.arm()
+		h.clicked(h.m.shellLayout().Bar.W-5, h.m.h-1) // beside them
+		if h.m.mode != modeConfirm {
+			t.Fatal("a click beside the bar's answers answered")
+		}
+		h.clickHint(c.text)
+		if h.m.mode == modeConfirm {
+			t.Fatalf("a click on %q didn't answer", c.text)
+		}
+		if c.yes {
+			h.srv.last(t, protocol.TypeSideClose)
+		} else {
+			h.srv.none(t, protocol.TypeSideClose)
+		}
+		h.clickHint("x close") // where the answers were, too soon after
+		if h.m.mode == modeConfirm {
+			t.Errorf("the second press on %q went to what came after it", c.text)
+		}
+	}
+}
