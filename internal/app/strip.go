@@ -269,11 +269,12 @@ func (m *Model) barRow() (string, []barSpan) {
 }
 
 // terminalHints are the bottom bar's buttons while the terminal has focus:
-// the prefix, the palette and help, each shown as its key is bound.
+// the prefix, the palette and help, each shown as its key is bound. The bar is
+// short of room, so the palette has the first of its keys and never cmd+k.
 func (m *Model) terminalHints() []Hint {
 	return []Hint{
 		{Key: shortKey(m.keymap.Prefix()), Label: "prefix"},
-		{Key: shortKey(m.keymap.KeyFor(keys.Palette)), Label: "palette", Action: keys.Palette},
+		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette},
 		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help},
 	}
 }

@@ -469,6 +469,17 @@ func (m *Model) reloadAll() {
 	})
 }
 
+// olderTabs is how many of the tabs reloadAll moves are on an older build.
+func (m *Model) olderTabs() int {
+	n := 0
+	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
+		if t.Stale {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *Model) renameTab(at int) {
 	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
 		return
