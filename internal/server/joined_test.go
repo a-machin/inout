@@ -272,6 +272,12 @@ func (j *joined) size(w, h int) { j.give(tea.WindowSizeMsg{Width: w, Height: h})
 
 func (j *joined) ctrl(code rune) { j.give(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl}) }
 
+// shells opens the global float and a new shell in it.
+func (j *joined) shells() {
+	j.ctrl('|')
+	j.ctrl('t')
+}
+
 func (j *joined) typed(s string) {
 	for _, r := range s {
 		if r == '\r' {
@@ -401,12 +407,13 @@ type joinedCase struct {
 
 var joinedCases = []joinedCase{
 	{name: "exit in a scratch shell", run: func(j *joined, d time.Duration) []standing {
-		j.ctrl('\\')
+		j.shells()
 		j.opened()
 		time.Sleep(d)
 		j.typed("exit\r")
-		eventually(j.t, 5*time.Second, "the shell to end", func() bool { return j.window().float == "" })
-		return []standing{{tab: j.ids["a2"], project: "pa"}}
+		h := j.ts.harnessID()
+		eventually(j.t, 5*time.Second, "the shell to end and the harness to show", func() bool { return j.window().float == h })
+		return []standing{{tab: j.ids["a2"], project: "pa", float: h}}
 	}},
 	{name: "a float closed, then goto", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
@@ -434,7 +441,7 @@ var joinedCases = []joinedCase{
 	{name: "open forum, then the float closed", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
 		j.opened()
-		go j.srv.clientsNow()[0].goToForum("pc", "")
+		go j.srv.clientsNow()[0].goToForum(protocol.Message{Type: protocol.TypeForum, Project: "pc"})
 		want := j.forumIn() // the tab is there, and the window about to be moved
 		time.Sleep(d)
 		j.do(func() tea.Cmd { return j.m.CloseFloat() })
@@ -461,7 +468,7 @@ var joinedCases = []joinedCase{
 		}
 		eventually(j.t, 5*time.Second, "the harness to go", func() bool { return j.ts.harnessID() == "" && !j.listed.Load() })
 		j.settle(40 * time.Millisecond)
-		j.ctrl('\\')
+		j.shells()
 		time.Sleep(d)
 		return []standing{{project: "pc", float: j.opened()}}
 	}},
@@ -509,7 +516,7 @@ var joinedCases = []joinedCase{
 		return j.newTab()
 	}},
 	{name: "a float come and gone in an empty project, then a new tab", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
-		j.ctrl('\\')
+		j.shells()
 		j.opened()
 		j.do(func() tea.Cmd { return j.m.CloseFloat() })
 		time.Sleep(d)
@@ -563,6 +570,19 @@ var joinedCases = []joinedCase{
 		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
+	{name: "next past a forum not open to the board", run: func(j *joined, d time.Duration) []standing {
+		return j.nexts(d, 2, "board")
+	}},
+	{name: "next past a forum, board and notes not open", run: func(j *joined, d time.Duration) []standing {
+		j.nexts(d, 4, "forum", "board", "notes")
+		return []standing{{tab: j.ids["a2"], project: "pa"}}
+	}},
+	{name: "a forum not open, then b1", run: func(j *joined, d time.Duration) []standing {
+		j.nexts(d, 1)
+		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
+		j.paTabs("forum")
+		return []standing{{tab: j.ids["b1"], project: "pb"}}
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}
@@ -576,7 +596,7 @@ var joinedCases = []joinedCase{
 		return []standing{{project: "pc"}}
 	}},
 	{name: "the server restarts under a scratch shell", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
-		j.ctrl('\\')
+		j.shells()
 		j.opened()
 		j.restart()
 		time.Sleep(d)
@@ -595,6 +615,35 @@ var joinedCases = []joinedCase{
 		j.ctrl(tea.KeySpace)
 		return []standing{{project: "pc"}}
 	}},
+}
+
+// nexts is A pressing next n times d apart from a2, whose project has no other
+// session, harness or open tab, and gives where the last of kinds is once they
+// all have their tabs.
+func (j *joined) nexts(d time.Duration, n int, kinds ...string) []standing {
+	for range n {
+		j.ctrl('b')
+		j.typed("n")
+		time.Sleep(d)
+	}
+	return []standing{{tab: j.paTabs(kinds...), project: "pa"}}
+}
+
+// paTabs waits for pa to have a tab of each of kinds, and gives the last's.
+func (j *joined) paTabs(kinds ...string) (id string) {
+	j.t.Helper()
+	for _, kind := range kinds {
+		eventually(j.t, 5*time.Second, "pa's "+kind, func() bool {
+			id = ""
+			for _, tab := range j.ts.List() {
+				if tab.Record.Kind == kind && tab.Record.ProjectID == "pa" {
+					id = tab.Record.ID
+				}
+			}
+			return id != ""
+		})
+	}
+	return id
 }
 
 // forum is A opening pc's forum, and forumIn where that takes them.
@@ -638,7 +687,9 @@ func (j *joined) newTab() []standing {
 	var id string
 	eventually(j.t, 5*time.Second, "the new tab", func() bool {
 		for _, tab := range j.ts.List() {
-			if !before[tab.Record.ID] && tab.Record.InBar() {
+			// The main harness may still have been starting, from a float
+			// opened and closed just before.
+			if !before[tab.Record.ID] && tab.Record.InBar() && tab.Record.ID != j.ts.harnessID() {
 				id = tab.Record.ID
 			}
 		}
@@ -744,6 +795,25 @@ func TestConnectingAgainInAnEmptyProjectLeavesTheFlagLit(t *testing.T) {
 	if got, _ := lookCall(t, j.srv, b1, "And which zone?"); got != "flagged" {
 		t.Errorf("look answered %q after connecting again", got)
 	}
+}
+
+// A tab that opens in a project the server has just left the window in with
+// nothing open isn't named. Asked for the project again, which the window does
+// when it has waited too long (pickLate in internal/app), the server names it.
+func TestAProjectAskedForAgainNamesItsTab(t *testing.T) {
+	j := join(t, false)
+	j.put(true)
+	tab, err := j.ts.New("command", t.TempDir(), "c1", []string{"sleep", "3000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(j.ts, tab.Record.ID, "pc", "", "", "")
+	if w, s := j.agree(); w != s || w.tab != "" {
+		t.Fatalf("the window is at %+v, the server at %+v, want nothing open", w, s)
+	}
+	j.conn.Load().Send(protocol.Message{Type: protocol.TypeProject, ID: "again", Project: "pc"})
+	want := standing{tab: tab.Record.ID, project: "pc"}
+	eventually(t, 5*time.Second, "both to be on the tab", func() bool { return j.window() == want && j.server() == want })
 }
 
 // A side view opening beside the session sizes its program to what's left.

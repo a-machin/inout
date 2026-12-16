@@ -1,9 +1,9 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ───────────────────────────────────────────────────────────────╮╭ ◫ How sign-in works ─── from the agent, 14:02 ╮
-│ All projects                 ││▎1 zsh                             ││> draw me how sign-in works                                                     ││ Sign-in                                       │
-│ Nothing waiting on you       ││ 2 stage 1 plan                    ││⏺ I've put a flowchart beside this.                                             ││                                               │
-╰──────────────────────────────╯│ 3 日本語のメモ                    ││                                                                                ││ The browser asks the console for a session,   │
-╭ PROJECTS ────────────────────╮│ 4 make test                       ││================================================================================││ and the console asks the provider.            │
-│ 1 ✳ Main harness       ^space││                                   ││                                                                                ││                                               │
+│ All projects                 ││ ✎ Notes                        ^⇧e││> draw me how sign-in works                                                     ││ Sign-in                                       │
+│ Nothing waiting on you       ││▎1 zsh                             ││⏺ I've put a flowchart beside this.                                             ││                                               │
+╰──────────────────────────────╯│ 2 stage 1 plan                    ││                                                                                ││ The browser asks the console for a session,   │
+╭ PROJECTS ────────────────────╮│ 3 日本語のメモ                    ││================================================================================││ and the console asks the provider.            │
+│ 1 ✳ Main harness       ^space││ 4 make test                       ││                                                                                ││                                               │
 │▎⌂ Top level                  ││                                   ││                                                                                ││ ┌─────────┐    ┌─────────┐    ┌──────────┐  … │
 │ No projects yet.             ││                                   ││                                                                                ││ │ browser │───▶│ console │───▶│ provider │──… │
 │                              ││                                   ││                                                                                ││ └─────────┘    └─────────┘    └──────────┘  … │

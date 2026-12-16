@@ -147,10 +147,10 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case c == "tab.mine":
 			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
-			// The floating space, or a plugin's own space tab. A panel has
-			// its own context.
-			f := m.openSpaceFloat()
-			ok = m.openFloatSpace() != nil || f != nil && f.kind != spacePanel
+			// A shell or pin in one of the two floats, or a plugin's own space
+			// tab. A panel has its own context.
+			f, scope := m.openSpaceFloat(), m.openScope()
+			ok = scope != nil && scope.onShell(m) || f != nil && f.kind != spacePanel
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {
@@ -195,13 +195,8 @@ func (m *Model) runPlugin(id string) {
 	m.sendCommand(id, m.focused)
 }
 
-// sendCommand sends command id, which A ran, for tab. The notes close first
-// when it was run from them: what it asks A for would wait for that
-// (typing), and A wants it now.
+// sendCommand sends command id, which A ran, for tab.
 func (m *Model) sendCommand(id, tab string) {
-	if f := m.openSpaceFloat(); f != nil && f.kind == spaceNotes {
-		m.CloseFloat()
-	}
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
 }
 

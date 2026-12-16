@@ -139,6 +139,11 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
 		return nil // under the column that has slid out
 	}
+	if m.mode == modePrefix && m.popupShown {
+		if x, y, w, h := m.popupRect(); within(Rect{X: x, Y: y, W: w, H: h}, c.X, c.Y) {
+			return nil // under the prefix menu
+		}
+	}
 	for _, o := range m.shell.overlays {
 		if within(m.overlayRect(o), c.X, c.Y) {
 			return nil // under the toast or the list

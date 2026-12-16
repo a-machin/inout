@@ -94,6 +94,13 @@ func (m *Model) popup() string {
 	w, h := m.popupRoom()
 	w, h = max(w-4, 1), h-4
 	cols, all := menuColumns(m.keymap.Menu(), w, h)
+	gap := true // between the columns and the last line
+	if !all {
+		// Without the empty line it may all fit: at 80x24 it does.
+		if tight, fits := menuColumns(m.keymap.Menu(), w, h+1); fits {
+			cols, all, gap = tight, true, false
+		}
+	}
 	prefix := m.keymap.Prefix()
 	last := prefix + " again, or a direct key, goes to the program"
 	switch {
@@ -123,7 +130,7 @@ func (m *Model) popup() string {
 			body[y] += fitStyled(s, c.w, base)
 		}
 	}
-	if len(body) > 0 {
+	if len(body) > 0 && gap {
 		body = append(body, "")
 	}
 	body = append(body, dim.Render(last))

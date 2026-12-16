@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -258,9 +259,13 @@ func (c *client) handle(m protocol.Message) bool {
 		// Starting the tab's program takes a moment: never on the reader.
 		go c.reopen(m)
 	case protocol.TypeNew:
-		if m.FloatOf != "" && m.Space == notesSpaceID {
-			// An editor that's closing is waited for: never on the reader.
-			go c.openNotes(m)
+		if m.FloatShell {
+			// In the project's folder, or the one open's for a global shell.
+			cwd := paths.ProjectDir(m.Project)
+			if m.Project == "" {
+				cwd = c.tabCwd(m.Tab)
+			}
+			c.opened(m.ID)(c.srv.tabs.NewFloatShell(m.Project, cwd))
 			return true
 		}
 		if m.FloatOf != "" && m.Space != "" {
@@ -274,12 +279,9 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.FloatOf != "" {
-			// In the folder of the tab the window named, else its owner's.
-			from := m.FloatOf
-			if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
-				from = m.Tab
-			}
-			c.opened(m.ID)(c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(from), m.Another))
+			// An older window's ask for a shell of that tab's, which no tab
+			// has now. Never a new tab, which is what it would be below.
+			c.fail(m.ID, "a shell belongs to a float now, not to a tab")
 			return true
 		}
 		// From the tab the window named (the one under the harness's
@@ -351,8 +353,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.goToNumber(m.Index)
 	case protocol.TypeMoveTab:
 		c.srv.used(c)
-		// Notes open in the tab close first, which can take seconds: never
-		// on the reader.
+		// Writes the projects store: never on the reader.
 		was := c.srv.tabs.Get(m.Tab)
 		c.afterMoves(true, func() { c.moveTab(m, was != nil) })
 	case protocol.TypeNewProject:
@@ -389,11 +390,16 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
-		go c.goToForum(m.Project, m.ID)
+		go c.goToForum(m)
 	case protocol.TypeBoard:
 		c.srv.used(c)
 		// Opening the board tab starts a program: never on the reader.
-		go c.goToBoard(m.Project, m.ID)
+		go c.goToBoard(m)
+	case protocol.TypeNotes:
+		c.srv.used(c)
+		// Waits for an editor that's closing, and starts one: never on the
+		// reader.
+		go c.goToNotes(m)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.
@@ -683,7 +689,7 @@ func (c *client) nothingOpenIn(on string) (p work.Project, ok bool) {
 	if id == "" {
 		return p, false
 	}
-	if tab := c.srv.tabs.Get(on); tab != nil && tab.Record.ProjectID == id {
+	if tab := c.srv.tabs.Get(on); tab != nil && tab.Record.InBar() && tab.Record.ProjectID == id {
 		return p, false
 	}
 	p, err := c.srv.project(id)
@@ -899,17 +905,17 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	return n
 }
 
-// goTo moves the client's focus to tab id, at the size it shows the tab
-// it is on, or showed the one it left for a project with none.
+// goTo moves the client's focus to tab id, at the size it shows the tab it
+// is on (the one under any float), or showed the one it left for a project
+// with none.
 func (c *client) goTo(id string) {
-	on := c.onNow()
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return
 	}
 	cols, rows := defaultCols, defaultRows
-	if v := c.views[on]; v != nil {
+	if v := c.views[c.base]; v != nil {
 		cols, rows = v.cols, v.rows
 	} else if c.base == "" && c.leftCols > 0 {
 		cols, rows = c.leftCols, c.leftRows
@@ -924,6 +930,30 @@ func (c *client) goTo(id string) {
 	if _, ok := c.srv.tabs.listedRecord(id); !ok {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
 	}
+}
+
+// goToOrStay moves the window to tab, which its ask m was for. With m's Stay
+// it answers with the tab instead, and the window stays where it is. Either
+// way the window learns of the tab from a list first.
+func (c *client) goToOrStay(m protocol.Message, tab string) {
+	c.srv.sendTabsTo([]*client{c})
+	if m.Stay {
+		if !slices.ContainsFunc(c.srv.tabs.forWindows(), func(t *Tab) bool { return t.Record.ID == tab }) {
+			c.fail(m.ID, "The "+m.Type+" closed before it could be shown") // it has ended already, or is about to
+			return
+		}
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Project: m.Project, Tab: tab})
+		return
+	}
+	c.goTo(tab)
+}
+
+// showShell asks the window to show float's own shell r in its float, once it
+// has been sent a list with it. It's the window that moves, when r is another
+// project's.
+func (c *client) showShell(r store.TabRecord) {
+	c.srv.sendTabsTo([]*client{c})
+	c.send(protocol.Message{Type: protocol.TypeShell, Tab: r.ID, Project: r.ProjectID})
 }
 
 // leaveTab puts the client in project, which A has gone to and has no tabs,
@@ -980,6 +1010,15 @@ func (c *client) shows(id string) bool {
 	return c.views[id] != nil
 }
 
+// inViewLocked is the tabs A can see in the window: those it shows, or none
+// while a page of its own covers them. c.mu must be held.
+func (c *client) inViewLocked() []string {
+	if c.covered {
+		return nil
+	}
+	return slices.Collect(maps.Keys(c.views))
+}
+
 // projectNow is the project the window is in ("" the top level).
 func (c *client) projectNow() string {
 	c.mu.Lock()
@@ -1020,10 +1059,10 @@ func (s *Server) onTab(focused, base string) string {
 
 // follow puts the window in the project of the tab A is on now that its
 // focus has just moved to id. A float or panel with nothing open under it
-// leaves the window where it is, and so does the harness dropped down over
-// another tab, as it drops down over any project. The harness gone to as a
-// tab, the window's base, puts the window at the top level, where the
-// harness is.
+// leaves the window where it is, and so does a tab shown in a float, such as
+// a project's forum or the harness, whatever is under it. One gone to as a
+// tab, the window's base, puts the window in its project: the harness's is
+// the top level.
 func (c *client) follow(id string) {
 	r, ok := c.srv.tabs.listedRecord(c.on(id))
 	if !ok || !r.InBar() {
@@ -1032,7 +1071,7 @@ func (c *client) follow(id string) {
 	c.mu.Lock()
 	over := c.base != r.ID
 	c.mu.Unlock()
-	if over && (r.Role == roles.Harness || r.ID != id) {
+	if over {
 		return
 	}
 	c.followTo(r, func() bool { return c.focused == id })
@@ -1105,14 +1144,15 @@ func (c *client) setProject(project string) {
 // bar is the window's project's tabs in the bar, in tree order.
 func (c *client) bar() []string {
 	var ids []string
-	for _, r := range treeOrder(tabRecords(c.srv.tabs.Listed()), c.projectNow()) {
+	for _, r := range treeOrder(tabRecords(c.srv.tabs.forWindows()), c.projectNow()) {
 		ids = append(ids, r.ID)
 	}
 	return ids
 }
 
 // switchProject is A switching the window to project m.Project ("" the top
-// level): unless it is on one of the project's tabs already, it moves to
+// level): unless it is on one of the project's tabs already, which is the
+// one under any float whatever the float shows, it moves to
 // the first in tree order that wasn't opened to be first (an Ask), or to
 // the first when there's nothing else. A project's last tab (see remember)
 // comes before either.
@@ -1123,13 +1163,16 @@ func (c *client) switchProject(m protocol.Message) {
 			return
 		}
 	}
-	order := treeOrder(tabRecords(c.srv.tabs.Listed()), m.Project)
+	order := treeOrder(tabRecords(c.srv.tabs.forWindows()), m.Project)
 	if len(order) == 0 {
 		c.leaveTab(m.Project)
 		return
 	}
 	c.setProject(m.Project)
-	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.onNow() }) {
+	c.mu.Lock()
+	base := c.base
+	c.mu.Unlock()
+	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == base }) {
 		return
 	}
 	land := order[0]
@@ -1141,7 +1184,7 @@ func (c *client) switchProject(m protocol.Message) {
 		if isQueued {
 			p.LastTab = queued
 		}
-		if last := lastTabIn(p, c.srv.tabs.Listed()); last != "" {
+		if last := lastTabIn(p, c.srv.tabs.forWindows()); last != "" {
 			c.goTo(last)
 			return
 		}
@@ -1254,15 +1297,6 @@ func (c *client) keptIn(project string) bool {
 		}
 	}
 	return kept
-}
-
-// openNotes opens the notes of the project the tab m names is in. The window
-// isn't told when that tab has moved or is going: the tab list says so, and
-// it then asks for them of the project's next tab.
-func (c *client) openNotes(m protocol.Message) {
-	if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil && !errors.Is(err, errNotesOwner) {
-		c.fail(m.ID, err.Error())
-	}
 }
 
 // harness opens the harness for the window's float (see openHarness)

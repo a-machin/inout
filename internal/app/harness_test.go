@@ -11,12 +11,17 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// harnessUp is the open harness float, nil when none is.
-func harnessUp(h *harness) *harnessFloat { return h.m.openHarnessFloat() }
+// harnessUp is the open float when it shows a harness, nil when none does.
+func harnessUp(h *harness) *scopeFloat {
+	if f := h.m.openScope(); f != nil && f.on == "harness" {
+		return f
+	}
+	return nil
+}
 
 // openHarness presses keys, which ask for a harness, and has the server
 // answer that it is tab.
-func openHarness(t *testing.T, h *harness, tab string, keys ...string) *harnessFloat {
+func openHarness(t *testing.T, h *harness, tab string, keys ...string) *scopeFloat {
 	t.Helper()
 	ask := askedHarness(t, h, keys...)
 	if ask.ID == "" {
@@ -100,7 +105,7 @@ func TestMainHarnessOpens(t *testing.T) {
 		t.Fatalf("asked for project %q, want the main harness", ask.Project)
 	}
 	// It's up at once, saying it's starting, and nothing is shown as it yet.
-	wantHarness(t, h, "before the answer", "harness:main")
+	wantHarness(t, h, "before the answer", "global-float")
 	if !strings.Contains(h.plain(), harnessStarting) {
 		t.Fatalf("no line while the harness starts:\n%s", h.plain())
 	}
@@ -109,16 +114,16 @@ func TestMainHarnessOpens(t *testing.T) {
 	}
 	answerHarness(h, ask, "h")
 	wantShows(t, h, "at the answer", "a1+h:h")
-	wantHarness(t, h, "at the answer", "harness:main")
+	wantHarness(t, h, "at the answer", "global-float")
 	f := harnessUp(h)
-	if got, want := h.m.slotRect(f), FloatHarness(Rect{W: 200, H: 50}); got != want {
+	if got, want := h.m.slotRect(f), FloatFrame(Rect{W: 200, H: 50}); got != want {
 		t.Errorf("the harness is at %+v, want %+v", got, want)
 	}
 	if !f.Dims() {
 		t.Error("the harness doesn't dim what's under it")
 	}
 	title := harnessTitle(h)
-	if !strings.Contains(title, "╭ ✳ Harness ─") || !strings.Contains(title, "─ keys go to the harness · ^space close ╮") {
+	if !strings.Contains(title, "╭ Global › Main harness ──") {
 		t.Errorf("title row %q", title)
 	}
 	h.server(screenOf("h", 46, map[int]string{0: "harness first"}))
@@ -211,18 +216,6 @@ func TestHarnessTopLevelNone(t *testing.T) {
 	}
 }
 
-// The project's main agent went as it was asked for, so the server gives
-// the main harness: the float is that.
-func TestHarnessIsWhatCame(t *testing.T) {
-	h := listWindow(t, "a1")
-	h.m.OpenHarness("pa")
-	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
-	wantHarness(t, h, "the main one came", "harness:main")
-	if title := harnessTitle(h); !strings.Contains(title, "╭ ✳ Harness ─") || !strings.Contains(title, "^space close") {
-		t.Errorf("title row %q", title)
-	}
-}
-
 func TestHarnessFloatKeysGoToHarness(t *testing.T) {
 	h := listWindow(t, "a1")
 	openHarness(t, h, "h", "ctrl+space")
@@ -236,84 +229,7 @@ func TestHarnessFloatKeysGoToHarness(t *testing.T) {
 	if paste := sent[len(sent)-1]; paste.Type != protocol.TypePaste || paste.Tab != "h" {
 		t.Errorf("the paste sent %+v, want it to h", paste)
 	}
-	wantHarness(t, h, "after them", "harness:main")
-}
-
-// What's typed as it starts is the harness's, sent once it comes.
-func TestHarnessHoldsKeysUntilItComes(t *testing.T) {
-	h := listWindow(t, "a1")
-	ask := askedHarness(t, h, "ctrl+space")
-	h.press("h", "i")
-	h.srv.none(t, protocol.TypeKey)
-	answerHarness(h, ask, "h")
-	typed := ""
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeKey {
-			if m.Tab != "h" {
-				t.Fatalf("a held key went to %q", m.Tab)
-			}
-			typed += string(rune(m.Key.Code))
-		}
-	}
-	if typed != "hi" {
-		t.Fatalf("sent %q once the harness came, want hi", typed)
-	}
-}
-
-func TestHarnessEscEscClosesWhenIdle(t *testing.T) {
-	// Whatever the second esc sees: the first one counted.
-	for _, after := range []string{"done", "working"} {
-		h := listWindow(t, "a1")
-		now := clocked(h)
-		openHarness(t, h, "h", "ctrl+space")
-		h.srv.take()
-		h.press("esc")
-		harnessState(h, "h", after)
-		*now = now.Add(300 * time.Millisecond)
-		h.press("esc")
-		wantHarness(t, h, "esc esc", "")
-		sent := h.srv.take()
-		if got := keysTo(sent); !slices.Equal(got, []string{"h"}) {
-			t.Errorf("the escs went to %q, want only the first, to h", got)
-		}
-		if got := showsIn(sent); !slices.Equal(got, []string{"a1:a1"}) {
-			t.Errorf("sent shows %q, want a1 alone", got)
-		}
-	}
-	h := listWindow(t, "a1")
-	now := clocked(h)
-	openHarness(t, h, "h", "ctrl+space")
-	h.press("esc")
-	*now = now.Add(500 * time.Millisecond)
-	h.press("esc")
-	wantHarness(t, h, "escs 500ms apart", "harness:main")
-	*now = now.Add(100 * time.Millisecond)
-	h.press("x", "esc")
-	wantHarness(t, h, "a key between two escs", "harness:main")
-}
-
-func TestHarnessEscEscWhileBusyGoesToClaude(t *testing.T) {
-	for _, state := range []string{"working", "needs_you"} {
-		h := listWindow(t, "a1")
-		now := clocked(h)
-		openHarness(t, h, "h", "ctrl+space")
-		harnessState(h, "h", state)
-		h.srv.take()
-		h.press("esc")
-		*now = now.Add(100 * time.Millisecond)
-		h.press("esc")
-		wantHarness(t, h, "esc esc while "+state, "harness:main")
-		if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h", "h"}) {
-			t.Errorf("%s: the escs went to %q, want both to h", state, got)
-		}
-		// Its own key still closes it, and once it's done so does esc esc.
-		h.press("ctrl+space")
-		wantHarness(t, h, "its key while "+state, "")
-		openHarness(t, h, "h", "ctrl+space")
-		harnessState(h, "h", "done")
-		h.press("esc", "esc")
-		wantHarness(t, h, "esc esc once done", "")
-	}
+	wantHarness(t, h, "after them", "global-float")
 }
 
 func TestHarnessCtrlShiftHFocusesList(t *testing.T) {
@@ -361,26 +277,6 @@ func TestHarnessRectSmallWindow(t *testing.T) {
 	}
 }
 
-// Shrinking below what it needs takes it down, and it doesn't open there.
-func TestHarnessInATooSmallWindow(t *testing.T) {
-	h := listWindow(t, "a1")
-	openHarness(t, h, "h", "ctrl+space")
-	h.srv.take()
-	h.update(tea.WindowSizeMsg{Width: 120, Height: 6})
-	wantHarness(t, h, "at 6 rows", "")
-	if h.m.notice != tooSmallFor(theHarness) {
-		t.Fatalf("notice %q", h.m.notice)
-	}
-	if show := h.srv.last(t, protocol.TypeShow); show.Focused != "a1" || len(show.Shown) != 1 {
-		t.Fatalf("show %+v, want a1 alone", show)
-	}
-	h.press("ctrl+space")
-	h.srv.none(t, protocol.TypeHarness)
-	if harnessUp(h) != nil || h.m.notice != tooSmallFor(theHarness) {
-		t.Fatalf("opened %v, notice %q", harnessUp(h), h.m.notice)
-	}
-}
-
 // The harness has the keys without moving the window from its project, and
 // its tab is sized to the inside of the float.
 func TestHarnessIsFocusedTab(t *testing.T) {
@@ -395,19 +291,6 @@ func TestHarnessIsFocusedTab(t *testing.T) {
 	}
 }
 
-func TestHarnessInnerSized(t *testing.T) {
-	h := listWindow(t, "a1")
-	f := openHarness(t, h, "h", "ctrl+space")
-	r, in := h.m.slotRect(f), f.Inner(h.m)
-	if want := (Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}); in != want {
-		t.Fatalf("inner %+v, want %+v: the title is on the border", in, want)
-	}
-	shown, _ := h.m.shown()
-	if shown[1].Cols != in.W || shown[1].Rows != in.H {
-		t.Fatalf("shown at %dx%d, want %dx%d", shown[1].Cols, shown[1].Rows, in.W, in.H)
-	}
-}
-
 // With no session open the harness still opens, and the server isn't told
 // the window is on it.
 func TestHarnessWithNoSessionOpen(t *testing.T) {
@@ -418,74 +301,12 @@ func TestHarnessWithNoSessionOpen(t *testing.T) {
 	wantShows(t, h, "opening it", "-+h:h")
 }
 
-// The harness opens over itself when it's what the terminal shows, at the
-// float's size, and what's under it stays inside the terminal.
-func TestHarnessOverItsOwnTab(t *testing.T) {
-	for _, c := range []struct{ on, key string }{{"h", "ctrl+space"}} {
-		h := listWindow(t, c.on)
-		f := openHarness(t, h, c.on, c.key)
-		shown, focused := h.m.shown()
-		if in := f.Inner(h.m); focused != c.on || len(shown) != 2 || shown[0].Tab != c.on || shown[1] != (protocol.ShownTab{Tab: c.on, Cols: in.W, Rows: in.H}) {
-			t.Fatalf("shown %+v focused %q", shown, focused)
-		}
-		if h.m.notice != "" {
-			t.Errorf("notice %q", h.m.notice)
-		}
-		h.server(screenOf(c.on, 46, map[int]string{0: strings.Repeat("w", 194)}))
-		for i, row := range strings.Split(h.plain(), "\n")[1:47] {
-			if !strings.HasSuffix(row, "│") {
-				t.Fatalf("row %d of the terminal's border is drawn over: %q", i+1, row)
-			}
-		}
-		h.press(c.key)
-		wantHarness(t, h, "its key again", "")
-		wantKeyTo(t, h, "its key again", c.on)
-	}
-}
-
-// Another project's harness takes the window to that project and stays up;
-// closing it goes back to the tab A came from. With Everything picked, the
-// pick stays.
-func TestOpenHarnessOfAnotherProject(t *testing.T) {
-	for _, everything := range []bool{false, true} {
-		h := listWindow(t, "b1")
-		scope := ScopeProject
-		if everything {
-			h.m.SelectEverything()
-			scope = ScopeEverything
-		}
-		h.srv.take()
-		h.m.OpenHarness("pa")
-		ask := h.srv.last(t, protocol.TypeHarness)
-		if ask.Project != "pa" {
-			t.Fatalf("asked for %q, want Alpha", ask.Project)
-		}
-		answerHarness(h, ask, "am")
-		wantShows(t, h, "opening it", "b1+am:am")
-		moveTo(h, "pa") // the server follows the tab shown
-		wantHarness(t, h, "in Alpha", "harness:pa")
-		wantKeyTo(t, h, "in Alpha", "am")
-		if s := h.m.Selection(); s.Scope != scope || s.Project != "pa" {
-			t.Fatalf("selection %+v, want Alpha and the pick as it was", s)
-		}
-		h.srv.take()
-		h.m.CloseFloat()
-		wantShows(t, h, "closing it", "b1:b1")
-		moveTo(h, "pb")
-		wantShows(t, h, "back in Beta")
-		wantKeyTo(t, h, "back in Beta", "b1")
-		if s := h.m.Selection(); s != (Selection{Scope: scope, Project: "pb", Tab: "b1"}) {
-			t.Fatalf("selection %+v, want b1 in Beta and the pick as it was", s)
-		}
-	}
-}
-
-// OpenHarness leaves the harness it's asked for up when it's there already.
-func TestOpenHarnessTwice(t *testing.T) {
+// OpenScope leaves the tab it's asked for up when it's there already.
+func TestOpenScopeTwice(t *testing.T) {
 	h := listWindow(t, "a1")
 	f := openHarness(t, h, "h", "ctrl+space")
 	h.srv.take()
-	h.m.OpenHarness("")
+	h.m.OpenScope(GlobalFloat, "harness")
 	h.srv.none(t, protocol.TypeHarness)
 	if harnessUp(h) != f {
 		t.Fatalf("open %v, want the same harness", h.m.OpenFloatNow())
@@ -505,76 +326,15 @@ func TestHarnessClosesWhenItsTabGoes(t *testing.T) {
 	}
 }
 
-// A reconnect keeps the harness up, unless it was waiting on the old
-// server's answer.
-func TestHarnessOverAReconnect(t *testing.T) {
-	h := listWindow(t, "a1")
-	openHarness(t, h, "h", "ctrl+space")
-	h.srv.take()
-	h.update(reconnectedMsg{h.srv})
-	wantShows(t, h, "reconnecting", "a1+h:h")
-	moveTo(h, "")
-	moveTo(h, "pa")
-	wantHarness(t, h, "reconnected", "harness:main")
-
-	h = listWindow(t, "a1")
-	h.press("ctrl+space")
-	h.update(reconnectedMsg{h.srv})
-	wantHarness(t, h, "reconnected while it waits", "")
-}
-
-// The floating space and a harness never show together.
-func TestHarnessAndFloatTakeTurns(t *testing.T) {
-	h := listWindow(t, "a1")
-	openHarness(t, h, "h", "ctrl+space")
-	h.press(`ctrl+\`)
-	if harnessUp(h) != nil || !spaceShown(h) {
-		t.Fatalf("harness %v, floating space %v", harnessUp(h), spaceShown(h))
-	}
-	openHarness(t, h, "h", "ctrl+space")
-	if spaceShown(h) {
-		t.Fatal("the floating space is still up under the harness")
-	}
-}
-
-// A floating space the window has no room for leaves the harness up.
-func TestFloatTooSmallLeavesTheHarness(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
-	h.update(tea.WindowSizeMsg{Width: 120, Height: 7})
-	openHarness(t, h, "h", "ctrl+space")
-	if h.m.floatSpaceFits() {
-		t.Fatal("want no room for the floating space")
-	}
-	h.srv.take()
-	h.press(`ctrl+\`)
-	wantHarness(t, h, `ctrl+\`, "harness:main")
-	if h.m.notice != "The window is too small for the floating space" {
-		t.Errorf("notice %q", h.m.notice)
-	}
-	h.srv.none(t, protocol.TypeShow)
-}
-
-// Next and previous go on from the tab under the harness, which closes.
-func TestHarnessClosesAsTheWindowMovesOn(t *testing.T) {
-	// Column 2 lists the forum, the board, the working a2, then a1.
-	for key, want := range map[string]string{"ctrl+shift+n": "fa", "ctrl+shift+p": "a2"} {
-		h := listWindow(t, "a1")
-		openHarness(t, h, "h", "ctrl+space")
-		h.press(key)
-		wantHarness(t, h, key, "")
-		wantKeyTo(t, h, key, want)
-	}
-}
-
-// A new tab opened from the harness closes it first, so the server opens it
+// A new session opened from the harness closes it first, so the server opens it
 // beside the tab under it rather than after the harness.
 func TestNewTabFromTheHarness(t *testing.T) {
 	h := listWindow(t, "a1")
 	openHarness(t, h, "h", "ctrl+space")
 	h.srv.take()
-	h.press("ctrl+b", "t")
+	h.press("ctrl+b", "c")
 	sent := h.srv.take()
-	if len(sent) != 2 || sent[0].Type != protocol.TypeShow || sent[0].Focused != "a1" || sent[1].Type != protocol.TypeNew || sent[1].Kind != "shell" {
+	if len(sent) != 2 || sent[0].Type != protocol.TypeShow || sent[0].Focused != "a1" || sent[1].Type != protocol.TypeNew || sent[1].Kind != "claude" {
 		t.Fatalf("sent %+v, want a1 shown and then the new tab", sent)
 	}
 	wantHarness(t, h, "a new tab", "")
@@ -586,22 +346,11 @@ func TestClickBesideTheHarness(t *testing.T) {
 	h := listWindow(t, "a1")
 	openHarness(t, h, "h", "ctrl+space")
 	h.clicked(50, 20)
-	wantHarness(t, h, "a click inside", "harness:main")
+	wantHarness(t, h, "a click inside", "global-float")
 	h.clicked(1, 9) // Beta's row in column 1
 	h.follow(listTabs)
 	wantHarness(t, h, "a click on Beta", "")
 	wantOn(t, h, "pb", "b3", "a click on Beta")
-}
-
-// Its own line says how to close it, so the bottom bar has only the
-// window's keys.
-func TestHarnessHints(t *testing.T) {
-	h := listWindow(t, "a1")
-	want := h.m.terminalHints()
-	openHarness(t, h, "h", "ctrl+space")
-	if got := h.m.barHints(); !slices.Equal(got, want) {
-		t.Fatalf("hints %+v, want %+v", got, want)
-	}
 }
 
 // Column 1's ✳ Harness row is marked while the main harness is up only.
@@ -754,24 +503,6 @@ func TestStartingHarnessKeepsKeysFromARename(t *testing.T) {
 		t.Fatalf("the box holds %+v, want Alpha", b.edit)
 	}
 	wantFocus(t, h, BlockProjects, "closing it")
-}
-
-// Every esc is Claude's when the first declined what it asked and it went
-// back to work before the second.
-func TestHarnessEscEscAsClaudeGoesBackToWork(t *testing.T) {
-	h := listWindow(t, "a1")
-	now := clocked(h)
-	openHarness(t, h, "h", "ctrl+space")
-	harnessState(h, "h", "needs_you")
-	h.srv.take()
-	h.press("esc")
-	harnessState(h, "h", "working")
-	*now = now.Add(100 * time.Millisecond)
-	h.press("esc")
-	wantHarness(t, h, "esc esc", "harness:main")
-	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h", "h"}) {
-		t.Errorf("the escs went to %q, want both to h", got)
-	}
 }
 
 // The terminal says keys go to its program only while they do.

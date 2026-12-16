@@ -9,12 +9,15 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// placeTabs is listTabs with Beta's main agent and Alpha's board open too.
+// placeTabs is listTabs with Beta's main agent and Alpha's board open too, and
+// the notes of Alpha (na) and of the top level (nl).
 // Alpha's sessions are a2 then a1, as a2 is working. Beta has no forum open.
 func placeTabs() []protocol.TabInfo {
 	return append(slices.Clone(listTabs),
 		protocol.TabInfo{ID: "ba", Name: "board", Kind: "board", ProjectID: "pa"},
-		protocol.TabInfo{ID: "bm", Name: "planner", Kind: "claude", ProjectID: "pb", Key: "main"})
+		protocol.TabInfo{ID: "bm", Name: "planner", Kind: "claude", ProjectID: "pb", Key: "main"},
+		protocol.TabInfo{ID: "na", Name: "Notes", Kind: "notes", ProjectID: "pa"},
+		protocol.TabInfo{ID: "nl", Name: "Notes", Kind: "notes"})
 }
 
 // placesWindow is listWindow on tab on, with placeTabs.
@@ -175,6 +178,10 @@ func TestAnotherProjectsHarnessGoesToThatProject(t *testing.T) {
 	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "pb" {
 		t.Fatalf("asked for the board of %q, want Beta's", ask.Project)
 	}
+	h.palettePick("betanotes")
+	if ask := h.srv.last(t, protocol.TypeNotes); ask.Project != "pb" {
+		t.Fatalf("asked for the notes of %q, want Beta's", ask.Project)
+	}
 }
 
 func TestProjectWithNoHarness(t *testing.T) {
@@ -298,35 +305,60 @@ func TestMainHarnessRefused(t *testing.T) {
 	}
 }
 
-// The server moves the window to a forum or board itself, so only the main
-// harness can be left unanswered.
-func TestLateAnswerDoesntMoveTheWindow(t *testing.T) {
-	for name, c := range map[string]struct {
-		away func(h *harness)
-		want Selection
-	}{
-		"session 2":  {func(h *harness) { h.press("ctrl+b", "2") }, Selection{Project: "", Tab: "l2"}},
-		"Everything": {func(h *harness) { h.m.SelectEverything() }, Selection{Scope: ScopeEverything, Tab: "l1"}},
-		"a float":    {func(h *harness) { h.press(`ctrl+\`) }, Selection{Tab: "l1"}},
-	} {
-		h := placesWindow(t, "l1")
-		h.m.GoToFixed("", "harness")
-		ask := h.srv.last(t, protocol.TypeHarness)
-		c.away(h)
-		up := h.m.OpenFloatNow()
-		h.srv.take()
+// onTheWayTo are the fixed tabs that have to be asked for, with where they're
+// asked for from l1: the main harness, as always, and those not open.
+var onTheWayTo = []struct{ project, which string }{{"", "harness"}, {"pb", "forum"}, {"pb", "board"}, {"pb", "notes"}}
+
+// goesTo goes to project's fixed tab, and gives what the window asked for it
+// with.
+func (h *harness) goesTo(project, which string) protocol.Message {
+	h.t.Helper()
+	h.m.GoToFixed(project, which)
+	return h.srv.last(h.t, which) // which is the message's type too
+}
+
+// answerAsk is the server's answer to ask, for any fixed tab.
+func (h *harness) answerAsk(ask protocol.Message) {
+	h.t.Helper()
+	if ask.Type == protocol.TypeHarness {
 		answerHarness(h, ask, "h")
-		if s := h.m.Selection(); s != c.want || h.m.OpenFloatNow() != up {
-			t.Errorf("%s: a late answer moved the window to %+v, float %v", name, s, h.m.OpenFloatNow())
+		return
+	}
+	h.answerFixed(ask)
+}
+
+func TestLateAnswerDoesntMoveTheWindow(t *testing.T) {
+	for _, to := range onTheWayTo {
+		for name, c := range map[string]struct {
+			away func(h *harness)
+			want Selection
+		}{
+			"session 2":  {func(h *harness) { h.press("ctrl+b", "2") }, Selection{Project: "", Tab: "l2"}},
+			"Everything": {func(h *harness) { h.m.SelectEverything() }, Selection{Scope: ScopeEverything, Tab: "l1"}},
+			"a float":    {func(h *harness) { h.press(`ctrl+\`) }, Selection{Tab: "l1"}},
+		} {
+			h := placesWindow(t, "l1")
+			ask := h.goesTo(to.project, to.which)
+			c.away(h)
+			up := h.m.OpenFloatNow()
+			h.srv.take()
+			h.answerAsk(ask)
+			if s := h.m.Selection(); s != c.want || h.m.OpenFloatNow() != up {
+				t.Errorf("%s, %s: a late answer moved the window to %+v, float %v", to.which, name, s, h.m.OpenFloatNow())
+			}
+			if to.which == "harness" { // the server counts it as shown from its answer
+				h.srv.last(t, protocol.TypeShow)
+			} else if sent := h.srv.take(); len(sent) != 0 {
+				t.Errorf("%s, %s: a late answer sent %+v", to.which, name, sent)
+			}
 		}
-		// The server counts the harness as shown from its answer.
-		h.srv.last(t, protocol.TypeShow)
 	}
 }
 
 func TestFixedTabsDontClose(t *testing.T) {
 	for tab, want := range map[string]string{
 		"fa": "The forum is always there", "ba": "The board is always there",
+		"na": "The notes are always there", "nl": "The notes are always there",
 		"am": "The harness is always there", "h": "The harness is always there",
 	} {
 		for _, k := range []string{"x", "r", "m"} {
@@ -386,7 +418,7 @@ func TestFixedKeyForATabNotOpen(t *testing.T) {
 // Enter on it goes to its project.
 func TestHarnessRowInEverything(t *testing.T) {
 	tabs := placeTabs()
-	tabs[len(tabs)-1].State = "working"
+	tabs[slices.IndexFunc(tabs, func(tab protocol.TabInfo) bool { return tab.ID == "bm" })].State = "working"
 	h := placesWindow(t, "a1")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
 	h.m.SelectEverything()
@@ -518,9 +550,9 @@ func TestEverythingLetsTheMainHarnessGo(t *testing.T) {
 
 // In the columns too, the keys that close, rename and move say why they don't.
 func TestFixedRowsSayTheyStay(t *testing.T) {
-	for row, want := range map[string]string{"Project harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there"} {
+	for row, want := range map[string]string{"Project harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there", "Notes": "The notes are always there"} {
 		for _, k := range []string{"x", "r", "m"} {
-			h := keysWindow(t, "b") // whose board isn't open
+			h := keysWindow(t, "b") // whose board and notes aren't open
 			cursorTo(t, h, row)
 			h.m.notice = ""
 			h.srv.take()
@@ -620,16 +652,15 @@ func TestMainHarnessSaysItsStarting(t *testing.T) {
 		h.press("enter")
 		*now = now.Add(harnessSlow)
 		away(h)
-		if says(h) {
+		if h.m.barNotice() == harnessStarting {
 			t.Errorf("gone to %s, it's still said", name)
 		}
 	}
 }
 
-// However A leaves while the main harness is on its way, the wait for it
-// ends: what they type goes to the tab they're on, and the late answer moves
-// nothing.
-func TestLeavingEndsTheWaitForTheMainHarness(t *testing.T) {
+// However A leaves while a fixed tab is on its way, the wait for it ends: what
+// they type goes to the tab they're on, and the late answer moves nothing.
+func TestLeavingEndsTheWaitForAFixedTab(t *testing.T) {
 	project := func(h *harness) {
 		h.m.Focus(BlockProjects)
 		h.press("n")
@@ -665,24 +696,28 @@ func TestLeavingEndsTheWaitForTheMainHarness(t *testing.T) {
 		"stepping on":                         {func(h *harness) { h.press("ctrl+shift+n") }, "l2"},
 		"stepping back to the open tab":       {func(h *harness) { h.press("ctrl+shift+super+n") }, "l1"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			h := placesWindow(t, "l1")
-			h.m.GoToFixed("", "harness")
-			ask := h.srv.last(t, protocol.TypeHarness)
-			c.leave(h)
-			if h.m.OpenFloatNow() != nil || h.m.searching() != nil || h.m.shell.focus != BlockTerminal {
-				t.Fatalf("not back on the terminal: float %v, focus %v", h.m.OpenFloatNow(), h.m.shell.focus)
+		for _, to := range onTheWayTo {
+			if strings.HasPrefix(name, "stepping") && to.which != "harness" {
+				continue // on the way to Beta, next waits for its list, and the next place isn't l1's
 			}
-			h.srv.take()
-			h.press("x")
-			answerHarness(h, ask, "h")
-			if got := keysTo(h.srv.take()); !slices.Equal(got, []string{c.on}) {
-				t.Errorf("x went to %q, want %s", got, c.on)
-			}
-			if s := h.m.Selection(); s.Tab != c.on {
-				t.Errorf("the late answer moved the window to %+v, want %s", s, c.on)
-			}
-		})
+			t.Run(to.which+"/"+name, func(t *testing.T) {
+				h := placesWindow(t, "l1")
+				ask := h.goesTo(to.project, to.which)
+				c.leave(h)
+				if h.m.OpenFloatNow() != nil || h.m.searching() != nil || h.m.shell.focus != BlockTerminal {
+					t.Fatalf("not back on the terminal: float %v, focus %v", h.m.OpenFloatNow(), h.m.shell.focus)
+				}
+				h.srv.take()
+				h.press("x")
+				h.answerAsk(ask)
+				if got := keysTo(h.srv.take()); !slices.Equal(got, []string{c.on}) {
+					t.Errorf("x went to %q, want %s", got, c.on)
+				}
+				if s := h.m.Selection(); s.Tab != c.on {
+					t.Errorf("the late answer moved the window to %+v, want %s", s, c.on)
+				}
+			})
+		}
 	}
 }
 
@@ -694,7 +729,6 @@ func TestMainHarnessAnswersUnderAFloat(t *testing.T) {
 		open func(h *harness)
 		on   string
 	}{
-		"the notes":       {func(h *harness) { h.press("ctrl+shift+e") }, "l1"},
 		"Claude's record": {func(h *harness) { h.m.OpenFloat(&recordFloat{tab: "l1"}) }, "l1"},
 		"help":            {func(h *harness) { h.press("ctrl+b", "?") }, "h"},
 		"the palette":     {func(h *harness) { h.press("super+k") }, "h"},
@@ -801,5 +835,106 @@ func TestFixedKeysOnTheWayToAnEmptyProject(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A forum, board or notes that isn't open is asked for without the server
+// moving the window, and the window goes there itself with the answer. What A
+// types meanwhile is for that tab. An older server moves the window instead,
+// and answers nothing.
+func TestFixedTabNotOpenComes(t *testing.T) {
+	for _, to := range onTheWayTo[1:] {
+		for _, older := range []bool{false, true} {
+			h := placesWindow(t, "l1")
+			ask := h.goesTo(to.project, to.which)
+			if !ask.Stay || ask.ID == "" {
+				t.Fatalf("asked with %+v, want Stay and an id", ask)
+			}
+			h.press("x")
+			h.srv.none(t, protocol.TypeKey)
+			if older {
+				h.movedFixed(ask)
+			} else {
+				h.answerFixed(ask)
+			}
+			sent := h.srv.take()
+			id := "new-" + to.which
+			if got := keysTo(sent); !slices.Equal(got, []string{id}) {
+				t.Errorf("%s, older %v: x went to %q", to.which, older, got)
+			}
+			if got := showsIn(sent); !older && !slices.Contains(got, id+":"+id) {
+				t.Errorf("%s: shows %q, want one of %s", to.which, got, id)
+			}
+			h.tabs(h.m.projects, h.m.allTabs, id)
+			wantPlace(t, h, to.which, ScopeProject, "pb", id, BlockTerminal)
+			if h.m.forumAsked != "" {
+				t.Errorf("%s, older %v: still waited for", to.which, older)
+			}
+		}
+	}
+}
+
+// A project's key pressed while another project's forum is on its way is for
+// the project on screen, and the forum's answer doesn't take A off it. With
+// that tab not open either, the two answers may come in either order.
+func TestFixedKeyWhileAnotherProjectsForumComes(t *testing.T) {
+	h := placesWindow(t, "a1")
+	ask := h.goesTo("pb", "forum")
+	h.press(harnessKey)
+	h.answerFixed(ask)
+	h.answerAll()
+	wantPlace(t, h, "S", ScopeProject, "pa", "am", BlockTerminal)
+
+	for _, forumFirst := range []bool{true, false} {
+		h := stepWindow(t, "a1", "ba")
+		forum := h.goesTo("pb", "forum")
+		h.press("ctrl+b", "B")
+		asks := []protocol.Message{forum, h.srv.last(t, protocol.TypeBoard)}
+		if asks[1].Project != "pa" {
+			t.Fatalf("B asked for the board of %q, want Alpha's", asks[1].Project)
+		}
+		if !forumFirst {
+			slices.Reverse(asks)
+		}
+		for _, ask := range asks {
+			h.answerFixed(ask)
+		}
+		h.answerAll()
+		wantPlace(t, h, "B", ScopeProject, "pa", "new-board", BlockTerminal)
+	}
+}
+
+// Moving a fixed tab or its row says why nothing happens, as x, r and m do.
+func TestMovingAFixedTabSaysItStays(t *testing.T) {
+	says := map[string]string{"am": "The harness is always there", "fa": "The forum is always there",
+		"ba": "The board is always there", "na": "The notes are always there"}
+	for tab, want := range says {
+		for _, c := range []struct {
+			focus BlockID
+			keys  []string
+		}{
+			{BlockTerminal, []string{"ctrl+b", "<"}}, {BlockTerminal, []string{"ctrl+b", ">"}}, {BlockTerminal, []string{"ctrl+alt+down"}},
+			{BlockList, []string{"J"}}, {BlockList, []string{"K"}},
+		} {
+			h := placesWindow(t, tab)
+			h.m.Focus(c.focus)
+			h.press(c.keys...)
+			if h.m.notice != want {
+				t.Errorf("%v with %s open: notice %q, want %q", c.keys, tab, h.m.notice, want)
+			}
+			h.srv.none(t, protocol.TypeMove)
+		}
+	}
+	// A row whose tab isn't open, with a session open.
+	for row, want := range map[string]string{"# Forum": says["fa"], "Board": says["ba"], "Notes": says["na"]} {
+		h := keysWindow(t, "b")
+		h.m.allTabs = slices.DeleteFunc(slices.Clone(h.m.allTabs), func(t protocol.TabInfo) bool { return t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" })
+		cursorTo(t, h, row)
+		h.srv.take()
+		h.press("J")
+		if h.m.notice != want {
+			t.Errorf("J on %s: notice %q, want %q", row, h.m.notice, want)
+		}
+		h.srv.none(t, protocol.TypeMove)
 	}
 }

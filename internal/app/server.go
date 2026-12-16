@@ -61,6 +61,9 @@ func (m *Model) reconnect() tea.Cmd {
 }
 
 func (m *Model) fromServer(msg protocol.Message) {
+	if msg.Type != protocol.TypeError && m.scopeArrived(msg.ID, msg.Tab) {
+		return
+	}
 	switch msg.Type {
 	case protocol.TypeTabs:
 		m.topbar = msg.Topbar
@@ -138,6 +141,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab)
+	case protocol.TypeShell:
+		m.shellFromServer(msg.Tab)
+	case protocol.TypeEscUnused:
+		m.escUnused(msg.Tab)
 	case protocol.TypeOpenSpace:
 		m.openSpaceFromServer(msg.Tab, msg.Space)
 	case protocol.TypeListRows:
@@ -173,6 +180,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
+	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
+		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeError:
@@ -193,15 +202,14 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.forumAsked = ""
 		}
 		if msg.ID != "" && msg.ID == m.pickedID {
+			m.shellAfter = nil // the window isn't going there
 			m.projectRefused()
 		}
 		if strings.HasPrefix(msg.ID, "float-") {
-			m.floatSpaceRefused(msg.ID)
+			m.shellRefused(msg.ID)
 			m.spaceRefused(msg.ID)
 		}
-		if strings.HasPrefix(msg.ID, "harness-") {
-			m.harnessRefused(msg.ID)
-		}
+		m.scopeRefused(msg.ID)
 	}
 }
 
@@ -210,7 +218,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 // one the server goes to takes it (see neighbour). was is the window's
 // project before this message, which may have moved it.
 func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
-	old, oldFloats := m.allTabs, m.floats
+	old := m.allTabs
 	oldGens := gens(m.allTabs, m.floats)
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
 	// The list comes in tree order (see protocol.Message.Tabs), which is
@@ -219,7 +227,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	for _, t := range list {
 		if t.PanelOf != "" {
 			m.panelTabs = append(m.panelTabs, t) // never an ordinary tab
-		} else if t.FloatOf != "" {
+		} else if t.FloatOf != "" || t.FloatShell {
 			m.floats = append(m.floats, t)
 		} else {
 			m.allTabs = append(m.allTabs, t)
@@ -266,13 +274,11 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.toastChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
-	m.followHarness()
-	m.followFloatSpace(oldFloats)
+	m.followScopes()
 	if fell {
 		m.showUnder()
 	}
 	m.syncShow()
-	m.sendTyped() // before what was typed since they were opened again
 	m.sendHeld()
 	m.startOnHarness()
 }

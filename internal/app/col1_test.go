@@ -94,8 +94,8 @@ func (h *harness) answer() {
 	for _, msg := range h.srv.take() {
 		switch msg.Type {
 		case protocol.TypeShow:
-			if msg.Focused != "" {
-				h.tabs(h.m.projects, h.m.allTabs, msg.Focused)
+			if base := baseOf(msg); base != "" {
+				h.tabs(h.m.projects, h.m.allTabs, base)
 			}
 		case protocol.TypeProject:
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Projects: h.m.projects, Project: msg.Project})
@@ -202,8 +202,8 @@ func TestCol1TopLevelCounts(t *testing.T) {
 		t.Errorf("top level %+v, want the one loose tab working and the harness left out", c)
 	}
 	h.tabs(s01Projects(), append(s01Tabs(),
-		protocol.TabInfo{ID: "f1", Kind: "shell", FloatOf: "h", Running: true},
-		protocol.TabInfo{ID: "f2", Kind: "shell", FloatOf: "h"},
+		protocol.TabInfo{ID: "f1", Kind: "shell", FloatShell: true, Running: true},
+		protocol.TabInfo{ID: "f2", Kind: "shell", FloatShell: true},
 		protocol.TabInfo{ID: "f3", Kind: "shell", FloatOf: "5j1", Space: "notes/notes", Running: true}), "5j1")
 	if c := h.m.topLevelCounts(); c.Working != 2 {
 		t.Errorf("top level %+v, want the floating shell with a program running counted too", c)
@@ -709,6 +709,23 @@ func TestCol1Archive(t *testing.T) {
 	}
 }
 
+// The question names the project's shells with something running in them
+// after its sessions, and no other project's or global one.
+func TestArchiveNamesRunningShells(t *testing.T) {
+	h := s01Window(t, "5j1")
+	shells := []protocol.TabInfo{ownShell("s1", "dec", "npm run dev", 90), ownShell("s2", "dec", "zsh", 91),
+		ownShell("s3", "", "htop", 92), ownShell("s4", "other", "make", 93)}
+	for i := range shells {
+		shells[i].Running = shells[i].ID != "s2"
+	}
+	h.tabs(s01Projects(), append(s01Tabs(), shells...), "5j1")
+	h.m.Focus(BlockProjects)
+	h.press("a")
+	if h.m.notice != "stops 5J1, 1A1, npm run dev" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
 // a in column 2 asks about the project it shows, on its row in column 1,
 // and focus comes back.
 func TestArchiveFromColumn2(t *testing.T) {
@@ -963,10 +980,10 @@ func TestCol1HintsNameTheKeysThatWork(t *testing.T) {
 }
 
 // A Claude waiting in a scratch shell has its own row, named as the shell,
-// counts on the Top level row, and enter opens the floating space on it.
+// counts on the Top level row, and enter opens its float on it.
 func TestEverythingWaitingShell(t *testing.T) {
 	h := listWindow(t, "a1")
-	s1, s2 := shellOf("s1", "h", "zsh", 20), needsYou(shellOf("s2", "h", "claude", 21), 7)
+	s1, s2 := ownShell("s1", "", "zsh", 20), needsYou(ownShell("s2", "", "claude", 21), 7)
 	s2.Running = true
 	bringQuiet(h, s1, s2)
 	if c := h.m.topLevelCounts(); c != (col1Counts{NeedsYou: 1}) {
@@ -977,10 +994,10 @@ func TestEverythingWaitingShell(t *testing.T) {
 	}
 	h.m.Focus(BlockEverything)
 	h.press("down", "enter")
-	if got := spaceShows(h); got != "s2" || h.m.focused != "a1" {
+	if got := shellShows(h); got != "s2" || h.m.focused != "a1" {
 		t.Fatalf("enter: the space shows %q over %q, want s2 over a1", got, h.m.focused)
 	}
-	h.press(`ctrl+\`)
+	h.shells()
 
 	// The harness waiting too is a row of its own, since when it asked.
 	tabs := append(waiting("h"), s1, s2)

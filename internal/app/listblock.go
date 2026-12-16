@@ -87,7 +87,7 @@ type rowID struct {
 }
 
 // idOf is row r's identity: a session's tab, a heading's group. The
-// project's Harness, Forum and Board rows are one of a kind and are there
+// Harness, Forum, Board and Notes rows are one of a kind and are there
 // before their tabs are, so they go by kind alone; Everything's harness
 // rows (which have a group) go by tab. Floating space is named, so it isn't
 // the zero rowID, which is the cursor on no row.
@@ -138,9 +138,9 @@ func nearest(rows []listRow, i int) int {
 	return -1
 }
 
-// openRow is the place of the open session's row (the forum's and the
-// board's too), -1 for none. A harness, forum or board A has asked for that
-// isn't here yet counts as open, so its row is highlighted at once.
+// openRow is the place of the open session's row (the forum's, the board's
+// and the notes' too), -1 for none. A harness, forum, board or notes A has
+// asked for that isn't here yet counts as open, so its row is highlighted at once.
 func openRow(m *Model, rows []listRow) int {
 	if project, which, ok := m.fixedComing(); ok {
 		i := slices.IndexFunc(rows, func(r listRow) bool {
@@ -158,7 +158,7 @@ func openRow(m *Model, rows []listRow) int {
 }
 
 // home puts the cursor on the open session's row, else the first session,
-// else ✳ Harness, else the first row it can be on.
+// else ✳ Project harness, else the first row it can be on.
 func (b *listBlock) home(m *Model, rows []listRow) {
 	i := openRow(m, rows)
 	for _, kind := range []listRowKind{lrSession, lrHarness} {
@@ -223,7 +223,7 @@ func (b *listBlock) move(rows []listRow, n int) bool {
 
 // Focused puts the cursor on the open session's row (see home), except
 // that back from the Session block it stays on a row that isn't a session's
-// (✳ Harness, say), which that block was about. A list that hasn't been
+// (✳ Project harness, say), which that block was about. A list that hasn't been
 // drawn yet starts at its top.
 func (b *listBlock) Focused(m *Model, from BlockID) {
 	if now := listing(m); now != b.listed {
@@ -410,7 +410,7 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	b.sync(m, rows)
 	r, ok := b.row(rows)
 	switch a {
-	case keys.CloseTab, keys.RenameTab, keys.MoveTab:
+	case keys.CloseTab, keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		if b.behind(m) {
 			return true, nil
 		}
@@ -483,11 +483,11 @@ func (b *listBlock) behind(m *Model) bool {
 	return m.picked && m.pickedTo != s.Project || m.isTab(s.Tab) && m.projectOf(s.Tab) != s.Project
 }
 
-// land opens what the cursor landed on: a session, a harness, the forum or
-// the board (the server opens the last two when they have no tab yet). Column
-// 2 goes on listing what it lists, so going through Everything's lists
-// doesn't end them at a harness. Any other row opens nothing: j/k never opens
-// a float.
+// land opens what the cursor landed on: a session, a harness, the forum,
+// the board or the notes (the server opens the last three when they have no tab
+// yet). Column 2 goes on listing what it lists, so going through Everything's
+// lists doesn't end them at a harness. Any other row opens nothing: j/k never
+// opens a float.
 func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 	r, _ := b.row(rows)
 	switch r.Kind {
@@ -497,6 +497,8 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 		return m.showFixed(m.project, "forum")
 	case lrBoard:
 		return m.showFixed(m.project, "board")
+	case lrNotes:
+		return m.showFixed(m.project, "notes")
 	case lrSession:
 		return m.SelectTab(r.Tab)
 	}
@@ -513,7 +515,7 @@ func (b *listBlock) harnessProject(m *Model, r listRow) string {
 }
 
 // open is enter on the cursor's row: a heading folds, Floating space opens
-// as a float, and a session, a harness, the forum or the board opens in the
+// as a float, and a session, a harness, the forum, the board or the notes open in the
 // terminal, which takes focus. With Everything picked column 2 stays on
 // Everything's lists, but for a harness, whose project it goes to.
 func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
@@ -527,7 +529,7 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	case r.Kind == lrHarness:
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrText:
-		return m.toggleFloatSpace()
+		return m.OpenScope(GlobalFloat, "")
 	}
 	cmd := b.land(m, rows)
 	m.Focus(BlockTerminal)

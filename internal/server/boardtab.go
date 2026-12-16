@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -70,28 +71,27 @@ func (s *Server) ensureBoardTab(project string) (string, error) {
 	return tab.Record.ID, nil
 }
 
-// goToBoard moves window c to project's board tab, opening it when it isn't
-// open. The top level and an archived project have none.
-func (c *client) goToBoard(project string, id string) {
-	if project == "" {
-		c.fail(id, errNoBoardAtTop.Error())
+// goToBoard moves window c to the board tab of the project m names, opening
+// it when it isn't open, or only opens it with m's Stay. The top level and an
+// archived project have none.
+func (c *client) goToBoard(m protocol.Message) {
+	if m.Project == "" {
+		c.fail(m.ID, errNoBoardAtTop.Error())
 		return
 	}
-	p, err := c.srv.project(project)
+	p, err := c.srv.project(m.Project)
 	switch {
 	case err != nil:
-		c.fail(id, err.Error())
+		c.fail(m.ID, err.Error())
 		return
 	case p.Archived:
-		c.fail(id, p.Name+" is archived, so its board can't be opened")
+		c.fail(m.ID, p.Name+" is archived, so its board can't be opened")
 		return
 	}
-	tab, err := c.srv.ensureBoardTab(project)
+	tab, err := c.srv.ensureBoardTab(m.Project)
 	if err != nil {
-		c.fail(id, "The board couldn't be opened: "+err.Error())
+		c.fail(m.ID, "The board couldn't be opened: "+err.Error())
 		return
 	}
-	// The window learns of the tab before it goes there.
-	c.srv.sendTabsTo([]*client{c})
-	c.goTo(tab)
+	c.goToOrStay(m, tab)
 }

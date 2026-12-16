@@ -16,9 +16,14 @@ type forumAsk struct {
 	post    string
 }
 
-// shownForum is the project whose forum is the shown tab, ok false when
-// another tab is.
+// shownForum is the project whose forum is the shown tab, in the project's
+// float or else in the main area, ok false when another tab is.
 func (m *Model) shownForum() (project string, ok bool) {
+	if f := m.openScope(); f != nil && f.tab != "" {
+		if t, _ := m.tabInfo(f.tab); t.Kind == "forum" {
+			return t.ProjectID, true
+		}
+	}
 	t, known := m.tabInfo(m.Selection().Tab)
 	if !known || t.Kind != "forum" {
 		return "", false

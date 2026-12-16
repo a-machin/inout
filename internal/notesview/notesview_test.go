@@ -142,7 +142,7 @@ func TestNotesTypesAndSaves(t *testing.T) {
 	f := newFakeFiles()
 	m := editor(t, f, 80, 10)
 	press(m, "h", "i", "enter", "t", "h", "e", "r", "e")
-	if got := footer(m); got != "saving · ^⇧e or esc close" {
+	if got := footer(m); got != "saving" {
 		t.Fatalf("footer before the tick = %q", got)
 	}
 	if len(f.writes) != 0 {
@@ -152,7 +152,7 @@ func TestNotesTypesAndSaves(t *testing.T) {
 	if len(f.writes) != 1 || f.writes[0] != "project=hi\nthere" {
 		t.Fatalf("writes = %q", f.writes)
 	}
-	if got := footer(m); got != "saved · ^⇧e or esc close" {
+	if got := footer(m); got != "saved" {
 		t.Fatalf("footer after the tick = %q", got)
 	}
 }
@@ -466,7 +466,7 @@ func TestNotesNoSaveBeforeLoad(t *testing.T) {
 	if cmd := press(m, "x"); cmd != nil {
 		t.Fatal("typing before the first read was taken")
 	}
-	if got := footer(m); got != "loading · ^⇧e or esc close" {
+	if got := footer(m); got != "loading" {
 		t.Fatalf("footer = %q", got)
 	}
 	m.Update(saveMsg{gen: m.gen})
@@ -542,7 +542,7 @@ func TestNotesReadClearsError(t *testing.T) {
 	m := New(f, "project", "mine")
 	m.Update(readMsg{errs: [2]error{errors.New("boom"), nil}})
 	m.Update(readMsg{})
-	if got := footer(m); got != "saved · ^⇧e or esc close" {
+	if got := footer(m); got != "saved" {
 		t.Fatalf("footer = %q", got)
 	}
 }
@@ -557,7 +557,7 @@ func TestNotesFlushNowSavesLoadedDirtyTabs(t *testing.T) {
 	if f.text["project"] != "hi" || len(f.writes) != 1 {
 		t.Fatalf("writes = %q", f.writes)
 	}
-	if got := footer(m); got != "saved · ^⇧e or esc close" {
+	if got := footer(m); got != "saved" {
 		t.Fatalf("footer = %q", got)
 	}
 	// Never read: left alone.
@@ -598,7 +598,7 @@ func TestNotesPollClearsErrorWithoutNewerFile(t *testing.T) {
 	m := editor(t, f, 80, 10)
 	m.tabs[0].err = "can't read the notes: boom"
 	m.Update(pollMsg{})
-	if got := footer(m); got != "saved · ^⇧e or esc close" {
+	if got := footer(m); got != "saved" {
 		t.Fatalf("footer = %q", got)
 	}
 }

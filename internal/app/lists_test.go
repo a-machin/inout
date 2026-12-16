@@ -73,7 +73,7 @@ func (h *harness) follow(tabs []protocol.TabInfo) []protocol.Message {
 		case protocol.TypeShow:
 			p := ""
 			for _, t := range tabs {
-				if t.ID == msg.Focused {
+				if t.ID == baseOf(msg) {
 					p = t.ProjectID
 				}
 			}
@@ -178,13 +178,17 @@ func TestEnterOnProjectFocusesList(t *testing.T) {
 func TestJKInListSwitchesSession(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.press("ctrl+shift+b")
-	// Alpha: ✳ Harness, # Forum, ☐ Board, SESSIONS, 1 a2 (working), 2 a1.
+	// Alpha: ✳ Harness, # Forum, ☐ Board, ✎ Notes, SESSIONS, 1 a2 (working), 2 a1.
 	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a2", "k from a1")
 	h.press("k")
 	if s := h.follow(listTabs); shown(s) != "" {
 		t.Fatalf("k onto SESSIONS showed %q", shown(s))
+	}
+	h.press("k")
+	if s := h.follow(listTabs); shown(s) != "" {
+		t.Fatalf("k onto ✎ Notes showed %q with none open", shown(s))
 	}
 	h.press("k")
 	if s := h.follow(listTabs); shown(s) != "" {
@@ -196,7 +200,7 @@ func TestJKInListSwitchesSession(t *testing.T) {
 	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "am", "k onto ✳ Harness")
-	h.press("j", "j", "j", "j", "j")
+	h.press("j", "j", "j", "j", "j", "j")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a1", "j to the last session")
 	wantFocus(t, h, BlockList, "j k in the list")

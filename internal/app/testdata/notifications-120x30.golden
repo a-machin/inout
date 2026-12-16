@@ -5,10 +5,10 @@
 │ ✳ Hns ✓││ ✳ Project harness     ^⇧s││                       │ ● 5J1 Allow? · Decisions revamp                   2m │ │
 │ ⌂ Top ◌││ # Forum             3 new││                       │ SINCE YOU LOOKED                                     │ │
 │        ││ ☐ Board              ^b B││                       │ # 3 forum posts · Decisions revamp             07:56 │ │
-│ InOu  ◌││ SESSIONS 2         ^t new││                       │ ✓ gen finished · General                       07:48 │ │
-│▎DecR  ●││ 1 5J1 Esc back to Clau… ●││                       │ ◆ adr added a decision · ADR-117 Platform API  07:45 │ │
-│ InOP  ◌││▎2 1A1 Sending           ◌││                       │ ✓ sd616 finished · SD-616 Session policy       07:20 │ │
-│ InOR  ◌││                          ││                       │ ◌ 1A1 started · Decisions revamp               07:10 │ │
+│ InOu  ◌││ ✎ Notes               ^⇧e││                       │ ✓ gen finished · General                       07:48 │ │
+│▎DecR  ●││ SESSIONS 2         ^t new││                       │ ◆ adr added a decision · ADR-117 Platform API  07:45 │ │
+│ InOP  ◌││ 1 5J1 Esc back to Clau… ●││                       │ ✓ sd616 finished · SD-616 Session policy       07:20 │ │
+│ InOR  ◌││▎2 1A1 Sending           ◌││                       │ ◌ 1A1 started · Decisions revamp               07:10 │ │
 │        ││                          ││                       ╰ ^⇧g go to top · ^b N hide ───────────────────────────╯ │
 │ S616  ◌││                          ││                                                                                │
 │ A117  ◌││                          ││                                                                                │

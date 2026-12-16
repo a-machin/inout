@@ -157,6 +157,17 @@ const (
 	// TypeBoard moves the window to project Project's board tab, opening
 	// it when it isn't open.
 	TypeBoard = "board"
+	// TypeNotes moves the window to project Project's notes tab ("" is the
+	// top level's), opening it when it isn't open; an error (ID pairs it)
+	// says why it couldn't.
+	//
+	// With Stay, any of TypeForum, TypeBoard and TypeNotes opens the tab and
+	// leaves the window where it is, for a window to show it in a float. The
+	// answer, to that window only, has the same type and ID, with Project
+	// and the tab's id in Tab, and comes after a list that has the tab.
+	// Opening the forum this way doesn't count as having seen it: the window
+	// says so when it shows it (TypeForumSeen).
+	TypeNotes = "notes"
 )
 
 // Message types, server to client.
@@ -203,6 +214,14 @@ const (
 	// Space (its id) over it, as if A had asked there: a program running in
 	// Tab asked with the space-open call.
 	TypeOpenSpace = "open-space"
+	// TypeShell asks a window to show shell Tab, of project Project ("" for
+	// a global one), in its float (inout goto on a shell). The server doesn't
+	// move the window: from another project the window goes to Project itself.
+	TypeShell = "shell"
+	// TypeEscUnused tells a window showing tab Tab that the program in it had
+	// no use for the esc A pressed there (the esc-unused call), so the window
+	// may use it, as to close the float the tab is in.
+	TypeEscUnused = "esc-unused"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).
@@ -333,19 +352,20 @@ type Message struct {
 	Argv []string `json:"argv,omitempty"`
 	Cwd  string   `json:"cwd,omitempty"`
 	Name string   `json:"name,omitempty"`
-	// FloatOf, in new, asks for that tab's floating terminal: a shell in
-	// the tab's folder, made on first use. Asking again makes no second one,
-	// unless Another is set: then it always starts a new terminal in the
-	// tab's floating space.
+	// FloatOf, in new, is the tab whose Pin or Space is asked for.
 	FloatOf string `json:"floatOf,omitempty"`
-	Another bool   `json:"another,omitempty"`
+	// FloatShell, in new, asks for a shell that belongs to a float and to no
+	// tab: project Project's, in the project's folder, or with no Project a
+	// global one, in the folder of tab Tab (the one open). It's always a new
+	// one. The answer is new's.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin, in new with FloatOf, asks for a space tab showing that pin of
-	// the tab (Another is then ignored): the one already open, if there is
-	// one. In unpin it is the pin to remove.
+	// the tab: the one already open, if there is one. In unpin it is the pin
+	// to remove.
 	Pin string `json:"pin,omitempty"`
 	// Space, in new with FloatOf, asks for a plugin's space tab of that
 	// tab: the space's id, as a command's Space names it. Asking again
-	// makes no second one (Another is then ignored).
+	// makes no second one.
 	Space string `json:"space,omitempty"`
 
 	// move: the new position.
@@ -392,6 +412,10 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
+
+	// Stay, in forum, board and notes, opens the tab without moving the
+	// window to it.
+	Stay bool `json:"stay,omitempty"`
 	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
@@ -476,11 +500,14 @@ type TabInfo struct {
 	Colour string `json:"colour"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
+	// FloatShell is set on a shell that belongs to a float and to no tab:
+	// ProjectID's, or with none the global one. FloatOf is then empty.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin is set on a floating terminal that shows one of its tab's pins:
 	// the pin's id.
 	Pin string `json:"pin,omitempty"`
 	// Space is set on a floating terminal that is a plugin's space tab:
-	// "<plugin id>/<space id>".
+	// "<plugin id>/<space id>". A notes tab has none.
 	Space string `json:"space,omitempty"`
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.

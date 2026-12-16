@@ -124,8 +124,8 @@ type Model struct {
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
-	notesTyped []typedNotes       // what A typed in notes closed before their tab came
-	spaceLast  string             // the floating space's tab that showed last
+	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
+	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
 	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
@@ -135,24 +135,28 @@ type Model struct {
 	awaitTimed int                // the last one with a timer
 	showMoved  bool               // the last show takes the window to project showTo, and no list has said so yet
 	showTo     string             // see showMoved
-	picked     bool               // the window asked for project pickedTo, and no list has said so yet
+	picked     bool               // the window asked for project pickedTo, and the server hasn't said it's there yet
 	pickedTo   string             // see picked
+	pickedAt   time.Time          // when it was last asked for
+	pickedTwo  bool               // it has been asked for twice (pickLate)
 	toldTab    string             // the tab the last show named, "" once the window has asked for a project since
 	pickedID   string             // the id of the message asking for it
 	rejoinID   string             // the pickedID sent on connecting again
 	askSeq     int                // numbers the messages asking for a project or a forum
-	forumAsked string             // the id of the message asking for a forum, board or the main harness, while the window waits to be there
+	forumAsked string             // the id of the message asking for a forum, board, notes or the main harness, while the window waits to be there
 	forumAt    time.Time          // when it was sent
-	forumKind  string             // which of the three it is
+	forumKind  string             // which of those it is
 	forumOf    string             // whose
 	forumTaken bool               // the server has named another tab since: what A types is still for the forum
 	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
 	notesFloat   string               // what notesOnFloat last saw in the open float
-	spaceClosing map[string]time.Time // the floating space's tabs being closed, since when
+	spaceClosing map[string]time.Time // the floats' shells and pins being closed, since when
 
-	harnessSeq int // numbers the harness messages
+	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
+
+	lastFloatTab map[string]string // the tab each project's float was last on, and the global one's under "|"
 
 	mode       mode
 	prefixSeq  int  // which prefix press a popup timer belongs to
@@ -257,7 +261,7 @@ type Model struct {
 
 	starting     bool   // no tabs have come yet (start.go)
 	startHarness bool   // the window opens on the main harness, once it has a size
-	startShell   string // or on this tab of the floating space
+	startShell   string // or on this shell or pin, in its float
 
 	readReduce    func() bool // reads macOS Reduce motion
 	reduceRead    bool        // Reduce motion has been read
@@ -389,7 +393,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.w, m.h = msg.Width, msg.Height
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
-		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		// A view that waited for that shows now, so the session is sized once.
@@ -467,9 +470,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.mode, m.confirm = modeTab, nil
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
-			if m.floatPaste(msg.Content) {
+			if took, cmd := m.floatPaste(msg.Content); took {
 				m.nowTyping("")
-				break // the float's tab's, or nowhere under a float
+				return cmd // the float's tab's or page's, or nowhere under a float
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
@@ -527,16 +530,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
 		m.recordReconnected()
-		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
-			f.set(m, f.back) // what it asked for isn't coming
-		}
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
+			if s, is := f.(*scopeFloat); is {
+				return s.ask != "" && s.coming == "" // it may have no tab to wait for
+			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
-		if f := m.floatSpaceUp(); f != nil {
-			f.asks, f.harness, f.wanted = nil, "", 0
-		}
 		if f := m.openPanelFloat(); f != nil {
 			// A per-window panel's tab belonged to the old connection. The
 			// float waits for the tab the new server names.
@@ -558,7 +558,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if empty {
 			m.leftTab = m.focused // so the show names no tab: A isn't on it
 		}
+		m.shellAfter = nil
+		for _, f := range m.scopesUp() {
+			f.before = nil
+			if f.coming != "" {
+				f.goBack(m, newTabLate) // what it asked for isn't coming
+			}
+		}
 		m.sendShow()
+		m.askKeptNotes()
 		if empty {
 			m.askProject(in)
 			m.picked = true // though the window has it as the project already
@@ -827,7 +835,7 @@ func (m *Model) focusAsInput(id string) {
 }
 
 // focusedIndex is the focused tab's place in m.tabs, or -1 when it isn't
-// in them (none focused, or another project's harness open over it).
+// in them (none focused, or one of another project's).
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 }

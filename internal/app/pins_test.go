@@ -93,7 +93,7 @@ func TestPinTooBig(t *testing.T) {
 	}
 }
 
-// Text pinned from the floating space goes to the session under it, whose
+// Text pinned from a shell in a float goes to the session under it, whose
 // pins list A then sees.
 func TestPinFromFloatGoesToTheSession(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 32)
@@ -284,25 +284,24 @@ func TestPinsEnterOpens(t *testing.T) {
 	if n.FloatOf != "a" || n.Pin != "p1" {
 		t.Fatalf("enter sent %+v, want new with floatOf a and pin p1", n)
 	}
-	if h.m.mode != modeTab || !spaceShown(h) {
-		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, spaceShown(h))
+	if h.m.mode != modeTab || !shellUp(h) {
+		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, shellUp(h))
 	}
-	float := floatOf("fa", "a", 3)
-	float.Pin, float.Kind, float.Name = "p1", "command", "older pin"
+	float := pinOf("fa", "a", "p1", "older pin", 3)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(pinTabs(h.m.tabs[0].Pins...), float)})
-	if got := spaceShows(h); got != "fa" {
-		t.Fatalf("the space shows %q, want the pin's float", got)
+	if got := shellShows(h); got != "fa" {
+		t.Fatalf("the float shows %q, want the pin", got)
 	}
-	if !strings.Contains(h.plain(), "Floating space · older pin") {
-		t.Fatalf("the space isn't titled with the pin:\n%s", h.plain())
+	if !strings.Contains(h.plain(), "Global › older pin") {
+		t.Fatalf("the float isn't titled with the pin:\n%s", h.plain())
 	}
 	// Opening it again shows it, asking for nothing.
-	h.press(`ctrl+\`)
+	h.shells()
 	h.press("ctrl+b", "P", "j")
 	h.srv.take()
 	h.press("enter")
 	h.srv.none(t, protocol.TypeNew)
-	if got := spaceShows(h); !spaceShown(h) || got != "fa" {
+	if got := shellShows(h); !shellUp(h) || got != "fa" {
 		t.Fatalf("opening it again shows %q", got)
 	}
 }
@@ -338,7 +337,7 @@ func TestPinsClick(t *testing.T) {
 	if n := h.srv.last(t, protocol.TypeNew); n.Pin != "p1" {
 		t.Fatalf("the click sent %+v", n)
 	}
-	h.press(`ctrl+\`)
+	h.shells()
 	h.press("ctrl+b", "P")
 	h.clicked(0, 0)
 	if h.m.mode != modeTab {
@@ -354,7 +353,7 @@ func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
 	h.press("j", "enter")
 	n := h.srv.last(t, protocol.TypeNew)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: n.ID, Text: "no view program is set to show a pin"})
-	if spaceShown(h) {
+	if shellUp(h) {
 		t.Fatal("the refused pin left the empty space showing")
 	}
 	wantKeyTo(t, h, "at once, as if typing", "")

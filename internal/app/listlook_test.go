@@ -144,12 +144,12 @@ func TestLookColumn2(t *testing.T) {
 		golden(t, decisionsWindow(t, boardSessions(), "5K1"), "col2-S05-project")
 	})
 	t.Run("S11", func(t *testing.T) {
-		// Row 15 of the list is the seventh session.
+		// Row 16 of the list is the seventh session.
 		h := decisionsWindow(t, busySessions(), "2E1")
 		h.m.Focus(BlockSession)
 		h.plain()
-		if l := h.m.shell.list; l.cursor != 14 {
-			t.Fatalf("the cursor is on row %d, want the 15th", l.cursor+1)
+		if l := h.m.shell.list; l.cursor != 15 {
+			t.Fatalf("the cursor is on row %d, want the 16th", l.cursor+1)
 		}
 		h.m.shell.list.Wheel(h.m, wheelLines)
 		golden(t, h, "col2-S11-scrolled")

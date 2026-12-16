@@ -256,7 +256,7 @@ func (h *harness) server(m protocol.Message) {
 func (h *harness) answerNew(list protocol.Message, before []protocol.TabInfo) {
 	for _, ask := range slices.Clone(h.srv.asks) {
 		i := slices.IndexFunc(list.Tabs, func(t protocol.TabInfo) bool {
-			is := tabIndex(before, t.ID) < 0 || ask.FloatOf != "" && !ask.Another
+			is := (tabIndex(before, t.ID) < 0 || ask.Pin != "") && t.FloatShell == ask.FloatShell && (!t.FloatShell || t.ProjectID == ask.Project)
 			if ask.Type == protocol.TypeNewProject {
 				is = slices.ContainsFunc(list.Projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID && p.Name == ask.Name })
 			}
@@ -331,7 +331,7 @@ func TestDirectKeys(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" || s.Shown[0].Tab != "b" {
 		t.Fatalf("ctrl+shift+n: show %+v", s)
 	}
-	h.press("ctrl+shift+p", "ctrl+shift+p")
+	h.press("ctrl+shift+p", "ctrl+shift+p", "ctrl+shift+p") // past the notes, the first row
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c" {
 		t.Fatalf("ctrl+shift+p wraps round: %+v", s)
 	}

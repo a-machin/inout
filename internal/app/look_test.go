@@ -213,9 +213,9 @@ func TestLookPalette(t *testing.T) {
 func TestLookFloat(t *testing.T) {
 	h := lookHarness(t)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(lookTabs[:4:4],
-		protocol.TabInfo{ID: "fb", Name: "sh", Kind: "shell", Cwd: "/home/me/inout", FloatOf: "b", Order: 4})})
-	h.press(`ctrl+\`)
-	rows := spaceOpen(h).Inner(h.m).H
+		protocol.TabInfo{ID: "fb", Name: "sh", Kind: "shell", Cwd: "/home/me/inout", FloatShell: true, Order: 4})})
+	h.shells()
+	rows := h.m.openScope().Inner(h.m).H
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fb", Rows: rows, Full: true,
 		Lines: map[int]string{0: "$ git status --short", 1: " M internal/app/view.go"}, Cursor: &protocol.Cursor{Y: 2}})
 	golden(t, h, "float")

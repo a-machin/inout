@@ -413,6 +413,9 @@ func TestSideRefusesAFloatShell(t *testing.T) {
 	if _, _, fail := trySide(t, srv, shellOf(t, ts, harness), "Plan", "x"); fail != "a shell in a float can't have a side view" {
 		t.Errorf("a shell in a float: %q", fail)
 	}
+	if err := sideRefused(store.TabRecord{FloatShell: true}); err == nil || err.Error() != "a shell in a float can't have a side view" {
+		t.Errorf("a float's own shell: %v", err)
+	}
 	for _, rec := range []store.TabRecord{{FloatOf: harness, Space: "notes/notes"}, {PanelOf: "tally/side"}} {
 		if err := sideRefused(rec); err == nil || !strings.Contains(err.Error(), "plugin") {
 			t.Errorf("%+v: %v", rec, err)

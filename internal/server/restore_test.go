@@ -696,7 +696,7 @@ func TestReopenTabsOffKeepsALostOwnerWithARunningFloat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := first.NewFloat(owner.Record.ID, dir, false)
+	f, err := ownedShell(first, owner.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

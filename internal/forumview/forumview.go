@@ -39,6 +39,9 @@ type Server interface {
 	OpenSpace(plugin, space, arg string) error
 	// ProjectPath is the project's folder, where pasted images are kept.
 	ProjectPath() (string, error)
+	// EscUnused tells InOut that A pressed esc with nothing in the view to
+	// leave, so a float showing it can close.
+	EscUnused() error
 }
 
 // The decisions plugin's overlay space (its inout-plugin.toml [[spaces]] id).
@@ -308,6 +311,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.scroll = m.maxScroll()
 		case k == "end":
 			m.scroll, m.cursor = 0, max(len(m.posts)-1, 0)
+		case k == "esc":
+			// Nothing to leave, so it's for InOut. One that failed is let go,
+			// as an older InOut doesn't know the call.
+			return func() tea.Msg {
+				m.srv.EscUnused()
+				return nil
+			}
 		case msg.Text != "" && msg.Mod&^tea.ModShift == 0:
 			m.writing = true
 			m.box.Update(msg)

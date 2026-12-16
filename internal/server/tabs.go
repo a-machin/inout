@@ -108,8 +108,8 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
-	leaving        bool            // a project's notes, told to close: windows aren't sent them (see leaveLocked)
-	stuck          bool            // they never closed
+	leaving        bool            // a notes tab, told to close: windows aren't sent it (see leaveLocked)
+	closes         int             // how often a notes tab was told to close
 	reloading      bool            // a reload of the tab is going
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
@@ -136,14 +136,18 @@ type Tabs struct {
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
-	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
-	detaching bool                       // DetachAll began: a tab still starting is kept for the next server
-	saveTimer *time.Timer
-	emojiRand *mrand.Rand // under mu
+	// extraNotes is the tabs with notes open that restore ends, as their
+	// project has another editor, by id, with whose notes they are (see
+	// oldNotes).
+	extraNotes map[string]extraNotes
+	closed     bool // after DetachAll or CloseAll began: nothing new, no timed saves
+	detaching  bool // DetachAll began: a tab still starting is kept for the next server
+	saveTimer  *time.Timer
+	emojiRand  *mrand.Rand // under mu
 
 	startMu    sync.Mutex            // held while Start brings back one record
-	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
-	notesMu    sync.Mutex            // held while a project's notes are found or opened, and while tabs with notes move
+	floatLocks map[string]*floatLock // per owner, held while OpenPin or OpenSpace finds or makes its float
+	notesMu    sync.Mutex            // held while a notes tab is found or opened
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -192,6 +196,9 @@ type Tabs struct {
 	// projectLive is the server's answer to whether a project is still
 	// open, under mu; nil (no server) takes every project as open.
 	projectLive func(id string) bool
+	// projectArchived is the server's answer to whether a project is there
+	// and archived, under mu; nil (no server) takes none as archived.
+	projectArchived func(id string) bool
 	// lostKept is how many tabs Start has put in the tab history because
 	// their programs were lost and reopenTabs is off; under mu.
 	lostKept int
@@ -254,7 +261,7 @@ func (ts *Tabs) NewAfterFamily(after, kind, cwd, name string, argv []string) (*T
 
 // NewFromWindow is a tab A opened from a window on tab on: after on and
 // the tabs under it, in on's project. Inside a project it sits under on,
-// unless on is the project's main agent, its forum tab or its board tab,
+// unless on is the project's main agent, or its forum, board or notes tab,
 // when it sits at the project's root. At the top level it sits beside on,
 // so opening a few tabs in a row doesn't nest each under the last.
 func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, error) {
@@ -263,7 +270,7 @@ func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, 
 		return nil, err
 	}
 	if t := ts.Get(on); t != nil {
-		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" {
+		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && r.Kind != "notes" {
 			rec.Parent = r.ID
 		}
 	}
@@ -337,7 +344,9 @@ type Opening struct {
 // otherwise beside it, as a child of the opener's own parent. OpenedBy is
 // the opener and its Claude session, which is left empty when it has none.
 // The tab is in the opener's project (its float's tab's, for a float)
-// unless o.Project names one. A Claude tab with o.Role starts as that role.
+// unless o.Project names one. From a float's own shell, which is under no
+// tab, it goes at the root there, at the end, with Under too. A Claude tab
+// with o.Role starts as that role.
 // With no opener (A, from a window) the tab goes at the end, in o.Project
 // at its root, and no tab opened it. No window's focus moves.
 func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
@@ -382,7 +391,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	switch {
 	case o.Root:
 		rec.Parent = ""
-	case o.Under:
+	case o.Under && !place.Record.FloatShell:
 		rec.Parent = place.Record.ID
 	}
 	if !o.Unowned {
@@ -449,48 +458,40 @@ func (ts *Tabs) sessionRole(session string) string {
 	return ""
 }
 
-// NewFloat returns owner's first floating terminal, starting one (a shell
-// in cwd) when owner has none. With another it always starts a new one, so
-// a tab's floating space can hold several. Asks for one owner are taken one
-// at a time, so two plain asks make one float; asks for different owners
-// don't wait for each other.
-func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
-	unlock := ts.lockFloat(owner)
-	defer unlock()
+// NewFloatShell starts a shell in cwd that belongs to project's float, or
+// with project "" to the global one, and to no tab: it runs until A closes
+// it, its program exits or its project is archived. A project that isn't
+// there or is archived has none.
+func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 	ts.mu.Lock()
-	o := ts.tabs[owner]
-	if o == nil || o.tab.Record.FloatOf != "" {
-		ts.mu.Unlock()
-		return nil, errors.New("no such tab for a floating terminal")
-	}
-	if !another {
-		for _, e := range ts.tabs {
-			if e.tab.Record.FloatOf == owner && !e.leaving {
-				tab := e.tab
-				ts.mu.Unlock()
-				return &tab, nil
-			}
-		}
-		for _, r := range ts.pending {
-			if r.FloatOf == owner {
-				ts.mu.Unlock()
-				return nil, errors.New("that tab's floating terminal is still being brought back")
-			}
-		}
-		for _, r := range ts.heldAside {
-			if r.FloatOf == owner {
-				ts.mu.Unlock()
-				return nil, errors.New("that tab's floating terminal is running but can't be reached")
-			}
-		}
-	}
+	live := ts.projectLive
 	ts.mu.Unlock()
-	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(), FloatOf: owner}, "", false)
-	if err == nil && ts.Get(owner) == nil {
-		ts.Close(tab.Record.ID) // the owner closed while it started
+	if project != "" && live != nil && !live(project) {
+		return nil, errShellProject
 	}
-	return tab, err
+	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
+		ProjectID: project, FloatShell: true}, "", false)
+	if err != nil {
+		return nil, err
+	}
+	if ts.inArchived(project) {
+		ts.Close(tab.Record.ID) // archived while it started, so nothing else closes it
+		return nil, errShellProject
+	}
+	return tab, nil
 }
+
+// inArchived reports whether project is one that's archived, so a float's
+// shell in it is to be closed.
+func (ts *Tabs) inArchived(project string) bool {
+	ts.mu.Lock()
+	archived := ts.projectArchived
+	ts.mu.Unlock()
+	return project != "" && archived != nil && archived(project)
+}
+
+// errShellProject is why a shell doesn't open for a project.
+var errShellProject = errors.New("that project is archived or has gone, so no shell opened")
 
 // OpenPanel starts a plugin's panel: a tab of kind panel, out of the bar,
 // with PanelOf of (panelOf: "<plugin id>/<panel id>", with "@<window>"
@@ -538,16 +539,16 @@ func (ts *Tabs) findPanel(of string) (*Tab, int) {
 	return nil, panelNone
 }
 
-// floatLock is one owner's lock and how many NewFloat calls hold it or are
-// waiting for it. Both are kept under ts.mu.
+// floatLock is one owner's lock and how many OpenPin and OpenSpace calls
+// hold it or are waiting for it. Both are kept under ts.mu.
 type floatLock struct {
 	mu    sync.Mutex
 	users int
 }
 
-// lockFloat takes the lock NewFloat holds for owner, waiting for it if
-// another call has it. unlock lets it go; the last to let go removes it, so
-// asks for owners that never existed, or have gone, leave nothing behind.
+// lockFloat takes owner's lock, waiting for it if another call has it. unlock
+// lets it go; the last to let go removes it, so asks for owners that never
+// existed, or have gone, leave nothing behind.
 func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 	ts.mu.Lock()
 	l := ts.floatLocks[owner]
@@ -736,10 +737,12 @@ func (ts *Tabs) started(e *entry) {
 }
 
 // Close hangs up the tab's program, and its float's. The tab goes once the
-// program exits.
+// program exits. A notes editor that has only just started is first given
+// time to take what was typed at it (see hangUpNotes).
 func (ts *Tabs) Close(id string) {
 	ts.mu.Lock()
 	var terms []*term.Term
+	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
@@ -747,10 +750,17 @@ func (ts *Tabs) Close(id string) {
 			if e.restart != nil {
 				e.restart.closed = true // A closed it: no restart when it exits
 			}
-			terms = append(terms, e.tab.Term)
+			if runsNotes(e.tab.Record) {
+				notes[e] = e.tab.Term
+			} else {
+				terms = append(terms, e.tab.Term)
+			}
 		}
 	}
 	ts.mu.Unlock()
+	for e, tm := range notes {
+		go ts.hangUpNotes(e, tm)
+	}
 	for _, tm := range terms {
 		tm.Close()
 	}
@@ -873,13 +883,15 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 	}
 	slices.SortFunc(in, byOrder)
 	children := map[string][]store.TabRecord{}
-	var roots, orphans, forum, boards, first []store.TabRecord
+	var roots, orphans, forum, boards, notes, first []store.TabRecord
 	for _, r := range in {
 		switch {
 		case project != "" && r.Kind == "forum" && len(forum) == 0:
 			forum = append(forum, r) // pinned first, before the main agent
 		case project != "" && r.Kind == "board" && len(boards) == 0:
 			boards = append(boards, r) // right after the forum
+		case r.Kind == "notes" && len(notes) == 0:
+			notes = append(notes, r) // after both, and at the top level after the harness
 		case project == "" && r.Role == roles.Harness:
 			forum = append([]store.TabRecord{r}, forum...) // pinned first at the top level
 		case r.First:
@@ -907,7 +919,7 @@ func treeOrder(list []store.TabRecord, project string) []store.TabRecord {
 			walk(c)
 		}
 	}
-	for _, r := range slices.Concat(forum, boards, first, roots, orphans) {
+	for _, r := range slices.Concat(forum, boards, notes, first, roots, orphans) {
 		walk(r)
 	}
 	// Tabs that are each other's parents are reached from no root.
@@ -924,7 +936,7 @@ func treeDepths(order []store.TabRecord) map[string]int {
 	depth := map[string]int{}
 	for _, r := range order {
 		d := 0
-		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && !r.First {
+		if pd, ok := depth[r.Parent]; ok && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && r.Kind != "notes" && !r.First {
 			d = pd + 1
 		}
 		depth[r.ID] = d

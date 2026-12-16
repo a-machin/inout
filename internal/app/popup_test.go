@@ -1,7 +1,9 @@
 package app
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -79,15 +81,15 @@ func hasItem(lines []string, it keys.MenuItem) bool {
 }
 
 // Every line of Menu, with every built-in on and with a plugin beside them, at
-// the two sizes A uses.
+// the two sizes A uses and the smallest a terminal opens at.
 func TestPopupShowsTheWholeMenu(t *testing.T) {
 	tally := builtinsOn(t)
 	tally.Commands = append(tally.Commands, protocol.PluginCommand{ID: "tally.reset", Title: "Tally: Reset the count", Plugin: "tally", PluginName: "Tally"})
 	tally.Keys = append(tally.Keys, protocol.PluginKey{Key: "prefix T", Command: "tally.reset"})
 	for name, info := range map[string]*protocol.PluginsInfo{"built-ins": builtinsOn(t), "and another": tally} {
-		for _, size := range [][2]int{{100, 30}, {200, 50}} {
+		for _, size := range [][2]int{{80, 24}, {100, 30}, {200, 50}} {
 			for _, corner := range []string{"", "top-right"} {
-				if corner != "" && size[0] == 100 {
+				if corner != "" && size[0] < 200 {
 					continue // its corners are inside the tab, which has less room
 				}
 				h := menuWindow(t, size[0], size[1], corner, info)
@@ -120,6 +122,131 @@ func TestPopupShowsTheWholeMenu(t *testing.T) {
 					t.Errorf("%s %v %s:\n%s", name, size, corner, text)
 				}
 			}
+		}
+	}
+}
+
+// pressNames is every printable character and named key, with each mix of
+// shift, ctrl and alt. Shift with a character is another character.
+func pressNames() []string {
+	var out []string
+	mods := []string{"", "ctrl+", "alt+", "shift+", "ctrl+alt+", "ctrl+shift+", "alt+shift+", "ctrl+alt+shift+"}
+	for c := '!'; c <= '~'; c++ {
+		for _, mod := range mods {
+			if mod != "shift+" && (mod == "" || c < 'A' || c > 'Z') {
+				out = append(out, mod+string(c))
+			}
+		}
+	}
+	named := []string{}
+	for k := range pressCodes {
+		named = append(named, k)
+	}
+	for n := 1; n <= 12; n++ {
+		named = append(named, "f"+strconv.Itoa(n))
+	}
+	slices.Sort(named)
+	for _, k := range named {
+		for _, mod := range mods {
+			out = append(out, mod+k)
+		}
+	}
+	return out
+}
+
+// A key that works after the prefix and isn't in the menu is a fault, wherever
+// it's handled: so each key is pressed in a window, not looked up. One that's
+// a direct key goes to the program, as the menu's last line says.
+func TestNoKeyAfterThePrefixIsMissingFromTheMenu(t *testing.T) {
+	var h *harness
+	var clean string // the window before any key
+	fresh := func() {
+		h = menuWindow(t, 140, 40, "", builtinsOn(t)) // wide enough for the columns, which some keys change
+		h.press("esc")
+		h.srv.take()
+		clean = h.m.View().Content
+	}
+	fresh()
+	skip := map[string]bool{"esc": true} // the bar says it cancels
+	for _, g := range h.m.keymap.Menu() {
+		for _, it := range g.Items {
+			for _, k := range it.Keys {
+				skip[k] = true
+			}
+		}
+	}
+	skip["ctrl+space"] = true // the menu's space, with the prefix's ctrl still held
+	// did is what k after the prefix did that shows without drawing.
+	did := func(k string) string {
+		h.press("ctrl+b")
+		cmd := h.update(keyPress(k))
+		_, direct := h.m.keymap.Direct(k)
+		toProgram := direct || keys.CanonKey(k) == h.m.keymap.Prefix()
+		for _, msg := range h.srv.take() {
+			if !toProgram || msg.Type != protocol.TypeKey {
+				return "sent " + string(msg.Type)
+			}
+		}
+		switch {
+		case cmd != nil:
+			return "gave a command"
+		case h.m.mode != modeTab || h.m.shell.float != nil || h.m.notice != "":
+			return fmt.Sprintf("left mode %v, float %v, notice %q", h.m.mode, h.m.shell.float, h.m.notice)
+		}
+		return ""
+	}
+	drew := func() bool { return h.m.View().Content != clean }
+	var pressed []string // since the window was last looked at: drawing it is slow
+	look := func() {
+		if drew() {
+			for _, k := range pressed {
+				fresh()
+				if did(k); drew() {
+					t.Errorf("prefix %s changes the window but isn't in the menu", k)
+				}
+			}
+			fresh()
+		}
+		pressed = nil
+	}
+	for _, k := range pressNames() {
+		if skip[k] {
+			continue
+		}
+		if what := did(k); what != "" {
+			t.Errorf("prefix %s %s but isn't in the menu", k, what)
+			fresh()
+			continue
+		}
+		if pressed = append(pressed, k); len(pressed) == 50 {
+			look()
+		}
+	}
+	look()
+}
+
+// The program's cursor doesn't show through the menu. It stays where the menu
+// isn't over it, and until the menu is up.
+func TestPopupHidesTheCursorUnderIt(t *testing.T) {
+	for _, c := range []struct {
+		delay, x, y int
+		shows       bool
+	}{{0, 2, 20, false}, {0, 60, 0, true}, {300, 2, 20, true}} {
+		s := testSettings(t)
+		s.KeyPopup.DelayMs = c.delay
+		h := start(t, s, 120, 30, threeTabs)
+		h.focusTab("a")
+		h.fill(numbered(50), protocol.Cursor{X: c.x, Y: c.y})
+		if h.m.cursor() == nil {
+			t.Fatal("no cursor before the prefix")
+		}
+		h.press("ctrl+b")
+		if got := h.m.View().Cursor != nil; got != c.shows {
+			t.Errorf("the cursor at %d,%d with the menu %d ms away: shown %v, want %v", c.x, c.y, c.delay, got, c.shows)
+		}
+		h.press("esc")
+		if h.m.cursor() == nil {
+			t.Error("esc didn't bring the cursor back")
 		}
 	}
 }
@@ -169,8 +296,8 @@ func TestPopupTooSmallSaysWhereTheRestIs(t *testing.T) {
 			t.Errorf("%v: the menu's first line was cut:\n%s", size, strings.Join(lines, "\n"))
 		}
 	}
-	// What's cut comes off the end: at 70x24 the first two columns are whole.
-	lines := popupLines(t, menuWindow(t, 70, 24, "", info))
+	// What's cut comes off the end: at 70x25 the first two columns are whole.
+	lines := popupLines(t, menuWindow(t, 70, 25, "", info))
 	for _, it := range []keys.MenuItem{{Shown: "S", Label: "project harness"}, {Shown: "n p", Label: "next, previous"}, {Shown: "P", Label: "pins"}} {
 		if !hasItem(lines, it) {
 			t.Errorf("%q isn't in the popup:\n%s", it.Label, strings.Join(lines, "\n"))
@@ -240,7 +367,7 @@ func TestPluginKeyGroups(t *testing.T) {
 }
 
 func TestLookPrefixMenu(t *testing.T) {
-	for name, size := range map[string][2]int{"prefix-menu-100x30": {100, 30}, "prefix-menu-200x50": {200, 50}} {
+	for name, size := range map[string][2]int{"prefix-menu-80x24": {80, 24}, "prefix-menu-100x30": {100, 30}, "prefix-menu-200x50": {200, 50}} {
 		h := menuWindow(t, size[0], size[1], "", builtinsOn(t))
 		golden(t, h, name)
 		x, y, _, ht := h.m.popupRect()

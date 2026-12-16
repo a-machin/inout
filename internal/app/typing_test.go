@@ -21,14 +21,14 @@ func (h *harness) rests() { h.m.stoppedAt = h.m.stoppedAt.Add(-typingPause) }
 func (h *harness) stillTyping() {
 	h.t.Helper()
 	h.srv.take()
-	says, in := h.m.notice, h.m.focused
+	says, in, up := h.m.notice, h.m.focused, h.m.OpenFloatNow()
 	typeText(h, "xno")
 	h.update(tea.PasteMsg{Content: "no"})
 	sent := h.srv.take()
 	if to := typedFor(sent); len(to) != 0 || slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeClose }) {
 		h.t.Fatalf("typed straight after, %v was sent", sent)
 	}
-	if says == "" || h.m.notice != says || h.m.focused != in || h.m.OpenFloatNow() != nil || h.m.mode != modeTab {
+	if says == "" || h.m.notice != says || h.m.focused != in || h.m.OpenFloatNow() != up || h.m.mode != modeTab {
 		h.t.Fatalf("typed straight after: it says %q, then %q, on %s", says, h.m.notice, h.m.focused)
 	}
 	h.rests()
@@ -41,8 +41,7 @@ var midTypingIn = map[string]struct {
 	tab  string
 }{
 	"the harness":        floatsTypedIn["the harness"],
-	"the floating space": floatsTypedIn["the floating space"],
-	"the notes":          {typingPlaces["the notes"], "nt"},
+	"a shell in a float": floatsTypedIn["a shell in a float"],
 	"the move picker":    {typingPlaces["the move picker"], ""},
 }
 
@@ -119,7 +118,7 @@ func TestANewProjectLeavesTheHarnessTypedIn(t *testing.T) {
 	h.press("enter")
 	ask := h.srv.last(t, protocol.TypeNewProject)
 	h.typed("for it")
-	h.m.OpenHarness("")
+	h.m.OpenScope(GlobalFloat, "harness")
 	answerHarness(h, h.srv.last(t, protocol.TypeHarness), h.m.topHarnessID())
 	up := h.m.OpenFloatNow()
 	h.srv.take()
@@ -153,7 +152,7 @@ func TestANewTabLeavesTheHarnessTypedIn(t *testing.T) {
 	if to := typedFor(h.srv.take()); len(to) != 2 || to["h"] != "alpha" || to["n1"] != "ls" {
 		t.Fatalf("what was typed went to %v", to)
 	}
-	wantHarness(t, h, "once the tab came", "harness:main")
+	wantHarness(t, h, "once the tab came", "global-float")
 }
 
 // listOf has the server list the column window's tabs less gone, with more.
@@ -218,20 +217,20 @@ func TestANewShellAEndsThemselves(t *testing.T) {
 
 // What A types in goes away by itself, and the rest of it goes nowhere.
 func TestWhatATypesInGoesAway(t *testing.T) {
-	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"}
-	shell2 := protocol.TabInfo{ID: "fs2", Name: "zsh", Kind: "shell", FloatOf: "h", Order: 2}
+	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatShell: true}
+	shell2 := protocol.TabInfo{ID: "fs2", Name: "zsh", Kind: "shell", FloatShell: true, Order: 2}
 	for name, c := range map[string]struct {
 		open, gone func(h *harness)
 		says       string
 	}{
 		"a session": {func(h *harness) {}, func(h *harness) { listOf(h, "b1") }, "beta one ended. " + typeAgain},
 		"the main harness": {func(h *harness) { floatsTypedIn["the harness"].open(h) },
-			func(h *harness) { listOf(h, "h") }, "The harness closed: its program ended. " + typeAgain},
-		"a floating shell": {func(h *harness) { listOf(h, "", shell); h.press(`ctrl+\`) },
-			func(h *harness) { listOf(h, "") }, "The floating space closed: its program ended. " + typeAgain},
-		"a first floating shell": {func(h *harness) { h.press(`ctrl+\`); listOf(h, "", shell) },
+			func(h *harness) { listOf(h, "h") }, "The global float closed: its program ended. " + typeAgain},
+		"a floating shell": {func(h *harness) { listOf(h, "", shell); h.shells() },
+			func(h *harness) { listOf(h, "") }, "zsh ended. " + typeAgain},
+		"a first floating shell": {func(h *harness) { h.shells(); listOf(h, "", shell) },
 			func(h *harness) { listOf(h, "") }, newTabEnded + ". " + typeAgain},
-		"a floating shell refused": {func(h *harness) { h.press(`ctrl+\`) }, func(h *harness) {
+		"a floating shell refused": {func(h *harness) { h.shells() }, func(h *harness) {
 			h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(h.t, protocol.TypeNew).ID, Text: "no room"})
 		}, "no room. " + typeAgain},
 		"a session left by a goto": {func(h *harness) {}, func(h *harness) { land(h, "b3") }, "The window went to beta three. " + typeAgain},
@@ -250,13 +249,18 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 				t.Errorf("then it says %q, want %q", h.m.notice, c.says)
 			}
 			h.stillTyping()
-			wantKeyTo(t, h, "after a pause", h.m.focused)
+			to := h.m.focused
+			if f := h.m.openScope(); f != nil { // a shell's float goes on to its harness
+				to = "h"
+				answerHarness(h, protocol.Message{ID: f.ask}, to)
+			}
+			wantKeyTo(t, h, "after a pause", to)
 		})
 	}
 	// Another floating shell shows in its place: not that one's either.
 	h := columnWindow(t, BlockTerminal)
 	listOf(h, "", shell, shell2)
-	h.press(`ctrl+\`)
+	h.shells()
 	typeText(h, "a")
 	on := h.m.termID()
 	gone := []protocol.TabInfo{shell2}
@@ -269,18 +273,17 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 	wantKeyTo(t, h, "after a pause", gone[0].ID)
 }
 
-// A project's last session ends with its notes up: what A types on goes
-// nowhere, not to the session in another project the window goes to.
-func TestTheNotesCloseWithTheLastSession(t *testing.T) {
-	h := notesWindow(t, "b1")
-	openNotesFloat(t, h, "b1")
-	typeText(h, "milk")
-	h.srv.take()
-	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
-	land(h, "a1")
-	h.stillTyping()
-	wantKeyTo(t, h, "after a pause", "a1")
+// A float's key opens something new for A to type in, so it works while what
+// they type is ignored, and ends that.
+func TestFloatKeysWorkWhileTypingIsStopped(t *testing.T) {
+	for _, k := range []string{`ctrl+\`, `ctrl+shift+\`} {
+		h := columnWindow(t, BlockTerminal)
+		h.m.stopTyping("It ended")
+		h.press(k)
+		if h.m.openScope() == nil || !h.m.stoppedAt.IsZero() {
+			t.Errorf("%s: %v is open, typing stopped %v", k, h.m.OpenFloatNow(), !h.m.stoppedAt.IsZero())
+		}
+	}
 }
 
 // With A not typing, a session that ends leaves the keys as they are.
@@ -512,11 +515,11 @@ func TestQClosesAPluginsFloat(t *testing.T) {
 			t.Errorf("%s: hello went to %v, and it says %q", name, to, h.m.notice)
 		}
 	}
-	// The notes, a scratch shell and a harness aren't a plugin's to close.
-	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"}
+	// A scratch shell and a harness aren't a plugin's to close.
+	shell := protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatShell: true}
 	for name, c := range map[string]struct{ open, gone func(h *harness) }{
 		"the harness":     {floatsTypedIn["the harness"].open, func(h *harness) { listOf(h, "h") }},
-		"a scratch shell": {func(h *harness) { listOf(h, "", shell); h.press(`ctrl+\`) }, func(h *harness) { listOf(h, "") }},
+		"a scratch shell": {func(h *harness) { listOf(h, "", shell); h.shells() }, func(h *harness) { listOf(h, "") }},
 	} {
 		h := columnWindow(t, BlockTerminal)
 		c.open(h)
@@ -525,13 +528,5 @@ func TestQClosesAPluginsFloat(t *testing.T) {
 		if h.m.stoppedAt.IsZero() {
 			t.Errorf("%s: typing goes on after q", name)
 		}
-	}
-	h := notesWindow(t, "b1")
-	openNotesFloat(t, h, "b1")
-	h.press("q")
-	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ProjectID == "pb" })
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
-	if h.m.stoppedAt.IsZero() {
-		t.Error("the notes: typing goes on after q")
 	}
 }

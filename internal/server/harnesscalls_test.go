@@ -562,7 +562,7 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 	inProject(ts, ids["main"], p.ID, "planner", "main", "SD-616")
 	inProject(ts, ids["builder"], p.ID, "builder", "1B1", "")
 	inProject(ts, ids["othermain"], q.ID, "builder", "main", "SD-700")
-	float, err := ts.NewFloat(ids["harness"], dir, false)
+	float, err := ownedShell(ts, ids["harness"], dir)
 	if err != nil {
 		t.Fatal(err)
 	}

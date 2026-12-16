@@ -81,11 +81,11 @@ func (m *Model) openTab() (protocol.TabInfo, bool) {
 }
 
 // inProjectRepo is tab as if it were in its project's repo when it is the
-// project's forum or board, which run in the project's own folder, so the
+// project's forum, board or notes, which run in the project's own folder, so the
 // frame names the repo column 1 has the project under. The colour is "" when
 // no tab is open in that repo. Any other tab is as it is.
 func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
-	if tab.Kind != "forum" && tab.Kind != "board" {
+	if tab.Kind != "forum" && tab.Kind != "board" && tab.Kind != "notes" {
 		return tab
 	}
 	project := tab.ProjectID

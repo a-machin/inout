@@ -35,6 +35,7 @@ const (
 	palHarness                // open a project's harness
 	palForum                  // open a project's forum
 	palBoard                  // open a project's board
+	palNotes                  // open a project's notes
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -66,7 +67,7 @@ type palette struct {
 // palItem is one result row.
 type palItem struct {
 	kind    palKind
-	project string // the project a project, harness, forum or board row is for
+	project string // the project a project, harness, forum, board or notes row is for
 	tabID   string // the session's tab, for a session row
 	action  keys.Action
 	label   string
@@ -421,12 +422,12 @@ func (m *Model) paletteSessions(q string) []palItem {
 	return items
 }
 
-// paletteProjectActions are "Open P's harness", forum and board for each
+// paletteProjectActions are "Open P's harness", forum, board and notes for each
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
 // its row too ("sd616 forum"), as the label's 's is in the way of that. The
-// harness and board rows have their keys only for the window's project.
+// rows have their keys only for the window's project, where they go.
 func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 	found := map[string]bool{}
 	for _, it := range projects {
@@ -461,8 +462,9 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		if p.Main != "" {
 			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: keyHere(keys.Harness)}, "harness")
 		}
-		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: shortKey(m.keymap.KeyFor(keys.Forum))}, "forum")
+		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: keyHere(keys.Forum)}, "forum")
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
+		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
 	}
 	return items
 }
@@ -683,7 +685,7 @@ func (m *Model) paletteSection(res []palItem, step int) {
 }
 
 // paletteAccept goes to the highlighted project or session, opens its
-// harness, forum or board, or runs the highlighted action, as its key would.
+// harness, forum, board or notes, or runs the highlighted action, as its key would.
 // The palette closes first, so its closing never takes focus back from where
 // the row went.
 func (m *Model) paletteAccept(res []palItem) tea.Cmd {
@@ -711,6 +713,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.GoToFixed(it.project, "forum")
 	case palBoard:
 		return m.GoToFixed(it.project, "board")
+	case palNotes:
+		return m.GoToFixed(it.project, "notes")
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

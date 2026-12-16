@@ -379,7 +379,7 @@ func TestSpaceFloatStrayHideLeavesIt(t *testing.T) {
 
 func TestOpenFloatClosesOther(t *testing.T) {
 	h := spaceWindow(t, "a1")
-	dummy := &testFloat{name: "harness:main", pass: map[string]bool{"ctrl+shift+d": true}}
+	dummy := &testFloat{name: "global-float", pass: map[string]bool{"ctrl+shift+d": true}}
 	h.m.OpenFloat(dummy)
 	openOverlay(t, h)
 	if dummy.closed != 1 || len(h.m.shell.under) != 0 {
@@ -561,7 +561,7 @@ func TestSpaceFloatOverAnEmptyProjectStaysThere(t *testing.T) {
 // With no tab at all in the terminal, the float's tab still shows.
 func TestTabFloatShownWithNoSessionOpen(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, nil)
-	f := &testTabFloat{testFloat: testFloat{name: "harness:main"}, tab: "h", inner: Rect{X: 3, Y: 3, W: 90, H: 30}}
+	f := &testTabFloat{testFloat: testFloat{name: "global-float"}, tab: "h", inner: Rect{X: 3, Y: 3, W: 90, H: 30}}
 	h.m.OpenFloat(f)
 	show := h.srv.last(t, protocol.TypeShow)
 	want := []protocol.ShownTab{{}, {Tab: "h", Cols: 90, Rows: 30}}
@@ -586,7 +586,7 @@ func TestNewTabFromASpaceFloat(t *testing.T) {
 func TestSpaceFloatHints(t *testing.T) {
 	h := spaceWindow(t, "a1")
 	openOverlay(t, h)
-	if row := h.m.hintsText(); !strings.HasPrefix(ansi.Strip(row), "^⇧d close · ") {
+	if row := drawnHints(h); !strings.HasPrefix(ansi.Strip(row), "^⇧d close · ") {
 		t.Fatalf("hints %q", ansi.Strip(row))
 	}
 	h.clicked(0, h.m.shellLayout().Bar.Y)
@@ -704,7 +704,7 @@ func TestGoingToTheTabLeftBehindDropsAFloat(t *testing.T) {
 // project's harness, say) stays up as the window arrives.
 func TestFloatStaysWhenTheWindowFollowsIt(t *testing.T) {
 	h := spaceWindow(t, "b1")
-	f := &testTabFloat{testFloat: testFloat{name: "harness:pa"}, tab: "am", inner: Rect{X: 80, Y: 5, W: 50, H: 20}}
+	f := &testTabFloat{testFloat: testFloat{name: "project-float"}, tab: "am", inner: Rect{X: 80, Y: 5, W: 50, H: 20}}
 	h.m.OpenFloat(f)
 	moveTo(h, "pa")
 	if h.m.OpenFloatNow() != f || f.closed != 0 {

@@ -41,8 +41,8 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if m.project != was {
 		m.fellAway = ""
 	}
-	if m.picked && m.project == m.pickedTo {
-		m.picked = false
+	if tabs, _ := barorder.Tabs(m.allTabs, m.project); m.picked && m.project == m.pickedTo && (len(tabs) == 0 || m.projectOf(m.focused) == m.project) {
+		m.picked = false // with a tab there since A picked it, the server names that next
 	}
 	if m.rejoining {
 		// The server starts a new connection at the top level, until the
@@ -71,14 +71,15 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if asked {
 		return // A went to a tab there, and may have opened a float since
 	}
-	if m.floatHere() {
-		return // opening it is what moved the window (another project's harness)
-	}
 	if f := m.openTabFloat(); (f == nil || !m.isTab(f.Tab())) && m.leftTab == "" && m.projectOf(m.focused) == m.project {
 		return // the tab itself moved, or the window is back on it
 	}
 	if tabs, _ := barorder.Tabs(m.allTabs, m.project); len(tabs) == 0 {
-		m.movedUnder(m.focused)
+		if f := m.openScope(); f != nil && f.project == m.project && f.scope == ProjectFloat {
+			m.shell.backTab = m.focused // A opened it for this project, on the way here
+		} else {
+			m.movedUnder(m.focused)
+		}
 		m.leftTab = m.focused
 		return
 	}
@@ -87,19 +88,17 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 }
 
 // showMoves notes where the show about to be sent takes the window: the
-// project of the tab it focuses, as the server's follow has it. For a float
-// or a panel that's the tab under it, whoever it belongs to, and with
-// nothing under it the window doesn't move. The main harness only moves the
-// window when it's the session open. One sent before an earlier move's
-// list has come, or that of a project asked for, counts even when it goes
-// back to the window's project: the server takes it last.
+// project of the session open, as the server's follow has it. Whatever is in
+// a float over it moves nothing, whoever it belongs to, and with nothing open
+// the window doesn't move. One sent before an earlier move's list has come, or
+// that of a project asked for, counts even when it goes back to the window's
+// project: the server takes it last.
 func (m *Model) showMoves() {
-	id := m.sentFocused
-	if !m.isTab(id) && len(m.sentShown) > 0 {
-		id = m.sentShown[0].Tab
+	if len(m.sentShown) == 0 {
+		return
 	}
-	t, ok := m.tabInfo(id)
-	if !ok || t.Role == "harness" && m.sentShown[0].Tab != id {
+	t, ok := m.tabInfo(m.sentShown[0].Tab)
+	if !ok {
 		return
 	}
 	if t.ProjectID != m.project || m.showMoved || m.picked {
@@ -114,15 +113,11 @@ func (m *Model) goingTo(id string) bool {
 	return m.showMoved && !m.leftBehind() && m.showTo == m.projectOf(id)
 }
 
-// goingEmpty reports whether the window has asked for a project with no
-// tabs and no list has said so yet: a show naming the tab it's on now would
-// undo that.
+// goingEmpty reports whether the window has asked for a project that had no
+// tabs, and the server hasn't answered: a show naming the tab it's on now would
+// undo that. One opened there since doesn't count, as the window isn't on it.
 func (m *Model) goingEmpty() bool {
-	if !m.picked || !slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.pickedTo }) {
-		return false
-	}
-	tabs, _ := barorder.Tabs(m.allTabs, m.pickedTo)
-	return len(tabs) == 0
+	return m.picked && slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.pickedTo })
 }
 
 // askProject asks the server to take the window to project id, "" the top
@@ -133,9 +128,24 @@ func (m *Model) askProject(id string) {
 	m.showMoved, m.fellAway = false, ""
 	m.picked, m.pickedTo = id != m.project, id
 	m.forumAsked, m.toldTab, m.tabLeft = "", "", true
+	m.pickedAt, m.pickedTwo = m.now(), false
 	m.askSeq++
 	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
 	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
+}
+
+// pickLate is the project picked having gone unanswered for too long. One with
+// a tab is asked for again, once: the tab may have opened just as the server
+// left the window there with nothing open, which it then never names. Otherwise
+// the wait ends, and the server is told the window is still where it was.
+func (m *Model) pickLate() {
+	if tabs, _ := barorder.Tabs(m.allTabs, m.pickedTo); len(tabs) > 0 && !m.pickedTwo {
+		m.pickedAt, m.pickedTwo = m.now(), true
+		m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: m.pickedTo})
+		return
+	}
+	m.picked, m.notice = false, m.projectName(m.pickedTo)+" didn't open"
+	m.sendShow()
 }
 
 // projectRefused is the server not taking the window to the project asked
@@ -159,13 +169,6 @@ func (m *Model) projectRefused() {
 func (m *Model) floatHasFocus() bool {
 	f := m.openTabFloat()
 	return f != nil && f.Tab() != ""
-}
-
-// floatHere reports whether the open float is a harness of the window's
-// project. No other float moves the window.
-func (m *Model) floatHere() bool {
-	f := m.openTabFloat()
-	return f != nil && m.isTab(f.Tab()) && m.projectOf(f.Tab()) == m.project
 }
 
 // leftBehind reports whether the server is shown no tab although focus is

@@ -1,6 +1,7 @@
 package app
 
-// This file is a space or panel its plugin opens by itself while A is typing,
+// This file is a space or panel its plugin opens by itself, or the shell an
+// agent goes to (floatshells.go), while A is typing,
 // in InOut (typing) or in a float's program or a session within the last few
 // seconds (midSentence). A float takes every key, so it waits until that's done, as
 // plugins' pop-ups and inputs and the files Claude offers do in InOut. One A
@@ -17,8 +18,7 @@ import (
 
 // typing reports whether A is typing in InOut itself, not in a tab or a
 // float's program: the palette, help, search, the move picker, a name in a
-// row of column 1 or 2, or any other text box of InOut's. The notes count
-// too, though a program has them, as they're open to be typed in. What nobody asked
+// row of column 1 or 2, or any other text box of InOut's. What nobody asked
 // for waits until that's done, as it would take the keys and the text be
 // lost. The question whether to archive a project counts, as its y or n is
 // typed in its row. A row under a float has no keys, so it doesn't.
@@ -31,11 +31,9 @@ func (m *Model) typing() bool {
 	case modeSettings:
 		return m.settingsPage != nil && m.settingsPage.input != nil
 	}
-	switch f := m.shell.float.(type) {
+	switch m.shell.float.(type) {
 	case paletteFloat, helpFloat, *movePicker:
 		return true
-	case *spaceFloat:
-		return f.kind == spaceNotes
 	}
 	switch {
 	case m.searching() != nil:
@@ -50,8 +48,8 @@ func (m *Model) typing() bool {
 	return false
 }
 
-// floatWaits keeps msg, the server asking for a plugin's space or panel,
-// for syncPluginFloat to open, last in line.
+// floatWaits keeps msg, the server asking for a plugin's space or panel or
+// for a shell, for syncPluginFloat to open, last in line.
 func (m *Model) floatWaits(msg protocol.Message) {
 	m.dropWaiting(msg.Type, msg.Tab, msg.Name)
 	if !m.typing() {
@@ -69,12 +67,18 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 }
 
 // onTheWay reports whether A has asked for a project with no tabs, a new
-// project, a new tab, a closed one again or a forum or board, and the window
-// isn't there yet. A new project that isn't made, or a closed tab, forum or
-// board that doesn't come, is given up on.
+// project, a new tab, a closed one again or a forum, board or notes, and the
+// window isn't there yet. A new project that isn't made, or a closed tab,
+// forum, board or notes that don't come, is given up on.
 func (m *Model) onTheWay() bool {
 	reopening := m.reopenAsked != "" && m.now().Sub(m.reopenAt) < awaitFor
 	return m.madeComing() || m.picked || len(m.newAsks) > 0 || reopening || m.forumAsked != "" && !m.forumTaken && !m.forumLate()
+}
+
+// scopeComing reports whether one of the two floats waits for a tab A asked
+// for in it: what they type, or typed, is for that one.
+func (m *Model) scopeComing() bool {
+	return slices.ContainsFunc(m.scopesUp(), func(f *scopeFloat) bool { return f.ask != "" || len(f.before) > 0 })
 }
 
 // syncPluginFloat opens the space or panel that waits, after every update,
@@ -90,8 +94,12 @@ func (m *Model) syncPluginFloat() {
 			_, there := m.panelInfo(w.Name)
 			return !there || up != nil && up.panel == w.Name
 		}
+		if w.Type == protocol.TypeShell {
+			scope := m.openScope()
+			return tabIndex(m.openSpaceTabs(), w.Tab) < 0 || scope != nil && scope.on == w.Tab
+		}
 		if w.Type == protocol.TypeOpenSpace {
-			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.space == w.Space && (up.owner == w.Tab || w.Space == notesSpace)
+			return !m.isTab(w.Tab) || m.spaceTitle(w.Space) == "" || up != nil && up.space == w.Space && up.owner == w.Tab
 		}
 		i := tabIndex(m.floats, w.Tab)
 		return i < 0 || up != nil && up.kind != spacePanel && up.owner == m.floats[i].FloatOf && up.space == spaceID(m.floats[i])
@@ -100,16 +108,16 @@ func (m *Model) syncPluginFloat() {
 		m.pausedFor = nil
 		return
 	}
-	if f := m.shell.float; f != nil && f != m.pausedFor || m.midSentence() || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.link != linkUp {
+	if f := m.shell.float; f != nil && f != m.pausedFor || m.midSentence() || m.mode != modeTab || m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || m.link != linkUp {
 		return
 	}
 	owner := m.spaceOwner()
 	opens := func(w protocol.Message) bool {
 		switch w.Type {
-		case protocol.TypePanel:
+		case protocol.TypePanel, protocol.TypeShell:
 			return true
 		case protocol.TypeOpenSpace:
-			return w.Tab == m.Selection().Tab
+			return m.looksAt(w.Tab)
 		}
 		return m.floats[tabIndex(m.floats, w.Tab)].FloatOf == owner
 	}
@@ -121,8 +129,10 @@ func (m *Model) syncPluginFloat() {
 		switch w.Type {
 		case protocol.TypePanel:
 			m.openPanel(w.Name, "") // the server answers with its tab
+		case protocol.TypeShell:
+			m.toShell(w.Tab, false)
 		case protocol.TypeOpenSpace:
-			m.openSpaceFor(w.Tab, w.Space)
+			m.openSpaceOf(w.Tab, w.Space)
 		default:
 			m.showSpace(m.floats[tabIndex(m.floats, w.Tab)])
 		}

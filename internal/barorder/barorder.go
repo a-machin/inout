@@ -35,15 +35,15 @@ type Row struct {
 }
 
 // Rows is the rows column 2 numbers for project ("" the top level), in
-// order. In a project they are its tabs except the forum, the board and the
-// main agent (column 2 shows sessions), those waiting on A or working first
-// and the rest after, each group in the server's tree order. At the top level
-// they are the tabs in no project, except the harness (column 1 numbers
-// that as 1), in tree order. Tabs under a fold count.
+// order. In a project they are its tabs except the forum, the board, the
+// notes and the main agent (column 2 shows sessions), those waiting on A or
+// working first and the rest after, each group in the server's tree order. At the top level
+// they are the tabs in no project, except the notes and the harness (column 1
+// numbers that as 1), in tree order. Tabs under a fold count.
 func Rows(all []protocol.TabInfo, projects []protocol.ProjectInfo, project string) []Row {
 	var first, rest []Row
 	for _, t := range all {
-		if t.ProjectID != project || t.Role == "harness" {
+		if t.ProjectID != project || t.Role == "harness" || t.Kind == "notes" {
 			continue
 		}
 		if project != "" && (t.Kind == "forum" || t.Kind == "board" || t.Key == "main") {
@@ -82,8 +82,8 @@ func ProjectRows(projects []protocol.ProjectInfo) []string {
 }
 
 // Number is tab's number in column 2 for its own project (the top level's
-// for a tab in none), 0 when no list has it (the forum, the board, the main
-// agent and the harness have none).
+// for a tab in none), 0 when no list has it (the forum, the board, the notes,
+// the main agent and the harness have none).
 func Number(all []protocol.TabInfo, projects []protocol.ProjectInfo, tab string) int {
 	i := slices.IndexFunc(all, func(t protocol.TabInfo) bool { return t.ID == tab })
 	if i < 0 {
@@ -93,21 +93,22 @@ func Number(all []protocol.TabInfo, projects []protocol.ProjectInfo, tab string)
 }
 
 // Section reorders one project's tabs (in server tree order) for the
-// bar: the forum, the board and then the main agent lead, the sessions the
-// main agent started follow from the root too, then everything else in the
+// bar: the forum, the board, the notes and then the main agent lead, the
+// sessions the main agent started follow from the root too, then everything else in the
 // server's order. own is how many tabs lead out as the Project section; 0
-// means no sections, when there is none of those three, or nothing for the
+// means no sections, when there is none of those four, or nothing for the
 // Tabs section. tabs is not changed.
 func Section(tabs []protocol.TabInfo) (out []protocol.TabInfo, own int) {
 	forum := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind == "forum" })
 	board := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind == "board" })
+	notes := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Kind == "notes" })
 	main := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.Key == "main" })
-	if forum < 0 && board < 0 && main < 0 {
+	if forum < 0 && board < 0 && notes < 0 && main < 0 {
 		return tabs, 0
 	}
 	taken := make([]bool, len(tabs))
 	var lead, sessions []protocol.TabInfo
-	for _, i := range []int{forum, board, main} {
+	for _, i := range []int{forum, board, notes, main} {
 		if i >= 0 {
 			t := tabs[i]
 			t.Depth = 0 // wherever it was in the tree, it leads
@@ -118,7 +119,7 @@ func Section(tabs []protocol.TabInfo) (out []protocol.TabInfo, own int) {
 	if main >= 0 {
 		for i := main + 1; i < len(tabs) && tabs[i].Depth > tabs[main].Depth; i++ {
 			if taken[i] {
-				continue // the forum or the board: it leads
+				continue // the forum, the board or the notes: it leads
 			}
 			t := tabs[i]
 			t.Depth -= tabs[main].Depth + 1

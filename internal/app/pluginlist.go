@@ -58,7 +58,7 @@ func (m *Model) togglePluginList(c protocol.PluginCommand) {
 // as it's what A is looking at, else the open session; "" when nothing is
 // open, so the list isn't about a session left behind in another project.
 func (m *Model) listTab() string {
-	if f := m.openHarnessFloat(); f != nil {
+	if f := m.openScope(); f != nil && f.page(m) == nil {
 		return f.Tab()
 	}
 	if m.nothingOpen() {

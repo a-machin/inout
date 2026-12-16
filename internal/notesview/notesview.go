@@ -1,8 +1,7 @@
-// Package notesview is the notes editor: the program in the notes float,
+// Package notesview is the notes editor: the program in a notes tab,
 // two notes as tabs ("project", shared with whoever works on the project,
 // and "mine"), saved as A types. It is a small editor of its own so that
-// esc is left to the window to close the float and nothing needs saving
-// by hand.
+// nothing needs saving by hand.
 package notesview
 
 import (
@@ -656,7 +655,7 @@ func (m *Model) View() tea.View {
 	if !n.loaded {
 		state = "loading"
 	}
-	foot := state + " · ^⇧e or esc close"
+	foot := state
 	for _, t := range m.tabs {
 		if t.err != "" {
 			foot = t.err + " · " + foot

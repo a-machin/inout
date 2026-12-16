@@ -36,9 +36,8 @@ const notYetATab = "no tab has the id"
 // error the server answers with, not a value to compare.
 const notInProject = "isn't in a project"
 
-// Run is `inout builtin notes notebook`, the program of the notes space
-// the server runs for a harness's float. The server knows the project from
-// the tab (INOUT_TAB_ID, the space tab, which it maps to its owner).
+// Run is `inout builtin notes notebook`, the program of a notes tab. The
+// server knows the project from the tab (INOUT_TAB_ID).
 func Run(args []string, getenv func(string) string) error {
 	tab := getenv("INOUT_TAB_ID")
 	if tab == "" {

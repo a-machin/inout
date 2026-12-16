@@ -5,10 +5,10 @@
 │ ✳ Hns ✓││ ✳ Project harness              ^⇧s││                                                                                 │
 │ ⌂ Top ◌││ # Forum                       ^b f││╭ Tally ───────────────────────────────────────────────────────────── ^⇧u close ╮│
 │        ││ ☐ Board                       ^b B│││Tally                                                                          ││
-│ InOu  ◌││ SESSIONS 2                  ^t new│││                                                                               ││
-│▎DecR  ●││ 1 5J1 Esc back to Claude         ●│││  shipped   12                                                                 ││
-│ InOP  ◌││▎2 1A1 Sending                    ◌│││  waiting    3                                                                 ││
-│ InOR  ◌││                                   │││  blocked    1                                                                 ││
+│ InOu  ◌││ ✎ Notes                        ^⇧e│││                                                                               ││
+│▎DecR  ●││ SESSIONS 2                  ^t new│││  shipped   12                                                                 ││
+│ InOP  ◌││ 1 5J1 Esc back to Claude         ●│││  waiting    3                                                                 ││
+│ InOR  ◌││▎2 1A1 Sending                    ◌│││  blocked    1                                                                 ││
 │        ││                                   │││                                                                               ││
 │ S616  ◌││                                   │││  r refresh   q close                                                          ││
 │ A117  ◌││                                   │││                                                                               ││

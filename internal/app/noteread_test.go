@@ -128,9 +128,9 @@ func TestListHidesWhenYouGoSomewhere(t *testing.T) {
 		t.Fatal("the list isn't showing")
 	}
 	before := h.m.Selection().Tab
-	h.press("ctrl+shift+n")
+	h.press("ctrl+shift+p")
 	if h.m.Selection().Tab == before {
-		t.Fatalf("ctrl+shift+n stayed on %q", before)
+		t.Fatalf("ctrl+shift+p stayed on %q", before)
 	}
 	if h.m.notesShowing() || strings.Contains(h.plain(), "NOTIFICATIONS") {
 		t.Fatalf("the list stayed after going to %q", h.m.Selection().Tab)
@@ -192,7 +192,7 @@ func TestLeavingASessionReadsWhatArrivedWhileYouWereOnIt(t *testing.T) {
 	h := noteListHarness(t)
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
 		{At: claudeNow.UnixMilli() - 1000, Tab: "d", Name: "zsh", Kind: protocol.NotifyDone, Text: "Claude has finished"}}})
-	h.press("ctrl+shift+n")
+	h.press("ctrl+shift+p")
 	if h.m.Selection().Tab == "d" {
 		t.Fatal("still on d")
 	}

@@ -72,7 +72,8 @@ func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
 }
 
 // startArchive asks on row r whether to archive its project, the bottom bar
-// naming the sessions that would stop.
+// naming the sessions that would stop, then the shells with something running
+// in them.
 func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd {
 	b.list.seen = -1 // scroll to it, wherever the wheel had gone
 	b.edit = &rowEdit{kind: editArchive, row: r.key(), project: r.ID, name: r.Label, back: back}
@@ -86,6 +87,11 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 			name = cleanLine(t.Name)
 		}
 		running = append(running, name)
+	}
+	for _, t := range m.floats {
+		if t.FloatShell && t.ProjectID == r.ID && t.Running {
+			running = append(running, cleanLine(t.Name))
+		}
 	}
 	if len(running) > 0 {
 		// Leave room in the bottom bar for the y and n after it.
@@ -191,7 +197,7 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 		m.send(protocol.Message{Type: protocol.TypeRenameProject, Project: e.project, Name: name})
 		return
 	}
-	m.letHarnessGo()
+	m.letFixedGo()
 	known := map[string]bool{}
 	for _, p := range m.projects {
 		known[p.ID] = true

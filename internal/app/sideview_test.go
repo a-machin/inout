@@ -621,7 +621,7 @@ func TestSideCoveredUnderAFloat(t *testing.T) {
 	h.press("ctrl+alt+p")
 	h.wantNoShow("the palette over the view")
 	h.press("esc")
-	h.m.OpenFloat(&harnessFloat{tab: "b"})
+	h.m.OpenFloat(&testTabFloat{tab: "b"})
 	h.update(nil)
 	got := h.showsSent()
 	if len(got) == 0 || got[len(got)-1].Covered || got[len(got)-1].Focused != "b" {
@@ -1000,7 +1000,7 @@ func TestSideKeyWithNoView(t *testing.T) {
 // closes one. With no view the float stays.
 func TestSideKeyFromAFloatToday(t *testing.T) {
 	h := sideHarness(t)
-	h.m.OpenFloat(&harnessFloat{tab: "b"})
+	h.m.OpenFloat(&testTabFloat{tab: "b", testFloat: testFloat{pass: map[string]bool{"ctrl+b": true}}})
 	h.press("ctrl+b", "v")
 	h.wantNotice("prefix v", "This session has no side view")
 	if h.m.shell.float == nil {
@@ -1014,7 +1014,7 @@ func TestSideKeyFromAFloatToday(t *testing.T) {
 	wantFocus(t, h, BlockSide, "prefix v in a float")
 
 	// From the view, with a float over it, it's the view that comes back.
-	h.m.OpenFloat(&harnessFloat{tab: "b"})
+	h.m.OpenFloat(&testTabFloat{tab: "b", testFloat: testFloat{pass: map[string]bool{"ctrl+b": true}}})
 	h.press("ctrl+b", "v")
 	wantFocus(t, h, BlockSide, "prefix v in a float over the view")
 	if h.m.shell.float != nil {
@@ -1557,13 +1557,14 @@ func (h *harness) clickHint(text string) {
 }
 
 // What goes to another session does from the view too, and the keys go with
-// it. The other direct keys work as they do from a column.
+// it. The other direct keys work as they do from a column. The one before the
+// first session is the notes, so it takes two to the last.
 func TestSideDirectKeys(t *testing.T) {
 	for _, c := range []struct {
 		keys []string
 		tab  string
 	}{
-		{[]string{"ctrl+shift+n"}, "b"}, {[]string{"ctrl+shift+p"}, "d"}, {[]string{"ctrl+b", "n"}, "b"}, {[]string{"ctrl+b", "3"}, "c"},
+		{[]string{"ctrl+shift+n"}, "b"}, {[]string{"ctrl+shift+p", "ctrl+shift+p"}, "d"}, {[]string{"ctrl+b", "n"}, "b"}, {[]string{"ctrl+b", "3"}, "c"},
 	} {
 		for _, big := range []bool{false, true} {
 			h := inSide(t, 200, "the plan's text")

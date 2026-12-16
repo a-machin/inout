@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -44,8 +45,8 @@ func (ts *Tabs) ClosedTabs() []closedTab { return ts.closedTabs.list() }
 // the bar as it was with the tab in it. ts.mu must be held.
 func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 	r := e.tab.Record
-	if ts.closed || !r.InBar() || r.Kind == "forum" || r.Kind == "board" {
-		return // the window's forum key and board row open those again
+	if ts.closed || !r.InBar() || r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes" {
+		return // the window's forum and notes keys and board row open those again
 	}
 	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
 		// A Claude whose resume exited straight away: its session can't be
@@ -118,6 +119,15 @@ func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.projectLive = live
+}
+
+// onArchived has archived say whether a project is there and archived, so its
+// float's shells are closed. One that can't be found isn't: the projects may
+// not have been readable, which mustn't end what runs in them.
+func (ts *Tabs) onArchived(archived func(id string) bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.projectArchived = archived
 }
 
 // onClosedTabs has f told whenever the closed tabs change.
@@ -272,8 +282,8 @@ func (ts *Tabs) adopt(was, now string) {
 	}
 }
 
-// inSession is the listed tab in the bar (or the tab of a float) whose
-// Claude is in conversation session, or nil.
+// inSession is the listed tab in the bar (or the tab of a float, or a float's
+// own shell) whose Claude is in conversation session, or nil.
 func (ts *Tabs) inSession(session string) *Tab {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -328,6 +338,12 @@ func (c *client) reopen(m protocol.Message) {
 		return
 	}
 	c.srv.reopened(got)
+	if r := got.Tab.Record; r.FloatShell {
+		// No tab comes for the window to wait for.
+		c.fail(m.ID, "That conversation is open in the shell "+claude.OneLine(r.Name))
+		c.showShell(r)
+		return
+	}
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
 	c.answerNew(m.ID, got.Tab.Record.ID)
@@ -380,6 +396,15 @@ func (s *Server) projectOpen(id string) bool {
 	}
 	p, ok := s.work.Get(id)
 	return ok && !p.Archived
+}
+
+// projectArchived is whether project id is there and archived.
+func (s *Server) projectArchived(id string) bool {
+	if s.work == nil {
+		return false
+	}
+	p, ok := s.work.Get(id)
+	return ok && p.Archived
 }
 
 // reopened carries what the forum knows of a reopened tab under its old

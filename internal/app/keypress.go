@@ -245,15 +245,15 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
-	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
+	if f := m.openScope(); f != nil && f.does(m, a) {
 		return nil
 	}
 	if a.TabNumber() > 0 {
 		m.dropFloats()
 	}
-	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
+	if was, asked := m.focused, m.forumAsked; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
 		defer func() {
-			if m.focused != was {
+			if m.focused != was || m.forumAsked != "" && m.forumAsked != asked {
 				m.leaveSearch() // with nowhere to go it stays up
 			}
 		}()
@@ -294,7 +294,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.toggleRecord()
 	}
 	if a == keys.Notes {
-		return m.toggleNotes()
+		return m.fixedKey("notes")
 	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
@@ -371,12 +371,14 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.refocus()   // zoomed, the columns go
 		m.takeSides() // as for a resize
 		m.syncShow()
+	case keys.GlobalFloat:
+		return m.ToggleScope(GlobalFloat, "")
 	case keys.Float:
-		return m.toggleFloatSpace()
+		return m.ToggleScope(ProjectFloat, "")
 	case keys.Harness:
 		return m.fixedKey("harness")
 	case keys.TopHarness:
-		return m.ToggleHarness("")
+		return m.ToggleScope(GlobalFloat, "harness")
 	case keys.Forum:
 		return m.fixedKey("forum")
 	case keys.Board:
@@ -426,11 +428,16 @@ func (m *Model) closeTab(at int) {
 		close()
 		return
 	}
+	m.askClose(tab, close)
+}
+
+// askClose asks whether to close tab, which has something running in it.
+func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
 	}
-	m.ask("Close "+tab.Name+"?", body, "close", "keep it", close)
+	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
 
 // reloadTab moves tab at onto the build now installed, asking first. A
@@ -542,16 +549,17 @@ func plural(n int, what string) string {
 	return strconv.Itoa(n) + " " + what + "s"
 }
 
-// askTab asks the server to move the window to project's forum or board tab,
-// or to have the main harness ready to go to, as kind says, and notes that A
-// is on the way there. The id isn't one a harness's float has (harnessSeq).
+// askTab asks the server to have project's forum, board or notes tab, or the
+// main harness, ready to go to, as kind says, and remembers that A is on the
+// way there. An older server moves the window to the first three itself, and
+// answers nothing: that counts as the tab being here (see TypeScreen in
+// fromServer). The id isn't one a float has (harnessSeq).
 func (m *Model) askTab(kind, project string) {
-	m.leaveSearch()
 	m.askSeq++
 	m.forumAsked, m.forumAt = kind+"-tab-"+strconv.Itoa(m.askSeq), m.now()
 	m.forumKind, m.forumOf, m.forumTaken = kind, project, false
 	m.tabAsked(m.forumAsked)
-	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
+	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project, Stay: kind != protocol.TypeHarness})
 }
 
 // goToTab goes to tab id as a click on it does, from anywhere (the server

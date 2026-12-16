@@ -36,7 +36,7 @@ const maxRows = 500
 
 // notesSpace is the space of a ✎ Notes tab from before the notes were the
 // project's, which has its tab's note open in nvim. The project's notes are
-// notes.project, and have no tab's note open.
+// a tab of InOut's own, not a space.
 const notesSpace = "notes.notes"
 
 // pickerList is the notes picker's id.

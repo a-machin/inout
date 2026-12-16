@@ -319,6 +319,8 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		rec = asForum(rec) // this build's forum program
 	case "board":
 		rec = asBoard(rec)
+	case "notes":
+		rec = asNotes(rec)
 	}
 	tm, err := ts.launch(rec, "reload")
 	if err != nil {

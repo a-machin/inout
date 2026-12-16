@@ -82,11 +82,11 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Every record is in pending before anything can restart or shut down
 	// the server, so a save made then keeps them all.
 	records = prepareStart(tabs, records)
-	restored := make(chan struct{})
-	go func() { tabs.restore(records); close(restored) }()
-
 	srv := newServer(tabs, version, append([]func(*Server){withNotify(notify), withSettingsFile(paths.Settings())}, opts...)...)
 	srv.work = ws
+	// Once the projects are there: restore closes the shells of archived ones.
+	restored := make(chan struct{})
+	go func() { tabs.restore(records); close(restored) }()
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -214,10 +214,12 @@ func listen(socket string) (net.Listener, error) {
 }
 
 // loadState is what the server starts from: the projects, and the saved
-// tabs, upgraded the first time from groups to projects. Only a store that
-// can't be read or moved aside stops the start: moving the old colours
-// file or the upgrade failing is logged, and both are tried again next
-// start.
+// tabs, upgraded the first time from groups to projects and with any shells
+// that belonged to a tab made their float's (asFloatShells). The shells wait
+// for the upgrade, as until then their owners' projects aren't known. Only a
+// store that can't be read or moved aside stops the start: moving the old
+// colours file or the upgrade failing is logged, and both are tried again
+// next start.
 func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	// Before anything opens repos.json.
 	if err := paths.MoveOldReposFile(); err != nil {
@@ -236,7 +238,7 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 		log.Printf("server: couldn't make the tabs' groups into projects, so it's tried again next start: %v", err)
 		return ws, records, nil
 	}
-	return ws, upgraded, nil
+	return ws, asFloatShells(upgraded), nil
 }
 
 // loadProjects reads the projects store. One that can't be read is moved
@@ -518,6 +520,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onClosedTabs(s.closedTabsChanged)
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
+	tabs.onArchived(s.projectArchived)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	tabs.onEnded(s.sideTabEnded)
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
@@ -582,11 +585,15 @@ func (s *Server) registerTabCalls() {
 }
 
 // goTo takes the window A last used to tab id (inout goto, a plugin's
-// tab/goto).
+// tab/goto), or has it show id in its float when that's a float's own shell.
 func (s *Server) goTo(id string) error {
 	w := s.lastUsed()
 	if w == nil {
 		return errors.New("no InOut window is open")
+	}
+	if r, ok := s.tabs.listedRecord(id); ok && r.FloatShell {
+		w.showShell(r)
+		return nil
 	}
 	// A window shows a float over its tab, so it goes to the tab.
 	id = s.lookTab(id)
@@ -860,7 +867,7 @@ func (s *Server) handle(e Event) {
 
 	s.tabEvent(e, list, projects, slices.Contains(before, e.Tab), ownerChanged)
 	s.panelEvent(e, list)
-	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" }) {
+	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" && t.Record.Kind != "notes" }) {
 		s.closeStraySpaces() // brought back after its plugin went
 	}
 	if e.Kind == EventRemoved {
@@ -1033,7 +1040,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		// program is what runs, so the tab is running while it exists.
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
-			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
+			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints}
@@ -1049,7 +1056,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.RoleLabel, info.RoleLine = labels[r.Role].label, labels[r.Role].line
 		}
-		info.Pin, info.Pins, info.Space = r.Pin, pinInfos(r.Pins), r.Space
+		info.Pin, info.Pins = r.Pin, pinInfos(r.Pins)
+		if r.Kind != "notes" { // a tab, whatever its record says for older builds
+			info.Space = r.Space
+		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build

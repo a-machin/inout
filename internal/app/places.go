@@ -1,7 +1,8 @@
 package app
 
 // This file is going to the tabs that are always there, the fixed ones: a
-// project's harness, forum and board, and the main harness at the top level.
+// project's harness, forum, board and notes, and the main harness and the
+// top level's notes.
 // Their rows and keys show them in the main area, as a session's row does.
 // A project's key pressed again goes back to where A was (fixedKey), so the
 // window keeps the places A left that way.
@@ -39,17 +40,14 @@ type placesState struct {
 	session map[string]string
 }
 
-// fixedTab is project's harness, forum or board tab, as which says, and the
-// main harness for the harness of "". It's "" when it isn't open.
+// fixedTab is project's harness, forum, board or notes tab, as which says,
+// and the main harness for the harness of "". It's "" when it isn't open.
 func (m *Model) fixedTab(project, which string) string {
 	if which == "harness" {
 		if project == "" {
 			return m.topHarnessID()
 		}
 		return m.mainAgentOf(project)
-	}
-	if project == "" {
-		return ""
 	}
 	i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ProjectID == project && t.Kind == which })
 	if i < 0 {
@@ -64,7 +62,7 @@ func (m *Model) fixedOf(tab string) (which string, ok bool) {
 	switch {
 	case !ok:
 		return "", false
-	case t.Kind == "forum", t.Kind == "board":
+	case t.Kind == "forum", t.Kind == "board", t.Kind == "notes":
 		return t.Kind, true
 	case tab == m.topHarnessID(), tab == m.mainAgentOf(t.ProjectID):
 		return "harness", true
@@ -83,7 +81,13 @@ func (m *Model) staysPut(tab string) bool {
 }
 
 // alwaysThere is what staysPut says, for a row whose tab may not be open.
-func (m *Model) alwaysThere(which string) { m.notice = "The " + which + " is always there" }
+func (m *Model) alwaysThere(which string) {
+	is := " is"
+	if which == "notes" {
+		is = " are"
+	}
+	m.notice = "The " + which + is + " always there"
+}
 
 // fixedRow is which fixed tab a row of column 2 is for, "" for any other row.
 func fixedRow(kind listRowKind) string {
@@ -94,19 +98,17 @@ func fixedRow(kind listRowKind) string {
 		return "forum"
 	case lrBoard:
 		return "board"
+	case lrNotes:
+		return "notes"
 	}
 	return ""
 }
 
-// GoToFixed shows project's harness, forum or board in the main area, as
-// which says, with the keys, and has column 2 list the project. The harness
-// of "" is the main one. "notes" does what the notes key does, whatever the
-// project. Going to one this way isn't a place to come back from: only a key
-// is (fixedKey).
+// GoToFixed shows project's harness, forum, board or notes in the main area,
+// as which says, with the keys, and has column 2 list the project. The harness
+// and the notes of "" are the top level's. Going to one this way isn't a place
+// to come back from: only a key is (fixedKey).
 func (m *Model) GoToFixed(project, which string) tea.Cmd {
-	if which == "notes" {
-		return m.toggleNotes()
-	}
 	m.closeFloats()
 	if why := m.noFixed(project, which); why != "" {
 		m.notice = why
@@ -123,7 +125,7 @@ func (m *Model) GoToFixed(project, which string) tea.Cmd {
 // noFixed is why there's no such tab to go to, "" when there is.
 func (m *Model) noFixed(project, which string) string {
 	switch {
-	case project == "" && which != "harness":
+	case project == "" && which != "harness" && which != "notes":
 		return "The top level has no " + which
 	case project != "" && which == "harness" && m.fixedTab(project, which) == "":
 		return m.projectName(project) + " has no harness"
@@ -141,7 +143,8 @@ func (m *Model) showFixed(project, which string) tea.Cmd {
 		return nil
 	}
 	tab := m.fixedTab(project, which)
-	if tab != "" && (project != "" || tab == m.Selection().Tab) {
+	startsFresh := project == "" && which == "harness"
+	if tab != "" && (!startsFresh || tab == m.Selection().Tab) {
 		return m.SelectTab(tab)
 	}
 	if p, w, ok := m.fixedComing(); !ok || p != project || w != which {
@@ -152,9 +155,8 @@ func (m *Model) showFixed(project, which string) tea.Cmd {
 	return nil
 }
 
-// askFixed asks the server for a fixed tab. For the main harness it answers
-// with the tab, and the window goes there (fixedCame). To a forum or board
-// the server moves the window itself.
+// askFixed asks the server for a fixed tab. It answers with the tab, and the
+// window goes there (fixedCame).
 func (m *Model) askFixed(project, which string) {
 	m.shell.places.asked = m.shell.scope
 	switch which {
@@ -164,6 +166,8 @@ func (m *Model) askFixed(project, which string) {
 		m.askTab(protocol.TypeForum, project)
 	case "board":
 		m.askTab(protocol.TypeBoard, project)
+	case "notes":
+		m.askTab(protocol.TypeNotes, project)
 	}
 }
 
@@ -176,9 +180,9 @@ func (m *Model) fixedComing() (project, which string, ok bool) {
 	return m.forumOf, m.forumKind, true
 }
 
-// fixedCame is the server's answer to harness message id, tab being ready.
-// It reports whether the window went there. It doesn't when the message
-// wasn't askFixed's, or A has gone elsewhere since (letHarnessGo).
+// fixedCame is the server's answer to message id, tab being ready. It reports
+// whether the window went there. It doesn't when the message wasn't askFixed's,
+// or A has gone elsewhere since (letFixedGo).
 func (m *Model) fixedCame(id, tab string) bool {
 	if id == "" || id != m.forumAsked || tab == "" {
 		return false
@@ -193,7 +197,7 @@ func (m *Model) fixedCame(id, tab string) bool {
 	return true
 }
 
-// fixedRefused is the server not opening the harness asked for with id, and
+// fixedRefused is the server not opening the main harness asked for with id, and
 // reports whether askFixed asked.
 func (m *Model) fixedRefused(id string) bool {
 	if id == "" || id != m.forumAsked {
@@ -203,8 +207,8 @@ func (m *Model) fixedRefused(id string) bool {
 	return true
 }
 
-// fixedKey is a project's key: it goes to the harness, forum or board of the
-// project A is in, or from there back to where they were. That's the open
+// fixedKey is a project's key: it goes to the harness, forum, board or notes
+// of the project A is in, or from there back to where they were. That's the open
 // tab's project, as the window's own is only as new as the server's last
 // list, or with nothing open the window's. On the way to a project with no
 // tabs it's that one, with nothing open in it. Pressed from another fixed tab
@@ -333,12 +337,11 @@ func (m *Model) harnessComing() bool {
 	return m.forumAsked != "" && m.forumKind == protocol.TypeHarness
 }
 
-// letHarnessGo ends the main area's wait for the main harness, as A has gone
+// letFixedGo ends the main area's wait for a fixed tab, as A has gone
 // elsewhere: what they type isn't for it, and its answer moves nothing. A show
-// for another tab ends it too (sendShow). It leaves the harness's float, the
-// floating space and the notes waiting for theirs.
-func (m *Model) letHarnessGo() {
-	if m.harnessComing() {
+// for another tab ends it too (sendShow). It leaves a float waiting for its own.
+func (m *Model) letFixedGo() {
+	if m.forumAsked != "" {
 		m.forgetAsk(m.forumAsked)
 		m.forumAsked = ""
 	}

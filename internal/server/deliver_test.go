@@ -105,7 +105,7 @@ func TestDeliverMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	float, err := ts.NewFloat(tab.Record.ID, dir, false)
+	float, err := ownedShell(ts, tab.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestHookNotTakenLeavesQueue(t *testing.T) {
 
 func TestHookFloatUsesBarTab(t *testing.T) {
 	srv, tab, _, dir := hookTab(t)
-	float, err := srv.tabs.NewFloat(tab.Record.ID, dir, false)
+	float, err := ownedShell(srv.tabs, tab.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

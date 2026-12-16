@@ -19,14 +19,13 @@ import (
 const heldMax = 4 << 10
 
 // tooSmallFor is the notice when the window can't fit a float, which name
-// says ("the floating space").
+// says ("the project float").
 func tooSmallFor(name string) string { return "The window is too small for " + name }
 
 // What the floats of InOut's own are called in a notice.
 const (
-	theFloatSpace = "the floating space"
-	theHarness    = "the harness"
-	theNotes      = "the notes"
+	theProjectFloat = "the project float"
+	theGlobalFloat  = "the global float"
 )
 
 // termID is the focused terminal: the open float's tab when it shows one,
@@ -68,18 +67,14 @@ func (m *Model) termOrigin() (x, y int) {
 	return m.sessionOrigin()
 }
 
-// hideFloatIfTooSmall closes a plugin's space or the floating space, saying
-// why in the bottom bar, when the terminal area has shrunk below what its
-// box needs.
+// hideFloatIfTooSmall closes a float, saying why in the bottom bar, when the
+// window has shrunk below what its box needs.
 func (m *Model) hideFloatIfTooSmall() {
 	if f := m.openSpaceFloat(); f != nil && !f.fits(m) {
 		m.CloseFloat()
 		m.notice = tooSmallFor(f.called())
 	}
-	if f := m.floatSpaceUp(); f != nil && !m.floatSpaceFits() {
-		f.takeDown(m)
-		m.notice = tooSmallFor(theFloatSpace)
-	}
+	m.fitScopes()
 }
 
 // isTab reports whether id is a tab (not a float) the window knows.
@@ -89,6 +84,7 @@ func (m *Model) isTab(id string) bool {
 
 // toTerm sends a key or paste to the focused terminal. While the float is
 // being made it is held, up to heldMax bytes, and sent once the float comes.
+// What's for a project's notes is kept whatever happens (keepNote).
 func (m *Model) toTerm(msg protocol.Message) {
 	if id := m.termID(); id != "" {
 		msg.Tab = id
@@ -96,13 +92,22 @@ func (m *Model) toTerm(msg protocol.Message) {
 		return
 	}
 	starting := "The float"
-	switch m.openTabFloat().(type) {
+	switch f := m.openTabFloat().(type) {
 	case nil:
 		return
-	case *harnessFloat:
-		starting = "The harness"
-	case *floatSpace:
-		starting = "The floating space"
+	case *scopeFloat:
+		if why := f.missing(m); why != "" {
+			m.notice = why // and never kept for a harness that comes later
+			return
+		}
+		if f.onNotes() {
+			m.keepNote(f, msg)
+			return
+		}
+		starting = "The tab"
+		if f.coming == newShellTitle {
+			starting = "The shell"
+		}
 	}
 	n := len(msg.Text) + 1
 	if msg.Key != nil {
