@@ -16,7 +16,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
@@ -355,9 +354,7 @@ func (p *movePicker) View(m *Model, w, h int) string {
 	if note := p.note(m); note != "" {
 		body[0] = muted.Render(" " + note)
 	}
-	foot := "⏎ move · esc cancel"
 	if p.naming {
-		foot = "⏎ create · esc cancel"
 		body[from-1] = muted.Render(" Name the new project:")
 		body[from] = text.Render(" " + p.filter.View(inner-1))
 	} else {
@@ -384,13 +381,11 @@ func (p *movePicker) View(m *Model, w, h int) string {
 		}
 	}
 
-	out := []string{line.Render(e.TopLeft) + m.edgeTitle("Move "+tabLabel(t)+"…", "m", inner, line) + line.Render(e.TopRight)}
+	out := []string{line.Render(e.TopLeft) + m.edgeTitle("Move "+tabLabel(t)+"…", "", inner, line) + line.Render(e.TopRight)}
 	for _, row := range body {
 		out = append(out, line.Render(e.Left)+fit(row, inner)+line.Render(e.Right))
 	}
-	foot = ansi.Truncate(" "+foot+" ", inner, "")
-	fill := strings.Repeat(e.Bottom, inner-ansi.StringWidth(foot))
-	out = append(out, line.Render(e.BottomLeft)+muted.Render(foot)+line.Render(fill+e.BottomRight))
+	out = append(out, line.Render(e.BottomLeft+strings.Repeat(e.Bottom, inner)+e.BottomRight))
 	return strings.Join(out, "\n")
 }
 
@@ -524,15 +519,14 @@ func (p *movePicker) Mouse(m *Model, e BlockMouse) tea.Cmd {
 }
 
 // Hints are the bottom bar's buttons while it's up. Cancel's action is the
-// window's MoveTab, which puts an open picker away; the window has none for
-// enter in a float, so a click on that does nothing.
+// window's MoveTab, which puts an open picker away.
 func (p *movePicker) Hints(m *Model) []Hint {
-	enter, cancel := Hint{Key: "⏎", Label: "move"}, Hint{Key: "esc", Label: "cancel", Action: keys.MoveTab}
+	enter, cancel := Hint{Key: "⏎", Label: "move", Press: "enter"}, Hint{Key: "esc", Label: "cancel", Action: keys.MoveTab}
 	if p.naming {
 		enter.Label = "create"
 		return []Hint{enter, cancel}
 	}
-	return []Hint{{Key: "↑/↓", Label: "choose"}, enter, cancel}
+	return []Hint{enter, {Key: "↑/↓", Label: "choose"}, cancel}
 }
 
 func (*movePicker) Dims() bool { return false }

@@ -79,24 +79,28 @@ func (helpFloat) Cursor(m *Model) (x, y int, ok bool) {
 		return 0, 0, false
 	}
 	w, _ := m.helpInner()
-	_, room := headRoom(w, helpSearchKeys)
+	_, room := headRoom(w, "")
 	at, _ := queryView(s, room)
 	return headedBoxX + queryPrompt + at, headedBoxY, !m.floatEasing(m.help.eased)
 }
 
 func (helpFloat) Hints(m *Model) []Hint {
 	if m.help.search != nil {
-		return []Hint{{Key: "⏎", Label: "find"}, {Key: "esc", Label: "cancel"}}
+		return fieldHints("find")
 	}
 	move := "↑/↓"
 	if m.set.Vim {
 		move = "j/k"
 	}
-	hints := []Hint{{Key: move, Label: "scroll"}}
+	hints := []Hint{{Key: "/", Label: "search", Press: "/"}}
+	if m.help.query != "" {
+		hints = append(hints, Hint{Key: "n/N", Label: "next", Press: "n"})
+	}
+	hints = append(hints, Hint{Key: move, Label: "scroll"})
 	if m.set.Vim {
 		hints = append(hints, Hint{Key: "^d/u", Label: "half"})
 	}
-	return append(hints, Hint{Key: "/", Label: "search"}, Hint{Key: "n/N", Label: "next"}, Hint{Key: "esc", Label: "close"})
+	return append(hints, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 func (helpFloat) Closed(m *Model) { m.help = nil }
@@ -681,13 +685,6 @@ func (m *Model) helpFind(forward bool) {
 	m.notice = "Not found: " + p.query
 }
 
-// The keys at the right of help's title row: as it's read, and while a
-// search is being typed there.
-const (
-	helpKeys       = "/ search · esc"
-	helpSearchKeys = "⏎ find · esc"
-)
-
 // helpBox draws help at its full size: its title, or the search being
 // typed, then its lines with the one the last search found marked.
 func (m *Model) helpBox() string {
@@ -697,11 +694,11 @@ func (m *Model) helpBox() string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
 	text := base.Foreground(t.Text)
-	left, right := text.Render("HELP · every key"), helpKeys
+	left := text.Render("HELP · every key")
 	if p.search != nil {
-		keys, room := headRoom(inner, helpSearchKeys)
+		_, room := headRoom(inner, "")
 		_, query := queryView(p.search, room)
-		left, right = base.Foreground(focusBorder).Render("/")+text.Render(" "+query), keys
+		left = base.Foreground(focusBorder).Render("/") + text.Render(" "+query)
 	}
 	var rows []string
 	for at := p.top; at < min(p.top+shown, len(p.lines)); at++ {
@@ -711,5 +708,5 @@ func (m *Model) helpBox() string {
 		}
 		rows = append(rows, mark+p.lines[at])
 	}
-	return m.headedBox(left, right, rows, w, h)
+	return m.headedBox(left, "", rows, w, h)
 }

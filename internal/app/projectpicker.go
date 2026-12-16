@@ -140,5 +140,5 @@ func (m *Model) pickerBox() (box string, x, y int) {
 		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
-	return m.dropBox(" Switch project ", " enter switch   "+m.dropMoves()+" move   esc close ", " enter switch   esc close ", inner, rows)
+	return m.dropBox(" Switch project ", inner, rows)
 }

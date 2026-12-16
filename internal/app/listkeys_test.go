@@ -508,7 +508,7 @@ func TestHints(t *testing.T) {
 	for _, hint := range newListBlock().Hints(keysWindow(t, "b").m) {
 		got = append(got, hint.Key+" "+hint.Label)
 	}
-	want := "[j/k switch ⏎ open r rename m move x close esc back]"
+	want := "[⏎ open x close r rename m move j/k switch esc back]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("hints %v, want %s", got, want)
 	}
@@ -518,8 +518,8 @@ func TestHints(t *testing.T) {
 func TestHintsVimOff(t *testing.T) {
 	h := moveWindow(t, "5K1")
 	h.m.set.Vim = false
-	if got := h.m.barHints()[0]; got != (Hint{Key: "↑/↓", Label: "switch"}) {
-		t.Errorf("column 2's first hint is %+v", got)
+	if got := hintLine(h.m.barHints()); !strings.Contains(got, "↑/↓ switch") || strings.Contains(got, "j/k") {
+		t.Errorf("column 2's hints are %q", got)
 	}
 	h.press("m")
 	for _, hint := range h.m.barHints() {
@@ -929,7 +929,7 @@ func TestListRename(t *testing.T) {
 	if h.m.mode != modeTab {
 		t.Fatalf("r went to mode %v", h.m.mode)
 	}
-	if got := fmt.Sprint(h.m.barHints()); got != fmt.Sprint([]Hint{{"⏎", "save", keys.ListOpen}, {"esc", "cancel", keys.ListBack}}) {
+	if got := fmt.Sprint(h.m.barHints()); got != fmt.Sprint([]Hint{{Key: "⏎", Label: "save", Action: keys.ListOpen}, {Key: "esc", Label: "cancel", Action: keys.ListBack}}) {
 		t.Errorf("hints %s", got)
 	}
 	// Every key types, the list's own ones too.

@@ -8,11 +8,12 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// mouse handles a press, drag and release: in a pop-up it picks a row; a
-// press anywhere else is the shell's (shellPress: it focuses the block
-// it's in, runs a bottom bar hint); motion and the release go to the
-// block the press went to; and in the tab's terminal it is the program's
-// when that tracks the mouse (progmouse.go), else copy mode's drag-select.
+// mouse handles a press, drag and release: in a pop-up it picks a row, or
+// presses one of its hints in the bottom bar; a press anywhere else is the
+// shell's (shellPress: it focuses the block it's in, runs a bottom bar hint);
+// motion and the release go to the block the press went to; and in the tab's
+// terminal it is the program's when that tracks the mouse (progmouse.go),
+// else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	c, press := msg.(tea.MouseClickMsg)
 	if press {
@@ -27,11 +28,16 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	e := msg.Mouse()
 	if press && e.Button == tea.MouseLeft {
+		if m.popupMode() && within(m.shellLayout().Bar, c.X, c.Y) {
+			// The bottom bar shows the pop-up's hints: a click on one is its
+			// key, and one beside them isn't a click outside the pop-up.
+			return m.barPress(c.X)
+		}
 		if cmd, handled := m.popupClick(c.X, c.Y); handled {
 			return cmd
 		}
 	}
-	if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeConfirm || m.mode == modePins {
+	if m.popupMode() {
 		return nil
 	}
 	var closed tea.Cmd
@@ -57,6 +63,15 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	m.termMouse(msg)
 	return closed
+}
+
+// popupMode reports whether a pop-up that takes every key and click is up.
+func (m *Model) popupMode() bool {
+	switch m.mode {
+	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modePluginList, modePluginInput, modeSettings, modeConfirm, modePins:
+		return true
+	}
+	return false
 }
 
 // popupClick is a click while a pop-up shows: a row of an offer's pop-up

@@ -3,7 +3,7 @@
 │ ✦ R1 release.sh · paas-cod 9m│
 │ ● 5J1 Esc back… · Decision 2m│
 ╰──────────────────────────────╯
-╭ PROJECTS ───────────── n new ╮
+╭ PROJECTS ────────────────────╮
 │ 1 ✳ Main harness     ^space ✓│
 │ ⌂ Top level                ◌1│
 │ ▸ inout                    ●1│
@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-j/k switch · ⏎ unfold · esc back to terminal
+⏎ unfold · n new · j/k switch · esc back to terminal

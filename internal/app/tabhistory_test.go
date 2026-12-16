@@ -97,8 +97,8 @@ func TestTabHistoryRowsAreFormatted(t *testing.T) {
 			t.Errorf("row %d is %q, want %q", i, rows[1+i], w)
 		}
 	}
-	if !strings.Contains(rows[len(rows)-1], "enter reopen   j/k move   esc close") {
-		t.Errorf("footer %q", rows[len(rows)-1])
+	if last := rows[len(rows)-1]; strings.Trim(last, "╰─╯") != "" {
+		t.Errorf("under the rows is %q, want only the box's edge", last)
 	}
 }
 

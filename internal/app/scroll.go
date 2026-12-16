@@ -347,14 +347,14 @@ func (m *Model) tabRows(tabH int) []string {
 	return rows
 }
 
-// scrollHint is the strip while scrolled back.
-func (m *Model) scrollHint() string {
+// scrolledText is how far the view is scrolled back, as the bottom bar says it.
+func (m *Model) scrolledText() string {
 	back := m.screenTop() - m.viewTop()
 	unit := "lines"
 	if back == 1 {
 		unit = "line"
 	}
-	return "↑ " + strconv.Itoa(back) + " " + unit + " back · any key returns"
+	return "↑ " + strconv.Itoa(back) + " " + unit + " back"
 }
 
 // promptsOf is the lines where A's prompts start in tab or float id, as the

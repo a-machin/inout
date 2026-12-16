@@ -1,8 +1,8 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ control-plane › SD-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ control-plane › SD-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
 │ All projects               ◌1││ SD-616 Session policy             ││                                                                                                                                 │
 │ Nothing waiting on you       ││ Harness: PR 65 review answered;   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
-╭ PROJECTS ───────────── n new ╮│ ◌1                                ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
 │ ⌂ Top level                  ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
 │ ▾ control-plane              ││ ☐ Board                       ^b B││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-j/k switch · ⏎ into list · esc back to terminal                      ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+⏎ into list · n new · j/k switch · esc back to terminal              ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
