@@ -113,6 +113,9 @@ func (m *Model) FocusedBlock() BlockID { return m.shell.focus }
 // none of them takes is dropped: it never reaches the program while a
 // list block has focus.
 func (m *Model) listKey(blk Block, msg tea.KeyPressMsg) tea.Cmd {
+	if m.shell.focus == BlockSide {
+		m.nowTyping(msg.String()) // the next key would go to the session if the view went (sideGone)
+	}
 	if took, cmd := blk.Key(m, msg); took {
 		return cmd
 	}

@@ -30,7 +30,10 @@ type sideState struct {
 	shown *side.View // the one the window draws, nil for none
 
 	big bool // A has made it bigger: it covers the main area at every width
-	in  bool // A was in it last, not in the session: it still covers the session with the keys in a column
+	// in is A having been in it last, not in the session: it still covers
+	// the session with the keys in a column, until A leaves the tab.
+	in      bool
+	closing bool // A has asked to have the one that's drawn closed
 
 	top, across int // the first line and column that show
 
@@ -109,9 +112,39 @@ func (m *Model) settleSide() {
 	if m.shell.back == BlockSide && m.shell.focus != BlockSide {
 		m.shell.back = BlockTerminal // nor do they go back to it when a float closes
 	}
-	if st := m.sides[m.focused]; st != nil && m.shell.focus == BlockTerminal {
-		st.in = false
+	for id, st := range m.sides {
+		if id != m.focused || m.shell.focus == BlockTerminal {
+			st.in = false // coming back to a session shows the session
+		}
 	}
+}
+
+// sideGone follows settleSide, was being where the keys were before the
+// message: a view that went by itself while A was typing in it, or that the
+// server took the window off, stops their typing, as keysGone does for a
+// session. The rest of it would go to the session that has the keys now.
+// What A does themselves has ended their typing already (typedAway).
+func (m *Model) sideGone(was keysAt) {
+	if was.side == nil || m.shell.focus != BlockTerminal || m.shell.float != nil || !m.stoppedAt.IsZero() || !m.midTyping() {
+		return
+	}
+	st := m.sides[was.focused]
+	drawn := st != nil && st.shown != nil
+	why := "The side view closed"
+	switch {
+	case !m.listed(was.focused) && was.closing, !drawn && was.side.closing:
+		return // A closed it, or its session
+	case !m.listed(was.focused):
+		why = was.name + " ended"
+	case m.focused != was.focused:
+		why = m.wentOn()
+	case drawn:
+		return // it's still there, but the window has no room for a border
+	}
+	if m.notice != "" && m.notice != was.notice {
+		why = m.notice // what took it away has said already
+	}
+	m.stopTyping(why)
 }
 
 // takeSides has the window draw each tab's newest view, and reports whether
@@ -145,7 +178,7 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 	case was == nil || was.Title != now.Title:
 		st.top, st.across = 0, 0
 	}
-	st.shown = now
+	st.shown, st.closing = now, false
 	return true
 }
 
@@ -339,7 +372,24 @@ func (sideBlock) Title(m *Model) (left, right string) {
 	if st == nil {
 		return "", ""
 	}
-	return sideMark + cleanWhole(st.shown.Title), "from the agent, " + st.shown.At.In(m.now().Location()).Format("15:04")
+	at := st.shown.At.In(m.now().Location()).Format("15:04")
+	return sideEdge(cleanWhole(st.shown.Title), at, m.mainSplit().Side.W-2)
+}
+
+// sideEdge is the two ends of the view's top edge, w cells between its
+// corners: its title, and when it's from, at. That's how A knows it's old,
+// so the title is cut to leave room for it. With under ten cells left for a
+// title that needs more, the time goes alone, and then not at all.
+func sideEdge(title, at string, w int) (left, right string) {
+	const least = 10
+	for _, right := range []string{"from the agent, " + at, at} {
+		// edgeTitle's spaces and one cell of edge take five.
+		room := w - 5 - ansi.StringWidth(sideMark+right)
+		if room >= min(least, ansi.StringWidth(title)) {
+			return sideMark + ansi.Truncate(title, room, "…"), right
+		}
+	}
+	return sideMark + title, ""
 }
 
 func (sideBlock) Rows(m *Model, w, avail int) int { return 0 }
@@ -355,8 +405,13 @@ func (sideBlock) View(m *Model, w, h int, focused bool) string {
 
 func (sideBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd)   { return true, nil }
 func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) { return true, nil }
-func (sideBlock) Paste(m *Model, text string) bool                  { return true }
 func (sideBlock) Hints(m *Model) []Hint                             { return nil }
+
+// Paste drops what's pasted, which is still A typing here.
+func (sideBlock) Paste(m *Model, text string) bool {
+	m.nowTyping("")
+	return true
+}
 
 // Focusable is whether the window draws a view or could: one that waits for
 // A (sideHeld) can have the keys, as going to it is their own doing.

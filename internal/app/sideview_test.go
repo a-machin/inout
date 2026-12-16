@@ -14,8 +14,8 @@ import (
 )
 
 // sideText is a view with everything the window does to one: a heading,
-// prose that wraps, and a diagram
-// that's cut beside the session and whole over it.
+// prose that wraps, and a diagram that's cut beside the session and whole
+// over it.
 const sideText = `## Sign-in
 
 The browser asks the console for a session, and the console asks the provider.
@@ -721,4 +721,176 @@ func TestSideLooks(t *testing.T) {
 	h.resize(90, 30)
 	h.m.Focus(BlockSide)
 	golden(t, h, "side-shown-90x30")
+}
+
+// The server taking the window back to a session shows the session, not the
+// view A had over it when they left: an agent's goto_tab never hides it. A
+// view made bigger still is, once A goes to it.
+func TestSideBackOnTheSession(t *testing.T) {
+	for _, c := range []struct {
+		w           int
+		big, column bool
+	}{
+		{130, false, false}, {130, false, true}, {130, true, false}, {130, true, true},
+		{200, true, false}, {200, true, true},
+	} {
+		h := sideHarness(t)
+		h.resize(c.w, 50)
+		h.sideOpens("Plan", "the plan's text", 1)
+		h.m.Focus(BlockSide)
+		h.m.sides["a"].big = c.big
+		h.update(nil)
+		h.wantSide("in the view", "the plan's text", true, false)
+		h.press("ctrl+b", "2")
+		want := BlockTerminal
+		if c.column {
+			h.press("ctrl+shift+left")
+			want = BlockList
+		}
+		h.srv.take()
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Focused: "a", Rows: 48})
+		wantFocus(t, h, want, "the server taking the window to a")
+		h.wantSide("back on a", "Top level › zsh", true, true)
+		for _, s := range h.showsSent() {
+			if s.Covered {
+				t.Errorf("%+v: the show says the session is covered: %+v", c, s)
+			}
+		}
+		if h.m.sides["a"].big != c.big {
+			t.Errorf("%+v: big is now %v", c, !c.big)
+		}
+		h.m.Focus(BlockSide)
+		h.wantSide("in the view again", "the plan's text", true, false)
+	}
+}
+
+// What A is typing in a view as it goes by itself never reaches the session
+// that has the keys next, until they've paused.
+func TestSideGoingStopsTyping(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		goes   func(h *harness)
+		to     string // the tab that has the keys then
+		notice string
+	}{
+		{"the agent closes it", func(h *harness) { h.sideCloses() }, "a", "The side view closed. " + typeAgain},
+		{"its session ends", func(h *harness) {
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: lookTabs[1:]})
+		}, "b", "zsh ended. " + typeAgain},
+		{"the server takes the window away", func(h *harness) {
+			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "b", Focused: "b", Rows: 48})
+		}, "b", "The window went to stage 1 plan. " + typeAgain},
+		{"a close that waited", func(h *harness) {
+			h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+			h.sideCloses()
+			wantFocus(h.t, h, BlockSide, "a close held back")
+			h.press("j")
+		}, "a", "The side view closed. " + typeAgain},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := sideHarness(t)
+			h.sideOpens("Plan", "the plan's text", 1)
+			h.press("ctrl+shift+right", "j")
+			c.goes(h)
+			wantFocus(t, h, BlockTerminal, c.name)
+			if h.m.notice != c.notice {
+				t.Errorf("the bottom bar says %q, want %q", h.m.notice, c.notice)
+			}
+			h.press("j")
+			h.update(tea.PasteMsg{Content: "rm -rf"})
+			if got := typedTo(h.srv.take(), c.to); got != "" {
+				t.Fatalf("%s got %q", c.to, got)
+			}
+			h.rests()
+			h.press("k")
+			if got := typedTo(h.srv.take(), c.to); got != "k" {
+				t.Errorf("after a pause %s got %q, want k", c.to, got)
+			}
+		})
+	}
+}
+
+// A leaving the view, or closing it, isn't it going by itself, and nor is it
+// going while they aren't typing.
+func TestSideLeftByAKeepsTyping(t *testing.T) {
+	for _, c := range []struct {
+		name, to string
+		does     func(h *harness)
+	}{
+		{"the focus key", "a", func(h *harness) { h.press("ctrl+shift+left") }},
+		{"another session", "b", func(h *harness) { h.press("ctrl+b", "2") }},
+		{"a click on the session", "a", func(h *harness) { h.clicked(80, 10) }},
+		{"closing it", "a", func(h *harness) {
+			h.m.send(protocol.Message{Type: protocol.TypeSideClose, Tab: "a", Title: "Plan"})
+			h.sideCloses()
+		}},
+		{"closing the session", "b", func(h *harness) {
+			h.m.send(protocol.Message{Type: protocol.TypeClose, Tab: "a"})
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: lookTabs[1:]})
+		}},
+		{"the agent closing it long after", "a", func(h *harness) { h.stoppedTyping(); h.sideCloses() }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := sideHarness(t)
+			h.sideOpens("Plan", "the plan's text", 1)
+			h.press("ctrl+shift+right", "j")
+			c.does(h)
+			wantFocus(t, h, BlockTerminal, c.name)
+			h.srv.take()
+			h.press("j")
+			if got := typedTo(h.srv.take(), c.to); got != "j" {
+				t.Errorf("%s got %q, want j", c.to, got)
+			}
+		})
+	}
+	// Asking to close one that has been replaced leaves the new one, and that
+	// going later is by itself.
+	h := sideHarness(t)
+	h.sideOpens("Plan", "the plan's text", 1)
+	h.press("ctrl+shift+right")
+	h.m.send(protocol.Message{Type: protocol.TypeSideClose, Tab: "a", Title: "Plan"})
+	h.sideOpens("Diagram", "the diagram", 2)
+	h.press("j")
+	h.sideCloses()
+	h.srv.take()
+	h.press("j")
+	if got := typedTo(h.srv.take(), "a"); got != "" {
+		t.Errorf("the session got %q", got)
+	}
+}
+
+// The time stays on the view's edge, as it's how A knows the view is old:
+// the title is cut for it, and it's only dropped for a title of under 10.
+func TestSideEdge(t *testing.T) {
+	for _, c := range []struct {
+		title       string
+		w           int
+		left, right string
+	}{
+		{"How the sign-in flow works now", 60, "◫ How the sign-in flow works now", "from the agent, 14:02"},
+		{"How the sign-in flow works now", 47, "◫ How the sign-in fl…", "from the agent, 14:02"},
+		{"サインインの流れの説明", 47, "◫ サインインの流れの…", "from the agent, 14:02"},
+		{"How the sign-in flow works now", 38, "◫ How the s…", "from the agent, 14:02"},
+		{"How the sign-in flow works now", 37, "◫ How the sign-in flow wor…", "14:02"},
+		{"How the sign-in flow works now", 22, "◫ How the s…", "14:02"},
+		{"How the sign-in flow works now", 21, "◫ How the sign-in flow works now", ""},
+		{"Plan", 21, "◫ Plan", "14:02"},
+		{"Plan", 5, "◫ Plan", ""},
+	} {
+		left, right := sideEdge(c.title, "14:02", c.w)
+		if left != c.left || right != c.right {
+			t.Errorf("%q in %d: %q and %q, want %q and %q", c.title, c.w, left, right, c.left, c.right)
+		}
+	}
+	for title, want := range map[string]string{
+		"How the sign-in flow works now": "╭ ◫ How the sign-in fl… ─ from the agent, 14:02 ╮",
+		"サインインの流れの説明":                    "╭ ◫ サインインの流れの… ─ from the agent, 14:02 ╮",
+	} {
+		h := sideHarness(t)
+		h.sideOpens(title, "text", 1)
+		row := strings.Split(h.plain(), "\n")[0]
+		if got := ansi.Cut(row, 151, 200); got != want || ansi.StringWidth(got) != 49 {
+			t.Errorf("49 wide the edge is %q, want %q", got, want)
+		}
+	}
 }

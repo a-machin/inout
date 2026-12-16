@@ -102,9 +102,9 @@ func endsProgram(name string) bool { return name == "enter" || name == "ctrl+d" 
 // to is still for endsProgram alone.
 func endedIt(name string) bool { return endsProgram(name) || name == "esc" || name == "ctrl+c" }
 
-// sentTo notes what A has sent that bears on how a tab ends: a key that may
-// end its program, or the ask to close it. From then on it isn't a new tab
-// to come back from, but one like any other.
+// sentTo notes what A has sent that bears on how a tab or its side view
+// ends: a key that may end its program, or the ask to close either. From then
+// on the tab isn't a new one to come back from, but one like any other.
 func (m *Model) sentTo(msg protocol.Message) {
 	switch {
 	case msg.Type == protocol.TypeClose:
@@ -113,6 +113,10 @@ func (m *Model) sentTo(msg protocol.Message) {
 		}
 		m.closing[msg.Tab] = true
 		delete(m.newFrom, msg.Tab)
+	case msg.Type == protocol.TypeSideClose:
+		if st := m.sides[msg.Tab]; st != nil && st.shown != nil && st.shown.Title == msg.Title {
+			st.closing = true
+		}
 	case msg.Type == protocol.TypeKey && msg.Key != nil && endsProgram(msg.Key.UV().String()):
 		delete(m.newFrom, msg.Tab)
 	}
@@ -209,6 +213,8 @@ type keysAt struct {
 	name    string // the name of the session in tab, or that box is about
 	focused string
 	project string
+	side    *sideState // the side view that had them, nil for none
+	closing bool       // A has asked to have the session that's open closed
 }
 
 func (m *Model) keysNow() keysAt {
@@ -222,6 +228,9 @@ func (m *Model) keysNow() keysAt {
 	}
 	if m.nothingOpenTerm() {
 		was.tab = ""
+	}
+	if m.shell.focus == BlockSide && m.shell.float == nil {
+		was.side, was.closing = m.sides[m.focused], m.closing[m.focused]
 	}
 	return was
 }

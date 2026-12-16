@@ -364,6 +364,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginFloat()
 	typed := m.typingTick()
 	m.settleSide() // before what follows focus and the show
+	m.sideGone(was)
 	m.columnMoved()
 	m.syncCovered()
 	m.scrollPalette()
@@ -381,7 +382,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
-		m.takeSides() // what waited for that shows now, so the session is sized once
+		// A view that waited for that shows now, so the session is sized once.
+		// One that waits for a copy's rows or the program's mouse still does.
+		m.takeSides()
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {
 			if m.shell.focus != BlockSide {
