@@ -98,6 +98,10 @@ const (
 	// the notes of its project.
 	RecordFloat Action = "record-float"
 	Notes       Action = "notes"
+
+	// SideView goes to the open session's side view, and from it back to the
+	// session.
+	SideView Action = "side-view"
 )
 
 // The actions of the keys inside a list block (Keymap.List and the moves
@@ -110,6 +114,8 @@ const (
 	ListUp     Action = "list-up"     // k, up
 	ListTop    Action = "list-top"    // gg
 	ListBottom Action = "list-bottom" // G
+	ListLeft   Action = "list-left"   // h, left: sideways, in a side view
+	ListRight  Action = "list-right"  // l, right
 	ListOpen   Action = "list-open"   // enter: the block decides whether that folds a heading
 	ListFold   Action = "list-fold"   // space, za
 	ListBack   Action = "list-back"   // esc, q
@@ -195,6 +201,8 @@ var labels = map[Action]string{
 	ListUp:         "Up",
 	ListTop:        "Top",
 	ListBottom:     "Bottom",
+	ListLeft:       "Left",
+	ListRight:      "Right",
 	ListOpen:       "Open",
 	ListFold:       "Fold",
 	ListBack:       "Back to the terminal",
@@ -207,6 +215,7 @@ var labels = map[Action]string{
 	PrevLink:       "Previous link",
 	RecordFloat:    "Claude's record",
 	Notes:          "Notes for this project",
+	SideView:       "Side view",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -226,7 +235,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -324,6 +333,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("u", "reopen closed", ReopenTab),
 		on("R", "record", RecordFloat),
 		on("P", "pins", Pins),
+		on("v", "side view", SideView),
 	},
 	GroupView: {
 		on("b", "column 2", FocusList),

@@ -271,7 +271,13 @@ func (m *Model) confirmBox() string {
 	wrap := min(popupBodyWidth, max(tabW-4, 1))
 	rows := bodyRows(c.body, text, wrap, tabH-4)
 	rows = append(rows, keyStyle.Render("y")+muted.Render(" "+c.yesLabel+"   ")+keyStyle.Render("n / esc")+muted.Render(" "+c.noLabel))
-	return m.raisedBox(" "+c.title+" ", "", rows)
+	return m.raisedBox(" "+cutQuestion(c.title, max(tabW-4, 1))+" ", "", rows)
+}
+
+// cutQuestion is q in w cells, with "…" before the question mark, and the
+// quote before that, when it's cut.
+func cutQuestion(q string, w int) string {
+	return ansi.Truncate(q, w, "…"+q[len(strings.TrimRight(q, `"?`)):])
 }
 
 // popupChoiceAt is the choice a click on row y of the window picks, or -1.

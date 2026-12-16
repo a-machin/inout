@@ -43,6 +43,7 @@ type sideState struct {
 	lines   []string
 	linesOf *side.View
 	linesW  int
+	wide    int // the widest of lines
 	cut     string
 	cutAs   sideCut
 }
@@ -220,7 +221,7 @@ func (m *Model) sideCovers() bool {
 			return false
 		}
 	}
-	return st.big || !layout.SplitMain(m.shellLayout().Term, false).Beside
+	return st.big || !m.sideCanGrow()
 }
 
 // mainSplit is where the open session and its view go. With no view the
@@ -281,24 +282,53 @@ func (m *Model) sideKeeps() bool {
 	return m.shell.float == nil && (m.shell.focus == BlockSide || m.sideCovers())
 }
 
-// sideKey is the prefix key that goes to the view, as a title shows it, ""
-// until there is one.
-func (m *Model) sideKey() string { return "" }
+// goToSide gives the open session's view the keys, closing any float, or says
+// why it can't.
+func (m *Model) goToSide() {
+	st, info := m.sides[m.focused], m.sideInfo(m.focused)
+	switch {
+	case m.nothingOpen() || info == nil:
+		m.notice = "This session has no side view"
+	case st == nil || st.shown == nil && st.next(info) == nil:
+		m.notice = "The side view is still on its way"
+	case !m.framed():
+		m.notice = tooSmallFor("the side view")
+	default:
+		m.dropFloats()
+		m.Focus(BlockSide)
+	}
+}
 
-// sideTitle is the session's title w cells wide at most, with the view's
-// after it while that's hidden.
-func (m *Model) sideTitle(title string, w int) string {
+// sideKey is the key that goes to the view, as the session's title shows it
+// while the view is hidden.
+func (m *Model) sideKey() string { return shortPrefixKey(m.keymap.KeyFor(keys.SideView)) }
+
+// sideTitle is the session's title in two parts, w cells wide at most with a
+// space between: its own, and the view's while that's hidden, else "".
+func (m *Model) sideTitle(title string, w int) (head, mark string) {
 	tab, ok := m.openTab()
 	if !ok || !m.sideViewHidden(tab.ID) {
-		return title
+		return title, ""
 	}
 	return withSideMark(title, cleanWhole(tab.Side.Title), m.sideKey(), w)
 }
 
-// withSideMark is head, then the mark, title and key. When that's over w,
-// title is cut first, down to a few letters, then head: what says there's a
-// view stays.
-func withSideMark(head, title, key string, w int) string {
+// onSideMark reports whether window cell x, y is on the view's part of the
+// session's title, which is a button.
+func (m *Model) onSideMark(x, y int) bool {
+	t := m.mainSplit().Term
+	if !m.framed() || y != t.Y {
+		return false
+	}
+	head, mark := m.sideTitle(m.frameTitle(), t.W-4)
+	from := t.X + 2 + ansi.StringWidth(head) + 1 // after the corner and a space
+	return x >= from && x < min(from+ansi.StringWidth(mark), t.X+t.W-1)
+}
+
+// withSideMark is head, and the mark with title and key to go after it. When
+// the two are over w, title is cut first, down to a few letters, then head:
+// what says there's a view stays.
+func withSideMark(head, title, key string, w int) (cut, mark string) {
 	const least = 9
 	if key != "" {
 		key = " " + key
@@ -306,7 +336,7 @@ func withSideMark(head, title, key string, w int) string {
 	room := w - ansi.StringWidth(" "+sideMark+key)
 	title = ansi.Truncate(title, max(room-ansi.StringWidth(head), least), "…")
 	head = ansi.Truncate(head, max(room-ansi.StringWidth(title), 0), "…")
-	return head + " " + sideMark + title + key
+	return head, sideMark + title + key
 }
 
 // sideLayer is layers with the open session's view over them, where it has a
@@ -319,14 +349,23 @@ func (m *Model) sideLayer(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	return layers
 }
 
-// rows is the part of the view that shows, w×h cells. The place in it is
-// brought back inside a text that has become shorter.
-func (st *sideState) rows(m *Model, w, h int) string {
+// fit draws the text for w×h cells, and brings the place in it back inside
+// one that has become shorter or narrower.
+func (st *sideState) fit(m *Model, w, h int) {
 	if st.linesOf != st.shown || st.linesW != w {
 		st.lines = draw.Lines(*st.shown, w, m.sideStyles())
-		st.linesOf, st.linesW = st.shown, w
+		st.linesOf, st.linesW, st.wide = st.shown, w, 0
+		for _, l := range st.lines {
+			st.wide = max(st.wide, ansi.StringWidth(l))
+		}
 	}
 	st.top = max(min(st.top, len(st.lines)-h), 0)
+	st.across = max(min(st.across, st.wide-w), 0)
+}
+
+// rows is the part of the view that shows, w×h cells.
+func (st *sideState) rows(m *Model, w, h int) string {
+	st.fit(m, w, h)
 	as := sideCut{of: st.shown, w: w, h: h, top: st.top, across: st.across}
 	if st.cutAs != as {
 		var rows []string
@@ -363,8 +402,70 @@ func (m *Model) sideStyles() draw.Styles {
 	}
 }
 
-// sideBlock is the view as a block: drawn, and somewhere for the keys to be.
-// It takes every key and paste, so none goes on to the session.
+// sideText is the size of the open view's text on screen, inside its border
+// and the cell either side (View). It's under 1 when the view isn't on screen.
+func (m *Model) sideText() (w, h int) {
+	r := m.mainSplit().Side
+	return r.W - 4, r.H - 2
+}
+
+// sideStep is how many columns h and l move.
+const sideStep = 4
+
+// sideMost is more lines or steps than a view's text can have: a count typed
+// is cut to it, so it can't overflow.
+const sideMost = 1 << 20
+
+// moveSide moves down rows and right columns through the open view's text, as
+// far as it goes.
+func (m *Model) moveSide(down, right int) {
+	st := m.openSide()
+	w, h := m.sideText()
+	if st == nil || w < 1 || h < 1 {
+		return
+	}
+	st.fit(m, w, h) // so it moves from what A sees
+	st.top += down
+	st.across += right
+	st.fit(m, w, h)
+}
+
+// sideCanGrow reports whether there's room for the view beside the session,
+// so that making it bigger or smaller changes something.
+func (m *Model) sideCanGrow() bool { return layout.SplitMain(m.shellLayout().Term, false).Beside }
+
+// growSide makes the open view fill the main area, or go back beside the
+// session.
+func (m *Model) growSide() {
+	st := m.openSide()
+	switch {
+	case st == nil:
+	case !m.sideCanGrow():
+		m.notice = "The side view already fills the main area"
+	default:
+		st.big = !st.big
+	}
+}
+
+// askCloseSide asks before closing the open view. It's about the one A sees
+// now: by the time they answer it may have gone, and the server leaves one
+// with another title alone.
+func (m *Model) askCloseSide() {
+	st, tab := m.openSide(), m.focused
+	if st == nil {
+		return
+	}
+	title := st.shown.Title
+	m.ask(`Close "`+cleanWhole(title)+`"?`, "The agent can open it again.", "close", "keep it", func() tea.Cmd {
+		if m.sideInfo(tab) != nil {
+			m.send(protocol.Message{Type: protocol.TypeSideClose, Tab: tab, Title: title})
+		}
+		return nil
+	})
+}
+
+// sideBlock is the view as a block. It takes every key and paste, so none
+// goes on to the session, nor does what it does in a list.
 type sideBlock struct{ emptyBlock }
 
 func (sideBlock) Title(m *Model) (left, right string) {
@@ -403,9 +504,93 @@ func (sideBlock) View(m *Model, w, h int, focused bool) string {
 	return " " + strings.ReplaceAll(st.rows(m, w-2, h), "\n", "\n ")
 }
 
-func (sideBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd)   { return true, nil }
-func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) { return true, nil }
-func (sideBlock) Hints(m *Model) []Hint                             { return nil }
+// Key has the moves, with counts, and z. They come before listKey's own, which
+// has 1-9 as rows to go to, z as the start of za, and h and l going to the
+// block beside. The other keys are Do's.
+func (sideBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	if k.String() == "z" {
+		m.nav.Reset()
+		m.growSide()
+		return true, nil
+	}
+	move, n, ok := m.nav.Feed(k.String())
+	if !ok {
+		return m.nav.Pending(), nil
+	}
+	n = min(n, sideMost)
+	_, h := m.sideText()
+	half := max(h/2, 1)
+	switch move {
+	case keys.Down:
+		m.moveSide(n, 0)
+	case keys.Up:
+		m.moveSide(-n, 0)
+	case keys.HalfPageDown:
+		m.moveSide(half*n, 0)
+	case keys.HalfPageUp:
+		m.moveSide(-half*n, 0)
+	case keys.Top:
+		m.moveSide(-sideMost, 0)
+	case keys.Bottom:
+		m.moveSide(sideMost, 0)
+	case keys.Left:
+		m.moveSide(0, -sideStep*n)
+	case keys.Right:
+		m.moveSide(0, sideStep*n)
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
+// Do is going back, closing, and what the bottom bar's buttons do. Any other
+// list key has no meaning here and is dropped.
+func (sideBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
+	switch a {
+	case keys.ListBack:
+		m.typedAway() // listKey has it as typing, which a view that goes now would stop
+		m.Focus(BlockTerminal)
+	case keys.CloseTab:
+		m.askCloseSide()
+	case keys.Zoom:
+		m.growSide()
+	case keys.ListLeft:
+		m.moveSide(0, -sideStep)
+	case keys.ListRight:
+		m.moveSide(0, sideStep)
+	}
+	return true, nil
+}
+
+func (sideBlock) Wheel(m *Model, delta int) { m.moveSide(delta, 0) }
+
+// Hints are the bottom bar's buttons while the view has focus. Left and right
+// are one each, as there's no wheel for them, and show when the text is wider
+// than the view.
+func (sideBlock) Hints(m *Model) []Hint {
+	st := m.openSide()
+	w, h := m.sideText()
+	if st == nil || w < 1 || h < 1 {
+		return nil
+	}
+	st.fit(m, w, h)
+	hints := []Hint{{Key: m.dropMoves(), Label: "scroll"}}
+	if st.wide > w {
+		left, right := "h", "l"
+		if !m.set.Vim {
+			left, right = "←", "→"
+		}
+		hints = append(hints, Hint{Key: left, Label: "left", Action: keys.ListLeft}, Hint{Key: right, Label: "right", Action: keys.ListRight})
+	}
+	if m.sideCanGrow() {
+		label := "bigger"
+		if st.big {
+			label = "smaller"
+		}
+		hints = append(hints, Hint{Key: "z", Label: label, Action: keys.Zoom})
+	}
+	return append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
+}
 
 // Paste drops what's pasted, which is still A typing here.
 func (sideBlock) Paste(m *Model, text string) bool {

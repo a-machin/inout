@@ -280,7 +280,7 @@ func helpGroups(rows []helpRow) (order []string, by map[string][]helpRow) {
 func TestHelpGroups(t *testing.T) {
 	km, cmds := decisionsHelpKeymap(t, testSettings(t))
 	order, by := helpGroups(helpKeyLines(km, cmds, true))
-	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS"}
+	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "SIDE VIEW", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("headings %v, want %v", order, want)
 	}
@@ -319,6 +319,14 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+b c", What: "new Claude session"},
 			{Keys: "ctrl+shift+t", What: "reopen the last closed"},
 			{Keys: "ctrl+alt+arrows", What: "move a session"},
+		},
+		"SIDE VIEW": {
+			{Keys: "ctrl+b v", What: "go to it, and back to the session"},
+			{Keys: "j k / arrows", What: "scroll"},
+			{Keys: "h l / arrows", What: "sideways, when it's cut off"},
+			{Keys: "z", What: "bigger, and back"},
+			{Keys: "x", What: "close (asks first)"},
+			{Keys: "esc / q", What: "back to the session"},
 		},
 		"FLOATS": {
 			{Keys: "ctrl+shift+d", What: "decisions overlay"},
@@ -506,6 +514,10 @@ func TestHelpVimOff(t *testing.T) {
 			{Keys: "arrows", What: "move (into the next block at the end)"},
 			{Keys: "enter / space", What: "fold a group"},
 			{Keys: "J K", What: "move a session"},
+		},
+		"SIDE VIEW": {
+			{Keys: "up down", What: "scroll"},
+			{Keys: "left right", What: "sideways, when it's cut off"},
 		},
 	} {
 		for _, w := range want {

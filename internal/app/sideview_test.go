@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ The browser asks the console for a session, and the console asks the provider.
 - The cookie is only for this site
 - It ends after an hour
 `
+
+// sideWide is a code block of one line 200 wide, so it's cut at every width.
+var sideWide = "```\n" + strings.Repeat("0123456789", 20) + "\n```\n\n"
 
 // sideAt is when the tests' views were opened.
 var sideAt = time.Date(2026, 12, 16, 14, 2, 0, 0, time.Local)
@@ -478,7 +482,7 @@ func TestSideKeepsKeysFromTheSession(t *testing.T) {
 	h.sideOpens("Plan", "the plan's text", 1)
 	h.press("ctrl+shift+right")
 	h.srv.take()
-	h.press("a", "x", "j", "enter", "esc", "R", "1", "ctrl+c", "ctrl+b", "ctrl+b")
+	h.press("a", "j", "enter", "R", "1", "ctrl+c", "ctrl+b", "ctrl+b")
 	h.update(tea.PasteMsg{Content: "rm -rf"})
 	h.press("ctrl+b")
 	h.update(tea.PasteMsg{Content: "rm -rf"})
@@ -532,7 +536,7 @@ func TestSideMouseHits(t *testing.T) {
 
 func TestSideOtherSession(t *testing.T) {
 	h := sideHarness(t)
-	h.sideOpens("Plan", "the plan's text", 1)
+	h.sideOpens("Plan", "the plan's text\n\n"+sideWide, 1)
 	h.press("ctrl+shift+right")
 	h.m.sides["a"].big = true
 	h.m.sides["a"].across = 3
@@ -561,7 +565,7 @@ func TestSideOtherSession(t *testing.T) {
 
 func TestSideScrollKept(t *testing.T) {
 	h := sideHarness(t)
-	long := strings.Repeat("a line\n\n", 100)
+	long := sideWide + strings.Repeat("a line\n\n", 100)
 	h.sideOpens("Plan", long, 1)
 	h.plain()
 	st := h.m.sides["a"]
@@ -698,12 +702,12 @@ func TestSideTitleCut(t *testing.T) {
 		{30, "Top level › zsh ◫ How sign-in…"},
 		{20, "Top lev… ◫ How sign…"},
 	} {
-		if got := withSideMark("Top level › zsh", "How sign-in works", "", c.w); got != c.want {
-			t.Errorf("%d wide it's %q, want %q", c.w, got, c.want)
+		if head, mark := withSideMark("Top level › zsh", "How sign-in works", "", c.w); head+" "+mark != c.want {
+			t.Errorf("%d wide it's %q %q, want %q", c.w, head, mark, c.want)
 		}
 	}
-	if got := withSideMark("zsh", "Plan", "^b v", 40); got != "zsh ◫ Plan ^b v" {
-		t.Errorf("with a key it's %q", got)
+	if head, mark := withSideMark("zsh", "Plan", "^b v", 40); head != "zsh" || mark != "◫ Plan ^b v" {
+		t.Errorf("with a key it's %q %q", head, mark)
 	}
 }
 
@@ -893,4 +897,704 @@ func TestSideEdge(t *testing.T) {
 			t.Errorf("49 wide the edge is %q, want %q", got, want)
 		}
 	}
+}
+
+// sideLines is n numbered lines, each drawn as it is.
+func sideLines(n int) string {
+	var b strings.Builder
+	b.WriteString("```\n")
+	for i := range n {
+		b.WriteString("line " + strconv.Itoa(i) + "\n")
+	}
+	return b.String() + "```\n"
+}
+
+// inSide is a w×50 window with the keys in tab a's view, with what came
+// before taken.
+func inSide(t *testing.T, w int, text string) *harness {
+	t.Helper()
+	h := sideHarness(t)
+	h.resize(w, 50)
+	h.sideOpens("Plan", text, 1)
+	h.press("ctrl+b", "v")
+	wantFocus(t, h, BlockSide, "prefix v")
+	h.srv.take()
+	return h
+}
+
+// bar is the bottom bar's row.
+func (h *harness) bar() string {
+	rows := strings.Split(h.plain(), "\n")
+	return rows[len(rows)-1]
+}
+
+func (h *harness) wantNotice(after, want string) {
+	h.t.Helper()
+	if h.m.notice != want {
+		h.t.Fatalf("after %s the bottom bar says %q, want %q", after, h.m.notice, want)
+	}
+}
+
+// Prefix v goes to the view from anywhere, and from it back to the session.
+func TestSideKey(t *testing.T) {
+	for _, w := range []int{200, 130, 100, 70} {
+		for _, from := range []BlockID{BlockTerminal, BlockEverything, BlockProjects, BlockList, BlockSession} {
+			h := sideHarness(t)
+			h.resize(w, 50)
+			h.sideOpens("Plan", "the plan's text", 1)
+			if from != BlockTerminal && !h.m.focusable(from) {
+				continue
+			}
+			h.m.Focus(from)
+			h.press("ctrl+b", "v")
+			wantFocus(t, h, BlockSide, "prefix v")
+			h.wantSide("in the view", "the plan's text", true, w == 200)
+			h.press("ctrl+b", "v")
+			wantFocus(t, h, BlockTerminal, "prefix v in the view")
+			h.wantSide("back", "the plan's text", w == 200, true)
+		}
+	}
+}
+
+func TestSideKeyWithNoView(t *testing.T) {
+	const none, coming = "This session has no side view", "The side view is still on its way"
+	h := sideHarness(t)
+	h.press("ctrl+b", "v")
+	h.wantNotice("prefix v", none)
+	wantFocus(t, h, BlockTerminal, "prefix v with no view")
+	h.press("ctrl+shift+left", "ctrl+b", "v")
+	h.wantNotice("prefix v in column 2", none)
+	wantFocus(t, h, BlockList, "prefix v with no view, in column 2")
+
+	// Named by the tab list, with its text still to come.
+	h.sideNames(map[string]protocol.SideInfo{"a": {Title: "Plan", Rev: 1}})
+	h.press("ctrl+b", "v")
+	h.wantNotice("prefix v", coming)
+	wantFocus(t, h, BlockList, "prefix v before the text")
+	x, y := at(t, h, "◫ Plan")
+	h.clicked(x, y)
+	h.wantNotice("a click on the title", coming)
+	h.sideCame("a", "Plan", "the plan's text", 1)
+	h.press("ctrl+b", "v")
+	wantFocus(t, h, BlockSide, "prefix v after the text")
+
+	// Another session's view isn't this one's.
+	h.press("ctrl+b", "2", "ctrl+b", "v")
+	h.wantNotice("prefix v on b", none)
+
+	// A window with no room for a border has none for the view.
+	h.press("ctrl+b", "1")
+	h.resize(200, 2)
+	h.press("ctrl+b", "v")
+	h.wantNotice("prefix v in two rows", "The window is too small for the side view")
+	wantFocus(t, h, BlockTerminal, "prefix v in two rows")
+}
+
+// A float closes and the view has the keys, as a focus key after the prefix
+// closes one. With no view the float stays.
+func TestSideKeyFromAFloatToday(t *testing.T) {
+	h := sideHarness(t)
+	h.m.OpenFloat(&harnessFloat{tab: "b"})
+	h.press("ctrl+b", "v")
+	h.wantNotice("prefix v", "This session has no side view")
+	if h.m.shell.float == nil {
+		t.Fatal("the float closed with nowhere to go")
+	}
+	h.sideOpens("Plan", "the plan's text", 1)
+	h.press("ctrl+b", "v")
+	if h.m.shell.float != nil {
+		t.Fatal("the float is still over the view")
+	}
+	wantFocus(t, h, BlockSide, "prefix v in a float")
+
+	// From the view, with a float over it, it's the view that comes back.
+	h.m.OpenFloat(&harnessFloat{tab: "b"})
+	h.press("ctrl+b", "v")
+	wantFocus(t, h, BlockSide, "prefix v in a float over the view")
+	if h.m.shell.float != nil {
+		t.Fatal("the float is still over the view")
+	}
+}
+
+// The session's title names the key while the view is hidden, as the settings
+// have it, and nothing else in the window does.
+func TestSideKeyInTheTitle(t *testing.T) {
+	for _, c := range []struct {
+		prefix string
+		keys   map[string]string
+		want   string
+	}{
+		{"ctrl+b", nil, "◫ Plan ^b v"},
+		{"ctrl+a", nil, "◫ Plan ^a v"},
+		{"ctrl+b", map[string]string{"side-view": "ctrl+shift+v"}, "◫ Plan ^⇧v"},
+	} {
+		s := testSettings(t)
+		s.Prefix, s.Keys = c.prefix, c.keys
+		h := start(t, s, 200, 50, lookTabs)
+		h.sideOpens("Plan", "the plan's text", 1)
+		if key := strings.TrimPrefix(c.want, "◫ Plan "); strings.Contains(h.plain(), key) {
+			t.Errorf("%s shows beside a view that's on screen", key)
+		}
+		h.resize(130, 50)
+		if _, y := at(t, h, c.want); y != 0 {
+			t.Errorf("%q is on row %d", c.want, y)
+		}
+	}
+}
+
+// Every way back from the view leads to the session in one key, or to column 2
+// when the view covers the session and there's a column 2.
+func TestSideWaysBack(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		w         int
+		big, zoom bool
+		left      BlockID // where ctrl+shift+h goes
+	}{
+		{"beside", 200, false, false, BlockTerminal},
+		{"beside, bigger", 200, true, false, BlockList},
+		{"no room", 130, false, false, BlockList},
+		{"no room, bigger", 130, true, false, BlockList},
+		{"on the rail", 100, false, false, BlockList},
+		{"the terminal alone", 70, false, false, BlockList},
+		{"zoomed", 200, false, true, BlockTerminal},
+		{"zoomed, bigger", 200, true, true, BlockTerminal},
+		{"zoomed, no room", 100, false, true, BlockTerminal},
+	} {
+		for _, k := range [][]string{{"esc"}, {"q"}, {"ctrl+b", "v"}, {"ctrl+shift+h"}, {"ctrl+b", "left"}} {
+			t.Run(c.name+" "+strings.Join(k, " "), func(t *testing.T) {
+				h := inSide(t, c.w, "the plan's text")
+				h.m.sides["a"].big = c.big
+				if c.zoom {
+					h.press("ctrl+b", "z")
+					wantFocus(t, h, BlockSide, "zooming")
+				}
+				h.press("j") // A has just typed in it
+				h.press(k...)
+				want := BlockTerminal
+				if k[len(k)-1] == "ctrl+shift+h" || k[len(k)-1] == "left" {
+					want = c.left
+				}
+				wantFocus(t, h, want, strings.Join(k, " "))
+				if want != BlockTerminal {
+					return
+				}
+				h.wantSide("back", "Top level › zsh", true, true)
+				if h.m.sides["a"].big != c.big {
+					t.Error("going back changed its size")
+				}
+				h.srv.take()
+				h.press("k")
+				if got := typedTo(h.srv.take(), "a"); got != "k" {
+					t.Errorf("the session got %q, want k", got)
+				}
+				// Bigger, it's bigger again.
+				h.press("ctrl+b", "v")
+				h.wantSide("in it again", "the plan's text", true, h.m.mainSplit().Beside)
+				if c.big && h.m.mainSplit().Beside {
+					t.Error("it came back beside the session")
+				}
+			})
+		}
+	}
+}
+
+// A goes back as a close the agent asked for waits on the session being
+// scrolled back: the view goes with A's own key, which stops nothing.
+func TestSideBackAsItsCloseWaits(t *testing.T) {
+	for _, k := range [][]string{{"esc"}, {"q"}, {"ctrl+shift+h"}, {"ctrl+b", "v"}} {
+		h := inSide(t, 200, "the plan's text")
+		h.press("j")
+		h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+		h.sideCloses()
+		wantFocus(t, h, BlockSide, "a close held back")
+		h.press(k...)
+		wantFocus(t, h, BlockTerminal, strings.Join(k, " "))
+		h.srv.take()
+		h.press("o", "k")
+		if got := typedTo(h.srv.take(), "a"); got != "ok" {
+			t.Errorf("after %v the session got %q, want ok (%q)", k, got, h.m.notice)
+		}
+	}
+}
+
+func TestSideBigger(t *testing.T) {
+	h := inSide(t, 200, "the plan's text")
+	h.press("z")
+	wantFocus(t, h, BlockSide, "z")
+	h.wantSide("bigger", "the plan's text", true, false)
+	got := h.showsSent()
+	if len(got) != 1 || !got[0].Covered || got[0].Shown[0].Cols != 80 {
+		t.Errorf("z sent %+v, want one show, covered, the session still 80 wide", got)
+	}
+	// It's this session's own, and a z isn't half of a za.
+	h.press("z")
+	h.wantSide("smaller", "the plan's text", true, true)
+	h.press("z", "a")
+	h.wantSide("z then a", "the plan's text", true, false)
+	h.press("z")
+
+	// With no room beside the session z would change nothing.
+	for _, big := range []bool{false, true} {
+		h := inSide(t, 130, "the plan's text")
+		h.m.sides["a"].big = big
+		h.press("z")
+		h.wantNotice("z with no room", "The side view already fills the main area")
+		if h.m.sides["a"].big != big {
+			t.Error("z changed the size for when there's room")
+		}
+		if b := h.bar(); strings.Contains(b, "bigger") || strings.Contains(b, "smaller") {
+			t.Errorf("the bar offers z: %q", b)
+		}
+	}
+}
+
+func TestSideScrolls(t *testing.T) {
+	text := sideLines(200) // 48 rows show
+	page := tea.KeyPressMsg{Code: tea.KeyPgDown}
+	for _, c := range []struct {
+		keys []string
+		top  int
+	}{
+		{[]string{"j"}, 1}, {[]string{"j", "down", "k"}, 1}, {[]string{"k"}, 0}, {[]string{"1", "2", "j"}, 12},
+		{[]string{"9", "j", "3", "up"}, 6}, {[]string{"ctrl+d"}, 24}, {[]string{"2", "ctrl+d", "ctrl+u"}, 24},
+		{[]string{"G"}, 152}, {[]string{"G", "g", "g"}, 0}, {[]string{"end"}, 152}, {[]string{"end", "home"}, 0},
+		{[]string{"9", "9", "9", "j"}, 152}, {[]string{"G", "j"}, 152}, {[]string{"ctrl+n", "ctrl+n", "ctrl+p"}, 1},
+		{[]string{"j", "9", "2", "2", "3", "3", "7", "2", "0", "3", "6", "8", "5", "4", "7", "7", "5", "8", "0", "7", "j"}, 152},
+	} {
+		h := inSide(t, 200, text)
+		h.press(c.keys...)
+		h.plain()
+		if got := h.m.sides["a"].top; got != c.top {
+			t.Errorf("%v scrolled to %d, want %d", c.keys, got, c.top)
+		}
+		wantFocus(t, h, BlockSide, "scrolling")
+	}
+	h := inSide(t, 200, text)
+	h.update(page)
+	if got := h.m.sides["a"].top; got != 24 {
+		t.Errorf("pgdown scrolled to %d, want 24", got)
+	}
+	h.wantSide("scrolled", "line 24 ", true, true)
+	h.wantSide("scrolled", "line 23 ", false, true)
+
+	// A text that fits doesn't scroll.
+	h = inSide(t, 200, "short")
+	h.press("j", "G", "ctrl+d")
+	if st := h.m.sides["a"]; st.top != 0 {
+		t.Errorf("a short text is at row %d", st.top)
+	}
+	// Nor does a window a row or two high go wrong.
+	h = inSide(t, 200, text)
+	h.resize(200, 4)
+	h.press("ctrl+d", "ctrl+d", "ctrl+u")
+	h.plain()
+	if got := h.m.sides["a"].top; got != 1 {
+		t.Errorf("in 2 rows or fewer it's at row %d, want 1", got)
+	}
+}
+
+func TestSideSideways(t *testing.T) {
+	// sideWide is 200 across, and the view 45 inside beside the session.
+	for _, c := range []struct {
+		keys   []string
+		across int
+	}{
+		{[]string{"l"}, 4}, {[]string{"right", "l", "h"}, 4}, {[]string{"h"}, 0}, {[]string{"left"}, 0},
+		{[]string{"3", "l"}, 12}, {[]string{"9", "9", "l"}, 155}, {[]string{"9", "9", "l", "h"}, 151},
+	} {
+		h := inSide(t, 200, sideWide)
+		h.press(c.keys...)
+		h.plain()
+		if got := h.m.sides["a"].across; got != c.across {
+			t.Errorf("%v went to %d across, want %d", c.keys, got, c.across)
+		}
+		wantFocus(t, h, BlockSide, "moving sideways")
+	}
+	h := inSide(t, 200, "prose that wraps "+strings.Repeat("word ", 50))
+	h.press("l", "l")
+	if got := h.m.sides["a"].across; got != 0 {
+		t.Errorf("text that isn't cut went %d across", got)
+	}
+}
+
+// A bigger window, or a refresh with less in it, brings the place back inside
+// the text both ways, and the next key goes on from there.
+func TestSideKeptInsideTheText(t *testing.T) {
+	h := inSide(t, 200, sideWide+sideLines(200))
+	h.press("G", "9", "9", "l")
+	h.plain()
+	st := h.m.sides["a"]
+	top, across := st.top, st.across
+	h.resize(260, 70)
+	h.plain()
+	if st.top != top-20 || st.across >= across {
+		t.Errorf("in a bigger window it's at %d, %d, from %d, %d", st.top, st.across, top, across)
+	}
+	h.sideOpens("Plan", sideLines(80), 2)
+	h.press("k")
+	h.plain()
+	if st := h.m.sides["a"]; st.top != 80-68-1 || st.across != 0 {
+		t.Errorf("after a shorter refresh and k it's at %d, %d, want %d, 0", st.top, st.across, 80-68-1)
+	}
+}
+
+// No printable key with the keys in the view sends anything but x's question,
+// nor does one for another block's list do what it does there.
+func TestSideKeysStay(t *testing.T) {
+	for _, vim := range []bool{true, false} {
+		for r := ' '; r <= '~'; r++ {
+			s := testSettings(t)
+			s.Vim = vim
+			h := start(t, s, 200, 50, lookTabs)
+			h.sideOpens("Plan", "the plan's text", 1)
+			h.press("ctrl+shift+right")
+			h.srv.take()
+			k := string(r)
+			if r == ' ' {
+				k = "space"
+			}
+			h.press(k)
+			for _, m := range h.srv.take() {
+				if m.Type != protocol.TypeActive && m.Type != protocol.TypeShow {
+					t.Errorf("%q (vim %v) sent %+v", k, vim, m)
+				}
+			}
+			want, mode := BlockSide, modeTab
+			switch k {
+			case "q":
+				want = BlockTerminal
+			case "x":
+				mode = modeConfirm
+			}
+			if h.m.FocusedBlock() != want || h.m.mode != mode || h.m.shell.float != nil || h.m.focused != "a" {
+				t.Errorf("%q (vim %v) left the keys in %v, mode %v, on %s", k, vim, h.m.FocusedBlock(), h.m.mode, h.m.focused)
+			}
+		}
+	}
+	h := inSide(t, 200, "the plan's text")
+	h.press("enter", "tab", "shift+tab", "backspace", "ctrl+c", "ctrl+w", "alt+b", "super+left")
+	h.update(tea.PasteMsg{Content: "rm -rf"})
+	if got := typedTo(h.srv.take(), "a"); got != "" {
+		t.Errorf("the session got %q", got)
+	}
+	wantFocus(t, h, BlockSide, "keys with no meaning here")
+}
+
+func TestSideVimOff(t *testing.T) {
+	s := testSettings(t)
+	s.Vim = false
+	h := start(t, s, 200, 50, lookTabs)
+	h.sideOpens("Plan", sideWide+sideLines(200), 1)
+	h.press("ctrl+b", "v")
+	st := h.m.sides["a"]
+	h.press("h", "j", "k", "l", "G", "3", "j")
+	h.plain()
+	if st.top != 0 || st.across != 0 {
+		t.Errorf("letters moved it to %d, %d with vim off", st.top, st.across)
+	}
+	h.press("down", "down", "up", "right", "right", "left")
+	h.plain()
+	if st.top != 1 || st.across != 4 {
+		t.Errorf("the arrows went to %d, %d, want 1, 4", st.top, st.across)
+	}
+	for _, want := range []string{"↑/↓ scroll", "← left", "→ right", "z bigger", "x close", "esc back"} {
+		if b := h.bar(); !strings.Contains(b, want) {
+			t.Errorf("the bar lacks %q: %q", want, b)
+		}
+	}
+	h.press("z")
+	if !st.big {
+		t.Error("z did nothing")
+	}
+}
+
+func TestSideCloseAsks(t *testing.T) {
+	ask := func(t *testing.T) *harness {
+		h := inSide(t, 200, "the plan's text")
+		h.press("x")
+		if h.m.mode != modeConfirm {
+			t.Fatal("x didn't ask")
+		}
+		h.arm()
+		return h
+	}
+	h := ask(t)
+	at(t, h, `Close "Plan"?`)
+	if got := boxText(h); got != "The agent can open it again.  y close   n / esc keep it" {
+		t.Errorf("the question says %q", got)
+	}
+	h.srv.none(t, protocol.TypeSideClose)
+	for _, no := range []string{"n", "esc"} {
+		h := ask(t)
+		h.press(no)
+		h.srv.none(t, protocol.TypeSideClose)
+		wantFocus(t, h, BlockSide, no)
+		h.wantSide(no, "the plan's text", true, true)
+		h.press("j")
+		if got := typedTo(h.srv.take(), "a"); got != "" {
+			t.Errorf("the session got %q after %s", got, no)
+		}
+	}
+	h.press("y")
+	if got := h.srv.last(t, protocol.TypeSideClose); got.Tab != "a" || got.Title != "Plan" {
+		t.Errorf("y sent %+v", got)
+	}
+	h.srv.none(t, protocol.TypeClose)
+	h.sideCloses()
+	wantFocus(t, h, BlockTerminal, "closing it")
+	h.srv.take()
+	h.press("k")
+	if got := typedTo(h.srv.take(), "a"); got != "k" {
+		t.Errorf("after closing it the session got %q, want k", got)
+	}
+
+	// Gone by the time A answers, there's nothing to close.
+	h = ask(t)
+	h.sideCloses()
+	h.rests()
+	h.press("y")
+	h.srv.none(t, protocol.TypeSideClose)
+}
+
+// The question is about the view A saw when they pressed x.
+func TestSideReplacedWhileAsked(t *testing.T) {
+	h := inSide(t, 200, "the plan's text")
+	h.press("x")
+	h.sideOpens("Diagram", "the diagram", 2)
+	at(t, h, `Close "Plan"?`)
+	h.arm()
+	h.press("y")
+	if got := h.srv.last(t, protocol.TypeSideClose); got.Tab != "a" || got.Title != "Plan" {
+		t.Errorf("y sent %+v, want Plan", got)
+	}
+	h.wantSide("after y", "the diagram", true, true)
+	wantFocus(t, h, BlockSide, "closing one that had been replaced")
+}
+
+// A long title is cut inside its quotes, at the width the window has now.
+func TestSideCloseTitleFits(t *testing.T) {
+	for _, title := range []string{strings.Repeat("sign-in ", 10), strings.Repeat("流れ", 40)} {
+		for _, w := range []int{200, 130, 70, 40} {
+			h := sideHarness(t)
+			h.sideOpens(title, "text", 1)
+			h.press("ctrl+b", "v", "x")
+			h.resize(w, 30)
+			box := h.m.confirmBox()
+			top, _, _ := strings.Cut(ansi.Strip(box), "\n")
+			tabW, _ := h.m.tabArea()
+			if got := ansi.StringWidth(top); got > tabW {
+				t.Errorf("at %d the box is %d wide, in %d", w, got, tabW)
+			}
+			if !strings.Contains(top, `Close "`) || !strings.Contains(top, `"? `) {
+				t.Errorf("at %d the question is %q", w, top)
+			}
+		}
+	}
+}
+
+// The close key after the prefix is the session's, in the view too.
+func TestSidePrefixCloseIsTheSessions(t *testing.T) {
+	h := sideHarness(t)
+	h.press("ctrl+b", "2")
+	h.sideNames(map[string]protocol.SideInfo{"b": {Title: "Plan", Rev: 1}})
+	h.sideCame("b", "Plan", "b's plan", 1)
+	h.press("ctrl+b", "v", "ctrl+b", "x")
+	at(t, h, "Close stage 1 plan?")
+	h.arm()
+	h.press("y")
+	if got := h.srv.last(t, protocol.TypeClose); got.Tab != "b" {
+		t.Errorf("it closed %+v", got)
+	}
+	h.srv.none(t, protocol.TypeSideClose)
+}
+
+func TestSideMouse(t *testing.T) {
+	h := sideHarness(t)
+	h.sideOpens("Plan", sideLines(200), 1)
+	st := h.m.sides["a"]
+	wheel := func(x int, b tea.MouseButton) { h.t.Helper(); h.update(tea.MouseWheelMsg{X: x, Y: 10, Button: b}) }
+
+	// The wheel scrolls what's under it, and the keys stay.
+	wheel(170, tea.MouseWheelDown)
+	if st.top != wheelLines || h.m.scroll.on {
+		t.Errorf("over the view the wheel went to row %d, the session scrolled %v", st.top, h.m.scroll.on)
+	}
+	wheel(170, tea.MouseWheelUp)
+	wheel(170, tea.MouseWheelUp)
+	if st.top != 0 {
+		t.Errorf("wheeled past the top it's at %d", st.top)
+	}
+	wantFocus(t, h, BlockTerminal, "the wheel over the view")
+	h.clicked(170, 10)
+	wantFocus(t, h, BlockSide, "a click on the view")
+	wheel(80, tea.MouseWheelUp)
+	if !h.m.scroll.on || st.top != 0 {
+		t.Errorf("over the session the wheel scrolled it %v, the view to %d", h.m.scroll.on, st.top)
+	}
+	wantFocus(t, h, BlockSide, "the wheel over the session")
+	h.press("j")
+
+	// A click there is never the session's, nor is a drag: one stays with
+	// where it began.
+	h.tracking("a", true)
+	h.srv.take()
+	h.update(click(170, 10))
+	h.update(drag(80, 10))
+	h.update(release(80, 10))
+	wantFocus(t, h, BlockSide, "a drag from the view to the session")
+	if got := h.mouseSent(); len(got) != 0 || h.m.copy != nil {
+		t.Errorf("a drag from the view sent the session %+v, selecting %v", got, h.m.copy != nil)
+	}
+	h.update(click(80, 10))
+	h.update(drag(170, 10))
+	h.update(release(170, 10))
+	wantFocus(t, h, BlockTerminal, "a drag from the session to the view")
+	if got := h.mouseSent(); len(got) != 3 {
+		t.Errorf("a drag from the session sent it %+v, want a press, a move and a release", got)
+	}
+	h.tracking("a", false)
+	h.update(click(80, 10))
+	h.update(drag(170, 12))
+	if h.m.copy == nil || !h.m.copy.dragging {
+		t.Error("a selection dragged over the view ended")
+	}
+	h.update(release(170, 12))
+	wantFocus(t, h, BlockTerminal, "a selection dragged over the view")
+}
+
+// The view's title in the session's own is a button, and the rest of that
+// title isn't.
+func TestSideMarkIsAButton(t *testing.T) {
+	for _, title := range []string{"Plan", "◫ in ◫ a title", strings.Repeat("流れ", 40)} {
+		h := sideHarness(t)
+		h.resize(130, 50)
+		h.sideOpens(title, "the plan's text", 1)
+		from, y := at(t, h, " ◫ ")
+		from++
+		to, _ := at(t, h, "^b v")
+		to += ansi.StringWidth("^b v") - 1
+		for _, c := range []struct {
+			x    int
+			want BlockID
+		}{{from - 1, BlockTerminal}, {from, BlockSide}, {to, BlockSide}, {to + 1, BlockTerminal}} {
+			h.m.Focus(BlockList)
+			h.update(nil)
+			h.clicked(c.x, y)
+			wantFocus(t, h, c.want, "a click at "+strconv.Itoa(c.x)+" on "+title)
+			h.m.Focus(BlockTerminal)
+			h.update(nil)
+		}
+		h.update(tea.MouseClickMsg{X: from, Y: y, Button: tea.MouseRight})
+		wantFocus(t, h, BlockTerminal, "a right click on the mark")
+	}
+	// One that waits for A to be done shows at once.
+	h := sideHarness(t)
+	h.sideOpens("Plan", "the plan's text", 1)
+	h.update(tea.MouseWheelMsg{X: 80, Y: 10, Button: tea.MouseWheelUp})
+	h.sideOpens("Diagram", "the diagram", 2)
+	h.clicked(at(t, h, "◫ Diagram"))
+	wantFocus(t, h, BlockSide, "a click on one that waits")
+	h.wantSide("after it", "the diagram", true, true)
+}
+
+func TestSideHints(t *testing.T) {
+	h := inSide(t, 200, "the plan's text")
+	if b := strings.TrimSpace(h.bar()[:60]); !strings.HasPrefix(b, "j/k scroll · z bigger · x close · esc back") {
+		t.Errorf("the bar is %q", b)
+	}
+	r := h.m.mainSplit().Side
+	for _, l := range strings.Split(h.plain(), "\n")[r.Y : r.Y+r.H] {
+		for _, hint := range []string{"scroll", "bigger", "close", "back", "^b"} {
+			if strings.Contains(ansi.Cut(l, r.X, r.X+r.W), hint) {
+				t.Errorf("the view says %q: %q", hint, l)
+			}
+		}
+	}
+	h.press("z")
+	if !strings.Contains(h.bar(), "z smaller") {
+		t.Errorf("bigger, the bar is %q", h.bar())
+	}
+
+	// All of it by the mouse alone, going back included.
+	h = inSide(t, 200, sideWide)
+	if !strings.Contains(h.bar(), "j/k scroll · h left · l right · z bigger") {
+		t.Errorf("with a line cut off the bar is %q", h.bar())
+	}
+	st := h.m.sides["a"]
+	h.clickHint("l right")
+	h.clickHint("l right")
+	h.clickHint("h left")
+	if st.across != 4 {
+		t.Errorf("right, right and left went to %d, want 4", st.across)
+	}
+	h.clickHint("z bigger")
+	h.wantSide("z clicked", "0123456789", true, false)
+	h.clickHint("z smaller")
+	h.wantSide("z clicked again", "0123456789", true, true)
+	h.clickHint("x close")
+	at(t, h, `Close "Plan"?`)
+	h.arm()
+	h.clicked(75, 2)
+	wantFocus(t, h, BlockSide, "a click outside the question")
+	h.clickHint("esc back")
+	wantFocus(t, h, BlockTerminal, "back clicked")
+}
+
+// clickHint clicks the bottom bar's button that reads text.
+func (h *harness) clickHint(text string) {
+	h.t.Helper()
+	before, _, ok := strings.Cut(h.bar(), text)
+	if !ok {
+		h.t.Fatalf("the bar has no %q: %q", text, h.bar())
+	}
+	h.clicked(ansi.StringWidth(before), h.m.h-1)
+}
+
+// What goes to another session does from the view too, and the keys go with
+// it. The other direct keys work as they do from a column.
+func TestSideDirectKeys(t *testing.T) {
+	for _, c := range []struct {
+		keys []string
+		tab  string
+	}{
+		{[]string{"ctrl+shift+n"}, "b"}, {[]string{"ctrl+shift+p"}, "d"}, {[]string{"ctrl+b", "n"}, "b"}, {[]string{"ctrl+b", "3"}, "c"},
+	} {
+		for _, big := range []bool{false, true} {
+			h := inSide(t, 200, "the plan's text")
+			h.m.sides["a"].big = big
+			h.press("j")
+			h.press(c.keys...)
+			if h.m.focused != c.tab {
+				t.Fatalf("%v went to %q, want %q", c.keys, h.m.focused, c.tab)
+			}
+			wantFocus(t, h, BlockTerminal, strings.Join(c.keys, " "))
+			h.srv.take()
+			h.press("k")
+			if got := typedTo(h.srv.take(), c.tab); got != "k" {
+				t.Errorf("after %v it got %q, want k", c.keys, got)
+			}
+		}
+	}
+	h := inSide(t, 200, "the plan's text")
+	h.press("ctrl+shift+b")
+	wantFocus(t, h, BlockList, "column 2's key")
+	h.press("ctrl+b", "v", "ctrl+alt+p")
+	if !h.m.paletteUp() {
+		t.Error("the palette's key did nothing in the view")
+	}
+	h.press("ctrl+alt+p")
+	if h.m.paletteUp() {
+		t.Fatal("the palette's key didn't close it")
+	}
+	wantFocus(t, h, BlockSide, "closing the palette")
+	h.press("ctrl+t")
+	h.srv.last(t, protocol.TypeNew)
+}
+
+func TestSideCloseLooks(t *testing.T) {
+	h := sideHarness(t)
+	h.sideOpens("How sign-in works", sideText, 1)
+	h.press("ctrl+b", "v", "x")
+	golden(t, h, "side-close-200x50")
 }

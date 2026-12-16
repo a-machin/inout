@@ -66,7 +66,7 @@ The prefix then `space` also brings up the top-level harness, and the prefix the
 
 ### Moving between blocks
 
-Five blocks can have focus: Everything and Projects (column 1), column 2, the Session block under it, and the terminal. The focused block has a blue border. In the terminal every key goes to the program, so you leave it with the `ctrl+shift` keys.
+Six blocks can have focus: Everything and Projects (column 1), column 2, the Session block under it, the terminal, and the session's side view when it has one. The focused block has a blue border. In the terminal every key goes to the program, so you leave it with the `ctrl+shift` keys.
 
 | Key | Action |
 | --- | --- |
@@ -105,6 +105,22 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 | `J` / `K` | Move the session down / up |
 | `o` | Claude's record for the highlighted session |
 | `tab` / `shift+tab` | Next / previous link in the Session block |
+
+### Side view
+
+An agent can open a side view beside its own session, with a plan or a diagram for you to read. It never takes the keys. With no room beside the session, the session's title shows `◫` and the view's name, and a click on that or the prefix then `v` puts the view over the session until you go back. Nothing you type in it reaches the session.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` / `down` / `up` | Scroll, with counts like `3j` |
+| `ctrl+d` / `ctrl+u` / `pgdown` / `pgup` | Scroll half a page |
+| `gg` / `G` / `home` / `end` | The top / the bottom |
+| `h` / `l` / `left` / `right` | Move sideways, when a line is cut off |
+| `z` | Fill the main area, or go back beside the session |
+| `x` | Close it (asks first). The agent can open it again |
+| `esc` / `q` | Back to the session |
+
+`ctrl+shift+l` goes to it from the session when it's beside it, and `ctrl+shift+h` goes left from it: to the session, or to column 2 when the view is over the session. With `vim` off, only the arrows, `pgup`, `pgdown`, `home` and `end` move, without counts.
 
 ### Sessions and attention
 
@@ -165,6 +181,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
+| `v` | Go to the session's side view, or from it back to the session |
 | `l` | Links: every link seen in this tab |
 | `e` | Notes for this project |
 | `E` | Add a line to this tab's notes |
@@ -195,6 +212,7 @@ Plugins' direct keys and their keys after the prefix are listed in help (other p
 | Click a row | Select and open it, as `enter` does |
 | Wheel | Scroll the block under the pointer, without moving focus |
 | Drag a session onto a project in column 1 | Move it there |
+| Click `◫` and the name after it in the session's title | Go to its side view |
 | Click a hint on the bottom bar | Do what its key does, without taking focus |
 
 ## Moving around
@@ -511,7 +529,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 `keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys). `topBar` and `tabBarWidth`, from before the columns, do nothing now; a file that still has them loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a floating-space tab whose program was lost isn't started again either. A tab whose floating-space tab still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `palette`, `float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `notes`, `record-float`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `palette`, `float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `notes`, `record-float`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 

@@ -87,11 +87,20 @@ func (m *Model) blockMouse(id BlockID, msg tea.MouseMsg, kind BlockMouseKind) Bl
 // press on its border or title only focuses); on a bottom bar hint it runs
 // the hint; on the foot's help it opens help; in the terminal it focuses
 // the terminal (putting away a column that had slid out) and leaves the rest to the terminal's own handling, which
-// handled false says.
+// handled false says, but for its hidden side view's title, which goes to that.
 func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 	id, ix, iy := m.BlockAt(c.X, c.Y)
 	switch id {
 	case BlockTerminal:
+		if c.Button == tea.MouseLeft && m.onSideMark(c.X, c.Y) {
+			switch m.mode {
+			case modeTab, modeCopy, modePrefix:
+				m.leaveCopy()
+				m.mode, m.popupShown = modeTab, false
+				m.goToSide()
+			}
+			return nil, true
+		}
 		m.Focus(BlockTerminal)
 		return nil, false
 	case BlockNone:

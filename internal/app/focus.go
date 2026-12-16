@@ -49,8 +49,11 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 	if d == dirLeft && to == BlockProjects && m.shell.scope == ScopeEverything && m.focusable(BlockEverything) {
 		to = BlockEverything
 	}
-	if to != BlockNone && m.reachable(to) {
+	switch {
+	case to != BlockNone && m.reachable(to):
 		m.Focus(to)
+	case d == dirLeft && m.shell.focus == BlockSide:
+		m.Focus(BlockTerminal) // zoomed, a view over the session has nothing else left of it
 	}
 	return nil
 }

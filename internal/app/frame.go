@@ -28,7 +28,11 @@ func (m *Model) frame() string {
 	if m.shell.focus == BlockTerminal && m.shell.float == nil {
 		right = termFocusNote
 	}
-	top := line.Render(e.TopLeft) + m.edgeTitle(m.sideTitle(m.frameTitle(), w-2), right, w, line) + line.Render(e.TopRight)
+	title, mark := m.sideTitle(m.frameTitle(), w-2)
+	if mark != "" {
+		title += " " + mark
+	}
+	top := line.Render(e.TopLeft) + m.edgeTitle(title, right, w, line) + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
 	for range h {

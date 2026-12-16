@@ -339,6 +339,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.FocusList:
 		m.dropFloats()
 		m.focusList()
+	case keys.SideView:
+		if m.shell.float == nil && m.shell.focus == BlockSide {
+			m.Focus(BlockTerminal)
+		} else {
+			m.goToSide()
+		}
 	case keys.Detach:
 		m.shell.list.quit(m)
 		return tea.Quit
