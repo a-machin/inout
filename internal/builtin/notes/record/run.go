@@ -55,6 +55,7 @@ var models = map[string]bool{"haiku": true, "sonnet": true}
 // *AskCard, normalised, and writes nothing. claude is killed at Timeout, or when
 // ctx ends.
 func Run(ctx context.Context, j Job) (any, error) {
+	began := time.Now()
 	turn, ok, err := ReadTurn(j.Transcript)
 	if err != nil {
 		return nil, fmt.Errorf("reading the transcript: %w", err)
@@ -118,7 +119,19 @@ func Run(ctx context.Context, j Job) (any, error) {
 	if runErr != nil && !errors.As(runErr, &exit) {
 		return nil, fmt.Errorf("couldn't start claude: %w", runErr)
 	}
-	return parse(j.Kind, runErr != nil, stdout.Bytes(), stderr.Bytes())
+	v, err := parse(j.Kind, runErr != nil, stdout.Bytes(), stderr.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	// Set here, not by claude: whatever its reply says for these is replaced.
+	session := strings.TrimSuffix(filepath.Base(j.Transcript), ".jsonl")
+	switch r := v.(type) {
+	case *Dossier:
+		r.Session, r.At = session, began.Unix()
+	case *AskCard:
+		r.Session, r.At = session, began.Unix()
+	}
+	return v, nil
 }
 
 // output is the part of claude's --output-format json that's used.

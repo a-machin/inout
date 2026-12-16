@@ -2,19 +2,23 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -86,6 +90,9 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	posted, err := pf.forum.Post(p, s.clock())
 	if err != nil {
 		return work.Post{}, err
+	}
+	if s.refreshForumFacts(project) {
+		s.resendTabs()
 	}
 	if posted.ID == "p1" || s.forumTabFailedFor(project) {
 		// The project's first post, or a later one when the tab couldn't
@@ -167,27 +174,28 @@ func (s *Server) wakeWaiting(tab string) {
 }
 
 // claimWake asks mayWake whether r may be woken for p and, when it may,
-// marks it woken and starting, so nothing else wakes it meanwhile. pf.mu
+// marks it woken and starting, so nothing else wakes it meanwhile. A main
+// agent that has just stopped is given the card waiting for it first. pf.mu
 // must be held. The caller then types the prompt with typeWake, with no
 // lock held.
 func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) bool {
 	facts := s.wakeFactsOf(r.ID)
 	facts.Shown = s.shownInWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-	if mayWake(r, p, r.ProjectID, facts) != nil {
+	if mayWake(r, p, r.ProjectID, facts) != nil || s.cardFirst(r) || !s.claimStart(r.ID) {
 		return false
 	}
 	pf.mark(r.ID, p.ID, true)
-	s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = true })
 	return true
 }
 
 // typeWake types the prompt for p into r, claimed by claimWake, and says
 // so in the forum. It looks again just before typing, on the tab's input
 // goroutine: if a window has started showing the tab, A has started typing
-// in it, or its Claude is no longer done (something else started it),
+// in it, or its Claude is no longer done (something else started it) or
+// doesn't have the terminal (Ctrl+Z gave it to the shell),
 // nothing is typed and the claim is let go, so the post waits for the
-// hook.
+// hook, and a card that waited because of the claim is sent.
 func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	text := wakeText(p)
 	release := func() {
@@ -195,10 +203,11 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 		pf.unmark(r.ID, p.ID)
 		pf.mu.Unlock()
 		s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = false })
+		go s.sendHeld(r.ID)
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
+		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
 			release()
 			return
 		}
@@ -206,9 +215,13 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			tm.Paste(text)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
-		if _, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock()); err != nil {
+		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
+		if err != nil {
 			log.Printf("server: woke %s for %s but couldn't say so in the forum: %v", r.Key, p.ID, err)
+			return
 		}
+		// In the history like any forum post, InOut's own included.
+		s.recordIn(r.ProjectID, protocol.NotifyForum, "", posted.Kind+": "+firstLineOf(posted.Text), "")
 	})
 	if !queued {
 		release()
@@ -236,6 +249,15 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 	}
 }
 
+// claimStart marks tab as starting on something about to be typed into it,
+// and reports false when it already was: a wake and a card are never both
+// typed for one stop.
+func (s *Server) claimStart(tab string) bool {
+	claimed := false
+	s.setWakeFact(tab, func(f *wakeFacts) { claimed, f.Starting = !f.Starting, true })
+	return claimed
+}
+
 // keyTyped notes a key A typed into tab: Enter (with no modifier) or
 // ctrl+c leaves its prompt empty; a key that types text leaves a draft,
 // unless its Claude is waiting on A, when the key answers what it asked
@@ -261,10 +283,10 @@ func (s *Server) drafting(tab string, on bool) {
 // claudeMoved is told of every hook a tab's Claude sends, with its state
 // before (was) and after (now). A prompt sent means nothing A typed is
 // left unsent. A answering what it asked doesn't: text A typed before the
-// prompt may still be waiting under it. Any change of state means a wake
-// has been taken up. A Claude that is now done, in a tab no window shows,
-// is woken for a post that came while it worked and that no hook gave it,
-// away from the hook's goroutine.
+// prompt may still be waiting under it. Any change of state but to done
+// means what was typed to start it has been taken up; one to done may come
+// after a wake has already claimed that stop. A Claude that is now done is
+// given what waited for it (stopped), away from the hook's goroutine.
 func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) {
 	stateChanged := was != now
 	if e.Name != "UserPromptSubmit" && !stateChanged {
@@ -274,27 +296,36 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 		if e.Name == "UserPromptSubmit" {
 			f.Draft = false
 		}
-		if stateChanged {
+		if stateChanged && now != claude.Done {
 			f.Starting = false
 		}
 	})
 	if stateChanged && now == claude.Done {
-		go func() {
-			if !s.shownInWindow(tab) {
-				s.wakeWaiting(tab)
-			}
-		}()
+		go s.stopped(tab)
 	}
 }
 
-// stoppedShowing is told the tabs a window has stopped showing. Each that
-// no window shows now (a float's owner included) is woken for a post that
-// waited for it, away from the caller's goroutine.
-func (s *Server) stoppedShowing(ids []string) {
+// stopped gives tab, whose Claude has finished its turn, what waited for
+// that: for a project's main agent the card that has waited longest, whether
+// or not a window shows it, as A asked for it to go. With no card typed, and
+// no window showing the tab, it is woken for a post that came while it
+// worked and that no hook gave it.
+func (s *Server) stopped(tab string) {
+	s.sendHeld(tab)
+	if !s.shownInWindow(tab) {
+		s.wakeWaiting(tab)
+	}
+}
+
+// stoppedShowing is told the tabs a window has stopped showing, base being
+// the one under them. Each that no window shows now (a float's owner
+// included) is woken for a post that waited for it, away from the caller's
+// goroutine.
+func (s *Server) stoppedShowing(ids []string, base string) {
 	if len(ids) == 0 {
 		return
 	}
-	s.harnessLeft(ids)
+	s.harnessLeft(ids, base)
 	go func() {
 		seen := map[string]bool{}
 		for _, id := range ids {
@@ -328,8 +359,8 @@ func (s *Server) pendingPosts(tab string) []work.Post {
 // markDelivered says the tab was given it.
 func (s *Server) unseenPosts(tab string) []work.Post {
 	t := s.tabs.Get(tab)
-	if t == nil || t.Record.ProjectID == "" || t.Record.Kind == "forum" {
-		return nil // the forum tab shows every post itself
+	if t == nil || t.Record.ProjectID == "" || t.Record.Kind == "forum" || t.Record.Kind == "board" || t.Record.Kind == "notes" {
+		return nil // the forum tab shows every post itself, and the other two read none
 	}
 	rec := t.Record
 	pf, err := s.forumFor(rec.ProjectID)
@@ -499,26 +530,184 @@ func splitSession(key string) (string, int, bool) {
 }
 
 // shownInWindow is whether any window shows tab id (a float included), or
-// a float over it. A harness a window was just told to drop down counts;
+// a float over it: a float over another tab doesn't show its owner. A harness a window was just told to drop down counts;
 // a window whose own page covers its tabs (Covered) shows none of them.
 func (s *Server) shownInWindow(id string) bool {
 	for _, c := range s.windows() {
 		c.mu.Lock()
-		shown := make([]string, 0, len(c.views)+1)
-		for v := range c.views {
-			if !c.covered {
-				shown = append(shown, v)
-			}
-		}
+		shown := c.inViewLocked()
 		if c.dropping != "" {
 			shown = append(shown, c.dropping)
 		}
+		base := c.base
 		c.mu.Unlock()
 		for _, v := range shown {
-			if v == id || s.lookTab(v) == id {
+			if v == id || s.onTab(v, base) == id {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// forumState is a project's forum as a tabs message says it: its latest
+// post and how many posts it has, with the file's time and size when they
+// were read, so the file is read again only when either changes.
+type forumState struct {
+	latest *protocol.ForumPost
+	count  int
+	mod    time.Time
+	size   int64
+}
+
+// forumFile is the file project's forum is kept in (see work.OpenForum).
+func forumFile(project string) string {
+	return filepath.Join(paths.ProjectDir(project), "forum.jsonl")
+}
+
+// forumFacts is project's latest forum post and how many posts it has, as
+// last read by refreshForumFacts: nil and 0 for a forum with none, or not
+// read yet. It does no I/O, so a tabs message can ask for it.
+func (s *Server) forumFacts(project string) (*protocol.ForumPost, int) {
+	s.factsMu.Lock()
+	defer s.factsMu.Unlock()
+	st := s.forumState[project]
+	return st.latest, st.count
+}
+
+// refreshForumFacts reads project's forum again when its file's time or
+// size has changed (a post from another process, say), and reports whether
+// its latest post or count is now different.
+func (s *Server) refreshForumFacts(project string) bool {
+	pf, err := s.forumFor(project)
+	if err != nil {
+		return false
+	}
+	var next forumState
+	switch fi, err := os.Stat(forumFile(project)); {
+	case err == nil:
+		next.mod, next.size = fi.ModTime(), fi.Size()
+	case !os.IsNotExist(err):
+		return false
+	}
+	s.factsMu.Lock()
+	old, known := s.forumState[project]
+	s.factsMu.Unlock()
+	if known && old.mod.Equal(next.mod) && old.size == next.size {
+		return false
+	}
+	posts, err := pf.forum.Read("", "")
+	if err != nil {
+		log.Printf("server: can't read the forum of %s for its latest post: %v", project, err)
+		return false
+	}
+	next.count = len(posts)
+	if n := len(posts); n > 0 {
+		last := forumPostInfo(posts[n-1])
+		next.latest = &last
+	}
+	s.factsMu.Lock()
+	s.forumState[project] = next
+	s.factsMu.Unlock()
+	return old.count != next.count || (old.latest == nil) != (next.latest == nil) ||
+		(old.latest != nil && old.latest.ID != next.latest.ID)
+}
+
+// watchForums checks every infoEvery that each open project's forum file
+// and board file haven't changed under it (it watches boards as well as
+// forums), and sends the windows the tab list when a project's latest post
+// or count, or its to do or doing count, has. It stops with the server.
+func (s *Server) watchForums() {
+	if !s.begin() {
+		return
+	}
+	defer s.wg.Done()
+	tick := time.NewTicker(infoEvery)
+	defer tick.Stop()
+	for {
+		changed := false
+		for _, p := range s.projects() {
+			if !p.Archived && s.refreshForumFacts(p.ID) {
+				changed = true
+			}
+			if !p.Archived && s.refreshBoardFacts(p.ID, false) {
+				changed = true
+			}
+		}
+		if changed {
+			s.resendTabs()
+		}
+		select {
+		case <-s.done:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// markForumSeen records that A has seen every post now in project's forum,
+// and tells the windows, which show how many are new.
+func (s *Server) markForumSeen(project string) error {
+	if s.work == nil {
+		return errors.New("projects aren't loaded")
+	}
+	s.refreshForumFacts(project)
+	_, count := s.forumFacts(project)
+	p, ok := s.work.Get(project)
+	if !ok {
+		return fmt.Errorf("no project %q", project)
+	}
+	if p.ForumSeen == count {
+		return nil
+	}
+	if err := s.work.SetForumSeen(project, count); err != nil {
+		return err
+	}
+	s.resendTabs()
+	return nil
+}
+
+// forumAllCap is the most posts a forum-all reply has.
+var forumAllCap = 2000
+
+// allForumPosts is every post in the forum of every project that isn't
+// archived, newest first (for the same time, the later post), at most
+// forumAllCap. A forum that won't read has none.
+func (s *Server) allForumPosts() []protocol.ProjectPost {
+	var out []protocol.ProjectPost
+	for _, p := range s.projects() {
+		if p.Archived {
+			continue
+		}
+		pf, err := s.forumFor(p.ID)
+		if err != nil {
+			continue
+		}
+		posts, _ := pf.forum.Read("", "")
+		for _, post := range posts {
+			out = append(out, protocol.ProjectPost{Project: p.ID, Post: forumPostInfo(post)})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].Post, out[j].Post
+		if a.At != b.At {
+			return a.At > b.At
+		}
+		return postNumber(a.ID) > postNumber(b.ID)
+	})
+	if len(out) > forumAllCap {
+		out = out[:forumAllCap]
+	}
+	return out
+}
+
+// postNumber is the number in a post id ("p12" is 12), 0 for none.
+func postNumber(id string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(id, "p"))
+	return n
+}
+
+// forumPostInfo is p as a window shows it.
+func forumPostInfo(p work.Post) protocol.ForumPost {
+	return protocol.ForumPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Text: p.Text}
 }

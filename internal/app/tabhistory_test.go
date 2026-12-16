@@ -97,8 +97,8 @@ func TestTabHistoryRowsAreFormatted(t *testing.T) {
 			t.Errorf("row %d is %q, want %q", i, rows[1+i], w)
 		}
 	}
-	if !strings.Contains(rows[len(rows)-1], "enter reopen   j/k move   esc close") {
-		t.Errorf("footer %q", rows[len(rows)-1])
+	if last := rows[len(rows)-1]; strings.Trim(last, "╰─╯") != "" {
+		t.Errorf("under the rows is %q, want only the box's edge", last)
 	}
 }
 
@@ -188,38 +188,20 @@ func TestTabHistoryGolden(t *testing.T) {
 	golden(t, h, "tab-history-120x30")
 }
 
-// Reopen closed tab has only a direct key: help lists it with that, and the
-// key popup (which is keys after the prefix) leaves it out.
-func TestReopenIsInHelpNotThePopup(t *testing.T) {
+// Reopen closed tab is in help with its direct key, and in the prefix menu
+// with the one after the prefix.
+func TestReopenIsInHelpAndTheMenu(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+shift+?")
-	if l := helpLine(t, h, "Reopen closed tab"); !strings.Contains(l, "ctrl+shift+t") || strings.Contains(l, "ctrl+b") {
+	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
 		t.Errorf("help: %q", l)
 	}
-	if l := helpLine(t, h, "Tab history"); !strings.Contains(l, "ctrl+b H") {
+	if l := helpLine(t, h, "H"); !strings.Contains(l, "closed tabs") {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")
-	if p := ansi.Strip(h.m.popup()); strings.Contains(p, "Reopen") || !strings.Contains(p, "Tab history") {
+	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "reopen closed") {
 		t.Errorf("popup:\n%s", p)
-	}
-}
-
-// While the tab history shows, the top bar still works: the bell closes it
-// and opens the notification list, and needs you closes it and goes.
-func TestTabHistoryAndTheTopBar(t *testing.T) {
-	h := topBarHarness(t, 120, 30)
-	h.press("ctrl+b", "H")
-	x, _ := at(t, h, "🔔 3")
-	h.clicked(x, 0)
-	if h.m.mode != modeNotifications || h.m.tabHist != nil {
-		t.Fatalf("the bell left mode %v, list %v", h.m.mode, h.m.tabHist)
-	}
-	h.press("esc", "ctrl+b", "H")
-	x, _ = at(t, h, "● 2")
-	h.clicked(x+1, 0)
-	if h.m.mode != modeTab || h.m.tabHist != nil || h.m.focused != "c" {
-		t.Fatalf("needs you left mode %v on %q", h.m.mode, h.m.focused)
 	}
 }
 

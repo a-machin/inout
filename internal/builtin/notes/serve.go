@@ -34,15 +34,22 @@ const refreshAfter = 100 * time.Millisecond
 // maxRows is the most rows a list holds.
 const maxRows = 500
 
-// notesSpace is the ✎ Notes space tab's id.
+// notesSpace is the space of a ✎ Notes tab from before the notes were the
+// project's, which has its tab's note open in nvim. The project's notes are
+// a tab of InOut's own, not a space.
 const notesSpace = "notes.notes"
 
 // pickerList is the notes picker's id.
 const pickerList = "notes.picker"
 
-// openRefusal is the strip's line when the picker won't swap or delete a
-// note because it's open in nvim, which could have unsaved changes.
-const openRefusal = "Close the Notes tab first (prefix x)"
+// attachRefusal and deleteRefusal are the strip's lines when the picker
+// won't swap or delete a note because it's open in nvim, which could have
+// unsaved changes. Nothing shows that old tab now, so it only closes with
+// the session it belongs to.
+const (
+	attachRefusal = "This session's note is still open in the old editor. It closes with the session."
+	deleteRefusal = "That note is still open in the old editor. It closes with its session."
+)
 
 // options are the built-in's settings, from plugins.notes in settings.json.
 // Claude is the claude program the small Claude runs (tests point it at a
@@ -108,6 +115,7 @@ type plugin struct {
 	asks      *asks.Store       // nil until the built-in has started
 	lastFocus string            // the tab a window last went to
 	answers   map[string]answer // each open Ask's answer, as its strip shows it
+	away      map[string]bool   // the Asks startAsks closed as their tab wasn't there
 }
 
 // Main is `inout builtin notes`: it speaks the plugin API over stdin and
@@ -188,7 +196,14 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 		}
 		json.Unmarshal(params, &in)
 		p.focused(in.Tab)
-	case "tab/opened", "tab/changed":
+	case "tab/opened":
+		var in struct {
+			Tab tab `json:"tab"`
+		}
+		json.Unmarshal(params, &in)
+		p.cameBack(in.Tab)
+		p.refreshSoon()
+	case "tab/changed":
 		p.refreshSoon()
 	case "tab/closed":
 		var in struct {
@@ -260,9 +275,8 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 	}
 }
 
-// command runs one of the manifest's commands. notes.open, notes.record,
-// notes.picker and notes.asks never come here: the window opens their
-// space tab or list itself. A selection key's command comes with the
+// command runs one of the manifest's commands. notes.picker and notes.asks
+// never come here: the window opens their list itself. A selection key's command comes with the
 // selection as text and where it came from as source.
 func (p *plugin) command(id, tab, text, source string) {
 	switch id {
@@ -275,7 +289,12 @@ func (p *plugin) command(id, tab, text, source string) {
 	case "notes.ask":
 		// From the palette's typed row the question comes as text, so
 		// the Ask opens without asking for it again.
-		if q := strings.TrimSpace(text); q != "" {
+		q := strings.TrimSpace(text)
+		if q != "" && source == recordSource {
+			p.followUp(tab, q)
+			return
+		}
+		if q != "" {
 			p.openAsk(tab, q)
 			return
 		}
@@ -337,7 +356,7 @@ type tab struct {
 	Spaces  []string `json:"spaces"`
 }
 
-// notesOpen says whether the tab's ✎ Notes tab is open.
+// notesOpen says whether the tab has an old ✎ Notes tab, with its note in nvim.
 func (t tab) notesOpen() bool { return slices.Contains(t.Spaces, notesSpace) }
 
 // notesDir is the notes folder of a project (a git root), as InOut makes
@@ -496,7 +515,7 @@ func (p *plugin) picked(rowID, key, on string) {
 			return // a row left from before the tab's folder changed
 		}
 		if t.notesOpen() {
-			p.say(on, openRefusal)
+			p.say(on, attachRefusal)
 			return
 		}
 		if err := p.c.call("tab/update", map[string]string{"tab": on, "note": note.id}, nil); err != nil {
@@ -507,7 +526,7 @@ func (p *plugin) picked(rowID, key, on string) {
 	case "d":
 		if open, ok := p.noteOpen(note); !ok || open {
 			if open {
-				p.say(on, openRefusal)
+				p.say(on, deleteRefusal)
 			}
 			return
 		}
@@ -557,7 +576,7 @@ func (p *plugin) popupAnswered(popup, choice, on string) {
 	}
 	if open, ok := p.noteOpen(note); !ok || open {
 		if open {
-			p.say(on, openRefusal)
+			p.say(on, deleteRefusal)
 		}
 		return
 	}

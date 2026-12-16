@@ -124,6 +124,20 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 	return strings.Join(text, "\n"), res.IsError
 }
 
+// boardListSays is board_list's description, the one that takes two
+// sentences: a big board is too long to read whole.
+const boardListSays = "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word."
+
+// sessionNotesSays is session_notes' description, the one that has to say
+// what counts, so the agent needs no more than the tool list.
+const sessionNotesSays = "Puts up to 5 short notes in your session's summary in the user's window: what they need to know about this session and can't see elsewhere, such as a choice you made that they may want to change, something you left out on purpose, a risk, or what to check first. Each call replaces the whole list, so send every note that's still true; an empty list clears them. Not for progress, what you're doing now, your plan, links or questions: those have their own places. Main session only, not a subagent."
+
+// boardParagraph is what the instructions say of the board.
+const boardParagraph = "\nIn a project, the board (board_add, board_list, board_update) holds cards in todo, doing and done. " +
+	"Add a card for an idea or task you found but aren't doing now, or something the user wants later. " +
+	"When you start one, move it to doing; when it's finished and checked, move it to done. " +
+	"Never move a card the user added (its \"by\" key is A) to done unless you did the work.\n"
+
 func TestToolsAndInstructions(t *testing.T) {
 	cs := connect(t, "tab1")
 	res, err := cs.ListTools(context.Background(), nil)
@@ -133,24 +147,51 @@ func TestToolsAndInstructions(t *testing.T) {
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if d := tool.Description; d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
+		if d := tool.Description; tool.Name == "board_list" {
+			if d != boardListSays {
+				t.Errorf("board_list's description is %q", d)
+			}
+		} else if tool.Name == "open_side_view" {
+			// Several sentences, and worded in TestSideToolDescriptions.
+		} else if tool.Name == "session_notes" {
+			if d != sessionNotesSays {
+				t.Errorf("session_notes' description is %q", d)
+			}
+		} else if d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
 			t.Errorf("%s's description %q isn't one sentence", tool.Name, d)
+		}
+		if tool.Name == "board_update" {
+			schema, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, says := range []string{`"a new title"`, `"new notes, in place of the old ones: include what should stay"`} {
+				if !strings.Contains(string(schema), `"description":`+says) {
+					t.Errorf("board_update's arguments don't say %s: %s", says, schema)
+				}
+			}
 		}
 	}
 	slices.Sort(names)
-	want := []string{"close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
-		"notes_path", "offer_file", "project_create", "project_grow", "project_path", "project_status", "projects_list", "read_tab",
-		"role_write", "roles_list", "send_to_tab", "start_session", "update_tab", "whoami"}
+	want := []string{"board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
+		"notes_path", "offer_file", "open_side_view", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
+		"role_write", "roles_list", "send_to_tab", "session_notes", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
 	if got := cs.InitializeResult().Instructions; got != Instructions {
 		t.Fatalf("instructions %q", got)
 	}
+	if !strings.Contains(Instructions, "\nTo put something beside this session for the user to look at (a flowchart, an overview, a plan to read), use open_side_view. To give them a file to open or edit, such as a plan to approve, use offer_file rather than opening it yourself.\n") {
+		t.Error("the instructions don't say when to use open_side_view and when offer_file")
+	}
+	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
+		t.Errorf("instructions lack the session_notes line after flag's")
+	}
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
 		!strings.HasSuffix(Instructions, `"inout help" lists the other commands.`) ||
 		!strings.Contains(Instructions, "use new_tab") || !strings.Contains(Instructions, "inout tab new --under --claude") ||
-		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, `post status with affects ["main"]`) {
+		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, boardParagraph) || !strings.Contains(Instructions, `post status with affects ["main"]`) {
 		t.Fatalf("instructions aren't the brief's: %q", Instructions)
 	}
 	// The same as the SessionStart note (internal/cli/hook_test.go).
@@ -197,6 +238,25 @@ func TestFlagReachesLook(t *testing.T) {
 	calls := f.got()
 	if len(calls) != 1 || calls[0].Op != "look" || calls[0].Caller != "tab1" || string(calls[0].Args) != `{"text":"Which region?"}` {
 		t.Fatalf("the server got %+v", calls)
+	}
+}
+
+func TestSessionNotesReachTheServer(t *testing.T) {
+	f := startFake(t)
+	f.answers["session-notes"] = "The user can see 1 note."
+	cs := connect(t, "tab1")
+	if got, isErr := callTool(t, cs, "session_notes", map[string]any{"notes": []string{"a"}}); got != "The user can see 1 note." || isErr {
+		t.Fatalf("session_notes gave %q (error %v)", got, isErr)
+	}
+	if got, _ := callTool(t, cs, "session_notes", map[string]any{"notes": []string{}}); got != "The user can see 1 note." {
+		t.Fatalf("an empty list gave %q", got)
+	}
+	calls := f.got()
+	if len(calls) != 2 || calls[0].Op != "session-notes" || calls[0].Caller != "tab1" || string(calls[0].Args) != `{"notes":["a"]}` || string(calls[1].Args) != `{"notes":[]}` {
+		t.Fatalf("the server got %+v", calls)
+	}
+	if got, _ := callTool(t, connect(t, ""), "session_notes", map[string]any{"notes": []string{"a"}}); got != notInTab {
+		t.Fatalf("outside a tab gave %q", got)
 	}
 }
 
@@ -407,9 +467,13 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["start-session"] = "t9"
 	f.answers["forum-post"] = "p3"
 	f.answers["forum-read"] = []map[string]any{{"id": "p1", "kind": "note", "text": "hi"}}
+	f.answers["board-add"] = "b12"
+	f.answers["board-list"] = []map[string]any{{"id": "b12", "column": "todo"}}
+	f.answers["board-update"] = "b12"
 	f.answers["project-path"] = "/state/projects/sd-616"
 	f.answers["projects-list"] = []map[string]any{{"id": "sd-616"}}
 	f.answers["project-status"] = map[string]any{"id": "sd-616"}
+	f.answers["project-set-repo"] = map[string]any{"project": "sd-616", "repo": "/src/control-plane"}
 	f.answers["project-create"] = map[string]any{"project": "sd-901", "tab": "t10"}
 	f.answers["move-tab"] = "moved 1 tabs"
 	f.answers["roles-list"] = []map[string]any{{"name": "writer"}}
@@ -434,9 +498,22 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 			"forum-post", `{"kind":"status","text":"1B is done.","affects":["main"],"replyTo":"p2"}`},
 		{"forum_read", map[string]any{"since": "p0"}, `[{"id":"p1","kind":"note","text":"hi"}]`,
 			"forum-read", `{"since":"p0"}`},
+		{"board_add", map[string]any{"title": "Try the board", "notes": "Later.", "column": "doing"}, "b12",
+			"board-add", `{"title":"Try the board","notes":"Later.","column":"doing"}`},
+		{"board_add", map[string]any{"title": "Only a title"}, "b12", "board-add", `{"title":"Only a title"}`},
+		{"board_list", map[string]any{"search": "board", "column": "todo"}, `[{"column":"todo","id":"b12"}]`,
+			"board-list", `{"search":"board","column":"todo"}`},
+		{"board_list", nil, `[{"column":"todo","id":"b12"}]`, "board-list", `{}`},
+		// Only what's given is sent: a move must not blank the title or notes, nor clear who's on the card.
+		{"board_update", map[string]any{"id": "b12", "column": "doing"}, "b12", "board-update", `{"id":"b12","column":"doing"}`},
+		{"board_update", map[string]any{"id": "b12", "title": "New", "notes": "More", "take": true}, "b12",
+			"board-update", `{"id":"b12","title":"New","notes":"More","take":true}`},
+		{"board_update", map[string]any{"id": "b12", "take": false}, "b12", "board-update", `{"id":"b12"}`},
 		{"project_path", nil, "/state/projects/sd-616", "project-path", ``},
 		{"projects_list", nil, `[{"id":"sd-616"}]`, "projects-list", ``},
 		{"project_status", map[string]any{"project": "sd-616"}, `{"id":"sd-616"}`, "project-status", `{"project":"sd-616"}`},
+		{"project_set_repo", map[string]any{"repo": "control-plane"}, `{"project":"sd-616","repo":"/src/control-plane"}`,
+			"project-set-repo", `{"repo":"control-plane"}`},
 		{"project_create", map[string]any{"name": "SD-901", "shape": "single", "role": "writer", "prompt": "Draft it.", "cwd": "sub"},
 			`{"project":"sd-901","tab":"t10"}`, "project-create",
 			`{"name":"SD-901","shape":"single","role":"writer","prompt":"Draft it.","cwd":"` + filepath.Join(dir, "sub") + `"}`},

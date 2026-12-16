@@ -88,7 +88,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		}
 	}
 	if r.Claude != nil {
-		t.Look = r.Claude.Look // a flag is always on the tab, never its float
+		t.Look = r.Claude.Look // its own: a scratch shell's flag isn't the tab's
 	}
 	t.ProjectName = s.projectName(r.ProjectID)
 	c := r.Claude
@@ -205,16 +205,21 @@ type claudeHookParams struct {
 // like, named after the hook), then of its Claude's new state when it
 // changed. A Claude that ended has no state to tell. A Claude in a float
 // is told as its tab's, with float the float's id: plugins only see tabs in
-// the bar. One in a panel isn't told at all.
+// the bar. A float's own shell is told as its stand-in's (see standIn), and
+// with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
+	s.claudeCleared(tab, e, rec)
+	s.sideSessionEnded(tab, e)
 	if rec.PanelOf != "" {
 		return
 	}
 	float := ""
-	if rec.FloatOf != "" {
-		tab, float = rec.FloatOf, tab
+	if rec.InFloat() {
+		if tab, float = s.standIn(rec), tab; tab == "" {
+			return
+		}
 	}
 	session := e.SessionID
 	if session == "" && rec.Claude != nil {
@@ -259,10 +264,10 @@ func hookEvent(name string) string {
 }
 
 // focusMoved tells the plugins, as window/focus, when window c's focus has
-// moved to another tab in the bar. A float counts as its tab, and a panel
-// isn't a move at all.
+// moved to another tab in the bar. A float or panel over a tab counts as that
+// tab, and a panel over nothing isn't a move at all.
 func (s *Server) focusMoved(c *client, focused string) {
-	id := s.lookTab(focused)
+	id := c.on(focused)
 	if tab := s.tabs.Get(id); tab == nil || !tab.Record.InBar() {
 		return
 	}
@@ -274,6 +279,45 @@ func (s *Server) focusMoved(c *client, focused string) {
 	s.focusSent[c] = id
 	s.mu.Unlock()
 	s.host.Event("window/focus", map[string]any{"window": c.name, "tab": id})
+}
+
+// spaceShown tells a plugin, as space/shown, that window c has come to show
+// tab id when that's the plugin's permanent tab of a float: the window, and
+// the tab of the bar under the float ("" for none). It's said every time, where
+// window/focus is only when that tab changes.
+func (s *Server) spaceShown(c *client, id string) {
+	r, ok := s.tabs.listedRecord(id)
+	if !ok || !r.SpaceTab() {
+		return
+	}
+	under := c.on(id)
+	if u, ok := s.tabs.listedRecord(under); !ok || !u.InBar() {
+		under = ""
+	}
+	of, sp, _ := strings.Cut(r.Space, "/")
+	s.host.EventTo(of, "space/shown", map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID})
+}
+
+// startedShown is spaceShown again, to each plugin that has started since it
+// was last called, for what every window shows now: it heard none of it.
+func (s *Server) startedShown() {
+	running := map[string]bool{}
+	for _, p := range s.host.Catalogue().Plugins {
+		if st, _ := s.host.State(p.Manifest.ID); st == plugin.StateRunning {
+			running[p.Manifest.ID] = true
+		}
+	}
+	s.mu.Lock()
+	was := s.ranPlugins
+	s.ranPlugins = running
+	s.mu.Unlock()
+	for _, c := range s.windows() {
+		id := c.focusedNow()
+		r, ok := s.tabs.listedRecord(id)
+		if of, _, _ := strings.Cut(r.Space, "/"); ok && running[of] && !was[of] {
+			s.spaceShown(c, id)
+		}
+	}
 }
 
 // registerPluginCalls adds the ops inout plugin uses.
@@ -303,6 +347,7 @@ func (s *Server) registerPluginCalls() {
 			s.host.SetReserved(plugin.ReservedFor(set))
 		}
 		s.host.Reload(reg, a.Restart...)
+		s.closeOldSpaceTabs(a.Restart)
 		return "ok", nil
 	}
 	s.calls["plugin-status"] = func(string, json.RawMessage) (any, error) {
@@ -350,8 +395,15 @@ func (s *Server) registerPluginCalls() {
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
 			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
-		if rec.FloatOf != "" {
-			call.Tab = rec.FloatOf // plugins know a float as its tab
+		if rec.InFloat() {
+			// Plugins know a float as its tab. With none, what the plugin
+			// answers or delivers later would have nowhere to go.
+			if call.Tab = s.standIn(rec); call.Tab == "" {
+				if rec.ProjectID == "" {
+					return nil, errors.New("the main harness isn't open, so a plugin's answer couldn't get back to you: ask from a session instead")
+				}
+				return nil, errors.New("this project has no main agent, so a plugin's answer couldn't get back to you: ask from one of its sessions")
+			}
 		}
 		if rec.Claude != nil && rec.Claude.ID != "" {
 			call.Session = rec.Claude.ID
@@ -621,10 +673,11 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		if _, _, err := s.barTab(s.lookTab(p.Tab)); err != nil {
+		tab := s.toldTab(p.Tab)
+		if _, _, err := s.barTab(tab); err != nil {
 			return nil, err
 		}
-		path, err := s.notesPath(p.Tab)
+		path, err := s.notesPath(tab)
 		if err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
@@ -765,7 +818,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 		}
 		for _, sp := range p.Spaces {
 			info.Spaces = append(info.Spaces, protocol.PluginSpace{ID: sp.ID, Title: pluginText(sp.Title), Icon: sp.Icon,
-				Kind: sp.Kind, Width: sp.Width, Height: sp.Height})
+				Kind: sp.Kind, Width: sp.Width, Height: sp.Height, Scope: sp.Scope, Plugin: id})
 		}
 		for _, l := range p.Lists {
 			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty), MarkKey: l.MarkKey}
@@ -803,6 +856,7 @@ func (s *Server) pluginsChanged() {
 	s.closeStrayPanels()
 	s.closeStraySpaces()
 	s.sendPluginsTo(s.clientsNow())
+	s.startedShown()
 }
 
 // closeStrayPanels closes every panel tab whose plugin isn't in the
@@ -924,8 +978,8 @@ func (s *Server) panelGone(id, of string) {
 
 // panel is window c's state for one panel (a panel message). The plugin
 // hears what changed: panel/opened, panel/closed or panel/focused. A panel
-// docked here starts its tab if it isn't running, and the window is sent
-// the tab once there is one. A per-window panel undocked here has its tab
+// opened here starts its tab if it isn't running, and the window is sent
+// the tab once there is one. A per-window panel closed here has its tab
 // closed.
 func (c *client) panel(m protocol.Message) {
 	s := c.srv
@@ -966,7 +1020,7 @@ func (c *client) panel(m protocol.Message) {
 	id := p.Manifest.ID
 	switch {
 	case now.open && !was.open:
-		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.lookTab(c.focusedNow()), "window": c.name})
+		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.toldTab(c.onNow()), "window": c.name})
 	case !now.open && was.open:
 		s.tellPanel(id, "panel/closed", map[string]any{"panel": m.Name, "window": c.name})
 	}
@@ -1209,7 +1263,7 @@ func (c *client) command(m protocol.Message) {
 	}
 	s.used(c) // A ran it here
 	// Plugins know a float as its tab.
-	params := map[string]any{"command": cmd.ID, "tab": s.lookTab(m.Tab), "window": c.name}
+	params := map[string]any{"command": cmd.ID, "tab": s.toldTab(m.Tab), "window": c.name}
 	if m.Text != "" {
 		params["text"] = m.Text
 	}

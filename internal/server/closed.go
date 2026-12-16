@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -44,8 +45,8 @@ func (ts *Tabs) ClosedTabs() []closedTab { return ts.closedTabs.list() }
 // the bar as it was with the tab in it. ts.mu must be held.
 func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
 	r := e.tab.Record
-	if ts.closed || !r.InBar() || r.Kind == "forum" {
-		return // the window's forum key opens a forum tab again
+	if ts.closed || !r.InBar() || r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes" {
+		return // the window's forum and notes keys and board row open those again
 	}
 	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
 		// A Claude whose resume exited straight away: its session can't be
@@ -82,13 +83,13 @@ func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
 // closedRecord is the part of r the closed tabs keep: what reopening it
 // needs (its project, the role it was started as among it, and its place
 // in the tree: its parent, who opened it and when it was made), what the
-// list shows, and what is A's own (its notes file and its pins).
+// list shows, and what is A's own (its notes file, its pins and Claude's notes).
 func closedRecord(r store.TabRecord) store.TabRecord {
 	return store.TabRecord{
 		ID: r.ID, Name: r.Name, Renamed: r.Renamed, Kind: r.Kind, Cwd: r.Cwd, Repo: r.Repo,
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
-		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins,
+		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
 	}
 }
 
@@ -118,6 +119,15 @@ func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.projectLive = live
+}
+
+// onArchived has archived say whether a project is there and archived, so its
+// float's shells are closed. One that can't be found isn't: the projects may
+// not have been readable, which mustn't end what runs in them.
+func (ts *Tabs) onArchived(archived func(id string) bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.projectArchived = archived
 }
 
 // onClosedTabs has f told whenever the closed tabs change.
@@ -150,7 +160,7 @@ type Reopened struct {
 // reopening it goes to the live one (opened if there is none), or with no
 // server to ask, reopens it as plain Claude at the top level.
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
-	c, at, ok := ts.closedTabs.take(func(i int, c closedTab) bool {
+	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
 	if !ok {
@@ -163,6 +173,8 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		return Reopened{}, fmt.Errorf("there is no closed tab %d", index)
 	}
 	defer ts.closedNews()
+	back := false
+	defer func() { end(back) }()
 	ts.mu.Lock()
 	ts.closedChanged = true
 	harness := ts.harness
@@ -175,7 +187,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 			if tab := ts.Get(harness()); tab != nil {
 				return Reopened{Tab: tab, Existing: true}, nil
 			}
-			ts.closedTabs.putBack(at, c)
+			back = true
 			return Reopened{}, errors.New("the harness couldn't be opened")
 		}
 		c.Record.Role, c.Record.Key, c.Record.Title, c.Record.ProjectID = "", "", "", ""
@@ -232,7 +244,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	ts.mu.Unlock()
 	tab, err := ts.add(rec, after, family)
 	if err != nil {
-		ts.closedTabs.putBack(at, c)
+		back = !errors.Is(err, errLeftRunning)
 		return Reopened{}, err
 	}
 	ts.adopt(c.Record.ID, rec.ID)
@@ -270,8 +282,8 @@ func (ts *Tabs) adopt(was, now string) {
 	}
 }
 
-// inSession is the listed tab in the bar (or the tab of a float) whose
-// Claude is in conversation session, or nil.
+// inSession is the listed tab in the bar (or the tab of a float, or a float's
+// own shell) whose Claude is in conversation session, or nil.
 func (ts *Tabs) inSession(session string) *Tab {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -316,7 +328,7 @@ func (s *Server) closedTabsChanged() {
 // Index) for window c, and moves c to it. Nothing to reopen, or a folder
 // that had gone, is said in a toast.
 func (c *client) reopen(m protocol.Message) {
-	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.srv.lookTab(c.focusedNow()))
+	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
 	switch {
 	case errors.Is(err, errNoClosed):
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})
@@ -326,8 +338,15 @@ func (c *client) reopen(m protocol.Message) {
 		return
 	}
 	c.srv.reopened(got)
+	if r := got.Tab.Record; r.FloatShell {
+		// No tab comes for the window to wait for.
+		c.fail(m.ID, "That conversation is open in the shell "+claude.OneLine(r.Name))
+		c.showShell(r)
+		return
+	}
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
+	c.answerNew(m.ID, got.Tab.Record.ID)
 	c.goTo(got.Tab.Record.ID)
 	if got.Moved != "" {
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut",
@@ -377,6 +396,15 @@ func (s *Server) projectOpen(id string) bool {
 	}
 	p, ok := s.work.Get(id)
 	return ok && !p.Archived
+}
+
+// projectArchived is whether project id is there and archived.
+func (s *Server) projectArchived(id string) bool {
+	if s.work == nil {
+		return false
+	}
+	p, ok := s.work.Get(id)
+	return ok && p.Archived
 }
 
 // reopened carries what the forum knows of a reopened tab under its old

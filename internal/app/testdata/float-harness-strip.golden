@@ -1,0 +1,40 @@
+╭────────╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────╮
+│ All   ●││ Decisions revamp                  ││> send the ready answers with s                                                  │
+╰────────╯│ Idle                              ││                                                                                 │
+╭────────╮╭ Global › Main harness ─────────────────────────────────────────────────────────────────────────────────────╮         │
+│▎✳ Hns ✓││ 1 ✳ Main harness    ^space │> what's everyone waiting on?                                                  │         │
+│ ⌂ Top ◌││ 2 🔔 Notifications    ^b N │                                                                               │         │
+│        ││                            │⏺ Two sessions need you:                                                       │         │
+│ InOu  ◌││ SHELLS                     │                                                                               │         │
+│▎DecR  ●││ + New shell                │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.         │         │
+│ InOP  ◌││                            │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.          │         │
+│ InOR  ◌││                            │                                                                               │         │
+│        ││                            │  Eleven others are working and don't need anything.                           │         │
+│ S616  ◌││                            │                                                                               │         │
+│ A117  ◌││                            │> tell R1 the tag is v2.4.1                                                    │         │
+│ S478  ◌││                            │                                                                               │         │
+│ DevE  ✓││                            │⏺ Sent. It has picked the release up again.                                    │         │
+│        ││                            │                                                                               │         │
+│ FacG  ◌││                            │────────────────────────────────────────                                       │         │
+│        ││                            │>                                                                              │         │
+│ Gene  ✓││                            │────────────────────────────────────────                                       │         │
+│ paaC  ✦││                            │                                                                               │         │
+│ S430  ✓││                            │                                                                               │         │
+│ S478  ✓││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯         │
+│        ││                                   ││                                                                                 │
+╰────────╯╰───────────────────────────────────╯│                                                                                 │
+^t new shell · ^⇧n next tab · ^| close         ╰─────────────────────────────────────────────────────────────────────────────────╯

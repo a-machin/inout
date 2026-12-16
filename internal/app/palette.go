@@ -1,42 +1,58 @@
 package app
 
-// This file is the command palette: a box over the tab area with a query
-// line, the open tabs, then every action, fuzzy matched on the query.
+// This file is the command palette: a float over the terminal area with a
+// query line, then the projects, the sessions of every project and the
+// actions, fuzzy matched on the query.
 
 import (
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
-)
-
-// paletteMaxWidth is the widest the box gets, and paletteHeightPct the share
-// of the tab area's height it may take.
-const (
-	paletteMaxWidth  = 100
-	paletteHeightPct = 70
 )
 
 // tabNumberScore ranks a tab found by its number above any name match.
 const tabNumberScore = 100000
 
+// palKind is what a result row is, and so what entering it does.
+type palKind int
+
 const (
-	paletteTabs = iota
-	paletteActions
+	palProject palKind = iota // a project: go into it
+	palSession                // a session (a tab): open it
+	palAction                 // an action: run it
+	palTyped                  // a plugin command offered with what was typed
+	palHarness                // open a project's harness
+	palForum                  // open a project's forum
+	palBoard                  // open a project's board
+	palNotes                  // open a project's notes
 )
+
+// The groups the rows are listed in, each under its heading.
+const (
+	paletteProjects = iota
+	paletteSessions
+	paletteActions
+	paletteGroups
+)
+
+// paletteHeadings are the groups' headings.
+var paletteHeadings = [paletteGroups]string{"PROJECTS", "SESSIONS", "ACTIONS"}
 
 // palette is the open palette's state.
 type palette struct {
 	input *Input
-	colon bool // opened with : in vim mode, so the prompt is :
+	eased time.Time // easeStart as it opened
 	// command is set when it was opened with the : key (vim or not): only then
 	// is the text after an action's name its argument.
 	command bool
@@ -50,14 +66,28 @@ type palette struct {
 
 // palItem is one result row.
 type palItem struct {
-	section int
-	tab     int // the tab's place in the tab list, or -1 for an action
+	kind    palKind
+	project string // the project a project, harness, forum, board or notes row is for
+	tabID   string // the session's tab, for a session row
 	action  keys.Action
 	label   string
-	right   string // the repo for a tab, the key for an action
-	arg     string // what was typed after the action's name, or a typed row's whole query
-	score   int
-	typed   bool // a plugin command offered with what was typed (its typed row)
+	right   string // the state for a project or session, the key for an action
+	// mark is how right is coloured, for a project's or session's state;
+	// nil for the dim text of a key.
+	mark  *lipgloss.Style
+	arg   string // what was typed after the action's name, or a typed row's whole query
+	score int
+}
+
+// group is the heading the row is listed under.
+func (it palItem) group() int {
+	switch it.kind {
+	case palProject:
+		return paletteProjects
+	case palSession:
+		return paletteSessions
+	}
+	return paletteActions
 }
 
 // typedKey runs the first typed row from anywhere in the palette.
@@ -66,23 +96,111 @@ const typedKey = "ctrl+s"
 // takesArgument is the actions that use the text after their name.
 var takesArgument = map[keys.Action]bool{keys.RenameTab: true}
 
+// paletteFloat is the palette in the float slot; its state is m.palette.
+type paletteFloat struct{}
+
+func (paletteFloat) Name() string { return "palette" }
+func (paletteFloat) Dims() bool   { return true }
+
+func (paletteFloat) Rect(m *Model, _, term Rect) Rect {
+	r := FloatMedium(term)
+	if m.palette != nil {
+		r = m.easedRect(r, m.palette.eased)
+	}
+	return r
+}
+
+func (paletteFloat) View(m *Model, w, h int) string {
+	_, _, full, _ := m.paletteRect()
+	return shrinkBox(m.paletteBox(), full, w, h)
+}
+
+// Key gives the palette every key. Only an esc that closes it is left to
+// the float slot.
+func (paletteFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	if m.ownKey(k, keys.Palette) {
+		return true, m.CloseFloat()
+	}
+	return m.paletteKey(k)
+}
+
+func (paletteFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft {
+		return nil
+	}
+	return m.paletteClick(e.WinX, e.WinY)
+}
+
+func (paletteFloat) Wheel(m *Model, delta int) { m.paletteWheel(delta) }
+
+// Cursor is in the query.
+func (paletteFloat) Cursor(m *Model) (x, y int, ok bool) {
+	_, _, w, _ := m.paletteRect()
+	_, room := m.paletteHead(w - 4)
+	at, _ := queryView(m.palette.input, room)
+	return headedBoxX + queryPrompt + at, headedBoxY, !m.floatEasing(m.palette.eased)
+}
+
+func (paletteFloat) Hints(m *Model) []Hint {
+	move := "^j/k"
+	if m.palette.input.Normal() {
+		move = "j/k"
+	}
+	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
+		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+}
+
+func (paletteFloat) Closed(m *Model) { m.palette = nil }
+
+// paletteUp reports whether the palette is the open float.
+func (m *Model) paletteUp() bool {
+	_, up := m.shell.float.(paletteFloat)
+	return up
+}
+
+// ownKey reports whether k is action a's direct key, which closes a's own
+// float. A key that types something is typing, whatever it's bound to.
+func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
+	got, ok := m.keymap.Direct(k.String())
+	return ok && got == a && k.Text == ""
+}
+
+// paletteKeys is the keys the palette is shown with: its direct keys, so cmd+k
+// is beside ctrl+alt+p. Many terminals keep the cmd keys for themselves, so
+// with no other direct key the one after the prefix goes first.
+func paletteKeys(km keys.Keymap) []string {
+	ks := km.DirectKeysOf(keys.Palette)
+	if slices.ContainsFunc(ks, func(k string) bool { return !strings.Contains(k, "super+") }) {
+		return ks
+	}
+	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
+}
+
+// shortPaletteKeys is paletteKeys as the palette's own row has them: "^⌥p/⌘k".
+func (m *Model) shortPaletteKeys() string {
+	ks := paletteKeys(m.keymap)
+	for i, k := range ks {
+		ks[i] = shortKey(k)
+	}
+	return strings.Join(ks, "/")
+}
+
+// openPalette opens the palette in place of any other float; viaColon is
+// set when the : key opened it.
 func (m *Model) openPalette(viaColon bool) tea.Cmd {
-	m.mode, m.popupShown = modePalette, false
+	m.mode, m.popupShown = modeTab, false
+	cmd := m.OpenFloat(paletteFloat{})
+	m.startEaseIn()
 	m.palette = &palette{
-		input: NewInput("", m.set.Vim), colon: viaColon && m.set.Vim, command: viaColon,
+		input: NewInput("", m.set.Vim), eased: m.easeStart, command: viaColon,
 		insertNav: keys.NewNav(false), normalNav: keys.NewNav(true),
 	}
 	m.palette.sel = m.paletteBest(m.paletteResults())
-	m.startEaseIn()
-	return nil
+	return cmd
 }
 
-func (m *Model) closePalette() {
-	m.mode, m.palette = modeTab, nil
-}
-
-// paletteResults is the rows to show for the query: tabs, then actions, each
-// best match first.
+// paletteResults is the rows to show for the query: the projects, the
+// sessions, then the actions, each best match first.
 func (m *Model) paletteResults() []palItem {
 	if m.palette == nil {
 		return nil
@@ -96,7 +214,7 @@ func (m *Model) paletteResults() []palItem {
 					continue
 				}
 				if s := fuzzy(first, a.Label()); s >= 0 {
-					out = append(out, palItem{section: paletteActions, tab: -1, action: a, label: a.Label(), right: rest, arg: rest, score: s})
+					out = append(out, palItem{kind: palAction, action: a, label: a.Label(), right: rest, arg: rest, score: s})
 				}
 			}
 			if len(out) > 0 {
@@ -105,42 +223,300 @@ func (m *Model) paletteResults() []palItem {
 			}
 		}
 	}
-	var tabs, actions []palItem
-	// A query that is a tab's number (as the tab bar shows it) puts that tab first.
-	number := -1
-	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
-		number = n
-	}
-	for i, t := range m.tabs {
-		s := fuzzy(q, t.Name)
-		if m.tabNumber(t.ID) == number {
-			s = max(s, tabNumberScore)
-		}
-		if s >= 0 {
-			tabs = append(tabs, palItem{section: paletteTabs, tab: i, label: strconv.Itoa(m.tabNumber(t.ID)) + "  " + t.Name,
-				right: repoName(t), score: s})
-		}
-	}
+	projects := m.paletteProjects(q)
+	sessions := m.paletteSessions(q)
+	var actions []palItem
+	actions = append(actions, m.paletteProjectActions(q, projects)...)
+	var others []palItem
 	for _, a := range keys.All() {
 		if a.TabNumber() > 0 {
-			continue // the tab section opens any tab
-		}
-		if a == keys.FocusPanel && m.panelWidth() == 0 {
-			continue // nothing docked to focus
+			continue // the session group opens any session
 		}
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
 		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
-			actions = append(actions, palItem{section: paletteActions, tab: -1, action: a, label: a.Label(),
-				right: m.keymap.KeyFor(a), score: s})
+			label := a.Label()
+			if a == keys.ReloadAllTabs {
+				if n := m.olderTabs(); n > 0 {
+					label += " · " + strconv.Itoa(n) + " on an older build"
+				}
+			}
+			right := shortKey(m.keymap.KeyFor(a))
+			if a == keys.Palette {
+				right = m.shortPaletteKeys()
+			}
+			others = append(others, palItem{kind: palAction, action: a, label: label,
+				right: right, score: s})
 		}
 	}
-	actions = append(actions, m.pluginPaletteItems(q)...)
-	sortByScore(tabs)
-	sortByScore(actions)
+	others = append(others, m.pluginPaletteItems(q)...)
+	sortByScore(others)
+	actions = append(actions, others...)
 	// The typed rows come last whatever else matches, as a button would.
-	return append(append(tabs, actions...), m.typedPaletteItems(q)...)
+	return append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
+}
+
+// ---- projects and sessions ----
+
+// squash is s in lower case with only its letters and digits, so "SD-616"
+// and "sd616" are the same.
+func squash(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// matchScore is how well query matches text, or -1. A whole match ignoring
+// case, spaces and dashes ("sd616" in "SD-616") scores like one in the text
+// itself, above scattered letters.
+func matchScore(query, text string) int {
+	if query == "" {
+		return 0
+	}
+	if s := fuzzy(query, text); s >= 0 && strings.Contains(strings.ToLower(text), strings.ToLower(query)) {
+		return s
+	}
+	if sq := squash(query); sq != "" {
+		if at := strings.Index(squash(text), sq); at >= 0 {
+			score := 950 - at*10
+			if at == 0 {
+				score += 200
+			}
+			return score
+		}
+	}
+	return fuzzy(query, text)
+}
+
+// wholeFromWord reports whether text has query whole from the start of one
+// of its words, ignoring case, spaces and dashes: "sd616 for" is in "SD-616
+// forum", "sforum" isn't in "plugins forum".
+func wholeFromWord(query, text string) bool {
+	sq := squash(query)
+	if sq == "" {
+		return false
+	}
+	inWord := false
+	for i, r := range text {
+		was := inWord
+		inWord = unicode.IsLetter(r) || unicode.IsDigit(r)
+		if inWord && !was && strings.HasPrefix(squash(text[i:]), sq) {
+			return true
+		}
+	}
+	return false
+}
+
+// bestMatch is the best of matchScore over texts, or -1.
+func bestMatch(query string, texts ...string) int {
+	best := -1
+	for _, t := range texts {
+		best = max(best, matchScore(query, t))
+	}
+	return best
+}
+
+// projectShort is the short name of a project: its ticket, else its name.
+func projectShort(p protocol.ProjectInfo) string {
+	if p.Ticket != "" {
+		return p.Ticket
+	}
+	return cleanLine(p.Name)
+}
+
+// projectTitle is a project's name with its ticket in front, unless the
+// name has it already.
+func projectTitle(p protocol.ProjectInfo) string {
+	name := cleanLine(p.Name)
+	if p.Ticket == "" || strings.Contains(strings.ToLower(name), strings.ToLower(p.Ticket)) {
+		return name
+	}
+	return p.Ticket + " " + name
+}
+
+// paletteProjects are the project rows for q, in column 1's order or best
+// match first.
+func (m *Model) paletteProjects(q string) []palItem {
+	var items []palItem
+	for _, id := range barorder.ProjectRows(m.projects) {
+		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
+		p := m.projects[i]
+		s := bestMatch(q, p.Name, p.Ticket)
+		if s < 0 {
+			continue
+		}
+		label := projectTitle(p)
+		if p.Repo != "" {
+			label += " · " + filepath.Base(p.Repo)
+		}
+		mark, style := m.projectMark(p)
+		it := palItem{kind: palProject, project: p.ID, label: label, right: mark, score: s}
+		if mark != "" {
+			it.mark = &style
+		}
+		items = append(items, it)
+	}
+	sortByScore(items)
+	return items
+}
+
+// paletteSessions are the session rows for q: every session of every project
+// (barorder.Rows leaves out the forum, main agent and harness), the
+// window's project first, then column 1's order, then the top level's. A
+// session matches on its name, key or its project's name or ticket.
+func (m *Model) paletteSessions(q string) []palItem {
+	number := -1
+	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
+		number = n
+	}
+	order := []string{m.project}
+	for _, id := range barorder.ProjectRows(m.projects) {
+		if id != m.project {
+			order = append(order, id)
+		}
+	}
+	if m.project != "" {
+		order = append(order, "")
+	}
+	now := m.now()
+	var items []palItem
+	for _, project := range order {
+		pname, ptexts := "Top level", []string(nil)
+		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == project }); project != "" && i >= 0 {
+			p := m.projects[i]
+			pname, ptexts = projectShort(p), []string{p.Name, p.Ticket}
+		}
+		for _, r := range barorder.Rows(m.allTabs, m.projects, project) {
+			t, ok := m.tabInfo(r.Tab)
+			if !ok {
+				continue
+			}
+			s := bestMatch(q, t.Name, tabTitle(t), t.Key)
+			if ps := bestMatch(q, ptexts...); ps >= 0 {
+				s = max(s, max(ps-300, 0)) // its project's name ranks below its own, never out
+			}
+			if project == m.project && number > 0 && m.tabNumber(t.ID) == number {
+				s = max(s, tabNumberScore)
+			}
+			if s < 0 {
+				continue
+			}
+			name := tabTitle(t)
+			if t.Key != "" && !strings.Contains(name, t.Key) {
+				name += " " + t.Key
+			}
+			mark, style := m.stateMark(t, now)
+			it := palItem{kind: palSession, project: project, tabID: t.ID, label: name + " · " + pname, right: mark, score: s}
+			if mark != "" {
+				it.mark = &style
+			}
+			items = append(items, it)
+		}
+	}
+	sortByScore(items)
+	return items
+}
+
+// paletteProjectActions are "Open P's harness", forum, board and notes for each
+// project in projects (the project rows found) and for each project whose
+// row has the query whole in it: "forum" lists every project's, "pin" none
+// for the letters scattered in them. A project's name then the word finds
+// its row too ("sd616 forum"), as the label's 's is in the way of that. The
+// rows have their keys only for the window's project, where they go.
+func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
+	found := map[string]bool{}
+	for _, it := range projects {
+		found[it.project] = true
+	}
+	var items []palItem
+	for _, id := range barorder.ProjectRows(m.projects) {
+		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
+		p := m.projects[i]
+		short := projectShort(p)
+		add := func(it palItem, word string) {
+			texts := []string{it.label}
+			whole := strings.Contains(strings.ToLower(it.label), strings.ToLower(q))
+			for _, name := range []string{short, projectTitle(p), cleanLine(p.Name)} {
+				for _, plain := range []string{name + " " + word, "Open " + name + " " + word} {
+					texts = append(texts, plain)
+					whole = whole || wholeFromWord(q, plain)
+				}
+			}
+			if !found[id] && !whole {
+				return
+			}
+			it.score = max(bestMatch(q, texts...), 0)
+			items = append(items, it)
+		}
+		keyHere := func(a keys.Action) string {
+			if id != m.project {
+				return ""
+			}
+			return shortKey(m.keymap.KeyFor(a))
+		}
+		if p.Main != "" {
+			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: keyHere(keys.Harness)}, "harness")
+		}
+		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: keyHere(keys.Forum)}, "forum")
+		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
+		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
+	}
+	return items
+}
+
+// possessive is name with 's, or only the apostrophe after an s.
+func possessive(name string) string {
+	if strings.HasSuffix(strings.ToLower(name), "s") {
+		return name + "'"
+	}
+	return name + "'s"
+}
+
+// stateMark is the state at the right of a session's row and the colour it
+// has, in one order for sessions and projects: ● purple when it needs you,
+// ✦ purple when it flagged you, ◌ amber (with the time it has worked, when
+// it says when it started) while it works, ✓ green once done, nothing
+// otherwise. The style holds only the foreground.
+func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.Style) {
+	th := m.theme
+	switch {
+	case t.State == "needs_you" || t.NeedsYou != "":
+		return "●", lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case t.Look != "":
+		return "✦", lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case t.State == "working":
+		if t.Since == 0 {
+			return "◌", lipgloss.NewStyle().Foreground(th.Working)
+		}
+		return "◌" + workingFor(now.Sub(time.Unix(t.Since, 0))), lipgloss.NewStyle().Foreground(th.Working)
+	case t.State == "done":
+		return "✓", lipgloss.NewStyle().Foreground(th.Done)
+	}
+	return "", lipgloss.NewStyle()
+}
+
+// projectMark is the state at the right of a project's row, from 0B's
+// counts and in stateMark's order: ●n when some session needs you, ✦n for
+// the ones that flagged you, ◌n for the working, ✓ when all are done, else
+// nothing.
+func (m *Model) projectMark(p protocol.ProjectInfo) (string, lipgloss.Style) {
+	th := m.theme
+	switch {
+	case p.NeedsYou > 0:
+		return "●" + strconv.Itoa(p.NeedsYou), lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case p.Flagged > 0:
+		return "✦" + strconv.Itoa(p.Flagged), lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case p.Working > 0:
+		return "◌" + strconv.Itoa(p.Working), lipgloss.NewStyle().Foreground(th.Working)
+	case p.Done > 0:
+		return "✓", lipgloss.NewStyle().Foreground(th.Done)
+	}
+	return "", lipgloss.NewStyle()
 }
 
 func sortByScore(items []palItem) {
@@ -196,8 +572,9 @@ func fuzzy(query, text string) int {
 	return score - len(t)/8
 }
 
-// paletteKey handles a key while the palette is open.
-func (m *Model) paletteKey(msg tea.KeyPressMsg) tea.Cmd {
+// paletteKey handles a key while the palette is open; false is an esc that
+// closes it.
+func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	p := m.palette
 	k := msg.String()
 	before := p.input.Value()
@@ -212,9 +589,9 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) tea.Cmd {
 	case k == "ctrl+k":
 		m.paletteMove(res, keys.Up)
 	case k == typedKey:
-		if at := slices.IndexFunc(res, func(it palItem) bool { return it.typed }); at >= 0 {
+		if at := slices.IndexFunc(res, func(it palItem) bool { return it.kind == palTyped }); at >= 0 {
 			p.sel = at
-			return m.paletteAccept(res)
+			return true, m.paletteAccept(res)
 		}
 	default:
 		if move, handled := m.paletteNav(k); handled {
@@ -225,16 +602,15 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		switch p.input.Feed(k, msg.Text) {
 		case Accepted:
-			return m.paletteAccept(res)
+			return true, m.paletteAccept(res)
 		case Cancelled:
-			m.closePalette()
-			return nil
+			return false, nil
 		}
 	}
 	if p.input.Value() != before {
 		p.sel = m.paletteBest(m.paletteResults())
 	}
-	return nil
+	return true, nil
 }
 
 // paletteNav turns k into a move of the results. handled is true when k was
@@ -243,8 +619,9 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) tea.Cmd {
 // normal mode.
 func (m *Model) paletteNav(k string) (move keys.Move, handled bool) {
 	p := m.palette
-	if k == "enter" || k == "esc" || k == "left" || k == "right" {
-		return 0, false // the query's own: left and right move its caret
+	switch k {
+	case "enter", "esc", "left", "right", "home", "end":
+		return 0, false // the query's own: the last four move its cursor
 	}
 	nav := p.insertNav
 	if m.set.Vim && p.input.Normal() {
@@ -290,41 +667,63 @@ func (m *Model) paletteMove(res []palItem, move keys.Move) {
 	p.sel = max(min(p.sel, len(res)-1), 0)
 }
 
-// paletteSection jumps to the first row of the next (or previous) section
+// paletteSection jumps to the first row of the next (or previous) group
 // that has rows, wrapping round.
 func (m *Model) paletteSection(res []palItem, step int) {
 	p := m.palette
 	if len(res) == 0 {
 		return
 	}
-	cur := res[min(p.sel, len(res)-1)].section
-	s := (cur + step + 2) % 2 // there are two sections
-	if at := slices.IndexFunc(res, func(it palItem) bool { return it.section == s }); at >= 0 {
-		p.sel = at
+	cur := res[min(p.sel, len(res)-1)].group()
+	for range paletteGroups {
+		cur = (cur + step + paletteGroups) % paletteGroups
+		if at := slices.IndexFunc(res, func(it palItem) bool { return it.group() == cur }); at >= 0 {
+			p.sel = at
+			return
+		}
 	}
 }
 
-// paletteAccept opens the highlighted tab or runs the highlighted action,
-// as its key would.
+// paletteAccept goes to the highlighted project or session, opens its
+// harness, forum, board or notes, or runs the highlighted action, as its key would.
+// The palette closes first, so its closing never takes focus back from where
+// the row went.
 func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	sel := m.palette.sel
-	m.closePalette()
+	m.CloseFloat()
 	if sel < 0 || sel >= len(res) {
 		return nil
 	}
 	it := res[sel]
-	switch {
-	case it.tab >= 0:
-		if it.tab < len(m.tabs) {
-			m.focusAsInput(m.tabs[it.tab].ID)
+	switch it.kind {
+	case palProject:
+		cmd := m.SelectProject(it.project)
+		m.Focus(BlockList)
+		return cmd
+	case palSession:
+		if !m.isTab(it.tabID) {
+			return nil
 		}
-	case it.typed:
+		cmd := m.SelectTab(it.tabID)
+		m.Focus(BlockTerminal)
+		return cmd
+	case palHarness:
+		return m.GoToFixed(it.project, "harness")
+	case palForum:
+		return m.GoToFixed(it.project, "forum")
+	case palBoard:
+		return m.GoToFixed(it.project, "board")
+	case palNotes:
+		return m.GoToFixed(it.project, "notes")
+	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
-	case it.arg != "" && it.action == keys.RenameTab:
-		if m.focused != "" {
-			m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
-		}
 	default:
+		if it.arg != "" && it.action == keys.RenameTab {
+			if m.focused != "" && !m.staysPut(m.focused) {
+				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
+			}
+			return nil
+		}
 		return m.do(it.action)
 	}
 	return nil
@@ -341,19 +740,18 @@ func repoName(t protocol.TabInfo) string {
 
 // ---- drawing ----
 
-// paletteRect is where the box goes: centred over the tab area.
+// paletteRect is where the palette and help go once they have eased in:
+// FloatMedium over the terminal area.
 func (m *Model) paletteRect() (x, y, w, h int) {
-	tabW, tabH := m.tabArea()
-	w = min(paletteMaxWidth, tabW)
-	h = min(max(tabH*paletteHeightPct/100, 3), tabH)
-	ox, oy := m.tabOrigin()
-	return ox + (tabW-w)/2, oy + (tabH-h)/2, w, h
+	_, term := m.floatAreas()
+	r := FloatMedium(term)
+	return r.X, r.Y, r.W, r.H
 }
 
 // paletteRows is how many lines of results the box has.
 func (m *Model) paletteRows() int {
 	_, _, _, h := m.paletteRect()
-	return max(h-3, 1) // the border and the query line
+	return headedRows(h)
 }
 
 type palLine struct {
@@ -365,12 +763,8 @@ type palLine struct {
 func paletteLines(res []palItem) []palLine {
 	var out []palLine
 	for i, it := range res {
-		if i == 0 || res[i-1].section != it.section {
-			title := "Tabs"
-			if it.section == paletteActions {
-				title = "Actions"
-			}
-			out = append(out, palLine{header: title, item: -1})
+		if i == 0 || res[i-1].group() != it.group() {
+			out = append(out, palLine{header: paletteHeadings[it.group()], item: -1})
 		}
 		out = append(out, palLine{item: i})
 	}
@@ -408,7 +802,60 @@ func (m *Model) scrollPalette() {
 	p.top = max(min(p.top, len(lines)-rows), 0)
 }
 
-// paletteBox draws the box.
+// paletteClick picks the palette row at window cell x, y; a group's
+// heading and the query do nothing.
+func (m *Model) paletteClick(x, y int) tea.Cmd {
+	px, py, pw, _ := m.paletteRect()
+	row := y - (py + headedBoxTop)
+	if x <= px || x >= px+pw-1 || row < 0 || row >= m.paletteRows() {
+		return nil
+	}
+	res := m.paletteResults()
+	lines := paletteLines(res)
+	at := m.palette.top + row
+	if at >= len(lines) || lines[at].header != "" {
+		return nil
+	}
+	m.palette.sel = lines[at].item
+	return m.paletteAccept(res)
+}
+
+// paletteWheel scrolls the palette's list delta rows, + down, keeping the
+// highlighted row in view.
+func (m *Model) paletteWheel(delta int) {
+	p := m.palette
+	lines := paletteLines(m.paletteResults())
+	rows := m.paletteRows()
+	p.top = max(min(p.top+delta, len(lines)-rows), 0)
+	// A row in view with its section title in view too, so the palette's
+	// own scrolling leaves the list where the wheel put it.
+	shown := func(i int) bool {
+		return i >= p.top && i < p.top+rows && lines[i].header == "" && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
+	}
+	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.header == "" && l.item == p.sel }); at >= 0 && shown(at) {
+		return
+	}
+	for i := range lines {
+		if shown(i) {
+			p.sel = lines[i].item
+			if delta > 0 {
+				return // the first row in view, scrolling down
+			}
+		}
+	}
+}
+
+// paletteHead is the right of the palette's title row in inner columns
+// ("normal" while the query is in vim's normal mode), left out when the query
+// needs the room, and the columns the query has.
+func (m *Model) paletteHead(inner int) (right string, room int) {
+	if m.palette.input.Normal() {
+		right = "normal"
+	}
+	return headRoom(inner, right)
+}
+
+// paletteBox draws the palette at its full size.
 func (m *Model) paletteBox() string {
 	p := m.palette
 	t := m.theme
@@ -416,32 +863,18 @@ func (m *Model) paletteBox() string {
 	inner := max(w-4, 1)
 	base := lipgloss.NewStyle().Background(t.Raised)
 	text, muted := base.Foreground(t.Text), base.Foreground(t.Muted)
-	accent, title := base.Foreground(t.Accent), base.Foreground(t.Accent).Bold(true)
-	pad := func(s string, width int) string {
-		return s + base.Render(strings.Repeat(" ", max(width-ansi.StringWidth(s), 0)))
-	}
-	wrap := func(s string) string { return base.Render(" ") + pad(s, inner) + base.Render(" ") }
 
-	prompt := "❯"
-	if p.colon {
-		prompt = ":"
-	}
-	room := max(inner-ansi.StringWidth(prompt)-1, 1)
-	_, shown := m.paletteQueryView(room)
-	query := title.Render(prompt) + base.Render(" ") + text.Render(shown)
-	if p.input.Normal() && m.set.Vim {
-		if tag := muted.Render("normal"); ansi.StringWidth(query)+ansi.StringWidth(tag)+1 <= inner {
-			query = pad(query, inner-ansi.StringWidth(tag)) + tag
-		}
-	}
-	rows := []string{wrap(query)}
+	right, room := m.paletteHead(inner)
+	_, shown := queryView(p.input, room)
+	left := base.Foreground(focusBorder).Render(":") + base.Render(" ") + text.Render(shown)
 
+	var rows []string
 	res := m.paletteResults()
 	lines := paletteLines(res)
-	for i := p.top; i < len(lines) && len(rows) < h-2; i++ {
+	for i := p.top; i < len(lines) && len(rows) < m.paletteRows(); i++ {
 		l := lines[i]
 		if l.header != "" {
-			rows = append(rows, wrap(muted.Render(strings.ToUpper(l.header))))
+			rows = append(rows, base.Render(" ")+muted.Render(l.header))
 			continue
 		}
 		it := res[l.item]
@@ -449,11 +882,9 @@ func (m *Model) paletteBox() string {
 		if l.item == p.sel {
 			bg := lipgloss.NewStyle().Background(t.Highlight)
 			leftStyle, rightStyle, gap = bg.Foreground(t.Text).Bold(true), bg.Foreground(t.Muted), bg
-			if it.section == paletteActions {
-				rightStyle = bg.Foreground(t.Accent)
-			}
-		} else if it.section == paletteActions {
-			rightStyle = accent
+		}
+		if it.mark != nil {
+			rightStyle = it.mark.Background(rightStyle.GetBackground())
 		}
 		right := ansi.Truncate(it.right, inner/2, "…")
 		left := ansi.Truncate(it.label, max(inner-ansi.StringWidth(right)-1, 1), "…")
@@ -461,31 +892,66 @@ func (m *Model) paletteBox() string {
 		row := leftStyle.Render(left) + gap.Render(strings.Repeat(" ", mid)) + rightStyle.Render(right)
 		rows = append(rows, gap.Render(" ")+row+gap.Render(" "))
 	}
-	if len(res) == 0 && len(rows) < h-2 {
-		rows = append(rows, wrap(muted.Render("No matches")))
+	if len(res) == 0 {
+		rows = append(rows, base.Render(" ")+muted.Render("No matches"))
 	}
-	for len(rows) < h-2 {
-		rows = append(rows, wrap(""))
-	}
-	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(t.Accent).BorderBackground(t.Raised).Render(strings.Join(rows, "\n"))
+	return m.headedBox(left, right, rows, w, h)
 }
 
-// paletteQueryView is the part of the query that fits in room cells, and
-// where the cursor is in it.
-func (m *Model) paletteQueryView(room int) (cursor int, shown string) {
-	in := m.palette.input
+// ---- the box the palette and help are drawn in ----
+
+// A headed box has its title row, then a rule, inside its border: the title
+// starts at headedBoxX, headedBoxY and the rows under the rule at
+// headedBoxTop.
+const (
+	headedBoxX   = 2
+	headedBoxY   = 1
+	headedBoxTop = 3
+)
+
+// queryPrompt is the columns a query's prompt takes: the key and a space.
+const queryPrompt = 2
+
+// headedRows is the rows under the rule in a headed box h tall.
+func headedRows(h int) int { return max(h-headedBoxTop-1, 1) }
+
+// headRoom is right, left out when inner columns can't hold it and a query
+// worth typing in, and the columns a query has beside it.
+func headRoom(inner int, right string) (string, int) {
+	room := inner - queryPrompt - ansi.StringWidth(right) - 2
+	if right == "" || room < 10 {
+		return "", max(inner-queryPrompt, 1)
+	}
+	return right, room
+}
+
+// headedBox draws a w by h box on the raised background in the focus
+// colour (S09, S10): left, styled, and right, dim, in its title row, a
+// rule, then rows, styled, each starting at the border.
+func (m *Model) headedBox(left, right string, rows []string, w, h int) string {
+	t := m.theme
+	base := lipgloss.NewStyle().Background(t.Raised)
+	inner := max(w-2, 1)
+	keysAt := max(inner-2-ansi.StringWidth(right), 0)
+	head := base.Render(" ") + fitStyled(left, keysAt, base) + base.Foreground(t.Muted).Render(right)
+	out := []string{head, base.Foreground(t.Border).Render(strings.Repeat("─", inner))}
+	out = append(out, rows...)
+	for i := range out {
+		out[i] = fitStyled(out[i], inner, base)
+	}
+	for len(out) < h-2 {
+		out = append(out, base.Render(strings.Repeat(" ", inner)))
+	}
+	out = out[:max(min(len(out), h-2), 1)]
+	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
+}
+
+// queryView is the part of a query that fits in room cells, and where the
+// cursor is in it.
+func queryView(in *Input, room int) (cursor int, shown string) {
 	runes := []rune(in.Value())
 	before := ansi.StringWidth(string(runes[:min(in.Cursor(), len(runes))]))
 	offset := max(before-(room-1), 0)
 	shown = ansi.Truncate(ansi.TruncateLeft(string(runes), offset, ""), room, "")
 	return before - offset, shown
-}
-
-// paletteCursor is where the terminal's cursor goes: in the query.
-func (m *Model) paletteCursor() *tea.Cursor {
-	x, y, w, _ := m.paletteRect()
-	prompt := 1
-	room := max(w-4-prompt-1, 1)
-	cur, _ := m.paletteQueryView(room)
-	return tea.NewCursor(min(x+2+prompt+1+cur, m.w-1), y+1)
 }

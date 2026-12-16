@@ -1,0 +1,313 @@
+package boardview
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/board"
+)
+
+// headings are the column headings and the colour each is drawn in.
+var headings = [3]struct{ name, colour string }{
+	{"TODO", "text"}, {"IN PROGRESS", "working"}, {"DONE", "done"},
+}
+
+// colWidth is how wide each of the three columns is, with one space
+// between them.
+func (m *Model) colWidth() int { return max((m.w-2)/3, 1) }
+
+// bodyRows is the rows for cards: all but the heading and its rule, the
+// rule, and the lines at the bottom.
+func (m *Model) bodyRows() int { return max(m.h-3-len(m.bottom()), 1) }
+
+// bottom is the lines under the rule: the text box if one is up (with the
+// status above it, if any), else the delete question, the status or the
+// search that is on, and none without any of those. The keys are in InOut's
+// bottom bar (Hints).
+func (m *Model) bottom() []string {
+	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
+	text := lipgloss.NewStyle().Foreground(m.colour("text"))
+	var lines []string
+	switch {
+	case m.box != nil:
+		if m.note() != "" {
+			lines = append(lines, text.Render(m.note()))
+		}
+		lines = append(lines, strings.Split(m.box.View(max(m.w, 1)), "\n")...)
+	case m.confirm != "":
+		lines = append(lines, text.Render("delete "+clean(m.confirm)+"? y/n"))
+	case m.note() != "":
+		lines = append(lines, text.Render(m.note()))
+	case m.filter != "":
+		lines = append(lines, muted.Render("/ "+clean(m.filter)))
+	}
+	for i := range lines {
+		lines[i] = ansi.Truncate(lines[i], max(m.w, 1), "…")
+	}
+	return lines
+}
+
+// follow scrolls the selected column so the selected card shows, as far as
+// it fits. The other columns stay where they are. It only does so when the
+// cursor or the window has changed since, so the wheel's scrolling stays.
+func (m *Model) follow() {
+	for i := range m.top {
+		m.top[i] = max(min(m.top[i], max(m.laidOut(i).height()-m.bodyRows(), 0)), 0)
+	}
+	rows := m.bodyRows()
+	at := m.cursorAt()
+	if at == m.followed {
+		return
+	}
+	m.followed = at
+	start, end := at.start, at.end
+	switch {
+	case start < m.top[m.col]:
+		m.top[m.col] = start
+	case end > m.top[m.col]+rows:
+		m.top[m.col] = max(end-rows, 0)
+		if m.top[m.col] > start {
+			m.top[m.col] = start
+		}
+	}
+}
+
+// cursorKey is the cursor's card, where it sits in its column and the size
+// of the window it is drawn in: follow scrolls when any of it changes.
+type cursorKey struct {
+	col, row   int
+	id         string
+	start, end int
+	rows, cw   int
+}
+
+// cursorAt is the cursorKey now.
+func (m *Model) cursorAt() cursorKey {
+	start, end := m.span(m.col, m.row)
+	return cursorKey{m.col, m.row, m.cardID(), start, end, m.bodyRows(), m.colWidth()}
+}
+
+// laid is a column's cards as they are laid out: each one's id and title
+// lines, and the line it starts on, counting from the top of the column.
+// starts has one more, the line after the last card.
+type laid struct {
+	colW, idW int // the widths it was worked out for
+	cards     []laidCard
+	starts    []int
+}
+
+// laidCard is a card's id, and its title wrapped to the column. A line of who
+// and how long comes under them (meta).
+type laidCard struct {
+	id    string
+	title []string
+}
+
+func (l *laid) height() int { return l.starts[len(l.cards)] }
+
+// at is the card that line is on, or the number of cards past the last.
+func (l *laid) at(line int) int {
+	return sort.Search(len(l.cards), func(i int) bool { return l.starts[i+1] > line })
+}
+
+// laidOut is column col laid out. It is kept until the column's cards (see
+// show) or the widths change, as wrapping hundreds of titles is slow.
+func (m *Model) laidOut(col int) *laid {
+	cw, idw := m.colWidth(), m.idW
+	if l := m.laid[col]; l != nil && l.colW == cw && l.idW == idw {
+		return l
+	}
+	l := &laid{colW: cw, idW: idw, starts: []int{0}}
+	tw := m.textWidth()
+	for i, c := range m.cols[col] {
+		m.wraps++
+		title := strings.Split(ansi.Wrap(clean(c.Title), tw, ""), "\n")
+		l.cards = append(l.cards, laidCard{clean(c.ID), title})
+		l.starts = append(l.starts, l.starts[i]+len(title)+1)
+	}
+	m.laid[col] = l
+	return l
+}
+
+// textWidth is how wide a card's title and who line are: the column less the
+// ids.
+func (m *Model) textWidth() int { return max(m.colWidth()-m.idW-1, 1) }
+
+// span is the first line of card row in column col and the line after its
+// last, counting from the top of the column.
+func (m *Model) span(col, row int) (start, end int) {
+	l := m.laidOut(col)
+	if row >= len(l.cards) {
+		return 0, 0
+	}
+	return l.starts[row], l.starts[row+1]
+}
+
+// idWidth is the width of the longest card id, so titles line up.
+func (m *Model) idWidth() int {
+	w := 0
+	for _, col := range m.all {
+		for _, c := range col {
+			w = max(w, ansi.StringWidth(clean(c.ID)))
+		}
+	}
+	return w
+}
+
+// meta is the line under a card's title: who is on it, else who added it,
+// and how long ago it moved, or that it waits for main.
+func (m *Model) meta(c board.Card) string {
+	who := clean(c.On)
+	if who == "" {
+		who = clean(c.By.Key)
+	}
+	if who == "" {
+		who = "someone"
+	}
+	meta := who + " · " + age(m.now().Sub(time.Unix(c.Moved, 0)))
+	if c.Waiting {
+		meta = "to main when it stops"
+	}
+	return ansi.Truncate(meta, m.textWidth(), "…")
+}
+
+// age is how long ago, as now, 5m, 2h or 3d.
+func age(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+}
+
+// block is the lines of column col that show in rows, each as wide as the
+// column, with the selected card (card sel, or none for -1) on the selected
+// background.
+func (m *Model) block(col, sel, rows int) []string {
+	l, top := m.laidOut(col), m.top[col]
+	indent := strings.Repeat(" ", l.idW+1)
+	var out []string
+	for i := l.at(top); i < len(l.cards) && l.starts[i] < top+rows; i++ {
+		text := lipgloss.NewStyle().Foreground(m.colour("text"))
+		muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
+		pad := lipgloss.NewStyle()
+		if i == sel {
+			text, muted, pad = text.Background(m.colour("selected")), muted.Background(m.colour("selected")), pad.Background(m.colour("selected"))
+		}
+		add := func(at int, line string) {
+			if at >= top && at < top+rows {
+				out = append(out, line+pad.Render(strings.Repeat(" ", max(l.colW-ansi.StringWidth(line), 0))))
+			}
+		}
+		c := l.cards[i]
+		for j, t := range c.title {
+			before := pad.Render(indent)
+			if j == 0 {
+				before = muted.Render(c.id) + pad.Render(strings.Repeat(" ", l.idW-ansi.StringWidth(c.id)+1))
+			}
+			add(l.starts[i]+j, before+text.Render(t))
+		}
+		add(l.starts[i+1]-1, pad.Render(indent)+muted.Render(m.meta(m.cols[col][i])))
+	}
+	return out
+}
+
+// clean is s with escape sequences and control characters taken out, as a
+// card is anyone's text.
+func clean(s string) string {
+	s = strings.ReplaceAll(ansi.Strip(s), "\t", " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func (m *Model) View() tea.View {
+	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
+	border := lipgloss.NewStyle().Foreground(m.colour("border"))
+	cw, rows := m.colWidth(), m.bodyRows()
+
+	var blocks [3][]string
+	empty := m.loaded && m.failed == ""
+	for i := range m.cols {
+		sel := -1
+		if i == m.col {
+			sel = m.row
+		}
+		blocks[i] = m.block(i, sel, rows)
+		empty = empty && len(m.all[i]) == 0
+		if m.filter != "" && len(m.cols[i]) == 0 {
+			blocks[i] = []string{muted.Render("no cards match")}
+		}
+	}
+	if empty {
+		blocks[0] = []string{muted.Render("no cards yet")}
+	}
+
+	var heads, rules []string
+	for i, h := range headings {
+		hs := lipgloss.NewStyle().Foreground(m.colour(h.colour))
+		if i == m.drag {
+			hs = hs.Background(m.colour("selected"))
+		}
+		head := hs.Render(h.name) + muted.Render(fmt.Sprintf(" %d", len(m.cols[i])))
+		head = ansi.Truncate(head, cw, "")
+		heads = append(heads, head+strings.Repeat(" ", max(cw-ansi.StringWidth(ansi.Strip(head)), 0)))
+		rules = append(rules, border.Render(strings.Repeat("─", cw)))
+	}
+	lines := []string{strings.Join(heads, " "), strings.Join(rules, " ")}
+	for r := range rows {
+		var parts []string
+		for i := range blocks {
+			if r < len(blocks[i]) {
+				l := ansi.Truncate(blocks[i][r], cw, "")
+				parts = append(parts, l+strings.Repeat(" ", max(cw-ansi.StringWidth(l), 0)))
+			} else {
+				parts = append(parts, strings.Repeat(" ", cw))
+			}
+		}
+		lines = append(lines, strings.Join(parts, " "))
+	}
+
+	lines = append(lines, border.Render(strings.Repeat("─", max(m.w, 0))))
+	bottom := m.bottom()
+	m.record(rows)
+	lines = append(lines, bottom...)
+	// Under 5 rows the headings, rules and a row of cards don't all fit: the
+	// top of the board is kept.
+	lines = lines[:max(min(len(lines), m.h), 0)]
+
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
+}
+
+// record notes where View drew the cards, for the mouse.
+func (m *Model) record(rows int) {
+	l := layout{colW: m.colWidth(), bodyTop: 2, bodyEnd: 2 + rows}
+	for i := range m.cols {
+		if m.filter != "" && len(m.cols[i]) == 0 {
+			continue
+		}
+		in := m.laidOut(i)
+		for r := in.at(m.top[i]); r < len(in.cards) && in.starts[r] < m.top[i]+rows; r++ {
+			y0, y1 := max(2+in.starts[r]-m.top[i], 2), min(2+in.starts[r+1]-m.top[i], 2+rows)
+			l.cards[i] = append(l.cards[i], drawn{m.cols[i][r].ID, r, y0, y1})
+		}
+	}
+	m.lay = l
+}

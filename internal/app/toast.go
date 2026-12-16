@@ -1,11 +1,14 @@
 package app
 
 // This file gets A to the tabs that need them: the toast, a two-line card at
-// the top centre of the tab area saying what just happened on another tab
-// (or what a plugin says), and the action that goes to what needs A. A toast
-// never takes keys or dims anything, and has no key of its own.
+// the top right of the terminal saying what just happened on another tab (or
+// what a plugin says), and the action that goes to what needs A. A toast is
+// an overlay: it never takes keys, dims anything or moves focus, and it
+// fades out in three steps once its time is up.
 
 import (
+	"cmp"
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -15,22 +18,37 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
+
+// edgeGlyph is the line down a toast's left edge.
+const edgeGlyph = "▎"
 
 // toastFor is how long a toast shows.
 const toastFor = 4 * time.Second
 
 // toastWidth is the widest a toast gets, edge included, and toastMargin the
-// columns of the tab area it leaves free.
+// columns of the tab area it leaves free. The pop-ups that size themselves
+// like a toast use them too.
 const (
 	toastWidth  = 60
 	toastMargin = 4
 )
 
-// toastMinWidth is the narrowest a toast is drawn; in a narrower tab area
-// there is none.
-const toastMinWidth = 14
+// The toast overlay is at most toastBoxWidth wide (less 4 columns than the
+// terminal), at least toastMinWidth (in a narrower terminal there is none),
+// and toastHeight rows: its border and two lines.
+const (
+	toastBoxWidth = 48
+	toastMinWidth = 14
+	toastHeight   = 4
+)
+
+// toastFadeStep is how long each step of the fade lasts. A toast fades in
+// three steps after its time is up: phase 1 mutes its title, phase 2 dims
+// all of it, phase 3 takes it down.
+const toastFadeStep = 150 * time.Millisecond
 
 // What a toast says happened.
 const (
@@ -42,11 +60,107 @@ const (
 )
 
 // toast is what happened on tab (needs you, flagged with line, done, or a
-// plugin's line from plugin), shown until until. A plugin's toast may have
-// no tab.
+// plugin's line from plugin), shown until until and then faded out. A
+// plugin's toast may have no tab. seq says which toast it is, so the timers
+// of an older one do nothing to a newer one; phase is 0 while it shows and
+// 1 to 2 while it fades.
 type toast struct {
 	tab, kind, line, plugin string
 	until                   time.Time
+	seq, phase              int
+}
+
+// toastOverlay is the toast as an overlay over the terminal.
+type toastOverlay struct{}
+
+func (toastOverlay) Name() string { return "toast" }
+
+// toastRect is where the toast goes in term (the terminal's inside): its
+// top right, one column in from the border and on the first row. Empty when
+// term is too small for it.
+func toastRect(term Rect) Rect {
+	w := min(toastBoxWidth, term.W-4)
+	if w < toastMinWidth || term.H < toastHeight {
+		return Rect{}
+	}
+	return Rect{X: term.X + term.W - w - 1, Y: term.Y, W: w, H: toastHeight}
+}
+
+// Rect is empty, so nothing is drawn and the mouse goes past, with no toast
+// to show or the notifications in view, which have what it says.
+func (toastOverlay) Rect(m *Model, _, term Rect) Rect {
+	if m.shownToast() == nil || m.notesShowing() {
+		return Rect{}
+	}
+	return toastRect(term)
+}
+
+func (toastOverlay) View(m *Model, w, h int) string {
+	if t := m.shownToast(); t != nil {
+		return m.toastView(t, w)
+	}
+	return ""
+}
+
+// Mouse: a press goes to the toast's session and clears it.
+func (toastOverlay) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	t := m.toast
+	if e.Button != tea.MouseLeft || t == nil {
+		return nil
+	}
+	m.clearToast()
+	if t.tab == "" || t.kind == toastNote {
+		return nil
+	}
+	return m.goToWaitingTab(t.tab)
+}
+
+// startToast makes t the toast, in place of any showing, at phase 0.
+func (m *Model) startToast(t *toast) {
+	m.toastSeq++
+	t.seq = m.toastSeq
+	m.toast = t
+	m.ShowOverlay(toastOverlay{})
+}
+
+// clearToast takes the toast down.
+func (m *Model) clearToast() {
+	m.toast = nil
+	m.HideOverlay("toast")
+}
+
+// toastOnSelect is told whenever the selection changes: a toast about the
+// session that has just come on screen has done its job. A note is about
+// the open session, and a plugin's toast shows whatever is open.
+func (m *Model) toastOnSelect(prev, now Selection) {
+	t := m.toast
+	if t == nil || now.Tab == prev.Tab || t.tab != now.Tab || t.kind == toastNote || t.kind == toastPlugin {
+		return
+	}
+	m.clearToast()
+}
+
+// toastSeen takes down the toast when it's about tab id of the floating
+// space, which is about to show: no change of selection says so.
+func (m *Model) toastSeen(id string) {
+	if t := m.toast; t != nil && t.tab == id && t.kind != toastNote && t.kind != toastPlugin {
+		m.clearToast()
+	}
+}
+
+// overToast reports whether the toast is drawn over cell x, y.
+func (m *Model) overToast(x, y int) bool {
+	for _, o := range m.shell.overlays {
+		if o.Name() == "toast" {
+			return within(m.overlayRect(o), x, y)
+		}
+	}
+	return false
+}
+
+// toastTick is the message that takes a toast down after d.
+func toastTick(seq int, d time.Duration) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return toastGoneMsg{seq: seq} })
 }
 
 // noteFor is how long a note (a toast for the tab the window is on) shows.
@@ -54,13 +168,23 @@ const noteFor = 6 * time.Second
 
 // noteArrived shows the line Claude flagged the focused tab with (inout
 // look) as a toast, replacing any showing, and takes it down after noteFor.
+// With nothing open the focused tab isn't on screen, though the server
+// counts the window as on it: the line is then a flag from another tab.
 func (m *Model) noteArrived(msg protocol.Message) tea.Cmd {
-	m.toast = &toast{tab: msg.Tab, kind: toastNote, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)}
-	return tea.Tick(noteFor, func(time.Time) tea.Msg { return toastGoneMsg{} })
+	kind := toastNote
+	if msg.Tab == m.focused && m.nothingOpen() {
+		kind = toastFlagged
+	}
+	m.startToast(&toast{tab: msg.Tab, kind: kind, line: claude.OneLine(msg.Text), until: m.now().Add(noteFor)})
+	return toastTick(m.toast.seq, noteFor)
 }
 
-// toastGoneMsg comes toastFor after a toast arrived, to take it down.
-type toastGoneMsg struct{}
+// toastGoneMsg comes toastFor after toast seq arrived, to start taking it
+// down; toastFadeMsg comes each toastFadeStep after that.
+type (
+	toastGoneMsg struct{ seq int }
+	toastFadeMsg struct{ seq int }
+)
 
 // toastChanges puts up a toast when a tab this window isn't on (or its
 // float) has just come to need A, been flagged or finished, by comparing
@@ -87,18 +211,15 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		tab := t.ID
-		if t.FloatOf != "" {
-			tab = t.FloatOf
-		}
-		if tab == m.focused {
-			continue
+		tab := standsFor(t)
+		if tab == m.Selection().Tab || m.inFloat(t.ID) {
+			continue // A is looking at it, under a float or in one
 		}
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
 			line = claude.OneLine(t.NeedsYou)
 		}
-		m.toast = &toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)}
+		m.startToast(&toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)})
 		m.toastNew = true
 	}
 }
@@ -109,81 +230,189 @@ func (m *Model) pluginToast(msg protocol.Message) {
 	if text == "" {
 		return
 	}
-	m.toast = &toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)}
+	m.startToast(&toast{tab: msg.Tab, kind: toastPlugin, line: text, plugin: cleanLine(msg.Name), until: m.now().Add(toastFor)})
 	m.toastNew = true
 }
 
-// toastGone takes the toast down once its time is up.
-func (m *Model) toastGone() {
-	if m.toast != nil && !m.now().Before(m.toast.until) {
-		m.toast = nil
-	}
-}
-
-// shownToast is the toast to draw: one whose time isn't up, about a tab
-// that's still there and the window isn't on.
-func (m *Model) shownToast() *toast {
+// toastGone is the timer of toast seq going off: once its time is up it
+// starts to fade, or goes at once with motion off. A timer of a toast that
+// has been replaced does nothing.
+func (m *Model) toastGone(seq int) tea.Cmd {
 	t := m.toast
-	if t == nil || !m.now().Before(t.until) {
+	if t == nil || t.seq != seq || t.phase > 0 || m.now().Before(t.until) {
 		return nil
 	}
+	if !m.motionOn() {
+		m.clearToast()
+		return nil
+	}
+	t.phase = 1
+	return tea.Tick(toastFadeStep, func(time.Time) tea.Msg { return toastFadeMsg{seq: seq} })
+}
+
+// toastFade steps toast seq's fade on, and takes it down after the last.
+func (m *Model) toastFade(seq int) tea.Cmd {
+	t := m.toast
+	if t == nil || t.seq != seq || t.phase == 0 {
+		return nil
+	}
+	if t.phase++; t.phase >= 3 {
+		m.clearToast()
+		return nil
+	}
+	return tea.Tick(toastFadeStep, func(time.Time) tea.Msg { return toastFadeMsg{seq: seq} })
+}
+
+// shownToast is the toast to draw: one whose time isn't up or that is
+// fading, about a tab that's still there and the window isn't on.
+func (m *Model) shownToast() *toast {
+	t := m.toast
+	if t == nil || t.phase == 0 && !m.now().Before(t.until) {
+		return nil
+	}
+	open := m.Selection().Tab // not m.focused, which may not be on screen
 	switch {
 	case t.kind == toastNote:
-		// A note is about its tab: it shows only while the window is on it.
-		if t.tab != m.focused || !m.isTab(t.tab) {
+		// A note is about its tab: it shows only while the window is on it,
+		// or in it, for a scratch shell.
+		if !m.inFloat(t.tab) && (t.tab != open || !m.isTab(t.tab)) {
 			return nil
 		}
 	case t.kind == toastPlugin:
 		// The plugin chose to tell A, whatever tab the window is on.
-		if t.tab != "" && !m.isTab(t.tab) {
+		if t.tab == "" {
+			break
+		}
+		if _, known := m.toastTab(t.tab); !known {
 			return nil
 		}
-	case t.tab != "" && (t.tab == m.focused || !m.isTab(t.tab)):
-		return nil
+	case t.tab != "":
+		if _, known := m.toastTab(t.tab); !known || t.tab == open || m.inFloat(t.tab) {
+			return nil
+		}
 	}
-	if box, _, _ := m.toastBox(t); box == "" {
+	if _, term := m.floatAreas(); toastRect(term).W == 0 {
 		return nil // no room for it
 	}
 	return t
 }
 
-// goToNeedsYou goes to the toast's tab while one shows, else to the tab
-// waiting longest on A other than the one the window is on. With neither
-// it does nothing.
-func (m *Model) goToNeedsYou() {
-	if t := m.shownToast(); t != nil && t.tab != "" && t.tab != m.focused && t.kind != toastNote {
-		m.toast = nil
-		m.focusAsInput(t.tab)
-		return
+// inFloat reports whether the open float shows tab id.
+func (m *Model) inFloat(id string) bool {
+	f := m.openTabFloat()
+	return f != nil && id != "" && f.Tab() == id
+}
+
+// goToNeedsYou goes to the toast's tab while one is drawn, else (with the list
+// showing, which hides the toast) to the top unread row of its NEEDS YOU, else
+// to the next tab waiting on A, longest first, going round from the one A is
+// on: the one the open float shows, else the one the terminal shows. From a tab
+// that isn't waiting it's the one waiting longest. With no other it does
+// nothing.
+func (m *Model) goToNeedsYou() tea.Cmd {
+	here := m.Selection().Tab
+	if f := m.openScope(); f != nil {
+		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
 	}
-	for _, id := range m.waitingOrder() {
-		if id != m.focused {
-			m.focusAsInput(id)
-			return
+	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
+		m.clearToast()
+		return m.goToWaitingTab(t.tab)
+	}
+	if m.notesShowing() {
+		for _, r := range m.notesRowsNow() {
+			if r.Heading == "SINCE YOU LOOKED" {
+				break
+			}
+			if r.Heading == "" && r.Unread && r.Tab != "" && r.Tab != here {
+				return m.goToNote(r)
+			}
 		}
 	}
+	order := m.waitingOrder()
+	at := slices.Index(order, here) // -1 starts from the first
+	for i := range order {
+		if id := order[(at+1+i)%len(order)]; id != here {
+			return m.goToWaitingTab(id)
+		}
+	}
+	return nil
+}
+
+// standsFor is the tab A goes to for t: itself, or for a plugin's space the
+// tab it belongs to. A shell or pin is gone to in its float, as its
+// owner, if it has one, is only who it outlives.
+func standsFor(t protocol.TabInfo) string {
+	if t.FloatOf != "" && t.Space != "" {
+		return t.FloatOf
+	}
+	return t.ID
+}
+
+// toastTab is tab id when a toast can be about it: an ordinary one, or a
+// float's shell or pin.
+func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
+	// Looked up for every waiting session on every draw, so neither list is
+	// copied.
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.openSpaceTabs()} {
+		if i := tabIndex(list, id); i >= 0 {
+			return list[i], true
+		}
+	}
+	return protocol.TabInfo{}, false
+}
+
+// goToWaitingTab goes to tab id: the main harness in the global float, and a
+// shell or pin in its own float.
+func (m *Model) goToWaitingTab(id string) tea.Cmd {
+	m.leaveCopy()
+	m.mode, m.popupShown = modeTab, false
+	var cmd tea.Cmd
+	switch {
+	case id == m.topHarnessID():
+		if cmd = m.OpenScope(GlobalFloat, "harness"); !m.mainHarnessUp() {
+			return cmd
+		}
+	case tabIndex(m.FloatingSpaceTabs(), id) >= 0:
+		if !m.goToShell(id) {
+			return nil
+		}
+	default:
+		cmd = m.goTo(id)
+	}
+	return cmd
+}
+
+// goTo opens tab in the terminal and gives it focus, closing any float.
+func (m *Model) goTo(tab string) tea.Cmd {
+	cmd := m.SelectTab(tab)
+	m.Focus(BlockTerminal)
+	return cmd
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first. A float stands for its tab.
+// flagged the tab, oldest first: the floats' shells and pins too, by their own
+// ids. A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
+	return waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+}
+
+// waitingIDs is waitingOrder over tabs, the ones A can be sent to, and
+// floats, each waiting as the tab stands gives for it.
+func waitingIDs(tabs, floats []protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
 	type waiting struct {
 		id    string
 		since int64
 		at    int
 	}
 	var all []waiting
-	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
+	for _, t := range append(slices.Clone(tabs), floats...) {
 		if t.State != "needs_you" && t.Look == "" {
 			continue
 		}
-		id := t.ID
-		if t.FloatOf != "" {
-			id = t.FloatOf
-		}
-		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == id })
+		id := stands(t)
+		at := tabIndex(tabs, id)
 		if at < 0 {
-			continue
+			continue // it has gone, or is being closed
 		}
 		all = append(all, waiting{id, waitingSince(t), at})
 	}
@@ -214,79 +443,114 @@ func waitingSince(t protocol.TabInfo) int64 {
 	return t.Since
 }
 
-// toastLook is the two lines a toast of kind t shows: its title (what the
-// tab is, then what kind of toast) and its message.
-func (m *Model) toastLook(t *toast) (kind, message string) {
-	switch t.kind {
-	case toastFlagged, toastNeedsYou, toastNote:
-		message = t.line
-		if message == "" {
-			message = "Waiting on you"
-		}
-		return "needs you", message
-	case toastPlugin:
-		return t.plugin, t.line
-	}
-	return "done", "Claude has finished"
-}
-
-// toastBox draws t: a line in the accent colour down its left side on the
-// raised background, its title in bold accent (the tab's emoji and name, two
-// spaces, what kind), then its message in the text colour. Lines are cut to
-// fit, and it is never wider than toastWidth or the tab area less a margin.
-// It goes at the top centre of the tab area (not over a docked panel, which
-// the tab area leaves out), and is "" when there is no room.
-func (m *Model) toastBox(t *toast) (box string, x, y int) {
+// toastLook is what a toast of kind t says: the glyph and its colour, the
+// word after the title, and the message.
+func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, message string) {
 	th := m.theme
-	tabW, tabH := m.tabArea()
-	ox, oy := m.tabOrigin()
-	limit := min(toastWidth, tabW-toastMargin)
-	if limit < toastMinWidth || tabH < 2 {
-		return "", 0, 0
-	}
-	var tab protocol.TabInfo
-	known := false
-	if t.tab != "" {
-		at := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == t.tab })
-		if at < 0 {
-			return "", 0, 0
+	switch t.kind {
+	case toastFlagged, toastNote:
+		glyph, colour, word = "✦", th.Look, "flagged"
+	case toastNeedsYou:
+		glyph, colour, word = "●", th.Look, "needs you"
+	case toastPlugin:
+		// The glyph is the list's: purple ◆ for the decisions plugin, a
+		// neutral · for the rest, whose bar is the accent.
+		glyph = noteGlyph(protocol.Notification{Kind: protocol.NotifyPlugin, Plugin: t.plugin})
+		if glyph == "◆" {
+			return glyph, th.Look, t.plugin, t.line
 		}
-		tab, known = m.allTabs[at], true
+		return glyph, th.Accent, t.plugin, t.line
+	default:
+		return "✓", th.Done, "finished", "Claude has finished"
 	}
-	kind, message := m.toastLook(t)
-	who, shape := "", ""
-	if known {
-		who = cleanLine(tab.Name)
-		if icon := m.tabIcon(tab); icon != "" {
-			who = icon + " " + who
-		}
-		shape, _ = m.symbolColoured(tab.ID, tab.Emoji, lipgloss.Style{})
+	message = t.line
+	if message == "" {
+		message = "Waiting on you"
 	}
-	title := strings.TrimSpace(who + "  " + cleanLine(kind))
-	message = cleanLine(message)
-	inner := limit - 1 - 1 // the edge, and a space at the right
-	inner = min(inner, max(ansi.StringWidth(title), ansi.StringWidth(message)))
-	bg := lipgloss.NewStyle().Background(th.Raised)
-	edge := bg.Foreground(th.Accent).Render(edgeGlyph)
-	row := func(s string) string {
-		s = ansi.Truncate(s, inner, "…")
-		return edge + s + bg.Render(strings.Repeat(" ", inner-ansi.StringWidth(s))+" ")
-	}
-	rows := []string{
-		row(m.toastTitle(title, shape, inner, bg.Foreground(th.Accent).Bold(true), tab)),
-		row(bg.Foreground(th.Text).Render(ansi.Truncate(message, inner, "…"))),
-	}
-	w := inner + 2
-	return strings.Join(rows, "\n"), ox + (tabW-w)/2, oy
+	return glyph, colour, word, message
 }
 
-// toastTitle draws the title row in style; a leading symbol is drawn in its
-// colour, with style carried on after it.
-func (m *Model) toastTitle(title, shape string, inner int, style lipgloss.Style, tab protocol.TabInfo) string {
-	title = ansi.Truncate(title, inner, "…")
-	if shape == "" || !strings.HasPrefix(title, shape) {
-		return style.Render(title)
+// toastHint is what sits at the right of a toast's second line: the key
+// that goes to it from anywhere, "" for no key.
+func toastHint(key string) string {
+	if key == "" {
+		return ""
 	}
-	_, coloured := m.symbolColoured(tab.ID, tab.Emoji, lipgloss.NewStyle().Background(m.theme.Raised).Bold(true))
-	return coloured + style.Render(strings.TrimPrefix(title, shape))
+	return key + " go"
+}
+
+// toastView draws t w columns wide: a bar down the left in its kind's
+// colour, a thin border on the other sides, on the raised background. Line
+// 1 is the glyph, the session's key and title, then the kind (or the
+// plugin's name); line 2 is the message with the hint at the right. While
+// it fades the title and then all of it go to muted and dim grey.
+func (m *Model) toastView(t *toast, w int) string {
+	th := m.theme
+	glyph, colour, word, message := m.toastLook(t)
+	bg := lipgloss.NewStyle().Background(th.Raised)
+	title, goes := "", t.tab != "" && t.kind != toastNote
+	if tab, known := m.toastTab(t.tab); known {
+		title = tabWho(tab)
+	}
+	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
+	switch {
+	case t.phase >= 2:
+		text, kindFg = dim, dim
+		msgFg = dim
+	case t.phase == 1:
+		text = th.Muted
+	}
+	inner := w - 4 // the bar and a space, a space and the border
+	if inner < 1 {
+		return ""
+	}
+	seg := func(s string, fg color.Color, bold bool) string {
+		return bg.Foreground(fg).Bold(bold).Render(s)
+	}
+	pad := func(left, right string) string {
+		gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
+		return left + bg.Render(strings.Repeat(" ", gap)) + right
+	}
+	side := seg(edgeGlyph, colour, false)
+	if t.phase >= 2 {
+		side = seg(edgeGlyph, dim, false)
+	}
+	edge := seg("│", th.Border, false)
+	row := func(content string) string { return side + bg.Render(" ") + content + bg.Render(" ") + edge }
+
+	glyphFg := kindFg
+	if glyph == "·" && t.phase == 0 {
+		glyphFg = th.Muted
+	}
+	head := seg(glyph+" ", glyphFg, false)
+	suffix := ""
+	if word != "" {
+		suffix = "· " + word
+		if title != "" {
+			suffix = " " + suffix
+		}
+	}
+	room := inner - ansi.StringWidth(glyph+" ") - ansi.StringWidth(suffix)
+	title = ansi.Truncate(title, max(room, 0), "…")
+	line1 := head
+	if title != "" {
+		line1 += seg(title, text, true)
+	}
+	if word != "" {
+		line1 += seg(suffix, kindFg, false)
+	}
+	hint := ""
+	if goes {
+		hint = toastHint(m.rowKey(keys.GoToNeedsYou))
+	}
+	msgRoom := inner
+	if hint != "" {
+		msgRoom -= ansi.StringWidth(hint) + 1
+	}
+	line2 := pad(seg(ansi.Truncate(cleanLine(message), max(msgRoom, 0), "…"), msgFg, false), seg(hint, msgFg, false))
+
+	border := func(corner string) string {
+		return side + seg(strings.Repeat("─", w-2)+corner, th.Border, false)
+	}
+	return strings.Join([]string{border("╮"), row(pad(line1, "")), row(line2), border("╯")}, "\n")
 }

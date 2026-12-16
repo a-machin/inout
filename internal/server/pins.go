@@ -85,10 +85,11 @@ func (ts *Tabs) AddPin(tab, text string) error {
 }
 
 // pinOwner is the tab a pin from tab goes to: tab itself, or the tab it
-// floats over. It is "" when there is no such tab.
+// floats over. It is "" when there is no such tab, and for a float's own
+// shell, which is no tab's and can't show a pin.
 func (ts *Tabs) pinOwner(tab string) string {
 	t := ts.Get(tab)
-	if t == nil {
+	if t == nil || t.Record.FloatShell || t.Record.SpaceTab() {
 		return ""
 	}
 	if t.Record.FloatOf != "" {
@@ -114,14 +115,14 @@ func (ts *Tabs) RemovePin(tab, id string) {
 // OpenPin returns owner's float showing its pin id, starting one when there
 // is none: the pin's text is written to its file and the view program run on
 // it, in a float named with the start of the pin's first line (the window
-// adds the 📌). Asks for one owner are taken one at a time with NewFloat's,
-// so two asks make one float.
+// adds the 📌). Asks for one owner are taken one at a time, so two asks
+// make one float.
 func (ts *Tabs) OpenPin(owner, id string) (*Tab, error) {
 	unlock := ts.lockFloat(owner)
 	defer unlock()
 	ts.mu.Lock()
 	o := ts.tabs[owner]
-	if o == nil || o.tab.Record.FloatOf != "" {
+	if o == nil || o.tab.Record.InFloat() {
 		ts.mu.Unlock()
 		return nil, errors.New("no such tab for a floating terminal")
 	}

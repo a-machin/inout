@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────────────── keys go to the program ╮
+│ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││                                                                                ▎──────────────────────────────────────────────╮ │
+│ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││                                                                                ▎ ● 5J1 Esc back to Claude · needs you         │ │
+│ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
+╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││                                                                                ▎──────────────────────────────────────────────╯ │
+╭ PROJECTS ────────────────────╮│ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ 1 ✳ Main harness     ^space ✓││ # Forum                       ^b f││                                                                                                                                 │
+│ ⌂ Top level                ◌1││ ☐ Board                       ^b B││                                                                                                                                 │
+│ ▾ inout                    ●1││ SESSIONS 2                  ^t new││                                                                                                                                 │
+│   2 InOut                  ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
+│▎  3 Decisions revamp    ◌3 ●1││▎2 1A1 Sending                    ◌││                                                                                                                                 │
+│   4 InOut plugins          ◌1││                                   ││                                                                                                                                 │
+│   5 InOut redesign         ◌1││                                   ││                                                                                                                                 │
+│ ▾ control-plane              ││                                   ││                                                                                                                                 │
+│   6 SD-616 Session policy  ◌1││                                   ││                                                                                                                                 │
+│   7 ADR-117 Platform API   ◌1││                                   ││                                                                                                                                 │
+│   8 SD-478 PR 65 review    ◌1││                                   ││                                                                                                                                 │
+│   9 Dev Env tooling         ✓││                                   ││                                                                                                                                 │
+│ ▾ factory-game-cyberpunk     ││                                   ││                                                                                                                                 │
+│   Factory game             ◌2││                                   ││                                                                                                                                 │
+│ ▾ No repo                  ✦1││                                   ││                                                                                                                                 │
+│   General                   ✓││                                   ││                                                                                                                                 │
+│   paas-code-dev catch-up   ✦1││                                   ││                                                                                                                                 │
+│   SD-430 runbook            ✓││                                   ││                                                                                                                                 │
+│   SD-478/SD-887 tickets     ✓││                                   ││                                                                                                                                 │
+│ ▸ Archived (3)               ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│                                                                                                                                 │
+│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
+│                              ││ 1A1 Sending                       ││                                                                                                                                 │
+│                              ││ ◌ working                         ││                                                                                                                                 │
+│                              ││ No summary yet                    ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+ ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
+^b prefix · ^⌥p palette · ^⇧? help                                   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

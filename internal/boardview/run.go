@@ -1,0 +1,106 @@
+package boardview
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/tabprog"
+)
+
+// callWait is the longest one call waits for the server.
+const callWait = 5 * time.Second
+
+// errNoAnswer is what a call the server didn't answer in time is (see
+// noAnswerError). The server may have done what it was asked, late.
+var errNoAnswer = errors.New("no answer in time")
+
+// Run is `inout board <project id>`, run by the server in the project's
+// board tab. The server knows the project from the tab (INOUT_TAB_ID); the
+// id in the command line says which board the program holds.
+func Run(args []string, getenv func(string) string) error {
+	if len(args) != 1 || args[0] == "" {
+		return errors.New("usage: inout board <project id>")
+	}
+	tab := getenv("INOUT_TAB_ID")
+	if tab == "" {
+		return errors.New("inout board runs in a project's board tab, which InOut opens")
+	}
+	m := New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)
+	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
+	return err
+}
+
+// socketServer reaches the board through the server's socket
+// (INOUT_SOCKET), as the board tab tab.
+type socketServer struct{ tab string }
+
+func (s socketServer) call(op string, args, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	err := client.Call(ctx, op, s.tab, args, out)
+	if err != nil && ctx.Err() != nil {
+		return noAnswerError{err}
+	}
+	return err
+}
+
+// noAnswerError is a call the server didn't answer in time. It says what
+// the call said, so only a caller that asks (errors.Is errNoAnswer) treats
+// it differently.
+type noAnswerError struct{ err error }
+
+func (e noAnswerError) Error() string      { return e.err.Error() }
+func (e noAnswerError) Unwrap() error      { return e.err }
+func (noAnswerError) Is(target error) bool { return target == errNoAnswer }
+
+func (s socketServer) List() ([]board.Card, error) {
+	var cards []board.Card
+	err := s.call("board-list", map[string]any{}, &cards)
+	return cards, err
+}
+
+func (s socketServer) Add(title, notes, column string) (board.Card, error) {
+	var card board.Card
+	err := s.call("board-add", map[string]any{"title": title, "notes": notes, "column": column}, &card)
+	return card, err
+}
+
+func (s socketServer) Update(id string, column, title, notes *string, take *bool) (board.Card, error) {
+	var card board.Card
+	err := s.call("board-update", updateArgs(id, column, title, notes, take), &card)
+	return card, err
+}
+
+func (s socketServer) Delete(id string) error {
+	return s.call("board-delete", map[string]any{"id": id}, nil)
+}
+
+func (s socketServer) Send(id string) (board.Sent, error) {
+	var card board.Sent
+	err := s.call("board-send", map[string]any{"id": id}, &card)
+	return card, err
+}
+
+func (s socketServer) EscUnused() error { return s.call("esc-unused", nil, nil) }
+
+// updateArgs are the arguments of board-update: the id and only the fields
+// that are set, so the server leaves the others as they are.
+func updateArgs(id string, column, title, notes *string, take *bool) map[string]any {
+	args := map[string]any{"id": id}
+	if column != nil {
+		args["column"] = *column
+	}
+	if title != nil {
+		args["title"] = *title
+	}
+	if notes != nil {
+		args["notes"] = *notes
+	}
+	if take != nil {
+		args["take"] = *take
+	}
+	return args
+}

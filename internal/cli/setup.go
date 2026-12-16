@@ -198,7 +198,7 @@ func setupEmoji(e setupEnv, say func(string, ...any), stderr io.Writer) int {
 		return 0
 	}
 	if !have {
-		say("No colour emoji font found, so emoji in the tab bar may not draw. Install one: %s. Or set \"tabIcons\": \"symbols\".", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
+		say("No colour emoji font found, so tabs' emoji may not draw. Install one: %s. Or set \"tabIcons\": \"symbols\".", emojiFontInstallHint(desktop.Sandbox(e.getenv, e.has), e.osRelease))
 		return 0
 	}
 	configHome := e.getenv("XDG_CONFIG_HOME")

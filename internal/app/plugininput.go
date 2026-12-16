@@ -55,7 +55,7 @@ func (m *Model) syncPluginInput() {
 	if m.mode == modePluginInput && m.plugInput.tab != m.focused {
 		m.putInputBack()
 	}
-	if m.mode != modeTab || m.link != linkUp {
+	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
 		return
 	}
 	i := slices.IndexFunc(m.plugInputs, func(p *pluginInput) bool { return p.tab == m.focused })
@@ -148,8 +148,7 @@ func (m *Model) pluginInputBox() (box string, x, y int) {
 			row += base.Render(strings.Repeat(" ", inner-ansi.StringWidth(shown)-len(tag))) + muted.Render(tag)
 		}
 	}
-	footer := " enter ok   esc cancel "
-	return m.dropBox(" "+p.title+" ", footer, footer, inner, []string{fitStyled(row, inner, base)})
+	return m.dropBox(" "+p.title+" ", inner, []string{fitStyled(row, inner, base)})
 }
 
 // pluginInputCursor is where the terminal's cursor goes: in the field.

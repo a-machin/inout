@@ -183,11 +183,10 @@ func (s *Server) registerDeliverMethods() {
 		case p.Text == "":
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give some text"}
 		}
-		// Plugins know a float as its tab, so a float's id means its tab.
-		tab := p.Tab
-		if t := s.tabs.Get(tab); t != nil && t.Record.FloatOf != "" {
-			tab = t.Record.FloatOf
-		}
+		// Plugins know a float as its tab, so a float's id means its tab. A
+		// float's own shell belongs to no tab, so nothing can be left for it,
+		// and it mustn't go to its main agent instead.
+		tab := s.lookTab(p.Tab)
 		if _, _, err := s.barTab(tab); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
 		}

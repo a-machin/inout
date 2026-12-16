@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -26,6 +27,12 @@ var errNoForumAtTop = errors.New("The top level has no forum")
 // forumArgv is the program a forum tab of project runs: this build's
 // `inout forum <project>`, which is INOUT_BIN when set.
 func forumArgv(project string) []string {
+	return []string{inoutBin(), "forum", project}
+}
+
+// inoutBin is this build's program, which is INOUT_BIN when set, for the
+// forum and board tabs to run.
+func inoutBin() string {
 	bin := os.Getenv("INOUT_BIN")
 	if bin == "" {
 		var err error
@@ -33,7 +40,7 @@ func forumArgv(project string) []string {
 			bin = "inout"
 		}
 	}
-	return []string{bin, "forum", project}
+	return bin
 }
 
 // asForum is rec, a forum tab's record, running this build's forum program
@@ -58,15 +65,21 @@ func (ts *Tabs) OpenForum(project string) (*Tab, error) {
 // forumOf is the id of project's forum tab, open or waiting to be brought
 // back, or "" when it has none.
 func (ts *Tabs) forumOf(project string) string {
+	return ts.tabOfKind("forum", project)
+}
+
+// tabOfKind is the id of project's tab of kind (a forum or board tab), open
+// or waiting to be brought back, or "" when it has none.
+func (ts *Tabs) tabOfKind(kind, project string) string {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for id, e := range ts.tabs {
-		if r := e.tab.Record; r.Kind == "forum" && r.ProjectID == project && !e.hungUp {
+		if r := e.tab.Record; r.Kind == kind && r.ProjectID == project && !e.hungUp {
 			return id
 		}
 	}
 	for id, r := range ts.pending {
-		if r.Kind == "forum" && r.ProjectID == project {
+		if r.Kind == kind && r.ProjectID == project {
 			return id
 		}
 	}
@@ -115,28 +128,34 @@ func (s *Server) forumTabFailedFor(project string) bool {
 	return s.forumTabFailed[project]
 }
 
-// goToForum moves window c to project's forum tab, opening it when it
-// isn't open. The top level and an archived project have none.
-func (c *client) goToForum(project string, id string) {
-	if project == "" {
-		c.fail(id, errNoForumAtTop.Error())
+// goToForum moves window c to the forum tab of the project m names, opening
+// it when it isn't open, or only opens it with m's Stay. The top level and an
+// archived project have none.
+func (c *client) goToForum(m protocol.Message) {
+	if m.Project == "" {
+		c.fail(m.ID, errNoForumAtTop.Error())
 		return
 	}
-	p, err := c.srv.project(project)
+	p, err := c.srv.project(m.Project)
 	switch {
 	case err != nil:
-		c.fail(id, err.Error())
+		c.fail(m.ID, err.Error())
 		return
 	case p.Archived:
-		c.fail(id, p.Name+" is archived, so its forum can't be opened")
+		c.fail(m.ID, p.Name+" is archived, so its forum can't be opened")
 		return
 	}
-	tab, err := c.srv.ensureForumTab(project)
+	tab, err := c.srv.ensureForumTab(m.Project)
 	if err != nil {
-		c.fail(id, "The forum couldn't be opened: "+err.Error())
+		c.fail(m.ID, "The forum couldn't be opened: "+err.Error())
 		return
 	}
-	// The window learns of the tab before it goes there.
-	c.srv.sendTabsTo([]*client{c})
-	c.goTo(tab)
+	// Going to the forum counts as having seen its posts. A window that stays
+	// where it is says so itself once it shows it.
+	if !m.Stay {
+		if err := c.srv.markForumSeen(m.Project); err != nil {
+			log.Printf("server: can't mark the forum of %q seen: %v", m.Project, err)
+		}
+	}
+	c.goToOrStay(m, tab)
 }

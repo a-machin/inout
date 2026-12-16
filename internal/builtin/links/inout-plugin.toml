@@ -26,9 +26,8 @@ id = "links.show"
 title = "Links"
 list = "links.list"
 
-# Keys after the prefix have no label, so the key popup shows the whole
-# title as it does for InOut's own.
 [[keys]]
 key = "prefix l"
 command = "links.show"
-group = "View"
+group = "Session"
+label = "links"

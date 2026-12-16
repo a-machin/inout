@@ -2,22 +2,34 @@ package app
 
 import (
 	"image/color"
-	"strconv"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// frame draws the border round the tab's terminal, tabW+2 by tabH+2 cells,
-// in the focused tab's repo colour, with "<number> · <name> · <folder>"
-// on its top edge. The terminal is drawn over its middle.
+// termFocusNote is at the right of the terminal's top border while it has
+// focus and no float is over it, so A can tell their keys are going to the
+// program.
+const termFocusNote = "keys go to the program"
+
+// frame draws the terminal block's border, mainSplit's Term rectangle, with
+// the open session's title on its top edge: blue while the terminal has
+// focus, the session's repo colour while it hasn't. The terminal is drawn
+// over its middle.
 func (m *Model) frame() string {
-	w, h := m.tabArea()
+	t := m.mainSplit().Term
+	w, h := t.W-2, t.H-2
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
-	top := e.Top + m.frameTitle(w-2)
-	top = line.Render(e.TopLeft + top + strings.Repeat(e.Top, max(w-ansi.StringWidth(top), 0)) + e.TopRight)
+	title, mark, right := m.frameEdge(w)
+	if mark != "" {
+		title += " " + mark
+	}
+	top := line.Render(e.TopLeft) + m.edgeTitle(title, right, w, line) + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
 	for range h {
@@ -27,35 +39,114 @@ func (m *Model) frame() string {
 	return strings.Join(rows, "\n")
 }
 
-// frameTitle is the title on the frame's top edge, at most width cells with
-// a space either side, or nothing when there's no focused tab or no room.
-// Over the home page it is "Home".
-func (m *Model) frameTitle(width int) string {
-	if m.homeShown() && width >= 6 {
-		return " Home "
+// frameEdge is what the terminal block's top edge says, w cells between its
+// corners: the session's title, its hidden side view's after a space, and at
+// the right where the keys go or, when that isn't here, how far back the
+// session is scrolled. Nothing else on screen says that then, and it looks
+// live but isn't, so the titles are cut to leave room for it.
+func (m *Model) frameEdge(w int) (title, mark, right string) {
+	const least = 4 // of the title
+	whole := m.frameTitle()
+	if m.shell.focus == BlockTerminal && m.shell.float == nil {
+		title, mark = m.sideTitle(whole, w-2)
+		return title, mark, termFocusNote
 	}
-	tab, i := m.focusedTab()
-	if i < 0 || width < 3 {
-		return ""
-	}
-	title := strconv.Itoa(m.tabNumber(tab.ID)) + " · " + tab.Name
-	if tab.Cwd != "" {
-		// The folder gets what is left, shortened from the left like the bar's.
-		if room := width - 2 - ansi.StringWidth(title) - 3; room >= 4 {
-			title += " · " + folder(tab.Cwd, m.home, room)
+	if m.scrolledBack() && m.scroll.tab == m.focused && m.termID() == m.focused {
+		right = m.linesBack()
+		room := w - 5 - ansi.StringWidth(right) // edgeTitle's spaces and one cell of edge
+		title, mark = m.sideTitle(whole, room)
+		if mark == "" {
+			title = ansi.Truncate(title, max(room, least), "…")
+		}
+		if ansi.StringWidth(title+mark) < room || mark == "" && ansi.StringWidth(title) <= room {
+			return title, mark, right
 		}
 	}
-	return " " + ansi.Truncate(title, width-2, "…") + " "
+	title, mark = m.sideTitle(whole, w-2)
+	return title, mark, ""
 }
 
-// frameColour is the focused tab's repo colour, muted before the server
-// has sent one, or the border colour with no tab or the home page showing.
-func (m *Model) frameColour() color.Color {
-	if m.homeShown() {
-		return m.theme.Border // the home page isn't the tab's
+// openTab is the tab open in the terminal, wherever it is in the tree,
+// and whether there is one: none while the window's project is empty and
+// focus was left on another project's tab (nothingOpen).
+func (m *Model) openTab() (protocol.TabInfo, bool) {
+	if m.nothingOpen() {
+		return protocol.TabInfo{}, false
 	}
-	if tab, i := m.focusedTab(); i >= 0 {
-		return m.repoColour(tab)
+	i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+	if i < 0 {
+		return protocol.TabInfo{}, false
+	}
+	return m.allTabs[i], true
+}
+
+// inProjectRepo is tab as if it were in its project's repo when it is the
+// project's forum, board or notes, which run in the project's own folder, so the
+// frame names the repo column 1 has the project under. The colour is "" when
+// no tab is open in that repo. Any other tab is as it is.
+func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
+	if tab.Kind != "forum" && tab.Kind != "board" && tab.Kind != "notes" {
+		return tab
+	}
+	project := tab.ProjectID
+	tab.Repo, tab.Colour = "", ""
+	for _, p := range m.projects {
+		if p.ID == project {
+			tab.Repo = p.Repo
+		}
+	}
+	if tab.Repo == "" {
+		return tab
+	}
+	for _, t := range m.allTabs {
+		if t.Repo == tab.Repo && t.Colour != "" {
+			tab.Colour = t.Colour
+			break
+		}
+	}
+	return tab
+}
+
+// frameTitle is the terminal's title: "<repo> › <project> › <tab>" for a
+// session in a project (the repo left out when there is none), "Top
+// level › <tab>" at the top level, and "Nothing open" with no tab open.
+func (m *Model) frameTitle() string {
+	tab, ok := m.openTab()
+	if !ok {
+		return "Nothing open"
+	}
+	name := cleanLine(tab.Name)
+	if tab.ProjectID == "" {
+		return topLevelHeading + crumbSep + name
+	}
+	parts := []string{m.projectName(tab.ProjectID), name}
+	if repo := repoName(m.inProjectRepo(tab)); repo != "" {
+		parts = append([]string{repo}, parts...)
+	}
+	return strings.Join(parts, crumbSep)
+}
+
+// frameColour is blue while the terminal has focus; otherwise the open
+// tab's repo colour (muted before the server has sent one), or the border
+// colour with nothing open.
+func (m *Model) frameColour() color.Color {
+	if m.shell.focus == BlockTerminal {
+		return focusBorder
+	}
+	if tab, ok := m.openTab(); ok {
+		return m.repoColour(m.inProjectRepo(tab))
 	}
 	return m.theme.Border
 }
+
+// repoColour is a tab's repo colour, or the muted colour before the
+// server has sent one.
+func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
+	if tab.Colour == "" {
+		return m.theme.Muted
+	}
+	return lipgloss.Color(tab.Colour)
+}
+
+// crumbSep is between the project and the session in the terminal's title.
+const crumbSep = " › "

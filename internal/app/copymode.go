@@ -6,6 +6,7 @@ package app
 // search.go.
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -52,6 +53,9 @@ func (m *Model) startCopy() {
 	if s == nil || m.link != linkUp {
 		return
 	}
+	if m.shellLayout().Over != 0 || m.openTabFloat() == nil && m.sideCovers() {
+		m.Focus(BlockTerminal) // puts away the column or side view over what's being copied
+	}
 	tabW, tabH := m.termArea()
 	c := &copyMode{
 		snapshot: make([]string, tabH), snapText: make([]protocol.PlainLine, tabH),
@@ -82,6 +86,22 @@ func (m *Model) leaveCopy() {
 		m.mode = modeTab
 	}
 	m.toLive()
+}
+
+// leaveCopyHere ends copy mode and leaves the open session on the lines A was
+// reading, scrolled back, when those aren't its live screen's.
+func (m *Model) leaveCopyHere() {
+	sb := m.scroll
+	m.leaveCopy()
+	s := m.screens[m.termID()]
+	if !sb.on || sb.tab != m.termID() || s == nil {
+		return
+	}
+	// Copy mode keeps rows the session has let go of since it started.
+	if sb.top = max(sb.top, m.oldest()); sb.top < s.top() {
+		m.scroll = sb
+		m.fetch()
+	}
 }
 
 // firstRow and lastRow are the lines the cursor can reach: the oldest line
@@ -128,6 +148,28 @@ func (m *Model) rowText(row int) protocol.PlainLine {
 		return protocol.PlainLine{}
 	}
 	return m.scroll.plain[row]
+}
+
+// copyHints are the bottom bar's buttons in copy mode, the plugins' selection
+// keys after pin as copy mode's own. A key that is several does its first.
+func (m *Model) copyHints() []Hint {
+	if m.copy.search != nil {
+		return fieldHints("find")
+	}
+	hints := []Hint{
+		{Key: "y", Label: "copy", Press: "y"}, {Key: "v V ctrl+v", Label: "select", Press: "v"},
+		{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
+		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "q", Label: "leave", Press: "q"},
+	}
+	if !m.set.Vim {
+		hints = []Hint{
+			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "shift+arrows", Label: "select"},
+			{Key: "p", Label: "pin", Press: "p"}, {Key: "/", Label: "search", Press: "/"},
+			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
+		}
+	}
+	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" })
+	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }
 
 // copyKey handles a key in copy mode.

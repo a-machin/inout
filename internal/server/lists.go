@@ -187,7 +187,7 @@ func (c *client) listChosen(m protocol.Message) {
 	s.used(c) // A picked here
 	// Plugins know a float as its tab.
 	if err := s.host.Send(kept.plugin, "list/chosen", map[string]string{
-		"list": m.List, "row": m.Row, "key": m.ListKey, "tab": s.lookTab(m.Tab), "window": c.name,
+		"list": m.List, "row": m.Row, "key": m.ListKey, "tab": s.toldTab(m.Tab), "window": c.name,
 	}); err != nil {
 		log.Printf("server: plugin %s wasn't told row %s of %s was chosen: %v", kept.plugin, m.Row, m.List, err)
 	}
@@ -204,7 +204,7 @@ func (c *client) listOpened(m protocol.Message) {
 	}
 	// Plugins know a float as its tab.
 	if err := s.host.Send(p.Manifest.ID, "list/opened", map[string]string{
-		"list": m.List, "tab": s.lookTab(m.Tab), "window": c.name,
+		"list": m.List, "tab": s.toldTab(m.Tab), "window": c.name,
 	}); err != nil {
 		log.Printf("server: plugin %s wasn't told list %s was opened: %v", p.Manifest.ID, m.List, err)
 	}

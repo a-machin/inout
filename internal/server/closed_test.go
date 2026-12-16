@@ -77,7 +77,7 @@ func TestClosingAFloatOrPanelIsNotKept(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	owner := mustNew(t, ts, "shell", dir, "")
-	float, err := ts.NewFloat(owner, dir, false)
+	float, err := ownedShell(ts, owner, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +218,29 @@ func TestReopenResumesClaudeWithItsName(t *testing.T) {
 	}
 	if r := got.Tab.Record; r.Kind != "claude" || r.ClaudeSession != sess {
 		t.Fatalf("reopened %+v", r)
+	}
+}
+
+// A Claude tab that resumes its conversation shows the notes its agent left.
+func TestReopenShowsTheAgentsNotes(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "Plan review")
+	sess := ts.Get(id).Record.ClaudeSession
+	transcripts(t, ts, sess)
+	claudeArgs(t, dir, id)
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.AgentNotes = &store.AgentNotes{Session: sess, Notes: []string{"try the wait"}, At: 7}
+		return true
+	})
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes, at := agentNotesOf(got.Tab.Record); !slices.Equal(notes, []string{"try the wait"}) || at != 7 {
+		t.Fatalf("reopened with notes %v at %d", notes, at)
 	}
 }
 
@@ -503,5 +526,154 @@ func TestReopenOutOfAClosedProject(t *testing.T) {
 		if r := got.Tab.Record; r.ProjectID != "" || r.Key != "" || r.Parent != "" {
 			t.Fatalf("a tab of %s came back with project %q, key %q, parent %q", project, r.ProjectID, r.Key, r.Parent)
 		}
+	}
+}
+
+// A closed tab being reopened when the server stops is still in the saved
+// list: it never opened, so it would otherwise be in neither list.
+func TestStoppingDuringAReopenKeepsTheClosedTab(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	a := mustNew(t, ts, "shell", dir, "first")
+	b := mustNew(t, ts, "shell", dir, "second")
+	ts.update(a, func(r *store.TabRecord) bool { r.ProjectID = "p1"; return true })
+	for n, id := range []string{a, b} {
+		closeAndWait(t, ts, id)
+		eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == n+1 })
+	}
+	// Reopen asks this part-way, with the tab off the list and not yet open.
+	ts.onProjects(func(string) bool {
+		if got := closedIDs(ts); !slices.Equal(got, []string{b}) {
+			t.Errorf("while it reopens the list is %v, want %v", got, []string{b})
+		}
+		ts.DetachAll()
+		ts.closedTabs.close()
+		return true
+	})
+	if _, err := ts.Reopen(a, 0, ""); !errors.Is(err, errStopping) {
+		t.Fatalf("reopening while stopping gave %v", err)
+	}
+	if got := closedIDs(newTabs(t)); !slices.Equal(got, []string{b, a}) {
+		t.Fatalf("the next server has closed tabs %v, want %v", got, []string{b, a})
+	}
+}
+
+// Once a tab has reopened it is off the saved list too.
+func TestReopenedTabLeavesTheSavedList(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "first")
+	closeAndWait(t, ts, id)
+	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
+	if _, err := ts.Reopen(id, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	ts.closedTabs.close()
+	if got := closedIDs(newTabs(t)); len(got) != 0 {
+		t.Fatalf("the next server has closed tabs %v, want none", got)
+	}
+}
+
+// A server that stops while a reopened tab's program starts leaves the tab
+// to the next server as an open one, so it is closed no longer.
+func TestStoppingWhileAReopenedTabStartsKeepsItOnce(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "work")
+	closeAndWait(t, ts, id)
+	eventually(t, 5*time.Second, "the closed tab to be kept", func() bool { return len(ts.ClosedTabs()) == 1 })
+	launchedHook(func(string) { ts.DetachAll() })
+	t.Cleanup(func() { addLaunched.Store(nil) })
+	if _, err := ts.Reopen(id, 0, ""); !errors.Is(err, errStopping) {
+		t.Fatalf("reopening while stopping gave %v", err)
+	}
+	ts.closedTabs.close()
+	if got := saved(t); len(got) != 1 || got[0].Name != "work" {
+		t.Fatalf("the next server has open tabs %+v, want the reopened one", got)
+	}
+	if got := closedIDs(newTabs(t)); len(got) != 0 {
+		t.Fatalf("the next server also has closed tabs %v", got)
+	}
+}
+
+// With a full list, a tab that closes while another reopens pushes out the
+// oldest, never the one reopening.
+func TestAFullListKeepsATabBeingReopened(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "list.json")
+	l := loadKept[int](path, "list", 3)
+	for i := 1; i <= 3; i++ {
+		l.push(i)
+	}
+	e, end, ok := l.lend(func(i, _ int) bool { return i == 0 })
+	if !ok || e != 3 {
+		t.Fatalf("lent %d, %v", e, ok)
+	}
+	l.push(4) // 4 2 1, with 3 lent
+	l.wg.Wait()
+	if got := loadKept[int](path, "list", 3).list(); len(got) != 3 || !slices.Contains(got, 3) || slices.Contains(got, 1) {
+		t.Fatalf("saved %v while 3 is lent, want it kept and 1 gone", got)
+	}
+	end(true)
+	l.close()
+	if got := loadKept[int](path, "list", 3).list(); len(got) != 3 || !slices.Contains(got, 3) || slices.Contains(got, 1) {
+		t.Fatalf("saved %v once 3 is back, want it kept and 1 gone", got)
+	}
+}
+
+// A save that fails is tried again, with nothing more changing, and once
+// more as the list closes.
+func TestAFailedSaveIsTriedAgain(t *testing.T) {
+	was := keptRetry
+	t.Cleanup(func() { keptRetry = was })
+	blocked := func(t *testing.T) (l *keptList[int], path string, unblock func()) {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "state")
+		// A file where the folder goes, so no save can work.
+		if err := os.WriteFile(dir, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		path = filepath.Join(dir, "list.json")
+		l = &keptList[int]{path: path, what: "list", kept: 3, closing: make(chan struct{})}
+		return l, path, func() {
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	keptRetry = 10 * time.Millisecond
+	l, path, unblock := blocked(t)
+	l.push(1)
+	time.Sleep(50 * time.Millisecond)
+	unblock()
+	eventually(t, 5*time.Second, "the save to be tried again", func() bool {
+		b, err := os.ReadFile(path)
+		return err == nil && string(b) == "[1]"
+	})
+	l.close()
+
+	keptRetry = time.Hour
+	l, path, unblock = blocked(t)
+	l.push(2)
+	eventually(t, 5*time.Second, "the save to fail", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.dirty && l.writing // also before the first try: closing while one fails still gets a last
+	})
+	unblock()
+	l.close()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "[2]" {
+		t.Fatalf("after close the file is %q, %v", b, err)
+	}
+
+	// With the disk still full, close ends all the same.
+	l, _, _ = blocked(t)
+	l.push(3)
+	done := make(chan struct{})
+	go func() { l.close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("close never ended")
 	}
 }

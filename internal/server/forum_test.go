@@ -31,7 +31,8 @@ func forumServer(t *testing.T) (*Server, *Tabs, string) {
 }
 
 // sessionTab is a Claude tab in sd-616 with key and state whose program is
-// cat writing what is typed into it to the file it returns.
+// cat, taken as its Claude, writing what is typed into it to the file it
+// returns.
 func sessionTab(t *testing.T, ts *Tabs, dir, key string, state claude.State) (string, string) {
 	t.Helper()
 	out := filepath.Join(dir, "typed-"+key)
@@ -39,10 +40,10 @@ func sessionTab(t *testing.T, ts *Tabs, dir, key string, state claude.State) (st
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := tab.Record.ID
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
 	ts.update(id, func(r *store.TabRecord) bool {
 		r.Kind, r.ProjectID, r.Key, r.Title = "claude", forumProject, key, "Work on "+key
-		r.Claude = &claude.Session{ID: "s-" + key, State: state}
+		r.Claude = &claude.Session{ID: "s-" + key, PID: pid, State: state}
 		return true
 	})
 	return id, out
@@ -110,6 +111,11 @@ func TestPostWakesDoneSession(t *testing.T) {
 	if n := posts[1]; n.Kind != "note" || n.Text != "woke 1B2" || n.From.Key != "InOut" {
 		t.Fatalf("the note is %+v", n)
 	}
+	eventually(t, 10*time.Second, "the note in the history", func() bool {
+		return slices.ContainsFunc(srv.history.list(), func(n protocol.Notification) bool {
+			return n.Kind == protocol.NotifyForum && n.Project == forumProject && n.Text == "note: woke 1B2"
+		})
+	})
 
 	srv.wake(forumProject, p) // the same post again wakes nobody
 	time.Sleep(200 * time.Millisecond)
@@ -295,6 +301,29 @@ func TestTwoPostsWakeOnce(t *testing.T) {
 	}
 }
 
+// A Claude suspended with Ctrl+Z isn't woken: its shell would get the prompt
+// and run it. The post waits for its hook, once A has it going again.
+func TestSuspendedClaudeIsntWoken(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, pid, _ := claudeInShell(t, ts, dir, "1B1")
+	suspend(t, ts, id, pid)
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drained(t, srv, id)
+	time.Sleep(200 * time.Millisecond)
+	if lines, _, _ := ts.Get(id).Term.Screen(); strings.Contains(strings.Join(lines, "\n"), "New forum post") {
+		t.Fatalf("the wake was typed into the shell: %q", lines)
+	}
+	if len(notes(t)) != 0 || srv.wakeFactsOf(id).Starting {
+		t.Fatalf("notes %v, starting %v", notes(t), srv.wakeFactsOf(id).Starting)
+	}
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("pendingPosts = %+v, want %s", got, p.ID)
+	}
+}
+
 // A post that waited because a window showed the tab wakes it once the
 // window stops showing it.
 func TestLeavingWakesWaitingPost(t *testing.T) {
@@ -347,7 +376,7 @@ func TestPendingPostsStartWhenTabMade(t *testing.T) {
 func TestShownCountsFloats(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	owner, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
-	fl, err := ts.NewFloat(owner, dir, false)
+	fl, err := ownedShell(ts, owner, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,4 +610,198 @@ func TestWakeTypesNothingIntoASessionThatStarted(t *testing.T) {
 	if got := srv.unseenPosts(id); len(got) != 1 || got[0].ID != p.ID {
 		t.Fatalf("the post waiting for the hook: %+v, want %s", got, p.ID)
 	}
+}
+
+// forumInfoOf is project's entry in the projects of a tabs message now.
+func forumInfoOf(t *testing.T, srv *Server, ts *Tabs, project string) protocol.ProjectInfo {
+	t.Helper()
+	for _, p := range srv.tabsMessage(ts.List()).Projects {
+		if p.ID == project {
+			return p
+		}
+	}
+	t.Fatalf("no project %q in the tabs message", project)
+	return protocol.ProjectInfo{}
+}
+
+// A project says its forum's latest post and how many are new since A last
+// opened the forum: a forum-seen message clears the count, and a later post
+// makes it one.
+func TestForumFactsFollowPosts(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	from := work.From{Key: "1B1"}
+	post := func(text string) {
+		t.Helper()
+		if _, err := srv.postToForum("sd-616", work.Post{From: from, Kind: "note", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post("one")
+	post("two")
+	post("three")
+	got := forumInfoOf(t, srv, ts, "sd-616")
+	if got.ForumLatest == nil || got.ForumLatest.ID != "p3" || got.ForumLatest.Text != "three" || got.ForumLatest.From != from.Name() || got.ForumNew != 3 {
+		t.Fatalf("after three posts: latest %+v, new %d", got.ForumLatest, got.ForumNew)
+	}
+	c.send(protocol.Message{Type: protocol.TypeForumSeen, Project: "sd-616"})
+	eventually(t, 5*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "sd-616").ForumNew == 0 })
+	if p, _ := srv.work.Get("sd-616"); p.ForumSeen != 3 {
+		t.Fatalf("stored ForumSeen = %d, want 3", p.ForumSeen)
+	}
+	post("four")
+	got = forumInfoOf(t, srv, ts, "sd-616")
+	if got.ForumLatest.ID != "p4" || got.ForumNew != 1 {
+		t.Fatalf("after a fourth: latest %+v, new %d", got.ForumLatest, got.ForumNew)
+	}
+	if other := forumInfoOf(t, srv, ts, "sd-700"); other.ForumLatest != nil || other.ForumNew != 0 {
+		t.Fatalf("a project with no forum: %+v, %d", other.ForumLatest, other.ForumNew)
+	}
+}
+
+// A post written by another process shows once the forum file is checked
+// again, and a check that finds nothing changed says so.
+func TestForumFactsSeeOtherWriters(t *testing.T) {
+	srv, ts, _, _ := projectWindow(t)
+	if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if srv.refreshForumFacts("sd-616") {
+		t.Fatal("a check with nothing new said it changed")
+	}
+	other, err := work.OpenForum(paths.ProjectDir("sd-616"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Post(work.Post{From: work.From{Key: "1B2"}, Kind: "note", Text: "from elsewhere"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.refreshForumFacts("sd-616") {
+		t.Fatal("a post from another process wasn't noticed")
+	}
+	if got := forumInfoOf(t, srv, ts, "sd-616"); got.ForumLatest.Text != "from elsewhere" || got.ForumNew != 2 {
+		t.Fatalf("latest %+v, new %d", got.ForumLatest, got.ForumNew)
+	}
+}
+
+// The forum message, which takes the window to the forum tab, also counts
+// as having seen its posts.
+func TestForumMessageMarksSeen(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := forumInfoOf(t, srv, ts, "sd-616").ForumNew; got != 1 {
+		t.Fatalf("new before opening = %d", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeForum, Project: "sd-616"})
+	eventually(t, 10*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "sd-616").ForumNew == 0 })
+}
+
+// More seen than there are posts (a forum file that was trimmed) is no new
+// posts, never a negative count.
+func TestForumNewNeverNegative(t *testing.T) {
+	srv, ts, _, _ := projectWindow(t)
+	if err := srv.work.SetForumSeen("sd-616", 10); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"one", "two"} {
+		if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := forumInfoOf(t, srv, ts, "sd-616").ForumNew; got != 0 {
+		t.Fatalf("new = %d, want 0", got)
+	}
+}
+
+// A forum-all message is answered to the window that sent it with every
+// post of every project that isn't archived, newest first, cut to
+// forumAllCap.
+func TestForumAllAnswersOneWindow(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	other := pipeClient(t, srv)
+	other.hello()
+	post := func(project, text string, at int64) {
+		t.Helper()
+		pf, err := srv.forumFor(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pf.forum.Post(work.Post{From: work.From{Key: "A"}, Kind: "note", Text: text}, time.Unix(at, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post("sd-616", "a", 100)
+	post("sd-700", "b", 300)
+	post("sd-616", "c", 300) // the same second as b, and later
+	post("sd-700", "d", 200)
+	post("sd-616", "gone", 500) // in the forum of a project archived below
+	if _, err := srv.work.Create("Old", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	post("old", "archived", 900)
+	if err := srv.work.Archive("old"); err != nil {
+		t.Fatal(err)
+	}
+	texts := func(m protocol.Message) string {
+		var out []string
+		for _, p := range m.ForumAll {
+			out = append(out, p.Project+":"+p.Post.Text)
+		}
+		return strings.Join(out, " ")
+	}
+
+	c.send(protocol.Message{Type: protocol.TypeForumAll})
+	m := c.next("the forum-all reply", isType(protocol.TypeForumAll))
+	if got, want := texts(m), "sd-616:gone sd-616:c sd-700:b sd-700:d sd-616:a"; got != want {
+		t.Fatalf("every post: %q, want %q", got, want)
+	}
+
+	old := forumAllCap
+	forumAllCap = 3
+	defer func() { forumAllCap = old }()
+	c.send(protocol.Message{Type: protocol.TypeForumAll})
+	m = c.next("the capped reply", isType(protocol.TypeForumAll))
+	if got, want := texts(m), "sd-616:gone sd-616:c sd-700:b"; got != want {
+		t.Fatalf("capped: %q, want %q", got, want)
+	}
+
+	timeout := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case m := <-other.msgs:
+			if m.Type == protocol.TypeForumAll {
+				t.Fatalf("another window was sent %+v", m)
+			}
+			continue
+		case <-timeout:
+		}
+		break
+	}
+}
+
+// A show saying a page of the window's own covers its tab (the settings page)
+// stops the tab counting as shown, so a post that waited for it wakes it,
+// and the tab under the page keeps its view.
+func TestCoveredTabIsWoken(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "the window to show 1B1", func() bool { return srv.shownInWindow(id) })
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := typed(out); got != "" {
+		t.Fatalf("a shown tab was woken: %q", got)
+	}
+	c.send(protocol.Message{Type: protocol.TypeShow, Shown: []protocol.ShownTab{{Tab: id, Cols: 80, Rows: 24}}, Focused: id, Covered: true})
+	eventually(t, 10*time.Second, "1B1 to be woken under the page", func() bool { return typed(out) == wakeText(p)+"\n" })
+	if srv.shownInWindow(id) {
+		t.Fatal("a covered tab still counts as shown")
+	}
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "1B1 to count as shown again", func() bool { return srv.shownInWindow(id) })
 }

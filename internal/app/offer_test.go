@@ -159,85 +159,6 @@ func TestOfferDimsTheScreenBehind(t *testing.T) {
 	wantCell(t, after, "the pop-up's label", x, y, theme.Default().Text, nil)
 }
 
-// The tab bar marks a tab offering a file with 📄, and one with found files
-// A hasn't acted on with ↗, but only once none of its offers is waiting: a
-// tab with an offer waiting shows 📄 alone.
-func TestFoundMarksInTheTabBar(t *testing.T) {
-	tabs := slices.Clone(lookTabs)
-	tabs[0].Offering, tabs[0].Found = true, 1
-	tabs[2].Found = 2
-	h := start(t, testSettings(t), 120, 30, tabs)
-	p := h.plain()
-	if !strings.Contains(p, "📄 zsh") || strings.Contains(p, "📄 make") {
-		t.Fatalf("no 📄 before the offering tab's name:\n%s", p)
-	}
-	rows := strings.Split(p, "\n")
-	if !strings.Contains(rows[5], "↗ 日本語") || strings.Contains(rows[3], "↗") || strings.Contains(rows[7], "↗") {
-		t.Fatalf("↗ isn't before the name of just the tab with found files:\n%s", p)
-	}
-	if strings.Contains(rows[1], "↗") {
-		t.Fatalf("↗ shows beside 📄 while the offer waits:\n%s", p)
-	}
-}
-
-func foundTabs() []protocol.TabInfo {
-	tabs := slices.Clone(lookTabs)
-	tabs[1].Found = 1
-	tabs[1].FoundItems = []protocol.FoundItem{
-		{ID: "o1", Path: "/home/me/inout/README.md", Picked: "viewed"},
-		{ID: "o2", Path: "/home/me/inout/docs/plan.md", Line: 4, Picked: "not opened"},
-	}
-	return tabs
-}
-
-// f in the tab bar on a tab with two found files lists them, newest first;
-// a number brings back that one's pop-up, at once, and picking from it
-// updates that item.
-func TestFoundListsTwo(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, foundTabs())
-	h.srv.take()
-	h.press("ctrl+shift+b", "j", "f")
-	p := h.plain()
-	one, two := strings.Index(p, "1  /home/me/inout/docs/plan.md"), strings.Index(p, "2  /home/me/inout/README.md")
-	if one < 0 || two < 0 || two < one {
-		t.Fatalf("the found list:\n%s", p)
-	}
-	h.press("2")
-	if p := h.plain(); !strings.Contains(p, "Don't open") || !strings.Contains(p, "README.md") {
-		t.Fatalf("2 should bring back README.md's pop-up:\n%s", p)
-	}
-	h.press("e")
-	if p := picked(t, h); p.Tab != "b" || p.ID != "o1" || p.Choice != "edit" || p.Text != "viewed" {
-		t.Fatalf("pick %+v", p)
-	}
-}
-
-// Esc in the list goes back to the bar; with one found file f shows its
-// pop-up straight away.
-func TestFoundEscAndOne(t *testing.T) {
-	tabs := foundTabs()
-	h := start(t, testSettings(t), 120, 30, tabs)
-	h.press("ctrl+shift+b", "j", "f", "esc")
-	if p := h.plain(); !strings.Contains(p, "Tab bar") || strings.Contains(p, "README.md") {
-		t.Fatalf("esc should go back to the bar:\n%s", p)
-	}
-	tabs[1].FoundItems = tabs[1].FoundItems[:1]
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	h.press("f")
-	if p := h.plain(); !strings.Contains(p, "Don't open") || !strings.Contains(p, "README.md") {
-		t.Fatalf("f with one found file should show its pop-up:\n%s", p)
-	}
-	h.press("esc")
-	h.srv.none(t, protocol.TypePick)
-	if p := h.plain(); !strings.Contains(p, "Tab bar") {
-		t.Fatalf("esc in a pop-up from f goes back to the bar:\n%s", p)
-	}
-	h.press("f", "n")
-	if p := picked(t, h); p.ID != "o1" || p.Choice != "no" {
-		t.Fatalf("pick %+v", p)
-	}
-}
-
 // A close confirmation draws over a dimmed screen, its box undimmed.
 func TestConfirmDrawsOverADimmedScreen(t *testing.T) {
 	h, _ := noteHarness(t)
@@ -269,43 +190,5 @@ func TestKeyPopupDoesntDim(t *testing.T) {
 	ox, oy := h.m.tabOrigin()
 	if !sameColour(before.CellAt(ox, oy).Style.Fg, after.CellAt(ox, oy).Style.Fg) {
 		t.Error("the key popup dimmed the tab")
-	}
-}
-
-// A tab keeps ten found files: 0 picks the tenth.
-func TestFoundZeroIsTheTenth(t *testing.T) {
-	tabs := slices.Clone(lookTabs)
-	for i := range 10 {
-		tabs[1].FoundItems = append(tabs[1].FoundItems, protocol.FoundItem{ID: "o" + string(rune('a'+i)), Path: "/home/me/f" + string(rune('a'+i)) + ".md", Picked: "copied"})
-	}
-	h := start(t, testSettings(t), 120, 30, tabs)
-	h.press("ctrl+shift+b", "j", "f")
-	if p := h.plain(); !strings.Contains(p, "0  /home/me/fa.md") || !strings.Contains(p, "1-9, 0 pick") {
-		t.Fatalf("the found list:\n%s", p)
-	}
-	h.press("0", "n")
-	if p := picked(t, h); p.ID != "oa" {
-		t.Fatalf("pick %+v", p)
-	}
-}
-
-// Picking a waiting offer from the found list deals with it: its own
-// pop-up doesn't show after.
-func TestFoundPickOfAWaitingOffer(t *testing.T) {
-	h, now := noteHarness(t)
-	tabs := slices.Clone(lookTabs)
-	tabs[1].Offering, tabs[1].Found = true, 1
-	tabs[1].FoundItems = []protocol.FoundItem{{ID: "o1", Path: offerPath}}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	h.press("ctrl+shift+b")
-	h.server(offerMsg("o1"))
-	h.press("f", "y")
-	if p := picked(t, h); p.ID != "o1" || p.Text != "" {
-		t.Fatalf("pick %+v", p)
-	}
-	*now = now.Add(time.Second)
-	h.press("esc")
-	if strings.Contains(h.plain(), "Don't open") {
-		t.Fatalf("the offer showed after it was picked from the list:\n%s", h.plain())
 	}
 }

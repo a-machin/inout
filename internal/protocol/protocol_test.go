@@ -7,7 +7,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -35,8 +37,14 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeKey, Tab: "a", Key: &key},
 		{Type: TypePaste, Tab: "a", Text: "héllo\nworld"},
 		{Type: TypeWheel, Tab: "a", Up: true, X: 3, Y: 4, Mod: 1},
+		{Type: TypeMouse, Tab: "a", Mouse: &MouseEvent{X: 3, Y: 4, Button: 1, Kind: MousePress, Mod: 1}},
+		{Type: TypeMouse, Tab: "a", Mouse: &MouseEvent{Kind: MouseMotion}},
+		{Type: TypeScreen, Tab: "a", Rows: 1, Lines: map[int]string{0: "x"}, WantsMouse: true},
 		{Type: TypeHistory, ID: "h1", Tab: "a", From: 10, Count: 50, Plain: true},
 		{Type: TypeNew, Kind: "shell", Argv: []string{"zsh", "-l"}, Cwd: "/tmp", Name: "x"},
+		{Type: TypeNew, ID: "f1", Kind: "shell", FloatShell: true, Project: "sd-616", Tab: "a"},
+		{Type: TypeShell, Tab: "s", Project: "sd-616"},
+		{Type: TypeTabs, Tabs: []TabInfo{{ID: "s", Name: "zsh", Kind: "shell", ProjectID: "sd-616", FloatShell: true}}},
 		{Type: TypeClose, Tab: "a"},
 		{Type: TypeRename, Tab: "a", Name: "renamed"},
 		{Type: TypeMove, Tab: "a", To: 2},
@@ -63,10 +71,32 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeArchiveProject, Project: "sd-616"},
 		{Type: TypeHarness, ID: "h3"},
 		{Type: TypeHarness, ID: "h3", Tab: "h"},
+		{Type: TypeSide, Tab: "a", Side: &side.View{Title: "Plan", Text: "# Plan\n", Format: side.Markdown,
+			Rev: 1<<62 + 1, At: time.Date(2026, 12, 16, 14, 2, 0, 0, time.UTC)}},
+		{Type: TypeSideClose, Tab: "a", Title: "Plan"},
+		{Type: TypeTabs, Tabs: []TabInfo{{ID: "a", Side: &SideInfo{Title: "Plan", Rev: 1<<62 + 1}}}},
 	}
 	for _, m := range msgs {
 		if got := roundTrip(t, m); !reflect.DeepEqual(got, m) {
 			t.Errorf("%s: got %+v want %+v", m.Type, got, m)
+		}
+	}
+}
+
+// The biggest side view fits in a line, whatever JSON and the cleaning make
+// of its text: "<" is written as six bytes, and a tab becomes four spaces.
+func TestBiggestSideViewFits(t *testing.T) {
+	for _, char := range []string{"<", "\t"} {
+		v, err := side.New("Plan", strings.Repeat(char, side.MaxText), side.Text, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := NewEncoder(&buf).Send(Message{Type: TypeSide, Tab: "a", Side: &v}); err != nil {
+			t.Fatalf("%q: %v", char, err)
+		}
+		if buf.Len() >= MaxLine {
+			t.Errorf("%q takes %d bytes, the most is %d", char, buf.Len(), MaxLine)
 		}
 	}
 }
@@ -179,5 +209,19 @@ func TestRoundTripPluginMessages(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "decorations") {
 		t.Errorf("a tab with no decorations sent them: %s", buf.String())
+	}
+}
+
+func TestFactsRoundTrip(t *testing.T) {
+	in := Message{Type: TypeTabs, Tabs: []TabInfo{{ID: "t1", Branch: "main", Tool: "Edit a.go", Created: 5,
+		Record: &SessionRecord{Title: "x", PlanDone: 1, PlanTotal: 3,
+			Links: []SessionLink{{URL: "https://e/1", Kind: "pr", State: "open"}}}}},
+		Projects: []ProjectInfo{{ID: "p", Repo: "/r", RepoSeen: []string{"/a", "/b"}, Working: 1,
+			ForumLatest: &ForumPost{ID: "f"}, ForumNew: 2, LastTab: "t1"}}}
+	if got := roundTrip(t, in); !reflect.DeepEqual(got, in) {
+		t.Fatalf("got %+v", got)
+	}
+	if roundTrip(t, Message{Type: TypeForumSeen, Project: "p"}).Type != TypeForumSeen {
+		t.Fatal("forum-seen lost")
 	}
 }

@@ -1,30 +1,30 @@
-╭──────────────────────────╮╭─ 2 · stage 1 plan · ~/inout ─────────────────────────────────────────────────────────────╮
-│▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures and tests                                 │
-│▎    idle · ~/inout       ││                                                                                          │
-│▎ 2  stage 1 plan         ││⏺ I'm using the writing-plans skill to create the implementation plan.                    │
-│▎    ~/inout              ││                                                                                          │
-│▎ 3  日本語のメモ         ││╭ Help ──────────────────────────────────────────────────────────────────────────────────╮│
-│▎    idle · ~/notes/日記  │││ Keys                                                                                   ││
-│▎ 4  make test            │││                                                                                        ││
-│▎    running · ~/notes    │││ Each action's key on its own, then after ctrl+b.                                       ││
-│                          │││                                                                                        ││
-│                          │││ TABS                                                                                   ││
-│                          │││ New tab                 ctrl+t            ctrl+b t                                     ││
-│                          │││ Reopen closed tab       ctrl+shift+t                                                   ││
-│                          │││ Next tab                ctrl+shift+n      ctrl+b n                                     ││
-│                          │││ Previous tab            ctrl+shift+p      ctrl+b p                                     ││
-│                          │││ Go to tab 1-9                             ctrl+b 1-9                                   ││
-│                          │││ Move tab up             ctrl+shift+k      ctrl+b <                                     ││
-│                          │││ Move tab down           ctrl+shift+j      ctrl+b >                                     ││
-│                          │││ Close tab                                 ctrl+b x                                     ││
-│                          │││ Rename tab                                ctrl+b r                                     ││
-│                          │││ Reload tab                                ctrl+b L                                     ││
-│                          │││ Tab history                               ctrl+b H                                     ││
-│                          ││╰ d dock · / search · esc close ─────────────────────────────────────────────────────────╯│
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-╰──────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────╯
-Help  j/k scroll  ctrl+d/u half page  / search  n/N next/previous  d dock  esc close  16/787                  InOut Term
+╭ Top level › stage 1 plan ────────────────────────────────────────────────────────────────────────────────────────────╮
+│> write t╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
+│         │ HELP · every key                                                                                 │         │
+│⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
+│         │ MOVING BETWEEN BLOCKS                                                                            │         │
+│⏺ Read(do│ ctrl+shift+h j k l / arrows   the block in that direction                                        │         │
+│  ⎿ Read │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │         │
+│         │ esc / q (in a list)           back to the terminal                                               │         │
+│         │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │         │
+│         │                                                                                                  │         │
+│         │ HARNESSES                                                                                        │         │
+│         │ ctrl+space                    main harness (again: back)                                         │         │
+│         │ ctrl+shift+s                  this project's harness (again: back)                               │         │
+│         │ ctrl+shift+e                  its notes (again: back)                                            │         │
+│         │ ctrl+b f                      its forum (again: back)                                            │         │
+│         │ ctrl+b B                      its board (again: back)                                            │         │
+│         │                                                                                                  │         │
+│         │ IN COLUMNS 1 AND 2                                                                               │         │
+│         │ j k / arrows                  move (into the next block at the end)                              │         │
+│         │ enter / click                 open                                                               │         │
+│         │ enter / space / za            fold a group                                                       │         │
+│         │ 1-9                           that project or session                                            │         │
+│         │ /                             search                                                             │         │
+│         │ n                             new project                                                        │         │
+│         │ m a x r                       move, archive, close, rename                                       │         │
+│         │ u                             restore (Archived)                                                 │         │
+│         │ J K                           move a session                                                     │         │
+│         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+/ search · j/k scroll · ^d/u half · esc close                                                                 InOut Term

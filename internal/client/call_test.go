@@ -181,3 +181,20 @@ func TestWatchNoServer(t *testing.T) {
 		t.Fatalf("Watch = %v", err)
 	}
 }
+
+func TestReachable(t *testing.T) {
+	dir := setup(t)
+	socket := filepath.Join(dir, "r.sock")
+	t.Setenv("INOUT_SOCKET", socket)
+	if Reachable(ctx(t)) {
+		t.Fatal("Reachable with nothing listening")
+	}
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	if !Reachable(ctx(t)) {
+		t.Fatal("not Reachable with a server listening")
+	}
+}

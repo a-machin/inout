@@ -65,12 +65,18 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 		t.mu.Unlock()
 		return nil
 	}
+	was := records
+	records, extra := oldNotes(was)
+	t.extraNotes = extraProjects(was, extra)
 	if t.cfg().TabIcons != "off" {
 		dedupeEmoji(records, t.rand())
 	}
 	keep := map[string]bool{}
 	for _, rec := range records {
 		t.pending[rec.ID] = rec
+		if rec.PanelOf == "" {
+			t.returning[rec.ID] = true
+		}
 		keep[rec.ID] = true
 	}
 	for id := range t.tabs {
@@ -82,6 +88,25 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	t.mu.Unlock()
 	pruneHolderFiles(keep)
 	return records
+}
+
+// asFloatShells is records with every shell that belonged to a tab, as builds
+// before this had them, made one that belongs to a float: to its owner's
+// project, or to no one when the owner is at the top level (the main harness)
+// or has gone. A pin's tab and a plugin's space stay their tab's. Done again
+// it changes nothing, so a start that stops part-way is safe.
+func asFloatShells(records []store.TabRecord) []store.TabRecord {
+	projectOf := map[string]string{}
+	for _, r := range records {
+		projectOf[r.ID] = r.ProjectID
+	}
+	out := slices.Clone(records)
+	for i, r := range out {
+		if r.FloatOf != "" && r.Space == "" && r.Pin == "" {
+			out[i].FloatShell, out[i].ProjectID, out[i].FloatOf = true, projectOf[r.FloatOf], ""
+		}
+	}
+	return out
 }
 
 // dedupeEmoji gives the tabs in records an emoji each (floats and panels
@@ -117,9 +142,9 @@ type restoreRun struct {
 // reopens reports whether restore starts rec's program again should it
 // have been lost: always with reopenTabs on, and with it off only for a tab
 // with a float whose program still runs, which would otherwise be closed
-// with it, and for a project's forum tab, which is InOut's own.
+// with it, and for the forum, board and notes tabs, which are InOut's own.
 func (ts *Tabs) reopens(run *restoreRun, rec store.TabRecord) bool {
-	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum"
+	return ts.cfg().ReopenTabs || run.keep[rec.ID] || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes"
 }
 
 // ownersOfRunningFloats is the tabs among records with a float whose holder
@@ -251,6 +276,12 @@ func (ts *Tabs) claudesToStart(run *restoreRun) int {
 // order, for the tab history should its program have been lost. It reports
 // false once the Tabs is finished with.
 func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) bool {
+	ended := false
+	defer func() { // once startMu is released, as what it tells writes to disk
+		if ended {
+			ts.tellEnded(saved.ID)
+		}
+	}()
 	ts.startMu.Lock()
 	defer ts.startMu.Unlock()
 	if ts.isClosed() {
@@ -262,19 +293,30 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}
 	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
 	ts.mu.Lock()
+	listed := ts.returning[saved.ID]
+	gone := func() { // windows had it listed
+		if listed {
+			ts.events.push(Event{EventRemoved, saved.ID})
+		}
+	}
 	switch {
 	case errors.Is(err, errUnreachable):
-		delete(ts.pending, rec.ID)
+		ts.reachedLocked(rec.ID)
 		ts.heldAside[rec.ID] = saved
+		unknown := ts.extraNotes[rec.ID].any
 		ts.mu.Unlock()
+		if unknown {
+			log.Printf("server: tab %s has notes open and can't be told to close, and whose they are isn't known, so other notes open without waiting for it", rec.ID)
+		}
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
+		gone()
 		return true
 	case errors.Is(err, errLost) && ts.closed:
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
 	case errors.Is(err, errLost):
-		delete(ts.pending, rec.ID)
+		ts.reachedLocked(rec.ID)
 		if rec.InBar() {
 			// Its pins go with it into the tab history.
 			ts.keepLostLocked(saved, after)
@@ -283,14 +325,18 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			ts.mu.Unlock()
 			removePinFile(rec)
 		}
+		gone()
+		ended = true
 		return true
 	case err != nil:
-		delete(ts.pending, rec.ID)
+		ts.reachedLocked(rec.ID)
 		ts.mu.Unlock()
 		removePinFile(rec)
 		if err != errGone { // a bare errGone is a program that exited with no server; nothing to say
 			log.Printf("server: tab %s can't be brought back, dropping it: %v", rec.ID, err)
 		}
+		gone()
+		ended = true
 		return true
 	case ts.closed:
 		// DetachAll or CloseAll came while this one was starting: leave its
@@ -300,10 +346,22 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		tm.Detach()
 		return false
 	}
-	delete(ts.pending, rec.ID)
+	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
+	_, extra := ts.extraNotes[rec.ID]
 	ts.mu.Unlock()
 	ts.started(e)
+	if extra {
+		// The project's notes are open in another editor too, or will be:
+		// this one saves what it has and ends.
+		log.Printf("server: tab %s has notes open that are open elsewhere too, so it's closed", rec.ID)
+		go ts.Close(rec.ID)
+	}
+	if (rec.FloatShell || rec.SpaceTab() || rec.Kind == "notes") && ts.inArchived(rec.ProjectID) {
+		// Archived before it was back, so archiving didn't close it, and
+		// nothing shows it. On its own, as a stuck tab may not read.
+		go ts.Close(rec.ID)
+	}
 	if launched && rec.InBar() {
 		run.reopened++
 		if fresh {
@@ -311,6 +369,12 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		}
 	}
 	return true
+}
+
+// reachedLocked is Start having dealt with record id. ts.mu must be held.
+func (ts *Tabs) reachedLocked(id string) {
+	delete(ts.pending, id)
+	delete(ts.returning, id)
 }
 
 // bringBack reconnects to rec's holder, or, when it has gone without an exit
@@ -332,6 +396,8 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	if answers(socket) {
 		return nil, rec, false, false, fmt.Errorf("%w: %v", errUnreachable, err)
 	}
+	rec.Hints = nil // its program has gone
+	ts.forgetHints(rec.ID)
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {
 		os.Remove(exit)
@@ -358,7 +424,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
-	if rec.Space != "" {
+	if rec.Space != "" && rec.Kind != "notes" {
 		// A plugin's space tab runs its program again, never a shell, while
 		// its plugin is turned on and still declares its space.
 		if !plugin.SpaceInstalled(rec.Space) {
@@ -397,12 +463,12 @@ func forgetPrompts(r *store.TabRecord) {
 // restored is rec as it comes back after its program was lost: Claude tabs
 // resume their session (as their role again, for one started as a role),
 // as do shell tabs whose Claude stopped without being ended, a forum tab
-// runs this build's forum program, every other tab is a shell, and a
-// folder that no longer exists becomes $HOME. What was known of the old
-// program's Claude (its process, what it was doing)
-// goes; what it was about stays. A Claude whose conversation has gone (no
-// transcript is left to resume) starts fresh instead, under a new session,
-// and fresh says so.
+// runs this build's forum program, a board tab its board program and a notes
+// tab its notes editor, every other tab is a shell, and a folder that no
+// longer exists becomes $HOME. What was known of the old program's Claude (its process,
+// what it was doing) goes; what it was about stays. A Claude whose
+// conversation has gone (no transcript is left to resume) starts fresh
+// instead, under a new session, and fresh says so.
 func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
@@ -424,6 +490,10 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		rec.Argv = append(resumeArgv(rec.Role, rec.ClaudeSession), rec.ClaudeArgs...)
 	case rec.Kind == "forum":
 		rec = asForum(rec)
+	case rec.Kind == "board":
+		rec = asBoard(rec)
+	case rec.Kind == "notes":
+		rec = asNotes(rec)
 	case rec.Kind == "claude":
 		if rec.ClaudeSession != "" {
 			fresh = true

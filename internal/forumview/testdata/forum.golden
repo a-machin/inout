@@ -1,16 +1,16 @@
 
-decision · main SD-616 · all
-Sessions expire after 30 minutes idle.
 
-contract · 1C1 Session policy · 1B
-The session policy endpoint now returns 409 for an expired
-policy.
-+ 409 {"error":"policy_expired"}
 
-note · InOut
-woke 1B1
 
-question · A · 1B, 1C
-Does the sign-in page show why?
+
+10:12 main  decision → all
+  Sessions expire after 30 minutes idle.
+10:40 1C1  contract → 1B
+  The session policy endpoint now returns 409 for an expired
+  policy.
+  + 409 {"error":"policy_expired"}
+11:05 InOut  note → all
+  woke 1B1
+11:30 A  question → 1B, 1C
+  Does the sign-in page show why?
 ────────────────────────────────────────────────────────────
-note › i or type to write

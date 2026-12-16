@@ -43,7 +43,7 @@ func TestForumViewPostsAsA(t *testing.T) {
 		t.Fatalf("posts %+v, want one from A", posts)
 	}
 
-	f, err := ts.NewFloat(forum, dir, false)
+	f, err := ownedShell(ts, forum, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

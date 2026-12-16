@@ -161,7 +161,7 @@ func TestPluginHearsTabEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir, false)
+	float, err := ownedShell(ts, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestPluginHearsClaude(t *testing.T) {
 	hookVia(t, srv, panel.Record.ID, panel.Term.ProgramPID(), claude.Event{Name: "UserPromptSubmit", SessionID: "p1", Prompt: "go"})
 
 	// A Claude in a float is its tab's, as plugins see only the bar.
-	float, err := ts.NewFloat(id, dir, false)
+	float, err := ownedShell(ts, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestPluginSeesFloatsClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir, false)
+	float, err := ownedShell(ts, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestPluginTabMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	float, err := ts.NewFloat(a.Record.ID, dir, false)
+	float, err := ownedShell(ts, a.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -862,7 +862,7 @@ func TestDecorate(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir, false)
+	float, err := ownedShell(ts, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1222,7 +1222,7 @@ func TestToastAndFlag(t *testing.T) {
 	_, err = callAs(t, srv, "fake", "tab/flag", map[string]any{"tab": z, "text": "\x1b[1m\n"})
 	wantCode(t, err, plugin.CodeBadParams, "")
 	// A float's id lights its tab, as inout look does.
-	float, err := ts.NewFloat(y, dir, false)
+	float, err := ownedShell(ts, y, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1500,7 +1500,7 @@ id = "fake.add"
 title = "Add selection"
 
 [[keys]]
-key = "prefix e"
+key = "prefix w"
 command = "fake.open"
 label = "notes"
 group = "View"
@@ -1561,8 +1561,8 @@ default = "haiku"
 			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:       []protocol.PluginKey{{Key: "prefix e", Command: "fake.open", Group: "View", Label: "notes"}},
-		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎"}},
+		Keys:       []protocol.PluginKey{{Key: "prefix w", Command: "fake.open", Group: "View", Label: "notes"}},
+		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
 		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
@@ -2633,7 +2633,7 @@ func TestTabGoto(t *testing.T) {
 		return m.Type == protocol.TypeScreen && m.Tab == b && m.Focused == b
 	})
 
-	float, err := ts.NewFloat(a, dir, false)
+	float, err := ownedShell(ts, a, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2963,7 +2963,7 @@ func TestClaudeEventFromFloatHasFloat(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	float, err := ts.NewFloat(id, dir, false)
+	float, err := ownedShell(ts, id, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3092,9 +3092,9 @@ func TestTypingPopupEnds(t *testing.T) {
 	}
 }
 
-// Plugins number each tab as the window and list_tabs do: its place in its
-// own project's list, the top level's counting a row for each project, not
-// its place among all the tabs in the bar.
+// Plugins number each tab as the window and list_tabs do: its place in
+// column 2 (its project's sessions, or the top level's loose tabs), not its
+// place among all the tabs in the bar.
 func TestPluginTabNumbersMatchList(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
 	msgs := installFake(t, "fake", []string{"tabs.read"}, []string{"startup"},
@@ -3109,8 +3109,8 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		want[l.ID] = l.Number
 	}
 	// Bar order is harness, main, a2, top, b1, b2; the window shows top as
-	// 4 (after the two project rows) and b2 as SD-700's 2.
-	if want[ids["top"]] != 4 || want[ids["b2"]] != 2 {
+	// 1 (the only loose tab) and b2 as SD-700's 2.
+	if want[ids["top"]] != 1 || want[ids["b2"]] != 2 {
 		t.Fatalf("list numbers %v", want)
 	}
 
@@ -3155,7 +3155,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	// tab/close's refusal names the tab as the window does.
 	for name, msg := range map[string]string{
 		"b2":  "tab 2 in SD-700 wasn't opened by this plugin",
-		"top": "tab 4 wasn't opened by this plugin",
+		"top": "tab 1 wasn't opened by this plugin",
 	} {
 		if _, err := callMethod(t, srv, "tab/close", map[string]string{"tab": ids[name]}); err == nil || !strings.Contains(err.Error(), msg) {
 			t.Errorf("closing %s: %v, want %q", name, err, msg)

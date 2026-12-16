@@ -457,7 +457,7 @@ func TestSpaceCloseMethod(t *testing.T) {
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	x, _, _ := threeTabs(t, ts, dir)
-	shell, err := ts.NewFloat(x, dir, false)
+	shell, err := ownedShell(ts, x, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +518,7 @@ func TestTabRecordSaysOpenSpaces(t *testing.T) {
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	x, y, _ := threeTabs(t, ts, dir)
-	if _, err := ts.NewFloat(x, dir, false); err != nil { // a terminal isn't a space
+	if _, err := ownedShell(ts, x, dir); err != nil { // a terminal isn't a space
 		t.Fatal(err)
 	}
 	spaces := func(id, as string) []string {

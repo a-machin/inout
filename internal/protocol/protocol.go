@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -23,12 +24,20 @@ var ErrTooLong = errors.New("protocol: message longer than MaxLine")
 
 // Message types, client to server.
 const (
-	TypeHello    = "hello"
-	TypeShow     = "show"
-	TypeKey      = "key"
-	TypePaste    = "paste"
-	TypeWheel    = "wheel"
-	TypeHistory  = "history" // also server to client
+	TypeHello   = "hello"
+	TypeShow    = "show"
+	TypeKey     = "key"
+	TypePaste   = "paste"
+	TypeWheel   = "wheel"
+	TypeMouse   = "mouse"   // Message{Tab, Mouse}, to a program that tracks the mouse
+	TypeHistory = "history" // also server to client
+	// TypeNew asks for a new tab, with ID naming the ask. The server answers
+	// the window that asked, and no other, with {Type: new, ID: the ask's,
+	// Tab: the new tab's id}, after the list that has the tab. A tab that
+	// ended at once may be in no list. It answers a new-project (with the
+	// main agent's tab) and a reopen in the same way, before it moves the
+	// window there. One it can't do is answered with an error with that ID.
+	// A server from before this never answers.
 	TypeNew      = "new"
 	TypeClose    = "close"
 	TypeRename   = "rename"
@@ -52,16 +61,15 @@ const (
 	// server closes the popup in every other window.
 	TypePopupAnswer = "popup-answer"
 	// TypeCommand runs a plugin's command: Name (the command's id) and Tab
-	// (the tab A was on, or the tab highlighted in the tab bar for a tab
-	// bar key). From a copy mode selection key it also has Text (the
-	// selection) and Source (where it came from: the tab's running command,
+	// (the tab A was on). From a copy mode selection key it also has Text
+	// (the selection) and Source (where it came from: the tab's running command,
 	// else its name). A command that shows a panel is never sent as one:
 	// the app sends a panel message for it.
 	TypeCommand = "command"
 	// TypePanel, app to server, is the window's state for one plugin panel
-	// each time it changes: Name (the panel's id), Open (docked here) and
-	// Focus (it has the keys). Server to app (so it is also a server
-	// message) it docks, undocks or focuses the panel as it says, with Tab
+	// each time it changes: Name (the panel's id), Open (its float is up
+	// here) and Focus (it has the keys). Server to app (so it is also a server
+	// message) it opens, closes or focuses the panel as it says, with Tab
 	// the panel's tab once it has one.
 	TypePanel = "panel"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
@@ -75,6 +83,13 @@ const (
 	// tab it belongs to). TypeUnpin removes pin Pin from tab Tab.
 	TypePin   = "pin"
 	TypeUnpin = "unpin"
+	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
+	TypeClearAgentNotes = "clear-agent-notes"
+	// TypeRecord asks for the long parts of tab Tab's record, which the
+	// tabs list leaves out: Message{ID, Tab}. The server answers the window
+	// that asked, and no other, with the same ID and Tab and the Detail
+	// (none when the tab has no summary from InOut to read).
+	TypeRecord = "record"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -114,29 +129,51 @@ const (
 	// it. The window asks A first about tabs whose programs are running,
 	// as it does before closing a tab.
 	TypeArchiveProject = "archive-project"
-	// TypeProjectDetails asks for what the home page shows of project
-	// Project that the tabs message doesn't carry (ID pairs the reply). The
-	// reply has the same type and Project, with Text its main agent's now
-	// line ("" when it has none) and Posts the last three posts in its
-	// forum, newest last. With Tab set it asks for that tab's own last
-	// three posts instead, and the reply has Tab and no Text.
-	TypeProjectDetails = "project-details"
-	// TypeOpenPR opens tab Tab's pull request in the browser: the first
-	// link in its Claude notes that looks like one, else their first link,
-	// else the pull request gh finds for the branch in its folder. An info
-	// says which was opened; an error (ID pairs it) says why none was.
-	TypeOpenPR = "open-pr"
-	// TypeHarness, from a window, opens the harness for its drop-down,
+	// TypeRestoreProject clears project Project's archived mark. Its
+	// sessions aren't reopened.
+	TypeRestoreProject = "restore-project"
+	// TypeRenameProject gives project Project the name Name: trimmed,
+	// not empty, and refused when another project that isn't archived has
+	// that name.
+	TypeRenameProject = "rename-project"
+	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of
 	// the harness's fresh-start rules (a project with no main agent gets
-	// the harness). The
-	// reply has the same type, with Tab the harness's id, and only comes
-	// once the harness is ready to show; an error says why there is none.
+	// the harness). The reply has the same type, with Tab the harness's
+	// id, and only comes once the harness is ready to show; an error says
+	// why there is none.
 	TypeHarness = "harness"
 	// TypeForum moves the window to project Project's forum tab, opening
 	// it when it isn't open; an error (ID pairs it) says why it couldn't.
 	TypeForum = "forum"
+	// TypeForumSeen says a window opened project Project's forum, so the
+	// posts up to now count as seen.
+	TypeForumSeen = "forum-seen"
+	// TypeForumAll, from a window, asks for every forum post for its
+	// search (no fields). The reply, to that window only, has the same type
+	// and ForumAll.
+	TypeForumAll = "forum-all"
+	// TypeBoard moves the window to project Project's board tab, opening
+	// it when it isn't open.
+	TypeBoard = "board"
+	// TypeNotes moves the window to project Project's notes tab ("" is the
+	// top level's), opening it when it isn't open; an error (ID pairs it)
+	// says why it couldn't.
+	//
+	// With Stay, any of TypeForum, TypeBoard and TypeNotes opens the tab and
+	// leaves the window where it is, for a window to show it in a float. The
+	// answer, to that window only, has the same type and ID, with Project
+	// and the tab's id in Tab, and comes after a list that has the tab.
+	// Opening the forum this way doesn't count as having seen it: the window
+	// says so when it shows it (TypeForumSeen).
+	TypeNotes = "notes"
+	// TypeSpaceTab asks for the tab of a plugin's space of kind "tab": ID,
+	// Space (the space's id) and, for one in a project's float, Project. It's
+	// opened when it isn't open. The answer, to that window only, has the same
+	// type and ID, with the tab's id in Tab, and comes after a list that has
+	// the tab; an error (ID pairs it) says why there's none.
+	TypeSpaceTab = "space-tab"
 )
 
 // Message types, server to client.
@@ -177,8 +214,21 @@ const (
 	TypeSpace = "space"
 	// TypeSpaceHide asks every window to hide the popover on space tab Tab,
 	// if it shows: a plugin asked with space/hide. Its program keeps
-	// running.
+	// running. It also closes the float over a tab A went to from plugin
+	// tab Tab in it, in the window that went: Focused is where to.
 	TypeSpaceHide = "space-hide"
+	// TypeOpenSpace asks a window showing tab Tab to open plugin space
+	// Space (its id) over it, as if A had asked there: a program running in
+	// Tab asked with the space-open call.
+	TypeOpenSpace = "open-space"
+	// TypeShell asks a window to show shell Tab, of project Project ("" for
+	// a global one), in its float (inout goto on a shell). The server doesn't
+	// move the window: from another project the window goes to Project itself.
+	TypeShell = "shell"
+	// TypeEscUnused tells a window showing tab Tab that the program in it had
+	// no use for the esc A pressed there (the esc-unused call), so the window
+	// may use it, as to close the float the tab is in.
+	TypeEscUnused = "esc-unused"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).
@@ -206,6 +256,25 @@ const (
 	TypeInputClose = "input-close"
 )
 
+// An agent's side view, shown beside its session.
+const (
+	// TypeSide is the side view of tab Tab (Side), for a window on it. The
+	// tab list that names the view (TabInfo.Side, with the same Rev) can come
+	// before it or after it. Once the view has come, a list with no Side for
+	// the tab means it has closed, and the closed view never comes after that
+	// list. A view set later has a higher Rev.
+	TypeSide = "side"
+	// TypeSideClose, from a window, closes tab Tab's side view if it is
+	// still the one titled Title.
+	TypeSideClose = "side-close"
+)
+
+// SideInfo names a tab's side view. Rev goes up each time the view is set.
+type SideInfo struct {
+	Title string `json:"title"`
+	Rev   int64  `json:"rev"`
+}
+
 // What a notification says happened.
 const (
 	NotifyNeedsYou = "needs_you"
@@ -213,6 +282,10 @@ const (
 	NotifyLook     = "look"
 	NotifyOffer    = "offer"
 	NotifyPlugin   = "plugin"
+	// NotifyForum is a new post in a project's forum.
+	NotifyForum = "forum"
+	// NotifyStarted is a Claude session starting in a tab.
+	NotifyStarted = "started"
 	// NotifyInOut is InOut itself telling A something, as when it moves
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
@@ -246,15 +319,15 @@ type Message struct {
 	// (a click that went to a tab), so the server counts the window as the
 	// one last used, as it does for a key.
 	Input bool `json:"input,omitempty"`
-	// Covered, in show, says a page of the window's own (the home page,
-	// the settings page) covers the focused tab: the server keeps it at
+	// Covered, in show, says a page of the window's own (the settings
+	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new
 	// one after, when that isn't the window's focused tab (the tab under
-	// the harness's drop-down).
+	// the harness's float).
 	Tab string `json:"tab,omitempty"`
 
 	// key
@@ -271,6 +344,9 @@ type Message struct {
 	Y   int  `json:"y,omitempty"`
 	Mod int  `json:"mod,omitempty"`
 
+	// mouse
+	Mouse *MouseEvent `json:"mouse,omitempty"`
+
 	// history request. Plain asks for text without styling. From is a line
 	// number: Dropped plus the index from the oldest line held, so it names
 	// the same line however many have dropped off since.
@@ -283,19 +359,20 @@ type Message struct {
 	Argv []string `json:"argv,omitempty"`
 	Cwd  string   `json:"cwd,omitempty"`
 	Name string   `json:"name,omitempty"`
-	// FloatOf, in new, asks for that tab's floating terminal: a shell in
-	// the tab's folder, made on first use. Asking again makes no second one,
-	// unless Another is set: then it always starts a new terminal in the
-	// tab's floating space.
+	// FloatOf, in new, is the tab whose Pin or Space is asked for.
 	FloatOf string `json:"floatOf,omitempty"`
-	Another bool   `json:"another,omitempty"`
+	// FloatShell, in new, asks for a shell that belongs to a float and to no
+	// tab: project Project's, in the project's folder, or with no Project a
+	// global one, in the folder of tab Tab (the one open). It's always a new
+	// one. The answer is new's.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin, in new with FloatOf, asks for a space tab showing that pin of
-	// the tab (Another is then ignored): the one already open, if there is
-	// one. In unpin it is the pin to remove.
+	// the tab: the one already open, if there is one. In unpin it is the pin
+	// to remove.
 	Pin string `json:"pin,omitempty"`
 	// Space, in new with FloatOf, asks for a plugin's space tab of that
 	// tab: the space's id, as a command's Space names it. Asking again
-	// makes no second one (Another is then ignored).
+	// makes no second one.
 	Space string `json:"space,omitempty"`
 
 	// move: the new position.
@@ -342,12 +419,17 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
-	// Topbar is the plugins' items in the top bar, with a tabs message, in
+
+	// Stay, in forum, board and notes, opens the tab without moving the
+	// window to it.
+	Stay bool `json:"stay,omitempty"`
+	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
 
-	// project-details: the project's last forum posts, newest last.
-	Posts []ForumPost `json:"posts,omitempty"`
+	// forum-all: every post of every project that isn't archived, newest
+	// first, at most 2000.
+	ForumAll []ProjectPost `json:"forumAll,omitempty"`
 
 	// notifications, notified: history entries, newest first.
 	Notifications []Notification `json:"notifications,omitempty"`
@@ -358,12 +440,18 @@ type Message struct {
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
 
+	// record: what InOut's summary of the tab says in full.
+	Detail *RecordDetail `json:"detail,omitempty"`
+
 	// screen
 	Rows       int            `json:"rows,omitempty"`
 	Lines      map[int]string `json:"lines,omitempty"` // row -> styled string (also history reply)
 	Full       bool           `json:"full,omitempty"`
 	Cursor     *Cursor        `json:"cursor,omitempty"`
 	WantsWheel bool           `json:"wantsWheel,omitempty"`
+	// WantsMouse says the program tracks the mouse (DECSET 1000, 1002 or
+	// 1003), so the window sends it presses.
+	WantsMouse bool `json:"wantsMouse,omitempty"`
 	// History is the lines of history held above the screen and Dropped
 	// the lines that have left the top of it, read with the screen, so the
 	// screen's first row is line Dropped+History. Dropped is also in a
@@ -377,6 +465,9 @@ type Message struct {
 	// request when it was clamped; Lines are keyed by line number too.
 	Total      int         `json:"total,omitempty"`
 	PlainLines []PlainLine `json:"plainLines,omitempty"`
+
+	// side: a tab's side view.
+	Side *side.View `json:"side,omitempty"`
 
 	// call: what to do (Op), for which tab (Caller, the calling tab's
 	// INOUT_TAB_ID), with what (Args, as the op defines them).
@@ -416,15 +507,22 @@ type TabInfo struct {
 	Colour string `json:"colour"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
+	// FloatShell is set on a shell that belongs to a float and to no tab:
+	// ProjectID's, or with none the global one. FloatOf is then empty.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin is set on a floating terminal that shows one of its tab's pins:
 	// the pin's id.
 	Pin string `json:"pin,omitempty"`
 	// Space is set on a floating terminal that is a plugin's space tab:
-	// "<plugin id>/<space id>".
+	// "<plugin id>/<space id>". A notes tab has none.
 	Space string `json:"space,omitempty"`
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.
 	Pins []PinInfo `json:"pins,omitempty"`
+	// AgentNotes are the notes Claude put in its session's summary, and
+	// AgentNotesAt when it set them (unix seconds).
+	AgentNotes   []string `json:"agentNotes,omitempty"`
+	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`
@@ -488,6 +586,92 @@ type TabInfo struct {
 	// OpenedBy is the id of the plugin that opened the tab, "" when no
 	// plugin did.
 	OpenedBy string `json:"openedBy,omitempty"`
+	// Branch is the git branch checked out in Cwd (a detached HEAD's
+	// short hash), "" outside git. Tool is the tool the tab's Claude is
+	// running now ("Edit pane/text.go"), "" between tools; LastAction is
+	// the last one that finished. Created is when the tab was made (unix
+	// seconds).
+	Branch string `json:"branch,omitempty"`
+	Tool   string `json:"tool,omitempty"`
+	// PromptAt is when A last prompted the tab's Claude (unix seconds), 0
+	// when it hasn't. LastPrompt is that prompt's first line, at most 80
+	// characters, for a session with no record.
+	PromptAt   int64  `json:"promptAt,omitempty"`
+	LastPrompt string `json:"lastPrompt,omitempty"`
+	Created    int64  `json:"created,omitempty"`
+	// Record is what the session has said about its own work, nil until
+	// it says anything.
+	Record *SessionRecord `json:"record,omitempty"`
+	// Side is the tab's side view, nil when it has none.
+	Side *SideInfo `json:"side,omitempty"`
+	// Auto is the account InOut writes after each turn of the tab's Claude
+	// session, nil until there is one for the session it is in now. Only
+	// Title, Summary, Now, PlanDone, PlanTotal and UpdatedAt are set.
+	Auto *SessionRecord `json:"auto,omitempty"`
+	// Returning is set for a tab the server hasn't brought back yet after a
+	// restart. It has no program to take a key, so the window holds what's
+	// typed for it until a list without this, or without the tab.
+	Returning bool `json:"returning,omitempty"`
+	// Hints are the keys the tab's own program says work in it now (the
+	// tab-hints call), for the bottom bar, most useful first. None for a
+	// program that sends none.
+	Hints []TabHint `json:"hints,omitempty"`
+}
+
+// TabHint is a key that works in a tab's program now, and what it does.
+type TabHint struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Press is the key a click sends, as the keymap names keys ("a",
+	// "enter", "shift+tab"), "" for none.
+	Press string `json:"press,omitempty"`
+}
+
+// SessionRecord is what a session has said about its own work: Title and
+// Summary in a line each, Now what it is doing at the moment, PlanDone of
+// PlanTotal plan steps finished, Links to what it made (PRs, tickets,
+// files) and UpdatedAt when it last changed (unix seconds).
+type SessionRecord struct {
+	Title     string        `json:"title,omitempty"`
+	Summary   string        `json:"summary,omitempty"`
+	Now       string        `json:"now,omitempty"`
+	PlanDone  int           `json:"planDone,omitempty"`
+	PlanTotal int           `json:"planTotal,omitempty"`
+	Plan      []PlanStep    `json:"plan,omitempty"` // top-level items, in order
+	Links     []SessionLink `json:"links,omitempty"`
+	UpdatedAt int64         `json:"updatedAt,omitempty"`
+}
+
+// PlanStep is one top-level item of a session's plan: Status is done,
+// active, todo or blocked ("" when the record gives none).
+type PlanStep struct {
+	Text   string `json:"text"`
+	Status string `json:"status,omitempty"`
+	// Note is what the step is doing, or what blocks it, which Status
+	// "blocked" says.
+	Note string `json:"note,omitempty"`
+}
+
+// RecordDetail is what InOut's own summary of a session says that the tabs
+// list doesn't carry: every plan step with its note, the links, what was
+// decided and the details, and an Ask's question.
+type RecordDetail struct {
+	Plan     []PlanStep    `json:"plan,omitempty"`
+	Links    []SessionLink `json:"links,omitempty"`
+	Decided  []string      `json:"decided,omitempty"`
+	Details  []string      `json:"details,omitempty"`
+	Question string        `json:"question,omitempty"`
+	// FollowUps are what A may ask an Ask next.
+	FollowUps []string `json:"followUps,omitempty"`
+}
+
+// SessionLink is one link in a session's record: URL, how to label it, its
+// Kind ("pr", "ticket", "file") and its State ("open", "merged", "closed").
+type SessionLink struct {
+	URL   string `json:"url"`
+	Label string `json:"label,omitempty"`
+	Kind  string `json:"kind,omitempty"`
+	State string `json:"state,omitempty"`
 }
 
 // ProjectInfo is one project in a tabs message: Main is its main agent's
@@ -500,6 +684,37 @@ type ProjectInfo struct {
 	Main     string `json:"main,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
 	Waiting  int    `json:"waiting,omitempty"`
+	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
+	// (it is saved with the project) rather than it being worked out from
+	// the tabs (or, with none open, kept from when the project was last
+	// archived); RepoUnsure when the tabs point at more than one repo, and
+	// RepoSeen then lists them.
+	Repo       string   `json:"repo,omitempty"`
+	RepoStored bool     `json:"repoStored,omitempty"`
+	RepoUnsure bool     `json:"repoUnsure,omitempty"`
+	RepoSeen   []string `json:"repoSeen,omitempty"`
+	// Working, NeedsYou and Done count the project's tabs by what their
+	// Claude is doing; Flagged counts the tabs that flagged A.
+	Working  int `json:"working,omitempty"`
+	NeedsYou int `json:"needsYou,omitempty"`
+	Done     int `json:"done,omitempty"`
+	Flagged  int `json:"flagged,omitempty"`
+	// ForumLatest is the newest post in the project's forum and ForumNew
+	// how many posts A hasn't seen.
+	ForumLatest *ForumPost `json:"forumLatest,omitempty"`
+	ForumNew    int        `json:"forumNew,omitempty"`
+	// BoardTodo and BoardDoing are how many cards are in the project's
+	// board's todo and doing columns.
+	BoardTodo  int `json:"boardTodo,omitempty"`
+	BoardDoing int `json:"boardDoing,omitempty"`
+	// LastTab is the id of the project's tab A was last on.
+	LastTab string `json:"lastTab,omitempty"`
+}
+
+// ProjectPost is a forum post and the id of the project whose forum it is in.
+type ProjectPost struct {
+	Project string    `json:"project"`
+	Post    ForumPost `json:"post"`
 }
 
 // ForumPost is one post in a project's forum as a window shows it: From
@@ -551,6 +766,9 @@ type Notification struct {
 	Kind   string `json:"kind"`
 	Text   string `json:"text,omitempty"`
 	Plugin string `json:"plugin,omitempty"`
+	// Project is the id of the project the entry is about, "" when it is
+	// about none or it isn't known.
+	Project string `json:"project,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
@@ -597,9 +815,8 @@ type PluginCommand struct {
 	Stopped    bool     `json:"stopped,omitempty"`
 }
 
-// PluginKey is a key that runs a plugin command: a key name, "prefix " and
-// one, or "bar " and one for the tab bar. When is the key's contexts joined
-// with its command's, Group the group of InOut's it shows in ("" for
+// PluginKey is a key that runs a plugin command: a key name, or "prefix "
+// and one. When is the key's contexts joined with its command's, Group the group of InOut's it shows in ("" for
 // Plugins) and Label its short label ("" for the command's title).
 type PluginKey struct {
 	Key     string   `json:"key"`
@@ -619,6 +836,11 @@ type PluginSpace struct {
 	Kind   string `json:"kind,omitempty"`
 	Width  int    `json:"width,omitempty"`
 	Height int    `json:"height,omitempty"`
+	// Scope is which float a space of kind "tab" is a tab of: "global" or
+	// "project". "" for any other kind.
+	Scope string `json:"scope,omitempty"`
+	// Plugin is the plugin's id, so that a tab's Space is Plugin + "/" + ID.
+	Plugin string `json:"plugin,omitempty"`
 }
 
 // PluginList is a list a plugin's command drops: Empty is what it says
@@ -718,6 +940,23 @@ type Cursor struct {
 	X      int  `json:"x"`
 	Y      int  `json:"y"`
 	Hidden bool `json:"hidden"`
+}
+
+// What a MouseEvent is.
+const (
+	MousePress   = "press"
+	MouseMotion  = "motion"
+	MouseRelease = "release"
+)
+
+// MouseEvent is a press, motion or release for a tab's program. X and Y are
+// the cell in the program's screen, 0-based from its top left.
+type MouseEvent struct {
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Button int    `json:"button,omitempty"` // a uv.MouseButton: 1 left, 2 middle, 3 right, 0 none
+	Kind   string `json:"kind"`             // MousePress, MouseMotion or MouseRelease
+	Mod    int    `json:"mod,omitempty"`    // a uv.KeyMod
 }
 
 // Key is a key press in a form that survives JSON.

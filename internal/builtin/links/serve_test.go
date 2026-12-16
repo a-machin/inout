@@ -473,12 +473,12 @@ func TestPrefixLKeyDeclared(t *testing.T) {
 	}
 	found := false
 	for _, k := range m.Keys {
-		if k.Key == "prefix l" && k.Command == "links.show" {
+		if k.Key == "prefix l" && k.Command == "links.show" && k.Group == "Session" && k.Label == "links" {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("no prefix l key: %+v", m.Keys)
+		t.Errorf("no prefix l key, links under Session: %+v", m.Keys)
 	}
 	if len(m.Lists) != 1 || m.Lists[0].ID != listID || m.Lists[0].MarkKey != "p" {
 		t.Errorf("lists %+v", m.Lists)

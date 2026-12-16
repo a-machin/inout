@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/AaronMachin/inout/internal/version"
@@ -390,29 +391,79 @@ func TestRestartWithAWindowThatReconnectsAtOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			reconnected := make(chan *Conn, 1)
+			// The window's Connect is reported here, by the test itself: it
+			// may still be going when Restart fails the test.
+			type result struct {
+				c   *Conn
+				err error
+			}
+			reconnected := make(chan result, 1)
+			again := ctx(t)
 			go func() {
 				for range window.Messages() {
 				}
-				c, err := Connect(ctx(t)) // no pause
-				if err != nil {
-					t.Error(err)
-				}
-				reconnected <- c
+				c, err := Connect(again) // no pause
+				reconnected <- result{c, err}
 			}()
 			running, err := Restart(ctx(t))
 			if err != nil || !running {
 				t.Fatalf("Restart = %v, %v; want true, nil", running, err)
 			}
-			select {
-			case c := <-reconnected:
-				if c != nil {
-					c.Close()
-				}
-			case <-time.After(15 * time.Second):
-				t.Fatal("the window never reconnected")
+			r := <-reconnected // Connect gives up by itself, when again ends
+			if r.err != nil {
+				t.Fatalf("the window didn't reconnect: %v", r.err)
 			}
+			r.c.Close()
 		})
+	}
+}
+
+// An old server that's slow to stop holds the lock for longer than a new one
+// waits for it. The new one gives up, so Connect starts another.
+func TestConnectOutlastsAnOldServerSlowToStop(t *testing.T) {
+	dir := setup(t)
+	if err := os.MkdirAll(filepath.Dir(paths.Socket()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(paths.Socket()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	fd := int(lock.Fd())
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	// Longer than the 5 s a server waits (lockWait in internal/server).
+	released := make(chan struct{})
+	time.AfterFunc(6500*time.Millisecond, func() { syscall.Flock(fd, syscall.LOCK_UN); close(released) })
+	defer func() { <-released }()
+	c, err := Connect(ctx(t))
+	if err != nil {
+		log, _ := os.ReadFile(paths.ServerLog())
+		t.Fatalf("%v (state in %s); the server's log:\n%s", err, dir, log)
+	}
+	defer c.Close()
+	next(t, c, protocol.TypeTabs)
+}
+
+// A build that can't run at all isn't started over and over.
+func TestConnectStartsABrokenServerOnce(t *testing.T) {
+	dir := setup(t)
+	runs := filepath.Join(dir, "runs")
+	bin := filepath.Join(dir, "broken")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho run >> '"+runs+"'\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INOUT_BIN", bin)
+	short, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if c, err := Connect(short); err == nil {
+		c.Close()
+		t.Fatal("connected to a server that can't run")
+	}
+	if b, _ := os.ReadFile(runs); string(b) != "run\n" {
+		t.Fatalf("it was started %d times, want once", strings.Count(string(b), "run"))
 	}
 }
 
@@ -420,5 +471,15 @@ func TestRestartWithAWindowThatReconnectsAtOnce(t *testing.T) {
 func TestServerStartLimitIsTenSeconds(t *testing.T) {
 	if startWait != 10*time.Second {
 		t.Fatalf("a started server has %v to answer, want 10s", startWait)
+	}
+}
+
+// A restarting server first gives its plugins ShutdownWait to go by
+// themselves and as long again after SIGTERM, and only then lets go of its
+// tabs and closes its connections. Giving up before that calls a restart that
+// is going to plan a failure, and stops a window opening after an install.
+func TestARestartingServerHasTimeToStopItsPlugins(t *testing.T) {
+	if least := 2*plugin.ShutdownWait + 5*time.Second; goneWait < least {
+		t.Fatalf("a restarting server has %v to stop, want at least %v: its plugins alone may take %v", goneWait, least, 2*plugin.ShutdownWait)
 	}
 }

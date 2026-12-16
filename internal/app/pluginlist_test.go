@@ -236,20 +236,17 @@ func TestPluginListPrefixKeyCloses(t *testing.T) {
 	}
 }
 
-func TestPluginListFooter(t *testing.T) {
+func TestPluginListRow(t *testing.T) {
 	h := listHarness(t, []protocol.ListRow{{ID: "r1", Text: "inout", Detail: "~/inout", When: noteAt(3, 10, 4)}})
 	openPicker(t, h)
 	p := h.plain()
-	if !strings.Contains(p, " enter open   d delete   a keep   j/k move   esc close ") {
-		t.Fatalf("footer in\n%s", p)
-	}
 	if !strings.Contains(p, "10:04      inout  ~/inout") {
 		t.Fatalf("row in\n%s", p)
 	}
 }
 
 // The box is the tab history's: given the same rows, it has the same edges,
-// colours, rows and footer layout, in the same place.
+// colours and rows, in the same place.
 func TestPluginListLooksLikeTabHistory(t *testing.T) {
 	h, _ := toastHarness(t)
 	h.m.home = "/home/me"
@@ -284,10 +281,6 @@ func TestPluginListLooksLikeTabHistory(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("%d lines, the tab history %d", len(got), len(want))
 	}
-	// The footer differs only in its word for Enter: "open" is two shorter
-	// than "reopen", so the edge runs two further.
-	last := len(want) - 1
-	want[last] = strings.Replace(strings.Replace(want[last], " enter reopen ", " enter open ", 1), "─", "───", 1)
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("line %d\n got %q\nwant %q", i, got[i], want[i])
@@ -535,5 +528,47 @@ func TestPluginListUnmovedStaysOnTop(t *testing.T) {
 	h.press("enter")
 	if got := chosen(h); len(got) != 1 || got[0].Row != "r1" {
 		t.Fatalf("after moving sent %+v, want r1", got)
+	}
+}
+
+// With a harness up the list is the harness's, not the session's under it.
+func TestPluginListIsTheOpenHarnesss(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: markInfo})
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: []protocol.ListRow{
+		{ID: "r1", Text: "the shell's link", Tab: "sh"}, {ID: "r2", Text: "the harness's link", Tab: "h"}}})
+	openHarness(t, h, "h", "ctrl+space")
+	h.srv.take()
+	openPicker(t, h)
+	if got := h.srv.last(t, protocol.TypeListOpened).Tab; got != "h" {
+		t.Errorf("the list opened for %q, want the harness", got)
+	}
+	if s := h.plain(); !strings.Contains(s, "the harness's link") || strings.Contains(s, "the shell's link") {
+		t.Errorf("the list isn't the harness's:\n%s", s)
+	}
+	h.press("enter")
+	if got := h.srv.last(t, protocol.TypeListChosen).Tab; got != "h" {
+		t.Errorf("the row was chosen for %q, want the harness", got)
+	}
+}
+
+// A project with nothing open has no links: not those of the session left
+// behind in another one.
+func TestPluginListWithNothingOpen(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Empty one"})
+	h := col1Window(t, projects, findTabsNow(), "5k1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: markInfo})
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: []protocol.ListRow{{ID: "r1", Text: "5K1's link", Tab: "5k1"}}})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: findTabsNow(), Projects: projects, Project: "empty"})
+	if !h.m.nothingOpen() {
+		t.Fatal("something is open")
+	}
+	h.srv.take()
+	openPicker(t, h)
+	if got := h.srv.last(t, protocol.TypeListOpened).Tab; got != "" {
+		t.Errorf("the list opened for %q, want none", got)
+	}
+	if strings.Contains(h.plain(), "5K1's link") {
+		t.Error("the list shows a session in another project")
 	}
 }

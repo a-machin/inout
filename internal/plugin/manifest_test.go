@@ -346,7 +346,7 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"panel.Bad.open"}},
 		{"space kind unknown", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"drawer\"\ncommand = [\"bin/tally\", \"peek\"]\n"
-		}, []string{`space "tally.peek"`, `kind "drawer" must be "space" or "popover"`}},
+		}, []string{`space "tally.peek"`, `kind "drawer" must be "space", "popover" or "tab"`}},
 		{"popover width high", func(s string) string {
 			return s + "\n[[spaces]]\nid = \"tally.peek\"\ntitle = \"Tally\"\nkind = \"popover\"\nwidth = 300\nheight = 8\ncommand = [\"bin/tally\", \"peek\"]\n"
 		}, []string{`space "tally.peek"`, `width 300: must be 20 to 200`}},
@@ -432,7 +432,7 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"command \"tally.reset\"", "list nope"}},
 		{"key group", func(s string) string {
 			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\ngroup = \"Other\"\n", 1)
-		}, []string{`key "prefix T"`, `group "Other"`, "Tabs, Claude, View"}},
+		}, []string{`key "prefix T"`, `group "Other"`, "Global, Project, Session, View"}},
 		{"key label too long", func(s string) string {
 			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\nlabel = \"reset every tally\"\n", 1)
 		}, []string{`key "prefix T"`, "label", "16 characters"}},
@@ -442,9 +442,6 @@ func TestParseRefuses(t *testing.T) {
 		{"selection label too long", func(s string) string {
 			return s + "\n[[selections]]\nkey = \"Y\"\ncommand = \"tally.reset\"\nlabel = \"add it to the notes\"\n"
 		}, []string{`selection key "Y"`, "label", "16 characters"}},
-		{"bar key taken", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar x"`, 1) }, []string{`key "bar x"`, "tab bar"}},
-		{"bar key a nav move", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar w"`, 1) }, []string{`key "bar w"`, "tab bar"}},
-		{"bar key digit", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar 3"`, 1) }, []string{`key "bar 3"`, "tab bar"}},
 		{"bar ctrl key", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar ctrl+a"`, 1) }, []string{`key "bar ctrl+a"`, "one character"}},
 		{"selection key taken", func(s string) string {
 			return s + "\n[[selections]]\nkey = \"y\"\ncommand = \"tally.reset\"\n"
@@ -549,7 +546,7 @@ func TestToolNamedLikeABuiltInPasses(t *testing.T) {
 }
 
 func TestEventsMatchEventPermission(t *testing.T) {
-	if len(Events) != 11 {
+	if len(Events) != 12 {
 		t.Fatalf("Events = %v", Events)
 	}
 	for _, e := range Events {
@@ -616,6 +613,41 @@ func TestDirectKeysWithAModifierPass(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A key's group is one of the prefix menu's, or a name from before it had
+// levels.
+func TestKeyGroupsLoad(t *testing.T) {
+	for group, ok := range map[string]bool{"Global": true, "Project": true, "Session": true, "View": true, "Tabs": true, "Claude": true, "Nope": false, "Plugins": false} {
+		body := strings.Replace(tallyManifest, "key = \"prefix T\"\n", "key = \"prefix T\"\ngroup = \""+group+"\"\n", 1)
+		_, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+		if (err == nil) != ok {
+			t.Errorf("group %q: error %v", group, err)
+		}
+	}
+}
+
+// A manifest may have a key's modifiers in any order, and cmd for super: they
+// are read as a key press is named, so every later comparison finds them.
+func TestKeysAreReadInTheDecodersOrder(t *testing.T) {
+	for in, want := range map[string]string{"shift+ctrl+y": "ctrl+shift+y", "cmd+k": "super+k", "prefix shift+alt+y": "prefix alt+shift+y", "shift+cmd+k": "shift+super+k"} {
+		body := strings.Replace(tallyManifest, `"prefix T"`, `"`+in+`"`, 1)
+		m, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		if m.Keys[0].Key != want {
+			t.Errorf("%s is read as %q, want %q", in, m.Keys[0].Key, want)
+		}
+	}
+	m, err := Parse([]byte(strings.NewReplacer(`mark_key = "d"`, `mark_key = "cmd+d"`, `key = "d"`, `key = "cmd+d"`).Replace(jotManifest)), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := m.Lists[0]; l.Keys[0].Key != "super+d" || l.MarkKey != "super+d" {
+		t.Errorf("a list's keys are read as %+v", l)
 	}
 }
 
@@ -733,7 +765,8 @@ func TestParseClaudeHooksRefuses(t *testing.T) {
 }
 
 // jotManifest has one of each of spaces, lists, selections and settings, a
-// key in a group, a key in the tab bar and the label slot.
+// key in a group, a key in the tab bar InOut used to have (which is left
+// out of Keys) and the label slot.
 const jotManifest = `
 schema = 1
 id = "jot"
@@ -845,7 +878,7 @@ func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
 	if !reflect.DeepEqual(m.Commands, wantCommands) {
 		t.Errorf("commands = %+v\nwant %+v", m.Commands, wantCommands)
 	}
-	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}, {Key: "bar p", Command: "jot.keep", Label: "keep"}}
+	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}}
 	if !reflect.DeepEqual(m.Keys, wantKeys) {
 		t.Errorf("keys = %+v", m.Keys)
 	}
@@ -931,11 +964,32 @@ func TestTallyManifestParses(t *testing.T) {
 	}
 	var keyed bool
 	for _, k := range m.Keys {
-		if k.Key == "ctrl+shift+l" && k.Command == "tally.peek" {
+		if k.Key == "ctrl+alt+y" && k.Command == "tally.peek" {
 			keyed = true
 		}
 	}
 	if !keyed {
-		t.Errorf("no ctrl+shift+l key for tally.peek in %+v", m.Keys)
+		t.Errorf("no ctrl+alt+y key for tally.peek in %+v", m.Keys)
+	}
+}
+
+// A tab of a float says which float, and has an icon and no size.
+func TestSpaceTabKind(t *testing.T) {
+	const ok = "kind = \"tab\"\nscope = \"global\"\nicon = \"◆\"\n"
+	for body, want := range map[string]string{
+		ok: "",
+		"kind = \"tab\"\nscope = \"project\"\nicon = \"◆\"\n":              "",
+		"kind = \"tab\"\nicon = \"◆\"\n":                                   "scope",
+		"kind = \"tab\"\nscope = \"here\"\nicon = \"◆\"\n":                 "scope",
+		"kind = \"tab\"\nscope = \"global\"\n":                             "icon",
+		ok + "width = 40\nheight = 8\n":                                    "width and height",
+		"scope = \"global\"\nicon = \"◆\"\n":                               "only for a tab",
+		"kind = \"popover\"\nscope = \"global\"\nwidth = 40\nheight = 8\n": "only for a tab",
+	} {
+		_, err := Parse([]byte(tallyManifest+"\n[[spaces]]\nid = \"tally.all\"\ntitle = \"T\"\n"+body+"command = [\"bin/tally\"]\n"),
+			writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v, want %q", body, err, want)
+		}
 	}
 }

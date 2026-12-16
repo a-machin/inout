@@ -13,9 +13,9 @@ import (
 // Theme is the app's colours and border. Every colour is truecolour.
 type Theme struct {
 	Background color.Color // the window's own background: the text on a badge
-	Surface    color.Color // the background of the tab bar
+	Surface    color.Color // a plugin may ask for it; InOut draws nothing with it
 	Raised     color.Color // the background of what sits over the tab: the key popup and the palette
-	Border     color.Color // the tab bar's border, and the frame with no tab
+	Border     color.Color // the border of a block without focus, and the frame with no tab
 	Muted      color.Color // secondary text: folders, numbers, labels, hints
 	Text       color.Color // ordinary text
 	Accent     color.Color // keys, the app's name, the key popup's and the palette's border
@@ -23,14 +23,10 @@ type Theme struct {
 	Highlight  color.Color // the background of the palette's chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
 	Running    color.Color // a shell tab with a program running, and a Claude's context at 80% or more
-	NeedsYou   color.Color // a Claude waiting on you: its live row, its rail symbol, the strip's count
+	NeedsYou   color.Color // purple means you: ● a Claude waiting on you, ✦ a flagged tab, ◆ a decision. Nothing else uses it
 	Working    color.Color // a Claude working
 	Done       color.Color // a Claude finished its turn
 	Look       color.Color // the border and title of the note with Claude's look line, and a flagged tab's rail symbol
-	// LookBackground and LookText are a tab Claude lit up because it's
-	// stuck on you: its row in the tab bar, and the note's body.
-	LookBackground color.Color
-	LookText       color.Color
 	// Red is something gone wrong or stuck: a blocked plan in Claude's
 	// record.
 	Red color.Color
@@ -43,24 +39,22 @@ type Theme struct {
 // square look would be lipgloss.NormalBorder().
 func Default() Theme {
 	return Theme{
-		Background:     lipgloss.Color("#101118"),
-		Surface:        lipgloss.Color("#14151e"),
-		Raised:         lipgloss.Color("#171826"),
-		Border:         lipgloss.Color("#2a2d3c"),
-		Muted:          lipgloss.Color("#8b90a8"),
-		Text:           lipgloss.Color("#d7d9e6"),
-		Accent:         lipgloss.Color("#a98bff"),
-		Selected:       lipgloss.Color("#363a52"),
-		Highlight:      lipgloss.Color("#2c2250"),
-		CopyBadge:      lipgloss.Color("#e0af68"),
-		Running:        lipgloss.Color("#e0af68"),
-		NeedsYou:       lipgloss.Color("#ff9e64"),
-		Working:        lipgloss.Color("#7aa2f7"),
-		Done:           lipgloss.Color("#9ece6a"),
-		Look:           lipgloss.Color("#a98bff"),
-		LookBackground: lipgloss.Color("#2c2250"),
-		LookText:       lipgloss.Color("#d6c8ff"),
-		Red:            lipgloss.Color("#f7768e"),
+		Background: lipgloss.Color("#101118"),
+		Surface:    lipgloss.Color("#14151e"),
+		Raised:     lipgloss.Color("#171826"),
+		Border:     lipgloss.Color("#2a2d3c"),
+		Muted:      lipgloss.Color("#8b90a8"),
+		Text:       lipgloss.Color("#d7d9e6"),
+		Accent:     lipgloss.Color("#a98bff"),
+		Selected:   lipgloss.Color("#363a52"),
+		Highlight:  lipgloss.Color("#2c2250"),
+		CopyBadge:  lipgloss.Color("#e0af68"),
+		Running:    lipgloss.Color("#e0af68"),
+		NeedsYou:   lipgloss.Color("#c79bff"),
+		Working:    lipgloss.Color("#e5b567"),
+		Done:       lipgloss.Color("#9ece6a"),
+		Look:       lipgloss.Color("#c79bff"),
+		Red:        lipgloss.Color("#f7768e"),
 		Symbols: [8]color.Color{
 			lipgloss.Color("#a98bff"), lipgloss.Color("#e0af68"), lipgloss.Color("#ff9e64"), lipgloss.Color("#7aa2f7"),
 			lipgloss.Color("#9ece6a"), lipgloss.Color("#f7768e"), lipgloss.Color("#7dcfff"), lipgloss.Color("#ff7eb6"),
@@ -70,16 +64,16 @@ func Default() Theme {
 }
 
 // RepoColours are the colours a repo can take, in the order they are
-// handed out: the mockup's four first. None is close to a colour a tab's
-// state will use (orange, blue, green, pale purple).
+// handed out. None is close to a colour a tab's state uses (purple, which
+// only ever means you, amber and green).
 var RepoColours = []string{
-	"#7dcfff", "#ff7eb6", "#d8c4a0", "#bb9af7",
+	"#7dcfff", "#ff7eb6", "#d8c4a0", "#e8955a",
 	"#73daca", "#f7768e", "#b4f9f8", "#c0caf5",
 }
 
 // named is the colours a plugin is told, by the names the plugin API uses,
-// in the order the spec lists them. CopyBadge, LookBackground and LookText
-// are InOut's own and left out.
+// in the order the spec lists them. CopyBadge is InOut's own and left
+// out.
 func named(t Theme) []struct {
 	name   string
 	colour color.Color

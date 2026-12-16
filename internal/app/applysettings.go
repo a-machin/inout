@@ -19,10 +19,9 @@ const unreadableSettings = "settings.json can't be read: "
 // applySettings makes s the window's settings. The keymap is built again
 // with the plugins' keys, the moves that depend on vim are made again (in
 // the lists open now too; a text field picks vim up the next time one
-// opens), and the tab is resized when the top bar or the bar's width
-// changed the room it has. Everything else reads m.set as it draws.
+// opens), and the tab is resized when line numbers changed the room it
+// has. Everything else reads m.set as it draws.
 func (m *Model) applySettings(s settings.Settings) {
-	barW := m.fullBarWidth()
 	m.set = s
 	m.rebuildKeymap()
 	m.nav = keys.NewNav(s.Vim)
@@ -31,9 +30,6 @@ func (m *Model) applySettings(s settings.Settings) {
 	}
 	if m.pins != nil {
 		m.pins.nav = keys.NewNav(s.Vim)
-	}
-	if m.notes != nil {
-		m.notes.nav = keys.NewNav(s.Vim)
 	}
 	if m.tabHist != nil {
 		m.tabHist.nav = keys.NewNav(s.Vim)
@@ -44,13 +40,8 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.settingsPage != nil {
 		m.settingsPage.nav = keys.NewNav(s.Vim)
 	}
-	if m.winH > 0 {
-		m.h = m.winH - m.topRows()
+	if m.h > 0 {
 		m.hideFloatIfTooSmall()
-		m.hideHarnessIfTooSmall()
-	}
-	if m.fullBarWidth() != barW {
-		m.stopSlide() // the slide was to the old width
 	}
 	m.syncShow()
 }

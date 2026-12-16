@@ -1,0 +1,653 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// errOnlyBoardDeletes is why a delete from anywhere but the board tab is
+// refused.
+var errOnlyBoardDeletes = errors.New("Only A can delete cards, from the board.")
+
+// boardState is a project's card counts as a tabs message says them, with
+// the file's time, size and mode when they were read, so the file is read
+// again only when one of them changes. A chmod can change whether it can be
+// read, and changes only the mode.
+type boardState struct {
+	todo, doing int
+	none        bool // no cards at all, done ones included
+	mod         time.Time
+	size        int64
+	mode        os.FileMode
+}
+
+// boardFor is project's board, opened the first time it is asked for, so
+// one lock covers every card written to it.
+func (s *Server) boardFor(project string) (*board.Board, error) {
+	if project == "" {
+		return nil, errors.New("no project given")
+	}
+	s.boardMu.Lock()
+	defer s.boardMu.Unlock()
+	if b := s.boards[project]; b != nil {
+		return b, nil
+	}
+	b, err := board.Open(paths.ProjectDir(project))
+	if err != nil {
+		return nil, err
+	}
+	s.boards[project] = b
+	return b, nil
+}
+
+// boardFile is the file project's board is kept in.
+func boardFile(project string) string {
+	return filepath.Join(paths.ProjectDir(project), "board.json")
+}
+
+// boardFacts is how many cards project's board has to do and doing, as last
+// read by refreshBoardFacts. It does no I/O, so a tabs message can ask for it.
+func (s *Server) boardFacts(project string) (todo, doing int) {
+	s.factsMu.Lock()
+	defer s.factsMu.Unlock()
+	st := s.boardState[project]
+	return st.todo, st.doing
+}
+
+// refreshBoardFacts reads project's board again when its file's time, size
+// or mode has changed (a card from another process, say), or when force is
+// set, and reports whether its counts are now different. A file that can't be
+// read counts as no cards.
+func (s *Server) refreshBoardFacts(project string, force bool) bool {
+	b, err := s.boardFor(project)
+	if err != nil {
+		return false
+	}
+	var next boardState
+	if fi, err := os.Stat(boardFile(project)); err == nil {
+		next.mod, next.size, next.mode = fi.ModTime(), fi.Size(), fi.Mode()
+	}
+	s.factsMu.Lock()
+	old, known := s.boardState[project]
+	s.factsMu.Unlock()
+	// No cards in a file that has something in it may be one that couldn't be
+	// read, and what stopped that can pass with the file just as it was.
+	if old.none && next.size > 0 {
+		force = true
+	}
+	if !force && known && old.mod.Equal(next.mod) && old.size == next.size && old.mode == next.mode {
+		return false
+	}
+	var done int
+	next.todo, next.doing, done = b.Counts()
+	next.none = next.todo+next.doing+done == 0
+	s.factsMu.Lock()
+	s.boardState[project] = next
+	s.factsMu.Unlock()
+	return old.todo != next.todo || old.doing != next.doing
+}
+
+// boardChanged re-reads project's counts after a change to its board and
+// sends the windows the tab list when they differ.
+func (s *Server) boardChanged(project string) {
+	if s.refreshBoardFacts(project, true) {
+		s.resendTabs()
+	}
+}
+
+// boardActor is who a board op from tab caller, speaking for r (see
+// projectCaller), is: the key a card it adds comes from, and its row. The
+// board tab's program is A's, so it acts as A, with no tab. Nothing else
+// acts as A: a float over the board tab isn't the board, and a tab with A's
+// key is refused.
+func boardActor(caller string, r store.TabRecord) (board.From, error) {
+	if r.Kind == "board" {
+		if r.ID != caller {
+			return board.From{}, errors.New("only the board itself acts from the board tab")
+		}
+		return board.From{Key: aKey}, nil
+	}
+	if r.Kind == "notes" {
+		return board.From{}, errors.New("the notes don't act on the board")
+	}
+	if strings.EqualFold(r.Key, aKey) {
+		return board.From{}, errors.New("only A acts as A")
+	}
+	return board.From{Tab: r.ID, Key: r.Key, Title: r.Title}, nil
+}
+
+// boardArgs is what the board ops are sent. A nil field wasn't sent.
+type boardArgs struct {
+	ID     string  `json:"id"`
+	Title  *string `json:"title"`
+	Notes  *string `json:"notes"`
+	Column *string `json:"column"`
+	Take   *bool   `json:"take"`
+	Search string  `json:"search"`
+}
+
+func (s *Server) registerBoardCalls() {
+	// start decodes a board op's arguments and finds its project's board
+	// and who is calling.
+	start := func(op, caller string, raw json.RawMessage) (a boardArgs, b *board.Board, r store.TabRecord, err error) {
+		if len(raw) > 0 {
+			if err = json.Unmarshal(raw, &a); err != nil {
+				return
+			}
+		}
+		if r, err = s.projectCaller(op, caller); err != nil {
+			return
+		}
+		b, err = s.boardFor(r.ProjectID)
+		return
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	s.calls["board-add"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-add", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		from, err := boardActor(caller, r)
+		if err != nil {
+			return nil, err
+		}
+		c := board.Card{Title: str(a.Title), Notes: str(a.Notes), Column: str(a.Column), By: from}
+		if c.Column == board.Doing {
+			c.On = from.Key
+		}
+		card, err := b.Add(c, s.clock())
+		if err != nil {
+			return nil, err
+		}
+		s.boardChanged(r.ProjectID)
+		return card, nil
+	}
+	s.calls["board-list"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-list", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		if col := str(a.Column); col != "" && !slices.Contains(board.Columns, col) {
+			return nil, fmt.Errorf("unknown column %q", col)
+		}
+		cards, err := b.List(a.Search, str(a.Column))
+		if err != nil {
+			return nil, err
+		}
+		if cards == nil {
+			cards = []board.Card{}
+		}
+		for i, c := range cards {
+			cards[i].Waiting = s.isHeld(r.ProjectID, c)
+		}
+		return cards, nil
+	}
+	s.calls["board-update"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-update", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		who, err := boardActor(caller, r)
+		if err != nil {
+			return nil, err
+		}
+		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes, Mover: who.Key}
+		switch {
+		case a.Take != nil && *a.Take:
+			if who.Key == "" {
+				return nil, errors.New("this tab has no key, so it can't be put on a card")
+			}
+			ch.On = &who.Key
+		case a.Take != nil:
+			none := ""
+			ch.On = &none
+		}
+		card, err := b.Update(a.ID, ch, s.clock())
+		if err != nil {
+			return nil, err
+		}
+		if card.Waiting = s.isHeld(r.ProjectID, card); !card.Waiting {
+			s.dropHeld(r.ProjectID, card.ID) // moved or taken, so it waits no more
+		}
+		s.boardChanged(r.ProjectID)
+		return card, nil
+	}
+	s.calls["board-delete"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-delete", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		if r.Kind != "board" || r.ID != caller {
+			return nil, errOnlyBoardDeletes
+		}
+		if err := b.Delete(a.ID); err != nil {
+			return nil, err
+		}
+		s.dropHeld(r.ProjectID, a.ID)
+		s.boardChanged(r.ProjectID)
+		return nil, nil
+	}
+	s.calls["board-send"] = func(caller string, raw json.RawMessage) (any, error) {
+		a, b, r, err := start("board-send", caller, raw)
+		if err != nil {
+			return nil, err
+		}
+		if r.Kind != "board" || r.ID != caller {
+			return nil, errOnlyBoardSends
+		}
+		main := s.mainOf(r.ProjectID)
+		if main == "" {
+			return nil, errNoMain
+		}
+		card, err := s.sendCard(b, r.ProjectID, a.ID, main, false)
+		settling := errors.Is(err, errMainSettling)
+		if settling || errors.Is(err, errMainWorking) {
+			card, err = s.holdCard(b, r.ProjectID, main, card)
+		}
+		if err != nil {
+			return nil, err
+		}
+		// One behind another waits for main to have done that first.
+		return board.Sent{Card: card, Cleared: settling && card.Waiting && s.firstHeld(r.ProjectID) == card.ID}, nil
+	}
+}
+
+// Why a card isn't sent to the main agent, as the board's status line.
+var (
+	errOnlyBoardSends = errors.New("Only A can send cards, from the board.")
+	errNoMain         = errors.New("No main agent is running in this project, so nothing was sent.")
+	errMainNotClaude  = errors.New("The main agent isn't running Claude right now, so nothing was sent.")
+	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")
+	errMainNoPrompt   = errors.New("The main agent hasn't had a prompt since it started, so nothing was sent. Type to it first.")
+	errMainDraft      = errors.New("You've started typing to the main agent, so nothing was sent.")
+	// These two never reach the board: the card is held instead.
+	errMainWorking  = errors.New("the main agent is working")
+	errMainSettling = errors.New("the main agent has just been cleared")
+	// errNotHeld is for a held card that stopped waiting before its turn.
+	errNotHeld = errors.New("the card no longer waits for the main agent")
+	// errSendUnknown is for a server stopping while the card is being typed.
+	errSendUnknown = errors.New("InOut stopped while the card was being sent, so it may not have arrived.")
+)
+
+// sendWait is how long a send waits for its turn in the main agent's input
+// queue before it is given up, under the 5 s the board waits for an answer.
+// A var so tests can shorten it.
+var sendWait = 2 * time.Second
+
+// clearSettle is how long after A clears a main agent a card is first typed
+// into it: Claude may not be reading input yet when its hook comes. A var so
+// tests can change it.
+var clearSettle = time.Second
+
+// maySend says whether a card may be typed into target, its project's main
+// agent, and why not when it may not. atPrompt is claudeAtPrompt of its tab.
+// Unlike a forum wake (mayWake), A asked for this, so a window showing the
+// tab doesn't stop it. It is only typed once Claude has finished its turn:
+// Enter could answer a permission prompt, and one can be up while the state
+// says working (a tool a subagent finished, or a key A typed, moves it on).
+// One with no state yet may have a startup question up (a new MCP server,
+// say), which no hook tells of, unless A has just cleared it.
+func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
+	state := claudeState(target)
+	switch {
+	case target.Kind != "claude" || target.Claude == nil || !atPrompt:
+		return errMainNotClaude
+	case state == "" && !finished(target, f):
+		return errMainNoPrompt
+	case state == claude.NeedsYou:
+		return errMainNeedsYou
+	case f.Draft:
+		return errMainDraft
+	case !finished(target, f) || f.Starting:
+		return errMainWorking
+	case f.Cleared.settling():
+		return errMainSettling
+	}
+	return nil
+}
+
+// finished reports whether r's Claude has nothing under way: its turn is
+// over, or A has just cleared it, which leaves it with no state. The clear
+// counts only for the process it was in: another Claude's start can be in
+// the record a moment before claudeCleared is told of it.
+func finished(r store.TabRecord, f wakeFacts) bool {
+	switch claudeState(r) {
+	case claude.Done:
+		return true
+	case "":
+		return r.Claude != nil && r.Claude.PID != 0 && r.Claude.PID == f.Cleared.pid
+	}
+	return false
+}
+
+// finishedAt is when r, a Claude that has finished, did: which stop, or
+// which clear, it is at.
+func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
+	if claudeState(r) == claude.Done {
+		return r.Claude.Since
+	}
+	return f.Cleared.at
+}
+
+// claudeCleared is told of every hook a tab's Claude sends, with the tab's
+// record after it. A SessionStart that says A cleared it is kept until the
+// next hook, but for the Notification that Claude is idle, which asks nothing.
+// It counts only if the Claude was seen to finish first (Quiet): work in the
+// background from before the clear can bring up a permission prompt with no
+// hook before it, and a turn A interrupted may have left some going. What
+// waited for the Claude to stop is sent once it has settled (stopped), away
+// from the hook's goroutine. A session that ends takes with it what was typed
+// to start it, so nothing is on its way any more.
+func (s *Server) claudeCleared(tab string, e claude.Event, r store.TabRecord) {
+	if e.Name == "Notification" && e.NotificationType == "idle_prompt" && e.AgentID == "" {
+		return
+	}
+	pid := 0
+	if r.Claude != nil {
+		pid = r.Claude.PID
+	}
+	var cleared clearedAt
+	s.setWakeFact(tab, func(f *wakeFacts) {
+		switch state := claudeState(r); {
+		case e.AgentID != "", state == claude.Working, state == claude.NeedsYou:
+			f.Quiet = 0 // a Stop with work still running leaves it working
+		case e.Name == "Stop":
+			f.Quiet = pid
+		}
+		if e.Name == "SessionStart" && e.Source == "clear" && pid != 0 && f.Quiet == pid {
+			now := time.Now()
+			cleared = clearedAt{pid, now, now.Add(clearSettle)}
+		}
+		f.Cleared = cleared
+		if e.Name == "SessionEnd" {
+			f.Starting = false
+		}
+	})
+	if cleared.pid == 0 {
+		return
+	}
+	go func() {
+		select {
+		case <-time.After(time.Until(cleared.settled)):
+			if s.wakeFactsOf(tab).Cleared == cleared {
+				s.stopped(tab)
+			}
+		case <-s.done:
+		}
+	}()
+}
+
+// claudeAtPrompt reports whether what is typed into tab reaches the Claude
+// in its record: that Claude is still running and has the terminal. A record
+// can say a Claude is done for a few seconds after it was killed, and for as
+// long as it is suspended, when a shell would get the text and run it. The
+// kernel is asked now: the holder's answer (Info) can be seconds old.
+func claudeAtPrompt(tab *Tab) bool {
+	c := tab.Record.Claude
+	o := claudeOwner{program: tab.Term.ProgramPID(), asClaude: startedAsClaude(tab.Record.Argv)}
+	return c != nil && o.startedIn(c.PID) && proc.HasTerminal(c.PID)
+}
+
+// boardPrompt is what sending c types into the main agent's tab. A card is
+// any session's text, so escape codes and control characters are taken out
+// of it: one that ended the paste could press keys. The notes keep their
+// line breaks.
+func boardPrompt(c board.Card) string {
+	text := claude.OneLineWhole(ansi.Strip(c.Title))
+	if notes := claude.Lines(ansi.Strip(c.Notes), math.MaxInt); notes != "" {
+		text += "\n" + notes
+	}
+	return fmt.Sprintf("A sent you card %s from the project board. It's now in doing, with you on it.\n\n%s\n\n"+
+		"Act on it, and move it to done with board_update id %s when it's finished and checked.", c.ID, text, c.ID)
+}
+
+// cardOn is the card with id on b.
+func cardOn(b *board.Board, id string) (board.Card, error) {
+	cards, err := b.List("", "")
+	if err != nil {
+		return board.Card{}, err
+	}
+	if i := slices.IndexFunc(cards, func(c board.Card) bool { return c.ID == id }); i >= 0 {
+		return cards[i], nil
+	}
+	return board.Card{}, board.ErrNoCard
+}
+
+// sendCard types card id of b into tab main, then puts it in doing with main
+// on it. waiting is for a card sent because it was held, which only goes if
+// it still is. With errMainWorking or errMainSettling the card is given back
+// as it is.
+func (s *Server) sendCard(b *board.Board, project, id, main string, waiting bool) (board.Card, error) {
+	card, err := s.typeCard(b, project, id, main, waiting)
+	if err != nil {
+		return card, err
+	}
+	doing, on := board.Doing, "main"
+	card, err = b.Update(id, board.Change{Column: &doing, On: &on}, s.clock())
+	if err != nil {
+		return card, fmt.Errorf("The card was sent to the main agent, but it couldn't be moved: %w", err)
+	}
+	s.boardChanged(project)
+	return card, nil
+}
+
+// typeCard types card id of b into tab main and presses Enter, and gives the
+// card it read. The card and the tab are looked at on the tab's input
+// goroutine, right before typing, so anything A typed ahead of it is seen
+// and nothing typed after it lands in the middle. An error means nothing was
+// typed, errSendUnknown apart.
+func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool) (board.Card, error) {
+	type result struct {
+		card board.Card
+		err  error
+	}
+	try := func() (board.Card, error) {
+		card, err := cardOn(b, id)
+		if err != nil {
+			return card, err
+		}
+		if waiting && !s.isHeld(project, card) {
+			return card, errNotHeld
+		}
+		tab := s.tabs.Get(main)
+		if tab == nil {
+			return card, errMainNotClaude
+		}
+		if err := maySend(tab.Record, claudeAtPrompt(tab), s.wakeFactsOf(main)); err != nil {
+			return card, err
+		}
+		if !waiting && s.cardFirst(tab.Record) {
+			return card, errMainWorking // one that has waited longer goes first
+		}
+		if !s.claimStart(main) {
+			return card, errMainWorking // a forum wake has this stop
+		}
+		// Main's next turn may have started since maySend looked, and its
+		// hook has already come and gone: a claim made now would never be
+		// cleared. Look again, and let go of it if main isn't done.
+		if again := s.tabs.Get(main); again == nil || !finished(again.Record, s.wakeFactsOf(main)) {
+			s.setWakeFact(main, func(f *wakeFacts) { f.Starting = false })
+			return card, errMainWorking
+		}
+		s.dropHeld(project, id)
+		tab.Term.Paste(boardPrompt(card))
+		tab.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+		return card, nil
+	}
+	var taken atomic.Bool // by the typing, or by giving up on it
+	answer := make(chan result, 1)
+	queued := s.input(main, "a board card", func(*tabInput) {
+		if taken.CompareAndSwap(false, true) {
+			card, err := try()
+			answer <- result{card, err}
+		}
+	})
+	if !queued {
+		return board.Card{}, errMainNotClaude
+	}
+	giveUp := time.NewTimer(sendWait)
+	defer giveUp.Stop()
+	for {
+		select {
+		case r := <-answer:
+			return r.card, r.err
+		case <-giveUp.C:
+			if taken.CompareAndSwap(false, true) {
+				return board.Card{}, errMainNotClaude // still waiting its turn, and now never typed
+			}
+			// Being typed: wait to hear how it went.
+		case <-s.done:
+			return board.Card{}, errSendUnknown
+		}
+	}
+}
+
+// heldCards is the cards waiting for a project's main agent to stop, the one
+// that has waited longest first. They are the project's, so a new main agent
+// gets them. tab and since are the last stop they had their turn at: whose,
+// and when it was (finishedAt, so a clear counts as one).
+type heldCards struct {
+	cards []heldCard
+	tab   string
+	since time.Time
+}
+
+// heldCard is a card that waits, and where it was when A sent it.
+type heldCard struct{ id, column, on string }
+
+// waits reports whether c, the card as it is now, still waits: it is in the
+// same column, and nobody else has gone on it.
+func (h heldCard) waits(c board.Card) bool {
+	return h.id == c.ID && h.column == c.Column && (c.On == "" || c.On == h.on)
+}
+
+// isHeld reports whether c, as it is now, waits for project's main agent.
+func (s *Server) isHeld(project string, c board.Card) bool {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	h := s.held[project]
+	return h != nil && slices.ContainsFunc(h.cards, func(x heldCard) bool { return x.waits(c) })
+}
+
+// dropHeld stops card id of project waiting, or all of them for "".
+func (s *Server) dropHeld(project, id string) {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	h := s.held[project]
+	if h == nil {
+		return
+	}
+	h.cards = slices.DeleteFunc(h.cards, func(x heldCard) bool { return id == "" || x.id == id })
+	if len(h.cards) == 0 {
+		delete(s.held, project)
+	}
+}
+
+// firstHeld is the id of the card that has waited longest for project's main
+// agent, or "".
+func (s *Server) firstHeld(project string) string {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	if h := s.held[project]; h != nil {
+		return h.cards[0].id
+	}
+	return ""
+}
+
+// holdCard has card wait for project's main agent, in tab main, to stop, and
+// gives it as it then is. One that waits already keeps its place. Main may
+// have stopped since it was seen at work, with nothing held to send, so it
+// is looked at again: the card may have gone by the time this returns.
+func (s *Server) holdCard(b *board.Board, project, main string, card board.Card) (board.Card, error) {
+	if !s.isHeld(project, card) {
+		s.dropHeld(project, card.ID)
+		s.heldMu.Lock()
+		h := s.held[project]
+		if h == nil {
+			h = &heldCards{}
+			s.held[project] = h
+		}
+		h.cards = append(h.cards, heldCard{card.ID, card.Column, card.On})
+		s.heldMu.Unlock()
+	}
+	if t := s.tabs.Get(main); t != nil && finished(t.Record, s.wakeFactsOf(main)) {
+		s.stopped(main)
+	}
+	card, err := cardOn(b, card.ID)
+	if err != nil {
+		return card, err
+	}
+	card.Waiting = s.isHeld(project, card)
+	return card, nil
+}
+
+// sendHeld sends tab, when it is its project's main agent and has finished,
+// the card that has waited longest. One that no longer waits is passed over;
+// one that can't be typed now keeps its place for the next stop.
+func (s *Server) sendHeld(tab string) {
+	t, facts := s.tabs.Get(tab), s.wakeFactsOf(tab)
+	if t == nil || !finished(t.Record, facts) || facts.Cleared.settling() {
+		return // one just cleared is sent it once it has settled (claudeCleared)
+	}
+	project := t.Record.ProjectID
+	if s.firstHeld(project) == "" || s.mainOf(project) != tab {
+		return
+	}
+	b, err := s.boardFor(project)
+	if err != nil {
+		log.Printf("server: can't send the cards waiting in %s: %v", project, err)
+		return
+	}
+	for id := s.firstHeld(project); id != ""; id = s.firstHeld(project) {
+		_, err := s.sendCard(b, project, id, tab, true)
+		if errors.Is(err, errNotHeld) || errors.Is(err, board.ErrNoCard) {
+			s.dropHeld(project, id)
+			continue
+		}
+		if err != nil {
+			log.Printf("server: card %s in %s, waiting for the main agent: %v", id, project, err)
+		}
+		break
+	}
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	if h := s.held[project]; h != nil {
+		h.tab, h.since = tab, finishedAt(t.Record, facts)
+	}
+}
+
+// cardFirst reports whether r is a main agent whose stop a waiting card
+// hasn't had its turn at yet, so a forum post has to wait for that.
+func (s *Server) cardFirst(r store.TabRecord) bool {
+	if r.Claude == nil || s.mainOf(r.ProjectID) != r.ID {
+		return false
+	}
+	since := finishedAt(r, s.wakeFactsOf(r.ID))
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	h := s.held[r.ProjectID]
+	return h != nil && (h.tab != r.ID || !h.since.Equal(since))
+}

@@ -78,7 +78,7 @@ func (m *Model) syncPluginPopup() {
 		m.pluginPops = append([]protocol.Message{m.pluginPop.message()}, m.pluginPops...)
 		m.closePluginPopup()
 	}
-	if m.mode != modeTab || m.link != linkUp {
+	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp {
 		return
 	}
 	i := slices.IndexFunc(m.pluginPops, func(p protocol.Message) bool { return p.Tab == m.focused })
@@ -151,6 +151,16 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 		p.sel = min(p.sel+1, max(len(p.choices)-1, 0))
 	}
 	return nil
+}
+
+// hints are the bottom bar's buttons while p shows. Each choice's own key is
+// on its row.
+func (p *pluginPopup) hints() []Hint {
+	out := []Hint{{Key: "esc", Label: "close", Press: "esc"}}
+	if len(p.choices) > 0 {
+		out = append([]Hint{{Key: "⏎", Label: "pick", Press: "enter"}, {Key: "↑/↓", Label: "move"}}, out...)
+	}
+	return out
 }
 
 // answerPopup sends the answer and takes the popup down.
@@ -261,17 +271,79 @@ func bodyRows(body string, text lipgloss.Style, wrap, room int) []string {
 	return append(rows, "")
 }
 
+// confirmAnswer is one answer of a y/n question as its box shows it: shown,
+// then label. press is the key a click on it stands for.
+type confirmAnswer struct{ press, shown, label string }
+
+func (a confirmAnswer) width() int { return ansi.StringWidth(a.shown + " " + a.label) }
+
+// answerGap goes between two answers on a row.
+const answerGap = "   "
+
+// confirmAnswers is the rows of answers under the showing question, the last
+// ones in its box: both on one, or one each when that's over limit cells.
+func (m *Model) confirmAnswers(limit int) [][]confirmAnswer {
+	yes, no := confirmAnswer{"y", "y", m.confirm.yesLabel}, confirmAnswer{"n", "n / esc", m.confirm.noLabel}
+	if yes.width()+len(answerGap)+no.width() > limit {
+		return [][]confirmAnswer{{yes}, {no}}
+	}
+	return [][]confirmAnswer{{yes, no}}
+}
+
+// confirmRoom is how wide a row in the question's box can be.
+func (m *Model) confirmRoom() int {
+	tabW, _ := m.tabArea()
+	return max(tabW-4, 1)
+}
+
+// confirmAnswerAt is the key of the answer drawn at window cell x, y, in box
+// at bx, by, "" for none.
+func (m *Model) confirmAnswerAt(box string, bx, by, x, y int) string {
+	rows := m.confirmAnswers(m.confirmRoom())
+	i := y - (by + lipgloss.Height(box) - 1 - len(rows)) // the last rows over the bottom edge
+	if i < 0 || i >= len(rows) {
+		return ""
+	}
+	at, end := bx+2, bx+lipgloss.Width(box)-2 // inside the edge and the space by it
+	for _, a := range rows[i] {
+		if x >= at && x < min(at+a.width(), end) {
+			return a.press
+		}
+		at += a.width() + len(answerGap)
+	}
+	return ""
+}
+
+// hints are the bottom bar's buttons while the question shows: its answers
+// and nothing else.
+func (c *confirmation) hints() []Hint {
+	return []Hint{{Key: "y", Label: c.yesLabel, Press: "y"}, {Key: "n/esc", Label: c.noLabel, Press: "n"}}
+}
+
 // confirmBox draws the showing y/n question: the same box as a plugin's
-// popup, with one keys line (`y close   n / esc keep it`) under the body.
+// popup, with its answers (`y close   n / esc keep it`) under the body.
 func (m *Model) confirmBox() string {
 	c, t := m.confirm, m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
 	text, muted, keyStyle := base.Foreground(t.Text), base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true)
-	tabW, tabH := m.tabArea()
-	wrap := min(popupBodyWidth, max(tabW-4, 1))
-	rows := bodyRows(c.body, text, wrap, tabH-4)
-	rows = append(rows, keyStyle.Render("y")+muted.Render(" "+c.yesLabel+"   ")+keyStyle.Render("n / esc")+muted.Render(" "+c.noLabel))
-	return m.raisedBox(" "+c.title+" ", "", rows)
+	_, tabH := m.tabArea()
+	room := m.confirmRoom()
+	answers := m.confirmAnswers(room)
+	rows := bodyRows(c.body, text, min(popupBodyWidth, room), tabH-3-len(answers))
+	for _, row := range answers {
+		var parts []string
+		for _, a := range row {
+			parts = append(parts, keyStyle.Render(a.shown)+muted.Render(" "+a.label))
+		}
+		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
+	}
+	return m.raisedBox(" "+cutQuestion(c.title, room)+" ", "", rows)
+}
+
+// cutQuestion is q in w cells, with "…" before the question mark, and the
+// quote before that, when it's cut.
+func cutQuestion(q string, w int) string {
+	return ansi.Truncate(q, w, "…"+q[len(strings.TrimRight(q, `"?`)):])
 }
 
 // popupChoiceAt is the choice a click on row y of the window picks, or -1.

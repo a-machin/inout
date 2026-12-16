@@ -11,7 +11,7 @@ import (
 )
 
 var lookUsage = usage{
-	what:  "Lights this tab up purple in the user's tab bar with a line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. It never starts a server.",
+	what:  "Lights this tab up purple in the user's list of tabs with a line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. It never starts a server.",
 	forms: []string{`inout look "<one short line on what it is>"`},
 	examples: []string{
 		`inout look "Need your OK to delete the old migrations"`,
