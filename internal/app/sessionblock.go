@@ -1,9 +1,8 @@
 package app
 
-// This file is the Session block, column 2 under the list: what the open
-// session is for, what it's doing and how far through its plan it is
-// (sessionlines.go has the lines), its links, and the question it asks
-// before the session is closed.
+// This file is the Session block, column 2 under the list: a summary of the
+// open session, as tall as what it says (sessionlines.go has the lines),
+// and the question it asks before the session is closed.
 
 import (
 	"slices"
@@ -20,8 +19,15 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// sessionRows is the block's height, border included: nine lines inside.
-const sessionRows = 11
+// sessionMinRows and sessionUsualMax are the block's height, border
+// included, at the least, and at the most before half of column 2 is more.
+const (
+	sessionMinRows  = 7
+	sessionUsualMax = 11
+)
+
+// unbounded is a height no block's lines reach.
+const unbounded = 1 << 16
 
 // closeAgainAfter is how long a session the block has closed can't be
 // closed again: the server has it, and takes the tab away soon.
@@ -31,14 +37,13 @@ const closeAgainAfter = 5 * time.Second
 // second press, or the key held down, would close the next session.
 const closeRest = 700 * time.Millisecond
 
-// sessionBlock is the Session block. Its picked link and its close
-// question are about tab, and go when another session opens or focus moves
-// off the block (sync).
+// sessionBlock is the Session block. Its close question is about tab, and
+// goes when another session opens or focus moves off the block (sync).
 type sessionBlock struct {
 	emptyBlock
 	tab       string
-	pick      int     // the link picked with tab, from 1; 0 for none
 	asking    bool    // the close question is up
+	measuring bool    // Rows is working out the height
 	closeBack BlockID // where focus goes once it's answered
 	closed    string  // the last session it closed, and when
 	closedAt  time.Time
@@ -53,14 +58,30 @@ func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 
 func (*sessionBlock) Title(m *Model) (left, right string) { return "SESSION", "" }
 
-// Rows is nine lines inside the border, and the block doesn't show with
-// Everything picked, as column 2 is all lists then, nor in a window too
-// narrow for both columns whole.
+// Rows is as tall as what the block says, between 7 and half of column 2
+// (never under 11), and at least its close question's rows while that's up.
+// The block doesn't show with Everything picked, as column 2 is all lists
+// then, nor in a window too narrow for both columns whole.
 func (b *sessionBlock) Rows(m *Model, w, avail int) int {
 	if !b.shows(m) {
 		return -1
 	}
-	return sessionRows
+	// Which session it describes depends on column 2's highlighted row, and
+	// column 2's rows on the block's height, so asked again from inside,
+	// it says today's height.
+	if b.measuring {
+		return sessionUsualMax
+	}
+	b.measuring = true
+	defer func() { b.measuring = false }()
+	b.sync(m)
+	rows := min(max(len(b.summary(m, w-4, unbounded))+2, sessionMinRows), max(sessionUsualMax, avail/2))
+	if b.asking {
+		if f, ok := b.facts(m); ok {
+			rows = max(rows, len(closeLines(m, f, w-4))+2)
+		}
+	}
+	return rows
 }
 
 // shows reports whether the block is on screen.
@@ -82,7 +103,7 @@ func (*sessionBlock) about(m *Model) string {
 // when it isn't one (nothing, the forum, the board).
 func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 	t, ok := m.tabInfo(b.about(m))
-	if !ok || t.Kind == "forum" || t.Kind == "board" {
+	if !ok || t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 		return sessionFacts{}, false
 	}
 	return m.factsOf(t), true
@@ -106,18 +127,12 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 	return f
 }
 
-// sync drops the picked link and the close question when they're about a
-// session the block isn't about any more or the block has lost focus,
-// and keeps the pick on a link that's still there.
+// sync drops the close question when it's about a session the block isn't
+// about any more or the block has lost focus.
 func (b *sessionBlock) sync(m *Model) {
 	tab := b.about(m)
 	if tab != b.tab || m.shell.focus != BlockSession {
-		b.tab, b.pick, b.asking = tab, 0, false
-		return
-	}
-	if b.pick > 0 {
-		f, _ := b.facts(m)
-		b.pick = min(b.pick, len(sessionLinks(f.Tab)))
+		b.tab, b.asking = tab, false
 	}
 }
 
@@ -127,15 +142,15 @@ func (b *sessionBlock) Focusable(m *Model) bool {
 	return ok && b.shows(m)
 }
 
-// Focused starts with no link picked.
+// Focused starts with no question up.
 func (b *sessionBlock) Focused(m *Model, from BlockID) {
-	b.tab, b.pick, b.asking = b.about(m), 0, false
+	b.tab, b.asking = b.about(m), false
 }
 
-// lines is what's drawn inside the block, h lines w wide: the session's
-// lines with the block's keys on the last row, or the close question.
-func (b *sessionBlock) lines(m *Model, w, h int) []styledLine {
-	b.sync(m)
+// summary is the session's lines, h at most, w wide: what the block says
+// when no question is up. It's the lines Rows measures and View and Mouse
+// use.
+func (b *sessionBlock) summary(m *Model, w, h int) []styledLine {
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	f, ok := b.facts(m)
 	if !ok {
@@ -148,35 +163,17 @@ func (b *sessionBlock) lines(m *Model, w, h int) []styledLine {
 		}
 		return []styledLine{styledLine{{text: text, style: muted}}.fit(w)}
 	}
-	if b.asking {
-		return closeLines(m, f, w)
-	}
-	f.Pick = b.pick
-	lines := blockLines(m.theme, f, w)
-	if len(lines) > h-1 {
-		lines = lines[:max(h-1, 0)]
-	}
-	for len(lines) < h-1 {
-		lines = append(lines, nil)
-	}
-	return append(lines, b.keyLine(f, muted).fit(w))
+	return blockLines(m.theme, f, w, h)
 }
 
-// keyLine is the block's last row: what its keys do for this session.
-func (*sessionBlock) keyLine(f sessionFacts, muted lipgloss.Style) styledLine {
-	record := lineSeg{text: "o record", style: muted, act: actRecord}
-	if f.Tab.Record == nil {
-		record.text = "o notes"
+// lines is what's drawn inside the block, h lines w wide: the session's
+// summary, or the close question.
+func (b *sessionBlock) lines(m *Model, w, h int) []styledLine {
+	b.sync(m)
+	if f, ok := b.facts(m); ok && b.asking {
+		return cutTo(closeLines(m, f, w), h)
 	}
-	sep := lineSeg{text: hintSep, style: muted}
-	shut := lineSeg{text: "x close", style: muted, act: actClose}
-	switch kindOf(f.Tab, f.Main) {
-	case kindShell:
-		return styledLine{shut}
-	case kindHarness:
-		return styledLine{{text: "⏎ open", style: muted, act: actOpen}, sep, record}
-	}
-	return styledLine{record, sep, shut}
+	return b.summary(m, w, h)
 }
 
 func (b *sessionBlock) View(m *Model, w, h int, focused bool) string {
@@ -187,25 +184,20 @@ func (b *sessionBlock) View(m *Model, w, h int, focused bool) string {
 	return strings.Join(out, "\n")
 }
 
-// Hints are what the block's keys do while it has focus; x is on its own
-// last row (S11).
+// Hints are what the block's keys do while it has focus.
 func (b *sessionBlock) Hints(m *Model) []Hint {
 	b.sync(m)
 	if b.asking {
 		return []Hint{{Key: "y", Label: "close", Action: keys.CloseTab}, {Key: "n", Label: "keep", Action: keys.ListBack}}
 	}
 	f, _ := b.facts(m)
-	var out []Hint
-	if len(sessionLinks(f.Tab)) > 0 {
-		out = append(out, Hint{Key: "tab", Label: "links", Action: keys.NextLink})
+	kind := kindOf(f.Tab, f.Main)
+	out := []Hint{{Key: "⏎", Label: "open", Action: keys.ListOpen}}
+	if kind != kindShell {
+		out = append(out, Hint{Key: "o", Label: "record", Action: keys.Record})
 	}
-	out = append(out, Hint{Key: "⏎", Label: "open", Action: keys.ListOpen})
-	if kindOf(f.Tab, f.Main) != kindShell {
-		label := "record"
-		if f.Tab.Record == nil {
-			label = "notes"
-		}
-		out = append(out, Hint{Key: "o", Label: label, Action: keys.Record})
+	if kind != kindHarness {
+		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
 	up := "k"
 	if !m.set.Vim {
@@ -230,9 +222,8 @@ func (b *sessionBlock) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// Do walks the links, opens the picked one (or the session with none
-// picked), opens Claude's record and closes the session. There's nothing
-// below the block, and up goes back to the list.
+// Do opens the session, opens Claude's record and closes the session.
+// There's nothing below the block, and up goes back to the list.
 func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	b.sync(m)
 	f, ok := b.facts(m)
@@ -249,16 +240,8 @@ func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	links := sessionLinks(f.Tab)
 	switch a {
-	case keys.NextLink:
-		b.pick = (b.pick + 1) % (len(links) + 1)
-	case keys.PrevLink:
-		b.pick = (b.pick + len(links)) % (len(links) + 1)
 	case keys.ListOpen:
-		if b.pick > 0 {
-			return true, m.openLink(links[b.pick-1])
-		}
 		var cmd tea.Cmd
 		if m.Selection().Tab != f.Tab.ID {
 			cmd = m.SelectTab(f.Tab.ID)
@@ -280,8 +263,8 @@ func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// Mouse runs what's under a click: the line's link, the open decisions, or
-// one of the keys on the last row.
+// Mouse runs what's under a click: the open decisions, or an answer to the
+// close question.
 func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
@@ -296,19 +279,12 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	var a keys.Action
 	switch lines[e.Y].actAt(e.X - 1) {
-	case actLink:
-		f, _ := b.facts(m)
-		return m.openLink(sessionLinks(f.Tab)[max(b.pick, 1)-1])
 	case actDecisions:
 		// The overlay is about the open session.
 		if m.Selection().Tab == b.tab {
 			return m.openDecisions()
 		}
 		return nil
-	case actOpen:
-		a = keys.ListOpen
-	case actRecord:
-		a = keys.Record
 	case actClose:
 		a = keys.CloseTab
 	case actKeep:
@@ -388,7 +364,7 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 	back := m.FocusedBlock()
 	m.Focus(BlockSession)
 	b.sync(m)
-	b.pick, b.asking, b.closeBack = 0, true, back
+	b.asking, b.closeBack = true, back
 	return nil
 }
 

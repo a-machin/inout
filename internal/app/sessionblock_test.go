@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,9 +47,15 @@ func sessionTabs() []protocol.TabInfo {
 // sessionWindow is a 200×50 window at sessionNow with tab on open, of tabs.
 func sessionWindow(t *testing.T, on string, tabs []protocol.TabInfo) *harness {
 	t.Helper()
+	return sessionWindowSize(t, 200, 50, on, tabs)
+}
+
+// sessionWindowSize is sessionWindow at w×h.
+func sessionWindowSize(t *testing.T, width, height int, on string, tabs []protocol.TabInfo) *harness {
+	t.Helper()
 	s := testSettings(t)
 	s.KeyPopup.DelayMs = 0
-	h := start(t, s, 200, 50, nil)
+	h := start(t, s, width, height, nil)
 	h.m.now = func() time.Time { return sessionNow }
 	h.m.openOn = on
 	h.server(sessionMsg(tabs))
@@ -143,43 +150,6 @@ func closes(sent []protocol.Message, tab string) int {
 	return n
 }
 
-func TestSessionBlockGoldens(t *testing.T) {
-	bare := sessionTabs()
-	for _, c := range []struct {
-		name, on string
-		press    []string
-	}{
-		{"session-s05", "k", nil},
-		{"session-norecord", "a", nil},
-		{"session-shell", "z", nil},
-		{"session-harness", "main", nil},
-		{"session-s11-link", "k", []string{"ctrl+shift+b", "ctrl+shift+j", "tab", "tab"}},
-		{"session-close", "k", []string{"ctrl+shift+b", "ctrl+shift+j", "x"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			h := sessionWindow(t, c.on, bare)
-			h.press(c.press...)
-			golden(t, h, c.name)
-		})
-	}
-}
-
-func TestSessionBlockHints(t *testing.T) {
-	for on, want := range map[string]string{
-		"k": "o record · x close", "a": "o notes · x close", "z": "x close", "main": "⏎ open · o record",
-	} {
-		rows := strings.Split(sessionText(sessionWindow(t, on, sessionTabs())), "\n")
-		if got := rows[len(rows)-1]; got != want {
-			t.Errorf("%s: last row %q, want %q", on, got, want)
-		}
-	}
-	h := sessionWindow(t, "k", sessionTabs())
-	h.m.Focus(BlockSession)
-	if got, want := shellBarText(h), "tab links · ⏎ open · o record · k back to list · esc terminal"; !strings.HasPrefix(got, want) {
-		t.Errorf("the bar is %q, want %q", got, want)
-	}
-}
-
 func TestSessionBlockForumRow(t *testing.T) {
 	h := sessionWindow(t, "forum", sessionTabs())
 	if got := sessionText(h); !strings.HasPrefix(got, "Pick a session to see it here") {
@@ -187,83 +157,6 @@ func TestSessionBlockForumRow(t *testing.T) {
 	}
 	if h.m.focusable(BlockSession) {
 		t.Error("the block takes focus with nothing to describe")
-	}
-}
-
-func TestLinkWalk(t *testing.T) {
-	h := sessionWindow(t, "k", sessionTabs())
-	h.m.Focus(BlockSession)
-	want := func(s string) {
-		t.Helper()
-		if got := sessionText(h); !strings.Contains(got, s) {
-			t.Errorf("%q isn't in the block:\n%s", s, got)
-		}
-	}
-	h.press("tab")
-	want("› branch dr-textbox  1 of 3")
-	h.press("tab")
-	want("› PR 412 open  2 of 3")
-	h.press("shift+tab")
-	want("› branch dr-textbox  1 of 3")
-	h.press("shift+tab")
-	want("Branch dr-textbox · 2 links")
-	h.press("shift+tab")
-	want("› SD-1  3 of 3")
-	h.press("tab")
-	want("Branch dr-textbox · 2 links")
-	// Leaving the block clears the pick.
-	h.press("tab", "k")
-	wantFocus(t, h, BlockList, "k in the Session block")
-	want("Branch dr-textbox · 2 links")
-}
-
-func TestLinkWalkEdges(t *testing.T) {
-	tabs := sessionTabs()
-	tabs[3].Branch = ""
-	tabs[3].Record.Links = tabs[3].Record.Links[:1]
-	h := sessionWindow(t, "k", tabs)
-	h.m.Focus(BlockSession)
-	h.press("tab")
-	if got := sessionText(h); !strings.Contains(got, "› PR 412 open  1 of 1") {
-		t.Errorf("one link, no branch:\n%s", got)
-	}
-	tabs[3].Record = nil
-	h.server(sessionMsg(tabs))
-	h.press("tab", "shift+tab", "tab")
-	wantFocus(t, h, BlockSession, "tab with no links")
-	if strings.Contains(sessionText(h), "›") {
-		t.Errorf("a link is picked with none there:\n%s", sessionText(h))
-	}
-}
-
-func TestPickClampedOnUpdate(t *testing.T) {
-	tabs := sessionTabs()
-	h := sessionWindow(t, "k", tabs)
-	h.m.Focus(BlockSession)
-	h.press("tab", "tab", "tab")
-	tabs[3].Record = &protocol.SessionRecord{Links: tabs[3].Record.Links[:1]}
-	h.server(sessionMsg(tabs))
-	if got := sessionText(h); !strings.Contains(got, "› PR 412 open  2 of 2") {
-		t.Errorf("after a link went:\n%s", got)
-	}
-}
-
-func TestLinkOpen(t *testing.T) {
-	opened := takeOpens(t)
-	tabs := sessionTabs()
-	tabs[3].Repo = realDir(t)
-	h := sessionWindow(t, "k", tabs)
-	h.m.Focus(BlockSession)
-	openLinks(h, h.press("tab", "enter"))
-	openLinks(h, h.press("tab", "enter"))
-	if want := []string{tabs[3].Repo, "https://example.test/pull/412"}; !slices.Equal(*opened, want) {
-		t.Fatalf("opened %q, want %q", *opened, want)
-	}
-	wantFocus(t, h, BlockSession, "opening a link")
-	h.press("shift+tab", "shift+tab", "enter")
-	wantFocus(t, h, BlockTerminal, "enter with no link picked")
-	if len(*opened) != 2 {
-		t.Errorf("enter with none picked opened %q", (*opened)[2:])
 	}
 }
 
@@ -338,31 +231,203 @@ func TestSessionBlockFocusFromListEnd(t *testing.T) {
 	}
 }
 
-func TestSessionClicks(t *testing.T) {
-	opened := takeOpens(t)
+// notesTabs is sessionTabs with 5K1's summary, notes and the built-in
+// summary of 1A1 (which keeps no record).
+func notesTabs() []protocol.TabInfo {
 	tabs := sessionTabs()
-	tabs[3].Repo = realDir(t)
-	h := sessionWindow(t, "k", tabs)
+	k := &tabs[3]
+	k.Record.UpdatedAt = ago(time.Minute)
+	k.AgentNotes = []string{"Left paste out, it needs a server change", "Check ctrl+c in the box first"}
+	k.AgentNotesAt = clock
+	return tabs
+}
+
+func TestSessionBlockGoldens(t *testing.T) {
+	longNotes := func() []protocol.TabInfo {
+		tabs := notesTabs()
+		tabs[3].AgentNotes = nil
+		for i := range 5 {
+			tabs[3].AgentNotes = append(tabs[3].AgentNotes, strings.Repeat("A note that runs on, number "+strconv.Itoa(i+1)+". ", 6)[:160])
+		}
+		return tabs
+	}
+	for _, c := range []struct {
+		name, on string
+		w, h     int
+		tabs     func() []protocol.TabInfo
+		press    []string
+	}{
+		{"session-s05", "k", 200, 50, sessionTabs, nil},
+		{"session-auto", "a", 200, 50, func() []protocol.TabInfo {
+			tabs := sessionTabs()
+			tabs[2].Auto = &protocol.SessionRecord{Summary: "Making the ack test wait for the right event.", Now: "rerunning it with -race", PlanDone: 1, PlanTotal: 3, UpdatedAt: ago(time.Minute)}
+			return tabs
+		}, nil},
+		{"session-notes", "k", 200, 50, notesTabs, nil},
+		{"session-waiting", "k", 200, 50, func() []protocol.TabInfo {
+			tabs := notesTabs()
+			tabs[3].State, tabs[3].Since, tabs[3].NeedsYou = "needs_you", ago(5*time.Minute), "Shall I drop the old answer box, or keep it behind a flag until the vim keys are in?"
+			return tabs
+		}, nil},
+		{"session-norecord", "a", 200, 50, sessionTabs, nil},
+		{"session-shell", "z", 200, 50, func() []protocol.TabInfo {
+			tabs := sessionTabs()
+			tabs[5].Command = "make test"
+			return tabs
+		}, nil},
+		{"session-harness", "main", 200, 50, sessionTabs, nil},
+		{"session-close", "k", 200, 50, sessionTabs, []string{"ctrl+shift+b", "ctrl+shift+j", "x"}},
+		{"session-notes-140", "k", 140, 40, longNotes, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := sessionWindowSize(t, c.w, c.h, c.on, c.tabs())
+			h.press(c.press...)
+			golden(t, h, c.name)
+		})
+	}
+}
+
+// The block's height follows what it says, within 7 rows and half of
+// column 2 (never under 11).
+func TestSessionBlockGrows(t *testing.T) {
+	rows := func(h *harness) int {
+		r, ok := h.m.blockRect(BlockSession)
+		if !ok {
+			t.Fatal("no Session block")
+		}
+		return r.H
+	}
+	if got := rows(sessionWindow(t, "a", sessionTabs())); got != 7 {
+		t.Errorf("a bare session is %d rows, want 7", got)
+	}
+	if got := rows(sessionWindow(t, "k", notesTabs())); got != 13 {
+		t.Errorf("the spec's drawing is %d rows, want 13", got)
+	}
+	long := notesTabs()
+	long[3].AgentNotes = nil
+	for range 5 {
+		long[3].AgentNotes = append(long[3].AgentNotes, strings.Repeat("a note that runs on ", 8)[:160])
+	}
+	tall := sessionWindow(t, "k", long)
+	if got := rows(tall); got > 24 {
+		t.Errorf("five long notes are %d rows at 48 of column 2, want at most 24", got)
+	}
+	if got := rows(sessionWindowSize(t, 200, 22, "k", long)); got != 11 {
+		t.Errorf("at 20 rows of column 2 the block is %d rows, want 11", got)
+	}
+	// The list above takes what's left and keeps its highlighted row.
+	if got := sessionText(tall); !strings.Contains(got, "Claude's notes") {
+		t.Errorf("a window with room cuts the notes:\n%s", got)
+	}
+	for _, sz := range [][2]int{{200, 50}, {140, 24}, {140, 20}} {
+		h := sessionWindowSize(t, sz[0], sz[1], "k", long)
+		if !strings.Contains(h.plain(), "5K1 Text box") || !strings.Contains(strings.Join(listRowsText(h), "\n"), "5K1 Text box") {
+			t.Errorf("%dx%d: the list lost its highlighted row", sz[0], sz[1])
+		}
+	}
+}
+
+// listRowsText is what column 2 draws above the Session block.
+func listRowsText(h *harness) []string {
+	l, ok := h.m.blockRect(BlockList)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, ln := range strings.Split(h.plain(), "\n")[l.Y : l.Y+l.H] {
+		out = append(out, ansi.Cut(ln, l.X, l.X+l.W))
+	}
+	return out
+}
+
+func TestSessionBlockHasNoHints(t *testing.T) {
+	for _, on := range []string{"k", "a", "z", "main"} {
+		got := sessionText(sessionWindow(t, on, notesTabs()))
+		for _, hint := range []string{"o record", "o notes", "x close", "⏎ open", "tab links"} {
+			if strings.Contains(got, hint) {
+				t.Errorf("%s: the block shows %q:\n%s", on, hint, got)
+			}
+		}
+	}
+	for on, want := range map[string]string{
+		"k": "⏎ open · o record · x close · k back to list · esc terminal",
+		"a": "⏎ open · o record · x close · k back to list · esc terminal",
+		"z": "⏎ open · x close · k back to list · esc terminal", "main": "⏎ open · o record · k back to list · esc terminal",
+	} {
+		h := sessionWindow(t, on, sessionTabs())
+		h.m.Focus(BlockSession)
+		if got := shellBarText(h); !strings.HasPrefix(got, want) {
+			t.Errorf("%s: the bar is %q, want %q", on, got, want)
+		}
+	}
+}
+
+// With the close question up the block is at least as tall as the question.
+func TestCloseQuestionFits(t *testing.T) {
+	tabs := sessionTabs()
+	h := sessionWindow(t, "a", tabs)
+	h.m.Focus(BlockSession)
+	h.press("x")
+	want := "Close 1A1 Sending?\nIt's working (7m). Claude stops;\nits session can be resumed later.\ny close · n keep"
+	if got := strings.TrimRight(sessionText(h), "\n"); got != want {
+		t.Fatalf("the question is cut:\n%s", got)
+	}
+	tabs[2].AgentNotes = []string{"one", "two", "three", "four", "five"}
+	tabs[2].AgentNotesAt = clock
+	tabs[2].Auto = &protocol.SessionRecord{Summary: strings.Repeat("a long summary ", 20), Now: "doing it"}
+	h.server(sessionMsg(tabs))
+	if got := strings.TrimRight(sessionText(h), "\n"); got != want {
+		t.Errorf("after a tabs message the question is cut:\n%s", got)
+	}
+	r, _ := h.m.blockRect(BlockSession)
+	if r.H < len(strings.Split(want, "\n"))+2 {
+		t.Errorf("the block is %d rows", r.H)
+	}
+	clickSession(h, "y close")
+	if n := closes(h.srv.take(), "a"); n != 1 {
+		t.Errorf("a click on y close sent %d closes", n)
+	}
+}
+
+func TestSessionBlockNotASession(t *testing.T) {
+	for _, kind := range []string{"notes", "forum", "board"} {
+		tabs := append(sessionTabs(), protocol.TabInfo{ID: "o", Name: kind, Kind: kind, ProjectID: "p"})
+		h := sessionWindow(t, "o", tabs)
+		if got := sessionText(h); !strings.HasPrefix(got, "Pick a session to see it here") {
+			t.Errorf("%s: the block says:\n%s", kind, got)
+		}
+		if h.m.focusable(BlockSession) {
+			t.Errorf("%s: the block takes focus with nothing to describe", kind)
+		}
+	}
+}
+
+func TestSessionBlockClicks(t *testing.T) {
+	h := sessionWindow(t, "k", notesTabs())
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{{ID: decisionsCommand, Title: "Decisions", Plugin: decisionsPlugin, PluginName: "Decisions"}},
+	}})
+	h.srv.take()
+	commands := func() int {
+		n := 0
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeCommand && m.Name == decisionsCommand {
+				n++
+			}
+		}
+		return n
+	}
 	clickSession(h, "Building")
 	wantFocus(t, h, BlockSession, "a click on the block")
-	openLinks(h, clickSession(h, "dr-textbox"))
-	h.press("tab", "tab")
-	openLinks(h, clickSession(h, "PR 412"))
-	if want := []string{tabs[3].Repo, "https://example.test/pull/412"}; !slices.Equal(*opened, want) {
-		t.Errorf("clicks opened %q, want %q", *opened, want)
+	for _, text := range []string{"Claude's notes", "Left paste", "server change", "Check ctrl+c", "working 2m", "Plan"} {
+		clickSession(h, text)
+		if n := commands(); n != 0 {
+			t.Errorf("a click on %q ran the decisions", text)
+		}
 	}
-	clickSession(h, "x close")
-	if !strings.Contains(sessionText(h), "Close 5K1 Text box?") {
-		t.Fatalf("a click on x close doesn't ask:\n%s", sessionText(h))
-	}
-	clickSession(h, "n keep")
-	if strings.Contains(sessionText(h), "Close 5K1") {
-		t.Errorf("a click on n keep leaves the question up")
-	}
-	clickSession(h, "x close")
-	clickSession(h, "y close")
-	if n := closes(h.srv.take(), "k"); n != 1 {
-		t.Errorf("a click on y close sent %d closes", n)
+	clickSession(h, "◆ 1 decision")
+	if n := commands(); n != 1 {
+		t.Errorf("a click on the decisions text ran them %d times", n)
 	}
 }
 

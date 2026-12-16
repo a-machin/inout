@@ -9,6 +9,7 @@ package app
 import (
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +27,6 @@ type sessionFacts struct {
 	Badge string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
 	Label lineSeg // a plugin's word for it (tab.label: "review"), empty for none
 	Num   int     // its number in column 2, 0 for none
-	Pick  int     // the link picked with tab, from 1; 0 for none
 	Main  bool    // it's its project's main agent, or the top harness
 	Home  string  // A's home folder, drawn as ~
 	Now   time.Time
@@ -60,10 +60,8 @@ type lineAct int
 
 const (
 	actNone lineAct = iota
-	actLink
 	actDecisions
 	actOpen
-	actRecord
 	actClose
 	actKeep
 	actNextLink
@@ -133,15 +131,19 @@ func (l styledLine) fit(w int) styledLine {
 	return out
 }
 
-// wrap2 is s in at most two lines of w cells, the second ending "…" when
-// there was more.
-func wrap2(s string, w int) []string {
-	if s == "" || w <= 0 {
+// wrapTo is s in at most n lines of w cells, the last ending "…" when there
+// was more.
+func wrapTo(s string, w, n int) []string {
+	if s == "" || w <= 0 || n <= 0 {
 		return nil
 	}
 	lines := strings.Split(ansi.Wrap(s, w, ""), "\n")
-	if len(lines) > 2 {
-		lines = []string{lines[0], strings.TrimRight(ansi.Truncate(lines[1], w-1, ""), " ") + "…"}
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	if len(lines) > n {
+		lines = lines[:n]
+		lines[n-1] = strings.TrimRight(ansi.Truncate(lines[n-1], w-1, ""), " ") + "…"
 	}
 	return lines
 }
@@ -305,33 +307,6 @@ func linkLabel(l sessionLink) string {
 	return strings.TrimRight(l.Label+" "+l.State, " ")
 }
 
-// linkLine is the block's line for the session's links: the one picked
-// ("› PR open  2 of 3", its name cut to fit w), else its branch and how many links its record has.
-func linkLine(th theme.Theme, f sessionFacts, w int) styledLine {
-	links := sessionLinks(f.Tab)
-	if len(links) == 0 {
-		return nil
-	}
-	muted := lipgloss.NewStyle().Foreground(th.Muted)
-	text := lipgloss.NewStyle().Foreground(th.Text)
-	if f.Pick > 0 && f.Pick <= len(links) {
-		blue := lipgloss.NewStyle().Foreground(focusBorder)
-		count := "  " + strconv.Itoa(f.Pick) + " of " + strconv.Itoa(len(links))
-		return styledLine{
-			{text: ansi.Truncate("› "+linkLabel(links[f.Pick-1]), max(w-ansi.StringWidth(count), 0), "…"), style: blue, act: actLink},
-			{text: count, style: muted},
-		}
-	}
-	if f.Tab.Branch == "" {
-		return styledLine{{text: plural(len(links), "link"), style: muted, act: actLink}}
-	}
-	l := styledLine{{text: "Branch ", style: muted, act: actLink}, {text: cleanWhole(f.Tab.Branch), style: text, act: actLink}}
-	if n := len(links) - 1; n > 0 {
-		l = append(l, lineSeg{text: " · " + plural(n, "link"), style: muted, act: actLink})
-	}
-	return l
-}
-
 // contextPercent is how full t's Claude's context is, 0 when not known.
 func contextPercent(t protocol.TabInfo) int {
 	if t.ContextWindow <= 0 || t.ContextUsed <= 0 {
@@ -340,35 +315,93 @@ func contextPercent(t protocol.TabInfo) int {
 	return t.ContextUsed * 100 / t.ContextWindow
 }
 
-// blockLines is what the Session block says about a session, each line at
-// most w cells: what it is, what it's doing, what it's for, how far through
-// its plan, its branch and links, its context and open decisions.
-func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
+// account is what a session says about itself, from its record and the
+// built-in summary.
+type account struct {
+	Summary             string
+	Now                 string
+	At                  int64 // when Now (or, with none, Summary) was written
+	Old                 bool  // At is before A's last prompt
+	PlanDone, PlanTotal int
+}
+
+// accountOf is what t says about itself. Each field comes from the agent's
+// record, and from the summary InOut writes when the record's is empty.
+// Now is the exception: one the agent wrote before A's last prompt gives
+// way to a newer one from the built-in summary.
+func accountOf(t protocol.TabInfo) account {
+	rec, auto := t.Record, t.Auto
+	if rec == nil {
+		rec = &protocol.SessionRecord{}
+	}
+	if auto == nil {
+		auto = &protocol.SessionRecord{}
+	}
+	var a account
+	summaryAt := rec.UpdatedAt
+	if a.Summary = cleanWhole(rec.Summary); a.Summary == "" {
+		a.Summary, summaryAt = cleanWhole(auto.Summary), auto.UpdatedAt
+	}
+	a.PlanDone, a.PlanTotal = rec.PlanDone, rec.PlanTotal
+	if a.PlanTotal <= 0 {
+		a.PlanDone, a.PlanTotal = auto.PlanDone, auto.PlanTotal
+	}
+	recNow, autoNow := cleanWhole(rec.Now), cleanWhole(auto.Now)
+	switch {
+	case recNow != "" && (t.PromptAt == 0 || rec.UpdatedAt >= t.PromptAt):
+		a.Now, a.At = recNow, rec.UpdatedAt
+	case recNow != "" && (autoNow == "" || auto.UpdatedAt <= rec.UpdatedAt):
+		a.Now, a.At = recNow, rec.UpdatedAt
+	case autoNow != "":
+		a.Now, a.At = autoNow, auto.UpdatedAt
+	default:
+		a.At = summaryAt
+	}
+	a.Old = a.At > 0 && t.PromptAt > 0 && a.At < t.PromptAt
+	return a
+}
+
+// nowLabel is what starts the Now row: "Now: ", or "At 14:02: " when it was
+// written before A's last prompt.
+func nowLabel(a account, now time.Time) string {
+	if a.Old {
+		return "At " + clockTime(a.At, now) + ": "
+	}
+	return "Now: "
+}
+
+// How many rows the block gives each part of what a session says.
+const (
+	summaryRows  = 3
+	nowRows      = 2
+	questionRows = 3
+	noteTextRows = 2
+)
+
+// blockLines is what the Session block says about a session, at most h
+// lines of at most w cells: what it is, what it's doing, what it's for,
+// what it's doing now or asking, how far through its plan, the agent's
+// notes, and its context and open decisions. When they don't all fit, the
+// notes give way first (the last row says how many are left out), then the
+// summary, then Now or the question, then rows from just above the context.
+func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	t := f.Tab
 	muted := lipgloss.NewStyle().Foreground(th.Muted)
 	text := lipgloss.NewStyle().Foreground(th.Text)
-	var lines []styledLine
-	add := func(l styledLine) {
-		if len(l) > 0 {
-			lines = append(lines, l.fit(w))
+	purple := lipgloss.NewStyle().Foreground(th.NeedsYou)
+	fit := func(rows []styledLine) []styledLine {
+		for i := range rows {
+			rows[i] = rows[i].fit(w)
 		}
+		return rows
 	}
-	// labelled is s after a muted label, over at most n lines.
-	labelled := func(label, s string, n int) {
-		if s = cleanWhole(s); s == "" {
-			return
+	// plain is s over at most n rows in style st.
+	plain := func(s string, n int, st lipgloss.Style) []styledLine {
+		var out []styledLine
+		for _, r := range wrapTo(s, w, n) {
+			out = append(out, styledLine{{text: r, style: st}})
 		}
-		rows := []string{label + s}
-		if n > 1 {
-			rows = wrap2(label+s, w)
-		}
-		for i, r := range rows {
-			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
-				add(styledLine{{text: label, style: muted}, {text: rest, style: text}})
-				continue
-			}
-			add(styledLine{{text: r, style: text}})
-		}
+		return out
 	}
 
 	kind := kindOf(t, f.Main)
@@ -383,32 +416,28 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 	if role != "" {
 		name = append(name, lineSeg{text: " · " + role, style: muted})
 	}
-	add(name)
+	head := []styledLine{name}
 
 	if kind == kindShell {
+		if c := runningCommand(t); c != "" {
+			head = append(head, styledLine{{text: "$ " + c, style: text}})
+		}
 		if t.Cwd != "" {
-			add(styledLine{{text: cleanWhole(folder(t.Cwd, f.Home, w)), style: text}})
+			head = append(head, styledLine{{text: cleanWhole(folder(t.Cwd, f.Home, w)), style: text}})
 		}
-		add(linkLine(th, f, w))
-		return lines
+		return cutTo(fit(head), h)
 	}
 
-	add(stateLine(th, f))
-	if r := t.Record; r != nil {
-		labelled("", r.Summary, 2)
-		labelled("Now: ", r.Now, 1)
-		if r.PlanTotal > 0 {
-			add(styledLine{
-				{text: "Plan ", style: muted},
-				{text: planBar(r.PlanDone, r.PlanTotal), style: lipgloss.NewStyle().Foreground(planColour)},
-				{text: " " + planCount(r), style: text},
-			})
+	if s := stateLine(th, f); len(s) > 0 {
+		const older = " · older build"
+		if t.Stale && ansi.StringWidth(s.text())+ansi.StringWidth(older) <= w {
+			s = append(s, lineSeg{text: older, style: muted})
 		}
-	} else {
-		labelled("Asked: ", t.LastPrompt, 2)
+		head = append(head, s)
 	}
-	add(linkLine(th, f, w))
 
+	a := accountOf(t)
+	var tail []styledLine
 	var last styledLine
 	if n := contextPercent(t); n > 0 {
 		full := text
@@ -423,12 +452,127 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 		}
 		style := muted
 		if openDecisions(f.Badge) > 0 {
-			style = lipgloss.NewStyle().Foreground(th.NeedsYou)
+			style = purple
 		}
 		last = append(last, lineSeg{text: d, style: style, act: actDecisions})
 	}
-	add(last)
-	return lines
+	if len(last) > 0 {
+		tail = append(tail, last)
+	}
+
+	// What it's for: its summary, else what A last asked.
+	var summary []styledLine
+	if a.Summary != "" {
+		summary = plain(a.Summary, summaryRows, text)
+	} else if a.Now == "" {
+		if p := cleanWhole(t.LastPrompt); p != "" {
+			summary = plain("\""+p+"\"", 2, muted)
+		} else {
+			summary = plain("No summary yet", 1, muted)
+		}
+	}
+	// What it's doing, or what it asks.
+	var doing []styledLine
+	switch ask := cleanWhole(t.NeedsYou); {
+	case ask != "" || t.Look != "":
+		if ask == "" {
+			ask = cleanWhole(t.Look)
+		}
+		doing = plain(ask, questionRows, purple)
+	case a.Now != "":
+		label := nowLabel(a, f.Now)
+		for i, r := range wrapTo(label+a.Now, w, nowRows) {
+			if rest, ok := strings.CutPrefix(r, label); ok && i == 0 {
+				doing = append(doing, styledLine{{text: label, style: muted}, {text: rest, style: text}})
+				continue
+			}
+			doing = append(doing, styledLine{{text: r, style: text}})
+		}
+	case a.Old && a.Summary != "":
+		doing = plain("As of "+clockTime(a.At, f.Now), 1, muted)
+	}
+	var plan []styledLine
+	if a.PlanTotal > 0 {
+		plan = []styledLine{{
+			{text: "Plan ", style: muted},
+			{text: planBar(a.PlanDone, a.PlanTotal), style: lipgloss.NewStyle().Foreground(planColour)},
+			{text: " " + strconv.Itoa(min(a.PlanDone, a.PlanTotal)) + " of " + strconv.Itoa(a.PlanTotal), style: text},
+		}}
+	}
+	// The agent's notes, each in its own rows.
+	var notes [][]styledLine
+	for _, n := range t.AgentNotes {
+		if n = cleanWhole(n); n == "" {
+			continue
+		}
+		var rows []styledLine
+		for i, r := range wrapTo(n, max(w-2, 1), noteTextRows) {
+			lead := "  "
+			if i == 0 {
+				lead = "- "
+			}
+			rows = append(rows, styledLine{{text: lead + r, style: text}})
+		}
+		notes = append(notes, rows)
+	}
+	notesAt := func(keep int) []styledLine {
+		if keep <= 0 {
+			return nil
+		}
+		heading := "Claude's notes"
+		if t.AgentNotesAt > 0 {
+			heading += " · " + clockTime(t.AgentNotesAt, f.Now)
+		}
+		out := []styledLine{{{text: heading, style: muted}}}
+		for _, rows := range notes[:keep] {
+			out = append(out, rows...)
+		}
+		if left := len(notes) - keep; left == 1 {
+			out = append(out, styledLine{{text: "+1 more note", style: muted}})
+		} else if left > 1 {
+			out = append(out, styledLine{{text: "+" + strconv.Itoa(left) + " more notes", style: muted}})
+		}
+		return out
+	}
+
+	build := func(sum, now, keep int, body int) []styledLine {
+		var mid []styledLine
+		mid = append(mid, summary[:min(sum, len(summary))]...)
+		mid = append(mid, doing[:min(now, len(doing))]...)
+		mid = append(mid, plan...)
+		mid = append(mid, notesAt(keep)...)
+		if body >= 0 && body < len(mid) {
+			mid = mid[:body]
+		}
+		out := append(append(slices.Clone(head), mid...), tail...)
+		return out
+	}
+	// The block gives rows up in this order until it fits.
+	for keep := len(notes); keep >= 0; keep-- {
+		if out := build(summaryRows, len(doing), keep, -1); len(out) <= h {
+			return fit(out)
+		}
+	}
+	for _, sum := range []int{2, 1} {
+		if out := build(sum, len(doing), 0, -1); len(out) <= h {
+			return fit(out)
+		}
+	}
+	if out := build(1, 1, 0, -1); len(out) <= h {
+		return fit(out)
+	}
+	mid := len(build(1, 1, 0, -1)) - len(head) - len(tail)
+	for body := mid - 1; body >= 0; body-- {
+		if out := build(1, 1, 0, body); len(out) <= h {
+			return fit(out)
+		}
+	}
+	return cutTo(fit(append(slices.Clone(head), tail...)), h)
+}
+
+// cutTo is rows cut to h, from the end.
+func cutTo(rows []styledLine, h int) []styledLine {
+	return rows[:max(min(len(rows), h), 0)]
 }
 
 // planColour is the canvas's cyan for a plan's bar.
