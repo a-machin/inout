@@ -92,7 +92,7 @@ Floats, toasts and pop-ups keep being placed by the whole main area, as now.
 | View | `esc` | Back to the session |
 | View | `ctrl+shift+h` | Left: the session, or column 2 when the view covers the session |
 
-- A project's harness can have one, seen when it's in the main area. With a float open on that harness, prefix `v` closes the float and goes to the harness in the main area with its view.
+- A project's harness can have one, seen when it's in the main area. With a float open on that harness, prefix `v` closes the float and goes to the harness in the main area with its view. The float's title shows `◫`, the view's name and the key, and the bottom bar has a `side view` button.
 - A shell in a float can't, and the tool says so.
 - A key with no meaning in the view is dropped. It never reaches the session.
 - No key, click, drag or button of the view moves a session A has scrolled back, nor does going to the view, as reading the two side by side is the point. Going back to the session leaves it where it was. A view the agent opens or closes still waits for the session to be live again, and A closing it doesn't. A press in the view ends copy mode, with the session left on the lines A was reading.

@@ -76,8 +76,9 @@ func (f *scopeFloat) tabTitle(m *Model) string {
 }
 
 // title is "<project> › Project harness" or "Global › Main harness". With the
-// narrow column, which has no names, a permanent tab's key follows.
-func (f *scopeFloat) title(m *Model) string {
+// narrow column, which has no names, a permanent tab's key follows. A harness
+// with a side view has that and its key last. The float is w cells wide.
+func (f *scopeFloat) title(m *Model, w int) string {
 	t, _ := f.named(m, f.on)
 	of := "Global"
 	if f.scope == ProjectFloat {
@@ -86,6 +87,11 @@ func (f *scopeFloat) title(m *Model) string {
 	title := of + " › " + f.tabTitle(m)
 	if k := m.rowKey(t.Key); k != "" && f.column(m).W == floatColNarrow {
 		title += "  " + k
+	}
+	if f.on == "harness" && m.sideViewHidden(f.tab) {
+		// Less the corners and the spaces by the title.
+		head, mark := withSideMark(title, cleanWhole(m.sideInfo(f.tab).Title), m.sideKey(), w-4)
+		title = head + " " + mark
 	}
 	return title
 }
@@ -111,7 +117,7 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 	for y, row := range m.drawFloatRows(f.rows(m), f.on, f.top, col.W, col.H) {
 		body[y] = row + line + body[y]
 	}
-	return m.frameBox(f.title(m), "", w, h, strings.Join(body, "\n"), true)
+	return m.frameBox(f.title(m, w), "", w, h, strings.Join(body, "\n"), true)
 }
 
 // Mouse is a press on a tab in the column, which shows it, or on + New shell,
@@ -185,6 +191,9 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 		}
 	}
 	add(keys.NewTab, "new shell")
+	if f.on == "harness" && m.sideInfo(f.tab) != nil {
+		add(keys.SideView, "side view")
+	}
 	t, shell := f.shellTab(m, f.on)
 	if shell && t.Pin != "" {
 		add(keys.CloseTab, "close pin")

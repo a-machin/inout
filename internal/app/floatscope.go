@@ -411,6 +411,12 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		return true
 	}
 	switch a {
+	case keys.SideView:
+		if f.on != "harness" {
+			return false
+		}
+		m.goToSideOf(f.tab)
+		return true
 	case keys.NextTab, keys.PrevTab:
 		step := 1
 		if a == keys.PrevTab {
