@@ -147,6 +147,8 @@ func TestToolsAndInstructions(t *testing.T) {
 			if d != boardListSays {
 				t.Errorf("board_list's description is %q", d)
 			}
+		} else if tool.Name == "open_side_view" {
+			// Several sentences, and worded in TestSideToolDescriptions.
 		} else if d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
 			t.Errorf("%s's description %q isn't one sentence", tool.Name, d)
 		}
@@ -163,8 +165,8 @@ func TestToolsAndInstructions(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"board_add", "board_list", "board_update", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
-		"notes_path", "offer_file", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
+	want := []string{"board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
+		"notes_path", "offer_file", "open_side_view", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
 		"role_write", "roles_list", "send_to_tab", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)

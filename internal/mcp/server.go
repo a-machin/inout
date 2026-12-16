@@ -263,6 +263,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return text(cli.WaitForPick(ctx, client.Call, id, cli.OfferWait(s.env))), nil, nil
 		})
+	s.addSideTools(m)
 	s.addPluginTools(ctx, m)
 	return m
 }

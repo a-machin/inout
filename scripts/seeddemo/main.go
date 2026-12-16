@@ -7,6 +7,7 @@
 //	seed-demo fakebin <dir>     put claude and seed-demo in <dir>/fakebin and print that folder
 //	seed-demo                   fill the throwaway
 //	seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
+//	seed-demo tool <key|tab id> <name> <json>   have that tab's fake Claude call an inout mcp tool
 //	seed-demo dump              print the throwaway's session and project facts as JSON
 //
 // Everything but fakebin refuses unless INOUT_STATE_DIR, INOUT_CONFIG_DIR
@@ -25,6 +26,7 @@ import (
 const usage = `usage: seed-demo fakebin <dir>
        seed-demo
        seed-demo state <key|tab id> <needs-you|flagged|working|done> [text]
+       seed-demo tool <key|tab id> <name> <json>
        seed-demo dump`
 
 func main() {
@@ -63,6 +65,8 @@ func run(args []string, stdout, stderr io.Writer, home string) int {
 		err = dump(stdout)
 	case args[0] == "state" && len(args) >= 3:
 		err = flipState(stdout, args[1], args[2], strings.Join(args[3:], " "))
+	case args[0] == "tool" && len(args) == 4:
+		err = callTool(stdout, args[1], args[2], args[3])
 	default:
 		fmt.Fprintln(stderr, usage)
 		return 2
