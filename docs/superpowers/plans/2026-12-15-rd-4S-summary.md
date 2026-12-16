@@ -172,7 +172,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 
 - [ ] **Step 1: Failing tests**
   - `TestSessionBlockGrows`: a bare session gives 7; the spec's drawing (11 rows) gives 13 at avail 48; five long notes give at most 24 at avail 48 and 11 at avail 20.
-  - `TestSessionBlockHasNoHints`: no row of the View contains `o record`, `o notes`, `x close` or `⏎ open`, for each kind of session. `Hints` still has open, record or notes, `x close` (not for a harness), and `clear notes` only with notes.
+  - `TestSessionBlockHasNoHints`: no row of the View contains `o record`, `o notes`, `x close` or `⏎ open`, for each kind of session. `Hints` still has open, `o record` (not for a shell) and `x close` (not for a harness).
   - `TestCloseQuestionFits`: with the question up on a bare session, its whole text and `y close · n keep` show, still so after a tabs message that adds five notes, and a click on `y close` sends one `TypeClose`.
   - `TestSessionBlockNotASession`: with a tab of kind `notes`, `forum` or `board` open, the block says `Pick a session to see it here` and can't take focus.
   - `TestSessionBlockClicks`: in a block grown by notes, a click on the decisions text opens the decisions and one on a note does nothing.
@@ -190,7 +190,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 **Interfaces:**
 - Produces: `keys.ClearAgentNotes keys.Action = "clear-agent-notes"`, label `Clear Claude's notes on this session`; `func (m *Model) clearAgentNotes(tab string) tea.Cmd`.
 
-- [ ] **Step 1: Failing tests** `TestClearAgentNotes`: prefix `X` on a session with notes sends one `TypeClearAgentNotes` with its tab; with none it sends nothing and the bar says `No notes from Claude to clear`; from the Session block on a highlighted harness row it's the harness's; a click on the bar's hint does the same as the key; with a float up it does what rename does there.
+- [ ] **Step 1: Failing tests** `TestClearAgentNotes`: prefix `X` on a session with notes sends one `TypeClearAgentNotes` with its tab; with none it sends nothing and the bar says `No notes from Claude to clear`; from the Session block on a highlighted harness row it's the harness's; the Session block's `Hints` has `clear notes` only with notes, and a click on it does the same as the key; with a float up it does what rename does there.
 - [ ] **Step 2:** They fail.
 - [ ] **Step 3:** Implement. The tab is the block's `about` while the block or column 2 has focus, else the open one.
 - [ ] **Step 4:** `go test ./internal/app ./internal/keys` passes. Commit `feat(app): prefix X clears the agent's notes`.
@@ -198,19 +198,40 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 ### Task 7: The full record
 
 **Files:**
-- Modify: `internal/app/recordfloat.go`
-- Test: `internal/app/recordfloat_test.go`, golden `session-record-float.golden`
+- Modify: `internal/app/recordfloat.go`, `internal/server/record.go`, `internal/server/client.go` (one case), `internal/protocol/protocol.go`, `internal/app/model.go` (one case for the answer)
+- Test: `internal/app/recordfloat_test.go`, `internal/server/record_test.go`, golden `session-record-float.golden`, new goldens `record-auto.golden` and `record-ask.golden`
 
 **Interfaces:**
-- Consumes: `accountOf`, `nowLabel`, `clearAgentNotes`.
+- Consumes: `accountOf`, `nowLabel`, `autoPath`.
+- Produces:
 
-- [ ] **Step 1: Failing tests**
+```go
+const TypeRecord = "record" // window to server: ID, Tab; back to that window: the same, with Detail
+type RecordDetail struct {
+	Plan     []PlanStep    `json:"plan,omitempty"`
+	Links    []SessionLink `json:"links,omitempty"`
+	Decided  []string      `json:"decided,omitempty"`
+	Details  []string      `json:"details,omitempty"`
+	Question string        `json:"question,omitempty"` // an Ask's
+}
+// PlanStep gains Note `json:"note,omitempty"`: what it's doing, or what blocks it. Status can be "blocked".
+// Message gains Detail *RecordDetail `json:"detail,omitempty"`.
+func readDetail(path, session string) (*protocol.RecordDetail, error) // nil when it's another session's
+```
+
+- [ ] **Step 1: Failing server tests** `TestReadDetail`: task states map done to done, in_progress to active, pending to todo, blocked to blocked; a task's detail is its Note; a link's title, url and note become Label, URL and State; a link that isn't http or https is left out; an Ask's card gives Question; another session's file gives nil; every string is safe on one line. At most 30 of each list, each text at most 400 characters. `TestRecordAnswer`: a window sending `TypeRecord` gets one answer with its ID and Tab, and no other window does; a tab with no summary gets an answer with no Detail.
+- [ ] **Step 2: Failing app tests**
   - `TestRecordShowsNotes`: `CLAUDE'S NOTES · 14:02` after NOW with every note uncut, and nothing when there are none.
-  - `TestOpenRecordWhich`: a record opens the float; notes and no record opens the float with the built-in summary under PURPOSE; neither runs `notes.record`.
-  - `TestRecordHasNoHints`: no `tab links`, `o / esc close`, `d to answer` or right-hand `⏎`. `Hints` has tab, ⏎, d and esc. A click on a link still opens it.
-- [ ] **Step 2:** They fail.
-- [ ] **Step 3:** Implement. `recordChrome` becomes 2. NOW's heading is `NOW`, or `AT 14:02` when old. 4R makes a float's hints clickable (p325), so only the drawing changes here; check it works once that's merged.
-- [ ] **Step 4:** Passes, golden read. Commit `feat(app): Claude's record shows the agent's notes, and its keys are in the bottom bar`.
+  - `TestOpenRecordAlways`: a session with a record, with notes only, with the built-in summary only and with nothing each opens the float, and none runs a plugin command. A shell opens nothing. With nothing it says `Nothing written yet. It comes after its next turn.`
+  - `TestRecordFillsFromAuto`: PURPOSE, NOW and the plan come from the agent's record, else the built-in one; both sources' links show once each by URL, the agent's first; DECIDED and DETAILS come last, before the times; an Ask has QUESTION then ANSWER in place of PURPOSE; `tab` then Enter opens a link that came from the detail.
+  - `TestRecordAsks`: opening sends one `TypeRecord`; a tabs message with a new `Auto.UpdatedAt` sends one more; one with the same sends none; an answer for another tab or an old ID is ignored; with no answer the record still shows what the tab list gave.
+  - `TestRecordCopies`: `y` puts the record's text on the clipboard with no colour codes.
+  - `TestRecordHasNoHints`: no `tab links`, `o / esc close`, `d to answer` or right-hand `⏎`. `Hints` has tab, ⏎, d, y and esc. A click on a link still opens it.
+- [ ] **Step 3:** They fail.
+- [ ] **Step 4:** Implement. `recordChrome` becomes 2. NOW's heading is `NOW`, or `AT 14:02` when old. 4R makes a float's hints clickable (p325), so only the drawing changes here.
+- [ ] **Step 5:** Passes, goldens read. Commit `feat(app): one record of a session, from its agent and from InOut's summary`.
+
+The notes plugin's `notes.record` command, key `C`, space and view go once 4Q has answered (forum) and merged.
 
 ### Task 8: Seeds, docs, the real run and review
 

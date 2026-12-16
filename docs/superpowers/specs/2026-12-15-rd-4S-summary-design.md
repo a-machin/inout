@@ -78,7 +78,10 @@ What tells an agent when to use it (the tool's description, as Claude Code can c
 ## The full record (`ctrl+shift+o`)
 
 - Claude's notes get their own section under Now, in full.
-- It opens for a session with a record or with notes. With notes and no record, the built-in summary fills Purpose, Now and the plan count. A session with neither still opens the notes plugin's account, which says more (tasks, decisions, details). That account stays on prefix `C`.
+- It opens for every Claude session, so prefix `R` covers what prefix `C` ("Claude's summary") showed and `C` goes (main asked for one of each, p351). With nothing written yet it says "Nothing written yet. It comes after its next turn."
+- What the agent's record leaves empty is filled from the built-in summary, as in the block. From the built-in summary it also gets what a plan step is doing or what blocks it, links the agent's record doesn't have, DECIDED and DETAILS at the end, and an Ask's QUESTION at the top with its answer under ANSWER.
+- `y` copies it all as text. The sessions under this one and the hashtags, which `C` had, are left out: column 2 lists those sessions.
+- Plan notes, decisions and details can be long, so the window asks for them when the record opens and again when the summary changes, rather than getting them with every tab list.
 - Its foot of keys, "o / esc close" on its border and "d to answer" go, as the bottom bar has them. 4R makes hints in floats clickable (p325). Clicks on a link or the decisions line stay.
 
 ## Approaches considered
