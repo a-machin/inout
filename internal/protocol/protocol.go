@@ -660,6 +660,8 @@ type RecordDetail struct {
 	Decided  []string      `json:"decided,omitempty"`
 	Details  []string      `json:"details,omitempty"`
 	Question string        `json:"question,omitempty"`
+	// FollowUps are what A may ask an Ask next.
+	FollowUps []string `json:"followUps,omitempty"`
 }
 
 // SessionLink is one link in a session's record: URL, how to label it, its

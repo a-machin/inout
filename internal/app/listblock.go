@@ -89,7 +89,7 @@ type rowID struct {
 // idOf is row r's identity: a session's tab, a heading's group. The
 // Harness, Forum, Board and Notes rows are one of a kind and are there
 // before their tabs are, so they go by kind alone; Everything's harness
-// rows (which have a group) go by tab. Floating space is named, so it isn't
+// rows (which have a group) go by tab. Global float is named, so it isn't
 // the zero rowID, which is the cursor on no row.
 func idOf(r listRow) rowID {
 	switch {
@@ -98,7 +98,7 @@ func idOf(r listRow) rowID {
 	case r.Kind == lrHeading:
 		return rowID{r.Kind, r.Group}
 	case r.Kind == lrText && r.Selectable:
-		return rowID{r.Kind, "floating space"}
+		return rowID{r.Kind, "global float"}
 	}
 	return rowID{kind: r.Kind}
 }
@@ -433,7 +433,7 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case keys.CloseTab:
-		// Only a session row closes: Floating space and the harness rows
+		// Only a session row closes: Global float and the harness rows
 		// (waiting ones too) aren't closed from here.
 		if ok && r.Kind == lrSession {
 			b.reveal(m, rows)
@@ -514,7 +514,7 @@ func (b *listBlock) harnessProject(m *Model, r listRow) string {
 	return m.project
 }
 
-// open is enter on the cursor's row: a heading folds, Floating space opens
+// open is enter on the cursor's row: a heading folds, Global float opens
 // as a float, and a session, a harness, the forum, the board or the notes open in the
 // terminal, which takes focus. With Everything picked column 2 stays on
 // Everything's lists, but for a harness, whose project it goes to.

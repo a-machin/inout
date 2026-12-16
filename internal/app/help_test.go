@@ -158,7 +158,7 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	}
 	// The Install and Keys sections the page leaves out.
 	readme := strings.Join(strings.Fields(inout.Readme), " ")
-	for _, want := range []string{"only when its session id is known", "floating terminals included", "| `g` | Go to what needs me |"} {
+	for _, want := range []string{"only when its session id is known", "the floats' shells included", "| `g` | Go to what needs me |"} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("the README lacks %q", want)
 		}
@@ -294,9 +294,9 @@ func TestHelpGroups(t *testing.T) {
 		"HARNESSES": {
 			{Keys: "ctrl+space", What: "main harness (again: back)"},
 			{Keys: "ctrl+shift+s", What: "this project's harness (again: back)"},
+			{Keys: "ctrl+shift+e", What: "its notes (again: back)"},
 			{Keys: "ctrl+b f", What: "its forum (again: back)"},
 			{Keys: "ctrl+b B", What: "its board (again: back)"},
-			{Keys: "ctrl+shift+e", What: "its notes (again: back)"},
 		},
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
@@ -330,7 +330,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+shift+d", What: "decisions overlay"},
 			{Keys: "ctrl+b D", What: "decisions, big picture"},
 			{Keys: `ctrl+\`, What: "project float"},
-			{Keys: `ctrl+shift+\`, What: "global float"},
+			{Keys: "ctrl+|", What: "global float"},
 			{Keys: "ctrl+shift+o", What: "Claude's record"},
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
 			{Keys: "ctrl+shift+?", What: "help"},
@@ -338,9 +338,9 @@ func TestHelpGroups(t *testing.T) {
 		"PLUGIN KEYS": {{Keys: "ctrl+b w", What: "reset"}},
 		"AFTER ctrl+b · PROJECT": {
 			{Keys: "S", What: "project harness"},
+			{Keys: "e", What: "notes"},
 			{Keys: "f", What: "forum"},
 			{Keys: "B", What: "board"},
-			{Keys: "e", What: "notes"},
 			{Keys: `\`, What: "project float"},
 		},
 		"AFTER ctrl+b · VIEW": {
@@ -364,7 +364,7 @@ func TestHelpGroups(t *testing.T) {
 		t.Fatalf("EVERYTHING ELSE opens %+v", rest)
 	}
 	// So are the spare ways to press a key the headings have.
-	for _, w := range []helpRow{{Keys: "ctrl+| / ctrl+shift+|", What: "Global float"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
+	for _, w := range []helpRow{{Keys: `ctrl+shift+\ / |`, What: "Global float"}, {Keys: "ctrl+? / ctrl+shift+/", What: "Help"},
 		{Keys: "ctrl+shift+, / ctrl+<", What: "Settings"}} {
 		if !slices.Contains(rest, w) {
 			t.Errorf("EVERYTHING ELSE lacks %+v: %+v", w, rest)

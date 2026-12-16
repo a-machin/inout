@@ -1057,14 +1057,14 @@ func TestSearchStaysPickingTopLevel(t *testing.T) {
 		}
 	}
 
-	// Next to a forum that isn't open is A going somewhere, as to one that is.
-	for _, without := range [][]string{nil, {"fa"}} {
+	// Next to notes that aren't open is A going somewhere, as to ones that are.
+	for _, without := range [][]string{nil, {"na"}} {
 		h := stepWindow(t, "am", without...)
 		h.m.Focus(BlockProjects)
 		h.press("/")
 		h.press("ctrl+shift+n")
 		h.answerAll()
-		if tab, _ := h.m.tabInfo(openTab(h)); h.m.searching() != nil || tab.Kind != "forum" {
+		if tab, _ := h.m.tabInfo(openTab(h)); h.m.searching() != nil || tab.Kind != "notes" {
 			t.Errorf("without %v: next from search is on %q, search up %v", without, tab.ID, h.m.searching() != nil)
 		}
 		wantFocus(t, h, BlockTerminal, "next from search")

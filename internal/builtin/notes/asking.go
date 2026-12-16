@@ -80,7 +80,6 @@ func (p *plugin) startAsks(tabs []tab, read bool) {
 	p.askMu.Lock()
 	p.asks, p.away = st, away
 	p.askMu.Unlock()
-	p.listenAsks(data)
 	go p.tickAsks(askTick)
 }
 

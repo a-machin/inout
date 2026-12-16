@@ -262,7 +262,7 @@ var defaultDirect = []struct {
 	{Float, []string{`ctrl+\`}, "project float"},
 	// Terminals name ctrl+shift+\ differently, as they do help's key. It was
 	// next tab's, so A may have moved that and given it to a plugin's command.
-	{GlobalFloat, []string{added(`ctrl+shift+\`), added("ctrl+|"), added("ctrl+shift+|")}, "global float"},
+	{GlobalFloat, []string{added("ctrl+|"), added(`ctrl+shift+\`), added("ctrl+shift+|")}, "global float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
 	{NextTab, []string{"ctrl+shift+n"}, "next"},
@@ -322,9 +322,9 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupProject: {
 		on("S", "project harness", Harness),
+		on("e", "notes", Notes),
 		on("f", "forum", Forum),
 		on("B", "board", Board),
-		on("e", "notes", Notes),
 		on(`\`, "project float", Float),
 	},
 	GroupSession: {

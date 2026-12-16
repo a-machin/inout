@@ -4,9 +4,9 @@
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
-│ ▾ control-plane              ││ ☐ Board                       ^b B││                                                                                                                                 │
-│▎  2 SD-616 Session policy  ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ control-plane              ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
+│▎  2 SD-616 Session policy  ◌1││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││ SESSIONS 7                  ^t new││                                                                                                                                 │
 │                              ││▎1 Session policy prompt 1C     ◌3h││                                                                                                                                 │
 │                              ││ 2 Expired sign-in prompt 1B      ✓││                                                                                                                                 │

@@ -1,9 +1,7 @@
 package notes
 
 import (
-	"bufio"
 	"encoding/json"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -420,31 +418,8 @@ func TestReopenEarlierAsk(t *testing.T) {
 	})
 }
 
-// followUp sends text to the Ask in tab through the data folder's socket,
-// as the Claude tab does, and gives the line it answered.
-func followUp(t *testing.T, data, tab, text string) map[string]any {
-	t.Helper()
-	var conn net.Conn
-	eventually(t, "the socket", func() bool {
-		var err error
-		conn, err = net.Dial("unix", filepath.Join(data, "ask.sock"))
-		return err == nil
-	})
-	defer conn.Close()
-	line, _ := json.Marshal(map[string]string{"tab": tab, "text": text})
-	conn.Write(append(line, '\n'))
-	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	reply, err := bufio.NewReader(conn).ReadBytes('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out map[string]any
-	if err := json.Unmarshal(reply, &out); err != nil {
-		t.Fatalf("answer %q", reply)
-	}
-	return out
-}
-
+// A question picked in an Ask's record comes as notes.ask with the record as
+// its source, and is asked in that Ask, once it has finished answering.
 func TestFollowUpOnlyWhenDone(t *testing.T) {
 	data := dataDir(t)
 	storeIn(t, data, asks.Ask{Tab: "a1", Session: "s1", Question: "Q", AskedAt: 1, Open: true})
@@ -452,27 +427,24 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 		fakeTab{ID: "a1", Kind: "claude", Mine: true, State: "working"},
 		fakeTab{ID: "t1", Kind: "shell"})
 	h.wait("the rows", "list/set", nil)
+	followUp := func(tab, text string) {
+		h.notify("command/run", map[string]any{"command": "notes.ask", "tab": tab, "window": "w1", "text": text, "source": "record"})
+	}
+	says := func(tab, text string) {
+		t.Helper()
+		h.wait("the strip", "strip/say", func(p map[string]any) bool { return p["tab"] == tab && p["text"] == text })
+	}
 
-	notYet := "Claude hasn't finished answering this Ask yet"
-	if got := followUp(t, data, "a1", "And the tests?"); got["error"] != notYet {
-		t.Fatalf("answer %v", got)
-	}
-	// Only A can type into Asks through it.
-	if info, err := os.Stat(filepath.Join(data, "ask.sock")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("the socket's mode %v (%v)", info.Mode(), err)
-	}
-	h.wait("the strip", "strip/say", func(p map[string]any) bool { return p["tab"] == "a1" && p["text"] == notYet })
-	if h.count("tab/send", nil) != 0 {
-		t.Fatal("typed into a working Ask")
-	}
-	if got := followUp(t, data, "t1", "hello"); got["error"] == nil {
-		t.Fatalf("a tab that isn't an Ask took a follow-up: %v", got)
+	followUp("a1", "And the tests?")
+	says("a1", "Claude hasn't finished answering this Ask yet")
+	followUp("t1", "hello")
+	says("t1", "This Ask has closed")
+	if h.count("tab/send", nil) != 0 || h.count("tab/open", nil) != 0 {
+		t.Fatal("typed into a tab that isn't a finished Ask, or opened another")
 	}
 
 	h.setTabs(func(tabs []fakeTab) { tabs[0].State = "done" })
-	if got := followUp(t, data, "a1", "And the tests?"); got["error"] != nil {
-		t.Fatalf("answer %v", got)
-	}
+	followUp("a1", "And the tests?")
 	send := h.wait("the follow-up asked about", "tab/send", nil)
 	if send["tab"] != "a1" || send["text"] != "And the tests?" || send["enter"] != true || send["as"] != "Asks" {
 		t.Fatalf("tab/send %v", send)
@@ -480,9 +452,8 @@ func TestFollowUpOnlyWhenDone(t *testing.T) {
 	h.mu.Lock()
 	h.sendFails = true
 	h.mu.Unlock()
-	if got := followUp(t, data, "a1", "again"); got["error"] == nil {
-		t.Fatal("a send that failed answered as sent")
-	}
+	followUp("a1", "again")
+	says("a1", "Couldn't type into the Ask")
 }
 
 func TestAsksSurviveRestart(t *testing.T) {

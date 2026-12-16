@@ -460,7 +460,7 @@ func TestToastNeverMovesFocus(t *testing.T) {
 
 func TestToastOverAFloatLeavesItOpen(t *testing.T) {
 	h, _ := toastHarness(t)
-	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return FloatLarge(term) }}
+	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return inset(term) }}
 	h.m.OpenFloat(f)
 	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
 	if h.m.OpenFloatNow() != f || h.m.FocusedBlock() != h.m.shell.focus {
@@ -543,7 +543,7 @@ func TestPluginToastGlyphMatchesTheList(t *testing.T) {
 
 func TestClickToastWithAFloatOpenGoesAndClosesTheFloat(t *testing.T) {
 	h, _ := toastHarness(t)
-	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return FloatLarge(term) }}
+	f := &testFloat{name: "f", at: func(window, term Rect) Rect { return inset(term) }}
 	h.m.OpenFloat(f)
 	change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
 	r := toastAt(h)

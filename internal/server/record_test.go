@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -511,8 +512,8 @@ func TestReadDetail(t *testing.T) {
 	}
 
 	// An Ask's card has a question.
-	got, err = readDetail(write("b.claude.json", `{"question":"why?","answer":"because"}`), "s1")
-	if err != nil || got == nil || got.Question != "why?" {
+	got, err = readDetail(write("b.claude.json", `{"question":"why?","answer":"because","follow_ups":["and\nthen?",""]}`), "s1")
+	if err != nil || got == nil || got.Question != "why?" || !slices.Equal(got.FollowUps, []string{"and then?"}) {
 		t.Errorf("card: %+v %v", got, err)
 	}
 

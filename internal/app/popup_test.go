@@ -35,7 +35,7 @@ func builtinsOn(t *testing.T) *protocol.PluginsInfo {
 			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: k.When, Group: k.Group, Label: k.Label})
 		}
 	}
-	if len(info.Keys) < 6 {
+	if len(info.Keys) < 5 {
 		t.Fatalf("the built-ins have only %d keys", len(info.Keys))
 	}
 	return info

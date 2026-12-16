@@ -188,7 +188,7 @@ func (m *Model) notesOnFloat() {
 	m.saveReads()
 }
 
-// everyTab is every tab, the floating space's shells and plugins' spaces
+// everyTab is every tab, the floats' shells and plugins' spaces
 // included, less the shells being closed.
 func (m *Model) everyTab() []protocol.TabInfo {
 	out := slices.Clone(m.allTabs)

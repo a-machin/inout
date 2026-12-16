@@ -77,7 +77,7 @@ func (m *Model) closePluginList() {
 
 // visibleRows is list id's rows that show for listTab: those with
 // no project, and those whose project is its repo (git root), less those
-// for another tab. A floating space isn't m.focused: its tab still is.
+// for another tab. A plugin's space isn't m.focused: its tab still is.
 func (m *Model) visibleRows(id string) []protocol.ListRow {
 	project := ""
 	on := m.listTab()

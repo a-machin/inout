@@ -25,7 +25,7 @@ type listRowKind int
 // The kinds of row. (They carry an lr prefix: rowHeading is already the
 // settings page's.)
 const (
-	lrText    listRowKind = iota // plain text; selected only when Selectable (the Floating space row)
+	lrText    listRowKind = iota // plain text; selected only when Selectable (the Global float row)
 	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
 	lrForum                      // # Forum
 	lrBoard                      // ☐ Board
@@ -125,7 +125,7 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Project harness, Forum, Board and Notes rows, then
+// the counts, the Project harness, Notes, Forum and Board rows, then
 // SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
@@ -163,7 +163,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			hr.Right = strings.TrimSpace(hr.Right + " " + right)
 		}
 	}
-	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m, proj), notesRowOf(m, proj.ID))
+	rows = append(rows, hr, notesRowOf(m, proj.ID), forumRowOf(m, proj), boardRowOf(m, proj))
 
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {
@@ -341,7 +341,7 @@ func boardRowOf(m *Model, p protocol.ProjectInfo) listRow {
 }
 
 // notesRowOf is the ✎ Notes row of project, "" for the top level's: under the
-// board, or first. As with the others enter opens its tab when it isn't yet.
+// harness, or first. As with the others enter opens its tab when it isn't yet.
 func notesRowOf(m *Model, project string) listRow {
 	return listRow{Kind: lrNotes, Tab: m.fixedTab(project, "notes"), Symbol: "✎", Left: "Notes", Right: m.rowKey(keys.Notes), Selectable: true}
 }
@@ -392,11 +392,14 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 	return name
 }
 
-// sessionRight is what is at the right of a session row: the plugins'
-// badges as they draw them, then the state with its time, then how full
+// sessionRight is what is at the right of a session row: sideMark while its
+// side view isn't on screen, the plugins' badges as they draw them, then the state with its time, then how full
 // the context is, which a narrow window has no room for.
 func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
+	if m.sideViewHidden(t.ID) {
+		parts = append(parts, strings.TrimSpace(sideMark))
+	}
 	for _, d := range m.TabBadges(t.ID) {
 		if s := cleanLine(d.Text); s != "" {
 			parts = append(parts, s)
@@ -485,8 +488,12 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	return "", ""
 }
 
-// topLevelRows is its notes, the loose tabs, numbered, then Floating space
-// when it has any tabs.
+// globalFloatRow is Top level's row that opens the global float, with its key
+// after the prefix.
+const globalFloatRow = "| Global float"
+
+// topLevelRows is its notes, the loose tabs, numbered, then Global float when
+// it has any shells or pins.
 func (b *listBlock) topLevelRows(m *Model) []listRow {
 	var tabs []protocol.TabInfo
 	for _, r := range barorder.Rows(m.allTabs, m.projects, "") {
@@ -495,8 +502,8 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 		}
 	}
 	rows := append([]listRow{notesRowOf(m, "")}, listSessionRows(m, tabs, m.now())...)
-	if shells := m.openSpaceTabs(); len(shells) > 0 {
-		r := listRow{Kind: lrText, Left: `\ Floating space`, Selectable: true}
+	if shells := shellTabs(m, GlobalFloat, ""); len(shells) > 0 {
+		r := listRow{Kind: lrText, Left: globalFloatRow, Selectable: true}
 		for _, t := range shells {
 			if t.State == "working" {
 				r.Symbol = "◌"

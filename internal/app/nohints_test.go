@@ -332,12 +332,12 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.press("ctrl+shift+o")
 			return h
 		}},
-		{name: "a plugin's space", owner: "4Q, spacefloat.go", open: func(t *testing.T) *harness {
+		{name: "a plugin's space", bar: "^b D close · " + terminal, open: func(t *testing.T) *harness {
 			h := spaceWindow(t, "a1")
 			h.press("ctrl+b", "D")
 			return h
 		}},
-		{name: "the main harness", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · " + terminal + " · ^⇧\\ close", open: func(t *testing.T) *harness {
+		{name: "the main harness", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · " + terminal + " · ^| close", open: func(t *testing.T) *harness {
 			h := mainWindow(t, "")
 			h.press("ctrl+space")
 			return h

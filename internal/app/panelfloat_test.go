@@ -81,7 +81,8 @@ func panelSent(sent []protocol.Message, name string) []protocol.Message {
 	return out
 }
 
-func TestPanelOpensMedium(t *testing.T) {
+// A panel opens in the frame the two floats have, its key in the bottom bar.
+func TestPanelOpensInTheFrame(t *testing.T) {
 	h := panelWindow(t)
 	h.press("ctrl+shift+u")
 	sent := h.srv.take()
@@ -101,14 +102,14 @@ func TestPanelOpensMedium(t *testing.T) {
 		t.Fatalf("tab %q, want pt", f.Tab())
 	}
 	window, term := h.m.floatAreas()
-	if got := f.Rect(h.m, window, term); got != FloatMedium(term) {
-		t.Fatalf("rect %+v, want %+v", got, FloatMedium(term))
+	if got := f.Rect(h.m, window, term); got != FloatFrame(window) {
+		t.Fatalf("rect %+v, want %+v", got, FloatFrame(window))
 	}
 	if f.title != "Tally" {
 		t.Fatalf("title %q", f.title)
 	}
-	if plain := h.plain(); !strings.Contains(plain, " Tally ") || !strings.Contains(plain, "^⇧u close") {
-		t.Fatalf("frame lacks the title or its key:\n%s", plain)
+	if rows := strings.Split(h.plain(), "\n"); !strings.Contains(rows[FloatFrame(window).Y], "╭ Tally ─") || strings.Contains(rows[FloatFrame(window).Y], "close") || !strings.Contains(rows[len(rows)-1], "^⇧u close") {
+		t.Fatalf("want the title on the border and the key only in the bar:\n%s", h.plain())
 	}
 	show := h.srv.last(t, protocol.TypeShow)
 	in := f.Inner(h.m)
@@ -139,23 +140,6 @@ func TestPanelOpeningComesBeforeTheShowNamingItsTab(t *testing.T) {
 	}
 	if panel < 0 || show < 0 || panel > show {
 		t.Fatalf("panel message at %d, show naming pt at %d; want the panel first", panel, show)
-	}
-}
-
-func TestDecisionsPanelOpensLarge(t *testing.T) {
-	h := panelWindow(t)
-	h.press("ctrl+shift+y")
-	bring(h, decPanelTab)
-	f, _ := h.m.OpenFloatNow().(*spaceFloat)
-	if f == nil || f.Name() != "space:decisions/decisions" {
-		t.Fatalf("open float %+v", h.m.OpenFloatNow())
-	}
-	window, term := h.m.floatAreas()
-	if got := f.Rect(h.m, window, term); got != FloatLarge(term) {
-		t.Fatalf("rect %+v, want %+v", got, FloatLarge(term))
-	}
-	if got := panelFloatRect(term, "tally", "tally"); got != FloatMedium(term) {
-		t.Fatalf("tally's rect %+v, want medium", got)
 	}
 }
 

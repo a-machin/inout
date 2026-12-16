@@ -879,7 +879,7 @@ func TestScopeHints(t *testing.T) {
 	h.press("ctrl+|")
 	newShell := Hint{Key: "^t", Label: "new shell", Action: keys.NewTab}
 	next, previous := Hint{Key: "^⇧n", Label: "next tab", Action: keys.NextTab}, Hint{Key: "^⇧p", Label: "previous", Action: keys.PrevTab}
-	if got, want := h.m.barHints(), append(append([]Hint{newShell, next, previous}, window...), Hint{Key: `^⇧\`, Label: "close", Action: keys.GlobalFloat}); !slices.Equal(got, want) {
+	if got, want := h.m.barHints(), append(append([]Hint{newShell, next, previous}, window...), Hint{Key: "^|", Label: "close", Action: keys.GlobalFloat}); !slices.Equal(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)
 	}
 	addPages(t, ProjectFloat, "one")

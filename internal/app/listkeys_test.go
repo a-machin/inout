@@ -63,7 +63,7 @@ func keysWindow(t *testing.T, on string) *harness {
 	return h
 }
 
-// Planned's rows: ✳ Harness, # Forum, ☐ Board, ✎ Notes, SESSIONS, 1 b, 2 c, 3 a.
+// Planned's rows: ✳ Harness, ✎ Notes, # Forum, ☐ Board, SESSIONS, 1 b, 2 c, 3 a.
 func TestJKSwitchSessions(t *testing.T) {
 	h := keysWindow(t, "b")
 	h.press("j")
@@ -76,15 +76,8 @@ func TestJKSwitchSessions(t *testing.T) {
 	}
 	h.srv.take()
 	h.press("k")
-	if r := onRow(t, h); r.Kind != lrNotes || h.m.Selection().Tab != "b" {
-		t.Fatalf("k onto ✎ Notes with none open: on %+v with %q open", r, h.m.Selection().Tab)
-	}
-	if ask := h.srv.last(t, protocol.TypeNotes); ask.Project != "p" {
-		t.Fatalf("k onto ✎ Notes asked for %+v", ask)
-	}
-	h.press("k")
 	if r := onRow(t, h); r.Kind != lrBoard || h.m.Selection().Tab != "b" {
-		t.Fatalf("k onto ☐ Board with no board: on %+v with %q open", r, h.m.Selection().Tab)
+		t.Fatalf("k onto ☐ Board with none open: on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	if ask := h.srv.last(t, protocol.TypeBoard); ask.Project != "p" {
 		t.Fatalf("k onto ☐ Board asked for %+v", ask)
@@ -92,6 +85,13 @@ func TestJKSwitchSessions(t *testing.T) {
 	h.press("k")
 	if r := onRow(t, h); r.Kind != lrForum || h.m.Selection().Tab != "f" {
 		t.Fatalf("k onto # Forum: on %+v with %q open", r, h.m.Selection().Tab)
+	}
+	h.press("k")
+	if r := onRow(t, h); r.Kind != lrNotes || h.m.Selection().Tab != "f" {
+		t.Fatalf("k onto ✎ Notes with none open: on %+v with %q open", r, h.m.Selection().Tab)
+	}
+	if ask := h.srv.last(t, protocol.TypeNotes); ask.Project != "p" {
+		t.Fatalf("k onto ✎ Notes asked for %+v", ask)
 	}
 	h.press("k")
 	if r := onRow(t, h); r.Kind != lrHarness || h.m.Selection().Tab != "m" {
@@ -143,10 +143,10 @@ func TestBoardRowOpensItsTab(t *testing.T) {
 	h := colWindow(t, append(tabs, protocol.TabInfo{ID: "bd", Kind: "board", Name: "board", ProjectID: "p"}), projects, "p")
 	h.m.SelectTab("b")
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "Notes")
-	h.press("k")
+	cursorTo(t, h, "# Forum")
+	h.press("j")
 	if s := h.m.Selection(); s.Tab != "bd" {
-		t.Fatalf("k onto ☐ Board: %q open", s.Tab)
+		t.Fatalf("j onto ☐ Board: %q open", s.Tab)
 	}
 	h.press("enter")
 	wantFocus(t, h, BlockTerminal, "enter on ☐ Board")
@@ -156,7 +156,7 @@ func TestBoardRowOpensItsTab(t *testing.T) {
 // enter and a click then focus the terminal.
 func TestJOntoBoardWithoutTab(t *testing.T) {
 	tabs, projects := planned()
-	for _, k := range []string{"k", "enter", "click"} {
+	for _, k := range []string{"j", "enter", "click"} {
 		h := colWindow(t, tabs[1:], projects, "p")
 		h.m.SelectTab("b")
 		h.m.Focus(BlockList)
@@ -164,10 +164,10 @@ func TestJOntoBoardWithoutTab(t *testing.T) {
 		h.srv.take()
 		want := BlockTerminal
 		switch k {
-		case "k":
-			cursorTo(t, h, "Notes")
+		case "j":
+			cursorTo(t, h, "# Forum")
 			h.srv.take()
-			h.press("k")
+			h.press("j")
 			want = BlockList
 		case "enter":
 			h.press("enter")
@@ -554,11 +554,11 @@ func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	h := colWindow(t, topTabs(), nil, "")
 	h.m.SelectTab("l1")
 	h.m.Focus(BlockList)
-	cursorTo(t, h, `\ Floating space`)
+	cursorTo(t, h, globalFloatRow)
 	h.srv.take()
 	h.press("x", "r", "m")
 	if sent := h.srv.take(); h.m.mode != modeTab || len(sent) != 0 {
-		t.Errorf("x r m on Floating space: mode %v, sent %+v", h.m.mode, sent)
+		t.Errorf("x r m on Global float: mode %v, sent %+v", h.m.mode, sent)
 	}
 	// On a session x asks or closes; r and m are TestListRename and TestMovePicker.
 	h = keysWindow(t, "b")
@@ -568,7 +568,7 @@ func TestSessionKeysOnlyOnSessions(t *testing.T) {
 	}
 }
 
-// Enter on the Floating space row opens the global float over whatever is open,
+// Enter on the Global float row opens the global float over whatever is open,
 // with the keys.
 func TestEnterOnFloatingSpace(t *testing.T) {
 	h := colWindow(t, topTabs(), nil, "")
@@ -576,13 +576,13 @@ func TestEnterOnFloatingSpace(t *testing.T) {
 	h.m.Focus(BlockList)
 	h.srv.take()
 	h.press("G")
-	if r := onRow(t, h); r.Left != `\ Floating space` || h.m.Selection().Tab != "l1" || shellUp(h) {
+	if r := onRow(t, h); r.Left != globalFloatRow || h.m.Selection().Tab != "l1" || shellUp(h) {
 		t.Fatalf("G is on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.press("enter")
-	wantScope(t, h, "enter on Floating space", GlobalFloat, "harness")
+	wantScope(t, h, "enter on Global float", GlobalFloat, "harness")
 	if h.m.Selection().Tab != "l1" {
-		t.Fatalf("enter on Floating space went to %q", h.m.Selection().Tab)
+		t.Fatalf("enter on Global float went to %q", h.m.Selection().Tab)
 	}
 	h.srv.none(t, protocol.TypeNew)
 }
@@ -850,10 +850,10 @@ func TestOOnRows(t *testing.T) {
 	h = colWindow(t, topTabs(), nil, "")
 	h.m.SelectTab("l1")
 	h.m.Focus(BlockList)
-	cursorTo(t, h, `\ Floating space`)
+	cursorTo(t, h, globalFloatRow)
 	h.press("o")
 	if h.m.shell.float != nil {
-		t.Errorf("o on Floating space opened %T", h.m.shell.float)
+		t.Errorf("o on Global float opened %T", h.m.shell.float)
 	}
 	// With Everything picked, a waiting harness row opens nothing either.
 	htabs, hprojects := harnessTabs()

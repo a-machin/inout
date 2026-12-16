@@ -168,10 +168,10 @@ func TestMovePickerFromTopLevel(t *testing.T) {
 	h.press("m")
 	wantPicker(t, h, "m", "/ ▏", "No repo", "InOut", "+ New project…")
 	h.press("esc")
-	cursorTo(t, h, `\ Floating space`)
+	cursorTo(t, h, globalFloatRow)
 	h.press("m")
 	if h.m.OpenFloatNow() != nil {
-		t.Error("m on Floating space opened something")
+		t.Error("m on Global float opened something")
 	}
 }
 

@@ -8,7 +8,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 | Level | Examples | In the main area | In a float |
 |---|---|---|---|
-| Global | main harness, decisions, notifications, global shells | the main harness, from its row in column 1 | the global float, `ctrl+shift+\` |
+| Global | main harness, decisions, notifications, global shells | the main harness, from its row in column 1 | the global float, `ctrl+\|` |
 | Project | the project's harness, forum, board, notes, project shells | its row in column 2 | the project float, `ctrl+\` |
 | Session | Claude or shell session, its summary, its side view | its row in column 2 | not in a float |
 

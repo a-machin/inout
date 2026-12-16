@@ -244,8 +244,15 @@ func TestKeptNotesAreSavedAfterARestart(t *testing.T) {
 	j.notePrograms()
 	j.ts.holdAside(id, errNotesHeld)
 	j.settle(100 * time.Millisecond)
-	j.do(func() tea.Cmd { return j.m.OpenScope(app.ProjectFloat, "notes") })
-	j.typed("milk and eggs")
+	// All typed before the refusal, as what follows one is ignored until A pauses.
+	j.do(func() tea.Cmd {
+		cmds := []tea.Cmd{j.m.OpenScope(app.ProjectFloat, "notes")}
+		for _, r := range "milk and eggs" {
+			_, cmd := j.m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			cmds = append(cmds, cmd)
+		}
+		return tea.Batch(cmds...)
+	})
 	j.sees("refused", "their editor is running but")
 	if w := j.window(); w.float != "" {
 		t.Fatalf("the window is at %+v, want the float closed", w)

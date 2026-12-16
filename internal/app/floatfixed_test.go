@@ -665,3 +665,30 @@ func TestForumInTheFloatOpensASpace(t *testing.T) {
 		t.Fatalf("%v is open once A has stopped, want the forum's space", h.m.OpenFloatNow())
 	}
 }
+
+// Notes refused in the middle of a sentence close the float. The rest of it
+// never goes to the session under it, and the bar says to pause.
+func TestNotesRefusedMidSentence(t *testing.T) {
+	h := listWindow(t, "a1")
+	step := h.clock()
+	ask := askedFixed(t, h, "notes")
+	typeText(h, "milk")
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "The notes are stuck"})
+	wantNone(t, h, "refused")
+	typeText(h, " and eggs")
+	h.update(tea.PasteMsg{Content: "ham"})
+	if to := keysTo(h.srv.take()); len(to) != 0 {
+		t.Errorf("the rest went to %q", to)
+	}
+	if want := "The notes are stuck. What you typed is kept for when they next open. " + typeAgain; h.m.notice != want {
+		t.Errorf("notice %q, want %q", h.m.notice, want)
+	}
+	step(typingPause + time.Millisecond)
+	wantKeyTo(t, h, "after a pause", "a1")
+	h.srv.take()
+	bring(h, notesTabOf("nt", "pa"))
+	if got := typedTo(h.srv.take(), "nt"); got != "milk" {
+		t.Errorf("the notes got %q", got)
+	}
+}

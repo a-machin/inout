@@ -518,7 +518,7 @@ func TestListShowingMergesWhatAnotherWindowSaved(t *testing.T) {
 // away.
 func TestListTakesAFloatsPlace(t *testing.T) {
 	h := noteListHarness(t)
-	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return FloatLarge(term) }}
+	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return inset(term) }}
 	h.m.OpenFloat(f)
 	h.press("ctrl+b", "N")
 	wantScope(t, h, "prefix N", GlobalFloat, notesTab)

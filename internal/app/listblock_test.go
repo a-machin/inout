@@ -90,14 +90,14 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Project harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
 		t.Errorf("harness row %+v", r)
 	}
-	if r := rows[i+2]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
+	if r := rows[i+3]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
 		t.Errorf("forum row %+v", r)
 	}
 	// With no board or notes open their rows are still there.
-	if r := rows[i+3]; r.Kind != lrBoard || r.Left != "Board" {
+	if r := rows[i+4]; r.Kind != lrBoard || r.Left != "Board" {
 		t.Errorf("board row %+v", r)
 	}
-	if r := rows[i+4]; r.Kind != lrNotes || r.Symbol != "✎" || r.Left != "Notes" || r.Right != "^⇧e" || r.Tab != "" || !r.Selectable {
+	if r := rows[i+2]; r.Kind != lrNotes || r.Symbol != "✎" || r.Left != "Notes" || r.Right != "^⇧e" || r.Tab != "" || !r.Selectable {
 		t.Errorf("notes row %+v", r)
 	}
 	if r := rows[i+5]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t new" || r.Group != "sessions" || !r.Selectable {
@@ -664,15 +664,24 @@ func TestTopLevelRows(t *testing.T) {
 	}
 	// A floating space over the top harness; a working one lights ◌.
 	floats := []protocol.TabInfo{
-		{ID: "fs", FloatOf: "th", State: "working"},
+		{ID: "fs", FloatOf: "th", State: "working", Running: true},
+		{ID: "ps", FloatShell: true, ProjectID: "p", State: "needs_you", Running: true},
 		{ID: "pin", FloatOf: "th", Space: "plug/space"},
 		{ID: "other", FloatOf: "l1"},
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, floats...), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
 	rows = colRows(h)
 	last := rows[len(rows)-1]
-	if len(rows) != 4 || last.Left != `\ Floating space` || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
+	if len(rows) != 4 || last.Left != globalFloatRow || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
 		t.Fatalf("rows %q, last %+v", colLefts(rows), last)
+	}
+	if c := h.m.topLevelCounts(); c != (col1Counts{Working: 1}) {
+		t.Errorf("Top level counts %+v, want only the global float's shells", c)
+	}
+	for _, r := range h.m.col1Rows() {
+		if r.ID == "p" && r.Counts != (col1Counts{NeedsYou: 1}) {
+			t.Errorf("the project counts %+v, want its waiting shell", r.Counts)
+		}
 	}
 	for _, r := range rows {
 		if strings.Contains(r.Left, "arness") || r.Kind == lrForum || r.Kind == lrHarness {
@@ -681,8 +690,13 @@ func TestTopLevelRows(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, protocol.TabInfo{ID: "fs", FloatOf: "th"}), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
 	rows = colRows(h)
-	if last := rows[len(rows)-1]; last.Left != `\ Floating space` || last.Symbol != "" {
-		t.Errorf("idle floating space row %+v", last)
+	if last := rows[len(rows)-1]; last.Left != globalFloatRow || last.Symbol != "" {
+		t.Errorf("idle global float row %+v", last)
+	}
+	// A project's shells are in its own float, so they're no reason for the row.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, floats[1]), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
+	if rows := colRows(h); len(rows) != 3 {
+		t.Errorf("with only a project's shell: %q", colLefts(rows))
 	}
 }
 

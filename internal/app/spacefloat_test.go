@@ -125,7 +125,7 @@ func escTick(t *testing.T, h *harness, cmd tea.Cmd) {
 
 func TestPopoverRectCaps(t *testing.T) {
 	term := Rect{X: 70, Y: 0, W: 130, H: 49}
-	large := FloatLarge(term)
+	large := inset(term)
 	for _, c := range []struct {
 		w, h int
 		want Rect
@@ -431,7 +431,7 @@ func TestRunCommandOverForAPluginsOwnOpen(t *testing.T) {
 // A plain space covers the terminal area in the frame, its title at the
 // left of the top border and how to close it at the right, and it isn't in
 // the floating space's row.
-func TestPlainSpaceIsAFloatOverTheTerminal(t *testing.T) {
+func TestPlainSpaceOpensInTheFrame(t *testing.T) {
 	h := spaceWindow(t, "a1")
 	h.press("ctrl+b", "D")
 	bring(h, logOf("lg", "a1"))
@@ -439,14 +439,14 @@ func TestPlainSpaceIsAFloatOverTheTerminal(t *testing.T) {
 	if f == nil || f.Name() != "space:decisions.log" {
 		t.Fatalf("open float %v, want the log", f)
 	}
-	term := termRect(h)
+	term := FloatFrame(Rect{W: h.m.w, H: h.m.h})
 	if r := h.m.slotRect(f); r != term {
-		t.Fatalf("rect %+v, want the terminal area %+v", r, term)
+		t.Fatalf("rect %+v, want the floats' frame %+v", r, term)
 	}
 	h.server(screenOf("lg", term.H-2, map[int]string{0: "log-first"}))
 	rows := strings.Split(h.plain(), "\n")
 	top := ansi.Cut(rows[term.Y], term.X, term.X+term.W)
-	if !strings.HasPrefix(top, "╭ Decision log ─") || !strings.HasSuffix(top, "─ ^b D close ╮") {
+	if !strings.HasPrefix(top, "╭ Decision log ─") || !strings.HasSuffix(top, "──╮") {
 		t.Fatalf("top border %q", top)
 	}
 	if got := ansi.Cut(rows[term.Y+1], term.X+1, term.X+10); got != "log-first" {
@@ -813,5 +813,47 @@ func TestSpaceFloatClosesWhenItsOwnerGoes(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: without, Projects: listProjects, Project: "pc"})
 	if f := h.m.OpenFloatNow(); f != nil {
 		t.Fatalf("%s still waits for a tab that can't come", f.Name())
+	}
+}
+
+// A file opened from the links of a harness in a float goes over the float, and
+// closing it goes back to that tab of it, whoever opens it: its plugin, or A's
+// own key. The next one takes its place.
+func TestFileFromAHarnessesLinksGoesBackToIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		key, harness string
+		scope        FloatScope
+	}{
+		"the main harness": {"ctrl+space", "h", GlobalFloat},
+		"a project's":      {`ctrl+\`, "am", ProjectFloat},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := listWindow(t, "a1")
+			if c.scope == GlobalFloat {
+				openHarness(t, h, "h", c.key)
+			} else {
+				h.press(c.key)
+			}
+			bring(h, logOf("lg", c.harness), logOf("lh", c.harness), logOf("la", "a1"))
+			if f := h.m.openScope(); f == nil || f.tab != c.harness {
+				t.Fatalf("the float is %+v", f)
+			}
+			for _, id := range []string{"lg", "lh"} {
+				h.server(protocol.Message{Type: protocol.TypeSpace, Tab: id})
+				if f := h.m.openSpaceFloat(); f == nil || f.tab != id {
+					t.Fatalf("%s didn't open: %T", id, h.m.shell.float)
+				}
+			}
+			h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "lh"})
+			if scope, on, ok := h.m.ScopeOpen(); !ok || scope != c.scope || on != "harness" {
+				t.Errorf("closing it went to %v %q %v", scope, on, ok)
+			}
+			wantKeyTo(t, h, "back", c.harness)
+			h.m.openSpaceOf("a1", "decisions.log")
+			h.m.CloseFloat()
+			if _, _, ok := h.m.ScopeOpen(); !ok {
+				t.Error("closing the one A opened left the float")
+			}
+		})
 	}
 }

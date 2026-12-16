@@ -11,9 +11,9 @@
 │         │ HARNESSES                                                                                        │         │
 │         │ ctrl+space                    main harness (again: back)                                         │         │
 │         │ ctrl+shift+s                  this project's harness (again: back)                               │         │
+│         │ ctrl+shift+e                  its notes (again: back)                                            │         │
 │         │ ctrl+b f                      its forum (again: back)                                            │         │
 │         │ ctrl+b B                      its board (again: back)                                            │         │
-│         │ ctrl+shift+e                  its notes (again: back)                                            │         │
 │         │                                                                                                  │         │
 │         │ IN COLUMNS 1 AND 2                                                                               │         │
 │         │ j k / arrows                  move (into the next block at the end)                              │         │

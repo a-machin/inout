@@ -12,7 +12,7 @@ import (
 )
 
 // stop reports whether next and previous stop at row r: one that opens
-// something in the terminal. Headings, the floating space's row and a harness
+// something in the terminal. Headings, the global float's row and a harness
 // with no tab are stepped over.
 func (r listRow) stop() bool {
 	return r.Selectable && r.Kind != lrHeading && r.Kind != lrText && (r.Kind != lrHarness || r.Tab != "")

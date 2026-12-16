@@ -221,9 +221,9 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: direct(keys.TopHarness), What: "main harness (again: back)"},
 		helpRow{Keys: direct(keys.Harness), What: "this project's harness (again: back)"},
 		// With no direct key they have the one after the prefix.
+		helpRow{Keys: keyOf(keys.Notes), What: "its notes (again: back)"},
 		helpRow{Keys: keyOf(keys.Forum), What: "its forum (again: back)"},
-		helpRow{Keys: keyOf(keys.Board), What: "its board (again: back)"},
-		helpRow{Keys: keyOf(keys.Notes), What: "its notes (again: back)"})
+		helpRow{Keys: keyOf(keys.Board), What: "its board (again: back)"})
 
 	// The lists' keys are a fixed table (the moves are keys.Nav's), and 1-9
 	// are the numbered rows.
