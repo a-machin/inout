@@ -324,7 +324,7 @@ func TestConfirmDoubleClick(t *testing.T) {
 			t.Fatalf("a click on %q didn't answer", where)
 		}
 		h.update(release(x, y))
-		now = now.Add(200 * time.Millisecond)
+		now = now.Add(doubleClick - time.Millisecond)
 		h.update(click(x, y))
 		h.update(drag(x-3, y))
 		now = now.Add(offerArm) // a slow second press's release is its own

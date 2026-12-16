@@ -77,12 +77,12 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 
 // afterAnswer reports whether the mouse does nothing as a click has just
 // answered a y/n question: the rest of that click, and any press within
-// offerArm with what follows it, such as the second of a double click. The
-// first took the box away, so they'd be on whatever was under it.
+// doubleClick with what follows it, as it may be the second of one. The first
+// took the box away, so they'd be on whatever was under it.
 func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
 	switch msg.(type) {
 	case tea.MouseClickMsg:
-		m.deadPress = !m.clickedAt.IsZero() && m.now().Sub(m.clickedAt) < offerArm
+		m.deadPress = !m.clickedAt.IsZero() && m.now().Sub(m.clickedAt) < doubleClick
 		return m.deadPress
 	case tea.MouseReleaseMsg:
 		dead := m.deadPress

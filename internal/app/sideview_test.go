@@ -1540,7 +1540,7 @@ func TestSideHints(t *testing.T) {
 	h.arm()
 	h.clicked(75, 2)
 	wantFocus(t, h, BlockSide, "a click outside the question")
-	h.m.clickedAt = h.m.clickedAt.Add(-offerArm) // not a double click
+	h.m.clickedAt = h.m.clickedAt.Add(-doubleClick) // not a double click
 	h.clickHint("esc back")
 	wantFocus(t, h, BlockTerminal, "back clicked")
 }
