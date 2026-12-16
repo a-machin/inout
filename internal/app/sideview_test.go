@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/side"
 )
@@ -2298,5 +2299,99 @@ func TestFixedRowsInTheFloatsOrder(t *testing.T) {
 	}
 	if !slices.Equal(rows, float) {
 		t.Errorf("column 2 has %v, the project float %v", rows, float)
+
+// floatSide names a side view on tab id in listWindow's list and has its text
+// come. With no title the list has none.
+func floatSide(h *harness, id, title string) {
+	h.t.Helper()
+	tabs := slices.Clone(listTabs)
+	if title != "" {
+		tabs[tabIndex(tabs, id)].Side = &protocol.SideInfo{Title: title, Rev: 1}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	if title != "" {
+		h.sideCame(id, title, "the plan's text", 1)
+	}
+}
+
+// With a harness in a float, prefix v goes to that harness in the main area
+// with its view, never to the view of the session under the float.
+func TestSideKeyFromAFloat(t *testing.T) {
+	for _, wide := range []bool{true, false} {
+		h := listWindow(t, "a1")
+		if !wide {
+			h.resize(120, 40)
+		}
+		h.press(`ctrl+\`)
+		wantScope(t, h, "the project's key", ProjectFloat, "harness")
+
+		floatSide(h, "a1", "Under it")
+		h.press("ctrl+b", "v")
+		h.wantNotice("prefix v with no view", "This harness has no side view")
+		wantScope(t, h, "prefix v with no view", ProjectFloat, "harness")
+
+		floatSide(h, "am", "Plan")
+		h.srv.take()
+		h.press("ctrl+b", "v")
+		wantNone(t, h, "prefix v")
+		if h.m.focused != "am" {
+			t.Fatalf("the open tab is %q, want the harness", h.m.focused)
+		}
+		wantFocus(t, h, BlockSide, "prefix v")
+		if got := h.plain(); !strings.Contains(got, "the plan's text") {
+			t.Fatalf("the harness's view isn't drawn:\n%s", got)
+		}
+		h.press("j", "x")
+		if got := typedTo(h.srv.take(), "am"); got != "" {
+			t.Fatalf("the harness got %q, want nothing", got)
+		}
+	}
+}
+
+// A view that has been named but hasn't come leaves A on the harness in the
+// main area, which says so.
+func TestSideKeyFromAFloatBeforeTheText(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.press(`ctrl+\`)
+	tabs := slices.Clone(listTabs)
+	tabs[tabIndex(tabs, "am")].Side = &protocol.SideInfo{Title: "Plan", Rev: 1}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	h.press("ctrl+b", "v")
+	h.wantNotice("prefix v before the text", "The side view is still on its way")
+	wantNone(t, h, "prefix v before the text")
+	wantFocus(t, h, BlockTerminal, "prefix v before the text")
+}
+
+// The float's title names its harness's view and the key to it, and the
+// bottom bar has a button for it. Its other tabs and the session under it
+// have no say.
+func TestSideMarkOnAFloatsHarness(t *testing.T) {
+	addPages(t, ProjectFloat, "one")
+	h := listWindow(t, "a1")
+	h.press(`ctrl+\`)
+	floatSide(h, "a1", "Under it")
+	if got := scopeTitle(h); strings.Contains(got, "◫") {
+		t.Fatalf("the title has the mark for the session under it: %s", got)
+	}
+	floatSide(h, "am", "Plan")
+	if got := scopeTitle(h); !strings.Contains(got, "Project harness ◫ Plan ^b v") {
+		t.Fatalf("the title is %s", got)
+	}
+	var hint *Hint
+	for _, x := range h.m.openScope().Hints(h.m) {
+		if x.Action == keys.SideView {
+			hint = &x
+		}
+	}
+	if hint == nil || hint.Label != "side view" {
+		t.Fatalf("the bottom bar has no button for the view: %+v", h.m.openScope().Hints(h.m))
+	}
+	floatSide(h, "am", strings.Repeat("long ", 60))
+	if got := scopeTitle(h); !strings.Contains(got, "◫") || !strings.Contains(got, "^b v") {
+		t.Fatalf("a long name pushed the mark or key out: %s", got)
+	}
+	h.m.OpenScope(ProjectFloat, "one")
+	if got := scopeTitle(h); strings.Contains(got, "◫") {
+		t.Fatalf("another tab of the float has the mark: %s", got)
 	}
 }

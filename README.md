@@ -217,7 +217,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `u` | Reopen the session that closed last |
 | `R` | Claude's record of this session |
 | `P` | Pins: the list of this tab's pinned text |
-| `v` | Go to the session's side view, or from it back to the session |
+| `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
 | `l` | Links: every link seen in this tab |
 | `C` | Claude's record for this tab |
 | `E` | Add a line to this tab's notes |

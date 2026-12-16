@@ -351,6 +351,18 @@ func (m *Model) goToSide() {
 	}
 }
 
+// goToSideOf is goToSide for harness, which a float shows: it goes there in the
+// main area first, as that's where its view is drawn.
+func (m *Model) goToSideOf(harness string) {
+	if m.sideInfo(harness) == nil {
+		m.notice = "This harness has no side view"
+		return
+	}
+	m.SelectTab(harness)
+	m.Focus(BlockTerminal)
+	m.goToSide()
+}
+
 // noSide is why A can't go to the open session's view, "" when they can.
 func (m *Model) noSide() string {
 	st, info := m.sides[m.focused], m.sideInfo(m.focused)
