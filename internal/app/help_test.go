@@ -151,7 +151,7 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	}
 	// Joined with spaces, as the README's paragraphs are wrapped to the width.
 	page := strings.Join(strings.Fields(strings.Join(h.m.helpLines().plain, " ")), " ")
-	for _, want := range []string{"Claude in a tab", "ctrl+shift+g", "Commands for Claude", "inout install-claude", "goes to the toast's tab",
+	for _, want := range []string{"Claude in a tab", "ctrl+shift+g", "Commands for Claude", "inout install-claude", "goes to the toast's session",
 		"other than the one you're on", "editorMode"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
