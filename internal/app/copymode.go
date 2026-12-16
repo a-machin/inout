@@ -52,8 +52,8 @@ func (m *Model) startCopy() {
 	if s == nil || m.link != linkUp {
 		return
 	}
-	if m.shellLayout().Over != 0 {
-		m.Focus(BlockTerminal) // puts away the column over what's being copied
+	if m.shellLayout().Over != 0 || m.openTabFloat() == nil && m.sideCovers() {
+		m.Focus(BlockTerminal) // puts away the column or side view over what's being copied
 	}
 	tabW, tabH := m.termArea()
 	c := &copyMode{

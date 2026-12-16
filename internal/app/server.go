@@ -118,6 +118,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if msg.Tab == m.termID() {
 			m.screenChanged()
 		}
+	case protocol.TypeSide:
+		m.sideArrived(msg)
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
 		// apply it here too, without telling the server again.
@@ -219,6 +221,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.sidesListed()
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)
 	m.reattached(oldGens)

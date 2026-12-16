@@ -1,6 +1,6 @@
 package app
 
-// This file is focus: which of the five blocks has it, how the focus keys
+// This file is focus: which of the six blocks has it, how the focus keys
 // move it between them, and how keys pressed in a list block become the
 // named actions the block is given.
 
@@ -28,7 +28,8 @@ var neighbours = map[BlockID][4]BlockID{
 	BlockProjects:   {BlockNone, BlockNone, BlockEverything, BlockList},
 	BlockList:       {BlockProjects, BlockSession, BlockNone, BlockTerminal},
 	BlockSession:    {BlockProjects, BlockNone, BlockList, BlockTerminal},
-	BlockTerminal:   {BlockList, BlockNone, BlockNone, BlockNone},
+	BlockTerminal:   {BlockList, BlockNone, BlockNone, BlockSide},
+	BlockSide:       {BlockTerminal, BlockNone, BlockNone, BlockNone},
 }
 
 // moveFocus moves focus to the block d of the focused one. A block that
@@ -38,7 +39,7 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 	to := neighbours[m.shell.focus][d]
 	// The table has no loop in any one direction, but a bound costs nothing.
 	for range len(neighbours) {
-		if to == BlockNone || m.focusable(to) {
+		if to == BlockNone || m.reachable(to) {
 			break
 		}
 		to = neighbours[to][d]
@@ -48,14 +49,27 @@ func (m *Model) moveFocus(d dir) tea.Cmd {
 	if d == dirLeft && to == BlockProjects && m.shell.scope == ScopeEverything && m.focusable(BlockEverything) {
 		to = BlockEverything
 	}
-	if to != BlockNone && m.focusable(to) {
+	if to != BlockNone && m.reachable(to) {
 		m.Focus(to)
 	}
 	return nil
 }
 
+// reachable is focusable for the focus keys, which go by what A can see:
+// never the terminal under a side view that covers it, nor a side view that
+// isn't on screen.
+func (m *Model) reachable(b BlockID) bool {
+	switch b {
+	case BlockTerminal:
+		return !m.sideCovers()
+	case BlockSide:
+		return m.mainSplit().Side.W > 0
+	}
+	return m.focusable(b)
+}
+
 // focusable reports whether focus can land on b now: the terminal always
-// can, a column block when it says so, except Everything while column 1
+// can, any other block when it says so, except Everything while column 1
 // is swapped (SetColumn1), when the block in the Projects slot is
 // column 1's only focus.
 func (m *Model) focusable(b BlockID) bool {

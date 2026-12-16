@@ -115,6 +115,7 @@ type Model struct {
 	archivedOpen bool
 	focused      string // the tab: the float, when it shows, sits over it
 	screens      map[string]*screen
+	sides        map[string]*sideState // each tab's side view (sideview.go)
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
@@ -291,7 +292,7 @@ func New(srv Server, o Options) *Model {
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
-		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
+		screens: map[string]*screen{}, sides: map[string]*sideState{}, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
@@ -362,6 +363,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginInput()
 	m.syncPluginFloat()
 	typed := m.typingTick()
+	m.settleSide() // before what follows focus and the show
 	m.columnMoved()
 	m.syncCovered()
 	m.scrollPalette()
@@ -379,10 +381,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
+		m.takeSides() // what waited for that shows now, so the session is sized once
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {
-			m.Focus(BlockTerminal) // the columns went, and the one with focus doesn't slide out unasked
-			if m.shell.back != BlockNone {
+			if m.shell.focus != BlockSide {
+				m.Focus(BlockTerminal) // the columns went, and the one with focus doesn't slide out unasked
+			}
+			if m.shell.back != BlockNone && m.shell.back != BlockSide {
 				m.shell.back = BlockTerminal // nor when the float open now closes
 			}
 		}
@@ -451,6 +456,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
+			}
+			if m.sideKeeps() {
+				break // the session is under its side view
 			}
 			if m.shell.float == nil && m.keepForTab(msg) {
 				break
@@ -689,10 +697,12 @@ func (m *Model) sendShow() {
 	m.inputShow = false
 }
 
-// covered reports whether a page of the window's own, the settings page,
-// covers the tab. The server then doesn't count the tab as one A is looking
-// at.
-func (m *Model) covered() bool { return m.mode == modeSettings }
+// covered reports whether a page of the window's own, the settings page or a
+// side view, covers the tab. The server then doesn't count the tab as one A
+// is looking at. A float's tab over a side view still is one.
+func (m *Model) covered() bool {
+	return m.mode == modeSettings || m.openTabFloat() == nil && m.sideCovers()
+}
 
 // syncCovered tells the server when a page has come over the tab or gone,
 // with the same show otherwise.
@@ -703,8 +713,9 @@ func (m *Model) syncCovered() {
 }
 
 // shown is what the window shows and which has focus: the focused tab at
-// the tab area's size, and after it the open float's tab at the size inside
-// its box, with focus. Each is less the gutter with lineNumbers "always".
+// the size its side view leaves it, and after it the open float's tab at the
+// size inside its box, with focus. Each is less the gutter with lineNumbers
+// "always".
 // The server takes the first as the window's own tab, so a float with no
 // session open under it has an empty one before it. In an empty project the
 // tab focus was left on is left out, with a float or without, until A or the
@@ -723,7 +734,7 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	}
 	var shown []protocol.ShownTab
 	if base != "" {
-		w, h := m.tabArea()
+		w, h := m.sessionAreaOf(base)
 		shown = append(shown, protocol.ShownTab{Tab: base, Cols: w - m.shrinkFor(w, h), Rows: h})
 	}
 	if over == "" {

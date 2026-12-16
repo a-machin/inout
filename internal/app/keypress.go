@@ -86,7 +86,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
 			}
-			if !m.keepForTab(msg) {
+			if !m.keepForTab(msg) && !m.sideKeeps() {
 				m.sendKey(msg)
 			}
 			return nil
@@ -352,7 +352,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Zoom:
 		m.stopSlide()
 		m.zoomed = !m.zoomed
-		m.refocus() // zoomed, the columns go
+		m.refocus()   // zoomed, the columns go
+		m.takeSides() // as for a resize
 		m.syncShow()
 	case keys.Float:
 		return m.toggleFloatSpace()

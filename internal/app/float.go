@@ -44,7 +44,7 @@ func (m *Model) termArea() (w, h int) {
 		in := f.Inner(m)
 		return in.W, in.H
 	}
-	return m.tabArea()
+	return m.sessionArea()
 }
 
 // termShownRows is how many of the focused terminal's rows show in the
@@ -65,7 +65,7 @@ func (m *Model) termOrigin() (x, y int) {
 		in := f.Inner(m)
 		return in.X, in.Y
 	}
-	return m.tabOrigin()
+	return m.sessionOrigin()
 }
 
 // hideFloatIfTooSmall closes a plugin's space or the floating space, saying

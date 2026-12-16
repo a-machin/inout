@@ -15,12 +15,12 @@ import (
 // program.
 const termFocusNote = "keys go to the program"
 
-// frame draws the terminal block's border, the shell's Term rectangle, with
+// frame draws the terminal block's border, mainSplit's Term rectangle, with
 // the open session's title on its top edge: blue while the terminal has
 // focus, the session's repo colour while it hasn't. The terminal is drawn
 // over its middle.
 func (m *Model) frame() string {
-	t := m.shellLayout().Term
+	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
@@ -28,7 +28,7 @@ func (m *Model) frame() string {
 	if m.shell.focus == BlockTerminal && m.shell.float == nil {
 		right = termFocusNote
 	}
-	top := line.Render(e.TopLeft) + m.edgeTitle(m.frameTitle(), right, w, line) + line.Render(e.TopRight)
+	top := line.Render(e.TopLeft) + m.edgeTitle(m.sideTitle(m.frameTitle(), w-2), right, w, line) + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
 	for range h {
