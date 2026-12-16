@@ -169,6 +169,13 @@ func (m *Model) nothingOpenTerm() bool {
 	return m.openTabFloat() == nil && m.nothingOpen() && m.termID() == m.focused
 }
 
+// keysNowhere reports whether what's typed in the terminal has nothing to go
+// to: nothing is open, or A is on the way to a project with no tabs, and the
+// session they left is still the one on screen.
+func (m *Model) keysNowhere() bool {
+	return m.nothingOpenTerm() || m.openTabFloat() == nil && m.goingEmpty()
+}
+
 // refocus moves focus off a block that can't have it any more: from
 // the Session block (gone while Everything is picked) to the list above it,
 // and otherwise (the window is zoomed, say) to the terminal.

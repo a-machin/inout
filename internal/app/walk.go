@@ -13,18 +13,26 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 )
 
-// stops is the rows of column 2 next and previous go through: those that open
-// something in the terminal. Headings, what's folded, the floating space's
-// row and a harness with no tab are stepped over.
+// stop reports whether next and previous stop at row r: one that opens
+// something in the terminal. Headings, the floating space's row and a harness
+// with no tab are stepped over.
+func (r listRow) stop() bool {
+	return r.Selectable && r.Kind != lrHeading && r.Kind != lrText && (r.Kind != lrHarness || r.Tab != "")
+}
+
+// stops is the rows of column 2 next and previous go through, less
+// what's folded.
 func (b *listBlock) stops(m *Model) []listRow {
 	return slices.DeleteFunc(b.rows(m), func(r listRow) bool {
-		return !r.Selectable || r.Kind == lrHeading || r.Kind == lrText || r.Kind == lrHarness && r.Tab == ""
+		return !r.stop()
 	})
 }
 
 // walk goes delta (1 or -1) rows through column 2, wrapping at the ends, from
-// the row the window is on, or is waiting for (openRow). From no row of the
-// list next goes to the first and previous to the last. An open float closes.
+// the row the window is on, or is waiting for (openRow). When that has gone
+// (a flag clears as A gets there) it goes from its place, which the cursor
+// has. From a tab that had no row in the list next goes to the first and
+// previous to the last. An open float closes.
 func (m *Model) walk(delta int) tea.Cmd {
 	m.closeFloats()
 	if m.shell.scope == ScopeProject && m.headedFor() != m.project {
@@ -35,23 +43,36 @@ func (m *Model) walk(delta int) tea.Cmd {
 	if len(stops) == 0 {
 		return nil
 	}
-	at := openRow(m, stops)
-	if at < 0 && delta < 0 {
-		at = 0
-	}
-	to := idOf(stops[(at+delta+len(stops))%len(stops)])
 	b.stopRename()
 	rows := b.rows(m)
 	b.sync(m, rows)
+	at := openRow(m, stops)
+	if at < 0 {
+		at = 0 // how many stops there are over its place
+		if b.gone {
+			for i, r := range rows {
+				if r.stop() && (i < b.cursor || i == b.cursor && b.above) {
+					at++
+				}
+			}
+		}
+		if delta > 0 {
+			at-- // next is the one after those
+		}
+	}
+	to := idOf(stops[(at+delta+len(stops))%len(stops)])
 	b.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return idOf(r) == to }))
 	b.wheeled = false
 	return b.land(m, rows)
 }
 
 // headedFor is the project the window is going to when the server hasn't
-// listed it yet, else the one it's in.
+// listed it yet, "" for the main harness, else the one it's in.
 func (m *Model) headedFor() string {
+	project, _, coming := m.fixedComing()
 	switch {
+	case coming:
+		return project
 	case m.picked:
 		return m.pickedTo
 	case m.goingTo(m.focused):
@@ -96,13 +117,8 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 // placeRow is the row of column 1 the window is on or going to, or the
 // heading it's folded under, -1 for none.
 func (m *Model) placeRow(rows []col1Row) int {
-	project, which, coming := m.fixedComing()
-	onHarness := coming && project == "" && which == "harness"
-	if !coming {
-		project = m.headedFor()
-		tab := m.Selection().Tab
-		onHarness = project == "" && tab != "" && tab == m.topHarnessID()
-	}
+	project, tab := m.headedFor(), m.Selection().Tab
+	onHarness := project == "" && (m.harnessComing() || tab != "" && tab == m.topHarnessID())
 	find := func(key string) int {
 		return slices.IndexFunc(rows, func(r col1Row) bool { return r.key() == key })
 	}

@@ -171,7 +171,7 @@ func (m *Model) keepsScroll(k string) bool {
 
 // sendKey sends a key to the focused terminal's program.
 func (m *Model) sendKey(msg tea.KeyPressMsg) {
-	if m.nothingOpenTerm() {
+	if m.keysNowhere() {
 		return // nothing open: never another project's session
 	}
 	m.sendKeyTo("", msg)

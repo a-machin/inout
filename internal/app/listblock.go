@@ -24,6 +24,9 @@ type listBlock struct {
 	listed string          // what column 2 listed when the cursor was put there (listing)
 	top    int             // the first row drawn
 	folded map[string]bool // the folded headings, by foldKey
+	// gone is whether the row the cursor was on has gone, and it's on the one
+	// that took its place: with above the one over it, as it went from the end.
+	gone, above bool
 	// wheeled is whether the wheel scrolled the list since the cursor last
 	// moved: it stays where the wheel left it until the cursor moves.
 	wheeled bool
@@ -106,7 +109,7 @@ func (b *listBlock) put(rows []listRow, i int) {
 	if id := idOf(rows[i]); id != b.on {
 		b.on, b.wheeled = id, false
 	}
-	b.cursor = i
+	b.cursor, b.gone, b.above = i, false, false
 }
 
 // row is the row the cursor is on, and whether there is one: a list with
@@ -188,7 +191,9 @@ func (b *listBlock) sync(m *Model, rows []listRow) {
 		b.cursor = i // the same row: the list stays where the wheel left it
 		return
 	}
-	b.put(rows, nearest(rows, b.cursor))
+	was := b.cursor
+	b.put(rows, nearest(rows, was))
+	b.gone, b.above = true, b.cursor < was
 }
 
 // move moves the cursor n Selectable rows (+ down), stopping at the ends,

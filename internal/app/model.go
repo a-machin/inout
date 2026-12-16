@@ -458,7 +458,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			m.toLive()
 			m.nowTyping("")
-			if !m.nothingOpenTerm() { // nothing open: never another project's session
+			if !m.keysNowhere() { // nothing open: never another project's session
 				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 			}
 		}
