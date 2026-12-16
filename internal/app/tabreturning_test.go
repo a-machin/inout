@@ -248,3 +248,19 @@ func TestTypedBeforeTheNewServersList(t *testing.T) {
 		}
 	}
 }
+
+// What's typed for one tab in the main area and then in its float reaches it
+// in that order.
+func TestHeldInTheMainAreaThenTheFloatKeepsItsOrder(t *testing.T) {
+	h := listWindow(t, "a1")
+	relisted(h, comingBack(fromList("fa")))
+	h.m.SelectTab("fa")
+	typeText(h, "ab")
+	h.m.OpenScope(ProjectFloat, "forum")
+	typeText(h, "cd")
+	h.srv.take()
+	relisted(h, fromList("fa"))
+	if got := typedTo(h.srv.take(), "fa"); got != "abcd" {
+		t.Errorf("it got %q, want %q", got, "abcd")
+	}
+}

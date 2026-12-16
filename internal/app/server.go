@@ -274,8 +274,8 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.showUnder()
 	}
 	m.syncShow()
+	m.sendBackHeld() // first: A typed it before opening the float over it
 	m.sendHeld()
-	m.sendBackHeld()
 	m.startOnHarness()
 }
 
