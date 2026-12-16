@@ -195,6 +195,15 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	if len(arrows) > 0 {
 		between = joinKeys(" / ", between, "arrows")
 	}
+	// The arrows after the prefix do the same.
+	allArrows := true
+	for _, a := range []keys.Action{keys.FocusLeft, keys.FocusDown, keys.FocusUp, keys.FocusRight} {
+		allArrows = isArrowKey(strings.TrimPrefix(prefix(a), km.Prefix()+" ")) && allArrows
+	}
+	arrowsAfter := ""
+	if allArrows {
+		arrowsAfter = km.Prefix() + " arrows"
+	}
 	inList := ""
 	if between != "" {
 		inList = "arrows (in a list)"
@@ -208,6 +217,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	}
 	group("MOVING BETWEEN BLOCKS",
 		helpRow{Keys: between, What: "the block in that direction"},
+		helpRow{Keys: arrowsAfter, What: "the same, after the prefix"},
 		helpRow{Keys: inList, What: "the same, without ctrl+shift"},
 		helpRow{Keys: back, What: "back to the terminal"},
 		helpRow{Keys: direct(keys.FocusList), What: "column 2, or the projects when they're hidden"})
@@ -251,6 +261,9 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	byNumber := ""
 	if p := km.Prefix(); p != "" {
 		byNumber = p + " 1-9"
+	}
+	for n := 1; n <= 9; n++ {
+		prefix(keys.GoToTab(n)) // byNumber has them
 	}
 	group("SESSIONS",
 		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in this project"),

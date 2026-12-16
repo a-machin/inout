@@ -432,7 +432,7 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"command \"tally.reset\"", "list nope"}},
 		{"key group", func(s string) string {
 			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\ngroup = \"Other\"\n", 1)
-		}, []string{`key "prefix T"`, `group "Other"`, "Tabs, Claude, View"}},
+		}, []string{`key "prefix T"`, `group "Other"`, "Global, Project, Session, View"}},
 		{"key label too long", func(s string) string {
 			return strings.Replace(s, "key = \"prefix T\"\n", "key = \"prefix T\"\nlabel = \"reset every tally\"\n", 1)
 		}, []string{`key "prefix T"`, "label", "16 characters"}},
@@ -613,6 +613,41 @@ func TestDirectKeysWithAModifierPass(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A key's group is one of the prefix menu's, or a name from before it had
+// levels.
+func TestKeyGroupsLoad(t *testing.T) {
+	for group, ok := range map[string]bool{"Global": true, "Project": true, "Session": true, "View": true, "Tabs": true, "Claude": true, "Nope": false, "Plugins": false} {
+		body := strings.Replace(tallyManifest, "key = \"prefix T\"\n", "key = \"prefix T\"\ngroup = \""+group+"\"\n", 1)
+		_, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+		if (err == nil) != ok {
+			t.Errorf("group %q: error %v", group, err)
+		}
+	}
+}
+
+// A manifest may have a key's modifiers in any order, and cmd for super: they
+// are read as a key press is named, so every later comparison finds them.
+func TestKeysAreReadInTheDecodersOrder(t *testing.T) {
+	for in, want := range map[string]string{"shift+ctrl+y": "ctrl+shift+y", "cmd+k": "super+k", "prefix shift+alt+y": "prefix alt+shift+y", "shift+cmd+k": "shift+super+k"} {
+		body := strings.Replace(tallyManifest, `"prefix T"`, `"`+in+`"`, 1)
+		m, err := Parse([]byte(body), writeFiles(t, map[string]string{"schemas/x.json": schemaObject}))
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		if m.Keys[0].Key != want {
+			t.Errorf("%s is read as %q, want %q", in, m.Keys[0].Key, want)
+		}
+	}
+	m, err := Parse([]byte(strings.NewReplacer(`mark_key = "d"`, `mark_key = "cmd+d"`, `key = "d"`, `key = "cmd+d"`).Replace(jotManifest)), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := m.Lists[0]; l.Keys[0].Key != "super+d" || l.MarkKey != "super+d" {
+		t.Errorf("a list's keys are read as %+v", l)
 	}
 }
 

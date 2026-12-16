@@ -1,0 +1,30 @@
+╭ Top level › zsh ───────────────────────────────────────────────────────── keys go to the program ╮
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╭────────────────────────────────────────────────────────────────────────╮                         │
+│ GLOBAL                   SESSION                 VIEW                  │                         │
+│ space  main harness      n p  next, previous     b       column 2      │                         │
+│ N      notifications     1-9  go to session      arrows  focus a block │                         │
+│ g      what needs me     t    new shell          [       copy mode     │                         │
+│ : /    palette           c    new Claude         z       zoom          │                         │
+│ o      switch project    x    close                                    │                         │
+│ ?      help              r    rename                                   │                         │
+│ ,      settings          m    move to project                          │                         │
+│ d      detach            < >  move up, down                            │                         │
+│ Q      quit              L    reload                                   │                         │
+│                          H    closed tabs                              │                         │
+│ PROJECT                  u    reopen closed                            │                         │
+│ S      project harness   R    record                                   │                         │
+│ f      forum             P    pins                                     │                         │
+│ B      board             l    links                                    │                         │
+│ e      notes             C    Claude's summary                         │                         │
+│ \      project float     E    add a note                               │                         │
+│ O      all notes         a    ask a question                           │                         │
+│                          A    asks                                     │                         │
+│                                                                        │                         │
+│ ctrl+b again, or a direct key, goes to the program                     │                         │
+╰────────────────────────────────────────────────────────────────────────╯─────────────────────────╯
+prefix › waiting for a key · esc cancel                                                   InOut Term
