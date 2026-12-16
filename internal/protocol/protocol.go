@@ -218,6 +218,9 @@ const (
 	// List, Row (the row's id), ListKey ("enter" for Enter or a click, or
 	// one of the list's keys) and Tab (the tab the window was on).
 	TypeListChosen = "list-chosen"
+	// TypeListOpened, from a window, is a plugin's list dropped: List, and
+	// Tab (the tab the window was on). The server tells the list's plugin.
+	TypeListOpened = "list-opened"
 	// TypeInput is a plugin asking for a line of text on Tab: ID (the
 	// input), Title and Text (what the field starts with). It goes to the
 	// window A last typed in when that window is on Tab, and to any window
@@ -743,12 +746,14 @@ type PluginSpace struct {
 }
 
 // PluginList is a list a plugin's command drops: Empty is what it says
-// with no rows, and Keys are its keys besides Enter.
+// with no rows, and Keys are its keys besides Enter. MarkKey is the key (one
+// of Keys) a click on a row's mark picks the row with, "" for Enter.
 type PluginList struct {
-	ID    string          `json:"id"`
-	Title string          `json:"title"`
-	Empty string          `json:"empty,omitempty"`
-	Keys  []PluginListKey `json:"keys,omitempty"`
+	ID      string          `json:"id"`
+	Title   string          `json:"title"`
+	Empty   string          `json:"empty,omitempty"`
+	Keys    []PluginListKey `json:"keys,omitempty"`
+	MarkKey string          `json:"markKey,omitempty"`
 }
 
 // ListRow is one row of a plugin's list: Text, then Detail (muted), after
@@ -767,6 +772,13 @@ type ListRow struct {
 	// New draws the whole row, time, text and detail, in the text colour,
 	// as the notifications list draws an entry not yet seen.
 	New bool `json:"new,omitempty"`
+	// Tab, when set, shows the row only when the list is dropped on that
+	// tab (or on a floating space of it).
+	Tab string `json:"tab,omitempty"`
+	// Mark is at most 2 cells drawn at the row's right edge, in MarkStyle
+	// (a decoration's style, "" for the text colour).
+	Mark      string `json:"mark,omitempty"`
+	MarkStyle string `json:"markStyle,omitempty"`
 }
 
 // PluginListKey is a key in a plugin's list. Stay keeps the list open.

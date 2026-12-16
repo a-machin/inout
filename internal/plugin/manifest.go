@@ -153,12 +153,14 @@ const (
 )
 
 // List is a list the window drops, with rows the plugin sets. Empty is what
-// it says with no rows, and Keys are its keys besides Enter.
+// it says with no rows, and Keys are its keys besides Enter. MarkKey is the
+// key (one of Keys) a click on a row's mark picks the row with.
 type List struct {
-	ID    string    `toml:"id"`
-	Title string    `toml:"title"`
-	Empty string    `toml:"empty"`
-	Keys  []ListKey `toml:"keys"`
+	ID      string    `toml:"id"`
+	Title   string    `toml:"title"`
+	Empty   string    `toml:"empty"`
+	Keys    []ListKey `toml:"keys"`
+	MarkKey string    `toml:"mark_key"`
 }
 
 // ListKey is a key in a dropped list. Stay keeps the list open after it.
@@ -624,6 +626,9 @@ func (m *Manifest) checkLists() error {
 			if k.Label == "" {
 				return fmt.Errorf("list %q: key %q: label is missing", l.ID, k.Key)
 			}
+		}
+		if l.MarkKey != "" && !seen[l.MarkKey] {
+			return fmt.Errorf("list %q: mark_key %q must be one of the list's keys", l.ID, l.MarkKey)
 		}
 	}
 	return nil

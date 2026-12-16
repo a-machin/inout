@@ -17,11 +17,16 @@ import (
 )
 
 // pluginList is a plugin's list while it shows: which list, the command
-// that dropped it, whose key after the prefix closes it, and the id of the
-// row selected, which the selection follows when the rows that show change.
+// that dropped it, whose key after the prefix closes it, the id of the row
+// selected, and whether the person has moved the highlight or used one of
+// the list's keys since it opened. Until they have, the highlight stays on
+// the top row when the rows change, so rows arriving just after it opens
+// (newer ones at the top) don't push it off the newest; after, it follows
+// the row it's on.
 type pluginList struct {
 	dropList
 	id, command, on string
+	moved           bool
 }
 
 // pluginListDef is list id as the plugins declare it.
@@ -46,6 +51,7 @@ func (m *Model) togglePluginList(c protocol.PluginCommand) {
 	m.plist = &pluginList{dropList: newDropList(m.set.Vim), id: c.List, command: c.ID}
 	m.mode, m.popupShown = modePluginList, false
 	m.pluginListClamp()
+	m.send(protocol.Message{Type: protocol.TypeListOpened, List: c.List, Tab: m.focused})
 }
 
 // closePluginList takes the list down.
@@ -57,7 +63,8 @@ func (m *Model) closePluginList() {
 }
 
 // visibleRows is list id's rows that show on the focused tab: those with
-// no project, and those whose project is its repo (git root).
+// no project, and those whose project is its repo (git root), less those
+// for another tab. A floating space isn't m.focused: its tab still is.
 func (m *Model) visibleRows(id string) []protocol.ListRow {
 	project := ""
 	if tab, i := m.focusedTab(); i >= 0 {
@@ -65,7 +72,7 @@ func (m *Model) visibleRows(id string) []protocol.ListRow {
 	}
 	var out []protocol.ListRow
 	for _, r := range m.listRows[id] {
-		if r.Project == "" || r.Project == project {
+		if (r.Project == "" || r.Project == project) && (r.Tab == "" || r.Tab == m.focused) {
 			out = append(out, r)
 		}
 	}
@@ -101,7 +108,9 @@ func (m *Model) pluginListFollow() {
 	if l == nil {
 		return
 	}
-	if i := slices.IndexFunc(m.visibleRows(l.id), func(r protocol.ListRow) bool { return r.ID == l.on }); i >= 0 {
+	if !l.moved {
+		l.sel, l.top = 0, 0
+	} else if i := slices.IndexFunc(m.visibleRows(l.id), func(r protocol.ListRow) bool { return r.ID == l.on }); i >= 0 {
 		l.sel = i
 	}
 	m.pluginListClamp()
@@ -149,21 +158,48 @@ func (m *Model) pluginListKey(k string) {
 	if def, ok := m.pluginListDef(l.id); ok && !l.prefixed && k != m.keymap.Prefix() {
 		if i := slices.IndexFunc(def.Keys, func(lk protocol.PluginListKey) bool { return lk.Key == k }); i >= 0 {
 			l.nav.Reset()
+			l.moved = true
 			m.choosePluginRow(l.sel, k, def.Keys[i].Stay)
 			m.pluginListClamp()
 			return
 		}
 	}
+	sel := l.sel
 	m.dropKey(&l.dropList, k, n, keys.Action(l.command), m.acceptPluginRow, m.closePluginList)
+	l.moved = l.moved || l.sel != sel
 	m.pluginListClamp()
 }
 
 // pluginListClick is a click while the list shows: a row is Enter on it,
-// and anywhere outside the box closes the list.
+// or its mark key when the click is in the mark column and the list has
+// one, and anywhere outside the box closes the list.
 func (m *Model) pluginListClick(x, y int) {
 	l := m.plist
 	box, bx, by := m.pluginListBox()
-	m.dropClick(&l.dropList, box, bx, by, x, y, len(m.visibleRows(l.id)), m.acceptPluginRow, m.closePluginList)
+	accept := m.acceptPluginRow
+	if def, ok := m.pluginListDef(l.id); ok && def.MarkKey != "" && markedRows(m.visibleRows(l.id)) {
+		// The column is the last markW cells of the rows, which start
+		// inside the box's edge and a space.
+		if inner, ok := m.dropInner(); ok && x >= bx+2+inner-markW && x < bx+2+inner {
+			i := slices.IndexFunc(def.Keys, func(k protocol.PluginListKey) bool { return k.Key == def.MarkKey })
+			stay := i >= 0 && def.Keys[i].Stay
+			accept = func(i int) {
+				m.choosePluginRow(i, def.MarkKey, stay)
+				m.pluginListClamp()
+			}
+		}
+	}
+	m.dropClick(&l.dropList, box, bx, by, x, y, len(m.visibleRows(l.id)), accept, m.closePluginList)
+}
+
+// markW is the column a list's marks take at its rows' right edge: a space,
+// then the mark padded to 2 cells.
+const markW = 3
+
+// markedRows says whether any of rows has a mark, so the list draws the
+// mark column.
+func markedRows(rows []protocol.ListRow) bool {
+	return slices.ContainsFunc(rows, func(r protocol.ListRow) bool { return r.Mark != "" })
 }
 
 // acceptPluginRow is Enter on row i.
@@ -184,8 +220,9 @@ func (m *Model) choosePluginRow(i int, key string, stay bool) {
 }
 
 // pluginListBox draws the list as the tab history is drawn, and where its
-// top left goes. Each row has when (if any row has one), its text, and its
-// detail, muted. It is "" when the area has no room.
+// top left goes. Each row has when (if any row has one), its text, its
+// detail, muted, and its mark at the right edge (if any row has one). It
+// is "" when the area has no room.
 func (m *Model) pluginListBox() (box string, x, y int) {
 	l := m.plist
 	if l == nil {
@@ -204,6 +241,10 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 	all := m.visibleRows(l.id)
 	end := min(l.top+m.dropShown(len(all)), len(all))
 	timed := slices.ContainsFunc(all, func(r protocol.ListRow) bool { return r.When > 0 })
+	rowW := inner
+	if markedRows(all) {
+		rowW = inner - markW
+	}
 	detailed := false
 	textW := 0
 	for _, r := range all[l.top:end] {
@@ -245,7 +286,16 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		} else {
 			row = quiet.Render(lead) + st.Render(cleanLine(r.Text))
 		}
-		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
+		row = fitStyled(ansi.Truncate(row, rowW, "…"), rowW, bg)
+		if rowW < inner {
+			mark := bg.Foreground(t.Text)
+			if r.MarkStyle != "" {
+				mark = bg.Foreground(m.decorationColour(r.MarkStyle))
+			}
+			glyph := ansi.Truncate(cleanLine(r.Mark), markW-1, "") // cleaned again, as text and detail are
+			row += bg.Render(" ") + mark.Render(glyph) + bg.Render(strings.Repeat(" ", max(markW-1-ansi.StringWidth(glyph), 0)))
+		}
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		rows = []string{fitStyled(base.Foreground(t.Muted).Render(cleanLine(def.Empty)), inner, base)}

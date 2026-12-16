@@ -178,6 +178,17 @@ func TestToolsAndInstructions(t *testing.T) {
 		!strings.Contains(Instructions, "start_session") || !strings.Contains(Instructions, boardParagraph) || !strings.Contains(Instructions, `post status with affects ["main"]`) {
 		t.Fatalf("instructions aren't the brief's: %q", Instructions)
 	}
+	// The same as the SessionStart note (internal/cli/hook_test.go).
+	for _, want := range []string{
+		"(a sudo password, a browser login, a y/n prompt), don't tell them to type it",
+		"send_to_tab only works on a tab this session opened",
+		"If they've already OK'd the command, send it with enter",
+		`send it as "#<command>" (a shell comment, so Enter runs nothing) or without enter, and say it's waiting there.`,
+	} {
+		if !strings.Contains(Instructions, want) {
+			t.Errorf("instructions lack %q", want)
+		}
+	}
 }
 
 func TestOutsideAnInOutTab(t *testing.T) {

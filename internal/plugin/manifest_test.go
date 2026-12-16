@@ -407,6 +407,9 @@ func TestParseRefuses(t *testing.T) {
 		{"list key enter", func(s string) string {
 			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\n\n[[lists.keys]]\nkey = \"enter\"\nlabel = \"Go\"\n"
 		}, []string{"list \"tally\"", "key \"enter\""}},
+		{"list mark_key not a key", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nmark_key = \"p\"\n\n[[lists.keys]]\nkey = \"d\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "mark_key \"p\"", "keys"}},
 		{"command with panel and space", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"`+"\nspace = \"tally.s\"", 1) +
 				"\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n\n[[spaces]]\nid = \"tally.s\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
@@ -781,6 +784,7 @@ command = ["bin/jot", "edit"]
 id = "jot.picker"
 title = "Notes"
 empty = "No notes yet"
+mark_key = "d"
 
 [[lists.keys]]
 key = "d"
@@ -848,7 +852,7 @@ func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
 	if want := []Space{{ID: "jot", Title: "Notes", Icon: "✎", Command: []string{"bin/jot", "edit"}}}; !reflect.DeepEqual(m.Spaces, want) {
 		t.Errorf("spaces = %+v", m.Spaces)
 	}
-	wantLists := []List{{ID: "jot.picker", Title: "Notes", Empty: "No notes yet",
+	wantLists := []List{{ID: "jot.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d",
 		Keys: []ListKey{{Key: "d", Label: "delete", Stay: true}, {Key: "o", Label: "open"}}}}
 	if !reflect.DeepEqual(m.Lists, wantLists) {
 		t.Errorf("lists = %+v", m.Lists)

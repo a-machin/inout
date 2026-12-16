@@ -679,15 +679,12 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	return out
 }
 
-// lastLines is the last n lines of tm's scrollback and then screen as plain
-// text: a row that wraps onto the next is joined to it, trailing spaces go,
-// and blank lines at the end (the screen below the cursor) are dropped.
-func lastLines(tm *term.Term, n int) string {
-	// One read, so the history can't move between reads.
-	rows := tm.PlainLines(0, 1<<30)
-	var lines []string
+// joinRows joins the rows that wrap onto the next into lines, with trailing
+// spaces trimmed. rowLine[i] is the index in lines of rows[i].
+func joinRows(rows []term.Plain) (lines []string, rowLine []int) {
 	var line strings.Builder
 	for _, r := range rows {
+		rowLine = append(rowLine, len(lines))
 		line.WriteString(r.Text)
 		if !r.Wrapped {
 			lines = append(lines, strings.TrimRight(line.String(), " "))
@@ -697,6 +694,15 @@ func lastLines(tm *term.Term, n int) string {
 	if line.Len() > 0 {
 		lines = append(lines, strings.TrimRight(line.String(), " "))
 	}
+	return lines, rowLine
+}
+
+// lastLines is the last n lines of tm's scrollback and then screen as plain
+// text: a row that wraps onto the next is joined to it, trailing spaces go,
+// and blank lines at the end (the screen below the cursor) are dropped.
+func lastLines(tm *term.Term, n int) string {
+	// One read, so the history can't move between reads.
+	lines, _ := joinRows(tm.PlainLines(0, 1<<30))
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}

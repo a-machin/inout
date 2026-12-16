@@ -157,6 +157,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `b` | Focus column 2 |
 | `[` | Copy mode |
 | `P` | Pins: the list of this tab's pinned text |
+| `l` | Links: every link seen in this tab |
 | `e` | Notes for this project |
 | `E` | Add a line to this tab's notes |
 | `O` | Notes picker: every note in the project |
@@ -296,6 +297,10 @@ When another tab needs you, lights up or finishes, a toast shows at the top cent
 To go back to one you missed, the prefix then `N` (or "Notifications" in the palette) drops a list from the top centre of the tab, over it and any toast, with every toast and note from every tab, newest first: needs you, done (with the prompt that started the turn), stopped (a Claude's program exited without you ending it), Claude's look lines, files offered and plugins' toasts, 500 at most. A row has its time (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name as they were then, and what it said. The header counts the ones that arrived since the list was last closed in any window (kept in `app.json`), and those rows are bright while the older ones are muted. the arrows move (`j`/`k`, `gg`, `G`, `ctrl+u` and `ctrl+d` too with vim keys), `enter` or a click goes to that row's tab and closes the list, and `esc`, the prefix then `N` again, or a click outside closes it. A tab that has closed says so in the strip and the list stays.
 
 The prefix then `H` (or "Tab history" in the palette) drops the recently closed tabs from the top centre the same way, newest first: when it closed (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name, and its folder. The same keys move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs". It has no count in the top bar.
+
+The prefix then `l` (or "Links" in the palette) drops every link that has appeared in the tab you're on from the top centre the same way, newest first: web links, pull requests (GitHub and GitLab), claude.ai artifacts, and files that exist. It reads the tab's scrollback, and in a Claude tab Claude's transcript too, so a pull request URL that only showed in a collapsed tool result is there. File paths come from the tab's scrollback (in a shell tab, files in grep output count if they exist) and, in a Claude tab, from what you or Claude wrote in the transcript, not from its tool results. `enter` or a click opens a web link in the browser, and a file in your editor (the `edit` setting, else `$EDITOR`, else `vi`) at its line if the editor takes one, in a `File` tab of the tab's floating space. `enter` on the file already open there just shows it, and another file replaces it.
+
+`p` on the highlighted link, or clicking the 📌 at the right of its row, pins it to the top of the list in the accent colour, and the same again unpins it. Pins survive restarts and stay after the link has scrolled away. In a Claude tab they belong to the Claude session, otherwise to the tab. A pin made in a tab before Claude started there belongs to the tab, so once Claude runs the list shows the session's pins instead and that pin can seem to vanish until Claude leaves. Claude's record keeps its own links section of tickets and pull requests, as before.
 
 When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. `"notify": false` turns these off.
 

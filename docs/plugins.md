@@ -134,6 +134,7 @@ inputSchema = "schemas/tally_send.json"
 | `lists.title` | string | yes | Shown at the top of the list |
 | `lists.empty` | string | no | What the list says when it has no rows |
 | `lists.keys` | array | no | Its keys besides Enter, which is always there. Each has `key` (a name the `keys` setting accepts, and not one the list moves or closes with: not `enter`, `esc`, the arrows, `j`, `k` or the other vim moves), `label` (shown in the list's footer) and `stay` (`true` keeps the list open after it) |
+| `lists.mark_key` | string | no | One of the list's `keys`: a click on a row's mark picks the row with that key instead of Enter. Left out, a click on a mark is Enter |
 | `[[selections]]` | array | no | Keys in copy mode that send one of its commands the selection |
 | `selections.key` | string | yes | One character copy mode doesn't use itself: not `q`, `v`, `V`, `o`, `y`, `p`, `/`, `[`, `]`, `n`, `N`, `i`, a digit, or a key copy mode moves with: `h`, `j`, `k`, `l`, `w`, `b`, `e`, `G`, `H`, `M`, `L`, `g`, `0`, `$`, `{`, `}`, `:`, `f`, `F`, `t` or `T` |
 | `selections.command` | string | yes | One of its own command ids. That command isn't listed in the palette |
@@ -288,6 +289,10 @@ A list is dropped from the top centre of the tab area by a command with `list`, 
 
 The plugin gives the rows with `list/set`, and gives them all again whenever they change. The server keeps the latest rows of each list and sends them to every window, and to a window that connects. Each row has an `id`, `text`, `detail` (drawn muted after the text), `when` (unix seconds, drawn as InOut's lists draw times, or 0 for none), `style` (one of the decoration styles, for the text, or empty) and `project` (when set, the row shows only on that project's tabs). `new`, an addition at API level 1, draws the whole row (its time, text and detail) in the text colour, as the notifications list draws an entry not yet seen. Give the read rows of such a list `style` `muted` and they're muted whole, as seen entries are. Text and detail are cut to one line, with escape codes taken out, cut to 200 characters. `note`, an addition at API level 1, goes after the list's title the way the notifications list shows its count (`Asks · 2 new`): one line, escape codes taken out, at most 30 characters. Each `list/set` gives it again, and leaving it out or `""` shows the title alone. A list has at most 500 rows, each with an id of its own; anything else is refused with `-32602`. Rows are cleared when the plugin stops or is removed.
 
+Three row fields are an addition at API level 1. `tab` (a tab id) shows the row only when the list is dropped on that tab, or on a floating space that belongs to it. `mark` is up to 2 cells (`📌`) drawn at the row's right edge, with escape codes taken out and anything wider cut. `markStyle` is one of the decoration styles for it, or empty for the text colour; another is refused with `-32602`. When any row that shows has a mark, every row keeps a column for one, so the marks line up. With the list's `mark_key`, a click on a row's mark picks the row with that key (and keeps the list open if the key has `stay`), while a click on the rest of the row is Enter as before.
+
+Dropping the list sends the plugin `list/opened`, an addition at API level 1, with the tab it was dropped on, so a plugin whose rows depend on the tab can bring them up to date. The list shows the rows it already has straight away and redraws when new ones arrive. A plugin that isn't running isn't started for it.
+
 Enter or a click on a row, or one of the list's keys, sends the plugin `list/chosen` with the row's id and the key (`enter` for Enter and a click), and closes the list unless the key has `stay`. A row that updates while the list shows keeps the highlight. `list/close` closes the list in every window showing it.
 
 ### Decorations
@@ -377,7 +382,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first ten are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first eleven are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -387,6 +392,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, under the floating space when the list was opened from that), `window` | none |
+| `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
@@ -407,6 +413,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tabs/list` | none | tab records, in bar order | `tabs.read` |
 | `tab/get` | `tab` | a tab record | `tabs.read` |
 | `tab/read` | `tab`, `lines` (50 unless given, at most 500) | `text` | `tabs.read-screen` |
+| `tab/links` | `tab` | `links`: a list of `{text, kind, line, row}` for every link in the tab's scrollback and screen, oldest first, each once at its last appearance (text links and OSC 8 hyperlink targets are placed by the row they were last seen on). Of the OSC 8 targets, `http` and `https` come as they are and a `file://` target on this machine (no host, or `localhost`) comes as its decoded path with `kind` `file`; any other target is left out. `kind` is `pull request`, `artifact`, `web` or `file`; `line` is the number after a file path (0 when none); `row` is the line it was found on, counting from the top of the scrollback, with wrapped rows joined | `tabs.read-screen` |
 | `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`, then `-- <prompt>` when `prompt` is given too), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt=<s> --add-dir <d>... --model <m> -- <prompt>`, and gets them again whenever its Claude is resumed after a reload or a restart), `group`, `after` (a tab id: the new tab goes right after it, in its project), `first` (`true` keeps the tab first among its project's tabs, at the root, after the project's forum; several such tabs go by their places in the bar, so `tab/update` `position` 1 puts one first of them) | `tab` (its id) | `tabs.write` |
 | `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar), `note` (a note id, `YYYYMMDD-xxxx`, which another tab with it loses, or `""` for none) | `null` | `tabs.write` |
 | `tab/goto` | `tab` | `null` | `tabs.write` |
@@ -426,7 +433,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `space/open` | `tab`, `space` | `null` | none (its own) |
 | `space/close` | `tab`, `space` | `null` | none (its own) |
 | `space/hide` | `tab`, `space` | `null` | none (its own) |
-| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`), `note` (optional: shown after the list's title) | `null` | none (its own) |
+| `list/set` | `list`, `rows` (each `id`, `text`, `detail`, `when`, `style`, `project`, `new`, `tab`, `mark`, `markStyle`), `note` (optional: shown after the list's title) | `null` | none (its own) |
 | `list/close` | `list` | `null` | none (its own) |
 | `log` | `level` (`info`, `warn`, `error`), `text` | `null` | none |
 
@@ -477,6 +484,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `panel/focused` | notification about its own | none |
 | `popup/answered` | notification about its own | none |
 | `list/chosen` | notification about its own | none |
+| `list/opened` | notification about its own | none |
 | `input/answered` | notification about its own | none |
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
@@ -495,6 +503,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tabs/list` | method | `tabs.read` |
 | `tab/get` | method | `tabs.read` |
 | `tab/read` | method | `tabs.read-screen` |
+| `tab/links` | method | `tabs.read-screen` |
 | `tab/open` | method | `tabs.write` |
 | `tab/update` | method | `tabs.write` |
 | `tab/goto` | method | `tabs.write` |
@@ -522,7 +531,7 @@ The slots (`tab.badge`, `tab.label`, `strip`, `topbar`), the styles, the `when` 
 
 ## Built-in plugins
 
-InOut can carry plugins of its own, compiled into the binary. Their manifest is embedded, with no `[run]` table, and their process is the `inout` binary itself started as `inout builtin <id>`. They go through the same host, the same JSON-RPC and the same permission checks as any plugin, so a crash in one still can't take the server down. Their permissions are granted without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`. A built-in can have other programs besides its main process, each run as `inout builtin <id> <program> [args]`. In its manifest, a space's or panel's `command` is the words after `inout builtin <id>`: `["record"]` runs `inout builtin <id> record`. Ids starting `builtin-` are kept for them, so a plugin can't be installed under one, and nor can a plugin take a built-in's id. The first is `notes`: each tab's notes, Claude's record of each session, and Asks. Its manifest, `internal/builtin/notes/inout-plugin.toml`, is the fullest example of space tabs, lists, selections, settings, `tab.label` and keys in the key popup's own groups.
+InOut can carry plugins of its own, compiled into the binary. Their manifest is embedded, with no `[run]` table, and their process is the `inout` binary itself started as `inout builtin <id>`. They go through the same host, the same JSON-RPC and the same permission checks as any plugin, so a crash in one still can't take the server down. Their permissions are granted without asking, `inout plugin list` shows them as built in, and they can't be removed, only turned off with `"enabled": false` in `plugins.json`. A built-in can have other programs besides its main process, each run as `inout builtin <id> <program> [args]`. In its manifest, a space's or panel's `command` is the words after `inout builtin <id>`: `["record"]` runs `inout builtin <id> record`. Ids starting `builtin-` are kept for them, so a plugin can't be installed under one, and nor can a plugin take a built-in's id. The first is `notes`: each tab's notes, Claude's record of each session, and Asks. Its manifest, `internal/builtin/notes/inout-plugin.toml`, is the fullest example of space tabs, lists, selections, settings, `tab.label` and keys in the key popup's own groups. The second is `links`: every link seen in a tab (web links, pull requests, artifacts and files that exist), opened from a list with the prefix then `l` and pinned with `p`. It reads the tab's links with `tab/links` and, in a Claude tab, Claude's transcript. Its manifest, `internal/builtin/links/inout-plugin.toml`, is the smallest example of a list with a `mark_key` and a space tab.
 
 ## Tally, the worked example
 
