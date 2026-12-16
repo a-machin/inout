@@ -733,8 +733,8 @@ func TestToastClearsWhenItsSessionIsOnScreen(t *testing.T) {
 	}
 }
 
-// A toast's hint is the key that goes to it as it's bound, and there is none
-// with nothing bound.
+// A toast's hint is the key that goes to it as it's bound: the one after the
+// prefix when it has no direct key. With no key at all there's no hint.
 func TestToastHintFollowsTheKey(t *testing.T) {
 	for _, c := range []struct {
 		keys map[string]string
@@ -751,5 +751,8 @@ func TestToastHintFollowsTheKey(t *testing.T) {
 		if _, _, rows := toastRows(t, h); !strings.HasSuffix(rows[1], " "+c.want) {
 			t.Errorf("with %v the second row is %q, want it to end %q", c.keys, rows[1], c.want)
 		}
+	}
+	if got := toastHint(""); got != "" {
+		t.Errorf("with no key the hint is %q", got)
 	}
 }

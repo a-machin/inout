@@ -27,19 +27,41 @@ func (m *Model) barHints() []Hint {
 	if hs, ok := m.modeHints(); ok {
 		return hs
 	}
+	if f := m.popover(); f != nil {
+		return m.popoverHints(f)
+	}
 	if f := m.shell.float; f != nil {
-		hs := f.Hints(m)
-		if s := m.openSpaceFloat(); s != nil && s.kind == spacePopover && s.closeKey == "" {
-			// With no key of its own, esc is how it closes, and its box has
-			// no border text to say so.
-			hs = append(hs, Hint{Key: "esc", Label: "close", Press: "esc"})
-		}
-		return hs
+		return f.Hints(m)
 	}
 	if b := m.blockAt(m.shell.focus); b != nil {
 		return b.Hints(m)
 	}
 	return m.terminalHints()
+}
+
+// popover is the open float when it's a plugin's popover, else nil.
+func (m *Model) popover() *spaceFloat {
+	if f := m.openSpaceFloat(); f != nil && f.kind == spacePopover {
+		return f
+	}
+	return nil
+}
+
+// popoverHints are popover f's hints: the key that closes it, and with
+// keyHints on the window's. That's its own key, which f.Hints has first, or
+// esc at the end when it has none. Its box has no border text to say so.
+func (m *Model) popoverHints(f *spaceFloat) []Hint {
+	hs := f.Hints(m)
+	if f.closeKey == "" {
+		hs = append(hs, Hint{Key: "esc", Label: "close", Press: "esc"})
+		if !m.set.KeyHints {
+			return hs[len(hs)-1:]
+		}
+	}
+	if !m.set.KeyHints {
+		return hs[:1]
+	}
+	return hs
 }
 
 // modeHints are the hints of the mode the window is in, and whether it has
@@ -88,13 +110,14 @@ func (m *Model) hintsShown() bool {
 }
 
 // ownHints reports whether the hints are those of something A has opened to
-// pick or answer one thing (a pop-up, a small float, a field in a row). They
+// pick or answer one thing (a pop-up, a small float or popover, a field in a
+// row). They
 // show with keyHints off too, as nothing else says its keys.
 func (m *Model) ownHints() bool {
 	if _, ok := m.modeHints(); ok {
 		return true
 	}
-	return m.openTabFloat() == nil && (m.shell.float != nil || m.typing())
+	return m.popover() != nil || m.openTabFloat() == nil && (m.shell.float != nil || m.typing())
 }
 
 // fitHints is hs as they fit in room columns: they go from the right, but
@@ -120,27 +143,44 @@ func (h Hint) width() int { return ansi.StringWidth(h.Key + " " + h.Label) }
 
 // barParts is the bottom bar's text as it fits: what comes before the hints
 // (with the gap after it), the hints, and the waiting counts after them.
-// Short of room the hints give way to the rest, but for the last, which what
-// comes before is cut for.
+// Short of room the hints give way to the rest, but for the first (the main
+// key) and the last (the way out): the counts go for those, then what comes
+// before is cut. How far the tab is scrolled back is only there when it fits
+// beside them all. The terminal's hints are keys that work anywhere, none of
+// them a way out, so a notice is only cut for the last of those.
 func (m *Model) barParts() (lead string, hints []Hint, counts string) {
 	lead, gap := m.barLead()
+	back := m.barScrolled()
 	counts = m.barCounts()
 	if m.hintsShown() {
 		hints = m.barHints()
 	}
+	w := m.shellLayout().Bar.W
+	room := w // what's left for lead
+	if n := len(hints); n > 0 {
+		keep := hints[n-1:]
+		if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
+			keep = []Hint{hints[0], hints[n-1]}
+		}
+		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
+	}
+	if n := ansi.StringWidth(counts) + 2; counts != "" && ansi.StringWidth(lead) <= room-n {
+		w, room = w-n, room-n
+	} else {
+		counts = ""
+	}
+	if back != "" {
+		if with := strings.TrimPrefix(lead+"  "+back, "  "); ansi.StringWidth(with) <= room {
+			lead = with
+		}
+	}
 	if len(hints) == 0 {
 		return lead, nil, counts
 	}
-	w := m.shellLayout().Bar.W
 	if lead != "" {
-		room := max(w-hints[len(hints)-1].width()-ansi.StringWidth(gap), 0)
 		lead = ansi.Truncate(lead, room, "…") + gap
 	}
-	room := w - ansi.StringWidth(lead)
-	if counts != "" {
-		room -= ansi.StringWidth(counts) + 2
-	}
-	return lead, fitHints(hints, room), counts
+	return lead, fitHints(hints, w-ansi.StringWidth(lead)), counts
 }
 
 // hintsCut reports whether the bottom bar had no room for all its hints.
@@ -193,17 +233,17 @@ const doubleClick = 500 * time.Millisecond
 
 // barPress is a left press at window column x of the bottom bar: a hint runs,
 // and a plugin badge runs its command unless a pop-up has the clicks. When a
-// hint's click changes what the bar shows, another hint may now be where it
-// was, so presses are ignored for a moment: the second of a double-click
-// isn't for that one.
+// hint's click changes the hints drawn or what's before them, another hint may
+// now be where it was, so presses are ignored for a moment: the second of a
+// double-click isn't for that one.
 func (m *Model) barPress(x int) tea.Cmd {
 	if m.now().Sub(m.barChanged) < doubleClick {
 		return nil
 	}
 	if h, ok := m.hintAt(x); ok {
-		was := m.barHints()
+		before, was, _ := m.barParts()
 		cmd := m.runHint(h)
-		if !slices.Equal(m.barHints(), was) {
+		if lead, hints, _ := m.barParts(); lead != before || !slices.Equal(hints, was) {
 			m.barChanged = m.now()
 		}
 		return cmd

@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -237,8 +238,8 @@ func TestHintsDropFromTheRightButKeepEsc(t *testing.T) {
 }
 
 // What gives way in a bar short of room: the badges, then the app's name,
-// then the hints from the right, and never the last hint, for which even a
-// notice is cut.
+// then the hints from the right, and never the first and last, for which even
+// a notice is cut.
 func TestBarGivesWayInOrder(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs,
@@ -255,7 +256,6 @@ func TestBarGivesWayInOrder(t *testing.T) {
 		{w, hints},
 		{w - 1, "⏎ go · tab next group · esc close"},
 		{20, "⏎ go · esc close"},
-		{15, "esc close"},
 	} {
 		h.m.notice = strings.Repeat("n", 120-2-c.room)
 		got := strings.TrimRight(strings.TrimLeft(shellBarRow(h), "n"), " ")
@@ -264,7 +264,7 @@ func TestBarGivesWayInOrder(t *testing.T) {
 		}
 	}
 	h.m.notice = strings.Repeat("n", 300)
-	if got := strings.TrimRight(shellBarRow(h), " "); !strings.HasSuffix(got, "n…  esc close") || ansi.StringWidth(got) != 120 {
+	if got := strings.TrimRight(shellBarRow(h), " "); !strings.HasSuffix(got, "n…  ⏎ go · esc close") || ansi.StringWidth(got) != 120 {
 		t.Errorf("a long notice left %q", got)
 	}
 	// The click is on what's drawn.
@@ -673,20 +673,135 @@ func TestDoubleClickOnAHintIsOneClick(t *testing.T) {
 	}
 }
 
-// Scrolled back, the bar says so while the terminal has the keys; a block
-// with focus keeps its hints.
+// withHistory gives the tab or float id a screen with 100 lines of history.
+func withHistory(h *harness, id string) {
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: id, Rows: 48, Full: true, History: 100, Lines: map[int]string{0: "x"}})
+}
+
+// Scrolled back with the wheel, the bar says so in place of the terminal's
+// hints while it has the keys, and before a block's, where it fits.
 func TestScrolledBackLeavesABlocksHints(t *testing.T) {
-	h := shellWindow(t)
-	h.m.scroll.on, h.m.scroll.top = true, h.m.screenTop()-3
+	back := "↑ " + strconv.Itoa(wheelLines) + " lines back"
+	for _, c := range []struct {
+		focus BlockID
+		hints string
+	}{
+		{BlockEverything, "⏎ open · "}, {BlockProjects, "⏎ into list · "}, {BlockList, "⏎ open · "},
+	} {
+		h := shellWindow(t)
+		withHistory(h, "b2")
+		h.update(wheelUp())
+		if row := shellBarText(h); !strings.HasPrefix(row, back+" · any key returns") {
+			t.Errorf("with the terminal focused the bar is %q", row)
+		}
+		h = shellWindow(t)
+		withHistory(h, "b2")
+		h.m.Focus(c.focus)
+		h.update(wheelUp())
+		if !h.m.scrolledBack() {
+			t.Fatal("not scrolled back")
+		}
+		if row := shellBarText(h); !strings.HasPrefix(row, back+"  "+c.hints) {
+			t.Errorf("with block %d focused the bar is %q", c.focus, row)
+		}
+		clickHint(t, h, strings.TrimSuffix(c.hints, " · ")) // where it's drawn
+		// Where it doesn't fit beside the main key and the way out, it goes.
+		h = shellWindow(t)
+		withHistory(h, "b2")
+		h.resize(120, 50)
+		h.m.Focus(c.focus)
+		h.update(wheelUp())
+		hs := h.m.barHints()
+		keep := hintsWidth([]Hint{hs[0], hs[len(hs)-1]})
+		fits := ansi.StringWidth(back)+2+keep <= h.m.shellLayout().Bar.W
+		row := shellBarText(h)
+		if got := strings.HasPrefix(row, back); got != fits || strings.Contains(row, "↑") != fits {
+			t.Errorf("at 120 columns with block %d focused the bar is %q, want the lines back %v", c.focus, row, fits)
+		}
+		if !strings.Contains(row, hintLine(hs[:1])) || !strings.Contains(row, hintLine(hs[len(hs)-1:])) {
+			t.Errorf("at 120 columns with block %d focused the bar is %q", c.focus, row)
+		}
+	}
+}
+
+// A popover scrolled back still says how it closes.
+func TestScrolledBackPopoverKeepsItsHints(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	r := h.m.slotRect(openOverlay(t, h))
+	withHistory(h, "ov")
+	h.update(tea.MouseWheelMsg{X: r.X + 3, Y: r.Y + 1, Button: tea.MouseWheelUp})
 	if !h.m.scrolledBack() {
 		t.Fatal("not scrolled back")
 	}
-	if row := shellBarText(h); !strings.Contains(row, "any key returns") {
-		t.Errorf("with the terminal focused the bar is %q", row)
+	if row := shellBarText(h); !strings.HasPrefix(row, "↑ "+strconv.Itoa(wheelLines)+" lines back  ^⇧d close") {
+		t.Errorf("the bar is %q", row)
 	}
-	h.m.shell.focus = BlockList
-	if row := shellBarText(h); !strings.HasPrefix(row, "⏎ open") {
-		t.Errorf("with column 2 focused the bar is %q", row)
+}
+
+// With the key hints off a popover still says how it closes, and no more.
+func TestKeyHintsOffKeepsAPopoversClose(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	h.m.set.KeyHints = false
+	openOverlay(t, h)
+	if got := barText(h); got != "^⇧d close" {
+		t.Errorf("with a key of its own the hints are %q", got)
+	}
+	h.m.openSpaceFloat().closeKey = ""
+	if got := barText(h); got != "esc close" {
+		t.Errorf("with none the hints are %q", got)
+	}
+}
+
+// A long notice is cut for the main key and the way out; a short one is whole.
+func TestNoticeLeavesTheMainKey(t *testing.T) {
+	seen := []string{"/src/" + strings.Repeat("a", 90), "/src/" + strings.Repeat("b", 90)}
+	projects := s01Projects()
+	projects[7].RepoUnsure, projects[7].RepoSeen = true, seen
+	h := col1Window(t, projects, s01Tabs(), "5j1")
+	h.m.Focus(BlockProjects)
+	h.press("8")
+	h.answer()
+	for _, w := range []int{200, 120} {
+		h.resize(w, 50)
+		if !strings.HasPrefix(h.m.notice, "folders seen: ") {
+			t.Fatalf("the notice is %q", h.m.notice)
+		}
+		row := shellBarText(h)
+		if !strings.Contains(row, "…  ⏎ into list · ") || !strings.Contains(row, " · esc back") {
+			t.Errorf("at %d columns the bar is %q", w, row)
+		}
+	}
+	for _, w := range []int{200, 120} {
+		h.resize(w, 50)
+		h.m.notice = "Copied 3 lines"
+		if row := strings.TrimRight(shellBarText(h), " "); !strings.HasPrefix(row, "Copied 3 lines  ⏎ into list · ") || !strings.Contains(row, " · esc back") {
+			t.Errorf("at %d columns the bar is %q", w, row)
+		}
+	}
+}
+
+// A click that only clears the notice moves the hints left, so the second
+// click of a double-click would be on another.
+func TestDoubleClickUnderANoticeIsOneClick(t *testing.T) {
+	h := pinsOpen(t)
+	now := time.Now()
+	h.m.now = func() time.Time { return now }
+	h.m.notice = "Pinned 1 line"
+	x, y := barHintX(t, h, "d delete")
+	h.clicked(x, y)
+	if h.m.notice != "" || len(h.m.pinRows()) != 1 {
+		t.Fatalf("after the click the notice is %q, with %d pins", h.m.notice, len(h.m.pinRows()))
+	}
+	for at := x; at < x+len("d delete"); at++ {
+		h.clicked(at, y)
+	}
+	if h.m.mode != modePins || len(h.m.pinRows()) != 1 {
+		t.Fatalf("the second click left mode %v and %d pins", h.m.mode, len(h.m.pinRows()))
+	}
+	now = now.Add(time.Second)
+	clickHint(t, h, "esc close")
+	if h.m.mode != modeTab {
+		t.Errorf("a later click on esc close left mode %v", h.m.mode)
 	}
 }
 

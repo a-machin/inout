@@ -480,12 +480,12 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 }
 
 // toastHint is what sits at the right of a toast's second line: the key
-// that goes to it from anywhere, "" when it has none.
-func (m *Model) toastHint() string {
-	if k := m.rowKey(keys.GoToNeedsYou); k != "" {
-		return k + " go"
+// that goes to it from anywhere, "" for no key.
+func toastHint(key string) string {
+	if key == "" {
+		return ""
 	}
-	return ""
+	return key + " go"
 }
 
 // toastView draws t w columns wide: a bar down the left in its kind's
@@ -550,7 +550,7 @@ func (m *Model) toastView(t *toast, w int) string {
 	}
 	hint := ""
 	if goes {
-		hint = m.toastHint()
+		hint = toastHint(m.rowKey(keys.GoToNeedsYou))
 	}
 	msgRoom := inner
 	if hint != "" {

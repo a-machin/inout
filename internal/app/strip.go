@@ -29,15 +29,15 @@ func (m *Model) strip() string {
 
 // barText is what the bottom bar says in place of its hints, if anything:
 // that the server is unreachable, or how far the tab that has the keys is
-// scrolled back.
+// scrolled back. A popover's hints stay, as they say how it closes.
 func (m *Model) barText() (string, bool) {
 	switch {
 	case m.link == linkReconnecting:
 		return "Reconnecting…", true
 	case m.link == linkUnreachable:
 		return "Couldn't reach the InOut server. q to quit.", true
-	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys():
-		return m.scrollHint(), true
+	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
+		return m.scrolledText() + " · any key returns", true
 	}
 	return "", false
 }
@@ -49,6 +49,16 @@ func (m *Model) terminalKeys() bool {
 		return m.openTabFloat() != nil
 	}
 	return m.blockAt(m.shell.focus) == nil
+}
+
+// barScrolled is how far the tab on screen is scrolled back, for the bottom
+// bar to say before the hints: while a block or a popover has the keys, "" for
+// no other time.
+func (m *Model) barScrolled() string {
+	if m.mode != modeTab || !m.scrolledBack() || m.popover() == nil && (m.shell.float != nil || m.terminalKeys()) {
+		return ""
+	}
+	return lipgloss.NewStyle().Foreground(m.theme.Muted).Render(m.scrolledText())
 }
 
 // barToItself reports whether the bottom bar has no badges or counts now: it
