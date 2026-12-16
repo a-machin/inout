@@ -1,0 +1,157 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// maxAgentNotes is the most notes a session has, and agentNoteLength the most
+// characters one holds.
+const maxAgentNotes, agentNoteLength = 5, 160
+
+// maxClearedNotes is how many of the notes A cleared in a session are kept,
+// so the agent can't put them back.
+const maxClearedNotes = 20
+
+func (s *Server) registerSessionNotesCalls() {
+	s.calls["session-notes"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			Notes []string `json:"notes"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		return s.setAgentNotes(caller, a.Notes)
+	}
+}
+
+// currentSession is the Claude session r is in: the one running, else the one it
+// will resume. It is "" when that isn't known yet.
+func currentSession(r store.TabRecord) string {
+	if r.Claude != nil && r.Claude.ID != "" {
+		return r.Claude.ID
+	}
+	return r.ClaudeSession
+}
+
+// sameSession reports whether notes from session a belong to session b. A
+// session not known yet on either side matches.
+func sameSession(a, b string) bool { return a == "" || b == "" || a == b }
+
+// agentNotesOf is the notes r shows and when they were set. There are none
+// when they're from another session than the one r is in now.
+func agentNotesOf(r store.TabRecord) (notes []string, at int64) {
+	n := r.AgentNotes
+	if n == nil || len(n.Notes) == 0 || !sameSession(n.Session, currentSession(r)) {
+		return nil, 0
+	}
+	return slices.Clone(n.Notes), n.At
+}
+
+// setAgentNotes replaces the notes in tab caller's summary with notes, and
+// says what the user can see. Each note is made safe to show, blank ones and
+// ones A cleared are left out, and what's left has to be within the limits.
+// Nothing changes when it isn't.
+func (s *Server) setAgentNotes(caller string, notes []string) (string, error) {
+	r, err := s.callerRecord("session-notes", caller)
+	if err != nil {
+		return "", err
+	}
+	if !r.InBar() || r.Claude == nil && r.ClaudeSession == "" {
+		return "", errors.New("only a session with its own row in InOut has notes")
+	}
+	session := currentSession(r)
+	var cleared []string
+	if old := r.AgentNotes; old != nil && sameSession(old.Session, session) {
+		cleared = old.Cleared
+	}
+	var kept []string
+	length := make([]int, 0, len(notes)) // each kept note's characters
+	position := make([]int, 0, len(notes))
+	left := 0
+	for i, n := range notes {
+		n = claude.OneLineWhole(ansi.Strip(n))
+		switch {
+		case n == "":
+		case slices.Contains(cleared, n):
+			left++
+		default:
+			kept = append(kept, n)
+			length = append(length, utf8.RuneCountInString(n))
+			position = append(position, i+1)
+		}
+	}
+	if len(kept) > maxAgentNotes {
+		return "", fmt.Errorf("at most %d notes: keep the ones the user most needs", maxAgentNotes)
+	}
+	for i, n := range length {
+		if n > agentNoteLength {
+			return "", fmt.Errorf("note %d is %d characters, and the most is %d: shorten it", position[i], n, agentNoteLength)
+		}
+	}
+	at := s.clock().Unix()
+	s.tabs.update(caller, func(r *store.TabRecord) bool {
+		// The session is read again under the lock: a /clear may have come.
+		session := currentSession(*r)
+		old := r.AgentNotes
+		next := &store.AgentNotes{Session: session, Notes: kept, At: at}
+		if old != nil && sameSession(old.Session, session) {
+			next.Cleared = old.Cleared
+			if old.Session != "" && session == "" {
+				next.Session = old.Session
+			}
+		}
+		if len(kept) == 0 {
+			next.At = 0
+			if len(next.Cleared) == 0 {
+				next = nil
+			}
+		}
+		if next == nil && old == nil {
+			return false
+		}
+		r.AgentNotes = next
+		return true
+	})
+	switch {
+	case len(kept) == 0 && left == 0:
+		return "Your notes are cleared.", nil
+	case left == 0:
+		return "The user can see " + noteCount(len(kept)) + ".", nil
+	}
+	return "The user can see " + noteCount(len(kept)) + ". Left out " + fmt.Sprint(left) + " the user cleared.", nil
+}
+
+// noteCount is "1 note" or "2 notes".
+func noteCount(n int) string {
+	if n == 1 {
+		return "1 note"
+	}
+	return fmt.Sprintf("%d notes", n)
+}
+
+// ClearAgentNotes clears the notes showing in tab's summary, remembering them
+// (the latest 20) so the agent can't put the same words back. It does
+// nothing when there are none showing.
+func (ts *Tabs) ClearAgentNotes(tab string) {
+	ts.update(tab, func(r *store.TabRecord) bool {
+		shown, _ := agentNotesOf(*r)
+		if len(shown) == 0 {
+			return false
+		}
+		cleared := append(slices.Clone(r.AgentNotes.Cleared), shown...)
+		if len(cleared) > maxClearedNotes {
+			cleared = cleared[len(cleared)-maxClearedNotes:]
+		}
+		r.AgentNotes = &store.AgentNotes{Session: r.AgentNotes.Session, Cleared: cleared}
+		return true
+	})
+}

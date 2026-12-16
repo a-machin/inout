@@ -82,6 +82,8 @@ const (
 	// tab it belongs to). TypeUnpin removes pin Pin from tab Tab.
 	TypePin   = "pin"
 	TypeUnpin = "unpin"
+	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
+	TypeClearAgentNotes = "clear-agent-notes"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -452,6 +454,10 @@ type TabInfo struct {
 	// Pins are the text pinned from the tab, oldest first, without the
 	// text itself.
 	Pins []PinInfo `json:"pins,omitempty"`
+	// AgentNotes are the notes Claude put in its session's summary, and
+	// AgentNotesAt when it set them (unix seconds).
+	AgentNotes   []string `json:"agentNotes,omitempty"`
+	AgentNotesAt int64    `json:"agentNotesAt,omitempty"`
 	// PanelOf is set on a plugin's panel: "<plugin id>/<panel id>", with
 	// "@<window>" added for a panel run once per window.
 	PanelOf string `json:"panelOf,omitempty"`

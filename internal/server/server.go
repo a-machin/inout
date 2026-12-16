@@ -523,6 +523,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
+	s.registerSessionNotesCalls()
 	s.registerHarnessCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
@@ -1041,6 +1042,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.RoleLabel, info.RoleLine = labels[r.Role].label, labels[r.Role].line
 		}
 		info.Pin, info.Pins, info.Space = r.Pin, pinInfos(r.Pins), r.Space
+		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""

@@ -295,6 +295,8 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypeUnpin:
 		c.srv.tabs.RemovePin(m.Tab, m.Pin)
+	case protocol.TypeClearAgentNotes:
+		c.srv.tabs.ClearAgentNotes(m.Tab)
 	case protocol.TypeClose:
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
