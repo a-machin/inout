@@ -92,7 +92,7 @@ type Model struct {
 	laid   [3]*laid        // cols as laid out, nil once they change (see laidOut)
 	idW    int             // the width of the longest id in all
 	loaded bool            // the first read has answered
-	status string          // what A needs to know, in place of the hints
+	status string          // what A needs to know, until the next key
 	failed string          // why the last read failed, shown until one works
 
 	col, row int    // the selected card; row is 0 in an empty column

@@ -513,6 +513,9 @@ func bottomLine(m *Model) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
+// isRule reports whether line is the rule under the cards.
+func isRule(line string) bool { return line != "" && strings.Trim(line, "─") == "" }
+
 func TestAddCard(t *testing.T) {
 	srv := &fakeServer{cards: sample()}
 	m := view(t, srv, 120, 30)
@@ -645,7 +648,7 @@ func TestTakeSaysSo(t *testing.T) {
 		}
 	}
 	press(m, "j")
-	if got := bottomLine(m); got != hints {
+	if got := bottomLine(m); !isRule(got) {
 		t.Fatalf("status %q after the next key", got)
 	}
 }
@@ -665,8 +668,8 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("want no cards match in the two empty columns:\n%s", out)
 	}
 	press(m, "enter")
-	if got := bottomLine(m); got != "/ sock · esc clears" {
-		t.Fatalf("hint %q", got)
+	if got := bottomLine(m); got != "/ sock" {
+		t.Fatalf("search %q", got)
 	}
 	// j skips the cards that don't match.
 	press(m, "j")
@@ -679,7 +682,7 @@ func TestSearch(t *testing.T) {
 		t.Fatal("a poll cleared the filter")
 	}
 	press(m, "esc")
-	if !strings.Contains(plain(m), "Tidy evidence") || !strings.Contains(bottomLine(m), "a add") {
+	if !strings.Contains(plain(m), "Tidy evidence") || !isRule(bottomLine(m)) {
 		t.Fatalf("esc didn't clear:\n%s", plain(m))
 	}
 
@@ -806,7 +809,7 @@ func TestStatusClears(t *testing.T) {
 	}
 	// The key that clears it is handled as usual.
 	press(m, "j")
-	if !strings.Contains(bottomLine(m), "a add") {
+	if !isRule(bottomLine(m)) {
 		t.Fatalf("status still up: %q", bottomLine(m))
 	}
 	if m.row != 1 {
@@ -865,7 +868,7 @@ func TestUnreadableBoard(t *testing.T) {
 	press(m, "esc")
 	srv.listErr, srv.cards = nil, sample()
 	run(m, m.read())
-	if got := bottomLine(m); got != hints || !strings.Contains(plain(m), "Retry on socket close") {
+	if got := bottomLine(m); !isRule(got) || !strings.Contains(plain(m), "Retry on socket close") {
 		t.Fatalf("the board isn't back:\n%s", plain(m))
 	}
 	// Any other failure says what couldn't be done.
@@ -1168,7 +1171,7 @@ func TestAddUnderASearch(t *testing.T) {
 		t.Fatalf("status %q", got)
 	}
 	press(m, "a", "Socket", "enter")
-	if got := bottomLine(m); got != "/ sock · esc clears" {
+	if got := bottomLine(m); got != "/ sock" {
 		t.Fatalf("status %q for one that shows", got)
 	}
 }
@@ -1390,7 +1393,7 @@ func TestDragBackOrOutsideDoesNothing(t *testing.T) {
 	mouse(m, tea.MouseReleaseMsg{X: 10, Y: 8, Button: tea.MouseLeft})
 	mouse(m, tea.MouseClickMsg{X: 5, Y: 2, Button: tea.MouseLeft})
 	mouse(m, tea.MouseMotionMsg{X: 90, Y: 8, Button: tea.MouseLeft})
-	mouse(m, tea.MouseReleaseMsg{X: 90, Y: 29, Button: tea.MouseLeft}) // on the hints
+	mouse(m, tea.MouseReleaseMsg{X: 90, Y: 29, Button: tea.MouseLeft}) // under the cards
 	if len(srv.calls) != 0 {
 		t.Fatalf("calls %v", srv.calls)
 	}
@@ -1411,40 +1414,6 @@ func TestDragIgnoredWithBoxUp(t *testing.T) {
 	}
 }
 
-func TestClickHint(t *testing.T) {
-	m := view(t, &fakeServer{cards: sample()}, 120, 30)
-	click(m, strings.Index(hints, "/ search")+2, 29)
-	if m.box == nil || m.boxKind != boxSearch {
-		t.Fatal("clicking / search didn't start the search")
-	}
-	press(m, "esc")
-	click(m, strings.Index(hints, "e edit"), 29)
-	if m.box == nil || m.boxKind != boxEdit {
-		t.Fatal("clicking e edit didn't open the edit box")
-	}
-	press(m, "esc")
-	click(m, strings.Index(hints, "d delete"), 29)
-	if m.confirm == "" {
-		t.Fatal("clicking d delete didn't ask")
-	}
-	press(m, "n")
-	click(m, strings.Index(hints, "H/L move"), 29)
-	if m.col != 0 || m.box != nil || m.confirm != "" || len(m.status) != 0 {
-		t.Fatal("H/L move did something")
-	}
-	srv := &fakeServer{cards: sample()}
-	m = view(t, srv, 120, 30)
-	click(m, strings.Index(hints, "s send")+1, 29)
-	if srv.last() != "Send(b14)" {
-		t.Fatalf("calls %v", srv.calls)
-	}
-	m = view(t, &fakeServer{cards: sample()}, 120, 30)
-	click(m, strings.Index(hints, "a add"), 29)
-	if m.box == nil || m.boxKind != boxAdd {
-		t.Fatal("clicking a add didn't open the box")
-	}
-}
-
 func TestMouseModeOn(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
 	if m.View().MouseMode != tea.MouseModeCellMotion {
@@ -1457,7 +1426,7 @@ func TestWheelScrollsColumnUnderPointer(t *testing.T) {
 	for i := range 12 {
 		cards = append(cards, card("b"+strconv.Itoa(i+1), "card "+strconv.Itoa(i+1), board.Doing, "A", time.Hour))
 	}
-	m := view(t, &fakeServer{cards: cards}, 60, 12) // 8 body rows, 2 lines a card
+	m := view(t, &fakeServer{cards: cards}, 60, 12) // 9 body rows, 2 lines a card
 	m.View()
 	row := m.row
 	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelDown})
@@ -1478,13 +1447,13 @@ func TestWheelScrollsColumnUnderPointer(t *testing.T) {
 	for range 20 {
 		mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelDown})
 	}
-	if m.top[1] != 16 {
+	if m.top[1] != 15 {
 		t.Fatalf("top %v, want the last page", m.top)
 	}
 	// The wheel works with a box up.
 	press(m, "/")
 	mouse(m, tea.MouseWheelMsg{X: 25, Y: 4, Button: tea.MouseWheelUp})
-	if m.top[1] != 16-3 {
+	if m.top[1] != 15-3 {
 		t.Fatalf("wheel ignored with the box up: %v", m.top)
 	}
 }
@@ -1539,18 +1508,6 @@ func TestDoubleClickOnPartlyShownCard(t *testing.T) {
 	}
 }
 
-// A click on a hint ends a double click in progress.
-func TestHintClickResetsDoubleClick(t *testing.T) {
-	m := view(t, &fakeServer{cards: sample()}, 120, 30)
-	click(m, 5, 2)
-	click(m, strings.Index(hints, "/ search"), 29)
-	press(m, "esc")
-	click(m, 5, 2)
-	if m.box != nil {
-		t.Fatal("a click after a hint click counted as a double click")
-	}
-}
-
 // shown is whether the cursor's card is wholly inside the column's window.
 func shown(m *Model) bool {
 	start, end := m.span(m.col, m.row)
@@ -1572,16 +1529,6 @@ func TestDoubleClickBottomCardStaysShown(t *testing.T) {
 	}
 	if !shown(m) {
 		t.Fatalf("the card is hidden: top %v rows %d", m.top, m.bodyRows())
-	}
-}
-
-func TestAddHintKeepsCursorCardShown(t *testing.T) {
-	m := view(t, &fakeServer{cards: manyCards(12)}, 60, 12)
-	press(m, "G")
-	m.View()
-	click(m, strings.Index(hints, "a add"), m.lay.hintY)
-	if m.box == nil || !shown(m) {
-		t.Fatalf("box %v, card shown %v", m.box != nil, shown(m))
 	}
 }
 
