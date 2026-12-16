@@ -92,10 +92,6 @@ func (m *Model) Focus(b BlockID) {
 // FocusedBlock is the block with focus.
 func (m *Model) FocusedBlock() BlockID { return m.shell.focus }
 
-// stub shows in the bottom bar that what isn't built yet, and which
-// workstream builds it.
-func (m *Model) stub(what, who string) { m.notice = stubNotice(what, who) }
-
 // listKey handles key msg while a column block has focus, after the
 // window's direct keys and the prefix have had it: the block's own Key
 // first, then the moves (keys.Nav, so vim off leaves only the arrows),
@@ -117,7 +113,7 @@ func (m *Model) listKey(blk Block, msg tea.KeyPressMsg) tea.Cmd {
 		m.shell.fold = true
 		return nil
 	}
-	// 1-9 are rows to jump to, as in today's tab bar, not counts.
+	// 1-9 are rows to jump to, not counts.
 	if a, ok := m.keymap.List(k); ok && a.TabNumber() > 0 {
 		m.nav.Reset()
 		return m.listAction(blk, a, 1)
@@ -151,8 +147,8 @@ func (m *Model) listKey(blk Block, msg tea.KeyPressMsg) tea.Cmd {
 // listAction gives action a (n times) to blk, the focused block, and when
 // the block doesn't take it does the shell's part: list-down and list-up
 // carry on into the block below or above, list-back goes back to the
-// terminal, an action phase 1 builds shows that it isn't built yet, and
-// the window's own actions (close, rename, move, a numbered row) run as
+// terminal, another block's own key does nothing, and the window's own
+// actions (close, rename, move, a numbered row) run as
 // from the terminal.
 func (m *Model) listAction(blk Block, a keys.Action, n int) tea.Cmd {
 	if took, cmd := blk.Do(m, a, n); took {
@@ -182,29 +178,8 @@ func (m *Model) listAction(blk Block, a keys.Action, n int) tea.Cmd {
 			return m.shell.projects.archiveFrom(m, at)
 		}
 		return nil
-	}
-	if s, ok := listStubs[a]; ok {
-		if who := s.who[at]; who != "" {
-			m.stub(s.what, who)
-		}
-		return nil
+	case keys.NewProject, keys.Restore, keys.Record, keys.NextLink, keys.PrevLink, keys.ListFold:
+		return nil // not this block's key
 	}
 	return m.do(a)
-}
-
-// listStub is a list key phase 1 builds: what to call it in the notice,
-// and the workstream that builds it in each block it belongs to. In a
-// block it doesn't belong to (n is column 1's) the key does nothing.
-type listStub struct {
-	what string
-	who  map[BlockID]string
-}
-
-var listStubs = map[keys.Action]listStub{
-	keys.NewProject: {},
-	keys.Restore:    {},
-	keys.Record:     {"Claude's record", map[BlockID]string{BlockSession: "1E"}},
-	keys.NextLink:   {"Links", map[BlockID]string{BlockSession: "1E"}},
-	keys.PrevLink:   {"Links", map[BlockID]string{BlockSession: "1E"}},
-	keys.ListFold:   {},
 }

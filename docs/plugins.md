@@ -114,7 +114,7 @@ inputSchema = "schemas/tally_send.json"
 | `keys.command` | string | yes | One of its own command ids |
 | `keys.when` | string or list | no | Extra contexts for this key, on top of the command's |
 | `keys.group` | string | no | `Tabs`, `Claude` or `View`. Ignored: InOut still accepts it, but every plugin key shows under "Plugins" in the key popup, help and the strip |
-| `keys.label` | string | no | A short label for the key, at most 16 characters on one line, shown wherever InOut gives an action a short label (`"notes"`). Help still lists the command's whole title. Left out, the command's title is used |
+| `keys.label` | string | no | A short label for the key, at most 16 characters on one line (`"notes"`). Nothing shows it now, as it was for the tab bar InOut had before its columns. It's still accepted |
 | `[[panels]]` | array | no | Panels it shows |
 | `panels.id` | string | yes | The plugin's `id`, or `<id>.<name>` |
 | `panels.title` | string | yes | Shown at the top of the panel's frame |

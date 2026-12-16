@@ -16,7 +16,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -147,30 +146,13 @@ func wrap2(s string, w int) []string {
 	return lines
 }
 
-// wholeLine is a fact made safe to draw, on one line, not cut.
-func wholeLine(s string) string { return claude.OneLineWhole(ansi.Strip(s)) }
-
-// sessionName is what a session is called: its key and title when it's a
-// workstream's ("5K1 Text box"), else its title, or its tab's name when it
-// has none. A rename changes only the tab's name, so a name that isn't the
-// one it was given (its key and title, or its role with no key) is used
-// instead of the title, as column 2 does.
+// sessionName is what the Session block calls a session: tabLabel uncut,
+// and a main agent by its tab's name alone.
 func sessionName(t protocol.TabInfo) string {
-	key, title, name := wholeLine(t.Key), wholeLine(t.Title), wholeLine(t.Name)
-	if key == "main" {
-		return name
+	if cleanWhole(t.Key) == "main" {
+		return cleanWhole(t.Name)
 	}
-	given := wholeLine(t.RoleLabel)
-	if key != "" {
-		given = key + " " + title
-	}
-	switch {
-	case title != "" && (name == "" || name == given):
-		name = title
-	case key != "":
-		name = strings.TrimPrefix(name, key+" ")
-	}
-	return strings.TrimSpace(key + " " + name)
+	return strings.TrimSpace(cleanWhole(t.Key) + " " + titleOf(t, cleanWhole))
 }
 
 // sinceFor is how long t's Claude has been in its state ("2m"), "" when
@@ -208,7 +190,7 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 		l = styledLine{style(after("● needs you", sinceFor(t, f.Now)), purple)}
 	case t.State == "working":
 		s := after("◌ working", sinceFor(t, f.Now))
-		if tool := wholeLine(t.Tool); tool != "" {
+		if tool := cleanWhole(t.Tool); tool != "" {
 			s += " · " + tool
 		}
 		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Working))}
@@ -285,17 +267,17 @@ type sessionLink struct {
 func sessionLinks(t protocol.TabInfo) []sessionLink {
 	var out []sessionLink
 	if t.Branch != "" {
-		out = append(out, sessionLink{Label: "branch " + wholeLine(t.Branch), Path: t.Repo})
+		out = append(out, sessionLink{Label: "branch " + cleanWhole(t.Branch), Path: t.Repo})
 	}
 	if t.Record == nil {
 		return out
 	}
 	for _, l := range t.Record.Links {
-		label := wholeLine(l.Label)
+		label := cleanWhole(l.Label)
 		if label == "" {
 			label = linkKind(l)
 		}
-		out = append(out, sessionLink{Label: label, URL: l.URL, State: wholeLine(l.State)})
+		out = append(out, sessionLink{Label: label, URL: l.URL, State: cleanWhole(l.State)})
 	}
 	return out
 }
@@ -309,13 +291,13 @@ func linkKind(l protocol.SessionLink) string {
 	u, err := url.Parse(l.URL)
 	switch {
 	case err == nil && u.Host == "" && u.Path != "":
-		return wholeLine(filepath.Base(u.Path))
+		return cleanWhole(filepath.Base(u.Path))
 	case l.Kind != "":
-		return wholeLine(l.Kind)
+		return cleanWhole(l.Kind)
 	case err == nil && u.Host != "":
-		return wholeLine(u.Host)
+		return cleanWhole(u.Host)
 	}
-	return wholeLine(l.URL)
+	return cleanWhole(l.URL)
 }
 
 // linkLabel is l as it's drawn: "PR 412 open".
@@ -343,7 +325,7 @@ func linkLine(th theme.Theme, f sessionFacts, w int) styledLine {
 	if f.Tab.Branch == "" {
 		return styledLine{{text: plural(len(links), "link"), style: muted, act: actLink}}
 	}
-	l := styledLine{{text: "Branch ", style: muted, act: actLink}, {text: wholeLine(f.Tab.Branch), style: text, act: actLink}}
+	l := styledLine{{text: "Branch ", style: muted, act: actLink}, {text: cleanWhole(f.Tab.Branch), style: text, act: actLink}}
 	if n := len(links) - 1; n > 0 {
 		l = append(l, lineSeg{text: " · " + plural(n, "link"), style: muted, act: actLink})
 	}
@@ -373,7 +355,7 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 	}
 	// labelled is s after a muted label, over at most n lines.
 	labelled := func(label, s string, n int) {
-		if s = wholeLine(s); s == "" {
+		if s = cleanWhole(s); s == "" {
 			return
 		}
 		rows := []string{label + s}
@@ -391,9 +373,9 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 
 	kind := kindOf(t, f.Main)
 	name := styledLine{{text: sessionName(t), style: text.Bold(true)}}
-	role := wholeLine(t.RoleLabel)
+	role := cleanWhole(t.RoleLabel)
 	if kind == kindShell {
-		role = wholeLine(t.Kind)
+		role = cleanWhole(t.Kind)
 		if f.Num > 0 {
 			name = append(styledLine{{text: strconv.Itoa(f.Num) + " ", style: muted}}, name...)
 		}
@@ -405,7 +387,7 @@ func blockLines(th theme.Theme, f sessionFacts, w int) []styledLine {
 
 	if kind == kindShell {
 		if t.Cwd != "" {
-			add(styledLine{{text: wholeLine(folder(t.Cwd, f.Home, w)), style: text}})
+			add(styledLine{{text: cleanWhole(folder(t.Cwd, f.Home, w)), style: text}})
 		}
 		add(linkLine(th, f, w))
 		return lines

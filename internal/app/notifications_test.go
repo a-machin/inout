@@ -23,19 +23,6 @@ func noteAt(day, hour, min int) int64 {
 	return time.Date(2026, 12, day, hour, min, 0, 0, time.UTC).UnixMilli()
 }
 
-// noteList is the mock-up's history, newest first. Tab a, c and d are in the
-// window; "gone" isn't.
-func noteList() []protocol.Notification {
-	return []protocol.Notification{
-		{At: noteAt(3, 10, 4), Tab: "a", Name: "Setup, updates", Emoji: "🔧", Kind: protocol.NotifyNeedsYou, Text: "which distro is home?"},
-		{At: noteAt(3, 9, 58), Tab: "d", Name: "plugins build", Emoji: "🐙", Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: "Test notification from the plugin host with a long line"},
-		{At: noteAt(3, 9, 41), Tab: "c", Name: "cyberpunk game", Emoji: "🧪", Kind: protocol.NotifyDone, Text: "sell screen and playtest fixes"},
-		{At: noteAt(2, 17, 0), Tab: "d", Name: "plugins build", Emoji: "🐙", Kind: protocol.NotifyLook, Text: "Stage 2 merged locally"},
-		{At: noteAt(2, 11, 0), Tab: "gone", Name: "zsh ~/inout", Kind: protocol.NotifyOffer, Text: "docs/roadmap.md"},
-		{At: noteAt(1, 8, 30), Name: "Tally", Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: "no tab at all"},
-	}
-}
-
 // noteTabs are waitTabs with ring buffer's key set, so the list has a key to say.
 func noteTabs() []protocol.TabInfo {
 	tabs := waitTabs()
@@ -760,10 +747,10 @@ func TestSelectingASessionKeepsWhatAnotherWindowSaved(t *testing.T) {
 	o := Options{Settings: testSettings(t), AppState: paths.AppState()}
 	h := noteStart(t, o, 120, 30, noteTabs())
 	// Another window saves its folds after this one started.
-	saveAppState(paths.AppState(), appState{Col1Folded: []string{"repo:x"}, ArchivedOpen: true, Folded: []string{"z"}})
+	saveAppState(paths.AppState(), appState{Col1Folded: []string{"repo:x"}, ArchivedOpen: true})
 	h.m.SelectTab("b")
 	st := loadAppState(paths.AppState())
-	if len(st.Col1Folded) != 1 || st.Col1Folded[0] != "repo:x" || !st.ArchivedOpen || len(st.Folded) != 1 {
+	if len(st.Col1Folded) != 1 || st.Col1Folded[0] != "repo:x" || !st.ArchivedOpen {
 		t.Fatalf("this window undid the other's state: %+v", st)
 	}
 	if st.NotesVisited["b"] == 0 {
@@ -1110,5 +1097,20 @@ func TestEmptyHistoryReplyKeepsWhatTheWindowHas(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeNotifications})
 	if len(h.m.notesAll) != had || had == 0 {
 		t.Fatalf("%d entries after an empty reply, had %d", len(h.m.notesAll), had)
+	}
+}
+
+// A row says who it's from with the tab's emoji, its symbol with tabIcons
+// "symbols", or neither with "off". A session that has closed keeps the
+// symbol its emoji prefers.
+func TestListTabIcons(t *testing.T) {
+	for icons, want := range map[string]string{
+		"emoji": "🔧 gone", "symbols": symbolShapes[symbolSlot("🔧")%8] + " gone", "off": "gone",
+	} {
+		h := noteListHarness(t)
+		h.m.set.TabIcons = icons
+		if got := h.m.noteWho(protocol.Notification{Tab: "closed", Name: "gone", Emoji: "🔧"}); got != want {
+			t.Errorf("tabIcons %s: %q, want %q", icons, got, want)
+		}
 	}
 }

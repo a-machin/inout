@@ -151,7 +151,7 @@ func (m *Model) openSearch() tea.Cmd {
 		q:   textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "}),
 		was: m.Selection(), from: m.shell.focus,
 		everything: m.shell.everything.list, projects: m.shell.projects.list,
-		near: barTabs(m.allTabs, m.project),
+		near: tabsOf(m.allTabs, m.project),
 	}
 	m.SetColumn1(b)
 	m.Focus(BlockProjects)
@@ -212,7 +212,7 @@ func (m *Model) searchBackTo(project, tab string) {
 		b.projects.key = projectRow(project)
 	}
 	b.was = Selection{Scope: b.was.Scope, Project: project, Tab: tab}
-	b.near = barTabs(m.allTabs, project)
+	b.near = tabsOf(m.allTabs, project)
 	b.sent = nil
 }
 
@@ -276,7 +276,7 @@ func (m *Model) searchCame(msg protocol.Message) tea.Cmd {
 	switch msg.Type {
 	case protocol.TypeTabs:
 		if m.isTab(b.was.Tab) {
-			b.near = barTabs(m.allTabs, b.was.Project)
+			b.near = tabsOf(m.allTabs, b.was.Project)
 		}
 	case protocol.TypeForumAll:
 		first, b.came = !b.came, true
@@ -407,7 +407,8 @@ func (m *Model) findHits(q string, posts []findPost) (out [findGroups][]findHit)
 	return out
 }
 
-// keyAndTitle is a session's key and what it's called ("2F1 Dashboard").
+// keyAndTitle is a session's key and what it's called ("2F1 Dashboard"),
+// as tabLabel, less the key when its name says it anywhere.
 func keyAndTitle(t protocol.TabInfo) string {
 	name := tabTitle(t)
 	if t.Key != "" && !strings.Contains(name, t.Key) {

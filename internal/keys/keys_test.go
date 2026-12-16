@@ -607,109 +607,58 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 
 // notesKeys are a built-in's keys (as the notes plugin's were before the
 // window held them): one command with a direct key and a key after the
-// prefix, one with only a direct key, and a tab bar key.
+// prefix, and one with only a direct key.
 func notesKeys() []PluginKey {
 	return []PluginKey{
 		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab"},
 		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab"},
 		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab"},
-		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask"},
 	}
 }
 
-func TestBarKeys(t *testing.T) {
+// A tab bar key, from when InOut had a tab bar, does nothing, in a manifest
+// or in the settings, and takes no other key from its command. It isn't
+// logged as a mistake.
+func TestBarKeysDoNothing(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	none := func(km Keymap, keys ...string) {
+		t.Helper()
+		for _, k := range keys {
+			if a, ok := km.Direct(k); ok {
+				t.Errorf("%q runs %s", k, a)
+			}
+			if a, ok := km.AfterPrefix(k); ok && a == "asks.keep" {
+				t.Errorf("%q after the prefix runs %s", k, a)
+			}
+		}
+	}
+	pk := append(notesKeys(), PluginKey{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask"})
+	keyless := PluginCommand{ID: "asks.close", Label: "Close", Plugin: "asks"}
 
-	km := Resolve(defaults(t)).WithPlugins(notesKeys())
-	if a, ok := km.Bar("p"); !ok || a != "asks.keep" {
-		t.Errorf("Bar(p) = %q, %v", a, ok)
-	}
-	if _, ok := km.Direct("bar p"); ok {
-		t.Error("a tab bar key is bound as a direct key")
-	}
-	if _, ok := km.Direct("p"); ok {
-		t.Error("a tab bar key is bound as a direct key")
-	}
-	if got := km.BarKeys("asks.keep"); !slices.Equal(got, []string{"p"}) {
-		t.Errorf("BarKeys = %v", got)
-	}
+	km := Resolve(defaults(t)).WithPlugins(pk, keyless)
+	none(km, "bar p", "p")
 	if got := km.KeyFor("asks.keep"); got != "" {
-		t.Errorf("KeyFor of a tab bar key = %q, want none (the palette can't press it)", got)
+		t.Errorf("KeyFor = %q, want none", got)
 	}
 
 	s := defaults(t)
-	s.Keys = map[string]string{"asks.keep": "bar u"}
-	km = Resolve(s).WithPlugins(notesKeys())
-	if _, ok := km.Bar("p"); ok {
-		t.Error("the manifest's tab bar key still acts after the setting moved it")
+	s.Keys = map[string]string{"asks.keep": "bar u", "asks.close": "bar w", "x.record": "bar u"}
+	km = Resolve(s).WithPlugins(pk, keyless)
+	none(km, "bar u", "bar w", "bar p", "u", "w", "p")
+	if a, _ := km.Direct("ctrl+shift+r"); a != "x.record" {
+		t.Errorf("a tab bar key in the settings took x.record's own: ctrl+shift+r runs %q", a)
 	}
-	if a, ok := km.Bar("u"); !ok || a != "asks.keep" {
-		t.Errorf("Bar(u) = %q, %v", a, ok)
+	if buf.Len() > 0 {
+		t.Errorf("logged %q", buf.String())
 	}
 
-	// A direct key in the setting leaves the tab bar key where it is.
+	// A command whose only key was one still takes a key from the settings.
 	s.Keys = map[string]string{"asks.keep": "ctrl+shift+u"}
-	km = Resolve(s).WithPlugins(notesKeys())
-	if a, _ := km.Bar("p"); a != "asks.keep" {
-		t.Error("a direct key in the setting took the tab bar key away")
-	}
+	km = Resolve(s).WithPlugins(pk, keyless)
 	if a, _ := km.Direct("ctrl+shift+u"); a != "asks.keep" {
 		t.Error("the setting's direct key isn't bound")
-	}
-
-	s.Keys = map[string]string{"asks.keep": ""}
-	km = Resolve(s).WithPlugins(notesKeys())
-	if _, ok := km.Bar("p"); ok {
-		t.Error("an empty setting should leave it with no key")
-	}
-
-	buf.Reset()
-	s.Keys = map[string]string{"asks.keep": "bar x"}
-	km = Resolve(s).WithPlugins(notesKeys())
-	if _, ok := km.Bar("x"); ok {
-		t.Error("a key the tab bar uses itself was taken")
-	}
-	if !strings.Contains(buf.String(), `"bar x"`) {
-		t.Errorf("not logged: %q", buf.String())
-	}
-
-	// The first plugin installed keeps a tab bar key two want.
-	buf.Reset()
-	km = Resolve(defaults(t)).WithPlugins([]PluginKey{
-		{Key: "bar p", Command: "one.keep", Label: "Keep"},
-		{Key: "bar p", Command: "two.keep", Label: "Keep too"},
-	})
-	if a, _ := km.Bar("p"); a != "one.keep" {
-		t.Errorf("Bar(p) = %q, want the first plugin's", a)
-	}
-	if !strings.Contains(buf.String(), "two.keep") {
-		t.Errorf("the lost key isn't logged: %q", buf.String())
-	}
-}
-
-func TestBarKeyFree(t *testing.T) {
-	for _, k := range []string{"p", "u", "Y"} {
-		if !BarKeyFree(k) {
-			t.Errorf("BarKeyFree(%q) = false", k)
-		}
-	}
-	for _, k := range []string{"x", "r", "m", "-", "z", "j", "G", "5", "/", "ctrl+a", "pp", " "} {
-		if BarKeyFree(k) {
-			t.Errorf("BarKeyFree(%q) = true", k)
-		}
-	}
-}
-
-func TestPluginKeyShortLabel(t *testing.T) {
-	km := Resolve(defaults(t)).WithPlugins([]PluginKey{
-		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab", Short: "notes"},
-		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab", Short: "notes"},
-		{Key: "bar p", Command: "asks.keep", Label: "Keep this Ask", Short: "keep"},
-	})
-	if got := km.BarLabel("asks.keep", "p"); got != "keep" {
-		t.Errorf("BarLabel = %q", got)
 	}
 }
 
@@ -782,7 +731,7 @@ func TestKeysPageBindings(t *testing.T) {
 // those names set aside, as any unknown name is.
 func TestOldActionNamesInSettingsAreSetAside(t *testing.T) {
 	for _, a := range All() {
-		if a == TabBar || a == Home || a == FocusPanel {
+		if a == "tab-bar" || a == "home" || a == "focus-panel" {
 			t.Errorf("%q is still an action to pick", a)
 		}
 	}

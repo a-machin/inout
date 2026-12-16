@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -41,49 +40,6 @@ func claudeHarness(t *testing.T, w, hgt int) *harness {
 	return h
 }
 
-func TestLookClaudeRows(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := claudeHarness(t, 120, 30)
-	golden(t, h, "claude")
-
-	th := theme.Default()
-	buf := screenOfView(h)
-	x, y := at(t, h, "● needs you")
-	wantCell(t, buf, "needs you", x, y, th.NeedsYou, nil)
-	x, y = at(t, h, "◌ 45s")
-	wantCell(t, buf, "working", x, y, th.Working, nil)
-	x, y = at(t, h, "✓ done")
-	wantCell(t, buf, "done", x, y, th.Done, nil)
-	x, y = at(t, h, "85%")
-	wantCell(t, buf, "context at 85%", x, y, th.Running, nil)
-	x, y = at(t, h, "38%")
-	wantCell(t, buf, "context at 38%", x, y, th.Muted, nil)
-	x, y = at(t, h, "wants you to read")
-	wantCell(t, buf, "the look line", x, y, th.LookText, th.LookBackground)
-	x, y = at(t, h, "README")
-	wantCell(t, buf, "the flagged tab's first row", x, y, nil, th.LookBackground)
-	wantCell(t, buf, "the flagged tab's row to the edge", 25, y, nil, th.LookBackground)
-	x, y = at(t, h, "review")
-	wantCell(t, buf, "the group label", x, y, th.Muted, nil)
-}
-
-func TestLookClaudeRail(t *testing.T) {
-	offScreen(t, "the rail")
-	h := claudeHarness(t, 120, 30)
-	h.press("ctrl+b", "R")
-	golden(t, h, "claude-rail")
-
-	th := theme.Default()
-	buf := screenOfView(h)
-	for _, c := range []struct {
-		sym  string
-		want color.Color
-	}{{"●", th.NeedsYou}, {"◌", th.Working}, {"✓", th.Done}, {"✦", th.Look}} {
-		x, y := at(t, h, c.sym)
-		wantCell(t, buf, c.sym, x, y, c.want, nil)
-	}
-}
-
 func TestStateColoursAreNotRepoColours(t *testing.T) {
 	th := theme.Default()
 	for _, c := range theme.RepoColours {
@@ -92,19 +48,6 @@ func TestStateColoursAreNotRepoColours(t *testing.T) {
 				t.Errorf("%s is the repo colour %s", name, c)
 			}
 		}
-	}
-}
-
-func TestWorkingTimeReadsFourMinutesAfterAClockStep(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := claudeHarness(t, 120, 30)
-	if !strings.Contains(h.plain(), "◌ 45s") {
-		t.Fatalf("no 45s on the working tab:\n%s", h.plain())
-	}
-	h.m.now = func() time.Time { return claudeNow.Add(4 * time.Minute) }
-	h.update(workingTickMsg{})
-	if !strings.Contains(h.plain(), "◌ 4m ·") {
-		t.Errorf("the working time doesn't read 4m after four minutes:\n%s", h.plain())
 	}
 }
 
@@ -167,80 +110,6 @@ func TestClaudeRowsFitASmallWindow(t *testing.T) {
 				t.Errorf("%dx%d: row %d is %d wide: %q", size[0], size[1], i, w, l)
 			}
 		}
-	}
-}
-
-func TestTabIconsOffDropsTheEmoji(t *testing.T) {
-	offScreen(t, "the tab bar")
-	s := testSettings(t)
-	s.TabIcons = "off"
-	h := start(t, s, 120, 30, claudeTabs())
-	if strings.Contains(h.plain(), "🐳") {
-		t.Errorf("an emoji shows with tabIcons off:\n%s", h.plain())
-	}
-	h2 := claudeHarness(t, 120, 30)
-	if !strings.Contains(h2.plain(), "1 🐳 access") {
-		t.Errorf("no emoji between the number and the name:\n%s", h2.plain())
-	}
-}
-
-// A shell tab keeps running or idle and its folder.
-func TestShellTabKeepsItsFolderRow(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := start(t, testSettings(t), 120, 30, lookTabs)
-	if p := h.plain(); !strings.Contains(p, "idle · ~/inout") || !strings.Contains(p, "running · ~/notes") {
-		t.Errorf("a shell tab lost its row:\n%s", p)
-	}
-}
-
-// The group label always has a blank cell before it, so it never reads as
-// part of the name, and gives way before the name is cut under 8 cells.
-func TestGroupLabelStandsApartFromTheName(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := claudeHarness(t, 120, 30)
-	_, y := at(t, h, "review")
-	row := strings.Split(h.plain(), "\n")[y]
-	if strings.Contains(row, "health review") || !strings.Contains(row, "  review") {
-		t.Errorf("the group runs into the name: %q", row)
-	}
-	tabs := claudeTabs()
-	tabs[2].Group = "stage 2 review"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	row = strings.Split(h.plain(), "\n")[5]
-	if strings.Contains(row, "stage 2") || !strings.Contains(row, "cell health") {
-		t.Errorf("a long group squeezed the name instead of giving way: %q", row)
-	}
-}
-
-// A flagged row keeps its purple when it's the selected row in the bar: its
-// edge takes the selection colour and its name goes bold, so the cursor is
-// still seen there.
-func TestSelectedFlaggedRowStillShowsTheCursor(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := claudeHarness(t, 120, 30)
-	th := theme.Default()
-	h.press("ctrl+b", "b")
-	if h.m.mode != modeTabBar {
-		t.Fatalf("mode %v, want the tab bar", h.m.mode)
-	}
-	for h.m.barSel != 3 {
-		h.press("down")
-	}
-	buf := screenOfView(h)
-	x, y := at(t, h, "README")
-	wantCell(t, buf, "the selected flagged name", x, y, th.Text, th.LookBackground)
-	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold == 0 {
-		t.Errorf("the selected flagged tab's name isn't bold")
-	}
-	wantCell(t, buf, "the selected flagged edge", 1, y, lipgloss.Color("#ff7eb6"), th.Selected)
-	wantCell(t, buf, "the selected flagged edge, second row", 1, y+1, nil, th.Selected)
-	wantCell(t, buf, "the look line", x, y+1, nil, th.LookBackground)
-
-	h.press("up")
-	buf = screenOfView(h)
-	wantCell(t, buf, "the flagged edge once the cursor leaves", 1, y, nil, th.LookBackground)
-	if c := buf.CellAt(x, y); c == nil || c.Style.Attrs&uv.AttrBold != 0 {
-		t.Errorf("the unselected flagged tab's name is bold")
 	}
 }
 

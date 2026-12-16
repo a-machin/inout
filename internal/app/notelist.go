@@ -180,7 +180,7 @@ func noteRows(in noteInput) []noteRow {
 	rows = append(rows, noteRow{Heading: "SINCE YOU LOOKED"})
 	midnight := time.Date(in.Now.Year(), in.Now.Month(), in.Now.Day(), 0, 0, 0, 0, in.Now.Location()).UnixMilli()
 
-	type fold struct{ unread, read []protocol.Notification }
+	type fold struct{ read []protocol.Notification }
 	forum := map[string]*fold{}
 	var forumOrder []string
 	var body []noteRow

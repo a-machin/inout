@@ -70,27 +70,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
 		was, on := m.project, m.focused
-		moved := m.browsing && msg.Project != was
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
 		m.searchTabEnded(on)
-		if msg.Project == m.walkInto {
-			m.walkInto = ""
-		}
-		switch {
-		case m.walkGoing && msg.Project == m.walkTo:
-			// The window got where Back in the tab bar sent it, which the
-			// bar already shows: the highlight stays.
-			m.browsing, m.browse = false, ""
-			m.walkTo, m.walkGoing = "", false
-		case m.walkGoing:
-			// An answer sent before the server had moved the window for
-			// Back: the bar stays on the top level until it has.
-		case moved:
-			// The window moved project (a goto from elsewhere): the
-			// list follows it, as it does when A isn't browsing.
-			m.endBrowse()
-		}
 		m.pluginListFollow() // the focused tab's project may have changed
 	case protocol.TypeScreen:
 		s := m.screens[msg.Tab]
@@ -114,11 +96,6 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.setFocus(msg.Focused)
 			if !itsOwn {
 				m.wentTo(msg.Focused)
-			}
-			if m.browsing && !m.walkGoing {
-				// The list goes to the tab's project, the window's, as
-				// for a goto that moves the window's project.
-				m.endBrowse()
 			}
 		}
 		if msg.Focused != "" && m.reopenAsked != "" && !m.answersNew() && !m.reopenKnown[msg.Focused] {
@@ -190,8 +167,6 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
-	case protocol.TypeProjectDetails:
-		m.homeDetailsCame(msg)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
 	case protocol.TypeError:
@@ -224,18 +199,16 @@ func (m *Model) fromServer(msg protocol.Message) {
 	}
 }
 
-// applyTabs takes the server's tab list, floats apart, the bar being the
-// tabs of the project it shows: the window's, or the one A is browsing
-// (the top level once that one is archived or gone). A tab this window
-// asked for takes focus when it comes; when the focused tab has gone, the
+// applyTabs takes the server's tab list, floats apart, m.tabs being those
+// of the window's project. A tab this window asked for takes focus when it comes; when the focused tab has gone, the
 // one the server goes to takes it (see neighbour). was is the window's
 // project before this message, which may have moved it.
 func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	old, oldFloats := m.allTabs, m.floats
 	oldGens := gens(m.allTabs, m.floats)
 	oldAll := append(slices.Clone(m.allTabs), m.floats...)
-	// The list comes in tree order (see protocol.Message.Tabs), which the
-	// bar keeps.
+	// The list comes in tree order (see protocol.Message.Tabs), which is
+	// kept.
 	m.allTabs, m.floats, m.panelTabs = nil, nil, nil
 	for _, t := range list {
 		if t.PanelOf != "" {
@@ -247,10 +220,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		}
 	}
 	m.projectMoved(was, old)
-	if m.browseGone() {
-		m.browseTo("") // the browsed project was archived or deleted
-	}
-	m.setBarTabs(m.barProject())
+	m.tabs = tabsOf(m.allTabs, m.project)
 	m.reattached(oldGens)
 	has := func(tabs []protocol.TabInfo, id string) bool {
 		return slices.ContainsFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
@@ -266,10 +236,8 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			added = append(added, t.ID)
 		}
 	}
-	m.barSel = m.shownTab(max(min(m.barSel, len(m.tabs)-1), 0))
-	m.pickGone()
 	if m.mode == modeRename && !has(m.tabs, m.renaming) {
-		m.mode, m.input = m.back, nil
+		m.mode, m.input = modeTab, nil
 	}
 	start, on := m.startTab(), m.focused
 	made := m.newTabsListed(added)
@@ -288,13 +256,8 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.fallTo(cmp.Or(m.backFrom(on), m.neighbour(old, was)))
 		fell = m.focused != on
 	}
-	if m.homeShown() {
-		m.homeRebuild()
-		m.homeSync()
-	}
 	m.toastChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
-	m.flashDone(oldAll)
 	m.followSpaces()
 	m.followHarness()
 	m.followFloatSpace(oldFloats)
@@ -334,7 +297,7 @@ func (m *Model) neighbour(old []protocol.TabInfo, was string) string {
 // next of the project's that's still here, else the previous, else the
 // first, else with none left there the next by Order of any of old.
 func (m *Model) neighbourOf(id string, old []protocol.TabInfo, project string) string {
-	if now := barTabs(m.allTabs, project); len(now) > 0 {
+	if now := tabsOf(m.allTabs, project); len(now) > 0 {
 		before := slices.DeleteFunc(slices.Clone(old), func(t protocol.TabInfo) bool { return t.ProjectID != project })
 		if next := nextTo(before, now, id); next != "" {
 			return next

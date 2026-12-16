@@ -69,22 +69,41 @@ func TestSetKeepsOrderAndUnknownKeys(t *testing.T) {
 
 func TestSetAddsMissingKey(t *testing.T) {
 	p := write(t, `{"vim":true}`)
-	if err := Set(p, "tabBarWidth", 32); err != nil {
+	if err := Set(p, "scrollback", 2000); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(p)
-	if got := strings.Join(topKeys(t, data), ","); got != "vim,tabBarWidth" {
+	if got := strings.Join(topKeys(t, data), ","); got != "vim,scrollback" {
 		t.Fatalf("keys %s", got)
+	}
+}
+
+// tabBarWidth and topBar are settings of a layout that has gone. A file that
+// names them still loads, and saving another setting leaves them in it.
+func TestSettingsOfTheOldLayoutAreKept(t *testing.T) {
+	p := write(t, `{"tabBarWidth": 40, "topBar": false, "vim": true}`)
+	if _, err := Load(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(p, "vim", false); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(p); err != nil || s.Vim {
+		t.Fatalf("vim %v, %v", s.Vim, err)
+	}
+	data, _ := os.ReadFile(p)
+	if want := "{\n  \"tabBarWidth\": 40,\n  \"topBar\": false,\n  \"vim\": false\n}\n"; string(data) != want {
+		t.Fatalf("file:\n%s", data)
 	}
 }
 
 func TestSetCreatesFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "sub", "settings.json")
-	if err := Set(p, "tabBarWidth", 32); err != nil {
+	if err := Set(p, "scrollback", 2000); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(p)
-	if string(data) != "{\n  \"tabBarWidth\": 32\n}\n" {
+	if string(data) != "{\n  \"scrollback\": 2000\n}\n" {
 		t.Fatalf("file:\n%s", data)
 	}
 	if _, err := os.Stat(p + ".tmp"); err == nil {

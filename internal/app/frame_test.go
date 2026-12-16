@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"charm.land/lipgloss/v2"
@@ -41,5 +43,64 @@ func TestFrameOfForumAndBoard(t *testing.T) {
 				t.Errorf("border %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.m.shell.focus = BlockList // while the terminal has focus its border is blue; no key can move it here, terminal-only
+	fg := colourSeq("#7dcfff")
+	if !strings.Contains(h.view()[0], fg) {
+		t.Errorf("the frame beside the terminal isn't in the focused tab's repo colour")
+	}
+	h.press("ctrl+b", "2")
+	fg = colourSeq("#e0af68")
+	if !strings.Contains(h.view()[0], fg) {
+		t.Errorf("after moving to tab 2 the frame should take its repo colour")
+	}
+}
+
+// colourSeq is the escape code that writes in colour hex.
+func colourSeq(hex string) string {
+	var r, g, b int
+	fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b)
+	return fmt.Sprintf("38;2;%d;%d;%d", r, g, b)
+}
+
+func TestKeysStillGoToTheTabWhenZoomed(t *testing.T) {
+	h := start(t, testSettings(t), 120, 30, threeTabs)
+	h.press("ctrl+b", "z")
+	h.srv.take()
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" || k.Key.Text != "x" {
+		t.Errorf("sent %+v", k)
+	}
+}
+
+// In a window too small for the columns zoom changes nothing, so the server
+// isn't told.
+func TestZoomSendsNothingWhenTheSizeIsTheSame(t *testing.T) {
+	h := start(t, testSettings(t), 50, 20, threeTabs)
+	h.srv.take()
+	for range 2 {
+		h.press("ctrl+b", "z")
+		h.srv.none(t, protocol.TypeShow)
+	}
+}
+
+// At full width zoom gives the tab the columns' room, and gives it back.
+func TestZoomResizesTheTab(t *testing.T) {
+	h := shellHarness(t)
+	h.m.zoomed = false
+	h.resize(200, 50)
+	before := h.m.sentShown[0].Cols
+	h.srv.take()
+	h.press("ctrl+b", "z")
+	if s := h.srv.last(t, protocol.TypeShow); s.Shown[0].Cols != 198 || before >= 198 {
+		t.Fatalf("zoomed from %d columns to %+v, want 198", before, s.Shown)
+	}
+	h.press("ctrl+b", "z")
+	if s := h.srv.last(t, protocol.TypeShow); s.Shown[0].Cols != before {
+		t.Fatalf("back at %+v, want %d columns", s.Shown, before)
 	}
 }

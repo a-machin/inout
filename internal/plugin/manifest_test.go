@@ -442,9 +442,6 @@ func TestParseRefuses(t *testing.T) {
 		{"selection label too long", func(s string) string {
 			return s + "\n[[selections]]\nkey = \"Y\"\ncommand = \"tally.reset\"\nlabel = \"add it to the notes\"\n"
 		}, []string{`selection key "Y"`, "label", "16 characters"}},
-		{"bar key taken", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar x"`, 1) }, []string{`key "bar x"`, "tab bar"}},
-		{"bar key a nav move", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar w"`, 1) }, []string{`key "bar w"`, "tab bar"}},
-		{"bar key digit", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar 3"`, 1) }, []string{`key "bar 3"`, "tab bar"}},
 		{"bar ctrl key", func(s string) string { return strings.Replace(s, `"prefix T"`, `"bar ctrl+a"`, 1) }, []string{`key "bar ctrl+a"`, "one character"}},
 		{"selection key taken", func(s string) string {
 			return s + "\n[[selections]]\nkey = \"y\"\ncommand = \"tally.reset\"\n"
@@ -733,7 +730,8 @@ func TestParseClaudeHooksRefuses(t *testing.T) {
 }
 
 // jotManifest has one of each of spaces, lists, selections and settings, a
-// key in a group, a key in the tab bar and the label slot.
+// key in a group, a key in the tab bar InOut used to have (which is left
+// out of Keys) and the label slot.
 const jotManifest = `
 schema = 1
 id = "jot"
@@ -845,7 +843,7 @@ func TestManifestSpacesListsSelectionsSettings(t *testing.T) {
 	if !reflect.DeepEqual(m.Commands, wantCommands) {
 		t.Errorf("commands = %+v\nwant %+v", m.Commands, wantCommands)
 	}
-	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}, {Key: "bar p", Command: "jot.keep", Label: "keep"}}
+	wantKeys := []Key{{Key: "prefix e", Command: "jot.open", Group: "View"}}
 	if !reflect.DeepEqual(m.Keys, wantKeys) {
 		t.Errorf("keys = %+v", m.Keys)
 	}

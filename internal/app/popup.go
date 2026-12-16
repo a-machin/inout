@@ -136,7 +136,7 @@ func (m *Model) popup() string {
 		return keyStyle.Render(x.Key) + base.Render(pad) + label.Render(x.Label)
 	}
 	const gap = 3
-	room := m.w // bottom-left sits over the tab bar too
+	room := m.w // bottom-left sits over the columns too
 	if m.set.KeyPopup.Corner != "bottom-left" {
 		room, _ = m.tabArea()
 		room -= 2

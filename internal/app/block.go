@@ -5,8 +5,7 @@ package app
 // and the state the shell keeps for them. The terminal isn't a Block: it's
 // the shell's own, as its keys go to the program, but it has BlockTerminal
 // for focus. Each column block lives in its own file (everything.go,
-// projects.go, listblock.go, sessionblock.go), which the phase 1 workstream
-// that fills it owns.
+// projects.go, listblock.go, sessionblock.go).
 
 import (
 	"strings"
@@ -88,8 +87,8 @@ type BlockMouse struct {
 	Mod        tea.KeyMod
 }
 
-// Dragging something from one block to another (a session onto a project,
-// 1C): the block that got the press calls m.StartDrag once the mouse moves;
+// Dragging something from one block to another (a session onto a
+// project): the block that got the press calls m.StartDrag once the mouse moves;
 // on release over another block that implements DropTarget, the shell calls
 // its Drop with X/Y inside it. A release anywhere else drops nothing.
 type Drag struct {
@@ -133,15 +132,15 @@ type Selection struct {
 	Tab     string // the open session (the terminal), "" none
 }
 
-// shellState is everything the shell keeps for its blocks. Each phase 1
-// workstream adds fields to its own block's struct, never here.
+// shellState is everything the shell keeps for its blocks. What only one
+// block needs is in that block's struct.
 type shellState struct {
 	focus      BlockID
-	everything *everythingBlock  // everything.go   -> 1C
-	projects   *projectsBlock    // projects.go     -> 1C
-	list       *listBlock        // listblock.go    -> 1D
-	session    *sessionBlock     // sessionblock.go -> 1E
-	col1       Block             // column 1's swapped content, nil for Everything + Projects (1H search)
+	everything *everythingBlock  // everything.go
+	projects   *projectsBlock    // projects.go
+	list       *listBlock        // listblock.go
+	session    *sessionBlock     // sessionblock.go
+	col1       Block             // column 1's swapped content, nil for Everything + Projects (search)
 	float      Float             // the open float, nil for none (floatslot.go)
 	under      []Float           // the floats OpenFloatOver put it over, the last one under it
 	back       BlockID           // where focus goes when the last float closes
@@ -213,7 +212,7 @@ func (m *Model) blockAt(id BlockID) Block {
 // drawn under Everything with the shell's border and b's title, and takes
 // the Projects slot for focus (BlockProjects). Everything stays drawn but
 // can't take focus while b is there, so focus on it moves to b. nil puts
-// the Projects block back. 1H's search results.
+// the Projects block back. Search uses it.
 func (m *Model) SetColumn1(b Block) {
 	m.shell.col1 = b
 	from := m.shell.focus
@@ -408,8 +407,7 @@ var listHints = []Hint{
 // emptyBlock is a block with nothing inside that takes no keys, mouse or
 // actions, and can take focus unless the window is zoomed: where the
 // columns have no place, the one with focus slides out. The column blocks
-// start from it until their workstreams fill them; each overrides what it
-// needs.
+// start from it, each overriding what it needs.
 type emptyBlock struct{}
 
 func (emptyBlock) View(m *Model, w, h int, focused bool) string      { return "" }
@@ -420,10 +418,3 @@ func (emptyBlock) Wheel(m *Model, delta int)                         {}
 func (emptyBlock) Hints(m *Model) []Hint                             { return listHints }
 func (emptyBlock) Focusable(m *Model) bool                           { return !m.zoomed }
 func (emptyBlock) Focused(m *Model, from BlockID)                    {}
-
-// stubNotice is the bottom bar's note for something the redesign hasn't
-// built yet: what, and the workstream that builds it ("Search isn't built
-// yet (1H)").
-func stubNotice(what, workstream string) string {
-	return what + " isn't built yet (" + workstream + ")"
-}
