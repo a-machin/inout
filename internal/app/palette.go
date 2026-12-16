@@ -163,6 +163,26 @@ func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
 	return ok && got == a && k.Text == ""
 }
 
+// paletteKeys is the keys the palette is shown with: its direct keys, so cmd+k
+// is beside ctrl+alt+p. Many terminals keep the cmd keys for themselves, so
+// with no other direct key the one after the prefix goes first.
+func paletteKeys(km keys.Keymap) []string {
+	ks := km.DirectKeysOf(keys.Palette)
+	if slices.ContainsFunc(ks, func(k string) bool { return !strings.Contains(k, "super+") }) {
+		return ks
+	}
+	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
+}
+
+// shortPaletteKeys is paletteKeys as hints have them: "^⌥p/⌘k".
+func (m *Model) shortPaletteKeys() string {
+	ks := paletteKeys(m.keymap)
+	for i, k := range ks {
+		ks[i] = shortKey(k)
+	}
+	return strings.Join(ks, "/")
+}
+
 // openPalette opens the palette in place of any other float; viaColon is
 // set when the : key opened it.
 func (m *Model) openPalette(viaColon bool) tea.Cmd {
@@ -220,8 +240,12 @@ func (m *Model) paletteResults() []palItem {
 					label += " · " + strconv.Itoa(n) + " on an older build"
 				}
 			}
+			right := shortKey(m.keymap.KeyFor(a))
+			if a == keys.Palette {
+				right = m.shortPaletteKeys()
+			}
 			others = append(others, palItem{kind: palAction, action: a, label: label,
-				right: shortKey(m.keymap.KeyFor(a)), score: s})
+				right: right, score: s})
 		}
 	}
 	others = append(others, m.pluginPaletteItems(q)...)

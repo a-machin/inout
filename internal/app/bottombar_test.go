@@ -41,7 +41,7 @@ func TestBarHintsFollowFocus(t *testing.T) {
 		focus BlockID
 		want  string
 	}{
-		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
+		{BlockTerminal, "^b prefix · ^⌥p/⌘k palette · ^⇧? help"},
 		{BlockEverything, "j/k move" + back},
 		{BlockProjects, "j/k switch" + back},
 		{BlockList, "j/k switch · ⏎ open · r rename · m move · x close · esc back"},
@@ -98,7 +98,7 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	h := shellWindow(t)
 	withBadges(h)
 	got := shellBarText(h)
-	if !strings.HasPrefix(got, "^b prefix · ^⌥p palette · ^⇧? help") {
+	if !strings.HasPrefix(got, "^b prefix · ^⌥p/⌘k palette · ^⇧? help") {
 		t.Errorf("the hints don't lead the bar: %q", got)
 	}
 	if !strings.HasSuffix(got, "4 turns · rain 3pm") {
@@ -115,13 +115,13 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 
 	// With no room for all of them, the hints keep theirs and the badges
 	// go from the left: the rightmost stays.
-	hints := "^b prefix · ^⌥p palette · ^⇧? help"
+	hints := "^b prefix · ^⌥p/⌘k palette · ^⇧? help"
 	// The notice and its two spaces, the hints, two spaces, then 10 columns
 	// for the badges: rain 3pm fits, 4 turns · rain 3pm doesn't.
 	room := 69 - ansi.StringWidth(hints) - 2 - 2
 	h.m.notice = strings.Repeat("n", room-10)
 	got = shellBarText(h)
-	if !strings.Contains(got, "^b prefix · ^⌥p palette · ^⇧? help") {
+	if !strings.Contains(got, "^b prefix · ^⌥p/⌘k palette · ^⇧? help") {
 		t.Errorf("the hints lost their room to the badges: %q", got)
 	}
 	if !strings.HasSuffix(got, "rain 3pm") || strings.Contains(got, "4 turns") {

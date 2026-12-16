@@ -273,7 +273,7 @@ func (m *Model) barRow() (string, []barSpan) {
 func (m *Model) terminalHints() []Hint {
 	return []Hint{
 		{Key: shortKey(m.keymap.Prefix()), Label: "prefix"},
-		{Key: shortKey(m.keymap.KeyFor(keys.Palette)), Label: "palette", Action: keys.Palette},
+		{Key: m.shortPaletteKeys(), Label: "palette", Action: keys.Palette},
 		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help},
 	}
 }

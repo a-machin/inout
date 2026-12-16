@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	inout "github.com/AaronMachin/inout"
 	"github.com/AaronMachin/inout/internal/keys"
 )
@@ -88,5 +90,37 @@ func TestReadmeKeysMatchKeymap(t *testing.T) {
 				t.Errorf("the README's Keys section has no row for the %s key %q", c.kind, k)
 			}
 		}
+	}
+}
+
+// What the README has people give iTerm2 to send for each cmd key, after the
+// ESC it sends first, is that key and does what the README says.
+func TestReadmeITerm2SequencesAreTheirKeys(t *testing.T) {
+	km := keys.Resolve(testSettings(t))
+	rows := regexp.MustCompile("(?m)^\\| `(cmd\\+[^`]+)` \\| `(\\[[0-9;]+u)` \\|").FindAllStringSubmatch(inout.Readme, -1)
+	got := map[keys.Action]bool{}
+	for _, row := range rows {
+		raw := "\x1b" + row[2]
+		var dec uv.EventDecoder
+		n, ev := dec.Decode([]byte(raw))
+		press, ok := ev.(uv.KeyPressEvent)
+		if n != len(raw) || !ok || press.String() != keys.CanonKey(row[1]) {
+			t.Errorf("%s: %q is %v, not that key", row[1], raw, ev)
+			continue
+		}
+		a, _ := km.Direct(press.String())
+		got[a] = true
+	}
+	for _, a := range []keys.Action{keys.Palette, keys.NextPlace, keys.PrevPlace} {
+		if !got[a] {
+			t.Errorf("the README has no iTerm2 text for %s", a)
+		}
+	}
+}
+
+// The palette's cmd+k is never on its own in the README's text.
+func TestReadmeShowsCmdKBesideCtrlAltP(t *testing.T) {
+	if !strings.Contains(inout.Readme, "The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`)") {
+		t.Error("the README's section on the palette doesn't have both its direct keys")
 	}
 }
