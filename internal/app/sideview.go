@@ -8,6 +8,9 @@ package app
 // takes the keys by itself, and nothing typed in it reaches the session.
 
 import (
+	"context"
+	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -46,8 +49,8 @@ type sideState struct {
 
 	top, across int // the first line and column that show
 
-	// doc is docOf's text ready to lay out: formatted, or as it is while that's
-	// waiting to be done (wants) or when it took too long.
+	// doc is docOf's text ready to lay out: formatted, or as it is when that
+	// couldn't be done. While it waits to be (wants) it's as it is too.
 	doc   *draw.Doc
 	docOf *side.View
 	wants bool
@@ -423,17 +426,22 @@ func (m *Model) sideLayer(layers []*lipgloss.Layer) []*lipgloss.Layer {
 
 // sideSync is the most markdown that's formatted as the window draws it, in
 // bytes. The slowest text of that size takes under 50 ms. More than that is
-// done beside the window (formatSide), as it can take minutes.
+// done beside the window (formatSide), as it can take sideWait and over.
 const sideSync = 3 << 10
 
-// sideWait is how long formatting a text can take before it stays plain.
+// sideWait is how long formatting a text can take before it's stopped, and the
+// text stays plain.
 const sideWait = time.Second
 
-// sideSlow is the first line of a text that took longer.
-const sideSlow = "Plain text: formatting took too long"
+// The first line of a text that took longer, and of one that couldn't be
+// formatted at all.
+const (
+	sideSlow   = "Plain text: formatting took too long"
+	sideBroken = "Plain text: this couldn't be formatted"
+)
 
 // sideFormat is a text being formatted beside the window. There's one at a
-// time, as it can't be stopped.
+// time, and the next starts once it has stopped.
 type sideFormat struct{ of *side.View }
 
 // Messages about the text being formatted: what came of it, and that it has
@@ -442,6 +450,7 @@ type (
 	sideFormatted struct {
 		by  *sideFormat
 		doc *draw.Doc
+		err error // doc is nil
 	}
 	sideTimeUp struct{ by *sideFormat }
 )
@@ -454,11 +463,26 @@ func (st *sideState) ready(m *Model) {
 	}
 	st.docOf = st.shown
 	st.wants = st.shown.Format == side.Markdown && len(st.shown.Text) > sideSync
-	if st.wants {
-		st.doc = draw.Plain(*st.shown, m.sideStyles(), "")
+	if !st.wants {
+		doc, err := draw.Parse(context.Background(), *st.shown, m.sideStyles())
+		st.formatted(m, doc, err)
 	} else {
-		st.doc = draw.Parse(*st.shown, m.sideStyles())
+		st.doc = draw.Plain(*st.shown, m.sideStyles(), "")
 	}
+}
+
+// formatted takes what came of formatting the text. With an err it stays plain
+// and says why.
+func (st *sideState) formatted(m *Model, doc *draw.Doc, err error) {
+	note := sideSlow
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		note = sideBroken
+		log.Printf("app: couldn't format a side view: %v", err)
+	}
+	if err != nil {
+		doc = draw.Plain(*st.shown, m.sideStyles(), note)
+	}
+	st.doc, st.wants = doc, false
 }
 
 // formatSide starts on the open view's text when it waits to be formatted and
@@ -475,7 +499,12 @@ func (m *Model) formatSide() tea.Cmd {
 	by, styles, format := &sideFormat{of: st.shown}, m.sideStyles(), m.formatView
 	m.sideFormat = by
 	return tea.Batch(
-		func() tea.Msg { return sideFormatted{by, format(*by.of, styles)} },
+		func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), sideWait)
+			defer cancel()
+			doc, err := format(ctx, *by.of, styles)
+			return sideFormatted{by, doc, err}
+		},
 		tea.Tick(sideWait, func(time.Time) tea.Msg { return sideTimeUp{by} }),
 	)
 }
@@ -486,7 +515,7 @@ func (m *Model) sideDone(msg sideFormatted) {
 	m.sideFormat = nil
 	for _, st := range m.sides {
 		if st.wants && st.docOf == msg.by.of && st.shown == msg.by.of {
-			st.doc, st.wants = msg.doc, false
+			st.formatted(m, msg.doc, msg.err)
 		}
 	}
 }
@@ -498,7 +527,7 @@ func (m *Model) sideLate(msg sideTimeUp) {
 	}
 	for _, st := range m.sides {
 		if st.wants && st.docOf == msg.by.of && st.shown == msg.by.of {
-			st.doc, st.wants = draw.Plain(*st.shown, m.sideStyles(), sideSlow), false
+			st.formatted(m, nil, context.DeadlineExceeded)
 		}
 	}
 }

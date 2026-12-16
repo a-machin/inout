@@ -1,6 +1,11 @@
 package app
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,14 +33,14 @@ func formatHarness(t *testing.T) *formatter {
 	t.Helper()
 	f := &formatter{h: sideHarness(t), started: make(chan string, 10), goOn: make(chan struct{}), msgs: make(chan tea.Msg, 100)}
 	t.Cleanup(func() { close(f.goOn) })
-	f.h.m.formatView = func(v side.View, s draw.Styles) *draw.Doc {
+	f.h.m.formatView = func(_ context.Context, v side.View, s draw.Styles) (*draw.Doc, error) {
 		if f.running.Add(1) > 1 {
 			t.Errorf("%q is being formatted with another", v.Title)
 		}
 		defer f.running.Add(-1)
 		f.started <- v.Title
 		<-f.goOn
-		return draw.Parse(v, s)
+		return draw.Parse(context.Background(), v, s)
 	}
 	return f
 }
@@ -166,7 +171,11 @@ func TestSideShortTextIsQuick(t *testing.T) {
 			text = strings.Repeat(p[0], sideSync/2/len(p[0])) + strings.Repeat(p[1], sideSync/2/len(p[1]))
 		}
 		start := time.Now()
-		draw.Parse(side.View{Text: text, Format: side.Markdown}, draw.Styles{}).Lay(45)
+		doc, err := draw.Parse(context.Background(), side.View{Text: text, Format: side.Markdown}, draw.Styles{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc.Lay(45)
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("%q then %q took %v", p[0], p[1], d)
 		}
@@ -293,4 +302,42 @@ func TestSidePlaceKeptAsItsFormatted(t *testing.T) {
 	if st().top != 0 || st().across != 0 {
 		t.Errorf("a new title starts at %d, %d", st().top, st().across)
 	}
+}
+
+// A text that stops the formatting some other way than by taking too long is
+// shown plain and says so, and the log has why.
+func TestSideCantBeFormatted(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	f := formatHarness(t)
+	f.h.m.formatView = func(context.Context, side.View, draw.Styles) (*draw.Doc, error) {
+		f.started <- "Plan"
+		<-f.goOn
+		return nil, errors.New("it panicked: index out of range")
+	}
+	f.opens("Plan", longText("The plan"), 1)
+	f.starts("Plan")
+	f.finishes()
+	f.h.wantSide("broken", sideBroken, true, true)
+	f.h.wantSide("broken", "## The plan", true, true)
+	if f.h.m.sideFormat != nil || !strings.Contains(logged.String(), "app: couldn't format a side view: it panicked: index out of range") {
+		t.Errorf("the log is %q", logged.String())
+	}
+}
+
+// Formatting really is stopped at its time, and the next text gets its turn.
+func TestSideSlowTextIsStopped(t *testing.T) {
+	f := formatHarness(t)
+	f.h.m.formatView = draw.Parse
+	f.opens("Plan", "## The plan\n\n"+strings.Repeat("[a](b", 50000), 1)
+	for end := time.After(30 * time.Second); f.h.m.sideFormat != nil; {
+		select {
+		case msg := <-f.msgs:
+			f.do(msg)
+		case <-end:
+			t.Fatal("it's still being formatted")
+		}
+	}
+	f.h.wantSide("stopped", sideSlow, true, true)
 }

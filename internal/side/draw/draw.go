@@ -8,6 +8,9 @@ package draw
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"fmt"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +20,6 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
@@ -66,16 +68,28 @@ type item struct {
 	raw  bool // line is text with no style yet, and wraps with its spaces kept
 }
 
-// Parse is v ready to be laid out. With markdown it can take far longer than
-// its length suggests, and it can't be stopped.
-func Parse(v side.View, s Styles) *Doc {
+// Parse is v ready to be laid out. Markdown can take far longer than its
+// length suggests, so it stops soon after ctx is done, with ctx's error. Any
+// other error is goldmark or this package having panicked on the text.
+func Parse(ctx context.Context, v side.View, s Styles) (doc *Doc, err error) {
+	stop := &stopper{}
+	defer context.AfterFunc(ctx, func() { stop.now.Store(true) })()
+	defer func() {
+		switch p := recover(); p {
+		case nil:
+		case stop:
+			doc, err = nil, ctx.Err()
+		default:
+			doc, err = nil, fmt.Errorf("it panicked: %v\n%s", p, debug.Stack())
+		}
+	}()
 	d := &drawer{codes: newCodes(s)}
 	if v.Format == side.Text {
 		d.text(v.Text)
 	} else {
-		d.markdown([]byte(v.Text))
+		d.markdown([]byte(v.Text), stop)
 	}
-	return &Doc{items: d.items, size: len(v.Text), codes: d.codes}
+	return &Doc{items: d.items, size: len(v.Text), codes: d.codes}, nil
 }
 
 // Plain is v's text as it is, wrapped: what shows while Parse is at work, and
@@ -399,13 +413,10 @@ func (d *drawer) text(s string) {
 
 // ---- markdown
 
-func (d *drawer) markdown(src []byte) {
+func (d *drawer) markdown(src []byte, stop *stopper) {
 	d.src = src
-	md := goldmark.New(goldmark.WithExtensions(extension.TaskList, extension.Strikethrough), goldmark.WithParserOptions(
-		parser.WithParagraphTransformers(util.Prioritized(tables{}, 200)),
-		parser.WithASTTransformers(util.Prioritized(extension.NewTableASTTransformer(), 0)),
-	))
-	doc := md.Parser().Parse(text.NewReader(src))
+	doc := stop.parser().Parse(stop.reader(text.NewReader(src)))
+	stop.check()
 	d.children(doc, ctx{}, true)
 }
 

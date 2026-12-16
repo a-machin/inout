@@ -1,6 +1,8 @@
 package draw
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -69,7 +71,15 @@ A paragraph with **bold**, *italic*, ~~struck~~ and ` + "`inline code`" + ` word
 `
 
 // Lines is v's lines at one width.
-func Lines(v side.View, w int, s Styles) []string { return Parse(v, s).Lay(w).Lines }
+func Lines(v side.View, w int, s Styles) []string { return mustParse(v, s).Lay(w).Lines }
+
+func mustParse(v side.View, s Styles) *Doc {
+	d, err := Parse(context.Background(), v, s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
 
 // prose is the lines of v's prose alone, which are the ones that wrap.
 func prose(d *Doc, w int) []string {
@@ -125,7 +135,7 @@ func TestProseFits(t *testing.T) {
 	text := fixture + "\n" + strings.Repeat("x", 300) + "\n\n- " + strings.Repeat("日本", 50) +
 		"\n\n> > > > > > > > > > > deep " + strings.Repeat("word ", 40) + "\n\n" +
 		"- - - - - - - - - - - deep " + strings.Repeat("word ", 40)
-	doc := Parse(md(text), testStyles)
+	doc := mustParse(md(text), testStyles)
 	for w := 1; w <= 130; w++ {
 		quotes := 0
 		for _, l := range prose(doc, w) {
@@ -308,7 +318,7 @@ func TestPlaces(t *testing.T) {
 	text := strings.Repeat("Filler that wraps at a narrow width, as it's long enough to.\n\n", 20) + fixture +
 		strings.Repeat("\nMore filler, which goes after the part that is looked for.\n", 20)
 	for _, w := range []int{20, 40, 120} {
-		formatted, plain := Parse(md(text), testStyles).Lay(w), Plain(md(text), testStyles, "note").Lay(w)
+		formatted, plain := mustParse(md(text), testStyles).Lay(w), Plain(md(text), testStyles, "note").Lay(w)
 		find := func(l *Layout, s string) int {
 			for i, x := range l.Lines {
 				if strings.Contains(ansi.Strip(x), s) {
@@ -334,7 +344,7 @@ func TestPlaces(t *testing.T) {
 		}
 	}
 	// In one long paragraph it's as far along.
-	long := Parse(md(strings.Repeat("word ", 4000)), testStyles).Lay(40)
+	long := mustParse(md(strings.Repeat("word ", 4000)), testStyles).Lay(40)
 	if got := long.Place(len(long.Lines) / 2); got < 9000 || got > 11000 {
 		t.Errorf("half way down 20,000 bytes is %d", got)
 	}
@@ -405,8 +415,8 @@ func TestHuge(t *testing.T) {
 	}
 	cases := map[string]struct {
 		view side.View
-		// slow is a text that takes goldmark many seconds at this size. The
-		// window doesn't wait for it, so only the plain text is timed.
+		// slow is a text that takes goldmark many seconds at this size, so
+		// only the plain text is timed. TestParseStops has the formatting.
 		slow bool
 	}{
 		"one 256 KB line":                 {view: md(strings.Repeat("word ", 52000))},
@@ -453,7 +463,7 @@ func TestHuge(t *testing.T) {
 			docs := map[string]*Doc{}
 			quick(t, "plain", func() { docs["plain"] = Plain(c.view, testStyles, "a note") })
 			if !c.slow {
-				quick(t, "formatting", func() { docs["formatted"] = Parse(c.view, testStyles) })
+				quick(t, "formatting", func() { docs["formatted"] = mustParse(c.view, testStyles) })
 			}
 			for kind, d := range docs {
 				for _, w := range []int{45, 90, 1} {
@@ -469,6 +479,50 @@ func TestHuge(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Markdown that takes goldmark seconds to hours stops soon after its time.
+func TestParseStops(t *testing.T) {
+	fill := func(s string, n int) string { return strings.Repeat(s, n/len(s)) }
+	const most = side.MaxText
+	for name, text := range map[string]string{
+		"links never closed":          fill("[a](b", most),
+		"images never closed":         fill("![a](b", most),
+		"empty links never closed":    fill("[](", most),
+		"comments never closed":       fill("a <!--", most),
+		"nested quotes":               fill(">", most),
+		"nested lists":                fill("- ", most-1) + "x",
+		"nested lists, then newlines": fill("+ ", most/2) + fill("\n", most/2),
+		"emphasis of two kinds":       fill("*a_b ", most),
+		"addresses":                   fill("[a]: b\n", most/4), // goldmark has no place to stop in these, and all 256 KB takes under a second whole
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			doc, err := Parse(ctx, md(text), testStyles)
+			d := time.Since(start)
+			if err == nil && d < time.Second {
+				return // it was quick enough to finish
+			}
+			if doc != nil || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("after %v it gave %v", d, err)
+			}
+			if d > 15*time.Second { // under a second, but for -race and a busy machine
+				t.Errorf("it took %v to stop", d)
+			}
+		})
+	}
+}
+
+// A panic that isn't the stopping one is an error with what it was and where.
+func TestParsePanics(t *testing.T) {
+	styles := testStyles
+	styles.Code = styles.Code.Transform(func(string) string { panic("a bug") })
+	doc, err := Parse(context.Background(), md("text"), styles)
+	if doc != nil || err == nil || !strings.Contains(err.Error(), "it panicked: a bug\n") || !strings.Contains(err.Error(), "draw_test.go") {
+		t.Errorf("gave %v, %v", doc, err)
 	}
 }
 
@@ -488,7 +542,7 @@ func FuzzLines(f *testing.F) {
 			return
 		}
 		w = 1 + (w%200+200)%200
-		doc := Parse(v, testStyles)
+		doc := mustParse(v, testStyles)
 		lay := doc.Lay(w)
 		lines, wide := lay.Lines, 0
 		for _, l := range prose(doc, w) {

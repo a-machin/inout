@@ -117,9 +117,9 @@ type Model struct {
 	archivedOpen bool
 	focused      string // the tab: the float, when it shows, sits over it
 	screens      map[string]*screen
-	sides        map[string]*sideState                  // each tab's side view (sideview.go)
-	sideFormat   *sideFormat                            // the side view's text being formatted, nil for none
-	formatView   func(side.View, draw.Styles) *draw.Doc // formats it, swapped by tests
+	sides        map[string]*sideState                                            // each tab's side view (sideview.go)
+	sideFormat   *sideFormat                                                      // the side view's text being formatted, nil for none
+	formatView   func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
