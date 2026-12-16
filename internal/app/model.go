@@ -446,9 +446,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.mode, m.confirm = modeTab, nil
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
-			if m.floatPaste(msg.Content) {
+			if took, cmd := m.floatPaste(msg.Content); took {
 				m.nowTyping("")
-				break // the float's tab's, or nowhere under a float
+				return cmd // the float's tab's or page's, or nowhere under a float
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's

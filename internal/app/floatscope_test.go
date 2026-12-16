@@ -228,6 +228,7 @@ func TestMainHarnessNeverInProject(t *testing.T) {
 	if len(keysTo(sent)) != 0 || !slices.Equal(showsIn(sent), []string{"b1+bm:bm"}) {
 		t.Fatalf("as its harness came it sent %+v, want only a show of it", sent)
 	}
+	h.rests() // it came as A typed
 	wantKeyTo(t, h, "once it has one", "bm")
 
 	h = listWindow(t, "b1")
@@ -400,9 +401,115 @@ func TestMainAgentEndingLeavesTheFloat(t *testing.T) {
 	wantKeyTo(t, h, "am ended", "")
 	h.rests()
 	wantKeyTo(t, h, "once A has paused", "")
+	h.stoppedTyping()
 	without(h, "am", protocol.TabInfo{ID: "am2", Name: "planner", Kind: "claude", ProjectID: "pa", Key: "main"})
 	wantShows(t, h, "another came", "a1+am2:am2")
 	wantKeyTo(t, h, "another came", "am2")
+}
+
+// A project growing moves its harness from a session that goes on to a new
+// planner, over two lists or in one. What A is typing stops there with a
+// notice, whatever they pressed last, and never goes on to the planner.
+func TestHarnessChangingStopsTyping(t *testing.T) {
+	const another = "Project harness is another session now. " + typeAgain
+	was := protocol.TabInfo{ID: "am", Name: "planner", Kind: "claude", ProjectID: "pa"}
+	planner := protocol.TabInfo{ID: "pl", Name: "planner", Kind: "claude", ProjectID: "pa", Key: "main"}
+	for _, last := range []string{"x", "enter"} {
+		h := listWindow(t, "a1")
+		h.press(`ctrl+\`, last)
+		without(h, "am", was)
+		if h.m.notice != "Alpha has no harness. "+typeAgain {
+			t.Fatalf("%s, then no harness: notice %q", last, h.m.notice)
+		}
+		wantKeyTo(t, h, "no harness", "")
+		without(h, "am", was, planner)
+		wantKeyTo(t, h, "then the planner", "")
+		h.rests()
+		wantKeyTo(t, h, "once A has paused", "pl")
+
+		h = listWindow(t, "a1")
+		h.press(`ctrl+\`, last)
+		without(h, "am", was, planner)
+		if h.m.notice != another {
+			t.Fatalf("%s, then the planner in one list: notice %q", last, h.m.notice)
+		}
+		wantKeyTo(t, h, "the planner in one list", "")
+		h.rests()
+		wantKeyTo(t, h, "once A has paused", "pl")
+	}
+
+	// Typing on at a float with no harness isn't for the one that comes.
+	h := listWindow(t, "a1")
+	without(h, "am", was)
+	h.press(`ctrl+\`, "x")
+	without(h, "am", was, planner)
+	if h.m.notice != another {
+		t.Errorf("the planner came as A typed: notice %q", h.m.notice)
+	}
+	wantKeyTo(t, h, "the planner came as A typed", "")
+
+	// With A not typing it's just the new one.
+	h = listWindow(t, "a1")
+	h.press(`ctrl+\`)
+	without(h, "am", was, planner)
+	wantKeyTo(t, h, "A not typing", "pl")
+}
+
+// Having picked a project with no sessions, A is in it before the list says
+// so: its float opens, never that of the project they left.
+func TestProjectFloatOnTheWayToAnEmptyProject(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.SelectProject("pc")
+	h.srv.take()
+	h.press(`ctrl+\`, "x")
+	wantScope(t, h, "before the list", ProjectFloat, "harness")
+	if got := h.m.openScope().project; got != "pc" {
+		t.Fatalf("it's the float of %q, want Gamma's", got)
+	}
+	sent := h.srv.take()
+	if got := keysTo(sent); len(got) != 0 {
+		t.Errorf("a key went to %q", got)
+	}
+	for _, show := range showsIn(sent) {
+		if show != ":" {
+			t.Errorf("show %q takes the window back", show)
+		}
+	}
+	moveTo(h, "pc")
+	wantScope(t, h, "after the list", ProjectFloat, "harness")
+	wantKeyTo(t, h, "after the list", "")
+	h.press(`ctrl+\`)
+	wantNone(t, h, "its key again")
+
+	h = listWindow(t, "a1")
+	h.m.SelectProject("pc")
+	moveTo(h, "pc")
+	h.press(`ctrl+\`)
+	if f := h.m.openScope(); f == nil || f.project != "pc" {
+		t.Fatalf("opened after the list: %+v, want Gamma's", f)
+	}
+	wantKeyTo(t, h, "opened after the list", "")
+}
+
+// With Everything picked, the project's float is the open session's, and the
+// pick is as it was with it open and once it closes.
+func TestProjectFloatKeepsEverything(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.SelectEverything()
+	want := h.m.Selection()
+	if want.Scope != ScopeEverything {
+		t.Fatalf("selection %+v, want Everything", want)
+	}
+	for _, when := range []string{"open", "closed"} {
+		h.press(`ctrl+\`)
+		moveTo(h, "pa")
+		if (h.m.openScope() != nil) != (when == "open") {
+			t.Fatalf("%s: %v is open", when, h.m.OpenFloatNow())
+		}
+		if s := h.m.Selection(); s != want {
+			t.Errorf("%s: selection %+v, want %+v", when, s, want)
+		}
+	}
 }
 
 func TestArchivedProjectHasNoFloat(t *testing.T) {
@@ -496,14 +603,19 @@ func TestNextPreviousAndNumbers(t *testing.T) {
 	}{
 		{[]string{"ctrl+shift+n"}, "one"}, {[]string{"ctrl+b", "n"}, "two"}, {[]string{"ctrl+shift+n"}, "harness"},
 		{[]string{"ctrl+shift+p"}, "two"}, {[]string{"ctrl+b", "p"}, "one"},
-		{[]string{"ctrl+b", "1"}, "harness"}, {[]string{"ctrl+b", "3"}, "two"}, {[]string{"ctrl+b", "3"}, "two"}, {[]string{"ctrl+b", "9"}, "two"},
+		{[]string{"ctrl+b", "1"}, "harness"}, {[]string{"ctrl+b", "3"}, "two"},
 	} {
 		h.press(c.keys...)
 		wantScope(t, h, strings.Join(c.keys, " "), ProjectFloat, c.want)
 		wantOn(t, h, "pa", "a1", strings.Join(c.keys, " "))
 	}
-	if h.m.notice != "The project float has no tab 9" {
-		t.Errorf("notice %q", h.m.notice)
+	for n, want := range map[string]string{"3": "Already on Page two", "4": "The project float has no tab 4", "9": "The project float has no tab 9"} {
+		h.m.notice = ""
+		h.press("ctrl+b", n)
+		wantScope(t, h, "ctrl+b "+n, ProjectFloat, "two")
+		if h.m.notice != want {
+			t.Errorf("ctrl+b %s: notice %q, want %q", n, h.m.notice, want)
+		}
 	}
 	if pages["two"].shown != 3 || pages["one"].shown != 2 {
 		t.Errorf("told they show %d and %d times, want 2 and 3", pages["one"].shown, pages["two"].shown)
@@ -595,9 +707,47 @@ func TestPageInAFloat(t *testing.T) {
 	if sent := h.srv.take(); len(sent) != 0 {
 		t.Errorf("sent %+v from a page", sent)
 	}
+	if h.m.notice != "Page one doesn't take a paste" {
+		t.Errorf("a paste into a page: notice %q", h.m.notice)
+	}
 	p.pass = "esc"
 	h.press("esc")
 	wantNone(t, h, "an esc the page has no use for")
+}
+
+// pastePage is a page that takes a paste.
+type pastePage struct {
+	testPage
+	pasted string
+}
+
+type pastedMsg struct{}
+
+func (p *pastePage) Paste(m *Model, text string) tea.Cmd {
+	p.pasted += text
+	return func() tea.Msg { return pastedMsg{} }
+}
+
+// A page that can take a paste gets it, and what it asks for is run.
+func TestPasteIntoAPage(t *testing.T) {
+	addPages(t, GlobalFloat, "one")
+	p := &pastePage{}
+	tabs := permanentTabs[GlobalFloat]
+	tabs[len(tabs)-1].Page = p
+	h := listWindow(t, "a1")
+	h.m.OpenScope(GlobalFloat, "one")
+	h.srv.take()
+	took, cmd := h.m.floatPaste("two\nlines")
+	if !took || p.pasted != "two\nlines" || cmd == nil {
+		t.Fatalf("taken %v, the page got %q, command %v", took, p.pasted, cmd != nil)
+	}
+	if _, is := cmd().(pastedMsg); !is {
+		t.Error("the page's command isn't the one given back")
+	}
+	h.update(tea.PasteMsg{Content: "!"})
+	if sent := h.srv.take(); p.pasted != "two\nlines!" || h.m.notice != "" || len(sent) != 0 {
+		t.Errorf("the page got %q, notice %q, sent %+v", p.pasted, h.m.notice, sent)
+	}
 }
 
 // What A types in a page doesn't go on to the session when its float is taken

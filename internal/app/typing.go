@@ -203,6 +203,7 @@ type keysAt struct {
 	plugin  string  // whose float in is, "" for no plugin's
 	program bool    // a tab has them, in a float or the terminal, or a page in a float
 	tab     string  // which, or the one under InOut's own; "" for none, or one still being made
+	missing bool    // in is a project's float that says there's no harness
 	box     textBox
 	typed   lastTyped
 	notice  string
@@ -225,6 +226,7 @@ func (m *Model) keysNow() keysAt {
 		t, _ := scope.named(scope.on)
 		was.name = t.Title
 	}
+	was.missing = scope != nil && scope.missing(m) != ""
 	if m.keysNowhere() || scope != nil && scope.page() != nil {
 		was.tab = ""
 	}
@@ -281,6 +283,17 @@ func (m *Model) keysGone(was keysAt) {
 		if typing {
 			say(m.boxGone(was, up))
 		}
+		return
+	}
+	if scope != nil && up && typing && scope.tab != was.tab && (was.missing || was.tab != "" && (!gone || scope.tab != "")) {
+		// Its harness is another session now, or none. The old one may well go
+		// on, so whatever A pressed last didn't end it.
+		why := scope.missing(m)
+		if why == "" {
+			t, _ := scope.named(scope.on)
+			why = t.Title + " is another session now"
+		}
+		m.stopTyping(why)
 		return
 	}
 	if was.tab == "" && scope != nil && scope.ask == "" {

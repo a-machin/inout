@@ -475,20 +475,29 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 }
 
 // floatPaste sends a paste to the open tab float's tab, or holds it until
-// there is one. It reports whether a float is up: a float that shows no tab
-// has nowhere for it, and it never reaches the terminal under the float.
-func (m *Model) floatPaste(text string) bool {
+// there is one. A page gets it itself, when it can take one. It reports
+// whether a float is up: a float that shows no tab has nowhere for it, and it
+// never reaches the terminal under the float.
+func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	if m.shell.float == nil {
-		return false
+		return false, nil
 	}
 	if p, ok := m.shell.float.(Paster); ok && p.Paste(m, text) {
-		return true // its own text box's
+		return true, nil // its own text box's
+	}
+	if f := m.openScope(); f != nil && f.page() != nil {
+		if p, ok := f.page().(FloatPaster); ok {
+			return true, p.Paste(m, text)
+		}
+		t, _ := f.named(f.on)
+		m.notice = t.Title + " doesn't take a paste"
+		return true, nil
 	}
 	if m.openTabFloat() != nil {
 		m.toLive()
 		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
 	}
-	return true
+	return true, nil
 }
 
 // floatKey is key msg with a float up, after the window's modes: the

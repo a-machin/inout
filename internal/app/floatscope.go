@@ -56,6 +56,12 @@ type FloatPage interface {
 	Shown(m *Model) // it has just come into view
 }
 
+// FloatPaster is a page that can take a paste. The bottom bar says that any
+// other doesn't.
+type FloatPaster interface {
+	Paste(m *Model, text string) tea.Cmd
+}
+
 // permanentTabs is each float's permanent tabs, in order. Adding one is an
 // entry here. It's filled in by init as the tabs' functions lead back to it.
 var permanentTabs map[FloatScope][]FloatTab
@@ -207,7 +213,11 @@ func (m *Model) ScopeOpen() (scope FloatScope, tab string, ok bool) {
 
 // projectHere is the project A is in: the open tab's, as the window's own is
 // only as new as the server's last list, or with nothing open the window's.
+// On the way to a project with no tabs it's that one.
 func (m *Model) projectHere() string {
+	if m.goingEmpty() {
+		return m.pickedTo
+	}
 	tab := m.Selection().Tab
 	if m.goingTo(m.focused) {
 		tab = m.focused // from a project with nothing open, as the list still has it
@@ -329,6 +339,9 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		if n > len(tabs) {
 			m.notice = upperFirst(f.scope.called()) + " has no tab " + strconv.Itoa(n)
 			return true
+		}
+		if tabs[n-1].Name == f.on {
+			m.notice = "Already on " + tabs[n-1].Title
 		}
 		f.show(m, tabs[n-1].Name)
 		return true
