@@ -742,6 +742,24 @@ func TestHarnessFloatFillsOverTheWait(t *testing.T) {
 	}
 }
 
+// A's way back from a project they've since left for an empty one is gone: the
+// same key again doesn't take them out of the empty one to it.
+func TestFixedKeyOnTheWayToAnEmptyProjectForgetsTheWayBack(t *testing.T) {
+	h := placesWindow(t, "b1")
+	h.press(harnessKey) // Beta's harness, with b1 to go back to
+	if n := len(h.m.shell.places.left); n != 1 {
+		t.Fatalf("%d places to go back to, want b1", n)
+	}
+	h.press("ctrl+b", "J")
+	if !h.m.goingEmpty() {
+		t.Fatalf("not on the way to Gamma: %+v", h.m.Selection())
+	}
+	h.press(strings.Fields(forumKey)...)
+	if left := h.m.shell.places.left; len(left) != 0 {
+		t.Errorf("the way back is %+v, and Gamma has none", left)
+	}
+}
+
 // On the way to a project with no tabs, the list still has the window in the
 // one A left. The project's keys are for the one they picked.
 func TestFixedKeysOnTheWayToAnEmptyProject(t *testing.T) {

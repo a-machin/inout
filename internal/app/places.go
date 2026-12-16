@@ -218,7 +218,7 @@ func (m *Model) fixedKey(which string) tea.Cmd {
 		s.Tab = m.focused // from a project with nothing open, as the list still has it
 	}
 	if m.goingEmpty() {
-		s.Tab, project = "", m.pickedTo
+		s.Tab, project, p.left = "", m.pickedTo, nil // A has left where they'd go back to
 	}
 	if s.Tab != "" {
 		project = m.projectOf(s.Tab)
