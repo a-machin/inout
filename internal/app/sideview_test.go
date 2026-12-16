@@ -651,15 +651,15 @@ func TestSideDrawnOnce(t *testing.T) {
 	h.sideOpens("Plan", strings.Repeat("a line\n\n", 1000), 1)
 	h.plain()
 	st := h.m.sides["a"]
-	was := &st.lines[0]
+	was := &st.lay.Lines[0]
 	h.press("a", "b")
 	h.plain()
-	if &st.lines[0] != was {
+	if &st.lay.Lines[0] != was {
 		t.Error("typing in the session drew the view's text again")
 	}
 	h.resize(230, 50)
 	h.plain()
-	if &st.lines[0] == was {
+	if &st.lay.Lines[0] == was {
 		t.Error("a new width didn't draw it again")
 	}
 }

@@ -51,7 +51,11 @@ Not in this: a program A types into, live updates, Mermaid or images, editing th
 - Prose wraps to the view. Code blocks, tables and `text` never wrap, because wrapping breaks a diagram. They're cut at the edge with `…`, and `h`/`l` moves sideways.
 - Boxes and arrows drawn in text look right. Mermaid, HTML and images show as their source, and the tool's description says so.
 - Nesting is indented for at most 8 levels.
-- Drawn lines are kept for a given width and revision, so typing in the session doesn't draw them again.
+- A table's last column has no spaces after its text. A table whose rows would be far longer than what was sent (over 4 MB for the view's tables together, or many more cells than the text has bytes) shows as its source. An address given once and used by many links (`[a]: https://...`) shows until it comes to 256 KB in all, then those links show without it.
+- A text is read once (parsed and styled) and kept, and a new width only wraps it again. The lines for a width are kept too, so typing in the session doesn't draw them again.
+- Some short markdown takes the parser many seconds: 244 KB of `[a](b` takes 24, and it can't be stopped. So only markdown of at most 3 KB is formatted as the window draws it. The slowest found at that size takes just under 50 ms, and at 8 KB it was 276 ms.
+- Longer markdown is formatted beside the window, one text at a time, and shows as it was sent until then, wrapped. For nearly all of it that's a few milliseconds. Over a second and it stays like that, with `Plain text: formatting took too long` as its first line. A text that waits for another to finish gets its own second. What comes too late, or for a view that has been replaced or closed, is dropped.
+- A stays on the part of the text they were reading when plain becomes formatted, and when a refresh makes it plain again for a moment.
 
 ## Where it goes
 
@@ -127,4 +131,4 @@ Both act on the caller's own session only. `open_side_view` answers with whether
 
 ## Tests
 
-A view opening while A types, the session ending, `/clear`, a restart, 256 KB on one line, 100,000 short lines, deep nesting, bad UTF-8, escape sequences, a ragged table, wide characters and emoji, a command that hangs, a window resized across 124 columns with the view focused, two windows on one session.
+A view opening while A types, the session ending, `/clear`, a restart, 256 KB on one line, 100,000 short lines, deep nesting, links never closed, a table with one very wide cell or thousands of columns, a key typed while a text is being formatted, bad UTF-8, escape sequences, a ragged table, wide characters and emoji, a command that hangs, a window resized across 124 columns with the view focused, two windows on one session.

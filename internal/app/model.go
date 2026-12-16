@@ -15,6 +15,8 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/side/draw"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -115,7 +117,9 @@ type Model struct {
 	archivedOpen bool
 	focused      string // the tab: the float, when it shows, sits over it
 	screens      map[string]*screen
-	sides        map[string]*sideState // each tab's side view (sideview.go)
+	sides        map[string]*sideState                  // each tab's side view (sideview.go)
+	sideFormat   *sideFormat                            // the side view's text being formatted, nil for none
+	formatView   func(side.View, draw.Styles) *draw.Doc // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
@@ -297,7 +301,7 @@ func New(srv Server, o Options) *Model {
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
-		screens: map[string]*screen{}, sides: map[string]*sideState{}, scroll: newScrollback(""), clipboard: clipboard,
+		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
@@ -369,12 +373,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginFloat()
 	typed := m.typingTick()
 	m.settleSide() // before what follows focus and the show
+	format := m.formatSide()
 	m.sideGone(was)
 	m.columnMoved()
 	m.syncCovered()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, slow, typed, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -403,6 +408,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case sideFormatted:
+		m.sideDone(msg)
+	case sideTimeUp:
+		m.sideLate(msg)
 	case tea.BlurMsg:
 		// The release may never come.
 		m.shell.drag, m.shell.dragged = BlockNone, nil

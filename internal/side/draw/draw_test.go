@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,23 @@ A paragraph with **bold**, *italic*, ~~struck~~ and ` + "`inline code`" + ` word
 ![a chart](chart.png)
 `
 
+// Lines is v's lines at one width.
+func Lines(v side.View, w int, s Styles) []string { return Parse(v, s).Lay(w).Lines }
+
+// prose is the lines of v's prose alone, which are the ones that wrap.
+func prose(d *Doc, w int) []string {
+	var flows []item
+	for _, it := range d.items {
+		if it.flow != nil {
+			flows = append(flows, it)
+		}
+	}
+	return (&Doc{items: flows, codes: d.codes}).Lay(w).Lines
+}
+
+// sgr is the one kind of escape sequence a line may have: colours and the like.
+var sgr = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+
 func golden(t *testing.T, name string, lines []string) {
 	t.Helper()
 	got := strings.ReplaceAll(strings.Join(lines, "\n"), "\x1b", "␛") + "\n"
@@ -107,16 +125,23 @@ func TestProseFits(t *testing.T) {
 	text := fixture + "\n" + strings.Repeat("x", 300) + "\n\n- " + strings.Repeat("日本", 50) +
 		"\n\n> > > > > > > > > > > deep " + strings.Repeat("word ", 40) + "\n\n" +
 		"- - - - - - - - - - - deep " + strings.Repeat("word ", 40)
+	doc := Parse(md(text), testStyles)
 	for w := 1; w <= 130; w++ {
-		for _, l := range Lines(md(text), w, testStyles) {
-			s := ansi.Strip(l)
-			isTable := strings.Contains(s, "│") || strings.Contains(s, "─┼─")
-			isCode := strings.Contains(s, "+--") || strings.Contains(s, "| a box") || strings.Contains(s, "<div>")
-			if isTable || isCode {
-				continue
+		quotes := 0
+		for _, l := range prose(doc, w) {
+			if strings.Contains(l, "│") {
+				quotes++
 			}
 			if got := ansi.StringWidth(l); got > w {
-				t.Fatalf("w=%d: %q is %d wide", w, s, got)
+				t.Fatalf("w=%d: %q is %d wide", w, ansi.Strip(l), got)
+			}
+		}
+		if quotes < 3 && w > 1 {
+			t.Fatalf("w=%d: %d lines of quotes, want all of them looked at", w, quotes)
+		}
+		for _, l := range Plain(md(text), testStyles, "a note that wraps too").Lay(w).Lines {
+			if got := ansi.StringWidth(l); got > w {
+				t.Fatalf("w=%d: plain, %q is %d wide", w, ansi.Strip(l), got)
 			}
 		}
 	}
@@ -149,9 +174,28 @@ func TestWideCharacters(t *testing.T) {
 	if len(got) != 5 {
 		t.Fatalf("%d lines: %q", len(got), got)
 	}
-	for _, l := range got[1:] {
-		if ansi.StringWidth(l) != ansi.StringWidth(got[0]) {
-			t.Errorf("rows differ in width: %q (%d) and %q (%d)", ansi.Strip(got[0]), ansi.StringWidth(got[0]), ansi.Strip(l), ansi.StringWidth(l))
+	for _, l := range got {
+		at, _, _ := strings.Cut(strings.Replace(ansi.Strip(l), "┼", "│", 1), "│")
+		if ansi.StringWidth(at) != 6 {
+			t.Errorf("the second column of %q starts %d cells along, want 6", ansi.Strip(l), ansi.StringWidth(at))
+		}
+	}
+}
+
+// The last column has spaces before its text, never after it.
+func TestLastColumn(t *testing.T) {
+	for align, want := range map[string]string{
+		"---":  "a │ b|──┼───────|1 │ 2|1 │ longer",
+		":--":  "a │ b|──┼───────|1 │ 2|1 │ longer",
+		"--:":  "a │      b|──┼───────|1 │      2|1 │ longer",
+		":--:": "a │   b|──┼───────|1 │   2|1 │ longer",
+	} {
+		got := Lines(md("|a|b|\n|-|"+align+"|\n|1|2|\n|1|longer|"), 40, testStyles)
+		for i := range got {
+			got[i] = ansi.Strip(got[i])
+		}
+		if s := strings.Join(got, "|"); s != want {
+			t.Errorf("%s drew\n%s, want\n%s", align, s, want)
 		}
 	}
 }
@@ -166,9 +210,9 @@ func TestRaggedTable(t *testing.T) {
 		if len(got) == 0 {
 			t.Errorf("%q drew nothing", text)
 		}
-		for _, l := range got[1:] {
-			if ansi.StringWidth(l) != ansi.StringWidth(got[0]) {
-				t.Errorf("%q: rows differ in width: %q", text, got)
+		for _, l := range got {
+			if strings.Count(ansi.Strip(l), "│") != strings.Count(ansi.Strip(got[0]), "│") && !strings.Contains(l, "─") {
+				t.Errorf("%q: rows differ in columns: %q", text, got)
 				break
 			}
 		}
@@ -222,36 +266,207 @@ func TestDecodedControlCharacters(t *testing.T) {
 			}
 		}
 	}
-	// Strip removes only what lipgloss wrote: any other escape would remain.
-	if got := Lines(v, 80, testStyles); strings.Contains(ansi.Strip(strings.Join(got, "\n")), "\x1b") {
+	if got := sgr.ReplaceAllString(strings.Join(Lines(v, 80, testStyles), "\n"), ""); strings.Contains(got, "\x1b") {
 		t.Errorf("an escape got through: %q", got)
 	}
 }
 
-func TestHuge(t *testing.T) {
-	cases := map[string]side.View{
-		"one 256 KB line":       md(strings.Repeat("word ", 52000)),
-		"one 256 KB word":       md(strings.Repeat("x", 256<<10)),
-		"one 256 KB text line":  plain(strings.Repeat("x", 256<<10)),
-		"100,000 lines":         md(strings.Repeat("a\n", 100000)),
-		"100,000 text lines":    plain(strings.Repeat("a\n", 100000)),
-		"100,000 paragraphs":    md(strings.Repeat("a\n\n", 80000)),
-		"100,000 list items":    md(strings.Repeat("-\n", 100000)),
-		"5,000 nested quotes":   md(strings.Repeat(">", 5000) + " deep"),
-		"5,000 spaced quotes":   md(strings.Repeat("> ", 5000) + "deep"),
-		"5,000 nested lists":    md(strings.Repeat("- ", 5000) + "deep"),
-		"big table":             md("|a|b|\n|-|-|\n" + strings.Repeat("|1|2|\n", 40000)),
-		"one 256 KB table cell": md("|a|\n|-|\n|" + strings.Repeat("x ", 120000) + "|"),
-		"256 KB of emphasis":    md(strings.Repeat("*a* ", 60000)),
-		"256 KB of code":        md("```\n" + strings.Repeat("c\n", 120000) + "```"),
-		"256 KB of links":       md(strings.Repeat("[a](b) ", 30000)),
+// Plain is the text as it was sent, its spaces too, wrapped.
+func TestPlain(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		w    int
+		want string
+	}{
+		{"# a *b*\n\n    code  here\n", 40, "# a *b*||    code  here"},
+		{"one two three", 8, "one two|three"},
+		{"one two three", 7, "one two|three"},
+		{"  one two", 5, "  one|two"},
+		{"abcdefgh ij", 4, "abcd|efgh|ij"},
+		{"    abcdef", 6, "    ab|cdef"},
+		{"日本語", 4, "日本|語"},
+		{"日a", 1, "…|a"},
+		{"a\n\n \n", 4, "a"},
+	} {
+		got := Plain(md(c.text), testStyles, "").Lay(c.w).Lines
+		for i := range got {
+			got[i] = ansi.Strip(got[i])
+		}
+		if s := strings.Join(got, "|"); s != c.want {
+			t.Errorf("%q at %d is %q, want %q", c.text, c.w, s, c.want)
+		}
 	}
-	for name, v := range cases {
+	got := Plain(md("the text"), testStyles, "A note").Lay(40).Lines
+	if len(got) != 2 || got[0] != testStyles.Muted.Render("A note") || ansi.Strip(got[1]) != "the text" {
+		t.Errorf("with a note it's %q", got)
+	}
+}
+
+// A line found by where it's from in the text is the same part of the text,
+// plain or formatted.
+func TestPlaces(t *testing.T) {
+	text := strings.Repeat("Filler that wraps at a narrow width, as it's long enough to.\n\n", 20) + fixture +
+		strings.Repeat("\nMore filler, which goes after the part that is looked for.\n", 20)
+	for _, w := range []int{20, 40, 120} {
+		formatted, plain := Parse(md(text), testStyles).Lay(w), Plain(md(text), testStyles, "note").Lay(w)
+		find := func(l *Layout, s string) int {
+			for i, x := range l.Lines {
+				if strings.Contains(ansi.Strip(x), s) {
+					return i
+				}
+			}
+			t.Fatalf("w=%d: no %q", w, s)
+			return 0
+		}
+		for _, s := range []string{"How sign", "Steps", "Open the", "nested", "A quote", "a box", "apple", "raw html"} {
+			p, f := find(plain, s), find(formatted, s)
+			if got := formatted.Line(plain.Place(p)); got < f-1 || got > f {
+				t.Errorf("w=%d: %q is line %d plain, and %d formatted, want %d", w, s, p, got, f)
+			}
+			if got := plain.Line(formatted.Place(f)); got < p-1 || got > p+1 {
+				t.Errorf("w=%d: %q is line %d formatted, and %d plain, want %d", w, s, f, got, p)
+			}
+		}
+		for _, l := range []*Layout{formatted, plain} {
+			if l.Line(0) != 0 || l.Line(len(text)*2) > len(l.Lines) || l.Place(1<<30) > len(text) {
+				t.Errorf("w=%d: a place outside the text", w)
+			}
+		}
+	}
+	// In one long paragraph it's as far along.
+	long := Parse(md(strings.Repeat("word ", 4000)), testStyles).Lay(40)
+	if got := long.Place(len(long.Lines) / 2); got < 9000 || got > 11000 {
+		t.Errorf("half way down 20,000 bytes is %d", got)
+	}
+}
+
+// Near gives what cuts a line the same cells to cut.
+func TestNear(t *testing.T) {
+	line := Lines(md("| "+strings.Repeat("ab **cd** 日本 `x` ", 40)+" | z |\n|-|-|"), 40, testStyles)[0]
+	total := ansi.StringWidth(line)
+	for _, w := range []int{1, 5, 40} {
+		for across := 0; across < total; across++ {
+			part, at := Near(line, across, w)
+			want := ansi.Strip(ansi.Cut(line, across, across+w+1))
+			if got := ansi.Strip(ansi.Cut(part, at, at+w+1)); got != want {
+				t.Fatalf("from %d, %d wide, it's %q, want %q", across, w, got, want)
+			}
+			if len(part) > 60*(w+10) {
+				t.Fatalf("from %d, %d wide, it's %d bytes", across, w, len(part))
+			}
+		}
+	}
+}
+
+// A table whose rows would be far longer than its text is its source.
+func TestTableTooBig(t *testing.T) {
+	ragged := strings.Repeat("|a", 2000) + "|\n" + strings.Repeat("|-", 2000) + "|\n" + strings.Repeat("|\n", 2000)
+	padded := "|a|b|\n|-|-|\n|" + strings.Repeat("x", 40000) + "|y|\n" + strings.Repeat("|1|2|\n", 5000)
+	small := "|a|b|\n|-|-|\n|1|2|"
+	for name, big := range map[string]string{"cells": ragged, "padding": padded} {
+		got := Lines(md("before\n"+big+"\n"+small), 40, testStyles)
+		src := strings.Split(strings.TrimSuffix(big, "\n"), "\n")
+		if len(got) != 1+1+len(src)+1+3 {
+			t.Fatalf("%s: %d lines for %d of source", name, len(got), len(src))
+		}
+		for i, l := range src {
+			if ansi.Strip(got[2+i]) != l {
+				t.Fatalf("%s: line %d isn't the source's", name, i)
+			}
+		}
+		if last := ansi.Strip(got[len(got)-1]); last != "1 │ 2" {
+			t.Errorf("%s: the small table after it ends %q", name, last)
+		}
+	}
+	// In a quote its lines have the bar, and not the quote's own marks.
+	got := Lines(md("> "+strings.ReplaceAll(strings.TrimSuffix(padded, "\n"), "\n", "\n> ")), 40, testStyles)
+	if s := ansi.Strip(got[1]); s != "│ |-|-|" {
+		t.Errorf("in a quote it's %q", s)
+	}
+}
+
+// One address used by many links shows until it comes to too much.
+func TestReferences(t *testing.T) {
+	addr := "http://" + strings.Repeat("x", 2000)
+	got := strings.Join(Lines(md("[a]: "+addr+"\n\n"+strings.Repeat("[a]\n\n", 60000)), 3000, testStyles), "\n")
+	if n := strings.Count(got, addr); n == 0 || n > maxRefs/2000 {
+		t.Errorf("the address shows %d times", n)
+	}
+	if n := len(strings.Split(got, "\n")); n != 60000*2-1 {
+		t.Errorf("%d of the 60,000 links show", n)
+	}
+}
+
+func TestHuge(t *testing.T) {
+	const most = side.MaxText
+	fill := func(s string) string { return strings.Repeat(s, most/len(s)) }
+	table := func(cols, rows int, row string) string {
+		return strings.Repeat("|a", cols) + "|\n" + strings.Repeat("|-", cols) + "|\n" + strings.Repeat(row, rows)
+	}
+	cases := map[string]struct {
+		view side.View
+		// slow is a text that takes goldmark many seconds at this size. The
+		// window doesn't wait for it, so only the plain text is timed.
+		slow bool
+	}{
+		"one 256 KB line":                 {view: md(strings.Repeat("word ", 52000))},
+		"one 256 KB word":                 {view: md(fill("x"))},
+		"one 256 KB word of wide letters": {view: md(fill("日"))},
+		"one 256 KB text line":            {view: plain(fill("x"))},
+		"100,000 lines":                   {view: md(strings.Repeat("a\n", 100000))},
+		"100,000 text lines":              {view: plain(strings.Repeat("a\n", 100000))},
+		"80,000 paragraphs":               {view: md(strings.Repeat("a\n\n", 80000))},
+		"100,000 list items":              {view: md(strings.Repeat("-\n", 100000))},
+		"5,000 nested quotes":             {view: md(strings.Repeat(">", 5000) + " deep")},
+		"5,000 spaced quotes":             {view: md(strings.Repeat("> ", 5000) + "deep")},
+		"5,000 nested lists":              {view: md(strings.Repeat("- ", 5000) + "deep")},
+		"256 KB of nested quotes":         {view: md(fill(">")), slow: true},
+		"256 KB of nested lists":          {view: md(fill("- ")), slow: true},
+		"big table":                       {view: md("|a|b|\n|-|-|\n" + strings.Repeat("|1|2|\n", 40000))},
+		"one 256 KB table cell":           {view: md("|a|\n|-|\n|" + strings.Repeat("x ", 120000) + "|")},
+		"a 40,000 wide cell, 5,000 rows":  {view: md("|a|b|\n|-|-|\n|" + strings.Repeat("x", 40000) + "|y|\n" + strings.Repeat("|1|2|\n", 5000))},
+		"a 40,000 wide cell alone":        {view: md("|a|\n|-|\n|" + strings.Repeat("x", 40000) + "|\n" + strings.Repeat("|1|\n", 5000))},
+		"a 60,000 wide cell, 15,000 rows": {view: md("|a|\n|-:|\n|" + strings.Repeat("x", 60000) + "|\n" + strings.Repeat("|1|\n", 15000))},
+		"2,000 columns by 2,000 rows":     {view: md(table(2000, 2000, "|\n"))},
+		"100 tables of 300 by 600":        {view: md(strings.Repeat(table(300, 600, "|\n")+"\n", 100))},
+		"256 KB of emphasis":              {view: md(strings.Repeat("*a* ", 60000))},
+		"256 KB of code":                  {view: md("```\n" + strings.Repeat("c\n", 120000) + "```")},
+		"256 KB of links":                 {view: md(strings.Repeat("[a](b) ", 30000))},
+		"60,000 links to one address":     {view: md("[a]: http://" + strings.Repeat("x", 2000) + "\n\n" + strings.Repeat("[a] ", 60000))},
+		"links never closed":              {view: md(fill("[a](b")), slow: true},
+		"images never closed":             {view: md(fill("![a](b")), slow: true},
+		"empty links never closed":        {view: md(fill("[](")), slow: true},
+		"comments never closed":           {view: md(fill("a <!--")), slow: true},
+	}
+	// Far more than any of them takes, as -race and a busy machine can each
+	// make it ten times as long. A table drawn whole takes 2 to 13 seconds
+	// without either.
+	quick := func(t *testing.T, what string, f func()) {
+		start := time.Now()
+		f()
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s took %v", what, d)
+		}
+	}
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			start := time.Now()
-			Lines(v, 45, testStyles)
-			if d := time.Since(start); d > 2*time.Second {
-				t.Errorf("took %v", d)
+			docs := map[string]*Doc{}
+			quick(t, "plain", func() { docs["plain"] = Plain(c.view, testStyles, "a note") })
+			if !c.slow {
+				quick(t, "formatting", func() { docs["formatted"] = Parse(c.view, testStyles) })
+			}
+			for kind, d := range docs {
+				for _, w := range []int{45, 90, 1} {
+					var lay *Layout
+					quick(t, fmt.Sprintf("%s at %d", kind, w), func() { lay = d.Lay(w) })
+					size := 0
+					for _, l := range lay.Lines {
+						size += len(l)
+					}
+					if size > 32<<20 { // styles too, which are most of it when lines are short
+						t.Errorf("%s at %d it's %d MB", kind, w, size>>20)
+					}
+				}
 			}
 		})
 	}
@@ -273,9 +488,25 @@ func FuzzLines(f *testing.F) {
 			return
 		}
 		w = 1 + (w%200+200)%200
-		lines := Lines(v, w, testStyles)
+		doc := Parse(v, testStyles)
+		lay := doc.Lay(w)
+		lines, wide := lay.Lines, 0
+		for _, l := range prose(doc, w) {
+			if ansi.StringWidth(l) > w {
+				t.Fatalf("w=%d: prose %q is %d wide", w, l, ansi.StringWidth(l))
+			}
+		}
+		for _, l := range Plain(v, testStyles, "note").Lay(w).Lines {
+			if ansi.StringWidth(l) > w || strings.Contains(sgr.ReplaceAllString(l, ""), "\x1b") {
+				t.Fatalf("w=%d: plain %q is %d wide", w, l, ansi.StringWidth(l))
+			}
+		}
 		for _, l := range lines {
-			s := ansi.Strip(l)
+			s := sgr.ReplaceAllString(l, "")
+			wide = max(wide, ansi.StringWidth(l))
+			if strings.Contains(s, "\x1b") {
+				t.Fatalf("w=%d: an escape in %q", w, l)
+			}
 			if strings.ContainsFunc(s, claude.Unsafe) {
 				t.Fatalf("w=%d: unsafe character in %q", w, l)
 			}
@@ -285,6 +516,14 @@ func FuzzLines(f *testing.F) {
 		}
 		if n := len(lines); n > 0 && strings.TrimSpace(ansi.Strip(lines[n-1])) == "" {
 			t.Fatalf("w=%d: blank last line in %q", w, lines)
+		}
+		if lay.Wide < wide {
+			t.Fatalf("w=%d: it says it's %d wide, and it's %d", w, lay.Wide, wide)
+		}
+		for n := range lines {
+			if at := lay.Place(n); at < 0 || at > len(v.Text) || lay.Line(at) > len(lines) {
+				t.Fatalf("w=%d: line %d is from %d, outside the text", w, n, at)
+			}
 		}
 	})
 }

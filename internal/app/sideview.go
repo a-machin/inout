@@ -9,6 +9,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -41,21 +42,36 @@ type sideState struct {
 
 	top, across int // the first line and column that show
 
-	// lines is linesOf's text drawn linesW wide, and cut the part of it that
+	// doc is docOf's text ready to lay out: formatted, or as it is while that's
+	// waiting to be done (wants) or when it took too long.
+	doc   *draw.Doc
+	docOf *side.View
+	wants bool
+
+	// lay is layOf's lines, laid out layW wide, and cut the part of them that
 	// shows, as cutAs says. Both are kept, as a text can be long and the
 	// session under A's hands draws all the time.
-	lines   []string
-	linesOf *side.View
-	linesW  int
-	wide    int // the widest of lines
-	cut     string
-	cutAs   sideCut
+	lay   *draw.Layout
+	layOf *draw.Doc
+	layW  int
+	cut   string
+	cutAs sideCut
+	left  sideLeft
 }
 
 // sideCut is what the rows on screen depend on.
 type sideCut struct {
-	of                *side.View
+	of                *draw.Doc
 	w, h, top, across int
+}
+
+// sideLeft is where A had scrolled to when the text went from formatted to
+// plain or back, and the line that became: if they haven't moved since, the
+// next change goes by this, so a text that's refreshed again and again
+// doesn't creep.
+type sideLeft struct {
+	at          int // in the text, in bytes
+	top, across int
 }
 
 // sideInfo is what the tab list says of tab id's view, nil for none.
@@ -203,7 +219,7 @@ func (m *Model) takeSide(id string, st *sideState) bool {
 	case was != nil && was.Rev == now.Rev:
 		return false
 	case was == nil || was.Title != now.Title:
-		st.top, st.across = 0, 0
+		st.top, st.across, st.left = 0, 0, sideLeft{}
 	}
 	st.shown = now
 	return true
@@ -373,27 +389,131 @@ func (m *Model) sideLayer(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	return layers
 }
 
-// fit draws the text for w×h cells, and brings the place in it back inside
-// one that has become shorter or narrower.
-func (st *sideState) fit(m *Model, w, h int) {
-	if st.linesOf != st.shown || st.linesW != w {
-		st.lines = draw.Lines(*st.shown, w, m.sideStyles())
-		st.linesOf, st.linesW, st.wide = st.shown, w, 0
-		for _, l := range st.lines {
-			st.wide = max(st.wide, ansi.StringWidth(l))
+// sideSync is the most markdown that's formatted as the window draws it, in
+// bytes. The slowest text of that size takes under 50 ms. More than that is
+// done beside the window (formatSide), as it can take minutes.
+const sideSync = 3 << 10
+
+// sideWait is how long formatting a text can take before it stays plain.
+const sideWait = time.Second
+
+// sideSlow is the first line of a text that took longer.
+const sideSlow = "Plain text: formatting took too long"
+
+// sideFormat is a text being formatted beside the window. There's one at a
+// time, as it can't be stopped.
+type sideFormat struct{ of *side.View }
+
+// Messages about the text being formatted: what came of it, and that it has
+// had its time.
+type (
+	sideFormatted struct {
+		by  *sideFormat
+		doc *draw.Doc
+	}
+	sideTimeUp struct{ by *sideFormat }
+)
+
+// ready has the text to lay out in doc. A long one is plain until it has been
+// formatted.
+func (st *sideState) ready(m *Model) {
+	if st.docOf == st.shown {
+		return
+	}
+	st.docOf = st.shown
+	st.wants = st.shown.Format == side.Markdown && len(st.shown.Text) > sideSync
+	if st.wants {
+		st.doc = draw.Plain(*st.shown, m.sideStyles(), "")
+	} else {
+		st.doc = draw.Parse(*st.shown, m.sideStyles())
+	}
+}
+
+// formatSide starts on the open view's text when it waits to be formatted and
+// no other is being done.
+func (m *Model) formatSide() tea.Cmd {
+	st := m.openSide()
+	if st == nil || m.sideFormat != nil {
+		return nil
+	}
+	st.ready(m)
+	if !st.wants {
+		return nil
+	}
+	by, styles, format := &sideFormat{of: st.shown}, m.sideStyles(), m.formatView
+	m.sideFormat = by
+	return tea.Batch(
+		func() tea.Msg { return sideFormatted{by, format(*by.of, styles)} },
+		tea.Tick(sideWait, func(time.Time) tea.Msg { return sideTimeUp{by} }),
+	)
+}
+
+// sideDone takes what came of formatting a text, unless that was too late or
+// the view has gone. The next one can start now.
+func (m *Model) sideDone(msg sideFormatted) {
+	m.sideFormat = nil
+	for _, st := range m.sides {
+		if st.wants && st.docOf == msg.by.of && st.shown == msg.by.of {
+			st.doc, st.wants = msg.doc, false
 		}
 	}
-	st.top = max(min(st.top, len(st.lines)-h), 0)
-	st.across = max(min(st.across, st.wide-w), 0)
+}
+
+// sideLate leaves the text being formatted plain for good, and says so in it.
+func (m *Model) sideLate(msg sideTimeUp) {
+	if m.sideFormat != msg.by {
+		return // it was done in time
+	}
+	for _, st := range m.sides {
+		if st.wants && st.docOf == msg.by.of && st.shown == msg.by.of {
+			st.doc, st.wants = draw.Plain(*st.shown, m.sideStyles(), sideSlow), false
+		}
+	}
+}
+
+// fit lays the text out for w×h cells, and brings the place in it back inside
+// one that has become shorter or narrower.
+func (st *sideState) fit(m *Model, w, h int) {
+	st.ready(m)
+	if st.layOf != st.doc || st.layW != w {
+		was, wasOf := st.lay, st.layOf
+		st.lay, st.layOf, st.layW = st.doc.Lay(w), st.doc, w
+		if was != nil && wasOf != st.doc && !(wasOf.Formatted() && st.doc.Formatted()) {
+			st.refind(was, wasOf.Formatted())
+			st.clamp(w, h)
+			st.left.top = st.top
+		}
+	}
+	st.clamp(w, h)
+}
+
+// clamp brings the place back inside the text.
+func (st *sideState) clamp(w, h int) {
+	st.top = max(min(st.top, len(st.lay.Lines)-h), 0)
+	st.across = max(min(st.across, st.lay.Wide-w), 0)
+}
+
+// refind keeps A on what they were reading as the lines change from was,
+// formatted or plain, to the other. Those are different lines, so it goes by
+// where in the text they're from. Plain text has no sideways to go, so how far
+// A was in the formatted one is kept for when it's back.
+func (st *sideState) refind(was *draw.Layout, formatted bool) {
+	if st.top != st.left.top {
+		st.left.at = was.Place(st.top)
+	}
+	if formatted {
+		st.left.across = st.across
+	}
+	st.top, st.across = st.lay.Line(st.left.at), st.left.across
 }
 
 // rows is the part of the view that shows, w×h cells.
 func (st *sideState) rows(m *Model, w, h int) string {
 	st.fit(m, w, h)
-	as := sideCut{of: st.shown, w: w, h: h, top: st.top, across: st.across}
+	as := sideCut{of: st.doc, w: w, h: h, top: st.top, across: st.across}
 	if st.cutAs != as {
 		var rows []string
-		for _, l := range st.lines[st.top:min(st.top+h, len(st.lines))] {
+		for _, l := range st.lay.Lines[st.top:min(st.top+h, len(st.lay.Lines))] {
 			rows = append(rows, sideRow(l, st.across, w))
 		}
 		st.cut, st.cutAs = strings.Join(rows, "\n"), as
@@ -405,6 +525,7 @@ func (st *sideState) rows(m *Model, w, h int) string {
 // when there's more. A wide character half off the left is a space, so what
 // follows it stays in its column.
 func sideRow(line string, across, w int) string {
+	line, across = draw.Near(line, across, w)
 	total := ansi.StringWidth(line)
 	if across >= total {
 		return ""
@@ -600,7 +721,7 @@ func (sideBlock) Hints(m *Model) []Hint {
 		}
 		hints = append(hints, Hint{Key: "z", Label: label, Press: "z"})
 	}
-	if st.wide > w {
+	if st.lay.Wide > w {
 		left, right := "h", "l"
 		if !m.set.Vim {
 			left, right = "←", "→"

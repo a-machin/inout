@@ -1,13 +1,17 @@
-// Package draw turns a side view into styled lines for a width: markdown
-// parsed with goldmark and drawn here, text as it is. Prose wraps to the
-// width. Code, tables and text don't, because wrapping breaks a diagram, so
-// their lines can be wider than the width and the window cuts them.
+// Package draw turns a side view into styled lines. Parse reads the markdown,
+// with goldmark, and does all that doesn't depend on a width. Lay gives the
+// lines for one, as often as the window changes. Prose wraps to the width.
+// Code, tables and text don't, because wrapping breaks a diagram, so their
+// lines can be wider than the width and the window cuts them.
 package draw
 
 import (
 	"bytes"
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/AaronMachin/inout/internal/claude"
@@ -17,6 +21,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
@@ -29,24 +34,193 @@ type Styles struct{ Text, Muted, Heading, Code lipgloss.Style }
 // are drawn at the same indent.
 const maxDepth = 8
 
-// Lines is v as lines for a view w cells wide. Lines from code, tables and
-// text can be wider than w; the caller cuts them. Each line stands alone:
-// its styles are closed at its end. There is no blank line at the end, and
-// an empty view has no lines.
-func Lines(v side.View, w int, s Styles) []string {
-	if w < 1 {
-		w = 1
-	}
-	r := &drawer{w: w, styles: s}
+const (
+	// maxTables is the most that a view's tables come to, in bytes before
+	// styling. One row can be all of the text and set the width of the rest,
+	// so a table that would go over shows as its source.
+	maxTables = 4 << 20
+	// maxRefs is the most of reference links' addresses that show, in bytes.
+	maxRefs = side.MaxText
+)
+
+// Doc is a view read and styled, ready to be laid out at any width. Nothing
+// changes it once it's made.
+type Doc struct {
+	items []item
+	size  int // of the text it's from, in bytes
+	plain bool
+	codes codes
+}
+
+// Formatted reports whether it's from Parse, not Plain.
+func (d *Doc) Formatted() bool { return !d.plain }
+
+// item is one line that is the same at every width, or, with flow, rule or
+// raw set, what the width decides the lines of.
+type item struct {
+	line string
+	wide int // line's width in cells
+	at   int // where in the text it's from, -1 when nothing says
+	flow *flow
+	rule *ctx
+	raw  bool // line is text with no style yet, and wraps with its spaces kept
+}
+
+// Parse is v ready to be laid out. With markdown it can take far longer than
+// its length suggests, and it can't be stopped.
+func Parse(v side.View, s Styles) *Doc {
+	d := &drawer{codes: newCodes(s)}
 	if v.Format == side.Text {
-		r.text(v.Text)
+		d.text(v.Text)
 	} else {
-		r.markdown([]byte(v.Text))
+		d.markdown([]byte(v.Text))
 	}
-	for len(r.lines) > 0 && strings.TrimSpace(ansi.Strip(r.lines[len(r.lines)-1])) == "" {
-		r.lines = r.lines[:len(r.lines)-1]
+	return &Doc{items: d.items, size: len(v.Text), codes: d.codes}
+}
+
+// Plain is v's text as it is, wrapped: what shows while Parse is at work, and
+// instead of what it gives when it takes too long. note, when there is one,
+// is a muted line before it. It's quick whatever the text is.
+func Plain(v side.View, s Styles, note string) *Doc {
+	d := &drawer{codes: newCodes(s)}
+	if note != "" {
+		d.at = 0
+		d.prose(pieces{{note, key{base: baseMuted}}}, ctx{})
 	}
-	return r.lines
+	for off, rest := 0, v.Text; len(rest) > 0; {
+		line, after, _ := strings.Cut(rest, "\n")
+		d.items = append(d.items, item{line: line, wide: width(line), at: off, raw: true})
+		off += len(rest) - len(after)
+		rest = after
+	}
+	return &Doc{items: d.items, size: len(v.Text), plain: true, codes: d.codes}
+}
+
+// Layout is a Doc's lines at one width.
+type Layout struct {
+	// Lines each stand alone: a line's styles are closed at its end. There's
+	// no blank line at the end, and an empty view has no lines.
+	Lines []string
+	Wide  int // the widest of Lines, in cells
+
+	places []place
+	size   int
+}
+
+// place is a line and where in the text it's from.
+type place struct{ line, at int }
+
+// Lay is d's lines for a view w cells wide. Lines from code, tables and text
+// can be wider than w; the caller cuts them.
+func (d *Doc) Lay(w int) *Layout {
+	l := &layer{w: max(w, 1), codes: &d.codes, out: &Layout{size: d.size}}
+	for i := range d.items {
+		it := &d.items[i]
+		if n := len(l.out.places); it.at >= 0 && (n == 0 || it.at > l.out.places[n-1].at) {
+			l.out.places = append(l.out.places, place{len(l.out.Lines), it.at})
+		}
+		switch {
+		case it.flow != nil:
+			l.wrap(it.flow)
+		case it.rule != nil:
+			n := max(1, min(l.w-it.rule.width, 40))
+			l.add(l.codes.render(it.rule.prefix, pieces{{strings.Repeat("─", n), key{base: baseMuted}}}), it.rule.width+n)
+		case it.raw:
+			l.raw(it)
+		default:
+			l.add(it.line, it.wide)
+		}
+	}
+	o := l.out
+	for len(o.Lines) > 0 && strings.TrimSpace(ansi.Strip(o.Lines[len(o.Lines)-1])) == "" {
+		o.Lines = o.Lines[:len(o.Lines)-1]
+	}
+	return o
+}
+
+// Place is where in the text line n is from, in bytes. Between the lines that
+// say, it's as far along as the line is.
+func (l *Layout) Place(n int) int {
+	i, _ := slices.BinarySearchFunc(l.places, n+1, func(p place, n int) int { return cmp.Compare(p.line, n) })
+	from, to := l.around(i)
+	return between(n, from.line, to.line, from.at, to.at)
+}
+
+// Line is the line of the text's byte at, the other way round from Place.
+func (l *Layout) Line(at int) int {
+	i, _ := slices.BinarySearchFunc(l.places, at+1, func(p place, at int) int { return cmp.Compare(p.at, at) })
+	from, to := l.around(i)
+	return between(at, from.at, to.at, from.line, to.line)
+}
+
+// around is the place before index i and the one at it, or the text's ends.
+func (l *Layout) around(i int) (from, to place) {
+	to = place{len(l.Lines), l.size}
+	if i > 0 {
+		from = l.places[i-1]
+	}
+	if i < len(l.places) {
+		to = l.places[i]
+	}
+	return from, to
+}
+
+// between is the number as far from a to b as n is from n0 to n1.
+func between(n, n0, n1, a, b int) int {
+	if n1 <= n0 {
+		return a
+	}
+	return a + (min(max(n, n0), n1)-n0)*(b-a)/(n1-n0)
+}
+
+// width is how many cells s takes. Most text is ASCII, where it's the length.
+func width(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] < ' ' || s[i] > '~' {
+			return ansi.StringWidth(s)
+		}
+	}
+	return len(s)
+}
+
+// Near is the part of a Layout's line that can show from column across, w
+// cells wide, and across in that part: a little more than shows at each side,
+// so what cuts it sees there's more. It saves reading all of a long line, as
+// the window draws every row again when A scrolls.
+func Near(line string, across, w int) (string, int) {
+	const spare = 4 // the widest character, and over
+	style := ""     // what the text at i is styled with
+	from, dropped := 0, 0
+	before := "" // the style at from
+	for i, at := 0, 0; i < len(line); {
+		if line[i] == '\x1b' {
+			end := i + strings.IndexByte(line[i:], 'm') + 1
+			if end <= i {
+				break // not one of ours
+			}
+			style = line[i:end]
+			i = end
+			continue
+		}
+		if at >= across+w+spare {
+			return before + line[from:i] + "\x1b[m", across - dropped
+		}
+		if at <= across-spare {
+			from, dropped, before = i, at, style
+		}
+		c, cw := firstChar(line[i:])
+		i += len(c)
+		at += cw
+	}
+	return before + line[from:], across - dropped
+}
+
+// firstChar is the first character of s as A sees it, and its width.
+func firstChar(s string) (string, int) {
+	if s[0] < utf8.RuneSelf && (len(s) == 1 || s[1] < utf8.RuneSelf) {
+		return s[:1], 1
+	}
+	return ansi.FirstGraphemeCluster(s, ansi.GraphemeWidth)
 }
 
 // base is which of the four styles a piece starts from.
@@ -91,7 +265,7 @@ type pieces []piece
 func (p pieces) width() int {
 	n := 0
 	for _, x := range p {
-		n += ansi.StringWidth(x.text)
+		n += width(x.text)
 	}
 	return n
 }
@@ -105,65 +279,59 @@ type ctx struct {
 	base   base
 }
 
-// drawer is one call of Lines.
+// drawer is one call of Parse or Plain.
 type drawer struct {
-	w      int
-	styles Styles
-	src    []byte
-	lines  []string
+	src   []byte
+	items []item
+	at    int // where the block being drawn starts in src, -1 when nothing says
 	// lead replaces the prefix on the next line: a list item's marker.
 	lead  pieces
 	leadW int
-	// codes holds, for each key, the escape sequences its style writes
-	// before and after text. They are found once, by drawing a sample.
-	codes [32]struct {
-		set        bool
-		pre, after string
-	}
+	codes codes
+	// tables is how much table has been drawn and refs how much of the
+	// addresses in reference links, both in bytes (maxTables, maxRefs).
+	tables, refs int
 }
 
-func (d *drawer) style(b base) lipgloss.Style {
-	switch b {
-	case baseMuted:
-		return d.styles.Muted
-	case baseHeading:
-		return d.styles.Heading
-	case baseCode:
-		return d.styles.Code
+// codes holds, for each key, the escape sequences its style writes before and
+// after text.
+type codes [32]struct{ pre, after string }
+
+// newCodes finds them by drawing a sample.
+func newCodes(s Styles) (c codes) {
+	for b, st := range []lipgloss.Style{baseText: s.Text, baseMuted: s.Muted, baseHeading: s.Heading, baseCode: s.Code} {
+		for i := range 8 {
+			k := key{base(b), i&1 != 0, i&2 != 0, i&4 != 0}
+			out := st.Bold(k.bold).Italic(k.italic).Strikethrough(k.strike).Render("x")
+			if i := strings.Index(out, "x"); i >= 0 {
+				c[k.index()].pre, c[k.index()].after = out[:i], out[i+1:]
+			}
+		}
 	}
-	return d.styles.Text
+	return c
 }
 
 // write adds the text in k's style to b. The style is closed after it, so
 // a line never leaks one.
-func (d *drawer) write(b *strings.Builder, k key, s string) {
+func (c *codes) write(b *strings.Builder, k key, s string) {
 	if s == "" {
 		return
 	}
-	c := &d.codes[k.index()]
-	if !c.set {
-		c.set = true
-		st := d.style(k.base).Bold(k.bold).Italic(k.italic).Strikethrough(k.strike)
-		out := st.Render("x")
-		if i := strings.Index(out, "x"); i >= 0 {
-			c.pre, c.after = out[:i], out[i+1:]
-		}
-	}
-	b.WriteString(c.pre)
+	b.WriteString(c[k.index()].pre)
 	b.WriteString(s)
-	b.WriteString(c.after)
+	b.WriteString(c[k.index()].after)
 }
 
 // render is the pieces as one line, neighbours in the same style sharing
 // one set of escapes.
-func (d *drawer) render(ps ...pieces) string {
+func (c *codes) render(ps ...pieces) string {
 	var b strings.Builder
 	var run strings.Builder
 	var cur key
 	have := false
 	flush := func() {
 		if have {
-			d.write(&b, cur, run.String())
+			c.write(&b, cur, run.String())
 			run.Reset()
 			have = false
 		}
@@ -184,15 +352,20 @@ func (d *drawer) render(ps ...pieces) string {
 	return b.String()
 }
 
-// takeLead is what the next line starts with: the lead, once, else the
-// context's prefix.
-func (d *drawer) takeLead(c ctx) pieces {
+// takeLead is what the next line starts with, and its width: the lead, once,
+// else the context's prefix.
+func (d *drawer) takeLead(c ctx) (pieces, int) {
 	if d.lead != nil {
-		p := d.lead
+		p, w := d.lead, d.leadW
 		d.lead, d.leadW = nil, 0
-		return p
+		return p, w
 	}
-	return c.prefix
+	return c.prefix, c.width
+}
+
+// fixed adds a line that's the same at every width.
+func (d *drawer) fixed(at, wide int, ps ...pieces) {
+	d.items = append(d.items, item{line: d.codes.render(ps...), wide: wide, at: at})
 }
 
 // blank adds an empty line inside c: its prefix with the spaces cut off the
@@ -207,23 +380,20 @@ func (d *drawer) blank(c ctx) {
 		}
 		p = p[:len(p)-1]
 	}
-	d.lines = append(d.lines, d.render(p))
+	d.fixed(-1, p.width(), p)
 }
 
 // ---- text
 
 func (d *drawer) text(s string) {
-	st := key{}
-	for len(s) > 0 {
-		line, rest, _ := strings.Cut(s, "\n")
-		s = rest
+	for off, rest := 0, s; len(rest) > 0; {
+		line, after, _ := strings.Cut(rest, "\n")
 		if strings.TrimSpace(line) == "" {
-			d.lines = append(d.lines, "")
-			continue
+			line = ""
 		}
-		var b strings.Builder
-		d.write(&b, st, line)
-		d.lines = append(d.lines, b.String())
+		d.fixed(off, width(line), pieces{{line, key{}}})
+		off += len(rest) - len(after)
+		rest = after
 	}
 }
 
@@ -231,7 +401,10 @@ func (d *drawer) text(s string) {
 
 func (d *drawer) markdown(src []byte) {
 	d.src = src
-	md := goldmark.New(goldmark.WithExtensions(extension.Table, extension.TaskList, extension.Strikethrough))
+	md := goldmark.New(goldmark.WithExtensions(extension.TaskList, extension.Strikethrough), goldmark.WithParserOptions(
+		parser.WithParagraphTransformers(util.Prioritized(tables{}, 200)),
+		parser.WithASTTransformers(util.Prioritized(extension.NewTableASTTransformer(), 0)),
+	))
 	doc := md.Parser().Parse(text.NewReader(src))
 	d.children(doc, ctx{}, true)
 }
@@ -242,14 +415,14 @@ func (d *drawer) markdown(src []byte) {
 func (d *drawer) children(parent ast.Node, c ctx, blanks bool) {
 	drawn := false
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
-		before := len(d.lines)
+		before := len(d.items)
 		if drawn && blanks {
 			d.blank(c)
 		}
-		mark := len(d.lines)
+		mark := len(d.items)
 		d.block(n, c)
-		if len(d.lines) == mark {
-			d.lines = d.lines[:before]
+		if len(d.items) == mark {
+			d.items = d.items[:before]
 			continue
 		}
 		drawn = true
@@ -258,20 +431,23 @@ func (d *drawer) children(parent ast.Node, c ctx, blanks bool) {
 
 // block draws one block.
 func (d *drawer) block(n ast.Node, c ctx) {
+	d.at = n.Pos()
 	switch n := n.(type) {
 	case *ast.Heading:
 		c.base = baseHeading
-		d.prose(n, c, key{base: baseHeading, bold: true})
+		d.prose(d.inlines(n, key{base: baseHeading, bold: true}), c)
 	case *ast.Paragraph, *ast.TextBlock:
-		d.prose(n, c, key{base: c.base})
+		d.prose(d.inlines(n, key{base: c.base}), c)
 	case *ast.ThematicBreak:
-		avail := max(1, min(d.w-c.width, 40))
-		d.emit(c, pieces{{strings.Repeat("─", avail), key{base: baseMuted}}})
+		rule := c
+		rule.prefix, rule.width = d.takeLead(c)
+		d.items = append(d.items, item{rule: &rule, at: d.at})
 	case *ast.FencedCodeBlock, *ast.CodeBlock:
 		d.codeLines(n, c)
 	case *ast.HTMLBlock:
 		d.codeLines(n, c)
 		if n.HasClosure() {
+			d.at = n.ClosureLine.Start
 			d.emit(c, pieces{{d.clean(string(n.ClosureLine.Value(d.src))), key{base: baseCode}}})
 		}
 	case *ast.Blockquote:
@@ -294,17 +470,23 @@ func (d *drawer) block(n ast.Node, c ctx) {
 
 // emit adds a line that isn't wrapped: the prefix, then ps.
 func (d *drawer) emit(c ctx, ps pieces) {
-	d.lines = append(d.lines, d.render(d.takeLead(c), ps))
+	prefix, w := d.takeLead(c)
+	d.fixed(d.at, w+ps.width(), prefix, ps)
 }
 
 func (d *drawer) codeLines(n ast.Node, c ctx) {
-	ls := n.Lines()
+	d.source(n.Lines(), c)
+}
+
+// source is lines of the text as they are, less the blank ones at the end.
+func (d *drawer) source(ls *text.Segments, c ctx) {
 	last := ls.Len()
 	for last > 0 && blankSegment(ls.At(last-1), d.src) {
 		last--
 	}
 	for i := 0; i < last; i++ {
 		seg := ls.At(i)
+		d.at = seg.Start
 		line := strings.TrimRight(string(seg.Value(d.src)), "\r\n")
 		d.emit(c, pieces{{d.clean(line), key{base: baseCode}}})
 	}
@@ -323,11 +505,11 @@ func (d *drawer) list(n *ast.List, c ctx) {
 	loose := !n.IsTight
 	drawn := false
 	for it := n.FirstChild(); it != nil; it = it.NextSibling() {
-		before := len(d.lines)
+		before := len(d.items)
 		if drawn && loose {
 			d.blank(c)
 		}
-		mark := len(d.lines)
+		mark := len(d.items)
 		marker := "• "
 		if n.IsOrdered() {
 			marker = strconv.Itoa(number) + "." + strings.Repeat(" ", digits-len(strconv.Itoa(number))) + " "
@@ -343,20 +525,20 @@ func (d *drawer) list(n *ast.List, c ctx) {
 				first, firstW = d.lead, d.leadW
 			}
 			d.lead = append(append(pieces(nil), first...), piece{marker, key{base: baseMuted}})
-			d.leadW = firstW + ansi.StringWidth(marker)
-			inner.prefix = append(append(pieces(nil), c.prefix...), piece{strings.Repeat(" ", ansi.StringWidth(marker)), key{}})
-			inner.width += ansi.StringWidth(marker)
+			d.leadW = firstW + width(marker)
+			inner.prefix = append(append(pieces(nil), c.prefix...), piece{strings.Repeat(" ", width(marker)), key{}})
+			inner.width += width(marker)
 		}
 		d.children(it, inner, loose)
-		if d.lead != nil && c.depth < maxDepth && len(d.lines) == mark {
+		if d.lead != nil && c.depth < maxDepth && len(d.items) == mark {
 			// An empty item still shows its marker.
-			d.lines = append(d.lines, d.render(d.lead))
+			d.fixed(it.Pos(), d.leadW, d.lead)
 		}
-		if len(d.lines) > mark || c.depth < maxDepth {
+		if len(d.items) > mark || c.depth < maxDepth {
 			d.lead, d.leadW = nil, 0
 		}
-		if len(d.lines) == mark {
-			d.lines = d.lines[:before]
+		if len(d.items) == mark {
+			d.items = d.items[:before]
 			d.lead, d.leadW = held, heldW
 			continue
 		}
@@ -389,11 +571,80 @@ func (d *drawer) decode(b []byte) string {
 	return d.clean(string(b))
 }
 
-// prose draws the inline content of n, wrapped to the view.
-func (d *drawer) prose(n ast.Node, c ctx, k key) {
+// flow is prose: words to put in lines when there's a width.
+type flow struct {
+	first, rest   pieces // what the first line starts with, and every other
+	firstW, restW int
+	pieces        pieces // of every word, one after another
+	words         []word
+}
+
+// word is a flow's pieces from one index to another, with no space in them.
+type word struct {
+	from, to int
+	w        int
+	space    key  // the style of the space before it
+	brk      bool // the line ends after it
+}
+
+// prose adds ps as a flow in c, when there's anything in it to see.
+func (d *drawer) prose(ps pieces, c ctx) {
+	f := &flow{}
+	seen := false
+	var cur word
+	end := func(brk bool) {
+		cur.to, cur.brk = len(f.pieces), brk
+		if brk || cur.to > cur.from {
+			f.words = append(f.words, cur)
+			seen = seen || cur.w > 0
+		}
+		cur = word{from: len(f.pieces)}
+	}
+	for _, p := range ps {
+		if p.text == "\n" {
+			end(true)
+			continue
+		}
+		for s := p.text; s != ""; {
+			seg, rest, space := strings.Cut(s, " ")
+			if seg != "" {
+				f.pieces = append(f.pieces, piece{seg, p.k})
+				cur.w += width(seg)
+			}
+			if space {
+				end(false)
+				cur.space = p.k
+			}
+			s = rest
+		}
+	}
+	end(false)
+	if !seen {
+		return
+	}
+	f.rest, f.restW = c.prefix, c.width
+	f.first, f.firstW = d.takeLead(c)
+	d.items = append(d.items, item{flow: f, at: d.at})
+}
+
+// inlines is the pieces of n's inline content, in style k.
+func (d *drawer) inlines(n ast.Node, k key) pieces {
 	var ps pieces
 	d.inline(n, k, &ps)
-	d.wrap(ps, c)
+	return ps
+}
+
+// address is where a link or image goes. One given once and used by many
+// links (a reference) could make the text far longer than what was sent, so
+// past maxRefs those are left out.
+func (d *drawer) address(dest []byte, ref *ast.ReferenceLink) string {
+	if ref != nil {
+		if d.refs+len(dest) > maxRefs {
+			return ""
+		}
+		d.refs += len(dest)
+	}
+	return d.decode(dest)
 }
 
 // inline appends the pieces for n's children, in style k.
@@ -433,14 +684,14 @@ func (d *drawer) inline(n ast.Node, k key, out *pieces) {
 			*out = append(*out, piece{d.clean(strings.ReplaceAll(b.String(), "\n", " ")), e})
 		case *ast.Link:
 			d.inline(ch, k, out)
-			dest := d.decode(ch.Destination)
+			dest := d.address(ch.Destination, ch.Reference)
 			if dest != "" && dest != d.plain(ch) {
 				*out = append(*out, piece{" ", k}, piece{"(" + dest + ")", key{base: baseMuted}})
 			}
 		case *ast.AutoLink:
 			*out = append(*out, piece{d.clean(string(ch.Label(d.src))), k})
 		case *ast.Image:
-			*out = append(*out, piece{"![" + d.plain(ch) + "](" + d.decode(ch.Destination) + ")", k})
+			*out = append(*out, piece{"![" + d.plain(ch) + "](" + d.address(ch.Destination, ch.Reference) + ")", k})
 		case *ast.RawHTML:
 			var b strings.Builder
 			for i := 0; i < ch.Segments.Len(); i++ {
@@ -489,10 +740,10 @@ func (d *drawer) plain(n ast.Node) string {
 func clip(p pieces, n int) pieces {
 	var out pieces
 	for _, x := range p {
-		w := ansi.StringWidth(x.text)
+		w := width(x.text)
 		if w > n {
 			x.text = ansi.Truncate(x.text, n, "")
-			w = ansi.StringWidth(x.text)
+			w = width(x.text)
 		}
 		n -= w
 		out = append(out, x)
@@ -500,75 +751,124 @@ func clip(p pieces, n int) pieces {
 	return out
 }
 
-// wrapper lays words out in lines no wider than the view.
-type wrapper struct {
-	d        *drawer
-	first    pieces // what the first line starts with
-	rest     pieces // and every other
-	firstW   int
-	restW    int
-	cur      pieces
-	curW     int
-	lineNo   int
-	word     pieces
-	wordW    int
-	spaceKey key
-	any      bool // a line has been added
+// layer is one call of Lay.
+type layer struct {
+	w     int
+	codes *codes
+	out   *Layout
 }
 
-// avail is how much room line n's text has.
-func (w *wrapper) avail() int {
-	if w.lineNo == 0 {
-		return max(1, w.d.w-w.firstW)
+func (l *layer) add(line string, wide int) {
+	l.out.Lines = append(l.out.Lines, line)
+	l.out.Wide = max(l.out.Wide, wide)
+}
+
+// raw wraps a line of text at its spaces, the rest of which stay as they are.
+func (l *layer) raw(it *item) {
+	s := it.line
+	add := func(s string, w int) {
+		var b strings.Builder
+		l.codes.write(&b, key{}, s)
+		l.add(b.String(), w)
 	}
-	return max(1, w.d.w-w.restW)
+	if it.wide <= l.w {
+		add(s, it.wide)
+		return
+	}
+	start, w := 0, 0       // of the line being filled
+	space, spaceW := -1, 0 // the last space in it after a word
+	word := false
+	for off := 0; off < len(s); {
+		c, cw := firstChar(s[off:])
+		if w+cw > l.w {
+			switch {
+			case c == " ":
+				add(s[start:off], w)
+				off++
+				start = off
+			case space >= 0:
+				add(s[start:space], spaceW)
+				start = space + 1
+				off = start
+			case off > start:
+				add(s[start:off], w)
+				start = off
+			default: // a wide character in a one cell line
+				add("…", 1)
+				off += len(c)
+				start = off
+			}
+			w, space, word = 0, -1, false
+			continue
+		}
+		if c != " " {
+			word = true
+		} else if word {
+			space, spaceW = off, w
+		}
+		w += cw
+		off += len(c)
+	}
+	if start < len(s) {
+		add(s[start:], w)
+	}
+}
+
+// wrapper lays a flow's words out in lines no wider than the view.
+type wrapper struct {
+	l             *layer
+	first, rest   pieces // as the flow's, cut to leave a cell for text
+	firstW, restW int
+	cur           pieces
+	curW          int
+	lineNo        int
+}
+
+// start is what the line being filled starts with, and its width.
+func (w *wrapper) start() (pieces, int) {
+	if w.lineNo == 0 {
+		return w.first, w.firstW
+	}
+	return w.rest, w.restW
+}
+
+// avail is how much room the line being filled has for text.
+func (w *wrapper) avail() int {
+	_, n := w.start()
+	return max(1, w.l.w-n)
 }
 
 func (w *wrapper) endLine() {
-	prefix := w.rest
-	if w.lineNo == 0 {
-		prefix = w.first
-	}
-	w.d.lines = append(w.d.lines, w.d.render(prefix, w.cur))
+	prefix, n := w.start()
+	w.l.add(w.l.codes.render(prefix, w.cur), n+w.curW)
 	w.cur, w.curW = w.cur[:0], 0
 	w.lineNo++
 }
 
-// flushWord places the word just read.
-func (w *wrapper) flushWord() {
-	if len(w.word) == 0 {
-		return
-	}
+// place puts a word on the line, or on the next when it doesn't fit.
+func (w *wrapper) place(ps pieces, n int, space key) {
 	if w.curW > 0 {
-		if w.curW+1+w.wordW <= w.avail() {
-			w.cur = append(w.cur, piece{" ", w.spaceKey})
-			w.curW++
-			w.add(w.word, w.wordW)
-			w.word, w.wordW = w.word[:0], 0
+		if w.curW+1+n <= w.avail() {
+			w.cur = append(append(w.cur, piece{" ", space}), ps...)
+			w.curW += 1 + n
 			return
 		}
 		w.endLine()
 	}
-	if w.wordW <= w.avail() {
-		w.add(w.word, w.wordW)
-	} else {
-		w.split()
+	if n <= w.avail() {
+		w.cur = append(w.cur, ps...)
+		w.curW += n
+		return
 	}
-	w.word, w.wordW = w.word[:0], 0
-}
-
-func (w *wrapper) add(p pieces, n int) {
-	w.cur = append(w.cur, p...)
-	w.curW += n
+	w.split(ps)
 }
 
 // split places a word that is wider than a line, a character at a time.
-func (w *wrapper) split() {
-	for _, p := range w.word {
+func (w *wrapper) split(ps pieces) {
+	for _, p := range ps {
 		s, start := p.text, 0
-		off := 0
-		for off < len(s) {
-			c, cw := ansi.FirstGraphemeCluster(s[off:], ansi.GraphemeWidth)
+		for off := 0; off < len(s); {
+			c, cw := firstChar(s[off:])
 			avail := w.avail()
 			if w.curW+cw > avail {
 				if off > start {
@@ -591,60 +891,32 @@ func (w *wrapper) split() {
 			w.curW += cw
 			off += len(c)
 		}
-		if off > start {
-			w.cur = append(w.cur, piece{s[start:off], p.k})
+		if start < len(s) {
+			w.cur = append(w.cur, piece{s[start:], p.k})
 		}
 	}
 }
 
-// wrap lays ps out as lines in c, breaking at spaces.
-func (d *drawer) wrap(ps pieces, c ctx) {
-	w := &wrapper{d: d, rest: c.prefix, restW: c.width, first: c.prefix, firstW: c.width}
-	if d.lead != nil {
-		w.first, w.firstW = d.lead, d.leadW
-	}
+// wrap lays f out as lines, breaking at spaces.
+func (l *layer) wrap(f *flow) {
+	w := &wrapper{l: l, first: f.first, firstW: f.firstW, rest: f.rest, restW: f.restW}
 	// A prefix that leaves no room for text is cut so one cell fits.
-	if w.firstW > d.w-1 {
-		w.first, w.firstW = clip(w.first, d.w-1), d.w-1
+	if w.firstW > l.w-1 {
+		w.first, w.firstW = clip(w.first, l.w-1), l.w-1
 	}
-	if w.restW > d.w-1 {
-		w.rest, w.restW = clip(w.rest, d.w-1), d.w-1
+	if w.restW > l.w-1 {
+		w.rest, w.restW = clip(w.rest, l.w-1), l.w-1
 	}
-	consumed := d.lead != nil
-	started := len(d.lines)
-	for _, p := range ps {
-		s := p.text
-		for s != "" {
-			if p.text == "\n" {
-				w.flushWord()
-				if w.curW > 0 || len(w.cur) > 0 {
-					w.endLine()
-				}
-				break
-			}
-			i := strings.IndexByte(s, ' ')
-			seg := s
-			if i >= 0 {
-				seg = s[:i]
-			}
-			if seg != "" {
-				w.word = append(w.word, piece{seg, p.k})
-				w.wordW += ansi.StringWidth(seg)
-			}
-			if i < 0 {
-				break
-			}
-			w.flushWord()
-			w.spaceKey = p.k
-			s = s[i+1:]
+	for _, x := range f.words {
+		if x.to > x.from {
+			w.place(f.pieces[x.from:x.to], x.w, x.space)
+		}
+		if x.brk && len(w.cur) > 0 {
+			w.endLine()
 		}
 	}
-	w.flushWord()
 	if w.curW > 0 {
 		w.endLine()
-	}
-	if consumed && len(d.lines) > started {
-		d.lead, d.leadW = nil, 0
 	}
 }
 
@@ -655,6 +927,7 @@ func (d *drawer) table(n *east.Table, c ctx) {
 		ps    pieces
 		width int
 		align east.Alignment
+		at    int
 	}
 	var rows [][]cell
 	header := 0
@@ -666,11 +939,11 @@ func (d *drawer) table(n *east.Table, c ctx) {
 			header = len(rows) + 1
 		}
 		for ce := r.FirstChild(); ce != nil; ce = ce.NextSibling() {
-			cl := cell{}
+			cl := cell{at: r.Pos()}
 			if tc, ok := ce.(*east.TableCell); ok {
 				cl.align = tc.Alignment
 			}
-			d.inline(ce, k, &cl.ps)
+			cl.ps = d.inlines(ce, k)
 			for i := range cl.ps {
 				cl.ps[i].text = strings.ReplaceAll(cl.ps[i].text, "\n", " ")
 			}
@@ -695,8 +968,24 @@ func (d *drawer) table(n *east.Table, c ctx) {
 			widths[i] = max(widths[i], cl.width)
 		}
 	}
+	// What it comes to, from the widths alone. The last column only has spaces
+	// before its text.
+	row := 3 * (cols - 1)
+	for _, w := range widths[:cols-1] {
+		row += w
+	}
+	if a := rows[0][len(rows[0])-1].align; a == east.AlignRight || a == east.AlignCenter {
+		row += widths[cols-1]
+	}
+	size := (len(rows) + 1) * row
+	if src, ok := n.AttributeString(sourceAttr); ok && d.tables+size > maxTables {
+		d.source(src.(*text.Segments), c)
+		return
+	}
+	d.tables += size
 	bar := key{base: baseMuted}
 	for ri, r := range rows {
+		d.at = r[0].at
 		var line pieces
 		for i := 0; i < cols; i++ {
 			if i > 0 {
@@ -716,7 +1005,9 @@ func (d *drawer) table(n *east.Table, c ctx) {
 			}
 			line = append(line, piece{strings.Repeat(" ", left), key{}})
 			line = append(line, cl.ps...)
-			line = append(line, piece{strings.Repeat(" ", gap-left), key{}})
+			if i < cols-1 {
+				line = append(line, piece{strings.Repeat(" ", gap-left), key{}})
+			}
 		}
 		d.emit(c, line)
 		if ri+1 == header {
@@ -730,6 +1021,74 @@ func (d *drawer) table(n *east.Table, c ctx) {
 			d.emit(c, rule)
 		}
 	}
+}
+
+// sourceAttr is the attribute of a table that has its lines in the text.
+const sourceAttr = "source"
+
+// cellsLeft is how many more cells the view's tables can have.
+var cellsLeft = parser.NewContextKey()
+
+// tables makes tables of paragraphs as goldmark does, and notes their source.
+// goldmark gives every row as many cells as the header, so a few bytes a row
+// can be a great many: once a view's tables have more cells than it has bytes,
+// and some, the rest of them are code instead.
+type tables struct{}
+
+func (tables) Transform(n *ast.Paragraph, r text.Reader, pc parser.Context) {
+	left, ok := pc.Get(cellsLeft).(int)
+	if !ok {
+		left = 4096 + len(r.Source())
+	}
+	lines := slices.Clone(n.Lines().Sliced(0, n.Lines().Len()))
+	for i, l := range lines {
+		if cols := delimiters(l.Value(r.Source())); i > 0 && cols*(len(lines)-i) > left {
+			asCode(n, i-1, lines[i-1:])
+			return
+		}
+	}
+	parent, before := n.Parent(), n.PreviousSibling()
+	extension.NewTableParagraphTransformer().Transform(n, r, pc)
+	made := n.NextSibling()
+	if n.Parent() == nil { // the table was all of it
+		if made = parent.FirstChild(); before != nil {
+			made = before.NextSibling()
+		}
+	}
+	if t, ok := made.(*east.Table); ok {
+		src := text.NewSegments()
+		src.AppendAll(lines[len(lines)-t.ChildCount()-1:]) // its rows, and the line under the header
+		t.SetAttributeString(sourceAttr, src)
+		pc.Set(cellsLeft, left-t.ChildCount()*len(t.Alignments))
+	}
+}
+
+// delimiters is how many columns a table has by the line under its header, 0
+// when line isn't one.
+func delimiters(line []byte) int {
+	line = bytes.TrimSpace(line)
+	if bytes.IndexByte(line, '-') < 0 || len(bytes.Trim(line, "|-: ")) > 0 {
+		return 0
+	}
+	line = bytes.TrimSuffix(bytes.TrimPrefix(line, []byte("|")), []byte("|"))
+	return 1 + bytes.Count(line, []byte("|"))
+}
+
+// asCode puts a code block of src, n's lines from the given one on, after what
+// is left of n.
+func asCode(n *ast.Paragraph, from int, src []text.Segment) {
+	code := ast.NewCodeBlock()
+	code.Lines().AppendAll(src)
+	parent := n.Parent()
+	parent.InsertAfter(parent, n, code)
+	if from == 0 {
+		parent.RemoveChild(parent, n)
+		return
+	}
+	n.Lines().SetSliced(0, from)
+	last := n.Lines().At(from - 1)
+	last.Stop-- // its newline
+	n.Lines().Set(from-1, last)
 }
 
 func blankSegment(s text.Segment, src []byte) bool {
