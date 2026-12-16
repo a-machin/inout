@@ -152,6 +152,13 @@ const (
 	// TypeNotes moves the window to project Project's notes tab ("" is the
 	// top level's), opening it when it isn't open; an error (ID pairs it)
 	// says why it couldn't.
+	//
+	// With Stay, any of TypeForum, TypeBoard and TypeNotes opens the tab and
+	// leaves the window where it is, for a window to show it in a float. The
+	// answer, to that window only, has the same type and ID, with Project
+	// and the tab's id in Tab, and comes after a list that has the tab.
+	// Opening the forum this way doesn't count as having seen it: the window
+	// says so when it shows it (TypeForumSeen).
 	TypeNotes = "notes"
 )
 
@@ -203,6 +210,10 @@ const (
 	// a global one), in its float (inout goto on a shell). The server doesn't
 	// move the window: from another project the window goes to Project itself.
 	TypeShell = "shell"
+	// TypeEscUnused tells a window showing tab Tab that the program in it had
+	// no use for the esc A pressed there (the esc-unused call), so the window
+	// may use it, as to close the float the tab is in.
+	TypeEscUnused = "esc-unused"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).
@@ -378,6 +389,10 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
+
+	// Stay, in forum, board and notes, opens the tab without moving the
+	// window to it.
+	Stay bool `json:"stay,omitempty"`
 	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`

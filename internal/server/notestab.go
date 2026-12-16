@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -236,17 +237,15 @@ func (s *Server) notesTabFor(project string) (string, error) {
 	return tab, nil
 }
 
-// goToNotes moves window c to project's notes tab ("" is the top level),
-// opening it when it isn't open.
-func (c *client) goToNotes(project string, id string) {
-	tab, err := c.srv.notesTabFor(project)
+// goToNotes moves window c to the notes tab of the project m names ("" is the
+// top level), opening it when it isn't open, or only opens it with m's Stay.
+func (c *client) goToNotes(m protocol.Message) {
+	tab, err := c.srv.notesTabFor(m.Project)
 	if err != nil {
-		c.fail(id, err.Error())
+		c.fail(m.ID, err.Error())
 		return
 	}
-	// The window learns of the tab before it goes there.
-	c.srv.sendTabsTo([]*client{c})
-	c.goTo(tab)
+	c.goToOrStay(m, tab)
 }
 
 // openNotesFrom is space-open for the notes: every window showing tab caller

@@ -310,6 +310,7 @@ func (s *Server) registerMCPCalls() {
 		return paths.ProjectDir(r.ProjectID), nil
 	}
 	s.calls["space-open"] = s.spaceOpen
+	s.calls["esc-unused"] = s.escUnused
 	s.calls["send-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID    string `json:"id"`
@@ -769,6 +770,25 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	}
 	for _, w := range windows {
 		w.send(protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: a.Space})
+	}
+	return "ok", nil
+}
+
+// escUnused is the esc-unused call: A pressed esc in tab caller and its
+// program had nothing to leave. Every window showing the tab now is told, as
+// what esc does there is the window's to say. None showing it isn't an error,
+// as A may have just left.
+func (s *Server) escUnused(caller string, _ json.RawMessage) (any, error) {
+	if _, err := s.callerRecord("esc-unused", caller); err != nil {
+		return nil, err
+	}
+	for _, w := range s.windows() {
+		w.mu.Lock()
+		showing := w.views[caller] != nil && !w.covered
+		w.mu.Unlock()
+		if showing {
+			w.send(protocol.Message{Type: protocol.TypeEscUnused, Tab: caller})
+		}
 	}
 	return "ok", nil
 }

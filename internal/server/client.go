@@ -12,7 +12,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -378,16 +377,16 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
-		go c.goToForum(m.Project, m.ID)
+		go c.goToForum(m)
 	case protocol.TypeBoard:
 		c.srv.used(c)
 		// Opening the board tab starts a program: never on the reader.
-		go c.goToBoard(m.Project, m.ID)
+		go c.goToBoard(m)
 	case protocol.TypeNotes:
 		c.srv.used(c)
 		// Waits for an editor that's closing, and starts one: never on the
 		// reader.
-		go c.goToNotes(m.Project, m.ID)
+		go c.goToNotes(m)
 	case protocol.TypeForumSeen:
 		// Reads the forum file and writes the projects store: never on
 		// the reader.
@@ -919,6 +918,18 @@ func (c *client) goTo(id string) {
 	}
 }
 
+// goToOrStay moves the window to tab, which its ask m was for. With m's Stay
+// it answers with the tab instead, and the window stays where it is. Either
+// way the window learns of the tab from a list first.
+func (c *client) goToOrStay(m protocol.Message, tab string) {
+	c.srv.sendTabsTo([]*client{c})
+	if m.Stay {
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Project: m.Project, Tab: tab})
+		return
+	}
+	c.goTo(tab)
+}
+
 // showShell asks the window to show float's own shell r in its float, once it
 // has been sent a list with it. It's the window that moves, when r is another
 // project's.
@@ -1021,10 +1032,10 @@ func (s *Server) onTab(focused, base string) string {
 
 // follow puts the window in the project of the tab A is on now that its
 // focus has just moved to id. A float or panel with nothing open under it
-// leaves the window where it is, and so does the harness dropped down over
-// another tab, as it drops down over any project. The harness gone to as a
-// tab, the window's base, puts the window at the top level, where the
-// harness is.
+// leaves the window where it is, and so does a tab shown in a float, such as
+// a project's forum or the harness, whatever is under it. One gone to as a
+// tab, the window's base, puts the window in its project: the harness's is
+// the top level.
 func (c *client) follow(id string) {
 	r, ok := c.srv.tabs.listedRecord(c.on(id))
 	if !ok || !r.InBar() {
@@ -1033,7 +1044,7 @@ func (c *client) follow(id string) {
 	c.mu.Lock()
 	over := c.base != r.ID
 	c.mu.Unlock()
-	if over && (r.Role == roles.Harness || r.ID != id) {
+	if over {
 		return
 	}
 	c.followTo(r, func() bool { return c.focused == id })

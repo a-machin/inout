@@ -434,7 +434,7 @@ var joinedCases = []joinedCase{
 	{name: "open forum, then the float closed", empty: true, run: func(j *joined, d time.Duration) []standing {
 		j.ctrl(tea.KeySpace)
 		j.opened()
-		go j.srv.clientsNow()[0].goToForum("pc", "")
+		go j.srv.clientsNow()[0].goToForum(protocol.Message{Type: protocol.TypeForum, Project: "pc"})
 		want := j.forumIn() // the tab is there, and the window about to be moved
 		time.Sleep(d)
 		j.do(func() tea.Cmd { return j.m.CloseFloat() })

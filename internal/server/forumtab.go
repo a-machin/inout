@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -127,32 +128,34 @@ func (s *Server) forumTabFailedFor(project string) bool {
 	return s.forumTabFailed[project]
 }
 
-// goToForum moves window c to project's forum tab, opening it when it
-// isn't open. The top level and an archived project have none.
-func (c *client) goToForum(project string, id string) {
-	if project == "" {
-		c.fail(id, errNoForumAtTop.Error())
+// goToForum moves window c to the forum tab of the project m names, opening
+// it when it isn't open, or only opens it with m's Stay. The top level and an
+// archived project have none.
+func (c *client) goToForum(m protocol.Message) {
+	if m.Project == "" {
+		c.fail(m.ID, errNoForumAtTop.Error())
 		return
 	}
-	p, err := c.srv.project(project)
+	p, err := c.srv.project(m.Project)
 	switch {
 	case err != nil:
-		c.fail(id, err.Error())
+		c.fail(m.ID, err.Error())
 		return
 	case p.Archived:
-		c.fail(id, p.Name+" is archived, so its forum can't be opened")
+		c.fail(m.ID, p.Name+" is archived, so its forum can't be opened")
 		return
 	}
-	tab, err := c.srv.ensureForumTab(project)
+	tab, err := c.srv.ensureForumTab(m.Project)
 	if err != nil {
-		c.fail(id, "The forum couldn't be opened: "+err.Error())
+		c.fail(m.ID, "The forum couldn't be opened: "+err.Error())
 		return
 	}
-	// Opening the forum counts as having seen its posts.
-	if err := c.srv.markForumSeen(project); err != nil {
-		log.Printf("server: can't mark the forum of %q seen: %v", project, err)
+	// Going to the forum counts as having seen its posts. A window that stays
+	// where it is says so itself once it shows it.
+	if !m.Stay {
+		if err := c.srv.markForumSeen(m.Project); err != nil {
+			log.Printf("server: can't mark the forum of %q seen: %v", m.Project, err)
+		}
 	}
-	// The window learns of the tab before it goes there.
-	c.srv.sendTabsTo([]*client{c})
-	c.goTo(tab)
+	c.goToOrStay(m, tab)
 }
