@@ -188,9 +188,9 @@ func TestTabHistoryGolden(t *testing.T) {
 	golden(t, h, "tab-history-120x30")
 }
 
-// Reopen closed tab has only a direct key: help lists it with that, and the
-// key popup (which is keys after the prefix) leaves it out.
-func TestReopenIsInHelpNotThePopup(t *testing.T) {
+// Reopen closed tab is in help with its direct key, and in the prefix menu
+// with the one after the prefix.
+func TestReopenIsInHelpAndTheMenu(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+shift+?")
 	if l := helpLine(t, h, "ctrl+shift+t"); !strings.Contains(l, "reopen the last closed") || strings.Contains(l, "ctrl+b") {
@@ -200,7 +200,7 @@ func TestReopenIsInHelpNotThePopup(t *testing.T) {
 		t.Errorf("help: %q", l)
 	}
 	h.press("esc", "ctrl+b")
-	if p := ansi.Strip(h.m.popup()); strings.Contains(p, "Reopen") {
+	if p := ansi.Strip(h.m.popup()); !strings.Contains(p, "reopen closed") {
 		t.Errorf("popup:\n%s", p)
 	}
 }

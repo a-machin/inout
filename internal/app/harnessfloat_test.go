@@ -148,9 +148,9 @@ func TestHarnessSameKeyCloses(t *testing.T) {
 		tab  string
 	}{
 		{[]string{"ctrl+space"}, "h"},
-		{[]string{"ctrl+b", "S"}, "h"},
+		{[]string{"ctrl+b", "space"}, "h"},
 		{[]string{"ctrl+shift+s"}, "am"},
-		{[]string{"ctrl+b", "space"}, "am"},
+		{[]string{"ctrl+b", "S"}, "am"},
 	} {
 		h := listWindow(t, "a1")
 		openHarness(t, h, c.tab, c.keys...)
@@ -221,7 +221,7 @@ func TestHarnessTopLevelNone(t *testing.T) {
 		if everything {
 			h.m.SelectEverything()
 		}
-		for _, keys := range [][]string{{"ctrl+shift+s"}, {"ctrl+b", "space"}} {
+		for _, keys := range [][]string{{"ctrl+shift+s"}, {"ctrl+b", "S"}} {
 			h.srv.take()
 			h.press(keys...)
 			h.srv.none(t, protocol.TypeHarness)

@@ -26,8 +26,8 @@ id = "links.show"
 title = "Links"
 list = "links.list"
 
-# The prefix popup calls it "links" itself, so the key has no label.
 [[keys]]
 key = "prefix l"
 command = "links.show"
-group = "View"
+group = "Session"
+label = "links"

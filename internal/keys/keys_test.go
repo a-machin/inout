@@ -124,15 +124,12 @@ func TestHarnessDirectKeys(t *testing.T) {
 	}
 }
 
-func TestTopHarnessPrefixKeys(t *testing.T) {
+func TestHarnessPrefixKeys(t *testing.T) {
 	km := Resolve(defaults(t))
-	for _, key := range []string{"S"} {
-		if got, _ := km.AfterPrefix(key); got != TopHarness {
-			t.Errorf("prefix %s is %q, want %q", key, got, TopHarness)
+	for key, want := range map[string]Action{"space": TopHarness, "S": Harness} {
+		if got, _ := km.AfterPrefix(key); got != want {
+			t.Errorf("prefix %s is %q, want %q", key, got, want)
 		}
-	}
-	if got, _ := km.AfterPrefix("space"); got != Harness {
-		t.Errorf("prefix space is %q, want %q", got, Harness)
 	}
 }
 
@@ -694,7 +691,7 @@ func TestKeysPageBindings(t *testing.T) {
 			t.Errorf("Direct(%q) = %q; want nothing", k, a)
 		}
 	}
-	after := map[string]Action{"space": Harness, "S": TopHarness, "c": NewClaudeTab, ":": Palette, "b": FocusList}
+	after := map[string]Action{"space": TopHarness, "S": Harness, "c": NewClaudeTab, ":": Palette, "b": FocusList}
 	for k, want := range after {
 		if got, ok := km.AfterPrefix(k); !ok || got != want {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
@@ -785,8 +782,8 @@ func TestNotesKeysHeldByWindowActions(t *testing.T) {
 
 func TestCtrlSpaceAfterCtrlPrefixIsSpace(t *testing.T) {
 	km := Resolve(defaults(t))
-	if a, _ := km.AfterPrefix("ctrl+space"); a != Harness {
-		t.Errorf("AfterPrefix(ctrl+space) = %q, want harness", a)
+	if a, _ := km.AfterPrefix("ctrl+space"); a != TopHarness {
+		t.Errorf("AfterPrefix(ctrl+space) = %q, want top-harness", a)
 	}
 	s := defaults(t)
 	s.Prefix = "alt+a"
@@ -840,7 +837,7 @@ func TestKeysPageMap(t *testing.T) {
 		key  string
 		want Action
 	}{
-		{"space", Harness}, {"S", TopHarness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
+		{"space", TopHarness}, {"S", Harness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
 		{"o", ProjectPicker}, {":", Palette}, {"/", Palette}, {"?", Help}, {`\`, Float},
 		{"b", FocusList}, {"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
 		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)},
@@ -876,7 +873,7 @@ func TestCtrlSpaceAfterPrefix(t *testing.T) {
 	if km.Prefix() != "ctrl+b" {
 		t.Skipf("default prefix is %q", km.Prefix())
 	}
-	if a, _ := km.AfterPrefix("ctrl+space"); a != Harness {
-		t.Errorf("AfterPrefix(ctrl+space) = %q, want harness", a)
+	if a, _ := km.AfterPrefix("ctrl+space"); a != TopHarness {
+		t.Errorf("AfterPrefix(ctrl+space) = %q, want top-harness", a)
 	}
 }

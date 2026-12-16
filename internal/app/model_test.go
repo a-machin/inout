@@ -478,11 +478,11 @@ func TestPopupAfterDelay(t *testing.T) {
 	before := h.view()
 
 	cmd := h.press("ctrl+b")
-	if strings.Contains(h.plain(), "harness float") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the popup drew before the delay")
 	}
 	h.update(cmd())
-	if !strings.Contains(h.plain(), "harness float") {
+	if !strings.Contains(h.plain(), "main harness") {
 		t.Fatalf("no popup after the delay:\n%s", h.plain())
 	}
 	x, y, _, ht := h.m.popupRect()
@@ -504,12 +504,12 @@ func TestPopupAfterDelay(t *testing.T) {
 
 	// The screen keeps updating under the popup.
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 29, Lines: map[int]string{0: "updated row"}})
-	if !strings.Contains(h.plain(), "updated row") || !strings.Contains(h.plain(), "harness float") {
+	if !strings.Contains(h.plain(), "updated row") || !strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the screen should update with the popup up")
 	}
 	h.press("t")
 	h.srv.last(t, protocol.TypeNew)
-	if strings.Contains(h.plain(), "harness float") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the popup should close after a key")
 	}
 }
@@ -522,7 +522,7 @@ func TestPrefixInsideDelayNeverDrawsPopup(t *testing.T) {
 	h.press("t")
 	h.srv.last(t, protocol.TypeNew)
 	h.update(cmd())
-	if strings.Contains(h.plain(), "harness float") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the popup drew after the key it was waiting for")
 	}
 	// A late timer from one prefix doesn't open the popup for the next.
@@ -530,11 +530,11 @@ func TestPrefixInsideDelayNeverDrawsPopup(t *testing.T) {
 	h.press("esc")
 	cmd2 := h.press("ctrl+b")
 	h.update(cmd())
-	if strings.Contains(h.plain(), "harness float") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("an old timer opened the popup")
 	}
 	h.update(cmd2())
-	if !strings.Contains(h.plain(), "harness float") {
+	if !strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the current timer should open it")
 	}
 }
@@ -726,8 +726,10 @@ func TestPopupFitsANarrowTab(t *testing.T) {
 	h := start(t, s, 80, 50, threeTabs)
 	h.press("ctrl+b")
 	x, _, w, _ := h.m.popupRect()
-	if x < 28 || x+w > 80-1 {
-		t.Fatalf("popup x=%d w=%d in a 52-column tab area", x, w)
+	tabX, _ := h.m.tabOrigin()
+	tabW, _ := h.m.tabArea()
+	if x <= tabX || x+w >= tabX+tabW {
+		t.Fatalf("popup x=%d w=%d in a %d-column tab area at %d", x, w, tabW, tabX)
 	}
 	if !strings.Contains(h.plain(), "notifications") {
 		t.Fatal("the popup lost a group")

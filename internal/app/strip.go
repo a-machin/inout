@@ -98,7 +98,7 @@ func (m *Model) usualStrip() string {
 	}
 	if m.mode == modePrefix {
 		// The popup above lists the keys; the bar says what is happening.
-		line := muted.Render("prefix › waiting for a key")
+		line := muted.Render("prefix › waiting for a key · esc cancel")
 		parts = append(parts, line)
 	} else if m.hintsShown() {
 		parts = append(parts, m.hintsText())
@@ -186,7 +186,7 @@ func (m *Model) copyStrip(text, muted lipgloss.Style, hints func([][2]string) st
 }
 
 // shortKey writes a key the short way the strip uses: ^ for ctrl, ⌥ for
-// alt and ⇧ for shift, in the Mac's order, so ctrl+shift+n/p is ^⇧n/p.
+// alt, ⇧ for shift and ⌘ for super, in the Mac's order, so ctrl+shift+n/p is ^⇧n/p.
 func shortKey(k string) string {
 	parts := strings.Split(k, "+")
 	if len(parts) < 2 || parts[len(parts)-1] == "" {
@@ -197,7 +197,7 @@ func shortKey(k string) string {
 		has[p] = true
 	}
 	out := ""
-	for _, mod := range []struct{ name, sign string }{{"ctrl", "^"}, {"alt", "⌥"}, {"shift", "⇧"}} {
+	for _, mod := range []struct{ name, sign string }{{"ctrl", "^"}, {"alt", "⌥"}, {"shift", "⇧"}, {"super", "⌘"}} {
 		if has[mod.name] {
 			out += mod.sign
 			delete(has, mod.name)

@@ -13,6 +13,7 @@
 │ or press n here.             ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │                              ││                                   ││              │ MOVING BETWEEN BLOCKS                                                                            │               │
 │                              ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
+│                              ││                                   ││              │ ctrl+b arrows                 the same, after the prefix                                         │               │
 │                              ││                                   ││              │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │               │
 │                              ││                                   ││              │ esc / q (in a list)           back to the terminal                                               │               │
 │                              ││                                   ││              │ ctrl+shift+b                  column 2, or the projects when they're hidden                      │               │
@@ -20,7 +21,7 @@
 │                              ││                                   ││              │ HARNESSES                                                                                        │               │
 │                              ││                                   ││              │ ctrl+space                    main harness (again: back)                                         │               │
 │                              ││                                   ││              │ ctrl+shift+s                  this project's harness                                             │               │
-│                              ││                                   ││              │ ctrl+b S / ctrl+b space       the same two                                                       │               │
+│                              ││                                   ││              │ ctrl+b space / ctrl+b S       the same two                                                       │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ IN COLUMNS 1 AND 2                                                                               │               │
 │                              ││                                   ││              │ j k / arrows                  move (into the next block at the end)                              │               │
@@ -34,9 +35,8 @@
 │                              ││                                   ││              │ J K                           move a session                                                     │               │
 │                              ││                                   ││              │ o                             Claude's record                                                    │               │
 │                              ││                                   ││              │ tab / shift+tab               links in the Session block                                         │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              │╰───────────────────────────────────╯│              │ SESSIONS                                                                                         │               │
-│                              │╭ SESSION ──────────────────────────╮│              │ ctrl+shift+n / p              next / previous in this project                                    │               │
+│                              │╰───────────────────────────────────╯│              │                                                                                                  │               │
+│                              │╭ SESSION ──────────────────────────╮│              │ SESSIONS                                                                                         │               │
 │                              ││ 1 zsh · shell                     ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││ ~/inout                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

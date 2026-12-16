@@ -118,7 +118,7 @@ func TestStripGroupsAndShortKeys(t *testing.T) {
 	if plain = plain[strings.LastIndex(plain, "\n")+1:]; !strings.HasPrefix(plain, "prefix › waiting for a key") {
 		t.Fatalf("strip doesn't say the prefix waits: %q", plain)
 	}
-	for k, want := range map[string]string{"ctrl+shift+n/p": "^⇧n/p", "ctrl+alt+p": "^⌥p", `ctrl+\`: `^\`, "f1": "f1", "super+k": "super+k"} {
+	for k, want := range map[string]string{"ctrl+shift+n/p": "^⇧n/p", "ctrl+alt+p": "^⌥p", `ctrl+\`: `^\`, "f1": "f1", "super+k": "⌘k", "ctrl+shift+super+n": "^⇧⌘n", "hyper+k": "hyper+k"} {
 		if got := shortKey(k); got != want {
 			t.Errorf("shortKey(%q) = %q, want %q", k, got, want)
 		}
@@ -287,6 +287,7 @@ func TestHelpGroups(t *testing.T) {
 	rows := map[string][]helpRow{
 		"MOVING BETWEEN BLOCKS": {
 			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
+			{Keys: "ctrl+b arrows", What: "the same, after the prefix"},
 			{Keys: "h j k l / arrows (in a list)", What: "the same, without ctrl+shift"},
 			{Keys: "esc / q (in a list)", What: "back to the terminal"},
 			{Keys: "ctrl+shift+b", What: "column 2, or the projects when they're hidden"},
@@ -294,7 +295,7 @@ func TestHelpGroups(t *testing.T) {
 		"HARNESSES": {
 			{Keys: "ctrl+space", What: "main harness (again: back)"},
 			{Keys: "ctrl+shift+s", What: "this project's harness"},
-			{Keys: "ctrl+b S / ctrl+b space", What: "the same two"},
+			{Keys: "ctrl+b space / ctrl+b S", What: "the same two"},
 		},
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
@@ -424,6 +425,11 @@ func helpKeysShown(km keys.Keymap, rows []helpRow) map[string]bool {
 						out[km.Prefix()+" "+strconv.Itoa(n)] = true
 					}
 				}
+				if part == km.Prefix()+" arrows" {
+					for _, n := range []string{"up", "down", "left", "right"} {
+						out[km.Prefix()+" "+n] = true
+					}
+				}
 				continue
 			}
 			for _, word := range strings.Fields(part) {
@@ -491,6 +497,7 @@ func TestHelpVimOff(t *testing.T) {
 	for heading, want := range map[string][]helpRow{
 		"MOVING BETWEEN BLOCKS": {
 			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
+			{Keys: "ctrl+b arrows", What: "the same, after the prefix"},
 			{Keys: "arrows (in a list)", What: "the same, without ctrl+shift"},
 			{Keys: "esc / q (in a list)", What: "back to the terminal"},
 		},
