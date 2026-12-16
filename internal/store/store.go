@@ -75,6 +75,10 @@ type TabRecord struct {
 	// First puts the tab first among its project's tabs, at the root,
 	// after the project's forum (a plugin's tab/open with first: an Ask).
 	First bool `json:"first,omitempty"`
+	// FloatShell marks a shell in a float that belongs to no tab, so no tab
+	// closing ends it: it is ProjectID's, or with none the global float's.
+	// FloatOf is then empty.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Created is when the tab was made (unix seconds); 0 for a tab made
 	// before it was kept.
 	Created int64 `json:"created,omitempty"`
@@ -93,8 +97,12 @@ type Pin struct {
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating
-// terminal nor a plugin's panel.
-func (r TabRecord) InBar() bool { return r.FloatOf == "" && r.PanelOf == "" }
+// terminal, whether a tab's or a float's own shell, nor a plugin's panel.
+func (r TabRecord) InBar() bool { return r.FloatOf == "" && r.PanelOf == "" && !r.FloatShell }
+
+// InFloat reports whether the tab is a floating terminal: a tab's (FloatOf),
+// or a float's own shell.
+func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell }
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
 // or the plugin that did (tab/open), whose id is Plugin.

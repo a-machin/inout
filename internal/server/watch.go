@@ -94,8 +94,10 @@ func (c *client) watch(m protocol.Message) bool {
 		return refuse(notCurrent(a.Session, m.Caller))
 	}
 	tab := m.Caller
-	if rec.FloatOf != "" {
-		tab = rec.FloatOf
+	if rec.InFloat() {
+		if tab = s.standIn(rec); tab == "" {
+			return refuse("this shell has no main agent to take deliveries for")
+		}
 	}
 	w := &watcher{caller: m.Caller, session: a.Session, c: c}
 	c.mu.Lock()
@@ -249,8 +251,8 @@ func (s *Server) deliveriesAck(caller string, raw json.RawMessage) (any, error) 
 		return nil, err
 	}
 	tab := caller
-	if rec.FloatOf != "" {
-		tab = rec.FloatOf
+	if rec.InFloat() {
+		tab = s.standIn(rec)
 	}
 	s.watchers.mu.Lock()
 	sent := s.watchers.sent[tab]

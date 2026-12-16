@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -272,8 +273,8 @@ func (ts *Tabs) adopt(was, now string) {
 	}
 }
 
-// inSession is the listed tab in the bar (or the tab of a float) whose
-// Claude is in conversation session, or nil.
+// inSession is the listed tab in the bar (or the tab of a float, or a float's
+// own shell) whose Claude is in conversation session, or nil.
 func (ts *Tabs) inSession(session string) *Tab {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -328,6 +329,12 @@ func (c *client) reopen(m protocol.Message) {
 		return
 	}
 	c.srv.reopened(got)
+	if r := got.Tab.Record; r.FloatShell {
+		// No tab comes for the window to wait for.
+		c.fail(m.ID, "That conversation is open in the shell "+claude.OneLine(r.Name))
+		c.showShell(r)
+		return
+	}
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
 	c.answerNew(m.ID, got.Tab.Record.ID)

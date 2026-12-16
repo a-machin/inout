@@ -214,7 +214,8 @@ func listen(socket string) (net.Listener, error) {
 }
 
 // loadState is what the server starts from: the projects, and the saved
-// tabs, upgraded the first time from groups to projects. Only a store that
+// tabs, upgraded the first time from groups to projects and with any shells
+// that belonged to a tab made their float's (asFloatShells). Only a store that
 // can't be read or moved aside stops the start: moving the old colours
 // file or the upgrade failing is logged, and both are tried again next
 // start.
@@ -234,9 +235,9 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	upgraded, err := upgradeOnce(records, ws, now)
 	if err != nil {
 		log.Printf("server: couldn't make the tabs' groups into projects, so it's tried again next start: %v", err)
-		return ws, records, nil
+		return ws, asFloatShells(records), nil
 	}
-	return ws, upgraded, nil
+	return ws, asFloatShells(upgraded), nil
 }
 
 // loadProjects reads the projects store. One that can't be read is moved
@@ -575,11 +576,15 @@ func (s *Server) registerTabCalls() {
 }
 
 // goTo takes the window A last used to tab id (inout goto, a plugin's
-// tab/goto).
+// tab/goto), or has it show id in its float when that's a float's own shell.
 func (s *Server) goTo(id string) error {
 	w := s.lastUsed()
 	if w == nil {
 		return errors.New("no InOut window is open")
+	}
+	if r, ok := s.tabs.listedRecord(id); ok && r.FloatShell {
+		w.showShell(r)
+		return nil
 	}
 	// A window shows a float over its tab, so it goes to the tab.
 	id = s.lookTab(id)
@@ -1024,7 +1029,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		// program is what runs, so the tab is running while it exists.
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
-			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
+			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session}

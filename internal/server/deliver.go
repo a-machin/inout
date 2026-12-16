@@ -184,10 +184,7 @@ func (s *Server) registerDeliverMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give some text"}
 		}
 		// Plugins know a float as its tab, so a float's id means its tab.
-		tab := p.Tab
-		if t := s.tabs.Get(tab); t != nil && t.Record.FloatOf != "" {
-			tab = t.Record.FloatOf
-		}
+		tab := s.toldTab(p.Tab)
 		if _, _, err := s.barTab(tab); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: "no tab " + p.Tab}
 		}
@@ -239,8 +236,8 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	}
 	tab, session := caller, e.SessionID
 	if t := s.tabs.Get(caller); t != nil {
-		if t.Record.FloatOf != "" {
-			tab = t.Record.FloatOf
+		if t.Record.InFloat() {
+			tab = s.standIn(t.Record) // with none, nothing is queued for it
 		}
 		if session == "" && t.Record.Claude != nil {
 			session = t.Record.Claude.ID

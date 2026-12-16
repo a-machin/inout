@@ -239,7 +239,8 @@ func (f *floatSpace) Cursor(m *Model) (x, y int, ok bool) { return m.tabFloatCur
 func (f *floatSpace) Hints(m *Model) []Hint { return m.terminalHints() }
 
 // FloatingSpaceTabs is the floating space's tabs, oldest first: every shell
-// and pin there is, whichever tab it belongs to, but not plugins' spaces.
+// and pin there is, whichever tab it belongs to or none, but not plugins'
+// spaces.
 func (m *Model) FloatingSpaceTabs() []protocol.TabInfo {
 	return spaceTabsIn(m.floats)
 }
@@ -257,7 +258,7 @@ func (m *Model) openSpaceTabs() []protocol.TabInfo {
 func spaceTabsIn(tabs []protocol.TabInfo) []protocol.TabInfo {
 	var out []protocol.TabInfo
 	for _, t := range tabs {
-		if t.FloatOf != "" && t.Space == "" {
+		if t.FloatShell || t.FloatOf != "" && t.Space == "" {
 			out = append(out, t)
 		}
 	}

@@ -63,7 +63,7 @@ func (ts *Tabs) notesOwner(owner string) (project string, ok bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	e := ts.tabs[owner]
-	if e == nil || e.tab.Record.FloatOf != "" || e.hungUp && (e.restart == nil || e.restart.closed) {
+	if e == nil || e.tab.Record.InFloat() || e.hungUp && (e.restart == nil || e.restart.closed) {
 		return "", false
 	}
 	return e.tab.Record.ProjectID, true

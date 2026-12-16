@@ -711,6 +711,23 @@ func TestCol1Archive(t *testing.T) {
 	}
 }
 
+// The question names the project's shells with something running in them
+// after its sessions, and no other project's or global one.
+func TestArchiveNamesRunningShells(t *testing.T) {
+	h := s01Window(t, "5j1")
+	shells := []protocol.TabInfo{ownShell("s1", "dec", "npm run dev", 90), ownShell("s2", "dec", "zsh", 91),
+		ownShell("s3", "", "htop", 92), ownShell("s4", "other", "make", 93)}
+	for i := range shells {
+		shells[i].Running = shells[i].ID != "s2"
+	}
+	h.tabs(s01Projects(), append(s01Tabs(), shells...), "5j1")
+	h.m.Focus(BlockProjects)
+	h.press("a")
+	if h.m.notice != "stops 5J1, 1A1, npm run dev" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
 // a in column 2 asks about the project it shows, on its row in column 1,
 // and focus comes back.
 func TestArchiveFromColumn2(t *testing.T) {

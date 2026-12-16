@@ -329,7 +329,9 @@ type Opening struct {
 // otherwise beside it, as a child of the opener's own parent. OpenedBy is
 // the opener and its Claude session, which is left empty when it has none.
 // The tab is in the opener's project (its float's tab's, for a float)
-// unless o.Project names one. A Claude tab with o.Role starts as that role.
+// unless o.Project names one. From a float's own shell, which is under no
+// tab, it goes at the root there, at the end, with Under too. A Claude tab
+// with o.Role starts as that role.
 // With no opener (A, from a window) the tab goes at the end, in o.Project
 // at its root, and no tab opened it. No window's focus moves.
 func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
@@ -374,7 +376,7 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	switch {
 	case o.Root:
 		rec.Parent = ""
-	case o.Under:
+	case o.Under && !place.Record.FloatShell:
 		rec.Parent = place.Record.ID
 	}
 	if !o.Unowned {
@@ -451,7 +453,7 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	defer unlock()
 	ts.mu.Lock()
 	o := ts.tabs[owner]
-	if o == nil || o.tab.Record.FloatOf != "" {
+	if o == nil || o.tab.Record.InFloat() {
 		ts.mu.Unlock()
 		return nil, errors.New("no such tab for a floating terminal")
 	}
@@ -483,6 +485,33 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	}
 	return tab, err
 }
+
+// NewFloatShell starts a shell in cwd that belongs to project's float, or
+// with project "" to the global one, and to no tab: it runs until A closes
+// it, its program exits or its project is archived. A project that isn't
+// there or is archived has none.
+func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
+	ts.mu.Lock()
+	live := ts.projectLive
+	ts.mu.Unlock()
+	open := func() bool { return project == "" || live == nil || live(project) }
+	if !open() {
+		return nil, errShellProject
+	}
+	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
+		ProjectID: project, FloatShell: true}, "", false)
+	if err != nil {
+		return nil, err
+	}
+	if !open() {
+		ts.Close(tab.Record.ID) // archived while it started, so nothing else closes it
+		return nil, errShellProject
+	}
+	return tab, nil
+}
+
+// errShellProject is why a shell doesn't open for a project.
+var errShellProject = errors.New("that project is archived or has gone, so no shell opened")
 
 // OpenPanel starts a plugin's panel: a tab of kind panel, out of the bar,
 // with PanelOf of (panelOf: "<plugin id>/<panel id>", with "@<window>"

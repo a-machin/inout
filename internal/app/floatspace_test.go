@@ -892,3 +892,47 @@ func TestAShellsLineShowsOverIt(t *testing.T) {
 		t.Fatal("the line of the tab under the shell doesn't show")
 	}
 }
+
+// ownShell is a shell named name that belongs to a float: project's, or "" for
+// a global one.
+func ownShell(id, project, name string, order int) protocol.TabInfo {
+	return protocol.TabInfo{ID: id, Name: name, Kind: "shell", Cwd: "/home/me/one", FloatShell: true, ProjectID: project, Order: order}
+}
+
+// A float's own shell is in no list of sessions. Until there are floats for
+// it, the floating space has it: it's shown, stepped through, closed and
+// followed there as a shell of the harness's is.
+func TestFloatShellIsNotASession(t *testing.T) {
+	h := listWindow(t, "a1")
+	before := len(h.m.allTabs)
+	s1, s2, s3 := ownShell("s1", "pa", "zsh", 20), ownShell("s2", "", "htop", 21), shellOf("s3", "h", "logs", 22)
+	toggled(t, h, s1, s2, s3)
+	if len(h.m.allTabs) != before || tabIndex(h.m.tabs, "s1") >= 0 || tabIndex(h.m.allTabs, "s2") >= 0 {
+		t.Fatalf("the sessions are %+v", h.m.allTabs)
+	}
+	h.srv.none(t, protocol.TypeNew) // there are shells already
+	wantSpace(t, h, "opened", "s1")
+	h.press("ctrl+shift+n")
+	wantSpace(t, h, "next", "s2")
+	h.press("ctrl+shift+n", "ctrl+shift+n")
+	wantSpace(t, h, "round to the first", "s1")
+	h.press("ctrl+b", "x")
+	if m := h.srv.last(t, protocol.TypeClose); m.Tab != "s1" {
+		t.Fatalf("closed %q, want s1", m.Tab)
+	}
+	wantSpace(t, h, "s1 closed", "s2")
+	bring(h, s3) // s2's program exited
+	wantSpace(t, h, "s2 gone", "s3")
+	// A new one comes from the harness still, and isn't taken for another's.
+	h.press("ctrl+t")
+	bring(h, s3, ownShell("s4", "pa", "zsh", 23), shellOf("s5", "h", "zsh", 24))
+	wantSpace(t, h, "a new shell", "s5")
+}
+
+// A new window opens on a float's own shell that waits on A.
+func TestFloatShellWaitingOpensItself(t *testing.T) {
+	waits := ownShell("s1", "pa", "zsh", 20)
+	waits.State, waits.NeedsYou = "needs_you", "Which region?"
+	h := startWith(t, Options{NeedsYou: "s1"}, 200, 50, append(quietTabs(), waits))
+	wantSpace(t, h, "a new window", "s1")
+}

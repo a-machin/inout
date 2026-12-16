@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -575,18 +576,42 @@ func (s *Server) windowsIn(id string) []*client {
 	return slices.DeleteFunc(s.windows(), func(c *client) bool { return c.focusedNow() != id })
 }
 
-// isShell reports whether id is a scratch shell: a float that isn't a
-// plugin's space.
+// isShell reports whether id is a scratch shell: a float's own, or a tab's
+// float that isn't a plugin's space, such as a pin's.
 func (s *Server) isShell(id string) bool {
 	tab := s.tabs.Get(id)
-	return tab != nil && tab.Record.FloatOf != "" && tab.Record.Space == ""
+	return tab != nil && (tab.Record.FloatShell || tab.Record.FloatOf != "" && tab.Record.Space == "")
 }
 
 // lookTab is the tab that what happens in id is about: id's owner when id is
-// a float. Which tab A is on is another matter (see client.on).
+// a tab's float, and id itself for a float's own shell. Which tab A is on is
+// another matter (see client.on).
 func (s *Server) lookTab(id string) string {
 	if r, ok := s.tabs.listedRecord(id); ok && r.FloatOf != "" {
 		return r.FloatOf
+	}
+	return id
+}
+
+// standIn is the tab plugins are told of in place of float r, as they only
+// know tabs in the bar: the tab r belongs to, and for a float's own shell its
+// project's main agent, or for a global one the main harness. It's "" with no
+// such tab, and for a tab that isn't a float.
+func (s *Server) standIn(r store.TabRecord) string {
+	switch {
+	case !r.FloatShell:
+		return r.FloatOf
+	case r.ProjectID == "":
+		return s.tabs.harnessID()
+	}
+	return s.tabs.mainID(r.ProjectID)
+}
+
+// toldTab is tab id as plugins are told of it: a float's stand-in, which can
+// be "", and any other tab itself.
+func (s *Server) toldTab(id string) string {
+	if r, ok := s.tabs.listedRecord(id); ok && r.InFloat() {
+		return s.standIn(r)
 	}
 	return id
 }
@@ -687,8 +712,10 @@ func (s *Server) offer(id, path string, line int) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
-	// Claude in a float is in the float's tab: the offer is the tab's.
-	id = s.lookTab(id)
+	// Claude in a float is in the float's tab: the offer is the tab's. A
+	// float's own shell has none, and a window offers a file only on a tab in
+	// the bar, so it's its stand-in's while there is one.
+	id = cmp.Or(s.toldTab(id), id)
 	f := store.Found{ID: newID(), Path: path, Line: line, At: time.Now()}
 	added := false
 	s.tabs.update(id, func(r *store.TabRecord) bool {

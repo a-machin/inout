@@ -195,6 +195,10 @@ const (
 	// Space (its id) over it, as if A had asked there: a program running in
 	// Tab asked with the space-open call.
 	TypeOpenSpace = "open-space"
+	// TypeShell asks a window to show shell Tab, of project Project ("" for
+	// a global one), in its float (inout goto on a shell). The server doesn't
+	// move the window: from another project the window goes to Project itself.
+	TypeShell = "shell"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).
@@ -312,6 +316,11 @@ type Message struct {
 	// tab's floating space.
 	FloatOf string `json:"floatOf,omitempty"`
 	Another bool   `json:"another,omitempty"`
+	// FloatShell, in new, asks for a shell that belongs to a float and to no
+	// tab: project Project's, in the project's folder, or with no Project a
+	// global one, in the folder of tab Tab (the one open). It's always a new
+	// one. The answer is new's.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin, in new with FloatOf, asks for a space tab showing that pin of
 	// the tab (Another is then ignored): the one already open, if there is
 	// one. In unpin it is the pin to remove.
@@ -443,6 +452,9 @@ type TabInfo struct {
 	Colour string `json:"colour"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
+	// FloatShell is set on a shell that belongs to a float and to no tab:
+	// ProjectID's, or with none the global one. FloatOf is then empty.
+	FloatShell bool `json:"floatShell,omitempty"`
 	// Pin is set on a floating terminal that shows one of its tab's pins:
 	// the pin's id.
 	Pin string `json:"pin,omitempty"`

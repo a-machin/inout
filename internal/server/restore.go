@@ -87,6 +87,25 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	return records
 }
 
+// asFloatShells is records with every shell that belonged to a tab, as builds
+// before this had them, made one that belongs to a float: to its owner's
+// project, or to no one when the owner is at the top level (the main harness)
+// or has gone. A pin's tab and a plugin's space stay their tab's. Done again
+// it changes nothing, so a start that stops part-way is safe.
+func asFloatShells(records []store.TabRecord) []store.TabRecord {
+	projectOf := map[string]string{}
+	for _, r := range records {
+		projectOf[r.ID] = r.ProjectID
+	}
+	out := slices.Clone(records)
+	for i, r := range out {
+		if r.FloatOf != "" && r.Space == "" && r.Pin == "" {
+			out[i].FloatShell, out[i].ProjectID, out[i].FloatOf = true, projectOf[r.FloatOf], ""
+		}
+	}
+	return out
+}
+
 // dedupeEmoji gives the tabs in records an emoji each (floats and panels
 // have none), in Order: an empty one, one the set no longer has, or one a
 // tab above holds is replaced.

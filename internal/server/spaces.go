@@ -46,7 +46,7 @@ func (ts *Tabs) OpenSpace(owner, pluginID, dir string, sp plugin.Space, env []st
 	defer unlock()
 	ts.mu.Lock()
 	o := ts.tabs[owner]
-	if o == nil || o.tab.Record.FloatOf != "" {
+	if o == nil || o.tab.Record.InFloat() {
 		ts.mu.Unlock()
 		return nil, errors.New("no such tab for a floating terminal")
 	}

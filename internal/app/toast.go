@@ -344,7 +344,7 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 
 // standsFor is the tab A goes to for t: itself, or for a plugin's space the
 // tab it belongs to. A tab of the floating space is gone to there, as its
-// owner is only who it outlives.
+// owner, if it has one, is only who it outlives.
 func standsFor(t protocol.TabInfo) string {
 	if t.FloatOf != "" && t.Space != "" {
 		return t.FloatOf

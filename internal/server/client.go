@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -250,6 +251,15 @@ func (c *client) handle(m protocol.Message) bool {
 		// Starting the tab's program takes a moment: never on the reader.
 		go c.reopen(m)
 	case protocol.TypeNew:
+		if m.FloatShell {
+			// In the project's folder, or the one open's for a global shell.
+			cwd := paths.ProjectDir(m.Project)
+			if m.Project == "" {
+				cwd = c.tabCwd(m.Tab)
+			}
+			c.opened(m.ID)(c.srv.tabs.NewFloatShell(m.Project, cwd))
+			return true
+		}
 		if m.FloatOf != "" && m.Space == notesSpaceID {
 			// An editor that's closing is waited for: never on the reader.
 			go c.openNotes(m)
@@ -668,7 +678,7 @@ func (c *client) nothingOpenIn(on string) (p work.Project, ok bool) {
 	if id == "" {
 		return p, false
 	}
-	if tab := c.srv.tabs.Get(on); tab != nil && tab.Record.ProjectID == id {
+	if tab := c.srv.tabs.Get(on); tab != nil && tab.Record.InBar() && tab.Record.ProjectID == id {
 		return p, false
 	}
 	p, err := c.srv.project(id)
@@ -908,6 +918,14 @@ func (c *client) goTo(id string) {
 	if _, ok := c.srv.tabs.listedRecord(id); !ok {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
 	}
+}
+
+// showShell asks the window to show float's own shell r in its float, once it
+// has been sent a list with it. It's the window that moves, when r is another
+// project's.
+func (c *client) showShell(r store.TabRecord) {
+	c.srv.sendTabsTo([]*client{c})
+	c.send(protocol.Message{Type: protocol.TypeShell, Tab: r.ID, Project: r.ProjectID})
 }
 
 // leaveTab puts the client in project, which A has gone to and has no tabs,

@@ -43,8 +43,8 @@ func (m *Model) startTab() string {
 }
 
 // waitingIn is what to open for tab id, which the server says waits on A:
-// the server counts a floating shell as its owner, so it's the one of the
-// two waiting longest, else the tab itself.
+// the server counts a tab's floating shell as its owner, so it's the one of
+// the two waiting longest, else the tab itself.
 func (m *Model) waitingIn(id string) string {
 	shells := m.FloatingSpaceTabs()
 	for _, w := range m.waitingOrder() {

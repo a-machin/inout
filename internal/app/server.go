@@ -213,7 +213,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	for _, t := range list {
 		if t.PanelOf != "" {
 			m.panelTabs = append(m.panelTabs, t) // never an ordinary tab
-		} else if t.FloatOf != "" {
+		} else if t.FloatOf != "" || t.FloatShell {
 			m.floats = append(m.floats, t)
 		} else {
 			m.allTabs = append(m.allTabs, t)

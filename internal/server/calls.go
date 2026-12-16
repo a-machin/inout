@@ -32,13 +32,13 @@ const (
 )
 
 // listedTab is one tab as whoami and list describe it. Number is its place
-// in the bar, from 1; State is its Claude's (needs_you, working, done), or
-// empty for a tab with no Claude. Project is the InOut project's id ("" at
-// the top level), with its name and its main agent's tab id; Repo is the
-// tab's git root.
+// in the bar, from 1, left out for a float's own shell; State is its
+// Claude's (needs_you, working, done), or empty for a tab with no Claude.
+// Project is the InOut project's id ("" at the top level), with its name and
+// its main agent's tab id; Repo is the tab's git root.
 type listedTab struct {
 	ID          string `json:"id"`
-	Number      int    `json:"number"`
+	Number      int    `json:"number,omitempty"`
 	Name        string `json:"name"`
 	Emoji       string `json:"emoji,omitempty"`
 	Project     string `json:"project,omitempty"`
@@ -108,7 +108,15 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		// A float isn't in the bar: it is its tab.
+		if from.FloatShell {
+			// Its own, with no number, as it's in no list.
+			tab := s.tabs.Get(caller)
+			if tab == nil {
+				return nil, fmt.Errorf("no tab has the id %s", caller)
+			}
+			return s.describe(tab, from, s.mainOf, time.Now()), nil
+		}
+		// A tab's float isn't in the bar: it is its tab.
 		own := s.lookTab(caller)
 		for _, l := range s.listed(from, time.Now()) {
 			if l.ID == own {
@@ -131,7 +139,7 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if from.FloatOf != "" {
+		if from.InFloat() {
 			return forumPending{}, nil
 		}
 		tab := caller
@@ -160,7 +168,7 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if from.FloatOf == "" {
+		if !from.InFloat() {
 			s.markDelivered(caller, a.IDs)
 		}
 		return "ok", nil
@@ -643,40 +651,51 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	mains := map[string]string{} // project id to its main agent's tab, from mainOf
 	number := s.numbering()
 	var out []listedTab
+	mainOf := func(project string) string {
+		main, ok := mains[project]
+		if !ok {
+			main = s.mainOf(project)
+			mains[project] = main
+		}
+		return main
+	}
 	for _, tab := range barTabs(list) {
-		r := tab.Record
-		l := listedTab{ID: r.ID, Number: number(r.ID), Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
-			Role: r.Role, Key: r.Key, Title: r.Title,
-			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
-			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
-		if r.ProjectID != "" {
-			main, ok := mains[r.ProjectID]
-			if !ok {
-				main = s.mainOf(r.ProjectID)
-				mains[r.ProjectID] = main
-			}
-			l.Main = main
-			if s.work != nil {
-				if p, ok := s.work.Get(r.ProjectID); ok {
-					l.ProjectName = p.Name
-					if l.Main == "" {
-						l.Main = p.Main
-					}
-				}
-			}
-		}
-		if r.Claude != nil {
-			l.State = string(r.Claude.State)
-			if r.Claude.State == claude.NeedsYou {
-				l.NeedsYou = r.Claude.NeedsYou
-			}
-		}
-		if r.NoteID != "" {
-			l.Notes = filepath.Join(s.tabs.repoOf(r), ".nvim", "fterm", "notes", r.NoteID+".md")
-		}
+		l := s.describe(tab, caller, mainOf, now)
+		l.Number = number(l.ID)
 		out = append(out, l)
 	}
 	return out
+}
+
+// describe is tab as caller sees it at now, without its number. mainOf gives
+// a project's main agent's tab.
+func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project string) string, now time.Time) listedTab {
+	r := tab.Record
+	l := listedTab{ID: r.ID, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
+		Role: r.Role, Key: r.Key, Title: r.Title,
+		Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
+		IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
+	if r.ProjectID != "" {
+		l.Main = mainOf(r.ProjectID)
+		if s.work != nil {
+			if p, ok := s.work.Get(r.ProjectID); ok {
+				l.ProjectName = p.Name
+				if l.Main == "" {
+					l.Main = p.Main
+				}
+			}
+		}
+	}
+	if r.Claude != nil {
+		l.State = string(r.Claude.State)
+		if r.Claude.State == claude.NeedsYou {
+			l.NeedsYou = r.Claude.NeedsYou
+		}
+	}
+	if r.NoteID != "" {
+		l.Notes = filepath.Join(s.tabs.repoOf(r), ".nvim", "fterm", "notes", r.NoteID+".md")
+	}
+	return l
 }
 
 // joinRows joins the rows that wrap onto the next into lines, with trailing
@@ -727,7 +746,7 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	if p, _, ok := s.host.Catalogue().Space(a.Space); !ok || p.Manifest.ID != a.Plugin {
 		return nil, fmt.Errorf("plugin %q has no space %q", a.Plugin, a.Space)
 	}
-	tab := s.lookTab(caller)
+	tab := s.toldTab(caller)
 	windows := s.windowsOn(tab)
 	if len(windows) == 0 {
 		return nil, errors.New("no window is showing that tab")

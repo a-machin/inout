@@ -205,7 +205,8 @@ type claudeHookParams struct {
 // like, named after the hook), then of its Claude's new state when it
 // changed. A Claude that ended has no state to tell. A Claude in a float
 // is told as its tab's, with float the float's id: plugins only see tabs in
-// the bar. One in a panel isn't told at all.
+// the bar. A float's own shell is told as its stand-in's (see standIn), and
+// with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
@@ -214,8 +215,10 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 		return
 	}
 	float := ""
-	if rec.FloatOf != "" {
-		tab, float = rec.FloatOf, tab
+	if rec.InFloat() {
+		if tab, float = s.standIn(rec), tab; tab == "" {
+			return
+		}
 	}
 	session := e.SessionID
 	if session == "" && rec.Claude != nil {
@@ -351,8 +354,8 @@ func (s *Server) registerPluginCalls() {
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
 			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
-		if rec.FloatOf != "" {
-			call.Tab = rec.FloatOf // plugins know a float as its tab
+		if rec.InFloat() {
+			call.Tab = s.standIn(rec) // plugins know a float as its tab, or as none
 		}
 		if rec.Claude != nil && rec.Claude.ID != "" {
 			call.Session = rec.Claude.ID
@@ -622,10 +625,11 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		if _, _, err := s.barTab(s.lookTab(p.Tab)); err != nil {
+		tab := s.toldTab(p.Tab)
+		if _, _, err := s.barTab(tab); err != nil {
 			return nil, err
 		}
-		path, err := s.notesPath(p.Tab)
+		path, err := s.notesPath(tab)
 		if err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
@@ -967,7 +971,7 @@ func (c *client) panel(m protocol.Message) {
 	id := p.Manifest.ID
 	switch {
 	case now.open && !was.open:
-		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": c.onNow(), "window": c.name})
+		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.toldTab(c.onNow()), "window": c.name})
 	case !now.open && was.open:
 		s.tellPanel(id, "panel/closed", map[string]any{"panel": m.Name, "window": c.name})
 	}
@@ -1210,7 +1214,7 @@ func (c *client) command(m protocol.Message) {
 	}
 	s.used(c) // A ran it here
 	// Plugins know a float as its tab.
-	params := map[string]any{"command": cmd.ID, "tab": s.lookTab(m.Tab), "window": c.name}
+	params := map[string]any{"command": cmd.ID, "tab": s.toldTab(m.Tab), "window": c.name}
 	if m.Text != "" {
 		params["text"] = m.Text
 	}
