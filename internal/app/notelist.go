@@ -4,6 +4,7 @@ package app
 // in what order, with what symbol, and whether each is read. It draws nothing.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -140,7 +141,7 @@ func noteRows(in noteInput) []noteRow {
 			tabs = append(tabs, t)
 		}
 	}
-	pinned := waitingIDs(tabs, floats)
+	pinned := waitingIDs(tabs, floats, func(t protocol.TabInfo) string { return cmp.Or(t.FloatOf, t.ID) })
 
 	var rows []noteRow
 	if len(pinned) > 0 {

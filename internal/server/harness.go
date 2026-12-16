@@ -130,16 +130,16 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// harnessLeft is told the tabs a window has stopped showing: a window
-// showing the harness is A being with it, so the time it stopped is
-// activity.
-func (s *Server) harnessLeft(ids []string) {
+// harnessLeft is told the tabs a window has stopped showing, base being the
+// one under them: a window showing the harness is A being with it, so the
+// time it stopped is activity.
+func (s *Server) harnessLeft(ids []string, base string) {
 	id := s.tabs.harnessID()
 	if id == "" {
 		return
 	}
 	for _, v := range ids {
-		if v == id || s.lookTab(v) == id {
+		if v == id || s.onTab(v, base) == id {
 			s.harnessMu.Lock()
 			s.harnessShown = s.clock()
 			s.harnessMu.Unlock()

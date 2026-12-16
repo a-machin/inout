@@ -29,6 +29,7 @@ func walkWindow(t *testing.T, on string) *harness {
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
 	h.m.openOn = on
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: projectOfTab(on)})
+	harnessAsTab(h, on)
 	if h.m.focused != on {
 		t.Fatalf("on %q, want %q", h.m.focused, on)
 	}
@@ -126,16 +127,13 @@ func TestWalkTopLevel(t *testing.T) {
 	}
 }
 
-func TestWalkHarnessDroppedDown(t *testing.T) {
+// Next from a harness closes it and goes on from the tab under it.
+func TestWalkFromAHarness(t *testing.T) {
 	h := walkWindow(t, "inm")
-	h.press("ctrl+shift+alt+h")
-	if !h.m.harnessUp {
-		t.Skip("the top-level harness key didn't drop it down here")
-	}
-	h.srv.take()
+	openHarness(t, h, "h", "ctrl+space")
 	h.press("ctrl+shift+n")
-	if h.m.harnessUp || h.m.focused != "1a1" {
-		t.Fatalf("harness up %v, on %q; want it away and on 1a1", h.m.harnessUp, h.m.focused)
+	if f := h.m.OpenFloatNow(); f != nil || h.m.focused != "1a1" {
+		t.Fatalf("%v open, on %q; want nothing open and on 1a1", f, h.m.focused)
 	}
 }
 
@@ -145,6 +143,7 @@ func TestWalkEmptyProject(t *testing.T) {
 	h.m.openOn = "h"
 	projects := []protocol.ProjectInfo{{ID: "e", Name: "Empty"}}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs[:3], Projects: projects, Project: "e"})
+	harnessAsTab(h, "h")
 	h.srv.take()
 	h.press("ctrl+shift+n")
 	if sent := h.srv.take(); len(sent) > 0 {

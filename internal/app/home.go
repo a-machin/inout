@@ -150,7 +150,7 @@ func (m *Model) homeShown() bool { return false }
 func (m *Model) openHome() {}
 
 // openHomePage shows the home page with the row of the tab A is on
-// highlighted. The float and the harness go, as they do when A changes tab.
+// highlighted. Any float goes, as when A changes tab.
 // The caller runs homeFolders for the rows' folders.
 func (m *Model) openHomePage() {
 	if m.homePage == nil {
@@ -158,10 +158,7 @@ func (m *Model) openHomePage() {
 	}
 	p := m.homePage
 	p.nav, p.prefixed, p.search, p.naming, p.asked = keys.NewNav(m.set.Vim), false, nil, nil, ""
-	if m.floatShown {
-		m.hideFloat()
-	}
-	m.hideHarness()
+	m.leaveFloats()
 	m.leaveCopy()
 	m.syncShow()
 	m.mode, m.popupShown = modeHome, false
@@ -768,7 +765,7 @@ func (m *Model) homeEnter(r homeRow) {
 	case r.archived:
 	default:
 		m.closeHome()
-		m.send(protocol.Message{Type: protocol.TypeProject, Project: r.project})
+		m.askProject(r.project)
 	}
 }
 

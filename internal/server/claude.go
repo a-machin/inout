@@ -525,10 +525,16 @@ func (s *Server) look(id, line string) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
-	// Claude in a float is in the float's tab: the line is the tab's.
-	id = s.lookTab(id)
 	s.record(protocol.NotifyLook, id, line, "")
-	if on := s.windowsOn(id); len(on) > 0 {
+	// Claude in a plugin's space is in the space's tab: the line is the
+	// tab's. One in a scratch shell is on its own.
+	seeing := s.windowsOn
+	if s.isShell(id) {
+		seeing = s.windowsIn
+	} else {
+		id = s.lookTab(id)
+	}
+	if on := seeing(id); len(on) > 0 {
 		s.tabs.flagLook(id, "")
 		for _, w := range on {
 			w.note(id, line)
@@ -537,7 +543,7 @@ func (s *Server) look(id, line string) (string, error) {
 	}
 	s.tabs.flagLook(id, line)
 	// A window that went to the tab meanwhile may have missed the line.
-	if on := s.windowsOn(id); len(on) > 0 {
+	if on := seeing(id); len(on) > 0 {
 		if line := s.tabs.takeLook(id); line != "" {
 			for _, w := range on {
 				w.note(id, line)
@@ -548,26 +554,39 @@ func (s *Server) look(id, line string) (string, error) {
 	return "flagged", nil
 }
 
-// windowsOn is the windows whose focus is on tab id, or on its float.
+// windowsOn is the windows A is on tab id in: focused on it, or on a float or
+// panel over it (see client.on).
 func (s *Server) windowsOn(id string) []*client {
 	var on []*client
 	for _, c := range s.clientsNow() {
 		c.mu.Lock()
-		focused := c.focused
+		focused, base := c.focused, c.base
 		live := c.greeted && !c.closed && focused != ""
 		c.mu.Unlock()
-		if live && s.lookTab(focused) == id {
+		if live && s.onTab(focused, base) == id {
 			on = append(on, c)
 		}
 	}
 	return on
 }
 
-// lookTab is the tab a window focused on id is on: id's owner when id is a
-// float.
+// windowsIn is the windows whose focus is on id itself, such as a shell.
+func (s *Server) windowsIn(id string) []*client {
+	return slices.DeleteFunc(s.windows(), func(c *client) bool { return c.focusedNow() != id })
+}
+
+// isShell reports whether id is a scratch shell: a float that isn't a
+// plugin's space.
+func (s *Server) isShell(id string) bool {
+	tab := s.tabs.Get(id)
+	return tab != nil && tab.Record.FloatOf != "" && tab.Record.Space == ""
+}
+
+// lookTab is the tab that what happens in id is about: id's owner when id is
+// a float. Which tab A is on is another matter (see client.on).
 func (s *Server) lookTab(id string) string {
-	if tab := s.tabs.Get(id); tab != nil && tab.Record.FloatOf != "" {
-		return tab.Record.FloatOf
+	if r, ok := s.tabs.listedRecord(id); ok && r.FloatOf != "" {
+		return r.FloatOf
 	}
 	return id
 }
@@ -619,18 +638,28 @@ func (c *client) note(id, line string) {
 	c.send(protocol.Message{Type: protocol.TypeNote, Tab: id, Text: line})
 }
 
-// arrived is a window's focus going to focused (a tab, or a float): a tab
-// lit up is put out, and the window shown its line, offered every file
-// still waiting there and shown a plugin's popup and the plugins' inputs
-// waiting there (the window shows each offer, popup and input once,
-// however often it is sent).
+// arrived is a window's focus going to focused (a tab, or a float over
+// one): the tab A is on, if lit up, is put out, and the window shown its
+// line, offered every file still waiting there and shown a plugin's popup
+// and the plugins' inputs waiting there (the window shows each offer, popup
+// and input once, however often it is sent). A scratch shell puts out its
+// own flag, and leaves its owner's for when A goes there.
 func (c *client) arrived(focused string) {
 	if focused == "" {
 		return
 	}
-	id := c.srv.lookTab(focused)
-	if line := c.srv.tabs.takeLook(id); line != "" {
-		c.note(id, line)
+	id := c.on(focused)
+	lit := []string{id}
+	if c.srv.isShell(focused) {
+		lit = []string{focused}
+		if id != c.srv.lookTab(focused) {
+			lit = append(lit, id)
+		}
+	}
+	for _, id := range lit {
+		if line := c.srv.tabs.takeLook(id); line != "" {
+			c.note(id, line)
+		}
 	}
 	for _, f := range c.srv.tabs.offersWaiting(id) {
 		c.offer(id, f)

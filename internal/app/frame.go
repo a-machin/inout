@@ -11,7 +11,8 @@ import (
 )
 
 // termFocusNote is at the right of the terminal's top border while it has
-// focus, so A can tell their keys are going to the program.
+// focus and no float is over it, so A can tell their keys are going to the
+// program.
 const termFocusNote = "keys go to the program"
 
 // frame draws the terminal block's border, the shell's Term rectangle, with
@@ -24,7 +25,7 @@ func (m *Model) frame() string {
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
 	right := ""
-	if m.shell.focus == BlockTerminal {
+	if m.shell.focus == BlockTerminal && m.shell.float == nil {
 		right = termFocusNote
 	}
 	top := line.Render(e.TopLeft) + m.edgeTitle(m.frameTitle(), right, w, line) + line.Render(e.TopRight)

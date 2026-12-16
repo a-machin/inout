@@ -6,6 +6,8 @@ package app
 // were.
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,12 +38,15 @@ type rowEdit struct {
 	back    BlockID // where focus goes after it, for a question asked from column 2
 }
 
-// pendingMade is a project asked for: its name, and the projects there
-// were, so the new one is known when it comes.
+// pendingMade is a project asked for with message id: its name, the
+// projects there were, so the new one is known when it comes, and the block
+// the keys went back to. tab is its main agent, once the server has said.
 type pendingMade struct {
-	name  string
-	known map[string]bool
-	at    time.Time
+	id, name string
+	tab      string
+	known    map[string]bool
+	at       time.Time
+	from     BlockID
 }
 
 // madeWait is how long after asking a new project still opens when it
@@ -105,6 +110,18 @@ func (b *projectsBlock) archiveFrom(m *Model, back BlockID) tea.Cmd {
 		return b.startArchive(m, r, back)
 	}
 	return nil
+}
+
+// naming reports whether a project's name is being typed, putting the row
+// back first when its project has gone.
+func (b *projectsBlock) naming(m *Model) bool {
+	if b.edit == nil || b.edit.box == nil {
+		return false
+	}
+	if !slices.ContainsFunc(cursorRows(m.col1Shown()), func(r row) bool { return r.key == b.edit.row }) {
+		b.edit = nil
+	}
+	return b.edit != nil
 }
 
 // Key has every key while a row is up, and none otherwise.
@@ -178,8 +195,10 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 	for _, p := range m.projects {
 		known[p.ID] = true
 	}
-	b.made = &pendingMade{name: name, known: known, at: m.now()}
-	m.send(protocol.Message{Type: protocol.TypeNewProject, Name: name})
+	m.askSeq++
+	b.made = &pendingMade{id: "made-" + strconv.Itoa(m.askSeq), name: name, known: known, at: m.now(), from: e.back}
+	m.tabAsked(b.made.id)
+	m.send(protocol.Message{Type: protocol.TypeNewProject, ID: b.made.id, Name: name})
 }
 
 // projectMade opens the project A asked for once the server has made it and
@@ -193,14 +212,27 @@ func (m *Model) projectMade() tea.Cmd {
 		b.made = nil
 		return nil
 	}
+	if b.made.tab != "" && !m.isTab(b.made.tab) {
+		b.made, m.notice = nil, newTabEnded
+		return nil
+	}
 	for _, p := range m.projects {
-		if b.made.known[p.ID] || p.Name != b.made.name || p.Main == "" || m.focused != p.Main {
+		if p.Main == "" || m.focused != p.Main {
 			continue
 		}
-		b.made = nil
-		if b.edit != nil || m.searching() != nil {
-			return nil // A is typing in another row, or in search: leave the keys there
+		if m.answersNew() {
+			if p.Main != b.made.tab {
+				continue
+			}
+			m.askCame(b.made.id, p.Main)
+		} else if b.made.known[p.ID] || p.Name != b.made.name {
+			continue // and what was typed for it is dropped: the name is a guess
 		}
+		b.made = nil
+		if b.edit != nil || m.searching() != nil || m.shell.float != nil && m.midTyping() {
+			return nil // A is typing in another row, in search or in another float: leave the keys there
+		}
+		m.cameTab = "" // what was typed for it waits for the harness to be up
 		if m.col1Folded[repoRow(p.Repo)] {
 			m.col1Fold(repoRow(p.Repo))
 		}

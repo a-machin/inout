@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"github.com/AaronMachin/inout/internal/barorder"
 	"slices"
 	"strconv"
@@ -23,13 +24,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	m.notice = ""
-	if m.drag != nil && k == "esc" {
-		m.drag = nil // the dragged tab stays where it was
+	if !m.opensAnew(k) && m.typingStopped() {
 		return nil
 	}
-	if m.panelKeys() && m.mode == modeTab && k != m.keymap.Prefix() {
-		m.sendKey(msg) // the panel's: the tab's scrollback is left alone
+	m.stoppedAt = time.Time{}
+	m.notice = ""
+	m.typedAway() // until the key turns out to be typing
+	if m.drag != nil && k == "esc" {
+		m.drag = nil // the dragged tab stays where it was
 		return nil
 	}
 	if m.scrolledBack() && !m.keepsScroll(k) {
@@ -37,7 +39,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// there, except copy mode's keys: copy mode starts where you are.
 		m.toLive()
 	}
-	if m.scrolledBack() && m.mode == modeTab && m.shell.float == nil && m.searching() == nil && (k == "[" || k == "]") {
+	if m.scrolledBack() && m.mode == modeTab && (k == "[" || k == "]") && (m.openTabFloat() != nil || m.shell.float == nil && m.searching() == nil) {
 		m.jumpPrompt(k == "[")
 		return nil
 	}
@@ -90,11 +92,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a == keys.SendToTab {
-			if f := m.shell.float; f != nil {
+			if f := m.shell.float; f != nil && m.openTabFloat() == nil {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
 			}
-			m.sendKey(msg)
+			if !m.keepForTab(msg) {
+				m.sendKey(msg)
+			}
 			return nil
 		}
 		if a == keys.Palette {
@@ -110,15 +114,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if f := m.shell.float; f != nil {
 		return m.floatKey(f, msg)
 	}
-	if m.harnessUp && m.harnessKey(k) {
-		return nil // esc esc put it away
-	}
 	if k == m.keymap.Prefix() {
 		return m.startPrefix()
-	}
-	if m.panelKeys() {
-		m.sendKey(msg) // every other key, Esc too, is the panel's
-		return nil
 	}
 	blk := m.blockAt(m.shell.focus)
 	if blk != nil && !m.focusable(m.shell.focus) {
@@ -129,6 +126,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if a, ok := m.keymap.Direct(k); ok {
 		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(m.contextTab(), string(a), k) {
+			if m.keepForTab(msg) {
+				return nil
+			}
 			if blk != nil {
 				return m.listKey(blk, msg)
 			}
@@ -137,9 +137,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.do(a)
 	}
+	if m.keepForTab(msg) {
+		return nil
+	}
 	if blk != nil {
 		return m.listKey(blk, msg)
 	}
+	m.nowTyping(k)
 	m.sendKey(msg)
 	return nil
 }
@@ -179,24 +183,27 @@ func (m *Model) keepsScroll(k string) bool {
 
 // sendKey sends a key to the focused terminal's program.
 func (m *Model) sendKey(msg tea.KeyPressMsg) {
-	if !m.panelKeys() && m.nothingOpenTerm() {
+	if m.nothingOpenTerm() {
 		return // nothing open: never another project's session
 	}
-	pk := protocol.KeyFrom(uv.Key(msg))
-	if !m.panelKeys() {
-		pk = m.alongTheLine(m.termID(), msg.String(), pk)
-	}
-	m.toTerm(protocol.Message{Type: protocol.TypeKey, Key: &pk})
+	m.sendKeyTo("", msg)
 }
 
-// sendKeyTo sends a key to tab's program, as sendKey does to the focused
-// terminal's: a float showing a tab sends its keys with it.
-func (m *Model) sendKeyTo(tab string, msg tea.KeyPressMsg) {
-	if tab == "" {
+// sendKeyTo sends a key to tab id, "" for the focused terminal.
+func (m *Model) sendKeyTo(id string, msg tea.KeyPressMsg) {
+	pk := protocol.KeyFrom(uv.Key(msg))
+	pk = m.alongTheLine(cmp.Or(id, m.termID()), msg.String(), pk)
+	m.sendTo(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
+}
+
+// sendTo sends a key or paste to tab id, "" for the focused terminal.
+func (m *Model) sendTo(id string, msg protocol.Message) {
+	if id == "" {
+		m.toTerm(msg)
 		return
 	}
-	pk := m.alongTheLine(tab, msg.String(), protocol.KeyFrom(uv.Key(msg)))
-	m.send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &pk})
+	msg.Tab = id
+	m.send(msg)
 }
 
 // alongTheLine turns the keys that move along a line into the Emacs keys both
@@ -247,14 +254,36 @@ func (m *Model) atPromptOrClaude(id string) bool {
 
 // do runs an action on the focused tab.
 func (m *Model) do(a keys.Action) tea.Cmd {
+	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
+		return nil
+	}
 	if movesWindow(a) {
 		m.dropFloats()
-		if was := m.focused; m.searching() != nil {
-			defer func() {
-				if m.focused != was {
-					m.leaveSearch() // with nowhere to go it stays up
-				}
-			}()
+	}
+	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
+		defer func() {
+			if m.focused != was {
+				m.leaveSearch() // with nowhere to go it stays up
+			}
+		}()
+	}
+	if m.shell.float == nil && aboutOpenTab(a) && m.forTab() {
+		return nil // A has asked for another session since
+	}
+	if f := m.shell.float; f != nil && aboutOpenTab(a) {
+		// What's in front is the float, never the session behind it. Copy
+		// mode works in a float, and the move picker's key puts it away.
+		_, picker := f.(*movePicker)
+		space := m.openSpaceFloat()
+		switch {
+		case a == keys.CloseTab && space != nil:
+			m.closeSpaceTab(space)
+			return nil
+		case a == keys.CloseTab:
+			return m.CloseFloat()
+		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		default:
+			return nil
 		}
 	}
 	at := m.focusedIndex()
@@ -272,41 +301,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if a == keys.RecordFloat {
 		return m.toggleRecord()
 	}
-	if f := a.Forward(); f != "" {
-		// Its own float isn't built yet: it runs the plugin command that
-		// had its key, so the key does what it did.
-		m.runPlugin(f)
-		return nil
-	}
-	if m.floatShown {
-		// The floating space shows (or its first terminal is being made):
-		// next, previous, new and close are its own.
-		switch a {
-		case keys.NextTab:
-			m.switchSpace(1)
-			return nil
-		case keys.PrevTab:
-			m.switchSpace(-1)
-			return nil
-		case keys.NewTab:
-			m.newSpaceTab("", "")
-			return nil
-		case keys.CloseTab:
-			m.closeFloat()
-			return nil
-		}
-	}
-	if m.harnessUp && (a == keys.NextTab || a == keys.PrevTab) {
-		// The server steps from the window's focused tab, which is the
-		// harness while it shows: put it away first, so the step is from
-		// the tab under it.
-		m.hideHarness()
-		m.syncShow()
-	}
-	switch a {
-	case keys.Float, keys.Harness, keys.TopHarness:
-		// They're boxes over the tab too: one at a time.
-		m.closeFloats()
+	if a == keys.Notes {
+		return m.toggleNotes()
 	}
 	switch a {
 	case keys.NewTab, keys.NewClaudeTab:
@@ -314,15 +310,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		if a == keys.NewClaudeTab {
 			kind = "claude"
 		}
-		m.newSeq++
-		m.pendingNew++
-		msg := protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: kind}
-		if m.harnessUp {
-			// The server's focused tab is the harness: the new tab goes
-			// after the tab under it, in that tab's project.
-			msg.Tab = m.focused
-		}
-		m.send(msg)
+		m.askNewTab(protocol.Message{Kind: kind})
 	case keys.NextTab:
 		return m.walk(1)
 	case keys.PrevTab:
@@ -346,14 +334,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		// not go back to the earlier block), so the move isn't made
 		// underneath it and lost when it closes.
 		m.dropFloats()
-		if m.harnessUp {
-			// Left from the harness drop-down puts it away and lands on
-			// column 2, as a harness float's does (decided.md, Floats).
-			m.hideHarness()
-			m.syncShow()
-			m.Focus(BlockList)
-			return nil
-		}
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
 		m.dropFloats()
@@ -387,14 +367,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.refocus() // zoomed, the columns go
 		m.syncShow()
 	case keys.Float:
-		m.toggleFloat()
-		m.focusBox()
+		return m.toggleFloatSpace()
 	case keys.Harness:
-		m.toggleHarness(false)
-		m.focusBox()
+		return m.projectHarnessKey()
 	case keys.TopHarness:
-		m.toggleHarness(true)
-		m.focusBox()
+		return m.ToggleHarness("")
 	case keys.Forum:
 		m.goToForum()
 	case keys.Help:
@@ -410,7 +387,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Settings:
 		m.openSettings()
 	case keys.ReopenTab:
-		m.send(protocol.Message{Type: protocol.TypeReopen})
+		m.askReopen("")
 	case keys.Pins:
 		m.openPins()
 	case keys.PinCopied:
@@ -421,15 +398,6 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		}
 	}
 	return nil
-}
-
-// focusBox gives the terminal focus when the harness or the floating space
-// is over it, so what's typed goes there and not to a column behind it,
-// where x closes a session.
-func (m *Model) focusBox() {
-	if m.harnessUp || m.floatShown {
-		m.Focus(BlockTerminal)
-	}
 }
 
 // hasClaude reports whether a Claude is in tab: a Claude tab, or a shell tab
@@ -703,8 +671,7 @@ func plural(n int, what string) string {
 const noForumHere = "The top level has no forum"
 
 // goToForum asks the server to move the window to its project's forum
-// tab, opening it when it isn't open. The harness, dropped down over the
-// tab, is put away first, as the window is leaving that tab.
+// tab, opening it when it isn't open.
 func (m *Model) goToForum() { m.goToForumOf(m.project) }
 
 // goToForumOf is goToForum for project, the window's or another.
@@ -716,16 +683,21 @@ func (m *Model) goToForumOf(project string) {
 	m.openForum(project)
 }
 
-// openForum asks the server to move the window to project's forum tab. The
-// harness, dropped down over the tab, is put away first, as the window is
-// leaving that tab.
+// openForum asks the server to move the window to project's forum tab. An
+// open float closes when the server's answer comes.
 func (m *Model) openForum(project string) {
-	if m.harnessUp {
-		m.hideHarness()
-		m.syncShow()
-	}
+	m.askTab(protocol.TypeForum, project)
+}
+
+// askTab asks the server to move the window to project's forum or board tab,
+// which kind says, and notes that A is on the way there.
+func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
-	m.send(protocol.Message{Type: protocol.TypeForum, Project: project})
+	m.askSeq++
+	m.forumAsked, m.forumAt = kind+"-"+strconv.Itoa(m.askSeq), m.now()
+	m.forumKind, m.forumOf, m.forumTaken = kind, project, false
+	m.tabAsked(m.forumAsked)
+	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
 }
 
 // goToBoard goes to the window's project's board, as goToForum goes to its
@@ -734,12 +706,7 @@ func (m *Model) goToBoard() {
 	if m.project == "" {
 		return
 	}
-	if m.harnessUp {
-		m.hideHarness()
-		m.syncShow()
-	}
-	m.leaveSearch()
-	m.send(protocol.Message{Type: protocol.TypeBoard, Project: m.project})
+	m.askTab(protocol.TypeBoard, m.project)
 }
 
 // goToRow goes to row r of a list: its tab, or into its project.
@@ -756,7 +723,6 @@ func (m *Model) goToRow(r barorder.Row) {
 func (m *Model) goToTab(id string) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.setPanelFocus(false)
 	m.focusAsInput(id)
 	m.revealTab(id)
 }
@@ -770,8 +736,7 @@ func (m *Model) landProject(id string) {
 	}
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
-	m.setPanelFocus(false)
-	m.send(protocol.Message{Type: protocol.TypeProject, Project: id})
+	m.askProject(id)
 }
 
 // walk goes delta (1 or -1) rows round the list the window is in
@@ -826,7 +791,7 @@ func (m *Model) walkStep(k string) int {
 // to the top level. With the tab bar open it stays open, its highlight on
 // the project's row; otherwise Home opens with that row highlighted.
 func (m *Model) goBack(project string) tea.Cmd {
-	m.send(protocol.Message{Type: protocol.TypeProject, Project: ""})
+	m.askProject("")
 	if m.mode == modeTabBar {
 		m.headInBar("")
 		m.barPick = barPick{project: project}

@@ -318,7 +318,7 @@ func (s *Server) closedTabsChanged() {
 // Index) for window c, and moves c to it. Nothing to reopen, or a folder
 // that had gone, is said in a toast.
 func (c *client) reopen(m protocol.Message) {
-	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.srv.lookTab(c.focusedNow()))
+	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
 	switch {
 	case errors.Is(err, errNoClosed):
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})
@@ -330,6 +330,7 @@ func (c *client) reopen(m protocol.Message) {
 	c.srv.reopened(got)
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
+	c.answerNew(m.ID, got.Tab.Record.ID)
 	c.goTo(got.Tab.Record.ID)
 	if got.Moved != "" {
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut",

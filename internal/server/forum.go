@@ -316,14 +316,15 @@ func (s *Server) stopped(tab string) {
 	}
 }
 
-// stoppedShowing is told the tabs a window has stopped showing. Each that
-// no window shows now (a float's owner included) is woken for a post that
-// waited for it, away from the caller's goroutine.
-func (s *Server) stoppedShowing(ids []string) {
+// stoppedShowing is told the tabs a window has stopped showing, base being
+// the one under them. Each that no window shows now (a float's owner
+// included) is woken for a post that waited for it, away from the caller's
+// goroutine.
+func (s *Server) stoppedShowing(ids []string, base string) {
 	if len(ids) == 0 {
 		return
 	}
-	s.harnessLeft(ids)
+	s.harnessLeft(ids, base)
 	go func() {
 		seen := map[string]bool{}
 		for _, id := range ids {
@@ -528,7 +529,7 @@ func splitSession(key string) (string, int, bool) {
 }
 
 // shownInWindow is whether any window shows tab id (a float included), or
-// a float over it. A harness a window was just told to drop down counts;
+// a float over it: a float over another tab doesn't show its owner. A harness a window was just told to drop down counts;
 // a window whose own page covers its tabs (Covered) shows none of them.
 func (s *Server) shownInWindow(id string) bool {
 	for _, c := range s.windows() {
@@ -542,9 +543,10 @@ func (s *Server) shownInWindow(id string) bool {
 		if c.dropping != "" {
 			shown = append(shown, c.dropping)
 		}
+		base := c.base
 		c.mu.Unlock()
 		for _, v := range shown {
-			if v == id || s.lookTab(v) == id {
+			if v == id || s.onTab(v, base) == id {
 				return true
 			}
 		}

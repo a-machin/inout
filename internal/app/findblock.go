@@ -289,7 +289,7 @@ func (m *Model) searchCame(msg protocol.Message) tea.Cmd {
 // screenCovered reports whether something over the screen, or the prefix,
 // has the keys: the screen moving would take it away.
 func (m *Model) screenCovered() bool {
-	return m.mode != modeTab || m.shell.float != nil || m.harnessUp || m.floatShown
+	return m.mode != modeTab || m.shell.float != nil
 }
 
 // searchPause starts followPause for an edit to the query it isn't running

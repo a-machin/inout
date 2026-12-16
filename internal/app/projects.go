@@ -229,7 +229,7 @@ func (b *projectsBlock) cursor(rows []col1Row) (col1Row, bool) {
 
 // Do moves the cursor, switching the screen to a project it lands on;
 // enter on a project moves focus into column 2 (the project is already
-// open), on ✳ Harness drops down the main harness and on a heading folds
+// open), on ✳ Harness opens the main harness and on a heading folds
 // it; a number goes to that row as column 1 numbers it.
 func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if b.edit != nil {
@@ -492,19 +492,7 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "into list", Action: keys.ListOpen}, back}
 }
 
-// openHarness opens project's harness, the main one for "". A project's is
-// its main agent's tab until harnesses are floats (1F's OpenHarness).
+// openHarness opens project's harness, the main one for "".
 func (m *Model) openHarness(project string) tea.Cmd {
-	if project == "" {
-		return m.do(keys.TopHarness)
-	}
-	for _, p := range m.projects {
-		if p.ID == project && m.isTab(p.Main) {
-			m.shell.scope = ScopeProject
-			cmd := m.SelectTab(p.Main)
-			m.Focus(BlockTerminal)
-			return cmd
-		}
-	}
-	return nil
+	return m.OpenHarness(project)
 }

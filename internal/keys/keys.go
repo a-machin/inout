@@ -100,20 +100,10 @@ const (
 	FocusList  Action = "focus-list"
 
 	// RecordFloat shows Claude's record for the open session, and Notes
-	// its notes. Until 1F builds the notes float, Notes runs the notes
-	// plugin's command that has the key today (Forward).
+	// the notes of its project.
 	RecordFloat Action = "record-float"
 	Notes       Action = "notes"
 )
-
-// forwards is the plugin command each window action runs until its own
-// behaviour is built. The plugin's manifest still gives that command the
-// same key; the action holds it, so the manifest's entry is set aside
-// without a word, as nothing changes for A.
-var forwards = map[Action]string{Notes: "notes.open"}
-
-// Forward is the plugin command a runs in its place, "" for none.
-func (a Action) Forward() string { return forwards[a] }
 
 // The actions of the keys inside a list block (Keymap.List and the moves
 // keys.Nav reads), given to the focused block's Do. A block that doesn't
@@ -221,7 +211,7 @@ var labels = map[Action]string{
 	NextLink:       "Next link",
 	PrevLink:       "Previous link",
 	RecordFloat:    "Claude's record",
-	Notes:          "Notes",
+	Notes:          "Notes for this project",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -498,8 +488,6 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		switch {
 		case direct == out.prefix:
 			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
-		case held && holder.Forward() == p.Command:
-			// The action holding it runs this very command: nothing to say.
 		case held:
 			log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
 		default:
@@ -613,9 +601,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 				bindBar(p, pc, k)
 			}
 		} else if k, after := strings.CutPrefix(p.Key, "prefix "); after {
-			if holder, taken := out.after[k]; taken && holder.Forward() == p.Command {
-				// The action holding it runs this very command: nothing to say.
-			} else if taken {
+			if _, taken := out.after[k]; taken {
 				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
 			} else if _, passes := out.direct[k]; passes {
 				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
@@ -746,25 +732,6 @@ func (km Keymap) ListKeys(a Action) []string {
 		}
 	}
 	sort.Strings(out)
-	return out
-}
-
-// Forwarded is each key an action holds while it runs a plugin command in
-// its place (Forward), as a manifest writes the key ("ctrl+shift+e",
-// "prefix e"), and that command. A plugin whose manifest gives the command
-// one of these keys loses nothing.
-func (km Keymap) Forwarded() map[string]string {
-	out := map[string]string{}
-	for k, a := range km.direct {
-		if f := a.Forward(); f != "" {
-			out[k] = f
-		}
-	}
-	for k, a := range km.after {
-		if f := a.Forward(); f != "" {
-			out["prefix "+k] = f
-		}
-	}
 	return out
 }
 

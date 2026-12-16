@@ -152,6 +152,7 @@ func treeWindow(t *testing.T, o Options, project, on string, tabs []protocol.Tab
 	h := startWith(t, o, 120, 30, nil)
 	h.m.openOn = on // as the window opening on a tab that needs A does
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: treeProjects, Project: project})
+	harnessAsTab(h, on)
 	if h.m.focused != on {
 		t.Fatalf("on %q, want %q", h.m.focused, on)
 	}
@@ -515,7 +516,7 @@ func TestFoldsKeptBeforeTabsArrive(t *testing.T) {
 	}
 	s := testSettings(t)
 	m := New(newFake(), Options{Settings: s, AppState: state})
-	m.rememberDock()
+	m.rememberState()
 	if got := loadAppState(state).Folded; !slices.Equal(got, []string{"1b1", "x"}) {
 		t.Fatalf("folds %v after an early save", got)
 	}

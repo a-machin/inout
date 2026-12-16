@@ -53,6 +53,7 @@ const (
 	EventRemoved = "removed"
 	EventChanged = "changed" // name, folder, order, busy or program (after a restore)
 	EventOutput  = "output"  // the screen changed
+	EventClosing = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
 )
 
 // Event says something happened to a tab.
@@ -103,6 +104,8 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
+	leaving        bool            // a project's notes, told to close: windows aren't sent them (see leaveLocked)
+	stuck          bool            // they never closed
 	reloading      bool            // a reload of the tab is going
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
@@ -127,6 +130,7 @@ type Tabs struct {
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
+	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
 	closed    bool                       // after DetachAll or CloseAll began: nothing new, no timed saves
 	detaching bool                       // DetachAll began: a tab still starting is kept for the next server
 	saveTimer *time.Timer
@@ -134,6 +138,7 @@ type Tabs struct {
 
 	startMu    sync.Mutex            // held while Start brings back one record
 	floatLocks map[string]*floatLock // per owner, held while NewFloat finds or makes its float
+	notesMu    sync.Mutex            // held while a project's notes are found or opened, and while tabs with notes move
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
@@ -200,6 +205,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		tabs:       map[string]*entry{},
 		pending:    map[string]store.TabRecord{},
 		heldAside:  map[string]store.TabRecord{},
+		returning:  map[string]bool{},
 		floatLocks: map[string]*floatLock{},
 		events:     newEventQueue(),
 		rootOf:     repos.Root,
@@ -451,7 +457,7 @@ func (ts *Tabs) NewFloat(owner, cwd string, another bool) (*Tab, error) {
 	}
 	if !another {
 		for _, e := range ts.tabs {
-			if e.tab.Record.FloatOf == owner {
+			if e.tab.Record.FloatOf == owner && !e.leaving {
 				tab := e.tab
 				ts.mu.Unlock()
 				return &tab, nil
@@ -728,6 +734,7 @@ func (ts *Tabs) Close(id string) {
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
+			ts.leaveLocked(e)
 			if e.restart != nil {
 				e.restart.closed = true // A closed it: no restart when it exits
 			}
@@ -958,6 +965,41 @@ func (ts *Tabs) Get(id string) *Tab {
 	}
 	tab := e.tab
 	return &tab
+}
+
+// Listed is what a window is sent: every tab, and those still to be brought
+// back after a restart, which have only their Record. Without them a window
+// would take the tab it's on as gone. Panels come back with their plugin.
+func (ts *Tabs) Listed() []*Tab {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	var out []*Tab
+	for _, e := range ts.tabs {
+		tab := e.tab
+		out = append(out, &tab)
+	}
+	for id := range ts.returning {
+		out = append(out, &Tab{Record: ts.pending[id]})
+	}
+	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
+	return out
+}
+
+// listedRecord is the record of tab id, if it's one of Listed.
+func (ts *Tabs) listedRecord(id string) (store.TabRecord, bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		return e.tab.Record, true
+	}
+	return ts.pending[id], ts.returning[id]
+}
+
+// isReturning reports whether tab id is still to be brought back.
+func (ts *Tabs) isReturning(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.returning[id]
 }
 
 // List returns copies of every tab, by Order.

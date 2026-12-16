@@ -151,6 +151,7 @@ type shellState struct {
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
 	over       int     // the column that had slid out after the last Update (columnMoved)
+	focusWas   BlockID // the block that had focus after the last Update (columnMoved)
 	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
 	fold       bool    // a z typed in a list block, waiting for the a of za
 	// onSelect is who to tell when the selection changes (OnSelect), and
@@ -167,6 +168,7 @@ type shellState struct {
 func newShellState() shellState {
 	return shellState{
 		focus:      BlockTerminal,
+		focusWas:   BlockTerminal,
 		everything: newEverythingBlock(),
 		projects:   newProjectsBlock(),
 		list:       newListBlock(),

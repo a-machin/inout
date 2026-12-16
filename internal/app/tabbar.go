@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -178,7 +179,7 @@ func (m *Model) barTabRows(i, textW int) (top, detail string) {
 	if tab.Group != "" {
 		group = muted.Render(" " + tab.Group + " ")
 	}
-	if m.floatFor(tab.ID) != "" {
+	if slices.ContainsFunc(m.FloatingSpaceTabs(), func(t protocol.TabInfo) bool { return t.FloatOf == tab.ID }) {
 		// The tab has a floating terminal.
 		float = muted.Render(floatMark)
 	}

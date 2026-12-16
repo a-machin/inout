@@ -16,13 +16,9 @@ var BuiltinTools = []string{"whoami", "list_tabs", "flag", "new_tab", "goto_tab"
 	"projects_list", "project_status", "project_create", "move_tab", "roles_list", "role_write", "project_grow", "harness_history"}
 
 // Reserved is what InOut already uses: direct keys, keys after the prefix
-// (without the "prefix " word), command names and tool names. Forwarded is
-// the keys among them that InOut holds while running a plugin command in
-// its place (keys.Action.Forward), as the manifest writes each, and that
-// command: a manifest giving that command that key doesn't clash.
+// (without the "prefix " word), command names and tool names.
 type Reserved struct {
 	Direct, AfterPrefix, Commands, Tools map[string]bool
-	Forwarded                            map[string]string
 }
 
 // ReservedFor is what InOut uses under settings s.
@@ -41,7 +37,6 @@ func ReservedFor(s settings.Settings) Reserved {
 	for _, t := range BuiltinTools {
 		r.Tools[t] = true
 	}
-	r.Forwarded = km.Forwarded()
 	return r
 }
 
@@ -260,7 +255,7 @@ func clashes(m *Manifest, c Catalogue, res Reserved) []Problem {
 		if after {
 			reserved = res.AfterPrefix[name]
 		}
-		if reserved && res.Forwarded[k.Key] != k.Command {
+		if reserved {
 			out = append(out, Problem{Kind: "key", Name: k.Key, ByInOut: true, Message: k.Key + " is already InOut's"})
 		}
 	}

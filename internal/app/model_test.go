@@ -28,7 +28,14 @@ type fakeServer struct {
 	// focused is the focused tab the window's last show named, which the
 	// real server steps from.
 	focused string
+	// asks is the tabs asked for that it hasn't answered yet (see
+	// answerNew). old is a server from before those answers, and silent one
+	// whose answers a test gives itself.
+	asks        []protocol.Message
+	old, silent bool
 }
+
+func (f *fakeServer) AnswersNew() bool { return !f.old }
 
 func newFake() *fakeServer { return &fakeServer{msgs: make(chan protocol.Message, 16)} }
 
@@ -41,6 +48,10 @@ func (f *fakeServer) Send(m protocol.Message) error {
 		f.moves = append(f.moves, m)
 	case protocol.TypeShow:
 		f.focused = m.Focused
+	case protocol.TypeNew, protocol.TypeReopen, protocol.TypeNewProject:
+		if m.ID != "" && m.Space == "" {
+			f.asks = append(f.asks, m)
+		}
 	}
 	return nil
 }
@@ -138,6 +149,7 @@ type harness struct {
 	// dropped is the lines that have left the top of tab a's history, and
 	// keep is how many history lines it holds before more drop (0: no limit).
 	dropped, keep int
+	opens         protocol.Message // what waitOpen has a plugin open
 }
 
 func start(t *testing.T, s settings.Settings, w, h int, tabs []protocol.TabInfo) *harness {
@@ -185,12 +197,10 @@ func (h *harness) answerMoves() {
 		if len(bar) == 0 {
 			continue
 		}
-		// From the focused tab the last show named, a float standing for
-		// the tab it floats over, as the server's lookTab has it.
-		for _, f := range h.m.floats {
-			if f.ID == from {
-				from = f.FloatOf
-			}
+		// From the focused tab the last show named, or the one under it for
+		// a float, as the server's onNow has it.
+		if tabIndex(h.m.floats, from) >= 0 {
+			from = h.m.sentShown[0].Tab
 		}
 		at := slices.IndexFunc(bar, func(t protocol.TabInfo) bool { return t.ID == from })
 		to := -1
@@ -235,7 +245,32 @@ func (h *harness) press(names ...string) tea.Cmd {
 
 func (h *harness) server(m protocol.Message) {
 	h.t.Helper()
+	before := append(slices.Clone(h.m.allTabs), h.m.floats...)
 	h.update(serverMsg{gen: h.m.gen, msg: m})
+	if m.Type == protocol.TypeTabs && !h.srv.old && !h.srv.silent {
+		h.answerNew(m, before)
+	}
+}
+
+// answerNew says which tabs new in list are those the window asked for, the
+// oldest ask's first, as the server does once it has sent the list.
+func (h *harness) answerNew(list protocol.Message, before []protocol.TabInfo) {
+	for _, ask := range slices.Clone(h.srv.asks) {
+		i := slices.IndexFunc(list.Tabs, func(t protocol.TabInfo) bool {
+			is := tabIndex(before, t.ID) < 0 || ask.FloatOf != "" && !ask.Another
+			if ask.Type == protocol.TypeNewProject {
+				is = slices.ContainsFunc(list.Projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID && p.Name == ask.Name })
+			}
+			return is && t.PanelOf == "" && t.Space == "" && t.FloatOf == ask.FloatOf && t.Pin == ask.Pin
+		})
+		if i < 0 {
+			continue
+		}
+		id := list.Tabs[i].ID
+		before = append(before, list.Tabs[i])
+		h.srv.asks = slices.DeleteFunc(h.srv.asks, func(a protocol.Message) bool { return a.ID == ask.ID })
+		h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: id}})
+	}
 }
 
 func (h *harness) view() []string {
@@ -794,7 +829,7 @@ func TestRenameOfAGoneTabStops(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+b", "r")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs[1:]})
-	h.srv.take()
+	h.stillTyping()
 	h.press("j")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "b" {
 		t.Fatalf("keys should go to the tab again: %+v", k)

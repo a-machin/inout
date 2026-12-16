@@ -1,7 +1,7 @@
 package app
 
-// This file is what the app window remembers between runs: what is docked
-// down the right, and the tabs folded in the bar.
+// This file is what the app window remembers between runs: what's
+// folded, and when the notification list was last closed.
 
 import (
 	"encoding/json"
@@ -12,10 +12,9 @@ import (
 	"path/filepath"
 )
 
-// appState is app.json in the state folder.
+// appState is app.json in the state folder. Nothing docks, and a plugin's
+// panel is a float and isn't remembered.
 type appState struct {
-	// Panel is the plugin's panel docked down the right, by its id.
-	Panel string `json:"panel,omitempty"`
 	// NotesSeen is the floor: notifications up to this are read, in any
 	// window (unix ms).
 	NotesSeen int64 `json:"notesSeen,omitempty"`
@@ -85,10 +84,9 @@ func saveAppState(path string, s appState) error {
 	return nil
 }
 
-// rememberDock writes what is docked and what is folded, when the window
-// has a state file. A panel remembered from last time and not yet named by
-// the plugins stays.
-func (m *Model) rememberDock() {
+// rememberState writes what is folded and when the notification list was last
+// closed, when the window has a state file.
+func (m *Model) rememberState() {
 	if m.appStatePath == "" {
 		return
 	}
@@ -98,12 +96,8 @@ func (m *Model) rememberDock() {
 	mine := m.reads
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
 	reads.prune(m.now(), m.allTabs)
-	st := appState{Panel: m.dockedPanel(), NotesSeen: reads.Seen,
-		NotesVisited: reads.Visited, NotesShown: reads.Shown, EverythingSeen: m.everythingSeen, Folded: m.foldedIDs(),
-		Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
-	if st.Panel == "" && m.dock == "" {
-		st.Panel = m.wantPanel
-	}
+	st := appState{NotesSeen: reads.Seen, NotesVisited: reads.Visited, NotesShown: reads.Shown,
+		EverythingSeen: m.everythingSeen, Folded: m.foldedIDs(), Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
 	}

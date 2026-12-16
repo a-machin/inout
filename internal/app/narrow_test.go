@@ -411,20 +411,23 @@ func TestNoCursorThroughASlideOut(t *testing.T) {
 	}
 }
 
-// The harness drop-down and the floating space don't stay over a column
+// The harness and the floating space don't stay over a column
 // that slides out.
 func TestSlideOutPutsTheBoxesAway(t *testing.T) {
 	for _, w := range []int{100, 130} {
 		for _, up := range []string{"harness", "float"} {
 			h := narrowWindow(t, w)
-			if up == "harness" {
-				h.m.harnessUp, h.m.harnessTop = true, true
-			} else {
-				h.m.floatShown = true
+			h.m.OpenHarness("")
+			if up == "float" {
+				h.m.toggleFloatSpace()
+			}
+			h.update(nil)
+			if harnessUp(h) == nil && !spaceShown(h) {
+				t.Fatalf("at %d no %s opened", w, up)
 			}
 			h.m.do(keys.Search)
 			h.update(nil)
-			if h.m.harnessUp || h.m.floatShown {
+			if f := h.m.OpenFloatNow(); f != nil {
 				t.Errorf("at %d the %s is still over search", w, up)
 			}
 			wantFocusAt(t, h, "search", BlockProjects)
@@ -512,4 +515,25 @@ func TestNarrowVimOff(t *testing.T) {
 	h.resize(100, 50)
 	h.press("ctrl+shift+b", "right")
 	wantFocusAt(t, h, "right from column 1", BlockList)
+}
+
+// Column 1 slides out when the window narrows with search being typed in it.
+// The palette A opened over search stays, as focus hasn't moved.
+func TestResizeKeepsThePaletteOverAColumn(t *testing.T) {
+	h := narrowWindow(t, 200)
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	typeText(h, "in")
+	h.press("ctrl+alt+p")
+	typeText(h, "al")
+	if !h.m.paletteUp() {
+		t.Fatal("the palette isn't up")
+	}
+	h.resize(130, 50)
+	if h.m.shell.over == 0 {
+		t.Fatal("no column is out, so this tests nothing")
+	}
+	if !h.m.paletteUp() || h.m.palette.input.Value() != "al" {
+		t.Fatalf("after the resize palette up %v, want it up with al typed", h.m.paletteUp())
+	}
 }

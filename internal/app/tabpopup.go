@@ -212,7 +212,7 @@ func (m *Model) tabPopup() (box string, x, y int) {
 	if m.mode != modeTabBar || !m.barOnTab() || m.slide != nil || barW == 0 || m.barSel < 0 || m.barSel >= len(m.tabs) {
 		return "", 0, 0
 	}
-	room := m.w - barW - m.panelWidth()
+	room := m.w - barW
 	if room < tabPopupRoom {
 		return "", 0, 0
 	}

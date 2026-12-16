@@ -532,7 +532,7 @@ func TestHelpDDoesNothing(t *testing.T) {
 	h.press("ctrl+shift+?")
 	before := h.plain()
 	h.press("d")
-	if h.plain() != before || h.m.dock != "" {
+	if h.plain() != before {
 		t.Fatal("d changed help")
 	}
 }

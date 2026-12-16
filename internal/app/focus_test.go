@@ -324,17 +324,14 @@ func TestZoomWithListFocusedGivesKeysToTheTerminal(t *testing.T) {
 	wantFocus(t, h, BlockTerminal, "a key while zoomed")
 }
 
-// builtinNotes is the notes plugin's two commands whose keys the window
-// actions record-float and notes now hold, with the manifest's keys.
+// builtinNotes is the notes plugin's spaces, and its command that the window
+// action record-float stands for, with the manifest's key.
 var builtinNotes = &protocol.PluginsInfo{
 	Commands: []protocol.PluginCommand{
-		{ID: "notes.open", Title: "Notes for this tab", Space: "notes.notes", Plugin: "notes", PluginName: "Notes", Builtin: true},
 		{ID: "notes.record", Title: "Claude's record for this tab", Space: "notes.record", Plugin: "notes", PluginName: "Notes", Builtin: true},
 	},
-	Spaces: []protocol.PluginSpace{{ID: "notes.notes", Title: "Notes", Icon: "✎"}, {ID: "notes.record", Title: "Claude", Icon: "✳"}},
+	Spaces: []protocol.PluginSpace{{ID: "notes.project", Title: "Notes", Icon: "✎"}, {ID: "notes.notes", Title: "Notes", Icon: "✎"}, {ID: "notes.record", Title: "Claude", Icon: "✳"}},
 	Keys: []protocol.PluginKey{
-		{Key: "ctrl+shift+e", Command: "notes.open", Group: "View", Label: "notes"},
-		{Key: "prefix e", Command: "notes.open", Group: "View"},
 		{Key: "prefix C", Command: "notes.record", Group: "Claude"},
 	},
 }
@@ -359,12 +356,12 @@ func TestCtrlShiftORunsNotesRecord(t *testing.T) {
 	}
 }
 
-func TestCtrlShiftERunsNotesOpen(t *testing.T) {
+func TestCtrlShiftEOpensNotes(t *testing.T) {
 	for _, press := range [][]string{{"ctrl+shift+e"}, {"ctrl+b", "e"}} {
 		h := startTally(t, builtinNotes)
 		h.focusTab("a")
-		if space := askedSpace(t, h, press...); space != "notes.notes" {
-			t.Fatalf("%v opened %q, want notes.notes", press, space)
+		if space := askedSpace(t, h, press...); space != "notes.project" {
+			t.Fatalf("%v opened %q, want notes.project", press, space)
 		}
 	}
 }

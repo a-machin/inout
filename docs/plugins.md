@@ -4,7 +4,7 @@ This document is for anyone writing a plugin for InOut. It covers what a plugin 
 
 ## What a plugin is
 
-A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel docked down the right, text on tab-bar rows, the strip and the top bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change.
+A plugin is a separate program that InOut's server starts and talks to over the program's stdin and stdout, in JSON-RPC 2.0. It is described by a manifest, `inout-plugin.toml`, at the root of its folder, which InOut reads without running anything. A plugin can add commands to the palette, keys, a panel that opens as a float over the screen, text on tab-bar rows, the strip and the top bar, tools for Claude through `inout mcp`, toasts and popups, and it can hear tab, window and Claude events. None of that needs InOut to change.
 
 Each plugin runs in its own process, so a crash in one never takes the server down. The server is its only connection to InOut: it gets no socket and no `INOUT_*` variables of a tab.
 
@@ -119,9 +119,9 @@ inputSchema = "schemas/tally_send.json"
 | `panels.id` | string | yes | The plugin's `id`, or `<id>.<name>` |
 | `panels.title` | string | yes | Shown at the top of the panel's frame |
 | `panels.command` | list of strings | yes | The panel's program, looked up like `run.command` |
-| `panels.dock` | string | no | `right`, the only place for now |
-| `panels.width` | string | no | Columns (`48`) or a share of the window (`40%`, the default). Never narrower than 30 columns or wider than 60% |
-| `panels.perWindow` | bool | no | `true` runs the panel once for each window that docks it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
+| `panels.dock` | string | no | Not used now: a panel opens as a float |
+| `panels.width` | string | no | Not used now: a panel's float is about 100 by 30, or nearly the whole terminal area for the decisions panel |
+| `panels.perWindow` | bool | no | `true` runs the panel once for each window that opens it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
 | `decorations.slot` | string | yes | `tab.badge`, `tab.label`, `strip` or `topbar` |
 | `[[spaces]]` | array | no | Kinds of space tab it adds: its program runs as a float of a tab |
@@ -258,29 +258,29 @@ A `[[selections]]` key works in copy mode while something is selected: it sends 
 | `tab.shell` | The focused tab is a shell with no Claude |
 | `tab.needs-you` | The focused tab's Claude needs the person, or the tab is flagged |
 | `tab.mine` | The focused tab (in the tab bar, the highlighted one) was opened by this plugin |
-| `float` | The floating terminal is showing |
-| `panel.<id>.open` | That panel is docked in this window |
-| `panel.<id>.focused` | That panel has the keys |
+| `float` | The floating space, or a plugin's own space tab, is showing. Not a panel or a harness |
+| `panel.<id>.open` | That panel's float is open in this window |
+| `panel.<id>.focused` | That panel has the keys, which is the same as open: a panel's float takes every key while it's up |
 
 ### Panels
 
-A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of the tab bar, the rail, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window undocks it and says so in the strip, and showing it again starts it again. That isn't a plugin crash.
+A panel is a hidden tab, kind `panel`, running the panel's command in the plugin's folder. It's opened the first time it's shown and, unless `perWindow` is set, shared by every window, like a tab. It's left out of the tab bar, the rail, `list_tabs` and `tabs/list`. If its program exits the tab closes, the window closes its float and says so in the strip, and showing it again starts it again. That isn't a plugin crash.
 
-The window docks it down the right, where docked help goes. One thing is docked at a time, so showing a panel replaces docked help or another panel. While it has focus every key goes to it, Esc included. Showing it from a command gives it focus, and the person moves the keys between the tab and the panel with `focus-panel` (the prefix then `tab`) or a click. The plugin can do the same with `panel/focus`. Whether a panel is docked belongs to each window. A command or key shows it in the window it came from, and `panel/show`, `panel/hide` and `panel/focus` act on the window the person last typed in.
+The window opens it as a float, about 100 by 30 and centred, or nearly the whole terminal area for the decisions plugin's panel. It's up at once with a starting line and shows the panel's tab when the server has made it; keys typed before then are held. While it's up every key goes to it, Esc included: Esc goes to the panel's program first, and the window closes the float if it's still open 250 ms later. The command's key closes it, and so does showing another float, which closes this one. A panel that was open when the window last ran isn't opened again at start-up. Whether a panel is open belongs to each window. A command or key shows it in the window it came from, and `panel/show`, `panel/hide` and `panel/focus` act on the window the person last typed in. `panel/show` with `focus` true opens it (or leaves it open). While the person types in InOut itself (the palette, help, search, or a name in a row) it waits, and opens once they've finished. It also waits while they type in an open float, or in a session with no float up, until they've stopped for 5 seconds, and then opens, taking the float's place if there is one. What they asked for doesn't wait: a command they run, what a plugin opens from its own float, or what a program opens after they pressed Enter in the session, if they've typed nothing since. With a tab they've asked for still to come, it waits until they're on it. If several panels and spaces wait, only the last to ask opens. `panel/show` with `focus` false, and `panel/focus` with `focused` false, close it if it's open. If it's shut they don't open it, as a float would take the person's keys while they type: the bottom bar says the panel wants to show itself and which key opens it. `panel/hide` closes it.
 
-A panel with `perWindow = true` gets a panel tab of its own in each window that docks it, so it can show what that window is on. Undocking it in that window, or the window closing, closes that window's tab, and docking it again starts a new one. A per-window panel usually doesn't carry over a server restart: window names are handed out afresh by each server, so once the new server has loaded the plugins it closes any per-window panel whose window isn't open, and docking it starts a new one. A window that reconnects under the same name before then (not always the window that had it before) keeps its tab.
+A panel with `perWindow = true` gets a panel tab of its own in each window that opens it, so it can show what that window is on. Closing it in that window, or the window closing, closes that window's tab, and opening it again starts a new one. A per-window panel usually doesn't carry over a server restart: window names are handed out afresh by each server, so once the new server has loaded the plugins it closes any per-window panel whose window isn't open, and opening it starts a new one. A window that reconnects under the same name before then (not always the window that had it before) keeps its tab.
 
 A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four plugin variables above, `INOUT_PANEL_ID`, `INOUT_PANEL_WINDOW` (the window's name, set for a per-window panel only), and InOut's theme colours as `#rrggbb` so it can match InOut's look: `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE`, `INOUT_COLOUR_LOOK` and `INOUT_COLOUR_RED`. Having `INOUT_SOCKET` means a panel can make the same calls any tab's program can, such as tally's `goto`.
 
 ### Space tabs
 
-A space tab is a plugin's own tab in a tab's floating space, next to its terminals (`⌗`) and pins (`📌`). It is a float of that tab, kind `command`, running the space's command in the plugin's folder, drawn in the space's row as its icon, its number and its title (`✎ 2 Notes`). It's moved between and closed with the same keys as any other space tab, closes with its tab, and is left out of the tab bar, the rail, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
+A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float over the terminal area, with the space's title on its top border, and isn't in the floating space with the shells and pins. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of the tab bar, the rail, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
 
 It's started the first time it's opened for a tab: by a command with `space`, which the window runs without asking the plugin, or by `space/open`. It keeps running while the space is hidden, and across a server restart. If the machine restarted, InOut starts its program again, as it does a tab's. If its program exits it closes, like any float. When its plugin is removed or turned off, or no longer has that space, it closes, and isn't started again after a restart.
 
-Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id). `INOUT_SPACE_DIR`, an addition at API level 1, is the folder that tab was in when the space tab started, where its floating terminal would start. The program still starts in the plugin's folder, so one that works on the tab's files changes to `INOUT_SPACE_DIR` itself (the notes tab's editor does).
+Its environment is a panel's (a tab's, the four plugin variables and the theme colours) without `INOUT_PANEL_ID` and `INOUT_PANEL_WINDOW`, plus `INOUT_SPACE_OWNER` (the id of the tab it belongs to) and `INOUT_SPACE_ID` (the space's id). `INOUT_SPACE_DIR`, an addition at API level 1, is the folder that tab was in when the space tab started. The program still starts in the plugin's folder, so one that works on the tab's files changes to `INOUT_SPACE_DIR` itself.
 
-`space/open` acts on the window the person last typed in: if that window is on the tab, it shows the floating space on the space tab. `space/close` closes the tab's space tab of that space, if it has one.
+`space/open` acts on the window the person last typed in: if that window is on the tab, it opens the space tab as a float, in place of any other that's open. While the person types in InOut itself (the palette, help, search, or a name in a row) it waits, and opens once they've finished and the window is on the tab. It waits in the same way while they type in an open float or in a session, until they've stopped for 5 seconds (Enter in the session as their last key doesn't make it wait), and while a tab they've asked for is still to come. The exception is a search that is previewing another tab: the window counts as on the previewed tab, so the space tab is started but not shown, and doesn't open when they go back. The call still succeeds. If several spaces and panels wait, only the last to ask opens. `space/close` closes the tab's space tab of that space, if it has one.
 
 ### Lists
 
@@ -382,11 +382,11 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | Method | Params | Needs |
 | --- | --- | --- |
 | `command/run` | `command`, `tab` (the tab the person was on, or the tab highlighted for a tab bar key), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) | none |
-| `panel/opened` | `panel`, `tab` (their tab in that window), `window` | none |
+| `panel/opened` | `panel`, `tab` (the tab they are on in that window, under any float), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
-| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or the tab a floating space belongs to when the list was opened from one), `window` | none |
+| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, under the floating space when the list was opened from that), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
@@ -394,7 +394,7 @@ The first ten are about the plugin's own commands, panels, popups, lists, inputs
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
-| `window/focus` | `window`, `tab` (the tab the window moved to) | `tabs.read` |
+| `window/focus` | `window`, `tab` (the tab the window moved to, under any float) | `tabs.read` |
 | `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since`, `float` | `tabs.read` |
 | `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
@@ -444,9 +444,9 @@ A tab record, in the events and methods above, is `id`, `number` (the number the
 
 The last five are an addition at API level 1 (an older plugin ignores them). `projectId` and `projectName` are the InOut project the tab belongs to, both empty for a tab at the top level, and `role` and `key` are the tab's role and key within that project, empty outside one. `repo` is the git root's path. `project` is that same path, as it always was, and wasn't renamed to the InOut project because plugins already read it as the git root. To group by InOut project use `projectId`.
 
-`shown` is an addition at API level 1 too: `true` while a window is on the tab (or one of its floats), in `tabs/list`, `tab/get` and the tab events. It changes without a `tab/changed`: `window/focus` says when a window moves.
+`shown` is an addition at API level 1 too: `true` while a window is on the tab, or on a float over it, in `tabs/list`, `tab/get` and the tab events. It changes without a `tab/changed`: `window/focus` says when a window moves.
 
-`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.notes"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
+`spaces` is an addition at API level 1 too: the ids of the plugin's own space tabs the tab has open (`["notes.project"]`), or `[]`. Another plugin's space tabs aren't in it. A space tab opening or closing sends `tab/changed` for its tab.
 
 What a few messages look like:
 

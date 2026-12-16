@@ -54,7 +54,7 @@ func (m *Model) loadReads() {
 
 // saveReads saves the read state and nothing else: it loads app.json, merges
 // the three read fields into it and writes it back with everything else as
-// it was loaded, so it can't undo another window's folds or docked panel.
+// it was loaded, so it can't undo another window's folds.
 func (m *Model) saveReads() {
 	if m.appStatePath == "" {
 		return

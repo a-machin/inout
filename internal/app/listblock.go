@@ -451,11 +451,15 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 }
 
 // behind is whether column 2 still lists a project the window has left: the
-// open session changes at once, its project only when the server answers.
-// The cursor is then on a session nobody chose.
+// open session changes at once, its project only when the server answers, and
+// with a project that has no tabs neither does until then. The cursor is then
+// on a session nobody chose.
 func (b *listBlock) behind(m *Model) bool {
 	s := m.Selection()
-	return s.Scope == ScopeProject && m.isTab(s.Tab) && m.projectOf(s.Tab) != s.Project
+	if s.Scope != ScopeProject {
+		return false
+	}
+	return m.picked && m.pickedTo != s.Project || m.isTab(s.Tab) && m.projectOf(s.Tab) != s.Project
 }
 
 // land opens what the cursor landed on: a session, the forum (the server
@@ -482,8 +486,8 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 	return nil
 }
 
-// open is enter on the cursor's row: a heading folds, a harness drops
-// down, Floating space comes up, and a session, the forum or the board
+// open is enter on the cursor's row: a heading folds, a harness and
+// Floating space open as floats, and a session, the forum or the board
 // opens in the terminal, which takes focus. With Everything picked column
 // 2 stays on Everything's lists.
 func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
@@ -499,9 +503,9 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		if t, known := m.tabInfo(r.Tab); known {
 			project = t.ProjectID
 		}
-		return openHarnessOf(m, project)
+		return m.OpenHarness(project)
 	case r.Kind == lrText:
-		return openFloatingSpace(m)
+		return m.toggleFloatSpace()
 	}
 	cmd := b.land(m, rows)
 	m.Focus(BlockTerminal)
@@ -515,47 +519,6 @@ func (b *listBlock) fold(m *Model, group string) {
 	}
 	k := foldKey(m, group)
 	b.folded[k] = !b.folded[k]
-}
-
-// openHarnessOf drops down project's harness ("" the top one), the window
-// and what column 2 lists staying as they are. 1F's OpenHarness replaces
-// it. The drop-down only knows the window's own project, so for another
-// one the window's project is that one while it asks. Asking again would
-// put a harness that's down away, whoever's it is: this one only gets the
-// keys, and another (or one the server hasn't answered for yet, which
-// could be any) goes first.
-func openHarnessOf(m *Model, project string) tea.Cmd {
-	was := m.project
-	m.project = project
-	main := m.mainAgentID()
-	if down := m.shownHarness(); down != "" && (down == main || main == "" && m.harnessTop) {
-		m.project = was
-		m.Focus(BlockTerminal)
-		return nil
-	}
-	m.hideHarness()
-	cmd := m.do(keys.Harness)
-	m.project = was
-	m.syncShow() // the one put away, when this one didn't come down
-	if m.harnessUp {
-		m.Focus(BlockTerminal) // keys go to the harness, not to the list behind it
-	}
-	return cmd
-}
-
-// openFloatingSpace shows the top harness's floating space. Today's
-// floating space is over the open tab, so the harness is opened first.
-func openFloatingSpace(m *Model) tea.Cmd {
-	floats := topFloatTabs(m)
-	if len(floats) == 0 {
-		return nil
-	}
-	cmd := m.SelectTab(floats[0].FloatOf)
-	m.Focus(BlockTerminal)
-	if m.floatShown {
-		return cmd
-	}
-	return tea.Batch(cmd, m.do(keys.Float))
 }
 
 // Mouse is a press on a row, which does what enter does there, and a

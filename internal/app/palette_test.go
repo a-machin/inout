@@ -691,7 +691,7 @@ func palLabels(res []palItem, kind palKind) []string {
 func TestPaletteGroups(t *testing.T) {
 	h := palWindow(t, "sd", "sd1c")
 	h.press("ctrl+alt+p")
-	res := h.m.paletteResultsWith(true)
+	res := h.m.paletteResults()
 	var heads []int
 	for _, it := range res {
 		if len(heads) == 0 || heads[len(heads)-1] != it.group() {
@@ -715,7 +715,7 @@ func TestPaletteGroups(t *testing.T) {
 	h.press("ctrl+alt+p", "esc")
 	h = palWindow(t, "dr", "dr5k")
 	h.press("ctrl+alt+p")
-	if got := palLabels(h.m.paletteResultsWith(true), palSession); !strings.HasPrefix(got[0], "Text box 5K") || !strings.HasPrefix(got[len(got)-1], "scratch") {
+	if got := palLabels(h.m.paletteResults(), palSession); !strings.HasPrefix(got[0], "Text box 5K") || !strings.HasPrefix(got[len(got)-1], "scratch") {
 		t.Fatalf("the window's project's sessions lead, the top level's come last: %q", got)
 	}
 	screen := strings.Join(rowsOf(h), "\n")
@@ -731,7 +731,7 @@ func TestPaletteQuery(t *testing.T) {
 	h.press("ctrl+alt+p")
 	typeText(h, "sd616")
 	var got []string
-	for _, it := range h.m.paletteResultsWith(true) {
+	for _, it := range h.m.paletteResults() {
 		got = append(got, it.label+"|"+it.right)
 	}
 	want := []string{
@@ -759,18 +759,12 @@ func TestPaletteOtherProjectHarnessNoKey(t *testing.T) {
 		}
 		return nil
 	}
-	got := find(h.m.paletteResultsWith(true), "Open SD-616's harness")
+	got := find(h.m.paletteResults(), "Open SD-616's harness")
 	if got == nil || got.right != "" {
 		t.Fatalf("another project's harness has no key: %+v", got)
 	}
-	if own := find(h.m.paletteResultsWith(true), "Open Decisions revamp's harness"); own == nil || own.right != "^⇧s" {
+	if own := find(h.m.paletteResults(), "Open Decisions revamp's harness"); own == nil || own.right != "^⇧s" {
 		t.Fatalf("the window's own harness has the key: %+v", own)
-	}
-	if find(h.m.paletteResultsWith(false), "Open SD-616's harness") != nil {
-		t.Fatal("without a way to open it, another project's harness has no row")
-	}
-	if find(h.m.paletteResultsWith(false), "Open Decisions revamp's harness") == nil {
-		t.Fatal("the window's own harness always has a row")
 	}
 }
 
@@ -779,12 +773,12 @@ func TestPaletteNoMainAgent(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, nil)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: palTabs[:2], Projects: projects, Project: "sd"})
 	h.press("ctrl+alt+p")
-	for _, it := range h.m.paletteResultsWith(true) {
+	for _, it := range h.m.paletteResults() {
 		if it.kind == palHarness {
 			t.Fatalf("a project with no main agent has a harness row: %+v", it)
 		}
 	}
-	if got := palLabels(h.m.paletteResultsWith(true), palForum); len(got) != 1 {
+	if got := palLabels(h.m.paletteResults(), palForum); len(got) != 1 {
 		t.Fatalf("its forum row stays: %q", got)
 	}
 }
@@ -852,7 +846,7 @@ func TestPaletteEmptyGroupHidden(t *testing.T) {
 func TestPaletteNotSessions(t *testing.T) {
 	h := palWindow(t, "dr", "dr5k")
 	h.press("ctrl+alt+p")
-	for _, it := range h.m.paletteResultsWith(true) {
+	for _, it := range h.m.paletteResults() {
 		if it.kind != palSession {
 			continue
 		}
@@ -880,7 +874,7 @@ func TestPaletteProjectTicketNotTwice(t *testing.T) {
 	projects := []protocol.ProjectInfo{{ID: "p", Name: "SD-616 Session policy", Ticket: "SD-616"}}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: nil, Projects: projects})
 	h.press("ctrl+alt+p")
-	if got := palLabels(h.m.paletteResultsWith(true), palProject); len(got) != 1 || got[0] != "SD-616 Session policy|" {
+	if got := palLabels(h.m.paletteResults(), palProject); len(got) != 1 || got[0] != "SD-616 Session policy|" {
 		t.Fatalf("project %q", got)
 	}
 }
@@ -964,7 +958,7 @@ func TestPaletteFuzzyKeepsEveryMatch(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: projects})
 	h.press("ctrl+alt+p")
 	typeText(h, "dr")
-	got := palLabels(h.m.paletteResultsWith(true), palProject)
+	got := palLabels(h.m.paletteResults(), palProject)
 	if len(got) != 2 || !strings.HasPrefix(got[0], "Dry run") || !strings.HasPrefix(got[1], "Decisions revamp") {
 		t.Fatalf("projects %q, want Dry run then Decisions revamp", got)
 	}
@@ -975,7 +969,7 @@ func TestPaletteScatteredProjectKeepsItsSessions(t *testing.T) {
 	h.press("ctrl+alt+p")
 	typeText(h, "dcsn")
 	var names []string
-	for _, it := range h.m.paletteResultsWith(true) {
+	for _, it := range h.m.paletteResults() {
 		if it.kind == palSession && strings.HasSuffix(it.label, "Decisions revamp") {
 			names = append(names, it.label)
 		}
@@ -990,7 +984,7 @@ func TestPaletteActionRowsNeedTheQueryWhole(t *testing.T) {
 	h.press("ctrl+alt+p")
 	forums := func(q string) []string {
 		h.m.palette.input = NewInput(q, true)
-		return palLabels(h.m.paletteResultsWith(true), palForum)
+		return palLabels(h.m.paletteResults(), palForum)
 	}
 	if got := forums("pin"); len(got) != 0 {
 		t.Errorf("pin lists %q for scattered letters", got)
@@ -1159,7 +1153,7 @@ func TestPaletteProjectEndingInS(t *testing.T) {
 	h.press("ctrl+alt+p")
 	typeText(h, "inout plugins")
 	var got []string
-	for _, it := range h.m.paletteResultsWith(true) {
+	for _, it := range h.m.paletteResults() {
 		if it.kind == palHarness || it.kind == palForum {
 			got = append(got, it.label)
 		}

@@ -717,15 +717,15 @@ func TestToastClearsWhenItsSessionIsOnScreen(t *testing.T) {
 		t.Fatalf("on b1 its toast is still held: %+v", h.m.toast)
 	}
 
-	// b1 closes while nothing is open: focus falls to the first tab, h,
-	// which isn't on screen, so its toast stays.
+	// b1 closes while nothing is open: nothing opens in its place, so the
+	// toast for h stays.
 	h = emptyProjectWindow(t)
 	tabs = slices.Clone(listTabs)
 	tabs[0].State, tabs[0].NeedsYou = "needs_you", "Allow?"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
 	tabs = slices.DeleteFunc(slices.Clone(tabs), func(x protocol.TabInfo) bool { return x.ID == "b1" })
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pc"})
-	if h.m.focused != "h" || h.m.Selection().Tab != "" {
+	if h.m.Selection().Tab != "" {
 		t.Fatalf("focused %q, open %q", h.m.focused, h.m.Selection().Tab)
 	}
 	if !toastShows(h) {

@@ -708,13 +708,13 @@ func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 	h := startWith(t, o, 120, 30, waitTabs())
 	now := time.Now().Add(time.Hour).UnixMilli() // the floor only moves forward
 	h.m.reads.Seen = now
-	h.m.rememberDock()
+	h.m.rememberState()
 	// A second window starting later counts from that floor.
 	h2 := startWith(t, o, 120, 30, waitTabs())
 	if h2.m.reads.Seen != now {
 		t.Fatalf("a new window counts from %d, want %d", h2.m.reads.Seen, now)
 	}
-	// Closing the list doesn't lose the dock.
+	// Closing the list saves when.
 	if st := loadAppState(paths.AppState()); st.NotesSeen != now {
 		t.Fatalf("saved %+v", st)
 	}

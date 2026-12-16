@@ -1,0 +1,86 @@
+package app
+
+// This file is what a new window opens on: the tab it was asked to open on,
+// else the session that has waited on A longest, else the main harness. The
+// main harness opens as its float, over another tab, whichever of those it
+// is. It happens once, with the first tabs the window gets: a reconnect or
+// a later list changes nothing.
+
+import (
+	"slices"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// startTab is the tab a new window opens on as its first tabs come, the one
+// under the main harness or the floating space when it opens on that. It's
+// "" for a later list, and when nothing waits on A and there's no main
+// harness yet.
+func (m *Model) startTab() string {
+	openOn, first := m.openOn, m.starting
+	m.openOn, m.starting = "", false
+	on := ""
+	if openOn != "" && m.isTab(openOn) {
+		on = m.waitingIn(openOn)
+	} else if first {
+		on = m.topHarnessID()
+		if waiting := m.waitingOrder(); len(waiting) > 0 {
+			on = waiting[0]
+		}
+	}
+	asked := len(m.newAsks) > 0 // for a new tab, which nothing opens over
+	switch {
+	case tabIndex(m.FloatingSpaceTabs(), on) >= 0:
+		if !asked {
+			m.startShell = on
+		}
+	case on == "" || on != m.topHarnessID():
+		return on
+	default:
+		m.startHarness = !asked
+	}
+	return m.underHarness()
+}
+
+// waitingIn is what to open for tab id, which the server says waits on A:
+// the server counts a floating shell as its owner, so it's the one of the
+// two waiting longest, else the tab itself.
+func (m *Model) waitingIn(id string) string {
+	shells := m.FloatingSpaceTabs()
+	for _, w := range m.waitingOrder() {
+		if i := tabIndex(shells, w); w == id || i >= 0 && shells[i].FloatOf == id {
+			return w
+		}
+	}
+	return id
+}
+
+// underHarness is the tab a window that opens on the main harness has under
+// it: the first at the top level that isn't the harness, so closing it shows
+// something else, or the harness's own when there's no other.
+func (m *Model) underHarness() string {
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ProjectID == "" && t.Role != "harness" }); i >= 0 {
+		return m.allTabs[i].ID
+	}
+	return m.topHarnessID()
+}
+
+// startOnHarness opens the main harness, or the floating space on a shell
+// waiting on A, when the window is to open on it and has a size, which can
+// come after the tabs. A window too small for it opens without it, and so
+// does one where A has opened something already.
+func (m *Model) startOnHarness() {
+	harness, shell := m.startHarness, m.startShell
+	if !harness && shell == "" || m.w == 0 || m.h == 0 {
+		return
+	}
+	m.startHarness, m.startShell = false, ""
+	if m.shell.float != nil || m.mode != modeTab || m.searching() != nil {
+		return
+	}
+	if harness && m.harnessFits() {
+		m.OpenHarness("")
+	} else if tabIndex(m.openSpaceTabs(), shell) >= 0 && m.floatSpaceFits() {
+		m.showFloatSpace(shell)
+	}
+}

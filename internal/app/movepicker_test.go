@@ -255,8 +255,12 @@ func TestMovePickerSessionCloses(t *testing.T) {
 		msg := moveTabs(h, moveProjects())
 		msg.Tabs = slices.DeleteFunc(msg.Tabs, func(t protocol.TabInfo) bool { return t.ID == c.tab })
 		h.server(msg)
-		if pickerUp(h) != c.up || h.m.notice != "" {
-			t.Errorf("%s closing: picker up %v, notice %q", c.tab, pickerUp(h), h.m.notice)
+		says := ""
+		if !c.up {
+			says = "5J1 Esc back to Claude ended. " + typeAgain
+		}
+		if pickerUp(h) != c.up || h.m.notice != says {
+			t.Errorf("%s closing: picker up %v, notice %q, want %q", c.tab, pickerUp(h), h.m.notice, says)
 		}
 		wantFocus(t, h, BlockList, c.tab+" closing")
 	}

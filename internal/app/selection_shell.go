@@ -6,6 +6,8 @@ package app
 // text selection, which is another thing.)
 
 import (
+	"cmp"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
@@ -61,6 +63,16 @@ func (m *Model) serverLastTab(id string) string {
 func (m *Model) SelectEverything() tea.Cmd {
 	m.shell.scope = ScopeEverything
 	m.refocus() // the Session block goes
+	if !m.awaiting {
+		m.leftTab = "" // a tab an empty project left out shows again
+		if m.focused != "" && !m.isTab(m.focused) {
+			m.setFocus(m.neighbour(nil, m.project)) // unless it has closed since
+		}
+		if m.picked {
+			m.sentShown = nil // the server leaves the tab for the project picked, and has to be told again
+		}
+	}
+	m.syncShow()
 	m.selectionMoved()
 	return nil
 }
@@ -128,9 +140,16 @@ func (m *Model) serverMoved() {
 // project. The terminal then draws nothing, titles itself Nothing open,
 // and keys meant for its program go nowhere rather than to a session in
 // another project. With Everything picked the open tab is any project's,
-// so this never applies.
+// so that never applies. It also has nothing open after a float closed over
+// such a project, whatever has been made there since (leftBehind).
 func (m *Model) nothingOpen() bool {
-	if m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
+	if m.leftBehind() {
+		return true
+	}
+	if m.fellAway != "" && m.fellAway == m.focused {
+		return false // the project emptied under a float: the window goes there as it closes
+	}
+	if m.rejoining || m.shell.scope != ScopeProject || m.focused == "" || !m.isTab(m.focused) || m.projectOf(m.focused) == m.project {
 		return false
 	}
 	tabs, _ := barorder.Tabs(m.allTabs, m.project)
@@ -138,9 +157,9 @@ func (m *Model) nothingOpen() bool {
 }
 
 // nothingOpenTerm reports whether the focused terminal is the tab under
-// nothingOpen: not the harness or a float shown over it.
+// nothingOpen: not a float shown over it.
 func (m *Model) nothingOpenTerm() bool {
-	return m.nothingOpen() && m.termID() == m.focused
+	return m.openTabFloat() == nil && m.nothingOpen() && m.termID() == m.focused
 }
 
 // refocus moves focus off a block that can't have it any more: from
@@ -156,4 +175,18 @@ func (m *Model) refocus() {
 		return
 	}
 	m.Focus(BlockTerminal)
+}
+
+// Standing is where the window is: the tab the terminal has open ("" for
+// nothing), the window's project, and the open float's tab ("" for none,
+// "starting" until it has one). It's for internal/server's tests, which join
+// a real window to a real server and check that the two agree.
+func (m *Model) Standing() (tab, project, float string) {
+	if !m.nothingOpen() {
+		tab = m.focused
+	}
+	if f := m.openTabFloat(); f != nil {
+		float = cmp.Or(f.Tab(), "starting")
+	}
+	return tab, m.project, float
 }

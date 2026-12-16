@@ -448,8 +448,8 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	return "", ""
 }
 
-// topLevelRows is the loose tabs, numbered, then Floating space when the
-// top harness has floating tabs.
+// topLevelRows is the loose tabs, numbered, then Floating space when it has
+// any tabs.
 func (b *listBlock) topLevelRows(m *Model) []listRow {
 	var tabs []protocol.TabInfo
 	for _, r := range barorder.Rows(m.allTabs, m.projects, "") {
@@ -458,9 +458,9 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 		}
 	}
 	rows := listSessionRows(m, tabs, m.now())
-	if floats := topFloatTabs(m); len(floats) > 0 {
+	if shells := m.openSpaceTabs(); len(shells) > 0 {
 		r := listRow{Kind: lrText, Left: `\ Floating space`, Selectable: true}
-		for _, t := range floats {
+		for _, t := range shells {
 			if t.State == "working" {
 				r.Symbol = "◌"
 			}
@@ -468,25 +468,6 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 		rows = append(rows, r)
 	}
 	return rows
-}
-
-// topFloatTabs is the floating tabs over the top harness that aren't a
-// plugin's space tab. 1F's FloatingSpaceTabs replaces it when that merges.
-func topFloatTabs(m *Model) []protocol.TabInfo {
-	top := ""
-	for _, t := range m.allTabs {
-		if t.Role == "harness" && t.ProjectID == "" {
-			top = t.ID
-			break
-		}
-	}
-	var out []protocol.TabInfo
-	for _, t := range m.floats {
-		if top != "" && t.FloatOf == top && t.Space == "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 // everythingNote is the board's sentence for an empty Everything.
@@ -614,7 +595,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 // finished since A looked starts counting from now, and that is saved.
 func (b *listBlock) leftEverything(m *Model) {
 	m.everythingSeen = m.now().UnixMilli()
-	m.rememberDock()
+	m.rememberState()
 }
 
 // quit is called when the window is closed: if Everything is showing it

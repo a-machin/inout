@@ -88,7 +88,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		}
 	}
 	if r.Claude != nil {
-		t.Look = r.Claude.Look // a flag is always on the tab, never its float
+		t.Look = r.Claude.Look // its own: a scratch shell's flag isn't the tab's
 	}
 	t.ProjectName = s.projectName(r.ProjectID)
 	c := r.Claude
@@ -260,10 +260,10 @@ func hookEvent(name string) string {
 }
 
 // focusMoved tells the plugins, as window/focus, when window c's focus has
-// moved to another tab in the bar. A float counts as its tab, and a panel
-// isn't a move at all.
+// moved to another tab in the bar. A float or panel over a tab counts as that
+// tab, and a panel over nothing isn't a move at all.
 func (s *Server) focusMoved(c *client, focused string) {
-	id := s.lookTab(focused)
+	id := c.on(focused)
 	if tab := s.tabs.Get(id); tab == nil || !tab.Record.InBar() {
 		return
 	}
@@ -956,7 +956,7 @@ func (c *client) panel(m protocol.Message) {
 	id := p.Manifest.ID
 	switch {
 	case now.open && !was.open:
-		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.lookTab(c.focusedNow()), "window": c.name})
+		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": c.onNow(), "window": c.name})
 	case !now.open && was.open:
 		s.tellPanel(id, "panel/closed", map[string]any{"panel": m.Name, "window": c.name})
 	}

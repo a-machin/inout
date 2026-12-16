@@ -6,8 +6,6 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // shellHarness is a 200×50 window, wide enough for both columns, on lookTabs.
@@ -121,25 +119,6 @@ func TestZoomHidesTheColumns(t *testing.T) {
 	}
 	if !strings.Contains(h.plain(), "PROJECTS") {
 		t.Errorf("unzoomed, the columns are gone:\n%s", h.plain())
-	}
-}
-
-// A plugin's panel doesn't dock any more: the bottom bar says panels come
-// as floats, and nothing is sent to open one.
-func TestPluginPanelSaysFloats(t *testing.T) {
-	info := &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{{ID: "tally.panel", Title: "Tally: show panel", Panel: "tally", Plugin: "tally", PluginName: "Tally"}},
-		Panels:   tallyInfo.Panels,
-	}
-	h := startTally(t, info)
-	h.srv.take()
-	h.m.runPlugin("tally.panel")
-	h.srv.none(t, protocol.TypePanel)
-	if h.m.dock != "" {
-		t.Errorf("docked %q", h.m.dock)
-	}
-	if !strings.Contains(h.plain(), "Plugin panels open as floats with 1F") {
-		t.Errorf("no notice in the bottom bar:\n%s", h.plain())
 	}
 }
 

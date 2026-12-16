@@ -143,7 +143,8 @@ func (m *Model) pickProject(i int) {
 		tab = m.focused
 	}
 	m.searchBackTo(row.project, tab)
-	m.send(protocol.Message{Type: protocol.TypeProject, Project: row.project})
+	m.dropFloats() // the window is leaving the tab under them
+	m.askProject(row.project)
 }
 
 // pickerBox draws the picker, and where its top left goes: as the other

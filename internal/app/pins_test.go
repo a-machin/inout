@@ -93,8 +93,10 @@ func TestPinTooBig(t *testing.T) {
 	}
 }
 
-func TestPinFromFloatGoesToOwner(t *testing.T) {
-	h := start(t, testSettings(t), 120, 32, threeTabs)
+// Text pinned from the floating space goes to the session under it, whose
+// pins list A then sees.
+func TestPinFromFloatGoesToTheSession(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 120, 32)
 	openFloat(t, h)
 	h.server(screenOf("a", 29, map[int]string{0: "main-line"}))
 	h.server(screenOf("fa", 21, map[int]string{0: "float-line"}))
@@ -301,17 +303,17 @@ func TestPinsEnterOpens(t *testing.T) {
 	if n.FloatOf != "a" || n.Pin != "p1" {
 		t.Fatalf("enter sent %+v, want new with floatOf a and pin p1", n)
 	}
-	if h.m.mode != modeTab || !h.m.floatShown {
-		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, h.m.floatShown)
+	if h.m.mode != modeTab || !spaceShown(h) {
+		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, spaceShown(h))
 	}
 	float := floatOf("fa", "a", 3)
 	float.Pin, float.Kind, float.Name = "p1", "command", "older pin"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(pinTabs(h.m.tabs[0].Pins...), float)})
-	if got := h.m.shownFloat(); got != "fa" {
+	if got := spaceShows(h); got != "fa" {
 		t.Fatalf("the space shows %q, want the pin's float", got)
 	}
-	if !strings.Contains(h.plain(), "📌") {
-		t.Fatalf("the space row has no pin:\n%s", h.plain())
+	if !strings.Contains(h.plain(), "Floating space · older pin") {
+		t.Fatalf("the space isn't titled with the pin:\n%s", h.plain())
 	}
 	// Opening it again shows it, asking for nothing.
 	h.press(`ctrl+\`)
@@ -319,7 +321,7 @@ func TestPinsEnterOpens(t *testing.T) {
 	h.srv.take()
 	h.press("enter")
 	h.srv.none(t, protocol.TypeNew)
-	if got := h.m.shownFloat(); !h.m.floatShown || got != "fa" {
+	if got := spaceShows(h); !spaceShown(h) || got != "fa" {
 		t.Fatalf("opening it again shows %q", got)
 	}
 }
@@ -364,17 +366,18 @@ func TestPinsClick(t *testing.T) {
 }
 
 // A pin opened on an empty space that the server refuses hides the space
-// again, so typing goes to the tab rather than nowhere.
+// again, so typing goes to the tab rather than nowhere, once A has paused.
 func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
 	h := pinsHarness(t)
 	h.srv.take()
 	h.press("j", "enter")
 	n := h.srv.last(t, protocol.TypeNew)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: n.ID, Text: "no view program is set to show a pin"})
-	if h.m.floatShown {
+	if spaceShown(h) {
 		t.Fatal("the refused pin left the empty space showing")
 	}
-	h.srv.take()
+	wantKeyTo(t, h, "at once, as if typing", "")
+	h.rests()
 	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" {
 		t.Fatalf("a key went to %q, want the main tab a", k.Tab)

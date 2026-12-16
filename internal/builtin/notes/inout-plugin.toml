@@ -26,11 +26,20 @@ slot = "tab.label"
 [[decorations]]
 slot = "strip"
 
+# The project's notes, which InOut's own action opens (ctrl+shift+e).
+[[spaces]]
+id = "notes.project"
+title = "Notes"
+icon = "✎"
+command = ["notebook"]
+
+# Nothing opens this one now. Tabs from before the notes were the project's
+# have a note open in nvim in it, and InOut closes a tab whose space is gone.
 [[spaces]]
 id = "notes.notes"
 title = "Notes"
 icon = "✎"
-command = ["edit"]
+command = ["notebook"]
 
 [[spaces]]
 id = "notes.record"
@@ -53,22 +62,6 @@ keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close"
 # Keys after the prefix have no label, so the key popup shows the whole
 # title as it does for InOut's own; direct and tab bar keys get the strip's
 # short lower-case word.
-
-[[commands]]
-id = "notes.open"
-title = "Notes for this tab"
-space = "notes.notes"
-
-[[keys]]
-key = "ctrl+shift+e"
-command = "notes.open"
-group = "View"
-label = "notes"
-
-[[keys]]
-key = "prefix e"
-command = "notes.open"
-group = "View"
 
 [[commands]]
 id = "notes.record"

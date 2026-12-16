@@ -88,7 +88,7 @@ func (s *Server) registerInputMethods() {
 			}
 		}
 		s.plugInputs[in.id] = in
-		if w != nil && s.lookTab(w.focusedNow()) == p.Tab {
+		if w != nil && w.onNow() == p.Tab {
 			w.send(in.message())
 		}
 		s.plugMu.Unlock()

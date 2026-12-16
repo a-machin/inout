@@ -141,14 +141,16 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case c == "tab.mine":
 			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
-			ok = m.floatShown
+			// The floating space, or a plugin's own space tab. A panel has
+			// its own context.
+			f := m.openSpaceFloat()
+			ok = m.openFloatSpace() != nil || f != nil && f.kind != spacePanel
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {
-			case "open":
-				ok = found && m.dockedPanel() == id && m.panelWidth() > 0
-			case "focused":
-				ok = found && m.dockedPanel() == id && m.panelWidth() > 0 && m.panelFocused
+			case "open", "focused": // a panel's float has every key while it's up
+				f := m.openPanelFloat()
+				ok = found && f != nil && f.panel == id
 			}
 		}
 		if !ok {
@@ -161,18 +163,19 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 // runPlugin runs command id: a panel's or space tab's is shown or hidden
 // here, a list's dropped or taken down from the rows already here, a text
 // box it opened closed, and any other is sent to the server, which tells
-// the plugin. Nothing waits for
-// the answer.
+// the plugin. Nothing waits for the answer.
 func (m *Model) runPlugin(id string) {
 	c, ok := m.pluginCommand(id)
 	if !ok {
 		return
 	}
+	m.typedAway() // what it opens is what A asked for
 	if c.Panel != "" {
 		m.togglePanel(c.Panel)
 		return
 	}
 	if c.Space != "" {
+		m.spaceOver = nil // its own key or command: RunCommandOver's is done with
 		m.toggleSpace(c.Space)
 		return
 	}
@@ -183,7 +186,17 @@ func (m *Model) runPlugin(id string) {
 	if m.closeInputOf(id) {
 		return
 	}
-	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused})
+	m.sendCommand(id, m.focused)
+}
+
+// sendCommand sends command id, which A ran, for tab. The notes close first
+// when it was run from them: what it asks A for would wait for that
+// (typing), and A wants it now.
+func (m *Model) sendCommand(id, tab string) {
+	if f := m.openSpaceFloat(); f != nil && f.kind == spaceNotes {
+		m.CloseFloat()
+	}
+	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
 }
 
 // runPluginOn runs command id for tab, from a key in the tab bar. A
@@ -198,7 +211,7 @@ func (m *Model) runPluginOn(id, tab string) {
 		m.runPlugin(id)
 		return
 	}
-	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
+	m.sendCommand(id, tab)
 }
 
 // barPluginKey runs the plugin command key k has in the tab bar, for the

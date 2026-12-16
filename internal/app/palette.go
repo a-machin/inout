@@ -155,10 +155,6 @@ func (m *Model) paletteUp() bool {
 	return up
 }
 
-// holdsPopups reports whether offers and plugins' pop-ups and inputs wait:
-// while the palette, help or search is up the keys being typed are its own.
-func (m *Model) holdsPopups() bool { return m.paletteUp() || m.helpUp() || m.searching() != nil }
-
 // ownKey reports whether k is action a's direct key, which closes a's own
 // float. A key that types something is typing, whatever it's bound to.
 func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
@@ -180,30 +176,9 @@ func (m *Model) openPalette(viaColon bool) tea.Cmd {
 	return cmd
 }
 
-// harnessOpener is what 1F's window has: opening any project's harness, not
-// only the window's own.
-type harnessOpener interface {
-	OpenHarness(project string) tea.Cmd
-}
-
-// otherHarness is the way to open another project's harness, or nil while
-// the window can't. It becomes a plain m.OpenHarness when 1F merges.
-func (m *Model) otherHarness() func(project string) tea.Cmd {
-	if o, ok := any(m).(harnessOpener); ok {
-		return o.OpenHarness
-	}
-	return nil
-}
-
 // paletteResults is the rows to show for the query: the projects, the
 // sessions, then the actions, each best match first.
 func (m *Model) paletteResults() []palItem {
-	return m.paletteResultsWith(m.otherHarness() != nil)
-}
-
-// paletteResultsWith is paletteResults, told whether another project's
-// harness can be opened: its row only shows when it can.
-func (m *Model) paletteResultsWith(otherHarness bool) []palItem {
 	if m.palette == nil {
 		return nil
 	}
@@ -228,14 +203,11 @@ func (m *Model) paletteResultsWith(otherHarness bool) []palItem {
 	projects := m.paletteProjects(q)
 	sessions := m.paletteSessions(q)
 	var actions []palItem
-	actions = append(actions, m.paletteProjectActions(q, projects, otherHarness)...)
+	actions = append(actions, m.paletteProjectActions(q, projects)...)
 	var others []palItem
 	for _, a := range keys.All() {
 		if a.TabNumber() > 0 {
 			continue // the session group opens any session
-		}
-		if a == keys.FocusPanel && m.panelWidth() == 0 {
-			continue // nothing docked to focus
 		}
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
@@ -422,10 +394,8 @@ func (m *Model) paletteSessions(q string) []palItem {
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
 // its row too ("sd616 forum"), as the label's 's is in the way of that. The
-// harness row has the harness key
-// only for the window's project; another project's shows when it can be
-// opened.
-func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness bool) []palItem {
+// harness row has the harness key only for the window's project.
+func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 	found := map[string]bool{}
 	for _, it := range projects {
 		found[it.project] = true
@@ -450,7 +420,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem, otherHarness
 			it.score = max(bestMatch(q, texts...), 0)
 			items = append(items, it)
 		}
-		if p.Main != "" && (id == m.project || otherHarness) {
+		if p.Main != "" {
 			right := ""
 			if id == m.project {
 				right = shortKey(m.keymap.KeyFor(keys.Harness))
@@ -701,12 +671,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		m.Focus(BlockTerminal)
 		return cmd
 	case palHarness:
-		if it.project == m.project {
-			return m.do(keys.Harness)
-		}
-		if open := m.otherHarness(); open != nil {
-			return open(it.project)
-		}
+		return m.OpenHarness(it.project)
 	case palForum:
 		m.goToForumOf(it.project)
 		m.Focus(BlockTerminal)

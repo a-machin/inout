@@ -195,17 +195,18 @@ type waitingSession struct {
 }
 
 // waitingSessions is every session that needs A, the longest waiting
-// first, a float standing for its tab.
+// first, the floating space's shells among them. A plugin's space stands for
+// its tab.
 func (m *Model) waitingSessions() []waitingSession {
 	var out []waitingSession
 	for _, id := range m.waitingOrder() {
-		tab, ok := m.tabInfo(id)
+		tab, ok := m.toastTab(id)
 		if !ok {
 			continue
 		}
 		s := waitingSession{tab: tab, glyph: "✦"}
 		for _, t := range append([]protocol.TabInfo{tab}, m.floats...) {
-			if t.ID != id && t.FloatOf != id || t.State != "needs_you" && t.Look == "" {
+			if standsFor(t) != id || t.State != "needs_you" && t.Look == "" {
 				continue
 			}
 			if t.State == "needs_you" {
@@ -357,8 +358,12 @@ func (b *everythingBlock) open(m *Model, r evRow) tea.Cmd {
 }
 
 // goToWaiting goes to session id in its own project, so column 2 shows what
-// is around it, and gives it the keys. A harness is opened as one.
+// is around it, and gives it the keys. A harness is opened as one, and a
+// shell of the floating space in the space.
 func (m *Model) goToWaiting(id string) tea.Cmd {
+	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
+		return m.goToWaitingTab(id)
+	}
 	t, ok := m.tabInfo(id)
 	if !ok {
 		return nil

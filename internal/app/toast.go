@@ -7,6 +7,7 @@ package app
 // fades out in three steps once its time is up.
 
 import (
+	"cmp"
 	"image/color"
 	"slices"
 	"strings"
@@ -107,7 +108,7 @@ func (toastOverlay) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if t.tab == "" || t.kind == toastNote {
 		return nil
 	}
-	return m.goTo(t.tab)
+	return m.goToWaitingTab(t.tab)
 }
 
 // startToast makes t the toast, in place of any showing, at phase 0.
@@ -133,6 +134,14 @@ func (m *Model) toastOnSelect(prev, now Selection) {
 		return
 	}
 	m.clearToast()
+}
+
+// toastSeen takes down the toast when it's about tab id of the floating
+// space, which is about to show: no change of selection says so.
+func (m *Model) toastSeen(id string) {
+	if t := m.toast; t != nil && t.tab == id && t.kind != toastNote && t.kind != toastPlugin {
+		m.clearToast()
+	}
 }
 
 // overToast reports whether the toast is drawn over cell x, y.
@@ -198,12 +207,9 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		tab := t.ID
-		if t.FloatOf != "" {
-			tab = t.FloatOf
-		}
-		if tab == m.Selection().Tab {
-			continue
+		tab := standsFor(t)
+		if tab == m.Selection().Tab || m.inFloat(t.ID) {
+			continue // A is looking at it, under a float or in one
 		}
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
@@ -263,8 +269,9 @@ func (m *Model) shownToast() *toast {
 	open := m.Selection().Tab // not m.focused, which may not be on screen
 	switch {
 	case t.kind == toastNote:
-		// A note is about its tab: it shows only while the window is on it.
-		if t.tab != open || !m.isTab(t.tab) {
+		// A note is about its tab: it shows only while the window is on it,
+		// or in it, for a scratch shell.
+		if !m.inFloat(t.tab) && (t.tab != open || !m.isTab(t.tab)) {
 			return nil
 		}
 	case t.kind == toastPlugin:
@@ -272,8 +279,10 @@ func (m *Model) shownToast() *toast {
 		if t.tab != "" && !m.isTab(t.tab) {
 			return nil
 		}
-	case t.tab != "" && (t.tab == open || !m.isTab(t.tab)):
-		return nil
+	case t.tab != "":
+		if _, known := m.toastTab(t.tab); !known || t.tab == open || m.inFloat(t.tab) {
+			return nil
+		}
 	}
 	if _, term := m.floatAreas(); toastRect(term).W == 0 {
 		return nil // no room for it
@@ -281,66 +290,117 @@ func (m *Model) shownToast() *toast {
 	return t
 }
 
+// inFloat reports whether the open float shows tab id.
+func (m *Model) inFloat(id string) bool {
+	f := m.openTabFloat()
+	return f != nil && id != "" && f.Tab() == id
+}
+
 // goToNeedsYou goes to the toast's tab while one is drawn, else (with the
 // list showing, which hides the toast) to the top unread row of its NEEDS
-// YOU, else to the tab waiting longest on A other than the one the window is
-// on. With none of them it does nothing.
+// YOU, else to the next tab waiting on A, longest first, going round from
+// the one A is on: the open harness's, the one the floating space shows
+// while it's open, else the one the terminal shows. From a tab that isn't
+// waiting it's the one waiting longest. With no other it does nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
-	open := m.Selection().Tab
-	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != open && t.kind != toastNote {
+	here := m.Selection().Tab
+	if f := m.openHarnessFloat(); f != nil {
+		here = f.tab
+		if here == "" { // still starting
+			here = cmp.Or(m.mainAgentOf(f.project), m.topHarnessID())
+		}
+	} else if f := m.openFloatSpace(); f != nil {
+		here = f.shown
+	}
+	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
-		return m.goTo(t.tab)
+		return m.goToWaitingTab(t.tab)
 	}
 	if m.notesShowing() {
 		for _, r := range m.notesRowsNow() {
 			if r.Heading == "SINCE YOU LOOKED" {
 				break
 			}
-			if r.Heading == "" && r.Unread && r.Tab != "" && r.Tab != open {
+			if r.Heading == "" && r.Unread && r.Tab != "" && r.Tab != here {
 				return m.goToNote(r)
 			}
 		}
 	}
-	for _, id := range m.waitingOrder() {
-		if id != open {
-			return m.goTo(id)
+	order := m.waitingOrder()
+	at := slices.Index(order, here) // -1 starts from the first
+	for i := range order {
+		if id := order[(at+1+i)%len(order)]; id != here {
+			return m.goToWaitingTab(id)
 		}
 	}
 	return nil
 }
 
-// goTo opens tab in the terminal and gives it focus.
+// standsFor is the tab A goes to for t: itself, or for a plugin's space the
+// tab it belongs to. A tab of the floating space is gone to there, as its
+// owner is only who it outlives.
+func standsFor(t protocol.TabInfo) string {
+	if t.FloatOf != "" && t.Space != "" {
+		return t.FloatOf
+	}
+	return t.ID
+}
+
+// toastTab is tab id when a toast can be about it: an ordinary one or one
+// of the floating space's.
+func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
+	for _, t := range append(slices.Clone(m.allTabs), m.openSpaceTabs()...) {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return protocol.TabInfo{}, false
+}
+
+// goToWaitingTab goes to tab id: the main harness as its float, and one of
+// the floating space's in the space.
+func (m *Model) goToWaitingTab(id string) tea.Cmd {
+	if id == m.topHarnessID() {
+		return m.OpenHarness("")
+	}
+	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
+		m.goToShell(id)
+		return nil
+	}
+	return m.goTo(id)
+}
+
+// goTo opens tab in the terminal and gives it focus, closing any float.
 func (m *Model) goTo(tab string) tea.Cmd {
-	// A harness tab should open its float (1F's OpenHarness); until that
-	// is merged it is selected like any other.
 	cmd := m.SelectTab(tab)
 	m.Focus(BlockTerminal)
 	return cmd
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first. A float stands for its tab.
-func (m *Model) waitingOrder() []string { return waitingIDs(m.allTabs, m.floats) }
+// flagged the tab, oldest first: the floating space's too, by their own ids.
+// A plugin's space stands for its tab.
+func (m *Model) waitingOrder() []string {
+	return waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+}
 
-// waitingIDs is waitingOrder over the given tabs and floats.
-func waitingIDs(allTabs, floats []protocol.TabInfo) []string {
+// waitingIDs is waitingOrder over tabs, the ones A can be sent to, and
+// floats, each waiting as the tab stands gives for it.
+func waitingIDs(tabs, floats []protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
 	type waiting struct {
 		id    string
 		since int64
 		at    int
 	}
 	var all []waiting
-	for _, t := range append(slices.Clone(allTabs), floats...) {
+	for _, t := range append(slices.Clone(tabs), floats...) {
 		if t.State != "needs_you" && t.Look == "" {
 			continue
 		}
-		id := t.ID
-		if t.FloatOf != "" {
-			id = t.FloatOf
-		}
-		at := slices.IndexFunc(allTabs, func(x protocol.TabInfo) bool { return x.ID == id })
+		id := stands(t)
+		at := tabIndex(tabs, id)
 		if at < 0 {
-			continue
+			continue // it has gone, or is being closed
 		}
 		all = append(all, waiting{id, waitingSince(t), at})
 	}
@@ -412,8 +472,8 @@ func (m *Model) toastView(t *toast, w int) string {
 	glyph, colour, word, message := m.toastLook(t)
 	bg := lipgloss.NewStyle().Background(th.Raised)
 	title, goes := "", t.tab != "" && t.kind != toastNote
-	if i := slices.IndexFunc(m.allTabs, func(x protocol.TabInfo) bool { return x.ID == t.tab }); i >= 0 {
-		title = tabWho(m.allTabs[i])
+	if tab, known := m.toastTab(t.tab); known {
+		title = tabWho(tab)
 	}
 	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
 	switch {

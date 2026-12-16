@@ -72,6 +72,7 @@ func col1Window(t *testing.T, projects []protocol.ProjectInfo, tabs []protocol.T
 	h.m.now = func() time.Time { return col1Now }
 	h.m.openOn = on
 	h.tabs(projects, tabs, on)
+	harnessAsTab(h, on)
 	h.srv.take()
 	return h
 }
@@ -673,7 +674,16 @@ func TestCol1NewProject(t *testing.T) {
 	if got := cursorLabel(h); got != "Billing exports" {
 		t.Errorf("the cursor is on %q", got)
 	}
-	wantFocus(t, h, BlockTerminal, "its harness opening")
+	// Its harness opens over it, and closing that goes back to column 1.
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "bm")
+	wantHarness(t, h, "once it's made", "harness:bx")
+	h.typed("hi")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"bm", "bm"}) {
+		t.Errorf("what's typed went to %q, want its harness", got)
+	}
+	h.press("ctrl+shift+s")
+	wantHarness(t, h, "closing it", "")
+	wantFocus(t, h, BlockProjects, "closing its harness")
 }
 
 func TestCol1Archive(t *testing.T) {
@@ -951,5 +961,45 @@ func TestCol1HintsNameTheKeysThatWork(t *testing.T) {
 		if got := h.m.shell.everything.Hints(h.m)[0].Key; got != want {
 			t.Errorf("vim %v in Everything: the bar says %q, want %q", vim, got, want)
 		}
+	}
+}
+
+// A Claude waiting in a scratch shell has its own row, named as the shell,
+// counts on the Top level row, and enter opens the floating space on it.
+func TestEverythingWaitingShell(t *testing.T) {
+	h := listWindow(t, "a1")
+	s1, s2 := shellOf("s1", "h", "zsh", 20), needsYou(shellOf("s2", "h", "claude", 21), 7)
+	s2.Running = true
+	bringQuiet(h, s1, s2)
+	if c := h.m.topLevelCounts(); c != (col1Counts{NeedsYou: 1}) {
+		t.Errorf("the top level counts %+v, want one that needs A", c)
+	}
+	if row := h.col1()[2]; !strings.Contains(row, "● claude · Top level") {
+		t.Fatalf("the row is %q", row)
+	}
+	h.m.Focus(BlockEverything)
+	h.press("down", "enter")
+	if got := spaceShows(h); got != "s2" || h.m.focused != "a1" {
+		t.Fatalf("enter: the space shows %q over %q, want s2 over a1", got, h.m.focused)
+	}
+	h.press(`ctrl+\`)
+
+	// The harness waiting too is a row of its own, since when it asked.
+	tabs := append(waiting("h"), s1, s2)
+	tabs[0].Since = 9
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	got := h.m.waitingSessions()
+	if len(got) != 2 || got[0].tab.ID != "s2" || got[0].since != 7 || got[1].tab.ID != "h" || got[1].since != 9 {
+		t.Fatalf("waiting %+v, want s2 since 7 then h since 9", got)
+	}
+
+	// One that only flagged itself is flagged, as a tab would be.
+	s2.State, s2.Look, s2.LookAt = "done", "look at this", 8
+	bringQuiet(h, s2)
+	if c := h.m.topLevelCounts(); c.Flagged != 1 || c.NeedsYou != 0 {
+		t.Errorf("a flagged shell counts %+v", c)
+	}
+	if row := h.col1()[2]; !strings.Contains(row, "✦ claude · Top level") {
+		t.Errorf("the flagged row is %q", row)
 	}
 }

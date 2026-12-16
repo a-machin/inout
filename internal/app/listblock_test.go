@@ -942,6 +942,7 @@ func TestHighlighted(t *testing.T) {
 	htabs, hprojects := harnessTabs()
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
+	h.m.Focus(BlockList) // else the cursor follows the harness the window opens on
 	cursorTo(t, h, "main · Three")
 	if tab, hn := h.m.shell.list.Highlighted(h.m); tab != "mn" || !hn {
 		t.Errorf("a waiting harness row: Highlighted is %q, %v, want mn, true", tab, hn)

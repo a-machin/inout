@@ -61,7 +61,7 @@ func (f *testTabFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if f.pass[k.String()] {
 		return false, nil
 	}
-	m.sendKeyTo(f.tab, k)
+	m.sendKey(k)
 	return true, nil
 }
 
@@ -121,22 +121,22 @@ func TestOpenFloatOverReturns(t *testing.T) {
 	wantFocus(t, h, BlockList, "closing the last float")
 }
 
-// Closing a float goes back to the exact tab it was opened over, when
-// something other than a window action (here the window itself, as a
-// server message would) moved it to another meanwhile.
-func TestCloseFloatReturnsToExactTab(t *testing.T) {
+// Something other than a window action (here the window itself, as a server
+// message would) moving the window to another tab closes the float, told
+// once, and stays on the new tab with the terminal focused.
+func TestMovingTheWindowClosesFloats(t *testing.T) {
 	h := listWindow(t, "a1")
-	f := &testFloat{name: "f", pass: map[string]bool{"esc": true}}
-	h.m.OpenFloat(f)
+	h.press("ctrl+shift+h")
+	under, f := &testFloat{name: "under"}, &testFloat{name: "f"}
+	h.m.OpenFloat(under)
+	h.m.OpenFloatOver(f)
 	h.m.focusAsInput("b3")
 	h.follow(listTabs)
-	if h.m.focused != "b3" || h.m.OpenFloatNow() != f {
-		t.Fatalf("on %q with float %v, want b3 with the float still up", h.m.focused, h.m.OpenFloatNow())
+	if h.m.OpenFloatNow() != nil || f.closed != 1 || under.closed != 1 {
+		t.Fatalf("open %v, closed %d and %d times; want none, each closed once", h.m.OpenFloatNow(), f.closed, under.closed)
 	}
-	h.press("esc")
-	h.follow(listTabs)
-	wantOn(t, h, "pa", "a1", "closing the float")
-	wantFocus(t, h, BlockTerminal, "closing the float")
+	wantOn(t, h, "pb", "b3", "moving under a float")
+	wantFocus(t, h, BlockTerminal, "moving under a float")
 }
 
 // A window action that moves the window closes every float, without going
@@ -271,34 +271,6 @@ func TestFloatSizes(t *testing.T) {
 	}
 }
 
-// From the harness drop-down, ctrl+shift+h puts it away and focuses
-// column 2.
-func TestCtrlShiftHFromHarnessFocusesList(t *testing.T) {
-	h := listWindow(t, "a1")
-	dropHarness(t, h)
-	h.press("ctrl+shift+h")
-	if h.m.harnessUp {
-		t.Fatal("ctrl+shift+h left the harness down")
-	}
-	wantFocus(t, h, BlockList, "ctrl+shift+h from the harness")
-}
-
-// The same through the focus-left action's other key, and the server is
-// told the harness no longer shows.
-func TestFocusLeftFromHarnessDropDownFocusesList(t *testing.T) {
-	h := listWindow(t, "a1")
-	dropHarness(t, h)
-	h.srv.take()
-	h.press("ctrl+shift+left")
-	if h.m.harnessUp {
-		t.Fatal("ctrl+shift+left left the harness down")
-	}
-	wantFocus(t, h, BlockList, "ctrl+shift+left from the harness")
-	if show := h.srv.last(t, protocol.TypeShow); len(show.Shown) != 1 || show.Focused != "a1" {
-		t.Fatalf("show %+v, want a1 alone", show)
-	}
-}
-
 // A press outside the float closes it, then does what it does with no
 // float up; one inside goes to the float, from the float's top left.
 func TestClickOutsideFloatClosesAndActs(t *testing.T) {
@@ -329,18 +301,6 @@ func termRect(h *harness) Rect {
 	return Rect{X: x, Y: y, W: w, H: hh}
 }
 
-// A click on a column 2 row with the harness down puts it away and goes to
-// the row, even the row of the tab already open.
-func TestClickColumnRowWithHarnessDownClosesAndGoes(t *testing.T) {
-	h := listWindow(t, "a1")
-	dropHarness(t, h)
-	h.clicked(40, 6) // a1, the tab under the harness
-	if h.m.harnessUp {
-		t.Fatal("a click on a column 2 row left the harness down")
-	}
-	wantOn(t, h, "pa", "a1", "a click on alpha one")
-}
-
 // A tab float's tab is shown at its inside's size; pastes and the wheel
 // over it go to that tab, and so do its keys.
 func TestTabFloatIsShown(t *testing.T) {
@@ -357,6 +317,9 @@ func TestTabFloatIsShown(t *testing.T) {
 	if p := h.srv.last(t, protocol.TypePaste); p.Tab != "b" || p.Text != "pasted" {
 		t.Fatalf("paste %+v, want it on b", p)
 	}
+	wants := screenOf("b", 20, map[int]string{0: "vim"})
+	wants.WantsWheel = true
+	h.server(wants)
 	h.update(tea.MouseWheelMsg{X: 83, Y: 7, Button: tea.MouseWheelDown})
 	if w := h.srv.last(t, protocol.TypeWheel); w.Tab != "b" || w.Up || w.X != 3 || w.Y != 2 {
 		t.Fatalf("wheel %+v, want down on b at 3,2", w)
@@ -368,6 +331,39 @@ func TestTabFloatIsShown(t *testing.T) {
 	h.m.CloseFloat()
 	if show := h.srv.last(t, protocol.TypeShow); len(show.Shown) != 1 {
 		t.Fatalf("show after closing %+v, want the tab alone", show)
+	}
+}
+
+// wheelFloat is a float that scrolls itself.
+type wheelFloat struct {
+	testFloat
+	rows int
+}
+
+func (f *wheelFloat) Wheel(m *Model, delta int) { f.rows += delta }
+
+// The wheel over a float with no terminal goes to the float when it can
+// scroll, and outside its rect it goes nowhere.
+func TestFloatWheelScrollsTheFloat(t *testing.T) {
+	h := shellHarness(t)
+	f := &wheelFloat{testFloat: testFloat{name: "record"}}
+	h.m.OpenFloat(f)
+	r := h.m.slotRect(f)
+	h.srv.take()
+	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelDown})
+	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelDown})
+	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelUp})
+	if f.rows != wheelLines {
+		t.Fatalf("scrolled %d rows, want %d", f.rows, wheelLines)
+	}
+	h.update(tea.MouseWheelMsg{X: 0, Y: 0, Button: tea.MouseWheelDown})
+	if f.rows != wheelLines {
+		t.Fatalf("the wheel outside the float scrolled it to %d", f.rows)
+	}
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeWheel {
+			t.Fatalf("the wheel reached a tab: %+v", msg)
+		}
 	}
 }
 

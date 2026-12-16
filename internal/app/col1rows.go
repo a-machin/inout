@@ -51,7 +51,7 @@ type col1Row struct {
 	Folded  bool        // headings
 	Unsure  bool        // trailing ?
 	Counts  col1Counts  // a row's own; a repo heading's NeedsYou and Flagged are its projects' (purple climbs)
-	Open    bool        // the project the window is in (Top level when ""; Harness when it's down)
+	Open    bool        // the project the window is in (Top level when ""; Harness when it's up)
 }
 
 // Row ids of the rows that aren't projects or repos.
@@ -99,7 +99,7 @@ func (m *Model) col1AllRows() []col1Row { return m.col1Build(true) }
 func (m *Model) col1Build(all bool) []col1Row {
 	here := func(id string) bool { return m.shell.scope == ScopeProject && m.project == id }
 	rows := []col1Row{
-		{Kind: col1Harness, ID: harnessRow, Label: "Harness", Num: 1, Counts: m.topHarnessCounts(), Open: m.harnessUp && m.harnessTop},
+		{Kind: col1Harness, ID: harnessRow, Label: "Harness", Num: 1, Counts: m.topHarnessCounts(), Open: m.mainHarnessUp()},
 		{Kind: col1Top, ID: topLevelRow, Label: "Top level", Counts: m.topLevelCounts(), Open: here("")},
 	}
 	byID := map[string]protocol.ProjectInfo{}
@@ -218,16 +218,23 @@ func (m *Model) topHarnessCounts() (c col1Counts) {
 
 // topLevelCounts counts the tabs in no project, the harness apart, and the
 // floating space's shells, whichever tab each was opened over, as there's
-// one floating space: one with a program running is working.
+// one floating space: one with a program running is working, unless its
+// Claude needs A.
 func (m *Model) topLevelCounts() (c col1Counts) {
 	for _, t := range m.allTabs {
 		if t.ProjectID == "" && t.Role != "harness" {
 			c.countTab(t)
 		}
 	}
-	for _, t := range m.floats {
-		if t.Space == "" && t.Running {
+	for _, t := range m.FloatingSpaceTabs() {
+		switch {
+		case t.State == "needs_you":
+			c.NeedsYou++
+		case t.Running:
 			c.Working++
+		}
+		if t.Look != "" {
+			c.Flagged++
 		}
 	}
 	return c
@@ -266,7 +273,7 @@ func (m *Model) col1Fold(id string) {
 	} else {
 		m.col1Folded[id] = true
 	}
-	m.rememberDock()
+	m.rememberState()
 }
 
 // col1FoldedIDs is the folded repo headings, in order, as app.json keeps

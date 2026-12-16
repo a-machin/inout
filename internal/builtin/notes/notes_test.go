@@ -32,7 +32,7 @@ func TestManifestParses(t *testing.T) {
 	testDirs(t)
 	t.Setenv("INOUT_BIN", "/opt/inout")
 	b, ok := pluginapi.FindBuiltin("notes")
-	if !ok || b.Main == nil || b.Programs["edit"] == nil || b.Programs["record"] == nil {
+	if !ok || b.Main == nil || b.Programs["edit"] == nil || b.Programs["notebook"] == nil || b.Programs["record"] == nil {
 		t.Fatalf("notes isn't registered with its main, edit and record programs: %+v", b)
 	}
 	m, err := pluginapi.BuiltinManifest(b)
@@ -59,7 +59,8 @@ func TestManifestParses(t *testing.T) {
 		t.Errorf("run %v", m.Run.Command)
 	}
 	wantSpaces := []pluginapi.Space{
-		{ID: "notes.notes", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "edit")},
+		{ID: "notes.project", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
+		{ID: "notes.notes", Title: "Notes", Icon: "✎", Command: append(slices.Clone(run), "notebook")},
 		{ID: "notes.record", Title: "Claude", Icon: "✳", Command: append(slices.Clone(run), "record")},
 	}
 	if len(m.Spaces) != len(wantSpaces) {
@@ -93,7 +94,6 @@ func TestManifestParses(t *testing.T) {
 		opens[c.ID] = c.Space + c.List
 	}
 	for id, title := range map[string]string{
-		"notes.open":    "Notes for this tab",
 		"notes.record":  "Claude's record for this tab",
 		"notes.picker":  "Notes picker",
 		"notes.line":    "Add a line to this tab's notes",
@@ -106,7 +106,10 @@ func TestManifestParses(t *testing.T) {
 			t.Errorf("command %s is titled %q, want %q", id, titles[id], title)
 		}
 	}
-	for id, what := range map[string]string{"notes.open": "notes.notes", "notes.record": "notes.record", "notes.picker": "notes.picker", "notes.asks": "notes.asks"} {
+	if title, ok := titles["notes.open"]; ok {
+		t.Errorf("notes.open (%q) is a second palette row for the window's own action", title)
+	}
+	for id, what := range map[string]string{"notes.record": "notes.record", "notes.picker": "notes.picker", "notes.asks": "notes.asks"} {
 		if opens[id] != what {
 			t.Errorf("command %s opens %q, want %q", id, opens[id], what)
 		}
@@ -119,20 +122,18 @@ func TestManifestParses(t *testing.T) {
 		keys[k.Key] = key{k.Command, k.Group}
 	}
 	for k, want := range map[string]key{
-		"ctrl+shift+e": {"notes.open", "View"},
-		"prefix e":     {"notes.open", "View"},
-		"prefix C":     {"notes.record", "Claude"},
-		"prefix O":     {"notes.picker", "View"},
-		"prefix E":     {"notes.line", "View"},
-		"prefix a":     {"notes.ask", "Claude"},
-		"prefix A":     {"notes.asks", "Claude"},
-		"bar p":        {"notes.keep", "Claude"},
+		"prefix C": {"notes.record", "Claude"},
+		"prefix O": {"notes.picker", "View"},
+		"prefix E": {"notes.line", "View"},
+		"prefix a": {"notes.ask", "Claude"},
+		"prefix A": {"notes.asks", "Claude"},
+		"bar p":    {"notes.keep", "Claude"},
 	} {
 		if keys[k] != want {
 			t.Errorf("key %s is %+v, want %+v", k, keys[k], want)
 		}
 	}
-	if len(keys) != 8 { // ctrl+shift+o is InOut's own, for Claude's record
+	if len(keys) != 6 { // ctrl+shift+e and ctrl+shift+o are InOut's own, for the notes and Claude's record
 		t.Errorf("keys %+v", m.Keys)
 	}
 	if !slices.Equal(m.Selections, []pluginapi.Selection{{Key: "Y", Command: "notes.selection", Label: "add to notes"}}) {
