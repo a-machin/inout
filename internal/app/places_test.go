@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -431,4 +432,196 @@ func TestFixedKeyFromSearch(t *testing.T) {
 	wantPlace(t, h, "S from search", ScopeProject, "pa", "am", BlockTerminal)
 	h.goes(harnessKey)
 	wantPlace(t, h, "S again", ScopeProject, "pa", "a1", BlockTerminal)
+}
+
+// Stepped onto in Everything's lists and then entered before it's ready, the
+// main harness still shows, with what was typed for it.
+func TestMainHarnessSteppedOntoThenEntered(t *testing.T) {
+	h := placesWindow(t, "a1")
+	tabs := placeTabs()
+	tabs[0].State = "needs_you"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pa"})
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	h.press("g", "g")
+	for range 6 {
+		if onRow(t, h).Tab == "h" {
+			break
+		}
+		h.press("j")
+	}
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.press("enter", "x")
+	if sent := h.srv.take(); len(keysTo(sent)) != 0 || slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeHarness }) {
+		t.Fatalf("enter x sent %+v, want nothing until the answer", sent)
+	}
+	answerHarness(h, ask, "h")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h"}) {
+		t.Errorf("x went to %q, want h", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: ""})
+	wantPlace(t, h, "the answer", ScopeProject, "", "h", BlockTerminal)
+	if h.m.notice != "" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+// A project's key pressed before the server has said the window is in the
+// project is about the project A is in by then, not the one they left.
+func TestFixedKeyBeforeTheProjectIsListed(t *testing.T) {
+	beta := func(from string) *harness {
+		h := placesWindow(t, from)
+		h.m.GoToFixed("pb", "harness") // as the palette does
+		return h
+	}
+	h := beta("a1")
+	h.press(harnessKey)
+	if h.m.focused != "b3" { // Beta's first, as there's nowhere to go back to
+		t.Errorf("S at once is on %q, want Beta's b3", h.m.focused)
+	}
+	h = beta("a1")
+	h.srv.take()
+	h.press("ctrl+b", "f")
+	if ask := h.srv.last(t, protocol.TypeForum); ask.Project != "pb" {
+		t.Errorf("f at once asked for the forum of %q, want Beta's", ask.Project)
+	}
+
+	// From a project with nothing open.
+	h = placesWindow(t, "a1")
+	h.m.SelectProject("pc")
+	h.follow(placeTabs())
+	h.m.GoToFixed("pb", "harness")
+	h.press(harnessKey)
+	if h.m.focused != "b3" {
+		t.Errorf("from Gamma, S at once is on %q, want Beta's b3", h.m.focused)
+	}
+}
+
+// Everything picked before the main harness answers is A going elsewhere:
+// what they type next is for the session that's open.
+func TestEverythingLetsTheMainHarnessGo(t *testing.T) {
+	h := placesWindow(t, "l1")
+	h.m.GoToFixed("", "harness")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.m.SelectEverything()
+	h.srv.take()
+	h.press("x")
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"l1"}) {
+		t.Errorf("x went to %q, want l1", got)
+	}
+	answerHarness(h, ask, "h")
+	wantPlace(t, h, "the answer", ScopeEverything, "", "l1", BlockTerminal)
+	if h.m.notice != "" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+// In the columns too, the keys that close, rename and move say why they don't.
+func TestFixedRowsSayTheyStay(t *testing.T) {
+	for row, want := range map[string]string{"Harness": "The harness is always there", "# Forum": "The forum is always there", "Board": "The board is always there"} {
+		for _, k := range []string{"x", "r", "m"} {
+			h := keysWindow(t, "b") // whose board isn't open
+			cursorTo(t, h, row)
+			h.m.notice = ""
+			h.srv.take()
+			h.press(k)
+			if h.m.notice != want || h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
+				t.Errorf("%s on %s: notice %q, mode %v, float %v", k, row, h.m.notice, h.m.mode, h.m.OpenFloatNow())
+			}
+			h.srv.none(t, protocol.TypeClose)
+		}
+	}
+	h := onHarness(t)
+	h.m.Focus(BlockSession)
+	h.press("x")
+	if h.m.notice != "The harness is always there" {
+		t.Errorf("x in the Session block: notice %q", h.m.notice)
+	}
+}
+
+// A main harness that takes longer than a tab may is still waited for, with
+// what's typed, until the server says it can't be had.
+func TestSlowMainHarnessIsWaitedFor(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		h := placesWindow(t, "l1")
+		now := clocked(h)
+		h.m.GoToFixed("", "harness")
+		ask := h.srv.last(t, protocol.TypeHarness)
+		h.press("x")
+		*now = now.Add(awaitFor + time.Minute)
+		h.update(tabLateMsg{})
+		if h.m.lateTicking {
+			t.Error("the window keeps waking for a tab that has no time limit")
+		}
+		h.press("y")
+		h.srv.none(t, protocol.TypeKey)
+		if refused {
+			h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "the harness couldn't be opened"})
+			wantPlace(t, h, "a refusal", ScopeProject, "", "l1", BlockTerminal)
+			h.srv.none(t, protocol.TypeKey)
+			continue
+		}
+		answerHarness(h, ask, "h")
+		wantPlace(t, h, "a late answer", ScopeProject, "", "h", BlockTerminal)
+		if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h", "h"}) {
+			t.Errorf("what was typed went to %q, want both to h", got)
+		}
+	}
+}
+
+// The bottom bar says the main harness is starting while keys are kept for
+// it, once that has taken long enough to notice.
+func TestMainHarnessSaysItsStarting(t *testing.T) {
+	says := func(h *harness) bool { return strings.Contains(h.plain(), harnessStarting) }
+	begin := func() (*harness, *time.Time, protocol.Message) {
+		h := placesWindow(t, "l1")
+		now := clocked(h)
+		h.m.Focus(BlockProjects)
+		h.press("k")
+		return h, now, h.srv.last(t, protocol.TypeHarness)
+	}
+	h, now, ask := begin()
+	*now = now.Add(harnessSlow)
+	if says(h) {
+		t.Error("it says so with the keys still in column 1")
+	}
+	h, now, ask = begin()
+	h.press("enter")
+	if says(h) {
+		t.Error("it says so at once")
+	}
+	if !h.m.slowTicking {
+		t.Error("nothing wakes the window to say so")
+	}
+	*now = now.Add(harnessSlow)
+	h.update(harnessSlowMsg{})
+	if !says(h) {
+		t.Fatalf("it doesn't say so:\n%s", h.plain())
+	}
+	if h.m.slowTicking {
+		t.Error("the window goes on waking")
+	}
+	h.press("x")
+	if !says(h) {
+		t.Error("typing for it took the line away")
+	}
+	answerHarness(h, ask, "h")
+	if says(h) {
+		t.Error("it's still said once the harness is here")
+	}
+
+	for name, away := range map[string]func(h *harness){
+		"another session": func(h *harness) { h.press("ctrl+b", "2") },
+		"Everything":      func(h *harness) { h.m.SelectEverything() },
+		"column 2":        func(h *harness) { h.m.Focus(BlockList) },
+		"the float":       func(h *harness) { h.press(`ctrl+\`) },
+	} {
+		h, now, _ := begin()
+		h.press("enter")
+		*now = now.Add(harnessSlow)
+		away(h)
+		if says(h) {
+			t.Errorf("gone to %s, it's still said", name)
+		}
+	}
 }

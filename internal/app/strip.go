@@ -93,8 +93,8 @@ func (m *Model) usualStrip() string {
 	// hints go; what it says about the prefix stays, as A has just pressed
 	// it.
 	var parts []string
-	if m.notice != "" {
-		parts = append(parts, text.Render(m.notice))
+	if notice := m.barNotice(); notice != "" {
+		parts = append(parts, text.Render(notice))
 	}
 	if m.mode == modePrefix {
 		// The popup above lists the keys; the bar says what is happening.

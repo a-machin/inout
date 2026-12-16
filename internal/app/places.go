@@ -8,6 +8,7 @@ package app
 
 import (
 	"slices"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -76,9 +77,25 @@ func (m *Model) fixedOf(tab string) (which string, ok bool) {
 func (m *Model) staysPut(tab string) bool {
 	which, ok := m.fixedOf(tab)
 	if ok {
-		m.notice = "The " + which + " is always there"
+		m.alwaysThere(which)
 	}
 	return ok
+}
+
+// alwaysThere is what staysPut says, for a row whose tab may not be open.
+func (m *Model) alwaysThere(which string) { m.notice = "The " + which + " is always there" }
+
+// fixedRow is which fixed tab a row of column 2 is for, "" for any other row.
+func fixedRow(kind listRowKind) string {
+	switch kind {
+	case lrHarness:
+		return "harness"
+	case lrForum:
+		return "forum"
+	case lrBoard:
+		return "board"
+	}
+	return ""
 }
 
 // GoToFixed shows project's harness, forum or board in the main area, as
@@ -129,6 +146,8 @@ func (m *Model) showFixed(project, which string) tea.Cmd {
 	}
 	if p, w, ok := m.fixedComing(); !ok || p != project || w != which {
 		m.askFixed(project, which)
+	} else {
+		m.shell.places.asked = m.shell.scope // asked for by its row, and gone to now: its answer is for here
 	}
 	return nil
 }
@@ -190,13 +209,22 @@ func (m *Model) fixedRefused(id string) bool {
 	return true
 }
 
-// fixedKey is a project's key: it goes to the window's project's harness,
-// forum or board, or from there back to where A was. Pressed from another
-// fixed tab that A came through it goes back to that one, so two keys never
-// go to and fro for ever. A float over the tab it's for only closes.
+// fixedKey is a project's key: it goes to the harness, forum or board of the
+// project A is in, or from there back to where they were. That's the open
+// tab's project, as the window's own is only as new as the server's last
+// list, or with nothing open the window's. Pressed from another fixed tab
+// that A came through it goes back to that one, so two keys never go to and
+// fro for ever. A float over the tab it's for only closes.
 func (m *Model) fixedKey(which string) tea.Cmd {
-	project, p, covered := m.project, &m.shell.places, m.shell.float != nil
+	p, covered := &m.shell.places, m.shell.float != nil
 	m.closeFloats()
+	s, project := m.Selection(), m.project
+	if m.goingTo(m.focused) {
+		s.Tab = m.focused // from a project with nothing open, as the list still has it
+	}
+	if s.Tab != "" {
+		project = m.projectOf(s.Tab)
+	}
 	switch {
 	case project == "" && which == "harness":
 		m.notice = "The top level has no project harness"
@@ -204,8 +232,7 @@ func (m *Model) fixedKey(which string) tea.Cmd {
 	case m.noFixed(project, which) != "":
 		return m.GoToFixed(project, which) // which says so
 	}
-	s := m.Selection()
-	here := place{s.Scope, s.Project, s.Tab, m.shell.focus}
+	here := place{s.Scope, project, s.Tab, m.shell.focus}
 	if m.searching() != nil {
 		here.block = BlockTerminal // search goes as the window moves
 	}
@@ -293,4 +320,37 @@ func (m *Model) lastSession(project string) string {
 		return ""
 	}
 	return t
+}
+
+// harnessSlow is how long the main harness may take before the bottom bar
+// says it's starting. One that's running answers sooner.
+const harnessSlow = 200 * time.Millisecond
+
+// harnessSlowMsg is the main harness having been asked for that long ago.
+type harnessSlowMsg struct{}
+
+// harnessComing reports whether A is on the way to the main harness in the
+// main area, and the server hasn't answered.
+func (m *Model) harnessComing() bool {
+	return m.forumAsked != "" && m.forumKind == protocol.TypeHarness
+}
+
+// slowTick wakes the window when the main harness has taken long enough to
+// say so, nil when it isn't waited for, has already, or that's on its way.
+func (m *Model) slowTick() tea.Cmd {
+	left := harnessSlow - m.now().Sub(m.forumAt)
+	if !m.harnessComing() || m.slowTicking || left <= 0 {
+		return nil
+	}
+	m.slowTicking = true
+	return tea.Tick(left, func(time.Time) tea.Msg { return harnessSlowMsg{} })
+}
+
+// barNotice is what the bottom bar says before its hints: the notice, else
+// that the main harness is starting while what A types is kept for it.
+func (m *Model) barNotice() string {
+	if m.notice == "" && m.shell.float == nil && m.harnessComing() && m.forTab() && m.comingAsk() == m.forumAsked && m.now().Sub(m.forumAt) >= harnessSlow {
+		return harnessStarting
+	}
+	return m.notice
 }

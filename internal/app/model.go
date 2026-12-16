@@ -174,6 +174,7 @@ type Model struct {
 	tabLeft     bool // A has gone elsewhere since asking
 	answered    bool // the server has said which tab an ask got
 	lateTicking bool
+	slowTicking bool // harnessSlowMsg is on its way
 	newSeq      int
 	notice      string
 
@@ -356,7 +357,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case serverMsg, reconnectedMsg:
 		m.keysGone(was)
 	}
-	late := m.lateTick()
+	late, slow := m.lateTick(), m.slowTick()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -366,7 +367,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncCovered()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, typed, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, slow, typed, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -567,6 +568,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.awaitOver(msg)
 	case tabLateMsg:
 		m.lateTicking = false // giveUpLate does the rest, after every message
+	case harnessSlowMsg:
+		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
 	case searchFollowMsg:

@@ -389,6 +389,10 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		if b.behind(m) {
 			return true, nil
 		}
+		if which := fixedRow(r.Kind); ok && which != "" {
+			m.alwaysThere(which)
+			return true, nil
+		}
 	}
 	switch a {
 	case keys.ListDown, keys.ListUp, keys.ListTop, keys.ListBottom:

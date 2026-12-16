@@ -65,6 +65,10 @@ func (m *Model) serverLastTab(id string) string {
 // SelectEverything picks the Everything block's view for column 2. The
 // window stays where it is; there's no Session block while it's picked.
 func (m *Model) SelectEverything() tea.Cmd {
+	if m.harnessComing() { // A has gone elsewhere, so its answer moves nothing
+		m.forgetAsk(m.forumAsked)
+		m.forumAsked = ""
+	}
 	m.shell.scope = ScopeEverything
 	m.refocus() // the Session block goes
 	if !m.awaiting {

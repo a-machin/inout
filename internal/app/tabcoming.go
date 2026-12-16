@@ -124,9 +124,16 @@ func (m *Model) isComing(ask string) bool {
 	case ask == m.reopenAsked:
 		return m.now().Sub(m.reopenAt) < awaitFor
 	case ask == m.forumAsked:
-		return m.now().Sub(m.forumAt) < awaitFor
+		return !m.forumLate()
 	}
 	return m.madeComing() && ask == m.shell.projects.made.id
+}
+
+// forumLate reports whether the forum or board asked for has taken too long.
+// The main harness never has: starting it can take longer than a tab, and the
+// server always says when it's there or can't be.
+func (m *Model) forumLate() bool {
+	return m.forumKind != protocol.TypeHarness && m.now().Sub(m.forumAt) >= awaitFor
 }
 
 // madeComing reports whether a project A has just named is still being made.
@@ -367,8 +374,8 @@ func (m *Model) giveUpLate() {
 			m.notice = reopenedLate
 		}
 	}
-	if m.forumAsked != "" && late(m.forumAt) {
-		m.forumAsked = "" // the window still goes there if it comes after all
+	if m.forumAsked != "" && m.forumLate() {
+		m.forumAsked = "" // the server still moves the window to a forum or board that comes after all
 	}
 	if f := m.floatSpaceUp(); f != nil {
 		for _, a := range slices.Clone(f.asks) {
@@ -390,7 +397,7 @@ func (m *Model) lateTick() tea.Cmd {
 	if m.reopenAsked != "" {
 		ats = append(ats, m.reopenAt)
 	}
-	if m.forumAsked != "" {
+	if m.forumAsked != "" && !m.harnessComing() {
 		ats = append(ats, m.forumAt)
 	}
 	if f := m.floatSpaceUp(); f != nil {
