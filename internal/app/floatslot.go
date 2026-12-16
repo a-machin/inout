@@ -295,6 +295,20 @@ func FloatLarge(term Rect) Rect { return inset(term) }
 // columns, so their edges show round it.
 func FloatHarness(window Rect) Rect { return inset(window) }
 
+// FloatFrame is the frame of the project's and the global float in window: 8%
+// of it shows on every side. Under 120 columns the sides shrink evenly, to 2
+// columns at 80, as the tab has to fit. The top and bottom are at least a row.
+func FloatFrame(window Rect) Rect {
+	x, y := 2, max(window.H*8/100, 1)
+	switch {
+	case window.W >= 120:
+		x = window.W * 8 / 100
+	case window.W > 80:
+		x = 2 + (window.W-80)*7/40
+	}
+	return Rect{X: window.X + x, Y: window.Y + y, W: max(window.W-2*x, 0), H: max(window.H-2*y, 0)}
+}
+
 // inset is r less 2 columns and 1 row each side.
 func inset(r Rect) Rect {
 	return Rect{X: r.X + 2, Y: r.Y + 1, W: max(r.W-4, 0), H: max(r.H-2, 0)}
